@@ -38,6 +38,15 @@ jobs:
       - name: Validate solution, restore, build and test
         run: ./scripts/Verify-Bootstrap.ps1 -TestResultsDirectory (Join-Path $env:RUNNER_TEMP 'groundwork-test-results')
 
+      - name: Verify static GLB cooking and asset reuse
+        run: |
+          dotnet restore eng/StaticGlbCooker/StaticGlbCooker.csproj --locked-mode
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build eng/StaticGlbCooker/StaticGlbCooker.csproj -c Release --no-restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python eng/Test-StaticGlbCooker.py artifacts/bin/StaticGlbCooker/release/StaticGlbCooker.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Verify WP17 prototype profiles and measurement bricks
         run: |
           dotnet restore benchmarks/Groundwork.LandformPrototype --locked-mode
