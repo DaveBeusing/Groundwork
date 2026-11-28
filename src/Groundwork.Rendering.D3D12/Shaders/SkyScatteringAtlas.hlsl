@@ -895,50 +895,67 @@ ScatteringValue LoadPackedScattering(uint3 cell)
     return value;
 }
 
-ScatteringValue FilterPackedScatteringRow(uint3 cell, float blend)
+ScatteringValue SamplePackedScattering(ScatteringCoordinate position, uint azimuth, float azimuthBlend)
 {
-    ScatteringValue value = LoadPackedScattering(cell);
-    [branch] if (blend > 0)
-        value = LerpScattering(value, LoadPackedScattering(cell + uint3(1, 0, 0)), blend);
-    return value;
-}
-
-ScatteringValue FilterPackedScatteringLayer(uint3 cell, float2 blend)
-{
-    ScatteringValue value = FilterPackedScatteringRow(cell, blend.x);
-    [branch] if (blend.y > 0)
-        value = LerpScattering(value, FilterPackedScatteringRow(cell + uint3(0, 1, 0), blend.x), blend.y);
-    return value;
-}
-
-ScatteringValue SamplePackedScatteringSlab(ScatteringCoordinate position, uint azimuth)
-{
-    float3 first = float3(SolarNodes * azimuth, position.ViewOffset, 0);
-    float3 last = first + float3(SolarNodes - 1, ViewNodesPerSide - 1, HeightNodes - 1);
-    [branch] if (position.Height >= HeightNodes - 1)
-        return SampleTerminalScattering(TerminalScatteringTexel(position, azimuth));
-
-    // Match the reference eight-bit subtexel conversion after scaling the
-    // same normalized coordinates used by the dense 3D sampler.
-    precise float3 scaled = ScatteringUv(position, azimuth) * float3(SolarNodes * AzimuthNodes, ViewNodes, HeightNodes);
-    float3 texel = clamp(round(scaled * 256.0) / 256.0 - 0.5, first, last);
-    uint3 cell = (uint3)floor(texel);
-    float3 blend = texel - cell;
-    [branch] if (cell.z == HeightNodes - 1)
-        return SampleTerminalScattering(texel.xy);
-
-    ScatteringValue lower = FilterPackedScatteringLayer(cell, blend.xy);
-    [branch] if (blend.z > 0)
+    ScatteringValue value = (ScatteringValue)0;
+    uint slabCount = azimuthBlend > 0 ? 2u : 1u;
+    [loop] for (uint slab = 0; slab < slabCount; ++slab)
     {
-        ++cell.z;
-        ScatteringValue upper;
-        [branch] if (cell.z == HeightNodes - 1)
-            upper = SampleTerminalScattering(texel.xy);
+        uint slabAzimuth = azimuth + slab;
+        float3 texel;
+        [branch] if (position.Height >= HeightNodes - 1)
+            texel = float3(TerminalScatteringTexel(position, slabAzimuth), HeightNodes - 1);
         else
-            upper = FilterPackedScatteringLayer(cell, blend.xy);
-        lower = LerpScattering(lower, upper, blend.z);
+        {
+            // Use the dense sampler's normalized coordinates and reference
+            // eight-bit subtexel conversion for nonterminal footprints.
+            float3 first = float3(SolarNodes * slabAzimuth, position.ViewOffset, 0);
+            float3 last = first + float3(SolarNodes - 1, ViewNodesPerSide - 1, HeightNodes - 1);
+            precise float3 scaled = ScatteringUv(position, slabAzimuth) * float3(SolarNodes * AzimuthNodes, ViewNodes, HeightNodes);
+            texel = clamp(round(scaled * 256.0) / 256.0 - 0.5, first, last);
+        }
+
+        uint3 cell = (uint3)floor(texel);
+        float3 blend = texel - cell;
+        // A clamped edge has zero weight for its upper neighbor. Excluding
+        // zero-weight taps keeps the decode inside the slab and hemisphere.
+        uint3 tapCount = uint3(blend.x > 0 ? 2u : 1u, blend.y > 0 ? 2u : 1u, blend.z > 0 ? 2u : 1u);
+        ScatteringValue slabValue = (ScatteringValue)0;
+        [loop] for (uint z = 0; z < tapCount.z; ++z)
+        {
+            ScatteringValue plane = (ScatteringValue)0;
+            [branch] if (cell.z + z == HeightNodes - 1)
+                plane = SampleTerminalScattering(texel.xy);
+            else
+            {
+                [loop] for (uint y = 0; y < tapCount.y; ++y)
+                {
+                    ScatteringValue row = (ScatteringValue)0;
+                    [loop] for (uint x = 0; x < tapCount.x; ++x)
+                    {
+                        ScatteringValue tap = LoadPackedScattering(cell + uint3(x, y, z));
+                        if (x == 0)
+                            row = tap;
+                        else
+                            row = LerpScattering(row, tap, blend.x);
+                    }
+                    if (y == 0)
+                        plane = row;
+                    else
+                        plane = LerpScattering(plane, row, blend.y);
+                }
+            }
+            if (z == 0)
+                slabValue = plane;
+            else
+                slabValue = LerpScattering(slabValue, plane, blend.z);
+        }
+        if (slab == 0)
+            value = slabValue;
+        else
+            value = LerpScattering(value, slabValue, azimuthBlend);
     }
-    return lower;
+    return value;
 }
 #endif
 #endif
@@ -949,8 +966,7 @@ ScatteringValue SampleAtlasSlabs(ScatteringCoordinate position, uint azimuth, fl
     return LerpScattering(SampleTerminalScattering(TerminalScatteringTexel(position, azimuth)),
         SampleTerminalScattering(TerminalScatteringTexel(position, azimuth + 1)), blend);
 #elif defined(SKY_PACKED_SCATTERING_ATLAS)
-    return LerpScattering(SamplePackedScatteringSlab(position, azimuth),
-        SamplePackedScatteringSlab(position, azimuth + 1), blend);
+    return SamplePackedScattering(position, azimuth, blend);
 #else
     float3 lower = ScatteringUv(position, azimuth);
     float3 upper = ScatteringUv(position, azimuth + 1);
@@ -1388,7 +1404,7 @@ ScatteringValue SampleOriginalNode(ScatteringCoordinate position, uint azimuth)
     // Prefilter dispatch supplies a global view row, unlike per-ray samples.
     position.ViewOffset = position.View >= ViewNodesPerSide ? ViewNodesPerSide : 0;
     position.View -= position.ViewOffset;
-    return SamplePackedScatteringSlab(position, azimuth);
+    return SamplePackedScattering(position, azimuth, 0);
 #else
     float3 uv = ScatteringUv(position, azimuth);
     ScatteringValue value;
@@ -1421,13 +1437,35 @@ void SkyAtlasPrefilterCS(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupT
     position.View = id.y;
     position.Solar = camera.CameraSolar.w;
 
-    ScatteringValue linearValue = SampleOriginalNode(position, id.x);
-    PrefilterOutput[id.xy] = float4(linearValue.Rayleigh, linearValue.Haze.x);
-    PrefilterOutput[id.xy + uint2(AzimuthNodes, 0)] = float4(linearValue.Aerosol, linearValue.Haze.y);
-
     float3 solarNodes, solarWeights;
     ScatteringCubic(position.Solar, SolarNodes - 1, solarNodes, solarWeights);
     ScatteringValue cubic = (ScatteringValue)0;
+#if defined(SKY_PACKED_SCATTERING_ATLAS)
+    // Share the decode between the linear and cubic chart rows. A trailing
+    // zero cubic weight does not need a sample.
+    uint sampleCount = solarWeights.z != 0 ? 4u : 3u;
+    [loop] for (uint sampleIndex = 0; sampleIndex < sampleCount; ++sampleIndex)
+    {
+        if (sampleIndex != 0)
+            position.Solar = solarNodes[sampleIndex - 1];
+        ScatteringValue sample = SampleOriginalNode(position, id.x);
+        if (sampleIndex == 0)
+        {
+            PrefilterOutput[id.xy] = float4(sample.Rayleigh, sample.Haze.x);
+            PrefilterOutput[id.xy + uint2(AzimuthNodes, 0)] = float4(sample.Aerosol, sample.Haze.y);
+        }
+        else
+        {
+            float weight = solarWeights[sampleIndex - 1];
+            cubic.Rayleigh += weight * sample.Rayleigh;
+            cubic.Aerosol += weight * sample.Aerosol;
+            cubic.Haze += weight * sample.Haze;
+        }
+    }
+#else
+    ScatteringValue linearValue = SampleOriginalNode(position, id.x);
+    PrefilterOutput[id.xy] = float4(linearValue.Rayleigh, linearValue.Haze.x);
+    PrefilterOutput[id.xy + uint2(AzimuthNodes, 0)] = float4(linearValue.Aerosol, linearValue.Haze.y);
     [unroll] for (int s = 0; s < 3; ++s)
     {
         position.Solar = solarNodes[s];
@@ -1436,6 +1474,7 @@ void SkyAtlasPrefilterCS(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupT
         cubic.Aerosol += solarWeights[s] * sample.Aerosol;
         cubic.Haze += solarWeights[s] * sample.Haze;
     }
+#endif
     PrefilterOutput[id.xy + uint2(0, ViewNodes)] = float4(cubic.Rayleigh, cubic.Haze.x);
     PrefilterOutput[id.xy + uint2(AzimuthNodes, ViewNodes)] = float4(cubic.Aerosol, cubic.Haze.y);
 #endif
@@ -1479,8 +1518,24 @@ void FilterScattering(ScatteringCoordinate position, uint azimuth, float azimuth
     bool needsTransmission, out ScatteringValue value, out float2 depth)
 {
     float3 solarPositions, solarWeights, viewPositions, viewWeights;
+#if defined(SKY_PACKED_SCATTERING_ATLAS) && !defined(SKY_PACKED_TERMINAL_ONLY)
+    int solarSamples = 1;
+    solarPositions = float3(position.Solar, 0, 0);
+    solarWeights = float3(1, 0, 0);
+    [branch] if (mode != 0)
+    {
+        ScatteringCubic(position.Solar, SolarNodes - 1, solarPositions, solarWeights);
+        solarSamples = 3;
+    }
+    viewPositions = float3(position.View, 0, 0);
+    viewWeights = float3(1, 0, 0);
+    [branch] if (mode == 2)
+        ScatteringCubic(position.View, ViewNodesPerSide - 1, viewPositions, viewWeights);
+#else
     ScatteringCubic(position.Solar, SolarNodes - 1, solarPositions, solarWeights);
     ScatteringCubic(position.View, ViewNodesPerSide - 1, viewPositions, viewWeights);
+    const int solarSamples = 3;
+#endif
     int views = mode == 2 ? 3 : 1;
     value = (ScatteringValue)0;
     depth = 0;
@@ -1491,7 +1546,7 @@ void FilterScattering(ScatteringCoordinate position, uint azimuth, float azimuth
         float viewWeight = mode == 2 ? viewWeights[v] : 1;
         [branch] if (needsTransmission)
             depth += viewWeight * SampleAtlasDepth(at);
-        [loop] for (int s = 0; s < 3; ++s)
+        [loop] for (int s = 0; s < solarSamples; ++s)
         {
             at.Solar = solarPositions[s];
             ScatteringValue sample = SampleAtlasSlabs(at, azimuth, azimuthBlend);
@@ -1554,6 +1609,9 @@ bool TryScatteringAtlas(ScatteringCoordinate position, float mu, bool needsTrans
     ScatteringValue value;
 #if defined(SKY_PREFILTER)
     FilterPrefiltered(position, mode, needsTransmission, value, depth);
+#elif defined(SKY_PACKED_SCATTERING_ATLAS) && !defined(SKY_PACKED_TERMINAL_ONLY)
+    // Linear and cubic filtering share one decode loop in the generic pixel shader.
+    FilterScattering(position, azimuth, blend, mode, needsTransmission, value, depth);
 #else
 #if defined(SKY_SCATTERING_ADAPTIVE)
     [branch] if (mode > 0)

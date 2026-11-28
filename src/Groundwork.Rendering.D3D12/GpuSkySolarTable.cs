@@ -68,7 +68,7 @@ internal sealed unsafe partial class GpuDevice
             value.UpDisk.W == MathF.Sin(.009f) && value.SunEnergy.W == 16;
     }
 
-    private bool TryBindSkySolarTable(ID3D12GraphicsCommandList* commands)
+    private bool TryPrepareSkySolarTable(ID3D12GraphicsCommandList* commands)
     {
         if (_skySolarTableUnavailable)
             return false;
@@ -133,13 +133,17 @@ internal sealed unsafe partial class GpuDevice
         }
         for (int i = 0; i < AtlasResourceCount; i++)
             ObserveUse((ID3D12Resource*)_skyAtlasResources[i]);
+        _recordedSkySolarTable = true;
+        return true;
+    }
+
+    private void BindSkySolarTable(ID3D12GraphicsCommandList* commands)
+    {
         var heap = _skySolarDescriptors;
         commands->SetDescriptorHeaps(1, &heap);
         commands->SetPipelineState(_skySolarPipeline);
         commands->SetGraphicsRootSignature(_skySolarRoot);
         commands->SetGraphicsRootDescriptorTable(2, heap->GetGPUDescriptorHandleForHeapStart());
-        _recordedSkySolarTable = true;
-        return true;
     }
 
     private void PublishSkySolarTable()

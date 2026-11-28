@@ -69,13 +69,19 @@ internal sealed unsafe partial class GpuDevice
             new(sky.AerosolExtinction * radius, 0), sky.StarSeed, _skyLookupFallbackMaskForTests ? 1u : 0u, (uint)target.Height, 0);
         if (SkyLookupPrototypeEnabledForTests)
             BuildSkyLookup(commands, in constants, ref timingLayout);
-        var boundAtlas = SkySolarTableEnabledForTests && IsSolarTableProfile(constants) && TryBindSkySolarTable(commands);
-        if (!boundAtlas)
+        var atlasReady = SkySolarTableEnabledForTests && IsSolarTableProfile(constants) && TryPrepareSkySolarTable(commands);
+        ID3D12GraphicsCommandList5* vrs = null;
+        if (atlasReady)
+        {
+            vrs = BindSkyAtlasPrefilter(commands, target, in constants);
+            if (!_recordedSkyPrefilter)
+                BindSkySolarTable(commands);
+        }
+        else
         {
             commands->SetPipelineState(_skyPipeline);
             commands->SetGraphicsRootSignature(_skyRoot);
         }
-        var vrs = boundAtlas ? BindSkyAtlasPrefilter(commands, target, in constants) : null;
         var drawTiming = _terrainTiming is { MeasuresPassEdges: true } timing ? timing : null;
         var graphicsInputs = vrs == null ? constants : AdaptiveSkyGraphicsInputs(constants, target);
         try
