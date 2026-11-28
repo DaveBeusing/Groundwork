@@ -9,6 +9,38 @@ namespace Groundwork.Rendering.D3D12.Tests;
 public sealed class ResourceDiagnosticsTests
 {
     [TestMethod]
+    public void PropDrawEvidenceFollowsTheAcceptedDrawAndClearsWithTheNextRecording()
+    {
+        var diagnostics = new ResourceDiagnostics(observedPropModel: 2, observedPropMaterial: 2);
+        var boulder = new Groundwork.Rendering.PropModel(2, 2, 1, 10, 3, 5);
+        diagnostics.BeginRecording();
+        diagnostics.RecordPropDraw(boulder, 0, 15, 9);
+
+        // The owner can reject this recording and retry with a different cut.
+        diagnostics.BeginRecording();
+        diagnostics.RecordPropDraw(boulder with { Model = 3 }, 0, 12, 1);
+        diagnostics.RecordPropDraw(boulder with { Material = 3 }, 1, 21, 2);
+        diagnostics.RecordPropDraw(boulder, 1, 24, 4);
+        diagnostics.RecordPropDraw(boulder, 1, 24, 2);
+        diagnostics.BeginDraw(7, 1);
+        diagnostics.Signal(1, draw: true);
+        diagnostics.BeginPresent(2, 0);
+        diagnostics.Signal(2, draw: false);
+        diagnostics.Complete(2);
+        Assert.IsTrue(diagnostics.TryRead(out var presented));
+        Assert.AreEqual(7UL, presented.FrameSequence);
+        Assert.AreEqual(default(D3D12PropDrawObservation), presented.ObservedNearPropDraw);
+        Assert.AreEqual(new D3D12PropDrawObservation(2, 2, 24, 2, 6), presented.ObservedFarPropDraw);
+
+        diagnostics.BeginRecording();
+        diagnostics.BeginDraw(8, 3);
+        diagnostics.Signal(3, draw: true);
+        Assert.IsTrue(diagnostics.TryRead(out var subsequent));
+        Assert.AreEqual(8UL, subsequent.FrameSequence);
+        Assert.AreEqual(default(D3D12PropDrawObservation), subsequent.ObservedFarPropDraw);
+    }
+
+    [TestMethod]
     public void TextureCopyAndDrawTrackDistinctResourcesBeyondTheOriginalCapacity()
     {
         var diagnostics = new ResourceDiagnostics();

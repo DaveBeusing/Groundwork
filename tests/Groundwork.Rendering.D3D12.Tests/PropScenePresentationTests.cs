@@ -25,6 +25,7 @@ public sealed partial class PresentationSmokeTests
         await using var renderer = new D3D12Renderer(window, runtime.RuntimeOwnership, run.Terrain, 1,
             QualificationDiagnostics with { EnableResourceSnapshots = true }, true, TimeSpan.FromSeconds(15), null, null)
         {
+            TwilightPreviewForTests = true,
             VolumePresentReadbackForTests = (sequence, _, image) =>
             {
                 if (sequence < (ulong)frames.Length)
@@ -105,8 +106,10 @@ public sealed partial class PresentationSmokeTests
             Assert.IsTrue(props.HasPresentedScene(pub, 11, 8));
             Assert.IsTrue(renderer.TryReadResourceDiagnostics(out var observations));
             Assert.AreEqual(8UL, observations.FrameSequence);
+            Assert.IsTrue(observations.TryGetPass(GpuPassPlan.Sky, out var skyPass));
+            Assert.AreEqual(1, skyPass.Barriers);
             Assert.IsTrue(observations.TryGetPass(GpuPassPlan.TransparentProps, out var previewPass));
-            Assert.AreEqual(2, previewPass.Barriers);
+            Assert.AreEqual(1, previewPass.Barriers);
             Assert.AreEqual(4, previewPass.ResourceUses);
 
             var previewPixelsOverSky = 0;

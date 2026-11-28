@@ -9,7 +9,7 @@ internal readonly record struct GpuPassShape(
     int Width, int Height, int GeometryBytes, bool Scene, bool Sky, bool Props, bool FollowOn,
     ShadowPassKind Near, ShadowPassKind Far, bool Readback, bool Present, GpuFrameTextureImport Texture = default,
     bool MaterialConstants = false, ImmutableArray<GpuFrameTextureImport> MaterialMaps = default,
-    bool TransparentPropsAfterSky = false, bool SkyAfterOpaque = false);
+    bool TransparentPropsAfterSky = false, bool SkyAfterOpaque = false, bool SkyReplacesColorClear = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -26,6 +26,9 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Readback = new(10);
     internal const int LastPassId = 11;
     internal static readonly RenderPassId TransparentProps = new(LastPassId);
+    internal static readonly RenderPassId DepthClear = new(12);
+    internal static readonly RenderPassId OpaqueWithSky = new(13);
+    internal static readonly RenderPassId OpaquePropsWithSky = new(14);
     private static readonly RenderSubresourceRange Whole = new(0, 1);
     private static readonly RenderResourceId Color = new(1, 1);
     private static readonly RenderResourceId Depth = new(2, 1);
@@ -50,6 +53,7 @@ internal static class GpuPassPlan
             !shape.Scene && (shape.Props || shape.FollowOn || shape.GeometryBytes != 0 || shape.Texture != default ||
                 shape.MaterialConstants || shape.Near != ShadowPassKind.Disabled || shape.Far != ShadowPassKind.Disabled) ||
             shape.TransparentPropsAfterSky && (!shape.SkyAfterOpaque || !shape.Sky || !shape.Props) ||
+            shape.SkyReplacesColorClear && (!shape.Scene || !shape.Sky || !shape.SkyAfterOpaque || shape.FollowOn) ||
             !shape.Readback && !shape.Present ||
             shape.Readback && (long)shape.Width * shape.Height * (sizeof(uint) + sizeof(float)) > RenderPlanLimits.BufferBytes)
             return false;
@@ -75,7 +79,10 @@ internal static class GpuPassPlan
         }
         var geometry = shape.GeometryBytes == 0
             ? ImmutableArray<RenderPassInput>.Empty : [Input(Geometry, RenderResourceState.VertexBuffer)];
-        Add(Clear, [], Attachments(RenderLoadAction.Clear));
+        if (shape.SkyReplacesColorClear)
+            Add(DepthClear, [], [Output(Depth, RenderResourceState.DepthWrite, RenderLoadAction.Clear)]);
+        else
+            Add(Clear, [], Attachments(RenderLoadAction.Clear));
         var near = shape.Near;
         var far = shape.Far;
         Shadow(NearShadow, NearMap, near);
@@ -119,16 +126,27 @@ internal static class GpuPassPlan
                     }
                 }
             }
-            Add(Terrain, inputs.ToImmutable(), Attachments(RenderLoadAction.Load));
             // Prop storage is prepared and validated by its bounded native arena under the stream gate.
-            if (shape.Props)
-                Add(Props, [], Attachments(RenderLoadAction.Load));
-            if (shape.FollowOn)
-                Add(FollowOn, geometry, Attachments(RenderLoadAction.Load));
+            if (shape.SkyReplacesColorClear)
+            {
+                // Each sample receives an opaque RGBA write with depth < 1, or a sky
+                // RGBA write at depth 1. No intermediate stage reads destination color.
+                Add(shape.Props ? OpaquePropsWithSky : OpaqueWithSky, inputs.ToImmutable(),
+                    [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Discard, RenderWriteCoverage.Complete),
+                     Output(Depth, RenderResourceState.DepthWrite, RenderLoadAction.Load)]);
+            }
+            else
+            {
+                Add(Terrain, inputs.ToImmutable(), Attachments(RenderLoadAction.Load));
+                if (shape.Props)
+                    Add(Props, [], Attachments(RenderLoadAction.Load));
+                if (shape.FollowOn)
+                    Add(FollowOn, geometry, Attachments(RenderLoadAction.Load));
+            }
         }
         // Opaque depth rejects hidden background fragments before atmosphere
         // integration. Sky only reads depth and never changes its coverage.
-        if (shape.Sky && shape.SkyAfterOpaque)
+        if (shape.Sky && shape.SkyAfterOpaque && !shape.SkyReplacesColorClear)
             Add(Sky, [Input(Depth, RenderResourceState.DepthRead)],
                 [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
         if (shape.TransparentPropsAfterSky)

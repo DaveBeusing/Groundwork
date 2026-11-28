@@ -8,6 +8,10 @@ public readonly record struct D3D12DiagnosticsOptions(bool EnableDebugLayer = fa
     /// <summary>Publish a bounded per-pass GPU backing and fence snapshot for host observation.</summary>
     public bool EnableResourceSnapshots { get; init; }
 
+    /// <summary>Optional model identifier for native indexed prop-draw observations in resource snapshots.</summary>
+    public uint ObservedPropModel { get; init; }
+    public uint ObservedPropMaterial { get; init; }
+
     /// <summary>Enable the explicit optional-copy hold used by native pressure qualification.</summary>
     public D3D12TextureCopyQualification? TextureCopyQualification { get; init; }
 }

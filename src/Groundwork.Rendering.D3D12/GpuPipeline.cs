@@ -230,13 +230,21 @@ internal sealed unsafe partial class GpuDevice
 
     private ID3D12PipelineState* CreateFramePipeline(ID3D12RootSignature* root, bool sky, bool normals = false,
         bool shadow = false, bool depthOnly = false, bool props = false, bool texture = false,
-        bool terrainPbr = false, bool terrainAppearance = false, bool skyLookup = false, bool translucent = false)
+        bool terrainPbr = false, bool terrainAppearance = false, bool skyLookup = false, bool translucent = false, bool skySolarTable = false,
+        bool skyAtlasPrefilter = false, bool skyExteriorPrefilter = false, bool skyAdaptiveRate = false,
+        bool skyFineTile = false, ID3D12Device2* meshDevice = null)
     {
         var preview = TwilightPreviewEnabledForTests;
-        var vertexShader = LoadShader(terrainAppearance ? "TerrainAppearance.vs.dxil" : props ? "Props.vs.dxil" :
-            depthOnly ? "ShadowDepth.vs.dxil" : sky ? preview ? "Preview.Sky.vs.dxil" : "Sky.vs.dxil" :
+        var vertexShader = meshDevice != null ? Array.Empty<byte>() : LoadShader(terrainAppearance ? "TerrainAppearance.vs.dxil" : props ? "Props.vs.dxil" :
+            depthOnly ? "ShadowDepth.vs.dxil" : sky ? skyFineTile ? "Preview.SkyFineTile.vs.dxil" :
+            skySolarTable ? "Preview.SkySolarTable.vs.dxil" :
+            preview ? "Preview.Sky.vs.dxil" : "Sky.vs.dxil" :
             normals ? "TerrainNormals.vs.dxil" : "Cube.vs.dxil");
-        var pixelShaderName = sky ? skyLookup ? "SkyLookup.ps.dxil" : "Sky.ps.dxil" :
+        var pixelShaderName = sky ? skyLookup ? "SkyLookup.ps.dxil" :
+            skyAdaptiveRate ? skyExteriorPrefilter ? "SkyExteriorAdaptiveRate.ps.dxil" : "SkyAtlasAdaptiveRate.ps.dxil" :
+            skyFineTile ? (skyExteriorPrefilter ? "SkySparseExterior.ps.dxil" : "SkySparseInterior.ps.dxil") :
+            skyExteriorPrefilter ? "SkyExteriorPrefilter.ps.dxil" :
+            skyAtlasPrefilter ? "SkyAtlasPrefilter.ps.dxil" : skySolarTable ? "SkySolarTable.ps.dxil" : "Sky.ps.dxil" :
             terrainAppearance ? shadow ? "TerrainAppearanceShadow.ps.dxil" : "TerrainAppearance.ps.dxil" :
             terrainPbr ? shadow ? "PbrShadowTerrain.ps.dxil" : "PbrTerrain.ps.dxil" :
             texture ? shadow ? "TextureShadowTerrain.ps.dxil" : "TextureTerrain.ps.dxil" :
@@ -329,6 +337,9 @@ internal sealed unsafe partial class GpuDevice
                 LogicOp = D3D12_LOGIC_OP.D3D12_LOGIC_OP_NOOP,
                 RenderTargetWriteMask = (byte)D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_ALL,
             };
+            if (meshDevice != null)
+                return CreateSkyMeshPipeline(meshDevice, in description, skyExteriorPrefilter);
+
             ID3D12PipelineState* pipeline = null;
             var created = _device->CreateGraphicsPipelineState(&description,
                 __uuidof<ID3D12PipelineState>(), (void**)&pipeline);
@@ -426,16 +437,38 @@ internal sealed unsafe partial class GpuDevice
         DeferredPropDraw? deferredProps = null;
         var shadowTiming = _terrainTiming is { MeasuresShadows: true } timing ? timing : null;
         ResetSkyRecordMeasurementForTests();
+        SkySplitDrawRecordedForTests = false;
         shadowTiming?.Stamp(commands, ref timingLayout);
         var rtv = target.Rtv;
         var dsv = _depthHeap->GetCPUDescriptorHandleForHeapStart();
         var hasTransparentPass = TwilightPreviewEnabledForTests && frame.Sky.HasValue &&
             PropStream is { HasTransparentAssets: true };
         _resourceDiagnostics?.BeginRecording();
-        foreach (var pass in plan.Passes.AsSpan())
+        Span<RenderPassId> stages = stackalloc RenderPassId[GpuPassPlan.LastPassId];
+        var replacesColorClear = plan.Passes[0].Id == GpuPassPlan.DepthClear;
+        var stageCount = plan.Passes.Length;
+        if (replacesColorClear)
         {
-            _resourceDiagnostics?.BeginPass(pass.Id);
-            if (pass.Id == GpuPassPlan.Clear)
+            stageCount = 0;
+            foreach (var logicalPass in plan.Passes.AsSpan())
+            {
+                if (logicalPass.Id == GpuPassPlan.OpaqueWithSky || logicalPass.Id == GpuPassPlan.OpaquePropsWithSky)
+                {
+                    stages[stageCount++] = GpuPassPlan.Terrain;
+                    if (logicalPass.Id == GpuPassPlan.OpaquePropsWithSky)
+                        stages[stageCount++] = GpuPassPlan.Props;
+                    stages[stageCount++] = GpuPassPlan.Sky;
+                }
+                else
+                    stages[stageCount++] = logicalPass.Id;
+            }
+        }
+
+        for (var stage = 0; stage < stageCount; stage++)
+        {
+            var pass = replacesColorClear ? stages[stage] : plan.Passes[stage].Id;
+            _resourceDiagnostics?.BeginPass(pass == GpuPassPlan.DepthClear ? GpuPassPlan.Clear : pass);
+            if (pass == GpuPassPlan.Clear)
             {
                 ObserveUse(target.Buffer);
                 ObserveUse(_depth);
@@ -445,9 +478,14 @@ internal sealed unsafe partial class GpuDevice
                 commands->ClearRenderTargetView(rtv, (float*)&clear, 0, null);
                 commands->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAGS.D3D12_CLEAR_FLAG_DEPTH, 1, 0, 0, null);
             }
-            else if (pass.Id == GpuPassPlan.NearShadow || pass.Id == GpuPassPlan.FarShadow)
+            else if (pass == GpuPassPlan.DepthClear)
             {
-                var near = pass.Id == GpuPassPlan.NearShadow;
+                ObserveUse(_depth);
+                commands->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAGS.D3D12_CLEAR_FLAG_DEPTH, 1, 0, 0, null);
+            }
+            else if (pass == GpuPassPlan.NearShadow || pass == GpuPassPlan.FarShadow)
+            {
+                var near = pass == GpuPassPlan.NearShadow;
                 if (shadowTiming is not null)
                 {
                     var start = shadowTiming.Stamp(commands, ref timingLayout);
@@ -459,7 +497,7 @@ internal sealed unsafe partial class GpuDevice
                 RecordShadowCascade(commands, shadows, near ? 0U : 1U);
                 shadowTiming?.Stamp(commands, ref timingLayout);
             }
-            else if (pass.Id == GpuPassPlan.Sky)
+            else if (pass == GpuPassPlan.Sky)
             {
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.SkyStart = shadowTiming.Stamp(commands, ref timingLayout);
@@ -476,49 +514,54 @@ internal sealed unsafe partial class GpuDevice
                 }
                 BindFrameTargets(commands, target, rtv, skyDsv);
                 DrawSky(commands, target, frame.Sky!.Value, ref timingLayout);
-                if (TwilightPreviewEnabledForTests)
+                // The following transparent-prop pass reads the same depth attachment.
+                if (TwilightPreviewEnabledForTests && deferredProps is null)
                     RestoreWritableDepth(commands);
                 EndSkyRecordMeasurementForTests();
                 _retirementHooks?.AfterSkyRecord?.Invoke();
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.SkyEnd = shadowTiming.Stamp(commands, ref timingLayout);
             }
-            else if (pass.Id == GpuPassPlan.Terrain)
+            else if (pass == GpuPassPlan.Terrain)
             {
+                if (replacesColorClear)
+                {
+                    ObserveUse(target.Buffer);
+                    RecordTransition(commands, target.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
+                        D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
+                }
                 if (TwilightPreviewEnabledForTests || !frame.Sky.HasValue)
                     BindFrameTargets(commands, target, rtv, dsv);
                 _terrainTiming?.BeginTerrain(commands, ref timingLayout);
                 RecordTerrain(commands, target, frame.Scene!.Value, shadows.Constants, terrainPbr, terrainAppearance);
                 _terrainTiming?.EndTerrain(commands, ref timingLayout);
             }
-            else if (pass.Id == GpuPassPlan.Props)
+            else if (pass == GpuPassPlan.Props)
                 deferredProps = DrawProps(commands, target, frame.Scene!.Value, frame.Sequence, hasTransparentPass);
-            else if (pass.Id == GpuPassPlan.TransparentProps && deferredProps is { } transparent)
+            else if (pass == GpuPassPlan.TransparentProps && deferredProps is { } transparent)
             {
-                RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE,
-                    D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_READ);
                 var readOnlyDsv = dsv;
                 readOnlyDsv.ptr += _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
                 BindFrameTargets(commands, target, rtv, readOnlyDsv);
                 DrawDeferredProps(commands, target, transparent);
                 RestoreWritableDepth(commands);
             }
-            else if (pass.Id == GpuPassPlan.FollowOn)
+            else if (pass == GpuPassPlan.FollowOn)
                 Draw(commands, target, subsequent!.Value);
-            else if (pass.Id == GpuPassPlan.Copy)
+            else if (pass == GpuPassPlan.Copy)
             {
                 // End the frame sample before the color/depth transfer for CPU readback.
                 shadowTiming?.EndFrame(commands, ref timingLayout);
                 readback!.Record(commands, target.Buffer, _depth);
             }
-            else if (pass.Id == GpuPassPlan.Present)
+            else if (pass == GpuPassPlan.Present)
             {
                 ObserveUse(target.Buffer);
                 if (readback is null)
                     RecordTransition(commands, target.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
                         D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT);
             }
-            else if (pass.Id != GpuPassPlan.Readback && pass.Id != GpuPassPlan.TransparentProps)
+            else if (pass != GpuPassPlan.Readback && pass != GpuPassPlan.TransparentProps)
                 throw new InvalidOperationException("The validated pass has no fixed-route recorder.");
             // DXGI Present is issued by the owner. CPU readback consumes only retired work.
         }

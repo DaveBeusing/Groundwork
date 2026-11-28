@@ -173,7 +173,8 @@ public sealed partial class D3D12Renderer
         }
     }
 
-    internal Lock? RecordedTextureGate => _textureFrameTicket.HasValue || _textureFrameMaterials is not null ? _textures!.Gate : null;
+    internal Lock? RecordedTextureGate =>
+        _textureFrameTicket.HasValue || _textureFrameMaterials is not null || SealOrbitObservationCut ? _textures!.Gate : null;
 
     internal bool RecordedTextureIsCurrent() => _textureFrameMaterials is { } materials
         ? CurrentTextureView() == materials.View && _textureOwner!.IsCurrent(materials)

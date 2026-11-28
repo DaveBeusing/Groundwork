@@ -10,6 +10,51 @@ namespace Groundwork.Rendering.D3D12.Tests;
 public sealed partial class PresentationSmokeTests
 {
     [TestMethod]
+    public void WarpReusedPreviewVolumeOwnerDrawsSkyBeforeTerrain()
+    {
+        var positions = new Vector3[] { new(-2, -2, 8), new(2, -2, 8), new(2, 2, 8), new(-2, 2, 8) };
+        var mesh = RenderMesh.Create(positions, [0, 1, 2, 0, 2, 3]);
+        var region = new RenderMeshRegion([new RenderMeshInstance(mesh, Vector3.Zero)]);
+        var mask = new RenderFrame(1, Vector4.Zero) { Sky = SkyFixture() };
+        var content = mask with
+        {
+            Sequence = 2,
+            Scene = new RenderScene(Matrix4x4.Identity, Vector4.One,
+                Matrix4x4.CreateLookTo(new(0, 0, 16), -Vector3.UnitZ, Vector3.UnitY), MathF.PI / 3, 0.1f, 100),
+        };
+
+        using var session = new D3D12DeviceSession(useWarp: true);
+        OffscreenFrame baselineMask;
+        OffscreenFrame baselineContent;
+        using (var first = new GpuDevice(warp: true, session: session, region: region, twilightPreview: true,
+                   deferVolumeTerrainPipeline: true))
+        {
+            Assert.IsTrue(first.TerrainPipelineReadyForTests);
+            baselineMask = GpuDevice.RenderOffscreen(first, 64, 64, mask);
+            baselineContent = GpuDevice.RenderOffscreen(first, 64, 64, content);
+            Assert.AreEqual(1f, baselineMask.DepthAt(32, 32));
+            Assert.IsLessThan(1f, baselineContent.DepthAt(32, 32));
+        }
+
+        using (var next = new GpuDevice(warp: true, session: session, region: region, twilightPreview: true,
+                   deferVolumeTerrainPipeline: true))
+        {
+            Assert.IsFalse(next.TerrainPipelineReadyForTests);
+            var returnMask = GpuDevice.RenderOffscreen(next, 64, 64, mask);
+            Assert.IsFalse(next.TerrainPipelineReadyForTests);
+            var returnContent = GpuDevice.RenderOffscreen(next, 64, 64, content);
+            Assert.IsTrue(next.TerrainPipelineReadyForTests);
+            Assert.IsTrue(baselineMask.ColorAt(32, 32).SequenceEqual(returnMask.ColorAt(32, 32)));
+            Assert.IsTrue(baselineContent.ColorAt(32, 32).SequenceEqual(returnContent.ColorAt(32, 32)));
+            Assert.AreEqual(baselineMask.DepthAt(32, 32), returnMask.DepthAt(32, 32));
+            Assert.AreEqual(baselineContent.DepthAt(32, 32), returnContent.DepthAt(32, 32));
+        }
+
+        using var eager = new GpuDevice(warp: true, session: session, region: region, twilightPreview: true);
+        Assert.IsTrue(eager.TerrainPipelineReadyForTests);
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void WarpSkyPipelineReuseRemainsPreviewOnlyAcrossSettledSessionOwners(bool preview)
@@ -293,6 +338,13 @@ public sealed partial class PresentationSmokeTests
             "Direct twilight qualification requires the explicit runtime preview opt-in.");
 
         var strict = Environment.GetEnvironmentVariable("GROUNDWORK_SKY_STRICT") == "1";
+        var movingSun = Environment.GetEnvironmentVariable("GROUNDWORK_SKY_MOVING_SUN_PROBE") == "1";
+        Assert.IsFalse(strict && movingSun, "The moving-camera-and-sun probe is diagnostic only.");
+        var traceInput = Environment.GetEnvironmentVariable("GROUNDWORK_SKY_ATLAS_TRACE_INPUT");
+        var useRecordedPoses = !string.IsNullOrEmpty(traceInput);
+        Assert.IsFalse(strict && useRecordedPoses, "Poses replayed in this sky-only fixture are diagnostic only.");
+        var recordedPoses = useRecordedPoses ? ReadRecordedSkyPhases(traceInput!) : [];
+
         var pairs = strict ? 5 : 1;
         var count = strict ? 2000 : 128;
         const int warmup = 64;
@@ -318,7 +370,8 @@ public sealed partial class PresentationSmokeTests
                 cpu = Stopwatch.GetElapsedTime(started).TotalMicroseconds;
                 allocation = GC.GetAllocatedBytesForCurrentThread() - allocated;
             },
-            SkyDrawRecorded: () => draws++);
+            SkyDrawRecorded: () => draws++,
+            AfterSkyGpuPassDetailsRetired: (_, _, _, _, _, _) => { });
         var ledger = new ResourceDiagnostics();
         var gpu = new GpuDevice(warp: false, retirementHooks: hooks, resourceDiagnostics: ledger,
             skyLookupPrototype: false);
@@ -340,13 +393,18 @@ public sealed partial class PresentationSmokeTests
             {
                 EyeMeters = new(0, 4097, 0), SunDirection = Vector3.Normalize(new(0, -0.02f, -1))
             };
+            if (!strict)
+                surface = surface with { AtmosphereRadiusMeters = 4208, RayleighHeightMeters = 40, AerosolHeightMeters = 14 };
             var phases = new[]
             {
                 (Name: "surface", Sky: surface),
-                (Name: "ascent", Sky: surface with { EyeMeters = new(0, 4330, 0) }),
+                (Name: "ascent", Sky: surface with { EyeMeters = new(0, strict ? 4330 : 4198, 0) }),
                 (Name: "orbit", Sky: surface with { EyeMeters = new(0, 0, 8192), SunDirection = Vector3.UnitX })
             };
-            foreach (var phase in phases)
+            var timingPoses = useRecordedPoses
+                ? recordedPoses.Select(phase => (phase.Name, phase.Sky))
+                : phases;
+            foreach (var phase in timingPoses)
             for (var pair = 0; pair < pairs; pair++)
             {
                 for (var i = -warmup; i < count; i++)
@@ -358,7 +416,18 @@ public sealed partial class PresentationSmokeTests
                         cpu = 0;
                         allocation = 0;
                         draws = 0;
-                        var frame = new RenderFrame(++sequence, Vector4.Zero) { Sky = enabled ? phase.Sky : null };
+                        var sky = phase.Sky;
+                        if (movingSun)
+                        {
+                            var yaw = Quaternion.CreateFromAxisAngle(sky.Up, i * .00008f);
+                            sky = sky with
+                            {
+                                Forward = Vector3.Transform(sky.Forward, yaw),
+                                EyeMeters = sky.EyeMeters + new Vector3(i * .04f, 0, 0),
+                                SunDirection = Vector3.Normalize(sky.SunDirection + new Vector3(0, i * .00002f, 0)),
+                            };
+                        }
+                        var frame = new RenderFrame(++sequence, Vector4.Zero) { Sky = enabled ? sky : null };
                         Assert.AreEqual(GpuFrameSubmitResult.Submitted, gpu.TryRenderSkyTimingForTests(target, frame));
                         var wait = Stopwatch.GetTimestamp();
                         while (!gpu.IsIdle)
@@ -369,11 +438,18 @@ public sealed partial class PresentationSmokeTests
                         }
                         var timing = gpu.ReadSkyTimingForTests(sequence);
                         Assert.AreEqual(enabled, timing.HasSky);
-                        Assert.AreEqual(enabled ? 1 : 0, draws, "Count observed at the native sky DrawInstanced site.");
+                        int expectedDraws = enabled ? gpu.SkySplitDrawRecordedForTests ? 2 : 1 : 0;
+                        Assert.AreEqual(expectedDraws, draws, "Count observed at the native sky DrawInstanced sites.");
                         Assert.IsTrue(double.IsFinite(timing.FrameMicroseconds) && double.IsFinite(timing.SkyMicroseconds));
+                        if (enabled)
+                            Assert.IsTrue(timing.SkyStart <= timing.PassEdges.DrawStart &&
+                                timing.PassEdges.DrawStart < timing.PassEdges.DrawEnd &&
+                                timing.PassEdges.DrawEnd <= timing.SkyEnd);
                         if (i >= 0)
                             rows.Add(new(phase.Name, pair, i, enabled, timing.FrameMicroseconds,
-                                timing.SkyMicroseconds, cpu, allocation, draws));
+                                timing.SkyMicroseconds, cpu, allocation, draws,
+                                enabled ? (timing.PassEdges.DrawEnd - timing.PassEdges.DrawStart) * 1e6 / timestampFrequency : 0,
+                                enabled ? (timing.PassEdges.DrawStart - timing.SkyStart) * 1e6 / timestampFrequency : 0));
                         else
                             warmupRows++;
                     }
@@ -381,6 +457,7 @@ public sealed partial class PresentationSmokeTests
                         Assert.IsTrue(ledger.TryRead(out before));
                 }
             }
+            Assert.AreEqual(gpu.SkySolarTableEnabledForTests ? (ulong)(pairs * (warmup + count) * phases.Length - gpu.AtlasResourcesForTests.Length) : 0UL, gpu.SkySolarTableDrawsForTests);
             Assert.IsTrue(ledger.TryRead(out after));
             Assert.IsFalse(before.LedgerOverflowed || after.LedgerOverflowed || before.LedgerHasUnknownSizes || after.LedgerHasUnknownSizes);
             foreach (var owner in Enum.GetValues<D3D12ResourceOwner>())
@@ -436,14 +513,16 @@ public sealed partial class PresentationSmokeTests
             var csv = Path.Combine(output, "samples.csv");
             using (var writer = new StreamWriter(csv))
             {
-                writer.WriteLine("phase,pair,sample,skyEnabled,gpuFrameUs,gpuSkyUs,cpuSkyRecordUs,recordAllocatedBytes,nativeSkyDraws");
+                writer.WriteLine("phase,pair,sample,skyEnabled,gpuFrameUs,gpuSkyUs,cpuSkyRecordUs,recordAllocatedBytes,nativeSkyDraws,gpuSkyDrawUs,gpuSkyBeforeDrawUs");
                 foreach (var row in rows)
-                    writer.WriteLine(FormattableString.Invariant($"{row.Phase},{row.Pair},{row.Sample},{row.Enabled},{row.FrameMicroseconds:R},{row.SkyMicroseconds:R},{row.RecordMicroseconds:R},{row.AllocatedBytes},{row.Draws}"));
+                    writer.WriteLine(FormattableString.Invariant($"{row.Phase},{row.Pair},{row.Sample},{row.Enabled},{row.FrameMicroseconds:R},{row.SkyMicroseconds:R},{row.RecordMicroseconds:R},{row.AllocatedBytes},{row.Draws},{row.DrawMicroseconds:R},{row.BeforeDrawMicroseconds:R}"));
             }
             var dll = typeof(D3D12Renderer).Assembly.Location;
             var evidence = new
             {
                 TimestampUtc = DateTime.UtcNow, Adapter = gpu.Adapter, strict, pairs, count, warmup, width, height,
+                movingSun, recordedPoses = recordedPoses.Select(phase => new { phase.Name, phase.Identity }),
+                chartDispatches = gpu.SkyPrefilterDispatchesForTests, chartReuses = gpu.SkyPrefilterReusesForTests,
                 timestampFrequency, CpuTimestampFrequency = Stopwatch.Frequency,
                 ProcessorIdentifier = Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER"),
                 OperatingSystem = Environment.OSVersion.ToString(),
@@ -458,7 +537,8 @@ public sealed partial class PresentationSmokeTests
                 ObservedSkyCapsSatisfied = summaries.Count > 0 && summaries.All(summary =>
                     summary.SkyP95Microseconds <= 800 && summary.SkyP99Microseconds <= 1200 &&
                     summary.RecordP99Microseconds <= 100 && summary.MaximumAllocatedBytes == 0),
-                Scope = "Synthetic fixed-camera sky-only surface/ascent/orbit; direct graphics-queue timestamps read after retirement; frame interval includes clear+sky+transitions, excludes Present/copy/retirement wait.",
+                Scope = (useRecordedPoses ? "Recorded Far Horizon phase poses" : "Synthetic phase poses") +
+                    (movingSun ? " + synthetic camera, eye and sun motion" : " held fixed") + " sky-only surface/ascent/orbit; direct graphics-queue timestamps read after retirement; frame interval includes clear+sky+transitions, excludes Present/copy/retirement wait.",
                 CpuScope = "Target binding, RenderSky normalization/constants and sky command recording including instrumentation; excludes application preparation and admission.",
                 MemoryScope = "Aligned ID3D12Resource ledger only; excludes driver PSO/root-signature memory, timing heap and full integrated handoff overlap. Not the complete 4 MiB gate.",
                 MissingQualification = "Reference hardware identity/route; full B/E terrain and all-effects installed route; total-frame relative gates; handoff/Present; combined application CPU; complete GPU memory accounting.",
@@ -476,7 +556,7 @@ public sealed partial class PresentationSmokeTests
     private static double SkyPercentile(double[] sorted, int p) => sorted[(int)Math.Ceiling(sorted.Length * p / 100d) - 1];
 
     private readonly record struct SkyQualificationSample(string Phase, int Pair, int Sample, bool Enabled,
-        double FrameMicroseconds, double SkyMicroseconds, double RecordMicroseconds, long AllocatedBytes, int Draws);
+        double FrameMicroseconds, double SkyMicroseconds, double RecordMicroseconds, long AllocatedBytes, int Draws, double DrawMicroseconds, double BeforeDrawMicroseconds);
 
     private readonly record struct SkyQualificationSummary(string Phase, int Pair, int Count,
         double SkyP95Microseconds, double SkyP99Microseconds, double RecordP99Microseconds, long MaximumAllocatedBytes);

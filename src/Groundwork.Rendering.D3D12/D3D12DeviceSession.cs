@@ -12,6 +12,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
     private ID3D12CommandQueue* _queue;
     private ID3D12RootSignature* _skyRoot;
     private ID3D12PipelineState* _skyPipeline;
+    private D3D12SharedSkyTable? _sharedSkyTable;
     private ID3D12RootSignature* _skyLookupRoot;
     private ID3D12PipelineState* _skyLookupGraphics;
     private ID3D12PipelineState* _skyLookupCompute;
@@ -53,6 +54,27 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                 return _parkedSkyLookupBytes;
         }
     }
+    internal void RetainSharedSkyTable(D3D12SharedSkyTable table)
+    {
+        lock (_gate)
+        {
+            if (_disposed || !_attached || ReferenceEquals(_sharedSkyTable, table))
+                return;
+            table.RetainReady();
+            _sharedSkyTable?.Release();
+            _sharedSkyTable = table;
+        }
+    }
+
+    internal ulong RetainedSharedSkyBytesForTests
+    {
+        get
+        {
+            lock (_gate)
+                return _sharedSkyTable?.AllocatedBytes ?? 0;
+        }
+    }
+
     internal readonly record struct NamedPreviewObject(D3D12_MESSAGE_ID Kind, string Name);
 
     private enum PreviewRole
@@ -71,7 +93,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         lock (_gate)
         {
             var queue = _queue == null ? null : _queueName;
-            if (_skyRoot == null && _skyLookupRoot == null && _parkedSkyLookupFields == null)
+            if (_skyRoot == null && _skyLookupRoot == null && _parkedSkyLookupFields == null && _sharedSkyTable is null)
                 return (queue, []);
 
             // Only the debug report calls this method. Device creation and
@@ -86,6 +108,8 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                 (ID3D12Object*)_parkedSkyLookupFields, _parkedSkyLookupStamp);
             Add(PreviewRole.LookupViews, D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_DESCRIPTORHEAP,
                 (ID3D12Object*)_parkedSkyLookupViews, _parkedSkyLookupStamp);
+            if (_sharedSkyTable is { } table)
+                preview.AddRange(table.GetDebugNames());
             return (queue, preview.ToArray());
 
             void Add(PreviewRole role, D3D12_MESSAGE_ID kind, ID3D12Object* resource, ulong stamp = 0)
@@ -314,6 +338,8 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         lock (_gate)
         {
             _disposed = true;
+            _sharedSkyTable?.Release();
+            _sharedSkyTable = null;
             ReleaseParkedSkyLookup();
             if (_skyPipeline != null)
                 _skyPipeline->Release();
