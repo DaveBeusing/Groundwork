@@ -244,6 +244,7 @@ internal sealed unsafe partial class GpuDevice
         bool transparent)
     {
         var draws = 0;
+        var diagnostics = _resourceDiagnostics is { TracksPropDraws: true } tracking ? tracking : null;
         for (var start = 0; start < count;)
         {
             var first = _visibleProps![start];
@@ -261,6 +262,7 @@ internal sealed unsafe partial class GpuDevice
                 // SV_InstanceID starts at zero for each draw. Point that draw at its own reference range.
                 commands->SetGraphicsRootShaderResourceView(2, references + (ulong)start * (uint)sizeof(PropReference));
                 commands->DrawIndexedInstanced(mesh.DrawCount, (uint)(end - start), 0, 0, 0);
+                diagnostics?.RecordPropDraw(stream.Assets[asset].Model, first.Lod, mesh.DrawCount, end - start);
                 draws++;
             }
             start = end;

@@ -36,11 +36,11 @@ internal sealed unsafe partial class GpuDevice
         _skyLookupFallbackMaskForTests = enabled;
     }
 
-    private ID3D12RootSignature* CreateSkyLookupRoot()
+    private ID3D12RootSignature* CreateSkyLookupRoot(uint srvCount = 1, bool computeSampler = false)
     {
         D3D12_DESCRIPTOR_RANGE* ranges = stackalloc D3D12_DESCRIPTOR_RANGE[2];
         ranges[0] = new() { RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_UAV, NumDescriptors = 1 };
-        ranges[1] = new() { RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV, NumDescriptors = 1 };
+        ranges[1] = new() { RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV, NumDescriptors = srvCount };
         D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[3];
         parameters[0] = new()
         {
@@ -61,7 +61,8 @@ internal sealed unsafe partial class GpuDevice
             AddressW = D3D12_TEXTURE_ADDRESS_MODE.D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
             ComparisonFunc = D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_ALWAYS,
             MaxAnisotropy = 1, MaxLOD = 0,
-            ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+            ShaderVisibility = computeSampler ? D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_ALL :
+                D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
         };
         var description = new D3D12_ROOT_SIGNATURE_DESC
         {

@@ -10,6 +10,44 @@ public sealed partial class D3D12Renderer
 {
     private readonly D3D12TextureView _sessionOrbitTextureView;
     private int _sessionOrbitPresented;
+    private OrbitTextureCopyObservation? _orbitTextureCopyObservation;
+
+    /// <summary>Keep the exact textured Orbit predecessor observable during a native copy qualification.</summary>
+    /// <remarks>An explicit diagnostic scope defers automatic appearance-only redraws. Normal frame
+    /// submissions, palette updates and native retirement still use the existing owner and queue.</remarks>
+    public IDisposable BeginOrbitTextureCopyObservation(D3D12TextureView view)
+    {
+        if (!_sessionOrbitTextureView.IsValid || _sessionOrbitTextureView != view || _textures is not { } textures ||
+            _diagnosticsOptions is not { EnableResourceSnapshots: true, TextureCopyQualification: not null } ||
+            ReadDiagnostics() is not { DebugLayerEnabled: true, DredEnabled: true })
+            throw new InvalidOperationException("Orbit copy observation requires the exact bound textured owner and native qualification diagnostics.");
+
+        lock (textures.Gate)
+        {
+            if (Read().Lifecycle != RendererLifecycle.Running)
+                throw new InvalidOperationException("Orbit copy observation requires a running renderer.");
+
+            var observation = new OrbitTextureCopyObservation(this);
+            if (Interlocked.CompareExchange(ref _orbitTextureCopyObservation, observation, null) is not null)
+                throw new InvalidOperationException("An Orbit copy observation is already active.");
+            return observation;
+        }
+    }
+
+    private sealed class OrbitTextureCopyObservation(D3D12Renderer owner) : IDisposable
+    {
+        private D3D12Renderer? _owner = owner;
+
+        internal void Stop() => Interlocked.Exchange(ref _owner, null);
+
+        public void Dispose()
+        {
+            var renderer = Interlocked.Exchange(ref _owner, null);
+            if (renderer is not null && ReferenceEquals(
+                    Interlocked.CompareExchange(ref renderer._orbitTextureCopyObservation, null, this), this))
+                renderer.Wake();
+        }
+    }
 
     /// <summary>Creates a renderer for fixed planet-centred orbital meshes on a shared device session.</summary>
     /// <remarks>Build each mesh with <see cref="TryBuildOrbitalTerrainMesh"/>. Submit identity-world scene

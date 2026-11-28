@@ -42,6 +42,33 @@ public sealed class GpuPassPlanTests
     }
 
     [TestMethod]
+    public void OpaqueAndSkyInitializeEveryColorSampleBeforeDeferredProps()
+    {
+        var shape = new GpuPassShape(163, 97, 4096, Scene: true, Sky: true, Props: true, FollowOn: false,
+            ShadowPassKind.Disabled, ShadowPassKind.Draw, Readback: true, Present: true,
+            TransparentPropsAfterSky: true, SkyAfterOpaque: true, SkyReplacesColorClear: true);
+        Assert.IsTrue(GpuPassPlan.TryCreate(shape, out var plan));
+        Assert.IsNotNull(plan);
+        CollectionAssert.AreEqual(new[] { GpuPassPlan.DepthClear, GpuPassPlan.FarShadow,
+            GpuPassPlan.OpaquePropsWithSky, GpuPassPlan.TransparentProps, GpuPassPlan.Copy,
+            GpuPassPlan.Present, GpuPassPlan.Readback }, plan.Passes.Select(pass => pass.Id).ToArray());
+        var color = plan.Resources.Single(resource => resource.Format == RenderResourceFormat.Rgba8Unorm);
+        var depth = plan.Passes[0].Outputs.Single();
+        Assert.AreEqual(RenderResourceState.DepthWrite, depth.State);
+        Assert.AreEqual(RenderLoadAction.Clear, depth.Load);
+        var colorOutput = plan.Passes[2].Outputs.Single(output => output.Resource == color.Id);
+        Assert.AreEqual(RenderLoadAction.Discard, colorOutput.Load);
+        Assert.AreEqual(RenderWriteCoverage.Complete, colorOutput.Coverage);
+        Assert.IsTrue(GpuPassPlan.TryCreate(shape with { Props = false, TransparentPropsAfterSky = false }, out var retry));
+        Assert.IsNotNull(retry);
+        CollectionAssert.AreEqual(new[] { GpuPassPlan.DepthClear, GpuPassPlan.FarShadow,
+            GpuPassPlan.OpaqueWithSky, GpuPassPlan.Copy, GpuPassPlan.Present, GpuPassPlan.Readback },
+            retry.Passes.Select(pass => pass.Id).ToArray());
+        Assert.IsFalse(GpuPassPlan.TryCreate(shape with { FollowOn = true }, out _));
+        Assert.IsFalse(GpuPassPlan.TryCreate(shape with { SkyAfterOpaque = false }, out _));
+    }
+
+    [TestMethod]
     public void SkyOnlyReadsTheClearedDepthWithoutIntroducingAnotherTarget()
     {
         var shape = new GpuPassShape(163, 97, 0, Scene: false, Sky: true, Props: false, FollowOn: false,

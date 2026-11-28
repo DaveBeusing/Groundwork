@@ -98,7 +98,7 @@ public sealed partial class D3D12Renderer : IRenderer
         ArgumentNullException.ThrowIfNull(ownership);
         (_window, _ownership, _useWarp) = (window, ownership, useWarp);
         _diagnosticsOptions = diagnostics;
-        _resourceDiagnostics = diagnostics.EnableResourceSnapshots ? new() : null;
+        _resourceDiagnostics = diagnostics.EnableResourceSnapshots ? new(diagnostics.ObservedPropModel, diagnostics.ObservedPropMaterial) : null;
         _startupTimeout = ValidateTimeout(startupTimeout ?? TimeSpan.FromSeconds(5), nameof(startupTimeout));
         _operationTimeout = ValidateTimeout(operationTimeout ?? TimeSpan.FromSeconds(2), nameof(operationTimeout));
     }
@@ -375,6 +375,7 @@ public sealed partial class D3D12Renderer : IRenderer
         {
             _admission.BeginStop();
             _admission.MarkStopped();
+            Interlocked.Exchange(ref _orbitTextureCopyObservation, null)?.Stop();
             _initialGeometry = null;
             _wake?.Dispose();
             _wake = null;

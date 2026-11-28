@@ -117,7 +117,8 @@ public sealed partial class D3D12Renderer
 
             gpu = new GpuDevice(_useWarp, _diagnosticsOptions.EnableDebugLayer, _diagnosticsOptions.EnableDred,
                 retirementHooks: _retirementHooks, region: Interlocked.Exchange(ref _initialGeometry, null),
-                session: _deviceSession, resourceDiagnostics: _resourceDiagnostics, twilightPreview: TwilightPreviewForTests);
+                session: _deviceSession, resourceDiagnostics: _resourceDiagnostics, twilightPreview: TwilightPreviewForTests,
+                deferVolumeTerrainPipeline: _volume is not null);
             Volatile.Write(ref _observedGpu, gpu);
             gpu.PropStream = _props;
             if (_fixedTextureQualificationView.IsValid &&
@@ -811,7 +812,8 @@ public sealed partial class D3D12Renderer
     private bool CanRedrawPlanetAppearance(ulong sequence)
     {
         var status = Read();
-        return sequence != 0 && status.LastAcceptedSequence == sequence && status.LastPresentedSequence == sequence;
+        return Volatile.Read(ref _orbitTextureCopyObservation) is null && sequence != 0 &&
+            status.LastAcceptedSequence == sequence && status.LastPresentedSequence == sequence;
     }
 
     private bool AuthorizeRecordedPlanetAppearance(in RenderFrame frame, in RecordedPlanetAppearance appearance)

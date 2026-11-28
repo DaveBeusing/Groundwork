@@ -41,6 +41,20 @@ $shaders = @(
     @{ EntryPoint = 'SkyVS'; Profile = 'vs_6_0'; Output = 'Preview.Sky.vs.dxil'; Source = 'Sky.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1') },
     @{ EntryPoint = 'SkyPS'; Profile = 'ps_6_0'; Output = 'Preview.Sky.ps.dxil'; Source = 'Sky.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1') },
     @{ EntryPoint = 'SkyPS'; Profile = 'ps_6_0'; Output = 'SkyLookup.ps.dxil'; Source = 'Sky.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_LOOKUP=1') },
+    @{ EntryPoint = 'SkyScatteringAtlasVS'; Profile = 'vs_6_0'; Output = 'Preview.SkySolarTable.vs.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1') },
+    @{ EntryPoint = 'SkyScatteringAtlasPS'; Profile = 'ps_6_0'; Output = 'Preview.SkySolarTable.ps.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1') },
+    @{ EntryPoint = 'SkyScatteringAtlasPS'; Profile = 'ps_6_0'; Output = 'Preview.SkyAtlasPrefilter.ps.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_PREFILTER=1') },
+    @{ EntryPoint = 'SkyScatteringAtlasPS'; Profile = 'ps_6_0'; Output = 'Preview.SkySparseInterior.ps.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_PREFILTER=1', '-D', 'SKY_SPARSE_FINE_PIXEL=1') },
+    @{ EntryPoint = 'SkyClassifyAdaptiveRateCS'; Profile = 'cs_6_0'; Output = 'Preview.SkyClassifyAdaptiveRate.cs.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_ADAPTIVE_RATE_CLASSIFIER=1') },
+    @{ EntryPoint = 'SkyFineTileVS'; Profile = 'vs_6_0'; Output = 'Preview.SkyFineTile.vs.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_SPLIT_FINE_VERTEX=1') },
+    @{ EntryPoint = 'SkySparseTilesMS'; Profile = 'ms_6_5'; Output = 'Preview.SkySparseTiles.ms.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_SPARSE_MESH=1') },
+    @{ EntryPoint = 'SkySparseTilesMS'; Profile = 'ms_6_5'; Output = 'Preview.SkySparseExteriorTiles.ms.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_SPARSE_MESH=1', '-D', 'SKY_EXTERIOR_PREFILTER=1') },
+    @{ EntryPoint = 'SkySplitCoarsePS'; Profile = 'ps_6_4'; Output = 'Preview.SkyAtlasAdaptiveRate.ps.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_PREFILTER=1', '-D', 'SKY_SPLIT_COARSE_PIXEL=1') },
+    @{ EntryPoint = 'SkyScatteringAtlasPS'; Profile = 'ps_6_0'; Output = 'Preview.SkyExteriorPrefilter.ps.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_EXTERIOR_PREFILTER=1') },
+    @{ EntryPoint = 'SkyScatteringAtlasPS'; Profile = 'ps_6_0'; Output = 'Preview.SkySparseExterior.ps.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_EXTERIOR_PREFILTER=1', '-D', 'SKY_SPARSE_FINE_PIXEL=1') },
+    @{ EntryPoint = 'SkySplitCoarsePS'; Profile = 'ps_6_4'; Output = 'Preview.SkyExteriorAdaptiveRate.ps.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_EXTERIOR_PREFILTER=1', '-D', 'SKY_SPLIT_COARSE_PIXEL=1') },
+    @{ EntryPoint = 'SkyAtlasPrefilterCS'; Profile = 'cs_6_0'; Output = 'Preview.SkyAtlasPrefilter.cs.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_PREFILTER=1') },
+    @{ EntryPoint = 'SkyAtlasPrefilterCS'; Profile = 'cs_6_0'; Output = 'Preview.SkyExteriorPrefilter.cs.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_PREFILTER=1', '-D', 'SKY_EXTERIOR_CHART_COMPUTE=1') },
     @{ EntryPoint = 'SkyLookupCS'; Profile = 'cs_6_0'; Output = 'SkyLookup.cs.dxil'; Source = 'Sky.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_LOOKUP=1') }
 )
 $toolFiles = @('dxc.exe', 'dxcompiler.dll', 'dxil.dll', 'dxv.exe')
@@ -49,7 +63,9 @@ $licenses = @('LICENSE-LLVM.txt', 'LICENSE-MS.txt')
 function Build-Shaders([string]$Directory) {
     New-Item -ItemType Directory -Path $Directory | Out-Null
 
-    Copy-Item -LiteralPath (Join-Path $source 'Cube.hlsl'),(Join-Path $source 'Sky.hlsl') -Destination $Directory
+    foreach ($file in $shaders.Source | Sort-Object -Unique) {
+        Copy-Item -LiteralPath (Join-Path $source $file) -Destination $Directory
+    }
 
     foreach ($shader in $shaders) {
         $inputFile = Join-Path $Directory ($shader.Source)

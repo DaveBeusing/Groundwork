@@ -24,6 +24,10 @@ public readonly record struct D3D12ResourceBalance(int Live, ulong LiveBytes, in
 /// <summary>Observed transitions and distinct native allocations used by one submitted pass.</summary>
 public readonly record struct D3D12PassObservation(int Barriers, int ResourceUses);
 
+/// <summary>Native indexed draw groups and instances recorded for one model and its mesh LOD.</summary>
+public readonly record struct D3D12PropDrawObservation(uint Model, uint Material, uint IndicesPerInstance,
+    int Draws, int Instances);
+
 [Flags]
 public enum D3D12CustodyStatus
 {
@@ -57,6 +61,10 @@ public struct D3D12ResourceSnapshot
     public bool LedgerOverflowed { readonly get; internal set; }
     /// <summary>At least one native allocation size was unavailable. Its count is included, and its bytes are omitted.</summary>
     public bool LedgerHasUnknownSizes { readonly get; internal set; }
+
+    /// <summary>Draws for the configured prop model in the frame with the assigned draw fence.</summary>
+    public D3D12PropDrawObservation ObservedNearPropDraw { readonly get; internal set; }
+    public D3D12PropDrawObservation ObservedFarPropDraw { readonly get; internal set; }
 
     internal OwnerBalances Balances;
     internal PassObservations Observations;
@@ -100,7 +108,7 @@ public struct D3D12ResourceSnapshot
 }
 
 /// <summary>Single native owner, bounded read retries, no sink calls on the producer path.</summary>
-internal sealed class ResourceDiagnostics
+internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint observedPropMaterial = 0)
 {
     // Keep the original scene inventory plus all 32 texture slots and one copy staging allocation.
     private const int Capacity = 128;
@@ -113,6 +121,10 @@ internal sealed class ResourceDiagnostics
     private UInt128 _usedResources;
     private UInt128 _passResources;
     private int _passIndex;
+    private D3D12PropDrawObservation _nearPropDraw;
+    private D3D12PropDrawObservation _farPropDraw;
+
+    internal bool TracksPropDraws => observedPropModel != 0;
 
     internal bool TryRead(out D3D12ResourceSnapshot snapshot)
     {
@@ -131,9 +143,9 @@ internal sealed class ResourceDiagnostics
         return false;
     }
 
-    internal void Track(nint pointer, D3D12ResourceOwner owner, ulong bytes)
+    internal void Track(nint pointer, D3D12ResourceOwner owner, ulong bytes, bool borrowed = false)
     {
-        if (bytes is 0 or ulong.MaxValue)
+        if (!borrowed && bytes is (0 or ulong.MaxValue))
         {
             _state.LedgerHasUnknownSizes = true;
             bytes = 0;
@@ -142,7 +154,7 @@ internal sealed class ResourceDiagnostics
         {
             if (slot.Pointer != 0)
                 continue;
-            slot = new(pointer, owner, bytes, 0, false);
+            slot = new(pointer, owner, bytes, 0, false, borrowed);
             Publish();
             return;
         }
@@ -161,7 +173,7 @@ internal sealed class ResourceDiagnostics
         if (index < 0)
             return;
         ref var slot = ref _entries[index];
-        if (released)
+        if (released && !slot.Borrowed)
         {
             ref var balance = ref _state.Balances[(int)slot.Owner];
             balance = balance with
@@ -182,6 +194,16 @@ internal sealed class ResourceDiagnostics
         _passes = default;
         _passIds = 0;
         _usedResources = _passResources = 0;
+        _nearPropDraw = _farPropDraw = default;
+    }
+
+    internal void RecordPropDraw(PropModel model, int lod, uint indexCount, int instances)
+    {
+        if (observedPropModel == 0 || model.Model != observedPropModel || model.Material != observedPropMaterial)
+            return;
+
+        ref var draw = ref (lod == 0 ? ref _nearPropDraw : ref _farPropDraw);
+        draw = new(model.Model, model.Material, indexCount, draw.Draws + 1, draw.Instances + instances);
     }
 
     internal void BeginPass(RenderPassId pass)
@@ -279,6 +301,8 @@ internal sealed class ResourceDiagnostics
             _state.DrawFence = fence;
             _state.Observations = _passes;
             _state.ObservedPasses = _passIds;
+            _state.ObservedNearPropDraw = _nearPropDraw;
+            _state.ObservedFarPropDraw = _farPropDraw;
         }
         _state.SubmittedFence = fence;
         _state.UnassignedFence = _state.UnassignedFrameSequence = 0;
@@ -331,7 +355,7 @@ internal sealed class ResourceDiagnostics
         }
         foreach (ref readonly var entry in _entries.AsSpan())
         {
-            if (entry.Pointer == 0)
+            if (entry.Pointer == 0 || entry.Borrowed)
                 continue;
             ref var balance = ref _state.Balances[(int)entry.Owner];
             // Unsignaled work remains charged even if the native fence reports the sentinel.
@@ -361,5 +385,5 @@ internal sealed class ResourceDiagnostics
         return ulong.MaxValue;
     }
 
-    private record struct Entry(nint Pointer, D3D12ResourceOwner Owner, ulong Bytes, ulong LastUse, bool Pending);
+    private record struct Entry(nint Pointer, D3D12ResourceOwner Owner, ulong Bytes, ulong LastUse, bool Pending, bool Borrowed);
 }

@@ -26,6 +26,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
     private int _depthWidth;
     private int _depthHeight;
     private ulong _depthGeneration;
+    private readonly bool _replaceSkyColorClear;
+    private bool _skyColorClearActivationPending;
     private readonly (GpuPassShape Shape, ValidatedRenderPlan? Plan)[] _passPlans = new (GpuPassShape, ValidatedRenderPlan?)[8];
     private int _nextPassPlan;
     private int _nextFrame;
@@ -39,7 +41,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
     internal GpuDevice(bool warp, bool enableDebugLayer = false, bool enableDred = false, RenderMeshPair? meshes = null,
         GpuRetirementTestHooks? retirementHooks = null, RenderMeshRegion? region = null, D3D12DeviceSession? session = null,
         ResourceDiagnostics? resourceDiagnostics = null, bool? skyLookupPrototype = null, bool? skyLookupResourceReuse = null,
-        bool? twilightPreview = null)
+        bool? twilightPreview = null, bool deferVolumeTerrainPipeline = false, bool? skySolarTable = null,
+        bool replaceSkyColorClear = true)
     {
         if (meshes is not null && region is not null)
             throw new ArgumentException("Only one initial mesh set may be supplied.", nameof(region));
@@ -52,6 +55,10 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             Environment.GetEnvironmentVariable("GROUNDWORK_TWILIGHT_PREVIEW") == "1");
         SkyLookupPrototypeEnabledForTests = TwilightPreviewEnabledForTests && (skyLookupPrototype ??
             Environment.GetEnvironmentVariable("GROUNDWORK_SKY_LOOKUP_PROTOTYPE") == "1");
+        SkySolarTableEnabledForTests = TwilightPreviewEnabledForTests && !SkyLookupPrototypeEnabledForTests && (skySolarTable ??
+            Environment.GetEnvironmentVariable("GROUNDWORK_SKY_SCATTERING_ATLAS") == "1");
+        _replaceSkyColorClear = SkySolarTableEnabledForTests && replaceSkyColorClear;
+        _skyColorClearActivationPending = _replaceSkyColorClear;
         SkyLookupResourceReuseEnabledForTests = SkyLookupPrototypeEnabledForTests && (skyLookupResourceReuse ??
             Environment.GetEnvironmentVariable("GROUNDWORK_SKY_LOOKUP_REUSE_RESOURCES") == "1");
         try
@@ -108,7 +115,11 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 &uploadOptions, (uint)sizeof(D3D12_FEATURE_DATA_D3D12_OPTIONS16)).Value >= 0 &&
                 uploadOptions.GPUUploadHeapSupported;
             _meshUploadHeap = supported ? D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_GPU_UPLOAD : D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD;
-            CreatePipeline();
+            // A successive preview volume owner can present its sky/clear mask
+            // before compiling the terrain pipelines. The first scene still
+            // creates them on this owner before any native draw is recorded.
+            if (!deferVolumeTerrainPipeline || !reused || !TwilightPreviewEnabledForTests)
+                CreatePipeline();
             if (region is not null)
                 ActiveMeshGeometry = PrepareMeshGeometry(region);
             else if (meshes is not null)
@@ -132,6 +143,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
     internal IDXGIFactory4* Factory => _factory;
     internal ID3D12Device* Device => _device;
     internal ID3D12CommandQueue* Queue => _queue;
+    internal bool TerrainPipelineReadyForTests => _pipeline != null && _normalPipeline != null;
     internal int RemovedReason => _device == null ? 0 : _device->GetDeviceRemovedReason().Value;
     internal bool IsRemoved => RemovedReason < 0;
     internal bool IsIdle => _fence != null && _retirement.IsIdle(ReadCompletedValue());
@@ -150,6 +162,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         if (completed == ulong.MaxValue)
             _observedFenceSentinel = true;
         _resourceDiagnostics?.Complete(completed);
+        RetireSkySolarUpload(completed);
         DrainRetiredSkyTimingForTests(completed);
         return completed;
     }
@@ -241,7 +254,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             readback is not null, owner is not null, frame.Scene.HasValue && !terrainAppearance ? FrameTextureImport() : default,
             terrainAppearance, terrainAppearance ? _frameTerrainMaterials!.Imports : default,
             TransparentPropsAfterSky: TwilightPreviewEnabledForTests && hasProps && frame.Sky.HasValue &&
-                PropStream is { HasTransparentAssets: true }, SkyAfterOpaque: TwilightPreviewEnabledForTests);
+                PropStream is { HasTransparentAssets: true }, SkyAfterOpaque: TwilightPreviewEnabledForTests,
+            SkyReplacesColorClear: _replaceSkyColorClear && frame.Scene.HasValue && frame.Sky.HasValue && !subsequent.HasValue);
         if (GetPassPlan(shape) is not { } plan)
         {
             if (!terrainAppearance)
@@ -254,6 +268,9 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             plan = fallback;
         }
 
+        if (frame.Scene.HasValue && _pipeline == null)
+            CreatePipeline();
+
         var terrainPbr = !terrainAppearance && TryPrepareTerrainPbr(frame.Scene, shadows.Constants.Enabled);
         var submitted = false;
         D3D12PropCells? deferredProps = null;
@@ -264,6 +281,9 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             {
                 Check(context.Allocator->Reset(), "Reset allocator");
                 Check(context.Commands->Reset(context.Allocator, _pipeline), "Reset command list");
+                _recordedSolarUpload = false;
+                _recordedSkySolarTable = false;
+                _recordedSkyPrefilter = false;
                 Record(context.Commands, target, frame, subsequent, readback, shadows, plan, terrainPbr,
                     terrainAppearance, out var timingLayout);
                 Check(context.Commands->Close(), "Close command list");
@@ -299,6 +319,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             _retirementHooks?.BeforeExecute?.Invoke(frame.Sequence);
                             _queue->ExecuteCommandLists(1, &commands);
                             Check(SignalQueueWork(next), "Signal queue");
+                            if (_recordedSolarUpload)
+                                _skySolarUploadFence = next;
                             _terrainTiming?.Publish(frame.Sequence, frame.Scene.HasValue, timingLayout);
                             _resourceDiagnostics?.Signal(next, draw: true);
                             context.Retirement = next;
@@ -307,6 +329,10 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             PublishShadows(shadows);
                             submitted = true;
                             PublishSkyQualificationForTests(frame.Sequence, next);
+                            PublishSkySolarTable();
+                            PublishSkyAtlasPrefilter();
+                            if (_skyColorClearActivationPending && plan.Passes[0].Id == GpuPassPlan.DepthClear)
+                                ReportSkyColorClearReplacement();
                             return GpuFrameSubmitResult.Submitted;
                         }
                     }
@@ -340,6 +366,13 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             if (!submitted)
                 InvalidateShadowCache();
         }
+    }
+
+    private void ReportSkyColorClearReplacement()
+    {
+        _skyColorClearActivationPending = false;
+        try { Console.WriteLine("SKY COLOR COVERAGE active opaque and sky replace color clear"); }
+        catch (IOException) { }
     }
 
     private ValidatedRenderPlan? GetPassPlan(in GpuPassShape shape)
@@ -500,6 +533,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ActiveMeshGeometry = null;
         ReleaseObservedResource(_cubeGeometry);
         ReleaseSkyLookup();
+        ReleaseSkySolarTable();
         Release(_skyPipeline);
         Release(_skyRoot);
         _skyPipeline = null;

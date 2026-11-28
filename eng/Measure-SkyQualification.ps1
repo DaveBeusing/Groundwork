@@ -13,6 +13,11 @@ if ($env:GROUNDWORK_TWILIGHT_PREVIEW -cne '1') {
 if ($env:GROUNDWORK_SKY_LOOKUP_PROTOTYPE -eq '1') {
     throw 'Sky lookup prototype is diagnostic only and cannot enter sky qualification. Use the explicit lookup oracle fixture.'
 }
+foreach ($option in 'GROUNDWORK_SKY_SCATTERING_ATLAS', 'GROUNDWORK_SKY_ATLAS_PREFILTER', 'GROUNDWORK_SKY_SPLIT_DRAW') {
+    if ([Environment]::GetEnvironmentVariable($option) -eq '1') {
+        throw "Unset $option to measure the Direct Twilight Preview."
+    }
+}
 if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne 'X64') {
     throw 'Sky qualification requires Windows x64, PowerShell 7, .NET SDK 10, and a D3D12 NVIDIA adapter.'
 }

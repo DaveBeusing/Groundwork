@@ -10,6 +10,8 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12RootSignature* _skyRoot;
     private ID3D12PipelineState* _skyPipeline;
 
+    internal bool SkySplitDrawRecordedForTests { get; private set; }
+
     private void DrawSky(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderSky sky,
         ref ShadowTimingLayout timingLayout)
     {
@@ -64,22 +66,51 @@ internal sealed unsafe partial class GpuDevice
             new(sky.RayleighScattering * radius, rayleighScale),
             new(sky.AerosolScattering * radius, aerosolScale),
             new(sky.RayleighExtinction * radius, 0),
-            new(sky.AerosolExtinction * radius, 0), sky.StarSeed, _skyLookupFallbackMaskForTests ? 1u : 0u, 0, 0);
+            new(sky.AerosolExtinction * radius, 0), sky.StarSeed, _skyLookupFallbackMaskForTests ? 1u : 0u, (uint)target.Height, 0);
         if (SkyLookupPrototypeEnabledForTests)
             BuildSkyLookup(commands, in constants, ref timingLayout);
-        commands->SetPipelineState(_skyPipeline);
-        commands->SetGraphicsRootSignature(_skyRoot);
-        commands->SetGraphicsRoot32BitConstants(0, SkyConstantCount, &constants, 0);
-        if (SkyLookupPrototypeEnabledForTests)
-            commands->SetGraphicsRootDescriptorTable(2, SkyLookupSrv());
+        var boundAtlas = SkySolarTableEnabledForTests && IsSolarTableProfile(constants) && TryBindSkySolarTable(commands);
+        if (!boundAtlas)
+        {
+            commands->SetPipelineState(_skyPipeline);
+            commands->SetGraphicsRootSignature(_skyRoot);
+        }
+        var vrs = boundAtlas ? BindSkyAtlasPrefilter(commands, target, in constants) : null;
         var drawTiming = _terrainTiming is { MeasuresPassEdges: true } timing ? timing : null;
-        if (drawTiming is not null)
-            timingLayout.SkyDrawStart = drawTiming.Stamp(commands, ref timingLayout);
-        commands->DrawInstanced(3, 1, 0, 0);
+        var graphicsInputs = vrs == null ? constants : AdaptiveSkyGraphicsInputs(constants, target);
+        try
+        {
+            commands->SetGraphicsRoot32BitConstants(0, SkyConstantCount, &graphicsInputs, 0);
+            if (SkyLookupPrototypeEnabledForTests)
+                commands->SetGraphicsRootDescriptorTable(2, SkyLookupSrv());
+            if (drawTiming is not null)
+                timingLayout.SkyDrawStart = drawTiming.Stamp(commands, ref timingLayout);
+            RecordSkyDraw(commands, 1);
+        }
+        finally
+        {
+            if (vrs != null)
+            {
+                // The following props and any other draws keep the ordinary full rate.
+                vrs->RSSetShadingRateImage(null);
+                vrs->RSSetShadingRate(D3D12_SHADING_RATE.D3D12_SHADING_RATE_1X1, null);
+                vrs->Release();
+            }
+        }
+        if (vrs != null)
+        {
+            DrawSkyFineTiles(commands, target, in graphicsInputs);
+            SkySplitDrawRecordedForTests = true;
+        }
         if (drawTiming is not null)
             timingLayout.SkyDrawEnd = drawTiming.Stamp(commands, ref timingLayout);
         if (SkyLookupPrototypeEnabledForTests)
             FinishSkyLookup(commands);
+    }
+
+    private void RecordSkyDraw(ID3D12GraphicsCommandList* commands, uint instanceCount)
+    {
+        commands->DrawInstanced(3, instanceCount, 0, 0);
         _retirementHooks?.SkyDrawRecorded?.Invoke();
         if (_retirementHooks?.AfterSkyRecordMeasured is not null)
             _skyRecordDrawCount++;
@@ -87,5 +118,5 @@ internal sealed unsafe partial class GpuDevice
 
     private readonly record struct SkyConstants(Vector4 EyeOuter, Vector4 ForwardTan, Vector4 RightAspect,
         Vector4 UpDisk, Vector4 SunEnergy, Vector4 RayleighScale, Vector4 AerosolScale,
-        Vector4 RayleighLoss, Vector4 AerosolLoss, uint StarSeed, uint Pad0, uint Pad1, uint Pad2);
+        Vector4 RayleighLoss, Vector4 AerosolLoss, uint StarSeed, uint FallbackMask, uint TargetHeight, uint Padding);
 }
