@@ -140,6 +140,12 @@ public static class PlanetVolumeMesher
         {
             var corner = Corner(slot);
             var brickIndex = region + (int)corner.X + (int)corner.Y * plan.Width + (int)corner.Z * plan.Width * plan.Height;
+            // Regular cases and transition cases use only samples inside this closed
+            // brick. Neighbor-owned face samples were validated on publication. Halo
+            // reads are only needed for normals/materials of triangles actually emitted.
+            if (plan.HasUniformDensitySign(brickIndex))
+                continue;
+
             var origin = plan.BrickPosition(brickIndex);
             var step = plan.Stride(brickIndex);
             for (var z = 0; z < 32; z += step)
