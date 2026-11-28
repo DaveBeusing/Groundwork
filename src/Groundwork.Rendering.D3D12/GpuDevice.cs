@@ -311,14 +311,21 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                         {
                             // The texture view is sealed for this submission. Only
                             // this owner can release its exact native binding.
-                            textureGate?.Exit();
-                            textureGate = null;
+                            if (owner?.SealOrbitObservationCut != true)
+                            {
+                                textureGate?.Exit();
+                                textureGate = null;
+                            }
                             var commands = (ID3D12CommandList*)context.Commands;
                             var next = BeginQueueWork();
                             _resourceDiagnostics?.BeginDraw(frame.Sequence, next);
                             _retirementHooks?.BeforeExecute?.Invoke(frame.Sequence);
                             _queue->ExecuteCommandLists(1, &commands);
                             Check(SignalQueueWork(next), "Signal queue");
+                            // An observation may begin only after any already
+                            // authorized qualification redraw is on the queue.
+                            textureGate?.Exit();
+                            textureGate = null;
                             if (_recordedSolarUpload)
                                 _skySolarUploadFence = next;
                             _terrainTiming?.Publish(frame.Sequence, frame.Scene.HasValue, timingLayout);

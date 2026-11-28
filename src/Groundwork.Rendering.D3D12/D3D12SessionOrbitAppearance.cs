@@ -12,6 +12,9 @@ public sealed partial class D3D12Renderer
     private int _sessionOrbitPresented;
     private OrbitTextureCopyObservation? _orbitTextureCopyObservation;
 
+    internal bool SealOrbitObservationCut =>
+        _recordedPlanetAppearance.HasValue && _diagnosticsOptions.TextureCopyQualification is not null;
+
     /// <summary>Keep the exact textured Orbit predecessor observable during a native copy qualification.</summary>
     /// <remarks>An explicit diagnostic scope defers automatic appearance-only redraws. Normal frame
     /// submissions, palette updates and native retirement still use the existing owner and queue.</remarks>
