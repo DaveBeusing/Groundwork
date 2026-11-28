@@ -105,6 +105,25 @@ public sealed class OrbitalHorizonTests
         Assert.IsGreaterThan(100, rejected);
     }
 
+    [TestMethod]
+    public void SceneUsesActualInverseViewForNearPlaneExtent()
+    {
+        const float scale = 0.99996f;
+        const float eye = 10_000_000f;
+        var view = Matrix4x4.Identity;
+        view.M33 = scale;
+        view.M43 = -eye * scale;
+        var scene = new RenderScene(Matrix4x4.Identity, Vector4.One, view, 0.00001f, 9_999_480f, eye * 2);
+        Assert.IsTrue(new RenderFrame(1, Vector4.Zero, scene).IsValid);
+        Assert.IsFalse(OrbitalHorizon.TryCreateForScene(scene, 1, 290, 300, out _));
+
+        var ordinaryEye = new Vector3(0, 0, 600);
+        var ordinary = new RenderScene(Matrix4x4.Identity, Vector4.One,
+            Matrix4x4.CreateLookAt(ordinaryEye, Vector3.Zero, Vector3.UnitY), 1.05f, 1, 1_000);
+        Assert.IsTrue(OrbitalHorizon.TryCreateForScene(ordinary, 16f / 9, 290, 300, out var horizon));
+        Assert.IsTrue(horizon.IsOccluded(Bounds(new(-1, -1, -302), new(1, 1, -298))));
+    }
+
     private static OrbitalMeshBounds Bounds(Vector3 min, Vector3 max, Vector3 translation = default)
     {
         Assert.IsTrue(OrbitalMeshBounds.TryCreate([min, max], translation, out var result));

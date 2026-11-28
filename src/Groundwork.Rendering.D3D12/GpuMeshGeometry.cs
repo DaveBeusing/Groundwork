@@ -20,9 +20,10 @@ internal sealed unsafe partial class GpuDevice
         PrepareMeshGeometry([meshes.First, meshes.Second]);
 
     internal MeshGeometry PrepareMeshGeometry(RenderMeshRegion region, long nativeLimit = long.MaxValue) =>
-        PrepareMeshGeometry(region.Instances, nativeLimit);
+        PrepareMeshGeometry(region.Instances, nativeLimit, region.OrbitalShell);
 
-    private MeshGeometry PrepareMeshGeometry(ReadOnlySpan<RenderMeshInstance> meshes, long nativeLimit = long.MaxValue)
+    private MeshGeometry PrepareMeshGeometry(ReadOnlySpan<RenderMeshInstance> meshes, long nativeLimit = long.MaxValue,
+        (double Inner, double Outer)? orbitalShell = null)
     {
         var bytes = 0;
         foreach (ref readonly var instance in meshes)
@@ -48,7 +49,7 @@ internal sealed unsafe partial class GpuDevice
         Interlocked.Increment(ref _liveMeshBuffers);
         try
         {
-            return new MeshGeometry(this, resource, allocationBytes, meshes);
+            return new MeshGeometry(this, resource, allocationBytes, meshes, orbitalShell);
         }
         catch
         {
@@ -219,6 +220,7 @@ internal sealed unsafe partial class GpuDevice
         private readonly GpuDevice _owner;
         private readonly PackedMesh[] _packed;
         private readonly long _allocationBytes;
+        private readonly (double Inner, double Outer)? _orbitalShell;
         private ID3D12Resource* _resource;
         internal ID3D12Resource* Resource => _resource;
         internal int PackedBytes { get; }
@@ -228,11 +230,13 @@ internal sealed unsafe partial class GpuDevice
         internal bool HasLiveBinding(GpuDevice owner) =>
             ReferenceEquals(_owner, owner) && (PackedBytes == 0 || _resource != null);
 
-        internal MeshGeometry(GpuDevice owner, ID3D12Resource* resource, long allocationBytes, ReadOnlySpan<RenderMeshInstance> meshes)
+        internal MeshGeometry(GpuDevice owner, ID3D12Resource* resource, long allocationBytes,
+            ReadOnlySpan<RenderMeshInstance> meshes, (double Inner, double Outer)? orbitalShell = null)
         {
             _owner = owner;
             _resource = resource;
             _allocationBytes = allocationBytes;
+            _orbitalShell = orbitalShell;
             PackedBytes = resource == null ? 0 : checked((int)resource->GetDesc().Width);
             if (resource == null)
             {
@@ -269,14 +273,22 @@ internal sealed unsafe partial class GpuDevice
         }
 
         internal bool Draw(ID3D12GraphicsCommandList* commands, in Matrix4x4 worldViewProjection,
-            bool shadows, bool textured, ID3D12PipelineState* materialPipeline)
+            bool shadows, bool textured, ID3D12PipelineState* materialPipeline, in RenderScene scene, float aspectRatio)
         {
             Span<MeshClipPlane> planes = stackalloc MeshClipPlane[6];
             ExtractMeshClipPlanes(worldViewProjection, planes);
+            var horizon = default(OrbitalHorizon);
+            var cullHorizon = _orbitalShell is { } shell && scene.World.IsIdentity &&
+                OrbitalHorizon.TryCreateForScene(scene, aspectRatio, shell.Inner, shell.Outer, out horizon);
             uint stride = 0;
-            foreach (ref readonly var mesh in _packed.AsSpan())
+            for (var index = 0; index < _packed.Length; index++)
             {
+                ref readonly var mesh = ref _packed[index];
                 if (mesh.DrawCount == 0 || IsOutsideMeshFrustum(mesh, planes))
+                    continue;
+                if (cullHorizon && index < _packed.Length - 1 &&
+                    OrbitalMeshBounds.TryCreate([mesh.Minimum, mesh.Maximum], Vector3.Zero, out var bounds) &&
+                    horizon.IsOccluded(bounds))
                     continue;
                 if (stride != mesh.Vertices.StrideInBytes)
                 {

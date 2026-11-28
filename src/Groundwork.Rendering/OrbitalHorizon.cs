@@ -66,6 +66,42 @@ public readonly struct OrbitalHorizon
         return true;
     }
 
+    /// <summary>Prepares horizon rejection for a planet-centred scene using its actual inverse view.</summary>
+    public static bool TryCreateForScene(in RenderScene scene, float aspectRatio, double innerRadius,
+        double outerRadius, out OrbitalHorizon horizon)
+    {
+        horizon = default;
+        if (!scene.World.IsIdentity || !float.IsFinite(aspectRatio) || aspectRatio <= 0 ||
+            scene.VerticalFieldOfView <= 0 || scene.VerticalFieldOfView >= MathF.PI ||
+            !float.IsFinite(scene.NearPlane) || scene.NearPlane <= 0 ||
+            scene.View.M14 != 0 || scene.View.M24 != 0 || scene.View.M34 != 0 || scene.View.M44 != 1 ||
+            !Matrix4x4.Invert(scene.View, out var camera))
+            return false;
+
+        var eye = camera.Translation;
+        var halfHeight = scene.NearPlane * Math.Tan(scene.VerticalFieldOfView * 0.5);
+        var halfWidth = halfHeight * aspectRatio;
+        var nearClipRay = 0d;
+        for (var corner = 0; corner < 4; corner++)
+        {
+            var x = (corner & 1) == 0 ? -halfWidth : halfWidth;
+            var y = (corner & 2) == 0 ? -halfHeight : halfHeight;
+            var z = -(double)scene.NearPlane;
+            var dx = x * camera.M11 + y * camera.M21 + z * camera.M31;
+            var dy = x * camera.M12 + y * camera.M22 + z * camera.M32;
+            var dz = x * camera.M13 + y * camera.M23 + z * camera.M33;
+            nearClipRay = Math.Max(nearClipRay, Math.Sqrt(dx * dx + dy * dy + dz * dz));
+        }
+
+        // Use the farthest transformed near corner, since admitted views can differ
+        // slightly from a true isometry. Round away from rejection for float transforms.
+        var magnitude = Math.Max(outerRadius,
+            Math.Abs((double)eye.X) + Math.Abs((double)eye.Y) + Math.Abs((double)eye.Z));
+        var error = magnitude * 0.00001;
+        return TryCreate(eye, Vector3.Zero, innerRadius - error, outerRadius + error,
+            nearClipRay + error, out horizon);
+    }
+
     /// <summary>Returns true only when the whole bounds lie behind the opaque sphere.</summary>
     public bool IsOccluded(in OrbitalMeshBounds bounds)
     {

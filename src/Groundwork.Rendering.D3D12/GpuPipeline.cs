@@ -649,7 +649,8 @@ internal sealed unsafe partial class GpuDevice
         }
         if (meshes is not null)
         {
-            if (!meshes.Draw(commands, constants.WorldViewProjection, shadows.Enabled, texture is not null, materialPipeline))
+            if (!meshes.Draw(commands, constants.WorldViewProjection, shadows.Enabled, texture is not null, materialPipeline,
+                scene, (float)target.Width / target.Height))
                 return;
         }
         else
