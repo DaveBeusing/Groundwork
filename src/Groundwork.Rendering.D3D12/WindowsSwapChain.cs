@@ -92,6 +92,7 @@ internal sealed unsafe class WindowsSwapChain : IDisposable
 
     internal int Width { get; private set; }
     internal int Height { get; private set; }
+    internal long TraceLifetime => _traceLifetime;
     internal GpuTarget CurrentBuffer => _targets[_chain->GetCurrentBackBufferIndex()]!;
 
     internal bool CanBeginFrame()

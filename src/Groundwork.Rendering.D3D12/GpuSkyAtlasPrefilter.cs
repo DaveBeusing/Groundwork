@@ -308,7 +308,8 @@ internal sealed unsafe partial class GpuDevice
             };
             _device->CreateUnorderedAccessView(_skyVrsImage, null, &uav, handle);
             PrepareSkyRatePipelines();
-            TryPrepareSkyMeshCorrection();
+            if (Environment.GetEnvironmentVariable("GROUNDWORK_SKY_DIAGNOSTIC_NO_MESH") != "1")
+                TryPrepareSkyMeshCorrection();
             return true;
         }
         catch (GpuNativeException error) when (error.HResult is (TextureOutOfMemory or TextureUnsupported or SkyVrsInvalidArgument) && !IsRemoved)
