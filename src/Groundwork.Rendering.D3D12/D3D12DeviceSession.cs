@@ -13,6 +13,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
     private ID3D12RootSignature* _skyRoot;
     private ID3D12PipelineState* _skyPipeline;
     private D3D12SharedSkyTable? _sharedSkyTable;
+    private nint[]?[]? _atlasPipelineSets;
     private ID3D12RootSignature* _skyLookupRoot;
     private ID3D12PipelineState* _skyLookupGraphics;
     private ID3D12PipelineState* _skyLookupCompute;
@@ -77,6 +78,15 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
 
     internal readonly record struct NamedPreviewObject(D3D12_MESSAGE_ID Kind, string Name);
 
+    internal enum AtlasPipelineSet
+    {
+        Solar,
+        Prefilter,
+        Rates,
+        MeshCorrection,
+        Count,
+    }
+
     private enum PreviewRole
     {
         DirectRoot,
@@ -93,7 +103,8 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         lock (_gate)
         {
             var queue = _queue == null ? null : _queueName;
-            if (_skyRoot == null && _skyLookupRoot == null && _parkedSkyLookupFields == null && _sharedSkyTable is null)
+            if (_skyRoot == null && _skyLookupRoot == null && _parkedSkyLookupFields == null
+                && _sharedSkyTable is null && _atlasPipelineSets is null)
                 return (queue, []);
 
             // Only the debug report calls this method. Device creation and
@@ -110,6 +121,8 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                 (ID3D12Object*)_parkedSkyLookupViews, _parkedSkyLookupStamp);
             if (_sharedSkyTable is { } table)
                 preview.AddRange(table.GetDebugNames());
+            if (_atlasPipelineSets is { } sets)
+                AddAtlasPipelineDebugNames(sets, preview);
             return (queue, preview.ToArray());
 
             void Add(PreviewRole role, D3D12_MESSAGE_ID kind, ID3D12Object* resource, ulong stamp = 0)
@@ -118,6 +131,37 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                     return;
                 if (NamePreviewObject(role, resource, stamp) is { } name)
                     preview.Add(new(kind, name));
+            }
+        }
+    }
+
+    // Only the debug report names these objects. Each set stores its root
+    // signatures first, followed by its pipeline state objects.
+    private void AddAtlasPipelineDebugNames(nint[]?[] sets, List<NamedPreviewObject> preview)
+    {
+        if (_previewDebugIdentity == Guid.Empty)
+            _previewDebugIdentity = Guid.NewGuid();
+        for (var set = 0; set < sets.Length; set++)
+        {
+            if (sets[set] is not { } objects)
+                continue;
+            var role = (AtlasPipelineSet)set;
+            int rootCount = role switch
+            {
+                AtlasPipelineSet.Solar => 1,
+                AtlasPipelineSet.MeshCorrection => 0,
+                _ => 2,
+            };
+            for (var i = 0; i < objects.Length; i++)
+            {
+                var kind = i < rootCount ? D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_ROOTSIGNATURE
+                    : D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_PIPELINESTATE;
+                var name = $"|Groundwork retained Preview {_previewDebugIdentity:N}:Atlas:{role}:{i}|";
+                fixed (char* value = name)
+                {
+                    if (((ID3D12Object*)objects[i])->SetName(value).Value >= 0)
+                        preview.Add(new(kind, name));
+                }
             }
         }
     }
@@ -214,6 +258,39 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
             pipeline->AddRef();
             _skyRoot = root;
             _skyPipeline = pipeline;
+        }
+    }
+
+    // Only complete immutable sets are retained here. Target textures,
+    // descriptor heaps, rate images, and command/queue state stay owner-local.
+    internal bool TryAcquireAtlasPipelines(ID3D12Device* device, AtlasPipelineSet set, Span<nint> destination)
+    {
+        lock (_gate)
+        {
+            if (_disposed || !_attached || _device != device || _atlasPipelineSets?[(int)set] is not { } retained)
+                return false;
+            if (retained.Length != destination.Length)
+                throw new ArgumentException("The destination must match the retained atlas pipeline set.", nameof(destination));
+            retained.CopyTo(destination);
+            foreach (nint item in retained)
+                ((ID3D12Object*)item)->AddRef();
+            return true;
+        }
+    }
+
+    internal void RetainAtlasPipelines(ID3D12Device* device, AtlasPipelineSet set, ReadOnlySpan<nint> objects)
+    {
+        lock (_gate)
+        {
+            if (_disposed || !_attached || _device != device || _atlasPipelineSets?[(int)set] is not null)
+                return;
+            if (objects.IsEmpty || objects.Contains((nint)0))
+                throw new ArgumentException("Only a complete atlas pipeline set can be retained.", nameof(objects));
+            _atlasPipelineSets ??= new nint[]?[(int)AtlasPipelineSet.Count];
+            var retained = objects.ToArray();
+            foreach (nint item in retained)
+                ((ID3D12Object*)item)->AddRef();
+            _atlasPipelineSets[(int)set] = retained;
         }
     }
 
@@ -341,6 +418,17 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
             _sharedSkyTable?.Release();
             _sharedSkyTable = null;
             ReleaseParkedSkyLookup();
+            if (_atlasPipelineSets is { } sets)
+            {
+                foreach (var retained in sets)
+                {
+                    if (retained is null)
+                        continue;
+                    foreach (nint item in retained)
+                        ((ID3D12Object*)item)->Release();
+                }
+                _atlasPipelineSets = null;
+            }
             if (_skyPipeline != null)
                 _skyPipeline->Release();
             if (_skyRoot != null)

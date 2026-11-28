@@ -119,7 +119,7 @@ public sealed partial class PresentationSmokeTests
     public unsafe void WarpSharesCompressedAtlasAcrossConsecutiveDeviceSessionOwners()
     {
         using var session = new D3D12DeviceSession(default, useWarp: true, reuseDirectQueue: true);
-        nint device, queue;
+        nint device, queue, pipeline;
         ulong bytes;
         nint[] resources;
         using (var first = new AtlasOwner(true, session))
@@ -138,7 +138,10 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(1UL, first.Gpu.SkySolarTableDrawsForTests);
             resources = first.Gpu.AtlasResourcesForTests.ToArray();
             bytes = session.RetainedSharedSkyBytesForTests;
+            pipeline = first.Gpu.AtlasSolarPipelineForTests;
+            Assert.AreNotEqual((nint)0, pipeline);
             Assert.IsGreaterThan(0UL, bytes);
+            Assert.IsLessThanOrEqualTo(4UL * 1024 * 1024, bytes);
         }
         Assert.AreEqual(bytes, GpuDevice.SharedAtlasBytesForTests(device));
         using (var second = new AtlasOwner(true, session))
@@ -149,6 +152,7 @@ public sealed partial class PresentationSmokeTests
             second.Wait();
             Assert.AreEqual(1UL, second.Gpu.SkySolarTableDrawsForTests);
             CollectionAssert.AreEqual(resources, second.Gpu.AtlasResourcesForTests.ToArray());
+            Assert.AreEqual(pipeline, second.Gpu.AtlasSolarPipelineForTests);
             Assert.AreEqual((nint)0, second.Gpu.AtlasStagingForTests);
         }
         Assert.AreEqual(bytes, GpuDevice.SharedAtlasBytesForTests(device));

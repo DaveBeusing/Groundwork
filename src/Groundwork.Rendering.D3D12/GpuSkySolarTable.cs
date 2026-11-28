@@ -45,6 +45,7 @@ internal sealed unsafe partial class GpuDevice
     internal ulong SkySolarTableDrawsForTests { get; private set; }
     internal ReadOnlySpan<nint> AtlasResourcesForTests => _skyAtlasResources;
     internal nint AtlasStagingForTests => (nint)_skySolarUpload;
+    internal nint AtlasSolarPipelineForTests => (nint)_skySolarPipeline;
     internal static ulong SharedAtlasBytesForTests(nint device) =>
         D3D12SharedSkyTable.GetAllocatedBytesForTests(device, AtlasPayload, AtlasProfile);
 
@@ -170,8 +171,7 @@ internal sealed unsafe partial class GpuDevice
         {
             try
             {
-                _skySolarRoot = CreateSkyLookupRoot(AtlasResourceCount);
-                _skySolarPipeline = CreateFramePipeline(_skySolarRoot, sky: true, skySolarTable: true);
+                PrepareSkySolarPipeline();
                 _sharedSkyAtlas!.Resources.CopyTo(_skyAtlasResources);
                 _skySolarDescriptors = _sharedSkyAtlas.Descriptors;
                 if (_resourceDiagnostics is { } readerLedger)
@@ -240,8 +240,7 @@ internal sealed unsafe partial class GpuDevice
         }
         try
         {
-            _skySolarRoot = CreateSkyLookupRoot(AtlasResourceCount);
-            _skySolarPipeline = CreateFramePipeline(_skySolarRoot, sky: true, skySolarTable: true);
+            PrepareSkySolarPipeline();
             _skySolarUpload = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD, uploadDescription,
                 D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
             ObserveResource(_skySolarUpload, D3D12ResourceOwner.TextureStaging, uploadAllocation);
@@ -282,6 +281,22 @@ internal sealed unsafe partial class GpuDevice
             ReleaseSkySolarTable();
             throw;
         }
+    }
+
+    private void PrepareSkySolarPipeline()
+    {
+        const D3D12DeviceSession.AtlasPipelineSet set = D3D12DeviceSession.AtlasPipelineSet.Solar;
+        Span<nint> objects = stackalloc nint[2];
+        if (_session?.TryAcquireAtlasPipelines(_device, set, objects) == true)
+        {
+            _skySolarRoot = (ID3D12RootSignature*)objects[0];
+            _skySolarPipeline = (ID3D12PipelineState*)objects[1];
+            return;
+        }
+
+        _skySolarRoot = CreateSkyLookupRoot(AtlasResourceCount);
+        _skySolarPipeline = CreateFramePipeline(_skySolarRoot, sky: true, skySolarTable: true);
+        _session?.RetainAtlasPipelines(_device, set, [(nint)_skySolarRoot, (nint)_skySolarPipeline]);
     }
 
     private void FillAtlasStaging(int index, byte* target)
