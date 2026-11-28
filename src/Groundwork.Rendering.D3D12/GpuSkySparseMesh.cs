@@ -17,6 +17,15 @@ internal sealed unsafe partial class GpuDevice
 
     private void TryPrepareSkyMeshCorrection()
     {
+        const D3D12DeviceSession.AtlasPipelineSet set = D3D12DeviceSession.AtlasPipelineSet.MeshCorrection;
+        Span<nint> objects = stackalloc nint[2];
+        if (_session?.TryAcquireAtlasPipelines(_device, set, objects) == true)
+        {
+            _skyFineMeshGraphics = (ID3D12PipelineState*)objects[0];
+            _skyExteriorFineMeshGraphics = (ID3D12PipelineState*)objects[1];
+            return;
+        }
+
         D3D12_FEATURE_DATA_D3D12_OPTIONS7 options = default;
         if (_device->CheckFeatureSupport(D3D12_FEATURE.D3D12_FEATURE_D3D12_OPTIONS7, &options,
             (uint)sizeof(D3D12_FEATURE_DATA_D3D12_OPTIONS7)).Value < 0 ||
@@ -40,6 +49,7 @@ internal sealed unsafe partial class GpuDevice
             _skyExteriorFineMeshGraphics = CreateFramePipeline(_skyFineTileRoot, sky: true,
                 skySolarTable: true, skyAtlasPrefilter: true, skyExteriorPrefilter: true, skyFineTile: true,
                 meshDevice: meshDevice);
+            _session?.RetainAtlasPipelines(_device, set, [(nint)_skyFineMeshGraphics, (nint)_skyExteriorFineMeshGraphics]);
         }
         catch (GpuNativeException error) when (!IsRemoved)
         {
