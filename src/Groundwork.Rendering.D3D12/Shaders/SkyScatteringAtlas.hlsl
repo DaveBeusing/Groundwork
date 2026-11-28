@@ -656,9 +656,19 @@ float4 SkyPS(SkyVertex input) : SV_Target
 // Compiled with the existing TWILIGHT_PREVIEW Sky.hlsl before this snippet.
 // One texture X axis holds consecutive azimuth slabs. Sample each slab at its
 // texel centers in X so linear filtering cannot mix adjacent slabs.
+#if defined(SKY_PACKED_SCATTERING_ATLAS)
+#if defined(SKY_EXTERIOR_PREFILTER) || defined(SKY_EXTERIOR_CHART_COMPUTE)
+#define SKY_PACKED_TERMINAL_ONLY 1
+#else
+ByteAddressBuffer PackedScattering : register(t0);
+#endif
+Texture2D<float3> TerminalScatteringColors : register(t1);
+Texture2D<float2> TerminalScatteringHaze : register(t2);
+#else
 Texture3D<float3> ScatteringRayleigh : register(t0);
 Texture3D<float3> ScatteringAerosol : register(t1);
 Texture3D<float2> ScatteringHaze : register(t2);
+#endif
 Texture2D<float2> ScatteringViewDepth : register(t3);
 ByteAddressBuffer ScatteringRejectMask : register(t4);
 
@@ -818,8 +828,130 @@ struct ScatteringValue
     float2 Haze;
 };
 
+#if defined(SKY_PACKED_SCATTERING_ATLAS)
+ScatteringValue LerpScattering(ScatteringValue lower, ScatteringValue upper, float blend)
+{
+    ScatteringValue value;
+    value.Rayleigh = lerp(lower.Rayleigh, upper.Rayleigh, blend);
+    value.Aerosol = lerp(lower.Aerosol, upper.Aerosol, blend);
+    value.Haze = lerp(lower.Haze, upper.Haze, blend);
+    return value;
+}
+
+ScatteringValue SampleTerminalScattering(float2 texel)
+{
+    // Y stacks Rayleigh above aerosol. Texel centers keep each footprint
+    // inside its own 28 rows, including the terminal edge of either half.
+    float2 uv = (texel + 0.5) / float2(SolarNodes * AzimuthNodes, ViewNodes);
+    float2 colorUv = float2(uv.x, uv.y * 0.5);
+    ScatteringValue value;
+    value.Rayleigh = TerminalScatteringColors.SampleLevel(ScatteringLinearClamp, colorUv, 0);
+    value.Aerosol = TerminalScatteringColors.SampleLevel(ScatteringLinearClamp, colorUv + float2(0, 0.5), 0);
+    value.Haze = TerminalScatteringHaze.SampleLevel(ScatteringLinearClamp, uv, 0);
+    return value;
+}
+
+float2 TerminalScatteringTexel(ScatteringCoordinate position, uint azimuth)
+{
+    float2 first = float2(SolarNodes * azimuth, position.ViewOffset);
+    return first + clamp(float2(position.Solar, position.View), 0, float2(SolarNodes - 1, ViewNodesPerSide - 1));
+}
+
+#if !defined(SKY_PACKED_TERMINAL_ONLY)
+static const uint PackedScatteringIndexOffset = 39424;
+static const uint PackedScatteringColorOffset = 212584;
+static const uint PackedScatteringHazeOffset = 693632;
+
+float3 DecodeScatteringSharedExponent(uint color)
+{
+    // RGB9E5 uses a 15-biased exponent and nine mantissa bits.
+    float scale = asfloat(((color >> 27) + (127u - 24u)) << 23);
+    return float3(color & 511u, (color >> 9) & 511u, (color >> 18) & 511u) * scale;
+}
+
+uint LoadScatteringHalfword(uint offset, uint index)
+{
+    uint word = PackedScattering.Load(offset + 4 * (index >> 1));
+    return (word >> (16 * (index & 1u))) & 65535u;
+}
+
+ScatteringValue LoadPackedScattering(uint3 cell)
+{
+    uint index = (cell.z * ViewNodes + cell.y) * (SolarNodes * AzimuthNodes) + cell.x;
+    uint2 block = PackedScattering.Load2((index >> 5) * 8);
+    uint bit = 1u << (index & 31u);
+    ScatteringValue value = (ScatteringValue)0;
+    value.Haze = 1;
+    [branch] if ((block.x & bit) != 0)
+    {
+        uint rank = block.y + countbits(block.x & (bit - 1u));
+        uint palette = LoadScatteringHalfword(PackedScatteringIndexOffset, rank);
+        uint2 colors = PackedScattering.Load2(PackedScatteringColorOffset + 8 * palette);
+        uint haze = LoadScatteringHalfword(PackedScatteringHazeOffset, palette);
+        value.Rayleigh = DecodeScatteringSharedExponent(colors.x);
+        value.Aerosol = DecodeScatteringSharedExponent(colors.y);
+        value.Haze = float2(haze & 255u, haze >> 8) / 255.0;
+    }
+    return value;
+}
+
+ScatteringValue FilterPackedScatteringRow(uint3 cell, float blend)
+{
+    ScatteringValue value = LoadPackedScattering(cell);
+    [branch] if (blend > 0)
+        value = LerpScattering(value, LoadPackedScattering(cell + uint3(1, 0, 0)), blend);
+    return value;
+}
+
+ScatteringValue FilterPackedScatteringLayer(uint3 cell, float2 blend)
+{
+    ScatteringValue value = FilterPackedScatteringRow(cell, blend.x);
+    [branch] if (blend.y > 0)
+        value = LerpScattering(value, FilterPackedScatteringRow(cell + uint3(0, 1, 0), blend.x), blend.y);
+    return value;
+}
+
+ScatteringValue SamplePackedScatteringSlab(ScatteringCoordinate position, uint azimuth)
+{
+    float3 first = float3(SolarNodes * azimuth, position.ViewOffset, 0);
+    float3 last = first + float3(SolarNodes - 1, ViewNodesPerSide - 1, HeightNodes - 1);
+    [branch] if (position.Height >= HeightNodes - 1)
+        return SampleTerminalScattering(TerminalScatteringTexel(position, azimuth));
+
+    // Match the reference eight-bit subtexel conversion after scaling the
+    // same normalized coordinates used by the dense 3D sampler.
+    precise float3 scaled = ScatteringUv(position, azimuth) * float3(SolarNodes * AzimuthNodes, ViewNodes, HeightNodes);
+    float3 texel = clamp(round(scaled * 256.0) / 256.0 - 0.5, first, last);
+    uint3 cell = (uint3)floor(texel);
+    float3 blend = texel - cell;
+    [branch] if (cell.z == HeightNodes - 1)
+        return SampleTerminalScattering(texel.xy);
+
+    ScatteringValue lower = FilterPackedScatteringLayer(cell, blend.xy);
+    [branch] if (blend.z > 0)
+    {
+        ++cell.z;
+        ScatteringValue upper;
+        [branch] if (cell.z == HeightNodes - 1)
+            upper = SampleTerminalScattering(texel.xy);
+        else
+            upper = FilterPackedScatteringLayer(cell, blend.xy);
+        lower = LerpScattering(lower, upper, blend.z);
+    }
+    return lower;
+}
+#endif
+#endif
+
 ScatteringValue SampleAtlasSlabs(ScatteringCoordinate position, uint azimuth, float blend)
 {
+#if defined(SKY_PACKED_TERMINAL_ONLY)
+    return LerpScattering(SampleTerminalScattering(TerminalScatteringTexel(position, azimuth)),
+        SampleTerminalScattering(TerminalScatteringTexel(position, azimuth + 1)), blend);
+#elif defined(SKY_PACKED_SCATTERING_ATLAS)
+    return LerpScattering(SamplePackedScatteringSlab(position, azimuth),
+        SamplePackedScatteringSlab(position, azimuth + 1), blend);
+#else
     float3 lower = ScatteringUv(position, azimuth);
     float3 upper = ScatteringUv(position, azimuth + 1);
     ScatteringValue value;
@@ -830,6 +962,7 @@ ScatteringValue SampleAtlasSlabs(ScatteringCoordinate position, uint azimuth, fl
     value.Haze = lerp(ScatteringHaze.SampleLevel(ScatteringLinearClamp, lower, 0),
         ScatteringHaze.SampleLevel(ScatteringLinearClamp, upper, 0), blend);
     return value;
+#endif
 }
 
 #if defined(SKY_PREFILTER) || defined(SKY_EXTERIOR_PREFILTER) || defined(SKY_ADAPTIVE_RATE_CLASSIFIER)
@@ -1248,15 +1381,24 @@ void ScatteringCubic(float position, float last, out float3 coordinates, out flo
 }
 
 #if defined(SKY_PREFILTER)
+#if !defined(SKY_EXTERIOR_CHART_COMPUTE)
 ScatteringValue SampleOriginalNode(ScatteringCoordinate position, uint azimuth)
 {
+#if defined(SKY_PACKED_SCATTERING_ATLAS)
+    // Prefilter dispatch supplies a global view row, unlike per-ray samples.
+    position.ViewOffset = position.View >= ViewNodesPerSide ? ViewNodesPerSide : 0;
+    position.View -= position.ViewOffset;
+    return SamplePackedScatteringSlab(position, azimuth);
+#else
     float3 uv = ScatteringUv(position, azimuth);
     ScatteringValue value;
     value.Rayleigh = ScatteringRayleigh.SampleLevel(ScatteringLinearClamp, uv, 0);
     value.Aerosol = ScatteringAerosol.SampleLevel(ScatteringLinearClamp, uv, 0);
     value.Haze = ScatteringHaze.SampleLevel(ScatteringLinearClamp, uv, 0);
     return value;
+#endif
 }
+#endif
 
 [numthreads(SkyChartGroupWidth, SkyChartGroupHeight, 1)]
 void SkyAtlasPrefilterCS(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID)
@@ -1912,7 +2054,7 @@ float4 SkyScatteringAtlasPS(
         }
 #endif
         ScatteringCoordinate position;
-#if !defined(SKY_EXTERIOR_PREFILTER) || !defined(SKY_SPARSE_FINE_PIXEL)
+#if !defined(SKY_EXTERIOR_PREFILTER) || (!defined(SKY_SPARSE_FINE_PIXEL) && !defined(SKY_PACKED_TERMINAL_ONLY))
         [branch] if (shell.x <= 0)
             position = LocalScatteringCoordinates(input, ray, mu, groundBlocked);
         else
@@ -1920,6 +2062,11 @@ float4 SkyScatteringAtlasPS(
         {
             float3 entry = eye + ray * shell.x;
             position = ScatteringCoordinates(normalize(entry), EyeOuter.w, ray, mu, groundBlocked);
+#if defined(SKY_PACKED_TERMINAL_ONLY)
+            // The exterior binder keeps the eye outside the guarded shell,
+            // so every contributing interval begins on the outer sphere.
+            position.Height = HeightNodes - 1;
+#endif
         }
         [branch] if (!TryScatteringAtlas(position, mu, needsTransmission, light, transmission))
 #endif

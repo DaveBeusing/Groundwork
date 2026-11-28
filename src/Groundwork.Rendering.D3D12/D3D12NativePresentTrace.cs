@@ -10,7 +10,8 @@ public readonly record struct D3D12NativePresentMarker(
     long SwapChainLifetime, ulong CallOrdinal, int ProcessId, uint NativeThreadId, ulong WindowHandle,
     ulong SwapChainAddress, ulong QueueFence, long BeforeQpc, long AfterQpc, uint SyncInterval, uint Flags, int HResult);
 
-/// <summary>QPC boundaries for a completed renderer teardown, identified by its retiring swap chain.</summary>
+/// <summary>QPC boundaries up to the point where a renderer is ready to publish settlement.</summary>
+/// <remarks>Queue settlement may follow confirmed device removal. The last timestamp precedes the owner settlement publication.</remarks>
 public readonly record struct D3D12NativeTeardownMarker(long SwapChainLifetime, long StartedQpc,
     long QueueSettledQpc, long WatchdogStoppedQpc, long SwapChainReleasedQpc,
     long TargetReleasedQpc, long GpuReleasedQpc, long ReadyToSettleQpc);
