@@ -4,7 +4,6 @@
 struct TerrainAtlasVertex
 {
     VertexOutput Terrain;
-    float2 Screen : TEXCOORD4;
     nointerpolation uint Background : TEXCOORD5;
 };
 
@@ -24,7 +23,9 @@ TerrainAtlasVertex TerrainAtlasVS(float3 position : POSITION, float4 color : COL
         // Only the uncovered pixels take the representable depth just below the clear.
         sky.Position.z = asfloat(0x3f7fffffu);
         result.Terrain.Position = sky.Position;
-        result.Screen = sky.Screen;
+        // The background has no normal. Its screen coordinates use the same
+        // perspective-center interpolation as the normal of a terrain primitive.
+        result.Terrain.Normal.xy = sky.Screen;
     }
     else
 #if defined(TERRAIN_APPEARANCE)
@@ -53,6 +54,6 @@ float4 TerrainAtlasPS(TerrainAtlasVertex input, uint rate : SV_ShadingRate) : SV
 
     SkyVertex sky;
     sky.Position = input.Terrain.Position;
-    sky.Screen = input.Screen;
+    sky.Screen = input.Terrain.Normal.xy;
     return SkyScatteringAtlasPS(sky, rate);
 }

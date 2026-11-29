@@ -1209,15 +1209,17 @@ void RecordSkyChart(float3 eye, uint2 id, uint2 local)
     uint corner = local.y * SkyChartNodeStride + local.x;
     float4 lowerLeft = EvaluateSkyChartNode(eye, id);
     SkyChartNodes[corner] = lowerLeft;
-    // Only cells wholly inside the chart consume rightward/upward halos.
-    bool haloX = local.x == SkyChartGroupWidth - 1 && id.x < SkyChartCellCount.x;
-    bool haloY = local.y == SkyChartGroupHeight - 1 && id.y < SkyChartCellCount.y;
-    [branch] if (haloX)
-        SkyChartNodes[corner + 1] = EvaluateSkyChartNode(eye, id + uint2(1, 0));
-    [branch] if (haloY)
-        SkyChartNodes[corner + SkyChartNodeStride] = EvaluateSkyChartNode(eye, id + uint2(0, 1));
-    [branch] if (haloX && haloY)
-        SkyChartNodes[corner + SkyChartNodeStride + 1] = EvaluateSkyChartNode(eye, id + 1);
+    // Put the right edge, top edge and shared corner in one contiguous set
+    // of lanes. Each lane evaluates at most one halo node before the barrier.
+    uint halo = local.y * SkyChartGroupWidth + local.x;
+    [branch] if (halo < SkyChartGroupHeight + SkyChartGroupWidth + 1)
+    {
+        uint2 edge = halo < SkyChartGroupHeight ? uint2(SkyChartGroupWidth, halo)
+            : uint2(halo - SkyChartGroupHeight, SkyChartGroupHeight);
+        uint2 node = id - local + edge;
+        if (all(node <= SkyChartCellCount))
+            SkyChartNodes[edge.y * SkyChartNodeStride + edge.x] = EvaluateSkyChartNode(eye, node);
+    }
     GroupMemoryBarrierWithGroupSync();
 
     float cellClass = 0;

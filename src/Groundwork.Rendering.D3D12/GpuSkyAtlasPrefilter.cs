@@ -152,11 +152,14 @@ internal sealed unsafe partial class GpuDevice
         vrsUav.ptr += (ulong)SkyVrsUavDescriptorIndex * descriptorIncrement;
         if (rates != null)
             RecordSkyVrs(commands, target, in constants, exterior, vrsUav, srv, rates, fused);
-        var fullRate = exterior ? _skyExteriorPrefilterGraphics : _skyPrefilterGraphics;
-        var adaptiveRate = exterior ? _skyExteriorAdaptiveRateGraphics : _skyAdaptiveRateGraphics;
-        commands->SetPipelineState(rates == null ? fullRate : adaptiveRate);
-        commands->SetGraphicsRootSignature(_skyPrefilterGraphicsRoot);
-        commands->SetGraphicsRootDescriptorTable(2, srv);
+        if (!fused)
+        {
+            var fullRate = exterior ? _skyExteriorPrefilterGraphics : _skyPrefilterGraphics;
+            var adaptiveRate = exterior ? _skyExteriorAdaptiveRateGraphics : _skyAdaptiveRateGraphics;
+            commands->SetPipelineState(rates == null ? fullRate : adaptiveRate);
+            commands->SetGraphicsRootSignature(_skyPrefilterGraphicsRoot);
+            commands->SetGraphicsRootDescriptorTable(2, srv);
+        }
         _recordedSkyPrefilter = true;
         _recordedSkyExteriorPrefilter = exterior;
     }
