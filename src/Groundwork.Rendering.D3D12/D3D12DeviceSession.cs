@@ -28,8 +28,8 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
     private D3D12AdapterInfo? _adapter;
     private bool _attached;
     private bool _disposed;
-    private bool _retiredOrbitalPresent;
-    private bool _previousAttachmentRetiredOrbitalPresent;
+    private ulong _attachmentStamp;
+    private ulong _retiredOrbitalPresentStamp;
 
     public D3D12DeviceSession(D3D12DiagnosticsOptions diagnostics = default, bool useWarp = false)
         : this(diagnostics, useWarp, reuseDirectQueue: false) { }
@@ -195,8 +195,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
             // cleanup completes must not inherit unconfirmed storage.
             if (!useParkedSkyLookup || !_parkedSkyLookupConfirmed)
                 ReleaseParkedSkyLookup();
-            _previousAttachmentRetiredOrbitalPresent = _retiredOrbitalPresent;
-            _retiredOrbitalPresent = false;
+            _attachmentStamp = checked(_attachmentStamp + 1);
             _attached = true;
             if (_device != null)
                 _device->AddRef();
@@ -237,15 +236,25 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
     internal bool FollowsRetiredOrbitalPresent()
     {
         lock (_gate)
-            return _attached && !_disposed && _previousAttachmentRetiredOrbitalPresent;
+            return _attached && !_disposed && _retiredOrbitalPresentStamp != 0 &&
+                _retiredOrbitalPresentStamp == _attachmentStamp - 1;
     }
 
-    internal void RecordRetiredOrbitalPresent()
+    internal ulong CurrentAttachmentStamp
+    {
+        get
+        {
+            lock (_gate)
+                return _attached && !_disposed ? _attachmentStamp : 0;
+        }
+    }
+
+    internal void ConfirmRetiredOrbitalPresent(ulong stamp)
     {
         lock (_gate)
         {
-            if (_attached && !_disposed)
-                _retiredOrbitalPresent = true;
+            if (!_attached && !_disposed && stamp == _attachmentStamp)
+                _retiredOrbitalPresentStamp = stamp;
         }
     }
 

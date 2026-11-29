@@ -8,6 +8,30 @@ namespace Groundwork.Rendering.D3D12.Tests;
 public sealed partial class PresentationSmokeTests
 {
     [TestMethod]
+    public unsafe void AtlasReturnMaskRequiresCleanCompletionOfTheImmediatePredecessor()
+    {
+        using var session = new D3D12DeviceSession();
+        session.Attach(out _, out _);
+        var unfinished = session.CurrentAttachmentStamp;
+        session.Detach();
+        session.Attach(out _, out _);
+        Assert.IsFalse(session.FollowsRetiredOrbitalPresent());
+        session.Detach();
+        session.ConfirmRetiredOrbitalPresent(unfinished);
+        session.Attach(out _, out _);
+        Assert.IsFalse(session.FollowsRetiredOrbitalPresent());
+        var finished = session.CurrentAttachmentStamp;
+        session.Detach();
+        session.ConfirmRetiredOrbitalPresent(finished);
+        session.Attach(out _, out _);
+        Assert.IsTrue(session.FollowsRetiredOrbitalPresent());
+        session.Detach();
+        session.Attach(out _, out _);
+        Assert.IsFalse(session.FollowsRetiredOrbitalPresent());
+        session.Detach();
+    }
+
+    [TestMethod]
     [TestCategory("WindowsDesktopSmoke")]
     [DataRow(true)]
     [DataRow(false)]

@@ -372,7 +372,7 @@ public sealed partial class D3D12Renderer : IRenderer
             _wake?.Set();
     }
 
-    private void Finish(ulong parkedSkyLookup = 0)
+    private void Finish(ulong parkedSkyLookup = 0, ulong retiredOrbitalPresent = 0)
     {
         _textures?.Close();
         lock (_lifecycle)
@@ -384,12 +384,17 @@ public sealed partial class D3D12Renderer : IRenderer
             _wake?.Dispose();
             _wake = null;
             _ready.TrySetResult();
-            if (parkedSkyLookup != 0)
+            if (parkedSkyLookup != 0 || retiredOrbitalPresent != 0)
             {
                 if (Volatile.Read(ref _primary) is null && Volatile.Read(ref _incomplete) is null &&
                     Read() is { FirstFault: null, FirstCleanupFault: null, IncompleteCleanup: false })
-                    _deviceSession?.ConfirmParkedSkyLookup(parkedSkyLookup);
-                else
+                {
+                    if (parkedSkyLookup != 0)
+                        _deviceSession?.ConfirmParkedSkyLookup(parkedSkyLookup);
+                    if (retiredOrbitalPresent != 0)
+                        _deviceSession?.ConfirmRetiredOrbitalPresent(retiredOrbitalPresent);
+                }
+                else if (parkedSkyLookup != 0)
                     _deviceSession?.DiscardParkedSkyLookup(parkedSkyLookup);
             }
             _settled.TrySetResult();

@@ -694,9 +694,10 @@ public sealed partial class D3D12Renderer
             chain?.Dispose();
             target?.Dispose();
             ReleasePrivateVolumeCustody();
+            ulong retiredOrbitalPresent = 0;
             if (_presentedSessionOrbitalScene && gpu is { IsRemoved: false, IsIdle: true } &&
                 Read() is { FirstFault: null, FirstCleanupFault: null, IncompleteCleanup: false })
-                _deviceSession?.RecordRetiredOrbitalPresent();
+                retiredOrbitalPresent = _deviceSession?.CurrentAttachmentStamp ?? 0;
             if (gpu?.SkyLookupResourceReuseEnabledForTests == true && _startupSucceeded &&
                 Read() is { FirstFault: null, FirstCleanupFault: null, IncompleteCleanup: false })
                 parkedSkyLookup = gpu.DisposeAfterHealthyStop();
@@ -711,7 +712,7 @@ public sealed partial class D3D12Renderer
             if (gpu?.FinalDebugSummary is { } debugMessages)
                 Volatile.Write(ref _diagnostics, _diagnostics with { DebugMessages = debugMessages });
             lifetime?.Dispose();
-            Finish(parkedSkyLookup);
+            Finish(parkedSkyLookup, retiredOrbitalPresent);
         }
         catch (Exception cleanup)
         {
