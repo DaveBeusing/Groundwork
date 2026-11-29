@@ -15,6 +15,9 @@ struct TerrainAtlasVertex
 };
 
 TerrainAtlasVertex TerrainAtlasVS(float3 position : POSITION, float4 color : COLOR, uint normal : NORMAL,
+#if defined(TERRAIN_APPEARANCE)
+    float3 texels : TEXCOORD0, uint material : TEXCOORD1,
+#endif
     uint vertexId : SV_VertexID, out uint rate : SV_ShadingRate)
 {
     TerrainAtlasVertex result = (TerrainAtlasVertex)0;
@@ -36,7 +39,11 @@ TerrainAtlasVertex TerrainAtlasVS(float3 position : POSITION, float4 color : COL
         result.AtlasSlice = sky.AtlasSlice;
     }
     else
+#if defined(TERRAIN_APPEARANCE)
+        result.Terrain = VSTerrainAppearance(position, color, normal, texels, material);
+#else
         result.Terrain = VSNormals(position, color, normal);
+#endif
     return result;
 }
 
@@ -44,7 +51,17 @@ TerrainAtlasVertex TerrainAtlasVS(float3 position : POSITION, float4 color : COL
 float4 TerrainAtlasPS(TerrainAtlasVertex input, uint rate : SV_ShadingRate) : SV_Target
 {
     [branch] if (!input.Background)
+#if defined(TERRAIN_PBR)
+#if defined(FUSED_TERRAIN_SHADOW)
+        return PSPbrShadowTerrain(input.Terrain);
+#else
+        return PSPbrTerrain(input.Terrain);
+#endif
+#elif defined(FUSED_TERRAIN_SHADOW)
+        return PSShadow(input.Terrain);
+#else
         return PSMain(input.Terrain);
+#endif
 
     AtlasSkyVertex sky;
     sky.Position = input.Terrain.Position;

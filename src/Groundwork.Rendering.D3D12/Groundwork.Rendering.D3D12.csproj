@@ -45,6 +45,17 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainFlatSky.vs.dxil" LogicalName="Preview.TerrainFlatSky.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainFlatSky.ps.dxil" LogicalName="Preview.TerrainFlatSky.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainExteriorSky.ps.dxil" LogicalName="Preview.TerrainExteriorSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainAtlasAppearanceSky.vs.dxil" LogicalName="Preview.TerrainAtlasAppearanceSky.vs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainAtlasShadowSky.ps.dxil" LogicalName="Preview.TerrainAtlasShadowSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainAtlasAppearanceSky.ps.dxil" LogicalName="Preview.TerrainAtlasAppearanceSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainAtlasAppearanceShadowSky.ps.dxil" LogicalName="Preview.TerrainAtlasAppearanceShadowSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainAtlasPbrSky.ps.dxil" LogicalName="Preview.TerrainAtlasPbrSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainAtlasPbrShadowSky.ps.dxil" LogicalName="Preview.TerrainAtlasPbrShadowSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainExteriorShadowSky.ps.dxil" LogicalName="Preview.TerrainExteriorShadowSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainExteriorAppearanceSky.ps.dxil" LogicalName="Preview.TerrainExteriorAppearanceSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainExteriorAppearanceShadowSky.ps.dxil" LogicalName="Preview.TerrainExteriorAppearanceShadowSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainExteriorPbrSky.ps.dxil" LogicalName="Preview.TerrainExteriorPbrSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainExteriorPbrShadowSky.ps.dxil" LogicalName="Preview.TerrainExteriorPbrShadowSky.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Sky.vs.dxil" LogicalName="Sky.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Sky.ps.dxil" LogicalName="Sky.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.PbrTerrain.ps.dxil" LogicalName="Preview.PbrTerrain.ps.dxil" WithCulture="false" />

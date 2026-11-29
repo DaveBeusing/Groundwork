@@ -1,4 +1,5 @@
 using System.Numerics;
+using Groundwork.Rendering.Materials;
 using TerraFX.Interop.DirectX;
 using static Groundwork.Rendering.D3D12.GpuNative;
 using static TerraFX.Interop.Windows.Windows;
@@ -17,6 +18,10 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12RootSignature* _fusedTerrainSkyRoot;
     private ID3D12PipelineState* _fusedTerrainSkyInterior;
     private ID3D12PipelineState* _fusedTerrainSkyExterior;
+    private ID3D12RootSignature* _fusedLitTerrainSkyRoot;
+    private FusedLitPipelines[]? _fusedLitTerrainSkyPipelines;
+    private bool _fusedLitTerrainSkyUnavailable;
+    private bool _fusedLitAtlasDescriptorsReady;
     private ID3D12Resource* _fusedTerrainSkyConstants;
     private byte* _mappedFusedTerrainSky;
     private ulong _fusedTerrainSkyBytes;
@@ -51,7 +56,8 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private bool TryDrawFusedTerrainSky(ID3D12GraphicsCommandList* commands, GpuTarget target,
-        in RenderScene scene, in RenderSky sky, D3D12_CPU_DESCRIPTOR_HANDLE dsv, bool preserveDepth, ScreenDamage? damage)
+        in RenderScene scene, in RenderSky sky, D3D12_CPU_DESCRIPTOR_HANDLE dsv, bool preserveDepth, ScreenDamage? damage,
+        in ShadowConstants shadows, bool terrainPbr, bool terrainAppearance)
     {
         if (_fusedTerrainSkyUnavailable || _enableSkySplitDraw ||
             ActiveMeshGeometry is not { HasPackedNormals: true } meshes)
@@ -63,6 +69,9 @@ internal sealed unsafe partial class GpuDevice
             return false;
 
         var terrain = PrepareTerrainDrawConstants(target, scene);
+        var style = terrainAppearance ? shadows.Enabled ? FusedTerrainStyle.AppearanceShadow : FusedTerrainStyle.Appearance :
+            terrainPbr ? shadows.Enabled ? FusedTerrainStyle.PbrShadow : FusedTerrainStyle.Pbr :
+            shadows.Enabled ? FusedTerrainStyle.Shadow : FusedTerrainStyle.Color;
         var batch = meshes.FindFusionBatch(terrain.WorldViewProjection, target, damage, out var firstSkyVertex, out var skipped);
         if (batch < 0)
             return false;
@@ -99,7 +108,7 @@ internal sealed unsafe partial class GpuDevice
         var eye = new Vector3(atmosphere.EyeOuter.X, atmosphere.EyeOuter.Y, atmosphere.EyeOuter.Z);
         var outer = atmosphere.EyeOuter.W + .0001f;
         var exterior = eye.LengthSquared() > outer * outer;
-        if (!IsSolarTableProfile(atmosphere) || !TryPrepareFusedTerrainSkyPipeline(exterior) ||
+        if (!IsSolarTableProfile(atmosphere) || !TryPrepareFusedTerrainSkyPipeline(exterior, style) ||
             !TryBindSkySolarTable(commands))
             return false;
 
@@ -110,14 +119,22 @@ internal sealed unsafe partial class GpuDevice
         try
         {
             // The queue owner only records into the next retired context's slice.
-            var offset = _nextFrame * FusedSkyConstantStride;
+            var offset = _nextFrame * 2 * FusedSkyConstantStride;
             var slot = _mappedFusedTerrainSky + offset;
             *(SkyConstants*)slot = AdaptiveSkyGraphicsInputs(atmosphere, target);
             *(uint*)(slot + sizeof(SkyConstants)) = firstSkyVertex;
             var background = new FusedTerrainSkyDraw(batch, firstSkyVertex, terrain,
-                _fusedTerrainSkyConstants->GetGPUVirtualAddress() + (uint)offset);
+                _fusedTerrainSkyConstants->GetGPUVirtualAddress() + (uint)offset, Style: style);
+            var material = terrainPbr ? scene.TerrainMaterial : null;
+            if (style != FusedTerrainStyle.Color)
+            {
+                EnsureFusedLitAtlasDescriptors();
+                WriteFusedLitTerrainConstants(slot + FusedSkyConstantStride, terrain, scene.View, shadows,
+                    terrainAppearance, material);
+            }
 
-            RecordFusedTerrainDraw(commands, target, dsv, preserveDepth, damage, meshes, background);
+            RecordFusedTerrainDraw(commands, target, dsv, preserveDepth, damage, meshes, background,
+                scene.View, shadows, terrainAppearance, material);
             ObserveUse(_fusedTerrainSkyConstants);
         }
         finally
@@ -136,11 +153,22 @@ internal sealed unsafe partial class GpuDevice
 
     private void RecordFusedTerrainDraw(ID3D12GraphicsCommandList* commands, GpuTarget target,
         D3D12_CPU_DESCRIPTOR_HANDLE dsv, bool preserveDepth, ScreenDamage? damage, MeshGeometry meshes,
-        in FusedTerrainSkyDraw background)
+        in FusedTerrainSkyDraw background, in Matrix4x4 view = default, ShadowConstants shadows = default,
+        bool terrainAppearance = false, PbrMaterialDescriptor? material = null)
     {
         var terrain = background.Terrain;
-        commands->SetGraphicsRootSignature(_root);
-        commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, &terrain, 0);
+        ID3D12PipelineState* materialPipeline = null;
+        if (terrainAppearance)
+            materialPipeline = BindTerrainAppearance(commands, view, terrain, shadows);
+        else if (material is not null)
+            materialPipeline = BindTerrainPbr(commands, view, terrain, shadows, material);
+        else if (shadows.Enabled)
+            BindShadowTerrain(commands, terrain, shadows);
+        else
+        {
+            commands->SetGraphicsRootSignature(_root);
+            commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, &terrain, 0);
+        }
         var output = BeginFusedTerrainOutputPass(commands, target.Rtv, dsv, preserveDepth, damage);
         try
         {
@@ -150,8 +178,8 @@ internal sealed unsafe partial class GpuDevice
                 commands->RSSetScissorRects(1, &bounds);
                 _recordedAtlasDamage = changed;
             }
-            meshes.Draw(commands, terrain.WorldViewProjection, shadows: false, textured: false,
-                materialPipeline: null, target, damage, background);
+            meshes.Draw(commands, terrain.WorldViewProjection, shadows.Enabled, textured: false,
+                materialPipeline, target, damage, background);
         }
         finally
         {
@@ -164,6 +192,15 @@ internal sealed unsafe partial class GpuDevice
         ObserveUse(target.Buffer);
         ObserveUse(_depth);
         ObserveUse(meshes.Resource);
+        if (_resourceDiagnostics is not null)
+        {
+            if (terrainAppearance)
+                ObserveFrameTerrainMaterials();
+            if (shadows.Near.W != 0)
+                ObserveUse(_nearShadow);
+            if (shadows.Far.W != 0)
+                ObserveUse(_farShadow);
+        }
     }
 
     private ID3D12GraphicsCommandList4* BeginFusedTerrainOutputPass(ID3D12GraphicsCommandList* commands,
@@ -230,6 +267,25 @@ internal sealed unsafe partial class GpuDevice
 
     private void BindFusedTerrainSky(ID3D12GraphicsCommandList* commands, in FusedTerrainSkyDraw background)
     {
+        if (background.Style != FusedTerrainStyle.Color)
+        {
+            var pipeline = _fusedLitTerrainSkyPipelines![(int)background.Style - 1];
+            commands->SetPipelineState((ID3D12PipelineState*)(_recordedSkyExteriorPrefilter ? pipeline.Exterior : pipeline.Interior));
+            var heap = _shadowSrv;
+            commands->SetDescriptorHeaps(1, &heap);
+            commands->SetGraphicsRootSignature(_fusedLitTerrainSkyRoot);
+            var terrainDescriptors = heap->GetGPUDescriptorHandleForHeapStart();
+            var atlasDescriptors = terrainDescriptors;
+            atlasDescriptors.ptr += (FirstTextureDescriptor + MaxTextureSlots) * _device->GetDescriptorHandleIncrementSize(
+                D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+            var frame = background.Atmosphere + FusedSkyConstantStride;
+            commands->SetGraphicsRootConstantBufferView(0, frame);
+            commands->SetGraphicsRootDescriptorTable(1, terrainDescriptors);
+            commands->SetGraphicsRootConstantBufferView(2, IsFusedAppearance(background.Style) ? FrameTerrainMaterialAddress : frame);
+            commands->SetGraphicsRootDescriptorTable(3, atlasDescriptors);
+            commands->SetGraphicsRootConstantBufferView(4, background.Atmosphere);
+            return;
+        }
         commands->SetPipelineState(!_flatFusedSky && _recordedSkyExteriorPrefilter
             ? _fusedTerrainSkyExterior : _fusedTerrainSkyInterior);
         commands->SetGraphicsRootSignature(_fusedTerrainSkyRoot);
@@ -248,21 +304,91 @@ internal sealed unsafe partial class GpuDevice
         commands->SetGraphicsRootConstantBufferView(2, background.Atmosphere);
     }
 
-    private bool TryPrepareFusedTerrainSkyPipeline(bool exterior)
+    private static bool IsFusedAppearance(FusedTerrainStyle style) =>
+        style is FusedTerrainStyle.Appearance or FusedTerrainStyle.AppearanceShadow;
+
+    private void PrepareFusedLitPipeline(bool exterior, FusedTerrainStyle style)
     {
+        if (_fusedLitTerrainSkyRoot == null)
+            _fusedLitTerrainSkyRoot = CreateFrameRoot(0, terrainAppearance: true, fusedSky: true);
+        _fusedLitTerrainSkyPipelines ??= new FusedLitPipelines[(int)FusedTerrainStyle.PbrShadow];
+        ref var pair = ref _fusedLitTerrainSkyPipelines[(int)style - 1];
+        ref var pipeline = ref (exterior ? ref pair.Exterior : ref pair.Interior);
+        if (pipeline == 0)
+            pipeline = (nint)CreateFramePipeline(_fusedLitTerrainSkyRoot, sky: false, normals: true,
+                shadow: style is FusedTerrainStyle.Shadow or FusedTerrainStyle.AppearanceShadow or FusedTerrainStyle.PbrShadow,
+                terrainPbr: style is FusedTerrainStyle.Pbr or FusedTerrainStyle.PbrShadow, terrainAppearance: IsFusedAppearance(style),
+                skyExteriorPrefilter: exterior, fusedSky: true);
+    }
+
+    private static void WriteFusedLitTerrainConstants(byte* slot, in DrawConstants terrain, in Matrix4x4 view,
+        ShadowConstants shadows, bool appearance, PbrMaterialDescriptor? material)
+    {
+        var constants = appearance ? terrain with { Tint = new(HalfEye(view), 0) } : terrain;
+        if (material is not null)
+        {
+            constants = PreparePbrDrawConstants(terrain, material);
+            shadows = shadows with { LightZ = shadows.LightZ with { W = material.Emissive.Z } };
+            *(Vector3*)(slot + (FrameConstantCount + ShadowConstantCount) * sizeof(float)) = HalfEye(view);
+        }
+        *(DrawConstants*)slot = constants;
+        *(ShadowConstants*)(slot + FrameConstantCount * sizeof(float)) = shadows;
+    }
+
+    private void EnsureFusedLitAtlasDescriptors()
+    {
+        if (_fusedLitAtlasDescriptorsReady)
+            return;
+        var handle = _shadowSrv->GetCPUDescriptorHandleForHeapStart();
+        var increment = _device->GetDescriptorHandleIncrementSize(
+            D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        handle.ptr += (FirstTextureDescriptor + MaxTextureSlots) * increment;
+        for (var index = 0; index < AtlasResourceCount; index++)
+        {
+            var resource = (ID3D12Resource*)_skyAtlasResources[index];
+            var view = CreateAtlasView(index, resource->GetDesc().Format);
+            _device->CreateShaderResourceView(resource, &view, handle);
+            handle.ptr += increment;
+        }
+        var chart = new D3D12_SHADER_RESOURCE_VIEW_DESC
+        {
+            Format = _skyPrefilterFields->GetDesc().Format,
+            ViewDimension = D3D12_SRV_DIMENSION.D3D12_SRV_DIMENSION_TEXTURE2D,
+            Shader4ComponentMapping = 5768,
+            Texture2D = new() { MipLevels = 1 },
+        };
+        _device->CreateShaderResourceView(_skyPrefilterFields, &chart, handle);
+        _fusedLitAtlasDescriptorsReady = true;
+    }
+
+    private bool TryPrepareFusedTerrainSkyPipeline(bool exterior, FusedTerrainStyle style = FusedTerrainStyle.Color)
+    {
+        var lit = style != FusedTerrainStyle.Color;
+        if (lit && _fusedLitTerrainSkyUnavailable)
+            return false;
         try
         {
-            if (_fusedTerrainSkyRoot == null)
-                _fusedTerrainSkyRoot = _flatFusedSky ? CreateFrameRoot(FrameConstantCount + FlatBackgroundConstantCount) :
-                    CreateFrameRoot(FrameConstantCount, fusedSky: true);
-            ref var pipeline = ref (exterior ? ref _fusedTerrainSkyExterior : ref _fusedTerrainSkyInterior);
-            if (pipeline == null)
-                pipeline = CreateFramePipeline(_fusedTerrainSkyRoot, sky: false, normals: true,
-                    skyExteriorPrefilter: exterior, fusedSky: !_flatFusedSky, flatFusedSky: _flatFusedSky);
+            if (lit)
+            {
+                // Reserve the shared heap before recording any Atlas work. An optional
+                // resource failure can then leave the ordinary terrain and sky path intact.
+                EnsureFrameSrv();
+                PrepareFusedLitPipeline(exterior, style);
+            }
+            else
+            {
+                if (_fusedTerrainSkyRoot == null)
+                    _fusedTerrainSkyRoot = _flatFusedSky ? CreateFrameRoot(FrameConstantCount + FlatBackgroundConstantCount) :
+                        CreateFrameRoot(FrameConstantCount, fusedSky: true);
+                ref var pipeline = ref (exterior ? ref _fusedTerrainSkyExterior : ref _fusedTerrainSkyInterior);
+                if (pipeline == null)
+                    pipeline = CreateFramePipeline(_fusedTerrainSkyRoot, sky: false, normals: true,
+                        skyExteriorPrefilter: exterior, fusedSky: !_flatFusedSky, flatFusedSky: _flatFusedSky);
+            }
             if (_flatFusedSky || _fusedTerrainSkyConstants != null)
                 return true;
 
-            var description = Buffer((ulong)(_frames.Length * FusedSkyConstantStride));
+            var description = Buffer((ulong)(_frames.Length * 2 * FusedSkyConstantStride));
             var bytes = _device->GetResourceAllocationInfo(1, 1, &description).SizeInBytes;
             if (bytes is 0 or ulong.MaxValue || !D3D12SharedSkyTable.TryReserveTransient(bytes))
                 return false;
@@ -292,7 +418,10 @@ internal sealed unsafe partial class GpuDevice
         }
         catch (GpuNativeException error) when (error.HResult is (TextureOutOfMemory or TextureUnsupported) && !IsRemoved)
         {
-            _fusedTerrainSkyUnavailable = true;
+            if (lit)
+                _fusedLitTerrainSkyUnavailable = true;
+            else
+                _fusedTerrainSkyUnavailable = true;
             return false;
         }
     }
@@ -327,6 +456,15 @@ internal sealed unsafe partial class GpuDevice
         Release(_fusedTerrainSkyExterior);
         Release(_fusedTerrainSkyInterior);
         Release(_fusedTerrainSkyRoot);
+        if (_fusedLitTerrainSkyPipelines is { } pipelines)
+            foreach (var pipeline in pipelines)
+            {
+                Release((ID3D12PipelineState*)pipeline.Interior);
+                Release((ID3D12PipelineState*)pipeline.Exterior);
+            }
+        _fusedLitTerrainSkyPipelines = null;
+        Release(_fusedLitTerrainSkyRoot);
+        _fusedLitTerrainSkyRoot = null;
         _mappedFusedTerrainSky = null;
         _fusedTerrainSkyConstants = null;
         _fusedTerrainSkyBytes = 0;
@@ -334,7 +472,15 @@ internal sealed unsafe partial class GpuDevice
         _fusedTerrainSkyRoot = null;
     }
 
+    private struct FusedLitPipelines
+    {
+        internal nint Interior;
+        internal nint Exterior;
+    }
+
+    internal enum FusedTerrainStyle { Color, Shadow, Appearance, AppearanceShadow, Pbr, PbrShadow }
+
     internal readonly record struct FlatTerrainBackground(Vector4 Clip, uint FirstSkyVertex);
     internal readonly record struct FusedTerrainSkyDraw(int Batch, uint TerrainVertexCount, DrawConstants Terrain, ulong Atmosphere,
-        FlatTerrainBackground Flat = default);
+        FlatTerrainBackground Flat = default, FusedTerrainStyle Style = FusedTerrainStyle.Color);
 }
