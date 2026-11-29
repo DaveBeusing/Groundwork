@@ -82,8 +82,36 @@ internal sealed unsafe partial class GpuDevice
     internal OffscreenFrame ReadRetiredPresent() =>
         _presentReadback!.CopyPixels(_presentReadbackWidth, _presentReadbackHeight);
 
+    internal OffscreenFrame RenderDamageReadbackForTests(GpuTarget target, in RenderFrame frame, out ScreenDamage? damage,
+        bool allowFlatTerrainClear = false)
+    {
+        var readback = new Readback(this, target) { AllowFlatTerrainClearForTests = allowFlatTerrainClear };
+        try
+        {
+            if (TryRender(target, frame, null, readback, owner: null, damageReadbackForTests: true) != GpuFrameSubmitResult.Submitted)
+                throw new InvalidOperationException("The preserved color readback frame could not be submitted.");
+            var started = Stopwatch.GetTimestamp();
+            while (!IsIdle)
+            {
+                if (IsRemoved)
+                    throw new GpuNativeException("Read damaged color after device removal", RemovedReason);
+                if (Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(10))
+                    throw new TimeoutException("The damage readback did not retire.");
+                Thread.Sleep(1);
+            }
+            damage = _recordedAtlasDamage;
+            return readback.CopyPixels(target.Width, target.Height);
+        }
+        finally
+        {
+            if (IsIdle || IsRemoved)
+                readback.Dispose();
+        }
+    }
+
     private sealed class Readback : IDisposable
     {
+        internal bool AllowFlatTerrainClearForTests { get; init; }
         private readonly GpuDevice _owner;
         private readonly ulong _depthGeneration;
         private readonly int _width;

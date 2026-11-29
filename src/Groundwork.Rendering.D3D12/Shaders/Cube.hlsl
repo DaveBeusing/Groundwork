@@ -34,6 +34,10 @@ cbuffer Frame : register(b0)
     float4 SunDirection;
     float4 SunDirect;
     float4 SunAmbient;
+#if defined(FLAT_TERRAIN_SKY)
+    float4 FlatBackgroundClip;
+    uint FlatFirstSkyVertex;
+#endif
     float4 LightX;
     float4 LightY;
     float4 LightZ;

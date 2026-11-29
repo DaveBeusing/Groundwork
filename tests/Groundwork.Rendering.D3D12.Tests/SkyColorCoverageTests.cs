@@ -13,6 +13,89 @@ public sealed partial class PresentationSmokeTests
     public void NvidiaOpaqueAndSkyReplaceClearWithIdenticalPixels() => VerifySkyColorCoverage(false);
 
     [TestMethod]
+    [TestCategory("WindowsDesktopSmoke")]
+    public void NvidiaTerrainBatchIncludesAtlasBackground()
+    {
+        var normals = new uint[] { 0, 0, 0 };
+        var far = RenderMesh.CreateWithTerrainNormals(
+            [new(-1f, -.9f, -3), new(.3f, -.9f, -3), new(-.35f, .9f, -3)], [0, 1, 2],
+            [0xff28be50, 0xff505ae8, 0xffbad04a], normals);
+        var near = RenderMesh.CreateWithTerrainNormals(
+            [new(-.15f, -.65f, -2), new(.85f, -.65f, -2), new(.35f, .6f, -2)], [0, 1, 2],
+            [0xff8ac32a, 0xffdda038, 0xffc77ee5], normals);
+        var coplanar = RenderMesh.CreateWithTerrainNormals(near.Positions, near.Indices,
+            [0xff0011ff, 0xff0022ff, 0xff0033ff], normals);
+        var region = new RenderMeshRegion([new(far, Vector3.Zero), new(near, Vector3.Zero), new(coplanar, Vector3.Zero)]);
+        var scene = new RenderScene(Matrix4x4.Identity, Vector4.One, Matrix4x4.Identity, 1, .1f, 20);
+        var (reference, referenceExterior) = Render(false);
+        var (candidate, candidateExterior) = Render(true);
+        Compare(reference, candidate);
+        Compare(referenceExterior, candidateExterior);
+
+        (OffscreenFrame Interior, OffscreenFrame Exterior) Render(bool fuse)
+        {
+            var separateDraws = 0;
+            var hooks = new GpuRetirementTestHooks(SkyDrawRecorded: () => separateDraws++);
+            using var gpu = new GpuDevice(warp: false, enableDebugLayer: true, enableDred: true, region: region,
+                retirementHooks: hooks, twilightPreview: true, skySolarTable: true, fuseTerrainSky: fuse,
+                skyAtlasPrefilter: true);
+            AssertPlanetAdapter(gpu.Adapter, false);
+            var sky = SkyFixture() with
+            {
+                EyeMeters = new(0, 4097, 0), AtmosphereRadiusMeters = 4208,
+                RayleighHeightMeters = 40, AerosolHeightMeters = 14,
+                SunDirection = Vector3.Normalize(new(0, -.02f, -1)),
+            };
+            RenderFrame frame = new(1, Vector4.Zero, scene) { Sky = sky };
+            for (var pending = 0; pending < gpu.AtlasResourcesForTests.Length; pending++)
+                GpuDevice.RenderOffscreen(gpu, 161, 97, frame);
+
+            var interior = Capture();
+            frame = frame with { Sky = sky with { EyeMeters = new(0, 4300, 0) } };
+            var exterior = Capture();
+            Assert.IsNull(gpu.CaptureDred());
+            gpu.Dispose();
+            AssertCleanDiagnostics(new(gpu.Adapter, gpu.DebugLayerEnabled, gpu.DredEnabled, gpu.FinalDebugSummary, null),
+                true);
+            return (interior, exterior);
+
+            OffscreenFrame Capture()
+            {
+                var before = separateDraws;
+                var fusedBefore = gpu.SkyFusedTerrainDrawsForTests;
+                var outputBefore = gpu.SkyFusedOutputPassesForTests;
+                var adaptiveBefore = gpu.SkyAdaptiveSingleDrawsForTests;
+                var pixels = GpuDevice.RenderOffscreen(gpu, 320, 180, frame);
+                Assert.AreEqual(fuse ? 0 : 1, separateDraws - before);
+                Assert.AreEqual(fuse ? 1UL : 0UL, gpu.SkyFusedTerrainDrawsForTests - fusedBefore);
+                Assert.AreEqual(fuse && gpu.SupportsFusedOutputPass() ? 1UL : 0UL,
+                    gpu.SkyFusedOutputPassesForTests - outputBefore);
+                Assert.AreEqual(fuse ? 0UL : 1UL, gpu.SkyAdaptiveSingleDrawsForTests - adaptiveBefore);
+                return pixels;
+            }
+        }
+
+        static void Compare(OffscreenFrame expected, OffscreenFrame actual)
+        {
+            var foreground = 0;
+            var background = 0;
+            for (var y = 0; y < 180; y++)
+            for (var x = 0; x < 320; x++)
+            {
+                var depth = expected.DepthAt(x, y);
+                Assert.AreEqual(depth < 1 ? depth : MathF.BitDecrement(1), actual.DepthAt(x, y), $"Depth at {x},{y}.");
+                Assert.IsTrue(actual.ColorAt(x, y).SequenceEqual(expected.ColorAt(x, y)), $"RGBA at {x},{y}.");
+                if (depth < 1)
+                    foreground++;
+                else
+                    background++;
+            }
+            Assert.IsGreaterThan(0, foreground);
+            Assert.IsGreaterThan(0, background);
+        }
+    }
+
+    [TestMethod]
     public void WarpOpaqueAndSkyRetrySkipsRejectedTransparentPropCut()
     {
         var mesh = RenderMesh.Create([new(-.5f, -.5f, 0), new(.5f, -.5f, 0), new(0, .5f, 0)], [0, 1, 2]);
@@ -91,8 +174,7 @@ public sealed partial class PresentationSmokeTests
         var comparedAtlas = false;
         for (ulong sequence = 1; sequence <= 12; sequence++)
         {
-            var width = sequence % 2 == 0 ? 161 : 163;
-            var height = width == 161 ? 97 : 99;
+            var (width, height) = sequence % 2 == 0 ? (161, 97) : (163, 99);
             var frame = new RenderFrame(sequence, new Vector4(1, 0, 1, .125f), scene) { Sky = sky };
             var clearDraws = clear.SkySolarTableDrawsForTests;
             var coveredDraws = covered.SkySolarTableDrawsForTests;
@@ -131,5 +213,41 @@ public sealed partial class PresentationSmokeTests
         covered.Dispose();
         AssertCleanDiagnostics(new(covered.Adapter, covered.DebugLayerEnabled, covered.DredEnabled,
             covered.FinalDebugSummary, null), true);
+
+        // The rate image has a single-device lease. Compare the aligned renders
+        // sequentially so both owners can use the same adaptive path.
+        if (Environment.GetEnvironmentVariable("GROUNDWORK_SKY_ATLAS_PREFILTER") == "1")
+        {
+            var (expected, referenceAdaptive) = ReadAligned(false);
+            var (actual, candidateAdaptive) = ReadAligned(true);
+            Assert.AreEqual(referenceAdaptive, candidateAdaptive);
+            if (!warp && Environment.GetEnvironmentVariable("GROUNDWORK_TEST_EXPECT_ATLAS_SINGLE_DRAW") == "1")
+                Assert.IsTrue(candidateAdaptive, "No adaptive atlas frame with opaque geometry.");
+            var foreground = 0;
+            for (var y = 0; y < 720; y++)
+            for (var x = 0; x < 1280; x++)
+            {
+                Assert.IsTrue(actual.ColorAt(x, y).SequenceEqual(expected.ColorAt(x, y)), $"RGBA mismatch at {x},{y}.");
+                Assert.AreEqual(expected.DepthAt(x, y), actual.DepthAt(x, y));
+                if (actual.DepthAt(x, y) < 1)
+                    foreground++;
+            }
+            Assert.IsGreaterThan(0, foreground);
+            Assert.IsLessThan(1280 * 720, foreground);
+        }
+
+        (OffscreenFrame Pixels, bool Adaptive) ReadAligned(bool replaceClear)
+        {
+            using var gpu = new GpuDevice(warp: warp, enableDebugLayer: true, enableDred: true,
+                twilightPreview: true, skySolarTable: true, replaceSkyColorClear: replaceClear);
+            var frame = new RenderFrame(1, new Vector4(1, 0, 1, .125f), scene) { Sky = sky };
+            for (int pending = 0; pending < gpu.AtlasResourcesForTests.Length; pending++)
+                GpuDevice.RenderOffscreen(gpu, 161, 97, frame);
+            var previousDraws = gpu.SkySolarTableDrawsForTests;
+            var pixels = GpuDevice.RenderOffscreen(gpu, 1280, 720, frame);
+            Assert.AreEqual(previousDraws + 1, gpu.SkySolarTableDrawsForTests);
+            Assert.IsNull(gpu.CaptureDred());
+            return (pixels, gpu.SkyAdaptiveSingleDrawsForTests == 1);
+        }
     }
 }

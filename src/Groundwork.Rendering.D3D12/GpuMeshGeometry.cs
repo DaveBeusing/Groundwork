@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using TerraFX.Interop.DirectX;
 using static Groundwork.Rendering.D3D12.GpuNative;
 
@@ -11,6 +12,7 @@ internal sealed unsafe partial class GpuDevice
     // The render owner exclusively mutates both handles. Tests can observe the count during custody.
     internal MeshGeometry? ActiveMeshGeometry;
     private int _liveMeshBuffers;
+    private static readonly ConditionalWeakTable<RenderMesh, object> DamageMeshIdentities = new();
     private long _liveMeshBytes;
 
     internal int LiveMeshBuffers => Volatile.Read(ref _liveMeshBuffers);
@@ -26,7 +28,7 @@ internal sealed unsafe partial class GpuDevice
     {
         var bytes = 0;
         foreach (ref readonly var instance in meshes)
-            bytes = checked(bytes + MeshBytes(instance.Mesh, allowIndexFree: TwilightPreviewEnabledForTests));
+            bytes = checked(bytes + MeshBytes(instance.Mesh, TwilightPreviewEnabledForTests, _enableFusedTerrainSky));
 
         if (bytes == 0)
             return new MeshGeometry(this, null, 0, meshes);
@@ -64,9 +66,13 @@ internal sealed unsafe partial class GpuDevice
         Interlocked.Decrement(ref _liveMeshBuffers);
     }
 
-    private static int MeshBytes(RenderMesh mesh, bool allowIndexFree) => checked(
-        mesh.Positions.Length * (int)GetVertexStride(mesh) +
+    private static int MeshBytes(RenderMesh mesh, bool allowIndexFree, bool fuseSky = false) => checked(
+        (mesh.Positions.Length + SkyTailVertices(mesh, allowIndexFree, fuseSky)) * (int)GetVertexStride(mesh) +
         AlignIndexBytes(mesh.Indices.Length * GetIndexStride(mesh, allowIndexFree)));
+
+    private static int SkyTailVertices(RenderMesh mesh, bool allowIndexFree, bool fuseSky) =>
+        fuseSky && allowIndexFree && mesh.IsExpandedTriangleList && !mesh.Indices.IsEmpty &&
+        GetVertexStride(mesh) >= NormalVertexStride ? 3 : 0;
 
     private static int AlignIndexBytes(int bytes) => (bytes + sizeof(uint) - 1) & -sizeof(uint);
 
@@ -83,7 +89,7 @@ internal sealed unsafe partial class GpuDevice
         mesh.PackedNormals.IsEmpty ? VertexStride : NormalVertexStride;
 
     private static PackedMesh PackMesh(in RenderMeshInstance instance, byte* mapped, ulong address, ref int offset,
-        bool allowIndexFree)
+        bool allowIndexFree, bool fuseSky = false, bool trackDamage = false)
     {
         var positions = instance.Mesh.Positions;
         var indices = instance.Mesh.Indices;
@@ -94,7 +100,8 @@ internal sealed unsafe partial class GpuDevice
         var normals = instance.Mesh.PackedNormals;
         var appearance = instance.Mesh.TerrainAppearance;
         var stride = GetVertexStride(instance.Mesh);
-        var vertexBytes = checked(positions.Length * (int)stride);
+        var skyTail = SkyTailVertices(instance.Mesh, allowIndexFree, fuseSky);
+        var vertexBytes = checked((positions.Length + skyTail) * (int)stride);
         var indexStride = GetIndexStride(instance.Mesh, allowIndexFree);
         var indexBytes = checked(indices.Length * indexStride);
         var indexOffset = checked(offset + vertexBytes);
@@ -124,6 +131,8 @@ internal sealed unsafe partial class GpuDevice
                 *(uint*)(vertex + NormalVertexStride + 3 * sizeof(float)) = data.MaterialAndMapping;
             }
         }
+        if (skyTail != 0)
+            new Span<byte>(mapped + indexOffset - skyTail * (int)stride, skyTail * (int)stride).Clear();
         if (indexStride == sizeof(ushort))
         {
             var compact = new Span<ushort>(mapped + indexOffset, indices.Length);
@@ -136,7 +145,7 @@ internal sealed unsafe partial class GpuDevice
         var vertexView = new D3D12_VERTEX_BUFFER_VIEW
         {
             BufferLocation = checked(address + (ulong)offset),
-            SizeInBytes = (uint)vertexBytes,
+            SizeInBytes = (uint)(vertexBytes - skyTail * (int)stride),
             StrideInBytes = stride,
         };
         var indexView = indexBytes == 0 ? default : new D3D12_INDEX_BUFFER_VIEW
@@ -148,7 +157,8 @@ internal sealed unsafe partial class GpuDevice
         // The next mesh's float and uint vertex fields require four-byte alignment.
         offset = checked(indexOffset + AlignIndexBytes(indexBytes));
         return new(vertexView, indexView, (uint)indices.Length, (minimum + maximum) * 0.5f, (maximum - minimum) * 0.5f,
-            minimum, maximum);
+            minimum, maximum, skyTail != 0, trackDamage ? DamageMeshIdentities.GetValue(instance.Mesh, _ => new object()) : null,
+            instance.Translation);
     }
 
     private static void DrawMesh(ID3D12GraphicsCommandList* commands, in PackedMesh mesh)
@@ -171,11 +181,13 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private readonly record struct PackedMesh(D3D12_VERTEX_BUFFER_VIEW Vertices, D3D12_INDEX_BUFFER_VIEW Indices,
-        uint DrawCount, Vector3 Center, Vector3 Extent, Vector3 Minimum, Vector3 Maximum);
+        uint DrawCount, Vector3 Center, Vector3 Extent, Vector3 Minimum, Vector3 Maximum, bool SkyTail,
+        object? DamageIdentity, Vector3 Translation);
 
     private readonly record struct MeshClipPlane(Vector4 Coefficients, Vector4 ErrorScale);
 
-    private static void ExtractMeshClipPlanes(in Matrix4x4 matrix, Span<MeshClipPlane> planes)
+    private static void ExtractMeshClipPlanes(in Matrix4x4 matrix, Span<MeshClipPlane> planes,
+        ScreenDamage? damage = null, int width = 0, int height = 0)
     {
         // The vertex shader multiplies row vectors. Direct3D clips x/y to [-w, w] and z to [0, w].
         var x = new Vector4(matrix.M11, matrix.M21, matrix.M31, matrix.M41);
@@ -192,6 +204,21 @@ internal sealed unsafe partial class GpuDevice
         planes[3] = new(w - y, absY);
         planes[4] = new(z, absZ);
         planes[5] = new(w - z, absW + absZ);
+        if (damage is not { } rect)
+            return;
+
+        // Keep a full coarse-shading block around the scissor for raster and
+        // projection rounding. Test the expanded rectangle in homogeneous
+        // clip space, so even bounds crossing the near plane need no division.
+        const int guard = 4;
+        var left = 2f * Math.Max(0, rect.Left - guard) / width - 1f;
+        var right = 2f * Math.Min(width, rect.Right + guard) / width - 1f;
+        var bottom = 1f - 2f * Math.Min(height, rect.Bottom + guard) / height;
+        var top = 1f - 2f * Math.Max(0, rect.Top - guard) / height;
+        planes[0] = new(x - left * w, absX);
+        planes[1] = new(right * w - x, absX);
+        planes[2] = new(y - bottom * w, absY);
+        planes[3] = new(top * w - y, absY);
     }
 
     private static bool IsOutsideMeshFrustum(in PackedMesh mesh, ReadOnlySpan<MeshClipPlane> planes)
@@ -253,7 +280,7 @@ internal sealed unsafe partial class GpuDevice
                 for (var index = 0; index < meshes.Length; index++)
                 {
                     var packed = PackMesh(meshes[index], (byte*)mapped, address, ref offset,
-                        allowIndexFree: owner.TwilightPreviewEnabledForTests);
+                        owner.TwilightPreviewEnabledForTests, owner._enableFusedTerrainSky, owner.ReuseAtlasBackground);
                     _packed[index] = packed;
                     if (packed.DrawCount != 0)
                     {
@@ -268,16 +295,129 @@ internal sealed unsafe partial class GpuDevice
             }
         }
 
-        internal bool Draw(ID3D12GraphicsCommandList* commands, in Matrix4x4 worldViewProjection,
-            bool shadows, bool textured, ID3D12PipelineState* materialPipeline)
+        internal bool TryGetDamage(MeshGeometry previous, in Matrix4x4 matrix, int width, int height,
+            bool terrainStyleChanged, out ScreenDamage damage)
+        {
+            damage = default;
+            Span<MeshClipPlane> planes = stackalloc MeshClipPlane[6];
+            ExtractMeshClipPlanes(matrix, planes);
+            var count = Math.Max(_packed.Length, previous._packed.Length);
+            for (var index = 0; index < count; index++)
+            {
+                var before = index < previous._packed.Length ? previous._packed[index] : default;
+                var after = index < _packed.Length ? _packed[index] : default;
+                if (!terrainStyleChanged && ReferenceEquals(before.DamageIdentity, after.DamageIdentity) &&
+                    before.Translation == after.Translation && before.DrawCount == after.DrawCount)
+                    continue;
+                if (!AddMeshDamage(before, matrix, planes, width, height, ref damage) ||
+                    !AddMeshDamage(after, matrix, planes, width, height, ref damage))
+                    return false;
+            }
+            return true;
+        }
+
+        internal bool HasTerrainInDamage(in Matrix4x4 worldViewProjection, GpuTarget target, ScreenDamage damage,
+            out (ulong Batches, ulong Vertices) skipped)
         {
             Span<MeshClipPlane> planes = stackalloc MeshClipPlane[6];
+            Span<MeshClipPlane> damagePlanes = stackalloc MeshClipPlane[6];
             ExtractMeshClipPlanes(worldViewProjection, planes);
-            uint stride = 0;
+            ExtractMeshClipPlanes(worldViewProjection, damagePlanes, damage, target.Width, target.Height);
+            skipped = default;
             foreach (ref readonly var mesh in _packed.AsSpan())
             {
                 if (mesh.DrawCount == 0 || IsOutsideMeshFrustum(mesh, planes))
                     continue;
+                if (!IsOutsideMeshFrustum(mesh, damagePlanes))
+                    return true;
+                skipped.Batches++;
+                skipped.Vertices += mesh.DrawCount;
+            }
+            return false;
+        }
+
+        internal int FindFusionBatch(in Matrix4x4 worldViewProjection, GpuTarget target, ScreenDamage? damage,
+            out uint firstSkyVertex, out (ulong Batches, ulong Vertices) skipped)
+        {
+            Span<MeshClipPlane> planes = stackalloc MeshClipPlane[6];
+            ExtractMeshClipPlanes(worldViewProjection, planes);
+            Span<MeshClipPlane> damagePlanes = stackalloc MeshClipPlane[6];
+            if (damage.HasValue)
+                ExtractMeshClipPlanes(worldViewProjection, damagePlanes, damage, target.Width, target.Height);
+            firstSkyVertex = 0;
+            skipped = default;
+            var tailOnly = -1;
+            for (var index = _packed.Length - 1; index >= 0; index--)
+            {
+                ref readonly var mesh = ref _packed[index];
+                if (mesh.DrawCount == 0)
+                    continue;
+                if (damage.HasValue && tailOnly < 0 && mesh.SkyTail)
+                    tailOnly = index;
+                if (IsOutsideMeshFrustum(mesh, planes))
+                    continue;
+                if (damage.HasValue && IsOutsideMeshFrustum(mesh, damagePlanes))
+                {
+                    skipped.Batches++;
+                    skipped.Vertices += mesh.DrawCount;
+                    continue;
+                }
+                if (!mesh.SkyTail)
+                {
+                    // An indexed last batch cannot carry the three extra vertices.
+                    // Keep the original fused host if that route can still draw it.
+                    return damage.HasValue
+                        ? FindFusionBatch(worldViewProjection, target, null, out firstSkyVertex, out skipped) : -1;
+                }
+                firstSkyVertex = mesh.DrawCount;
+                return index;
+            }
+            return tailOnly;
+        }
+
+        internal bool Draw(ID3D12GraphicsCommandList* commands, in Matrix4x4 worldViewProjection,
+            bool shadows, bool textured, ID3D12PipelineState* materialPipeline, GpuTarget target,
+            ScreenDamage? damage = null, FusedTerrainSkyDraw? fused = null)
+        {
+            Span<MeshClipPlane> planes = stackalloc MeshClipPlane[6];
+            ExtractMeshClipPlanes(worldViewProjection, planes);
+            Span<MeshClipPlane> damagePlanes = stackalloc MeshClipPlane[6];
+            if (damage.HasValue)
+                ExtractMeshClipPlanes(worldViewProjection, damagePlanes, damage, target.Width, target.Height);
+            uint stride = 0;
+            for (var index = 0; index < _packed.Length; index++)
+            {
+                ref readonly var mesh = ref _packed[index];
+                if (mesh.DrawCount == 0)
+                    continue;
+                if (fused is { } background && index == background.Batch)
+                {
+                    _owner.BindFusedTerrainSky(commands, in background);
+                    var vertices = mesh.Vertices;
+                    var tailBytes = 3 * vertices.StrideInBytes;
+                    if (background.TerrainVertexCount == 0)
+                    {
+                        vertices.BufferLocation += vertices.SizeInBytes;
+                        vertices.SizeInBytes = tailBytes;
+                        _owner._recordedDamageSkyTailOnly = true;
+                    }
+                    else
+                        vertices.SizeInBytes += tailBytes;
+                    commands->IASetVertexBuffers(0, 1, &vertices);
+                    commands->DrawInstanced(background.TerrainVertexCount + 3, 1, 0, 0);
+                    if (!damage.HasValue)
+                        return true;
+                    if (background.TerrainVertexCount != 0)
+                        continue;
+                }
+                if (IsOutsideMeshFrustum(mesh, planes))
+                    continue;
+                if (damage.HasValue && IsOutsideMeshFrustum(mesh, damagePlanes))
+                {
+                    _owner._recordedDamageTerrainBatchesSkipped++;
+                    _owner._recordedDamageTerrainVerticesSkipped += mesh.DrawCount;
+                    continue;
+                }
                 if (stride != mesh.Vertices.StrideInBytes)
                 {
                     stride = mesh.Vertices.StrideInBytes;
@@ -286,7 +426,7 @@ internal sealed unsafe partial class GpuDevice
                 }
                 DrawMesh(commands, mesh);
             }
-            return stride != 0;
+            return fused.HasValue || stride != 0;
         }
 
         internal (float Min, float Max) ShadowDepth(ShadowBasis basis, ShadowCascade near, ShadowCascade far)

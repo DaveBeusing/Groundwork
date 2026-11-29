@@ -78,6 +78,7 @@ internal sealed unsafe partial class GpuDevice
         internal uint NearStart;
         internal uint FarStart;
         internal uint SkyStart;
+        internal bool FusedTerrainSky;
         internal uint SkyEnd;
         internal uint SkyLookupComputeEnd;
         internal uint SkyDrawStart;
@@ -210,7 +211,8 @@ internal sealed unsafe partial class GpuDevice
             try
             {
                 return new(Microseconds(ticks, 0, layout.FrameEnd),
-                    layout.SkyStart == 0 ? 0 : Microseconds(ticks, layout.SkyStart, layout.SkyEnd), layout.SkyStart != 0,
+                    layout.SkyStart == 0 ? 0 : Microseconds(ticks, layout.SkyStart, layout.SkyEnd),
+                    layout.SkyStart != 0 || layout.FusedTerrainSky,
                     ticks[0], ticks[layout.FrameEnd], layout.SkyStart == 0 ? 0 : ticks[layout.SkyStart],
                     layout.SkyStart == 0 ? 0 : ticks[layout.SkyEnd], _frequency,
                     layout.SkyLookupComputeEnd != 0,

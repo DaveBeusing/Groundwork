@@ -84,6 +84,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         Prefilter,
         Rates,
         MeshCorrection,
+        SingleDrawRates,
         Count,
     }
 
@@ -148,7 +149,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
             var role = (AtlasPipelineSet)set;
             int rootCount = role switch
             {
-                AtlasPipelineSet.Solar => 1,
+                AtlasPipelineSet.Solar or AtlasPipelineSet.SingleDrawRates => 1,
                 AtlasPipelineSet.MeshCorrection => 0,
                 _ => 2,
             };

@@ -14,7 +14,7 @@ internal sealed unsafe partial class GpuDevice
     // Match SkyChartGroupWidth/SkyChartGroupHeight in Sky.hlsl.
     private const int SkyAtlasChartGroupWidth = 16;
     private const int SkyAtlasChartGroupHeight = 8;
-    private readonly bool _enableSkyAtlasPrefilter = Environment.GetEnvironmentVariable("GROUNDWORK_SKY_ATLAS_PREFILTER") == "1";
+    private readonly bool _enableSkyAtlasPrefilter;
     private readonly bool _enableSkySplitDraw = Environment.GetEnvironmentVariable("GROUNDWORK_SKY_SPLIT_DRAW") == "1";
 
     private const int SkyVrsTileSize = 16;
@@ -68,9 +68,10 @@ internal sealed unsafe partial class GpuDevice
     internal ulong SkyPrefilterDispatchesForTests { get; private set; }
     internal ulong SkyPrefilterReusesForTests { get; private set; }
     internal ulong SkyExteriorChartDrawsForTests { get; private set; }
+    internal ulong SkyAdaptiveSingleDrawsForTests { get; private set; }
 
     private ID3D12GraphicsCommandList5* BindSkyAtlasPrefilter(ID3D12GraphicsCommandList* commands,
-        GpuTarget target, in SkyConstants constants)
+        GpuTarget target, in SkyConstants constants, bool fused = false)
     {
         _recordedSkyVrs = false;
         _recordedSkyMeshCorrection = false;
@@ -86,6 +87,31 @@ internal sealed unsafe partial class GpuDevice
         // at either side of a subpixel intersection.
         if ((!exterior && radiusSquared >= inner * inner) || !TryPrepareSkyAtlasPrefilter())
             return null;
+        var rates = AcquireSkyVrsCommands(commands, target);
+        try
+        {
+            if (rates != null && !TryPrepareSkyVrs())
+            {
+                Release(rates);
+                rates = null;
+            }
+            if (fused && rates == null)
+                return null;
+
+            RecordAndBindSkyAtlas(commands, target, constants, rates, exterior, fused);
+            var bound = rates;
+            rates = null;
+            return bound;
+        }
+        finally
+        {
+            Release(rates);
+        }
+    }
+
+    private void RecordAndBindSkyAtlas(ID3D12GraphicsCommandList* commands, GpuTarget target,
+        in SkyConstants constants, ID3D12GraphicsCommandList5* rates, bool exterior, bool fused)
+    {
         // Exterior charts can cache rate certificates at this exact viewport size.
         var chartInputs = constants with
         {
@@ -124,84 +150,77 @@ internal sealed unsafe partial class GpuDevice
         }
         var vrsUav = uav;
         vrsUav.ptr += (ulong)SkyVrsUavDescriptorIndex * descriptorIncrement;
-        var vrs = TryBindSkyVrs(commands, target, in constants, exterior, vrsUav, srv);
+        if (rates != null)
+            RecordSkyVrs(commands, target, in constants, exterior, vrsUav, srv, rates, fused);
         var fullRate = exterior ? _skyExteriorPrefilterGraphics : _skyPrefilterGraphics;
         var adaptiveRate = exterior ? _skyExteriorAdaptiveRateGraphics : _skyAdaptiveRateGraphics;
-        commands->SetPipelineState(vrs == null ? fullRate : adaptiveRate);
+        commands->SetPipelineState(rates == null ? fullRate : adaptiveRate);
         commands->SetGraphicsRootSignature(_skyPrefilterGraphicsRoot);
         commands->SetGraphicsRootDescriptorTable(2, srv);
         _recordedSkyPrefilter = true;
         _recordedSkyExteriorPrefilter = exterior;
-        return vrs;
     }
 
     private const D3D12_RESOURCE_STATES SkyVrsReadState =
         D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_SHADING_RATE_SOURCE |
         D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
 
-    private ID3D12GraphicsCommandList5* TryBindSkyVrs(ID3D12GraphicsCommandList* commands, GpuTarget target,
-        in SkyConstants constants, bool exterior, D3D12_GPU_DESCRIPTOR_HANDLE uav, D3D12_GPU_DESCRIPTOR_HANDLE srv)
+    private bool CanBindSkyVrs(GpuTarget target) => SupportsAdaptiveSkyRates() && !_skyVrsUnavailable &&
+        target.Width is > 0 and <= SkyVrsMaximumWidth && target.Height is > 0 and <= SkyVrsMaximumHeight &&
+        // Coarse blocks require complete 4x4 footprints at viewport edges.
+        (target.Width & 3) == 0 && (target.Height & 3) == 0;
+
+    private ID3D12GraphicsCommandList5* AcquireSkyVrsCommands(ID3D12GraphicsCommandList* commands, GpuTarget target)
     {
-        if (!SupportsAdaptiveSkyRates() || _skyVrsUnavailable ||
-            target.Width <= 0 || target.Width > SkyVrsMaximumWidth ||
-            target.Height <= 0 || target.Height > SkyVrsMaximumHeight ||
-            // Coarse blocks require complete 4x4 footprints at viewport edges.
-            (target.Width & 3) != 0 || (target.Height & 3) != 0)
+        if (!CanBindSkyVrs(target))
             return null;
 
-        ID3D12GraphicsCommandList5* vrs = null;
-        if (commands->QueryInterface(__uuidof<ID3D12GraphicsCommandList5>(), (void**)&vrs).Value < 0)
+        ID3D12GraphicsCommandList5* rates = null;
+        if (commands->QueryInterface(__uuidof<ID3D12GraphicsCommandList5>(), (void**)&rates).Value < 0)
         {
             _skyVrsUnavailable = true;
             return null;
         }
+        return rates;
+    }
 
-        try
+    private void RecordSkyVrs(ID3D12GraphicsCommandList* commands, GpuTarget target,
+        in SkyConstants constants, bool exterior, D3D12_GPU_DESCRIPTOR_HANDLE uav, D3D12_GPU_DESCRIPTOR_HANDLE srv,
+        ID3D12GraphicsCommandList5* rates, bool fused)
+    {
+        ObserveUse(_skyVrsImage);
+        // Include the render extent, which the chart's aspect alone does not identify.
+        var inputs = AdaptiveSkyGraphicsInputs(constants, target) with { FallbackMask = exterior ? 1u : 0u };
+        _recordedSkyVrsDispatch = !_hasSubmittedSkyVrsInputs ||
+            !SamePrefilterInputs(in _submittedSkyVrsInputs, in inputs);
+        if (_recordedSkyVrsDispatch)
         {
-            if (!TryPrepareSkyVrs())
-            {
-                Release(vrs);
-                return null;
-            }
+            if (_hasSubmittedSkyVrsInputs)
+                RecordTransition(commands, _skyVrsImage, SkyVrsReadState,
+                    D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            commands->SetPipelineState(_skyVrsPipeline);
+            commands->SetComputeRootSignature(_skyVrsRoot);
+            commands->SetComputeRoot32BitConstants(0, SkyConstantCount, &inputs, 0);
+            commands->SetComputeRootDescriptorTable(1, uav);
+            commands->SetComputeRootDescriptorTable(2, srv);
+            var tilesX = DivideRoundUp((uint)target.Width, SkyVrsTileSize);
+            var tilesY = DivideRoundUp((uint)target.Height, SkyVrsTileSize);
+            commands->Dispatch(DivideRoundUp(tilesX, SkyVrsGroupSize), DivideRoundUp(tilesY, SkyVrsGroupSize), 1);
+            RecordTransition(commands, _skyVrsImage, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                SkyVrsReadState);
+            _recordedSkyVrsInputs = inputs;
+        }
 
-            ObserveUse(_skyVrsImage);
-            // Include the render extent, which the chart's aspect alone does not identify.
-            var inputs = AdaptiveSkyGraphicsInputs(constants, target) with { FallbackMask = exterior ? 1u : 0u };
-            _recordedSkyVrsDispatch = !_hasSubmittedSkyVrsInputs ||
-                !SamePrefilterInputs(in _submittedSkyVrsInputs, in inputs);
-            if (_recordedSkyVrsDispatch)
-            {
-                if (_hasSubmittedSkyVrsInputs)
-                    RecordTransition(commands, _skyVrsImage, SkyVrsReadState,
-                        D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-                commands->SetPipelineState(_skyVrsPipeline);
-                commands->SetComputeRootSignature(_skyVrsRoot);
-                commands->SetComputeRoot32BitConstants(0, SkyConstantCount, &inputs, 0);
-                commands->SetComputeRootDescriptorTable(1, uav);
-                commands->SetComputeRootDescriptorTable(2, srv);
-                var tilesX = DivideRoundUp((uint)target.Width, SkyVrsTileSize);
-                var tilesY = DivideRoundUp((uint)target.Height, SkyVrsTileSize);
-                commands->Dispatch(DivideRoundUp(tilesX, SkyVrsGroupSize), DivideRoundUp(tilesY, SkyVrsGroupSize), 1);
-                RecordTransition(commands, _skyVrsImage, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
-                    SkyVrsReadState);
-                _recordedSkyVrsInputs = inputs;
-            }
-
-            var combiners = stackalloc D3D12_SHADING_RATE_COMBINER[2]
-            {
+        var combiners = stackalloc D3D12_SHADING_RATE_COMBINER[2]
+        {
+            fused ? D3D12_SHADING_RATE_COMBINER.D3D12_SHADING_RATE_COMBINER_OVERRIDE :
                 D3D12_SHADING_RATE_COMBINER.D3D12_SHADING_RATE_COMBINER_PASSTHROUGH,
+            fused ? D3D12_SHADING_RATE_COMBINER.D3D12_SHADING_RATE_COMBINER_MIN :
                 D3D12_SHADING_RATE_COMBINER.D3D12_SHADING_RATE_COMBINER_OVERRIDE,
-            };
-            vrs->RSSetShadingRate(D3D12_SHADING_RATE.D3D12_SHADING_RATE_1X1, combiners);
-            vrs->RSSetShadingRateImage(_skyVrsImage);
-            _recordedSkyVrs = true;
-            return vrs;
-        }
-        catch
-        {
-            Release(vrs);
-            throw;
-        }
+        };
+        rates->RSSetShadingRate(D3D12_SHADING_RATE.D3D12_SHADING_RATE_1X1, combiners);
+        rates->RSSetShadingRateImage(_skyVrsImage);
+        _recordedSkyVrs = true;
     }
 
     private void DrawSkyFineTiles(ID3D12GraphicsCommandList* commands, GpuTarget target,
@@ -233,8 +252,6 @@ internal sealed unsafe partial class GpuDevice
 
     private bool SupportsAdaptiveSkyRates()
     {
-        if (!_enableSkySplitDraw)
-            return false;
         if (_supportsAdaptiveSkyRates is { } supported)
             return supported;
 
@@ -308,7 +325,8 @@ internal sealed unsafe partial class GpuDevice
             };
             _device->CreateUnorderedAccessView(_skyVrsImage, null, &uav, handle);
             PrepareSkyRatePipelines();
-            TryPrepareSkyMeshCorrection();
+            if (_enableSkySplitDraw)
+                TryPrepareSkyMeshCorrection();
             return true;
         }
         catch (GpuNativeException error) when (error.HResult is (TextureOutOfMemory or TextureUnsupported or SkyVrsInvalidArgument) && !IsRemoved)
@@ -392,6 +410,12 @@ internal sealed unsafe partial class GpuDevice
 
     private void PrepareSkyRatePipelines()
     {
+        if (!_enableSkySplitDraw)
+        {
+            PrepareSkySingleDrawRatePipelines();
+            return;
+        }
+
         Span<nint> objects = stackalloc nint[7];
         if (_session?.TryAcquireAtlasPipelines(_device, Rates, objects) == true)
         {
@@ -419,6 +443,29 @@ internal sealed unsafe partial class GpuDevice
         _session?.RetainAtlasPipelines(_device, Rates, [(nint)_skyVrsRoot, (nint)_skyFineTileRoot,
             (nint)_skyVrsPipeline, (nint)_skyAdaptiveRateGraphics, (nint)_skyExteriorAdaptiveRateGraphics,
             (nint)_skyFineTileGraphics, (nint)_skyExteriorFineTileGraphics]);
+    }
+
+    private void PrepareSkySingleDrawRatePipelines()
+    {
+        Span<nint> objects = stackalloc nint[4];
+        if (_session?.TryAcquireAtlasPipelines(_device, SingleDrawRates, objects) == true)
+        {
+            _skyVrsRoot = (ID3D12RootSignature*)objects[0];
+            _skyVrsPipeline = (ID3D12PipelineState*)objects[1];
+            _skyAdaptiveRateGraphics = (ID3D12PipelineState*)objects[2];
+            _skyExteriorAdaptiveRateGraphics = (ID3D12PipelineState*)objects[3];
+            return;
+        }
+
+        _skyVrsRoot = CreateSkyLookupRoot(AtlasResourceCount + 1, computeSampler: true);
+        _skyVrsPipeline = CreateSkyPrefilterComputePipeline(_skyVrsRoot, "Preview.SkyClassifyAdaptiveRate.cs.dxil");
+        _skyAdaptiveRateGraphics = CreateFramePipeline(_skyPrefilterGraphicsRoot, sky: true,
+            skySolarTable: true, skyAtlasPrefilter: true, skyAdaptiveRate: true, skyAdaptiveSingleDraw: true);
+        _skyExteriorAdaptiveRateGraphics = CreateFramePipeline(_skyPrefilterGraphicsRoot, sky: true,
+            skySolarTable: true, skyAtlasPrefilter: true, skyExteriorPrefilter: true, skyAdaptiveRate: true,
+            skyAdaptiveSingleDraw: true);
+        _session?.RetainAtlasPipelines(_device, SingleDrawRates, [(nint)_skyVrsRoot, (nint)_skyVrsPipeline,
+            (nint)_skyAdaptiveRateGraphics, (nint)_skyExteriorAdaptiveRateGraphics]);
     }
 
     private void PrepareSkyPrefilterPipelines()
@@ -502,6 +549,8 @@ internal sealed unsafe partial class GpuDevice
         }
         if (_recordedSkyVrs)
         {
+            if (!_enableSkySplitDraw && !_recordedFusedTerrainSky)
+                SkyAdaptiveSingleDrawsForTests++;
             if (_recordedSkyVrsDispatch)
             {
                 // A rejected recording neither changes the resource state nor caches its inputs.
@@ -515,7 +564,8 @@ internal sealed unsafe partial class GpuDevice
                 {
                     Console.WriteLine($"SKY ADAPTIVE VRS active tier 2, {SkyVrsTileSize}px tiles, " +
                         $"R8_UINT {_submittedSkyVrsInputs.TargetHeight}x{_submittedSkyVrsInputs.Padding} viewport, " +
-                        $"{_skyVrsBytes} native DEFAULT bytes, split sky draw.");
+                        $"{_skyVrsBytes} native DEFAULT bytes, {(_recordedFusedTerrainSky ? "fused terrain/sky draw" :
+                            _enableSkySplitDraw ? "split sky draw" : "single sky draw")}.");
                 }
                 catch (IOException) { }
             }

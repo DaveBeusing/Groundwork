@@ -116,7 +116,7 @@ internal sealed unsafe partial class GpuDevice
 
     // Persistent offscreen target for timing: no per-sample target creation or
     // CPU image transfer. The caller must retire submissions before disposal.
-    internal GpuTarget CreateSkyTimingTargetForTests(int width, int height)
+    internal GpuTarget CreateSkyTimingTargetForTests(int width, int height, bool preservesColor = false)
     {
         ID3D12Resource* color = null;
         try
@@ -126,7 +126,7 @@ internal sealed unsafe partial class GpuDevice
                 Texture(width, height, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
                     D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET),
                 D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON, &clear);
-            var target = Attach(color, width, height);
+            var target = Attach(color, width, height, preservesColor);
             color = null;
             return target;
         }

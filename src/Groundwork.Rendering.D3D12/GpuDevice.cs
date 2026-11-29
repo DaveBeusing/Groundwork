@@ -42,7 +42,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         GpuRetirementTestHooks? retirementHooks = null, RenderMeshRegion? region = null, D3D12DeviceSession? session = null,
         ResourceDiagnostics? resourceDiagnostics = null, bool? skyLookupPrototype = null, bool? skyLookupResourceReuse = null,
         bool? twilightPreview = null, bool deferVolumeTerrainPipeline = false, bool? skySolarTable = null,
-        bool replaceSkyColorClear = true)
+        bool replaceSkyColorClear = true, bool? fuseTerrainSky = null, bool? skyAtlasPrefilter = null,
+        bool? flatFusedSky = null)
     {
         if (meshes is not null && region is not null)
             throw new ArgumentException("Only one initial mesh set may be supplied.", nameof(region));
@@ -58,6 +59,12 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         SkySolarTableEnabledForTests = TwilightPreviewEnabledForTests && !SkyLookupPrototypeEnabledForTests && (skySolarTable ??
             Environment.GetEnvironmentVariable("GROUNDWORK_SKY_SCATTERING_ATLAS") == "1");
         _replaceSkyColorClear = SkySolarTableEnabledForTests && replaceSkyColorClear;
+        _enableSkyAtlasPrefilter = skyAtlasPrefilter ??
+            Environment.GetEnvironmentVariable("GROUNDWORK_SKY_ATLAS_PREFILTER") == "1";
+        _enableFusedTerrainSky = _replaceSkyColorClear &&
+            (fuseTerrainSky ?? Environment.GetEnvironmentVariable("GROUNDWORK_SKY_FUSE_TERRAIN") == "1");
+        _flatFusedSky = _enableFusedTerrainSky &&
+            (flatFusedSky ?? Environment.GetEnvironmentVariable("GROUNDWORK_SKY_FUSED_FLAT") == "1");
         _skyColorClearActivationPending = _replaceSkyColorClear;
         SkyLookupResourceReuseEnabledForTests = SkyLookupPrototypeEnabledForTests && (skyLookupResourceReuse ??
             Environment.GetEnvironmentVariable("GROUNDWORK_SKY_LOOKUP_REUSE_RESOURCES") == "1");
@@ -167,7 +174,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         return completed;
     }
 
-    internal GpuTarget Attach(ID3D12Resource* backBuffer, int width, int height)
+    internal GpuTarget Attach(ID3D12Resource* backBuffer, int width, int height, bool preservesColorOnPresent = false)
     {
         RequireColorTarget(backBuffer, width, height);
         if (_depthWidth != width || _depthHeight != height)
@@ -193,7 +200,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             _depthGeneration = checked(_depthGeneration + 1);
         }
 
-        return new GpuTarget(this, backBuffer, width, height, _depthGeneration);
+        return new GpuTarget(this, backBuffer, width, height, _depthGeneration, preservesColorOnPresent);
     }
 
     private void RequireColorTarget(ID3D12Resource* target, int width, int height)
@@ -226,7 +233,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         TryRender(target, frame, null, null, owner);
 
     private GpuFrameSubmitResult TryRender(GpuTarget target, in RenderFrame frame, RenderScene? subsequent,
-        Readback? readback, D3D12Renderer? owner)
+        Readback? readback, D3D12Renderer? owner, bool damageReadbackForTests = false)
     {
         var completed = ReadCompletedValue();
         if (completed == ulong.MaxValue)
@@ -251,11 +258,26 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             frame.Scene.HasValue, frame.Sky.HasValue,
             hasProps,
             frame.Scene.HasValue && subsequent.HasValue, shadows.NearKind, shadows.FarKind,
-            readback is not null, owner is not null, frame.Scene.HasValue && !terrainAppearance ? FrameTextureImport() : default,
+            readback is not null, owner is not null || damageReadbackForTests, frame.Scene.HasValue && !terrainAppearance ? FrameTextureImport() : default,
             terrainAppearance, terrainAppearance ? _frameTerrainMaterials!.Imports : default,
             TransparentPropsAfterSky: TwilightPreviewEnabledForTests && hasProps && frame.Sky.HasValue &&
                 PropStream is { HasTransparentAssets: true }, SkyAfterOpaque: TwilightPreviewEnabledForTests,
             SkyReplacesColorClear: _replaceSkyColorClear && frame.Scene.HasValue && frame.Sky.HasValue && !subsequent.HasValue);
+        var reusableColor = ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
+        var reuseColor = !damageReadbackForTests && reusableColor.HasValue && target.AtlasColor == reusableColor;
+        var damage = reuseColor ? null : FindAtlasDamage(target, reusableColor);
+        if (damage.HasValue && frame.Sky is { } damageSky && frame.Scene is { } damageScene &&
+            !CanReuseFusedDamage(target, damageScene, damageSky))
+        {
+            // A new mesh can lose the full-frame fused host. Refresh the
+            // entire buffer before switching away from the cached sky color.
+            damage = null;
+            reusableColor = null;
+        }
+        reuseColor |= !damageReadbackForTests && damage is { PixelCount: 0 };
+        if (damage is { PixelCount: 0 })
+            damage = null;
+        shape = shape with { PreserveColor = damage is { PixelCount: > 0 } };
         if (GetPassPlan(shape) is not { } plan)
         {
             if (!terrainAppearance)
@@ -284,8 +306,21 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 _recordedSolarUpload = false;
                 _recordedSkySolarTable = false;
                 _recordedSkyPrefilter = false;
-                Record(context.Commands, target, frame, subsequent, readback, shadows, plan, terrainPbr,
-                    terrainAppearance, out var timingLayout);
+                _recordedDamageTerrainBatchesSkipped = 0;
+                _recordedDamageTerrainVerticesSkipped = 0;
+                _recordedDamageSkyTailOnly = false;
+                _recordedDamageFlatClearOnly = false;
+                _recordedDamageFlatTerrainClear = false;
+                _recordedDamageEmptyClear = false;
+                _recordedAtlasRectCapture = null;
+                _recordedAtlasRectRestore = false;
+                _recordedAtlasTerrainOverPreservedColor = false;
+                ShadowTimingLayout timingLayout;
+                if (reuseColor)
+                    RecordPreservedAtlasColor(context.Commands, target, frame.Sky.HasValue, out timingLayout);
+                else
+                    Record(context.Commands, target, frame, subsequent, readback, shadows, plan, terrainPbr,
+                        terrainAppearance, out timingLayout, damage);
                 Check(context.Commands->Close(), "Close command list");
                 if (attempt == 0 && _retirementHooks?.RejectRecordedPlan?.Invoke(frame.Sequence) == true)
                     return GpuFrameSubmitResult.Rejected;
@@ -322,6 +357,14 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             _retirementHooks?.BeforeExecute?.Invoke(frame.Sequence);
                             _queue->ExecuteCommandLists(1, &commands);
                             Check(SignalQueueWork(next), "Signal queue");
+                            // Only accepted command lists change the known contents of this physical buffer.
+                            target.AtlasColor = reuseColor || _recordedFusedTerrainSky || !frame.Sky.HasValue
+                                ? reusableColor : null;
+                            if (reuseColor)
+                                PublishPreservedAtlasColor(frame.Sky.HasValue);
+                            else if (_recordedAtlasDamage is { } written)
+                                PublishAtlasDamage(frame.Sky.HasValue, written);
+                            PublishAtlasRect();
                             // An observation may begin only after any already
                             // authorized qualification redraw is on the queue.
                             textureGate?.Exit();
@@ -338,6 +381,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             PublishSkyQualificationForTests(frame.Sequence, next);
                             PublishSkySolarTable();
                             PublishSkyAtlasPrefilter();
+                            PublishFusedTerrainSky();
                             if (_skyColorClearActivationPending && plan.Passes[0].Id == GpuPassPlan.DepthClear)
                                 ReportSkyColorClearReplacement();
                             return GpuFrameSubmitResult.Submitted;
@@ -356,9 +400,12 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 AbortRecordedProps();
                 if (!textureIsCurrent)
                 {
+                    reusableColor = null;
+                    reuseColor = false;
+                    damage = null;
                     owner!.ClearFrameTexture(this);
                     terrainAppearance = false;
-                    shape = shape with { Texture = default, MaterialConstants = false, MaterialMaps = default };
+                    shape = shape with { Texture = default, MaterialConstants = false, MaterialMaps = default, PreserveColor = false };
                 }
                 if (attempt == maxRecordings - 1 || GetPassPlan(shape with { Props = false, TransparentPropsAfterSky = false }) is not { } terrainPlan)
                     return GpuFrameSubmitResult.Rejected;
@@ -541,6 +588,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseObservedResource(_cubeGeometry);
         ReleaseSkyLookup();
         ReleaseSkySolarTable();
+        ReleaseFusedTerrainSky();
+        ReleaseAtlasRect();
         Release(_skyPipeline);
         Release(_skyRoot);
         _skyPipeline = null;
@@ -621,10 +670,13 @@ internal sealed unsafe class GpuTarget : IDisposable
     private ID3D12Resource* _buffer;
     internal int Width { get; }
     internal int Height { get; }
+    internal bool PreservesColorOnPresent { get; }
+    internal GpuDevice.AtlasColorKey? AtlasColor { get; set; }
     internal ID3D12Resource* Buffer => _buffer;
     internal D3D12_CPU_DESCRIPTOR_HANDLE Rtv => _heap->GetCPUDescriptorHandleForHeapStart();
 
-    internal GpuTarget(GpuDevice owner, ID3D12Resource* buffer, int width, int height, ulong depthGeneration)
+    internal GpuTarget(GpuDevice owner, ID3D12Resource* buffer, int width, int height, ulong depthGeneration,
+        bool preservesColorOnPresent)
     {
         _owner = owner;
         _depthGeneration = depthGeneration;
@@ -634,6 +686,7 @@ internal sealed unsafe class GpuTarget : IDisposable
         owner.ObserveResource(buffer, D3D12ResourceOwner.Presentation);
         Width = width;
         Height = height;
+        PreservesColorOnPresent = preservesColorOnPresent;
     }
 
     internal bool IsCurrent(GpuDevice owner, ulong depthGeneration) =>
@@ -641,6 +694,7 @@ internal sealed unsafe class GpuTarget : IDisposable
 
     public void Dispose()
     {
+        AtlasColor = null;
         Release(_heap);
         _owner.ReleaseObservedResource(_buffer);
         _heap = null;

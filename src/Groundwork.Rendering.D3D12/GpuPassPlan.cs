@@ -9,7 +9,8 @@ internal readonly record struct GpuPassShape(
     int Width, int Height, int GeometryBytes, bool Scene, bool Sky, bool Props, bool FollowOn,
     ShadowPassKind Near, ShadowPassKind Far, bool Readback, bool Present, GpuFrameTextureImport Texture = default,
     bool MaterialConstants = false, ImmutableArray<GpuFrameTextureImport> MaterialMaps = default,
-    bool TransparentPropsAfterSky = false, bool SkyAfterOpaque = false, bool SkyReplacesColorClear = false);
+    bool TransparentPropsAfterSky = false, bool SkyAfterOpaque = false, bool SkyReplacesColorClear = false,
+    bool PreserveColor = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -54,6 +55,8 @@ internal static class GpuPassPlan
                 shape.MaterialConstants || shape.Near != ShadowPassKind.Disabled || shape.Far != ShadowPassKind.Disabled) ||
             shape.TransparentPropsAfterSky && (!shape.SkyAfterOpaque || !shape.Sky || !shape.Props) ||
             shape.SkyReplacesColorClear && (!shape.Scene || !shape.Sky || !shape.SkyAfterOpaque || shape.FollowOn) ||
+            shape.PreserveColor && (!shape.Present || !shape.Scene || shape.FollowOn || shape.Props ||
+                shape.Sky && !shape.SkyReplacesColorClear) ||
             !shape.Readback && !shape.Present ||
             shape.Readback && (long)shape.Width * shape.Height * (sizeof(uint) + sizeof(float)) > RenderPlanLimits.BufferBytes)
             return false;
@@ -66,7 +69,7 @@ internal static class GpuPassPlan
             (shape.Present ? RenderResourceUsage.Present : RenderResourceUsage.None) |
             (shape.Readback ? RenderResourceUsage.CopySource : RenderResourceUsage.None);
         resources.Add(Import(Color, RenderResourceFormat.Rgba8Unorm, extent, colorUsage,
-            shape.Present ? RenderResourceState.Present : RenderResourceState.Common, initialized: false));
+            shape.Present ? RenderResourceState.Present : RenderResourceState.Common, initialized: shape.PreserveColor));
         resources.Add(Import(Depth, RenderResourceFormat.Depth32Float, extent,
             RenderResourceUsage.DepthAttachment | (shape.Readback ? RenderResourceUsage.CopySource : RenderResourceUsage.None),
             RenderResourceState.DepthWrite, initialized: false));
@@ -80,7 +83,11 @@ internal static class GpuPassPlan
         var geometry = shape.GeometryBytes == 0
             ? ImmutableArray<RenderPassInput>.Empty : [Input(Geometry, RenderResourceState.VertexBuffer)];
         if (shape.SkyReplacesColorClear)
+            // The recorder's Clear initializes every depth sample in the active scissor.
             Add(DepthClear, [], [Output(Depth, RenderResourceState.DepthWrite, RenderLoadAction.Clear)]);
+        else if (shape.PreserveColor)
+            Add(Clear, [], [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Load),
+                            Output(Depth, RenderResourceState.DepthWrite, RenderLoadAction.Clear)]);
         else
             Add(Clear, [], Attachments(RenderLoadAction.Clear));
         var near = shape.Near;
@@ -132,7 +139,9 @@ internal static class GpuPassPlan
                 // Each sample receives an opaque RGBA write with depth < 1, or a sky
                 // RGBA write at depth 1. No intermediate stage reads destination color.
                 Add(shape.Props ? OpaquePropsWithSky : OpaqueWithSky, inputs.ToImmutable(),
-                    [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Discard, RenderWriteCoverage.Complete),
+                    [Output(Color, RenderResourceState.ColorAttachment,
+                        shape.PreserveColor ? RenderLoadAction.Load : RenderLoadAction.Discard,
+                        shape.PreserveColor ? RenderWriteCoverage.Partial : RenderWriteCoverage.Complete),
                      Output(Depth, RenderResourceState.DepthWrite, RenderLoadAction.Load)]);
             }
             else
