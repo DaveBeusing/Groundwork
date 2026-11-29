@@ -30,7 +30,7 @@ internal sealed unsafe partial class GpuDevice
 
     // Extent, owner lifetime and buffer identity are implicit in the GpuTarget.
     // Sequence is a submission identity and does not change a pixel.
-    internal readonly record struct AtlasColorKey(MeshGeometry Mesh, RenderFrame Frame);
+    internal readonly record struct AtlasColorKey(MeshGeometry Mesh, RenderFrame Frame, GpuTerrainMaterialSet? Materials = null);
 
     private AtlasColorKey? ReusableAtlasColor(GpuTarget target, in RenderFrame frame, in GpuPassShape shape, bool damageReadbackForTests)
     {
@@ -38,14 +38,15 @@ internal sealed unsafe partial class GpuDevice
             shape.FollowOn || shape.Props ||
             shape.Near != ShadowPassKind.Disabled || shape.Far != ShadowPassKind.Disabled ||
             ActiveMeshGeometry is not { } mesh || frame.Scene is not { TerrainMaterial: null, ShadowOrigin: null } ||
-            _frameTerrainMaterials is not null || _frameTexture != default)
+            _frameTexture != default || !shape.MaterialConstants && _frameTerrainMaterials is not null)
             return null;
-        return new(mesh, frame with { Sequence = 0 });
+        return new(mesh, frame with { Sequence = 0 }, _frameTerrainMaterials);
     }
 
     private static ScreenDamage? FindAtlasDamage(GpuTarget target, AtlasColorKey? candidate)
     {
         if (candidate is not { } next || target.AtlasColor is not { } previous ||
+            next.Materials is not null || previous.Materials is not null ||
             previous.Frame.Sky != next.Frame.Sky || previous.Frame.ClearColor != next.Frame.ClearColor ||
             previous.Frame.Scene is not { } oldScene || next.Frame.Scene is not { } newScene ||
             oldScene.World != newScene.World || oldScene.View != newScene.View ||

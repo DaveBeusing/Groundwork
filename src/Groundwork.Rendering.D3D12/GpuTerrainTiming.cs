@@ -75,6 +75,7 @@ internal sealed unsafe partial class GpuDevice
         internal uint QueryCount;
         internal uint FrameEnd;
         internal uint TerrainStart;
+        internal uint TerrainEnd;
         internal uint NearStart;
         internal uint FarStart;
         internal uint SkyStart;
@@ -154,7 +155,7 @@ internal sealed unsafe partial class GpuDevice
         internal void EndTerrain(ID3D12GraphicsCommandList* commands, ref ShadowTimingLayout layout)
         {
             if (MeasuresShadows)
-                Stamp(commands, ref layout);
+                layout.TerrainEnd = Stamp(commands, ref layout);
             else
             {
                 commands->EndQuery(_heap, Timestamp, 1);
@@ -194,7 +195,8 @@ internal sealed unsafe partial class GpuDevice
             try
             {
                 var shadowPasses = (layout.NearStart == 0 ? 0 : 1) + (layout.FarStart == 0 ? 0 : 1);
-                return new(Microseconds(ticks, 0, layout.FrameEnd), OptionalPassMicroseconds(ticks, layout.TerrainStart),
+                return new(Microseconds(ticks, 0, layout.FrameEnd),
+                    layout.TerrainStart == 0 ? 0 : Microseconds(ticks, layout.TerrainStart, layout.TerrainEnd),
                     OptionalPassMicroseconds(ticks, layout.NearStart), OptionalPassMicroseconds(ticks, layout.FarStart),
                     shadowPasses);
             }
@@ -218,12 +220,12 @@ internal sealed unsafe partial class GpuDevice
                     layout.SkyLookupComputeEnd != 0,
                     layout.SkyLookupComputeEnd == 0 ? 0 : Microseconds(ticks, layout.SkyStart, layout.SkyLookupComputeEnd),
                     layout.SkyLookupComputeEnd == 0 ? 0 : Microseconds(ticks, layout.SkyLookupComputeEnd, layout.SkyEnd),
-                    includePrepass ? OptionalPassMicroseconds(ticks, layout.TerrainStart) : 0,
+                    includePrepass && layout.TerrainStart != 0 ? Microseconds(ticks, layout.TerrainStart, layout.TerrainEnd) : 0,
                     includePrepass ? OptionalPassMicroseconds(ticks, layout.NearStart) : 0,
                     includePrepass ? OptionalPassMicroseconds(ticks, layout.FarStart) : 0,
                     MeasuresPassEdges ? new SkyGpuPassEdges(
                         OptionalTick(ticks, layout.TerrainStart),
-                        layout.TerrainStart == 0 ? 0 : ticks[layout.TerrainStart + 1],
+                        OptionalTick(ticks, layout.TerrainEnd),
                         OptionalTick(ticks, layout.SkyDrawStart), OptionalTick(ticks, layout.SkyDrawEnd)) : default);
             }
             finally

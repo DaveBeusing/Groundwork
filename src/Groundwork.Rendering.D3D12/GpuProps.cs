@@ -87,6 +87,59 @@ internal sealed unsafe partial class GpuDevice
         stream.Publication.TerrainRevision == terrain.TerrainRevision &&
         stream.Publication.CoverageGeneration == terrain.Generation;
 
+    // Hold the stream gate through this check and recording so the admitted
+    // cut cannot grow between the bound and selection of visible instances.
+    private bool CanFuseWithProps(in RenderScene scene, GpuTarget target)
+    {
+        if (PropStream is not { } stream || PropTerrain is not { } terrain || !CanDrawProps(stream, terrain))
+            return true;
+
+        var admission = stream.Admission;
+        return IsPropDepthBeforeFusedSky(scene, target.Width, target.Height,
+            admission.MaximumModelRange + admission.MaximumAcceptedScaledRadius);
+    }
+
+    internal static bool IsPropDepthBeforeFusedSky(in RenderScene scene, int width, int height, double reach)
+    {
+        if (scene.PropOrigin is not { IsValid: true } origin || !scene.PropEye.IsValid || width <= 0 || height <= 0)
+            return false;
+
+        var eye = scene.PropEye.RelativeTo(origin);
+        var lens = Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView,
+            (float)width / height, scene.NearPlane, scene.FarPlane);
+        var projection = scene.View * lens;
+        // Keep a raster-depth margin below the fused background at 0x3f7fffff.
+        const double maximumDepth = 1.0 - 16.0 / 16_777_216;
+        var x = projection.M13 - maximumDepth * projection.M14;
+        var y = projection.M23 - maximumDepth * projection.M24;
+        var z = projection.M33 - maximumDepth * projection.M34;
+        var w = projection.M43 - maximumDepth * projection.M44;
+        var planeMaximum = x * eye.X + y * eye.Y + z * eye.Z + w + reach * Math.Sqrt(x * x + y * y + z * z);
+
+        // Both clip dots use the same reconstructed vertex. Charge its position
+        // error against the combined plane, then bound each dot's rounding.
+        // Admission allows up to 4096 units of placement offset per axis.
+        const double arithmeticMargin = 64.0 / 16_777_216;
+        var extentX = Math.Abs(eye.X) + reach;
+        var extentY = Math.Abs(eye.Y) + reach;
+        var extentZ = Math.Abs(eye.Z) + reach;
+        var errorX = arithmeticMargin * (extentX + 4096);
+        var errorY = arithmeticMargin * (extentY + 4096);
+        var errorZ = arithmeticMargin * (extentZ + 4096);
+        var boundX = extentX + errorX;
+        var boundY = extentY + errorY;
+        var boundZ = extentZ + errorZ;
+        var positionError = Math.Abs(x) * errorX + Math.Abs(y) * errorY + Math.Abs(z) * errorZ;
+        var clipZ = Math.Abs(projection.M13) * boundX + Math.Abs(projection.M23) * boundY +
+            Math.Abs(projection.M33) * boundZ + Math.Abs(projection.M43);
+        var clipW = Math.Abs(projection.M14) * boundX + Math.Abs(projection.M24) * boundY +
+            Math.Abs(projection.M34) * boundZ + Math.Abs(projection.M44);
+        const double maximumMagnitude = float.MaxValue / 16.0;
+        return reach >= 0 && boundX < maximumMagnitude && boundY < maximumMagnitude && boundZ < maximumMagnitude &&
+            clipZ < maximumMagnitude && clipW < maximumMagnitude &&
+            planeMaximum + positionError + arithmeticMargin * (clipZ + maximumDepth * clipW) < 0;
+    }
+
     private DeferredPropDraw? DrawProps(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderScene scene,
         ulong sequence, bool deferTransparent)
     {

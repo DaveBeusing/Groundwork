@@ -211,6 +211,13 @@ internal sealed unsafe partial class GpuDevice
             _recordedSkyVrsInputs = inputs;
         }
 
+        if (!fused)
+            BindSkyRasterRates(rates, fused: false);
+        _recordedSkyVrs = true;
+    }
+
+    private void BindSkyRasterRates(ID3D12GraphicsCommandList5* rates, bool fused)
+    {
         var combiners = stackalloc D3D12_SHADING_RATE_COMBINER[2]
         {
             fused ? D3D12_SHADING_RATE_COMBINER.D3D12_SHADING_RATE_COMBINER_OVERRIDE :
@@ -220,7 +227,6 @@ internal sealed unsafe partial class GpuDevice
         };
         rates->RSSetShadingRate(D3D12_SHADING_RATE.D3D12_SHADING_RATE_1X1, combiners);
         rates->RSSetShadingRateImage(_skyVrsImage);
-        _recordedSkyVrs = true;
     }
 
     private void DrawSkyFineTiles(ID3D12GraphicsCommandList* commands, GpuTarget target,

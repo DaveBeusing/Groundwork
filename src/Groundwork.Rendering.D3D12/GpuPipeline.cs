@@ -505,7 +505,8 @@ internal sealed unsafe partial class GpuDevice
         var hasPropsPass = stages[..stageCount].Contains(GpuPassPlan.Props);
         var canFuseTerrain = _enableFusedTerrainSky && replacesColorClear && frame.Sky.HasValue &&
             (terrainAppearance || FindTexture(_frameTexture) is null) &&
-            (!_flatFusedSky || !terrainPbr && !terrainAppearance && !shadows.Constants.Enabled && !hasPropsPass);
+            (!_flatFusedSky || !terrainPbr && !terrainAppearance && !shadows.Constants.Enabled && !hasPropsPass) &&
+            (!hasPropsPass || CanFuseWithProps(frame.Scene!.Value, target));
         ScreenDamage? emptyDamage = null;
         ScreenDamage? terrainOverBackground = null;
         AtlasRectKey? atlasSeed = null;
@@ -667,7 +668,8 @@ internal sealed unsafe partial class GpuDevice
                 }
                 else if (canFuseTerrain)
                     _recordedFusedTerrainSky = TryDrawFusedTerrainSky(commands, target, scene, frame.Sky!.Value, dsv,
-                        preserveDepth: readback is not null || hasPropsPass, damage, shadows.Constants, terrainPbr, terrainAppearance);
+                        preserveDepth: readback is not null || hasPropsPass, damage, shadows.Constants, terrainPbr, terrainAppearance,
+                        hasPropsPass, ref timingLayout);
                 if (!_recordedFusedTerrainSky)
                 {
                     if (canFuseTerrain)

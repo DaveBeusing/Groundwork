@@ -287,6 +287,9 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 return GpuFrameSubmitResult.Rejected;
             terrainAppearance = false;
             FrameTerrainMaterialAddress = 0;
+            reusableColor = null;
+            reuseColor = false;
+            damage = null;
             plan = fallback;
         }
 
@@ -319,8 +322,20 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 if (reuseColor)
                     RecordPreservedAtlasColor(context.Commands, target, frame.Sky.HasValue, out timingLayout);
                 else
-                    Record(context.Commands, target, frame, subsequent, readback, shadows, plan, terrainPbr,
-                        terrainAppearance, out timingLayout, damage);
+                {
+                    // The depth certificate and prop recording must see the same staged and resident cut.
+                    var propRecordGate = _enableFusedTerrainSky && shape.Props && frame.Sky.HasValue ? PropStream?.Gate : null;
+                    propRecordGate?.Enter();
+                    try
+                    {
+                        Record(context.Commands, target, frame, subsequent, readback, shadows, plan, terrainPbr,
+                            terrainAppearance, out timingLayout, damage);
+                    }
+                    finally
+                    {
+                        propRecordGate?.Exit();
+                    }
+                }
                 Check(context.Commands->Close(), "Close command list");
                 if (attempt == 0 && _retirementHooks?.RejectRecordedPlan?.Invoke(frame.Sequence) == true)
                     return GpuFrameSubmitResult.Rejected;

@@ -57,7 +57,8 @@ internal sealed unsafe partial class GpuDevice
 
     private bool TryDrawFusedTerrainSky(ID3D12GraphicsCommandList* commands, GpuTarget target,
         in RenderScene scene, in RenderSky sky, D3D12_CPU_DESCRIPTOR_HANDLE dsv, bool preserveDepth, ScreenDamage? damage,
-        in ShadowConstants shadows, bool terrainPbr, bool terrainAppearance)
+        in ShadowConstants shadows, bool terrainPbr, bool terrainAppearance, bool propsFollow,
+        ref ShadowTimingLayout timingLayout)
     {
         if (_fusedTerrainSkyUnavailable || _enableSkySplitDraw ||
             ActiveMeshGeometry is not { HasPackedNormals: true } meshes)
@@ -125,7 +126,7 @@ internal sealed unsafe partial class GpuDevice
             *(SkyConstants*)slot = AdaptiveSkyGraphicsInputs(atmosphere, target);
             *(uint*)(slot + sizeof(SkyConstants)) = firstSkyVertex;
             var background = new FusedTerrainSkyDraw(batch, firstSkyVertex, terrain,
-                _fusedTerrainSkyConstants->GetGPUVirtualAddress() + (uint)offset, Style: style);
+                _fusedTerrainSkyConstants->GetGPUVirtualAddress() + (uint)offset, Style: style, RasterRates: (nint)rates);
             var material = terrainPbr ? scene.TerrainMaterial : null;
             if (style != FusedTerrainStyle.Color)
             {
@@ -134,8 +135,15 @@ internal sealed unsafe partial class GpuDevice
                     terrainAppearance, material);
             }
 
+            // The draw edges exclude Atlas/VRS preparation in the enclosing
+            // terrain interval. This path has no independent sky interval.
+            var timing = _terrainTiming is { MeasuresPassEdges: true } edges ? edges : null;
+            if (timing is not null)
+                timingLayout.SkyDrawStart = timing.Stamp(commands, ref timingLayout);
             RecordFusedTerrainDraw(commands, target, dsv, preserveDepth, damage, meshes, background,
-                scene.View, shadows, terrainAppearance, material);
+                scene.View, shadows, terrainAppearance, material, propsFollow);
+            if (timing is not null)
+                timingLayout.SkyDrawEnd = timing.Stamp(commands, ref timingLayout);
             ObserveUse(_fusedTerrainSkyConstants);
         }
         finally
@@ -155,7 +163,7 @@ internal sealed unsafe partial class GpuDevice
     private void RecordFusedTerrainDraw(ID3D12GraphicsCommandList* commands, GpuTarget target,
         D3D12_CPU_DESCRIPTOR_HANDLE dsv, bool preserveDepth, ScreenDamage? damage, MeshGeometry meshes,
         in FusedTerrainSkyDraw background, in Matrix4x4 view = default, ShadowConstants shadows = default,
-        bool terrainAppearance = false, PbrMaterialDescriptor? material = null)
+        bool terrainAppearance = false, PbrMaterialDescriptor? material = null, bool propsFollow = false)
     {
         var terrain = background.Terrain;
         ID3D12PipelineState* materialPipeline = null;
@@ -170,7 +178,13 @@ internal sealed unsafe partial class GpuDevice
             commands->SetGraphicsRootSignature(_root);
             commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, &terrain, 0);
         }
-        var output = BeginFusedTerrainOutputPass(commands, target.Rtv, dsv, preserveDepth, damage);
+        // Keep the attachments bound for the upcoming prop draw. Ending a
+        // native pass here requires a store and rebinding the same attachments.
+        ID3D12GraphicsCommandList4* output = null;
+        if (propsFollow)
+            ClearFrameDepth(commands, dsv, damage);
+        else
+            output = BeginFusedTerrainOutputPass(commands, target.Rtv, dsv, preserveDepth, damage);
         try
         {
             if (damage is { } changed)
@@ -268,6 +282,10 @@ internal sealed unsafe partial class GpuDevice
 
     private void BindFusedTerrainSky(ID3D12GraphicsCommandList* commands, in FusedTerrainSkyDraw background)
     {
+        // Earlier opaque batches use the ordinary terrain raster state. Only
+        // the batch carrying the sky triangle needs the rate image.
+        if (background.RasterRates != 0)
+            BindSkyRasterRates((ID3D12GraphicsCommandList5*)background.RasterRates, fused: true);
         if (background.Style != FusedTerrainStyle.Color)
         {
             var pipeline = _fusedLitTerrainSkyPipelines![(int)background.Style - 1];
@@ -483,5 +501,5 @@ internal sealed unsafe partial class GpuDevice
 
     internal readonly record struct FlatTerrainBackground(Vector4 Clip, uint FirstSkyVertex);
     internal readonly record struct FusedTerrainSkyDraw(int Batch, uint TerrainVertexCount, DrawConstants Terrain, ulong Atmosphere,
-        FlatTerrainBackground Flat = default, FusedTerrainStyle Style = FusedTerrainStyle.Color);
+        FlatTerrainBackground Flat = default, FusedTerrainStyle Style = FusedTerrainStyle.Color, nint RasterRates = 0);
 }

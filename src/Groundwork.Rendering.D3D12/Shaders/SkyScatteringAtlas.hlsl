@@ -1786,6 +1786,8 @@ bool TrySparseGroundTangent(float3 eye, float3 ray, float2 pixel, out float grou
 float4 SkyScatteringAtlasPS(
 #if defined(SKY_EXTERIOR_PREFILTER) && defined(SKY_SPARSE_FINE_PIXEL)
     SparseTileVertex rasterInput
+#elif defined(FUSED_TERRAIN_SKY)
+    SkyVertex input
 #else
     AtlasSkyVertex input
 #endif
@@ -1816,6 +1818,9 @@ float4 SkyScatteringAtlasPS(
     // The fine path needs intact screen-space derivatives, including at rate edges.
     float3 rayDx = ddx(ray);
     float3 rayDy = ddy(ray);
+#if defined(FUSED_TERRAIN_SKY)
+    float3 eye = SkyEye();
+#endif
 #if defined(SKY_ADAPTIVE_RATE_PIXEL)
     [branch] if (shadingRate == 5u || shadingRate == 10u)
     {
@@ -1824,8 +1829,13 @@ float4 SkyScatteringAtlasPS(
         float2 chart = saturate(input.Screen * 0.5 + 0.5) * SkyChartCellCount;
         return SampleSkyScreenChart(chart);
     }
+#if defined(FUSED_TERRAIN_SKY)
+    [branch] if (NeedsOriginalGroundLimb(input.Position.xy, eye))
+        return ShadeOriginalGroundLimb(eye, ray, rayDx, rayDy);
+#else
     [branch] if (NeedsOriginalGroundLimb(input.Position.xy, input.EyeTangent.xyz))
         return ShadeOriginalGroundLimb(input.EyeTangent.xyz, ray, rayDx, rayDy);
+#endif
 #endif
 #if defined(SKY_PREFILTER)
     float2 node = saturate(input.Screen * 0.5 + 0.5) * SkyChartCellCount;
@@ -1840,7 +1850,9 @@ float4 SkyScatteringAtlasPS(
     [branch] if (certified != 0)
         return SampleSkyScreenChart(node);
 
+#if !defined(FUSED_TERRAIN_SKY)
     float3 eye = input.EyeTangent.xyz;
+#endif
     bool groundBlocked;
     bool hasAir = HasInteriorAirSegment(eye, ray, groundBlocked);
 #if defined(SKY_SPARSE_FINE_PIXEL)
@@ -1883,7 +1895,9 @@ float4 SkyScatteringAtlasPS(
         discard;
 #endif
 #endif
+#if !defined(FUSED_TERRAIN_SKY)
     float3 eye = input.EyeTangent.xyz;
+#endif
     float2 shell;
     float ground;
     bool hasShell = AtlasSkyRayIntervals(eye, ray, shell, ground);
@@ -1951,8 +1965,16 @@ float4 SkyScatteringAtlasPS(
     {
 #if defined(SKY_PREFILTER)
         float mu = dot(ray, SunEnergy.xyz);
+#if defined(FUSED_TERRAIN_SKY)
+        // The chart and ray tests above need only the eye. Recover the remaining
+        // camera terms only for rays that reach the volume atlas lookup.
+        AtlasSkyVertex camera = SkyScatteringAtlasVS(0);
+        ScatteringCoordinate position = LocalScatteringCoordinates(camera, ray, mu, groundBlocked);
+        [branch] if (!TryScatteringAtlas(position, mu, needsTransmission, camera.AtlasSlice, light, transmission))
+#else
         ScatteringCoordinate position = LocalScatteringCoordinates(input, ray, mu, groundBlocked);
         [branch] if (!TryScatteringAtlas(position, mu, needsTransmission, input.AtlasSlice, light, transmission))
+#endif
 #else
 #if defined(SKY_EXTERIOR_PREFILTER)
         // Preserve exact fallback near either silhouette or for depth
@@ -1967,7 +1989,11 @@ float4 SkyScatteringAtlasPS(
         ScatteringCoordinate position;
 #if !defined(SKY_EXTERIOR_PREFILTER) || !defined(SKY_SPARSE_FINE_PIXEL)
         [branch] if (shell.x <= 0)
+#if defined(FUSED_TERRAIN_SKY)
+            position = LocalScatteringCoordinates(SkyScatteringAtlasVS(0), ray, mu, groundBlocked);
+#else
             position = LocalScatteringCoordinates(input, ray, mu, groundBlocked);
+#endif
         else
 #endif
         {
