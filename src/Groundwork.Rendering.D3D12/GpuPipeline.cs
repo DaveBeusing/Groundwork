@@ -39,7 +39,7 @@ internal sealed unsafe partial class GpuDevice
 
     private bool TryPrepareTerrainPbr(RenderScene? scene, bool shadows)
     {
-        if (scene?.TerrainMaterial is null || ActiveMeshGeometry is not { HasPackedNormals: true } ||
+        if (scene?.TerrainMaterial is null || ActiveMeshGeometry is not { HasPackedNormals: true, HasGeneratedOrbitalNormals: false } ||
             FindTexture(_frameTexture) is not null)
             return false;
         return shadows
@@ -752,7 +752,7 @@ internal sealed unsafe partial class GpuDevice
         {
             materialPipeline = BindTerrainAppearance(commands, scene.View, constants, shadows);
         }
-        else if (material is not null && meshes is { HasPackedNormals: true } && texture is null)
+        else if (material is not null && meshes is { HasPackedNormals: true, HasGeneratedOrbitalNormals: false } && texture is null)
         {
             materialPipeline = BindTerrainPbr(commands, scene.View, constants, shadows, material);
         }

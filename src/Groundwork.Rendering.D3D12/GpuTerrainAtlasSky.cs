@@ -32,6 +32,8 @@ internal sealed unsafe partial class GpuDevice
             meshes.FindFusionBatch(PrepareTerrainDrawConstants(target, scene).WorldViewProjection, target,
                 damage: null, out _, out _) < 0)
             return false;
+        if (!CanFuseOrbitalLighting(meshes, scene))
+            return false;
         if (_flatFusedSky)
             return TryPrepareFusedTerrainSkyPipeline(exterior: false);
         if (!_enableSkyAtlasPrefilter || _skyPrefilterUnavailable || !CanBindSkyVrs(target) || _skyAtlasResources[0] == 0 ||
@@ -53,6 +55,8 @@ internal sealed unsafe partial class GpuDevice
     {
         if (_fusedTerrainSkyUnavailable || _enableSkySplitDraw ||
             ActiveMeshGeometry is not { HasPackedNormals: true } meshes)
+            return false;
+        if (!CanFuseOrbitalLighting(meshes, scene))
             return false;
         if (!_flatFusedSky && (!CanBindSkyVrs(target) || _skyAtlasResources[0] == 0 ||
             (_ownsSkyAtlasUpload && _skyAtlasNextUpload < AtlasResourceCount)))
@@ -124,6 +128,11 @@ internal sealed unsafe partial class GpuDevice
         }
         return true;
     }
+
+    // Generated normals are only a layout requirement for the unlit orbital path.
+    // Keep the authored lighting and material eligibility of the original mesh.
+    private static bool CanFuseOrbitalLighting(MeshGeometry mesh, in RenderScene scene) =>
+        !mesh.HasGeneratedOrbitalNormals || scene is { Sunlight: null, TerrainMaterial: null };
 
     private void RecordFusedTerrainDraw(ID3D12GraphicsCommandList* commands, GpuTarget target,
         D3D12_CPU_DESCRIPTOR_HANDLE dsv, bool preserveDepth, ScreenDamage? damage, MeshGeometry meshes,

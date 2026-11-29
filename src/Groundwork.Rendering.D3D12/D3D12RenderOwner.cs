@@ -118,7 +118,7 @@ public sealed partial class D3D12Renderer
             gpu = new GpuDevice(_useWarp, _diagnosticsOptions.EnableDebugLayer, _diagnosticsOptions.EnableDred,
                 retirementHooks: _retirementHooks, region: Interlocked.Exchange(ref _initialGeometry, null),
                 session: _deviceSession, resourceDiagnostics: _resourceDiagnostics, twilightPreview: TwilightPreviewForTests,
-                deferVolumeTerrainPipeline: _volume is not null);
+                deferVolumeTerrainPipeline: _volume is not null, sessionOrbitalMeshes: _sessionOrbitalMeshes);
             Volatile.Write(ref _observedGpu, gpu);
             gpu.PropStream = _props;
             if (_fixedTextureQualificationView.IsValid &&

@@ -21,14 +21,15 @@ internal sealed unsafe partial class GpuDevice
     internal MeshGeometry PrepareMeshGeometry(RenderMeshPair meshes) =>
         PrepareMeshGeometry([meshes.First, meshes.Second]);
 
-    internal MeshGeometry PrepareMeshGeometry(RenderMeshRegion region, long nativeLimit = long.MaxValue) =>
-        PrepareMeshGeometry(region.Instances, nativeLimit);
+    internal MeshGeometry PrepareMeshGeometry(RenderMeshRegion region, long nativeLimit = long.MaxValue,
+        bool sessionOrbitalMeshes = false) => PrepareMeshGeometry(region.Instances, nativeLimit, sessionOrbitalMeshes);
 
-    private MeshGeometry PrepareMeshGeometry(ReadOnlySpan<RenderMeshInstance> meshes, long nativeLimit = long.MaxValue)
+    private MeshGeometry PrepareMeshGeometry(ReadOnlySpan<RenderMeshInstance> meshes, long nativeLimit = long.MaxValue,
+        bool sessionOrbitalMeshes = false)
     {
         var bytes = 0;
         foreach (ref readonly var instance in meshes)
-            bytes = checked(bytes + MeshBytes(instance.Mesh, TwilightPreviewEnabledForTests, _enableFusedTerrainSky));
+            bytes = checked(bytes + GetMeshLayout(instance, sessionOrbitalMeshes).Size);
 
         if (bytes == 0)
             return new MeshGeometry(this, null, 0, meshes);
@@ -50,7 +51,7 @@ internal sealed unsafe partial class GpuDevice
         Interlocked.Increment(ref _liveMeshBuffers);
         try
         {
-            return new MeshGeometry(this, resource, allocationBytes, meshes);
+            return new MeshGeometry(this, resource, allocationBytes, meshes, sessionOrbitalMeshes);
         }
         catch
         {
@@ -66,30 +67,34 @@ internal sealed unsafe partial class GpuDevice
         Interlocked.Decrement(ref _liveMeshBuffers);
     }
 
-    private static int MeshBytes(RenderMesh mesh, bool allowIndexFree, bool fuseSky = false) => checked(
-        (mesh.Positions.Length + SkyTailVertices(mesh, allowIndexFree, fuseSky)) * (int)GetVertexStride(mesh) +
-        AlignIndexBytes(mesh.Indices.Length * GetIndexStride(mesh, allowIndexFree)));
-
-    private static int SkyTailVertices(RenderMesh mesh, bool allowIndexFree, bool fuseSky) =>
-        fuseSky && allowIndexFree && mesh.IsExpandedTriangleList && !mesh.Indices.IsEmpty &&
-        GetVertexStride(mesh) >= NormalVertexStride ? 3 : 0;
-
     private static int AlignIndexBytes(int bytes) => (bytes + sizeof(uint) - 1) & -sizeof(uint);
 
-    private static int GetIndexStride(RenderMesh mesh, bool allowIndexFree)
+    private MeshUploadLayout GetMeshLayout(in RenderMeshInstance instance, bool sessionOrbitalMeshes)
     {
-        if (allowIndexFree && mesh.IsExpandedTriangleList)
-            return 0;
-
-        // RenderMesh validates that every index addresses an existing vertex.
-        return mesh.Positions.Length <= ushort.MaxValue + 1 ? sizeof(ushort) : sizeof(uint);
+        var mesh = instance.Mesh;
+        var orbitalSky = sessionOrbitalMeshes && _enableFusedTerrainSky && !_enableSkySplitDraw &&
+            instance.Translation == Vector3.Zero && mesh.TerrainAppearance.IsEmpty;
+        return GetMeshLayout(mesh, TwilightPreviewEnabledForTests && mesh.IsExpandedTriangleList, _enableFusedTerrainSky, orbitalSky);
     }
 
-    private static uint GetVertexStride(RenderMesh mesh) => !mesh.TerrainAppearance.IsEmpty ? TerrainAppearanceVertexStride :
-        mesh.PackedNormals.IsEmpty ? VertexStride : NormalVertexStride;
+    private static MeshUploadLayout GetMeshLayout(RenderMesh mesh, bool indexFree, bool fuseSky = false, bool orbitalSky = false)
+    {
+        var stride = !mesh.TerrainAppearance.IsEmpty ? TerrainAppearanceVertexStride :
+            !orbitalSky && mesh.PackedNormals.IsEmpty ? VertexStride : NormalVertexStride;
+        var tail = fuseSky && !mesh.Indices.IsEmpty && stride >= NormalVertexStride &&
+            (indexFree || orbitalSky) ? 3 : 0;
+        var vertexCount = mesh.Positions.Length + tail;
+        // The indexed sky triangle also has to fit the index type.
+        var indexStride = indexFree ? 0 : vertexCount <= ushort.MaxValue + 1 ? sizeof(ushort) : sizeof(uint);
+        var indexBytes = (mesh.Indices.Length + tail) * indexStride;
+        return new(stride, indexStride, tail, orbitalSky && mesh.PackedNormals.IsEmpty,
+            checked(vertexCount * (int)stride + AlignIndexBytes(indexBytes)));
+    }
+
+    private readonly record struct MeshUploadLayout(uint Stride, int IndexStride, int SkyTail, bool PackRadialNormals, int Size);
 
     private static PackedMesh PackMesh(in RenderMeshInstance instance, byte* mapped, ulong address, ref int offset,
-        bool allowIndexFree, bool fuseSky = false, bool trackDamage = false)
+        in MeshUploadLayout layout, bool trackDamage)
     {
         var positions = instance.Mesh.Positions;
         var indices = instance.Mesh.Indices;
@@ -99,10 +104,10 @@ internal sealed unsafe partial class GpuDevice
 
         var normals = instance.Mesh.PackedNormals;
         var appearance = instance.Mesh.TerrainAppearance;
-        var stride = GetVertexStride(instance.Mesh);
-        var skyTail = SkyTailVertices(instance.Mesh, allowIndexFree, fuseSky);
+        var stride = layout.Stride;
+        var skyTail = layout.SkyTail;
         var vertexBytes = checked((positions.Length + skyTail) * (int)stride);
-        var indexStride = GetIndexStride(instance.Mesh, allowIndexFree);
+        var indexStride = layout.IndexStride;
         var indexBytes = checked(indices.Length * indexStride);
         var indexOffset = checked(offset + vertexBytes);
 
@@ -124,6 +129,8 @@ internal sealed unsafe partial class GpuDevice
             *(GpuVertex*)vertex = new GpuVertex(position, colors.IsEmpty ? uint.MaxValue : colors[source]);
             if (!normals.IsEmpty)
                 *(uint*)(vertex + VertexStride) = normals[source];
+            else if (layout.PackRadialNormals)
+                *(uint*)(vertex + VertexStride) = PackedTerrainNormal.Encode(position);
             if (!appearance.IsEmpty)
             {
                 var data = appearance[source];
@@ -135,12 +142,19 @@ internal sealed unsafe partial class GpuDevice
             new Span<byte>(mapped + indexOffset - skyTail * (int)stride, skyTail * (int)stride).Clear();
         if (indexStride == sizeof(ushort))
         {
-            var compact = new Span<ushort>(mapped + indexOffset, indices.Length);
+            var compact = new Span<ushort>(mapped + indexOffset, indices.Length + skyTail);
             for (var index = 0; index < indices.Length; index++)
                 compact[index] = (ushort)indices[index];
+            for (var index = 0; index < skyTail; index++)
+                compact[indices.Length + index] = (ushort)(positions.Length + index);
         }
         else if (indexStride == sizeof(uint))
-            indices.CopyTo(new Span<uint>(mapped + indexOffset, indices.Length));
+        {
+            var wide = new Span<uint>(mapped + indexOffset, indices.Length + skyTail);
+            indices.CopyTo(wide);
+            for (var index = 0; index < skyTail; index++)
+                wide[indices.Length + index] = (uint)(positions.Length + index);
+        }
 
         var vertexView = new D3D12_VERTEX_BUFFER_VIEW
         {
@@ -155,9 +169,9 @@ internal sealed unsafe partial class GpuDevice
             Format = indexStride == sizeof(ushort) ? DXGI_FORMAT.DXGI_FORMAT_R16_UINT : DXGI_FORMAT.DXGI_FORMAT_R32_UINT,
         };
         // The next mesh's float and uint vertex fields require four-byte alignment.
-        offset = checked(indexOffset + AlignIndexBytes(indexBytes));
+        offset = checked(offset + layout.Size);
         return new(vertexView, indexView, (uint)indices.Length, (minimum + maximum) * 0.5f, (maximum - minimum) * 0.5f,
-            minimum, maximum, skyTail != 0, trackDamage ? DamageMeshIdentities.GetValue(instance.Mesh, _ => new object()) : null,
+            minimum, maximum, skyTail != 0, !normals.IsEmpty, trackDamage ? DamageMeshIdentities.GetValue(instance.Mesh, _ => new object()) : null,
             instance.Translation);
     }
 
@@ -181,7 +195,7 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private readonly record struct PackedMesh(D3D12_VERTEX_BUFFER_VIEW Vertices, D3D12_INDEX_BUFFER_VIEW Indices,
-        uint DrawCount, Vector3 Center, Vector3 Extent, Vector3 Minimum, Vector3 Maximum, bool SkyTail,
+        uint DrawCount, Vector3 Center, Vector3 Extent, Vector3 Minimum, Vector3 Maximum, bool SkyTail, bool HasSourceNormals,
         object? DamageIdentity, Vector3 Translation);
 
     private readonly record struct MeshClipPlane(Vector4 Coefficients, Vector4 ErrorScale);
@@ -250,12 +264,14 @@ internal sealed unsafe partial class GpuDevice
         internal ID3D12Resource* Resource => _resource;
         internal int PackedBytes { get; }
         internal bool HasPackedNormals { get; }
+        internal bool HasGeneratedOrbitalNormals { get; }
         internal bool HasTerrainAppearance { get; }
 
         internal bool HasLiveBinding(GpuDevice owner) =>
             ReferenceEquals(_owner, owner) && (PackedBytes == 0 || _resource != null);
 
-        internal MeshGeometry(GpuDevice owner, ID3D12Resource* resource, long allocationBytes, ReadOnlySpan<RenderMeshInstance> meshes)
+        internal MeshGeometry(GpuDevice owner, ID3D12Resource* resource, long allocationBytes,
+            ReadOnlySpan<RenderMeshInstance> meshes, bool sessionOrbitalMeshes = false)
         {
             _owner = owner;
             _resource = resource;
@@ -279,12 +295,13 @@ internal sealed unsafe partial class GpuDevice
                 var offset = 0;
                 for (var index = 0; index < meshes.Length; index++)
                 {
-                    var packed = PackMesh(meshes[index], (byte*)mapped, address, ref offset,
-                        owner.TwilightPreviewEnabledForTests, owner._enableFusedTerrainSky, owner.ReuseAtlasBackground);
+                    var layout = owner.GetMeshLayout(meshes[index], sessionOrbitalMeshes);
+                    var packed = PackMesh(meshes[index], (byte*)mapped, address, ref offset, layout, owner.ReuseAtlasBackground);
                     _packed[index] = packed;
                     if (packed.DrawCount != 0)
                     {
                         HasPackedNormals &= packed.Vertices.StrideInBytes >= NormalVertexStride;
+                        HasGeneratedOrbitalNormals |= layout.PackRadialNormals;
                         HasTerrainAppearance &= packed.Vertices.StrideInBytes == TerrainAppearanceVertexStride;
                     }
                 }
@@ -364,12 +381,12 @@ internal sealed unsafe partial class GpuDevice
                 }
                 if (!mesh.SkyTail)
                 {
-                    // An indexed last batch cannot carry the three extra vertices.
+                    // A last batch without a sky tail cannot host the fused draw.
                     // Keep the original fused host if that route can still draw it.
                     return damage.HasValue
                         ? FindFusionBatch(worldViewProjection, target, null, out firstSkyVertex, out skipped) : -1;
                 }
-                firstSkyVertex = mesh.DrawCount;
+                firstSkyVertex = mesh.Vertices.SizeInBytes / mesh.Vertices.StrideInBytes;
                 return index;
             }
             return tailOnly;
@@ -385,6 +402,7 @@ internal sealed unsafe partial class GpuDevice
             if (damage.HasValue)
                 ExtractMeshClipPlanes(worldViewProjection, damagePlanes, damage, target.Width, target.Height);
             uint stride = 0;
+            var sourceNormals = false;
             for (var index = 0; index < _packed.Length; index++)
             {
                 ref readonly var mesh = ref _packed[index];
@@ -404,7 +422,15 @@ internal sealed unsafe partial class GpuDevice
                     else
                         vertices.SizeInBytes += tailBytes;
                     commands->IASetVertexBuffers(0, 1, &vertices);
-                    commands->DrawInstanced(background.TerrainVertexCount + 3, 1, 0, 0);
+                    if (background.TerrainVertexCount == 0 || mesh.Indices.SizeInBytes == 0)
+                        commands->DrawInstanced(background.TerrainVertexCount + 3, 1, 0, 0);
+                    else
+                    {
+                        var indices = mesh.Indices;
+                        indices.SizeInBytes += indices.Format == DXGI_FORMAT.DXGI_FORMAT_R16_UINT ? 3u * sizeof(ushort) : 3u * sizeof(uint);
+                        commands->IASetIndexBuffer(&indices);
+                        commands->DrawIndexedInstanced(mesh.DrawCount + 3, 1, 0, 0, 0);
+                    }
                     if (!damage.HasValue)
                         return true;
                     if (background.TerrainVertexCount != 0)
@@ -418,11 +444,12 @@ internal sealed unsafe partial class GpuDevice
                     _owner._recordedDamageTerrainVerticesSkipped += mesh.DrawCount;
                     continue;
                 }
-                if (stride != mesh.Vertices.StrideInBytes)
+                if (stride != mesh.Vertices.StrideInBytes || sourceNormals != mesh.HasSourceNormals)
                 {
                     stride = mesh.Vertices.StrideInBytes;
+                    sourceNormals = mesh.HasSourceNormals;
                     commands->SetPipelineState(materialPipeline != null ? materialPipeline :
-                        _owner.TerrainPipeline(shadows, stride >= NormalVertexStride, textured));
+                        _owner.TerrainPipeline(shadows, sourceNormals, textured));
                 }
                 DrawMesh(commands, mesh);
             }

@@ -43,7 +43,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ResourceDiagnostics? resourceDiagnostics = null, bool? skyLookupPrototype = null, bool? skyLookupResourceReuse = null,
         bool? twilightPreview = null, bool deferVolumeTerrainPipeline = false, bool? skySolarTable = null,
         bool replaceSkyColorClear = true, bool? fuseTerrainSky = null, bool? skyAtlasPrefilter = null,
-        bool? flatFusedSky = null)
+        bool? flatFusedSky = null, bool sessionOrbitalMeshes = false)
     {
         if (meshes is not null && region is not null)
             throw new ArgumentException("Only one initial mesh set may be supplied.", nameof(region));
@@ -128,7 +128,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             if (!deferVolumeTerrainPipeline || !reused || !TwilightPreviewEnabledForTests)
                 CreatePipeline();
             if (region is not null)
-                ActiveMeshGeometry = PrepareMeshGeometry(region);
+                ActiveMeshGeometry = PrepareMeshGeometry(region, sessionOrbitalMeshes: sessionOrbitalMeshes);
             else if (meshes is not null)
                 ActiveMeshGeometry = PrepareMeshGeometry(meshes);
             else

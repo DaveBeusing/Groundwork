@@ -365,11 +365,12 @@ internal sealed unsafe partial class GpuDevice
         {
             var asset = stream.Assets[_propMeshCursor / 2];
             var mesh = (_propMeshCursor & 1) == 0 ? asset.Near : asset.Far;
-            var bytes = MeshBytes(mesh, allowIndexFree: false);
+            var layout = GetMeshLayout(mesh, indexFree: false);
+            var bytes = layout.Size;
             if (bytes > available - _propPayloadWritten)
                 return;
             _propMeshes[_propMeshCursor++] = PackMesh(new(mesh, Vector3.Zero), _propGeometryMapped,
-                _propGeometry->GetGPUVirtualAddress(), ref _propGeometryOffset, allowIndexFree: false);
+                _propGeometry->GetGPUVirtualAddress(), ref _propGeometryOffset, layout, trackDamage: false);
             _propPayloadWritten += bytes;
         }
 

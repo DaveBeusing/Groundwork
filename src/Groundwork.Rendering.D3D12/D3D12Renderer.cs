@@ -26,6 +26,7 @@ public sealed partial class D3D12Renderer : IRenderer
     private readonly TaskCompletionSource _settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private RenderMeshRegion? _initialGeometry;
     private D3D12DeviceSession? _deviceSession;
+    private bool _sessionOrbitalMeshes;
 
     /// <summary>Uses the session device for an orbital renderer after the preceding renderer has stopped.</summary>
     public static D3D12Renderer CreateWithSessionMeshes(WindowsHostModule window, IRuntimeOwnership ownership,
@@ -34,6 +35,7 @@ public sealed partial class D3D12Renderer : IRenderer
         ArgumentNullException.ThrowIfNull(session);
         var renderer = CreateWithMeshes(window, ownership, pair, session.Diagnostics, session.UseWarp, startupTimeout, operationTimeout);
         renderer._deviceSession = session;
+        renderer._sessionOrbitalMeshes = true;
         return renderer;
     }
 
@@ -56,6 +58,7 @@ public sealed partial class D3D12Renderer : IRenderer
             throw new ArgumentException("A fixed texture-copy qualification requires the native qualification diagnostics.", nameof(session));
 
         var renderer = CreateWithSessionMeshes(window, ownership, pair, session, startupTimeout, operationTimeout);
+        renderer._sessionOrbitalMeshes = false;
         stream.BindOwner(view.World, renderer.Wake, view.View.RendererEpoch, fixedView: view);
         renderer._textures = stream;
         renderer._fixedTextureQualificationView = view;
