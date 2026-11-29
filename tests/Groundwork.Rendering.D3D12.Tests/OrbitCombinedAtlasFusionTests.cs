@@ -14,6 +14,7 @@ public sealed partial class PresentationSmokeTests
     public void NvidiaMappedTerrainAndShadowsIncludeFusedAtlasBackground(int firstTriangleCopies)
     {
         const int width = 160, height = 96;
+        const int wideWidth = 1916, wideHeight = 1076;
         const int sampleY = height / 2;
         var fixture = new Int01Textures();
         var identity = new VolumeViewIdentity(1, 1, PlanetLocalFrame.Create(default));
@@ -35,13 +36,14 @@ public sealed partial class PresentationSmokeTests
         var candidate = Capture(fuse: true);
         CompareOrbitFusionFrames(reference.Lit, candidate.Lit, width, height);
         CompareOrbitFusionFrames(reference.Shadowed, candidate.Shadowed, width, height);
+        CompareOrbitFusionFrames(reference.Wide, candidate.Wide, wideWidth, wideHeight);
         var attenuation = 0;
         for (var x = 57; x <= 73; x++)
             attenuation = Math.Max(attenuation, reference.Lit.ColorAt(x, sampleY)[0] -
                 reference.Shadowed.ColorAt(x, sampleY)[0]);
         Assert.IsGreaterThan(8, attenuation, "The mapped rock receiver must contain a visible shadow.");
 
-        (OffscreenFrame Lit, OffscreenFrame Shadowed) Capture(bool fuse)
+        (OffscreenFrame Lit, OffscreenFrame Shadowed, OffscreenFrame Wide) Capture(bool fuse)
         {
             var stream = new D3D12TextureHandoff(new(16, 16, 16_384, 16_384, 16_384, 2 * 1024 * 1024,
                 4 * 1024 * 1024, 16));
@@ -114,13 +116,13 @@ public sealed partial class PresentationSmokeTests
             for (var pending = 0; pending < gpu.AtlasResourcesForTests.Length + 2; pending++)
                 GpuDevice.RenderOffscreen(gpu, width, height, Frame(shadows: false));
 
-            OffscreenFrame Read(bool shadows)
+            OffscreenFrame Read(bool shadows, int renderWidth = width, int renderHeight = height)
             {
                 var standalone = draws;
                 var fused = gpu.SkyFusedTerrainDrawsForTests;
                 var adaptive = gpu.SkyAdaptiveSingleDrawsForTests;
                 var prefixes = gpu.SkyFusedMaterialPrefixesForTests;
-                var frame = GpuDevice.RenderOffscreen(gpu, width, height, Frame(shadows));
+                var frame = GpuDevice.RenderOffscreen(gpu, renderWidth, renderHeight, Frame(shadows));
                 Assert.AreEqual(fuse ? 0 : 1, draws - standalone);
                 Assert.AreEqual(fuse ? 1UL : 0UL, gpu.SkyFusedTerrainDrawsForTests - fused);
                 Assert.AreEqual(fuse && firstTriangleCopies > 1 ? 1UL : 0UL, gpu.SkyFusedMaterialPrefixesForTests - prefixes);
@@ -133,6 +135,8 @@ public sealed partial class PresentationSmokeTests
                 "The installed material cut must affect the rock receiver.");
             var shadowed = Read(shadows: true);
             Assert.IsGreaterThanOrEqualTo(2UL, gpu.RecordedShadowPasses);
+            // Include coarse VRS tiles and a partial last tile in the full-frame comparison.
+            var wide = Read(shadows: false, renderWidth: wideWidth, renderHeight: wideHeight);
             gpu.SelectTerrainMaterials(null, null);
             foreach (var (ticket, map) in maps)
             {
@@ -154,7 +158,7 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(0UL, gpu.FinalDebugSummary.Errors);
                 Assert.AreEqual(0UL, gpu.FinalDebugSummary.Corruption);
             }
-            return (lit, shadowed);
+            return (lit, shadowed, wide);
         }
     }
 

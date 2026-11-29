@@ -1819,6 +1819,33 @@ float4 SkyScatteringAtlasPS(
     input.Screen = float2(2 * raster.x - 1, 1 - 2 * raster.y);
 #endif
 
+#if defined(FUSED_SKY_CHART_QUADS)
+    float2 node = saturate(input.Screen * 0.5 + 0.5) * SkyChartCellCount;
+    bool chartOnly = shadingRate == 5u || shadingRate == 10u;
+    float3 eye = 0;
+    bool groundLimb = false;
+    uint cellClass = 0;
+    [branch] if (!chartOnly)
+    {
+        eye = SkyEye();
+        groundLimb = NeedsOriginalGroundLimb(input.Position.xy, eye);
+        [branch] if (!groundLimb)
+        {
+            uint2 cell = min((uint2)node, SkyChartCellCount - 1);
+            cellClass = SkyChartClass(PrefilteredScattering.Load(int3(cell + uint2(0, 2 * ViewNodes), 0)).a);
+            float2 withinCell = node - cell;
+            chartOnly = (cellClass == 1 || cellClass == 4) &&
+                all(withinCell > 0.0001) && all(withinCell < 0.9999);
+        }
+    }
+
+    // The row and column differences reduce the exact zero/one mask across
+    // the quad. Any ray that needs gradients keeps its helper lanes active.
+    float needsRay = chartOnly ? 0.0 : 1.0;
+    float rowNeedsRay = max(needsRay, abs(ddx_fine(needsRay)));
+    [branch] if (max(rowNeedsRay, abs(ddy_fine(rowNeedsRay))) == 0)
+        return SampleSkyScreenChart(node);
+#endif
 #if defined(SKY_PREFILTER)
     float3 ray = normalize(SkyChartUnnormalizedRay(input.Screen));
 #else
@@ -1828,6 +1855,12 @@ float4 SkyScatteringAtlasPS(
     // The fine path needs intact screen-space derivatives, including at rate edges.
     float3 rayDx = ddx(ray);
     float3 rayDy = ddy(ray);
+#if defined(FUSED_SKY_CHART_QUADS)
+    [branch] if (chartOnly)
+        return SampleSkyScreenChart(node);
+    [branch] if (groundLimb)
+        return ShadeOriginalGroundLimb(eye, ray, rayDx, rayDy);
+#else
 #if defined(SKY_ADAPTIVE_RATE_PIXEL)
     [branch] if (shadingRate == 5u || shadingRate == 10u)
     {
@@ -1850,7 +1883,9 @@ float4 SkyScatteringAtlasPS(
         return ShadeOriginalGroundLimb(input.EyeTangent.xyz, ray, rayDx, rayDy);
 #endif
 #endif
+#endif
 #if defined(SKY_PREFILTER)
+#if !defined(FUSED_SKY_CHART_QUADS)
     float2 node = saturate(input.Screen * 0.5 + 0.5) * SkyChartCellCount;
     uint2 cell = min((uint2)node, SkyChartCellCount - 1);
     uint cellClass = SkyChartClass(PrefilteredScattering.Load(int3(cell + uint2(0, 2 * ViewNodes), 0)).a);
@@ -1865,6 +1900,7 @@ float4 SkyScatteringAtlasPS(
 
 #if !defined(FUSED_TERRAIN_SKY)
     float3 eye = input.EyeTangent.xyz;
+#endif
 #endif
     bool groundBlocked;
     bool hasAir = HasInteriorAirSegment(eye, ray, groundBlocked);
