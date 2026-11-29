@@ -12,6 +12,7 @@ internal sealed unsafe partial class GpuDevice
     private const uint FlatBackgroundConstantCount = 5;
     private readonly bool _enableFusedTerrainSky;
     private readonly bool _flatFusedSky;
+    private readonly bool _enableSkyFallbackAtlas;
     private bool _recordedFusedTerrainSky;
     private bool _recordedFusedOutputPass;
     private bool _recordedFusedMaterialPrefix;
@@ -116,7 +117,8 @@ internal sealed unsafe partial class GpuDevice
             !TryPrepareFusedTerrainSkyPipeline(exterior, style))
             return false;
 
-        var rates = BindSkyAtlasPrefilter(commands, target, atmosphere, fused: true);
+        var fallbackAtlas = _enableSkyFallbackAtlas && !exterior && style == FusedTerrainStyle.Appearance;
+        var rates = BindSkyAtlasPrefilter(commands, target, atmosphere, fused: true, fallbackAtlas: fallbackAtlas);
         if (rates == null)
             return false;
 
@@ -125,7 +127,10 @@ internal sealed unsafe partial class GpuDevice
             // The queue owner only records into the next retired context's slice.
             var offset = _nextFrame * 2 * FusedSkyConstantStride;
             var slot = _mappedFusedTerrainSky + offset;
-            *(SkyConstants*)slot = AdaptiveSkyGraphicsInputs(atmosphere, target);
+            *(SkyConstants*)slot = AdaptiveSkyGraphicsInputs(atmosphere, target) with
+            {
+                FallbackMask = fallbackAtlas ? 1u : 0u,
+            };
             var materialPrefix = !damage.HasValue && (terrainAppearance || terrainPbr)
                 ? meshes.AtlasMaterialPrefixVertices(batch, firstSkyVertex) : 0;
             *(uint*)(slot + sizeof(SkyConstants)) = firstSkyVertex - materialPrefix;

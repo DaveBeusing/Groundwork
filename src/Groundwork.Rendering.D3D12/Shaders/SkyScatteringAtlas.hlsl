@@ -1309,6 +1309,116 @@ ScatteringValue SampleOriginalNode(ScatteringCoordinate position, uint azimuth)
     return value;
 }
 
+#if defined(SKY_FALLBACK_ATLAS)
+static const uint SkyFallbackAtlasWidth = SkyTileCount - 2 * AzimuthNodes;
+static const uint SkyFallbackAtlasRows = 8;
+static const float SkyFallbackMinCosineOffset = 0.00016;
+static const float SkyFallbackMaxCosineOffset = 0.012;
+static const float SkyFallbackColorTolerance = 0.0004;
+
+#if defined(SKY_INTERIOR_CHART_COMPUTE)
+// Each group spans all view knots on one side of the tangent. The right
+// halo lets adjacent azimuth groups certify their shared cell boundary.
+static const uint SkyFallbackNodeStride = SkyChartGroupWidth + 1;
+groupshared float4 SkyFallbackNodes[SkyFallbackNodeStride * SkyFallbackAtlasRows];
+
+float4 EvaluateSkyFallbackNode(AtlasSkyVertex camera, float2 node, bool groundSide)
+{
+    float3 eye = camera.EyeTangent.xyz;
+    if (dot(eye, eye) <= 1.0000003 || camera.CameraSolar.y <= 0.0001)
+        return 0;
+
+    float viewFraction = node.y / (SkyFallbackAtlasRows - 1);
+    float cosineOffset = lerp(SkyFallbackMinCosineOffset, SkyFallbackMaxCosineOffset, viewFraction * viewFraction);
+    float view = camera.TangentCosine + (groundSide ? -cosineOffset : cosineOffset);
+    float3 radial = camera.RadialRadius.xyz;
+    float3 towardSun = normalize(SunEnergy.xyz - camera.CameraSolar.x * radial);
+    float3 acrossSun = cross(radial, towardSun);
+    float sine, cosine;
+    sincos(node.x * (Pi / (SkyFallbackAtlasWidth - 1)), sine, cosine);
+    float3 ray = normalize(view * radial + sqrt(1 - view * view) * (cosine * towardSun + sine * acrossSun));
+
+    float ground = Ground(eye, ray);
+    if (ground <= 0 || (ground < 1e9) != groundSide)
+        return 0;
+    float distance = groundSide ? ground : InteriorShellExit(eye, ray);
+    if (distance <= 0)
+        return 0;
+
+    float3 light;
+    float2 unusedDepth;
+    IntegrateInteriorAtmosphere(eye, ray, dot(ray, SunEnergy.xyz), distance, false, light, unusedDepth);
+    light *= SunEnergy.w;
+    return float4(light * rcp(1 + light), 1);
+}
+
+bool SkyFallbackMatches(AtlasSkyVertex camera, float2 node, bool groundSide, float3 interpolated)
+{
+    float4 reference = EvaluateSkyFallbackNode(camera, node, groundSide);
+    return reference.a != 0 && all(abs(reference.rgb - interpolated) <= SkyFallbackColorTolerance);
+}
+
+void RecordSkyFallbackAtlas(AtlasSkyVertex camera, uint2 id, uint2 local)
+{
+    bool groundSide = id.y < SkyFallbackAtlasRows;
+    uint2 node = uint2(id.x - 2 * AzimuthNodes, id.y % SkyFallbackAtlasRows);
+    uint knot = local.y * SkyFallbackNodeStride + local.x;
+    float4 lowerLeft = EvaluateSkyFallbackNode(camera, node, groundSide);
+    SkyFallbackNodes[knot] = lowerLeft;
+    if (local.x == 0 && node.x + SkyChartGroupWidth < SkyFallbackAtlasWidth)
+        SkyFallbackNodes[knot + SkyChartGroupWidth] =
+            EvaluateSkyFallbackNode(camera, node + uint2(SkyChartGroupWidth, 0), groundSide);
+    GroupMemoryBarrierWithGroupSync();
+
+    float certificate = 0;
+    if (node.x + 1 < SkyFallbackAtlasWidth && node.y + 1 < SkyFallbackAtlasRows && lowerLeft.a != 0)
+    {
+        float4 lowerRight = SkyFallbackNodes[knot + 1];
+        float4 upperLeft = SkyFallbackNodes[knot + SkyFallbackNodeStride];
+        float4 upperRight = SkyFallbackNodes[knot + SkyFallbackNodeStride + 1];
+        if (min(lowerRight.a, min(upperLeft.a, upperRight.a)) != 0 &&
+            SkyFallbackMatches(camera, node + 0.5, groundSide,
+                (lowerLeft.rgb + lowerRight.rgb + upperLeft.rgb + upperRight.rgb) * 0.25))
+        {
+            // Sample both axes independently where a center-only check could
+            // miss interpolation error. Every accepted cell keeps its side.
+            if (SkyFallbackMatches(camera, node + float2(0.5, 0), groundSide, (lowerLeft.rgb + lowerRight.rgb) * 0.5) &&
+                SkyFallbackMatches(camera, node + float2(0, 0.5), groundSide, (lowerLeft.rgb + upperLeft.rgb) * 0.5))
+                certificate = 1;
+        }
+    }
+    PrefilterOutput[id] = float4(lowerLeft.rgb, certificate);
+}
+#endif
+
+#if defined(FUSED_SKY_CHART_QUADS)
+bool TrySampleSkyFallbackAtlas(AtlasSkyVertex camera, ScatteringCoordinate position,
+    float3 ray, bool groundBlocked, out float3 color)
+{
+    color = 0;
+    if (camera.CameraSolar.y <= 0.0001)
+        return false;
+
+    float signedOffset = dot(camera.RadialRadius.xyz, ray) - camera.TangentCosine;
+    float offset = groundBlocked ? -signedOffset : signedOffset;
+    if (!(offset >= SkyFallbackMinCosineOffset && offset <= SkyFallbackMaxCosineOffset))
+        return false;
+
+    float2 maximum = float2(SkyFallbackAtlasWidth - 1, SkyFallbackAtlasRows - 1);
+    float2 node = min(float2(position.Azimuth * ((SkyFallbackAtlasWidth - 1.0) / (AzimuthNodes - 1.0)),
+        sqrt(saturate((offset - SkyFallbackMinCosineOffset) /
+            (SkyFallbackMaxCosineOffset - SkyFallbackMinCosineOffset))) * maximum.y), maximum);
+    uint2 origin = uint2(2 * AzimuthNodes, groundBlocked ? 0 : SkyFallbackAtlasRows);
+    uint2 cell = min((uint2)node, (uint2)maximum - 1);
+    if (PrefilteredScattering.Load(int3(origin + cell, 0)).a != 1)
+        return false;
+
+    float2 uv = (float2(origin) + node + 0.5) / float2(SkyTileCount, SkyScratchHeight);
+    color = PrefilteredScattering.SampleLevel(ScatteringLinearClamp, uv, 0).rgb;
+    return true;
+}
+#endif
+#endif
 [numthreads(SkyChartGroupWidth, SkyChartGroupHeight, 1)]
 void SkyAtlasPrefilterCS(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID)
 {
@@ -1322,7 +1432,16 @@ void SkyAtlasPrefilterCS(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupT
     // Bilinear footprints at the end of the packed atlas or at the first
     // chart row can include a neighboring texel with zero nominal weight.
     if (id.x >= 2 * AzimuthNodes && id.y < 2 * ViewNodes)
-        PrefilterOutput[id.xy] = 0;
+    {
+#if defined(SKY_FALLBACK_ATLAS) && defined(SKY_INTERIOR_CHART_COMPUTE)
+        // This range comprises whole groups. Both the cache enable and
+        // the slab eligibility are uniform across the group barrier.
+        if (Star.w != 0 && id.y < 2 * SkyFallbackAtlasRows)
+            RecordSkyFallbackAtlas(camera, id.xy, local.xy);
+        else
+#endif
+            PrefilterOutput[id.xy] = 0;
+    }
     if (id.x >= AzimuthNodes || id.y >= ViewNodes)
         return;
     ScatteringCoordinate position = (ScatteringCoordinate)0;
@@ -2052,6 +2171,12 @@ float4 SkyScatteringAtlasPS(
         [branch] if (!TryScatteringAtlas(position, mu, needsTransmission, light, transmission))
 #endif
         {
+#if defined(SKY_FALLBACK_ATLAS) && defined(FUSED_SKY_CHART_QUADS)
+            float3 cachedColor;
+            [branch] if (Star.y != 0 && !needsTransmission &&
+                TrySampleSkyFallbackAtlas(camera, position, ray, groundBlocked, cachedColor))
+                return float4(cachedColor, 1);
+#endif
             float2 viewDepth;
 #if defined(SKY_PREFILTER)
             float segmentEnd;

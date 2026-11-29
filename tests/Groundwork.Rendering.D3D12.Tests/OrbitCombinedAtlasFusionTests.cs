@@ -9,9 +9,11 @@ public sealed partial class PresentationSmokeTests
 {
     [TestMethod]
     [TestCategory("WindowsDesktopSmoke")]
-    [DataRow(1)]
-    [DataRow(130)]
-    public void NvidiaMappedTerrainAndShadowsIncludeFusedAtlasBackground(int firstTriangleCopies)
+    [DataRow(1, 4097f, -.02f)]
+    [DataRow(130, 4097f, -.02f)]
+    [DataRow(1, 4149f, .05f)]
+    [DataRow(1, 4198f, -.35f)]
+    public void NvidiaMappedTerrainAndShadowsIncludeFusedAtlasBackground(int firstTriangleCopies, float eyeRadius, float sunHeight)
     {
         const int width = 160, height = 96;
         const int wideWidth = 1916, wideHeight = 1076;
@@ -26,9 +28,9 @@ public sealed partial class PresentationSmokeTests
         ]);
         var sky = SkyFixture() with
         {
-            EyeMeters = new(0, 4097, 0), AtmosphereRadiusMeters = 4208,
+            EyeMeters = new(0, eyeRadius, 0), AtmosphereRadiusMeters = 4208,
             RayleighHeightMeters = 40, AerosolHeightMeters = 14,
-            SunDirection = Vector3.Normalize(new(0, -.02f, -1)),
+            SunDirection = Vector3.Normalize(new(0, sunHeight, -1)),
         };
 
         using var session = new D3D12DeviceSession(useWarp: false);
@@ -51,7 +53,8 @@ public sealed partial class PresentationSmokeTests
             var hooks = new GpuRetirementTestHooks(SkyDrawRecorded: () => draws++);
             using var gpu = new GpuDevice(warp: false, enableDebugLayer: true, enableDred: true, region: region,
                 retirementHooks: hooks, session: session, twilightPreview: true, skyLookupPrototype: false, skySolarTable: true,
-                fuseTerrainSky: fuse, skyAtlasPrefilter: true, flatFusedSky: false);
+                fuseTerrainSky: fuse, skyAtlasPrefilter: true, flatFusedSky: false,
+                skyFallbackAtlas: fuse);
             AssertPlanetAdapter(gpu.Adapter, false);
             if (!SupportsOrbitFusionVrs(gpu))
                 Assert.Inconclusive("The adapter lacks the required adaptive Atlas shader or VRS features.");

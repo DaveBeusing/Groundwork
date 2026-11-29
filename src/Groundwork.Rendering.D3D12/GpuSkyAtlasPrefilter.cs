@@ -72,7 +72,7 @@ internal sealed unsafe partial class GpuDevice
     internal ulong SkyAdaptiveSingleDrawsForTests { get; private set; }
 
     private ID3D12GraphicsCommandList5* BindSkyAtlasPrefilter(ID3D12GraphicsCommandList* commands,
-        GpuTarget target, in SkyConstants constants, bool fused = false)
+        GpuTarget target, in SkyConstants constants, bool fused = false, bool fallbackAtlas = false)
     {
         _recordedSkyVrs = false;
         _recordedSkyMeshCorrection = false;
@@ -99,7 +99,7 @@ internal sealed unsafe partial class GpuDevice
             if (fused && rates == null)
                 return null;
 
-            RecordAndBindSkyAtlas(commands, target, constants, rates, exterior, fused);
+            RecordAndBindSkyAtlas(commands, target, constants, rates, exterior, fused, fallbackAtlas);
             var bound = rates;
             rates = null;
             return bound;
@@ -111,12 +111,13 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private void RecordAndBindSkyAtlas(ID3D12GraphicsCommandList* commands, GpuTarget target,
-        in SkyConstants constants, ID3D12GraphicsCommandList5* rates, bool exterior, bool fused)
+        in SkyConstants constants, ID3D12GraphicsCommandList5* rates, bool exterior, bool fused, bool fallbackAtlas)
     {
-        // Exterior charts can cache rate certificates at this exact viewport size.
+        // Exterior uses this word for viewport width. Interior includes the fallback
+        // atlas opt-in in the same cache key as the chart's other compute inputs.
         var chartInputs = constants with
         {
-            Padding = exterior && SupportsAdaptiveSkyRates() ? (uint)target.Width : 0u,
+            Padding = exterior && SupportsAdaptiveSkyRates() ? (uint)target.Width : fallbackAtlas ? 1u : 0u,
         };
         var chartReadState = D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
         if (SupportsAdaptiveSkyRates())

@@ -45,7 +45,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ResourceDiagnostics? resourceDiagnostics = null, bool? skyLookupPrototype = null, bool? skyLookupResourceReuse = null,
         bool? twilightPreview = null, bool deferVolumeTerrainPipeline = false, bool? skySolarTable = null,
         bool replaceSkyColorClear = true, bool? fuseTerrainSky = null, bool? skyAtlasPrefilter = null,
-        bool? flatFusedSky = null, bool sessionOrbitalMeshes = false)
+        bool? flatFusedSky = null, bool sessionOrbitalMeshes = false, bool? skyFallbackAtlas = null)
     {
         if (meshes is not null && region is not null)
             throw new ArgumentException("Only one initial mesh set may be supplied.", nameof(region));
@@ -67,6 +67,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             (fuseTerrainSky ?? Environment.GetEnvironmentVariable("GROUNDWORK_SKY_FUSE_TERRAIN") == "1");
         _flatFusedSky = _enableFusedTerrainSky &&
             (flatFusedSky ?? Environment.GetEnvironmentVariable("GROUNDWORK_SKY_FUSED_FLAT") == "1");
+        _enableSkyFallbackAtlas = skyFallbackAtlas ??
+            Environment.GetEnvironmentVariable("GROUNDWORK_SKY_FALLBACK_ATLAS") == "1";
         _skyColorClearActivationPending = _replaceSkyColorClear;
         SkyLookupResourceReuseEnabledForTests = SkyLookupPrototypeEnabledForTests && (skyLookupResourceReuse ??
             Environment.GetEnvironmentVariable("GROUNDWORK_SKY_LOOKUP_REUSE_RESOURCES") == "1");
