@@ -83,6 +83,70 @@ public sealed class TextureCookerTests
     }
 
     [TestMethod]
+    public void PackedNormalRoughnessPreservesEverySuppliedMipAndBindsBothInputs()
+    {
+        var normalRecipe = new TextureCookRecipe(TextureColorSpace.Linear, TextureSemantic.Normal, 3);
+        var normal = CookTga(Tga(5, 3, Enumerable.Range(0, 60).Select(static i => (byte)(i + 50)).ToArray()),
+            normalRecipe);
+        var roughnessRecipe = normalRecipe with { Semantic = TextureSemantic.Data };
+        var rawRoughness = Enumerable.Range(0, 60).Select(static i => (byte)(255 - i * 3)).ToArray();
+        var roughness = CookTga(Tga(5, 3, rawRoughness), roughnessRecipe);
+        Assert.AreEqual(TextureCookError.None, TextureCooker.PackNormalRoughness(normal, roughness, Limits, out var packed));
+        Assert.IsNotNull(packed);
+        Assert.AreEqual(TextureSourceFormat.PackedNormalRoughness, packed.SourceFormat);
+        Assert.AreEqual(TextureFormat.Rgba8, packed.Format);
+        Assert.AreEqual(TextureColorSpace.Linear, packed.ColorSpace);
+        Assert.AreEqual(TextureSemantic.Normal, packed.Semantic);
+        Assert.IsTrue(normal.Mips.SequenceEqual(packed.Mips));
+        foreach (var mip in packed.Mips)
+            for (int i = mip.Offset; i < mip.Offset + mip.ByteLength; i += 4)
+            {
+                Assert.IsTrue(normal.Payload.Slice(i, 3).SequenceEqual(packed.Payload.Slice(i, 3)));
+                Assert.AreEqual(roughness.Payload[i], packed.Payload[i + 3]);
+            }
+        Assert.AreEqual(TextureCookError.None,
+            TextureCooker.ReadCooked(packed.CanonicalBytes, packed.AssetId, Limits, out var roundTrip));
+        Assert.IsNotNull(roundTrip);
+        Assert.AreEqual(packed.AssetId, roundTrip.AssetId);
+        Assert.AreEqual(packed.SourceDigest, roundTrip.SourceDigest);
+        Assert.IsTrue(packed.CanonicalBytes.SequenceEqual(roundTrip.CanonicalBytes));
+
+        // Changing a discarded input channel changes provenance even when packed texels stay identical.
+        rawRoughness[1] ^= 1;
+        var other = CookTga(Tga(5, 3, rawRoughness), roughnessRecipe);
+        Assert.AreEqual(TextureCookError.None, TextureCooker.PackNormalRoughness(normal, other, Limits, out var derived));
+        Assert.IsNotNull(derived);
+        Assert.IsTrue(packed.Payload.SequenceEqual(derived.Payload));
+        Assert.AreNotEqual(packed.SourceDigest, derived.SourceDigest);
+        Assert.AreNotEqual(packed.AssetId, derived.AssetId);
+    }
+
+    [TestMethod]
+    public void PackedNormalRoughnessRejectsIncompatibleInputsAndEnforcesCaps()
+    {
+        var normalRecipe = new TextureCookRecipe(TextureColorSpace.Linear, TextureSemantic.Normal, 2);
+        var roughnessRecipe = normalRecipe with { Semantic = TextureSemantic.Data };
+        var normal = CookTga(Tga(2, 2, FixtureRgba), normalRecipe);
+        var roughness = CookTga(Tga(2, 2, FixtureRgba), roughnessRecipe);
+        int sourceBytes = normal.CanonicalBytes.Length + roughness.CanonicalBytes.Length;
+        var exact = new TextureLimits(sourceBytes, normal.Payload.Length, normal.CanonicalBytes.Length, 2, 2);
+        Assert.AreEqual(TextureCookError.None, TextureCooker.PackNormalRoughness(normal, roughness, exact, out _));
+        Assert.AreEqual(TextureCookError.SourceLimit, TextureCooker.PackNormalRoughness(normal, roughness,
+            new(sourceBytes - 1, 1024, 1024, 32, 6), out _));
+        Assert.AreEqual(TextureCookError.DecodedLimit, TextureCooker.PackNormalRoughness(normal, roughness,
+            new(sourceBytes, normal.Payload.Length - 1, 1024, 32, 6), out _));
+        Assert.AreEqual(TextureCookError.CookedLimit, TextureCooker.PackNormalRoughness(normal, roughness,
+            new(sourceBytes, 1024, normal.CanonicalBytes.Length - 1, 32, 6), out _));
+        Assert.AreEqual(TextureCookError.InvalidMetadata, TextureCooker.PackNormalRoughness(roughness, normal, Limits, out _));
+        Assert.AreEqual(TextureCookError.InvalidMetadata, TextureCooker.PackNormalRoughness(normal,
+            CookTga(Tga(2, 2, FixtureRgba), SrgbColor), Limits, out _));
+        Assert.AreEqual(TextureCookError.InvalidLayout, TextureCooker.PackNormalRoughness(normal,
+            CookTga(Tga(2, 2, FixtureRgba), roughnessRecipe with { MipCount = 1 }), Limits, out _));
+        Assert.AreEqual(TextureCookError.InvalidLayout, TextureCooker.PackNormalRoughness(normal,
+            CookTga(Tga(1, 2, FixtureRgba[..8]), roughnessRecipe), Limits, out _));
+    }
+
+    [TestMethod]
     public void Bc1GoldenUsesWholeBlocksAndKeepsSuppliedMips()
     {
         byte[] blocks = Enumerable.Range(0, 48).Select(static value => (byte)value).ToArray();
