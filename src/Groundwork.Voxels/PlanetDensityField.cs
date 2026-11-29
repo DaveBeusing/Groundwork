@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Runtime.InteropServices;
 
 namespace Groundwork.Voxels;
@@ -283,9 +284,25 @@ public sealed class PlanetDensityField : IPlanetBrickSource
             ref var high0 = ref MemoryMarshal.GetReference(GetLine(line + _yCorners, y, z + 1));
             ref var high1 = ref MemoryMarshal.GetReference(GetLine(line + _yCorners + 1, y + 1, z + 1));
             ref var destination = ref MemoryMarshal.GetReference(output);
+            nuint offset = 0;
+            if (Avx2.IsSupported)
+            {
+                var wyWide = Vector256.Create((int)dy);
+                var wzWide = Vector256.Create((int)dz);
+                // The 33rd vertex and the three padded lanes stay in the 128-bit loop.
+                for (; offset + (nuint)Vector256<int>.Count <= LineStride; offset += (nuint)Vector256<int>.Count)
+                {
+                    var low = _interpolator.InterpolateBlock(Vector256.LoadUnsafe(ref low0, offset),
+                        Vector256.LoadUnsafe(ref low1, offset), wyWide);
+                    var high = _interpolator.InterpolateBlock(Vector256.LoadUnsafe(ref high0, offset),
+                        Vector256.LoadUnsafe(ref high1, offset), wyWide);
+                    _interpolator.InterpolateBlock(low, high, wzWide).StoreUnsafe(ref destination, offset);
+                }
+            }
+
             var wy = Vector128.Create((int)dy);
             var wz = Vector128.Create((int)dz);
-            for (nuint offset = 0; offset < LineStride; offset += 4)
+            for (; offset < LineStride; offset += 4)
             {
                 var low = _interpolator.InterpolateBlock(Vector128.LoadUnsafe(ref low0, offset),
                     Vector128.LoadUnsafe(ref low1, offset), wy);
@@ -424,6 +441,28 @@ public sealed class PlanetDensityField : IPlanetBrickSource
             var divisor = Vector128.Create((uint)_scale);
             var increment = Vector128.GreaterThan(twice, divisor) |
                 (Vector128.Equals(twice, divisor) & (Vector128<uint>.Zero - (quotient & Vector128<uint>.One)));
+            return (((quotient - increment).AsInt32()) ^ sign) - sign;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal readonly Vector256<int> InterpolateBlock(Vector256<int> a, Vector256<int> b, Vector256<int> weight)
+        {
+            // The same bounded numerators and ties-to-even rounding as the 128-bit path,
+            // with independent lanes and an integer operation width supported by AVX2.
+            var numerator = a * _scale + (b - a) * weight;
+            var sign = numerator >> 31;
+            var magnitude = ((numerator ^ sign) - sign).AsUInt32();
+            var quotient = magnitude >> _shift;
+            if (_odd == 3)
+            {
+                var divided = (quotient * 21846u) >> 16;
+                quotient = divided + Vector256.GreaterThan(divided * 3u, quotient);
+            }
+            var remainder = magnitude - quotient * (uint)_scale;
+            var twice = remainder + remainder;
+            var divisor = Vector256.Create((uint)_scale);
+            var increment = Vector256.GreaterThan(twice, divisor) |
+                (Vector256.Equals(twice, divisor) & (Vector256<uint>.Zero - (quotient & Vector256<uint>.One)));
             return (((quotient - increment).AsInt32()) ^ sign) - sign;
         }
 
