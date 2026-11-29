@@ -18,7 +18,9 @@ public sealed class PlanetDensityFieldParityTests
             new(61, -512, 1280, new(17, 1536), new(11, 1024), new(5, 192), 13, 7, 19),
             new(1, 0, 0, new(3, 0), new(5, 0), new(7, 0), 1, 7, 19),
             new(13, -256, 512, new(17, 0), new(11, 1024), new(5, 0), 3, 7, 19),
-            new(32768, -6144, 8192, new(24576, 6144), new(49152, 3072), new(2, 512), 24576, 1, 2)
+            new(32768, -6144, 8192, new(24576, 6144), new(49152, 3072), new(2, 512), 24576, 1, 2),
+            new(61, int.MinValue, int.MaxValue, new(17, int.MaxValue), new(11, int.MaxValue),
+                new(5, int.MaxValue), 13, 7, 19)
         ];
         var maximum = PlanetDensityField.MaximumCoordinate;
         long[] starts = [-maximum, -32769, -24577, -193, -97, -25, -1, 0, 23, 95, 191, 24573, 32765, maximum - 64];
@@ -47,6 +49,26 @@ public sealed class PlanetDensityFieldParityTests
                 }
             }
         }
+    }
+
+    [TestMethod]
+    [DataRow(16777183L, 0L, 0L)]
+    [DataRow(16777184L, 0L, 0L)]
+    [DataRow(-16777215L, 0L, 0L)]
+    [DataRow(-16777216L, 0L, 0L)]
+    [DataRow(-16L, 16777215L, 8192L)]
+    public void DensityRowsMatchScalarAtScaledRadiusWidthBoundary(long x, long y, long z)
+    {
+        var recipe = new PlanetLandformRecipe(1024, -6144, 8192, new(192, 6144), new(96, 3072), new(24, 512), 48, 1, 2);
+        var field = new PlanetDensityField(new(new("00112233-4455-6677-8899-aabbccddeeff"),
+            new("10213243-5465-7687-98a9-bacbdcedfe0f"), 42, 1, 1, 1, recipe.ParameterSha256, 4096), recipe);
+        var densityRow = typeof(PlanetDensityField).GetMethod("SampleDensityRow", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .CreateDelegate<DensityRowSampler>(field);
+        var origin = new LatticeCoordinate(x, y, z);
+        Span<long> values = stackalloc long[33];
+        densityRow(origin, values);
+        for (var index = 0; index < values.Length; index++)
+            Assert.AreEqual(field.SampleDensity(origin with { X = x + index }), values[index]);
     }
 
     [TestMethod]

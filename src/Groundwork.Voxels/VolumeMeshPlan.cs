@@ -19,6 +19,7 @@ public sealed class VolumeMeshPlan : IDisposable
     private readonly VolumeMeshInput[] _inputs;
     private readonly int[]? _triangleCounts;
     private readonly bool _ownsLeases;
+    private readonly bool _sharedFacesValidated;
     private readonly byte[]? _editDigest;
     private int _readers;
     private bool _disposed;
@@ -34,6 +35,7 @@ public sealed class VolumeMeshPlan : IDisposable
         TerrainRevision = terrainRevision;
         Descriptor = inputs[0].Brick.Descriptor;
         _ownsLeases = ownsLeases;
+        _sharedFacesValidated = ownsLeases || ShareStore(inputs);
         _triangleCounts = triangleCounts;
         _editDigest = editDigest;
         AcquireReadSessions();
@@ -259,6 +261,20 @@ public sealed class VolumeMeshPlan : IDisposable
         index % Width * 32, index / Width % Height * 32, index / (Width * Height) * 32);
 
     internal int Stride(int index) => _inputs[index].Stride;
+
+    // Standalone builds may borrow inputs from distinct stores with the same descriptor.
+    // Only a common store establishes that its cached range covers canonical face reads.
+    internal bool HasUniformDensitySign(int index) =>
+        _sharedFacesValidated && _inputs[index].Brick.HasUniformDensitySignInSession();
+
+    private static bool ShareStore(ReadOnlySpan<VolumeMeshInput> inputs)
+    {
+        var first = inputs[0].Brick;
+        foreach (var input in inputs[1..])
+            if (!first.SharesStoreWith(input.Brick))
+                return false;
+        return true;
+    }
 
     internal bool TryGetValidatedTriangleCount(int region, out int count)
     {

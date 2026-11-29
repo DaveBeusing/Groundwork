@@ -89,6 +89,7 @@ public sealed class PlanetBrickStore
     {
         long[] density;
         ushort[] materials;
+        bool uniformDensitySign;
         lock (donor._gate)
         {
             if (!donor._entries.TryGetValue(key, out var source) || source.Availability != BrickAvailability.Known ||
@@ -96,6 +97,7 @@ public sealed class PlanetBrickStore
                 return false;
             density = sourceDensity;
             materials = sourceMaterials;
+            uniformDensitySign = source.UniformDensitySign;
         }
 
         lock (_gate)
@@ -107,6 +109,7 @@ public sealed class PlanetBrickStore
             {
                 Density = density,
                 Materials = materials,
+                UniformDensitySign = uniformDensitySign,
                 Availability = BrickAvailability.Known
             });
             _chargedBytes += BrickPayloadBytes;
@@ -149,7 +152,8 @@ public sealed class PlanetBrickStore
             var materials = new ushort[CellCount];
             var allocated = measure ? Stopwatch.GetTimestamp() : 0;
             long densityTicks = 0, materialTicks = 0;
-            if (measure || _source is PlanetDensityField || _source is VolumeEditOverlay { SupportsRowSampling: true })
+            if (measure || _source is PlanetDensityField or PlanetGeologyField ||
+                _source is VolumeEditOverlay { SupportsRowSampling: true } or VolumeEditOverlay { GeologyBaseline: not null })
             {
                 (densityTicks, materialTicks) = SampleRows(origin, density, materials, measure, cancellationToken);
             }
@@ -174,7 +178,12 @@ public sealed class PlanetBrickStore
                 }
             }
 
+            // Use the final, quantized and edited samples, including all shared faces.
+            // Meshing treats zero as outside, so only a negative/non-negative mix can cross.
+            var classificationStarted = measure ? Stopwatch.GetTimestamp() : 0;
+            var uniformDensitySign = HasUniformDensitySign(density);
             var sampled = measure ? Stopwatch.GetTimestamp() : 0;
+            densityTicks += sampled - classificationStarted;
             lock (_gate)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -186,6 +195,7 @@ public sealed class PlanetBrickStore
                 var seams = measure ? Stopwatch.GetTimestamp() - seamStart : 0;
                 entry.Density = density;
                 entry.Materials = materials;
+                entry.UniformDensitySign = uniformDensitySign;
                 entry.Availability = BrickAvailability.Known;
                 published = true;
                 if (measure)
@@ -211,9 +221,12 @@ public sealed class PlanetBrickStore
     {
         var overlay = _source as VolumeEditOverlay;
         var field = _source as PlanetDensityField ?? overlay?.DensityBaseline;
+        var geology = _source as PlanetGeologyField ?? overlay?.GeologyBaseline;
         var reuseRows = field?.SupportsBrickRowReuse == true;
         var setupStart = measure ? Stopwatch.GetTimestamp() : 0;
         Span<int> scratch = reuseRows ? stackalloc int[PlanetDensityField.BrickRows.ScratchLength] : [];
+        Span<long> uncarved = geology is null ? [] : stackalloc long[VertexEdge];
+        Span<long> unedited = geology is not null && overlay is not null ? stackalloc long[VertexEdge] : [];
         var brickRows = reuseRows ? new PlanetDensityField.BrickRows(field!, origin, scratch) : default;
         long densityTicks = measure ? Stopwatch.GetTimestamp() - setupStart : 0, materialTicks = 0;
         for (var z = 0; z < VertexEdge; z++)
@@ -225,7 +238,17 @@ public sealed class PlanetBrickStore
                 var rowStart = measure ? Stopwatch.GetTimestamp() : 0;
                 var row = new LatticeCoordinate(origin.X, origin.Y + y, origin.Z + z);
                 var densityRow = density.AsSpan(Index(0, y, z, VertexEdge), VertexEdge);
-                if (reuseRows)
+                var naturalDensity = unedited.IsEmpty ? densityRow : unedited;
+                if (geology is not null)
+                {
+                    geology.SampleDensityRow(row, uncarved, naturalDensity);
+                    if (overlay is not null)
+                    {
+                        naturalDensity.CopyTo(densityRow);
+                        overlay.ApplyDensityRow(row, densityRow);
+                    }
+                }
+                else if (reuseRows)
                 {
                     brickRows.SampleDensity(row, densityRow);
                     overlay?.ApplyDensityRow(row, densityRow);
@@ -238,7 +261,12 @@ public sealed class PlanetBrickStore
                     continue;
 
                 var materialRow = materials.AsSpan(Index(0, y, z, CellEdge), CellEdge);
-                if (reuseRows)
+                if (geology is not null)
+                {
+                    geology.SampleMaterialRow(row, uncarved, naturalDensity, materialRow);
+                    overlay?.ApplyMaterialRow(row, materialRow);
+                }
+                else if (reuseRows)
                 {
                     brickRows.SampleMaterial(row, materialRow);
                     overlay?.ApplyMaterialRow(row, materialRow);
@@ -374,6 +402,10 @@ public sealed class PlanetBrickStore
 
     private static int Index(int x, int y, int z, int edge) => (z * edge + y) * edge + x;
 
+    private static bool HasUniformDensitySign(ReadOnlySpan<long> density) => density[0] < 0
+        ? !density.ContainsAnyInRange(0L, long.MaxValue)
+        : !density.ContainsAnyInRange(long.MinValue, -1L);
+
     private static int CheckedIndex(int x, int y, int z, int edge)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(x);
@@ -391,6 +423,7 @@ public sealed class PlanetBrickStore
         public BrickAvailability Availability { get; set; } = BrickAvailability.Generating;
         public long[]? Density { get; set; }
         public ushort[]? Materials { get; set; }
+        public bool UniformDensitySign { get; set; }
         public int Readers { get; set; }
     }
 
@@ -415,6 +448,8 @@ public sealed class PlanetBrickStore
 
         public LatticeBrick Key { get; }
         public PlanetDescriptor Descriptor => _store.Descriptor;
+
+        internal bool SharesStoreWith(BrickLease other) => ReferenceEquals(_store, other._store);
 
         /// <summary>Reads a signed density vertex, including the shared upper boundary.</summary>
         public long ReadDensity(int x, int y, int z)
@@ -464,6 +499,12 @@ public sealed class PlanetBrickStore
         // Only callers holding their own session and preventing its concurrent exit
         // may use these accessors. VolumeMeshPlan supplies that guard once per build,
         // rather than taking a monitor for each immutable density or material value.
+        internal bool HasUniformDensitySignInSession()
+        {
+            EnsureReadSession();
+            return _entry!.UniformDensitySign;
+        }
+
         internal long ReadDensityInSession(int x, int y, int z)
         {
             EnsureReadSession();
