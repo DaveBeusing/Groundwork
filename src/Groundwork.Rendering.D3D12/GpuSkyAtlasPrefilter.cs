@@ -11,8 +11,9 @@ internal sealed unsafe partial class GpuDevice
     private const int SkyAtlasSliceWidth = 64;
     private const int SkyAtlasChartHeight = 176;
     private const int SkyAtlasSliceHeight = 56 + SkyAtlasChartHeight;
-    // Match SkyChartGroupWidth/SkyChartGroupHeight in Sky.hlsl.
-    private const int SkyAtlasChartGroupWidth = 16;
+    // Match SkyChartGroupWidth and SkyChartGroupHeight in SkyScatteringAtlas.hlsl.
+    private const uint SkyAtlasInteriorChartGroupWidth = 8;
+    private const uint SkyAtlasExteriorChartGroupWidth = 16;
     private const int SkyAtlasChartGroupHeight = 8;
     private readonly bool _enableSkyAtlasPrefilter;
     private readonly bool _enableSkySplitDraw = Environment.GetEnvironmentVariable("GROUNDWORK_SKY_SPLIT_DRAW") == "1";
@@ -142,7 +143,8 @@ internal sealed unsafe partial class GpuDevice
             commands->SetComputeRoot32BitConstants(0, SkyConstantCount, &chartInputs, 0);
             commands->SetComputeRootDescriptorTable(1, uav);
             commands->SetComputeRootDescriptorTable(2, srv);
-            commands->Dispatch(SkyAtlasSliceWidth / SkyAtlasChartGroupWidth,
+            var groupWidth = exterior ? SkyAtlasExteriorChartGroupWidth : SkyAtlasInteriorChartGroupWidth;
+            commands->Dispatch(SkyAtlasSliceWidth / groupWidth,
                 SkyAtlasChartHeight / SkyAtlasChartGroupHeight, 1);
             RecordTransition(commands, _skyPrefilterFields, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                 chartReadState);

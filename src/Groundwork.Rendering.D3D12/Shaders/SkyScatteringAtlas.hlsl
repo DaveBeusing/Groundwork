@@ -6,7 +6,7 @@
 
 cbuffer Atmosphere : ATLAS_REGISTER(b0)
 {
-#if defined(FUSED_TERRAIN_SKY) || defined(SKY_INTERIOR_CHART_COMPUTE)
+#if defined(FUSED_TERRAIN_SKY)
     float4 FusedEyeOuter;
     float4 ForwardTan;
     float4 RightAspect;
@@ -38,9 +38,9 @@ cbuffer Atmosphere : ATLAS_REGISTER(b0)
 #endif
 };
 
-#if defined(FUSED_TERRAIN_SKY) || defined(SKY_INTERIOR_CHART_COMPUTE)
-// The fused PSO and the interior chart are admitted only for IsSolarTableProfile.
-// Keep the constant buffer layout and fold the fixed optical parameters.
+#if defined(FUSED_TERRAIN_SKY)
+// The fused PSO is admitted only for IsSolarTableProfile. The fixed optical
+// parameters can fold into the shader while camera and haze still vary.
 #define EyeOuter float4(FusedEyeOuter.xyz, 4208.0f / 4096.0f)
 #define SunEnergy float4(FusedSunEnergy.xyz, 16.0f)
 #define RayleighInverseHeight float4(float3(0.0012f, 0.0026f, 0.005f) * 4096.0f, 4096.0f / 40.0f)
@@ -447,39 +447,15 @@ void IntegrateInteriorAtmosphere(float3 eye, float3 ray, float mu, float distanc
         float2 density = exp(-min(height * float2(RayleighInverseHeight.w, AerosolInverseHeight.w), 80)) * step;
         float projection = eyeSunProjection + viewDistance * mu;
         float horizon = sqrt(max((radius - 1) * (radius + 1), 0));
-#if defined(SKY_INTERIOR_CHART_COMPUTE)
-        float sunOffset = projection + horizon;
-        float penumbra = radius * UpDisk.w;
-        bool fullyLit = sunOffset >= penumbra + 0.000002;
-        // The guarded lit/dark regions are already saturated by smoothstep.
-        // Reuse the lit test for the front half of the solar depth table.
-        float visibility = 1;
-        [branch] if (!fullyLit)
-        {
-            if (sunOffset <= -penumbra - 0.000002)
-            {
-                viewDepth += density;
-                continue;
-            }
-            visibility = SolarSampleVisibility(radius, sunOffset);
-        }
-#else
         float visibility = SolarSampleVisibility(radius, projection + horizon);
-#endif
         [branch] if (visibility > 0)
         {
             float2 solarDepth;
-#if !defined(SKY_INTERIOR_CHART_COMPUTE)
             float sunOffset = projection + horizon;
-#endif
             // The table's front half is invariant for fully illuminated
             // samples outside its radial guards. Preserve the original
             // signed sampling and Gauss path in the boundary bands.
-#if defined(SKY_INTERIOR_CHART_COMPUTE)
-            [branch] if (fullyLit &&
-#else
             [branch] if (sunOffset >= radius * UpDisk.w + 0.000002 &&
-#endif
                 radius >= 1 + 1.0 / 4096.0 && radius <= EyeOuter.w - 1.0 / 4096.0)
             {
                 float2 coordinate = float2(0.5 + 0.5 * sqrt(saturate(sunOffset / (radius + horizon))),
@@ -1059,16 +1035,8 @@ float3 SkyChartUnnormalizedRay(float2 screen)
         (screen.x * RightAspect.w * RightAspect.xyz + screen.y * UpDisk.xyz);
 }
 
-struct SkyChartCamera
+float4 EvaluateSkyTileSample(float3 eye, float2 screen)
 {
-    float3 Eye;
-    float3 Radial;
-    float Tangent;
-};
-
-float4 EvaluateSkyTileSample(SkyChartCamera camera, float2 screen)
-{
-    float3 eye = camera.Eye;
     float3 ray = normalize(SkyChartUnnormalizedRay(screen));
 #if defined(SKY_EXTERIOR_CHART_COMPUTE)
     float impact = length(cross(eye, ray));
@@ -1087,8 +1055,10 @@ float4 EvaluateSkyTileSample(SkyChartCamera camera, float2 screen)
     light *= SunEnergy.w;
     return float4(light / (1 + light), ground < 1e9 ? 1 : 2);
 #else
-    float view = dot(camera.Radial, ray);
-    [branch] if (abs(view - camera.Tangent) < 0.008)
+    float view = dot(normalize(eye), ray);
+    float radiusSquared = max(dot(eye, eye), 1);
+    float tangent = -sqrt(max(1 - rcp(radiusSquared), 0));
+    [branch] if (abs(view - tangent) < 0.008)
         return 0;
     float ground = Ground(eye, ray);
     if (ground <= 0)
@@ -1108,14 +1078,18 @@ float4 EvaluateSkyTileSample(SkyChartCamera camera, float2 screen)
 #endif
 }
 
+#if defined(SKY_INTERIOR_CHART_COMPUTE)
+static const uint SkyChartGroupWidth = 8;
+#else
 static const uint SkyChartGroupWidth = 16;
+#endif
 static const uint SkyChartGroupHeight = 8;
 static const uint SkyChartNodeStride = SkyChartGroupWidth + 1;
 groupshared float4 SkyChartNodes[SkyChartNodeStride * (SkyChartGroupHeight + 1)];
 
-float4 EvaluateSkyChartNode(SkyChartCamera camera, uint2 node)
+float4 EvaluateSkyChartNode(float3 eye, uint2 node)
 {
-    return EvaluateSkyTileSample(camera, (float2(node) * (2.0 / float2(SkyChartCellCount))) - 1);
+    return EvaluateSkyTileSample(eye, (float2(node) * (2.0 / float2(SkyChartCellCount))) - 1);
 }
 
 // Match the dominant cube face and sign used by StarIntensity. Reject rays
@@ -1236,15 +1210,8 @@ float CertifySkyChartAirCell(float3 eye, uint2 id)
 
 void RecordSkyChart(float3 eye, uint2 id, uint2 local)
 {
-    SkyChartCamera camera = (SkyChartCamera)0;
-    camera.Eye = eye;
-#if !defined(SKY_EXTERIOR_CHART_COMPUTE)
-    camera.Radial = normalize(eye);
-    float radiusSquared = max(dot(eye, eye), 1);
-    camera.Tangent = -sqrt(max(1 - rcp(radiusSquared), 0));
-#endif
     uint corner = local.y * SkyChartNodeStride + local.x;
-    float4 lowerLeft = EvaluateSkyChartNode(camera, id);
+    float4 lowerLeft = EvaluateSkyChartNode(eye, id);
     SkyChartNodes[corner] = lowerLeft;
     // Put the right edge, top edge and shared corner in one contiguous set
     // of lanes. Each lane evaluates at most one halo node before the barrier.
@@ -1255,7 +1222,7 @@ void RecordSkyChart(float3 eye, uint2 id, uint2 local)
             : uint2(halo - SkyChartGroupHeight, SkyChartGroupHeight);
         uint2 node = id - local + edge;
         if (all(node <= SkyChartCellCount))
-            SkyChartNodes[edge.y * SkyChartNodeStride + edge.x] = EvaluateSkyChartNode(camera, node);
+            SkyChartNodes[edge.y * SkyChartNodeStride + edge.x] = EvaluateSkyChartNode(eye, node);
     }
     GroupMemoryBarrierWithGroupSync();
 
@@ -1268,7 +1235,7 @@ void RecordSkyChart(float3 eye, uint2 id, uint2 local)
         if (lowerRight.a == lowerLeft.a && upperLeft.a == lowerLeft.a && upperRight.a == lowerLeft.a)
         {
             float2 center = ((id + 0.5) * (2.0 / float2(SkyChartCellCount))) - 1;
-            float4 sample = EvaluateSkyTileSample(camera, center);
+            float4 sample = EvaluateSkyTileSample(eye, center);
             float3 linearCenter = (lowerLeft.rgb + lowerRight.rgb + upperLeft.rgb + upperRight.rgb) * 0.25;
             if (sample.a == lowerLeft.a && all(abs(sample.rgb - linearCenter) <= SkyTileColorTolerance * 0.5))
 #if defined(SKY_EXTERIOR_CHART_COMPUTE)
