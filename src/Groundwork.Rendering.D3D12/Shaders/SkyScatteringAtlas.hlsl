@@ -1690,10 +1690,14 @@ bool NeedsOriginalGroundLimb(float2 pixel, float3 eye)
     precise float2 screen = float2(2 * raster.x - 1, 1 - 2 * raster.y);
     precise float3 raw = ForwardTan.xyz + ForwardTan.w *
         (screen.x * RightAspect.w * RightAspect.xyz + screen.y * UpDisk.xyz);
+    // Only rays that point toward the ground can touch its limb.
+    [branch] if (!(dot(eye, raw) < 0))
+        return false;
+
     precise float3 lateral = cross(eye, raw);
     precise float rawLengthSquared = dot(raw, raw);
     precise float impactSquared = dot(lateral, lateral);
-    return dot(eye, raw) < 0 && abs(impactSquared - rawLengthSquared) <= 0.000016 * rawLengthSquared;
+    return abs(impactSquared - rawLengthSquared) <= 0.000016 * rawLengthSquared;
 }
 #endif
 
@@ -1820,9 +1824,6 @@ float4 SkyScatteringAtlasPS(
     // The fine path needs intact screen-space derivatives, including at rate edges.
     float3 rayDx = ddx(ray);
     float3 rayDy = ddy(ray);
-#if defined(FUSED_TERRAIN_SKY)
-    float3 eye = SkyEye();
-#endif
 #if defined(SKY_ADAPTIVE_RATE_PIXEL)
     [branch] if (shadingRate == 5u || shadingRate == 10u)
     {
@@ -1831,6 +1832,12 @@ float4 SkyScatteringAtlasPS(
         float2 chart = saturate(input.Screen * 0.5 + 0.5) * SkyChartCellCount;
         return SampleSkyScreenChart(chart);
     }
+#endif
+#if defined(FUSED_TERRAIN_SKY)
+    // A coarse chart sample only needs the interpolated screen coordinate.
+    float3 eye = SkyEye();
+#endif
+#if defined(SKY_ADAPTIVE_RATE_PIXEL)
 #if defined(FUSED_TERRAIN_SKY)
     [branch] if (NeedsOriginalGroundLimb(input.Position.xy, eye))
         return ShadeOriginalGroundLimb(eye, ray, rayDx, rayDy);
