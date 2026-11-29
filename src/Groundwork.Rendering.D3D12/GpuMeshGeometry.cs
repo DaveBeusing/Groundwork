@@ -392,6 +392,14 @@ internal sealed unsafe partial class GpuDevice
             return tailOnly;
         }
 
+        internal uint AtlasMaterialPrefixVertices(int batch, uint firstSkyVertex)
+        {
+            const uint minimumVertices = 384;
+            ref readonly var mesh = ref _packed[batch];
+            return mesh.Indices.SizeInBytes == 0 && firstSkyVertex == mesh.DrawCount && firstSkyVertex >= minimumVertices
+                ? firstSkyVertex - 3 : 0;
+        }
+
         internal bool Draw(ID3D12GraphicsCommandList* commands, in Matrix4x4 worldViewProjection,
             bool shadows, bool textured, ID3D12PipelineState* materialPipeline, GpuTarget target,
             ScreenDamage? damage = null, FusedTerrainSkyDraw? fused = null)
@@ -410,8 +418,21 @@ internal sealed unsafe partial class GpuDevice
                     continue;
                 if (fused is { } background && index == background.Batch)
                 {
-                    _owner.BindFusedTerrainSky(commands, in background);
                     var vertices = mesh.Vertices;
+                    var prefix = background.MaterialPrefixVertices;
+                    if (prefix != 0)
+                    {
+                        commands->SetPipelineState(materialPipeline);
+                        commands->IASetVertexBuffers(0, 1, &vertices);
+                        commands->DrawInstanced(prefix, 1, 0, 0);
+                        // Rebase the vertex view so the fused shader sees IDs
+                        // 0–2 for one real terrain triangle and 3–5 for the sky.
+                        var prefixBytes = prefix * vertices.StrideInBytes;
+                        vertices.BufferLocation += prefixBytes;
+                        vertices.SizeInBytes -= prefixBytes;
+                        _owner._recordedFusedMaterialPrefix = true;
+                    }
+                    _owner.BindFusedTerrainSky(commands, in background);
                     var tailBytes = 3 * vertices.StrideInBytes;
                     if (background.TerrainVertexCount == 0)
                     {
@@ -423,7 +444,7 @@ internal sealed unsafe partial class GpuDevice
                         vertices.SizeInBytes += tailBytes;
                     commands->IASetVertexBuffers(0, 1, &vertices);
                     if (background.TerrainVertexCount == 0 || mesh.Indices.SizeInBytes == 0)
-                        commands->DrawInstanced(background.TerrainVertexCount + 3, 1, 0, 0);
+                        commands->DrawInstanced(background.TerrainVertexCount - prefix + 3, 1, 0, 0);
                     else
                     {
                         var indices = mesh.Indices;

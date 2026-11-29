@@ -9,7 +9,9 @@ public sealed partial class PresentationSmokeTests
 {
     [TestMethod]
     [TestCategory("WindowsDesktopSmoke")]
-    public void NvidiaMappedTerrainAndShadowsIncludeFusedAtlasBackground()
+    [DataRow(1)]
+    [DataRow(130)]
+    public void NvidiaMappedTerrainAndShadowsIncludeFusedAtlasBackground(int firstTriangleCopies)
     {
         const int width = 160, height = 96;
         const int sampleY = height / 2;
@@ -19,7 +21,7 @@ public sealed partial class PresentationSmokeTests
         var region = new RenderMeshRegion([
             new(ExpandOrbitFusionMesh(MappedQuad(-8, 0, 5, -24, Int01Textures.Rock)), Vector3.Zero),
             new(ExpandOrbitFusionMesh(MappedQuad(0, 8, 5, -24, Int01Textures.Ore)), Vector3.Zero),
-            new(ExpandOrbitFusionMesh(MappedQuad(-1, 1, 1, -21.5f, Int01Textures.OrbitProxy)), Vector3.Zero),
+            new(ExpandOrbitFusionMesh(MappedQuad(-1, 1, 1, -21.5f, Int01Textures.OrbitProxy), firstTriangleCopies), Vector3.Zero),
         ]);
         var sky = SkyFixture() with
         {
@@ -117,9 +119,11 @@ public sealed partial class PresentationSmokeTests
                 var standalone = draws;
                 var fused = gpu.SkyFusedTerrainDrawsForTests;
                 var adaptive = gpu.SkyAdaptiveSingleDrawsForTests;
+                var prefixes = gpu.SkyFusedMaterialPrefixesForTests;
                 var frame = GpuDevice.RenderOffscreen(gpu, width, height, Frame(shadows));
                 Assert.AreEqual(fuse ? 0 : 1, draws - standalone);
                 Assert.AreEqual(fuse ? 1UL : 0UL, gpu.SkyFusedTerrainDrawsForTests - fused);
+                Assert.AreEqual(fuse && firstTriangleCopies > 1 ? 1UL : 0UL, gpu.SkyFusedMaterialPrefixesForTests - prefixes);
                 Assert.AreEqual(fuse ? 0UL : 1UL, gpu.SkyAdaptiveSingleDrawsForTests - adaptive);
                 return frame;
             }
@@ -154,9 +158,10 @@ public sealed partial class PresentationSmokeTests
         }
     }
 
-    private static RenderMesh ExpandOrbitFusionMesh(RenderMesh source)
+    private static RenderMesh ExpandOrbitFusionMesh(RenderMesh source, int firstTriangleCopies = 1)
     {
-        var count = source.Indices.Length;
+        var prefix = (firstTriangleCopies - 1) * 3;
+        var count = source.Indices.Length + prefix;
         var positions = new Vector3[count];
         var colors = new uint[count];
         var indices = new uint[count];
@@ -164,7 +169,7 @@ public sealed partial class PresentationSmokeTests
         var appearance = new TerrainAppearanceVertex[count];
         for (var i = 0; i < count; i++)
         {
-            var index = (int)source.Indices[i];
+            var index = (int)source.Indices[i < prefix ? i % 3 : i - prefix];
             positions[i] = source.Positions[index];
             colors[i] = source.Colors[index];
             indices[i] = (uint)i;

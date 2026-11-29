@@ -14,6 +14,7 @@ internal sealed unsafe partial class GpuDevice
     private readonly bool _flatFusedSky;
     private bool _recordedFusedTerrainSky;
     private bool _recordedFusedOutputPass;
+    private bool _recordedFusedMaterialPrefix;
     private bool? _supportsFusedOutputPass;
     private ID3D12RootSignature* _fusedTerrainSkyRoot;
     private ID3D12PipelineState* _fusedTerrainSkyInterior;
@@ -29,6 +30,7 @@ internal sealed unsafe partial class GpuDevice
 
     internal ulong SkyFusedTerrainDrawsForTests { get; private set; }
     internal ulong SkyFusedOutputPassesForTests { get; private set; }
+    internal ulong SkyFusedMaterialPrefixesForTests { get; private set; }
 
     private bool CanReuseFusedDamage(GpuTarget target, in RenderScene scene, in RenderSky sky)
     {
@@ -124,9 +126,12 @@ internal sealed unsafe partial class GpuDevice
             var offset = _nextFrame * 2 * FusedSkyConstantStride;
             var slot = _mappedFusedTerrainSky + offset;
             *(SkyConstants*)slot = AdaptiveSkyGraphicsInputs(atmosphere, target);
-            *(uint*)(slot + sizeof(SkyConstants)) = firstSkyVertex;
+            var materialPrefix = !damage.HasValue && (terrainAppearance || terrainPbr)
+                ? meshes.AtlasMaterialPrefixVertices(batch, firstSkyVertex) : 0;
+            *(uint*)(slot + sizeof(SkyConstants)) = firstSkyVertex - materialPrefix;
             var background = new FusedTerrainSkyDraw(batch, firstSkyVertex, terrain,
-                _fusedTerrainSkyConstants->GetGPUVirtualAddress() + (uint)offset, Style: style, RasterRates: (nint)rates);
+                _fusedTerrainSkyConstants->GetGPUVirtualAddress() + (uint)offset, Style: style, RasterRates: (nint)rates,
+                MaterialPrefixVertices: materialPrefix);
             var material = terrainPbr ? scene.TerrainMaterial : null;
             if (style != FusedTerrainStyle.Color)
             {
@@ -453,6 +458,11 @@ internal sealed unsafe partial class GpuDevice
 
     private void PublishFusedTerrainSky()
     {
+        if (_recordedFusedMaterialPrefix && SkyFusedMaterialPrefixesForTests++ == 0)
+        {
+            try { Console.WriteLine("SKY FUSED MATERIAL active with ordinary terrain prefix and shared sky tail"); }
+            catch (IOException) { }
+        }
         if (_recordedFusedOutputPass && SkyFusedOutputPassesForTests++ == 0)
         {
             try { Console.WriteLine("SKY FUSED OUTPUT active with native attachment load/store actions"); }
@@ -507,5 +517,5 @@ internal sealed unsafe partial class GpuDevice
 
     internal readonly record struct FlatTerrainBackground(Vector4 Clip, uint FirstSkyVertex);
     internal readonly record struct FusedTerrainSkyDraw(int Batch, uint TerrainVertexCount, DrawConstants Terrain, ulong Atmosphere,
-        FlatTerrainBackground Flat = default, FusedTerrainStyle Style = FusedTerrainStyle.Color, nint RasterRates = 0);
+        FlatTerrainBackground Flat = default, FusedTerrainStyle Style = FusedTerrainStyle.Color, nint RasterRates = 0, uint MaterialPrefixVertices = 0);
 }

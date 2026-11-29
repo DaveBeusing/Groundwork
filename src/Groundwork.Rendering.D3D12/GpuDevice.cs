@@ -314,6 +314,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 _recordedSolarUpload = false;
                 _recordedSkySolarTable = false;
                 _recordedSkyPrefilter = false;
+                _recordedFusedMaterialPrefix = false;
                 _recordedDamageTerrainBatchesSkipped = 0;
                 _recordedDamageTerrainVerticesSkipped = 0;
                 _recordedDamageSkyTailOnly = false;
