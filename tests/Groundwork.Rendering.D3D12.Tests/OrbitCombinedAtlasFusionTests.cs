@@ -28,6 +28,7 @@ public sealed partial class PresentationSmokeTests
             SunDirection = Vector3.Normalize(new(0, -.02f, -1)),
         };
 
+        using var session = new D3D12DeviceSession(useWarp: false);
         var reference = Capture(fuse: false);
         var candidate = Capture(fuse: true);
         CompareOrbitFusionFrames(reference.Lit, candidate.Lit, width, height);
@@ -45,7 +46,7 @@ public sealed partial class PresentationSmokeTests
             var draws = 0;
             var hooks = new GpuRetirementTestHooks(SkyDrawRecorded: () => draws++);
             using var gpu = new GpuDevice(warp: false, enableDebugLayer: true, enableDred: true, region: region,
-                retirementHooks: hooks, twilightPreview: true, skyLookupPrototype: false, skySolarTable: true,
+                retirementHooks: hooks, session: session, twilightPreview: true, skyLookupPrototype: false, skySolarTable: true,
                 fuseTerrainSky: fuse, skyAtlasPrefilter: true, flatFusedSky: false);
             AssertPlanetAdapter(gpu.Adapter, false);
             if (!SupportsOrbitFusionVrs(gpu))
@@ -65,6 +66,11 @@ public sealed partial class PresentationSmokeTests
             }
 
             var colorOnly = GpuDevice.RenderOffscreen(gpu, width, height, Frame(shadows: false));
+            if (fuse)
+            {
+                Assert.AreEqual(0, draws, "The first terrain frame must borrow the retired session Atlas.");
+                Assert.AreEqual(1UL, gpu.SkyFusedTerrainDrawsForTests);
+            }
             var targets = Targets(fixture.Palette);
             Assert.IsTrue(stream.PublishTerrainAppearance(view, fixture.Palette, targets));
             var maps = new Dictionary<D3D12TextureTicket, GpuTerrainMap>();
@@ -130,8 +136,20 @@ public sealed partial class PresentationSmokeTests
                 Assert.IsTrue(stream.Release(ticket));
             }
             Assert.IsNull(gpu.CaptureDred());
+            Assert.IsGreaterThan(0UL, session.RetainedSharedSkyBytesForTests);
+            // Check for leaks after releasing the intentionally retained session objects
+            // on the last owner. The reference owner must leave them for the handoff.
+            if (fuse)
+                session.Dispose();
             gpu.Dispose();
-            AssertCleanDiagnostics(new(gpu.Adapter, gpu.DebugLayerEnabled, gpu.DredEnabled, gpu.FinalDebugSummary, null), true);
+            if (fuse)
+                AssertCleanDiagnostics(new(gpu.Adapter, gpu.DebugLayerEnabled, gpu.DredEnabled, gpu.FinalDebugSummary, null), true);
+            else if (gpu.DebugLayerEnabled)
+            {
+                Assert.IsNotNull(gpu.FinalDebugSummary);
+                Assert.AreEqual(0UL, gpu.FinalDebugSummary.Errors);
+                Assert.AreEqual(0UL, gpu.FinalDebugSummary.Corruption);
+            }
             return (lit, shadowed);
         }
     }

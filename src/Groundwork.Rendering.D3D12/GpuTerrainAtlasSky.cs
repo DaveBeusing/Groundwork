@@ -64,8 +64,7 @@ internal sealed unsafe partial class GpuDevice
             return false;
         if (!CanFuseOrbitalLighting(meshes, scene))
             return false;
-        if (!_flatFusedSky && (!CanBindSkyVrs(target) || _skyAtlasResources[0] == 0 ||
-            (_ownsSkyAtlasUpload && _skyAtlasNextUpload < AtlasResourceCount)))
+        if (!_flatFusedSky && !CanBindSkyVrs(target))
             return false;
 
         var terrain = PrepareTerrainDrawConstants(target, scene);
@@ -108,8 +107,10 @@ internal sealed unsafe partial class GpuDevice
         var eye = new Vector3(atmosphere.EyeOuter.X, atmosphere.EyeOuter.Y, atmosphere.EyeOuter.Z);
         var outer = atmosphere.EyeOuter.W + .0001f;
         var exterior = eye.LengthSquared() > outer * outer;
-        if (!IsSolarTableProfile(atmosphere) || !TryPrepareFusedTerrainSkyPipeline(exterior, style) ||
-            !TryBindSkySolarTable(commands))
+        // A replacement renderer can borrow an already retired session Atlas
+        // on its first terrain frame. A cold upload stays on the standalone route.
+        if (!IsSolarTableProfile(atmosphere) || !TryBindSkySolarTable(commands, readyOnly: true) ||
+            !TryPrepareFusedTerrainSkyPipeline(exterior, style))
             return false;
 
         var rates = BindSkyAtlasPrefilter(commands, target, atmosphere, fused: true);

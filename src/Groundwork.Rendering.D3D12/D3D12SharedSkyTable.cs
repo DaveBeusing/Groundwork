@@ -27,7 +27,7 @@ internal sealed unsafe class D3D12SharedSkyTable
     internal ulong AllocatedBytes { get; private set; }
 
     internal static D3D12SharedSkyTable? TryAcquire(ID3D12Device* device, string payload, string profile,
-        out bool uploader, ulong deferredBudget = 0)
+        out bool uploader, ulong deferredBudget = 0, bool readyOnly = false)
     {
         var key = ((nint)device, payload, profile);
         lock (Gate)
@@ -43,7 +43,7 @@ internal sealed unsafe class D3D12SharedSkyTable
             // A previously declined owner can retry current exact-device
             // sharing above without requiring any new bytes. Only a new
             // allocation needs to wait for headroom before requerying layout.
-            if (deferredBudget > ExplicitByteLimit - _reservedBytes)
+            if (readyOnly || deferredBudget > ExplicitByteLimit - _reservedBytes)
             {
                 uploader = false;
                 return null;

@@ -65,14 +65,14 @@ internal sealed unsafe partial class GpuDevice
             value.UpDisk.W == MathF.Sin(.009f) && value.SunEnergy.W == 16;
     }
 
-    private bool TryBindSkySolarTable(ID3D12GraphicsCommandList* commands)
+    private bool TryBindSkySolarTable(ID3D12GraphicsCommandList* commands, bool readyOnly = false)
     {
         if (_skySolarTableUnavailable)
             return false;
         if (_skyAtlasResources[0] == 0)
         {
             _sharedSkyAtlas = D3D12SharedSkyTable.TryAcquire(_device, AtlasPayload, AtlasProfile,
-                out _ownsSkyAtlasUpload, _deferredSkyAtlasBytes);
+                out _ownsSkyAtlasUpload, _deferredSkyAtlasBytes, readyOnly);
             if (_sharedSkyAtlas is null)
                 return false;
             if (!TryPrepareSkyAtlas(out bool budgetBusy))
@@ -87,7 +87,7 @@ internal sealed unsafe partial class GpuDevice
         }
         if (_ownsSkyAtlasUpload && _skyAtlasNextUpload < AtlasResourceCount)
         {
-            if (_skySolarUploadFence != 0)
+            if (readyOnly || _skySolarUploadFence != 0)
                 return false;
             int i = _skyAtlasNextUpload;
             if (_skyAtlasStaged != i)
