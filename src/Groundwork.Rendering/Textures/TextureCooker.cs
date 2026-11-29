@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
+using System.Text;
 
 namespace Groundwork.Rendering.Textures;
 
@@ -88,6 +89,54 @@ public static class TextureCooker
         return TextureCookError.None;
     }
 
+    /// <summary>Copies normal RGB and scalar roughness red into one linear RGBA8 texture without filtering.</summary>
+    /// <remarks>The inputs must have matching mip layouts. The source budget covers both input envelopes and
+    /// the source digest identifies their ordered cook asset IDs.</remarks>
+    public static TextureCookError PackNormalRoughness(CookedTexture normal, CookedTexture roughness,
+        TextureLimits limits, out CookedTexture? texture)
+    {
+        ArgumentNullException.ThrowIfNull(normal);
+        ArgumentNullException.ThrowIfNull(roughness);
+        ArgumentNullException.ThrowIfNull(limits);
+        texture = null;
+        if ((long)normal.CanonicalBytes.Length + roughness.CanonicalBytes.Length > limits.MaxSourceBytes)
+            return TextureCookError.SourceLimit;
+        if (normal.Format != TextureFormat.Rgba8 || roughness.Format != TextureFormat.Rgba8 ||
+            normal.ColorSpace != TextureColorSpace.Linear || roughness.ColorSpace != TextureColorSpace.Linear ||
+            normal.Semantic != TextureSemantic.Normal || roughness.Semantic != TextureSemantic.Data)
+            return TextureCookError.InvalidMetadata;
+
+        const TextureFormat format = TextureFormat.Rgba8;
+        const TextureSourceFormat sourceFormat = TextureSourceFormat.PackedNormalRoughness;
+        var recipe = new TextureCookRecipe(TextureColorSpace.Linear, TextureSemantic.Normal, normal.Mips.Length);
+        Span<TextureMip> layout = stackalloc TextureMip[MaximumMipCount];
+        var error = CalculateLayout(format, normal.Width, normal.Height, recipe.MipCount, limits, layout,
+            out int payloadLength);
+        if (error != TextureCookError.None)
+            return error;
+        layout = layout[..recipe.MipCount];
+        if (!normal.Mips.SequenceEqual(layout) || !roughness.Mips.SequenceEqual(layout))
+            return TextureCookError.InvalidLayout;
+        if (payloadLength > limits.MaxDecodedBytes)
+            return TextureCookError.DecodedLimit;
+
+        ReadOnlySpan<byte> sourceTag = "Groundwork.PackedNormalRoughness.v1"u8;
+        Span<byte> sources = stackalloc byte[sourceTag.Length + normal.AssetId.Length + roughness.AssetId.Length];
+        sourceTag.CopyTo(sources);
+        int written = Encoding.ASCII.GetBytes(normal.AssetId, sources[sourceTag.Length..]);
+        Encoding.ASCII.GetBytes(roughness.AssetId, sources[(sourceTag.Length + written)..]);
+        byte[] encoded = WriteManifest(sources, sourceFormat, format, recipe, layout, payloadLength,
+            out int payloadOffset);
+        var packed = encoded.AsSpan(payloadOffset);
+        normal.Payload.CopyTo(packed);
+        var scalar = roughness.Payload;
+        for (int i = 0; i < payloadLength; i += 4)
+            packed[i + 3] = scalar[i];
+
+        texture = MakeTexture(encoded, payloadOffset, layout, sourceFormat, format, recipe, ComputeAssetId(encoded));
+        return TextureCookError.None;
+    }
+
     /// <summary>Validates a cooked envelope and its expected asset ID before taking an immutable copy.</summary>
     /// <remarks>Keep the supplied bytes and ID stable for the call. This operation performs no source decoding.</remarks>
     public static TextureCookError ReadCooked(ReadOnlySpan<byte> encoded, ReadOnlySpan<char> expectedAssetId,
@@ -123,8 +172,10 @@ public static class TextureCooker
         int layers = ReadInt(encoded, ref offset);
         int mipCount = ReadInt(encoded, ref offset);
         int layoutLength = ReadInt(encoded, ref offset);
-        if (layers != 1 || (sourceFormat, format) is not
-            ((TextureSourceFormat.Tga32, TextureFormat.Rgba8) or (TextureSourceFormat.Bc1Blocks, TextureFormat.Bc1)))
+        if (layers != 1 || (sourceFormat, format, colorSpace, semantic) is not
+            ((TextureSourceFormat.Tga32, TextureFormat.Rgba8, _, _) or
+             (TextureSourceFormat.Bc1Blocks, TextureFormat.Bc1, _, _) or
+             (TextureSourceFormat.PackedNormalRoughness, TextureFormat.Rgba8, TextureColorSpace.Linear, TextureSemantic.Normal)))
             return TextureCookError.InvalidMetadata;
 
         var recipe = new TextureCookRecipe(colorSpace, semantic, mipCount);

@@ -22,7 +22,8 @@ public enum TextureSemantic
 public enum TextureSourceFormat
 {
     Tga32 = 1,
-    Bc1Blocks = 2
+    Bc1Blocks = 2,
+    PackedNormalRoughness = 3
 }
 
 public enum TextureCookError
