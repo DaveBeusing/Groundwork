@@ -26,7 +26,8 @@ public sealed class PlanetDensityField : IPlanetBrickSource
     // Guarantees x² + y² + z², scaled by UnitsPerCell², fits in UInt128.
     public const long MaximumCoordinate = 1L << 54;
 
-    private const int NoiseHalfRange = 1 << 15;
+    private const int NoiseFractionBits = 15;
+    private const int NoiseHalfRange = 1 << NoiseFractionBits;
     private const ulong ContinentStream = 0x434F4E54494E454EUL;
     private const ulong MountainStream = 0x4D4F554E5441494EUL;
     private const ulong ValleyStream = 0x56414C4C45590000UL;
@@ -152,19 +153,40 @@ public sealed class PlanetDensityField : IPlanetBrickSource
         var mountainAmplitude = _recipe.Mountains.Amplitude;
         var valleyAmplitude = _recipe.Valleys.Amplitude;
         var detailAmplitude = _recipe.Detail.Amplitude;
+        // The maximum squared X is at an endpoint, including rows that cross zero.
+        // Check the full row before scaling so the common path can square in Int64.
+        var outerX = Math.Max(Math.Abs(x), Math.Abs(x + values.Length - 1));
+        var fits64 = Square(outerX) + squaredYZ <= (ulong.MaxValue >> 16);
+        var squaredYZ64 = unchecked((ulong)squaredYZ);
+        const int continentDenominator = 2 * NoiseHalfRange - 1;
+        var scaledLowElevation = (long)_recipe.LowElevation * continentDenominator;
+        var elevationSpan = (long)_recipe.HighElevation - _recipe.LowElevation;
         for (var index = 0; index < values.Length; index++)
         {
-            var elevation = Interpolate(_recipe.LowElevation, _recipe.HighElevation,
-                continental[index] + NoiseHalfRange, 2 * NoiseHalfRange - 1);
+            var elevation = RoundDivide(scaledLowElevation + elevationSpan * (continental[index] + NoiseHalfRange),
+                continentDenominator);
             var mountain = mountainAmplitude == 0 ? 0 :
-                RoundDivide((long)mountainAmplitude * (NoiseHalfRange - Math.Abs(ridges[index])), NoiseHalfRange);
+                RoundNoiseAmplitude((long)mountainAmplitude * (NoiseHalfRange - Math.Abs(ridges[index])));
             var valley = valleyAmplitude == 0 ? 0 :
-                -RoundDivide((long)valleyAmplitude * (NoiseHalfRange - Math.Abs(cuts[index])), NoiseHalfRange);
+                -RoundNoiseAmplitude((long)valleyAmplitude * (NoiseHalfRange - Math.Abs(cuts[index])));
             var fine = detailAmplitude == 0 ? 0 :
-                RoundDivide((long)detailAmplitude * details[index], NoiseHalfRange);
-            values[index] = checked(NearestSquareRoot((Square(x + index) + squaredYZ) << 16) -
-                _radius - checked(elevation + mountain + valley + fine));
+                RoundNoiseAmplitude((long)detailAmplitude * details[index]);
+            var axis = x + index;
+            var distance = fits64
+                ? NearestSquareRoot64(((ulong)(axis * axis) + squaredYZ64) << 16)
+                : NearestSquareRoot((Square(axis) + squaredYZ) << 16);
+            values[index] = checked(distance - _radius - checked(elevation + mountain + valley + fine));
         }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static long RoundNoiseAmplitude(long numerator)
+    {
+        // Arithmetic shift and mask give a floor quotient and positive remainder
+        // for either sign. The low quotient bit makes midpoint rounding ties-to-even.
+        var quotient = numerator >> NoiseFractionBits;
+        var remainder = numerator & (NoiseHalfRange - 1);
+        return quotient + ((remainder + (NoiseHalfRange / 2 - 1) + (quotient & 1)) >> NoiseFractionBits);
     }
 
     internal bool SupportsBrickRowReuse => Vector128.IsHardwareAccelerated &&
