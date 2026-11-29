@@ -701,18 +701,19 @@ public sealed partial class D3D12Renderer
         }
     }
 
-    private void RecordRetiredVolumeFrame(in RenderFrame frame)
+    // A true result identifies the held mask that earned publication authority.
+    private bool RecordRetiredVolumeFrame(in RenderFrame frame)
     {
         lock (_volumeGate)
         {
             // A restored window can redraw an already acknowledged frame while movement owns the terrain gate.
             if (Read().LastPresentedSequence >= frame.Sequence || !CanDrawVolume(frame))
-                return;
+                return false;
             if (frame.Scene.HasValue)
             {
                 var installed = _volumeInstalled!;
                 if (frame.Sequence == installed.Frame && !_volume!.AcknowledgeFrame(installed))
-                    return;
+                    return false;
                 _admission.MeshRegionReplacement!.RecordPresented(frame.Sequence, installed.Info.Generation);
                 if (_textures is not null)
                     _acknowledgedVolumeView = new(installed, frame);
@@ -725,8 +726,10 @@ public sealed partial class D3D12Renderer
                     _volumeConfirmedMask = mask;
                     _acknowledgedVolumeView = null;
                     _admission.RecordPresented(frame.Sequence);
+                    return true;
                 }
             }
+            return false;
         }
     }
 

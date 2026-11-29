@@ -27,6 +27,7 @@ public sealed partial class D3D12Renderer : IRenderer
     private RenderMeshRegion? _initialGeometry;
     private D3D12DeviceSession? _deviceSession;
     private bool _sessionOrbitalMeshes;
+    private bool _presentedSessionOrbitalScene;
 
     /// <summary>Uses the session device for an orbital renderer after the preceding renderer has stopped.</summary>
     public static D3D12Renderer CreateWithSessionMeshes(WindowsHostModule window, IRuntimeOwnership ownership,

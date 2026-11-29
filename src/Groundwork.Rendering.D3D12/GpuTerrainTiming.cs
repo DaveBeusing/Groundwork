@@ -152,16 +152,19 @@ internal sealed unsafe partial class GpuDevice
                 commands->EndQuery(_heap, Timestamp, 0);
         }
 
-        internal void EndTerrain(ID3D12GraphicsCommandList* commands, ref ShadowTimingLayout layout)
+        internal void EndTerrain(ID3D12GraphicsCommandList* commands, ref ShadowTimingLayout layout, bool deferResolve = false)
         {
             if (MeasuresShadows)
                 layout.TerrainEnd = Stamp(commands, ref layout);
             else
             {
                 commands->EndQuery(_heap, Timestamp, 1);
-                Resolve(commands, TerrainQueryCount);
+                if (!deferResolve)
+                    ResolveTerrain(commands);
             }
         }
+
+        internal void ResolveTerrain(ID3D12GraphicsCommandList* commands) => Resolve(commands, TerrainQueryCount);
 
         internal void EndFrame(ID3D12GraphicsCommandList* commands, ref ShadowTimingLayout layout)
         {

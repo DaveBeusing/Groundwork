@@ -58,7 +58,7 @@ internal sealed unsafe partial class GpuDevice
     private bool TryDrawFusedTerrainSky(ID3D12GraphicsCommandList* commands, GpuTarget target,
         in RenderScene scene, in RenderSky sky, D3D12_CPU_DESCRIPTOR_HANDLE dsv, bool preserveDepth, ScreenDamage? damage,
         in ShadowConstants shadows, bool terrainPbr, bool terrainAppearance, bool propsFollow,
-        ref ShadowTimingLayout timingLayout)
+        ref ShadowTimingLayout timingLayout, ref ID3D12GraphicsCommandList4* output)
     {
         if (_fusedTerrainSkyUnavailable || _enableSkySplitDraw ||
             ActiveMeshGeometry is not { HasPackedNormals: true } meshes)
@@ -99,7 +99,7 @@ internal sealed unsafe partial class GpuDevice
                     2f * (rect.Right - rect.Left) / target.Width, 2f * (rect.Bottom - rect.Top) / target.Height)
                 : new Vector4(-1, -1, 2, 2);
             var flat = new FlatTerrainBackground(clip, firstSkyVertex);
-            RecordFusedTerrainDraw(commands, target, dsv, preserveDepth, damage, meshes,
+            RecordFusedTerrainDraw(commands, target, dsv, preserveDepth, damage, meshes, ref output,
                 new(batch, firstSkyVertex, terrain, 0, flat));
             return true;
         }
@@ -140,7 +140,7 @@ internal sealed unsafe partial class GpuDevice
             var timing = _terrainTiming is { MeasuresPassEdges: true } edges ? edges : null;
             if (timing is not null)
                 timingLayout.SkyDrawStart = timing.Stamp(commands, ref timingLayout);
-            RecordFusedTerrainDraw(commands, target, dsv, preserveDepth, damage, meshes, background,
+            RecordFusedTerrainDraw(commands, target, dsv, preserveDepth, damage, meshes, ref output, background,
                 scene.View, shadows, terrainAppearance, material, propsFollow);
             if (timing is not null)
                 timingLayout.SkyDrawEnd = timing.Stamp(commands, ref timingLayout);
@@ -162,7 +162,8 @@ internal sealed unsafe partial class GpuDevice
 
     private void RecordFusedTerrainDraw(ID3D12GraphicsCommandList* commands, GpuTarget target,
         D3D12_CPU_DESCRIPTOR_HANDLE dsv, bool preserveDepth, ScreenDamage? damage, MeshGeometry meshes,
-        in FusedTerrainSkyDraw background, in Matrix4x4 view = default, ShadowConstants shadows = default,
+        ref ID3D12GraphicsCommandList4* output, in FusedTerrainSkyDraw background,
+        in Matrix4x4 view = default, ShadowConstants shadows = default,
         bool terrainAppearance = false, PbrMaterialDescriptor? material = null, bool propsFollow = false)
     {
         var terrain = background.Terrain;
@@ -178,32 +179,21 @@ internal sealed unsafe partial class GpuDevice
             commands->SetGraphicsRootSignature(_root);
             commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, &terrain, 0);
         }
-        // Keep the attachments bound for the upcoming prop draw. Ending a
-        // native pass here requires a store and rebinding the same attachments.
-        ID3D12GraphicsCommandList4* output = null;
-        if (propsFollow)
-            ClearFrameDepth(commands, dsv, damage);
-        else
-            output = BeginFusedTerrainOutputPass(commands, target.Rtv, dsv, preserveDepth, damage);
-        try
+        var rtv = target.Rtv;
+        output = BeginFusedTerrainOutputPass(commands, rtv, dsv, preserveDepth, damage);
+        if (output == null)
+            commands->OMSetRenderTargets(1, &rtv, false, &dsv);
+        if (damage is { } changed)
         {
-            if (damage is { } changed)
-            {
-                var bounds = changed.Rect;
-                commands->RSSetScissorRects(1, &bounds);
-                _recordedAtlasDamage = changed;
-            }
-            meshes.Draw(commands, terrain.WorldViewProjection, shadows.Enabled, textured: false,
-                materialPipeline, target, damage, background);
+            var bounds = changed.Rect;
+            commands->RSSetScissorRects(1, &bounds);
+            _recordedAtlasDamage = changed;
         }
-        finally
-        {
-            if (output != null)
-            {
-                output->EndRenderPass();
-                output->Release();
-            }
-        }
+        meshes.Draw(commands, terrain.WorldViewProjection, shadows.Enabled, textured: false,
+            materialPipeline, target, damage, background);
+        // Props use the same attachments before the depth store can be discarded.
+        if (!propsFollow)
+            EndFusedTerrainOutputPass(ref output);
         ObserveUse(target.Buffer);
         ObserveUse(_depth);
         ObserveUse(meshes.Resource);
@@ -216,6 +206,22 @@ internal sealed unsafe partial class GpuDevice
             if (shadows.Far.W != 0)
                 ObserveUse(_farShadow);
         }
+    }
+
+    private static void EndFusedTerrainOutputPass(ref ID3D12GraphicsCommandList4* output)
+    {
+        if (output == null)
+            return;
+        output->EndRenderPass();
+        output->Release();
+        output = null;
+    }
+
+    private readonly ref struct FusedTerrainOutputScope(ref ID3D12GraphicsCommandList4* output)
+    {
+        private readonly ref ID3D12GraphicsCommandList4* _output = ref output;
+
+        public void Dispose() => EndFusedTerrainOutputPass(ref _output);
     }
 
     private ID3D12GraphicsCommandList4* BeginFusedTerrainOutputPass(ID3D12GraphicsCommandList* commands,

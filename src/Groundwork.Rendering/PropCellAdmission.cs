@@ -47,6 +47,7 @@ public sealed class PropCellAdmission
     public PropCellUsage Peak { get; private set; }
     internal double MaximumModelRange { get; }
     internal double MaximumAcceptedScaledRadius { get; private set; }
+    internal ulong ResidentColorRevision { get; private set; }
 
     public PropCellAdmission(PropCellLimits limits, ulong seed, uint recipe, ReadOnlySpan<PropModel> models)
     {
@@ -322,6 +323,7 @@ public sealed class PropCellAdmission
     internal void CommitFrame()
     {
         var frame = ActiveFrame();
+        var colorChanged = frame.Installs != 0;
         if (frame.Selected)
         {
             var offset = 0;
@@ -330,7 +332,9 @@ public sealed class PropCellAdmission
                 if (_cells[slot] is not { } cell)
                     continue;
                 var near = frame.Replacements[slot] ? cell.StagedNear! : cell.Near;
-                frame.Near.AsSpan(offset, near.Length).CopyTo(near);
+                var selected = frame.Near.AsSpan(offset, near.Length);
+                colorChanged = colorChanged || !selected.SequenceEqual(near);
+                selected.CopyTo(near);
                 offset += near.Length;
             }
         }
@@ -342,6 +346,8 @@ public sealed class PropCellAdmission
                 RetainNear(cell);
             Install(slot, cell);
         }
+        if (colorChanged)
+            ResidentColorRevision++;
         AbortFrame();
     }
 

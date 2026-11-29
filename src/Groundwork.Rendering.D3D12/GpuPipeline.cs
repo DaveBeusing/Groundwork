@@ -470,6 +470,8 @@ internal sealed unsafe partial class GpuDevice
     {
         timingLayout = default;
         DeferredPropDraw? deferredProps = null;
+        ID3D12GraphicsCommandList4* fusedOutput = null;
+        using var outputScope = new FusedTerrainOutputScope(ref fusedOutput);
         var shadowTiming = _terrainTiming is { MeasuresShadows: true } timing ? timing : null;
         ResetSkyRecordMeasurementForTests();
         SkySplitDrawRecordedForTests = false;
@@ -540,6 +542,9 @@ internal sealed unsafe partial class GpuDevice
         for (var stage = 0; stage < stageCount; stage++)
         {
             var pass = replacesColorClear ? stages[stage] : plan.Passes[stage].Id;
+            if (fusedOutput != null && pass != GpuPassPlan.Props && pass != GpuPassPlan.Sky &&
+                pass != GpuPassPlan.TransparentProps)
+                FinishFusedTerrainOutputPass(commands, ref fusedOutput);
             _resourceDiagnostics?.BeginPass(pass == GpuPassPlan.DepthClear ? GpuPassPlan.Clear : pass);
             if (pass == GpuPassPlan.Clear || (pass == GpuPassPlan.DepthClear && emptyDamage.HasValue))
             {
@@ -552,12 +557,17 @@ internal sealed unsafe partial class GpuDevice
                 }
                 else
                 {
-                    ObserveUse(_depth);
                     RecordTransition(commands, target.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
                         D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
                     var clear = emptyDamage.HasValue && frame.Sky.HasValue ? new Vector4(1, 0, 1, 1) : frame.ClearColor;
                     ClearFrameColor(commands, rtv, clear, damage);
-                    ClearFrameDepth(commands, dsv, damage);
+                    // A color-only handoff mask goes straight to Present. Any
+                    // later terrain frame initializes depth on its own.
+                    if (frame.Scene.HasValue || frame.Sky.HasValue || readback is not null)
+                    {
+                        ObserveUse(_depth);
+                        ClearFrameDepth(commands, dsv, damage);
+                    }
                 }
             }
             else if (pass == GpuPassPlan.DepthClear)
@@ -586,7 +596,7 @@ internal sealed unsafe partial class GpuDevice
             {
                 if (_recordedFusedTerrainSky)
                 {
-                    if (deferredProps is not null)
+                    if (deferredProps is not null && fusedOutput == null)
                     {
                         ObserveUse(_depth);
                         RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE,
@@ -653,7 +663,9 @@ internal sealed unsafe partial class GpuDevice
                     ClearFrameDepth(commands, dsv, terrainRegion);
                     ObserveUse(_depth);
                 }
-                if (TwilightPreviewEnabledForTests || !frame.Sky.HasValue)
+                if (canFuseTerrain && !terrainOverBackground.HasValue)
+                    BindFrameRaster(commands, target);
+                else if (TwilightPreviewEnabledForTests || !frame.Sky.HasValue)
                     BindFrameTargets(commands, target, rtv, dsv);
                 _terrainTiming?.BeginTerrain(commands, ref timingLayout);
                 if (terrainOverBackground is { } flatRegion)
@@ -668,14 +680,15 @@ internal sealed unsafe partial class GpuDevice
                 }
                 else if (canFuseTerrain)
                     _recordedFusedTerrainSky = TryDrawFusedTerrainSky(commands, target, scene, frame.Sky!.Value, dsv,
-                        preserveDepth: readback is not null || hasPropsPass, damage, shadows.Constants, terrainPbr, terrainAppearance,
-                        hasPropsPass, ref timingLayout);
+                        preserveDepth: readback is not null, damage, shadows.Constants, terrainPbr, terrainAppearance,
+                        hasPropsPass, ref timingLayout, ref fusedOutput);
                 if (!_recordedFusedTerrainSky)
                 {
                     if (canFuseTerrain)
                     {
                         ObserveUse(_depth);
                         ClearFrameDepth(commands, dsv);
+                        commands->OMSetRenderTargets(1, &rtv, false, &dsv);
                     }
                     if (!frame.Sky.HasValue && damage is { } changed)
                     {
@@ -687,22 +700,26 @@ internal sealed unsafe partial class GpuDevice
                         frame.Sky.HasValue ? null : damage);
                 }
                 timingLayout.FusedTerrainSky = _recordedFusedTerrainSky;
-                _terrainTiming?.EndTerrain(commands, ref timingLayout);
+                _terrainTiming?.EndTerrain(commands, ref timingLayout, deferResolve: fusedOutput != null);
             }
             else if (pass == GpuPassPlan.Props)
             {
-                // EndRenderPass leaves the output-merger bindings undefined.
-                if (_recordedFusedOutputPass)
-                    BindFrameTargets(commands, target, rtv, dsv);
                 deferredProps = DrawProps(commands, target, frame.Scene!.Value, frame.Sequence, hasTransparentPass);
             }
             else if (pass == GpuPassPlan.TransparentProps && deferredProps is { } transparent)
             {
-                var readOnlyDsv = dsv;
-                readOnlyDsv.ptr += _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
-                BindFrameTargets(commands, target, rtv, readOnlyDsv);
+                if (fusedOutput == null)
+                {
+                    var readOnlyDsv = dsv;
+                    readOnlyDsv.ptr += _device->GetDescriptorHandleIncrementSize(
+                        D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
+                    BindFrameTargets(commands, target, rtv, readOnlyDsv);
+                }
+                // This blend pipeline depth-tests through the same writable
+                // attachment with depth writes masked off in a fused output pass.
                 DrawDeferredProps(commands, target, transparent);
-                RestoreWritableDepth(commands);
+                if (fusedOutput == null)
+                    RestoreWritableDepth(commands);
             }
             else if (pass == GpuPassPlan.FollowOn)
                 Draw(commands, target, subsequent!.Value);
@@ -733,8 +750,20 @@ internal sealed unsafe partial class GpuDevice
                 throw new InvalidOperationException("The validated pass has no fixed-route recorder.");
             // DXGI Present is issued by the owner. CPU readback consumes only retired work.
         }
+        FinishFusedTerrainOutputPass(commands, ref fusedOutput);
         if (shadowTiming is not null && timingLayout.FrameEnd == 0)
             shadowTiming.EndFrame(commands, ref timingLayout);
+    }
+
+    private void FinishFusedTerrainOutputPass(ID3D12GraphicsCommandList* commands, ref ID3D12GraphicsCommandList4* output)
+    {
+        if (output == null)
+            return;
+        EndFusedTerrainOutputPass(ref output);
+        // The terrain stamp precedes Props. Resolving it must wait until the
+        // render pass is closed.
+        if (_terrainTiming is { MeasuresShadows: false } terrainTiming)
+            terrainTiming.ResolveTerrain(commands);
     }
 
     private static void ClearFrameColor(ID3D12GraphicsCommandList* commands, D3D12_CPU_DESCRIPTOR_HANDLE rtv,
@@ -759,11 +788,16 @@ internal sealed unsafe partial class GpuDevice
     private static void BindFrameTargets(ID3D12GraphicsCommandList* commands, GpuTarget target,
         D3D12_CPU_DESCRIPTOR_HANDLE rtv, D3D12_CPU_DESCRIPTOR_HANDLE dsv)
     {
+        BindFrameRaster(commands, target);
+        commands->OMSetRenderTargets(1, &rtv, false, &dsv);
+    }
+
+    private static void BindFrameRaster(ID3D12GraphicsCommandList* commands, GpuTarget target)
+    {
         var viewport = new D3D12_VIEWPORT { Width = target.Width, Height = target.Height, MaxDepth = 1 };
         var scissor = new TerraFX.Interop.Windows.RECT { right = target.Width, bottom = target.Height };
         commands->RSSetViewports(1, &viewport);
         commands->RSSetScissorRects(1, &scissor);
-        commands->OMSetRenderTargets(1, &rtv, false, &dsv);
         commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     }
 

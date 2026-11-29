@@ -52,6 +52,20 @@ internal sealed unsafe partial class GpuDevice
     private readonly record struct SubmittedPropScene(D3D12PropCells Stream, PropPublication Publication,
         ulong Revision, ulong ViewVersion, ulong Sequence);
 
+    internal readonly record struct PropColorKey(D3D12PropCells Stream, ulong ViewVersion, ulong ResidentRevision);
+
+    private PropColorKey? ReadReusablePropColor()
+    {
+        if (_propUnavailable || _propMeshes is null || _propMeshCursor != _propMeshes.Length ||
+            PropStream is not { } stream || PropTerrain is not { } terrain)
+            return null;
+
+        lock (stream.Gate)
+            return CanDrawProps(stream, terrain) && stream.CanReuseColor
+                ? new(stream, stream.ViewVersion, stream.Admission.ResidentColorRevision)
+                : null;
+    }
+
     private readonly record struct PropReference(Vector3 Offset, uint Payload);
 
     private struct PropUpload(PropCellRequest request, int slot, int[] payload)

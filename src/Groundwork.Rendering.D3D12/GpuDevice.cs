@@ -38,6 +38,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
     private volatile bool _observedFenceSentinel;
     private D3D12DeviceSession? _session;
 
+    internal bool UseNeutralAtlasReturnMask => _enableFusedTerrainSky && _enableSkyAtlasPrefilter && !_flatFusedSky;
+
     internal GpuDevice(bool warp, bool enableDebugLayer = false, bool enableDred = false, RenderMeshPair? meshes = null,
         GpuRetirementTestHooks? retirementHooks = null, RenderMeshRegion? region = null, D3D12DeviceSession? session = null,
         ResourceDiagnostics? resourceDiagnostics = null, bool? skyLookupPrototype = null, bool? skyLookupResourceReuse = null,
@@ -264,7 +266,10 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 PropStream is { HasTransparentAssets: true }, SkyAfterOpaque: TwilightPreviewEnabledForTests,
             SkyReplacesColorClear: _replaceSkyColorClear && frame.Scene.HasValue && frame.Sky.HasValue && !subsequent.HasValue);
         var reusableColor = ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
-        var reuseColor = !damageReadbackForTests && reusableColor.HasValue && target.AtlasColor == reusableColor;
+        // A rebuilt cascade must run even when a physical back buffer still
+        // contains the exact output of this scene and its old cascades.
+        var reuseColor = !damageReadbackForTests && shape.Near != ShadowPassKind.Draw && shape.Far != ShadowPassKind.Draw &&
+            reusableColor.HasValue && target.AtlasColor == reusableColor;
         var damage = reuseColor ? null : FindAtlasDamage(target, reusableColor);
         if (damage.HasValue && frame.Sky is { } damageSky && frame.Scene is { } damageScene &&
             !CanReuseFusedDamage(target, damageScene, damageSky))
@@ -344,7 +349,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
 
                 // Hold the recorded prop cut through Execute and Signal. Check the
                 // volume authority immediately before the native submission.
-                var propGate = _propFrameStream?.Gate;
+                var reusedProps = reuseColor ? reusableColor?.Props : null;
+                var propGate = reusedProps?.Stream.Gate ?? _propFrameStream?.Gate;
                 var textureGate = owner?.RecordedTextureGate;
                 propGate?.Enter();
                 textureGate?.Enter();
@@ -352,12 +358,12 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 try
                 {
                     textureIsCurrent = owner is null || owner.RecordedTextureIsCurrent();
-                    if (textureIsCurrent && RecordedPropsAreCurrent())
+                    if (textureIsCurrent && PropsMatch())
                     {
                         if (owner is not null && !owner.AuthorizeRecordedFrame(frame))
                             return GpuFrameSubmitResult.Rejected;
                         textureIsCurrent = owner is null || owner.RecordedTextureIsCurrent();
-                        if (textureIsCurrent && RecordedPropsAreCurrent())
+                        if (textureIsCurrent && PropsMatch())
                         {
                             // The texture view is sealed for this submission. Only
                             // this owner can release its exact native binding.
@@ -372,9 +378,6 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             _retirementHooks?.BeforeExecute?.Invoke(frame.Sequence);
                             _queue->ExecuteCommandLists(1, &commands);
                             Check(SignalQueueWork(next), "Signal queue");
-                            // Only accepted command lists change the known contents of this physical buffer.
-                            target.AtlasColor = reuseColor || _recordedFusedTerrainSky || !frame.Sky.HasValue
-                                ? reusableColor : null;
                             if (reuseColor)
                                 PublishPreservedAtlasColor(frame.Sky.HasValue);
                             else if (_recordedAtlasDamage is { } written)
@@ -390,7 +393,15 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             _resourceDiagnostics?.Signal(next, draw: true);
                             context.Retirement = next;
                             _nextFrame = (_nextFrame + 1) % _frames.Length;
+                            var recordedProps = _propAdmissionPrepared && _propReportReady && _propFrameStream == reusableColor?.Props?.Stream;
                             PublishRecordedProps(deferredProps, frame.Sequence);
+                            if (reusedProps is { } preserved)
+                                preserved.Stream.Statistics = PropStatistics(0, 0);
+                            // Only cache an accepted physical buffer with a settled prop cut.
+                            var propsAreReusable = reusableColor?.Props is not { } expected ||
+                                reuseColor || recordedProps && ReadReusablePropColor() == expected;
+                            target.AtlasColor = propsAreReusable && (reuseColor || _recordedFusedTerrainSky || !frame.Sky.HasValue)
+                                ? reusableColor : null;
                             PublishShadows(shadows);
                             submitted = true;
                             PublishSkyQualificationForTests(frame.Sequence, next);
@@ -407,6 +418,17 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 {
                     textureGate?.Exit();
                     propGate?.Exit();
+                }
+
+                bool PropsMatch() => reusedProps is { } expected ? ReadReusablePropColor() == expected : RecordedPropsAreCurrent();
+
+                // A producer can start work between looking up a preserved
+                // buffer and submitting it. Record the normal prop pass on retry.
+                if (reusedProps.HasValue && textureIsCurrent)
+                {
+                    reuseColor = false;
+                    reusableColor = null;
+                    continue;
                 }
 
                 // Drop the stale prop cut and keep current material bindings for the retry.

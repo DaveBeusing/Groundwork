@@ -30,25 +30,28 @@ internal sealed unsafe partial class GpuDevice
 
     // Extent, owner lifetime and buffer identity are implicit in the GpuTarget.
     // Sequence is a submission identity and does not change a pixel.
-    internal readonly record struct AtlasColorKey(MeshGeometry Mesh, RenderFrame Frame, GpuTerrainMaterialSet? Materials = null);
+    internal readonly record struct AtlasColorKey(MeshGeometry Mesh, RenderFrame Frame, GpuTerrainMaterialSet? Materials, PropColorKey? Props);
 
     private AtlasColorKey? ReusableAtlasColor(GpuTarget target, in RenderFrame frame, in GpuPassShape shape, bool damageReadbackForTests)
     {
         if (!target.PreservesColorOnPresent || !shape.Present || shape.Readback && !damageReadbackForTests ||
-            shape.FollowOn || shape.Props ||
-            shape.Near != ShadowPassKind.Disabled || shape.Far != ShadowPassKind.Disabled ||
-            ActiveMeshGeometry is not { } mesh || frame.Scene is not { TerrainMaterial: null, ShadowOrigin: null } ||
+            shape.FollowOn ||
+            ActiveMeshGeometry is not { } mesh || frame.Scene is not { TerrainMaterial: null } ||
             _frameTexture != default || !shape.MaterialConstants && _frameTerrainMaterials is not null)
             return null;
-        return new(mesh, frame with { Sequence = 0 }, _frameTerrainMaterials);
+        var props = shape.Props ? ReadReusablePropColor() : null;
+        if (shape.Props && !props.HasValue)
+            return null;
+        return new(mesh, frame with { Sequence = 0 }, _frameTerrainMaterials, props);
     }
 
     private static ScreenDamage? FindAtlasDamage(GpuTarget target, AtlasColorKey? candidate)
     {
         if (candidate is not { } next || target.AtlasColor is not { } previous ||
-            next.Materials is not null || previous.Materials is not null ||
+            next.Materials is not null || previous.Materials is not null || next.Props.HasValue || previous.Props.HasValue ||
             previous.Frame.Sky != next.Frame.Sky || previous.Frame.ClearColor != next.Frame.ClearColor ||
-            previous.Frame.Scene is not { } oldScene || next.Frame.Scene is not { } newScene ||
+            previous.Frame.Scene is not { ShadowOrigin: null } oldScene ||
+            next.Frame.Scene is not { ShadowOrigin: null } newScene ||
             oldScene.World != newScene.World || oldScene.View != newScene.View ||
             oldScene.VerticalFieldOfView != newScene.VerticalFieldOfView || oldScene.NearPlane != newScene.NearPlane ||
             oldScene.FarPlane != newScene.FarPlane)

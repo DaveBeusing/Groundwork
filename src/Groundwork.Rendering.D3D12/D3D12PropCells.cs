@@ -159,6 +159,9 @@ public sealed class D3D12PropCells
 
     internal PropCellKey? RequiredDraw { get; private set; }
 
+    // Tracked scenes may require a draw and a new presentation receipt.
+    internal bool CanReuseColor => !_trackScenePresentation && Admission.Usage.PendingCells == 0;
+
     /// <summary>Read an actual successful Present receipt for a coherent prop scene.</summary>
     public bool HasPresentedScene(PropPublication publication, ulong sceneRevision, ulong minimumSequence)
     {

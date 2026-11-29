@@ -28,6 +28,8 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
     private D3D12AdapterInfo? _adapter;
     private bool _attached;
     private bool _disposed;
+    private bool _retiredOrbitalPresent;
+    private bool _previousAttachmentRetiredOrbitalPresent;
 
     public D3D12DeviceSession(D3D12DiagnosticsOptions diagnostics = default, bool useWarp = false)
         : this(diagnostics, useWarp, reuseDirectQueue: false) { }
@@ -193,6 +195,8 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
             // cleanup completes must not inherit unconfirmed storage.
             if (!useParkedSkyLookup || !_parkedSkyLookupConfirmed)
                 ReleaseParkedSkyLookup();
+            _previousAttachmentRetiredOrbitalPresent = _retiredOrbitalPresent;
+            _retiredOrbitalPresent = false;
             _attached = true;
             if (_device != null)
                 _device->AddRef();
@@ -228,6 +232,21 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
     {
         lock (_gate)
             _attached = false;
+    }
+
+    internal bool FollowsRetiredOrbitalPresent()
+    {
+        lock (_gate)
+            return _attached && !_disposed && _previousAttachmentRetiredOrbitalPresent;
+    }
+
+    internal void RecordRetiredOrbitalPresent()
+    {
+        lock (_gate)
+        {
+            if (_attached && !_disposed)
+                _retiredOrbitalPresent = true;
+        }
     }
 
     // One immutable sky pipeline per device session. Each attached owner holds

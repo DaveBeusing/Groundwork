@@ -193,6 +193,9 @@ public sealed partial class D3D12Renderer
         var lastProbe = 0L;
         var visualArbitration = new OptionalVisualArbitration();
         var servicedTextureBeforeFrame = false;
+        var awaitingReturnMask = _volume is not null && gpu.UseNeutralAtlasReturnMask &&
+            _deviceSession?.FollowsRetiredOrbitalPresent() == true;
+        var neutralReturnMaskSequence = 0UL;
 
         while (!ShouldStop(target))
         {
@@ -219,7 +222,12 @@ public sealed partial class D3D12Renderer
                     break;
                 if (volumePresented is { } retired)
                 {
-                    RecordRetiredVolumeFrame(retired);
+                    var acknowledgedMask = RecordRetiredVolumeFrame(retired);
+                    if (awaitingReturnMask && acknowledgedMask)
+                    {
+                        awaitingReturnMask = false;
+                        neutralReturnMaskSequence = retired.Sequence;
+                    }
                     if (retired.Scene.HasValue && VolumePresentReadbackForTests is { } capture)
                         capture(retired.Sequence, _volumeInstalled!.Info.Generation, gpu.ReadRetiredPresent());
                     volumePresented = null;
@@ -448,6 +456,10 @@ public sealed partial class D3D12Renderer
             var firstContent = appearanceOnly ? null : GetUnpresentedRegistration(frame);
             var selectedRetry = retry is { } pending && ReferenceEquals(pending.Frame, firstContent) ? pending : (FirstContentRetry?)null;
             var allowPropUploads = !servicedTextureBeforeFrame || retry.HasValue || HasProtectedTextureCompetition();
+            // Admission already validated the original sky. The movement-held return mask
+            // uses its submitted clear color through the first acknowledgement and any redraw.
+            if (frame.Scene is null && (awaitingReturnMask || frame.Sequence == neutralReturnMaskSequence))
+                frame = frame with { Sky = null };
             var submission = TrySubmitFrame(gpu, target, chain, watchdog, frame, selectedRetry, appearance, planetAppearance, allowPropUploads);
             if (submission != GpuFrameSubmitResult.Submitted)
             {
@@ -508,6 +520,7 @@ public sealed partial class D3D12Renderer
             gpu.WakeOnQueueRetirement(_wake!);
             if (result == PresentResult.Presented)
             {
+                _presentedSessionOrbitalScene |= frame.Scene.HasValue && (_sessionOrbitalMeshes || _sessionOrbitTextureView.IsValid);
                 gpu.ConfirmPropPresentation(frame.Sequence);
                 if (refinementYield is { } yieldedView)
                     visualArbitration.RecordRefinementYield(yieldedView);
@@ -681,6 +694,9 @@ public sealed partial class D3D12Renderer
             chain?.Dispose();
             target?.Dispose();
             ReleasePrivateVolumeCustody();
+            if (_presentedSessionOrbitalScene && gpu is { IsRemoved: false, IsIdle: true } &&
+                Read() is { FirstFault: null, FirstCleanupFault: null, IncompleteCleanup: false })
+                _deviceSession?.RecordRetiredOrbitalPresent();
             if (gpu?.SkyLookupResourceReuseEnabledForTests == true && _startupSucceeded &&
                 Read() is { FirstFault: null, FirstCleanupFault: null, IncompleteCleanup: false })
                 parkedSkyLookup = gpu.DisposeAfterHealthyStop();

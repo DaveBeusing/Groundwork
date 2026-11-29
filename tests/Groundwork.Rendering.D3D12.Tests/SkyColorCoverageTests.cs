@@ -14,7 +14,9 @@ public sealed partial class PresentationSmokeTests
 
     [TestMethod]
     [TestCategory("WindowsDesktopSmoke")]
-    public void NvidiaTerrainBatchIncludesAtlasBackground()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void NvidiaTerrainBatchIncludesAtlasBackground(bool withProps)
     {
         var normals = new uint[] { 0, 0, 0 };
         var far = RenderMesh.CreateWithTerrainNormals(
@@ -26,7 +28,10 @@ public sealed partial class PresentationSmokeTests
         var coplanar = RenderMesh.CreateWithTerrainNormals(near.Positions, near.Indices,
             [0xff0011ff, 0xff0022ff, 0xff0033ff], normals);
         var region = new RenderMeshRegion([new(far, Vector3.Zero), new(near, Vector3.Zero), new(coplanar, Vector3.Zero)]);
-        var scene = new RenderScene(Matrix4x4.Identity, Vector4.One, Matrix4x4.Identity, 1, .1f, 20);
+        var scene = new RenderScene(Matrix4x4.Identity, Vector4.One, Matrix4x4.Identity, 1, .1f, 20)
+        {
+            PropOrigin = withProps ? new PropPoint(0, 0, 0) : null,
+        };
         var (reference, referenceExterior) = Render(false);
         var (candidate, candidateExterior) = Render(true);
         Compare(reference, candidate);
@@ -40,6 +45,12 @@ public sealed partial class PresentationSmokeTests
                 retirementHooks: hooks, twilightPreview: true, skySolarTable: true, fuseTerrainSky: fuse,
                 skyAtlasPrefilter: true);
             AssertPlanetAdapter(gpu.Adapter, false);
+            D3D12PropCells? props = null;
+            if (withProps)
+            {
+                props = AttachOpaqueAndTransparentProps(gpu);
+                gpu.EnableTerrainTimingForTests();
+            }
             var sky = SkyFixture() with
             {
                 EyeMeters = new(0, 4097, 0), AtmosphereRadiusMeters = 4208,
@@ -53,6 +64,16 @@ public sealed partial class PresentationSmokeTests
             var interior = Capture();
             frame = frame with { Sky = sky with { EyeMeters = new(0, 4300, 0) } };
             var exterior = Capture();
+            if (props is not null)
+            {
+                // The transparent prop is above the uncovered sky and may
+                // affect its color without taking ownership of its depth.
+                gpu.PropStream = null;
+                var withoutProps = GpuDevice.RenderOffscreen(gpu, 320, 180, frame);
+                Assert.IsFalse(withoutProps.ColorAt(256, 90).SequenceEqual(exterior.ColorAt(256, 90)));
+                Assert.AreEqual(withoutProps.DepthAt(256, 90), exterior.DepthAt(256, 90));
+                Assert.IsLessThan(withoutProps.DepthAt(64, 90), exterior.DepthAt(64, 90));
+            }
             Assert.IsNull(gpu.CaptureDred());
             gpu.Dispose();
             AssertCleanDiagnostics(new(gpu.Adapter, gpu.DebugLayerEnabled, gpu.DredEnabled, gpu.FinalDebugSummary, null),
@@ -66,6 +87,13 @@ public sealed partial class PresentationSmokeTests
                 var outputBefore = gpu.SkyFusedOutputPassesForTests;
                 var adaptiveBefore = gpu.SkyAdaptiveSingleDrawsForTests;
                 var pixels = GpuDevice.RenderOffscreen(gpu, 320, 180, frame);
+                if (props is not null)
+                {
+                    var stats = props.ReadStatistics();
+                    Assert.AreEqual(2, stats.Draws);
+                    Assert.AreEqual(2, stats.Instances);
+                    Assert.IsGreaterThan(0.0, gpu.ReadTerrainTimingForTests(frame.Sequence));
+                }
                 Assert.AreEqual(fuse ? 0 : 1, separateDraws - before);
                 Assert.AreEqual(fuse ? 1UL : 0UL, gpu.SkyFusedTerrainDrawsForTests - fusedBefore);
                 Assert.AreEqual(fuse && gpu.SupportsFusedOutputPass() ? 1UL : 0UL,
@@ -73,6 +101,24 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(fuse ? 0UL : 1UL, gpu.SkyAdaptiveSingleDrawsForTests - adaptiveBefore);
                 return pixels;
             }
+        }
+
+        static D3D12PropCells AttachOpaqueAndTransparentProps(GpuDevice gpu)
+        {
+            var prop = RenderMesh.Create([new(-.35f, -.35f, 0), new(.35f, -.35f, 0), new(0, .35f, 0)], [0, 1, 2]);
+            var props = new D3D12PropCells(new(1, 1, 2, 2, 4), 2, 42, 1,
+                [new(new(1, 1, 1, 12, 6, 8), prop, prop),
+                 new(new(2, 1, 1, 12, 6, 8), prop, prop) { Transparent = true }]);
+            var cell = default(PropCellKey);
+            props.Publish(new(Guid.NewGuid(), 1, 1, 1), [cell]);
+            Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(cell, 2, out var request));
+            Assert.AreEqual(PropCellResult.Accepted, props.TryStage(request, new(0, 0, -2.5),
+                [new(0, 0, new(-1.45f, 0, 0), Quaternion.Identity, 1, 0xff0000ff),
+                 new(1, 1, new(1.45f, 0, 0), Quaternion.Identity, 1, 0xffff0000)]));
+            gpu.PropStream = props;
+            var view = new VolumeViewIdentity(1, 1, PlanetLocalFrame.Create(default));
+            gpu.PropTerrain = new(1, 1, view, default, 1, "props");
+            return props;
         }
 
         static void Compare(OffscreenFrame expected, OffscreenFrame actual)
