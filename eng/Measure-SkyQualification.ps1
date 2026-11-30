@@ -13,7 +13,8 @@ if ($env:GROUNDWORK_TWILIGHT_PREVIEW -cne '1') {
 if ($env:GROUNDWORK_SKY_LOOKUP_PROTOTYPE -eq '1') {
     throw 'Sky lookup prototype is diagnostic only and cannot enter sky qualification. Use the explicit lookup oracle fixture.'
 }
-foreach ($option in 'GROUNDWORK_SKY_SCATTERING_ATLAS', 'GROUNDWORK_SKY_ATLAS_PREFILTER', 'GROUNDWORK_SKY_SPLIT_DRAW') {
+foreach ($option in 'GROUNDWORK_SKY_SCATTERING_ATLAS', 'GROUNDWORK_SKY_ATLAS_PREFILTER', 'GROUNDWORK_SKY_SPLIT_DRAW',
+    'GROUNDWORK_SKY_FUSE_TERRAIN', 'GROUNDWORK_SKY_REUSE_BACKGROUND') {
     if ([Environment]::GetEnvironmentVariable($option) -eq '1') {
         throw "Unset $option to measure the Direct Twilight Preview."
     }

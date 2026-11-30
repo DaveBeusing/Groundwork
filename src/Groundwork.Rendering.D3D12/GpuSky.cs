@@ -45,28 +45,7 @@ internal sealed unsafe partial class GpuDevice
             _retirementHooks?.AfterSkyPipelineReady?.Invoke(started, Stopwatch.GetTimestamp(), reused);
         }
 
-        var radius = sky.PlanetRadiusMeters;
-        var forward = Vector3.Normalize(sky.Forward);
-        var right = Vector3.Normalize(Vector3.Cross(forward, sky.Up));
-        var up = Vector3.Cross(right, forward);
-        var rayleighScale = sky.RayleighHeightMeters / radius;
-        var aerosolScale = sky.AerosolHeightMeters / radius;
-        if (TwilightPreviewEnabledForTests)
-        {
-            // Preview shaders store reciprocal heights to avoid per-sample division.
-            rayleighScale = 1f / rayleighScale;
-            aerosolScale = 1f / aerosolScale;
-        }
-        var constants = new SkyConstants(
-            new(sky.EyeMeters / radius, sky.AtmosphereRadiusMeters / radius),
-            new(forward, MathF.Tan(sky.VerticalFieldOfView * 0.5f)),
-            new(right, (float)target.Width / target.Height),
-            new(up, MathF.Sin(sky.SunAngularRadius)),
-            new(Vector3.Normalize(sky.SunDirection), sky.SunRadiance),
-            new(sky.RayleighScattering * radius, rayleighScale),
-            new(sky.AerosolScattering * radius, aerosolScale),
-            new(sky.RayleighExtinction * radius, 0),
-            new(sky.AerosolExtinction * radius, 0), sky.StarSeed, _skyLookupFallbackMaskForTests ? 1u : 0u, (uint)target.Height, 0);
+        var constants = PrepareSkyConstants(target, sky);
         if (SkyLookupPrototypeEnabledForTests)
             BuildSkyLookup(commands, in constants, ref timingLayout);
         var atlasReady = SkySolarTableEnabledForTests && IsSolarTableProfile(constants) && TryPrepareSkySolarTable(commands);
@@ -103,7 +82,7 @@ internal sealed unsafe partial class GpuDevice
                 vrs->Release();
             }
         }
-        if (vrs != null)
+        if (vrs != null && _enableSkySplitDraw)
         {
             DrawSkyFineTiles(commands, target, in graphicsInputs);
             SkySplitDrawRecordedForTests = true;
@@ -112,6 +91,32 @@ internal sealed unsafe partial class GpuDevice
             timingLayout.SkyDrawEnd = drawTiming.Stamp(commands, ref timingLayout);
         if (SkyLookupPrototypeEnabledForTests)
             FinishSkyLookup(commands);
+    }
+
+    private SkyConstants PrepareSkyConstants(GpuTarget target, in RenderSky sky)
+    {
+        var radius = sky.PlanetRadiusMeters;
+        var forward = Vector3.Normalize(sky.Forward);
+        var right = Vector3.Normalize(Vector3.Cross(forward, sky.Up));
+        var up = Vector3.Cross(right, forward);
+        var rayleighScale = sky.RayleighHeightMeters / radius;
+        var aerosolScale = sky.AerosolHeightMeters / radius;
+        if (TwilightPreviewEnabledForTests)
+        {
+            // Preview shaders store reciprocal heights to avoid per-sample division.
+            rayleighScale = 1f / rayleighScale;
+            aerosolScale = 1f / aerosolScale;
+        }
+        return new SkyConstants(
+            new(sky.EyeMeters / radius, sky.AtmosphereRadiusMeters / radius),
+            new(forward, MathF.Tan(sky.VerticalFieldOfView * 0.5f)),
+            new(right, (float)target.Width / target.Height),
+            new(up, MathF.Sin(sky.SunAngularRadius)),
+            new(Vector3.Normalize(sky.SunDirection), sky.SunRadiance),
+            new(sky.RayleighScattering * radius, rayleighScale),
+            new(sky.AerosolScattering * radius, aerosolScale),
+            new(sky.RayleighExtinction * radius, 0),
+            new(sky.AerosolExtinction * radius, 0), sky.StarSeed, _skyLookupFallbackMaskForTests ? 1u : 0u, (uint)target.Height, 0);
     }
 
     private void RecordSkyDraw(ID3D12GraphicsCommandList* commands, uint instanceCount)

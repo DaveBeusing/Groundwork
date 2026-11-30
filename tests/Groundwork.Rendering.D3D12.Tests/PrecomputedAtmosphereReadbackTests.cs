@@ -78,6 +78,7 @@ public sealed partial class PresentationSmokeTests
                 VerticalFieldOfView = .025f,
             }, false));
             prefilterCases.Add("interior-ground-tangent", true);
+            cases.Add(("aligned-interior-ground-tangent", 644, 364, cases[^1].Sky, false));
 
             cases.Add(("interior-solar-edge", 647, 365, optics with
             {
@@ -85,6 +86,7 @@ public sealed partial class PresentationSmokeTests
                 VerticalFieldOfView = .028f,
             }, false));
             prefilterCases.Add("interior-solar-edge", true);
+            cases.Add(("aligned-interior-solar-edge", 648, 364, cases[^1].Sky, false));
         }
         string? traceInput = Environment.GetEnvironmentVariable("GROUNDWORK_SKY_ATLAS_TRACE_INPUT");
         if (!string.IsNullOrEmpty(traceInput))
@@ -138,6 +140,7 @@ public sealed partial class PresentationSmokeTests
         };
         cases.Add(("air-limb-tangent", 641, 359, tangency, false));
         cases.Add(("ground-limb-tangent", 641, 359, tangency with { EyeMeters = new(4096, 0, 6900) }, false));
+        cases.Add(("aligned-ground-limb-tangent", 644, 360, cases[^1].Sky, false));
         cases.Add(("wide-low-resolution-solar-disk", 137, 79, optics with
         {
             SunDirection = Vector3.Normalize(new(.01f, .014f, -1)),
@@ -156,7 +159,8 @@ public sealed partial class PresentationSmokeTests
         AssertCleanDiagnostics(new(previous.Adapter, previous.DebugLayerEnabled, previous.DredEnabled,
             previous.FinalDebugSummary, null), true);
 
-        var candidate = Create(true);
+        var nativeSkyDraws = 0;
+        var candidate = Create(true, new GpuRetirementTestHooks(SkyDrawRecorded: () => nativeSkyDraws++));
         var failures = new List<string>();
         using (candidate)
         {
@@ -165,7 +169,10 @@ public sealed partial class PresentationSmokeTests
             for (int index = 0; index < cases.Count; index++)
             {
                 var input = cases[index];
+                nativeSkyDraws = 0;
                 Compare(input, reference[index], Read(candidate, input), failures);
+                if (Environment.GetEnvironmentVariable("GROUNDWORK_SKY_SPLIT_DRAW") != "1")
+                    Assert.AreEqual(input.Sky.HasValue ? 1 : 0, nativeSkyDraws, input.Label);
                 if (prefilterCases.TryGetValue(input.Label, out var expectedPrefilter))
                 {
                     // Inspect this diagnostic build's selected path without changing the
@@ -180,16 +187,18 @@ public sealed partial class PresentationSmokeTests
                 Compare(cases[index], reference[index], Read(candidate, cases[index]), failures);
             Assert.AreEqual((ulong)(cases.Count + 3 - cases.Count(input => input.ExactFallback)), candidate.SkySolarTableDrawsForTests,
                 "The production shader must exercise the precomputed table for every eligible frame.");
+            if (!warp && Environment.GetEnvironmentVariable("GROUNDWORK_TEST_EXPECT_ATLAS_SINGLE_DRAW") == "1")
+                Assert.IsGreaterThan(0UL, candidate.SkyAdaptiveSingleDrawsForTests);
             Assert.IsNull(candidate.CaptureDred());
         }
         AssertCleanDiagnostics(new(candidate.Adapter, candidate.DebugLayerEnabled, candidate.DredEnabled,
             candidate.FinalDebugSummary, null), true);
         Assert.IsEmpty(failures, string.Join(Environment.NewLine, failures));
 
-        GpuDevice Create(bool enabled)
+        GpuDevice Create(bool enabled, GpuRetirementTestHooks? hooks = null)
         {
             var device = new GpuDevice(warp, enableDebugLayer: true, enableDred: true, twilightPreview: true,
-                skyLookupPrototype: false, skySolarTable: enabled);
+                retirementHooks: hooks, skyLookupPrototype: false, skySolarTable: enabled);
             AssertPlanetAdapter(device.Adapter, warp);
             return device;
         }
