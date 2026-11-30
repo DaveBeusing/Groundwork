@@ -1,0 +1,193 @@
+"""Verify the static GLB cooker with in-memory, original fixtures."""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import struct
+import subprocess
+from tempfile import TemporaryDirectory
+import zlib
+
+
+def png_chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
+def make_png(red, width=1, repetitions=1):
+    header = struct.pack(">IIBBBBB", width, 1, 8, 6, 0, 0, 0)
+    pixels = zlib.compress(bytes((0, red, 37, 83, 255)) * repetitions)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + png_chunk(b"IHDR", header)
+        + png_chunk(b"IDAT", pixels)
+        + png_chunk(b"IEND", b"")
+    )
+
+
+def make_glb(red=51, defect=None, height=1.0):
+    binary = bytearray()
+    views = []
+
+    def view(data):
+        binary.extend(b"\0" * (-len(binary) % 4))
+        views.append({"buffer": 0, "byteOffset": len(binary), "byteLength": len(data)})
+        binary.extend(data)
+        return len(views) - 1
+
+    position = view(struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, height, 0))
+    indices = view(struct.pack("<3H", 0, 1, 3 if defect == "index" else 2))
+    normal = view(struct.pack("<9f", *([0, 0, 1] * 3)))
+    uv = view(struct.pack("<6f", 0, 0, 1, 0, 0, 1))
+    embedded = view(make_png(red, width=1025 if defect == "png" else 1,
+                             repetitions=4096 if defect == "png_inflate" else 1))
+    document = {
+        "asset": {"version": "2.0"},
+        "buffers": [{"byteLength": len(binary)}],
+        "bufferViews": views,
+        "accessors": [
+            {"bufferView": position, "componentType": 5126, "count": 3, "type": "VEC3",
+             "min": [0, 0, 0], "max": [1, height, 0]},
+            {"bufferView": indices, "componentType": 5123, "count": 3, "type": "SCALAR"},
+            {"bufferView": normal, "componentType": 5126, "count": 3, "type": "VEC3"},
+            {"bufferView": uv, "componentType": 5126, "count": 3, "type": "VEC2"},
+        ],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 2, "TEXCOORD_0": 3},
+                                    "indices": 1, "material": 0}]}],
+        "nodes": [{"mesh": 0}],
+        "scenes": [{"nodes": [0]}],
+        "scene": 0,
+        "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}},
+                       "occlusionTexture": {"index": 0}}],
+        "images": [{"bufferView": embedded, "mimeType": "image/png"}],
+        "textures": [{"source": 0}],
+    }
+    if defect == "uri":
+        document["images"] = [{"uri": "../outside.png"}]
+    if defect == "offset":
+        document["accessors"][0]["byteOffset"] = 16
+    if defect == "transform":
+        document["nodes"][0]["translation"] = [1, 0, 0]
+    if defect == "external_buffer":
+        document["buffers"][0]["uri"] = "https://example.invalid/model.bin"
+    if defect == "oversize":
+        document["accessors"][0]["count"] = 1000000000
+    if defect == "control_in_attribute":
+        document["meshes"][0]["primitives"][0]["attributes"]["INVALID\nREPORT"] = 0
+    if defect == "min_version":
+        document["asset"]["minVersion"] = "2.1"
+    if defect == "accessor_extension":
+        document["accessors"][0]["extensions"] = {"EXAMPLE_unsupported": {}}
+    encoded = json.dumps(document, separators=(",", ":")).encode("utf-8")
+    if defect == "duplicate":
+        encoded = b'{"scene":0,' + encoded[1:]
+    encoded += b" " * (-len(encoded) % 4)
+    binary.extend(b"\0" * (-len(binary) % 4))
+    chunks = struct.pack("<I4s", len(encoded), b"JSON") + encoded + struct.pack("<I4s", len(binary), b"BIN\0") + binary
+    return struct.pack("<4sII", b"glTF", 2, 12 + len(chunks)) + chunks
+
+
+def snapshot(path):
+    return {file.name: file.read_bytes() for file in path.iterdir()}
+
+
+def checked_manifest(path):
+    manifest = json.loads((path / "manifest.json").read_bytes())
+    assert manifest["version"] == 1
+    for asset in manifest["assets"]:
+        data = (path / asset["file"]).read_bytes()
+        assert asset["bytes"] == len(data)
+        assert asset["sha256"] == hashlib.sha256(data).hexdigest()
+    return manifest
+
+
+def run(executable, root):
+    def cook(parent, source, *, reject=False, previous=None, expected_reuse=None):
+        parent.mkdir()
+        input_path = parent / "fixture.glb"
+        input_path.write_bytes(source)
+        output = parent / "cooked"
+        command = [executable, input_path, output, "original/static-cooker-fixture", "CC0-1.0"]
+        if previous is not None:
+            command.append(previous)
+        process = subprocess.run(command, capture_output=True, text=True, check=False)
+        if reject:
+            assert process.returncode == 1, (parent.name, process.returncode, process.stderr)
+            assert "Static GLB cook rejected" in process.stderr, process.stderr
+            assert len(process.stderr.strip().splitlines()) == 1, process.stderr
+            assert not output.exists()
+            assert not list(parent.glob(".groundwork-glb-*"))
+        elif process.returncode != 0:
+            raise RuntimeError(f"{parent.name}: {process.stderr}")
+        if expected_reuse is not None:
+            meshes, attributes = expected_reuse
+            assert f"Previous bundle reuse: {meshes} geometry, {attributes} vertex attributes." in process.stderr
+        return output
+
+    source = make_glb()
+    first = cook(root / "first", source)
+    second = cook(root / "second", source)
+    assert snapshot(first) == snapshot(second)
+    manifest = checked_manifest(first)
+    primitive = manifest["primitives"][0]
+    assert manifest["source"]["sha256"] == hashlib.sha256(source).hexdigest()
+    assert primitive["vertices"] == 3 and primitive["triangles"] == 1
+    geometry = (first / primitive["geometry"]["file"]).read_bytes()
+    assert struct.unpack("<4sIII", geometry[:16]) == (b"WORB", 1, 3, 3)
+    assert struct.unpack("<3I", geometry[-12:]) == (0, 1, 2)
+    attributes = (first / primitive["vertexAttributes"]["file"]).read_bytes()
+    assert struct.unpack("<4sIII", attributes[:16]) == (b"GWVA", 1, 3, 3)
+    material = json.loads((first / primitive["material"]["file"]).read_bytes())
+    for name, pixel in (("baseColor", bytes((51, 37, 83, 255))), ("ambientOcclusion", bytes((51, 51, 51, 255)))):
+        path = first / material["textures"][name]["asset"]["file"]
+        cooked = path.read_bytes()
+        assert cooked.startswith(b"GWTX") and cooked.endswith(pixel)
+
+    changed_source = make_glb(red=155)
+    rebuilt = cook(root / "texture-change-full", changed_source)
+    reused = cook(root / "texture-change", changed_source, previous=first, expected_reuse=(1, 1))
+    assert snapshot(reused) == snapshot(rebuilt)
+    changed = checked_manifest(reused)["primitives"][0]
+    assert changed["geometry"] == primitive["geometry"]
+    assert changed["vertexAttributes"] == primitive["vertexAttributes"]
+    assert changed["material"] != primitive["material"]
+    model_change = checked_manifest(cook(root / "second-mesh", make_glb(height=0.25)))["primitives"][0]
+    assert model_change["geometry"] != primitive["geometry"]
+    assert model_change["material"] == primitive["material"]
+
+    # A valid digest over a different mesh is not sufficient to trust the former output.
+    untrusted = root / "tampered-bundle"
+    untrusted.mkdir()
+    for name, content in snapshot(first).items():
+        (untrusted / name).write_bytes(content)
+    wrong_geometry = bytearray(geometry)
+    struct.pack_into("<f", wrong_geometry, 16, 0.75)
+    wrong_sha = hashlib.sha256(wrong_geometry).hexdigest()
+    (untrusted / (wrong_sha + ".worb")).write_bytes(wrong_geometry)
+    manifest["primitives"][0]["geometry"].update({"sha256": wrong_sha, "file": "../not-read.worb"})
+    (untrusted / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    recovered = cook(root / "tamper-fallback", changed_source, previous=untrusted, expected_reuse=(0, 1))
+    assert snapshot(recovered) == snapshot(rebuilt)
+    missing = cook(root / "missing-cache", changed_source, previous=root / "absent", expected_reuse=(0, 0))
+    assert snapshot(missing) == snapshot(rebuilt)
+
+    for defect in ("uri", "external_buffer", "offset", "index", "png", "png_inflate", "transform", "oversize",
+                   "duplicate", "control_in_attribute", "min_version", "accessor_extension"):
+        cook(root / defect, make_glb(defect=defect), reject=True)
+    cook(root / "truncated", source[:-1], reject=True)
+
+    original_output = snapshot(first)
+    process = subprocess.run(
+        [executable, root / "first" / "fixture.glb", first, "original/static-cooker-fixture", "CC0-1.0"],
+        capture_output=True, text=True, check=False,
+    )
+    assert process.returncode == 1 and snapshot(first) == original_output
+    print("PASS: deterministic outputs, isolated dependency hashes, expected cooked bytes, and fail-closed inputs.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("executable", type=Path)
+    arguments = parser.parse_args()
+    with TemporaryDirectory(prefix="groundwork-glb-test-") as directory:
+        run(arguments.executable.resolve(strict=True), Path(directory))
