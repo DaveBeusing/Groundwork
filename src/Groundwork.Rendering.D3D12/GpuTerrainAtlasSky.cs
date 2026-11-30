@@ -20,6 +20,8 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12RootSignature* _fusedTerrainSkyRoot;
     private ID3D12PipelineState* _fusedTerrainSkyInterior;
     private ID3D12PipelineState* _fusedTerrainSkyExterior;
+    private bool _fusedColorInteriorPrewarmAttempted;
+    private bool _fusedColorExteriorPrewarmAttempted;
     private ID3D12RootSignature* _fusedLitTerrainSkyRoot;
     private FusedLitPipelines[]? _fusedLitTerrainSkyPipelines;
     private bool _fusedLitTerrainSkyUnavailable;
@@ -345,15 +347,65 @@ internal sealed unsafe partial class GpuDevice
     private void PrepareFusedLitPipeline(bool exterior, FusedTerrainStyle style)
     {
         if (_fusedLitTerrainSkyRoot == null)
-            _fusedLitTerrainSkyRoot = CreateFrameRoot(0, terrainAppearance: true, fusedSky: true);
+        {
+            Span<nint> root = stackalloc nint[1];
+            if (_session?.TryAcquireAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.FusedLitRoot, root) == true)
+                _fusedLitTerrainSkyRoot = (ID3D12RootSignature*)root[0];
+            else
+            {
+                _fusedLitTerrainSkyRoot = CreateFrameRoot(0, terrainAppearance: true, fusedSky: true);
+                FusedPipelineCreationsForTests++;
+                _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.FusedLitRoot,
+                    [(nint)_fusedLitTerrainSkyRoot]);
+            }
+        }
         _fusedLitTerrainSkyPipelines ??= new FusedLitPipelines[(int)FusedTerrainStyle.PbrShadow];
         ref var pair = ref _fusedLitTerrainSkyPipelines[(int)style - 1];
-        ref var pipeline = ref (exterior ? ref pair.Exterior : ref pair.Interior);
-        if (pipeline == 0)
-            pipeline = (nint)CreateFramePipeline(_fusedLitTerrainSkyRoot, sky: false, normals: true,
-                shadow: style is FusedTerrainStyle.Shadow or FusedTerrainStyle.AppearanceShadow or FusedTerrainStyle.PbrShadow,
-                terrainPbr: style is FusedTerrainStyle.Pbr or FusedTerrainStyle.PbrShadow, terrainAppearance: IsFusedAppearance(style),
-                skyExteriorPrefilter: exterior, fusedSky: true);
+        var set = style switch
+        {
+            FusedTerrainStyle.Shadow => D3D12DeviceSession.AtlasPipelineSet.FusedShadow,
+            FusedTerrainStyle.Appearance => D3D12DeviceSession.AtlasPipelineSet.FusedAppearance,
+            FusedTerrainStyle.AppearanceShadow => D3D12DeviceSession.AtlasPipelineSet.FusedAppearanceShadow,
+            FusedTerrainStyle.Pbr => D3D12DeviceSession.AtlasPipelineSet.FusedPbr,
+            FusedTerrainStyle.PbrShadow => D3D12DeviceSession.AtlasPipelineSet.FusedPbrShadow,
+            _ => throw new ArgumentOutOfRangeException(nameof(style)),
+        };
+        Span<nint> objects = stackalloc nint[2];
+        if (pair.Interior == 0 && pair.Exterior == 0 &&
+            _session?.TryAcquireAtlasPipelines(_device, set, objects) == true)
+        {
+            pair.Interior = objects[0];
+            pair.Exterior = objects[1];
+            return;
+        }
+        ref var required = ref (exterior ? ref pair.Exterior : ref pair.Interior);
+        if (required == 0)
+            required = (nint)CreateFusedLitVariant(exterior, style);
+        // Prewarm only this used style. Optional opposite-mode failure must
+        // preserve the supported variant and must not publish a partial pair.
+        try
+        {
+            ref var opposite = ref (exterior ? ref pair.Interior : ref pair.Exterior);
+            ref var attempted = ref (exterior ? ref pair.InteriorPrewarmAttempted : ref pair.ExteriorPrewarmAttempted);
+            if (_session is not null && opposite == 0 && !attempted)
+            {
+                attempted = true;
+                opposite = (nint)CreateFusedLitVariant(!exterior, style);
+            }
+        }
+        catch (GpuNativeException error) when (error.HResult is (TextureOutOfMemory or TextureUnsupported or SkyVrsInvalidArgument) && !IsRemoved) { }
+        if (pair.Interior != 0 && pair.Exterior != 0)
+            _session?.RetainAtlasPipelines(_device, set, [pair.Interior, pair.Exterior]);
+    }
+
+    private ID3D12PipelineState* CreateFusedLitVariant(bool exterior, FusedTerrainStyle style)
+    {
+        var pipeline = CreateFramePipeline(_fusedLitTerrainSkyRoot, sky: false, normals: true,
+            shadow: style is FusedTerrainStyle.Shadow or FusedTerrainStyle.AppearanceShadow or FusedTerrainStyle.PbrShadow,
+            terrainPbr: style is FusedTerrainStyle.Pbr or FusedTerrainStyle.PbrShadow, terrainAppearance: IsFusedAppearance(style),
+            skyExteriorPrefilter: exterior, fusedSky: true);
+        FusedPipelineCreationsForTests++;
+        return pipeline;
     }
 
     private static void WriteFusedLitTerrainConstants(byte* slot, in DrawConstants terrain, in Matrix4x4 view,
@@ -396,6 +448,14 @@ internal sealed unsafe partial class GpuDevice
         _fusedLitAtlasDescriptorsReady = true;
     }
 
+    internal ulong FusedPipelineCreationsForTests { get; private set; }
+
+    internal (nint Root, nint Interior, nint Exterior) FusedLitPipelineHandlesForTests(FusedTerrainStyle style)
+    {
+        var pair = _fusedLitTerrainSkyPipelines?[(int)style - 1] ?? default;
+        return ((nint)_fusedLitTerrainSkyRoot, pair.Interior, pair.Exterior);
+    }
+
     internal (nint Root, nint Interior, nint Exterior) FusedColorPipelineHandlesForTests =>
         ((nint)_fusedTerrainSkyRoot, (nint)_fusedTerrainSkyInterior, (nint)_fusedTerrainSkyExterior);
 
@@ -415,8 +475,8 @@ internal sealed unsafe partial class GpuDevice
             }
             else
             {
-                if (!_flatFusedSky && !exterior)
-                    PrepareFusedColorPipelines();
+                if (!_flatFusedSky)
+                    PrepareFusedColorPipelines(exterior);
                 if (_fusedTerrainSkyRoot == null)
                     _fusedTerrainSkyRoot = _flatFusedSky ? CreateFrameRoot(FrameConstantCount + FlatBackgroundConstantCount) :
                         CreateFrameRoot(FrameConstantCount, fusedSky: true);
@@ -491,27 +551,64 @@ internal sealed unsafe partial class GpuDevice
         catch (IOException) { }
     }
 
-    private void PrepareFusedColorPipelines()
+    private void PrewarmFusedColorPipelines()
     {
-        if (_fusedTerrainSkyInterior != null)
+        if (_session is null || !TwilightPreviewEnabledForTests || !_enableSkyAtlasPrefilter ||
+            !_enableFusedTerrainSky || _flatFusedSky || _enableSkySplitDraw || !SkySolarTableEnabledForTests ||
+            !SupportsAdaptiveSkyRates() || !SupportsFusedOutputPass())
+            return;
+        try { PrepareFusedColorPipelines(exterior: false); }
+        catch (GpuNativeException error) when (error.HResult is (TextureOutOfMemory or TextureUnsupported or SkyVrsInvalidArgument) && !IsRemoved)
+        {
+            // Startup warming is optional. A later required mode retains the
+            // normal preparation/fallback behavior, including exterior-only use.
+        }
+    }
+
+    private void PrepareFusedColorPipelines(bool exterior)
+    {
+        if (_fusedTerrainSkyInterior != null && _fusedTerrainSkyExterior != null)
             return;
 
-        Span<nint> objects = stackalloc nint[2];
+        Span<nint> objects = stackalloc nint[3];
         if (_fusedTerrainSkyRoot == null &&
             _session?.TryAcquireAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.FusedColor, objects) == true)
         {
             _fusedTerrainSkyRoot = (ID3D12RootSignature*)objects[0];
             _fusedTerrainSkyInterior = (ID3D12PipelineState*)objects[1];
+            _fusedTerrainSkyExterior = (ID3D12PipelineState*)objects[2];
             return;
         }
-
         if (_fusedTerrainSkyRoot == null)
+        {
             _fusedTerrainSkyRoot = CreateFrameRoot(FrameConstantCount, fusedSky: true);
-        if (_fusedTerrainSkyInterior == null)
-            _fusedTerrainSkyInterior = CreateFramePipeline(_fusedTerrainSkyRoot, sky: false, normals: true,
-                fusedSky: true);
-        _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.FusedColor,
-            [(nint)_fusedTerrainSkyRoot, (nint)_fusedTerrainSkyInterior]);
+            FusedPipelineCreationsForTests++;
+        }
+        ref var required = ref (exterior ? ref _fusedTerrainSkyExterior : ref _fusedTerrainSkyInterior);
+        if (required == null)
+            required = CreateFusedColorVariant(exterior);
+        try
+        {
+            ref var opposite = ref (exterior ? ref _fusedTerrainSkyInterior : ref _fusedTerrainSkyExterior);
+            ref var attempted = ref (exterior ? ref _fusedColorInteriorPrewarmAttempted : ref _fusedColorExteriorPrewarmAttempted);
+            if (_session is not null && opposite == null && !attempted)
+            {
+                attempted = true;
+                opposite = CreateFusedColorVariant(!exterior);
+            }
+        }
+        catch (GpuNativeException error) when (error.HResult is (TextureOutOfMemory or TextureUnsupported or SkyVrsInvalidArgument) && !IsRemoved) { }
+        if (_fusedTerrainSkyInterior != null && _fusedTerrainSkyExterior != null)
+            _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.FusedColor,
+                [(nint)_fusedTerrainSkyRoot, (nint)_fusedTerrainSkyInterior, (nint)_fusedTerrainSkyExterior]);
+    }
+
+    private ID3D12PipelineState* CreateFusedColorVariant(bool exterior)
+    {
+        var pipeline = CreateFramePipeline(_fusedTerrainSkyRoot, sky: false, normals: true,
+            skyExteriorPrefilter: exterior, fusedSky: true);
+        FusedPipelineCreationsForTests++;
+        return pipeline;
     }
 
     private void ReleaseFusedTerrainSky()
@@ -538,12 +635,15 @@ internal sealed unsafe partial class GpuDevice
         _fusedTerrainSkyBytes = 0;
         _fusedTerrainSkyExterior = _fusedTerrainSkyInterior = null;
         _fusedTerrainSkyRoot = null;
+        _fusedColorInteriorPrewarmAttempted = _fusedColorExteriorPrewarmAttempted = false;
     }
 
     private struct FusedLitPipelines
     {
         internal nint Interior;
         internal nint Exterior;
+        internal bool InteriorPrewarmAttempted;
+        internal bool ExteriorPrewarmAttempted;
     }
 
     internal enum FusedTerrainStyle { Color, Shadow, Appearance, AppearanceShadow, Pbr, PbrShadow }

@@ -88,6 +88,12 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         MeshCorrection,
         SingleDrawRates,
         FusedColor,
+        FusedLitRoot,
+        FusedShadow,
+        FusedAppearance,
+        FusedAppearanceShadow,
+        FusedPbr,
+        FusedPbrShadow,
         Count,
     }
 
@@ -152,8 +158,10 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
             var role = (AtlasPipelineSet)set;
             int rootCount = role switch
             {
-                AtlasPipelineSet.Solar or AtlasPipelineSet.SingleDrawRates or AtlasPipelineSet.FusedColor => 1,
-                AtlasPipelineSet.MeshCorrection => 0,
+                AtlasPipelineSet.Solar or AtlasPipelineSet.SingleDrawRates or AtlasPipelineSet.FusedColor or
+                    AtlasPipelineSet.FusedLitRoot => 1,
+                AtlasPipelineSet.MeshCorrection or AtlasPipelineSet.FusedShadow or AtlasPipelineSet.FusedAppearance or
+                    AtlasPipelineSet.FusedAppearanceShadow or AtlasPipelineSet.FusedPbr or AtlasPipelineSet.FusedPbrShadow => 0,
                 _ => 2,
             };
             for (var i = 0; i < objects.Length; i++)

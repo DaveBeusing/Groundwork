@@ -17,7 +17,7 @@ public sealed partial class PresentationSmokeTests
             var handles = gpu.FusedColorPipelineHandlesForTests;
             Assert.AreNotEqual((nint)0, handles.Root);
             Assert.AreNotEqual((nint)0, handles.Interior);
-            Assert.AreEqual((nint)0, handles.Exterior, "Interior preparation must not create optional exterior state.");
+            Assert.AreNotEqual((nint)0, handles.Exterior, "Interior preparation prewarms the complete immutable Color pair.");
             if (owner == 0) first = handles;
             else Assert.AreEqual(first, handles, "Successive owners must reuse actual native Color pipelines.");
             if (owner == 2)
@@ -33,8 +33,8 @@ public sealed partial class PresentationSmokeTests
             var summary = gpu.FinalDebugSummary!;
             if (owner < 2)
             {
-                Assert.AreEqual(2, summary.RetainedSessionPreviewObjects);
-                Assert.AreEqual(2, summary.LiveChildObjects);
+                Assert.AreEqual(3, summary.RetainedSessionPreviewObjects);
+                Assert.AreEqual(3, summary.LiveChildObjects);
             }
             else
                 AssertCleanDiagnostics(new(gpu.Adapter, gpu.DebugLayerEnabled, gpu.DredEnabled, summary, null), true);
