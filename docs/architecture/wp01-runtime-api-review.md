@@ -1,6 +1,6 @@
 # WP01 runtime API review
 
-**Status:** Proposed implementation contract for review under ADR-0007. The [accepted C00 baseline](https://github.com/DaveBeusing/Groundwork/issues/1#issuecomment-6640935718) governs this proposal. Freeze the reviewed API before dependent runtime code starts. The names and representations below are candidates for owner acceptance.
+**Status:** Historical WP01 implementation proposal. The [accepted C00 baseline](https://github.com/DaveBeusing/Groundwork/issues/1#issuecomment-6640935718) governs this proposal. The names and representations below are the original candidates.
 
 ## Delivery boundaries
 
@@ -183,4 +183,4 @@ Use one absolute shutdown deadline across modules. Terminal close and publicatio
 - L2 confirms exact debt/episode sampling, phase deltas, timing origin and partial tick outcomes. L1/L2 confirm startup rollback and UI affinity with one shutdown deadline.
 - L3A confirms ID/version exhaustion, borrow enforcement, quiescence and non-reentrant publication. L3B confirms zero/multi-batch receipt rules, bounded retention and the cancellation/publication linearization point.
 - L5 confirms issuer/response authority, same-revision fault freshness, limit validation and fault handling under saturation, reentrancy and shutdown.
-- The integrator freezes the exact signatures, budget configuration and test wiring, records the independent reviews, and submits the reviewed revision for owner acceptance under ADR-0007. Dependent code starts against the integrated contract.
+- Dependent code uses the integrated signatures, budget configuration and test wiring.
