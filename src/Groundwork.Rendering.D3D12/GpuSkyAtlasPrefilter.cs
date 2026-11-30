@@ -337,7 +337,7 @@ internal sealed unsafe partial class GpuDevice
             };
             _device->CreateUnorderedAccessView(_skyVrsImage, null, &uav, handle);
             PrepareSkyRatePipelines();
-            if (_enableSkySplitDraw)
+            if (_enableSkySplitDraw && Environment.GetEnvironmentVariable("GROUNDWORK_SKY_DIAGNOSTIC_NO_MESH") != "1")
                 TryPrepareSkyMeshCorrection();
             return true;
         }

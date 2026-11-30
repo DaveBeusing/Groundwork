@@ -4,11 +4,25 @@ on:
   pull_request:
     branches:
       - master
-      - build/wp01-b00-bootstrap
   push:
     branches:
       - master
+    paths:
+      - 'src/**'
+      - 'eng/**'
+      - 'Directory.Build.*'
+      - 'Directory.Packages.props'
+      - 'NuGet.Config'
+      - 'global.json'
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Validation scope
+        type: choice
+        default: package
+        options:
+          - package
+          - milestone
 
 permissions:
   contents: read
@@ -24,21 +38,79 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Select affected projects
+        id: scope
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          $paths = @(git diff --name-only --no-renames $env:BASE_SHA HEAD)
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot determine affected projects.' }
+          $projects = @(if ($paths -match '^(Directory\.(Build\..+|Packages\.props)|global\.json|NuGet\.Config|Groundwork\.slnx)$') {
+            Get-ChildItem src, tests, benchmarks -Filter '*.csproj' -Recurse -File
+          } else {
+            $directories = $paths | Where-Object { $_ -match '^(src|tests|benchmarks)/[^/]+/' } |
+              ForEach-Object { ($_ -split '/', 3)[0..1] -join '/' } | Sort-Object -Unique
+            foreach ($directory in $directories) {
+              if (Test-Path -LiteralPath $directory -PathType Container) {
+                Get-ChildItem -LiteralPath $directory -Filter '*.csproj' -File
+              }
+            }
+          })
+          $validateCooker = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|eng/(StaticGlbCooker/|Test-StaticGlbCooker\.py$)|src/Groundwork\.(Core|Rendering)/|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
+          "validate-cooker=$($validateCooker.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          $names = @($projects | ForEach-Object { Resolve-Path -Relative -LiteralPath $_.FullName })
+          "projects=$($names -join '|')" >> $env:GITHUB_OUTPUT
 
       - name: Set up .NET SDK
+        if: github.event_name != 'pull_request' || steps.scope.outputs.projects != '' || steps.scope.outputs.validate-cooker == 'true'
         uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
 
+      - name: Build affected projects
+        if: github.event_name == 'pull_request' && steps.scope.outputs.projects != ''
+        env:
+          PROJECTS: ${{ steps.scope.outputs.projects }}
+        run: |
+          foreach ($project in ($env:PROJECTS -split '\|')) {
+            dotnet build $project -c Release -p:RestoreLockedMode=true
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Build shipping projects for the versioned package artifact
+        if: github.event_name == 'push' || inputs.mode == 'package'
+        run: |
+          foreach ($project in (Get-ChildItem src -Filter '*.csproj' -Recurse -File)) {
+            dotnet build $project.FullName -c Release -p:RestoreLockedMode=true
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
       - name: Configure fresh package cache
+        if: inputs.mode == 'milestone'
         run: |
           $cache = Join-Path $env:RUNNER_TEMP 'groundwork-test-nuget-cache'
           "NUGET_PACKAGES=$cache" >> $env:GITHUB_ENV
 
       - name: Validate solution, restore, build and test
+        if: inputs.mode == 'milestone'
         run: ./scripts/Verify-Bootstrap.ps1 -TestResultsDirectory (Join-Path $env:RUNNER_TEMP 'groundwork-test-results')
 
+      - name: Verify static GLB cooking and asset reuse
+        if: github.event_name != 'pull_request' || steps.scope.outputs.validate-cooker == 'true'
+        run: |
+          dotnet restore eng/StaticGlbCooker/StaticGlbCooker.csproj --locked-mode
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build eng/StaticGlbCooker/StaticGlbCooker.csproj -c Release --no-restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python eng/Test-StaticGlbCooker.py artifacts/bin/StaticGlbCooker/release/StaticGlbCooker.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Verify WP17 prototype profiles and measurement bricks
+        if: inputs.mode == 'milestone'
         run: |
           dotnet restore benchmarks/Groundwork.LandformPrototype --locked-mode
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -46,6 +118,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Require D3D12 WARP color, transform and depth readback
+        if: inputs.mode == 'milestone'
         run: |
           $reportPath = Join-Path $env:RUNNER_TEMP 'groundwork-test-results/Groundwork.Rendering.D3D12.Tests/results.trx'
           [xml]$report = Get-Content -LiteralPath $reportPath -Raw
@@ -64,7 +137,7 @@ jobs:
           }
 
       - name: Upload test results
-        if: always()
+        if: always() && inputs.mode == 'milestone'
         uses: actions/upload-artifact@v4
         with:
           name: groundwork-test-results
@@ -72,6 +145,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Build unique packages and manifest
+        if: github.event_name != 'pull_request'
         run: |
           $ErrorActionPreference = 'Stop'
           $version = "0.1.0-dev.$env:GITHUB_RUN_ID.$env:GITHUB_RUN_ATTEMPT"
@@ -95,6 +169,7 @@ jobs:
           "- Trust scope: PR builds are not approved releases" >> $env:GITHUB_STEP_SUMMARY
 
       - name: Verify staging and reject tampering
+        if: github.event_name != 'pull_request'
         run: |
           $manifest = 'artifacts/packages/manifest.json'
           $feed = Join-Path $env:RUNNER_TEMP 'groundwork-verified-feed'
@@ -103,11 +178,12 @@ jobs:
           & ./eng/Test-PackageIntegrity.ps1 -ManifestPath $manifest -PackageDirectory 'artifacts/packages' -ExpectedManifestSha256 $env:GROUNDWORK_MANIFEST_SHA256 -ExpectedSourceCommit $env:GITHUB_SHA
 
       - name: Isolated package consumer
+        if: github.event_name != 'pull_request'
         run: |
           & ./eng/Test-IsolatedNuGetConsumer.ps1 -PackageDirectory 'artifacts/packages' -ManifestPath 'artifacts/packages/manifest.json' -ExpectedManifestSha256 $env:GROUNDWORK_MANIFEST_SHA256 -ExpectedSourceCommit $env:GITHUB_SHA -Version $env:GROUNDWORK_PACKAGE_VERSION
 
       - name: Upload package artifacts
-        if: always()
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: groundwork-packages

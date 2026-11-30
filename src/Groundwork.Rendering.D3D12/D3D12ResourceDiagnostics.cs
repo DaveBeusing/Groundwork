@@ -155,11 +155,16 @@ internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint obser
             if (slot.Pointer != 0)
                 continue;
             slot = new(pointer, owner, bytes, 0, false, borrowed);
-            Publish();
+            if (pointer != 0 && !borrowed)
+            {
+                ref var balance = ref _state.Balances[(int)owner];
+                balance = balance with { Live = balance.Live + 1, LiveBytes = AddSaturating(balance.LiveBytes, bytes) };
+            }
+            PublishSnapshot();
             return;
         }
         _state.LedgerOverflowed = true;
-        Publish();
+        PublishSnapshot();
     }
 
     internal void Release(nint pointer) => Forget(pointer, released: true);
@@ -172,21 +177,37 @@ internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint obser
         var index = IndexOf(pointer);
         if (index < 0)
             return;
-        ref var slot = ref _entries[index];
-        if (released && !slot.Borrowed)
+        var slot = _entries[index];
+        _entries[index] = default;
+        var bit = (UInt128)1 << index;
+        _usedResources &= ~bit;
+        _passResources &= ~bit;
+        if (slot.Borrowed)
         {
-            ref var balance = ref _state.Balances[(int)slot.Owner];
+            PublishSnapshot();
+            return;
+        }
+
+        ref var balance = ref _state.Balances[(int)slot.Owner];
+        if (released)
+        {
             balance = balance with
             {
                 Released = AddSaturating(balance.Released, 1),
                 ReleasedBytes = AddSaturating(balance.ReleasedBytes, slot.Bytes)
             };
         }
-        slot = default;
-        var bit = (UInt128)1 << index;
-        _usedResources &= ~bit;
-        _passResources &= ~bit;
-        Publish();
+        var retained = IsRetained(in slot);
+        if ((retained ? balance.RetainedBytes : balance.LiveBytes) == ulong.MaxValue)
+        {
+            // A saturated total cannot be recovered by subtracting one resource.
+            Publish();
+            return;
+        }
+        balance = retained
+            ? balance with { Retained = balance.Retained - 1, RetainedBytes = balance.RetainedBytes - slot.Bytes }
+            : balance with { Live = balance.Live - 1, LiveBytes = balance.LiveBytes - slot.Bytes };
+        PublishSnapshot();
     }
 
     internal void BeginRecording()
@@ -315,7 +336,7 @@ internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint obser
         _state.PresentedSequence = _state.FrameSequence;
         _state.PresentTimestamp = timestamp;
         _state.PresentFence = fence;
-        Publish();
+        PublishSnapshot();
     }
 
     internal void Complete(ulong value)
@@ -343,8 +364,10 @@ internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint obser
         if ((_state.Custody & status) == status)
             return;
         _state.Custody |= status;
-        Publish();
+        PublishSnapshot();
     }
+
+    private bool IsRetained(in Entry entry) => entry.Pending || entry.LastUse > _state.CompletedFence;
 
     private void Publish()
     {
@@ -359,10 +382,15 @@ internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint obser
                 continue;
             ref var balance = ref _state.Balances[(int)entry.Owner];
             // Unsignaled work remains charged even if the native fence reports the sentinel.
-            balance = entry.Pending || entry.LastUse > _state.CompletedFence
+            balance = IsRetained(in entry)
                 ? balance with { Retained = balance.Retained + 1, RetainedBytes = AddSaturating(balance.RetainedBytes, entry.Bytes) }
                 : balance with { Live = balance.Live + 1, LiveBytes = AddSaturating(balance.LiveBytes, entry.Bytes) };
         }
+        PublishSnapshot();
+    }
+
+    private void PublishSnapshot()
+    {
         Interlocked.Increment(ref _revision);
         _published = _state;
         Interlocked.Increment(ref _revision);

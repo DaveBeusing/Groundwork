@@ -113,7 +113,7 @@ internal sealed unsafe partial class GpuDevice
         var exterior = eye.LengthSquared() > outer * outer;
         // A replacement renderer can borrow an already retired session Atlas
         // on its first terrain frame. A cold upload stays on the standalone route.
-        if (!IsSolarTableProfile(atmosphere) || !TryBindSkySolarTable(commands, readyOnly: true) ||
+        if (!IsSolarTableProfile(atmosphere) || !TryPrepareSkySolarTable(commands, readyOnly: true) ||
             !TryPrepareFusedTerrainSkyPipeline(exterior, style))
             return false;
 

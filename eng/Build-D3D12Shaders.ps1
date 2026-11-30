@@ -77,6 +77,11 @@ $shaders = @(
     @{ EntryPoint = 'SkyAtlasPrefilterCS'; Profile = 'cs_6_0'; Output = 'Preview.SkyExteriorPrefilter.cs.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_PREFILTER=1', '-D', 'SKY_EXTERIOR_CHART_COMPUTE=1') },
     @{ EntryPoint = 'SkyLookupCS'; Profile = 'cs_6_0'; Output = 'SkyLookup.cs.dxil'; Source = 'Sky.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_LOOKUP=1') }
 )
+foreach ($shader in $shaders) {
+    if ($shader.Source -cin @('SkyScatteringAtlas.hlsl', 'TerrainAtlasSky.hlsl')) {
+        $shader.Defines += @('-D', 'SKY_PACKED_SCATTERING_ATLAS=1')
+    }
+}
 $toolFiles = @('dxc.exe', 'dxcompiler.dll', 'dxil.dll', 'dxv.exe')
 $licenses = @('LICENSE-LLVM.txt', 'LICENSE-MS.txt')
 

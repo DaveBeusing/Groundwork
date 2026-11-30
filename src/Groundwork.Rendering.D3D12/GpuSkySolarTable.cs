@@ -9,20 +9,23 @@ namespace Groundwork.Rendering.D3D12;
 // Integrated diagnostic of the compressed scattering payload and its shared native storage.
 internal sealed unsafe partial class GpuDevice
 {
-    private const string AtlasPayload = "BA44CB42CE64D7303448D530B78B0093A953B236DEF48A7A00A25AA4E57C68E8";
-    private const string AtlasProfile = "ScatteringAtlas/DistanceAdaptive2Split4/H12/V28/S32/A16/R4096/R4208/H40/H14/Haze1-1.35/Solar256RG16F";
+    private const string AtlasPayload = "B3A459275741A702787F1E25428FEE3EB3793783EB5F4904782FCC37953BD086";
+    private const string AtlasProfile = "ScatteringAtlas/PackedInteriorTerminal2D/H12/V28/S32/A16/R4096/R4208/H40/H14/Haze1-1.35/Solar256RG16F";
+    private const int AtlasPackedIndex = 0;
     private const int AtlasMaskIndex = 4;
     private const int AtlasSolarDepthIndex = 5;
     private const int AtlasResourceCount = AtlasSolarDepthIndex + 1;
+    private const int AtlasPackedBytes = 813896;
     private const int AtlasMaskBytes = 172032;
     private const ulong AtlasExplicitByteLimit = D3D12SharedSkyTable.ExplicitByteLimit;
     private static readonly string[] AtlasResourceNames =
-        ["rayleigh.rgb9e5", "aerosol.rgb9e5", "haze.rg8", "depth.rg16f", "guard.bits", "solar-depth.rg16f"];
+        ["scattering-atlas-hybrid-sparse.bin", "scattering-atlas-hybrid-terminal.rgb9e5",
+         "scattering-atlas-hybrid-terminal.rg8", "depth.rg16f", "guard.bits", "solar-depth.rg16f"];
 
     private static readonly string[] AtlasMemberHashes =
-        ["7B4E99B4ED57BC93CB2EACD27AF50081613DAF10D76D312F7E92AE286CDA02FA",
-         "72CF76235E1C7346CAF30327F308F0FA6A26EEEF41024D4758B674518BE07D9A",
-         "ABF26FF1D7234C3EB5F57F5D9D17EE4AF8BE416DFEBA604394684AA6ACDFD6E1",
+        ["F323E894E3F1159092BD1B24473E0765653004A98A99A95284E1D8F46EBA2C0D",
+         "DBE88EDADC3B88DD9A414A8D36D414E20F4F9F84CC5094E81CC819EA0153A2A1",
+         "B7DC4A6E5A993F24D2A87E0963ACE10ED78C5F9F99F234D6E2C35403F6EC8346",
          "DB0C981124D121BAD9B8809938285C57B8790B4065CCC733D2D19C97AC95C6CD",
          "ACCDC4CF63703F2A398DF6E03E60AE872D02DAE988F93C0A023D511CB1B0BAC5",
          "B471A93B5245DC26F7BE153448A7D656AD47AAFEA82C8F6C5E1360D750DF0DEA"];
@@ -65,7 +68,7 @@ internal sealed unsafe partial class GpuDevice
             value.UpDisk.W == MathF.Sin(.009f) && value.SunEnergy.W == 16;
     }
 
-    private bool TryBindSkySolarTable(ID3D12GraphicsCommandList* commands, bool readyOnly = false)
+    private bool TryPrepareSkySolarTable(ID3D12GraphicsCommandList* commands, bool readyOnly = false)
     {
         if (_skySolarTableUnavailable)
             return false;
@@ -102,8 +105,9 @@ internal sealed unsafe partial class GpuDevice
             var resource = (ID3D12Resource*)_skyAtlasResources[i];
             var footprint = _skyAtlasCopies[i];
             ObserveUse(resource);
-            if (i == AtlasMaskIndex)
-                commands->CopyBufferRegion(resource, 0, _skySolarUpload, 0, AtlasMaskBytes);
+            int bufferBytes = AtlasBufferBytes(i);
+            if (bufferBytes != 0)
+                commands->CopyBufferRegion(resource, 0, _skySolarUpload, 0, (ulong)bufferBytes);
             else
             {
                 var source = new D3D12_TEXTURE_COPY_LOCATION
@@ -129,13 +133,17 @@ internal sealed unsafe partial class GpuDevice
         }
         for (int i = 0; i < AtlasResourceCount; i++)
             ObserveUse((ID3D12Resource*)_skyAtlasResources[i]);
+        _recordedSkySolarTable = true;
+        return true;
+    }
+
+    private void BindSkySolarTable(ID3D12GraphicsCommandList* commands)
+    {
         var heap = _skySolarDescriptors;
         commands->SetDescriptorHeaps(1, &heap);
         commands->SetPipelineState(_skySolarPipeline);
         commands->SetGraphicsRootSignature(_skySolarRoot);
         commands->SetGraphicsRootDescriptorTable(2, heap->GetGPUDescriptorHandleForHeapStart());
-        _recordedSkySolarTable = true;
-        return true;
     }
 
     private void PublishSkySolarTable()
@@ -192,15 +200,15 @@ internal sealed unsafe partial class GpuDevice
         }
 
         var descriptions = stackalloc D3D12_RESOURCE_DESC[AtlasResourceCount];
-        descriptions[0] = AtlasVolume(DXGI_FORMAT.DXGI_FORMAT_R9G9B9E5_SHAREDEXP);
-        descriptions[1] = descriptions[0];
-        descriptions[2] = AtlasVolume(DXGI_FORMAT.DXGI_FORMAT_R8G8_UNORM);
+        descriptions[AtlasPackedIndex] = Buffer(AtlasPackedBytes);
+        descriptions[1] = Texture(512, 56, DXGI_FORMAT.DXGI_FORMAT_R9G9B9E5_SHAREDEXP, D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_NONE);
+        descriptions[2] = Texture(512, 28, DXGI_FORMAT.DXGI_FORMAT_R8G8_UNORM, D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_NONE);
         descriptions[3] = Texture(28, 12, DXGI_FORMAT.DXGI_FORMAT_R16G16_FLOAT, D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_NONE);
         descriptions[AtlasMaskIndex] = Buffer(AtlasMaskBytes);
         descriptions[AtlasSolarDepthIndex] = Texture(256, 256, DXGI_FORMAT.DXGI_FORMAT_R16G16_FLOAT,
             D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_NONE);
         var allocations = stackalloc ulong[AtlasResourceCount];
-        ulong stagingBytes = AtlasMaskBytes, committed = 0;
+        ulong stagingBytes = 0, committed = 0;
         for (int i = 0; i < AtlasResourceCount; i++)
         {
             ulong bytes = _device->GetResourceAllocationInfo(1, 1, descriptions + i).SizeInBytes;
@@ -211,7 +219,10 @@ internal sealed unsafe partial class GpuDevice
             }
             committed += bytes;
             allocations[i] = bytes;
-            if (i != AtlasMaskIndex)
+            int bufferBytes = AtlasBufferBytes(i);
+            if (bufferBytes != 0)
+                stagingBytes = Math.Max(stagingBytes, (ulong)bufferBytes);
+            else
             {
                 D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint;
                 ulong layoutBytes;
@@ -306,8 +317,9 @@ internal sealed unsafe partial class GpuDevice
         if (Convert.ToHexString(SHA256.HashData(input)) != AtlasMemberHashes[index])
             throw new InvalidOperationException("The scattering atlas member does not match its baked identity.");
         input.Position = 0;
-        if (index == AtlasMaskIndex)
-            input.ReadExactly(new Span<byte>(target, AtlasMaskBytes));
+        int bufferBytes = AtlasBufferBytes(index);
+        if (bufferBytes != 0)
+            input.ReadExactly(new Span<byte>(target, bufferBytes));
         else
         {
             int pixelBytes = index == 2 ? 2 : 4;
@@ -323,23 +335,18 @@ internal sealed unsafe partial class GpuDevice
             throw new InvalidOperationException("Unexpected trailing bytes in the scattering atlas payload.");
     }
 
-    private static D3D12_RESOURCE_DESC AtlasVolume(DXGI_FORMAT format)
+    private static int AtlasBufferBytes(int index) => index switch
     {
-        var description = Texture(512, 28, format, D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_NONE);
-        description.Dimension = D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE3D;
-        description.DepthOrArraySize = 12;
-        return description;
-    }
+        AtlasPackedIndex => AtlasPackedBytes,
+        AtlasMaskIndex => AtlasMaskBytes,
+        _ => 0,
+    };
 
     private static D3D12_SHADER_RESOURCE_VIEW_DESC CreateAtlasView(int index, DXGI_FORMAT format)
     {
         var view = new D3D12_SHADER_RESOURCE_VIEW_DESC { Format = format, Shader4ComponentMapping = 5768 };
-        if (index < 3)
-        {
-            view.ViewDimension = D3D12_SRV_DIMENSION.D3D12_SRV_DIMENSION_TEXTURE3D;
-            view.Texture3D = new() { MipLevels = 1 };
-        }
-        else if (index != AtlasMaskIndex)
+        int bufferBytes = AtlasBufferBytes(index);
+        if (bufferBytes == 0)
         {
             view.ViewDimension = D3D12_SRV_DIMENSION.D3D12_SRV_DIMENSION_TEXTURE2D;
             view.Texture2D = new() { MipLevels = 1 };
@@ -348,7 +355,7 @@ internal sealed unsafe partial class GpuDevice
         {
             view.Format = DXGI_FORMAT.DXGI_FORMAT_R32_TYPELESS;
             view.ViewDimension = D3D12_SRV_DIMENSION.D3D12_SRV_DIMENSION_BUFFER;
-            view.Buffer = new() { NumElements = AtlasMaskBytes / sizeof(uint), Flags = D3D12_BUFFER_SRV_FLAGS.D3D12_BUFFER_SRV_FLAG_RAW };
+            view.Buffer = new() { NumElements = (uint)bufferBytes / sizeof(uint), Flags = D3D12_BUFFER_SRV_FLAGS.D3D12_BUFFER_SRV_FLAG_RAW };
         }
         return view;
     }
