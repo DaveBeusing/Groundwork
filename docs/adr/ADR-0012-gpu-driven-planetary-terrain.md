@@ -14,6 +14,10 @@ Use conservative frustum and planet-horizon predicates in camera-relative coordi
 
 Start compute dispatch on the graphics queue. Generate bounded indexed indirect arguments and counts, transition resources correctly, avoid per-frame CPU visibility readbacks and blocking waits. On overflow, preserve coverage using a safe bounded fallback; test lifetime, device loss and recovery. Evaluate simple generation versus compaction and wave intrinsics. Consider async compute, vertex pulling, shared index buffers and quantization only after measurements show benefit without quality loss.
 
+## Rendering path selection
+
+Owner-approved Option B (2026-11-30): capability- and workload-driven selection belongs to Groundwork; WYU supplies scene data and quality settings. Use qualified hardware/workload profiles, capability detection and measured break-even thresholds, not hard-coded speculative group counts. Default to the qualified CPU/indexed path when a profile is unavailable, unsupported or outside its envelope. Allow explicit diagnostic overrides without implying production qualification. Change paths only at authorized render-owner frame boundaries with ready resources, compatible view/revision, fence-safe retirement and bounded hysteresis/dwell to avoid oscillation. Never block protected content or introduce movement holds to switch; retain the valid predecessor or existing recovery policy. Do not continuously tune from instantaneous frame times. Mesh shaders require separate capability and workload qualification. Record selected path and reason in bounded telemetry; test capability denial, threshold crossings, pressure, camera cuts, rebase and device recovery. No new runtime implementation is implied by this decision.
+
 ## Meshlets and adaptive terrain
 
 Evaluate meshoptimizer and optional mesh shader support; retain indexed rendering. Compare 64/64, 64/96, 64/126 and 128/128 vertex/triangle caps where supported, respecting winding, sidedness and edit revisions. Hi-Z is optional and must handle stale depth and camera cuts conservatively.
