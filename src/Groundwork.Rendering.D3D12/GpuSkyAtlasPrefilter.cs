@@ -63,11 +63,16 @@ internal sealed unsafe partial class GpuDevice
     private SkyConstants _submittedPrefilterInputs;
     private bool _recordedSkyPrefilterDispatch;
     private bool _hasSubmittedPrefilterInputs;
+    private bool _submittedSkyExteriorPrefilter;
+    private bool _recordedSkyDecodeReuse;
+    // Compute-only flag; never publish it in chart, graphics, or VRS inputs.
+    private const uint SkyChartOnlyFlag = 1u << 31;
 
     internal ulong SkyVrsBytesForTests => _skyVrsBytes;
 
     internal ulong SkyPrefilterDispatchesForTests { get; private set; }
     internal ulong SkyPrefilterReusesForTests { get; private set; }
+    internal ulong SkyPrefilterDecodeReusesForTests { get; private set; }
     internal ulong SkyExteriorChartDrawsForTests { get; private set; }
     internal ulong SkyAdaptiveSingleDrawsForTests { get; private set; }
 
@@ -133,6 +138,9 @@ internal sealed unsafe partial class GpuDevice
         srv.ptr += descriptorIncrement;
         _recordedSkyPrefilterDispatch = !_hasSubmittedPrefilterInputs ||
             !SamePrefilterInputs(in _submittedPrefilterInputs, in chartInputs);
+        _recordedSkyDecodeReuse = _recordedSkyPrefilterDispatch && !exterior &&
+            _hasSubmittedPrefilterInputs && !_submittedSkyExteriorPrefilter &&
+            SamePrefilterDecodeInputs(in _submittedPrefilterInputs, in chartInputs);
         if (_recordedSkyPrefilterDispatch)
         {
             if (_hasSubmittedPrefilterInputs)
@@ -141,7 +149,10 @@ internal sealed unsafe partial class GpuDevice
 
             commands->SetPipelineState(exterior ? _skyExteriorPrefilterCompute : _skyPrefilterCompute);
             commands->SetComputeRootSignature(_skyPrefilterComputeRoot);
-            commands->SetComputeRoot32BitConstants(0, SkyConstantCount, &chartInputs, 0);
+            var computeInputs = chartInputs;
+            if (_recordedSkyDecodeReuse)
+                computeInputs = computeInputs with { FallbackMask = computeInputs.FallbackMask | SkyChartOnlyFlag };
+            commands->SetComputeRoot32BitConstants(0, SkyConstantCount, &computeInputs, 0);
             commands->SetComputeRootDescriptorTable(1, uav);
             commands->SetComputeRootDescriptorTable(2, srv);
             var groupWidth = exterior ? SkyAtlasExteriorChartGroupWidth : SkyAtlasInteriorChartGroupWidth;
@@ -533,6 +544,21 @@ internal sealed unsafe partial class GpuDevice
                 .SequenceEqual(new ReadOnlySpan<byte>(second, sizeof(SkyConstants)));
     }
 
+    private static bool SamePrefilterDecodeInputs(in SkyConstants left, in SkyConstants right)
+    {
+        // Lower atlas rows depend on the eye and optical inputs, but not view
+        // orientation. Preserve every other bit, including FOV/aspect and flags.
+        static SkyConstants WithoutOrientation(in SkyConstants value) => value with
+        {
+            ForwardTan = new Vector4(0, 0, 0, value.ForwardTan.W),
+            RightAspect = new Vector4(0, 0, 0, value.RightAspect.W),
+            UpDisk = new Vector4(0, 0, 0, value.UpDisk.W),
+        };
+        var first = WithoutOrientation(in left);
+        var second = WithoutOrientation(in right);
+        return SamePrefilterInputs(in first, in second);
+    }
+
     private void PublishSkyAtlasPrefilter()
     {
         if (!_recordedSkyPrefilter)
@@ -544,11 +570,16 @@ internal sealed unsafe partial class GpuDevice
             _submittedPrefilterInputs = _recordedPrefilterInputs;
             _hasSubmittedPrefilterInputs = true;
             SkyPrefilterDispatchesForTests++;
+            if (_recordedSkyDecodeReuse)
+                SkyPrefilterDecodeReusesForTests++;
         }
         else
         {
             SkyPrefilterReusesForTests++;
         }
+        // Exterior clears row 55, which belongs to the interior decode cache.
+        // Only accepted submissions can change the resident texture's mode.
+        _submittedSkyExteriorPrefilter = _recordedSkyExteriorPrefilter;
         if (_recordedSkyExteriorPrefilter)
         {
             SkyExteriorChartDrawsForTests++;
@@ -635,6 +666,8 @@ internal sealed unsafe partial class GpuDevice
         D3D12SharedSkyTable.ReleaseTransient(_skyPrefilterBytes);
         _skyPrefilterBytes = 0;
         _hasSubmittedPrefilterInputs = false;
+        _submittedSkyExteriorPrefilter = false;
+        _recordedSkyDecodeReuse = false;
         _skyPrefilterCompute = null;
         _skyExteriorPrefilterCompute = null;
         _skyPrefilterGraphics = null;

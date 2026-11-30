@@ -1587,6 +1587,10 @@ void SkyAtlasPrefilterCS(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupT
     if (id.y == 0)
         PrefilterOutput[uint2(id.x, 2 * ViewNodes - 1)] = 0;
 #else
+    // Camera rotation still refreshes the screen chart above. The accepted
+    // interior eye/optical decode rows remain valid until those inputs change.
+    if ((Star.y & 0x80000000u) != 0)
+        return;
     // Bilinear footprints at the end of the packed atlas or at the first
     // chart row can include a neighboring texel with zero nominal weight.
     if (id.x >= 2 * AzimuthNodes && id.y < 2 * ViewNodes)
