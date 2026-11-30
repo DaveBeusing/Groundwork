@@ -1,0 +1,40 @@
+# ADR-0012 · GPU-driven planetary terrain rendering
+
+**Status:** Option B approved by the owner on 2026-11-30; repository integration remains subject to review and required checks. Implementation and production activation remain gated by measured outcomes.
+
+## Context and decision
+
+WYU is the practical reference for Groundwork's reusable rendering capabilities. Extend the existing D3D12 render-pass and resource custody contracts (ADR-0008), residency (ADR-0010) and measurement policy (ADR-0011). Do not build a speculative universal renderer or change authoritative voxel sampling, collision, saves or gameplay ownership.
+
+The delivery sequence is fixed-resolution grouped terrain and CPU visibility, compute visibility, indexed indirect submission, optional meshlets, and adaptive LOD. The selected Option B is an incremental shared GPU Scene, initially implemented only for orbital terrain in #226. Its minimal reusable data model stores stable IDs, packed geometry references, bounds, material references and revision metadata. WP16 props (#214), voxel chunks, vegetation, construction, asteroids and spacecraft may reuse or extend the infrastructure only when concrete WYU requirements and profiling justify it. Neither a terrain-only duplicate pipeline nor a wholesale GPU-driven renderer rewrite is selected. Update only changed ranges; retain resource ownership, bounded capacity and fence-safe retirement. Keep CPU visibility as reference and fallback. Select the fastest qualified path; no technology is mandatory for activation.
+
+## Visibility and submission
+
+Use conservative frustum and planet-horizon predicates in camera-relative coordinates. A horizon occluder is valid only when proven opaque for the current planet revision, including relief and destructive edits. Invalidate stale proofs and fail open on uncertain data, openings, camera cuts or unsafe bounds. Never infer opacity from nominal radius alone. Compare GPU results against a conservative CPU oracle.
+
+Start compute dispatch on the graphics queue. Generate bounded indexed indirect arguments and counts, transition resources correctly, avoid per-frame CPU visibility readbacks and blocking waits. On overflow, preserve coverage using a safe bounded fallback; test lifetime, device loss and recovery. Evaluate simple generation versus compaction and wave intrinsics. Consider async compute, vertex pulling, shared index buffers and quantization only after measurements show benefit without quality loss.
+
+## Rendering path selection
+
+Owner-approved Option B (2026-11-30): capability- and workload-driven selection belongs to Groundwork; WYU supplies scene data and quality settings. Use qualified hardware/workload profiles, capability detection and measured break-even thresholds, not hard-coded speculative group counts. Default to the qualified CPU/indexed path when a profile is unavailable, unsupported or outside its envelope. Allow explicit diagnostic overrides without implying production qualification. Change paths only at authorized render-owner frame boundaries with ready resources, compatible view/revision, fence-safe retirement and bounded hysteresis/dwell to avoid oscillation. Never block protected content or introduce movement holds to switch; retain the valid predecessor or existing recovery policy. Do not continuously tune from instantaneous frame times. Mesh shaders require separate capability and workload qualification. Record selected path and reason in bounded telemetry; test capability denial, threshold crossings, pressure, camera cuts, rebase and device recovery. No new runtime implementation is implied by this decision.
+
+## Meshlets and adaptive terrain
+
+Evaluate meshoptimizer and optional mesh shader support; retain indexed rendering. Compare 64/64, 64/96, 64/126 and 128/128 vertex/triangle caps where supported, respecting winding, sidedness and edit revisions. Hi-Z is optional and must handle stale depth and camera cuts conservatively.
+
+Use bounded cube-sphere hierarchy, projected screen-space error, hysteresis, neighbor seam stitching and ready-parent coverage until children are resident. Propagate edits across representations. Evaluate reusable patch topology, displacement and geomorphing only with canonical agreement; volumetric near field remains authoritative. Independent design can proceed while earlier stages qualify; activation requires recorded go/no-go decisions.
+
+## Qualification
+
+Fixed reference: at least 20% fewer submitted triangles in declared orbit views; no CPU/GPU p95 regression, p99 <= +2% separately per phase; zero false rejection, visual regression or added movement holds. Preserve R09 and approved feature budgets. Compare baseline, grouping, CPU culling, compute/indirect and optional meshlets separately. Use ADR-0011 and applicable paired five 2,000-frame runs, exact packages and installed WYU evidence. Report per-pass costs, barriers, draws, primitives, uploads, residency and display endpoint. Stress 96/1536/24576 groups and optionally 100k/1M instances only within approved budgets; determine break-even rather than mandate scale. Meshlets and LOD require measured benefit; no-go retains the qualified predecessor.
+
+## Tracking and references
+
+- Groundwork #210, #212, #214, #226, #227, #218; WYU #114, #121, #115.
+- [Cesium horizon culling](https://cesium.com/blog/2013/04/25/horizon-culling/)
+- [D3D12 ExecuteIndirect sample](https://learn.microsoft.com/en-us/samples/microsoft/directx-graphics-samples/d3d12-execute-indirect-sample-win32/)
+- [meshoptimizer](https://github.com/zeux/meshoptimizer)
+- [GPU-driven rendering pipelines](https://advances.realtimerendering.com/s2015/)
+- [Nanite documentation](https://dev.epicgames.com/documentation/en-us/unreal-engine/nanite-virtualized-geometry-in-unreal-engine)
+
+References inform candidate design, not proof of Groundwork performance or current backend support.

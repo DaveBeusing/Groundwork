@@ -5,6 +5,43 @@ namespace Groundwork.Rendering.D3D12.Tests;
 public sealed partial class PresentationSmokeTests
 {
     [TestMethod]
+    public void WarpFusedColorSessionReusesImmutablePipelines()
+    {
+        using var session = new D3D12DeviceSession(QualificationDiagnostics, useWarp: true);
+        (nint Root, nint Interior, nint Exterior) first = default;
+        for (var owner = 0; owner < 3; owner++)
+        {
+            using var gpu = new GpuDevice(warp: true, enableDebugLayer: true, enableDred: true,
+                session: session, twilightPreview: true, skySolarTable: true, fuseTerrainSky: true);
+            Assert.IsTrue(gpu.TryPrepareFusedTerrainSkyPipeline(exterior: false));
+            var handles = gpu.FusedColorPipelineHandlesForTests;
+            Assert.AreNotEqual((nint)0, handles.Root);
+            Assert.AreNotEqual((nint)0, handles.Interior);
+            Assert.AreEqual((nint)0, handles.Exterior, "Interior preparation must not create optional exterior state.");
+            if (owner == 0) first = handles;
+            else Assert.AreEqual(first, handles, "Successive owners must reuse actual native Color pipelines.");
+            if (owner == 2)
+            {
+                session.Dispose();
+                Assert.IsTrue(gpu.TryPrepareFusedTerrainSkyPipeline(exterior: true));
+                var exterior = gpu.FusedColorPipelineHandlesForTests;
+                Assert.AreEqual(first.Root, exterior.Root);
+                Assert.AreEqual(first.Interior, exterior.Interior);
+                Assert.AreNotEqual((nint)0, exterior.Exterior);
+            }
+            gpu.Dispose();
+            var summary = gpu.FinalDebugSummary!;
+            if (owner < 2)
+            {
+                Assert.AreEqual(2, summary.RetainedSessionPreviewObjects);
+                Assert.AreEqual(2, summary.LiveChildObjects);
+            }
+            else
+                AssertCleanDiagnostics(new(gpu.Adapter, gpu.DebugLayerEnabled, gpu.DredEnabled, summary, null), true);
+        }
+    }
+
+    [TestMethod]
     [DataRow(4, 2)]
     [DataRow(65_534, 4)]
     public void WarpIndexedOrbitalTerrainIncludesFusedAtlasBackground(int vertexCount, int indexStride)

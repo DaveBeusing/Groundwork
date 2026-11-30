@@ -100,3 +100,7 @@ The WP11 baseline has scoped [reference measurements](https://github.com/DaveBeu
 
 Milestones express dependencies and acceptance conditions. Calendar dates
 and performance targets are set when their prerequisites are understood.
+
+## GPU-driven planetary terrain rendering
+
+The owner-approved Option B in [ADR-0012](adr/ADR-0012-gpu-driven-planetary-terrain.md) defines the incremental shared GPU Scene (initial consumer: orbital terrain; additional consumers only on demonstrated need) and staged delivery: grouped CPU reference (#212), compute and indexed indirect (#226), optional meshlets (#227), adaptive LOD (#218). Coordinate instancing (#214) and installed WYU qualification (#114, #121, #115) in the [delivery tracker](https://github.com/DaveBeusing/Groundwork/issues/210). Activation remains evidence-driven; the existing R09 and reference measurement limits apply.

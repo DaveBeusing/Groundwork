@@ -396,7 +396,10 @@ internal sealed unsafe partial class GpuDevice
         _fusedLitAtlasDescriptorsReady = true;
     }
 
-    private bool TryPrepareFusedTerrainSkyPipeline(bool exterior, FusedTerrainStyle style = FusedTerrainStyle.Color)
+    internal (nint Root, nint Interior, nint Exterior) FusedColorPipelineHandlesForTests =>
+        ((nint)_fusedTerrainSkyRoot, (nint)_fusedTerrainSkyInterior, (nint)_fusedTerrainSkyExterior);
+
+    internal bool TryPrepareFusedTerrainSkyPipeline(bool exterior, FusedTerrainStyle style = FusedTerrainStyle.Color)
     {
         var lit = style != FusedTerrainStyle.Color;
         if (lit && _fusedLitTerrainSkyUnavailable)
@@ -412,6 +415,8 @@ internal sealed unsafe partial class GpuDevice
             }
             else
             {
+                if (!_flatFusedSky && !exterior)
+                    PrepareFusedColorPipelines();
                 if (_fusedTerrainSkyRoot == null)
                     _fusedTerrainSkyRoot = _flatFusedSky ? CreateFrameRoot(FrameConstantCount + FlatBackgroundConstantCount) :
                         CreateFrameRoot(FrameConstantCount, fusedSky: true);
@@ -484,6 +489,29 @@ internal sealed unsafe partial class GpuDevice
                 Console.WriteLine("SKY FUSED FLAT background active");
         }
         catch (IOException) { }
+    }
+
+    private void PrepareFusedColorPipelines()
+    {
+        if (_fusedTerrainSkyInterior != null)
+            return;
+
+        Span<nint> objects = stackalloc nint[2];
+        if (_fusedTerrainSkyRoot == null &&
+            _session?.TryAcquireAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.FusedColor, objects) == true)
+        {
+            _fusedTerrainSkyRoot = (ID3D12RootSignature*)objects[0];
+            _fusedTerrainSkyInterior = (ID3D12PipelineState*)objects[1];
+            return;
+        }
+
+        if (_fusedTerrainSkyRoot == null)
+            _fusedTerrainSkyRoot = CreateFrameRoot(FrameConstantCount, fusedSky: true);
+        if (_fusedTerrainSkyInterior == null)
+            _fusedTerrainSkyInterior = CreateFramePipeline(_fusedTerrainSkyRoot, sky: false, normals: true,
+                fusedSky: true);
+        _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.FusedColor,
+            [(nint)_fusedTerrainSkyRoot, (nint)_fusedTerrainSkyInterior]);
     }
 
     private void ReleaseFusedTerrainSky()
