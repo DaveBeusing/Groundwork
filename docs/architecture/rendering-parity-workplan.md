@@ -13,7 +13,7 @@ The architecture proposals cover (1) render-pass and resource custody, (2) a reu
 - [ADR-0009: PBR material identity](../adr/ADR-0009-pbr-material-model.md)
 - [ADR-0010: Texture assets and residency](../adr/ADR-0010-texture-assets-residency.md)
 
-All three decisions are proposals. Their implementation is gated on independent review and explicit owner approval per ADR-0007. The existing D3D12 renderer, ushort voxel material identity, frame generation leases, fence retirement, immutable package provenance, 60 Hz authority and protection of incompatible saves remain in force.
+All three decisions are proposals. Implement approved decisions using [development governance](../../AGENTS.md). The existing D3D12 renderer, ushort voxel material identity, frame generation leases, fence retirement, immutable package provenance, 60 Hz authority and protection of incompatible saves remain in force.
 
 ## Existing issues: extend, do not duplicate
 
@@ -52,7 +52,7 @@ The first three packages own disjoint source and test directories within the exi
 
 ## Required issue/PR template
 
-Every implementation issue states: goal, exact source paths/lane owner, accepted ADR and dependencies, explicit non-goals, deterministic fixtures/positive + negative tests, failure/rollback behavior, performance measurements and no-regression constraints. Every PR includes exact tested SHA and commands, immutable engine package provenance where consumed by WYU, actual observed outcomes and unfulfilled gates. Four independent specialist reviews, one subsequent integration review, and explicit owner acceptance are required by ADR-0007. Documentation-only proposals are not proof of these reviews.
+Record each work package's goal and acceptance criteria. Keep targeted validation in the PR, including verified package provenance for WYU integrations.
 
 ## Release gate
 

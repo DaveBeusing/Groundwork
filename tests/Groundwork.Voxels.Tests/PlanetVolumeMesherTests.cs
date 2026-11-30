@@ -111,6 +111,70 @@ public sealed class PlanetVolumeMesherTests
         }
     }
 
+    [TestMethod]
+    [DataRow(6)]
+    [DataRow(7)]
+    public void HomogeneousBricksBuildEmptyMeshesAtMixedLod(int shape)
+    {
+        using var region = new Region(Descriptor(128), new LatticeCoordinate(32, 32, 32), shape);
+        for (var i = 0; i < region.Inputs.Length; i++)
+            region.Inputs[i] = region.Inputs[i] with { Stride = i == 0 ? 1 : 2 };
+        var mesh = PlanetVolumeMesher.Build(region.Inputs, 1, 0);
+        Assert.IsNotNull(mesh);
+        Assert.IsTrue(mesh.Triangles.IsEmpty);
+        Assert.AreEqual((byte)254, mesh.LodMask);
+    }
+
+    [TestMethod]
+    public void ZeroAtUpperSharedFaceStillProducesTheSurface()
+    {
+        using var region = new Region(Descriptor(128), new LatticeCoordinate(32, 32, 32), 5);
+        var mesh = PlanetVolumeMesher.Build(region.Inputs, 1, long.MaxValue);
+        Assert.IsNotNull(mesh);
+        Assert.AreEqual(64 * 64 * 2, mesh.Triangles.Length);
+        // Exact-zero endpoints are nudged one interpolation quantum into the cell.
+        const float surfaceX = 32f - 1f / 65536;
+        foreach (var triangle in mesh.Triangles)
+        {
+            Assert.AreEqual(surfaceX, triangle.A.Position.X);
+            Assert.AreEqual(surfaceX, triangle.B.Position.X);
+            Assert.AreEqual(surfaceX, triangle.C.Position.X);
+            Assert.AreEqual(Vector3.UnitX, triangle.A.Normal);
+        }
+    }
+
+    [TestMethod]
+    public void StandaloneMeshStillReadsCanonicalFacesAcrossDifferentStores()
+    {
+        var descriptor = Descriptor(128);
+        var solid = new PlanetBrickStore(new Source(descriptor, shape: 7),
+            4L * PlanetBrickStore.BrickPayloadBytes, 4);
+        var empty = new PlanetBrickStore(new Source(descriptor, shape: 6),
+            4L * PlanetBrickStore.BrickPayloadBytes, 4);
+        var inputs = new VolumeMeshInput[8];
+        try
+        {
+            for (var i = 0; i < inputs.Length; i++)
+            {
+                var key = new LatticeBrick(i & 1, (i >> 1) & 1, i >> 2);
+                var store = key.X == 0 ? solid : empty;
+                Assert.IsTrue(store.TryGenerate(key));
+                var lease = store.TryAcquire(key);
+                Assert.IsNotNull(lease);
+                inputs[i] = new(lease, 1);
+            }
+
+            var mesh = PlanetVolumeMesher.Build(inputs, 1, long.MaxValue);
+            Assert.IsNotNull(mesh);
+            Assert.AreEqual(64 * 64 * 2, mesh.Triangles.Length);
+        }
+        finally
+        {
+            foreach (var input in inputs)
+                input.Brick?.Dispose();
+        }
+    }
+
     private static void VerifyChartNeighborhood(PlanetDescriptor descriptor, LatticeCoordinate shared)
     {
         using var region = new Region(descriptor, shared);
@@ -230,6 +294,9 @@ public sealed class PlanetVolumeMesherTests
                 2 => Math.Min(Box(0, -4, 0, 4, 12, 4), Box(0, 8, 0, 18, 3, 11)),
                 3 => x * x + y * y + z * z - 256,
                 4 => sphere + ((x & 1) == 0 ? -50 : 50),
+                5 => x,
+                6 => 0,
+                7 => -1,
                 _ => sphere
             };
 

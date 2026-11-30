@@ -1182,7 +1182,11 @@ float4 EvaluateSkyTileSample(float3 eye, float2 screen)
 #endif
 }
 
+#if defined(SKY_INTERIOR_CHART_COMPUTE)
+static const uint SkyChartGroupWidth = 8;
+#else
 static const uint SkyChartGroupWidth = 16;
+#endif
 static const uint SkyChartGroupHeight = 8;
 static const uint SkyChartNodeStride = SkyChartGroupWidth + 1;
 groupshared float4 SkyChartNodes[SkyChartNodeStride * (SkyChartGroupHeight + 1)];
@@ -1313,6 +1317,19 @@ void RecordSkyChart(float3 eye, uint2 id, uint2 local)
     uint corner = local.y * SkyChartNodeStride + local.x;
     float4 lowerLeft = EvaluateSkyChartNode(eye, id);
     SkyChartNodes[corner] = lowerLeft;
+#if defined(SKY_INTERIOR_CHART_COMPUTE)
+    // Assign the right edge, top edge and shared corner to distinct lanes.
+    // Each lane evaluates at most one extra knot before synchronization.
+    uint halo = local.y * SkyChartGroupWidth + local.x;
+    [branch] if (halo < SkyChartGroupHeight + SkyChartGroupWidth + 1)
+    {
+        uint2 edge = halo < SkyChartGroupHeight ? uint2(SkyChartGroupWidth, halo)
+            : uint2(halo - SkyChartGroupHeight, SkyChartGroupHeight);
+        uint2 node = id - local + edge;
+        if (all(node <= SkyChartCellCount))
+            SkyChartNodes[edge.y * SkyChartNodeStride + edge.x] = EvaluateSkyChartNode(eye, node);
+    }
+#else
     // Only cells wholly inside the chart consume rightward/upward halos.
     bool haloX = local.x == SkyChartGroupWidth - 1 && id.x < SkyChartCellCount.x;
     bool haloY = local.y == SkyChartGroupHeight - 1 && id.y < SkyChartCellCount.y;
@@ -1322,6 +1339,7 @@ void RecordSkyChart(float3 eye, uint2 id, uint2 local)
         SkyChartNodes[corner + SkyChartNodeStride] = EvaluateSkyChartNode(eye, id + uint2(0, 1));
     [branch] if (haloX && haloY)
         SkyChartNodes[corner + SkyChartNodeStride + 1] = EvaluateSkyChartNode(eye, id + 1);
+#endif
     GroupMemoryBarrierWithGroupSync();
 
     float cellClass = 0;

@@ -59,6 +59,17 @@ public sealed class PlanetRoundedDivisionTests
     }
 
     [TestMethod]
+    public void NoiseAmplitudeRoundingMatchesSignedScalarAtMidpointsAndExtrema()
+    {
+        const int denominator = 32768;
+        var method = typeof(PlanetDensityField).GetMethod("RoundNoiseAmplitude", BindingFlags.Static | BindingFlags.NonPublic);
+        Assert.IsNotNull(method);
+        var round = method.CreateDelegate<Func<long, long>>();
+        foreach (var numerator in Numerators(denominator, new Random(0x5EED)))
+            Assert.AreEqual(ScalarRound(numerator, denominator), round(numerator), $"numerator={numerator}");
+    }
+
+    [TestMethod]
     public void LinearRowStepperMatchesScalarInterpolationAcrossSignedCornersAndHalfwayCuts()
     {
         var stepperType = typeof(PlanetDensityField).GetNestedType("LinearRowStepper", BindingFlags.NonPublic);
