@@ -51,6 +51,9 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(0L, dropped);
             var lifetimes = calls.GroupBy(call => call.SwapChainLifetime).ToArray();
             Assert.HasCount(2, lifetimes);
+            var teardowns = trace.ReadTeardowns(out var droppedTeardowns);
+            Assert.AreEqual(0L, droppedTeardowns);
+            Assert.HasCount(2, teardowns);
             foreach (var lifetime in lifetimes)
             {
                 var ordinal = 0UL;
@@ -64,6 +67,11 @@ public sealed partial class PresentationSmokeTests
                     Assert.AreEqual(1U, call.SyncInterval);
                     Assert.AreEqual(0U, call.Flags);
                 }
+                var teardown = teardowns.Single(item => item.SwapChainLifetime == lifetime.Key);
+                Assert.IsGreaterThanOrEqualTo(lifetime.Max(call => call.AfterQpc), teardown.StartedQpc);
+                long[] boundaries = [teardown.StartedQpc, teardown.QueueSettledQpc, teardown.WatchdogStoppedQpc,
+                    teardown.SwapChainReleasedQpc, teardown.TargetReleasedQpc, teardown.GpuReleasedQpc, teardown.ReadyToSettleQpc];
+                CollectionAssert.AreEqual(boundaries.Order().ToArray(), boundaries);
             }
         }
         finally

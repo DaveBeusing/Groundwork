@@ -62,9 +62,9 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkyExteriorPrefilter.ps.dxil" LogicalName="Preview.SkyExteriorPrefilter.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkyAtlasPrefilter.cs.dxil" LogicalName="Preview.SkyAtlasPrefilter.cs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkyExteriorPrefilter.cs.dxil" LogicalName="Preview.SkyExteriorPrefilter.cs.dxil" WithCulture="false" />
-      <EmbeddedResource Include="Shaders/ScatteringAtlas/rayleigh.rgb9e5" LogicalName="rayleigh.rgb9e5" WithCulture="false" />
-      <EmbeddedResource Include="Shaders/ScatteringAtlas/aerosol.rgb9e5" LogicalName="aerosol.rgb9e5" WithCulture="false" />
-      <EmbeddedResource Include="Shaders/ScatteringAtlas/haze.rg8" LogicalName="haze.rg8" WithCulture="false" />
+      <EmbeddedResource Include="Shaders/ScatteringAtlas/scattering-atlas-hybrid-sparse.bin" LogicalName="scattering-atlas-hybrid-sparse.bin" WithCulture="false" />
+      <EmbeddedResource Include="Shaders/ScatteringAtlas/scattering-atlas-hybrid-terminal.rgb9e5" LogicalName="scattering-atlas-hybrid-terminal.rgb9e5" WithCulture="false" />
+      <EmbeddedResource Include="Shaders/ScatteringAtlas/scattering-atlas-hybrid-terminal.rg8" LogicalName="scattering-atlas-hybrid-terminal.rg8" WithCulture="false" />
       <EmbeddedResource Include="Shaders/ScatteringAtlas/depth.rg16f" LogicalName="depth.rg16f" WithCulture="false" />
       <EmbeddedResource Include="Shaders/ScatteringAtlas/guard.bits" LogicalName="guard.bits" WithCulture="false" />
       <EmbeddedResource Include="Shaders/ScatteringAtlas/solar-depth.rg16f" LogicalName="solar-depth.rg16f" WithCulture="false" />

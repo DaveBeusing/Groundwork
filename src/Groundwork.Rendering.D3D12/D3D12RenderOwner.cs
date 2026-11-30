@@ -646,6 +646,8 @@ public sealed partial class D3D12Renderer
         IRuntimeWorkLease? lifetime, RendererWatchdog watchdog)
     {
         ulong parkedSkyLookup = 0;
+        long traceLifetime = chain?.TraceLifetime ?? 0;
+        long started = Timestamp();
         try
         {
             // Signaling already-submitted work occurs in GpuDevice before it returns.
@@ -670,6 +672,7 @@ public sealed partial class D3D12Renderer
                     wake.WaitOne(ProgressPollMilliseconds);
             }
 
+            long queueSettled = Timestamp();
             // Stop has already closed admission. Keep the device and lifetime lease during diagnostics.
             if (gpu?.CaptureDred() is { } removal)
             {
@@ -678,14 +681,18 @@ public sealed partial class D3D12Renderer
             }
 
             watchdog.Dispose();
+            long watchdogStopped = Timestamp();
             chain?.Dispose();
+            long swapChainReleased = Timestamp();
             target?.Dispose();
+            long targetReleased = Timestamp();
             ReleasePrivateVolumeCustody();
             if (gpu?.SkyLookupResourceReuseEnabledForTests == true && _startupSucceeded &&
                 Read() is { FirstFault: null, FirstCleanupFault: null, IncompleteCleanup: false })
                 parkedSkyLookup = gpu.DisposeAfterHealthyStop();
             else
                 gpu?.Dispose();
+            long gpuReleased = Timestamp();
             _textureOwner?.SettleAfterDeviceDisposal();
             if (_textureOwner is not null && gpu is not null)
                 PublishTextureDiagnostics(gpu);
@@ -695,6 +702,9 @@ public sealed partial class D3D12Renderer
             if (gpu?.FinalDebugSummary is { } debugMessages)
                 Volatile.Write(ref _diagnostics, _diagnostics with { DebugMessages = debugMessages });
             lifetime?.Dispose();
+            if (traceLifetime != 0)
+                _diagnosticsOptions.NativePresentTrace!.RecordTeardown(new(traceLifetime, started, queueSettled,
+                    watchdogStopped, swapChainReleased, targetReleased, gpuReleased, Timestamp()));
             Finish(parkedSkyLookup);
         }
         catch (Exception cleanup)
@@ -704,6 +714,8 @@ public sealed partial class D3D12Renderer
             _custody = new RenderCustody(gpu, chain, target, lifetime, watchdog);
             RecordIncomplete(cleanup);
         }
+
+        long Timestamp() => traceLifetime != 0 ? Stopwatch.GetTimestamp() : 0;
     }
 
     private SurfaceApplication ApplySurface(GpuDevice gpu, WindowsPresentationTargetLease target,

@@ -209,7 +209,11 @@ public sealed class ResourceDiagnosticsTests
         Assert.IsTrue(diagnostics.TryRead(out var saturated));
         Assert.IsTrue(saturated.LedgerOverflowed);
         Assert.AreEqual(ulong.MaxValue, saturated.GetBalance(D3D12ResourceOwner.Props).LiveBytes);
-        for (var pointer = 1; pointer <= 4; pointer++)
+        diagnostics.Release(4);
+        Assert.IsTrue(diagnostics.TryRead(out var recovered));
+        Assert.AreEqual(new D3D12ResourceBalance(3, 65536, 0, 0, 1, ulong.MaxValue - 65535),
+            recovered.GetBalance(D3D12ResourceOwner.Props));
+        for (var pointer = 1; pointer <= 3; pointer++)
             diagnostics.Release(pointer);
         Assert.IsTrue(diagnostics.TryRead(out var released));
         Assert.AreEqual(new D3D12ResourceBalance(0, 0, 0, 0, 4, ulong.MaxValue), released.GetBalance(D3D12ResourceOwner.Props));
