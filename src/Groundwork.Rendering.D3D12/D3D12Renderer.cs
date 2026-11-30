@@ -26,6 +26,8 @@ public sealed partial class D3D12Renderer : IRenderer
     private readonly TaskCompletionSource _settled = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private RenderMeshRegion? _initialGeometry;
     private D3D12DeviceSession? _deviceSession;
+    private bool _sessionOrbitalMeshes;
+    private bool _presentedSessionOrbitalScene;
 
     /// <summary>Uses the session device for an orbital renderer after the preceding renderer has stopped.</summary>
     public static D3D12Renderer CreateWithSessionMeshes(WindowsHostModule window, IRuntimeOwnership ownership,
@@ -34,6 +36,7 @@ public sealed partial class D3D12Renderer : IRenderer
         ArgumentNullException.ThrowIfNull(session);
         var renderer = CreateWithMeshes(window, ownership, pair, session.Diagnostics, session.UseWarp, startupTimeout, operationTimeout);
         renderer._deviceSession = session;
+        renderer._sessionOrbitalMeshes = true;
         return renderer;
     }
 
@@ -50,7 +53,8 @@ public sealed partial class D3D12Renderer : IRenderer
         return new D3D12Renderer(session.Diagnostics, window, ownership, session.UseWarp, startupTimeout, operationTimeout)
         {
             _initialGeometry = region,
-            _deviceSession = session
+            _deviceSession = session,
+            _sessionOrbitalMeshes = true
         };
     }
 
@@ -89,6 +93,7 @@ public sealed partial class D3D12Renderer : IRenderer
             { EnableDebugLayer: true, EnableDred: true, EnableResourceSnapshots: true, TextureCopyQualification: not null })
             throw new ArgumentException("A fixed texture-copy qualification requires the native qualification diagnostics.", nameof(session));
 
+        renderer._sessionOrbitalMeshes = false;
         stream.BindOwner(view.World, renderer.Wake, view.View.RendererEpoch, fixedView: view);
         renderer._textures = stream;
         renderer._fixedTextureQualificationView = view;
@@ -403,7 +408,7 @@ public sealed partial class D3D12Renderer : IRenderer
             _wake?.Set();
     }
 
-    private void Finish(ulong parkedSkyLookup = 0)
+    private void Finish(ulong parkedSkyLookup = 0, ulong retiredOrbitalPresent = 0)
     {
         _textures?.Close();
         lock (_lifecycle)
@@ -415,12 +420,17 @@ public sealed partial class D3D12Renderer : IRenderer
             _wake?.Dispose();
             _wake = null;
             _ready.TrySetResult();
-            if (parkedSkyLookup != 0)
+            if (parkedSkyLookup != 0 || retiredOrbitalPresent != 0)
             {
                 if (Volatile.Read(ref _primary) is null && Volatile.Read(ref _incomplete) is null &&
                     Read() is { FirstFault: null, FirstCleanupFault: null, IncompleteCleanup: false })
-                    _deviceSession?.ConfirmParkedSkyLookup(parkedSkyLookup);
-                else
+                {
+                    if (parkedSkyLookup != 0)
+                        _deviceSession?.ConfirmParkedSkyLookup(parkedSkyLookup);
+                    if (retiredOrbitalPresent != 0)
+                        _deviceSession?.ConfirmRetiredOrbitalPresent(retiredOrbitalPresent);
+                }
+                else if (parkedSkyLookup != 0)
                     _deviceSession?.DiscardParkedSkyLookup(parkedSkyLookup);
             }
             _settled.TrySetResult();

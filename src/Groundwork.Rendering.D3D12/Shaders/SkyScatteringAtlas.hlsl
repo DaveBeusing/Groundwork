@@ -1,5 +1,22 @@
-cbuffer Atmosphere : register(b0)
+#if defined(FUSED_TERRAIN_SKY)
+#define ATLAS_REGISTER(slot) register(slot, space1)
+#else
+#define ATLAS_REGISTER(slot) register(slot)
+#endif
+
+cbuffer Atmosphere : ATLAS_REGISTER(b0)
 {
+#if defined(FUSED_TERRAIN_SKY)
+    float4 FusedEyeOuter;
+    float4 ForwardTan;
+    float4 RightAspect;
+    float4 UpDisk;
+    float4 FusedSunEnergy;
+    float4 FusedRayleighScale;
+    float4 FusedAerosolScale;
+    float4 FusedRayleighLoss;
+    float4 FusedAerosolLoss;
+#else
     float4 EyeOuter;
     float4 ForwardTan;
     float4 RightAspect;
@@ -14,8 +31,23 @@ cbuffer Atmosphere : register(b0)
 #endif
     float4 RayleighLoss;
     float4 AerosolLoss;
+#endif
     uint4 Star;
+#if defined(FUSED_TERRAIN_SKY)
+    uint FusedFirstSkyVertex;
+#endif
 };
+
+#if defined(FUSED_TERRAIN_SKY)
+// The fused PSO is admitted only for IsSolarTableProfile. The fixed optical
+// parameters can fold into the shader while camera and haze still vary.
+#define EyeOuter float4(FusedEyeOuter.xyz, 4208.0f / 4096.0f)
+#define SunEnergy float4(FusedSunEnergy.xyz, 16.0f)
+#define RayleighInverseHeight float4(float3(0.0012f, 0.0026f, 0.005f) * 4096.0f, 4096.0f / 40.0f)
+#define AerosolInverseHeight float4(FusedAerosolScale.rgb, 4096.0f / 14.0f)
+#define RayleighLoss float4(float3(0.0014f, 0.003f, 0.006f) * 4096.0f, 0)
+#define AerosolLoss FusedAerosolLoss.rrrr
+#endif
 
 struct SkyVertex
 {
@@ -128,8 +160,8 @@ float SolarVisibility(float3 position)
 }
 
 #if defined(SKY_SCATTERING_ATLAS)
-Texture2D<float2> SolarDepthTable : register(t5);
-SamplerState ScatteringLinearClamp : register(s0);
+Texture2D<float2> SolarDepthTable : ATLAS_REGISTER(t5);
+SamplerState ScatteringLinearClamp : ATLAS_REGISTER(s0);
 #define SolarDepthLinearClamp ScatteringLinearClamp
 #elif defined(SKY_SOLAR_TABLE)
 Texture2D<float2> SolarDepthTable : register(t0);
@@ -137,6 +169,19 @@ SamplerState SolarDepthLinearClamp : register(s0);
 #endif
 
 #if defined(SKY_SOLAR_TABLE) || defined(SKY_SCATTERING_ATLAS)
+float SolarSampleVisibility(float radius, float sunOffset)
+{
+#if defined(FUSED_TERRAIN_SKY)
+    // Keep the original division and smoothstep within a guarded penumbra.
+    float penumbra = radius * UpDisk.w;
+    [branch] if (sunOffset >= penumbra + 0.000002)
+        return 1;
+    [branch] if (sunOffset <= -penumbra - 0.000002)
+        return 0;
+#endif
+    return smoothstep(-UpDisk.w, UpDisk.w, sunOffset / radius);
+}
+
 bool CanSampleSolarDepth(float radius, float tangent, float projection)
 {
     // Keep exact integration next to either geometric limit and near the
@@ -253,7 +298,7 @@ void IntegrateAtmosphereInterval(float3 eye, float3 ray, float mu, float start, 
             float2 density = exp(-min(height * float2(RayleighInverseHeight.w, AerosolInverseHeight.w), 80)) * stepSize;
             float projection = dot(samplePosition, SunEnergy.xyz);
             float tangent = sqrt(max((radius - 1) * (radius + 1), 0));
-            float visibility = smoothstep(-UpDisk.w, UpDisk.w, (projection + tangent) / radius);
+            float visibility = SolarSampleVisibility(radius, projection + tangent);
             if (visibility > 0)
             {
                 float2 solarDepth;
@@ -320,7 +365,7 @@ void IntegrateAtmosphere(float3 eye, float3 ray, float mu, float ground, out flo
                 float2 density = exp(-min(height * float2(RayleighInverseHeight.w, AerosolInverseHeight.w), 80)) * stepSize;
                 float projection = dot(samplePosition, SunEnergy.xyz);
                 float tangent = sqrt(max((radius - 1) * (radius + 1), 0));
-                float visibility = smoothstep(-UpDisk.w, UpDisk.w, (projection + tangent) / radius);
+                float visibility = SolarSampleVisibility(radius, projection + tangent);
                 if (visibility > 0)
                 {
                     float2 solarDepth;
@@ -402,7 +447,7 @@ void IntegrateInteriorAtmosphere(float3 eye, float3 ray, float mu, float distanc
         float2 density = exp(-min(height * float2(RayleighInverseHeight.w, AerosolInverseHeight.w), 80)) * step;
         float projection = eyeSunProjection + viewDistance * mu;
         float horizon = sqrt(max((radius - 1) * (radius + 1), 0));
-        float visibility = smoothstep(-UpDisk.w, UpDisk.w, (projection + horizon) / radius);
+        float visibility = SolarSampleVisibility(radius, projection + horizon);
         [branch] if (visibility > 0)
         {
             float2 solarDepth;
@@ -656,11 +701,21 @@ float4 SkyPS(SkyVertex input) : SV_Target
 // Compiled with the existing TWILIGHT_PREVIEW Sky.hlsl before this snippet.
 // One texture X axis holds consecutive azimuth slabs. Sample each slab at its
 // texel centers in X so linear filtering cannot mix adjacent slabs.
-Texture3D<float3> ScatteringRayleigh : register(t0);
-Texture3D<float3> ScatteringAerosol : register(t1);
-Texture3D<float2> ScatteringHaze : register(t2);
-Texture2D<float2> ScatteringViewDepth : register(t3);
-ByteAddressBuffer ScatteringRejectMask : register(t4);
+#if defined(SKY_PACKED_SCATTERING_ATLAS)
+#if defined(SKY_EXTERIOR_PREFILTER) || defined(SKY_EXTERIOR_CHART_COMPUTE)
+#define SKY_PACKED_TERMINAL_ONLY 1
+#else
+ByteAddressBuffer PackedScattering : ATLAS_REGISTER(t0);
+#endif
+Texture2D<float3> TerminalScatteringColors : ATLAS_REGISTER(t1);
+Texture2D<float2> TerminalScatteringHaze : ATLAS_REGISTER(t2);
+#else
+Texture3D<float3> ScatteringRayleigh : ATLAS_REGISTER(t0);
+Texture3D<float3> ScatteringAerosol : ATLAS_REGISTER(t1);
+Texture3D<float2> ScatteringHaze : ATLAS_REGISTER(t2);
+#endif
+Texture2D<float2> ScatteringViewDepth : ATLAS_REGISTER(t3);
+ByteAddressBuffer ScatteringRejectMask : ATLAS_REGISTER(t4);
 
 static const uint HeightNodes = 12;
 static const uint ViewNodesPerSide = 14;
@@ -818,8 +873,146 @@ struct ScatteringValue
     float2 Haze;
 };
 
+#if defined(SKY_PACKED_SCATTERING_ATLAS)
+ScatteringValue LerpScattering(ScatteringValue lower, ScatteringValue upper, float blend)
+{
+    ScatteringValue value;
+    value.Rayleigh = lerp(lower.Rayleigh, upper.Rayleigh, blend);
+    value.Aerosol = lerp(lower.Aerosol, upper.Aerosol, blend);
+    value.Haze = lerp(lower.Haze, upper.Haze, blend);
+    return value;
+}
+
+ScatteringValue SampleTerminalScattering(float2 texel)
+{
+    // Y stacks Rayleigh above aerosol. Texel centers keep each footprint
+    // inside its own 28 rows, including the terminal edge of either half.
+    float2 uv = (texel + 0.5) / float2(SolarNodes * AzimuthNodes, ViewNodes);
+    float2 colorUv = float2(uv.x, uv.y * 0.5);
+    ScatteringValue value;
+    value.Rayleigh = TerminalScatteringColors.SampleLevel(ScatteringLinearClamp, colorUv, 0);
+    value.Aerosol = TerminalScatteringColors.SampleLevel(ScatteringLinearClamp, colorUv + float2(0, 0.5), 0);
+    value.Haze = TerminalScatteringHaze.SampleLevel(ScatteringLinearClamp, uv, 0);
+    return value;
+}
+
+float2 TerminalScatteringTexel(ScatteringCoordinate position, uint azimuth)
+{
+    float2 first = float2(SolarNodes * azimuth, position.ViewOffset);
+    return first + clamp(float2(position.Solar, position.View), 0, float2(SolarNodes - 1, ViewNodesPerSide - 1));
+}
+
+#if !defined(SKY_PACKED_TERMINAL_ONLY)
+static const uint PackedScatteringIndexOffset = 39424;
+static const uint PackedScatteringColorOffset = 212584;
+static const uint PackedScatteringHazeOffset = 693632;
+
+float3 DecodeScatteringSharedExponent(uint color)
+{
+    // RGB9E5 uses a 15-biased exponent and nine mantissa bits.
+    float scale = asfloat(((color >> 27) + (127u - 24u)) << 23);
+    return float3(color & 511u, (color >> 9) & 511u, (color >> 18) & 511u) * scale;
+}
+
+uint LoadScatteringHalfword(uint offset, uint index)
+{
+    uint word = PackedScattering.Load(offset + 4 * (index >> 1));
+    return (word >> (16 * (index & 1u))) & 65535u;
+}
+
+ScatteringValue LoadPackedScattering(uint3 cell)
+{
+    uint index = (cell.z * ViewNodes + cell.y) * (SolarNodes * AzimuthNodes) + cell.x;
+    uint2 block = PackedScattering.Load2((index >> 5) * 8);
+    uint bit = 1u << (index & 31u);
+    ScatteringValue value = (ScatteringValue)0;
+    value.Haze = 1;
+    [branch] if ((block.x & bit) != 0)
+    {
+        uint rank = block.y + countbits(block.x & (bit - 1u));
+        uint palette = LoadScatteringHalfword(PackedScatteringIndexOffset, rank);
+        uint2 colors = PackedScattering.Load2(PackedScatteringColorOffset + 8 * palette);
+        uint haze = LoadScatteringHalfword(PackedScatteringHazeOffset, palette);
+        value.Rayleigh = DecodeScatteringSharedExponent(colors.x);
+        value.Aerosol = DecodeScatteringSharedExponent(colors.y);
+        value.Haze = float2(haze & 255u, haze >> 8) / 255.0;
+    }
+    return value;
+}
+
+ScatteringValue SamplePackedScattering(ScatteringCoordinate position, uint azimuth, float azimuthBlend)
+{
+    ScatteringValue value = (ScatteringValue)0;
+    uint slabCount = azimuthBlend > 0 ? 2u : 1u;
+    [loop] for (uint slab = 0; slab < slabCount; ++slab)
+    {
+        uint slabAzimuth = azimuth + slab;
+        float3 texel;
+        [branch] if (position.Height >= HeightNodes - 1)
+            texel = float3(TerminalScatteringTexel(position, slabAzimuth), HeightNodes - 1);
+        else
+        {
+            // Use the dense sampler's normalized coordinates and reference
+            // eight-bit subtexel conversion for nonterminal footprints.
+            float3 first = float3(SolarNodes * slabAzimuth, position.ViewOffset, 0);
+            float3 last = first + float3(SolarNodes - 1, ViewNodesPerSide - 1, HeightNodes - 1);
+            precise float3 scaled = ScatteringUv(position, slabAzimuth) * float3(SolarNodes * AzimuthNodes, ViewNodes, HeightNodes);
+            texel = clamp(round(scaled * 256.0) / 256.0 - 0.5, first, last);
+        }
+
+        uint3 cell = (uint3)floor(texel);
+        float3 blend = texel - cell;
+        // A clamped edge has zero weight for its upper neighbor. Excluding
+        // zero-weight taps keeps the decode inside the slab and hemisphere.
+        uint3 tapCount = uint3(blend.x > 0 ? 2u : 1u, blend.y > 0 ? 2u : 1u, blend.z > 0 ? 2u : 1u);
+        ScatteringValue slabValue = (ScatteringValue)0;
+        [loop] for (uint z = 0; z < tapCount.z; ++z)
+        {
+            ScatteringValue plane = (ScatteringValue)0;
+            [branch] if (cell.z + z == HeightNodes - 1)
+                plane = SampleTerminalScattering(texel.xy);
+            else
+            {
+                [loop] for (uint y = 0; y < tapCount.y; ++y)
+                {
+                    ScatteringValue row = (ScatteringValue)0;
+                    [loop] for (uint x = 0; x < tapCount.x; ++x)
+                    {
+                        ScatteringValue tap = LoadPackedScattering(cell + uint3(x, y, z));
+                        if (x == 0)
+                            row = tap;
+                        else
+                            row = LerpScattering(row, tap, blend.x);
+                    }
+                    if (y == 0)
+                        plane = row;
+                    else
+                        plane = LerpScattering(plane, row, blend.y);
+                }
+            }
+            if (z == 0)
+                slabValue = plane;
+            else
+                slabValue = LerpScattering(slabValue, plane, blend.z);
+        }
+        if (slab == 0)
+            value = slabValue;
+        else
+            value = LerpScattering(value, slabValue, azimuthBlend);
+    }
+    return value;
+}
+#endif
+#endif
+
 ScatteringValue SampleAtlasSlabs(ScatteringCoordinate position, uint azimuth, float blend)
 {
+#if defined(SKY_PACKED_TERMINAL_ONLY)
+    return LerpScattering(SampleTerminalScattering(TerminalScatteringTexel(position, azimuth)),
+        SampleTerminalScattering(TerminalScatteringTexel(position, azimuth + 1)), blend);
+#elif defined(SKY_PACKED_SCATTERING_ATLAS)
+    return SamplePackedScattering(position, azimuth, blend);
+#else
     float3 lower = ScatteringUv(position, azimuth);
     float3 upper = ScatteringUv(position, azimuth + 1);
     ScatteringValue value;
@@ -830,10 +1023,11 @@ ScatteringValue SampleAtlasSlabs(ScatteringCoordinate position, uint azimuth, fl
     value.Haze = lerp(ScatteringHaze.SampleLevel(ScatteringLinearClamp, lower, 0),
         ScatteringHaze.SampleLevel(ScatteringLinearClamp, upper, 0), blend);
     return value;
+#endif
 }
 
 #if defined(SKY_PREFILTER) || defined(SKY_EXTERIOR_PREFILTER) || defined(SKY_ADAPTIVE_RATE_CLASSIFIER)
-Texture2D<float4> PrefilteredScattering : register(t6);
+Texture2D<float4> PrefilteredScattering : ATLAS_REGISTER(t6);
 static const uint SkyTileCount = 64;
 static const uint SkyChartHeight = 176;
 static const uint SkyScratchHeight = 2 * ViewNodes + SkyChartHeight;
@@ -1168,9 +1362,8 @@ void RecordSkyChart(float3 eye, uint2 id, uint2 local)
     uint corner = local.y * SkyChartNodeStride + local.x;
     float4 lowerLeft = EvaluateSkyChartNode(eye, id);
     SkyChartNodes[corner] = lowerLeft;
-#if defined(SKY_INTERIOR_CHART_COMPUTE)
-    // Assign the right edge, top edge and shared corner to distinct lanes.
-    // Each lane evaluates at most one extra knot before synchronization.
+    // Put the right edge, top edge and shared corner in one contiguous set
+    // of lanes. Each lane evaluates at most one halo node before the barrier.
     uint halo = local.y * SkyChartGroupWidth + local.x;
     [branch] if (halo < SkyChartGroupHeight + SkyChartGroupWidth + 1)
     {
@@ -1180,17 +1373,6 @@ void RecordSkyChart(float3 eye, uint2 id, uint2 local)
         if (all(node <= SkyChartCellCount))
             SkyChartNodes[edge.y * SkyChartNodeStride + edge.x] = EvaluateSkyChartNode(eye, node);
     }
-#else
-    // Only cells wholly inside the chart consume rightward/upward halos.
-    bool haloX = local.x == SkyChartGroupWidth - 1 && id.x < SkyChartCellCount.x;
-    bool haloY = local.y == SkyChartGroupHeight - 1 && id.y < SkyChartCellCount.y;
-    [branch] if (haloX)
-        SkyChartNodes[corner + 1] = EvaluateSkyChartNode(eye, id + uint2(1, 0));
-    [branch] if (haloY)
-        SkyChartNodes[corner + SkyChartNodeStride] = EvaluateSkyChartNode(eye, id + uint2(0, 1));
-    [branch] if (haloX && haloY)
-        SkyChartNodes[corner + SkyChartNodeStride + 1] = EvaluateSkyChartNode(eye, id + 1);
-#endif
     GroupMemoryBarrierWithGroupSync();
 
     float cellClass = 0;
@@ -1266,16 +1448,135 @@ void ScatteringCubic(float position, float last, out float3 coordinates, out flo
 }
 
 #if defined(SKY_PREFILTER)
+#if !defined(SKY_EXTERIOR_CHART_COMPUTE)
 ScatteringValue SampleOriginalNode(ScatteringCoordinate position, uint azimuth)
 {
+#if defined(SKY_PACKED_SCATTERING_ATLAS)
+    // Prefilter dispatch supplies a global view row, unlike per-ray samples.
+    position.ViewOffset = position.View >= ViewNodesPerSide ? ViewNodesPerSide : 0;
+    position.View -= position.ViewOffset;
+    return SamplePackedScattering(position, azimuth, 0);
+#else
     float3 uv = ScatteringUv(position, azimuth);
     ScatteringValue value;
     value.Rayleigh = ScatteringRayleigh.SampleLevel(ScatteringLinearClamp, uv, 0);
     value.Aerosol = ScatteringAerosol.SampleLevel(ScatteringLinearClamp, uv, 0);
     value.Haze = ScatteringHaze.SampleLevel(ScatteringLinearClamp, uv, 0);
     return value;
+#endif
+}
+#endif
+
+#if defined(SKY_FALLBACK_ATLAS)
+static const uint SkyFallbackAtlasWidth = SkyTileCount - 2 * AzimuthNodes;
+static const uint SkyFallbackAtlasRows = 8;
+static const float SkyFallbackMinCosineOffset = 0.00016;
+static const float SkyFallbackMaxCosineOffset = 0.012;
+static const float SkyFallbackColorTolerance = 0.0004;
+
+#if defined(SKY_INTERIOR_CHART_COMPUTE)
+// Each group spans all view knots on one side of the tangent. The right
+// halo lets adjacent azimuth groups certify their shared cell boundary.
+static const uint SkyFallbackNodeStride = SkyChartGroupWidth + 1;
+groupshared float4 SkyFallbackNodes[SkyFallbackNodeStride * SkyFallbackAtlasRows];
+
+float4 EvaluateSkyFallbackNode(AtlasSkyVertex camera, float2 node, bool groundSide)
+{
+    float3 eye = camera.EyeTangent.xyz;
+    if (dot(eye, eye) <= 1.0000003 || camera.CameraSolar.y <= 0.0001)
+        return 0;
+
+    float viewFraction = node.y / (SkyFallbackAtlasRows - 1);
+    float cosineOffset = lerp(SkyFallbackMinCosineOffset, SkyFallbackMaxCosineOffset, viewFraction * viewFraction);
+    float view = camera.TangentCosine + (groundSide ? -cosineOffset : cosineOffset);
+    float3 radial = camera.RadialRadius.xyz;
+    float3 towardSun = normalize(SunEnergy.xyz - camera.CameraSolar.x * radial);
+    float3 acrossSun = cross(radial, towardSun);
+    float sine, cosine;
+    sincos(node.x * (Pi / (SkyFallbackAtlasWidth - 1)), sine, cosine);
+    float3 ray = normalize(view * radial + sqrt(1 - view * view) * (cosine * towardSun + sine * acrossSun));
+
+    float ground = Ground(eye, ray);
+    if (ground <= 0 || (ground < 1e9) != groundSide)
+        return 0;
+    float distance = groundSide ? ground : InteriorShellExit(eye, ray);
+    if (distance <= 0)
+        return 0;
+
+    float3 light;
+    float2 unusedDepth;
+    IntegrateInteriorAtmosphere(eye, ray, dot(ray, SunEnergy.xyz), distance, false, light, unusedDepth);
+    light *= SunEnergy.w;
+    return float4(light * rcp(1 + light), 1);
 }
 
+bool SkyFallbackMatches(AtlasSkyVertex camera, float2 node, bool groundSide, float3 interpolated)
+{
+    float4 reference = EvaluateSkyFallbackNode(camera, node, groundSide);
+    return reference.a != 0 && all(abs(reference.rgb - interpolated) <= SkyFallbackColorTolerance);
+}
+
+void RecordSkyFallbackAtlas(AtlasSkyVertex camera, uint2 id, uint2 local)
+{
+    bool groundSide = id.y < SkyFallbackAtlasRows;
+    uint2 node = uint2(id.x - 2 * AzimuthNodes, id.y % SkyFallbackAtlasRows);
+    uint knot = local.y * SkyFallbackNodeStride + local.x;
+    float4 lowerLeft = EvaluateSkyFallbackNode(camera, node, groundSide);
+    SkyFallbackNodes[knot] = lowerLeft;
+    if (local.x == 0 && node.x + SkyChartGroupWidth < SkyFallbackAtlasWidth)
+        SkyFallbackNodes[knot + SkyChartGroupWidth] =
+            EvaluateSkyFallbackNode(camera, node + uint2(SkyChartGroupWidth, 0), groundSide);
+    GroupMemoryBarrierWithGroupSync();
+
+    float certificate = 0;
+    if (node.x + 1 < SkyFallbackAtlasWidth && node.y + 1 < SkyFallbackAtlasRows && lowerLeft.a != 0)
+    {
+        float4 lowerRight = SkyFallbackNodes[knot + 1];
+        float4 upperLeft = SkyFallbackNodes[knot + SkyFallbackNodeStride];
+        float4 upperRight = SkyFallbackNodes[knot + SkyFallbackNodeStride + 1];
+        if (min(lowerRight.a, min(upperLeft.a, upperRight.a)) != 0 &&
+            SkyFallbackMatches(camera, node + 0.5, groundSide,
+                (lowerLeft.rgb + lowerRight.rgb + upperLeft.rgb + upperRight.rgb) * 0.25))
+        {
+            // Sample both axes independently where a center-only check could
+            // miss interpolation error. Every accepted cell keeps its side.
+            if (SkyFallbackMatches(camera, node + float2(0.5, 0), groundSide, (lowerLeft.rgb + lowerRight.rgb) * 0.5) &&
+                SkyFallbackMatches(camera, node + float2(0, 0.5), groundSide, (lowerLeft.rgb + upperLeft.rgb) * 0.5))
+                certificate = 1;
+        }
+    }
+    PrefilterOutput[id] = float4(lowerLeft.rgb, certificate);
+}
+#endif
+
+#if defined(FUSED_SKY_CHART_QUADS)
+bool TrySampleSkyFallbackAtlas(AtlasSkyVertex camera, ScatteringCoordinate position,
+    float3 ray, bool groundBlocked, out float3 color)
+{
+    color = 0;
+    if (camera.CameraSolar.y <= 0.0001)
+        return false;
+
+    float signedOffset = dot(camera.RadialRadius.xyz, ray) - camera.TangentCosine;
+    float offset = groundBlocked ? -signedOffset : signedOffset;
+    if (!(offset >= SkyFallbackMinCosineOffset && offset <= SkyFallbackMaxCosineOffset))
+        return false;
+
+    float2 maximum = float2(SkyFallbackAtlasWidth - 1, SkyFallbackAtlasRows - 1);
+    float2 node = min(float2(position.Azimuth * ((SkyFallbackAtlasWidth - 1.0) / (AzimuthNodes - 1.0)),
+        sqrt(saturate((offset - SkyFallbackMinCosineOffset) /
+            (SkyFallbackMaxCosineOffset - SkyFallbackMinCosineOffset))) * maximum.y), maximum);
+    uint2 origin = uint2(2 * AzimuthNodes, groundBlocked ? 0 : SkyFallbackAtlasRows);
+    uint2 cell = min((uint2)node, (uint2)maximum - 1);
+    if (PrefilteredScattering.Load(int3(origin + cell, 0)).a != 1)
+        return false;
+
+    float2 uv = (float2(origin) + node + 0.5) / float2(SkyTileCount, SkyScratchHeight);
+    color = PrefilteredScattering.SampleLevel(ScatteringLinearClamp, uv, 0).rgb;
+    return true;
+}
+#endif
+#endif
 [numthreads(SkyChartGroupWidth, SkyChartGroupHeight, 1)]
 void SkyAtlasPrefilterCS(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID)
 {
@@ -1289,7 +1590,16 @@ void SkyAtlasPrefilterCS(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupT
     // Bilinear footprints at the end of the packed atlas or at the first
     // chart row can include a neighboring texel with zero nominal weight.
     if (id.x >= 2 * AzimuthNodes && id.y < 2 * ViewNodes)
-        PrefilterOutput[id.xy] = 0;
+    {
+#if defined(SKY_FALLBACK_ATLAS) && defined(SKY_INTERIOR_CHART_COMPUTE)
+        // This range comprises whole groups. Both the cache enable and
+        // the slab eligibility are uniform across the group barrier.
+        if (Star.w != 0 && id.y < 2 * SkyFallbackAtlasRows)
+            RecordSkyFallbackAtlas(camera, id.xy, local.xy);
+        else
+#endif
+            PrefilterOutput[id.xy] = 0;
+    }
     if (id.x >= AzimuthNodes || id.y >= ViewNodes)
         return;
     ScatteringCoordinate position = (ScatteringCoordinate)0;
@@ -1297,13 +1607,35 @@ void SkyAtlasPrefilterCS(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupT
     position.View = id.y;
     position.Solar = camera.CameraSolar.w;
 
-    ScatteringValue linearValue = SampleOriginalNode(position, id.x);
-    PrefilterOutput[id.xy] = float4(linearValue.Rayleigh, linearValue.Haze.x);
-    PrefilterOutput[id.xy + uint2(AzimuthNodes, 0)] = float4(linearValue.Aerosol, linearValue.Haze.y);
-
     float3 solarNodes, solarWeights;
     ScatteringCubic(position.Solar, SolarNodes - 1, solarNodes, solarWeights);
     ScatteringValue cubic = (ScatteringValue)0;
+#if defined(SKY_PACKED_SCATTERING_ATLAS)
+    // Share the decode between the linear and cubic chart rows. A trailing
+    // zero cubic weight does not need a sample.
+    uint sampleCount = solarWeights.z != 0 ? 4u : 3u;
+    [loop] for (uint sampleIndex = 0; sampleIndex < sampleCount; ++sampleIndex)
+    {
+        if (sampleIndex != 0)
+            position.Solar = solarNodes[sampleIndex - 1];
+        ScatteringValue sample = SampleOriginalNode(position, id.x);
+        if (sampleIndex == 0)
+        {
+            PrefilterOutput[id.xy] = float4(sample.Rayleigh, sample.Haze.x);
+            PrefilterOutput[id.xy + uint2(AzimuthNodes, 0)] = float4(sample.Aerosol, sample.Haze.y);
+        }
+        else
+        {
+            float weight = solarWeights[sampleIndex - 1];
+            cubic.Rayleigh += weight * sample.Rayleigh;
+            cubic.Aerosol += weight * sample.Aerosol;
+            cubic.Haze += weight * sample.Haze;
+        }
+    }
+#else
+    ScatteringValue linearValue = SampleOriginalNode(position, id.x);
+    PrefilterOutput[id.xy] = float4(linearValue.Rayleigh, linearValue.Haze.x);
+    PrefilterOutput[id.xy + uint2(AzimuthNodes, 0)] = float4(linearValue.Aerosol, linearValue.Haze.y);
     [unroll] for (int s = 0; s < 3; ++s)
     {
         position.Solar = solarNodes[s];
@@ -1312,6 +1644,7 @@ void SkyAtlasPrefilterCS(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupT
         cubic.Aerosol += solarWeights[s] * sample.Aerosol;
         cubic.Haze += solarWeights[s] * sample.Haze;
     }
+#endif
     PrefilterOutput[id.xy + uint2(0, ViewNodes)] = float4(cubic.Rayleigh, cubic.Haze.x);
     PrefilterOutput[id.xy + uint2(AzimuthNodes, ViewNodes)] = float4(cubic.Aerosol, cubic.Haze.y);
 #endif
@@ -1355,8 +1688,24 @@ void FilterScattering(ScatteringCoordinate position, uint azimuth, float azimuth
     bool needsTransmission, out ScatteringValue value, out float2 depth)
 {
     float3 solarPositions, solarWeights, viewPositions, viewWeights;
+#if defined(SKY_PACKED_SCATTERING_ATLAS) && !defined(SKY_PACKED_TERMINAL_ONLY)
+    int solarSamples = 1;
+    solarPositions = float3(position.Solar, 0, 0);
+    solarWeights = float3(1, 0, 0);
+    [branch] if (mode != 0)
+    {
+        ScatteringCubic(position.Solar, SolarNodes - 1, solarPositions, solarWeights);
+        solarSamples = 3;
+    }
+    viewPositions = float3(position.View, 0, 0);
+    viewWeights = float3(1, 0, 0);
+    [branch] if (mode == 2)
+        ScatteringCubic(position.View, ViewNodesPerSide - 1, viewPositions, viewWeights);
+#else
     ScatteringCubic(position.Solar, SolarNodes - 1, solarPositions, solarWeights);
     ScatteringCubic(position.View, ViewNodesPerSide - 1, viewPositions, viewWeights);
+    const int solarSamples = 3;
+#endif
     int views = mode == 2 ? 3 : 1;
     value = (ScatteringValue)0;
     depth = 0;
@@ -1367,7 +1716,7 @@ void FilterScattering(ScatteringCoordinate position, uint azimuth, float azimuth
         float viewWeight = mode == 2 ? viewWeights[v] : 1;
         [branch] if (needsTransmission)
             depth += viewWeight * SampleAtlasDepth(at);
-        [loop] for (int s = 0; s < 3; ++s)
+        [loop] for (int s = 0; s < solarSamples; ++s)
         {
             at.Solar = solarPositions[s];
             ScatteringValue sample = SampleAtlasSlabs(at, azimuth, azimuthBlend);
@@ -1430,6 +1779,9 @@ bool TryScatteringAtlas(ScatteringCoordinate position, float mu, bool needsTrans
     ScatteringValue value;
 #if defined(SKY_PREFILTER)
     FilterPrefiltered(position, mode, needsTransmission, value, depth);
+#elif defined(SKY_PACKED_SCATTERING_ATLAS) && !defined(SKY_PACKED_TERMINAL_ONLY)
+    // Linear and cubic filtering share one decode loop in the generic pixel shader.
+    FilterScattering(position, azimuth, blend, mode, needsTransmission, value, depth);
 #else
 #if defined(SKY_SCATTERING_ADAPTIVE)
     [branch] if (mode > 0)
@@ -1651,7 +2003,7 @@ void SkySparseTilesMS(uint3 group : SV_GroupID, uint lane : SV_GroupIndex,
 }
 #endif
 
-#if defined(SKY_EXTERIOR_PREFILTER) && (defined(SKY_SPLIT_COARSE_PIXEL) || defined(SKY_SPARSE_FINE_PIXEL))
+#if defined(SKY_ADAPTIVE_RATE_PIXEL) || (defined(SKY_EXTERIOR_PREFILTER) && (defined(SKY_SPLIT_COARSE_PIXEL) || defined(SKY_SPARSE_FINE_PIXEL)))
 bool NeedsOriginalGroundLimb(float2 pixel, float3 eye)
 {
     // Both passes use the same pixel-center predicate to partition coverage.
@@ -1661,10 +2013,41 @@ bool NeedsOriginalGroundLimb(float2 pixel, float3 eye)
     precise float2 screen = float2(2 * raster.x - 1, 1 - 2 * raster.y);
     precise float3 raw = ForwardTan.xyz + ForwardTan.w *
         (screen.x * RightAspect.w * RightAspect.xyz + screen.y * UpDisk.xyz);
+    // Only rays that point toward the ground can touch its limb.
+    [branch] if (!(dot(eye, raw) < 0))
+        return false;
+
     precise float3 lateral = cross(eye, raw);
     precise float rawLengthSquared = dot(raw, raw);
     precise float impactSquared = dot(lateral, lateral);
-    return dot(eye, raw) < 0 && abs(impactSquared - rawLengthSquared) <= 0.000016 * rawLengthSquared;
+    return abs(impactSquared - rawLengthSquared) <= 0.000016 * rawLengthSquared;
+}
+#endif
+
+#if defined(SKY_ADAPTIVE_RATE_PIXEL) || (defined(SKY_EXTERIOR_PREFILTER) && defined(SKY_SPLIT_COARSE_PIXEL))
+float4 ShadeOriginalGroundLimb(float3 eye, float3 ray, float3 rayDx, float3 rayDy)
+{
+    float ground = Ground(eye, ray);
+    float mu = dot(ray, SunEnergy.xyz);
+    float3 light;
+    float2 viewDepth;
+    IntegrateAtmosphere(eye, ray, mu, ground, light, viewDepth);
+    light *= SunEnergy.w;
+    [branch] if (ground > 1e9)
+    {
+        float diskAA = max(length(abs(rayDx) + abs(rayDy)), 0.00001);
+        float sine = length(cross(ray, SunEnergy.xyz));
+        float disk = mu > 0 ? 1 - smoothstep(max(0, UpDisk.w - diskAA), UpDisk.w + diskAA, sine) : 0;
+#if defined(SKY_PREFILTER)
+        float stars = StarIntensity(ray, rayDx, rayDy);
+#else
+        float starAA = clamp(max(length(rayDx), length(rayDy)) * 64, 0.01, 0.1);
+        float stars = StarIntensity(ray, starAA);
+#endif
+        float fade = exp(-8 * dot(light, float3(0.2126, 0.7152, 0.0722)));
+        light += Transmission(viewDepth) * (disk * SunEnergy.w + stars * fade * 1.6);
+    }
+    return float4(light / (1 + light), 1);
 }
 #endif
 
@@ -1682,26 +2065,7 @@ float4 SkySplitCoarsePS(AtlasSkyVertex input, uint shadingRate : SV_ShadingRate)
     {
 #if defined(SKY_EXTERIOR_PREFILTER)
         [branch] if (NeedsOriginalGroundLimb(input.Position.xy, input.EyeTangent.xyz))
-        {
-            float3 eye = input.EyeTangent.xyz;
-            float ground = Ground(eye, originalRay);
-            float mu = dot(originalRay, SunEnergy.xyz);
-            float3 light;
-            float2 viewDepth;
-            IntegrateAtmosphere(eye, originalRay, mu, ground, light, viewDepth);
-            light *= SunEnergy.w;
-            [branch] if (ground > 1e9)
-            {
-                float diskAA = max(length(abs(rayDx) + abs(rayDy)), 0.00001);
-                float sine = length(cross(originalRay, SunEnergy.xyz));
-                float disk = mu > 0 ? 1 - smoothstep(max(0, UpDisk.w - diskAA), UpDisk.w + diskAA, sine) : 0;
-                float starAA = clamp(max(length(rayDx), length(rayDy)) * 64, 0.01, 0.1);
-                float stars = StarIntensity(originalRay, starAA);
-                float fade = exp(-8 * dot(light, float3(0.2126, 0.7152, 0.0722)));
-                light += Transmission(viewDepth) * (disk * SunEnergy.w + stars * fade * 1.6);
-            }
-            return float4(light / (1 + light), 1);
-        }
+            return ShadeOriginalGroundLimb(input.EyeTangent.xyz, originalRay, rayDx, rayDy);
 #endif
         discard;
     }
@@ -1745,10 +2109,14 @@ bool TrySparseGroundTangent(float3 eye, float3 ray, float2 pixel, out float grou
 }
 #endif
 
+#if !defined(FUSED_TERRAIN_SKY)
 [earlydepthstencil]
+#endif
 float4 SkyScatteringAtlasPS(
 #if defined(SKY_EXTERIOR_PREFILTER) && defined(SKY_SPARSE_FINE_PIXEL)
     SparseTileVertex rasterInput
+#elif defined(FUSED_TERRAIN_SKY)
+    SkyVertex input
 #else
     AtlasSkyVertex input
 #endif
@@ -1770,21 +2138,73 @@ float4 SkyScatteringAtlasPS(
     input.Screen = float2(2 * raster.x - 1, 1 - 2 * raster.y);
 #endif
 
+#if defined(FUSED_SKY_CHART_QUADS)
+    float2 node = saturate(input.Screen * 0.5 + 0.5) * SkyChartCellCount;
+    bool chartOnly = shadingRate == 5u || shadingRate == 10u;
+    float3 eye = 0;
+    bool groundLimb = false;
+    uint cellClass = 0;
+    [branch] if (!chartOnly)
+    {
+        eye = SkyEye();
+        groundLimb = NeedsOriginalGroundLimb(input.Position.xy, eye);
+        [branch] if (!groundLimb)
+        {
+            uint2 cell = min((uint2)node, SkyChartCellCount - 1);
+            cellClass = SkyChartClass(PrefilteredScattering.Load(int3(cell + uint2(0, 2 * ViewNodes), 0)).a);
+            float2 withinCell = node - cell;
+            chartOnly = (cellClass == 1 || cellClass == 4) &&
+                all(withinCell > 0.0001) && all(withinCell < 0.9999);
+        }
+    }
+
+    // The row and column differences reduce the exact zero/one mask across
+    // the quad. Any ray that needs gradients keeps its helper lanes active.
+    float needsRay = chartOnly ? 0.0 : 1.0;
+    float rowNeedsRay = max(needsRay, abs(ddx_fine(needsRay)));
+    [branch] if (max(rowNeedsRay, abs(ddy_fine(rowNeedsRay))) == 0)
+        return SampleSkyScreenChart(node);
+#endif
+#if defined(SKY_PREFILTER)
+    float3 ray = normalize(SkyChartUnnormalizedRay(input.Screen));
+#else
+    float3 ray = normalize(ForwardTan.xyz + ForwardTan.w *
+        (input.Screen.x * RightAspect.w * RightAspect.xyz + input.Screen.y * UpDisk.xyz));
+#endif
+    // The fine path needs intact screen-space derivatives, including at rate edges.
+    float3 rayDx = ddx(ray);
+    float3 rayDy = ddy(ray);
+#if defined(FUSED_SKY_CHART_QUADS)
+    [branch] if (chartOnly)
+        return SampleSkyScreenChart(node);
+    [branch] if (groundLimb)
+        return ShadeOriginalGroundLimb(eye, ray, rayDx, rayDy);
+#else
 #if defined(SKY_ADAPTIVE_RATE_PIXEL)
     [branch] if (shadingRate == 5u || shadingRate == 10u)
     {
-        // Early depth may clip the coverage mask. Evaluate a canonical
-        // representative inside the actual coarse block, independent of
-        // which of the block's pixels happened to survive depth testing.
-        uint rate = shadingRate == 10u ? 4u : 2u;
-        uint2 size = Star.zw;
-        uint2 start = (uint2)input.Position.xy / rate * rate;
-        float2 center = 0.5 * float2(start + min(start + rate, size));
-        float2 chart = float2(center.x / size.x, 1 - center.y / size.y) * SkyChartCellCount;
+        // D3D12 center interpolation supplies the full coarse block center,
+        // including when early depth clips part of the block's coverage.
+        float2 chart = saturate(input.Screen * 0.5 + 0.5) * SkyChartCellCount;
         return SampleSkyScreenChart(chart);
     }
 #endif
+#if defined(FUSED_TERRAIN_SKY)
+    // A coarse chart sample only needs the interpolated screen coordinate.
+    float3 eye = SkyEye();
+#endif
+#if defined(SKY_ADAPTIVE_RATE_PIXEL)
+#if defined(FUSED_TERRAIN_SKY)
+    [branch] if (NeedsOriginalGroundLimb(input.Position.xy, eye))
+        return ShadeOriginalGroundLimb(eye, ray, rayDx, rayDy);
+#else
+    [branch] if (NeedsOriginalGroundLimb(input.Position.xy, input.EyeTangent.xyz))
+        return ShadeOriginalGroundLimb(input.EyeTangent.xyz, ray, rayDx, rayDy);
+#endif
+#endif
+#endif
 #if defined(SKY_PREFILTER)
+#if !defined(FUSED_SKY_CHART_QUADS)
     float2 node = saturate(input.Screen * 0.5 + 0.5) * SkyChartCellCount;
     uint2 cell = min((uint2)node, SkyChartCellCount - 1);
     uint cellClass = SkyChartClass(PrefilteredScattering.Load(int3(cell + uint2(0, 2 * ViewNodes), 0)).a);
@@ -1794,14 +2214,13 @@ float4 SkyScatteringAtlasPS(
     float2 withinCell = node - cell;
     uint certified = (cellClass == 1 || cellClass == 4) &&
         all(withinCell > 0.0001) && all(withinCell < 0.9999) ? 1u : 0u;
-    // Compute the same full-quad derivatives before any lane exits.
-    float3 ray = normalize(SkyChartUnnormalizedRay(input.Screen));
-    float3 rayDx = ddx(ray);
-    float3 rayDy = ddy(ray);
     [branch] if (certified != 0)
         return SampleSkyScreenChart(node);
 
+#if !defined(FUSED_TERRAIN_SKY)
     float3 eye = input.EyeTangent.xyz;
+#endif
+#endif
     bool groundBlocked;
     bool hasAir = HasInteriorAirSegment(eye, ray, groundBlocked);
 #if defined(SKY_SPARSE_FINE_PIXEL)
@@ -1830,10 +2249,6 @@ float4 SkyScatteringAtlasPS(
         }
     }
 #else
-    float3 ray = normalize(ForwardTan.xyz + ForwardTan.w *
-        (input.Screen.x * RightAspect.w * RightAspect.xyz + input.Screen.y * UpDisk.xyz));
-    float3 rayDx = ddx(ray);
-    float3 rayDy = ddy(ray);
 #if defined(SKY_EXTERIOR_PREFILTER)
     float2 node = saturate(input.Screen * 0.5 + 0.5) * SkyChartCellCount;
     uint2 cell = min((uint2)node, SkyChartCellCount - 1);
@@ -1848,7 +2263,9 @@ float4 SkyScatteringAtlasPS(
         discard;
 #endif
 #endif
+#if !defined(FUSED_TERRAIN_SKY)
     float3 eye = input.EyeTangent.xyz;
+#endif
     float2 shell;
     float ground;
     bool hasShell = AtlasSkyRayIntervals(eye, ray, shell, ground);
@@ -1916,8 +2333,16 @@ float4 SkyScatteringAtlasPS(
     {
 #if defined(SKY_PREFILTER)
         float mu = dot(ray, SunEnergy.xyz);
+#if defined(FUSED_TERRAIN_SKY)
+        // The chart and ray tests above need only the eye. Recover the remaining
+        // camera terms only for rays that reach the volume atlas lookup.
+        AtlasSkyVertex camera = SkyScatteringAtlasVS(0);
+        ScatteringCoordinate position = LocalScatteringCoordinates(camera, ray, mu, groundBlocked);
+        [branch] if (!TryScatteringAtlas(position, mu, needsTransmission, camera.AtlasSlice, light, transmission))
+#else
         ScatteringCoordinate position = LocalScatteringCoordinates(input, ray, mu, groundBlocked);
         [branch] if (!TryScatteringAtlas(position, mu, needsTransmission, input.AtlasSlice, light, transmission))
+#endif
 #else
 #if defined(SKY_EXTERIOR_PREFILTER)
         // Preserve exact fallback near either silhouette or for depth
@@ -1930,18 +2355,33 @@ float4 SkyScatteringAtlasPS(
         }
 #endif
         ScatteringCoordinate position;
-#if !defined(SKY_EXTERIOR_PREFILTER) || !defined(SKY_SPARSE_FINE_PIXEL)
+#if !defined(SKY_EXTERIOR_PREFILTER) || (!defined(SKY_SPARSE_FINE_PIXEL) && !defined(SKY_PACKED_TERMINAL_ONLY))
         [branch] if (shell.x <= 0)
+#if defined(FUSED_TERRAIN_SKY)
+            position = LocalScatteringCoordinates(SkyScatteringAtlasVS(0), ray, mu, groundBlocked);
+#else
             position = LocalScatteringCoordinates(input, ray, mu, groundBlocked);
+#endif
         else
 #endif
         {
             float3 entry = eye + ray * shell.x;
             position = ScatteringCoordinates(normalize(entry), EyeOuter.w, ray, mu, groundBlocked);
+#if defined(SKY_PACKED_TERMINAL_ONLY)
+            // The exterior binder keeps the eye outside the guarded shell,
+            // so every contributing interval begins on the outer sphere.
+            position.Height = HeightNodes - 1;
+#endif
         }
         [branch] if (!TryScatteringAtlas(position, mu, needsTransmission, light, transmission))
 #endif
         {
+#if defined(SKY_FALLBACK_ATLAS) && defined(FUSED_SKY_CHART_QUADS)
+            float3 cachedColor;
+            [branch] if (Star.y != 0 && !needsTransmission &&
+                TrySampleSkyFallbackAtlas(camera, position, ray, groundBlocked, cachedColor))
+                return float4(cachedColor, 1);
+#endif
             float2 viewDepth;
 #if defined(SKY_PREFILTER)
             float segmentEnd;

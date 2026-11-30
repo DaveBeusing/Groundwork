@@ -45,6 +45,9 @@ public sealed class PropCellAdmission
 
     public PropCellUsage Usage { get; private set; }
     public PropCellUsage Peak { get; private set; }
+    internal double MaximumModelRange { get; }
+    internal double MaximumAcceptedScaledRadius { get; private set; }
+    internal ulong ResidentColorRevision { get; private set; }
 
     public PropCellAdmission(PropCellLimits limits, ulong seed, uint recipe, ReadOnlySpan<PropModel> models)
     {
@@ -56,8 +59,11 @@ public sealed class PropCellAdmission
 
         var identities = new HashSet<(uint, uint)>();
         foreach (var model in models)
+        {
             if (!model.IsValid || !identities.Add((model.Model, model.Material)))
                 throw new ArgumentException("Invalid or duplicate prop model.", nameof(models));
+            MaximumModelRange = Math.Max(MaximumModelRange, model.Range);
+        }
 
         _limits = limits;
         _seed = seed;
@@ -165,6 +171,7 @@ public sealed class PropCellAdmission
             return PropCellResult.Invalid;
 
         var radius = 0d;
+        var scaledRadius = 0d;
         uint previous = 0;
         for (var i = 0; i < placements.Length; i++)
         {
@@ -176,7 +183,10 @@ public sealed class PropCellAdmission
                 !(MathF.Abs(item.Translation.X) <= 4096 && MathF.Abs(item.Translation.Y) <= 4096 && MathF.Abs(item.Translation.Z) <= 4096))
                 return PropCellResult.Invalid;
             previous = item.Ordinal;
-            radius = Math.Max(radius, Math.Sqrt(new PropPoint(item.Translation.X, item.Translation.Y, item.Translation.Z).LengthSquared) + (double)item.Scale * _models[item.ModelIndex].Radius);
+            var instanceRadius = (double)item.Scale * _models[item.ModelIndex].Radius;
+            var offset = new PropPoint(item.Translation.X, item.Translation.Y, item.Translation.Z);
+            radius = Math.Max(radius, Math.Sqrt(offset.LengthSquared) + instanceRadius);
+            scaledRadius = Math.Max(scaledRadius, instanceRadius);
         }
 
         var instances = new Instance[placements.Length];
@@ -190,6 +200,8 @@ public sealed class PropCellAdmission
         cell.StagedRadius = radius;
         cell.StagedNear = new bool[instances.Length];
         cell.Staged = instances;
+        // Include staged and resident meshes for any later renderer cut.
+        MaximumAcceptedScaledRadius = Math.Max(MaximumAcceptedScaledRadius, scaledRadius);
         _workers.Remove(request);
         return PropCellResult.Accepted;
     }
@@ -311,6 +323,7 @@ public sealed class PropCellAdmission
     internal void CommitFrame()
     {
         var frame = ActiveFrame();
+        var colorChanged = frame.Installs != 0;
         if (frame.Selected)
         {
             var offset = 0;
@@ -319,7 +332,9 @@ public sealed class PropCellAdmission
                 if (_cells[slot] is not { } cell)
                     continue;
                 var near = frame.Replacements[slot] ? cell.StagedNear! : cell.Near;
-                frame.Near.AsSpan(offset, near.Length).CopyTo(near);
+                var selected = frame.Near.AsSpan(offset, near.Length);
+                colorChanged = colorChanged || !selected.SequenceEqual(near);
+                selected.CopyTo(near);
                 offset += near.Length;
             }
         }
@@ -331,6 +346,8 @@ public sealed class PropCellAdmission
                 RetainNear(cell);
             Install(slot, cell);
         }
+        if (colorChanged)
+            ResidentColorRevision++;
         AbortFrame();
     }
 

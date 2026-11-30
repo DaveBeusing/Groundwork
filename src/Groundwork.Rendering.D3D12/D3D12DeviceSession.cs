@@ -28,6 +28,8 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
     private D3D12AdapterInfo? _adapter;
     private bool _attached;
     private bool _disposed;
+    private ulong _attachmentStamp;
+    private ulong _retiredOrbitalPresentStamp;
 
     public D3D12DeviceSession(D3D12DiagnosticsOptions diagnostics = default, bool useWarp = false)
         : this(diagnostics, useWarp, reuseDirectQueue: false) { }
@@ -84,6 +86,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         Prefilter,
         Rates,
         MeshCorrection,
+        SingleDrawRates,
         Count,
     }
 
@@ -148,7 +151,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
             var role = (AtlasPipelineSet)set;
             int rootCount = role switch
             {
-                AtlasPipelineSet.Solar => 1,
+                AtlasPipelineSet.Solar or AtlasPipelineSet.SingleDrawRates => 1,
                 AtlasPipelineSet.MeshCorrection => 0,
                 _ => 2,
             };
@@ -192,6 +195,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
             // cleanup completes must not inherit unconfirmed storage.
             if (!useParkedSkyLookup || !_parkedSkyLookupConfirmed)
                 ReleaseParkedSkyLookup();
+            _attachmentStamp = checked(_attachmentStamp + 1);
             _attached = true;
             if (_device != null)
                 _device->AddRef();
@@ -227,6 +231,31 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
     {
         lock (_gate)
             _attached = false;
+    }
+
+    internal bool FollowsRetiredOrbitalPresent()
+    {
+        lock (_gate)
+            return _attached && !_disposed && _retiredOrbitalPresentStamp != 0 &&
+                _retiredOrbitalPresentStamp == _attachmentStamp - 1;
+    }
+
+    internal ulong CurrentAttachmentStamp
+    {
+        get
+        {
+            lock (_gate)
+                return _attached && !_disposed ? _attachmentStamp : 0;
+        }
+    }
+
+    internal void ConfirmRetiredOrbitalPresent(ulong stamp)
+    {
+        lock (_gate)
+        {
+            if (!_attached && !_disposed && stamp == _attachmentStamp)
+                _retiredOrbitalPresentStamp = stamp;
+        }
     }
 
     // One immutable sky pipeline per device session. Each attached owner holds

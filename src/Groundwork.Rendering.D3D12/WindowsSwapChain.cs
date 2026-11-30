@@ -21,6 +21,7 @@ internal sealed unsafe class WindowsSwapChain : IDisposable
     private const DXGI_FORMAT Format = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM;
 
     private readonly GpuDevice _gpu;
+    private readonly bool _preservesColor;
     private readonly GpuTarget?[] _targets = new GpuTarget?[BufferCount];
     private IDXGISwapChain3* _chain;
     private WaitHandle? _latency;
@@ -37,6 +38,7 @@ internal sealed unsafe class WindowsSwapChain : IDisposable
         WaitHandle? ownerWake, D3D12NativePresentTrace? presentTrace = null)
     {
         _gpu = gpu;
+        _preservesColor = gpu.ReuseAtlasBackground;
         IDXGISwapChain1* initial = null;
         var descriptor = new DXGI_SWAP_CHAIN_DESC1
         {
@@ -47,7 +49,8 @@ internal sealed unsafe class WindowsSwapChain : IDisposable
             BufferUsage = 0x20, // DXGI_USAGE_RENDER_TARGET_OUTPUT
             BufferCount = BufferCount,
             Scaling = DXGI_SCALING.DXGI_SCALING_STRETCH,
-            SwapEffect = DXGI_SWAP_EFFECT.DXGI_SWAP_EFFECT_FLIP_DISCARD,
+            SwapEffect = _preservesColor ? DXGI_SWAP_EFFECT.DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL :
+                DXGI_SWAP_EFFECT.DXGI_SWAP_EFFECT_FLIP_DISCARD,
             AlphaMode = DXGI_ALPHA_MODE.DXGI_ALPHA_MODE_IGNORE,
             Flags = LatencyFlag,
         };
@@ -92,6 +95,7 @@ internal sealed unsafe class WindowsSwapChain : IDisposable
 
     internal int Width { get; private set; }
     internal int Height { get; private set; }
+    internal long TraceLifetime => _traceLifetime;
     internal GpuTarget CurrentBuffer => _targets[_chain->GetCurrentBackBufferIndex()]!;
 
     internal bool CanBeginFrame()
@@ -138,6 +142,10 @@ internal sealed unsafe class WindowsSwapChain : IDisposable
         if (trace is not null)
             trace.Record(new(_traceLifetime, ++_traceOrdinal, _traceProcess, _traceThread, _traceWindow,
                 (ulong)(nuint)_chain, retirement, beforeQpc, afterQpc, syncInterval, flags, result.Value));
+        if (_preservesColor && result.Value != 0)
+            foreach (var buffer in _targets)
+                if (buffer is not null)
+                    buffer.AtlasColor = null;
         if (injectedFailure is null)
             _gpu.ObserveNativePresentForTests(retirement, result.Value);
         var signal = _gpu.SignalQueueWork(retirement);
@@ -173,7 +181,7 @@ internal sealed unsafe class WindowsSwapChain : IDisposable
             Check(_chain->GetBuffer(index, __uuidof<ID3D12Resource>(), (void**)&buffer));
             try
             {
-                _targets[index] = _gpu.Attach(buffer, width, height);
+                _targets[index] = _gpu.Attach(buffer, width, height, _preservesColor);
             }
             catch
             {

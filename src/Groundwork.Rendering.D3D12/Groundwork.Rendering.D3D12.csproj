@@ -40,6 +40,22 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/TerrainAppearance.ps.dxil" LogicalName="TerrainAppearance.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/TerrainAppearanceShadow.ps.dxil" LogicalName="TerrainAppearanceShadow.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Cube.ps.dxil" LogicalName="Cube.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainAtlasSky.vs.dxil" LogicalName="Preview.TerrainAtlasSky.vs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainAtlasSky.ps.dxil" LogicalName="Preview.TerrainAtlasSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainFlatSky.vs.dxil" LogicalName="Preview.TerrainFlatSky.vs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainFlatSky.ps.dxil" LogicalName="Preview.TerrainFlatSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainExteriorSky.ps.dxil" LogicalName="Preview.TerrainExteriorSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainAtlasAppearanceSky.vs.dxil" LogicalName="Preview.TerrainAtlasAppearanceSky.vs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainAtlasShadowSky.ps.dxil" LogicalName="Preview.TerrainAtlasShadowSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainAtlasAppearanceSky.ps.dxil" LogicalName="Preview.TerrainAtlasAppearanceSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainAtlasAppearanceShadowSky.ps.dxil" LogicalName="Preview.TerrainAtlasAppearanceShadowSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainAtlasPbrSky.ps.dxil" LogicalName="Preview.TerrainAtlasPbrSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainAtlasPbrShadowSky.ps.dxil" LogicalName="Preview.TerrainAtlasPbrShadowSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainExteriorShadowSky.ps.dxil" LogicalName="Preview.TerrainExteriorShadowSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainExteriorAppearanceSky.ps.dxil" LogicalName="Preview.TerrainExteriorAppearanceSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainExteriorAppearanceShadowSky.ps.dxil" LogicalName="Preview.TerrainExteriorAppearanceShadowSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainExteriorPbrSky.ps.dxil" LogicalName="Preview.TerrainExteriorPbrSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainExteriorPbrShadowSky.ps.dxil" LogicalName="Preview.TerrainExteriorPbrShadowSky.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Sky.vs.dxil" LogicalName="Sky.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Sky.ps.dxil" LogicalName="Sky.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.PbrTerrain.ps.dxil" LogicalName="Preview.PbrTerrain.ps.dxil" WithCulture="false" />
@@ -52,6 +68,8 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkySolarTable.ps.dxil" LogicalName="Preview.SkySolarTable.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkyAtlasPrefilter.ps.dxil" LogicalName="Preview.SkyAtlasPrefilter.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkyAtlasAdaptiveRate.ps.dxil" LogicalName="Preview.SkyAtlasAdaptiveRate.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkyAtlasSingleDraw.ps.dxil" LogicalName="Preview.SkyAtlasSingleDraw.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkyExteriorSingleDraw.ps.dxil" LogicalName="Preview.SkyExteriorSingleDraw.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkyFineTile.vs.dxil" LogicalName="Preview.SkyFineTile.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkySparseTiles.ms.dxil" LogicalName="Preview.SkySparseTiles.ms.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkySparseExteriorTiles.ms.dxil" LogicalName="Preview.SkySparseExteriorTiles.ms.dxil" WithCulture="false" />
@@ -62,9 +80,9 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkyExteriorPrefilter.ps.dxil" LogicalName="Preview.SkyExteriorPrefilter.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkyAtlasPrefilter.cs.dxil" LogicalName="Preview.SkyAtlasPrefilter.cs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkyExteriorPrefilter.cs.dxil" LogicalName="Preview.SkyExteriorPrefilter.cs.dxil" WithCulture="false" />
-      <EmbeddedResource Include="Shaders/ScatteringAtlas/rayleigh.rgb9e5" LogicalName="rayleigh.rgb9e5" WithCulture="false" />
-      <EmbeddedResource Include="Shaders/ScatteringAtlas/aerosol.rgb9e5" LogicalName="aerosol.rgb9e5" WithCulture="false" />
-      <EmbeddedResource Include="Shaders/ScatteringAtlas/haze.rg8" LogicalName="haze.rg8" WithCulture="false" />
+      <EmbeddedResource Include="Shaders/ScatteringAtlas/scattering-atlas-hybrid-sparse.bin" LogicalName="scattering-atlas-hybrid-sparse.bin" WithCulture="false" />
+      <EmbeddedResource Include="Shaders/ScatteringAtlas/scattering-atlas-hybrid-terminal.rgb9e5" LogicalName="scattering-atlas-hybrid-terminal.rgb9e5" WithCulture="false" />
+      <EmbeddedResource Include="Shaders/ScatteringAtlas/scattering-atlas-hybrid-terminal.rg8" LogicalName="scattering-atlas-hybrid-terminal.rg8" WithCulture="false" />
       <EmbeddedResource Include="Shaders/ScatteringAtlas/depth.rg16f" LogicalName="depth.rg16f" WithCulture="false" />
       <EmbeddedResource Include="Shaders/ScatteringAtlas/guard.bits" LogicalName="guard.bits" WithCulture="false" />
       <EmbeddedResource Include="Shaders/ScatteringAtlas/solar-depth.rg16f" LogicalName="solar-depth.rg16f" WithCulture="false" />

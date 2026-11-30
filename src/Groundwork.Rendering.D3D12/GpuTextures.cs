@@ -398,7 +398,7 @@ internal sealed unsafe partial class GpuDevice
         var description = new D3D12_DESCRIPTOR_HEAP_DESC
         {
             Type = D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
-            NumDescriptors = FirstTextureDescriptor + MaxTextureSlots,
+            NumDescriptors = FirstTextureDescriptor + MaxTextureSlots + (_enableFusedTerrainSky ? AtlasResourceCount + 1u : 0u),
             Flags = D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
         };
         ID3D12DescriptorHeap* heap = null;

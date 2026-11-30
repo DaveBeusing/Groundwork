@@ -10,6 +10,12 @@ public readonly record struct D3D12NativePresentMarker(
     long SwapChainLifetime, ulong CallOrdinal, int ProcessId, uint NativeThreadId, ulong WindowHandle,
     ulong SwapChainAddress, ulong QueueFence, long BeforeQpc, long AfterQpc, uint SyncInterval, uint Flags, int HResult);
 
+/// <summary>QPC boundaries up to the point where a renderer is ready to publish settlement.</summary>
+/// <remarks>Queue settlement may follow confirmed device removal. The last timestamp precedes the owner settlement publication.</remarks>
+public readonly record struct D3D12NativeTeardownMarker(long SwapChainLifetime, long StartedQpc,
+    long QueueSettledQpc, long WatchdogStoppedQpc, long SwapChainReleasedQpc,
+    long TargetReleasedQpc, long GpuReleasedQpc, long ReadyToSettleQpc);
+
 /// <summary>A fixed-size, opt-in buffer of real DXGI Present calls from attached renderers.</summary>
 /// <remarks>Present test probes and injected failures are excluded. The buffer retains its earliest records
 /// and counts every discarded record. Read after the traced renderers stop to avoid contending with them.</remarks>
@@ -19,8 +25,11 @@ public sealed class D3D12NativePresentTrace
     private static long _lastLifetime;
     private readonly Lock _gate = new();
     private readonly D3D12NativePresentMarker[] _records;
+    private readonly D3D12NativeTeardownMarker[] _teardowns = new D3D12NativeTeardownMarker[64];
     private int _count;
     private long _dropped;
+    private int _teardownCount;
+    private long _droppedTeardowns;
 
     public D3D12NativePresentTrace(int capacity = 8192)
     {
@@ -42,6 +51,16 @@ public sealed class D3D12NativePresentTrace
         }
     }
 
+    /// <summary>Copy retained teardown markers and report any beyond the bounded inventory.</summary>
+    public D3D12NativeTeardownMarker[] ReadTeardowns(out long dropped)
+    {
+        lock (_gate)
+        {
+            dropped = _droppedTeardowns;
+            return _teardowns.AsSpan(0, _teardownCount).ToArray();
+        }
+    }
+
     internal static long NewSwapChainLifetime() => Interlocked.Increment(ref _lastLifetime);
 
     internal void Record(in D3D12NativePresentMarker marker)
@@ -52,6 +71,17 @@ public sealed class D3D12NativePresentTrace
                 _dropped++;
             else
                 _records[_count++] = marker;
+        }
+    }
+
+    internal void RecordTeardown(in D3D12NativeTeardownMarker marker)
+    {
+        lock (_gate)
+        {
+            if (_teardownCount == _teardowns.Length)
+                _droppedTeardowns++;
+            else
+                _teardowns[_teardownCount++] = marker;
         }
     }
 }
