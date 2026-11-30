@@ -75,9 +75,31 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
 
     public long SampleDensity(LatticeCoordinate vertex) => Carve(vertex, SampleUncarvedDensity(vertex));
 
-    public ushort SampleMaterial(LatticeCoordinate cell)
+    public ushort SampleMaterial(LatticeCoordinate cell) => Material(cell, SampleUncarvedDensity(cell), null);
+
+    // The density and material lattice overlap at each cell's lower vertex. Keep the
+    // natural density for ore classification even when the caller overlays an edit.
+    internal void SampleDensityRow(LatticeCoordinate origin, Span<long> uncarved, Span<long> density)
     {
-        var baseline = SampleUncarvedDensity(cell);
+        _landform.SampleDensityRow(origin, uncarved);
+        for (var x = 0; x < density.Length; x++)
+        {
+            var vertex = origin with { X = origin.X + x };
+            if (_relief is not null)
+                uncarved[x] = checked(uncarved[x] - SampleConnectedRelief(vertex).Elevation);
+            density[x] = Carve(vertex, uncarved[x]);
+        }
+    }
+
+    internal void SampleMaterialRow(LatticeCoordinate origin, ReadOnlySpan<long> uncarved,
+        ReadOnlySpan<long> naturalDensity, Span<ushort> materials)
+    {
+        for (var x = 0; x < materials.Length; x++)
+            materials[x] = Material(origin with { X = origin.X + x }, uncarved[x], naturalDensity[x]);
+    }
+
+    private ushort Material(LatticeCoordinate cell, long baseline, long? naturalDensity)
+    {
         var shift = PlanetDensityField.RoundDivide(
             (long)_landform.Noise(cell, _recipe.StrataNoiseCells, StrataStream) * _recipe.StrataReliefCells * Unit, 32768);
         var depth = -baseline + shift;
@@ -87,7 +109,7 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
             return _recipe.DeepRock;
 
         return _landform.Noise(cell, _recipe.OreNoiseCells, OreStream) >= _recipe.OreThreshold &&
-            Carve(cell, baseline) < 0 ? _recipe.Ore : _recipe.MiddleRock;
+            (naturalDensity ?? Carve(cell, baseline)) < 0 ? _recipe.Ore : _recipe.MiddleRock;
     }
 
     private long Carve(LatticeCoordinate vertex, long baseline)

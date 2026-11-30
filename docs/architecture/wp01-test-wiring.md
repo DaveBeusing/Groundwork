@@ -1,6 +1,6 @@
 # WP01 test wiring
 
-This specification proposes concrete wiring for the design accepted in [WP01 runtime API review](wp01-runtime-api-review.md) at `75d0847760fc70a6387969e1d14b8899dceff0c1`. It describes the wiring to add with the first substantive Core tests. The B00 owner coordinates the solution and project guard, L4 owns Windows CI, and each runtime lane owns its tests. Review this specification under ADR-0007 before applying it.
+This specification proposes concrete wiring for the design accepted in [WP01 runtime API review](wp01-runtime-api-review.md) at `75d0847760fc70a6387969e1d14b8899dceff0c1`. It describes the wiring to add with the first substantive Core tests. The B00 owner coordinates the solution and project guard, L4 owns Windows CI, and each runtime lane owns its tests.
 
 ## Projects and dependency boundary
 

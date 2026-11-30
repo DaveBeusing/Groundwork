@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Runtime.InteropServices;
 
 namespace Groundwork.Voxels;
@@ -26,7 +27,8 @@ public sealed class PlanetDensityField : IPlanetBrickSource
     // Guarantees x² + y² + z², scaled by UnitsPerCell², fits in UInt128.
     public const long MaximumCoordinate = 1L << 54;
 
-    private const int NoiseHalfRange = 1 << 15;
+    private const int NoiseFractionBits = 15;
+    private const int NoiseHalfRange = 1 << NoiseFractionBits;
     private const ulong ContinentStream = 0x434F4E54494E454EUL;
     private const ulong MountainStream = 0x4D4F554E5441494EUL;
     private const ulong ValleyStream = 0x56414C4C45590000UL;
@@ -152,19 +154,40 @@ public sealed class PlanetDensityField : IPlanetBrickSource
         var mountainAmplitude = _recipe.Mountains.Amplitude;
         var valleyAmplitude = _recipe.Valleys.Amplitude;
         var detailAmplitude = _recipe.Detail.Amplitude;
+        // The maximum squared X is at an endpoint, including rows that cross zero.
+        // Check the full row before scaling so the common path can square in Int64.
+        var outerX = Math.Max(Math.Abs(x), Math.Abs(x + values.Length - 1));
+        var fits64 = Square(outerX) + squaredYZ <= (ulong.MaxValue >> 16);
+        var squaredYZ64 = unchecked((ulong)squaredYZ);
+        const int continentDenominator = 2 * NoiseHalfRange - 1;
+        var scaledLowElevation = (long)_recipe.LowElevation * continentDenominator;
+        var elevationSpan = (long)_recipe.HighElevation - _recipe.LowElevation;
         for (var index = 0; index < values.Length; index++)
         {
-            var elevation = Interpolate(_recipe.LowElevation, _recipe.HighElevation,
-                continental[index] + NoiseHalfRange, 2 * NoiseHalfRange - 1);
+            var elevation = RoundDivide(scaledLowElevation + elevationSpan * (continental[index] + NoiseHalfRange),
+                continentDenominator);
             var mountain = mountainAmplitude == 0 ? 0 :
-                RoundDivide((long)mountainAmplitude * (NoiseHalfRange - Math.Abs(ridges[index])), NoiseHalfRange);
+                RoundNoiseAmplitude((long)mountainAmplitude * (NoiseHalfRange - Math.Abs(ridges[index])));
             var valley = valleyAmplitude == 0 ? 0 :
-                -RoundDivide((long)valleyAmplitude * (NoiseHalfRange - Math.Abs(cuts[index])), NoiseHalfRange);
+                -RoundNoiseAmplitude((long)valleyAmplitude * (NoiseHalfRange - Math.Abs(cuts[index])));
             var fine = detailAmplitude == 0 ? 0 :
-                RoundDivide((long)detailAmplitude * details[index], NoiseHalfRange);
-            values[index] = checked(NearestSquareRoot((Square(x + index) + squaredYZ) << 16) -
-                _radius - checked(elevation + mountain + valley + fine));
+                RoundNoiseAmplitude((long)detailAmplitude * details[index]);
+            var axis = x + index;
+            var distance = fits64
+                ? NearestSquareRoot64(((ulong)(axis * axis) + squaredYZ64) << 16)
+                : NearestSquareRoot((Square(axis) + squaredYZ) << 16);
+            values[index] = checked(distance - _radius - checked(elevation + mountain + valley + fine));
         }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static long RoundNoiseAmplitude(long numerator)
+    {
+        // Arithmetic shift and mask give a floor quotient and positive remainder
+        // for either sign. The low quotient bit makes midpoint rounding ties-to-even.
+        var quotient = numerator >> NoiseFractionBits;
+        var remainder = numerator & (NoiseHalfRange - 1);
+        return quotient + ((remainder + (NoiseHalfRange / 2 - 1) + (quotient & 1)) >> NoiseFractionBits);
     }
 
     internal bool SupportsBrickRowReuse => Vector128.IsHardwareAccelerated &&
@@ -261,9 +284,25 @@ public sealed class PlanetDensityField : IPlanetBrickSource
             ref var high0 = ref MemoryMarshal.GetReference(GetLine(line + _yCorners, y, z + 1));
             ref var high1 = ref MemoryMarshal.GetReference(GetLine(line + _yCorners + 1, y + 1, z + 1));
             ref var destination = ref MemoryMarshal.GetReference(output);
+            nuint offset = 0;
+            if (Avx2.IsSupported)
+            {
+                var wyWide = Vector256.Create((int)dy);
+                var wzWide = Vector256.Create((int)dz);
+                // The 33rd vertex and the three padded lanes stay in the 128-bit loop.
+                for (; offset + (nuint)Vector256<int>.Count <= LineStride; offset += (nuint)Vector256<int>.Count)
+                {
+                    var low = _interpolator.InterpolateBlock(Vector256.LoadUnsafe(ref low0, offset),
+                        Vector256.LoadUnsafe(ref low1, offset), wyWide);
+                    var high = _interpolator.InterpolateBlock(Vector256.LoadUnsafe(ref high0, offset),
+                        Vector256.LoadUnsafe(ref high1, offset), wyWide);
+                    _interpolator.InterpolateBlock(low, high, wzWide).StoreUnsafe(ref destination, offset);
+                }
+            }
+
             var wy = Vector128.Create((int)dy);
             var wz = Vector128.Create((int)dz);
-            for (nuint offset = 0; offset < LineStride; offset += 4)
+            for (; offset < LineStride; offset += 4)
             {
                 var low = _interpolator.InterpolateBlock(Vector128.LoadUnsafe(ref low0, offset),
                     Vector128.LoadUnsafe(ref low1, offset), wy);
@@ -402,6 +441,28 @@ public sealed class PlanetDensityField : IPlanetBrickSource
             var divisor = Vector128.Create((uint)_scale);
             var increment = Vector128.GreaterThan(twice, divisor) |
                 (Vector128.Equals(twice, divisor) & (Vector128<uint>.Zero - (quotient & Vector128<uint>.One)));
+            return (((quotient - increment).AsInt32()) ^ sign) - sign;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal readonly Vector256<int> InterpolateBlock(Vector256<int> a, Vector256<int> b, Vector256<int> weight)
+        {
+            // The same bounded numerators and ties-to-even rounding as the 128-bit path,
+            // with independent lanes and an integer operation width supported by AVX2.
+            var numerator = a * _scale + (b - a) * weight;
+            var sign = numerator >> 31;
+            var magnitude = ((numerator ^ sign) - sign).AsUInt32();
+            var quotient = magnitude >> _shift;
+            if (_odd == 3)
+            {
+                var divided = (quotient * 21846u) >> 16;
+                quotient = divided + Vector256.GreaterThan(divided * 3u, quotient);
+            }
+            var remainder = magnitude - quotient * (uint)_scale;
+            var twice = remainder + remainder;
+            var divisor = Vector256.Create((uint)_scale);
+            var increment = Vector256.GreaterThan(twice, divisor) |
+                (Vector256.Equals(twice, divisor) & (Vector256<uint>.Zero - (quotient & Vector256<uint>.One)));
             return (((quotient - increment).AsInt32()) ^ sign) - sign;
         }
 

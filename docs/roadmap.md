@@ -16,6 +16,8 @@ and [package provenance](adr/ADR-0006-packaging-release.md).
 
 ## Milestones
 
+Plan new milestones around a usable engine or playable WYU outcome. The [development governance](../AGENTS.md) defines ordinary work and milestone acceptance.
+
 | Milestone | Groundwork delivers | WYU delivers | Acceptance |
 | --- | --- | --- | --- |
 | WP01 · Runtime foundation (complete) | Windows lifecycle, fixed-step simulation, ECS, jobs, supervision and verified packages | Minimal independently packaged Windows host | [Clean integration handover](wp01-handover.md) |
@@ -33,10 +35,10 @@ and [package provenance](adr/ADR-0006-packaging-release.md).
 
 WP11 deliberately replaces the radial-only fixture with a seed-dependent, sparse three-dimensional planet terrain system. **No compatibility obligation** applies to old planet APIs, alpha save schemas, smoke modes, or fixtures: these can be replaced when it improves the architecture. Old save data must nevertheless be detected as incompatible and preserved rather than silently overwritten. Existing tests can be rewritten, but new deterministic, GPU ownership, crash recovery, precision, and flight/landing tests must prove the replacement.
 
-- **WP11-A:** architecture freeze; planet identity, canonical 64-bit addresses, deterministic volumetric density, and sparse brick representation.
+- **WP11-A:** planet identity, canonical 64-bit addresses, deterministic volumetric density, and sparse brick representation.
 - **WP11-B:** seed-dependent landforms, cavity/overhang synthetic fixtures, watertight multi-LOD meshing and chart seams.
 - **WP11-C:** bounded generation/meshing jobs, streaming, collision, coherent D3D12 presentation, instrumentation and budgets.
-- **WP11-D:** deterministic terrain editing, new save/recovery schema, WYU playable/flight integration and clean Windows handover.
+- **WP11-D:** deterministic terrain editing, new save/recovery schema, WYU playable/flight integration for a usable Windows build.
 
 The [WP11 contract](architecture/wp11-procedural-planet-contract.md) was accepted in PR #77. Groundwork generation, streaming, collision, D3D12 and NTFS checkpoints are merged, along with WYU W01–W05. The [workstation handover](wp11-handover.md) records the clean Windows integration, installer and package provenance. Q01 and Q02 have scoped acceptance. The exact-candidate G00 owner handover remains to be reconciled. The [issue map](wp11-issues.md) records the dependencies and final gates.
 
@@ -83,18 +85,14 @@ The WP11 baseline has scoped [reference measurements](https://github.com/DaveBeu
 
 ## Planning and verification
 
-- Review the next milestone contract before implementation. Each contract states
-  ownership, failure behavior, budgets and acceptance.
+- Keep essential ownership, failure behavior and budgets with the affected feature.
 - The WP06 address probe distinguishes flat save addresses from the
   planetary address domain used in WP08.
 - Agree on reference hardware and budgets before accepting a performance
   claim. For streaming, record memory, queue bounds and frame times on a
   repeatable route. For deterministic state, record the seed, generator
   version and input sequence.
-- Close integrated milestones with green Windows CI on the relevant
-  commits, exact Groundwork package pins, a WYU demonstration and a
-  handover. Changes to the native render path require WARP and hardware
-  evidence with the active Debug Layer.
+- Demonstrate integrated milestones in WYU with exact Groundwork pins. Include WARP and hardware evidence with the active Debug Layer when the milestone qualifies native rendering.
 - Treat WP07 as a product decision point. Playtests determine whether to
   prioritize more gameplay depth or a larger world. Consider multiplayer,
   additional platforms and additional rendering backends separately after
