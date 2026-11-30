@@ -120,7 +120,8 @@ internal sealed unsafe partial class GpuDevice
             return false;
 
         var fallbackAtlas = _enableSkyFallbackAtlas && !exterior && style == FusedTerrainStyle.Appearance;
-        var rates = BindSkyAtlasPrefilter(commands, target, atmosphere, fused: true, fallbackAtlas: fallbackAtlas);
+        var rates = BindSkyAtlasPrefilter(commands, target, atmosphere, ref timingLayout,
+            fused: true, fallbackAtlas: fallbackAtlas);
         if (rates == null)
             return false;
 
@@ -361,6 +362,8 @@ internal sealed unsafe partial class GpuDevice
         }
         _fusedLitTerrainSkyPipelines ??= new FusedLitPipelines[(int)FusedTerrainStyle.PbrShadow];
         ref var pair = ref _fusedLitTerrainSkyPipelines[(int)style - 1];
+        if (pair.Interior != 0 && pair.Exterior != 0)
+            return;
         var set = style switch
         {
             FusedTerrainStyle.Shadow => D3D12DeviceSession.AtlasPipelineSet.FusedShadow,

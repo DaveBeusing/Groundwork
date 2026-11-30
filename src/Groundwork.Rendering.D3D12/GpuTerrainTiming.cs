@@ -8,12 +8,16 @@ internal readonly record struct ShadowGpuTiming(double FrameMicroseconds, double
     double NearShadowMicroseconds, double FarShadowMicroseconds, int ShadowPassCount);
 
 internal readonly record struct SkyGpuPassEdges(ulong TerrainStart, ulong TerrainEnd, ulong DrawStart, ulong DrawEnd);
+internal readonly record struct SkyGpuComputeEdges(ulong AtlasStart, ulong AtlasEnd, ulong VrsStart, ulong VrsEnd);
 
 internal readonly record struct SkyGpuTiming(double FrameMicroseconds, double SkyMicroseconds, bool HasSky,
     ulong FrameStart = 0, ulong FrameEnd = 0, ulong SkyStart = 0, ulong SkyEnd = 0, ulong Frequency = 0,
     bool HasLookupSplit = false, double LookupComputeMicroseconds = 0, double LookupDrawBarrierMicroseconds = 0,
     double TerrainMicroseconds = 0, double NearShadowMicroseconds = 0, double FarShadowMicroseconds = 0,
-    SkyGpuPassEdges PassEdges = default);
+    SkyGpuPassEdges PassEdges = default)
+{
+    internal SkyGpuComputeEdges ComputeEdges { get; init; }
+}
 
 internal sealed unsafe partial class GpuDevice
 {
@@ -36,7 +40,8 @@ internal sealed unsafe partial class GpuDevice
             throw new InvalidOperationException("Timing requires an idle device without an active query heap.");
 
         var measurePassEdges = measureSky && _retirementHooks?.AfterSkyGpuPassDetailsRetired is not null;
-        _terrainTiming = new(_device, _queue, measureShadows, measureSky, measurePassEdges);
+        var measureComputeEdges = measureSky && _retirementHooks?.AfterSkyComputeDetailsRetired is not null;
+        _terrainTiming = new(_device, _queue, measureShadows, measureSky, measurePassEdges, measureComputeEdges);
         if (measureSky && _retirementHooks?.AfterSkyClockCalibration is { } calibrated)
         {
             ulong gpu = 0, cpu = 0;
@@ -84,6 +89,10 @@ internal sealed unsafe partial class GpuDevice
         internal uint SkyLookupComputeEnd;
         internal uint SkyDrawStart;
         internal uint SkyDrawEnd;
+        internal uint AtlasDispatchStart;
+        internal uint AtlasDispatchEnd;
+        internal uint VrsDispatchStart;
+        internal uint VrsDispatchEnd;
     }
 
     private sealed class TerrainTiming : IDisposable
@@ -97,7 +106,7 @@ internal sealed unsafe partial class GpuDevice
         private ShadowTimingLayout _submitted;
 
         internal TerrainTiming(ID3D12Device* device, ID3D12CommandQueue* queue, bool measureShadows, bool measureSky,
-            bool measurePassEdges)
+            bool measurePassEdges, bool measureComputeEdges)
         {
             ulong frequency = 0;
             Check(queue->GetTimestampFrequency(&frequency), "Get direct queue timestamp frequency");
@@ -107,10 +116,13 @@ internal sealed unsafe partial class GpuDevice
             MeasuresShadows = measureShadows;
             MeasuresSky = measureSky;
             MeasuresPassEdges = measurePassEdges;
+            MeasuresComputeEdges = measureComputeEdges;
 
             var queryCount = measureSky ? ShadowQueryCount + 3 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
             if (measurePassEdges)
                 queryCount += 2;
+            if (measureComputeEdges)
+                queryCount += 4;
             var description = new D3D12_QUERY_HEAP_DESC
             {
                 Type = D3D12_QUERY_HEAP_TYPE.D3D12_QUERY_HEAP_TYPE_TIMESTAMP,
@@ -134,6 +146,7 @@ internal sealed unsafe partial class GpuDevice
         internal bool MeasuresShadows { get; }
         internal bool MeasuresSky { get; }
         internal bool MeasuresPassEdges { get; }
+        internal bool MeasuresComputeEdges { get; }
         internal ulong Frequency => _frequency;
         internal ulong Sequence { get; private set; }
 
@@ -229,7 +242,12 @@ internal sealed unsafe partial class GpuDevice
                     MeasuresPassEdges ? new SkyGpuPassEdges(
                         OptionalTick(ticks, layout.TerrainStart),
                         OptionalTick(ticks, layout.TerrainEnd),
-                        OptionalTick(ticks, layout.SkyDrawStart), OptionalTick(ticks, layout.SkyDrawEnd)) : default);
+                        OptionalTick(ticks, layout.SkyDrawStart), OptionalTick(ticks, layout.SkyDrawEnd)) : default)
+                {
+                    ComputeEdges = MeasuresComputeEdges ? new(
+                        OptionalTick(ticks, layout.AtlasDispatchStart), OptionalTick(ticks, layout.AtlasDispatchEnd),
+                        OptionalTick(ticks, layout.VrsDispatchStart), OptionalTick(ticks, layout.VrsDispatchEnd)) : default,
+                };
             }
             finally
             {

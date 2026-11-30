@@ -77,7 +77,8 @@ internal sealed unsafe partial class GpuDevice
     internal ulong SkyAdaptiveSingleDrawsForTests { get; private set; }
 
     private ID3D12GraphicsCommandList5* BindSkyAtlasPrefilter(ID3D12GraphicsCommandList* commands,
-        GpuTarget target, in SkyConstants constants, bool fused = false, bool fallbackAtlas = false)
+        GpuTarget target, in SkyConstants constants, ref ShadowTimingLayout timingLayout,
+        bool fused = false, bool fallbackAtlas = false)
     {
         _recordedSkyVrs = false;
         _recordedSkyMeshCorrection = false;
@@ -104,7 +105,7 @@ internal sealed unsafe partial class GpuDevice
             if (fused && rates == null)
                 return null;
 
-            RecordAndBindSkyAtlas(commands, target, constants, rates, exterior, fused, fallbackAtlas);
+            RecordAndBindSkyAtlas(commands, target, constants, rates, exterior, fused, fallbackAtlas, ref timingLayout);
             var bound = rates;
             rates = null;
             return bound;
@@ -116,7 +117,8 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private void RecordAndBindSkyAtlas(ID3D12GraphicsCommandList* commands, GpuTarget target,
-        in SkyConstants constants, ID3D12GraphicsCommandList5* rates, bool exterior, bool fused, bool fallbackAtlas)
+        in SkyConstants constants, ID3D12GraphicsCommandList5* rates, bool exterior, bool fused, bool fallbackAtlas,
+        ref ShadowTimingLayout timingLayout)
     {
         // Exterior uses this word for viewport width. Interior includes the fallback
         // atlas opt-in in the same cache key as the chart's other compute inputs.
@@ -156,8 +158,13 @@ internal sealed unsafe partial class GpuDevice
             commands->SetComputeRootDescriptorTable(1, uav);
             commands->SetComputeRootDescriptorTable(2, srv);
             var groupWidth = exterior ? SkyAtlasExteriorChartGroupWidth : SkyAtlasInteriorChartGroupWidth;
+            var timing = _terrainTiming is { MeasuresComputeEdges: true } atlasTiming ? atlasTiming : null;
+            if (timing is not null)
+                timingLayout.AtlasDispatchStart = timing.Stamp(commands, ref timingLayout);
             commands->Dispatch(SkyAtlasSliceWidth / groupWidth,
                 SkyAtlasChartHeight / SkyAtlasChartGroupHeight, 1);
+            if (timing is not null)
+                timingLayout.AtlasDispatchEnd = timing.Stamp(commands, ref timingLayout);
             RecordTransition(commands, _skyPrefilterFields, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                 chartReadState);
             _recordedPrefilterInputs = chartInputs;
@@ -165,7 +172,7 @@ internal sealed unsafe partial class GpuDevice
         var vrsUav = uav;
         vrsUav.ptr += (ulong)SkyVrsUavDescriptorIndex * descriptorIncrement;
         if (rates != null)
-            RecordSkyVrs(commands, target, in constants, exterior, vrsUav, srv, rates, fused);
+            RecordSkyVrs(commands, target, in constants, exterior, vrsUav, srv, rates, fused, ref timingLayout);
         if (!fused)
         {
             var fullRate = exterior ? _skyExteriorPrefilterGraphics : _skyPrefilterGraphics;
@@ -203,7 +210,7 @@ internal sealed unsafe partial class GpuDevice
 
     private void RecordSkyVrs(ID3D12GraphicsCommandList* commands, GpuTarget target,
         in SkyConstants constants, bool exterior, D3D12_GPU_DESCRIPTOR_HANDLE uav, D3D12_GPU_DESCRIPTOR_HANDLE srv,
-        ID3D12GraphicsCommandList5* rates, bool fused)
+        ID3D12GraphicsCommandList5* rates, bool fused, ref ShadowTimingLayout timingLayout)
     {
         ObserveUse(_skyVrsImage);
         // Include the render extent, which the chart's aspect alone does not identify.
@@ -222,7 +229,12 @@ internal sealed unsafe partial class GpuDevice
             commands->SetComputeRootDescriptorTable(2, srv);
             var tilesX = DivideRoundUp((uint)target.Width, SkyVrsTileSize);
             var tilesY = DivideRoundUp((uint)target.Height, SkyVrsTileSize);
+            var timing = _terrainTiming is { MeasuresComputeEdges: true } vrsTiming ? vrsTiming : null;
+            if (timing is not null)
+                timingLayout.VrsDispatchStart = timing.Stamp(commands, ref timingLayout);
             commands->Dispatch(DivideRoundUp(tilesX, SkyVrsGroupSize), DivideRoundUp(tilesY, SkyVrsGroupSize), 1);
+            if (timing is not null)
+                timingLayout.VrsDispatchEnd = timing.Stamp(commands, ref timingLayout);
             RecordTransition(commands, _skyVrsImage, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                 SkyVrsReadState);
             _recordedSkyVrsInputs = inputs;

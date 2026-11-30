@@ -52,7 +52,7 @@ internal sealed unsafe partial class GpuDevice
         ID3D12GraphicsCommandList5* vrs = null;
         if (atlasReady)
         {
-            vrs = BindSkyAtlasPrefilter(commands, target, in constants);
+            vrs = BindSkyAtlasPrefilter(commands, target, in constants, ref timingLayout);
             if (!_recordedSkyPrefilter)
                 BindSkySolarTable(commands);
         }

@@ -31,4 +31,8 @@ internal sealed record GpuRetirementTestHooks(
     Action<ulong, ulong, ulong, ulong, ulong, ulong>? AfterSkyGpuPassDetailsRetired = null)
 {
     internal const int SkyQualificationHookSchemaVersion = 2;
+
+    // Kept out of the positional constructor so existing diagnostic consumers
+    // can attach their original hook schema without constructor changes.
+    internal Action<ulong, ulong, ulong, ulong, ulong, ulong>? AfterSkyComputeDetailsRetired { get; init; }
 }
