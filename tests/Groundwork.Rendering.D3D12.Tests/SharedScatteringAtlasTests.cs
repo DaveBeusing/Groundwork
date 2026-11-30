@@ -184,11 +184,12 @@ public sealed partial class PresentationSmokeTests
         internal GpuDevice Gpu { get; }
         internal ResourceDiagnostics Ledger { get; } = new();
 
-        internal AtlasOwner(bool warp, D3D12DeviceSession? session = null, GpuRetirementTestHooks? hooks = null)
+        internal AtlasOwner(bool warp, D3D12DeviceSession? session = null, GpuRetirementTestHooks? hooks = null,
+            bool? prefilter = null)
         {
             Gpu = new GpuDevice(warp, enableDebugLayer: true, enableDred: true, session: session,
                 retirementHooks: hooks, resourceDiagnostics: Ledger, twilightPreview: true,
-                skyLookupPrototype: false, skySolarTable: true);
+                skyLookupPrototype: false, skySolarTable: true, skyAtlasPrefilter: prefilter);
             try
             {
                 Gpu.EnableSkyTimingForTests();
