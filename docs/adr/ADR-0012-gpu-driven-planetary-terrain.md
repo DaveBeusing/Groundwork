@@ -1,12 +1,12 @@
 # ADR-0012 · GPU-driven planetary terrain rendering
 
-Status: Proposed for review; implementation and activation remain gated by measured outcomes.
+**Status:** Option B approved by the owner on 2026-11-30; repository integration remains subject to review and required checks. Implementation and production activation remain gated by measured outcomes.
 
 ## Context and decision
 
 WYU is the practical reference for Groundwork's reusable rendering capabilities. Extend the existing D3D12 render-pass and resource custody contracts (ADR-0008), residency (ADR-0010) and measurement policy (ADR-0011). Do not build a speculative universal renderer or change authoritative voxel sampling, collision, saves or gameplay ownership.
 
-The delivery sequence is fixed-resolution grouped terrain and CPU visibility, compute visibility, indexed indirect submission, optional meshlets, and adaptive LOD. A minimal persistent GPU Scene shared with WP16 props stores stable IDs, packed geometry references, bounds, material references and revision metadata. Update only changed ranges; retain resource ownership, bounded capacity and fence-safe retirement. Keep CPU visibility as reference and fallback. Select the fastest qualified path; no technology is mandatory for activation.
+The delivery sequence is fixed-resolution grouped terrain and CPU visibility, compute visibility, indexed indirect submission, optional meshlets, and adaptive LOD. The selected Option B is an incremental shared GPU Scene, initially implemented only for orbital terrain in #226. Its minimal reusable data model stores stable IDs, packed geometry references, bounds, material references and revision metadata. WP16 props (#214), voxel chunks, vegetation, construction, asteroids and spacecraft may reuse or extend the infrastructure only when concrete WYU requirements and profiling justify it. Neither a terrain-only duplicate pipeline nor a wholesale GPU-driven renderer rewrite is selected. Update only changed ranges; retain resource ownership, bounded capacity and fence-safe retirement. Keep CPU visibility as reference and fallback. Select the fastest qualified path; no technology is mandatory for activation.
 
 ## Visibility and submission
 
