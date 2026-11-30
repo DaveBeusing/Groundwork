@@ -144,6 +144,7 @@ internal sealed class VolumeEditOverlay : IPlanetBrickSource
         TryRead(_materials, _materialCount, cell, out var material) ? (ushort)(material & MaterialMask) : _baseline.SampleMaterial(cell);
 
     internal PlanetDensityField? DensityBaseline => _baseline as PlanetDensityField;
+    internal PlanetGeologyField? GeologyBaseline => _baseline as PlanetGeologyField;
     internal bool SupportsRowSampling => DensityBaseline is not null;
 
     internal bool TrySampleDensityRow(LatticeCoordinate origin, Span<long> values)

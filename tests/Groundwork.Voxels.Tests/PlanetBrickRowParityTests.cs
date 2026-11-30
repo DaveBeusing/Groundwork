@@ -49,6 +49,33 @@ public sealed class PlanetBrickRowParityTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void GeologyRowsMatchScalarWithCavesAndIndependentEdits(bool connected)
+    {
+        var landform = new PlanetLandformRecipe(83, -777, 1253,
+            new(61, 901), new(53, 503), new(23, 149), 19, 7, 19);
+        var geology = new PlanetGeologyRecipe(landform, 4, 92, 19, 1, 7, 0, 8, 104,
+            65536, 65536, 21, 22, 24, 26);
+        var relief = new PlanetConnectedRecipe(geology, 59, 5632, 4096, 2560, 1024);
+        var descriptor = new PlanetDescriptor(new Guid("00112233-4455-6677-8899-aabbccddeeff"),
+            new Guid("10213243-5465-7687-98a9-bacbdcedfe0f"), 42,
+            connected ? PlanetGeologyField.ConnectedGeneratorVersion : PlanetGeologyField.GeneratorVersion, 1, 1,
+            connected ? relief.ParameterSha256 : geology.ParameterSha256, 128);
+        var field = connected ? PlanetTerrainGenerator.CreateConnected(descriptor, relief) :
+            PlanetTerrainGenerator.Create(descriptor, geology: geology);
+        var added = Apply(Overlay(field), new VolumeBrushIntent(1, 1, 0,
+            new LatticeCoordinate(95, -1, -1), new LatticeCoordinate(97, 1, 1),
+            VolumeBrushOperation.Add, 21));
+        var removed = Apply(added, new VolumeBrushIntent(2, 2, 1,
+            new LatticeCoordinate(97, 0, 0), new LatticeCoordinate(98, 1, 1), VolumeBrushOperation.Remove));
+
+        AssertPayloadParity(field, new LatticeBrick(-3, -1, 0), profiled: false);
+        AssertPayloadParity(added, new LatticeBrick(2, 0, 0), profiled: true);
+        AssertPayloadParity(removed, new LatticeBrick(3, 0, 0), profiled: false);
+    }
+
+    [TestMethod]
     public void ParallelAdjacentBricksUseIndependentRowsAndKeepScalarSharedFaces()
     {
         var field = Field(0xDEADBEEF12345678UL, 11);

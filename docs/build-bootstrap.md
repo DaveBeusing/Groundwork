@@ -5,6 +5,12 @@ and their test suites. See the [roadmap](roadmap.md) for milestone evidence.
 
 ## Windows prerequisites and verification
 
+For ordinary work, build the affected project with a locked restore and run only
+the relevant test filters. PR CI builds changed projects. Engine changes merged
+to master produce verified versioned packages. Dispatch Windows CI in
+`package` mode for an on-demand artifact or `milestone` mode for comprehensive
+automated checks. Use the following command when a milestone needs local runs.
+
 Install a supported stable .NET 10 SDK, Git and PowerShell 7. `global.json`
 requires .NET 10.0.100 or a later 10.0 feature band. Run from the repository root.
 
