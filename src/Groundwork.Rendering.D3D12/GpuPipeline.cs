@@ -519,8 +519,9 @@ internal sealed unsafe partial class GpuDevice
             (readback is null || readback.AllowFlatTerrainClearForTests) && damage is { } flatDamage &&
             ActiveMeshGeometry is { HasPackedNormals: true } meshes)
         {
-            var projection = PrepareTerrainDrawConstants(target, frame.Scene!.Value).WorldViewProjection;
-            var hasTerrain = meshes.HasTerrainInDamage(projection, target, flatDamage, out skippedEmptyTerrain);
+            var scene = frame.Scene!.Value;
+            var projection = PrepareTerrainDrawConstants(target, scene).WorldViewProjection;
+            var hasTerrain = meshes.HasTerrainInDamage(projection, scene, target, flatDamage, out skippedEmptyTerrain);
             if (!_flatFusedSky && frame.Sky is { } atlasSky && CanBindSkyVrs(target))
             {
                 var request = new AtlasRectKey(atlasSky, target.Width, target.Height, flatDamage);
@@ -528,7 +529,7 @@ internal sealed unsafe partial class GpuDevice
                 // If the old terrain missed this rectangle, its sky pixels
                 // already provide the background for the newly visible terrain.
                 preserveAtlasTerrainColor = hasTerrain && target.AtlasColor is { } previous &&
-                    !previous.Mesh.HasTerrainInDamage(projection, target, flatDamage, out _);
+                    !previous.Mesh.HasTerrainInDamage(projection, scene, target, flatDamage, out _);
                 restoreAtlas = !preserveAtlasTerrainColor && CanRestoreAtlasRect(request);
                 if (!restoreAtlas && !hasTerrain)
                     atlasSeed = request;
@@ -844,7 +845,7 @@ internal sealed unsafe partial class GpuDevice
         if (meshes is not null)
         {
             if (!meshes.Draw(commands, constants.WorldViewProjection, shadows.Enabled, texture is not null,
-                materialPipeline, target, damage))
+                materialPipeline, scene, target, damage))
                 return;
         }
         else

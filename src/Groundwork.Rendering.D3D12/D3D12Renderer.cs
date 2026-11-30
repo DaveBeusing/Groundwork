@@ -40,6 +40,24 @@ public sealed partial class D3D12Renderer : IRenderer
         return renderer;
     }
 
+    /// <summary>Uses a shared session to draw an immutable untextured fixed orbital region.</summary>
+    public static D3D12Renderer CreateWithSessionFixedOrbitalRegion(WindowsHostModule window, IRuntimeOwnership ownership,
+        RenderMeshRegion region, D3D12DeviceSession session, TimeSpan? startupTimeout = null,
+        TimeSpan? operationTimeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(region);
+        ArgumentNullException.ThrowIfNull(session);
+        if (!region.IsFixedOrbital)
+            throw new ArgumentException("An immutable fixed orbital region is required.", nameof(region));
+
+        return new D3D12Renderer(session.Diagnostics, window, ownership, session.UseWarp, startupTimeout, operationTimeout)
+        {
+            _initialGeometry = region,
+            _deviceSession = session,
+            _sessionOrbitalMeshes = true
+        };
+    }
+
     /// <summary>Creates a fixed mesh renderer with a private stream for native optional-copy pressure evidence.</summary>
     /// <remarks>At least one mesh must contain triangles. The stream waits for the first scene Present and accepts only an armed qualification ticket.
     /// Its copies never supply textures to the scene. This option requires the debug layer, DRED and resource snapshots.</remarks>
@@ -52,13 +70,29 @@ public sealed partial class D3D12Renderer : IRenderer
         ArgumentNullException.ThrowIfNull(pair);
         if (pair.First.Mesh.Indices.IsEmpty && pair.Second.Mesh.Indices.IsEmpty)
             throw new ArgumentException("A fixed texture-copy qualification requires a drawable mesh.", nameof(pair));
+        var renderer = CreateWithSessionMeshes(window, ownership, pair, session, startupTimeout, operationTimeout);
+        return BindFixedTextureCopyQualification(renderer, session, stream, view);
+    }
+
+    /// <summary>Arms the independent native texture-copy qualification on a fixed orbital region.</summary>
+    public static D3D12Renderer CreateWithSessionFixedOrbitalRegionForTextureCopyQualification(WindowsHostModule window,
+        IRuntimeOwnership ownership, RenderMeshRegion region, D3D12DeviceSession session, D3D12TextureHandoff stream,
+        D3D12TextureView view, TimeSpan? startupTimeout = null, TimeSpan? operationTimeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        var renderer = CreateWithSessionFixedOrbitalRegion(window, ownership, region, session, startupTimeout, operationTimeout);
+        return BindFixedTextureCopyQualification(renderer, session, stream, view);
+    }
+
+    private static D3D12Renderer BindFixedTextureCopyQualification(D3D12Renderer renderer, D3D12DeviceSession session,
+        D3D12TextureHandoff stream, D3D12TextureView view)
+    {
         if (!view.IsValid)
             throw new ArgumentException("A fixed texture-copy qualification requires a valid view.", nameof(view));
         if (session.Diagnostics is not
             { EnableDebugLayer: true, EnableDred: true, EnableResourceSnapshots: true, TextureCopyQualification: not null })
             throw new ArgumentException("A fixed texture-copy qualification requires the native qualification diagnostics.", nameof(session));
 
-        var renderer = CreateWithSessionMeshes(window, ownership, pair, session, startupTimeout, operationTimeout);
         renderer._sessionOrbitalMeshes = false;
         stream.BindOwner(view.World, renderer.Wake, view.View.RendererEpoch, fixedView: view);
         renderer._textures = stream;
@@ -135,6 +169,8 @@ public sealed partial class D3D12Renderer : IRenderer
         : this(diagnostics, window, ownership, useWarp, startupTimeout, operationTimeout)
     {
         ArgumentNullException.ThrowIfNull(region);
+        if (region.IsFixedOrbital)
+            throw new ArgumentException("Fixed orbital regions cannot participate in mutable region replacement.", nameof(region));
         _initialGeometry = region;
         _admission = RendererFrameAdmission.CreateWithMeshRegionReplacement();
         var port = new MeshRegionReplacementPort(this, _admission.MeshRegionReplacement!);

@@ -5,7 +5,14 @@ public sealed class RenderMeshRegion
 {
     public const int MaximumInstanceCount = 9;
 
+    public const int FixedOrbitalTileCount = 96;
+    private const int FixedOrbitalTriangleCount = 49_152;
+
     private readonly RenderMeshInstance[] _instances;
+    internal bool IsFixedOrbital { get; }
+    /// <summary>Whether the supplied immutable shell admitted horizon testing.</summary>
+    public bool UsesOrbitalHorizon => OrbitalShell.HasValue;
+    internal (double Inner, double Outer)? OrbitalShell { get; }
 
     public RenderMeshRegion(ReadOnlySpan<RenderMeshInstance> instances)
     {
@@ -18,6 +25,43 @@ public sealed class RenderMeshRegion
             if (instance.Mesh is null)
                 throw new ArgumentException("Every instance must contain a mesh.", nameof(instances));
         }
+    }
+
+    private RenderMeshRegion(RenderMeshInstance[] instances, (double Inner, double Outer)? shell)
+    {
+        _instances = instances;
+        IsFixedOrbital = true;
+        OrbitalShell = shell;
+    }
+
+    /// <summary>Creates an immutable fixed-resolution orbital surface with a separate, uncullable-by-horizon marker.</summary>
+    /// <remarks>Horizon testing requires the caller to establish that the current tiles form the complete, closed and
+    /// opaque planet-centred shell. Use the grouped-only mode for partial, cut-out or otherwise unverified surfaces.</remarks>
+    public static RenderMeshRegion CreateFixedOrbital(ReadOnlySpan<RenderMeshInstance> tiles, RenderMeshInstance marker,
+        bool enableHorizonCulling)
+    {
+        if (tiles.Length != FixedOrbitalTileCount)
+            throw new ArgumentOutOfRangeException(nameof(tiles), "A fixed orbital region requires 96 chart tiles.");
+        var source = new RenderMeshInstance[FixedOrbitalTileCount + 1];
+        tiles.CopyTo(source);
+        const int tileIndices = FixedOrbitalTriangleCount * 3 / FixedOrbitalTileCount;
+        foreach (ref readonly var tile in source.AsSpan(0, tiles.Length))
+        {
+            if (tile.Translation != default || tile.Mesh is null || tile.Mesh.Indices.Length != tileIndices ||
+                tile.Mesh.Positions.Length > tileIndices)
+                throw new ArgumentException("Each orbital tile must be a bounded planet-centred chart patch.", nameof(tiles));
+        }
+
+        if (marker.Translation != default || marker.Mesh is null || marker.Mesh.Indices.Length != 6 ||
+            marker.Mesh.Positions.Length > 6)
+            throw new ArgumentException("The orbital marker must have two planet-centred triangles.", nameof(marker));
+        source[^1] = marker;
+
+        (double Inner, double Outer)? shell = null;
+        if (enableHorizonCulling && OrbitalHorizon.TryGetClosedShellRadiusBounds(
+            source.AsSpan(0, tiles.Length), default, out var inner, out var outer))
+            shell = (inner, outer);
+        return new RenderMeshRegion(source, shell);
     }
 
     public ReadOnlySpan<RenderMeshInstance> Instances => _instances;
