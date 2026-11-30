@@ -1105,21 +1105,25 @@ void SkyClassifyAdaptiveRateCS(uint3 id : SV_DispatchThreadID)
     float3 slopeY = 0;
     [loop] for (uint y = first.y; y <= last.y; ++y)
     {
+        uint2 texel = uint2(first.x, y + 2 * ViewNodes);
+        float4 a = PrefilteredScattering.Load(int3(texel, 0));
+        float3 c = PrefilteredScattering.Load(int3(texel + uint2(0, 1), 0)).rgb;
         [loop] for (uint x = first.x; x <= last.x; ++x)
         {
-            uint2 texel = uint2(x, y + 2 * ViewNodes);
-            float4 a = PrefilteredScattering.Load(int3(texel, 0));
             // Interior class 4 rules out stars, the solar disk, and ground.
             if (a.a != 1 && a.a != 4)
             {
                 SkyAdaptiveRates[id.xy] = 0;
                 return;
             }
-            float3 b = PrefilteredScattering.Load(int3(texel + uint2(1, 0), 0)).rgb;
-            float3 c = PrefilteredScattering.Load(int3(texel + uint2(0, 1), 0)).rgb;
+            float4 b = PrefilteredScattering.Load(int3(texel + uint2(1, 0), 0));
             float3 d = PrefilteredScattering.Load(int3(texel + 1, 0)).rgb;
-            slopeX = max(slopeX, max(abs(b - a.rgb), abs(d - c)));
-            slopeY = max(slopeY, max(abs(c - a.rgb), abs(d - b)));
+            slopeX = max(slopeX, max(abs(b.rgb - a.rgb), abs(d - c)));
+            slopeY = max(slopeY, max(abs(c - a.rgb), abs(d - b.rgb)));
+            // Adjacent cells share this edge, including the next class tag.
+            a = b;
+            c = d;
+            ++texel.x;
         }
     }
     // Bilinear partial derivatives are linear in the other coordinate.
