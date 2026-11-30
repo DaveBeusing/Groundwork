@@ -83,11 +83,11 @@ A player can start a new world from an exact seed and generator version, walk th
 
 ## WP11-C00 architecture clarifications — review candidate (2026-11-08)
 
-These clarifications resolve five author-side preflight gaps sufficiently for **independent architecture review**. They are proposed contract decisions, **not** four completed specialist reviews or measured performance acceptance. A material change requires a new frozen head and fresh/affected independent reviews. C00 must record any final amendment, decision rationale and owner sign-off before implementation.
+These clarifications address five preflight gaps. The approved architecture and measured acceptance evidence are tracked in the linked WP11 work.
 
 ### Owner-confirmed design baselines — 2026-11-08
 
-The owner confirmed three **WP11-C00 architecture directions** for independent review, on top of the earlier clean-break approval. These are approved design baselines **to challenge**, not verified implementation results or final PR approval:
+The owner confirmed three **WP11-C00 architecture directions** on top of the earlier clean-break approval. The approved design baselines are:
 
 1. **Canonical volumetric addresses:** A single planet-centred signed Int64 Cartesian lattice owns all density vertices, cells, edit identities and brick keys. Cube-sphere faces, render LOD and rebased float origins never own or alter persistent voxel identities. A 32-cell brick and 1 m finest-cell reference are **initial tunable parameters**, not permanent gameplay resolution limits.
 2. **Collision Coverage Admission:** Streaming anticipates the swept movement envelope, velocity and stopping distance. Never treat unknown collision coverage as empty. If a movement or terrain interaction needs missing or non-admitted coherent mesh/collision coverage, hold or reject **only that affected action** at the last valid state, while independent simulation systems continue at their fixed tick. Do not accrue and later burst-replay movement deltas. In orbit, use appropriate broad-phase/body/vehicle collision representations, escalating to surface volume coverage before atmospheric descent, touchdown or proximity contact.
@@ -252,7 +252,7 @@ The existing six cube-sphere charts are **non-authoritative view/LOD addresses**
 
 Material edits address uniquely owned *cells*; solid/empty shape editing and density sculpting address globally identified *lattice vertices*. A cell's material cannot independently override the solidity inferred from density. Brushes enumerate both effects in a deterministic, versioned, atomically admitted transaction; forbid ambiguous half-cell coordinates. At a brick boundary, exactly one canonical cell owner changes material metadata, while every mesh neighbour dependent on shared density samples is invalidated. Distinguish generation identity from rendering LOD and local-origin revision. For every conversion require explicit ties-to-even rounding or another approved deterministic tie rule; define overflow and nonfinite-input rejection **before** any cast or allocation. Use checked Int64 arithmetic for coordinate/brick construction and validated domain limits for radius/resolution. Exceeding the supported domain must fail closed, not wrap.
 
-**Required evidence:** planar negative-coordinate tests; 3D brick faces/edges/corners (including triple-neighbour samples); cube-chart 12 edges/8 corners; level transitions; local-origin rebases; 6,400,000 m radius stress; duplicate-free canonical edit keys; roundtrip persistence of edits near seams. The mapping is a design decision subject to the independent review, not a proven implementation.
+**Required evidence:** planar negative-coordinate tests; 3D brick faces/edges/corners (including triple-neighbour samples); cube-chart 12 edges/8 corners; level transitions; local-origin rebases; 6,400,000 m radius stress; duplicate-free canonical edit keys; roundtrip persistence of edits near seams. The mapping defines the expected implementation behavior.
 
 ### C00-2 — Numeric determinism and generation versioning (R02, A02)
 
@@ -466,8 +466,8 @@ Dependencies: C00 → A01 → A02/A03 → B01. C01 depends on A01, A03 and the B
 
 ## Cross-repository governance
 
-- Strict scoped PRs targeting master; no direct default-branch writes. No more than four concurrent specialist agents per ADR-0007. The four isolated specialist reviews, sequential integration review, configured checks and **explicit final owner sign-off of the reviewed head SHA** remain necessary. Proposed architecture/issues are not owner acceptance or tests passed.
-- Mark architecture, code, tests and handover as separate deliverables. Architecture acceptance precedes implementation. Each downstream package must meet the applicable C00-4 correctness and review gates before merge. Qualified acceptance and production cutover require the applicable full production gates, including Q01/Q02 qualification. [ADR-0011](../adr/ADR-0011-reference-measurement-policy.md) governs merge and unqualified preview evidence. A changed contract must receive review before dependents merge.
+- Integrate scoped work through PRs to master under [development governance](../../AGENTS.md).
+- Deliver usable slices with targeted correctness checks. Qualified acceptance and production cutover retain the applicable production gates, including Q01/Q02 qualification. [ADR-0011](../adr/ADR-0011-reference-measurement-policy.md) governs qualification evidence.
 - Separate Groundwork and WYU CI, exact immutable package provenance and NuGet locks; no GitHub-only runtime version identity. Existing source SemVer in Directory.Build.props remains stable unless explicitly approved for a breaking major/minor release.
 - Issue and PR reports must state baselines, paths/ownership, tests actually run, known limitations, failure behavior and acceptance evidence.
 

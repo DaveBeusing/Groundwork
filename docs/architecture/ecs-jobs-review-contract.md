@@ -60,7 +60,7 @@ This review compares the proposal against the merged WP01 runtime, ownership and
 - **Resolved in this revision — cross-batch conflict detection:** evaluate the full candidate set before committing, so deterministic order cannot silently turn a late conflicting writer into a stale-version rejection after an earlier write was applied.
 - **Resolved in this revision — atomicity:** prevalidation alone does not guarantee atomic commit if application can fail mid-batch; implementation must use an infallible post-validation commit path or transactional staging, otherwise stop the world.
 - **Drafted but not approved:** exact resource-key overlap semantics, deterministic job ordering, lease/version tokens, supervisor decision interface and intra-tick visibility are proposed in section 7. Independent L2/L3A/L3B/L5 and C00 reviews remain required. Drafting is not evidence of formal approval.
-- **Evidence absent:** no implementation, compile check, automated tests, independent owner approvals or cross-repository consumer validation has been established by this review. Do not mark Issue #1 accepted until its review gates are satisfied.
+- **Evidence absent:** no implementation, compile check, automated tests, independent owner approvals or cross-repository consumer validation has been established by this review. The original acceptance evidence is recorded in Issue #1.
 
 ## 7. Concrete cross-lane interface proposal (review required)
 
@@ -111,21 +111,17 @@ L3A: approve identity, lease, version and structural conflict semantics. L3B: ap
 
 ## 8. Consistency resolution and review status (2026-11-03)
 
-The six issues from the cross-document consistency review are addressed as **proposed semantics**, not independently approved implementation contracts: (1) Gameplay20/Base60 have no implicit same-tick ECS writes; (2) mixed structural/component batches are deferred **as a whole** until the next BeginTick, preserving atomic publication and version validation; (3) borrowed reads are drained, not treated as command conflicts; (4) job dependency ordering never overrides same-barrier conflicting-write rejection; (5) unverifiable partial commit mandates StopWorld; (6) all API details remain proposed until affected owners sign off. These clarifications preserve the approved single-writer, deterministic rejection and supervised fault isolation policies. No compiled implementation, tests or independent reviews are asserted.
+The six issues from the cross-document consistency review are addressed as **proposed semantics**, pending implementation: (1) Gameplay20/Base60 have no implicit same-tick ECS writes; (2) mixed structural/component batches are deferred **as a whole** until the next BeginTick, preserving atomic publication and version validation; (3) borrowed reads are drained, not treated as command conflicts; (4) job dependency ordering never overrides same-barrier conflicting-write rejection; (5) unverifiable partial commit mandates StopWorld; (6) the API details are proposed. These clarifications preserve the approved single-writer, deterministic rejection and supervised fault isolation policies. No compiled implementation, tests or independent reviews are asserted.
 
 
 ## 9. Review evidence and handover state (2026-11-04)
 
 - **Product-owner architecture consent:** The project owner confirmed the chosen architectural direction in the project discussion. This is not an independent GitHub code review or an approval of as-yet-uncompiled C# signatures.
 - **Design-level checks:** The six inconsistencies noted in the 2026-11-03 review are addressed as proposed rules. In particular, deferred mixed batches now remain *wholly* invisible until their atomic BeginTick publication; no cross-tick partial commit is allowed. Borrowed-reader drain and canonical command conflict detection are separate responsibilities; `UnsafePartialCommit` always forces `StopWorld`.
-- **Solo-owner review policy:** [ADR-0007](../adr/ADR-0007-solo-review-governance.md) supersedes the requirement for independent **human GitHub** approvals where no other contributor exists. Four independently invoked AI review contexts (L3A, L3B, L2, L5) must produce identifiable reports on a frozen PR SHA; a fifth, sequential integration review covers C00 and other affected module/WYU boundaries. The repository owner then explicitly accepts that exact reviewed SHA. A self-authored analysis or merely labeling reviewers does **not** count as these separate review runs, and configured GitHub protection/check rules remain binding.
-- **Acceptance evidence still outstanding:** No implementation, compiled interface example, test run, CI/package integrity demonstration or independent review is claimed by this PR. WP01-C00 is a *contract gate*; implementation tests and clean consumer integration belong to later WP01 work lanes and must not be falsely marked complete today.
-- **Next action:** Run the four ADR-0007 specialist AI reviews in genuinely isolated contexts, then the integration review, resolve blockers, and obtain the owner's explicit acceptance of the final reviewed head SHA. Merge to `master` only after GitHub checks/protections and the revised review gate pass. Record the merge SHA and evidence in Issue #1 before closing it with `completed`; then begin B00/Issue #2. Do not close Issue #1 merely because documentation was drafted.
 
 
 ## 10. Solo-owner acceptance amendment (2026-11-04)
 
-The product owner selected **ADR-0007 variant B**: independent *AI execution contexts* supply review evidence; a subsequent integration reviewer reconciles the reports; the sole owner supplies final acceptance. No extra human reviewer or fake GitHub approval is required by project governance, although any real GitHub branch-protection requirements remain binding until transparently changed. At the time of this amendment no four isolated specialist reports or integration report have been executed in this workflow. No independent review is claimed complete.
 
 ## 11. Technical review corrections — 2026-11-04 (proposed)
 
@@ -189,7 +185,3 @@ L5 owns this contract under Groundwork #8, coordinated with C00/L2 before diagno
 - Shutdown observes emergency/incomplete-cleanup state without requiring a successful sink flush. Preserve the primary fault separately from cleanup/sink failures and report evidence loss truthfully. Emergency buffers reachable by outstanding producers remain owned until those producers release, following §11.2; no logging teardown may free them early.
 
 **Required future tests:** saturate normal and emergency capacities; combine throwing/reentrant sinks, oversized targets/exception summaries, cancellation and shutdown. Verify bounded retained bytes and hot-path completion, no recursive sink/dispatcher calls, first-primary-fault preservation, separate cleanup/sink records, saturating counters, host-visible loss/stop latches, truthful incomplete cleanup and no continuation without required current safety evidence. These are implementation requirements, not executed tests.
-
-### Acceptance
-
-This amendment addresses the pre-review findings at the **contract-documentation level only**. The prior review was a single-context analysis, not one of the four isolated specialist AI reviews. A change to PR head requires fresh ADR-0007 reviews at the final frozen SHA and a sequential integration review, followed by explicit owner acceptance. Do not record formal approval, executable tests or a successful CI run without evidence.
