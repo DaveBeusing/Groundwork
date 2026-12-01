@@ -97,7 +97,7 @@ public sealed partial class PresentationSmokeTests
             }
         }
         Assert.AreEqual(0UL, serial.Gpu.SkyParallelChartDispatchesForTests);
-        Assert.IsGreaterThanOrEqualTo((ulong)(count * phases.Length), parallel.Gpu.SkyParallelChartDispatchesForTests);
+        Assert.AreEqual((ulong)(count + warmup), parallel.Gpu.SkyParallelChartDispatchesForTests);
         Assert.IsNull(serial.Gpu.CaptureDred());
         Assert.IsNull(parallel.Gpu.CaptureDred());
         var output = Path.GetFullPath(Environment.GetEnvironmentVariable("GROUNDWORK_SKY_PARALLEL_OUTPUT") ??
@@ -106,7 +106,7 @@ public sealed partial class PresentationSmokeTests
         var options = new JsonSerializerOptions { IncludeFields = true, WriteIndented = true };
         File.WriteAllText(Path.Combine(output, "kernel-samples.json"), JsonSerializer.Serialize(samples, options));
         var summary = new { serial.Gpu.Adapter, width = 1920, height = 1080, count, warmup,
-            protocol = "interleaved-ordered8-kernel-v1", adaptiveRates = false, fused = false,
+            protocol = "interleaved-exterior-ordered8-kernel-v1", adaptiveRates = false, fused = false,
             limitation = "Isolated G-on kernel comparison. Both owners disable VRS through a test hook; no game, fused path, display, CPU, or acceptance claim.",
             serialDispatches = serial.Gpu.SkyPrefilterDispatchesForTests,
             parallelDispatches = parallel.Gpu.SkyParallelChartDispatchesForTests, summaries };
@@ -186,7 +186,8 @@ public sealed partial class PresentationSmokeTests
             }
             Assert.IsGreaterThan(0UL, RetiredFence);
             Assert.AreEqual(submitted + 1, Gpu.SkyPrefilterDispatchesForTests);
-            Assert.AreEqual(parallel + (_parallel ? 1UL : 0UL), Gpu.SkyParallelChartDispatchesForTests);
+            var parallelExpected = _parallel && sky.EyeMeters.Length() > sky.AtmosphereRadiusMeters + 1;
+            Assert.AreEqual(parallel + (parallelExpected ? 1UL : 0UL), Gpu.SkyParallelChartDispatchesForTests);
             return Gpu.ReadSkyTimingForTests(Sequence);
         }
 

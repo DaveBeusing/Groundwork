@@ -19,7 +19,6 @@ internal sealed unsafe partial class GpuDevice
     private readonly bool _enableSkyAtlasPrefilter;
     private readonly bool _enableParallelSkyChart;
     private bool _parallelSkyChartUnavailable;
-    private ID3D12PipelineState* _skyParallelInteriorCompute;
     private ID3D12PipelineState* _skyParallelExteriorCompute;
     private bool _recordedParallelSkyChart;
     private readonly bool _enableSkySplitDraw = Environment.GetEnvironmentVariable("GROUNDWORK_SKY_SPLIT_DRAW") == "1";
@@ -78,8 +77,7 @@ internal sealed unsafe partial class GpuDevice
 
     internal ulong SkyPrefilterDispatchesForTests { get; private set; }
     internal ulong SkyParallelChartDispatchesForTests { get; private set; }
-    internal (nint Interior, nint Exterior) SkyParallelChartPipelinesForTests =>
-        ((nint)_skyParallelInteriorCompute, (nint)_skyParallelExteriorCompute);
+    internal nint SkyParallelChartPipelineForTests => (nint)_skyParallelExteriorCompute;
     internal ulong SkyPrefilterReusesForTests { get; private set; }
     internal ulong SkyPrefilterDecodeReusesForTests { get; private set; }
     internal ulong SkyExteriorChartDrawsForTests { get; private set; }
@@ -161,9 +159,9 @@ internal sealed unsafe partial class GpuDevice
 
             // The fallback-atlas helper contains its own 64-thread barriers.
             // Keep that independent experimental path on the serial shader.
-            _recordedParallelSkyChart = _enableParallelSkyChart && !fallbackAtlas && TryPrepareParallelSkyChart();
+            _recordedParallelSkyChart = _enableParallelSkyChart && exterior && !fallbackAtlas && TryPrepareParallelSkyChart();
             var compute = _recordedParallelSkyChart
-                ? exterior ? _skyParallelExteriorCompute : _skyParallelInteriorCompute
+                ? _skyParallelExteriorCompute
                 : exterior ? _skyExteriorPrefilterCompute : _skyPrefilterCompute;
             commands->SetPipelineState(compute);
             commands->SetComputeRootSignature(_skyPrefilterComputeRoot);
@@ -554,32 +552,27 @@ internal sealed unsafe partial class GpuDevice
 
     private bool TryPrepareParallelSkyChart()
     {
-        if (_skyParallelInteriorCompute != null && _skyParallelExteriorCompute != null)
+        if (_skyParallelExteriorCompute != null)
             return true;
         if (_parallelSkyChartUnavailable)
             return false;
-        Span<nint> objects = stackalloc nint[2];
+        Span<nint> objects = stackalloc nint[1];
         if (_session?.TryAcquireAtlasPipelines(_device, ParallelChart, objects) == true)
         {
-            _skyParallelInteriorCompute = (ID3D12PipelineState*)objects[0];
-            _skyParallelExteriorCompute = (ID3D12PipelineState*)objects[1];
+            _skyParallelExteriorCompute = (ID3D12PipelineState*)objects[0];
             return true;
         }
         try
         {
-            _skyParallelInteriorCompute = CreateSkyPrefilterComputePipeline(_skyPrefilterComputeRoot,
-                "Preview.SkyParallelInterior.cs.dxil");
             _skyParallelExteriorCompute = CreateSkyPrefilterComputePipeline(_skyPrefilterComputeRoot,
                 "Preview.SkyParallelExterior.cs.dxil");
             _session?.RetainAtlasPipelines(_device, ParallelChart,
-                [(nint)_skyParallelInteriorCompute, (nint)_skyParallelExteriorCompute]);
+                [(nint)_skyParallelExteriorCompute]);
             return true;
         }
         catch (GpuNativeException error) when (error.HResult is (TextureOutOfMemory or TextureUnsupported or SkyVrsInvalidArgument) && !IsRemoved)
         {
-            Release(_skyParallelInteriorCompute);
             Release(_skyParallelExteriorCompute);
-            _skyParallelInteriorCompute = null;
             _skyParallelExteriorCompute = null;
             _parallelSkyChartUnavailable = true;
             try { Console.WriteLine($"SKY PARALLEL CHART unavailable: native pipeline {error.HResult:X8}; using the serial chart."); }
@@ -642,7 +635,7 @@ internal sealed unsafe partial class GpuDevice
             SkyPrefilterDispatchesForTests++;
             if (_recordedParallelSkyChart && ++SkyParallelChartDispatchesForTests == 1)
             {
-                try { Console.WriteLine("SKY PARALLEL CHART active with eight ordered samples per virtual node."); }
+                try { Console.WriteLine("SKY PARALLEL CHART active for exterior views with eight ordered samples per virtual node."); }
                 catch (IOException) { }
             }
             if (_recordedSkyDecodeReuse)
@@ -729,9 +722,7 @@ internal sealed unsafe partial class GpuDevice
 
     private void ReleaseSkyAtlasPrefilter()
     {
-        Release(_skyParallelInteriorCompute);
         Release(_skyParallelExteriorCompute);
-        _skyParallelInteriorCompute = null;
         _skyParallelExteriorCompute = null;
         ReleaseSkyVrs();
         Release(_skyPrefilterCompute);

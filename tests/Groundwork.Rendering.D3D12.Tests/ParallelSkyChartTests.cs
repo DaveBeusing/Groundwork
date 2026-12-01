@@ -33,13 +33,12 @@ public sealed partial class PresentationSmokeTests
         var reference = Capture(parallel: false, lastOwner: false);
         var candidate = Capture(parallel: true, lastOwner: false);
         var reattached = Capture(parallel: true, lastOwner: true);
-        Assert.AreEqual(candidate.Pipelines, reattached.Pipelines, "The next owner must borrow the separate parallel PSO pair.");
-        Assert.AreNotEqual((nint)0, candidate.Pipelines.Interior);
-        Assert.AreNotEqual((nint)0, candidate.Pipelines.Exterior);
+        Assert.AreEqual(candidate.Pipeline, reattached.Pipeline, "The next owner must borrow the separate exterior parallel PSO.");
+        Assert.AreNotEqual((nint)0, candidate.Pipeline);
         Compare(reference.Frames, candidate.Frames);
         Compare(reference.Frames, reattached.Frames);
 
-        (OffscreenFrame[] Frames, (nint Interior, nint Exterior) Pipelines) Capture(bool parallel, bool lastOwner)
+        (OffscreenFrame[] Frames, nint Pipeline) Capture(bool parallel, bool lastOwner)
         {
             var reject = false;
             using var gpu = new GpuDevice(warp, enableDebugLayer: true, enableDred: true,
@@ -67,12 +66,12 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(submitted, gpu.SkyPrefilterDispatchesForTests);
             frames.Add(Read(states[^1] with { EyeMeters = new(0, 4100, 0) }));
             Assert.AreEqual(submitted + 1, gpu.SkyPrefilterDispatchesForTests);
-            Assert.AreEqual(parallel ? gpu.SkyPrefilterDispatchesForTests : 0UL, gpu.SkyParallelChartDispatchesForTests,
-                "Every submitted candidate chart must use the parallel kernel; serial fallback cannot pass this comparison.");
+            Assert.AreEqual(parallel ? 1UL : 0UL, gpu.SkyParallelChartDispatchesForTests,
+                "Only the exterior state must use the parallel kernel; interior views retain their serial kernel.");
             Assert.IsGreaterThan(0UL, gpu.SkyPrefilterDecodeReusesForTests);
             Assert.IsGreaterThan(0UL, gpu.SkyExteriorChartDrawsForTests);
             Assert.IsNull(gpu.CaptureDred());
-            var pipelines = gpu.SkyParallelChartPipelinesForTests;
+            var pipeline = gpu.SkyParallelChartPipelineForTests;
             if (lastOwner)
                 session.Dispose();
             gpu.Dispose();
@@ -84,7 +83,7 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(0UL, gpu.FinalDebugSummary.Errors);
                 Assert.AreEqual(0UL, gpu.FinalDebugSummary.Corruption);
             }
-            return (frames.ToArray(), pipelines);
+            return (frames.ToArray(), pipeline);
 
             OffscreenFrame Read(RenderSky sky) => GpuDevice.RenderOffscreen(gpu, width, height,
                 new RenderFrame(++sequence, Vector4.Zero) { Sky = sky });
