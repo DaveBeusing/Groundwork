@@ -63,7 +63,7 @@ internal sealed unsafe partial class GpuDevice
                 _skyRecordMicroseconds - _skyLookupRecordComputeMicroseconds);
         if ((_retirementHooks?.AfterSkyTimingRetired is null && _retirementHooks?.AfterSkyTimingDetailsRetired is null &&
             _retirementHooks?.AfterSkyLookupGpuTimingRetired is null && _retirementHooks?.AfterSkyPrepassTimingRetired is null &&
-            _retirementHooks?.AfterSkyGpuPassDetailsRetired is null) ||
+            _retirementHooks?.AfterSkyGpuPassDetailsRetired is null && _retirementHooks?.AfterSkyComputeDetailsRetired is null) ||
             _terrainTiming is not { MeasuresSky: true })
             return;
         if (_skyTimingPendingFence != 0)
@@ -94,6 +94,8 @@ internal sealed unsafe partial class GpuDevice
             result.FarShadowMicroseconds);
         _retirementHooks?.AfterSkyGpuPassDetailsRetired?.Invoke(sequence, fence,
             result.PassEdges.TerrainStart, result.PassEdges.TerrainEnd, result.PassEdges.DrawStart, result.PassEdges.DrawEnd);
+        _retirementHooks?.AfterSkyComputeDetailsRetired?.Invoke(sequence, fence,
+            result.ComputeEdges.AtlasStart, result.ComputeEdges.AtlasEnd, result.ComputeEdges.VrsStart, result.ComputeEdges.VrsEnd);
         if (result.HasLookupSplit)
             _retirementHooks?.AfterSkyLookupGpuTimingRetired?.Invoke(sequence, fence, result.LookupComputeMicroseconds,
                 result.LookupDrawBarrierMicroseconds);

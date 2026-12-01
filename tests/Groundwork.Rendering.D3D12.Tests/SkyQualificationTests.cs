@@ -217,29 +217,54 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void WarpSkyPassEdgesMatchRetiredTerrainAndSkyFrame(bool useLookup)
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    public void WarpSkyPassEdgesMatchRetiredTerrainAndSkyFrame(bool useLookup, bool useAtlas)
     {
         var exposeCompletion = true;
+        ulong completedBeforeHold = 0;
         var rejectNext = false;
         var edges = new List<(ulong Sequence, ulong Fence, SkyGpuPassEdges Passes)>();
         var overall = new Dictionary<(ulong Sequence, ulong Fence),
             (ulong FrameStart, ulong FrameEnd, ulong SkyStart, ulong SkyEnd, ulong Frequency)>();
         var prepass = new Dictionary<(ulong Sequence, ulong Fence), double>();
+        var compute = new Dictionary<(ulong Sequence, ulong Fence), SkyGpuComputeEdges>();
         var hooks = new GpuRetirementTestHooks(
-            CompletedValue: (_, actual) => exposeCompletion ? actual : 0,
+            CompletedValue: (_, actual) => exposeCompletion ? completedBeforeHold = actual : completedBeforeHold,
             RejectRecordedPlan: _ => rejectNext,
             AfterSkyTimingDetailsRetired: (sequence, fence, frameStart, frameEnd, skyStart, skyEnd, frequency) =>
                 overall.Add((sequence, fence), (frameStart, frameEnd, skyStart, skyEnd, frequency)),
             AfterSkyPrepassTimingRetired: (sequence, fence, terrain, _, _) => prepass.Add((sequence, fence), terrain),
             AfterSkyGpuPassDetailsRetired: (sequence, fence, terrainStart, terrainEnd, drawStart, drawEnd) =>
-                edges.Add((sequence, fence, new(terrainStart, terrainEnd, drawStart, drawEnd))));
+                edges.Add((sequence, fence, new(terrainStart, terrainEnd, drawStart, drawEnd))))
+        {
+            AfterSkyComputeDetailsRetired = (sequence, fence, atlasStart, atlasEnd, vrsStart, vrsEnd) =>
+                compute.Add((sequence, fence), new(atlasStart, atlasEnd, vrsStart, vrsEnd)),
+        };
         using var gpu = new GpuDevice(warp: true, enableDebugLayer: true, enableDred: true,
-            region: CreateWp15Region(), retirementHooks: hooks, skyLookupPrototype: useLookup, twilightPreview: true);
+            region: CreateWp15Region(), retirementHooks: hooks, skyLookupPrototype: useLookup, twilightPreview: true,
+            skySolarTable: useAtlas, skyAtlasPrefilter: useAtlas, fuseTerrainSky: false);
+        var sky = SkyFixture();
+        ulong nextSequence = 1;
+        if (useAtlas)
+        {
+            sky = sky with
+            {
+                EyeMeters = new(0, 4097, 0), AtmosphereRadiusMeters = 4208,
+                RayleighHeightMeters = 40, AerosolHeightMeters = 14,
+                SunDirection = Vector3.Normalize(new(0, -.02f, -1)),
+            };
+            // Warm only the immutable upload before enabling diagnostic queries.
+            GpuDevice.RenderOffscreen(gpu, 64, 64, new RenderFrame(nextSequence++, Vector4.Zero) { Sky = sky });
+            for (var pending = 0; gpu.AtlasStagingForTests != 0 && pending < gpu.AtlasResourcesForTests.Length; pending++)
+                GpuDevice.RenderOffscreen(gpu, 64, 64, new RenderFrame(nextSequence++, Vector4.Zero) { Sky = sky });
+            Assert.AreEqual((nint)0, gpu.AtlasStagingForTests);
+            sky = sky with { EyeMeters = new(0, 4098, 0) };
+        }
         gpu.EnableSkyTimingForTests();
         using var target = gpu.CreateSkyTimingTargetForTests(64, 64);
-        var frame = CreateWp15Frame("midday", 0, 1, shadows: true) with { Sky = SkyFixture() };
+        var frame = CreateWp15Frame("midday", 0, nextSequence++, shadows: true) with { Sky = sky };
 
         exposeCompletion = false;
         try
@@ -247,6 +272,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(GpuFrameSubmitResult.Submitted, gpu.TryRenderSkyTimingForTests(target, frame));
             Assert.IsFalse(gpu.IsIdle);
             Assert.IsEmpty(edges);
+            Assert.IsEmpty(compute);
         }
         finally
         {
@@ -270,21 +296,54 @@ public sealed partial class PresentationSmokeTests
         Assert.IsGreaterThan(0UL, first.Passes.DrawStart);
         Assert.AreEqual(prepass[key],
             (first.Passes.TerrainEnd - first.Passes.TerrainStart) * 1_000_000d / stamps.Frequency);
+        Assert.HasCount(1, compute);
+        var firstCompute = compute[key];
+        if (useAtlas)
+        {
+            Assert.IsGreaterThan(0UL, firstCompute.AtlasStart);
+            Assert.IsGreaterThanOrEqualTo(stamps.FrameStart, firstCompute.AtlasStart);
+            Assert.IsGreaterThanOrEqualTo(firstCompute.AtlasStart, firstCompute.AtlasEnd);
+            Assert.IsGreaterThanOrEqualTo(firstCompute.AtlasEnd, first.Passes.DrawStart);
+        }
+        else
+            Assert.AreEqual(default(SkyGpuComputeEdges), firstCompute);
+        Assert.AreEqual(firstCompute.VrsStart == 0, firstCompute.VrsEnd == 0);
+        if (firstCompute.VrsStart != 0)
+        {
+            Assert.IsGreaterThanOrEqualTo(firstCompute.AtlasEnd, firstCompute.VrsStart);
+            Assert.IsGreaterThanOrEqualTo(firstCompute.VrsStart, firstCompute.VrsEnd);
+            Assert.IsGreaterThanOrEqualTo(firstCompute.VrsEnd, first.Passes.DrawStart);
+        }
 
         rejectNext = true;
-        Assert.AreEqual(GpuFrameSubmitResult.Rejected, gpu.TryRenderSkyTimingForTests(target, frame with { Sequence = 2 }));
+        Assert.AreEqual(GpuFrameSubmitResult.Rejected, gpu.TryRenderSkyTimingForTests(target,
+            frame with { Sequence = nextSequence, Sky = sky with { EyeMeters = new(0, 4100, 0) } }));
         Assert.IsTrue(gpu.IsIdle);
         Assert.HasCount(1, edges, "A rejected command list cannot retire its pass edges.");
+        Assert.HasCount(1, compute, "A rejected command list cannot retire its compute edges.");
         rejectNext = false;
+        if (useAtlas)
+        {
+            Assert.AreEqual(GpuFrameSubmitResult.Submitted,
+                gpu.TryRenderSkyTimingForTests(target, frame with { Sequence = nextSequence++ }));
+            Retire();
+            var reused = edges[^1];
+            Assert.AreEqual(default(SkyGpuComputeEdges), compute[(reused.Sequence, reused.Fence)],
+                "A cached chart and VRS image must not read old query slots.");
+        }
+        var expectedCount = useAtlas ? 3 : 2;
         Assert.AreEqual(GpuFrameSubmitResult.Submitted,
-            gpu.TryRenderSkyTimingForTests(target, new RenderFrame(2, Vector4.Zero)));
+            gpu.TryRenderSkyTimingForTests(target, new RenderFrame(nextSequence, Vector4.Zero)));
         Retire();
         Assert.IsTrue(gpu.IsIdle);
-        Assert.HasCount(2, edges, "A retry must retire only its submitted command list.");
-        var retry = edges[1];
-        Assert.AreEqual(2UL, retry.Sequence);
+        Assert.HasCount(expectedCount, edges, "A retry must retire only its submitted command list.");
+        Assert.HasCount(expectedCount, compute);
+        var retry = edges[^1];
+        Assert.AreEqual(nextSequence, retry.Sequence);
         Assert.IsGreaterThan(first.Fence, retry.Fence);
         Assert.AreEqual(default(SkyGpuPassEdges), retry.Passes, "Absent passes must not reuse previous timestamp slots.");
+        Assert.AreEqual(default(SkyGpuComputeEdges), compute[(retry.Sequence, retry.Fence)],
+            "Absent compute passes must not reuse previous timestamp slots.");
         Assert.AreEqual(0d, prepass[(retry.Sequence, retry.Fence)]);
         Assert.IsTrue(overall.ContainsKey((retry.Sequence, retry.Fence)));
 

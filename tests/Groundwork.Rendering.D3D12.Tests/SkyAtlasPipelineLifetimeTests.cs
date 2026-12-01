@@ -102,6 +102,96 @@ public sealed class SkyAtlasPipelineLifetimeTests
         Assert.AreEqual(1U, single.References);
     }
 
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public unsafe void WarpCompleteFusedSetsSurviveThreeOwnersAndSessionDisposal(bool exteriorFirst)
+    {
+        using var session = new D3D12DeviceSession(new(true, true), useWarp: true);
+        byte* storage = stackalloc byte[4096];
+        (nint Root, nint Interior, nint Exterior) color = default, appearance = default, pbr = default;
+        for (int owner = 0; owner < 3; owner++)
+        {
+            // Disable automatic startup prewarming to exercise either requested
+            // mode first. Direct preparation still uses the production cache.
+            using var gpu = new GpuDevice(warp: true, enableDebugLayer: true, enableDred: true,
+                session: session, twilightPreview: true, skySolarTable: true, fuseTerrainSky: false);
+            Assert.IsTrue(gpu.TryPrepareFusedTerrainSkyPipeline(exteriorFirst));
+            var nextColor = gpu.FusedColorPipelineHandlesForTests;
+            Assert.IsTrue(gpu.TryPrepareFusedTerrainSkyPipeline(exteriorFirst, GpuDevice.FusedTerrainStyle.AppearanceShadow));
+            var nextAppearance = gpu.FusedLitPipelineHandlesForTests(GpuDevice.FusedTerrainStyle.AppearanceShadow);
+            Assert.IsTrue(gpu.TryPrepareFusedTerrainSkyPipeline(!exteriorFirst, GpuDevice.FusedTerrainStyle.Pbr));
+            var nextPbr = gpu.FusedLitPipelineHandlesForTests(GpuDevice.FusedTerrainStyle.Pbr);
+            foreach (var handles in new[] { nextColor, nextAppearance, nextPbr })
+            {
+                Assert.AreNotEqual((nint)0, handles.Root);
+                Assert.AreNotEqual((nint)0, handles.Interior);
+                Assert.AreNotEqual((nint)0, handles.Exterior);
+                Assert.AreNotEqual(handles.Interior, handles.Exterior);
+            }
+            Assert.AreEqual(nextAppearance.Root, nextPbr.Root, "Lit styles share their one fixed root signature.");
+            foreach (var unused in new[] { GpuDevice.FusedTerrainStyle.Shadow, GpuDevice.FusedTerrainStyle.Appearance,
+                         GpuDevice.FusedTerrainStyle.PbrShadow })
+            {
+                var handles = gpu.FusedLitPipelineHandlesForTests(unused);
+                Assert.AreEqual((nint)0, handles.Interior);
+                Assert.AreEqual((nint)0, handles.Exterior);
+            }
+            Assert.AreEqual(owner == 0 ? 8UL : 0UL, gpu.FusedPipelineCreationsForTests,
+                "Cold owner creates 3 Color + 1 lit root + 2 PSOs per used style; warm owners create none.");
+            if (owner == 0) { color = nextColor; appearance = nextAppearance; pbr = nextPbr; }
+            else
+            {
+                Assert.AreEqual(color, nextColor);
+                Assert.AreEqual(appearance, nextAppearance);
+                Assert.AreEqual(pbr, nextPbr);
+            }
+            if (owner == 2)
+            {
+                session.Dispose();
+                Assert.IsTrue(gpu.TryPrepareFusedTerrainSkyPipeline(!exteriorFirst));
+                Assert.IsTrue(gpu.TryPrepareFusedTerrainSkyPipeline(!exteriorFirst, GpuDevice.FusedTerrainStyle.AppearanceShadow));
+                Assert.IsTrue(gpu.TryPrepareFusedTerrainSkyPipeline(exteriorFirst, GpuDevice.FusedTerrainStyle.Pbr));
+                Assert.AreEqual(0UL, gpu.FusedPipelineCreationsForTests);
+            }
+            ulong priorReportWarnings = 0;
+            ID3D12InfoQueue* queue = null;
+            if (gpu.Device->QueryInterface(TerraFX.Interop.Windows.Windows.__uuidof<ID3D12InfoQueue>(), (void**)&queue).Value >= 0)
+            {
+                try
+                {
+                    for (ulong messageIndex = 0; messageIndex < queue->GetNumStoredMessagesAllowedByRetrievalFilter(); messageIndex++)
+                    {
+                        nuint size = 4096;
+                        var message = (D3D12_MESSAGE*)storage;
+                        if (queue->GetMessage(messageIndex, message, &size).Value >= 0 && message->Severity == D3D12_MESSAGE_SEVERITY.D3D12_MESSAGE_SEVERITY_WARNING)
+                        {
+                            // Earlier owners' explicit live-object reports remain in
+                            // this shared device's queue. No pipeline warning is allowed.
+                            Assert.IsTrue(owner > 0 && message->ID is
+                                D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_OBJECT_SUMMARY or
+                                D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_DEVICE or
+                                D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_ROOTSIGNATURE or
+                                D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_PIPELINESTATE,
+                                $"Unexpected native warning {message->ID}: {Marshal.PtrToStringUTF8((nint)message->pDescription)}");
+                            priorReportWarnings++;
+                        }
+                    }
+                }
+                finally { queue->Release(); }
+            }
+            gpu.Dispose();
+            var summary = gpu.FinalDebugSummary!;
+            Assert.AreEqual(0UL, summary.Errors);
+            Assert.AreEqual(0UL, summary.Corruption);
+            Assert.AreEqual(priorReportWarnings, summary.Warnings, "Disposal must not introduce new warnings.");
+            Assert.AreEqual(0UL, summary.Discarded);
+            Assert.AreEqual(0, summary.LiveObjectReportResult);
+            Assert.AreEqual(owner < 2 ? 8 : 0, summary.RetainedSessionPreviewObjects);
+            Assert.AreEqual(owner < 2 ? 8 : 0, summary.LiveChildObjects);
+        }
+    }
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static unsafe uint AddRef(ReferenceProbe* probe) => ++probe->References;
 
