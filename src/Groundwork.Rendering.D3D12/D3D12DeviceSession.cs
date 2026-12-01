@@ -94,6 +94,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         FusedAppearanceShadow,
         FusedPbr,
         FusedPbrShadow,
+        ParallelChart,
         Count,
     }
 

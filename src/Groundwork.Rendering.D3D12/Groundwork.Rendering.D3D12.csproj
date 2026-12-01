@@ -80,6 +80,8 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkyExteriorPrefilter.ps.dxil" LogicalName="Preview.SkyExteriorPrefilter.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkyAtlasPrefilter.cs.dxil" LogicalName="Preview.SkyAtlasPrefilter.cs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkyExteriorPrefilter.cs.dxil" LogicalName="Preview.SkyExteriorPrefilter.cs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkyParallelInterior.cs.dxil" LogicalName="Preview.SkyParallelInterior.cs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkyParallelExterior.cs.dxil" LogicalName="Preview.SkyParallelExterior.cs.dxil" WithCulture="false" />
       <EmbeddedResource Include="Shaders/ScatteringAtlas/scattering-atlas-hybrid-sparse.bin" LogicalName="scattering-atlas-hybrid-sparse.bin" WithCulture="false" />
       <EmbeddedResource Include="Shaders/ScatteringAtlas/scattering-atlas-hybrid-terminal.rgb9e5" LogicalName="scattering-atlas-hybrid-terminal.rgb9e5" WithCulture="false" />
       <EmbeddedResource Include="Shaders/ScatteringAtlas/scattering-atlas-hybrid-terminal.rg8" LogicalName="scattering-atlas-hybrid-terminal.rg8" WithCulture="false" />

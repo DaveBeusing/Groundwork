@@ -75,6 +75,8 @@ $shaders = @(
     @{ EntryPoint = 'SkySplitCoarsePS'; Profile = 'ps_6_4'; Output = 'Preview.SkyExteriorAdaptiveRate.ps.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_EXTERIOR_PREFILTER=1', '-D', 'SKY_SPLIT_COARSE_PIXEL=1') },
     @{ EntryPoint = 'SkyAtlasPrefilterCS'; Profile = 'cs_6_0'; Output = 'Preview.SkyAtlasPrefilter.cs.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_PREFILTER=1', '-D', 'SKY_INTERIOR_CHART_COMPUTE=1', '-D', 'SKY_FALLBACK_ATLAS=1') },
     @{ EntryPoint = 'SkyAtlasPrefilterCS'; Profile = 'cs_6_0'; Output = 'Preview.SkyExteriorPrefilter.cs.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_PREFILTER=1', '-D', 'SKY_EXTERIOR_CHART_COMPUTE=1') },
+    @{ EntryPoint = 'SkyAtlasPrefilterCS'; Profile = 'cs_6_0'; Output = 'Preview.SkyParallelInterior.cs.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_PREFILTER=1', '-D', 'SKY_INTERIOR_CHART_COMPUTE=1', '-D', 'SKY_PARALLEL_CHART_COMPUTE=1') },
+    @{ EntryPoint = 'SkyAtlasPrefilterCS'; Profile = 'cs_6_0'; Output = 'Preview.SkyParallelExterior.cs.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_PREFILTER=1', '-D', 'SKY_EXTERIOR_CHART_COMPUTE=1', '-D', 'SKY_PARALLEL_CHART_COMPUTE=1') },
     @{ EntryPoint = 'SkyLookupCS'; Profile = 'cs_6_0'; Output = 'SkyLookup.cs.dxil'; Source = 'Sky.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_LOOKUP=1') }
 )
 foreach ($shader in $shaders) {

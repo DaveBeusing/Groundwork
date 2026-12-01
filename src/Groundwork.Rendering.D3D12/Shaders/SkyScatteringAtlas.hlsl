@@ -1231,7 +1231,7 @@ float4 EvaluateSkyTileSample(float3 eye, float2 screen)
 #endif
 }
 
-#if defined(SKY_INTERIOR_CHART_COMPUTE)
+#if defined(SKY_INTERIOR_CHART_COMPUTE) || defined(SKY_PARALLEL_CHART_COMPUTE)
 static const uint SkyChartGroupWidth = 8;
 #else
 static const uint SkyChartGroupWidth = 16;
@@ -1416,6 +1416,255 @@ void RecordSkyChart(float3 eye, uint2 id, uint2 local)
     PrefilterOutput[id + uint2(0, 2 * ViewNodes)] = float4(lowerLeft.rgb, cellClass);
 }
 
+#if defined(SKY_PARALLEL_CHART_COMPUTE)
+#if defined(SKY_FALLBACK_ATLAS)
+#error The parallel chart cannot use the independent serial fallback-atlas barriers.
+#endif
+// Eight explicitly indexed threads evaluate one ray's original eight samples.
+// The prefix and radiance sums retain the serial sample order. Inactive nodes
+// participate in every barrier, including the halo and center evaluations.
+groupshared float2 SkyParallelDensity[512];
+groupshared float3 SkyParallelContribution[512];
+groupshared float3 SkyParallelRadiance[64];
+
+float3 IntegrateParallelSky(float3 eye, float3 ray, float mu, float start, float distance,
+    bool active, uint node, uint sampleLane)
+{
+    const uint slot = sampleLane * 64 + node;
+    float2 density = 0;
+    float2 solarDepth = 0;
+    float visibility = 0;
+    bool contributes = false;
+#if defined(SKY_EXTERIOR_CHART_COMPUTE)
+    float stepSize = distance / 8;
+    float rayleighPhase = 0.0596831 * (1 + mu * mu);
+    float aerosolPhase = 0.0286479 * pow(max(1.64 - 1.6 * mu, 0.04), -1.5);
+    if (active && stepSize > 0)
+    {
+        float3 samplePosition = eye + ray * (start + (sampleLane + 0.5) * stepSize);
+        float radius = length(samplePosition);
+        float height = max(radius - 1, 0);
+        density = exp(-min(height * float2(RayleighInverseHeight.w, AerosolInverseHeight.w), 80)) * stepSize;
+        float projection = dot(samplePosition, SunEnergy.xyz);
+        float tangent = sqrt(max((radius - 1) * (radius + 1), 0));
+        visibility = SolarSampleVisibility(radius, projection + tangent);
+        if (visibility > 0)
+        {
+            if (!CanSampleSolarDepth(radius, tangent, projection))
+            {
+                float2 solar;
+                contributes = Sphere(samplePosition, SunEnergy.xyz, EyeOuter.w, solar);
+                if (contributes)
+                    solarDepth = SolarDepth(samplePosition, solar.y);
+            }
+            else
+            {
+                solarDepth = SampleSolarDepth(radius, tangent, projection);
+                contributes = true;
+            }
+        }
+    }
+#else
+    const float4 nodes = float4(0.0694318442, 0.3300094782, 0.6699905218, 0.9305681558);
+    const float4 weights = float4(0.1739274226, 0.3260725774, 0.3260725774, 0.1739274226);
+    float stepSize = distance * (1.0 / 8.0);
+    float eyeSquared = dot(eye, eye);
+    float viewProjection2 = 2 * dot(eye, ray);
+    float eyeSunProjection = dot(eye, SunEnergy.xyz);
+    float raySquared = dot(ray, ray);
+    float sunSquared = dot(SunEnergy.xyz, SunEnergy.xyz);
+    float outerSquared = EyeOuter.w * EyeOuter.w;
+    float rayleighPhase = 0.0596831 * (1 + mu * mu);
+    float inverseAerosol = rsqrt(max(1.64 - 1.6 * mu, 0.04));
+    float aerosolPhase = 0.0286479 * inverseAerosol * inverseAerosol * inverseAerosol;
+    float3 rayleighSource = RayleighInverseHeight.rgb * rayleighPhase;
+    float3 aerosolSource = AerosolInverseHeight.rgb * aerosolPhase;
+    if (active)
+    {
+        float viewDistance = (sampleLane + 0.5) * stepSize;
+        float r2 = eyeSquared + viewDistance * (viewProjection2 + viewDistance * raySquared);
+        float radius = sqrt(r2);
+        float height = max(radius - 1, 0);
+        density = exp(-min(height * float2(RayleighInverseHeight.w, AerosolInverseHeight.w), 80)) * stepSize;
+        float projection = eyeSunProjection + viewDistance * mu;
+        float horizon = sqrt(max((radius - 1) * (radius + 1), 0));
+        visibility = SolarSampleVisibility(radius, projection + horizon);
+        if (visibility > 0)
+        {
+            float sunOffset = projection + horizon;
+            if (sunOffset >= radius * UpDisk.w + 0.000002 &&
+                radius >= 1 + 1.0 / 4096.0 && radius <= EyeOuter.w - 1.0 / 4096.0)
+            {
+                float2 coordinate = float2(0.5 + 0.5 * sqrt(saturate(sunOffset / (radius + horizon))),
+                    sqrt(saturate((radius - 1) / (EyeOuter.w - 1))));
+                solarDepth = SolarDepthTable.SampleLevel(SolarDepthLinearClamp, (coordinate * 255 + 0.5) / 256, 0);
+            }
+            else if (CanSampleSolarDepth(radius, horizon, projection))
+                solarDepth = SampleSolarDepth(radius, horizon, projection);
+            else
+            {
+                float remaining = max(outerSquared - r2, 0);
+                float root = sqrt(max(projection * projection + remaining, 0));
+                float travel = projection > 0 ? remaining / (root + projection) : root - projection;
+                float4 solarDistance = nodes * travel;
+                float4 solarHeight = max(sqrt(max(r2 + solarDistance *
+                    (2 * projection + solarDistance * sunSquared), 0)) - 1, 0);
+                float4 weightedDistance = weights * travel;
+                solarDepth = float2(
+                    dot(exp(-min(solarHeight * RayleighInverseHeight.w, 80)), weightedDistance),
+                    dot(exp(-min(solarHeight * AerosolInverseHeight.w, 80)), weightedDistance));
+            }
+            contributes = true;
+        }
+    }
+#endif
+    SkyParallelDensity[slot] = density;
+    GroupMemoryBarrierWithGroupSync();
+    precise float2 viewDepth = 0;
+    [loop] for (uint prior = 0; prior < sampleLane; ++prior)
+        viewDepth += SkyParallelDensity[prior * 64 + node];
+    float3 contribution = 0;
+    if (contributes)
+#if defined(SKY_EXTERIOR_CHART_COMPUTE)
+        contribution = Transmission(viewDepth + density * 0.5 + solarDepth) *
+            (density.x * RayleighInverseHeight.rgb * rayleighPhase + density.y * AerosolInverseHeight.rgb * aerosolPhase) * visibility;
+#else
+        contribution = Transmission(viewDepth + density * 0.5 + solarDepth) *
+            (density.x * rayleighSource + density.y * aerosolSource) * visibility;
+#endif
+    SkyParallelContribution[slot] = contribution;
+    GroupMemoryBarrierWithGroupSync();
+    if (sampleLane == 0)
+    {
+        precise float3 light = 0;
+        [loop] for (uint sampleIndex = 0; sampleIndex < 8; ++sampleIndex)
+            light += SkyParallelContribution[sampleIndex * 64 + node];
+        SkyParallelRadiance[node] = light;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    return SkyParallelRadiance[node];
+}
+
+float4 EvaluateParallelSkyTileSample(float3 eye, float2 screen, bool active, uint node, uint sampleLane)
+{
+    float3 ray = normalize(SkyChartUnnormalizedRay(screen));
+    float start = 0;
+    float distance = 0;
+    float sampleClass = 0;
+    bool integrates = false;
+    if (active)
+    {
+#if defined(SKY_EXTERIOR_CHART_COMPUTE)
+        float impact = length(cross(eye, ray));
+        if (dot(eye, ray) < 0 && impact < EyeOuter.w - ExteriorLimbGuard &&
+            abs(impact - 1) >= ExteriorLimbGuard)
+        {
+            float ground = Ground(eye, ray);
+            float2 shell;
+            if (Sphere(eye, ray, EyeOuter.w, shell) && min(shell.y, ground) > shell.x)
+            {
+                start = max(shell.x, 0);
+                distance = max(0, min(shell.y, ground) - start);
+                sampleClass = ground < 1e9 ? 1 : 2;
+                integrates = true;
+            }
+        }
+#else
+        float view = dot(normalize(eye), ray);
+        float radiusSquared = max(dot(eye, eye), 1);
+        float tangent = -sqrt(max(1 - rcp(radiusSquared), 0));
+        if (abs(view - tangent) >= 0.008)
+        {
+            float ground = Ground(eye, ray);
+            if (ground > 0)
+            {
+                bool groundBlocked = ground < 1e9;
+                distance = groundBlocked ? ground : InteriorShellExit(eye, ray);
+                if (distance > 0)
+                {
+                    sampleClass = groundBlocked ? 1 : 2;
+                    integrates = true;
+                    float3 end = eye + ray * distance;
+                    float3 sun = SunEnergy.xyz;
+                    float3 eyePerpendicular = cross(eye, sun);
+                    float3 endPerpendicular = cross(end, sun);
+                    float innerShadowSquared = 1 - 2 * EyeOuter.w * EyeOuter.w * UpDisk.w - 0.00002;
+                    if (max(dot(eye, sun), dot(end, sun)) < -0.00002 &&
+                        max(dot(eyePerpendicular, eyePerpendicular), dot(endPerpendicular, endPerpendicular)) < innerShadowSquared)
+                        integrates = false;
+                }
+            }
+        }
+#endif
+    }
+    float3 light = IntegrateParallelSky(eye, ray, dot(ray, SunEnergy.xyz), start, distance,
+        integrates, node, sampleLane);
+    light *= SunEnergy.w;
+#if defined(SKY_EXTERIOR_CHART_COMPUTE)
+    return float4(light / (1 + light), sampleClass);
+#else
+    return float4(light * rcp(1 + light), sampleClass);
+#endif
+}
+
+void RecordParallelSkyChart(float3 eye, uint2 id, uint3 local)
+{
+    uint node = local.y * SkyChartGroupWidth + local.x;
+    uint corner = local.y * SkyChartNodeStride + local.x;
+    float4 lowerLeft = EvaluateParallelSkyTileSample(eye,
+        float2(id) * (2.0 / float2(SkyChartCellCount)) - 1, true, node, local.z);
+    if (local.z == 0)
+        SkyChartNodes[corner] = lowerLeft;
+    uint halo = node;
+    uint2 edge = halo < SkyChartGroupHeight ? uint2(SkyChartGroupWidth, halo)
+        : uint2(halo - SkyChartGroupHeight, SkyChartGroupHeight);
+    uint2 haloNode = id - local.xy + edge;
+    bool validHalo = halo < SkyChartGroupHeight + SkyChartGroupWidth + 1 && all(haloNode <= SkyChartCellCount);
+    float4 haloSample = EvaluateParallelSkyTileSample(eye,
+        float2(haloNode) * (2.0 / float2(SkyChartCellCount)) - 1, validHalo, node, local.z);
+    if (local.z == 0 && validHalo)
+        SkyChartNodes[edge.y * SkyChartNodeStride + edge.x] = haloSample;
+    GroupMemoryBarrierWithGroupSync();
+    float4 lowerRight = 0, upperLeft = 0, upperRight = 0;
+    bool eligible = all(id < SkyChartCellCount) && lowerLeft.a != 0;
+    if (eligible)
+    {
+        lowerRight = SkyChartNodes[corner + 1];
+        upperLeft = SkyChartNodes[corner + SkyChartNodeStride];
+        upperRight = SkyChartNodes[corner + SkyChartNodeStride + 1];
+        eligible = lowerRight.a == lowerLeft.a && upperLeft.a == lowerLeft.a && upperRight.a == lowerLeft.a;
+    }
+    float4 sample = EvaluateParallelSkyTileSample(eye,
+        ((id + 0.5) * (2.0 / float2(SkyChartCellCount))) - 1, eligible, node, local.z);
+    if (local.z == 0)
+    {
+        float cellClass = 0;
+        float3 linearCenter = (lowerLeft.rgb + lowerRight.rgb + upperLeft.rgb + upperRight.rgb) * 0.25;
+        if (eligible && sample.a == lowerLeft.a && all(abs(sample.rgb - linearCenter) <= SkyTileColorTolerance * 0.5))
+        {
+#if defined(SKY_EXTERIOR_CHART_COMPUTE)
+            cellClass = lowerLeft.a;
+            if (Star.w != 0)
+            {
+                if (cellClass == 2 && CertifySkyChartAirCell(eye, id) == 4)
+                    cellClass = 4;
+                if (cellClass == 1 || cellClass == 4)
+                {
+                    float2 nodesPerPixel = float2(SkyChartCellCount) / Star.wz;
+                    uint tier = CertifySkyChartRate(lowerLeft.rgb, lowerRight.rgb,
+                        upperLeft.rgb, upperRight.rgb, nodesPerPixel);
+                    cellClass += 8 * tier;
+                }
+            }
+#else
+            cellClass = lowerLeft.a == 2 ? CertifySkyChartAirCell(eye, id) : lowerLeft.a;
+#endif
+        }
+        PrefilterOutput[id + uint2(0, 2 * ViewNodes)] = float4(lowerLeft.rgb, cellClass);
+    }
+}
+#endif
+
 ScatteringValue SamplePrefiltered(ScatteringCoordinate position, uint mode)
 {
     // Each half has the same chart, with azimuth running across adjacent
@@ -1581,11 +1830,21 @@ bool TrySampleSkyFallbackAtlas(AtlasSkyVertex camera, ScatteringCoordinate posit
 }
 #endif
 #endif
+#if defined(SKY_PARALLEL_CHART_COMPUTE)
+[numthreads(SkyChartGroupWidth, SkyChartGroupHeight, 8)]
+#else
 [numthreads(SkyChartGroupWidth, SkyChartGroupHeight, 1)]
+#endif
 void SkyAtlasPrefilterCS(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID)
 {
     AtlasSkyVertex camera = SkyScatteringAtlasVS(0);
+#if defined(SKY_PARALLEL_CHART_COMPUTE)
+    RecordParallelSkyChart(camera.EyeTangent.xyz, id.xy, local);
+    if (local.z != 0)
+        return;
+#else
     RecordSkyChart(camera.EyeTangent.xyz, id.xy, local.xy);
+#endif
 #if defined(SKY_EXTERIOR_CHART_COMPUTE)
     // A cold exterior chart can sample the preceding row with zero weight.
     if (id.y == 0)
