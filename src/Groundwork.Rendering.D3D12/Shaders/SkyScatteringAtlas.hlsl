@@ -1236,7 +1236,11 @@ static const uint SkyChartGroupWidth = 8;
 #else
 static const uint SkyChartGroupWidth = 16;
 #endif
+#if defined(SKY_PARALLEL_CHART_COMPUTE)
+static const uint SkyChartGroupHeight = 4;
+#else
 static const uint SkyChartGroupHeight = 8;
+#endif
 static const uint SkyChartNodeStride = SkyChartGroupWidth + 1;
 groupshared float4 SkyChartNodes[SkyChartNodeStride * (SkyChartGroupHeight + 1)];
 
@@ -1423,14 +1427,15 @@ void RecordSkyChart(float3 eye, uint2 id, uint2 local)
 // Eight explicitly indexed threads evaluate one ray's original eight samples.
 // The prefix and radiance sums retain the serial sample order. Inactive nodes
 // participate in every barrier, including the halo and center evaluations.
-groupshared float2 SkyParallelDensity[512];
-groupshared float3 SkyParallelContribution[512];
-groupshared float3 SkyParallelRadiance[64];
+static const uint SkyParallelNodeCount = SkyChartGroupWidth * SkyChartGroupHeight;
+groupshared float2 SkyParallelDensity[SkyParallelNodeCount * 8];
+groupshared float3 SkyParallelContribution[SkyParallelNodeCount * 8];
+groupshared float3 SkyParallelRadiance[SkyParallelNodeCount];
 
 float3 IntegrateParallelSky(float3 eye, float3 ray, float mu, float start, float distance,
     bool active, uint node, uint sampleLane)
 {
-    const uint slot = sampleLane * 64 + node;
+    const uint slot = sampleLane * SkyParallelNodeCount + node;
     float2 density = 0;
     float2 solarDepth = 0;
     float visibility = 0;
@@ -1522,7 +1527,7 @@ float3 IntegrateParallelSky(float3 eye, float3 ray, float mu, float start, float
     GroupMemoryBarrierWithGroupSync();
     precise float2 viewDepth = 0;
     [loop] for (uint prior = 0; prior < sampleLane; ++prior)
-        viewDepth += SkyParallelDensity[prior * 64 + node];
+        viewDepth += SkyParallelDensity[prior * SkyParallelNodeCount + node];
     float3 contribution = 0;
     if (contributes)
 #if defined(SKY_EXTERIOR_CHART_COMPUTE)
@@ -1538,7 +1543,7 @@ float3 IntegrateParallelSky(float3 eye, float3 ray, float mu, float start, float
     {
         precise float3 light = 0;
         [loop] for (uint sampleIndex = 0; sampleIndex < 8; ++sampleIndex)
-            light += SkyParallelContribution[sampleIndex * 64 + node];
+            light += SkyParallelContribution[sampleIndex * SkyParallelNodeCount + node];
         SkyParallelRadiance[node] = light;
     }
     GroupMemoryBarrierWithGroupSync();

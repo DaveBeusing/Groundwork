@@ -15,6 +15,7 @@ internal sealed unsafe partial class GpuDevice
     private const uint SkyAtlasInteriorChartGroupWidth = 8;
     private const uint SkyAtlasExteriorChartGroupWidth = 16;
     private const int SkyAtlasChartGroupHeight = 8;
+    private const int SkyParallelChartGroupHeight = 4;
     private readonly bool _enableSkyAtlasPrefilter;
     private readonly bool _enableParallelSkyChart;
     private bool _parallelSkyChartUnavailable;
@@ -173,11 +174,12 @@ internal sealed unsafe partial class GpuDevice
             commands->SetComputeRootDescriptorTable(1, uav);
             commands->SetComputeRootDescriptorTable(2, srv);
             var groupWidth = exterior && !_recordedParallelSkyChart ? SkyAtlasExteriorChartGroupWidth : SkyAtlasInteriorChartGroupWidth;
+            var groupHeight = _recordedParallelSkyChart ? SkyParallelChartGroupHeight : SkyAtlasChartGroupHeight;
             var timing = _terrainTiming is { MeasuresComputeEdges: true } atlasTiming ? atlasTiming : null;
             if (timing is not null)
                 timingLayout.AtlasDispatchStart = timing.Stamp(commands, ref timingLayout);
             commands->Dispatch(SkyAtlasSliceWidth / groupWidth,
-                SkyAtlasChartHeight / SkyAtlasChartGroupHeight, 1);
+                (uint)(SkyAtlasChartHeight / groupHeight), 1);
             if (timing is not null)
                 timingLayout.AtlasDispatchEnd = timing.Stamp(commands, ref timingLayout);
             RecordTransition(commands, _skyPrefilterFields, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
