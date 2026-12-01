@@ -22,10 +22,10 @@ internal sealed unsafe partial class GpuDevice
         PrepareMeshGeometry([meshes.First, meshes.Second]);
 
     internal MeshGeometry PrepareMeshGeometry(RenderMeshRegion region, long nativeLimit = long.MaxValue,
-        bool sessionOrbitalMeshes = false) => PrepareMeshGeometry(region.Instances, nativeLimit, sessionOrbitalMeshes);
+        bool sessionOrbitalMeshes = false) => PrepareMeshGeometry(region.Instances, nativeLimit, sessionOrbitalMeshes, region.OrbitalShell);
 
     private MeshGeometry PrepareMeshGeometry(ReadOnlySpan<RenderMeshInstance> meshes, long nativeLimit = long.MaxValue,
-        bool sessionOrbitalMeshes = false)
+        bool sessionOrbitalMeshes = false, (double Inner, double Outer)? orbitalShell = null)
     {
         var bytes = 0;
         foreach (ref readonly var instance in meshes)
@@ -51,7 +51,7 @@ internal sealed unsafe partial class GpuDevice
         Interlocked.Increment(ref _liveMeshBuffers);
         try
         {
-            return new MeshGeometry(this, resource, allocationBytes, meshes, sessionOrbitalMeshes);
+            return new MeshGeometry(this, resource, allocationBytes, meshes, sessionOrbitalMeshes, orbitalShell);
         }
         catch
         {
@@ -260,6 +260,7 @@ internal sealed unsafe partial class GpuDevice
         private readonly GpuDevice _owner;
         private readonly PackedMesh[] _packed;
         private readonly long _allocationBytes;
+        private readonly (double Inner, double Outer)? _orbitalShell;
         private ID3D12Resource* _resource;
         internal ID3D12Resource* Resource => _resource;
         internal int PackedBytes { get; }
@@ -271,11 +272,13 @@ internal sealed unsafe partial class GpuDevice
             ReferenceEquals(_owner, owner) && (PackedBytes == 0 || _resource != null);
 
         internal MeshGeometry(GpuDevice owner, ID3D12Resource* resource, long allocationBytes,
-            ReadOnlySpan<RenderMeshInstance> meshes, bool sessionOrbitalMeshes = false)
+            ReadOnlySpan<RenderMeshInstance> meshes, bool sessionOrbitalMeshes = false,
+            (double Inner, double Outer)? orbitalShell = null)
         {
             _owner = owner;
             _resource = resource;
             _allocationBytes = allocationBytes;
+            _orbitalShell = orbitalShell;
             PackedBytes = resource == null ? 0 : checked((int)resource->GetDesc().Width);
             if (resource == null)
             {
@@ -333,17 +336,30 @@ internal sealed unsafe partial class GpuDevice
             return true;
         }
 
-        internal bool HasTerrainInDamage(in Matrix4x4 worldViewProjection, GpuTarget target, ScreenDamage damage,
-            out (ulong Batches, ulong Vertices) skipped)
+        private OrbitalHorizon? GetOrbitalHorizon(in RenderScene scene, GpuTarget target) =>
+            _orbitalShell is { } shell &&
+            OrbitalHorizon.TryCreateForScene(scene, (float)target.Width / target.Height, shell.Inner, shell.Outer, out var horizon)
+                ? horizon : null;
+
+        private bool IsBehindOrbitalHorizon(in PackedMesh mesh, int index, OrbitalHorizon? horizon) =>
+            // The final instance of a fixed orbital region is the separate marker.
+            horizon is { } test && index < _packed.Length - 1 &&
+            OrbitalMeshBounds.TryCreate([mesh.Minimum, mesh.Maximum], Vector3.Zero, out var bounds) &&
+            test.IsOccluded(bounds);
+
+        internal bool HasTerrainInDamage(in Matrix4x4 worldViewProjection, in RenderScene scene, GpuTarget target,
+            ScreenDamage damage, out (ulong Batches, ulong Vertices) skipped)
         {
             Span<MeshClipPlane> planes = stackalloc MeshClipPlane[6];
             Span<MeshClipPlane> damagePlanes = stackalloc MeshClipPlane[6];
             ExtractMeshClipPlanes(worldViewProjection, planes);
             ExtractMeshClipPlanes(worldViewProjection, damagePlanes, damage, target.Width, target.Height);
             skipped = default;
-            foreach (ref readonly var mesh in _packed.AsSpan())
+            var horizon = GetOrbitalHorizon(scene, target);
+            for (var index = 0; index < _packed.Length; index++)
             {
-                if (mesh.DrawCount == 0 || IsOutsideMeshFrustum(mesh, planes))
+                ref readonly var mesh = ref _packed[index];
+                if (mesh.DrawCount == 0 || IsOutsideMeshFrustum(mesh, planes) || IsBehindOrbitalHorizon(mesh, index, horizon))
                     continue;
                 if (!IsOutsideMeshFrustum(mesh, damagePlanes))
                     return true;
@@ -353,8 +369,8 @@ internal sealed unsafe partial class GpuDevice
             return false;
         }
 
-        internal int FindFusionBatch(in Matrix4x4 worldViewProjection, GpuTarget target, ScreenDamage? damage,
-            out uint firstSkyVertex, out (ulong Batches, ulong Vertices) skipped)
+        internal int FindFusionBatch(in Matrix4x4 worldViewProjection, in RenderScene scene, GpuTarget target,
+            ScreenDamage? damage, out uint firstSkyVertex, out (ulong Batches, ulong Vertices) skipped)
         {
             Span<MeshClipPlane> planes = stackalloc MeshClipPlane[6];
             ExtractMeshClipPlanes(worldViewProjection, planes);
@@ -363,6 +379,7 @@ internal sealed unsafe partial class GpuDevice
                 ExtractMeshClipPlanes(worldViewProjection, damagePlanes, damage, target.Width, target.Height);
             firstSkyVertex = 0;
             skipped = default;
+            var horizon = GetOrbitalHorizon(scene, target);
             var tailOnly = -1;
             for (var index = _packed.Length - 1; index >= 0; index--)
             {
@@ -371,7 +388,7 @@ internal sealed unsafe partial class GpuDevice
                     continue;
                 if (damage.HasValue && tailOnly < 0 && mesh.SkyTail)
                     tailOnly = index;
-                if (IsOutsideMeshFrustum(mesh, planes))
+                if (IsOutsideMeshFrustum(mesh, planes) || IsBehindOrbitalHorizon(mesh, index, horizon))
                     continue;
                 if (damage.HasValue && IsOutsideMeshFrustum(mesh, damagePlanes))
                 {
@@ -384,7 +401,7 @@ internal sealed unsafe partial class GpuDevice
                     // A last batch without a sky tail cannot host the fused draw.
                     // Keep the original fused host if that route can still draw it.
                     return damage.HasValue
-                        ? FindFusionBatch(worldViewProjection, target, null, out firstSkyVertex, out skipped) : -1;
+                        ? FindFusionBatch(worldViewProjection, scene, target, null, out firstSkyVertex, out skipped) : -1;
                 }
                 firstSkyVertex = mesh.Vertices.SizeInBytes / mesh.Vertices.StrideInBytes;
                 return index;
@@ -401,14 +418,15 @@ internal sealed unsafe partial class GpuDevice
         }
 
         internal bool Draw(ID3D12GraphicsCommandList* commands, in Matrix4x4 worldViewProjection,
-            bool shadows, bool textured, ID3D12PipelineState* materialPipeline, GpuTarget target,
-            ScreenDamage? damage = null, FusedTerrainSkyDraw? fused = null)
+            bool shadows, bool textured, ID3D12PipelineState* materialPipeline, in RenderScene scene,
+            GpuTarget target, ScreenDamage? damage = null, FusedTerrainSkyDraw? fused = null)
         {
             Span<MeshClipPlane> planes = stackalloc MeshClipPlane[6];
             ExtractMeshClipPlanes(worldViewProjection, planes);
             Span<MeshClipPlane> damagePlanes = stackalloc MeshClipPlane[6];
             if (damage.HasValue)
                 ExtractMeshClipPlanes(worldViewProjection, damagePlanes, damage, target.Width, target.Height);
+            var horizon = GetOrbitalHorizon(scene, target);
             uint stride = 0;
             var sourceNormals = false;
             for (var index = 0; index < _packed.Length; index++)
@@ -457,7 +475,7 @@ internal sealed unsafe partial class GpuDevice
                     if (background.TerrainVertexCount != 0)
                         continue;
                 }
-                if (IsOutsideMeshFrustum(mesh, planes))
+                if (IsOutsideMeshFrustum(mesh, planes) || IsBehindOrbitalHorizon(mesh, index, horizon))
                     continue;
                 if (damage.HasValue && IsOutsideMeshFrustum(mesh, damagePlanes))
                 {

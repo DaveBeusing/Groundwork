@@ -39,7 +39,7 @@ internal sealed unsafe partial class GpuDevice
     {
         if (_enableSkySplitDraw || _fusedTerrainSkyUnavailable ||
             ActiveMeshGeometry is not { HasPackedNormals: true } meshes ||
-            meshes.FindFusionBatch(PrepareTerrainDrawConstants(target, scene).WorldViewProjection, target,
+            meshes.FindFusionBatch(PrepareTerrainDrawConstants(target, scene).WorldViewProjection, scene, target,
                 damage: null, out _, out _) < 0)
             return false;
         if (!CanFuseOrbitalLighting(meshes, scene))
@@ -77,7 +77,7 @@ internal sealed unsafe partial class GpuDevice
         var style = terrainAppearance ? shadows.Enabled ? FusedTerrainStyle.AppearanceShadow : FusedTerrainStyle.Appearance :
             terrainPbr ? shadows.Enabled ? FusedTerrainStyle.PbrShadow : FusedTerrainStyle.Pbr :
             shadows.Enabled ? FusedTerrainStyle.Shadow : FusedTerrainStyle.Color;
-        var batch = meshes.FindFusionBatch(terrain.WorldViewProjection, target, damage, out var firstSkyVertex, out var skipped);
+        var batch = meshes.FindFusionBatch(terrain.WorldViewProjection, scene, target, damage, out var firstSkyVertex, out var skipped);
         if (batch < 0)
             return false;
 
@@ -105,7 +105,7 @@ internal sealed unsafe partial class GpuDevice
                 : new Vector4(-1, -1, 2, 2);
             var flat = new FlatTerrainBackground(clip, firstSkyVertex);
             RecordFusedTerrainDraw(commands, target, dsv, preserveDepth, damage, meshes, ref output,
-                new(batch, firstSkyVertex, terrain, 0, flat));
+                new(batch, firstSkyVertex, terrain, 0, flat), scene);
             return true;
         }
 
@@ -154,7 +154,7 @@ internal sealed unsafe partial class GpuDevice
             if (timing is not null)
                 timingLayout.SkyDrawStart = timing.Stamp(commands, ref timingLayout);
             RecordFusedTerrainDraw(commands, target, dsv, preserveDepth, damage, meshes, ref output, background,
-                scene.View, shadows, terrainAppearance, material, propsFollow);
+                scene, shadows, terrainAppearance, material, propsFollow);
             if (timing is not null)
                 timingLayout.SkyDrawEnd = timing.Stamp(commands, ref timingLayout);
             ObserveUse(_fusedTerrainSkyConstants);
@@ -176,15 +176,15 @@ internal sealed unsafe partial class GpuDevice
     private void RecordFusedTerrainDraw(ID3D12GraphicsCommandList* commands, GpuTarget target,
         D3D12_CPU_DESCRIPTOR_HANDLE dsv, bool preserveDepth, ScreenDamage? damage, MeshGeometry meshes,
         ref ID3D12GraphicsCommandList4* output, in FusedTerrainSkyDraw background,
-        in Matrix4x4 view = default, ShadowConstants shadows = default,
+        in RenderScene scene, ShadowConstants shadows = default,
         bool terrainAppearance = false, PbrMaterialDescriptor? material = null, bool propsFollow = false)
     {
         var terrain = background.Terrain;
         ID3D12PipelineState* materialPipeline = null;
         if (terrainAppearance)
-            materialPipeline = BindTerrainAppearance(commands, view, terrain, shadows);
+            materialPipeline = BindTerrainAppearance(commands, scene.View, terrain, shadows);
         else if (material is not null)
-            materialPipeline = BindTerrainPbr(commands, view, terrain, shadows, material);
+            materialPipeline = BindTerrainPbr(commands, scene.View, terrain, shadows, material);
         else if (shadows.Enabled)
             BindShadowTerrain(commands, terrain, shadows);
         else
@@ -203,7 +203,7 @@ internal sealed unsafe partial class GpuDevice
             _recordedAtlasDamage = changed;
         }
         meshes.Draw(commands, terrain.WorldViewProjection, shadows.Enabled, textured: false,
-            materialPipeline, target, damage, background);
+            materialPipeline, scene, target, damage, background);
         // Props use the same attachments before the depth store can be discarded.
         if (!propsFollow)
             EndFusedTerrainOutputPass(ref output);

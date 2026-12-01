@@ -137,11 +137,13 @@ public sealed partial class RendererFrameAdmission
             _frames._pairedRegionFrames ? MeshReplacementSubmissionResult.InvalidRegion : _geometry.TryDeclare(generation);
 
         public MeshReplacementSubmissionResult TrySubmitMeshRegion(ulong generation, RenderMeshRegion? region) =>
-            _frames._pairedRegionFrames ? MeshReplacementSubmissionResult.InvalidRegion : _geometry.TrySubmit(generation, region);
+            _frames._pairedRegionFrames || region is { IsFixedOrbital: true } ?
+                MeshReplacementSubmissionResult.InvalidRegion : _geometry.TrySubmit(generation, region);
 
         /// <summary>Queues one inseparable camera frame and geometry generation.</summary>
         public MeshReplacementSubmissionResult TrySubmitPairedRegion(ulong generation, RenderMeshRegion region, in RenderFrame frame) =>
-            _frames._pairedRegionFrames ? _geometry.TrySubmitPaired(generation, region, frame) :
+            _frames._pairedRegionFrames && region is not { IsFixedOrbital: true } ?
+                _geometry.TrySubmitPaired(generation, region, frame) :
                 MeshReplacementSubmissionResult.InvalidRegion;
 
         /// <summary>Queues a camera-only update for a presented generation with no replacement pending.</summary>
