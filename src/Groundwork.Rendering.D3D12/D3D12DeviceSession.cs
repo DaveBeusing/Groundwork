@@ -162,7 +162,8 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                 AtlasPipelineSet.Solar or AtlasPipelineSet.SingleDrawRates or AtlasPipelineSet.FusedColor or
                     AtlasPipelineSet.FusedLitRoot => 1,
                 AtlasPipelineSet.MeshCorrection or AtlasPipelineSet.FusedShadow or AtlasPipelineSet.FusedAppearance or
-                    AtlasPipelineSet.FusedAppearanceShadow or AtlasPipelineSet.FusedPbr or AtlasPipelineSet.FusedPbrShadow => 0,
+                    AtlasPipelineSet.FusedAppearanceShadow or AtlasPipelineSet.FusedPbr or AtlasPipelineSet.FusedPbrShadow or
+                    AtlasPipelineSet.ParallelChart => 0,
                 _ => 2,
             };
             for (var i = 0; i < objects.Length; i++)

@@ -19,6 +19,7 @@ internal sealed unsafe partial class GpuDevice
     private readonly bool _enableSkyAtlasPrefilter;
     private readonly bool _enableParallelSkyChart;
     private bool _parallelSkyChartUnavailable;
+    private bool _parallelSkyChartPrewarmAttempted;
     private ID3D12PipelineState* _skyParallelExteriorCompute;
     private bool _recordedParallelSkyChart;
     private readonly bool _enableSkySplitDraw = Environment.GetEnvironmentVariable("GROUNDWORK_SKY_SPLIT_DRAW") == "1";
@@ -102,6 +103,13 @@ internal sealed unsafe partial class GpuDevice
         // at either side of a subpixel intersection.
         if ((!exterior && radiusSquared >= inner * inner) || !TryPrepareSkyAtlasPrefilter())
             return null;
+        // Warm only after the first opted-in near owner already needs this
+        // root/resources. A later far owner borrows the immutable session PSO.
+        if (_enableParallelSkyChart && _session is not null && !exterior && !_parallelSkyChartPrewarmAttempted)
+        {
+            _parallelSkyChartPrewarmAttempted = true;
+            _ = TryPrepareParallelSkyChart();
+        }
         var rates = AcquireSkyVrsCommands(commands, target);
         try
         {

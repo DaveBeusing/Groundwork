@@ -1523,6 +1523,25 @@ float4 EvaluateParallelSkyTileSample(float3 eye, float2 screen, bool active, uin
     return float4(light / (1 + light), sampleClass);
 }
 
+bool CertifyParallelSkySpaceCell(float3 eye, uint2 id)
+{
+    float radius = length(eye);
+    float expandedOuter = EyeOuter.w + ExteriorLimbGuard;
+    if (radius <= expandedOuter)
+        return false;
+    float2 scale = 2.0 / float2(SkyChartCellCount);
+    float3 lowerLeft = SkyChartUnnormalizedRay(float2(id) * scale - 1);
+    float3 lowerRight = SkyChartUnnormalizedRay(float2(id + uint2(1, 0)) * scale - 1);
+    float3 upperLeft = SkyChartUnnormalizedRay(float2(id + uint2(0, 1)) * scale - 1);
+    float3 upperRight = SkyChartUnnormalizedRay(float2(id + 1) * scale - 1);
+    float sine = expandedOuter / radius;
+    // The affine screen footprint lies outside a supporting plane of the
+    // expanded shell cone. Every ray therefore has exactly zero atmosphere.
+    return SkyChartCellOutsideCone(lowerLeft, lowerRight, upperLeft, upperRight,
+        -normalize(eye), sine, sqrt(max(1 - sine * sine, 0))) &&
+        CertifySkyChartAirCell(eye, id) == 4;
+}
+
 void RecordParallelSkyChart(float3 eye, uint2 id, uint3 local)
 {
     uint node = local.y * SkyChartGroupWidth + local.x;
@@ -1571,6 +1590,13 @@ void RecordParallelSkyChart(float3 eye, uint2 id, uint3 local)
                     cellClass += 8 * tier;
                 }
             }
+        }
+        else if (Star.w != 0 && all(id < SkyChartCellCount) && lowerLeft.a == 0 &&
+            CertifyParallelSkySpaceCell(eye, id))
+        {
+            // Existing star/sun/ground certificates also exclude every emissive
+            // contribution. Zero slope admits the existing coarsest VRS tier.
+            cellClass = 4 + 8 * 2;
         }
         PrefilterOutput[id + uint2(0, 2 * ViewNodes)] = float4(lowerLeft.rgb, cellClass);
     }

@@ -1,4 +1,5 @@
 using System.Numerics;
+using TerraFX.Interop.DirectX;
 
 namespace Groundwork.Rendering.D3D12.Tests;
 
@@ -11,9 +12,12 @@ public sealed partial class PresentationSmokeTests
     [TestCategory("WindowsDesktopSmoke")]
     public void NvidiaParallelSkyChartPreservesOrderedSamplesAndResidency() => VerifyParallelSkyChart(false);
 
-    private static void VerifyParallelSkyChart(bool warp)
+    [TestMethod]
+    [TestCategory("WindowsDesktopSmoke")]
+    public void NvidiaParallelSkyChartPreserves1080pSpaceAndLimb() => VerifyParallelSkyChart(false, 1920, 1080, true);
+
+    private static void VerifyParallelSkyChart(bool warp, int width = 320, int height = 180, bool exteriorSpace = false)
     {
-        const int width = 320, height = 180;
         var surface = SkyFixture() with
         {
             EyeMeters = new(0, 4097, 0), AtmosphereRadiusMeters = 4208,
@@ -29,6 +33,18 @@ public sealed partial class PresentationSmokeTests
             surface with { SunDirection = -Vector3.UnitY },
             surface with { SunDirection = Vector3.Normalize(new(0, -.03f, -1)) },
         ];
+        if (exteriorSpace)
+        {
+            var orbit = surface with { EyeMeters = new(0, 0, 8192), VerticalFieldOfView = 1.1f };
+            states = [
+                orbit with { Forward = Vector3.Normalize(new(.55f, 0, -1)), SunDirection = Vector3.UnitX },
+                orbit with { Forward = Vector3.UnitZ, SunDirection = Vector3.UnitX },
+                orbit with { Forward = Vector3.Normalize(new(.55f, 0, -1)), SunDirection = -Vector3.UnitZ },
+                orbit with { Forward = Vector3.UnitZ, SunDirection = Vector3.UnitZ },
+                orbit with { Forward = Vector3.Normalize(new(.7f, 0, -1)), SunDirection = Vector3.Normalize(new(1, .02f, 0)) },
+                orbit with { Forward = Vector3.Normalize(new(1, 0, 1)), SunDirection = Vector3.UnitX },
+            ];
+        }
         using var session = new D3D12DeviceSession(useWarp: warp);
         var reference = Capture(parallel: false, lastOwner: false);
         var candidate = Capture(parallel: true, lastOwner: false);
@@ -52,6 +68,17 @@ public sealed partial class PresentationSmokeTests
             for (var pending = 0; gpu.AtlasStagingForTests != 0 && pending < gpu.AtlasResourcesForTests.Length; pending++)
                 Read(surface);
             Assert.AreEqual((nint)0, gpu.AtlasStagingForTests);
+            if (parallel)
+            {
+                Assert.AreNotEqual((nint)0, gpu.SkyParallelChartPipelineForTests,
+                    "The session near owner must prewarm the exterior PSO before its first far frame.");
+                Assert.AreEqual(0UL, gpu.SkyParallelChartDispatchesForTests);
+                Assert.IsTrue(session.CaptureRetainedDebugObjects().Preview.Any(item =>
+                    item.Kind == D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_PIPELINESTATE &&
+                    item.Name.Contains(":Atlas:ParallelChart:0|", StringComparison.Ordinal)),
+                    "The session must identify its retained compute PSO as a pipeline, not a root signature.");
+            }
+            var prewarmed = gpu.SkyParallelChartPipelineForTests;
             var frames = states.Select(Read).ToList();
             var submitted = gpu.SkyPrefilterDispatchesForTests;
             var parallelSubmitted = gpu.SkyParallelChartDispatchesForTests;
@@ -66,9 +93,14 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(submitted, gpu.SkyPrefilterDispatchesForTests);
             frames.Add(Read(states[^1] with { EyeMeters = new(0, 4100, 0) }));
             Assert.AreEqual(submitted + 1, gpu.SkyPrefilterDispatchesForTests);
-            Assert.AreEqual(parallel ? 1UL : 0UL, gpu.SkyParallelChartDispatchesForTests,
+            var exteriorStates = (ulong)states.Count(state => state.EyeMeters.Length() > state.AtmosphereRadiusMeters + 1);
+            Assert.AreEqual(parallel ? exteriorStates : 0UL, gpu.SkyParallelChartDispatchesForTests,
                 "Only the exterior state must use the parallel kernel; interior views retain their serial kernel.");
-            Assert.IsGreaterThan(0UL, gpu.SkyPrefilterDecodeReusesForTests);
+            if (!exteriorSpace)
+                Assert.IsGreaterThan(0UL, gpu.SkyPrefilterDecodeReusesForTests);
+            if (parallel)
+                Assert.AreEqual(prewarmed, gpu.SkyParallelChartPipelineForTests,
+                    "The first exterior frame must not create another compute pipeline.");
             Assert.IsGreaterThan(0UL, gpu.SkyExteriorChartDrawsForTests);
             Assert.IsNull(gpu.CaptureDred());
             var pipeline = gpu.SkyParallelChartPipelineForTests;
@@ -89,20 +121,24 @@ public sealed partial class PresentationSmokeTests
                 new RenderFrame(++sequence, Vector4.Zero) { Sky = sky });
         }
 
-        static void Compare(OffscreenFrame[] expected, OffscreenFrame[] actual)
+        void Compare(OffscreenFrame[] expected, OffscreenFrame[] actual)
         {
             Assert.HasCount(expected.Length, actual);
             for (var frame = 0; frame < expected.Length; frame++)
             {
                 var maximum = 0;
+                var alphaMismatches = 0;
+                var depthMismatches = 0;
                 var worst = (X: 0, Y: 0, Channel: 0);
                 for (var y = 0; y < height; y++)
                 for (var x = 0; x < width; x++)
                 {
                     var reference = expected[frame].ColorAt(x, y);
                     var candidate = actual[frame].ColorAt(x, y);
-                    Assert.AreEqual(reference[3], candidate[3], $"Alpha in state {frame} at {x},{y}.");
-                    Assert.AreEqual(expected[frame].DepthAt(x, y), actual[frame].DepthAt(x, y));
+                    if (reference[3] != candidate[3])
+                        alphaMismatches++;
+                    if (expected[frame].DepthAt(x, y) != actual[frame].DepthAt(x, y))
+                        depthMismatches++;
                     for (var channel = 0; channel < 3; channel++)
                     {
                         var difference = Math.Abs(reference[channel] - candidate[channel]);
@@ -114,6 +150,8 @@ public sealed partial class PresentationSmokeTests
                     }
                 }
                 Console.WriteLine($"Parallel chart state {frame}: maximum RGB byte difference {maximum} at {worst}.");
+                Assert.AreEqual(0, alphaMismatches, $"Sky alpha in state {frame}.");
+                Assert.AreEqual(0, depthMismatches, $"Sky depth in state {frame}.");
                 Assert.IsLessThanOrEqualTo(1, maximum, $"Parallel chart state {frame} differs at {worst}.");
             }
         }
