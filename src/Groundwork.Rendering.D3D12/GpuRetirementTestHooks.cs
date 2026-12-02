@@ -38,4 +38,5 @@ internal sealed record GpuRetirementTestHooks(
     internal bool DisableSkyAdaptiveRates { get; init; }
     internal Func<int?>? SkySolarPipelineCreationFailure { get; init; }
     internal Func<bool, int?>? SkyPrefilterGraphicsCreationFailure { get; init; }
+    internal Func<bool, int?>? SkyRateGraphicsCreationFailure { get; init; }
 }

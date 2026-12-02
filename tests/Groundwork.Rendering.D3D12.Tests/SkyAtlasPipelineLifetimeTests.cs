@@ -239,8 +239,8 @@ public sealed class SkyAtlasPipelineLifetimeTests
         var nativeDevice = (ID3D12Device*)&device;
         const D3D12DeviceSession.AtlasPipelineSet splitSet = D3D12DeviceSession.AtlasPipelineSet.Rates;
         const D3D12DeviceSession.AtlasPipelineSet singleSet = D3D12DeviceSession.AtlasPipelineSet.SingleDrawRates;
-        Span<nint> splitObjects = stackalloc nint[7];
-        Span<nint> singleObjects = stackalloc nint[4];
+        Span<nint> splitObjects = stackalloc nint[5];
+        Span<nint> singleObjects = stackalloc nint[2];
 
         Assert.AreEqual((nint)0, (nint)session.Attach(out _, out _));
         session.Retain(nativeDevice, null, new("Reference probe", 0, 0, true, null));
