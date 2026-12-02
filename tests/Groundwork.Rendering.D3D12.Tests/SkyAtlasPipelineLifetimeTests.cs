@@ -19,9 +19,13 @@ public sealed class SkyAtlasPipelineLifetimeTests
             new(.0014f, .003f, .006f), new(.0024f), Vector3.Normalize(new(0, -.02f, -1)), 16, .009f, 42);
         var fallback = supported with { SunRadiance = 12 };
         OffscreenFrame expectedDirect;
-        using (var direct = new GpuDevice(warp: true, twilightPreview: true, skyLookupPrototype: false,
-            skySolarTable: false))
+        bool debugLayerEnabled;
+        using (var direct = new GpuDevice(warp: true, enableDebugLayer: true, enableDred: true,
+            twilightPreview: true, skyLookupPrototype: false, skySolarTable: false))
         {
+            debugLayerEnabled = direct.DebugLayerEnabled;
+            if (Environment.GetEnvironmentVariable("GROUNDWORK_SKY_REQUIRE_DEBUG") == "1")
+                Assert.IsTrue(debugLayerEnabled);
             expectedDirect = Read(direct, 1, fallback);
         }
 
@@ -59,6 +63,8 @@ public sealed class SkyAtlasPipelineLifetimeTests
         using var next = CreateOwner();
         Compare(expectedAtlas, Read(next, 1, supported));
         Assert.AreEqual(1UL, next.SkySolarTableDrawsForTests);
+        Assert.AreEqual(prefilter ? 1UL : 0UL, next.SkyPrefilterDispatchesForTests,
+            "The ready Atlas draw must execute the requested prefilter path.");
         Assert.AreEqual(1, draws);
         Assert.AreEqual(((nint)0, (nint)0, (nint)0), next.SkyLookupPipelineHandlesForTests);
         Assert.IsEmpty(pipelineHits, "A ready standalone Atlas never acquires the retained Direct pair.");
@@ -77,11 +83,17 @@ public sealed class SkyAtlasPipelineLifetimeTests
         Assert.AreEqual(4, draws);
         Assert.HasCount(1, pipelineHits);
         Assert.IsNull(next.CaptureDred());
+        Assert.AreEqual(debugLayerEnabled, next.DebugLayerEnabled);
         next.Dispose();
-        Assert.IsNotNull(next.FinalDebugSummary);
-        Assert.AreEqual(0UL, next.FinalDebugSummary.Errors);
-        Assert.AreEqual(0UL, next.FinalDebugSummary.Corruption);
-        Assert.AreEqual(0, next.FinalDebugSummary.RetainedSessionPreviewObjects);
+        if (debugLayerEnabled)
+        {
+            Assert.IsNotNull(next.FinalDebugSummary);
+            Assert.AreEqual(0UL, next.FinalDebugSummary.Errors);
+            Assert.AreEqual(0UL, next.FinalDebugSummary.Corruption);
+            Assert.AreEqual(0, next.FinalDebugSummary.RetainedSessionPreviewObjects);
+        }
+        else
+            Assert.IsNull(next.FinalDebugSummary);
 
         GpuDevice CreateOwner() => new(warp: true, enableDebugLayer: true, enableDred: true,
             session: session, retirementHooks: hooks, twilightPreview: true, skyLookupPrototype: false,
