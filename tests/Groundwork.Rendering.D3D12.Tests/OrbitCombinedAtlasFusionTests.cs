@@ -13,6 +13,7 @@ public sealed partial class PresentationSmokeTests
     [DataRow(130, 4097f, -.02f)]
     [DataRow(1, 4149f, .05f)]
     [DataRow(1, 4198f, -.35f)]
+    [DataRow(1, 4300f, .05f)]
     public void NvidiaMappedTerrainAndShadowsIncludeFusedAtlasBackground(int firstTriangleCopies, float eyeRadius, float sunHeight)
         => VerifyMappedTerrainAndShadowsIncludeFusedAtlasBackground(firstTriangleCopies, eyeRadius, sunHeight);
 

@@ -111,6 +111,7 @@ Inspected Groundwork `master` at `3dca3bb` and WYU `master` at `9c30012`; both r
 | --- | --- | --- |
 | 1 | #112, installed reference and sky handoff costs | #236 integrated lazy Direct fallback preparation. Cold/profile fallback and Lookup ordering are verified. Full reference qualification remains open. |
 | 2 | #112, optical decode reuse | Optical decode identity excludes projection, viewport height and star seed. Complete screen-chart and VRS keys retain those inputs; targeted dependency, invalidation and image checks govern this optimization. |
+| 2a | #112, repeated fused sky camera coordinates | Move invariant optical coordinates to the three sky vertices. Native surface Air-only diagnostics reduce fused draw p95 by 6.72–8.10% and frame p95 by 3.80–5.22%; original-chart Color has a 0.768 µs draw tradeoff. [Evidence and remaining qualification](package-g-handover.md#fused-sky-camera-coordinates). |
 | 3 | #211, #212, #213 | Implementation is integrated through #219, #220 and #221. Remaining acceptance and consumer-specific qualification stays with the linked issues. |
 | 4 | #161, #162 and feature qualification | Reuse the selected installed baseline and retain the recorded material, residency and protected-work limits. |
 | 5 | #226, #227, #218 | Compute/indirect, optional meshlets and adaptive LOD retain their documented reference and measured-need prerequisites. |

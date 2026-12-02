@@ -2326,6 +2326,9 @@ float4 SkyScatteringAtlasPS(
     SparseTileVertex rasterInput
 #elif defined(FUSED_TERRAIN_SKY)
     SkyVertex input
+#if defined(SKY_PREFILTER)
+    , AtlasSkyVertex camera
+#endif
 #else
     AtlasSkyVertex input
 #endif
@@ -2543,9 +2546,6 @@ float4 SkyScatteringAtlasPS(
 #if defined(SKY_PREFILTER)
         float mu = dot(ray, SunEnergy.xyz);
 #if defined(FUSED_TERRAIN_SKY)
-        // The chart and ray tests above need only the eye. Recover the remaining
-        // camera terms only for rays that reach the volume atlas lookup.
-        AtlasSkyVertex camera = SkyScatteringAtlasVS(0);
         ScatteringCoordinate position = LocalScatteringCoordinates(camera, ray, mu, groundBlocked);
         [branch] if (!TryScatteringAtlas(position, mu, needsTransmission, camera.AtlasSlice, light, transmission))
 #else

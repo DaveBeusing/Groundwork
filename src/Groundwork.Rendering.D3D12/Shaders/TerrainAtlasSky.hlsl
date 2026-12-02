@@ -5,6 +5,12 @@ struct TerrainAtlasVertex
 {
     VertexOutput Terrain;
     nointerpolation uint Background : TEXCOORD5;
+#if defined(SKY_PREFILTER)
+    nointerpolation float4 SkyRadialRadius : TEXCOORD6;
+    nointerpolation float4 SkyCameraSolar : TEXCOORD7;
+    nointerpolation float4 SkyCameraPath : TEXCOORD8;
+    nointerpolation uint4 SkyTangentAndSlice : TEXCOORD9;
+#endif
 };
 
 TerrainAtlasVertex TerrainAtlasVS(float3 position : POSITION, float4 color : COLOR, uint normal : NORMAL,
@@ -19,6 +25,19 @@ TerrainAtlasVertex TerrainAtlasVS(float3 position : POSITION, float4 color : COL
     if (result.Background)
     {
         SkyVertex sky = SkyVS(vertexId - FusedFirstSkyVertex);
+#if defined(SKY_PREFILTER)
+        // The shared vertex shader also serves the exterior pixel pipeline.
+        // The native interior and exterior binders leave a gap at the shell.
+        if (dot(EyeOuter.xyz, EyeOuter.xyz) < EyeOuter.w * EyeOuter.w)
+        {
+            AtlasSkyVertex camera = SkyScatteringAtlasVS(0);
+            result.SkyRadialRadius = camera.RadialRadius;
+            result.SkyCameraSolar = camera.CameraSolar;
+            result.SkyCameraPath = camera.CameraPath;
+            result.SkyTangentAndSlice = uint4(asuint(float2(camera.EyeTangent.w, camera.TangentCosine)),
+                camera.AtlasSlice);
+        }
+#endif
         // Keep terrain's strict depth comparisons, including coplanar geometry.
         // Only the uncovered pixels take the representable depth just below the clear.
         sky.Position.z = asfloat(0x3f7fffffu);
@@ -55,5 +74,16 @@ float4 TerrainAtlasPS(TerrainAtlasVertex input, uint rate : SV_ShadingRate) : SV
     SkyVertex sky;
     sky.Position = input.Terrain.Position;
     sky.Screen = input.Terrain.Normal.xy;
+#if defined(SKY_PREFILTER)
+    AtlasSkyVertex camera = (AtlasSkyVertex)0;
+    camera.RadialRadius = input.SkyRadialRadius;
+    camera.CameraSolar = input.SkyCameraSolar;
+    camera.CameraPath = input.SkyCameraPath;
+    camera.EyeTangent.w = asfloat(input.SkyTangentAndSlice.x);
+    camera.TangentCosine = asfloat(input.SkyTangentAndSlice.y);
+    camera.AtlasSlice = input.SkyTangentAndSlice.zw;
+    return SkyScatteringAtlasPS(sky, camera, rate);
+#else
     return SkyScatteringAtlasPS(sky, rate);
+#endif
 }
