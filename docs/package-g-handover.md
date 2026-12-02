@@ -26,6 +26,14 @@ Both repositories were clean at the fetched master commits. Groundwork rebuilt i
 
 ## Reproduction and remaining qualification
 
+### Standalone Atlas pipeline selection
+
+`GpuDevice.DrawSky` previously prepared the Direct root signature and pipeline before selecting the ready Atlas path. Atlas then bound its own pipeline, leaving the Direct objects unused for that draw. The selected implementation prepares the Direct pipeline only when drawing the Direct fallback. Lookup prepares its required objects before its compute dispatch. Existing session caches and resource retirement continue to own the resulting objects.
+
+The design follows dependency-based pipeline selection. Unreal's PSO documentation describes collecting variants needed by a component and retaining cached pipelines; Godot documents the cost of first-use compilation and the importance of deliberate precompilation. Here, removing an unused fallback acquisition reduces work on ready Atlas owners. A first actual Direct fallback still prepares the required pipeline, so this change makes no guaranteed latency claim for that first fallback. [Unreal PSO precaching](https://dev.epicgames.com/documentation/en-us/unreal-engine/pso-precaching-for-unreal-engine) · [Godot pipeline compilation](https://docs.godotengine.org/en/stable/tutorials/performance/pipeline_compilations.html)
+
+The acceptance checks bind the optimization to actual native objects and output: a ready Atlas draw avoids Direct setup, an unsupported optical profile prepares the fallback, and accepted output and teardown remain correct. This implementation addresses redundant owner preparation under #112; the issue's complete shader-time and installed memory qualification remains open.
+
 Run WYU's `eng/Test-VerifiedGroundworkConsumer.ps1` against the exact archive, commit and manifest above. On an unobstructed Windows desktop run `eng/Test-ReferenceSky.ps1` for hardware and again with `-Adapter warp`. Set `WYU_PACKAGE_G=off` for `eng/Test-ProceduralFlight.ps1`. For Groundwork, run the D3D12 test project in Release with `GROUNDWORK_SKY_REQUIRE_DEBUG=1`, `ContinuousIntegrationBuild=true` and the filter `FullyQualifiedName~SkyReadback|FullyQualifiedName~InvalidSky|FullyQualifiedName~DistanceFog|FullyQualifiedName~ClearWritesTheExpectedRgbaAndDepth|FullyQualifiedName~AsymmetricWorldViewAndProjection|FullyQualifiedName~DepthReadbackPreservesTheNearCube`.
 
 The workstation replay qualifies integration and pixel continuity. The contract's 1080p reference-class sky-pass and total-frame timestamps, matched-camera A/B, handoff, CPU and GPU memory budgets and WP11 pressure and production qualification remain open. [Groundwork #112](https://github.com/DaveBeusing/Groundwork/issues/112) · [WYU #42](https://github.com/DaveBeusing/wyu/issues/42) · [Groundwork #88](https://github.com/DaveBeusing/Groundwork/issues/88) · [Groundwork #89](https://github.com/DaveBeusing/Groundwork/issues/89)

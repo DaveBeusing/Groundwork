@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using TerraFX.Interop.DirectX;
@@ -7,6 +8,101 @@ namespace Groundwork.Rendering.D3D12.Tests;
 [TestClass]
 public sealed class SkyAtlasPipelineLifetimeTests
 {
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void WarpStandaloneAtlasAcquiresDirectOnlyForFallback(bool prefilter)
+    {
+        const int width = 64, height = 64;
+        var supported = new RenderSky(new(0, 4097, 0), -Vector3.UnitZ, Vector3.UnitY, 1f,
+            4096, 4208, 40, 14, new(.0012f, .0026f, .005f), new(.002f),
+            new(.0014f, .003f, .006f), new(.0024f), Vector3.Normalize(new(0, -.02f, -1)), 16, .009f, 42);
+        var fallback = supported with { SunRadiance = 12 };
+        OffscreenFrame expectedDirect;
+        using (var direct = new GpuDevice(warp: true, twilightPreview: true, skyLookupPrototype: false,
+            skySolarTable: false))
+        {
+            expectedDirect = Read(direct, 1, fallback);
+        }
+
+        using var session = new D3D12DeviceSession(new(true, true), useWarp: true);
+        var pipelineHits = new List<bool>();
+        var draws = 0;
+        var hooks = new GpuRetirementTestHooks(
+            AfterSkyPipelineReady: (_, _, reused) => pipelineHits.Add(reused),
+            SkyDrawRecorded: () => draws++);
+        (nint Root, nint Graphics, nint Compute) directHandles;
+        OffscreenFrame expectedAtlas;
+        using (var first = CreateOwner())
+        {
+            var coldFallback = Read(first, 1, fallback);
+            Assert.AreEqual(0UL, first.SkySolarTableDrawsForTests);
+            Assert.AreEqual((nint)0, first.AtlasStagingForTests);
+            Assert.HasCount(1, pipelineHits);
+            Assert.IsFalse(pipelineHits[0]);
+            directHandles = first.SkyLookupPipelineHandlesForTests;
+            Assert.AreNotEqual((nint)0, directHandles.Root);
+            Assert.AreNotEqual((nint)0, directHandles.Graphics);
+            Assert.AreEqual((nint)0, directHandles.Compute);
+            Compare(expectedDirect, coldFallback);
+
+            for (var member = 0; member < first.AtlasResourcesForTests.Length; member++)
+                _ = Read(first, (ulong)member + 2, supported);
+            Assert.AreEqual((nint)0, first.AtlasStagingForTests, "The cold Atlas uploads must retire.");
+            Assert.AreEqual(0UL, first.SkySolarTableDrawsForTests, "Pending Atlas uploads use the exact fallback.");
+            expectedAtlas = Read(first, (ulong)first.AtlasResourcesForTests.Length + 2, supported);
+            Assert.AreEqual(1UL, first.SkySolarTableDrawsForTests);
+        }
+
+        pipelineHits.Clear();
+        draws = 0;
+        using var next = CreateOwner();
+        Compare(expectedAtlas, Read(next, 1, supported));
+        Assert.AreEqual(1UL, next.SkySolarTableDrawsForTests);
+        Assert.AreEqual(1, draws);
+        Assert.AreEqual(((nint)0, (nint)0, (nint)0), next.SkyLookupPipelineHandlesForTests);
+        Assert.IsEmpty(pipelineHits, "A ready standalone Atlas never acquires the retained Direct pair.");
+
+        Compare(expectedDirect, Read(next, 2, fallback));
+        Assert.AreEqual(1UL, next.SkySolarTableDrawsForTests);
+        Assert.AreEqual(2, draws);
+        Assert.AreEqual(directHandles, next.SkyLookupPipelineHandlesForTests);
+        Assert.HasCount(1, pipelineHits);
+        Assert.IsTrue(pipelineHits[0]);
+
+        session.Dispose();
+        Compare(expectedDirect, Read(next, 3, fallback));
+        Compare(expectedAtlas, Read(next, 4, supported));
+        Assert.AreEqual(2UL, next.SkySolarTableDrawsForTests);
+        Assert.AreEqual(4, draws);
+        Assert.HasCount(1, pipelineHits);
+        Assert.IsNull(next.CaptureDred());
+        next.Dispose();
+        Assert.IsNotNull(next.FinalDebugSummary);
+        Assert.AreEqual(0UL, next.FinalDebugSummary.Errors);
+        Assert.AreEqual(0UL, next.FinalDebugSummary.Corruption);
+        Assert.AreEqual(0, next.FinalDebugSummary.RetainedSessionPreviewObjects);
+
+        GpuDevice CreateOwner() => new(warp: true, enableDebugLayer: true, enableDred: true,
+            session: session, retirementHooks: hooks, twilightPreview: true, skyLookupPrototype: false,
+            skySolarTable: true, replaceSkyColorClear: false, fuseTerrainSky: false,
+            skyAtlasPrefilter: prefilter, skyFallbackAtlas: false, parallelSkyChart: false);
+
+        static OffscreenFrame Read(GpuDevice gpu, ulong sequence, RenderSky sky) =>
+            GpuDevice.RenderOffscreen(gpu, width, height, new RenderFrame(sequence, Vector4.Zero) { Sky = sky });
+
+        static void Compare(OffscreenFrame expected, OffscreenFrame actual)
+        {
+            for (var y = 0; y < height; y++)
+            for (var x = 0; x < width; x++)
+            {
+                Assert.IsTrue(expected.ColorAt(x, y).SequenceEqual(actual.ColorAt(x, y)),
+                    $"Sky pixel ({x}, {y}) changed.");
+                Assert.AreEqual(expected.DepthAt(x, y), actual.DepthAt(x, y));
+            }
+        }
+    }
+
     [TestMethod]
     public unsafe void ImmutablePipelineSetKeepsOneReferenceAcrossExclusiveOwners()
     {
