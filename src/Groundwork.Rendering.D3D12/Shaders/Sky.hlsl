@@ -160,10 +160,28 @@ float Stars(float3 ray)
     float2 p = (chart.xy / abs(chart.z) * 0.5 + 0.5) * 128;
     uint2 cell = (uint2)min(floor(p), 127);
     uint h = Hash(cell.x + 128 * cell.y + 16384 * face + Star.x);
+#if defined(TWILIGHT_PREVIEW) && !defined(SKY_LOOKUP)
+    // Keep quad derivatives outside the divergent star-coverage tests.
+    float3 rayDx = ddx(ray);
+    float3 rayDy = ddy(ray);
+    [branch] if ((h >> 24) >= 9)
+        return 0;
+#endif
     float2 center = 0.25 + 0.5 * float2(h & 255, (h >> 8) & 255) / 255;
+#if defined(TWILIGHT_PREVIEW) && !defined(SKY_LOOKUP)
+    float2 offset = p - (float2(cell) + center);
+    // The filter's widest support is 0.045 + 0.1. Leave a small margin
+    // around its squared radius before skipping gradient-dependent work.
+    [branch] if (dot(offset, offset) > 0.021026)
+        return 0;
+    float distance = length(offset);
+    float aa = clamp(max(length(rayDx), length(rayDy)) * 64, 0.01, 0.1);
+    return 1 - smoothstep(0.045 - aa * 0.3, 0.045 + aa, distance);
+#else
     float distance = length(p - (float2(cell) + center));
     float aa = clamp(max(length(ddx(ray)), length(ddy(ray))) * 64, 0.01, 0.1);
     return (h >> 24) < 9 ? 1 - smoothstep(0.045 - aa * 0.3, 0.045 + aa, distance) : 0;
+#endif
 }
 
 #if defined(TWILIGHT_PREVIEW)
