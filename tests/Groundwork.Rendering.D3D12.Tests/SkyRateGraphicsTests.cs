@@ -52,6 +52,7 @@ public sealed class SkyRateGraphicsTests
         var fused = Read(gpu, frame);
         Assert.AreEqual(1UL, gpu.SkyFusedTerrainDrawsForTests);
         Assert.AreEqual(0, attempts);
+        Assert.AreEqual((nint)0, gpu.SkyPrefilterGraphicsRootForTests);
         Assert.AreEqual(((nint)0, (nint)0), gpu.SkyRateGraphicsForTests);
         var classifier = gpu.SkyClassifierForTests;
         Assert.AreNotEqual((nint)0, classifier.Root);
@@ -61,6 +62,7 @@ public sealed class SkyRateGraphicsTests
         var standalone = Read(gpu, frame with { Sequence = 2, Scene = null });
         Compare(fullRate, standalone, tolerance: 1);
         Assert.AreEqual(2, attempts);
+        Assert.AreNotEqual((nint)0, gpu.SkyPrefilterGraphicsRootForTests);
         Assert.AreEqual(classifier, gpu.SkyClassifierForTests);
         Assert.AreEqual(failure != 0, gpu.SkyRateGraphicsForTests.Interior == 0);
         Assert.AreEqual(failure != 0, gpu.SkyRateGraphicsForTests.Exterior == 0);

@@ -99,6 +99,8 @@ public sealed partial class PresentationSmokeTests
             {
                 Assert.AreEqual(0, draws, "The first terrain frame must borrow the retired session Atlas.");
                 Assert.AreEqual(1UL, gpu.SkyFusedTerrainDrawsForTests);
+                Assert.AreEqual((nint)0, gpu.SkyPrefilterGraphicsRootForTests,
+                    "Fused rendering must not acquire the standalone graphics root.");
                 Assert.AreEqual(((nint)0, (nint)0), gpu.SkyRateGraphicsForTests,
                     "Fused rendering needs the classifier, not standalone VRS graphics.");
                 Assert.AreEqual(((nint)0, (nint)0), gpu.SkyPrefilterGraphicsForTests,

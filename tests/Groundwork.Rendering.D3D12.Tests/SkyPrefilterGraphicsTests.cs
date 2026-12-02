@@ -14,11 +14,14 @@ public sealed class SkyPrefilterGraphicsTests
     {
         using var session = new D3D12DeviceSession(new(true, true), useWarp: true);
         (nint Interior, nint Exterior) pair;
+        nint root;
         OffscreenFrame expected;
         using (var first = Create(session))
         {
             expected = Ready(first);
             pair = first.SkyPrefilterGraphicsForTests;
+            root = first.SkyPrefilterGraphicsRootForTests;
+            Assert.AreNotEqual((nint)0, root);
             Assert.AreNotEqual((nint)0, pair.Interior);
             Assert.AreNotEqual((nint)0, pair.Exterior);
             Compare(expected, Read(first, 8), 64);
@@ -27,8 +30,46 @@ public sealed class SkyPrefilterGraphicsTests
         using var next = Create(session);
         Compare(expected, Read(next, 1), 64);
         Assert.AreEqual(pair, next.SkyPrefilterGraphicsForTests);
+        Assert.AreEqual(root, next.SkyPrefilterGraphicsRootForTests);
         session.Dispose();
         AssertClean(next);
+    }
+
+    [TestMethod]
+    [DataRow(unchecked((int)0x8007000E))]
+    [DataRow(unchecked((int)0x887A0004))]
+    [DataRow(unchecked((int)0x80070057))]
+    public void WarpGraphicsRootFailurePreservesComputeAndUsesSolar(int failure)
+    {
+        using var session = new D3D12DeviceSession(new(true, true), useWarp: true);
+        OffscreenFrame solar;
+        using (var reference = Create(session, prefilter: false)) solar = Ready(reference);
+        var attempts = 0;
+        var hooks = new GpuRetirementTestHooks
+        {
+            DisableSkyAdaptiveRates = true,
+            SkyPrefilterGraphicsRootCreationFailure = () => { attempts++; return failure; },
+        };
+        nint compute;
+        using (var failed = Create(session, hooks: hooks))
+        {
+            Compare(solar, Read(failed, 1), 64);
+            Compare(solar, Read(failed, 2), 64);
+            Assert.AreEqual(1, attempts, "A failed optional root must not retry every frame.");
+            Assert.AreEqual((nint)0, failed.SkyPrefilterGraphicsRootForTests);
+            Assert.AreEqual(((nint)0, (nint)0), failed.SkyPrefilterGraphicsForTests);
+            compute = failed.SkyPrefilterComputeForTests;
+            Assert.AreNotEqual((nint)0, compute);
+            Assert.AreEqual(0UL, failed.SkyPrefilterDispatchesForTests);
+            Assert.AreEqual(2UL, failed.SkySolarTableDrawsForTests);
+        }
+        using var recovered = Create(session);
+        _ = Read(recovered, 1);
+        Assert.AreEqual(compute, recovered.SkyPrefilterComputeForTests);
+        Assert.AreNotEqual((nint)0, recovered.SkyPrefilterGraphicsRootForTests);
+        Assert.AreEqual(1UL, recovered.SkyPrefilterDispatchesForTests);
+        session.Dispose();
+        AssertClean(recovered);
     }
 
     [TestMethod]
@@ -123,6 +164,7 @@ public sealed class SkyPrefilterGraphicsTests
         Assert.IsNotNull(gpu.FinalDebugSummary);
         Assert.AreEqual(0UL, gpu.FinalDebugSummary.Errors);
         Assert.AreEqual(0UL, gpu.FinalDebugSummary.Corruption);
+        Assert.AreEqual(0, gpu.FinalDebugSummary.LiveChildObjects);
         Assert.AreEqual(0, gpu.FinalDebugSummary.RetainedSessionPreviewObjects);
     }
 }
