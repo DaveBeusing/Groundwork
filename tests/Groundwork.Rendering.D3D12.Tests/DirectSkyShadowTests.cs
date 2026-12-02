@@ -32,6 +32,11 @@ public sealed partial class PresentationSmokeTests
             sky with { SunDirection = Vector3.Normalize(new(0, -.14f, -1)) },
             sky with { SunDirection = Vector3.Normalize(new(0, -.20f, -1)) },
             sky with { SunAngularRadius = .25f },
+            sky with { Forward = Vector3.Normalize(new(1, 0, 1)) },
+            sky with { Forward = Vector3.Normalize(new(-1, 0, -1)) },
+            sky with { Forward = Vector3.UnitY, Up = Vector3.UnitZ },
+            sky with { StarSeed = 0 },
+            sky with { StarSeed = uint.MaxValue },
         ];
     }
 
