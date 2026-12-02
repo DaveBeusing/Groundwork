@@ -97,6 +97,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         ParallelChart,
         AirOnlyChart,
         PrefilterGraphics,
+        Classifier,
         Count,
     }
 
@@ -161,11 +162,12 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
             var role = (AtlasPipelineSet)set;
             int rootCount = role switch
             {
-                AtlasPipelineSet.Solar or AtlasPipelineSet.SingleDrawRates or AtlasPipelineSet.FusedColor or
-                    AtlasPipelineSet.FusedLitRoot => 1,
+                AtlasPipelineSet.Solar or AtlasPipelineSet.FusedColor or AtlasPipelineSet.FusedLitRoot or
+                    AtlasPipelineSet.Classifier or AtlasPipelineSet.Rates => 1,
                 AtlasPipelineSet.MeshCorrection or AtlasPipelineSet.FusedShadow or AtlasPipelineSet.FusedAppearance or
                     AtlasPipelineSet.FusedAppearanceShadow or AtlasPipelineSet.FusedPbr or AtlasPipelineSet.FusedPbrShadow or
-                    AtlasPipelineSet.ParallelChart or AtlasPipelineSet.AirOnlyChart or AtlasPipelineSet.PrefilterGraphics => 0,
+                    AtlasPipelineSet.ParallelChart or AtlasPipelineSet.AirOnlyChart or AtlasPipelineSet.PrefilterGraphics or
+                    AtlasPipelineSet.SingleDrawRates => 0,
                 _ => 2,
             };
             for (var i = 0; i < objects.Length; i++)

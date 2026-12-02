@@ -105,9 +105,9 @@ and performance targets are set when their prerequisites are understood.
 
 ### Repository triage · 2 December 2026
 
-Refreshed Groundwork `master` at `ede8c3d921358cab03e5a0abb2c849535e197c5c`;
+Refreshed Groundwork `master` at `1100a5c39d8d1179ca4abf8a8c00ee1c3bee0acb`;
 `master` exists and is both default and PR target. Its required Windows check
-passed in [run 46980975202](https://github.com/DaveBeusing/Groundwork/actions/runs/46980975202).
+passed in [run 46982504623](https://github.com/DaveBeusing/Groundwork/actions/runs/46982504623).
 The earlier WYU inspection was `9c30012`, consuming immutable Groundwork package
 `0.1.0-dev.46955831721.1`; this engine-only update does not requalify that consumer.
 
@@ -117,7 +117,8 @@ The earlier WYU inspection was `9c30012`, consuming immutable Groundwork package
 | 2 | #112, optical decode reuse | Integrated in #237. Optical decode identity excludes projection, viewport height and star seed. Complete screen-chart and VRS keys retain those inputs. |
 | 2a | #112, repeated fused sky camera coordinates | Move invariant optical coordinates to the three sky vertices. Native surface Air-only diagnostics reduce fused draw p95 by 6.72–8.10% and frame p95 by 3.80–5.22%; original-chart Color has a 0.768 µs draw tradeoff. [Evidence and remaining qualification](package-g-handover.md#fused-sky-camera-coordinates). |
 | 2b | #112, zero-contribution Direct shadow work | A conservative full-umbra certificate skips unused integration in deep night. Moving-eye/camera/sun diagnostics reduce night draw p95 by 43.28% and GPU-frame p95 by 39.59%; twilight frame p95 increases 0.95%. [Evidence and scope](package-g-handover.md#direct-full-shadow-integration). |
-| 2c | #112, unused full-rate Prefilter pipelines | Separate the full-rate graphics pair from common compute preparation. Adaptive/fused owners avoid two unused PSOs; a full-rate draw lazily acquires its complete pair. [Design and checks](package-g-handover.md#prepare-full-rate-prefilter-graphics-only-when-selected). |
+| 2c | #112, unused full-rate Prefilter pipelines | Integrated in #241. Adaptive/fused owners avoid acquiring two unused full-rate PSOs. [Design and checks](package-g-handover.md#prepare-full-rate-prefilter-graphics-only-when-selected). |
+| 2d | #112, unused adaptive graphics on Fused owners | Separate the VRS classifier from standalone graphics. Fused owners avoid two adaptive PSOs; late standalone demand prepares its complete graphics group while preserving classifier/image custody. [Design and checks](package-g-handover.md#separate-vrs-classification-from-standalone-graphics). |
 | 3 | #211, #212, #213 | Implementation is integrated through #219, #220 and #221. Remaining acceptance and consumer-specific qualification stays with the linked issues. |
 | 4 | #161, #162 and feature qualification | Reuse the selected installed baseline and retain the recorded material, residency and protected-work limits. |
 | 5 | #226, #227, #218 | Compute/indirect, optional meshlets and adaptive LOD retain their documented reference and measured-need prerequisites. |

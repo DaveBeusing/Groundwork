@@ -50,6 +50,7 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12Resource* _skyVrsImage;
     private ulong _skyVrsBytes;
     private bool _skyVrsUnavailable;
+    private bool _skyRateGraphicsUnavailable;
     private bool _publishedSkyVrs;
     private bool _recordedSkyVrs;
     private bool _recordedSkyVrsDispatch;
@@ -96,6 +97,10 @@ internal sealed unsafe partial class GpuDevice
     internal (nint Interior, nint Exterior) SkyPrefilterGraphicsForTests =>
         ((nint)_skyPrefilterGraphics, (nint)_skyExteriorPrefilterGraphics);
     internal nint SkyPrefilterComputeForTests => (nint)_skyPrefilterCompute;
+    internal (nint Interior, nint Exterior) SkyRateGraphicsForTests =>
+        ((nint)_skyAdaptiveRateGraphics, (nint)_skyExteriorAdaptiveRateGraphics);
+    internal (nint Root, nint Compute, nint Image) SkyClassifierForTests =>
+        ((nint)_skyVrsRoot, (nint)_skyVrsPipeline, (nint)_skyVrsImage);
 
     private ID3D12GraphicsCommandList5* BindSkyAtlasPrefilter(ID3D12GraphicsCommandList* commands,
         GpuTarget target, in SkyConstants constants, ref ShadowTimingLayout timingLayout,
@@ -127,7 +132,7 @@ internal sealed unsafe partial class GpuDevice
         var rates = AcquireSkyVrsCommands(commands, target);
         try
         {
-            if (rates != null && !TryPrepareSkyVrs())
+            if (rates != null && (!TryPrepareSkyVrs() || (!fused && !TryPrepareSkyRateGraphics())))
             {
                 Release(rates);
                 rates = null;
@@ -415,9 +420,7 @@ internal sealed unsafe partial class GpuDevice
                 ViewDimension = D3D12_UAV_DIMENSION.D3D12_UAV_DIMENSION_TEXTURE2D,
             };
             _device->CreateUnorderedAccessView(_skyVrsImage, null, &uav, handle);
-            PrepareSkyRatePipelines();
-            if (_enableSkySplitDraw && Environment.GetEnvironmentVariable("GROUNDWORK_SKY_DIAGNOSTIC_NO_MESH") != "1")
-                TryPrepareSkyMeshCorrection();
+            PrepareSkyClassifier();
             return true;
         }
         catch (GpuNativeException error) when (error.HResult is (TextureOutOfMemory or TextureUnsupported or SkyVrsInvalidArgument) && !IsRemoved)
@@ -499,64 +502,100 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
-    private void PrepareSkyRatePipelines()
+    private void PrepareSkyClassifier()
     {
-        if (!_enableSkySplitDraw)
-        {
-            PrepareSkySingleDrawRatePipelines();
-            return;
-        }
-
-        Span<nint> objects = stackalloc nint[7];
-        if (_session?.TryAcquireAtlasPipelines(_device, Rates, objects) == true)
+        Span<nint> objects = stackalloc nint[2];
+        if (_session?.TryAcquireAtlasPipelines(_device, Classifier, objects) == true)
         {
             _skyVrsRoot = (ID3D12RootSignature*)objects[0];
-            _skyFineTileRoot = (ID3D12RootSignature*)objects[1];
-            _skyVrsPipeline = (ID3D12PipelineState*)objects[2];
-            _skyAdaptiveRateGraphics = (ID3D12PipelineState*)objects[3];
-            _skyExteriorAdaptiveRateGraphics = (ID3D12PipelineState*)objects[4];
-            _skyFineTileGraphics = (ID3D12PipelineState*)objects[5];
-            _skyExteriorFineTileGraphics = (ID3D12PipelineState*)objects[6];
+            _skyVrsPipeline = (ID3D12PipelineState*)objects[1];
+            return;
+        }
+        _skyVrsRoot = CreateSkyLookupRoot(AtlasResourceCount + 1, computeSampler: true);
+        _skyVrsPipeline = CreateSkyPrefilterComputePipeline(_skyVrsRoot, "Preview.SkyClassifyAdaptiveRate.cs.dxil");
+        _session?.RetainAtlasPipelines(_device, Classifier, [(nint)_skyVrsRoot, (nint)_skyVrsPipeline]);
+    }
+
+    private bool TryPrepareSkyRateGraphics()
+    {
+        if (_skyRateGraphicsUnavailable)
+            return false;
+        if (_skyAdaptiveRateGraphics != null)
+            return true;
+        try
+        {
+            if (_enableSkySplitDraw)
+            {
+                PrepareSkyRatePipelines();
+                if (Environment.GetEnvironmentVariable("GROUNDWORK_SKY_DIAGNOSTIC_NO_MESH") != "1")
+                    TryPrepareSkyMeshCorrection();
+            }
+            else
+                PrepareSkySingleDrawRatePipelines();
+            return true;
+        }
+        catch (GpuNativeException error) when (error.HResult is (TextureOutOfMemory or TextureUnsupported or SkyVrsInvalidArgument) && !IsRemoved)
+        {
+            // Earlier fused submissions may still reference the classifier/image.
+            ReleaseSkyRateGraphics();
+            _skyRateGraphicsUnavailable = true;
+            return false;
+        }
+        catch
+        {
+            ReleaseSkyRateGraphics();
+            throw;
+        }
+    }
+
+    private ID3D12PipelineState* CreateSkyRateGraphics(bool exterior, bool singleDraw)
+    {
+        if (_retirementHooks?.SkyRateGraphicsCreationFailure?.Invoke(exterior) is { } failure)
+            Check(failure, "Injected adaptive sky graphics creation");
+        return CreateFramePipeline(_skyPrefilterGraphicsRoot, sky: true,
+            skySolarTable: true, skyAtlasPrefilter: true, skyExteriorPrefilter: exterior,
+            skyAdaptiveRate: true, skyAdaptiveSingleDraw: singleDraw);
+    }
+
+    private void PrepareSkyRatePipelines()
+    {
+        Span<nint> objects = stackalloc nint[5];
+        if (_session?.TryAcquireAtlasPipelines(_device, Rates, objects) == true)
+        {
+            _skyFineTileRoot = (ID3D12RootSignature*)objects[0];
+            _skyAdaptiveRateGraphics = (ID3D12PipelineState*)objects[1];
+            _skyExteriorAdaptiveRateGraphics = (ID3D12PipelineState*)objects[2];
+            _skyFineTileGraphics = (ID3D12PipelineState*)objects[3];
+            _skyExteriorFineTileGraphics = (ID3D12PipelineState*)objects[4];
             return;
         }
 
-        _skyVrsRoot = CreateSkyLookupRoot(AtlasResourceCount + 1, computeSampler: true);
-        _skyVrsPipeline = CreateSkyPrefilterComputePipeline(_skyVrsRoot, "Preview.SkyClassifyAdaptiveRate.cs.dxil");
-        _skyAdaptiveRateGraphics = CreateFramePipeline(_skyPrefilterGraphicsRoot, sky: true,
-            skySolarTable: true, skyAtlasPrefilter: true, skyAdaptiveRate: true);
-        _skyExteriorAdaptiveRateGraphics = CreateFramePipeline(_skyPrefilterGraphicsRoot, sky: true,
-            skySolarTable: true, skyAtlasPrefilter: true, skyExteriorPrefilter: true, skyAdaptiveRate: true);
+        _skyAdaptiveRateGraphics = CreateSkyRateGraphics(exterior: false, singleDraw: false);
+        _skyExteriorAdaptiveRateGraphics = CreateSkyRateGraphics(exterior: true, singleDraw: false);
         _skyFineTileRoot = CreateSkyLookupRoot(AtlasResourceCount + 2);
         _skyFineTileGraphics = CreateFramePipeline(_skyFineTileRoot, sky: true,
             skySolarTable: true, skyAtlasPrefilter: true, skyFineTile: true);
         _skyExteriorFineTileGraphics = CreateFramePipeline(_skyFineTileRoot, sky: true,
             skySolarTable: true, skyAtlasPrefilter: true, skyExteriorPrefilter: true, skyFineTile: true);
-        _session?.RetainAtlasPipelines(_device, Rates, [(nint)_skyVrsRoot, (nint)_skyFineTileRoot,
-            (nint)_skyVrsPipeline, (nint)_skyAdaptiveRateGraphics, (nint)_skyExteriorAdaptiveRateGraphics,
+        _session?.RetainAtlasPipelines(_device, Rates, [(nint)_skyFineTileRoot,
+            (nint)_skyAdaptiveRateGraphics, (nint)_skyExteriorAdaptiveRateGraphics,
             (nint)_skyFineTileGraphics, (nint)_skyExteriorFineTileGraphics]);
     }
 
     private void PrepareSkySingleDrawRatePipelines()
     {
-        Span<nint> objects = stackalloc nint[4];
+        Span<nint> objects = stackalloc nint[2];
         if (_session?.TryAcquireAtlasPipelines(_device, SingleDrawRates, objects) == true)
         {
-            _skyVrsRoot = (ID3D12RootSignature*)objects[0];
-            _skyVrsPipeline = (ID3D12PipelineState*)objects[1];
-            _skyAdaptiveRateGraphics = (ID3D12PipelineState*)objects[2];
-            _skyExteriorAdaptiveRateGraphics = (ID3D12PipelineState*)objects[3];
+            _skyAdaptiveRateGraphics = (ID3D12PipelineState*)objects[0];
+            _skyExteriorAdaptiveRateGraphics = (ID3D12PipelineState*)objects[1];
             return;
         }
 
-        _skyVrsRoot = CreateSkyLookupRoot(AtlasResourceCount + 1, computeSampler: true);
-        _skyVrsPipeline = CreateSkyPrefilterComputePipeline(_skyVrsRoot, "Preview.SkyClassifyAdaptiveRate.cs.dxil");
-        _skyAdaptiveRateGraphics = CreateFramePipeline(_skyPrefilterGraphicsRoot, sky: true,
-            skySolarTable: true, skyAtlasPrefilter: true, skyAdaptiveRate: true, skyAdaptiveSingleDraw: true);
-        _skyExteriorAdaptiveRateGraphics = CreateFramePipeline(_skyPrefilterGraphicsRoot, sky: true,
-            skySolarTable: true, skyAtlasPrefilter: true, skyExteriorPrefilter: true, skyAdaptiveRate: true,
-            skyAdaptiveSingleDraw: true);
-        _session?.RetainAtlasPipelines(_device, SingleDrawRates, [(nint)_skyVrsRoot, (nint)_skyVrsPipeline,
-            (nint)_skyAdaptiveRateGraphics, (nint)_skyExteriorAdaptiveRateGraphics]);
+        _skyAdaptiveRateGraphics = CreateSkyRateGraphics(exterior: false, singleDraw: true);
+        _skyExteriorAdaptiveRateGraphics = CreateSkyRateGraphics(exterior: true, singleDraw: true);
+        _session?.RetainAtlasPipelines(_device, SingleDrawRates,
+            [(nint)_skyAdaptiveRateGraphics, (nint)_skyExteriorAdaptiveRateGraphics]);
     }
 
     private void PrepareSkyPrefilterPipelines()
@@ -818,7 +857,7 @@ internal sealed unsafe partial class GpuDevice
         catch (IOException) { }
     }
 
-    private void ReleaseSkyVrs()
+    private void ReleaseSkyRateGraphics()
     {
         ReleaseSkyMeshCorrection();
         Release(_skyFineTileGraphics);
@@ -831,6 +870,11 @@ internal sealed unsafe partial class GpuDevice
         Release(_skyExteriorAdaptiveRateGraphics);
         _skyAdaptiveRateGraphics = null;
         _skyExteriorAdaptiveRateGraphics = null;
+    }
+
+    private void ReleaseSkyVrs()
+    {
+        ReleaseSkyRateGraphics();
         Release(_skyVrsPipeline);
         Release(_skyVrsRoot);
         ReleaseObservedResource(_skyVrsImage);

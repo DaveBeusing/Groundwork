@@ -26,6 +26,39 @@ Both repositories were clean at the fetched master commits. Groundwork rebuilt i
 
 ## Reproduction and remaining qualification
 
+### Separate VRS classification from standalone graphics
+
+After #241 removed unused full-rate PSOs, Fused owners still acquired the two
+adaptive standalone PSOs during rate-image initialization. Fused draws need the
+classifier and rate image but bind their own terrain graphics pipelines. The
+session now keeps the classifier root/compute pair separately from the two
+single-draw graphics PSOs and the split-draw fine root/four graphics PSOs.
+Debug diagnostics classify each group's actual root/PSO entries.
+
+Standalone graphics are prepared only when selected, before chart commands.
+Their optional OOM/unsupported/invalid-argument failure releases the partial
+graphics group and selects full-rate Prefilter. It preserves the classifier,
+rate image and submitted cache keys, which earlier Fused work may still use.
+Device-removal and other failures propagate after graphics cleanup. Split-draw
+mesh correction remains optional and is prepared after its fine-tile root.
+
+As in [Unreal's used-versus-precached PSO tracking](https://dev.epicgames.com/documentation/en-us/unreal-engine/pso-precaching-for-unreal-engine)
+and [Godot's feature-dependent pipeline preparation](https://docs.godotengine.org/en/stable/tutorials/performance/pipeline_compilations.html),
+pipeline demand must follow the actual rendering path. Here the compute classifier
+remains ready for Fused while unused standalone graphics are deferred. A later
+standalone draw can incur first-use preparation; subsequent owners reuse the
+complete cached graphics groups. No shader, sampling, quality or default changes
+are needed. Pure Fused owners no longer acquire the two adaptive graphics PSOs;
+this is not an installed timing or driver-memory qualification claim.
+
+On base `1100a5c39d8d1179ca4abf8a8c00ee1c3bee0acb`, the affected Release build
+and 57 shader validations pass without warnings/errors. Ten strict-debug native
+WARP/NVIDIA cases and one session ownership probe pass with no skips. They cover
+Fused-to-standalone-to-Fused transitions at a VRS-compatible extent, both partial
+graphics failures, rejected recording, stable classifier/image identities, fused
+material/shadow readbacks, split-draw reuse, WARP full-rate fallback and final
+zero native child objects. Raw results are in `artifacts/rate-graphics/`.
+
 ### Prepare full-rate Prefilter graphics only when selected
 
 After #239 separated Solar drawing from Atlas storage, the Prefilter setup still
