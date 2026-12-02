@@ -36,4 +36,5 @@ internal sealed record GpuRetirementTestHooks(
     // can attach their original hook schema without constructor changes.
     internal Action<ulong, ulong, ulong, ulong, ulong, ulong>? AfterSkyComputeDetailsRetired { get; init; }
     internal bool DisableSkyAdaptiveRates { get; init; }
+    internal Func<int?>? SkySolarPipelineCreationFailure { get; init; }
 }

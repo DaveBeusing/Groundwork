@@ -26,6 +26,34 @@ Both repositories were clean at the fetched master commits. Groundwork rebuilt i
 
 ## Reproduction and remaining qualification
 
+### Prepare Solar pipelines only for table-only draws
+
+Atlas storage acquisition previously also prepared the Solar root signature and
+graphics PSO. Neither the prefiltered nor fused path binds these objects. The
+selected solution separates shared storage from draw preparation: cold uploads
+and ready storage borrowing do not acquire Solar objects; the table-only draw
+prepares or borrows its session-cached pair immediately before binding it.
+An owner reuses its acquired pair on later draws.
+
+Optional out-of-memory or unsupported-pipeline failures release partial Solar
+objects and select Direct without discarding the shared Atlas. A later
+prefilter owner can still borrow that storage. Failed Solar preparation cannot
+publish a successful Atlas draw; device-removal and other failures propagate.
+
+This applies dependency-based preparation, consistent with the separation of
+needed PSOs and cached variants in [Unreal PSO precaching](https://dev.epicgames.com/documentation/en-us/unreal-engine/pso-precaching-for-unreal-engine)
+and the first-use/precompilation tradeoff in [Godot pipeline compilation](https://docs.godotengine.org/en/stable/tutorials/performance/pipeline_compilations.html).
+Unlike broad prewarming, deferring this unused variant removes its preparation
+from Prefilter/Fused owners entirely. A first actual table-only draw may still
+compile it; no installed handoff or GPU-time improvement is claimed.
+
+Targeted native checks cover cold uploads, ready Prefilter versus table-only
+selection, repeated draws, exact Direct fallback RGBA/depth, session reuse,
+partial-root cleanup after injected OOM/unsupported errors, reuse of the same
+Atlas resources by a subsequent Prefilter owner, and final Debug Layer teardown.
+This closes the redundant Solar preparation implementation item within #112;
+the issue's installed reference and production qualification remain open.
+
 ### Standalone Atlas pipeline selection
 
 `GpuDevice.DrawSky` previously prepared the Direct root signature and pipeline before selecting the ready Atlas path. Atlas then bound its own pipeline, leaving the Direct objects unused for that draw. The selected implementation prepares the Direct pipeline only when drawing the Direct fallback. Lookup prepares its required objects before its compute dispatch. Existing session caches and resource retirement continue to own the resulting objects.
