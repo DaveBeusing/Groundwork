@@ -680,16 +680,18 @@ internal sealed unsafe partial class GpuDevice
 
     private static bool SamePrefilterDecodeInputs(in SkyConstants left, in SkyConstants right)
     {
-        // Lower atlas rows depend on the eye and optical inputs, but not view
-        // orientation. Preserve every other bit, including FOV/aspect and flags.
-        static SkyConstants WithoutOrientation(in SkyConstants value) => value with
+        // Decoded atlas rows and the optional fallback slab use eye and optics.
+        // Screen projection and stars belong to the full chart and VRS keys.
+        static SkyConstants OpticalInputs(in SkyConstants value) => value with
         {
-            ForwardTan = new Vector4(0, 0, 0, value.ForwardTan.W),
-            RightAspect = new Vector4(0, 0, 0, value.RightAspect.W),
+            ForwardTan = Vector4.Zero,
+            RightAspect = Vector4.Zero,
             UpDisk = new Vector4(0, 0, 0, value.UpDisk.W),
+            StarSeed = 0,
+            TargetHeight = 0,
         };
-        var first = WithoutOrientation(in left);
-        var second = WithoutOrientation(in right);
+        var first = OpticalInputs(in left);
+        var second = OpticalInputs(in right);
         return SamePrefilterInputs(in first, in second);
     }
 
