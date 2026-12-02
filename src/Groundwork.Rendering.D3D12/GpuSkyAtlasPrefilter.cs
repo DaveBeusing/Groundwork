@@ -22,6 +22,7 @@ internal sealed unsafe partial class GpuDevice
     private bool _airOnlyChartUnavailable;
     private ID3D12PipelineState* _skyAirOnlyChartCompute;
     private bool _recordedAirOnlyChart;
+    private bool _submittedAirOnlyChart;
     internal ulong SkyAirOnlyChartDispatchesForTests { get; private set; }
     private bool _parallelSkyChartUnavailable;
     private bool _parallelSkyChartPrewarmAttempted;
@@ -55,6 +56,8 @@ internal sealed unsafe partial class GpuDevice
     private SkyConstants _recordedSkyVrsInputs;
     private SkyConstants _submittedSkyVrsInputs;
     private bool _hasSubmittedSkyVrsInputs;
+    private bool _recordedSkyVrsAirOnlyChart;
+    private bool _submittedSkyVrsAirOnlyChart;
 
     private ID3D12RootSignature* _skyPrefilterComputeRoot;
     private ID3D12RootSignature* _skyPrefilterGraphicsRoot;
@@ -80,6 +83,7 @@ internal sealed unsafe partial class GpuDevice
     private const uint SkyChartOnlyFlag = 1u << 31;
 
     internal ulong SkyVrsBytesForTests => _skyVrsBytes;
+    internal ulong SkyVrsDispatchesForTests { get; private set; }
 
     internal ulong SkyPrefilterDispatchesForTests { get; private set; }
     internal ulong SkyParallelChartDispatchesForTests { get; private set; }
@@ -203,7 +207,9 @@ internal sealed unsafe partial class GpuDevice
         var vrsUav = uav;
         vrsUav.ptr += (ulong)SkyVrsUavDescriptorIndex * descriptorIncrement;
         if (rates != null)
-            RecordSkyVrs(commands, target, in constants, exterior, vrsUav, srv, rates, fused, ref timingLayout);
+            RecordSkyVrs(commands, target, in constants, exterior,
+                _recordedSkyPrefilterDispatch ? _recordedAirOnlyChart : _submittedAirOnlyChart,
+                vrsUav, srv, rates, fused, ref timingLayout);
         if (!fused)
         {
             var fullRate = exterior ? _skyExteriorPrefilterGraphics : _skyPrefilterGraphics;
@@ -240,14 +246,15 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private void RecordSkyVrs(ID3D12GraphicsCommandList* commands, GpuTarget target,
-        in SkyConstants constants, bool exterior, D3D12_GPU_DESCRIPTOR_HANDLE uav, D3D12_GPU_DESCRIPTOR_HANDLE srv,
+        in SkyConstants constants, bool exterior, bool airOnlyChart, D3D12_GPU_DESCRIPTOR_HANDLE uav, D3D12_GPU_DESCRIPTOR_HANDLE srv,
         ID3D12GraphicsCommandList5* rates, bool fused, ref ShadowTimingLayout timingLayout)
     {
         ObserveUse(_skyVrsImage);
         // Include the render extent, which the chart's aspect alone does not identify.
         var inputs = AdaptiveSkyGraphicsInputs(constants, target) with { FallbackMask = exterior ? 1u : 0u };
-        _recordedSkyVrsDispatch = !_hasSubmittedSkyVrsInputs ||
-            !SamePrefilterInputs(in _submittedSkyVrsInputs, in inputs);
+        // The classifier reads chart validity as well as optical inputs. Its
+        // cached rates must describe the chart actually resident on the queue.
+        _recordedSkyVrsDispatch = NeedsSkyVrsDispatch(in inputs, airOnlyChart);
         if (_recordedSkyVrsDispatch)
         {
             if (_hasSubmittedSkyVrsInputs)
@@ -269,12 +276,17 @@ internal sealed unsafe partial class GpuDevice
             RecordTransition(commands, _skyVrsImage, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                 SkyVrsReadState);
             _recordedSkyVrsInputs = inputs;
+            _recordedSkyVrsAirOnlyChart = airOnlyChart;
         }
 
         if (!fused)
             BindSkyRasterRates(rates, fused: false);
         _recordedSkyVrs = true;
     }
+
+    private bool NeedsSkyVrsDispatch(in SkyConstants inputs, bool airOnlyChart) =>
+        !_hasSubmittedSkyVrsInputs || _submittedSkyVrsAirOnlyChart != airOnlyChart ||
+        !SamePrefilterInputs(in _submittedSkyVrsInputs, in inputs);
 
     private void BindSkyRasterRates(ID3D12GraphicsCommandList5* rates, bool fused)
     {
@@ -690,6 +702,7 @@ internal sealed unsafe partial class GpuDevice
             // The accepted command list writes this chart ahead of all future
             // lists on the same direct queue. A rejected recording never updates it.
             _submittedPrefilterInputs = _recordedPrefilterInputs;
+            _submittedAirOnlyChart = _recordedAirOnlyChart;
             _hasSubmittedPrefilterInputs = true;
             SkyPrefilterDispatchesForTests++;
             if (_recordedAirOnlyChart && ++SkyAirOnlyChartDispatchesForTests == 1)
@@ -729,7 +742,9 @@ internal sealed unsafe partial class GpuDevice
             if (_recordedSkyVrsDispatch)
             {
                 // A rejected recording neither changes the resource state nor caches its inputs.
+                SkyVrsDispatchesForTests++;
                 _submittedSkyVrsInputs = _recordedSkyVrsInputs;
+                _submittedSkyVrsAirOnlyChart = _recordedSkyVrsAirOnlyChart;
                 _hasSubmittedSkyVrsInputs = true;
             }
             if (!_publishedSkyVrs)
@@ -782,6 +797,7 @@ internal sealed unsafe partial class GpuDevice
             }
         }
         _hasSubmittedSkyVrsInputs = false;
+        _submittedSkyVrsAirOnlyChart = false;
     }
 
     private void ReleaseSkyAtlasPrefilter()
@@ -802,6 +818,7 @@ internal sealed unsafe partial class GpuDevice
         D3D12SharedSkyTable.ReleaseTransient(_skyPrefilterBytes);
         _skyPrefilterBytes = 0;
         _hasSubmittedPrefilterInputs = false;
+        _submittedAirOnlyChart = false;
         _submittedSkyExteriorPrefilter = false;
         _recordedSkyDecodeReuse = false;
         _skyPrefilterCompute = null;
