@@ -26,6 +26,43 @@ Both repositories were clean at the fetched master commits. Groundwork rebuilt i
 
 ## Reproduction and remaining qualification
 
+### Prepare full-rate Prefilter graphics only when selected
+
+After #239 separated Solar drawing from Atlas storage, the Prefilter setup still
+acquired two full-rate graphics PSOs for every owner. Fused draws bind terrain
+PSOs and adaptive draws bind their VRS variants, so neither uses that pair.
+The shared Prefilter cache now contains only its two roots and two compute
+PSOs. A separate complete graphics pair is acquired only for a standalone
+full-rate draw, before recording chart work. Both roots remain prepared because
+the adaptive graphics variants use the graphics root.
+
+This extends dependency-based preparation, following the distinction between
+required and merely cached PSOs in [Unreal PSO precaching](https://dev.epicgames.com/documentation/en-us/unreal-engine/pso-precaching-for-unreal-engine)
+and the feature-dependent preparation described by [Godot pipeline compilation](https://docs.godotengine.org/en/stable/tutorials/performance/pipeline_compilations.html).
+Preparing the unused pair earlier would retain first-use protection at the cost
+of two PSOs on owners that never draw full-rate. The selected split avoids that
+cost while retaining existing compute/adaptive preparation and session reuse.
+A first actual full-rate draw may still create its graphics pair.
+
+Optional OOM/unsupported graphics failures release the partial pair and select
+the existing Solar path without recording a chart dispatch or discarding
+compute/storage. Other failures propagate after partial-pair cleanup. Separate
+session sets retain complete object groups and preserve Debug Layer object kinds.
+Native checks cover owner handoff, partial failure, actual NVIDIA adaptive
+drawing followed by a full-rate extent change, and fused terrain/material/shadow
+readbacks with zero full-rate Prefilter handles. This removes two unused PSOs
+from adaptive/fused owners; it is not an installed timing, driver-memory or
+production-qualification claim. The rendering shaders and feature defaults are
+unchanged by this split.
+
+On integration base `ede8c3d921358cab03e5a0abb2c849535e197c5c` (including
+#240), the affected Release build and all 57 shader validations pass with zero
+warnings/errors. Eleven strict-debug native WARP/NVIDIA cases pass with no skips:
+three WARP pair-lifetime/failure cases, one NVIDIA adaptive-to-full-rate case,
+two existing Solar/Prefilter fallback cases and five fused material/shadow cases
+from surface to exterior. Raw results are in
+`artifacts/prefilter-graphics/integrated-prefilter.trx`.
+
 ### Prepare Solar pipelines only for table-only draws
 
 Atlas storage acquisition previously also prepared the Solar root signature and

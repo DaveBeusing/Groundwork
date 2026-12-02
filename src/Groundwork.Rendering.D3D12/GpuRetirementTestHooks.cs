@@ -37,4 +37,5 @@ internal sealed record GpuRetirementTestHooks(
     internal Action<ulong, ulong, ulong, ulong, ulong, ulong>? AfterSkyComputeDetailsRetired { get; init; }
     internal bool DisableSkyAdaptiveRates { get; init; }
     internal Func<int?>? SkySolarPipelineCreationFailure { get; init; }
+    internal Func<bool, int?>? SkyPrefilterGraphicsCreationFailure { get; init; }
 }
