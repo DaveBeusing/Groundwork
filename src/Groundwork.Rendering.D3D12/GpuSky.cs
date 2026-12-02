@@ -15,39 +15,12 @@ internal sealed unsafe partial class GpuDevice
     private void DrawSky(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderSky sky,
         ref ShadowTimingLayout timingLayout)
     {
-        if (_skyPipeline == null)
-        {
-            var started = _retirementHooks?.AfterSkyPipelineReady is not null ? Stopwatch.GetTimestamp() : 0;
-            var reused = false;
-            if (SkyLookupPrototypeEnabledForTests && _session is not null &&
-                _session.TryAcquireSkyLookupPipelines(out var lookupRoot, out var lookupGraphics, out var lookupCompute))
-            {
-                _skyRoot = lookupRoot;
-                _skyPipeline = lookupGraphics;
-                _skyLookupCompute = lookupCompute;
-                reused = true;
-            }
-            else if (TwilightPreviewEnabledForTests && !SkyLookupPrototypeEnabledForTests && _session is not null &&
-                _session.TryAcquireSkyPipeline(out var root, out var pipeline))
-            {
-                _skyRoot = root;
-                _skyPipeline = pipeline;
-                reused = true;
-            }
-            else
-            {
-                if (_skyRoot == null)
-                    _skyRoot = SkyLookupPrototypeEnabledForTests ? CreateSkyLookupRoot() : CreateFrameRoot(SkyConstantCount);
-                _skyPipeline = CreateFramePipeline(_skyRoot, sky: true, skyLookup: SkyLookupPrototypeEnabledForTests);
-                if (TwilightPreviewEnabledForTests && !SkyLookupPrototypeEnabledForTests)
-                    _session?.RetainSkyPipeline(_skyRoot, _skyPipeline);
-            }
-            _retirementHooks?.AfterSkyPipelineReady?.Invoke(started, Stopwatch.GetTimestamp(), reused);
-        }
-
         var constants = PrepareSkyConstants(target, sky);
         if (SkyLookupPrototypeEnabledForTests)
+        {
+            EnsureSkyPipeline();
             BuildSkyLookup(commands, in constants, ref timingLayout);
+        }
         var atlasReady = SkySolarTableEnabledForTests && IsSolarTableProfile(constants) && TryPrepareSkySolarTable(commands);
         ID3D12GraphicsCommandList5* vrs = null;
         if (atlasReady)
@@ -58,6 +31,7 @@ internal sealed unsafe partial class GpuDevice
         }
         else
         {
+            EnsureSkyPipeline();
             commands->SetPipelineState(_skyPipeline);
             commands->SetGraphicsRootSignature(_skyRoot);
         }
@@ -91,6 +65,39 @@ internal sealed unsafe partial class GpuDevice
             timingLayout.SkyDrawEnd = drawTiming.Stamp(commands, ref timingLayout);
         if (SkyLookupPrototypeEnabledForTests)
             FinishSkyLookup(commands);
+    }
+
+    private void EnsureSkyPipeline()
+    {
+        if (_skyPipeline != null)
+            return;
+
+        var started = _retirementHooks?.AfterSkyPipelineReady is not null ? Stopwatch.GetTimestamp() : 0;
+        var reused = false;
+        if (SkyLookupPrototypeEnabledForTests && _session is not null &&
+            _session.TryAcquireSkyLookupPipelines(out var lookupRoot, out var lookupGraphics, out var lookupCompute))
+        {
+            _skyRoot = lookupRoot;
+            _skyPipeline = lookupGraphics;
+            _skyLookupCompute = lookupCompute;
+            reused = true;
+        }
+        else if (TwilightPreviewEnabledForTests && !SkyLookupPrototypeEnabledForTests && _session is not null &&
+            _session.TryAcquireSkyPipeline(out var root, out var pipeline))
+        {
+            _skyRoot = root;
+            _skyPipeline = pipeline;
+            reused = true;
+        }
+        else
+        {
+            if (_skyRoot == null)
+                _skyRoot = SkyLookupPrototypeEnabledForTests ? CreateSkyLookupRoot() : CreateFrameRoot(SkyConstantCount);
+            _skyPipeline = CreateFramePipeline(_skyRoot, sky: true, skyLookup: SkyLookupPrototypeEnabledForTests);
+            if (TwilightPreviewEnabledForTests && !SkyLookupPrototypeEnabledForTests)
+                _session?.RetainSkyPipeline(_skyRoot, _skyPipeline);
+        }
+        _retirementHooks?.AfterSkyPipelineReady?.Invoke(started, Stopwatch.GetTimestamp(), reused);
     }
 
     private SkyConstants PrepareSkyConstants(GpuTarget target, in RenderSky sky)

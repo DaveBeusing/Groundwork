@@ -103,4 +103,18 @@ and performance targets are set when their prerequisites are understood.
 
 ## GPU-driven planetary terrain rendering
 
+### Repository triage · 2 December 2026
+
+Inspected Groundwork `master` at `3dca3bb` and WYU `master` at `9c30012`; both repositories use `master` as their default and integration branch. WYU consumes the immutable Groundwork package `0.1.0-dev.46955831721.1` from this engine snapshot.
+
+| Order | Open work | Disposition |
+| --- | --- | --- |
+| 1 | #112, installed reference and sky handoff costs | Remove unnecessary Direct pipeline preparation from successful standalone Atlas draws. Preserve cold/profile fallback and Lookup ordering. Full reference qualification remains open. |
+| 2 | #112, optical decode reuse | Narrow the optical decode key independently of projection and star inputs, while retaining the complete screen-chart and VRS keys. Requires its own dependency and image checks. |
+| 3 | #211, #212, #213 | Implementation is integrated through #219, #220 and #221. Remaining acceptance and consumer-specific qualification stays with the linked issues. |
+| 4 | #161, #162 and feature qualification | Reuse the selected installed baseline and retain the recorded material, residency and protected-work limits. |
+| 5 | #226, #227, #218 | Compute/indirect, optional meshlets and adaptive LOD retain their documented reference and measured-need prerequisites. |
+
+The only open engine PR at inspection was the conflicting measurement draft #201; #208 already integrated its native-marker lineage. Its stale CI does not qualify current master. Remote topic branches for completed work remain historical integration evidence; this triage does not authorize deleting them. #210 still contains dated references to merged #209 and WYU #107–#110, so use current PR states alongside its dependency order.
+
 The owner-approved Option B in [ADR-0012](adr/ADR-0012-gpu-driven-planetary-terrain.md) defines the incremental shared GPU Scene (initial consumer: orbital terrain; additional consumers only on demonstrated need) and staged delivery: grouped CPU reference (#212), compute and indexed indirect (#226), optional meshlets (#227), adaptive LOD (#218). Coordinate instancing (#214) and installed WYU qualification (#114, #121, #115) in the [delivery tracker](https://github.com/DaveBeusing/Groundwork/issues/210). Activation remains evidence-driven; the existing R09 and reference measurement limits apply.
