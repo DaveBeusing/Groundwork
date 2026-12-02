@@ -44,11 +44,13 @@ internal sealed unsafe partial class GpuDevice
     private bool _recordedSolarUpload;
     private bool _recordedSkySolarTable;
     private bool _skySolarTableUnavailable;
+    private bool _skySolarPipelineUnavailable;
     internal bool SkySolarTableEnabledForTests { get; }
     internal ulong SkySolarTableDrawsForTests { get; private set; }
     internal ReadOnlySpan<nint> AtlasResourcesForTests => _skyAtlasResources;
     internal nint AtlasStagingForTests => (nint)_skySolarUpload;
     internal nint AtlasSolarPipelineForTests => (nint)_skySolarPipeline;
+    internal nint AtlasSolarRootForTests => (nint)_skySolarRoot;
     internal static ulong SharedAtlasBytesForTests(nint device) =>
         D3D12SharedSkyTable.GetAllocatedBytesForTests(device, AtlasPayload, AtlasProfile);
 
@@ -137,13 +139,31 @@ internal sealed unsafe partial class GpuDevice
         return true;
     }
 
-    private void BindSkySolarTable(ID3D12GraphicsCommandList* commands)
+    private bool TryBindSkySolarTable(ID3D12GraphicsCommandList* commands)
     {
+        if (_skySolarPipelineUnavailable)
+            return false;
+        if (_skySolarPipeline == null)
+        {
+            try { PrepareSkySolarPipeline(); }
+            catch (GpuNativeException error) when (error.HResult is (TextureOutOfMemory or TextureUnsupported) && !IsRemoved)
+            {
+                // This optional draw does not own the shared Atlas storage.
+                // Prefilter and fused draws may still use it without Solar.
+                Release(_skySolarPipeline);
+                Release(_skySolarRoot);
+                _skySolarPipeline = null;
+                _skySolarRoot = null;
+                _skySolarPipelineUnavailable = true;
+                return false;
+            }
+        }
         var heap = _skySolarDescriptors;
         commands->SetDescriptorHeaps(1, &heap);
         commands->SetPipelineState(_skySolarPipeline);
         commands->SetGraphicsRootSignature(_skySolarRoot);
         commands->SetGraphicsRootDescriptorTable(2, heap->GetGPUDescriptorHandleForHeapStart());
+        return true;
     }
 
     private void PublishSkySolarTable()
@@ -179,7 +199,6 @@ internal sealed unsafe partial class GpuDevice
         {
             try
             {
-                PrepareSkySolarPipeline();
                 _sharedSkyAtlas!.Resources.CopyTo(_skyAtlasResources);
                 _skySolarDescriptors = _sharedSkyAtlas.Descriptors;
                 if (_resourceDiagnostics is { } readerLedger)
@@ -251,7 +270,6 @@ internal sealed unsafe partial class GpuDevice
         }
         try
         {
-            PrepareSkySolarPipeline();
             _skySolarUpload = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD, uploadDescription,
                 D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
             ObserveResource(_skySolarUpload, D3D12ResourceOwner.TextureStaging, uploadAllocation);
@@ -306,6 +324,8 @@ internal sealed unsafe partial class GpuDevice
         }
 
         _skySolarRoot = CreateSkyLookupRoot(AtlasResourceCount);
+        if (_retirementHooks?.SkySolarPipelineCreationFailure?.Invoke() is { } failure)
+            Check(failure, "Injected Solar pipeline creation");
         _skySolarPipeline = CreateFramePipeline(_skySolarRoot, sky: true, skySolarTable: true);
         _session?.RetainAtlasPipelines(_device, set, [(nint)_skySolarRoot, (nint)_skySolarPipeline]);
     }

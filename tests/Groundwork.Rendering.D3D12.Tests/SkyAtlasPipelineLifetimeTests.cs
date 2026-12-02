@@ -9,6 +9,65 @@ namespace Groundwork.Rendering.D3D12.Tests;
 public sealed class SkyAtlasPipelineLifetimeTests
 {
     [TestMethod]
+    [DataRow(unchecked((int)0x8007000E))]
+    [DataRow(unchecked((int)0x887A0004))]
+    public void WarpSolarPipelineFailurePreservesAtlasForPrefilter(int failure)
+    {
+        var sky = new RenderSky(new(0, 4097, 0), -Vector3.UnitZ, Vector3.UnitY, 1f,
+            4096, 4208, 40, 14, new(.0012f, .0026f, .005f), new(.002f),
+            new(.0014f, .003f, .006f), new(.0024f), Vector3.Normalize(new(0, -.02f, -1)), 16, .009f, 42);
+        using var session = new D3D12DeviceSession(new(true, true), useWarp: true);
+        var attempts = 0;
+        var hooks = new GpuRetirementTestHooks
+        {
+            SkySolarPipelineCreationFailure = () => { attempts++; return failure; },
+        };
+        nint[] resources;
+        using (var owner = Create(false, hooks))
+        {
+            var direct = Read(owner, 1);
+            for (ulong sequence = 2; sequence <= 8; sequence++)
+            {
+                var actual = Read(owner, sequence);
+                for (var y = 0; y < 64; y++)
+                for (var x = 0; x < 64; x++)
+                {
+                    Assert.IsTrue(direct.ColorAt(x, y).SequenceEqual(actual.ColorAt(x, y)));
+                    Assert.AreEqual(direct.DepthAt(x, y), actual.DepthAt(x, y));
+                }
+            }
+            Assert.AreEqual(1, attempts, "A failed optional PSO must not retry every frame.");
+            Assert.AreEqual((nint)0, owner.AtlasSolarPipelineForTests);
+            Assert.AreEqual((nint)0, owner.AtlasSolarRootForTests);
+            Assert.AreEqual((nint)0, owner.AtlasStagingForTests);
+            Assert.AreEqual(0UL, owner.SkySolarTableDrawsForTests,
+                "Direct fallback must not publish an Atlas draw.");
+            resources = owner.AtlasResourcesForTests.ToArray();
+            Assert.IsTrue(resources.All(resource => resource != 0));
+        }
+        using var prefilter = Create(true, hooks);
+        _ = Read(prefilter, 1);
+        Assert.AreEqual(1, attempts, "Prefilter must not request the unavailable Solar PSO.");
+        Assert.AreEqual(1UL, prefilter.SkySolarTableDrawsForTests);
+        Assert.AreEqual(1UL, prefilter.SkyPrefilterDispatchesForTests);
+        CollectionAssert.AreEqual(resources, prefilter.AtlasResourcesForTests.ToArray());
+        Assert.AreEqual((nint)0, prefilter.AtlasSolarPipelineForTests);
+        session.Dispose();
+        prefilter.Dispose();
+        Assert.IsNotNull(prefilter.FinalDebugSummary);
+        Assert.AreEqual(0UL, prefilter.FinalDebugSummary.Errors);
+        Assert.AreEqual(0UL, prefilter.FinalDebugSummary.Corruption);
+        Assert.AreEqual(0, prefilter.FinalDebugSummary.RetainedSessionPreviewObjects);
+
+        GpuDevice Create(bool prefilter, GpuRetirementTestHooks hooks) => new(warp: true,
+            enableDebugLayer: true, enableDred: true, session: session, retirementHooks: hooks,
+            twilightPreview: true, skyLookupPrototype: false, skySolarTable: true,
+            skyAtlasPrefilter: prefilter, fuseTerrainSky: false, skyFallbackAtlas: false);
+        OffscreenFrame Read(GpuDevice gpu, ulong sequence) => GpuDevice.RenderOffscreen(gpu,
+            64, 64, new RenderFrame(sequence, Vector4.Zero) { Sky = sky });
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void WarpStandaloneAtlasAcquiresDirectOnlyForFallback(bool prefilter)
@@ -51,11 +110,16 @@ public sealed class SkyAtlasPipelineLifetimeTests
             Compare(expectedDirect, coldFallback);
 
             for (var member = 0; member < first.AtlasResourcesForTests.Length; member++)
+            {
                 _ = Read(first, (ulong)member + 2, supported);
+                Assert.AreEqual((nint)0, first.AtlasSolarPipelineForTests,
+                    "Uploading Atlas storage must not prepare the unused Solar draw.");
+            }
             Assert.AreEqual((nint)0, first.AtlasStagingForTests, "The cold Atlas uploads must retire.");
             Assert.AreEqual(0UL, first.SkySolarTableDrawsForTests, "Pending Atlas uploads use the exact fallback.");
             expectedAtlas = Read(first, (ulong)first.AtlasResourcesForTests.Length + 2, supported);
             Assert.AreEqual(1UL, first.SkySolarTableDrawsForTests);
+            Assert.AreEqual(prefilter, first.AtlasSolarPipelineForTests == 0);
         }
 
         pipelineHits.Clear();
@@ -63,6 +127,7 @@ public sealed class SkyAtlasPipelineLifetimeTests
         using var next = CreateOwner();
         Compare(expectedAtlas, Read(next, 1, supported));
         Assert.AreEqual(1UL, next.SkySolarTableDrawsForTests);
+        Assert.AreEqual(prefilter, next.AtlasSolarPipelineForTests == 0);
         Assert.AreEqual(prefilter ? 1UL : 0UL, next.SkyPrefilterDispatchesForTests,
             "The ready Atlas draw must execute the requested prefilter path.");
         Assert.AreEqual(1, draws);

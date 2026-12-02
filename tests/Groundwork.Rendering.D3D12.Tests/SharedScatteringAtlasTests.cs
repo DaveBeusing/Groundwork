@@ -122,7 +122,7 @@ public sealed partial class PresentationSmokeTests
         nint device, queue, pipeline;
         ulong bytes;
         nint[] resources;
-        using (var first = new AtlasOwner(true, session))
+        using (var first = new AtlasOwner(true, session, prefilter: false))
         {
             device = (nint)first.Gpu.Device;
             queue = (nint)first.Gpu.Queue;
@@ -144,7 +144,7 @@ public sealed partial class PresentationSmokeTests
             Assert.IsLessThanOrEqualTo(4UL * 1024 * 1024, bytes);
         }
         Assert.AreEqual(bytes, GpuDevice.SharedAtlasBytesForTests(device));
-        using (var second = new AtlasOwner(true, session))
+        using (var second = new AtlasOwner(true, session, prefilter: false))
         {
             Assert.AreEqual(device, (nint)second.Gpu.Device);
             Assert.AreEqual(queue, (nint)second.Gpu.Queue);

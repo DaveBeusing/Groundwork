@@ -26,10 +26,13 @@ internal sealed unsafe partial class GpuDevice
         if (atlasReady)
         {
             vrs = BindSkyAtlasPrefilter(commands, target, in constants, ref timingLayout);
-            if (!_recordedSkyPrefilter)
-                BindSkySolarTable(commands);
+            if (!_recordedSkyPrefilter && !TryBindSkySolarTable(commands))
+            {
+                atlasReady = false;
+                _recordedSkySolarTable = false;
+            }
         }
-        else
+        if (!atlasReady)
         {
             EnsureSkyPipeline();
             commands->SetPipelineState(_skyPipeline);

@@ -105,17 +105,29 @@ and performance targets are set when their prerequisites are understood.
 
 ### Repository triage · 2 December 2026
 
-Inspected Groundwork `master` at `3dca3bb` and WYU `master` at `9c30012`; both repositories use `master` as their default and integration branch. WYU consumes the immutable Groundwork package `0.1.0-dev.46955831721.1` from this engine snapshot.
+Refreshed Groundwork `master` at `3daadb7bb3ffbb8b60f4d05e9a2b84f54bc125d8`;
+`master` exists and is both default and PR target. Its required Windows check
+passed in [run 46976756493](https://github.com/DaveBeusing/Groundwork/actions/runs/46976756493).
+The earlier WYU inspection was `9c30012`, consuming immutable Groundwork package
+`0.1.0-dev.46955831721.1`; this engine-only update does not requalify that consumer.
 
 | Order | Open work | Disposition |
 | --- | --- | --- |
-| 1 | #112, installed reference and sky handoff costs | #236 integrated lazy Direct fallback preparation. Cold/profile fallback and Lookup ordering are verified. Full reference qualification remains open. |
-| 2 | #112, optical decode reuse | Optical decode identity excludes projection, viewport height and star seed. Complete screen-chart and VRS keys retain those inputs; targeted dependency, invalidation and image checks govern this optimization. |
+| 1 | #112, installed reference and sky handoff costs | After #236's lazy Direct preparation, remove the still-eager Solar PSO acquisition from Atlas storage loading/borrowing. Prepare it only for table-only draws, keep shared storage usable after optional failure, and retain exact Direct fallback. [Design and checks](package-g-handover.md#prepare-solar-pipelines-only-for-table-only-draws). Full reference qualification remains open. |
+| 2 | #112, optical decode reuse | Integrated in #237. Optical decode identity excludes projection, viewport height and star seed. Complete screen-chart and VRS keys retain those inputs. |
 | 2a | #112, repeated fused sky camera coordinates | Move invariant optical coordinates to the three sky vertices. Native surface Air-only diagnostics reduce fused draw p95 by 6.72–8.10% and frame p95 by 3.80–5.22%; original-chart Color has a 0.768 µs draw tradeoff. [Evidence and remaining qualification](package-g-handover.md#fused-sky-camera-coordinates). |
 | 3 | #211, #212, #213 | Implementation is integrated through #219, #220 and #221. Remaining acceptance and consumer-specific qualification stays with the linked issues. |
 | 4 | #161, #162 and feature qualification | Reuse the selected installed baseline and retain the recorded material, residency and protected-work limits. |
 | 5 | #226, #227, #218 | Compute/indirect, optional meshlets and adaptive LOD retain their documented reference and measured-need prerequisites. |
 
 The only open engine PR at inspection was the conflicting measurement draft #201; #208 already integrated its native-marker lineage. Its stale CI does not qualify current master. Remote topic branches for completed work remain historical integration evidence; this triage does not authorize deleting them. #210 still contains dated references to merged #209 and WYU #107–#110, so use current PR states alongside its dependency order.
+
+All 25 open engine issues were inspected. #110/#111 and #113–#116 largely retain
+feature-specific qualification; #113 also records measured shadow budget failures.
+#161/#162 retain material/residency qualification. #189–#192 are additional sky
+and volume features; #187/#214–#218 and #226/#227 retain their own prerequisites.
+The selected first implementation item is the redundant Solar preparation under
+#112, rather than relabelling outstanding acceptance as complete. No issue is
+closed solely because its earlier implementation PR merged.
 
 The owner-approved Option B in [ADR-0012](adr/ADR-0012-gpu-driven-planetary-terrain.md) defines the incremental shared GPU Scene (initial consumer: orbital terrain; additional consumers only on demonstrated need) and staged delivery: grouped CPU reference (#212), compute and indexed indirect (#226), optional meshlets (#227), adaptive LOD (#218). Coordinate instancing (#214) and installed WYU qualification (#114, #121, #115) in the [delivery tracker](https://github.com/DaveBeusing/Groundwork/issues/210). Activation remains evidence-driven; the existing R09 and reference measurement limits apply.
