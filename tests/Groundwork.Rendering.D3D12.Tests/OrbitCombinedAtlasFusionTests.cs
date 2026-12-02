@@ -14,10 +14,20 @@ public sealed partial class PresentationSmokeTests
     [DataRow(1, 4149f, .05f)]
     [DataRow(1, 4198f, -.35f)]
     public void NvidiaMappedTerrainAndShadowsIncludeFusedAtlasBackground(int firstTriangleCopies, float eyeRadius, float sunHeight)
+        => VerifyMappedTerrainAndShadowsIncludeFusedAtlasBackground(firstTriangleCopies, eyeRadius, sunHeight);
+
+    [TestMethod]
+    [TestCategory("WindowsDesktopSmoke")]
+    public void NvidiaAirOnlyAndFallbackAtlasStylesReclassifyOnlyAcceptedTransitions() =>
+        VerifyMappedTerrainAndShadowsIncludeFusedAtlasBackground(1, 4097f, -.02f, mixedAirOnly: true);
+
+    private static void VerifyMappedTerrainAndShadowsIncludeFusedAtlasBackground(
+        int firstTriangleCopies, float eyeRadius, float sunHeight, bool mixedAirOnly = false)
     {
-        const int width = 160, height = 96;
+        var width = mixedAirOnly ? 1920 : 160;
+        var height = mixedAirOnly ? 1080 : 96;
         const int wideWidth = 1916, wideHeight = 1076;
-        const int sampleY = height / 2;
+        var sampleY = height / 2;
         var fixture = new Int01Textures();
         var identity = new VolumeViewIdentity(1, 1, PlanetLocalFrame.Create(default));
         var view = new D3D12TextureView(new Guid("00112233-4455-6677-8899-aabbccddeeff"), identity, 1, 1);
@@ -39,22 +49,33 @@ public sealed partial class PresentationSmokeTests
         CompareOrbitFusionFrames(reference.Lit, candidate.Lit, width, height);
         CompareOrbitFusionFrames(reference.Shadowed, candidate.Shadowed, width, height);
         CompareOrbitFusionFrames(reference.Wide, candidate.Wide, wideWidth, wideHeight);
+        if (mixedAirOnly) CompareOrbitFusionFrames(reference.Lit, candidate.ReturningLit, width, height);
         var attenuation = 0;
-        for (var x = 57; x <= 73; x++)
+        for (var x = 57 * width / 160; x <= 73 * width / 160; x++)
             attenuation = Math.Max(attenuation, reference.Lit.ColorAt(x, sampleY)[0] -
                 reference.Shadowed.ColorAt(x, sampleY)[0]);
         Assert.IsGreaterThan(8, attenuation, "The mapped rock receiver must contain a visible shadow.");
 
-        (OffscreenFrame Lit, OffscreenFrame Shadowed, OffscreenFrame Wide) Capture(bool fuse)
+        (OffscreenFrame Lit, OffscreenFrame Shadowed, OffscreenFrame Wide, OffscreenFrame ReturningLit) Capture(bool fuse)
         {
             var stream = new D3D12TextureHandoff(new(16, 16, 16_384, 16_384, 16_384, 2 * 1024 * 1024,
                 4 * 1024 * 1024, 16));
             var draws = 0;
-            var hooks = new GpuRetirementTestHooks(SkyDrawRecorded: () => draws++);
-            using var gpu = new GpuDevice(warp: false, enableDebugLayer: true, enableDred: true, region: region,
+            ulong rejected = 0;
+            var hooks = new GpuRetirementTestHooks(SkyDrawRecorded: () => draws++,
+                RejectRecordedPlan: sequence => sequence == rejected);
+            var previousAirOnly = Environment.GetEnvironmentVariable("GROUNDWORK_SKY_AIR_ONLY_CHART");
+            GpuDevice created;
+            try
+            {
+                Environment.SetEnvironmentVariable("GROUNDWORK_SKY_AIR_ONLY_CHART", mixedAirOnly && fuse ? "1" : null);
+                created = new GpuDevice(warp: false, enableDebugLayer: true, enableDred: true, region: region,
                 retirementHooks: hooks, session: session, twilightPreview: true, skyLookupPrototype: false, skySolarTable: true,
                 fuseTerrainSky: fuse, skyAtlasPrefilter: true, flatFusedSky: false,
                 skyFallbackAtlas: fuse);
+            }
+            finally { Environment.SetEnvironmentVariable("GROUNDWORK_SKY_AIR_ONLY_CHART", previousAirOnly); }
+            using var gpu = created;
             AssertPlanetAdapter(gpu.Adapter, false);
             if (!SupportsOrbitFusionVrs(gpu))
                 Assert.Inconclusive("The adapter lacks the required adaptive Atlas shader or VRS features.");
@@ -119,8 +140,10 @@ public sealed partial class PresentationSmokeTests
             for (var pending = 0; pending < gpu.AtlasResourcesForTests.Length + 2; pending++)
                 GpuDevice.RenderOffscreen(gpu, width, height, Frame(shadows: false));
 
-            OffscreenFrame Read(bool shadows, int renderWidth = width, int renderHeight = height)
+            OffscreenFrame Read(bool shadows, int renderWidth = 0, int renderHeight = 0)
             {
+                if (renderWidth == 0) renderWidth = width;
+                if (renderHeight == 0) renderHeight = height;
                 var standalone = draws;
                 var fused = gpu.SkyFusedTerrainDrawsForTests;
                 var adaptive = gpu.SkyAdaptiveSingleDrawsForTests;
@@ -134,9 +157,30 @@ public sealed partial class PresentationSmokeTests
             }
 
             var lit = Read(shadows: false);
-            Assert.IsFalse(colorOnly.ColorAt(65, sampleY).SequenceEqual(lit.ColorAt(65, sampleY)),
+            Assert.IsFalse(colorOnly.ColorAt(65 * width / 160, sampleY).SequenceEqual(lit.ColorAt(65 * width / 160, sampleY)),
                 "The installed material cut must affect the rock receiver.");
+            var rates = gpu.SkyVrsDispatchesForTests;
+            if (mixedAirOnly && fuse)
+            {
+                Read(shadows: false);
+                Assert.AreEqual(rates, gpu.SkyVrsDispatchesForTests, "Unchanged Appearance must reuse classification.");
+                rejected = sequence + 1;
+                Assert.Throws<InvalidOperationException>(() => Read(shadows: true));
+                Assert.AreEqual(rates, gpu.SkyVrsDispatchesForTests, "Rejected style changes must not publish classification.");
+            }
             var shadowed = Read(shadows: true);
+            if (mixedAirOnly && fuse)
+            {
+                Assert.AreEqual(rates + 1, gpu.SkyVrsDispatchesForTests, "Appearance to Shadow changes effective chart mode.");
+                Read(shadows: true);
+                Assert.AreEqual(rates + 1, gpu.SkyVrsDispatchesForTests, "Unchanged Shadow must reuse classification.");
+            }
+            var returningLit = mixedAirOnly ? Read(shadows: false) : lit;
+            if (mixedAirOnly && fuse)
+            {
+                Assert.AreEqual(rates + 2, gpu.SkyVrsDispatchesForTests, "Shadow to Appearance must classify its original chart again.");
+                Assert.IsGreaterThan(0UL, gpu.SkyAirOnlyChartDispatchesForTests);
+            }
             Assert.IsGreaterThanOrEqualTo(2UL, gpu.RecordedShadowPasses);
             // Include coarse VRS tiles and a partial last tile in the full-frame comparison.
             var wide = Read(shadows: false, renderWidth: wideWidth, renderHeight: wideHeight);
@@ -161,7 +205,7 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(0UL, gpu.FinalDebugSummary.Errors);
                 Assert.AreEqual(0UL, gpu.FinalDebugSummary.Corruption);
             }
-            return (lit, shadowed, wide);
+            return (lit, shadowed, wide, returningLit);
         }
     }
 

@@ -18,6 +18,12 @@ internal sealed unsafe partial class GpuDevice
     private const int SkyParallelChartGroupHeight = 4;
     private readonly bool _enableSkyAtlasPrefilter;
     private readonly bool _enableParallelSkyChart;
+    private readonly bool _enableAirOnlyChart = Environment.GetEnvironmentVariable("GROUNDWORK_SKY_AIR_ONLY_CHART") == "1";
+    private bool _airOnlyChartUnavailable;
+    private ID3D12PipelineState* _skyAirOnlyChartCompute;
+    private bool _recordedAirOnlyChart;
+    private bool _submittedAirOnlyChart;
+    internal ulong SkyAirOnlyChartDispatchesForTests { get; private set; }
     private bool _parallelSkyChartUnavailable;
     private bool _parallelSkyChartPrewarmAttempted;
     private ID3D12PipelineState* _skyParallelExteriorCompute;
@@ -50,6 +56,8 @@ internal sealed unsafe partial class GpuDevice
     private SkyConstants _recordedSkyVrsInputs;
     private SkyConstants _submittedSkyVrsInputs;
     private bool _hasSubmittedSkyVrsInputs;
+    private bool _recordedSkyVrsAirOnlyChart;
+    private bool _submittedSkyVrsAirOnlyChart;
 
     private ID3D12RootSignature* _skyPrefilterComputeRoot;
     private ID3D12RootSignature* _skyPrefilterGraphicsRoot;
@@ -75,6 +83,7 @@ internal sealed unsafe partial class GpuDevice
     private const uint SkyChartOnlyFlag = 1u << 31;
 
     internal ulong SkyVrsBytesForTests => _skyVrsBytes;
+    internal ulong SkyVrsDispatchesForTests { get; private set; }
 
     internal ulong SkyPrefilterDispatchesForTests { get; private set; }
     internal ulong SkyParallelChartDispatchesForTests { get; private set; }
@@ -91,6 +100,7 @@ internal sealed unsafe partial class GpuDevice
         _recordedSkyVrs = false;
         _recordedSkyMeshCorrection = false;
         _recordedParallelSkyChart = false;
+        _recordedAirOnlyChart = false;
         if (!_enableSkyAtlasPrefilter || _skyPrefilterUnavailable)
             return null;
 
@@ -168,7 +178,9 @@ internal sealed unsafe partial class GpuDevice
             // The fallback-atlas helper contains its own 64-thread barriers.
             // Keep that independent experimental path on the serial shader.
             _recordedParallelSkyChart = _enableParallelSkyChart && exterior && !fallbackAtlas && TryPrepareParallelSkyChart();
-            var compute = _recordedParallelSkyChart
+            _recordedAirOnlyChart = _enableAirOnlyChart && !exterior && !fallbackAtlas &&
+                IsWithinAirOnlySurfaceLayer(in chartInputs) && TryPrepareAirOnlyChart();
+            var compute = _recordedAirOnlyChart ? _skyAirOnlyChartCompute : _recordedParallelSkyChart
                 ? _skyParallelExteriorCompute
                 : exterior ? _skyExteriorPrefilterCompute : _skyPrefilterCompute;
             commands->SetPipelineState(compute);
@@ -195,7 +207,9 @@ internal sealed unsafe partial class GpuDevice
         var vrsUav = uav;
         vrsUav.ptr += (ulong)SkyVrsUavDescriptorIndex * descriptorIncrement;
         if (rates != null)
-            RecordSkyVrs(commands, target, in constants, exterior, vrsUav, srv, rates, fused, ref timingLayout);
+            RecordSkyVrs(commands, target, in constants, exterior,
+                _recordedSkyPrefilterDispatch ? _recordedAirOnlyChart : _submittedAirOnlyChart,
+                vrsUav, srv, rates, fused, ref timingLayout);
         if (!fused)
         {
             var fullRate = exterior ? _skyExteriorPrefilterGraphics : _skyPrefilterGraphics;
@@ -232,14 +246,15 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private void RecordSkyVrs(ID3D12GraphicsCommandList* commands, GpuTarget target,
-        in SkyConstants constants, bool exterior, D3D12_GPU_DESCRIPTOR_HANDLE uav, D3D12_GPU_DESCRIPTOR_HANDLE srv,
+        in SkyConstants constants, bool exterior, bool airOnlyChart, D3D12_GPU_DESCRIPTOR_HANDLE uav, D3D12_GPU_DESCRIPTOR_HANDLE srv,
         ID3D12GraphicsCommandList5* rates, bool fused, ref ShadowTimingLayout timingLayout)
     {
         ObserveUse(_skyVrsImage);
         // Include the render extent, which the chart's aspect alone does not identify.
         var inputs = AdaptiveSkyGraphicsInputs(constants, target) with { FallbackMask = exterior ? 1u : 0u };
-        _recordedSkyVrsDispatch = !_hasSubmittedSkyVrsInputs ||
-            !SamePrefilterInputs(in _submittedSkyVrsInputs, in inputs);
+        // The classifier reads chart validity as well as optical inputs. Its
+        // cached rates must describe the chart actually resident on the queue.
+        _recordedSkyVrsDispatch = NeedsSkyVrsDispatch(in inputs, airOnlyChart);
         if (_recordedSkyVrsDispatch)
         {
             if (_hasSubmittedSkyVrsInputs)
@@ -261,12 +276,17 @@ internal sealed unsafe partial class GpuDevice
             RecordTransition(commands, _skyVrsImage, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                 SkyVrsReadState);
             _recordedSkyVrsInputs = inputs;
+            _recordedSkyVrsAirOnlyChart = airOnlyChart;
         }
 
         if (!fused)
             BindSkyRasterRates(rates, fused: false);
         _recordedSkyVrs = true;
     }
+
+    private bool NeedsSkyVrsDispatch(in SkyConstants inputs, bool airOnlyChart) =>
+        !_hasSubmittedSkyVrsInputs || _submittedSkyVrsAirOnlyChart != airOnlyChart ||
+        !SamePrefilterInputs(in _submittedSkyVrsInputs, in inputs);
 
     private void BindSkyRasterRates(ID3D12GraphicsCommandList5* rates, bool fused)
     {
@@ -589,6 +609,49 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
+    private static bool IsWithinAirOnlySurfaceLayer(in SkyConstants constants)
+    {
+        var inverseHeight = constants.RayleighScale.W;
+        var eye = new Vector3(constants.EyeOuter.X, constants.EyeOuter.Y, constants.EyeOuter.Z);
+        var eyeSquared = Vector3.Dot(eye, eye);
+        if (!float.IsFinite(inverseHeight) || inverseHeight <= 0 || !float.IsFinite(eyeSquared) || eyeSquared <= 1)
+            return false;
+        var layerRadius = 1f + 1f / inverseHeight;
+        var layerSquared = layerRadius * layerRadius;
+        return float.IsFinite(layerSquared) && eyeSquared <= layerSquared;
+    }
+
+    private bool TryPrepareAirOnlyChart()
+    {
+        if (_skyAirOnlyChartCompute != null)
+            return true;
+        if (_airOnlyChartUnavailable)
+            return false;
+        Span<nint> objects = stackalloc nint[1];
+        if (_session?.TryAcquireAtlasPipelines(_device, AirOnlyChart, objects) == true)
+        {
+            _skyAirOnlyChartCompute = (ID3D12PipelineState*)objects[0];
+            return true;
+        }
+        try
+        {
+            _skyAirOnlyChartCompute = CreateSkyPrefilterComputePipeline(_skyPrefilterComputeRoot,
+                "Preview.SkyAirOnlyChart.cs.dxil");
+            _session?.RetainAtlasPipelines(_device, AirOnlyChart,
+                [(nint)_skyAirOnlyChartCompute]);
+            return true;
+        }
+        catch (GpuNativeException error) when (error.HResult is (TextureOutOfMemory or TextureUnsupported or SkyVrsInvalidArgument) && !IsRemoved)
+        {
+            Release(_skyAirOnlyChartCompute);
+            _skyAirOnlyChartCompute = null;
+            _airOnlyChartUnavailable = true;
+            try { Console.WriteLine($"SKY AIR ONLY CHART unavailable: native pipeline {error.HResult:X8}; using the serial chart."); }
+            catch (IOException) { }
+            return false;
+        }
+    }
+
     private ID3D12PipelineState* CreateSkyPrefilterComputePipeline(ID3D12RootSignature* root, string resource)
     {
         var shader = LoadShader(resource);
@@ -639,8 +702,14 @@ internal sealed unsafe partial class GpuDevice
             // The accepted command list writes this chart ahead of all future
             // lists on the same direct queue. A rejected recording never updates it.
             _submittedPrefilterInputs = _recordedPrefilterInputs;
+            _submittedAirOnlyChart = _recordedAirOnlyChart;
             _hasSubmittedPrefilterInputs = true;
             SkyPrefilterDispatchesForTests++;
+            if (_recordedAirOnlyChart && ++SkyAirOnlyChartDispatchesForTests == 1)
+            {
+                try { Console.WriteLine("SKY AIR ONLY CHART active within one Rayleigh scale height with air-only admission and unchanged exact ground-ray pixel fallback; grid64x176."); }
+                catch (IOException) { }
+            }
             if (_recordedParallelSkyChart && ++SkyParallelChartDispatchesForTests == 1)
             {
                 try { Console.WriteLine("SKY PARALLEL CHART active for exterior views with eight ordered samples per virtual node."); }
@@ -673,7 +742,9 @@ internal sealed unsafe partial class GpuDevice
             if (_recordedSkyVrsDispatch)
             {
                 // A rejected recording neither changes the resource state nor caches its inputs.
+                SkyVrsDispatchesForTests++;
                 _submittedSkyVrsInputs = _recordedSkyVrsInputs;
+                _submittedSkyVrsAirOnlyChart = _recordedSkyVrsAirOnlyChart;
                 _hasSubmittedSkyVrsInputs = true;
             }
             if (!_publishedSkyVrs)
@@ -726,10 +797,13 @@ internal sealed unsafe partial class GpuDevice
             }
         }
         _hasSubmittedSkyVrsInputs = false;
+        _submittedSkyVrsAirOnlyChart = false;
     }
 
     private void ReleaseSkyAtlasPrefilter()
     {
+        Release(_skyAirOnlyChartCompute);
+        _skyAirOnlyChartCompute = null;
         Release(_skyParallelExteriorCompute);
         _skyParallelExteriorCompute = null;
         ReleaseSkyVrs();
@@ -744,6 +818,7 @@ internal sealed unsafe partial class GpuDevice
         D3D12SharedSkyTable.ReleaseTransient(_skyPrefilterBytes);
         _skyPrefilterBytes = 0;
         _hasSubmittedPrefilterInputs = false;
+        _submittedAirOnlyChart = false;
         _submittedSkyExteriorPrefilter = false;
         _recordedSkyDecodeReuse = false;
         _skyPrefilterCompute = null;
