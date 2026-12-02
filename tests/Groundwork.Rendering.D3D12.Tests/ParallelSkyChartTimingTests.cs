@@ -113,8 +113,9 @@ public sealed partial class PresentationSmokeTests
         var options = new JsonSerializerOptions { IncludeFields = true, WriteIndented = true };
         File.WriteAllText(Path.Combine(output, "kernel-samples.json"), JsonSerializer.Serialize(samples, options));
         var summary = new { serial.Gpu.Adapter, width = 1920, height = 1080, count, warmup,
-            protocol = airMode ? "interleaved-air-only-chart-isolation-v1" : "interleaved-exterior-ordered8-kernel-v1",
+            protocol = airMode ? "interleaved-surface-layer-air-only-chart-isolation-v1" : "interleaved-exterior-ordered8-kernel-v1",
             exteriorParallelBothArms = airMode, adaptiveRates = false, fused = false,
+            airOnlyEligibility = "Altitude at most one Rayleigh scale height",
             limitation = "Isolated G-on kernel comparison. Both owners disable VRS through a test hook; no game, fused path, display, CPU, or acceptance claim.",
             serialDispatches = serial.Gpu.SkyPrefilterDispatchesForTests,
             parallelDispatches = parallel.Gpu.SkyParallelChartDispatchesForTests, summaries };
@@ -215,8 +216,8 @@ public sealed partial class PresentationSmokeTests
         var options = new JsonSerializerOptions { IncludeFields = true, WriteIndented = true };
         File.WriteAllText(Path.Combine(output, "draw-samples.json"), JsonSerializer.Serialize(rows, options));
         var json = JsonSerializer.Serialize(new { adapter, width = 1920, height = 1080, count, warmup,
-            protocol = airMode ? "sequential-ABBA-air-only-fused-v1" : "ordered-ABBA-exterior-VRS-v1", adaptiveRates = true, fused = airMode,
-            exteriorParallelBothArms = airMode,
+            protocol = airMode ? "sequential-ABBA-surface-layer-air-only-fused-v1" : "ordered-ABBA-exterior-VRS-v1", adaptiveRates = true, fused = airMode,
+            exteriorParallelBothArms = airMode, airOnlyEligibility = "Altitude at most one Rayleigh scale height",
             limitation = "Synthetic offscreen sequential ABBA blocks, not interleaved pairs or game acceptance. Air-only mode uses mapped terrain and actual fused Color/Shadow, equal VRS. Real-game profiling must decide the occlusion/fallback tradeoff.",
             summaries }, options);
         File.WriteAllText(Path.Combine(output, "draw-summary.json"), json);
@@ -313,7 +314,8 @@ public sealed partial class PresentationSmokeTests
             var parallelExpected = _parallel && sky.EyeMeters.Length() > sky.AtmosphereRadiusMeters + 1;
             Assert.AreEqual(parallel + (parallelExpected ? 1UL : 0UL), Gpu.SkyParallelChartDispatchesForTests);
             if (_airOnly.HasValue)
-                Assert.AreEqual(paired + (_airOnly.Value && !parallelExpected ? 1UL : 0UL), Gpu.SkyAirOnlyChartDispatchesForTests);
+                Assert.AreEqual(paired + (_airOnly.Value && !parallelExpected &&
+                    sky.EyeMeters.Length() <= sky.PlanetRadiusMeters + sky.RayleighHeightMeters ? 1UL : 0UL), Gpu.SkyAirOnlyChartDispatchesForTests);
             if (_fused)
                 Assert.AreEqual(fused + 1, Gpu.SkyFusedTerrainDrawsForTests, "Actual fused draw required.");
             return Gpu.ReadSkyTimingForTests(Sequence);

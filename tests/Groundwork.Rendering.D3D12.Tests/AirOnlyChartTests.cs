@@ -14,6 +14,8 @@ public sealed partial class PresentationSmokeTests
     [TestMethod]
     [TestCategory("WindowsDesktopSmoke")]
     [DataRow(4097f, -.02f)]
+    [DataRow(4135f, .05f)]
+    [DataRow(4137f, .05f)]
     [DataRow(4149f, .05f)]
     [DataRow(4198f, -.35f)]
     [DataRow(4210f, .05f)]
@@ -36,6 +38,7 @@ public sealed partial class PresentationSmokeTests
             RayleighHeightMeters = 40, AerosolHeightMeters = 14,
             SunDirection = Vector3.Normalize(new(0, sunHeight, -1)),
         };
+        var withinSurfaceLayer = eyeRadius <= sky.PlanetRadiusMeters + sky.RayleighHeightMeters;
         using var session = new D3D12DeviceSession(useWarp: false);
         var baselineOnly = Environment.GetEnvironmentVariable("GROUNDWORK_AIR_ONLY_CHART_BASELINE_ONLY") == "1";
 
@@ -88,7 +91,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(0, terrainMismatches);
             Assert.AreEqual(0, depthMismatches);
             Assert.AreEqual(0, alphaMismatches, "The normal opt-in must retain its opaque alpha.");
-            Assert.IsLessThanOrEqualTo(eyeRadius > 4208 ? 0 : 1, maximumSkyDifference);
+            Assert.IsLessThanOrEqualTo(withinSurfaceLayer ? 1 : 0, maximumSkyDifference);
 
         }
 
@@ -121,7 +124,8 @@ public sealed partial class PresentationSmokeTests
                 File.WriteAllText(prefix + ".json", JsonSerializer.Serialize(new
                 {
                     schema = "air-only-chart-rgba-depth-v1", width, height, eyeRadius, sunHeight, sky,
-                    airOnlyChartRequested, shadows = mode != 0, rendererSha256, depthLittleEndian = BitConverter.IsLittleEndian,
+                    airOnlyChartRequested, airOnlyEffective = airOnlyChartRequested && withinSurfaceLayer,
+                    surfaceLayerHeightMeters = sky.RayleighHeightMeters, shadows = mode != 0, rendererSha256, depthLittleEndian = BitConverter.IsLittleEndian,
                 }, AirOnlyChartJsonOptions));
             }
         }
@@ -158,7 +162,7 @@ public sealed partial class PresentationSmokeTests
                     BindingFlags.Instance | BindingFlags.NonPublic) ??
                     throw new InvalidOperationException("The candidate has no air-only chart dispatch witness.");
                 var count = (ulong)dispatches.GetValue(gpu)!;
-                if (eyeRadius > 4208) Assert.AreEqual(0UL, count, "Exterior views must retain the original exterior compute shader.");
+                if (!withinSurfaceLayer) Assert.AreEqual(0UL, count, "Views above one Rayleigh scale height must retain their original compute shader.");
                 else Assert.IsGreaterThan(0UL, count);
             }
             Assert.IsNull(gpu.CaptureDred());

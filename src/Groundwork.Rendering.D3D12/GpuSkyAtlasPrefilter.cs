@@ -174,7 +174,8 @@ internal sealed unsafe partial class GpuDevice
             // The fallback-atlas helper contains its own 64-thread barriers.
             // Keep that independent experimental path on the serial shader.
             _recordedParallelSkyChart = _enableParallelSkyChart && exterior && !fallbackAtlas && TryPrepareParallelSkyChart();
-            _recordedAirOnlyChart = _enableAirOnlyChart && !exterior && !fallbackAtlas && TryPrepareAirOnlyChart();
+            _recordedAirOnlyChart = _enableAirOnlyChart && !exterior && !fallbackAtlas &&
+                IsWithinAirOnlySurfaceLayer(in chartInputs) && TryPrepareAirOnlyChart();
             var compute = _recordedAirOnlyChart ? _skyAirOnlyChartCompute : _recordedParallelSkyChart
                 ? _skyParallelExteriorCompute
                 : exterior ? _skyExteriorPrefilterCompute : _skyPrefilterCompute;
@@ -596,6 +597,18 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
+    private static bool IsWithinAirOnlySurfaceLayer(in SkyConstants constants)
+    {
+        var inverseHeight = constants.RayleighScale.W;
+        var eye = new Vector3(constants.EyeOuter.X, constants.EyeOuter.Y, constants.EyeOuter.Z);
+        var eyeSquared = Vector3.Dot(eye, eye);
+        if (!float.IsFinite(inverseHeight) || inverseHeight <= 0 || !float.IsFinite(eyeSquared) || eyeSquared <= 1)
+            return false;
+        var layerRadius = 1f + 1f / inverseHeight;
+        var layerSquared = layerRadius * layerRadius;
+        return float.IsFinite(layerSquared) && eyeSquared <= layerSquared;
+    }
+
     private bool TryPrepareAirOnlyChart()
     {
         if (_skyAirOnlyChartCompute != null)
@@ -681,7 +694,7 @@ internal sealed unsafe partial class GpuDevice
             SkyPrefilterDispatchesForTests++;
             if (_recordedAirOnlyChart && ++SkyAirOnlyChartDispatchesForTests == 1)
             {
-                try { Console.WriteLine("SKY AIR ONLY CHART active with air-only admission and unchanged exact ground-ray pixel fallback; grid64x176."); }
+                try { Console.WriteLine("SKY AIR ONLY CHART active within one Rayleigh scale height with air-only admission and unchanged exact ground-ray pixel fallback; grid64x176."); }
                 catch (IOException) { }
             }
             if (_recordedParallelSkyChart && ++SkyParallelChartDispatchesForTests == 1)
