@@ -69,6 +69,7 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12Resource* _skyPrefilterFields;
     private ulong _skyPrefilterBytes;
     private bool _skyPrefilterUnavailable;
+    private bool _skyPrefilterGraphicsUnavailable;
     private bool _recordedSkyPrefilter;
     private bool _recordedSkyExteriorPrefilter;
     private bool _publishedSkyPrefilter;
@@ -92,6 +93,9 @@ internal sealed unsafe partial class GpuDevice
     internal ulong SkyPrefilterDecodeReusesForTests { get; private set; }
     internal ulong SkyExteriorChartDrawsForTests { get; private set; }
     internal ulong SkyAdaptiveSingleDrawsForTests { get; private set; }
+    internal (nint Interior, nint Exterior) SkyPrefilterGraphicsForTests =>
+        ((nint)_skyPrefilterGraphics, (nint)_skyExteriorPrefilterGraphics);
+    internal nint SkyPrefilterComputeForTests => (nint)_skyPrefilterCompute;
 
     private ID3D12GraphicsCommandList5* BindSkyAtlasPrefilter(ID3D12GraphicsCommandList* commands,
         GpuTarget target, in SkyConstants constants, ref ShadowTimingLayout timingLayout,
@@ -129,6 +133,10 @@ internal sealed unsafe partial class GpuDevice
                 rates = null;
             }
             if (fused && rates == null)
+                return null;
+            // Fused and adaptive draws never bind the full-rate graphics pair.
+            // Prepare it before recording any chart work only when needed.
+            if (!fused && rates == null && !TryPrepareSkyPrefilterGraphics())
                 return null;
 
             RecordAndBindSkyAtlas(commands, target, constants, rates, exterior, fused, fallbackAtlas, ref timingLayout);
@@ -553,29 +561,69 @@ internal sealed unsafe partial class GpuDevice
 
     private void PrepareSkyPrefilterPipelines()
     {
-        Span<nint> objects = stackalloc nint[6];
+        Span<nint> objects = stackalloc nint[4];
         if (_session?.TryAcquireAtlasPipelines(_device, Prefilter, objects) == true)
         {
             _skyPrefilterComputeRoot = (ID3D12RootSignature*)objects[0];
             _skyPrefilterGraphicsRoot = (ID3D12RootSignature*)objects[1];
             _skyPrefilterCompute = (ID3D12PipelineState*)objects[2];
             _skyExteriorPrefilterCompute = (ID3D12PipelineState*)objects[3];
-            _skyPrefilterGraphics = (ID3D12PipelineState*)objects[4];
-            _skyExteriorPrefilterGraphics = (ID3D12PipelineState*)objects[5];
             return;
         }
 
         _skyPrefilterComputeRoot = CreateSkyLookupRoot(AtlasResourceCount, computeSampler: true);
         _skyPrefilterGraphicsRoot = CreateSkyLookupRoot(AtlasResourceCount + 1);
-        _skyPrefilterGraphics = CreateFramePipeline(_skyPrefilterGraphicsRoot, sky: true,
-            skySolarTable: true, skyAtlasPrefilter: true);
-        _skyExteriorPrefilterGraphics = CreateFramePipeline(_skyPrefilterGraphicsRoot, sky: true,
-            skySolarTable: true, skyAtlasPrefilter: true, skyExteriorPrefilter: true);
         _skyPrefilterCompute = CreateSkyPrefilterComputePipeline(_skyPrefilterComputeRoot, "Preview.SkyAtlasPrefilter.cs.dxil");
         _skyExteriorPrefilterCompute = CreateSkyPrefilterComputePipeline(_skyPrefilterComputeRoot, "Preview.SkyExteriorPrefilter.cs.dxil");
         _session?.RetainAtlasPipelines(_device, Prefilter, [(nint)_skyPrefilterComputeRoot, (nint)_skyPrefilterGraphicsRoot,
-            (nint)_skyPrefilterCompute, (nint)_skyExteriorPrefilterCompute,
-            (nint)_skyPrefilterGraphics, (nint)_skyExteriorPrefilterGraphics]);
+            (nint)_skyPrefilterCompute, (nint)_skyExteriorPrefilterCompute]);
+    }
+
+    private bool TryPrepareSkyPrefilterGraphics()
+    {
+        if (_skyPrefilterGraphicsUnavailable)
+            return false;
+        if (_skyPrefilterGraphics != null)
+            return true;
+        Span<nint> objects = stackalloc nint[2];
+        if (_session?.TryAcquireAtlasPipelines(_device, PrefilterGraphics, objects) == true)
+        {
+            _skyPrefilterGraphics = (ID3D12PipelineState*)objects[0];
+            _skyExteriorPrefilterGraphics = (ID3D12PipelineState*)objects[1];
+            return true;
+        }
+        try
+        {
+            if (_retirementHooks?.SkyPrefilterGraphicsCreationFailure?.Invoke(false) is { } interiorFailure)
+                Check(interiorFailure, "Injected interior prefilter graphics creation");
+            _skyPrefilterGraphics = CreateFramePipeline(_skyPrefilterGraphicsRoot, sky: true,
+                skySolarTable: true, skyAtlasPrefilter: true);
+            if (_retirementHooks?.SkyPrefilterGraphicsCreationFailure?.Invoke(true) is { } exteriorFailure)
+                Check(exteriorFailure, "Injected exterior prefilter graphics creation");
+            _skyExteriorPrefilterGraphics = CreateFramePipeline(_skyPrefilterGraphicsRoot, sky: true,
+                skySolarTable: true, skyAtlasPrefilter: true, skyExteriorPrefilter: true);
+            _session?.RetainAtlasPipelines(_device, PrefilterGraphics,
+                [(nint)_skyPrefilterGraphics, (nint)_skyExteriorPrefilterGraphics]);
+            return true;
+        }
+        catch (GpuNativeException error) when (error.HResult is (TextureOutOfMemory or TextureUnsupported) && !IsRemoved)
+        {
+            // Preserve compute, roots and storage for adaptive/fused draws.
+            Release(_skyPrefilterGraphics);
+            Release(_skyExteriorPrefilterGraphics);
+            _skyPrefilterGraphics = null;
+            _skyExteriorPrefilterGraphics = null;
+            _skyPrefilterGraphicsUnavailable = true;
+            return false;
+        }
+        catch
+        {
+            Release(_skyPrefilterGraphics);
+            Release(_skyExteriorPrefilterGraphics);
+            _skyPrefilterGraphics = null;
+            _skyExteriorPrefilterGraphics = null;
+            throw;
+        }
     }
 
     private bool TryPrepareParallelSkyChart()

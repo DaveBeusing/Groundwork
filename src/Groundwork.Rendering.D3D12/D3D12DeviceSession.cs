@@ -96,6 +96,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         FusedPbrShadow,
         ParallelChart,
         AirOnlyChart,
+        PrefilterGraphics,
         Count,
     }
 
@@ -164,7 +165,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                     AtlasPipelineSet.FusedLitRoot => 1,
                 AtlasPipelineSet.MeshCorrection or AtlasPipelineSet.FusedShadow or AtlasPipelineSet.FusedAppearance or
                     AtlasPipelineSet.FusedAppearanceShadow or AtlasPipelineSet.FusedPbr or AtlasPipelineSet.FusedPbrShadow or
-                    AtlasPipelineSet.ParallelChart or AtlasPipelineSet.AirOnlyChart => 0,
+                    AtlasPipelineSet.ParallelChart or AtlasPipelineSet.AirOnlyChart or AtlasPipelineSet.PrefilterGraphics => 0,
                 _ => 2,
             };
             for (var i = 0; i < objects.Length; i++)

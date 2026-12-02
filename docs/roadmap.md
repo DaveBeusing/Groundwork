@@ -105,18 +105,19 @@ and performance targets are set when their prerequisites are understood.
 
 ### Repository triage · 2 December 2026
 
-Refreshed Groundwork `master` at `3daadb7bb3ffbb8b60f4d05e9a2b84f54bc125d8`;
+Refreshed Groundwork `master` at `ede8c3d921358cab03e5a0abb2c849535e197c5c`;
 `master` exists and is both default and PR target. Its required Windows check
-passed in [run 46976756493](https://github.com/DaveBeusing/Groundwork/actions/runs/46976756493).
+passed in [run 46980975202](https://github.com/DaveBeusing/Groundwork/actions/runs/46980975202).
 The earlier WYU inspection was `9c30012`, consuming immutable Groundwork package
 `0.1.0-dev.46955831721.1`; this engine-only update does not requalify that consumer.
 
 | Order | Open work | Disposition |
 | --- | --- | --- |
-| 1 | #112, installed reference and sky handoff costs | After #236's lazy Direct preparation, remove the still-eager Solar PSO acquisition from Atlas storage loading/borrowing. Prepare it only for table-only draws, keep shared storage usable after optional failure, and retain exact Direct fallback. [Design and checks](package-g-handover.md#prepare-solar-pipelines-only-for-table-only-draws). Full reference qualification remains open. |
+| 1 | #112, installed reference and sky handoff costs | #239 integrated lazy Solar preparation after #236's lazy Direct preparation. [Design and checks](package-g-handover.md#prepare-solar-pipelines-only-for-table-only-draws). Full reference qualification remains open. |
 | 2 | #112, optical decode reuse | Integrated in #237. Optical decode identity excludes projection, viewport height and star seed. Complete screen-chart and VRS keys retain those inputs. |
 | 2a | #112, repeated fused sky camera coordinates | Move invariant optical coordinates to the three sky vertices. Native surface Air-only diagnostics reduce fused draw p95 by 6.72–8.10% and frame p95 by 3.80–5.22%; original-chart Color has a 0.768 µs draw tradeoff. [Evidence and remaining qualification](package-g-handover.md#fused-sky-camera-coordinates). |
 | 2b | #112, zero-contribution Direct shadow work | A conservative full-umbra certificate skips unused integration in deep night. Moving-eye/camera/sun diagnostics reduce night draw p95 by 43.28% and GPU-frame p95 by 39.59%; twilight frame p95 increases 0.95%. [Evidence and scope](package-g-handover.md#direct-full-shadow-integration). |
+| 2c | #112, unused full-rate Prefilter pipelines | Separate the full-rate graphics pair from common compute preparation. Adaptive/fused owners avoid two unused PSOs; a full-rate draw lazily acquires its complete pair. [Design and checks](package-g-handover.md#prepare-full-rate-prefilter-graphics-only-when-selected). |
 | 3 | #211, #212, #213 | Implementation is integrated through #219, #220 and #221. Remaining acceptance and consumer-specific qualification stays with the linked issues. |
 | 4 | #161, #162 and feature qualification | Reuse the selected installed baseline and retain the recorded material, residency and protected-work limits. |
 | 5 | #226, #227, #218 | Compute/indirect, optional meshlets and adaptive LOD retain their documented reference and measured-need prerequisites. |

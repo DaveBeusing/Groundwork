@@ -99,6 +99,8 @@ public sealed partial class PresentationSmokeTests
             {
                 Assert.AreEqual(0, draws, "The first terrain frame must borrow the retired session Atlas.");
                 Assert.AreEqual(1UL, gpu.SkyFusedTerrainDrawsForTests);
+                Assert.AreEqual(((nint)0, (nint)0), gpu.SkyPrefilterGraphicsForTests,
+                    "Fused rendering must not acquire unused full-rate sky PSOs.");
             }
             var targets = Targets(fixture.Palette);
             Assert.IsTrue(stream.PublishTerrainAppearance(view, fixture.Palette, targets));
