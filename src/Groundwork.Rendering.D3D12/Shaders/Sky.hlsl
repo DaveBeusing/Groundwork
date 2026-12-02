@@ -175,9 +175,45 @@ float3 SkyEye()
     return eye;
 }
 
-// Shared direct oracle: both the fullscreen direct path and every lookup
-// texel retain all eight view samples and four solar quadrature samples.
-void IntegrateAtmosphere(float3 eye, float3 ray, float mu, float ground, out float3 light, out float2 viewDepth)
+#if !defined(SKY_LOOKUP)
+bool DirectIntervalInUmbra(float3 eye, float3 ray, float start, float step)
+{
+    const float margin = 0.0001;
+    float outer = EyeOuter.w;
+    float3 sun = SunEnergy.xyz;
+    float radius = outer + margin;
+    float radiusSquared = radius * radius;
+    float diskSine = UpDisk.w;
+    float rearLimit = -radius * diskSine - margin;
+    float umbraSquared = 1 - radiusSquared * diskSine * (2 + diskSine) - margin;
+    // Restrict the shortcut to deep-night cameras with bounded interior
+    // coordinates before doing any per-ray endpoint work.
+    [branch] if (!(outer <= 1.125 && dot(eye, sun) < min(rearLimit, -0.5) &&
+                   dot(eye, eye) < outer * outer &&
+                   abs(dot(sun, sun) - 1) <= 0.00001))
+        return false;
+
+    float3 first = eye + ray * (start + 0.5 * step);
+    float3 last = eye + ray * (start + 7.5 * step);
+    if (!(max(dot(first, sun), dot(last, sun)) < rearLimit &&
+          max(dot(first, first), dot(last, last)) <= radiusSquared))
+        return false;
+
+    // Both bounds are convex, so checking the endpoints covers all eight
+    // midpoints. For r >= 1, (horizon + r * diskSine)^2 is bounded by
+    // r^2 - 1 + R^2 * diskSine * (2 + diskSine). The cylinder gives the
+    // rear projection at least that squared magnitude, with a roundoff
+    // margin. For r < 1, the shader's clamped horizon uses only the rear bound.
+    float3 firstPerpendicular = cross(first, sun);
+    float3 lastPerpendicular = cross(last, sun);
+    return max(dot(firstPerpendicular, firstPerpendicular), dot(lastPerpendicular, lastPerpendicular)) < umbraSquared;
+}
+#endif
+
+// The contributing Direct rays and Lookup retain the same eight view
+// samples and four solar quadrature samples.
+void IntegrateAtmosphere(float3 eye, float3 ray, float mu, float ground, bool needsDepth,
+    out float3 light, out float2 viewDepth)
 {
     float2 segment;
     light = 0;
@@ -188,6 +224,10 @@ void IntegrateAtmosphere(float3 eye, float3 ray, float mu, float ground, out flo
         float stepSize = max(0, min(segment.y, ground) - start) / 8;
         if (stepSize > 0)
         {
+#if !defined(SKY_LOOKUP)
+            [branch] if (!needsDepth && DirectIntervalInUmbra(eye, ray, start, stepSize))
+                return;
+#endif
             float rayleighPhase = 0.0596831 * (1 + mu * mu);
             float aerosolPhase = 0.0286479 * pow(max(1.64 - 1.6 * mu, 0.04), -1.5);
             float sunLengthSquared = dot(SunEnergy.xyz, SunEnergy.xyz);
@@ -268,7 +308,7 @@ void SkyLookupCS(uint3 id : SV_DispatchThreadID)
         float3 neighborRay = LookupGridRay(int2(id.xy) + neighbors[n]);
         edge = edge || LookupGeometryClass(eye, neighborRay, Ground(eye, neighborRay)) != geometry;
     }
-    IntegrateAtmosphere(eye, ray, dot(ray, SunEnergy.xyz), ground, light, depth);
+    IntegrateAtmosphere(eye, ray, dot(ray, SunEnergy.xyz), ground, true, light, depth);
     // Alpha carries geometry, not an error tolerance: classify the ray and
     // mark adjacent cells crossing either the ground or outer air limb.
     LookupFieldsOut[uint3(id.xy, LookupRadianceSlice)] = float4(light, geometry);
@@ -343,13 +383,14 @@ float4 SkyPS(SkyVertex input) : SV_Target
     {
         ground = Ground(eye, ray);
         float2 directDepth;
-        IntegrateAtmosphere(eye, ray, mu, ground, light, directDepth);
+        IntegrateAtmosphere(eye, ray, mu, ground, true, light, directDepth);
         transmission = ground > 1e9 ? Transmission(directDepth) : 1;
     }
 #else
     ground = Ground(eye, ray);
     float2 viewDepth;
-    IntegrateAtmosphere(eye, ray, mu, ground, light, viewDepth);
+    bool needsDepth = ground > 1e9 && (stars > 0 || disk > 0);
+    IntegrateAtmosphere(eye, ray, mu, ground, needsDepth, light, viewDepth);
 #endif
     light *= SunEnergy.w;
     if (ground > 1e9)
