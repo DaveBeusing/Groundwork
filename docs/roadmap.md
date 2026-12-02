@@ -109,8 +109,8 @@ Inspected Groundwork `master` at `3dca3bb` and WYU `master` at `9c30012`; both r
 
 | Order | Open work | Disposition |
 | --- | --- | --- |
-| 1 | #112, installed reference and sky handoff costs | Remove unnecessary Direct pipeline preparation from successful standalone Atlas draws. Preserve cold/profile fallback and Lookup ordering. Full reference qualification remains open. |
-| 2 | #112, optical decode reuse | Narrow the optical decode key independently of projection and star inputs, while retaining the complete screen-chart and VRS keys. Requires its own dependency and image checks. |
+| 1 | #112, installed reference and sky handoff costs | #236 integrated lazy Direct fallback preparation. Cold/profile fallback and Lookup ordering are verified. Full reference qualification remains open. |
+| 2 | #112, optical decode reuse | Optical decode identity excludes projection, viewport height and star seed. Complete screen-chart and VRS keys retain those inputs; targeted dependency, invalidation and image checks govern this optimization. |
 | 3 | #211, #212, #213 | Implementation is integrated through #219, #220 and #221. Remaining acceptance and consumer-specific qualification stays with the linked issues. |
 | 4 | #161, #162 and feature qualification | Reuse the selected installed baseline and retain the recorded material, residency and protected-work limits. |
 | 5 | #226, #227, #218 | Compute/indirect, optional meshlets and adaptive LOD retain their documented reference and measured-need prerequisites. |
