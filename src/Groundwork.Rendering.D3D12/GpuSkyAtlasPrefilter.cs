@@ -71,6 +71,7 @@ internal sealed unsafe partial class GpuDevice
     private ulong _skyPrefilterBytes;
     private bool _skyPrefilterUnavailable;
     private bool _skyPrefilterGraphicsUnavailable;
+    private bool _skyPrefilterGraphicsRootUnavailable;
     private bool _recordedSkyPrefilter;
     private bool _recordedSkyExteriorPrefilter;
     private bool _publishedSkyPrefilter;
@@ -97,6 +98,7 @@ internal sealed unsafe partial class GpuDevice
     internal (nint Interior, nint Exterior) SkyPrefilterGraphicsForTests =>
         ((nint)_skyPrefilterGraphics, (nint)_skyExteriorPrefilterGraphics);
     internal nint SkyPrefilterComputeForTests => (nint)_skyPrefilterCompute;
+    internal nint SkyPrefilterGraphicsRootForTests => (nint)_skyPrefilterGraphicsRoot;
     internal (nint Interior, nint Exterior) SkyRateGraphicsForTests =>
         ((nint)_skyAdaptiveRateGraphics, (nint)_skyExteriorAdaptiveRateGraphics);
     internal (nint Root, nint Compute, nint Image) SkyClassifierForTests =>
@@ -522,6 +524,8 @@ internal sealed unsafe partial class GpuDevice
             return false;
         if (_skyAdaptiveRateGraphics != null)
             return true;
+        if (!TryPrepareSkyPrefilterGraphicsRoot())
+            return false;
         try
         {
             if (_enableSkySplitDraw)
@@ -600,22 +604,55 @@ internal sealed unsafe partial class GpuDevice
 
     private void PrepareSkyPrefilterPipelines()
     {
-        Span<nint> objects = stackalloc nint[4];
+        Span<nint> objects = stackalloc nint[3];
         if (_session?.TryAcquireAtlasPipelines(_device, Prefilter, objects) == true)
         {
             _skyPrefilterComputeRoot = (ID3D12RootSignature*)objects[0];
-            _skyPrefilterGraphicsRoot = (ID3D12RootSignature*)objects[1];
-            _skyPrefilterCompute = (ID3D12PipelineState*)objects[2];
-            _skyExteriorPrefilterCompute = (ID3D12PipelineState*)objects[3];
+            _skyPrefilterCompute = (ID3D12PipelineState*)objects[1];
+            _skyExteriorPrefilterCompute = (ID3D12PipelineState*)objects[2];
             return;
         }
 
         _skyPrefilterComputeRoot = CreateSkyLookupRoot(AtlasResourceCount, computeSampler: true);
-        _skyPrefilterGraphicsRoot = CreateSkyLookupRoot(AtlasResourceCount + 1);
         _skyPrefilterCompute = CreateSkyPrefilterComputePipeline(_skyPrefilterComputeRoot, "Preview.SkyAtlasPrefilter.cs.dxil");
         _skyExteriorPrefilterCompute = CreateSkyPrefilterComputePipeline(_skyPrefilterComputeRoot, "Preview.SkyExteriorPrefilter.cs.dxil");
-        _session?.RetainAtlasPipelines(_device, Prefilter, [(nint)_skyPrefilterComputeRoot, (nint)_skyPrefilterGraphicsRoot,
+        _session?.RetainAtlasPipelines(_device, Prefilter, [(nint)_skyPrefilterComputeRoot,
             (nint)_skyPrefilterCompute, (nint)_skyExteriorPrefilterCompute]);
+    }
+
+    private bool TryPrepareSkyPrefilterGraphicsRoot()
+    {
+        if (_skyPrefilterGraphicsRootUnavailable)
+            return false;
+        if (_skyPrefilterGraphicsRoot != null)
+            return true;
+        Span<nint> objects = stackalloc nint[1];
+        if (_session?.TryAcquireAtlasPipelines(_device, PrefilterGraphicsRoot, objects) == true)
+        {
+            _skyPrefilterGraphicsRoot = (ID3D12RootSignature*)objects[0];
+            return true;
+        }
+        try
+        {
+            if (_retirementHooks?.SkyPrefilterGraphicsRootCreationFailure?.Invoke() is { } failure)
+                Check(failure, "Injected standalone sky root creation");
+            _skyPrefilterGraphicsRoot = CreateSkyLookupRoot(AtlasResourceCount + 1);
+            _session?.RetainAtlasPipelines(_device, PrefilterGraphicsRoot, [(nint)_skyPrefilterGraphicsRoot]);
+            return true;
+        }
+        catch (GpuNativeException error) when (error.HResult is (TextureOutOfMemory or TextureUnsupported or SkyVrsInvalidArgument) && !IsRemoved)
+        {
+            Release(_skyPrefilterGraphicsRoot);
+            _skyPrefilterGraphicsRoot = null;
+            _skyPrefilterGraphicsRootUnavailable = true;
+            return false;
+        }
+        catch
+        {
+            Release(_skyPrefilterGraphicsRoot);
+            _skyPrefilterGraphicsRoot = null;
+            throw;
+        }
     }
 
     private bool TryPrepareSkyPrefilterGraphics()
@@ -624,6 +661,8 @@ internal sealed unsafe partial class GpuDevice
             return false;
         if (_skyPrefilterGraphics != null)
             return true;
+        if (!TryPrepareSkyPrefilterGraphicsRoot())
+            return false;
         Span<nint> objects = stackalloc nint[2];
         if (_session?.TryAcquireAtlasPipelines(_device, PrefilterGraphics, objects) == true)
         {

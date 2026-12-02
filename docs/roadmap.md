@@ -105,9 +105,9 @@ and performance targets are set when their prerequisites are understood.
 
 ### Repository triage · 2 December 2026
 
-Refreshed Groundwork `master` at `1100a5c39d8d1179ca4abf8a8c00ee1c3bee0acb`;
+Refreshed Groundwork `master` at `1b7dfa2d33808b73c7f5ac35d6c13b328010c6ee`;
 `master` exists and is both default and PR target. Its required Windows check
-passed in [run 46982504623](https://github.com/DaveBeusing/Groundwork/actions/runs/46982504623).
+passed in [run 46986450169](https://github.com/DaveBeusing/Groundwork/actions/runs/46986450169).
 The earlier WYU inspection was `9c30012`, consuming immutable Groundwork package
 `0.1.0-dev.46955831721.1`; this engine-only update does not requalify that consumer.
 
@@ -118,8 +118,9 @@ The earlier WYU inspection was `9c30012`, consuming immutable Groundwork package
 | 2a | #112, repeated fused sky camera coordinates | Move invariant optical coordinates to the three sky vertices. Native surface Air-only diagnostics reduce fused draw p95 by 6.72–8.10% and frame p95 by 3.80–5.22%; original-chart Color has a 0.768 µs draw tradeoff. [Evidence and remaining qualification](package-g-handover.md#fused-sky-camera-coordinates). |
 | 2b | #112, zero-contribution Direct shadow work | A conservative full-umbra certificate skips unused integration in deep night. Moving-eye/camera/sun diagnostics reduce night draw p95 by 43.28% and GPU-frame p95 by 39.59%; twilight frame p95 increases 0.95%. [Evidence and scope](package-g-handover.md#direct-full-shadow-integration). |
 | 2c | #112, unused full-rate Prefilter pipelines | Integrated in #241. Adaptive/fused owners avoid acquiring two unused full-rate PSOs. [Design and checks](package-g-handover.md#prepare-full-rate-prefilter-graphics-only-when-selected). |
-| 2d | #112, unused adaptive graphics on Fused owners | Separate the VRS classifier from standalone graphics. Fused owners avoid two adaptive PSOs; late standalone demand prepares its complete graphics group while preserving classifier/image custody. [Design and checks](package-g-handover.md#separate-vrs-classification-from-standalone-graphics). |
+| 2d | #112, unused adaptive graphics on Fused owners | Integrated in #242. Fused owners avoid two adaptive PSOs while preserving classifier/image custody. [Design and checks](package-g-handover.md#separate-vrs-classification-from-standalone-graphics). |
 | 2e | #112, empty Direct star coverage | Reject empty hash tags and pixels outside maximum star support before distance/AA work. Moving Direct diagnostics reduce draw p95 by 1.79–4.15% and GPU-frame p95 by 1.65–2.90%. [Evidence, precision and scope](package-g-handover.md#direct-star-coverage-rejection). |
+| 2f | #112, unused standalone graphics root | Defer the common standalone graphics root until full-rate/adaptive preparation. Pure Fused owners retain only the compute root; preserve late demand, Solar fallback and session reuse. [Design and checks](package-g-handover.md#prepare-the-standalone-graphics-root-only-on-demand). |
 | 3 | #211, #212, #213 | Implementation is integrated through #219, #220 and #221. Remaining acceptance and consumer-specific qualification stays with the linked issues. |
 | 4 | #161, #162 and feature qualification | Reuse the selected installed baseline and retain the recorded material, residency and protected-work limits. |
 | 5 | #226, #227, #218 | Compute/indirect, optional meshlets and adaptive LOD retain their documented reference and measured-need prerequisites. |

@@ -26,6 +26,33 @@ Both repositories were clean at the fetched master commits. Groundwork rebuilt i
 
 ## Reproduction and remaining qualification
 
+### Prepare the standalone graphics root only on demand
+
+After #241/#242 separated graphics PSOs, common Prefilter preparation still
+acquired their graphics root signature on pure Fused owners. The common cache
+now contains only one compute root and two compute PSOs. A separate one-object
+session cache supplies the standalone graphics root before either full-rate or
+adaptive graphics preparation. Fused draws retain their own terrain root.
+
+This follows the actual-path dependency selection discussed in
+[Unreal PSO precaching](https://dev.epicgames.com/documentation/en-us/unreal-engine/pso-precaching-for-unreal-engine)
+and [Godot pipeline preparation](https://docs.godotengine.org/en/stable/tutorials/performance/pipeline_compilations.html).
+Preparing the standalone root eagerly avoids its first-use cost, but retains an
+unused native object on pure Fused owners. The selected split removes that
+acquisition while preserving complete device-scoped caches for later draws.
+First standalone use can still create the root. No installed timing or native
+driver-memory saving is claimed.
+
+Optional root OOM/unsupported/invalid-argument failures select Solar without
+discarding compute or VRS resources and do not retry native preparation every
+frame. Other failures propagate after cleanup. Eight strict-debug WARP cases
+pass on base `1b7dfa2d33808b73c7f5ac35d6c13b328010c6ee`, covering root failure,
+exact Solar fallback, recovery on a later owner, shared root/pipeline identity
+and final native release. Hardware fixtures additionally assert that Fused does
+not acquire this root and that a later standalone draw does. Raw results are
+tracked under `artifacts/graphics-root/`; execution evidence is recorded in the PR.
+The shader ABI, algorithms, sampling and feature defaults remain unchanged.
+
 ### Separate VRS classification from standalone graphics
 
 After #241 removed unused full-rate PSOs, Fused owners still acquired the two
