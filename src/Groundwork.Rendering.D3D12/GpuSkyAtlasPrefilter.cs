@@ -18,6 +18,11 @@ internal sealed unsafe partial class GpuDevice
     private const int SkyParallelChartGroupHeight = 4;
     private readonly bool _enableSkyAtlasPrefilter;
     private readonly bool _enableParallelSkyChart;
+    private readonly bool _enableAirOnlyChart = Environment.GetEnvironmentVariable("GROUNDWORK_SKY_AIR_ONLY_CHART") == "1";
+    private bool _airOnlyChartUnavailable;
+    private ID3D12PipelineState* _skyAirOnlyChartCompute;
+    private bool _recordedAirOnlyChart;
+    internal ulong SkyAirOnlyChartDispatchesForTests { get; private set; }
     private bool _parallelSkyChartUnavailable;
     private bool _parallelSkyChartPrewarmAttempted;
     private ID3D12PipelineState* _skyParallelExteriorCompute;
@@ -91,6 +96,7 @@ internal sealed unsafe partial class GpuDevice
         _recordedSkyVrs = false;
         _recordedSkyMeshCorrection = false;
         _recordedParallelSkyChart = false;
+        _recordedAirOnlyChart = false;
         if (!_enableSkyAtlasPrefilter || _skyPrefilterUnavailable)
             return null;
 
@@ -168,7 +174,8 @@ internal sealed unsafe partial class GpuDevice
             // The fallback-atlas helper contains its own 64-thread barriers.
             // Keep that independent experimental path on the serial shader.
             _recordedParallelSkyChart = _enableParallelSkyChart && exterior && !fallbackAtlas && TryPrepareParallelSkyChart();
-            var compute = _recordedParallelSkyChart
+            _recordedAirOnlyChart = _enableAirOnlyChart && !exterior && !fallbackAtlas && TryPrepareAirOnlyChart();
+            var compute = _recordedAirOnlyChart ? _skyAirOnlyChartCompute : _recordedParallelSkyChart
                 ? _skyParallelExteriorCompute
                 : exterior ? _skyExteriorPrefilterCompute : _skyPrefilterCompute;
             commands->SetPipelineState(compute);
@@ -589,6 +596,37 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
+    private bool TryPrepareAirOnlyChart()
+    {
+        if (_skyAirOnlyChartCompute != null)
+            return true;
+        if (_airOnlyChartUnavailable)
+            return false;
+        Span<nint> objects = stackalloc nint[1];
+        if (_session?.TryAcquireAtlasPipelines(_device, AirOnlyChart, objects) == true)
+        {
+            _skyAirOnlyChartCompute = (ID3D12PipelineState*)objects[0];
+            return true;
+        }
+        try
+        {
+            _skyAirOnlyChartCompute = CreateSkyPrefilterComputePipeline(_skyPrefilterComputeRoot,
+                "Preview.SkyAirOnlyChart.cs.dxil");
+            _session?.RetainAtlasPipelines(_device, AirOnlyChart,
+                [(nint)_skyAirOnlyChartCompute]);
+            return true;
+        }
+        catch (GpuNativeException error) when (error.HResult is (TextureOutOfMemory or TextureUnsupported or SkyVrsInvalidArgument) && !IsRemoved)
+        {
+            Release(_skyAirOnlyChartCompute);
+            _skyAirOnlyChartCompute = null;
+            _airOnlyChartUnavailable = true;
+            try { Console.WriteLine($"SKY AIR ONLY CHART unavailable: native pipeline {error.HResult:X8}; using the serial chart."); }
+            catch (IOException) { }
+            return false;
+        }
+    }
+
     private ID3D12PipelineState* CreateSkyPrefilterComputePipeline(ID3D12RootSignature* root, string resource)
     {
         var shader = LoadShader(resource);
@@ -641,6 +679,11 @@ internal sealed unsafe partial class GpuDevice
             _submittedPrefilterInputs = _recordedPrefilterInputs;
             _hasSubmittedPrefilterInputs = true;
             SkyPrefilterDispatchesForTests++;
+            if (_recordedAirOnlyChart && ++SkyAirOnlyChartDispatchesForTests == 1)
+            {
+                try { Console.WriteLine("SKY AIR ONLY CHART active with air-only admission and unchanged exact ground-ray pixel fallback; grid64x176."); }
+                catch (IOException) { }
+            }
             if (_recordedParallelSkyChart && ++SkyParallelChartDispatchesForTests == 1)
             {
                 try { Console.WriteLine("SKY PARALLEL CHART active for exterior views with eight ordered samples per virtual node."); }
@@ -730,6 +773,8 @@ internal sealed unsafe partial class GpuDevice
 
     private void ReleaseSkyAtlasPrefilter()
     {
+        Release(_skyAirOnlyChartCompute);
+        _skyAirOnlyChartCompute = null;
         Release(_skyParallelExteriorCompute);
         _skyParallelExteriorCompute = null;
         ReleaseSkyVrs();

@@ -1217,6 +1217,10 @@ float4 EvaluateSkyTileSample(float3 eye, float2 screen)
     if (ground <= 0)
         return 0;
     bool groundBlocked = ground < 1e9;
+#if defined(SKY_AIR_ONLY_CHART)
+    // Invalid knots make every touching cell use the unchanged per-ray fallback.
+    if (groundBlocked) return 0;
+#endif
     float segmentEnd = ground;
     [branch] if (!groundBlocked)
         segmentEnd = InteriorShellExit(eye, ray);
