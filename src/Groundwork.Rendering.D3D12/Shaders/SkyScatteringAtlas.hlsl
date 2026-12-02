@@ -444,7 +444,13 @@ void IntegrateInteriorAtmosphere(float3 eye, float3 ray, float mu, float distanc
         float r2 = eyeSquared + viewDistance * (viewProjection2 + viewDistance * raySquared);
         float radius = sqrt(r2);
         float height = max(radius - 1, 0);
+#if defined(FUSED_TERRAIN_SKY)
+        // The admitted profile's 112 m shell and 40/14 m scale heights
+        // bound the clipped view and solar exponents below 9, with room for roundoff.
+        float2 density = exp(-(height * float2(RayleighInverseHeight.w, AerosolInverseHeight.w))) * step;
+#else
         float2 density = exp(-min(height * float2(RayleighInverseHeight.w, AerosolInverseHeight.w), 80)) * step;
+#endif
         float projection = eyeSunProjection + viewDistance * mu;
         float horizon = sqrt(max((radius - 1) * (radius + 1), 0));
         float visibility = SolarSampleVisibility(radius, projection + horizon);
@@ -471,12 +477,21 @@ void IntegrateInteriorAtmosphere(float3 eye, float3 ray, float mu, float distanc
                 float root = sqrt(max(projection * projection + remaining, 0));
                 float travel = projection > 0 ? remaining / (root + projection) : root - projection;
                 float4 solarDistance = nodes * travel;
+#if defined(FUSED_TERRAIN_SKY)
+                float4 solarRadiusSquared = r2 + solarDistance * (2 * projection + solarDistance * sunSquared);
+                float4 solarHeight = sqrt(max(solarRadiusSquared, 1)) - 1;
+                float4 weightedDistance = weights * travel;
+                solarDepth = float2(
+                    dot(exp(-(solarHeight * RayleighInverseHeight.w)), weightedDistance),
+                    dot(exp(-(solarHeight * AerosolInverseHeight.w)), weightedDistance));
+#else
                 float4 solarHeight = max(sqrt(max(r2 + solarDistance *
                     (2 * projection + solarDistance * sunSquared), 0)) - 1, 0);
                 float4 weightedDistance = weights * travel;
                 solarDepth = float2(
                     dot(exp(-min(solarHeight * RayleighInverseHeight.w, 80)), weightedDistance),
                     dot(exp(-min(solarHeight * AerosolInverseHeight.w, 80)), weightedDistance));
+#endif
             }
             light += Transmission(viewDepth + density * 0.5 + solarDepth) *
                 (density.x * rayleighSource + density.y * aerosolSource) * visibility;

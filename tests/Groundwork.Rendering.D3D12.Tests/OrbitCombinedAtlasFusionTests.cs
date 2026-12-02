@@ -47,6 +47,18 @@ public sealed partial class PresentationSmokeTests
         using var session = new D3D12DeviceSession(useWarp: false);
         var reference = Capture(fuse: false);
         var candidate = Capture(fuse: true);
+        var captureRoot = Environment.GetEnvironmentVariable("GROUNDWORK_FUSED_SKY_CAPTURE_DIR");
+        if (!string.IsNullOrEmpty(captureRoot))
+        {
+            var captureIdentity = FormattableString.Invariant($"{firstTriangleCopies}-{eyeRadius}-{sunHeight}-{mixedAirOnly}");
+            var directory = Path.Combine(Path.GetFullPath(captureRoot), captureIdentity);
+            Directory.CreateDirectory(directory);
+            WriteFusedSkyCapture(Path.Combine(directory, "lit.bin.gz"), candidate.Lit, width, height);
+            WriteFusedSkyCapture(Path.Combine(directory, "shadow.bin.gz"), candidate.Shadowed, width, height);
+            WriteFusedSkyCapture(Path.Combine(directory, "wide.bin.gz"), candidate.Wide, wideWidth, wideHeight);
+            if (mixedAirOnly)
+                WriteFusedSkyCapture(Path.Combine(directory, "return.bin.gz"), candidate.ReturningLit, width, height);
+        }
         CompareOrbitFusionFrames(reference.Lit, candidate.Lit, width, height);
         CompareOrbitFusionFrames(reference.Shadowed, candidate.Shadowed, width, height);
         CompareOrbitFusionFrames(reference.Wide, candidate.Wide, wideWidth, wideHeight);
@@ -213,6 +225,21 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(0UL, gpu.FinalDebugSummary.Corruption);
             }
             return (lit, shadowed, wide, returningLit);
+        }
+    }
+
+    private static void WriteFusedSkyCapture(string path, OffscreenFrame frame, int width, int height)
+    {
+        using var stream = File.Create(path);
+        using var compressed = new System.IO.Compression.GZipStream(stream, System.IO.Compression.CompressionLevel.Fastest);
+        using var writer = new BinaryWriter(compressed);
+        writer.Write(width);
+        writer.Write(height);
+        for (var y = 0; y < height; y++)
+        for (var x = 0; x < width; x++)
+        {
+            writer.Write(frame.ColorAt(x, y));
+            writer.Write(frame.DepthAt(x, y));
         }
     }
 
