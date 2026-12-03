@@ -103,11 +103,11 @@ and performance targets are set when their prerequisites are understood.
 
 ## GPU-driven planetary terrain rendering
 
-### Repository triage · 2 December 2026
+### Repository triage · 3 December 2026
 
-Refreshed Groundwork `master` at `f13b5bfaa46281c0ee79aeaadc0b49392fa6269e`;
+Refreshed Groundwork `master` at `8711f5a1a1d0928414d4178c9ae12d260df5c85c`;
 `master` exists and is both default and PR target. Its required Windows check
-passed in [run 46992673113](https://github.com/DaveBeusing/Groundwork/actions/runs/46992673113).
+passed in [run 47081263686](https://github.com/DaveBeusing/Groundwork/actions/runs/47081263686).
 The earlier WYU inspection was `9c30012`, consuming immutable Groundwork package
 `0.1.0-dev.46955831721.1`; this engine-only update does not requalify that consumer.
 
@@ -124,6 +124,7 @@ The earlier WYU inspection was `9c30012`, consuming immutable Groundwork package
 | 2g | #112, redundant fused density bounds | Specialize inactive density caps to the exact admitted profile and fold the solar-height clamp. Surface Shadow diagnostics reduce draw p95 by 2.80–3.89% and GPU-frame p95 by 2.78–3.05%, with exact fused pixel/depth parity. [Proof, measurements and scope](package-g-handover.md#bounded-fused-atmosphere-densities). |
 | 2h | #112, duplicate fused visibility preparation | Share full/damage clip planes and the optional horizon across admission and draw within one recording; keep conservative tests and per-recording freshness. [Design and checks](package-g-handover.md#share-visibility-preparation-within-a-fused-recording). |
 | 2i | #112, Direct solar disk filter outside its support | Conservatively reject zero-coverage pixels before disk arithmetic, preserving derivative antialiasing. Eight native processes reduce pooled draw p95 by 0.36–3.17%; 82 old/new readback pairs match exactly. [Proof, raw evidence and tail limitations](package-g-handover.md#direct-solar-disk-coverage-bound). |
+| 2j | #112/#212, repeated immutable mesh bounds preparation | Prepare frustum error magnitude and orbital bounds once per uploaded geometry; retain current-view tests and exact extrema. [Design, memory tradeoff and checks](package-g-handover.md#prepare-immutable-mesh-visibility-bounds-during-upload). |
 | 3 | #211, #212, #213 | Implementation is integrated through #219, #220 and #221. Remaining acceptance and consumer-specific qualification stays with the linked issues. |
 | 4 | #161, #162 and feature qualification | Reuse the selected installed baseline and retain the recorded material, residency and protected-work limits. |
 | 5 | #226, #227, #218 | Compute/indirect, optional meshlets and adaptive LOD retain their documented reference and measured-need prerequisites. |
