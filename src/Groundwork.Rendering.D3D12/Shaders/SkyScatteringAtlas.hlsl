@@ -1561,8 +1561,46 @@ bool CertifyParallelSkySpaceCell(float3 eye, uint2 id)
         CertifySkyChartAirCell(eye, id) == 4;
 }
 
-void RecordParallelSkyChart(float3 eye, uint2 id, uint3 local)
+bool ParallelSkyGroupHasNoAtmosphere(float3 eye, uint2 origin)
 {
+    // Planet-facing views seldom amortize the extra group certificate.
+    [branch] if (dot(eye, ForwardTan.xyz) <= 0)
+        return false;
+    // Keep the existing absolute cone margin within its bounded projection domain.
+    if (ForwardTan.w * max(1, RightAspect.w) > 4)
+        return false;
+    float radius = length(eye);
+    float expandedOuter = EyeOuter.w + ExteriorLimbGuard;
+    if (!isfinite(radius) || radius <= expandedOuter)
+        return false;
+    float2 scale = 2.0 / float2(SkyChartCellCount);
+    uint2 extent = uint2(SkyChartGroupWidth, SkyChartGroupHeight);
+    float3 lowerLeft = SkyChartUnnormalizedRay(float2(origin) * scale - 1);
+    float3 lowerRight = SkyChartUnnormalizedRay(float2(origin + uint2(extent.x, 0)) * scale - 1);
+    float3 upperLeft = SkyChartUnnormalizedRay(float2(origin + uint2(0, extent.y)) * scale - 1);
+    float3 upperRight = SkyChartUnnormalizedRay(float2(origin + extent) * scale - 1);
+    float sine = expandedOuter / radius;
+    // Include all knots, halo nodes and centers in one affine footprint.
+    // A separating plane outside the expanded shell certifies zero scattering.
+    return SkyChartCellOutsideCone(lowerLeft, lowerRight, upperLeft, upperRight,
+        -normalize(eye), sine, sqrt(max(1 - sine * sine, 0)));
+}
+
+void RecordParallelSkyChart(float3 eye, uint2 id, uint3 local, uint2 groupOrigin)
+{
+    // GroupID and camera constants make this predicate identical for every lane.
+    // All lanes leave together before any shared-memory access or barrier.
+    [branch] if (ParallelSkyGroupHasNoAtmosphere(eye, groupOrigin))
+    {
+        if (local.z == 0)
+        {
+            float cellClass = 0;
+            if (Star.w != 0 && all(id < SkyChartCellCount) && CertifyParallelSkySpaceCell(eye, id))
+                cellClass = 4 + 8 * 2;
+            PrefilterOutput[id + uint2(0, 2 * ViewNodes)] = float4(0, 0, 0, cellClass);
+        }
+        return;
+    }
     uint node = local.y * SkyChartGroupWidth + local.x;
     uint corner = local.y * SkyChartNodeStride + local.x;
     float4 lowerLeft = EvaluateParallelSkyTileSample(eye,
@@ -1792,11 +1830,12 @@ bool TrySampleSkyFallbackAtlas(AtlasSkyVertex camera, ScatteringCoordinate posit
 #else
 [numthreads(SkyChartGroupWidth, SkyChartGroupHeight, 1)]
 #endif
-void SkyAtlasPrefilterCS(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID)
+void SkyAtlasPrefilterCS(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID, uint3 group : SV_GroupID)
 {
     AtlasSkyVertex camera = SkyScatteringAtlasVS(0);
 #if defined(SKY_PARALLEL_CHART_COMPUTE)
-    RecordParallelSkyChart(camera.EyeTangent.xyz, id.xy, local);
+    RecordParallelSkyChart(camera.EyeTangent.xyz, id.xy, local,
+        group.xy * uint2(SkyChartGroupWidth, SkyChartGroupHeight));
     if (local.z != 0)
         return;
 #else
