@@ -1564,7 +1564,7 @@ bool CertifyParallelSkySpaceCell(float3 eye, uint2 id)
 bool ParallelSkyGroupHasNoAtmosphere(float3 eye, uint2 origin)
 {
     // Planet-facing views seldom amortize the extra group certificate.
-    if (dot(eye, ForwardTan.xyz) <= 0)
+    [branch] if (dot(eye, ForwardTan.xyz) <= 0)
         return false;
     // Keep the existing absolute cone margin within its bounded projection domain.
     if (ForwardTan.w * max(1, RightAspect.w) > 4)

@@ -17,6 +17,9 @@ public sealed partial class PresentationSmokeTests
     public void NvidiaParallelSkyChartPreserves1080pSpaceAndLimb() => VerifyParallelSkyChart(false, 1920, 1080, true);
 
     [TestMethod]
+    public void WarpParallelSkyChartPreservesOutwardViews() => VerifyParallelSkyChart(true, 321, 181, true);
+
+    [TestMethod]
     [DataRow(3.12f, 320, 180)]
     [DataRow(1.1f, 640, 32)]
     public void WarpParallelSkyChartPreservesWideProjections(float fieldOfView, int width, int height) =>
