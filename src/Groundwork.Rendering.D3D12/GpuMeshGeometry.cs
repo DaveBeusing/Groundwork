@@ -286,6 +286,7 @@ internal sealed unsafe partial class GpuDevice
         internal bool HasPackedNormals { get; }
         internal bool HasGeneratedOrbitalNormals { get; }
         internal bool HasTerrainAppearance { get; }
+        internal bool HasSingleAxisTerrainNormals { get; }
 
         internal bool HasLiveBinding(GpuDevice owner) =>
             ReferenceEquals(_owner, owner) && (PackedBytes == 0 || _resource != null);
@@ -308,6 +309,8 @@ internal sealed unsafe partial class GpuDevice
             _packed = new PackedMesh[meshes.Length];
             HasPackedNormals = true;
             HasTerrainAppearance = true;
+            var hasTriangles = false;
+            var singleAxis = owner.TwilightPreviewEnabledForTests;
             var unread = new D3D12_RANGE();
             void* mapped = null;
             Check(resource->Map(0, &unread, &mapped), "Map mesh geometry");
@@ -322,6 +325,9 @@ internal sealed unsafe partial class GpuDevice
                     _packed[index] = packed;
                     if (packed.DrawCount != 0)
                     {
+                        hasTriangles = true;
+                        if (singleAxis)
+                            singleAxis = HasSingleAxisTerrainTriangles(meshes[index].Mesh);
                         HasPackedNormals &= packed.Vertices.StrideInBytes >= NormalVertexStride;
                         HasGeneratedOrbitalNormals |= layout.PackRadialNormals;
                         HasTerrainAppearance &= packed.Vertices.StrideInBytes == TerrainAppearanceVertexStride;
@@ -332,6 +338,39 @@ internal sealed unsafe partial class GpuDevice
             {
                 resource->Unmap(0, null);
             }
+            HasSingleAxisTerrainNormals = hasTriangles && singleAxis;
+        }
+
+        internal static bool HasSingleAxisTerrainTriangles(RenderMesh mesh)
+        {
+            var indices = mesh.Indices;
+            var normals = mesh.PackedNormals;
+            var appearance = mesh.TerrainAppearance;
+            if (indices.IsEmpty || normals.IsEmpty || appearance.IsEmpty)
+                return false;
+
+            // Both native indexed and expanded mesh layouts preserve these triangles.
+            for (var index = 0; index < indices.Length; index += 3)
+            {
+                var first = (int)indices[index];
+                var second = (int)indices[index + 1];
+                var third = (int)indices[index + 2];
+                var normal = normals[first];
+                var mapped = appearance[first].HasMapping;
+                if (!IsCanonicalAxisNormal(normal) || normals[second] != normal || normals[third] != normal ||
+                    appearance[second].HasMapping != mapped || appearance[third].HasMapping != mapped)
+                    return false;
+            }
+            return true;
+        }
+
+        private static bool IsCanonicalAxisNormal(uint normal)
+        {
+            // Signed ten-bit +511/-511 in just one lane, with no extra bits.
+            const uint positiveX = 511, negativeX = 513;
+            const uint positiveY = positiveX << 10, negativeY = negativeX << 10;
+            const uint positiveZ = positiveX << 20, negativeZ = negativeX << 20;
+            return normal is positiveX or negativeX or positiveY or negativeY or positiveZ or negativeZ;
         }
 
         internal bool TryGetDamage(MeshGeometry previous, in Matrix4x4 matrix, int width, int height,

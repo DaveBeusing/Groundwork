@@ -259,7 +259,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             return GpuFrameSubmitResult.Rejected;
 
         var shadows = frame.Scene is { } scene ? PrepareShadows(target, scene) : default;
-        var terrainAppearance = PrepareFrameTerrainMaterials(frame.Scene is { World.IsIdentity: true }, shadows.Constants.Enabled);
+        var terrainAppearance = PrepareFrameTerrainMaterials(frame.Scene is { World.IsIdentity: true }, shadows.Constants.Enabled,
+            prepareSingleAxis: frame.Sky is null);
         var hasProps = frame.Scene is { PropOrigin: not null } && PropTerrain.HasValue && PropStream is not null;
         var shape = new GpuPassShape(target.Width, target.Height,
             frame.Scene.HasValue ? ActiveMeshGeometry?.PackedBytes ?? checked((int)(VertexCount * VertexStride)) : 0,
