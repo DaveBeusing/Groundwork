@@ -91,6 +91,63 @@ Both repositories were clean at the fetched master commits. Groundwork rebuilt i
 
 ## Reproduction and remaining qualification
 
+### Defer frustum error work until a negative distance
+
+The CPU mesh-frustum predicate previously calculated its rounding allowance for
+every visited plane. A nonnegative support-point distance cannot be less than
+the negative allowance: the allowance is positive or NaN. The predicate now
+calculates it only for finite negative distances, preserving the original
+expression, strict rejection comparison and conservative margins there.
+Signed zero, nonfinite distances and ambiguous/nonfinite allowances still keep
+the mesh eligible. Full/damage visibility, fusion admission and drawing use the
+same helper, with no additional state, allocation or shader changes.
+
+[Cesium's plane classification](https://github.com/CesiumGS/cesium/blob/main/packages/engine/Source/Core/AxisAlignedBoundingBox.js)
+and [Godot's convex-box tests](https://github.com/godotengine/godot/blob/master/core/math/aabb.h)
+also classify boxes from signed plane/support distances. Groundwork retains its
+extra floating-point allowance and avoids computing it when it cannot affect
+the result, rather than changing the box representation or precision model.
+
+On base `e0edeb3ecd9b4617e21d738a8f2d873f6f66eb9e`, a CPU-only harness
+uses Reflection.Emit once to construct a direct-call loop around the **actual
+private production predicate** in each renderer DLL. No predicate copy, GPU
+device or reflection invocation occurs inside the measured loop. Four processes
+run Parent–Candidate–Candidate–Parent, with 256 varying meshes per case, three
+samples targeting one second each, and TieredCompilation/ReadyToRun disabled.
+All seven per-mesh classification fingerprints and every timed checksum match.
+
+| Predicate case | Parent A → Candidate B (ns/call) | Parent D → Candidate C (ns/call) | Paired reduction |
+| --- | ---: | ---: | ---: |
+| Inside-heavy | 23.856 → 11.511 | 26.592 → 16.293 | 38.73–51.75% |
+| Outside-heavy | 14.595 → 9.523 | 17.008 → 10.948 | 34.75–35.63% |
+| Intersecting / negative margin | 18.033 → 10.441 | 17.858 → 10.447 | 41.50–42.10% |
+
+These are warmed production-predicate throughput measurements on .NET 10.0.15,
+not integrated recording, frame latency or installed WYU qualification. All
+samples and process variance are retained; no clock normalization or exclusions
+are applied. Raw results, classification bytes, DLL hashes, the summary and the
+reproduction harness are in `artifacts/frustum-error-work/`. The measured builds
+retain base-version metadata; the candidate predicate is the implementation
+committed as `ee706089662bcf8cf6573cf836b65d07a73e68e0`.
+
+The local `artifacts/frustum-error-work/evidence.zip` archive includes both
+measured renderer dependency sets, the harness binary/source and raw evidence;
+SHA-256 `6B404C90C72E71175A0911C7B86D58B01D4A6ED093A6E8DAE2FA368C10B99182`.
+It is a diagnostic archive, not a shipping package. After extraction, set
+`DOTNET_TieredCompilation=0` and `DOTNET_ReadyToRun=0`, then run
+`dotnet harness/FrustumBench.dll --renderer <absolute renderer/parent-or-candidate/Groundwork.Rendering.D3D12.dll> --output <fresh absolute JSON> --target-ms 1000 --samples 3`
+in alternating processes. The measured candidate DLL SHA-256 is
+`587285D77CD1E3A851D48C75804759CD23B4FE659A9702A399F27DBEF8092F21`;
+the parent is `F0D3B2F5EB114B8D75EE1C219FF91A6A4416B014734C0D8C512007F80E9FAF2B`.
+
+Seven targeted WARP cases pass, including eleven explicit zero/error-boundary/
+nonfinite conditions through real fusion admission, plus clipping, camera
+changes, marker visibility, damage fallback, rebase and packing-failure custody.
+The affected Release build succeeds. Earlier compute-visibility-guard and
+solar-width candidates were rejected for mixed/regressed GPU timings; their raw
+results remain separate in `artifacts/compute-solar-visibility/` and
+`artifacts/interior-solar-width/`. No changes from those candidates are delivered.
+
 ### Prepare immutable mesh visibility bounds during upload
 
 `PackMesh` now prepares the frustum error magnitude and validated orbital bounds
