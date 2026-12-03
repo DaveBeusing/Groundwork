@@ -611,10 +611,12 @@ internal sealed unsafe partial class GpuDevice
             return (min, max);
         }
 
-        internal bool DrawShadow(ID3D12GraphicsCommandList* commands, ShadowBasis basis, ShadowCascade cascade)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal bool DrawShadow(ID3D12GraphicsCommandList* commands, ShadowBasis basis, ShadowCascade cascade) =>
+            cascade.Valid && _packed.Length != 0 && DrawShadowCore(commands, basis, cascade);
+
+        private bool DrawShadowCore(ID3D12GraphicsCommandList* commands, ShadowBasis basis, ShadowCascade cascade)
         {
-            if (!cascade.Valid || _packed.Length == 0)
-                return false;
             var radius = 1 / cascade.Area.Z;
             var absoluteX = System.Numerics.Vector3.Abs(basis.X);
             var absoluteY = System.Numerics.Vector3.Abs(basis.Y);
