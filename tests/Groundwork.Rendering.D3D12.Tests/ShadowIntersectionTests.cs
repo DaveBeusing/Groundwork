@@ -40,6 +40,16 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual(-1f, farAdmitted.Min, "Far cascade supplies the minimum depth.");
         Assert.AreEqual(1f, farAdmitted.Max, "Far cascade supplies the maximum depth.");
 
+        foreach (var near in new[] { Cascade(1, 4), Cascade(1, float.NaN), absent })
+        {
+            var depth = geometry.ShadowDepth(basis, near, Cascade(0, 0));
+            Assert.AreEqual(-1f, depth.Min, "Far admission after near Y/invalid rejection.");
+            Assert.AreEqual(1f, depth.Max, "Far admission after near Y/invalid rejection.");
+        }
+        var neither = geometry.ShadowDepth(basis, absent, absent);
+        Assert.AreEqual(float.PositiveInfinity, neither.Min);
+        Assert.AreEqual(float.NegativeInfinity, neither.Max);
+
         static ShadowCascade Cascade(int axis, float center) =>
             new(axis == 0 ? new Vector4(center, 0, 1, 1) : new Vector4(0, center, 1, 1), true);
 
