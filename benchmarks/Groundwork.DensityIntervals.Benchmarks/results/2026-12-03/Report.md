@@ -22,11 +22,15 @@ Global recipe envelopes deliberately favor correctness over proof hit rate.
   The candidate is integrated on that newer target. A direct Git comparison
   confirms identical Voxels/Core sources and benchmark build inputs between
   both master snapshots; the intervening changes are rendering code/tests/docs.
+  The subsequent #276 cooker integration advanced master again to
+  `4e133951e73e05cbc353727c95d53ae0663d0c28`; it is also integrated, with the same
+  affected-source equivalence verified. Its workflow changes are respected by PR CI.
 - Candidate implementation: `83f675f7d7c6f63934af719b873875b85fdba79d` plus the
   `SurfaceFreeBricks` XML wording correction; executable statements are identical.
   Later report/aggregator/documentation changes do not alter the timed algorithm.
-- The identical `Program.cs` SHA-256 is
+- The identical `Program.cs` Git-blob/LF-normalized SHA-256 is
   `97b9fb1539ae7134fdd1539452fdc72bd3444c85dc6b4053e24b50d4c6b7ee60`.
+  Windows CRLF checkout bytes have a different file hash.
   Raw evidence contains individual assembly hashes in `measurement-manifest.json`.
 - Windows 10.0.26300 x64; .NET SDK 10.0.404/runtime 10.0.15; Intel Core Ultra 9
   285HX, 24 logical processors; 68,137,205,760 physical RAM bytes; workstation GC.
