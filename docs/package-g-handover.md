@@ -1135,8 +1135,9 @@ the renderer's preceding frustum rejection: it measures predicate throughput,
 including the caller loop, not complete renderer traversal or a frame budget.
 
 Final A5/B5/B6/A6 order uses five samples per case, .NET 10.0.15, affinity mask 4,
-and tiering/ReadyToRun disabled. Each case first runs three warmup batches of
-`max(64, iterations/8)` calls, outside the measurements. Iterations per sample are
+and tiering/ReadyToRun disabled. Each case first runs three warmup runs of
+`max(64, iterations/8)` batch iterations, outside the measurements. Each batch
+contains the row's 1, 9 or 96 predicate calls. Iterations per sample are
 respectively 1,048,576;
 131,072; 524,288; 262,144; 16,384; and 131,072 for the rows below. Both versions use
 byte-identical harness and Core dependencies. Reported values are means of the
