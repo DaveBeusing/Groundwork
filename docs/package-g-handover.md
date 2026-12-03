@@ -1,5 +1,27 @@
 # Package G Windows integration handover
 
+## Skip empty Direct background composition
+
+Direct Twilight already calculates `needsDepth` from the absence of ground and positive star or disk coverage. The final compositor previously tested only ground, evaluating a luminance dot product, three extinction clamps and four exponentials even when its complete contribution was zero. It now reuses `needsDepth` for that block. Contributors retain the original arithmetic, integration and transmission; derivatives remain earlier and unconditional. Lookup and legacy guards are unchanged. Coverage is nonnegative, validated light/depth inputs are finite and transmission/fade bounded, so the skipped add is zero. Any signed-zero difference stores identically in the existing RGBA8 UNORM output.
+
+[Godot's physical sky](https://raw.githubusercontent.com/godotengine/godot/master/scene/resources/3d/sky_material.cpp) omits optional night-sky texture work when no texture is assigned; [Hillaire's Unreal reference](https://raw.githubusercontent.com/sebh/UnrealEngineSkyAtmosphere/master/Resources/RenderSkyCommon.hlsl) guards solar evaluation by directional coverage and ground visibility. These are comparisons of work selection, not identical transmittance algorithms. Groundwork's Atlas path already conditions background composition on required transmission. Reusing the existing Direct predicate avoids another quality threshold, cache, approximation or feature permutation.
+
+Four isolated 1920 × 1080 ABBA processes on RTX PRO 5000 Blackwell laptop GPU, driver 32.0.15.9653, retain all 8,000 GPU samples, with 40 warmups and 400 moving-eye/camera/sun frames per phase/run. Pooled changes for these runs are:
+
+| Phase | Draw p95 | Draw p99 | GPU-frame p95 | GPU-frame p99 |
+| --- | ---: | ---: | ---: | ---: |
+| Night | -12.51% | -10.71% | -10.99% | -9.58% |
+| Twilight | -2.13% | -0.32% | -2.24% | -1.72% |
+| Day | -1.95% | -1.75% | -2.06% | +0.17% |
+| Solar disk | -1.81% | -1.65% | -3.12% | -2.10% |
+| Ground | -1.66% | -1.94% | -3.13% | -2.78% |
+
+Each candidate's p95 beats each baseline in every phase. Night is the clearest signal: even the slower candidate beats the faster baseline by 8.03% draw and 6.88% GPU-frame p95. The other phases' nearest draw separation is only 0.416–1.024 µs. Baselines A and D differ; the cause is unproven, so pooled magnitudes are not a generalized all-phase guarantee. No samples or outliers were excluded. Candidate solar-disk draw maximum is 261.504 µs versus baseline maximum 167.712 µs despite improved p99; ground maxima are 681.120 µs baseline and 348.128 µs candidate. Day frame p99 increases 0.166%. These data do not establish worst-case latency or installed WYU qualification.
+
+Affected Release builds pass with 57 shader validations and no warnings/errors. DXIL independently confirms that only Direct `Preview.Sky.ps.dxil` changes, all 56 other shaders remain byte-identical, and the original four exponentials/dot execute only in the retained block. All 54 fixed RGBA/depth pairs match exactly (27 each on WARP/NVIDIA), including existing star attenuation, solar coverage, ground, shell and distant-limb cases. The three targeted WARP sky/depth/twilight regressions pass without skips. Independent code/DXIL/raw timing, security and source/readback UI/UX reviews pass. No tests or assertions were changed. Motion, physical display, installed budgets and complete #112 acceptance remain open.
+
+Base is `3329f2c575b93fc9806041fe2f74d3682518910a`. Raw traces, all captures, TRX, fixtures and measured binaries are preserved locally in `artifacts/direct-background-coverage/evidence.zip`, SHA-256 `0634641244D8CEA018163CC3845C3D086DE2126FAF2C912C4896293A33377D62`. Renderer SHA-256: baseline `A5F730891C1E1283DDC14F5C260EC52D7E7CDB4AD309529837A8EE87C544E888`, candidate `D52AE9C6780A198BB21F850142EB9AA2AF2AABDE5B76EC72F5AF58DB60DA749D`. Later build metadata changes do not replace these measured identities.
+
 ## Share Direct ray impact between concentric spheres
 
 Compiled Direct Twilight repeated `length(cross(eye, ray))`: once for an inward ground test and again for the atmospheric shell. The distance is independent of sphere radius. Direct now computes it once and supplies it to both intersections. Each radius retains its original factored discriminant, strict tangent rejection, signed stable root, product-of-roots division and sorting. Ground fast exits and integration clipping remain intact. Outward rays already needed this distance for the outer sphere. A separate Direct-only helper keeps the original `Sphere` implementation literal for Lookup, legacy and solar-ray fallback. Integrator samples, phase functions, star/disk work, resources and defaults are unchanged.

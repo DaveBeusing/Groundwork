@@ -460,7 +460,12 @@ float4 SkyPS(SkyVertex input) : SV_Target
     IntegrateAtmosphere(eye, ray, mu, ground, needsDepth, impact, light, viewDepth);
 #endif
     light *= SunEnergy.w;
+#ifdef SKY_LOOKUP
     if (ground > 1e9)
+#else
+    // Empty disk/star coverage adds zero; reuse the integration depth predicate.
+    [branch] if (needsDepth)
+#endif
     {
         float fade = exp(-8 * dot(light, float3(0.2126, 0.7152, 0.0722)));
 #ifndef SKY_LOOKUP
