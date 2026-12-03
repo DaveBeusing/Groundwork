@@ -124,30 +124,43 @@ public readonly struct OrbitalHorizon
             var px = x - _axisX * depth;
             var py = y - _axisY * depth;
             var pz = z - _axisZ * depth;
-            if (IsOutsideHorizonCone(px * px + py * py + pz * pz,
-                (_cameraDistance - depth) * _coneSlope - margin))
+            var lateral = Math.Sqrt(px * px + py * py + pz * pz);
+            if (lateral >= (_cameraDistance - depth) * _coneSlope - margin)
                 return false;
+            if (corner == 0 && BoundsInsideHorizonCone(bounds))
+                return true;
         }
 
         return true;
     }
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsOutsideHorizonCone(double lateralSquared, double coneRadius)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool BoundsInsideHorizonCone(in OrbitalMeshBounds bounds)
     {
-        if (coneRadius <= 0)
-            return lateralSquared >= 0;
-        var radiusSquared = coneRadius * coneRadius;
-        // Keep the original rounded-root decision close to the cone boundary.
-        // This band exceeds the rounding error of squaring and square root.
-        var roundingBand = radiusSquared * 1e-14;
-        if (!double.IsNormal(roundingBand))
-            return Math.Sqrt(lateralSquared) >= coneRadius;
-        if (lateralSquared < radiusSquared - roundingBand)
+        var loX = (double)bounds.Minimum.X - _center.X;
+        var loY = (double)bounds.Minimum.Y - _center.Y;
+        var loZ = (double)bounds.Minimum.Z - _center.Z;
+        var hiX = (double)bounds.Maximum.X - _center.X;
+        var hiY = (double)bounds.Maximum.Y - _center.Y;
+        var hiZ = (double)bounds.Maximum.Z - _center.Z;
+        var x = (loX + hiX) * .5;
+        var y = (loY + hiY) * .5;
+        var z = (loZ + hiZ) * .5;
+        var scale = Math.Max(_cameraDistance, Math.Max(Math.Abs(loX), Math.Abs(hiX)) +
+            Math.Max(Math.Abs(loY), Math.Abs(hiY)) + Math.Max(Math.Abs(loZ), Math.Abs(hiZ)));
+        var margin = scale * RelativeMargin;
+        // L1 half extent bounds the box's Euclidean radius. Inflation covers
+        // centre/projection rounding; uncertain boxes retain the original corners.
+        var radius = (hiX - loX) * .5 + (hiY - loY) * .5 + (hiZ - loZ) * .5 + margin;
+        var depth = x * _axisX + y * _axisY + z * _axisZ;
+        var maximumDepth = depth + radius;
+        if (!(maximumDepth < _tangentPlane - margin))
             return false;
-        if (lateralSquared > radiusSquared + roundingBand)
-            return true;
-        return Math.Sqrt(lateralSquared) >= coneRadius;
+        var px = x - _axisX * depth;
+        var py = y - _axisY * depth;
+        var pz = z - _axisZ * depth;
+        var lateral = Math.Sqrt(px * px + py * py + pz * pz);
+        return lateral + radius < (_cameraDistance - maximumDepth) * _coneSlope - margin;
     }
 
     /// <summary>Bounds inner and outer radii from the exact translated mesh triangles.</summary>
