@@ -399,31 +399,6 @@ float LookupGeometryClass(float3 eye, float3 ray, float ground)
     return float(geometry);
 }
 
-[numthreads(8,8,1)]
-void SkyLookupCS(uint3 id : SV_DispatchThreadID)
-{
-    if (id.x >= LookupWidth || id.y >= LookupHeight)
-        return;
-    float3 eye = SkyEye();
-    float3 ray = LookupGridRay(int2(id.xy));
-    float3 light;
-    float2 depth;
-    float ground = Ground(eye, ray);
-    float geometry = LookupGeometryClass(eye, ray, ground);
-    const int2 neighbors[4] = { int2(-1,0), int2(1,0), int2(0,-1), int2(0,1) };
-    bool edge = false;
-    [unroll] for (uint n = 0; n < 4; ++n)
-    {
-        float3 neighborRay = LookupGridRay(int2(id.xy) + neighbors[n]);
-        edge = edge || LookupGeometryClass(eye, neighborRay, Ground(eye, neighborRay)) != geometry;
-    }
-    IntegrateAtmosphere(eye, ray, dot(ray, SunEnergy.xyz), ground, true, light, depth);
-    // Alpha carries geometry, not an error tolerance: classify the ray and
-    // mark adjacent cells crossing either the ground or outer air limb.
-    LookupFieldsOut[uint3(id.xy, LookupRadianceSlice)] = float4(light, geometry);
-    LookupFieldsOut[uint3(id.xy, LookupTransmissionSlice)] = float4(Transmission(depth), edge ? 1 : 0);
-}
-
 float PixelLookupGeometryClass(float3 eye, float3 ray, out float ground)
 {
     float eyeSquared = dot(eye, eye);
@@ -445,6 +420,33 @@ float PixelLookupGeometryClass(float3 eye, float3 ray, out float ground)
     }
     ground = Ground(eye, ray);
     return LookupGeometryClass(eye, ray, ground);
+}
+
+[numthreads(8,8,1)]
+void SkyLookupCS(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= LookupWidth || id.y >= LookupHeight)
+        return;
+    float3 eye = SkyEye();
+    float3 ray = LookupGridRay(int2(id.xy));
+    float3 light;
+    float2 depth;
+    float ground = Ground(eye, ray);
+    float geometry = LookupGeometryClass(eye, ray, ground);
+    const int2 neighbors[4] = { int2(-1,0), int2(1,0), int2(0,-1), int2(0,1) };
+    bool edge = false;
+    [unroll] for (uint n = 0; n < 4; ++n)
+    {
+        float3 neighborRay = LookupGridRay(int2(id.xy) + neighbors[n]);
+        // Neighbors only need a class; keep actual roots for the integrated ray.
+        float unusedGround;
+        edge = edge || PixelLookupGeometryClass(eye, neighborRay, unusedGround) != geometry;
+    }
+    IntegrateAtmosphere(eye, ray, dot(ray, SunEnergy.xyz), ground, true, light, depth);
+    // Alpha carries geometry, not an error tolerance: classify the ray and
+    // mark adjacent cells crossing either the ground or outer air limb.
+    LookupFieldsOut[uint3(id.xy, LookupRadianceSlice)] = float4(light, geometry);
+    LookupFieldsOut[uint3(id.xy, LookupTransmissionSlice)] = float4(Transmission(depth), edge ? 1 : 0);
 }
 
 bool SampleLookup(float2 screen, float geometry, out float3 light, out float3 transmission)
