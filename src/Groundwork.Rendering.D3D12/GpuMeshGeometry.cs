@@ -177,7 +177,8 @@ internal sealed unsafe partial class GpuDevice
         OrbitalMeshBounds.TryCreate([minimum, maximum], Vector3.Zero, out var horizonBounds);
         return new(vertexView, indexView, (uint)indices.Length, (minimum + maximum) * 0.5f, (maximum - minimum) * 0.5f,
             minimum, maximum, skyTail != 0, !normals.IsEmpty, trackDamage ? DamageMeshIdentities.GetValue(instance.Mesh, _ => new object()) : null,
-            instance.Translation, clipErrorMagnitude, horizonBounds);
+            instance.Translation, clipErrorMagnitude, horizonBounds,
+            indexStride == 0 ? 0 : checked((uint)(indexOffset / indexStride)));
     }
 
     private static void DrawMesh(ID3D12GraphicsCommandList* commands, in PackedMesh mesh)
@@ -201,7 +202,8 @@ internal sealed unsafe partial class GpuDevice
 
     private readonly record struct PackedMesh(D3D12_VERTEX_BUFFER_VIEW Vertices, D3D12_INDEX_BUFFER_VIEW Indices,
         uint DrawCount, Vector3 Center, Vector3 Extent, Vector3 Minimum, Vector3 Maximum, bool SkyTail, bool HasSourceNormals,
-        object? DamageIdentity, Vector3 Translation, Vector4 ClipErrorMagnitude, OrbitalMeshBounds HorizonBounds);
+        object? DamageIdentity, Vector3 Translation, Vector4 ClipErrorMagnitude, OrbitalMeshBounds HorizonBounds,
+        uint FirstIndex);
 
     internal readonly record struct MeshClipPlane(Vector4 Coefficients, Vector4 ErrorScale);
 
@@ -279,6 +281,7 @@ internal sealed unsafe partial class GpuDevice
         private readonly PackedMesh[] _packed;
         private readonly long _allocationBytes;
         private readonly (double Inner, double Outer)? _orbitalShell;
+        private readonly ulong _indexBufferLocation;
         private ID3D12Resource* _resource;
         internal ID3D12Resource* Resource => _resource;
         internal int PackedBytes { get; }
@@ -316,6 +319,7 @@ internal sealed unsafe partial class GpuDevice
             try
             {
                 var address = resource->GetGPUVirtualAddress();
+                _indexBufferLocation = address;
                 var offset = 0;
                 for (var index = 0; index < meshes.Length; index++)
                 {
@@ -506,6 +510,9 @@ internal sealed unsafe partial class GpuDevice
             ScreenDamage? damage, FusedTerrainSkyDraw? fused)
         {
             uint stride = 0;
+            // Only this recording owns the binding. Other passes and retries
+            // may have left a different resource or a mesh-local view bound.
+            var indexFormat = DXGI_FORMAT.DXGI_FORMAT_UNKNOWN;
             var sourceNormals = false;
             for (var index = 0; index < _packed.Length; index++)
             {
@@ -543,10 +550,8 @@ internal sealed unsafe partial class GpuDevice
                         commands->DrawInstanced(background.TerrainVertexCount - prefix + 3, 1, 0, 0);
                     else
                     {
-                        var indices = mesh.Indices;
-                        indices.SizeInBytes += indices.Format == DXGI_FORMAT.DXGI_FORMAT_R16_UINT ? 3u * sizeof(ushort) : 3u * sizeof(uint);
-                        commands->IASetIndexBuffer(&indices);
-                        commands->DrawIndexedInstanced(mesh.DrawCount + 3, 1, 0, 0, 0);
+                        BindSharedIndexBuffer(commands, mesh.Indices.Format, ref indexFormat);
+                        commands->DrawIndexedInstanced(mesh.DrawCount + 3, 1, mesh.FirstIndex, 0, 0);
                     }
                     if (!damage.HasValue)
                         return true;
@@ -568,9 +573,35 @@ internal sealed unsafe partial class GpuDevice
                     commands->SetPipelineState(materialPipeline != null ? materialPipeline :
                         _owner.TerrainPipeline(shadows, sourceNormals, textured));
                 }
-                DrawMesh(commands, mesh);
+                var meshVertices = mesh.Vertices;
+                commands->IASetVertexBuffers(0, 1, &meshVertices);
+                if (mesh.Indices.SizeInBytes == 0)
+                    commands->DrawInstanced(mesh.DrawCount, 1, 0, 0);
+                else
+                {
+                    BindSharedIndexBuffer(commands, mesh.Indices.Format, ref indexFormat);
+                    commands->DrawIndexedInstanced(mesh.DrawCount, 1, mesh.FirstIndex, 0, 0);
+                }
             }
             return fused.HasValue || stride != 0;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void BindSharedIndexBuffer(ID3D12GraphicsCommandList* commands, DXGI_FORMAT format,
+            ref DXGI_FORMAT boundFormat)
+        {
+            if (boundFormat == format)
+                return;
+            // Packed index sections are four-byte aligned. FirstIndex selects
+            // the same bytes from this view, including the optional sky tail.
+            var indices = new D3D12_INDEX_BUFFER_VIEW
+            {
+                BufferLocation = _indexBufferLocation,
+                SizeInBytes = (uint)PackedBytes,
+                Format = format,
+            };
+            commands->IASetIndexBuffer(&indices);
+            boundFormat = format;
         }
 
         internal (float Min, float Max) ShadowDepth(ShadowBasis basis, ShadowCascade near, ShadowCascade far)
