@@ -17,8 +17,8 @@ are in [0,1], sunlight gains at most four, and the 0.08 roughness floor keeps
 the GGX/Smith denominators positive. Consequently its zero-weighted contribution
 cannot change the current UNORM output. The predicate deliberately retains the
 old path for nonzero values, including anomalous negative/NaN visibility.
-Mapped reads use explicit LOD and their projection derivatives precede the
-branch. This is a contribution test, not a change to the shadow filter.
+Receiver-plane derivatives precede the branch, and mapped reads use explicit
+LOD. This is a contribution test, not a change to the shadow filter.
 
 [Filament's directional lighting](https://github.com/google/filament/blob/main/shaders/src/surface_light_directional.fs)
 also skips fully occluded lights when the material permits skipping lighting;
@@ -56,8 +56,8 @@ Validation is **PASSED** for the affected Release builds and targeted WARP/nativ
 readbacks, with zero skips. All 54 matched 320 × 180 RGBA/depth pairs are exact:
 numeric PBR and mapped materials on both WARP and NVIDIA, including separate
 normal/roughness maps, packed normal-alpha roughness, fog and emission. Each
-adapter verifies 42,624 fully shaded/lit receiver pixels and 151 partially
-shadowed PCF pixels in the numeric mixed scene. Native material-binding counters
+adapter verifies 42,624 receiver pixels in each numeric full-shadow and lit
+scene, plus 151 partially shadowed PCF pixels in the numeric mixed scene. Native material-binding counters
 verify the mapped fixtures actually use their resident textures and both shadow
 maps. Their correctness evidence does not establish a mapped or fused GPU gain.
 The numeric timing routine is unchanged by the later mapped-test addition.
