@@ -105,9 +105,9 @@ and performance targets are set when their prerequisites are understood.
 
 ### Repository triage · 3 December 2026
 
-Refreshed Groundwork `master` at `8711f5a1a1d0928414d4178c9ae12d260df5c85c`;
+Refreshed Groundwork `master` at `e0edeb3ecd9b4617e21d738a8f2d873f6f66eb9e`;
 `master` exists and is both default and PR target. Its required Windows check
-passed in [run 47081263686](https://github.com/DaveBeusing/Groundwork/actions/runs/47081263686).
+passed in [run 47096772978](https://github.com/DaveBeusing/Groundwork/actions/runs/47096772978).
 The earlier WYU inspection was `9c30012`, consuming immutable Groundwork package
 `0.1.0-dev.46955831721.1`; this engine-only update does not requalify that consumer.
 
@@ -128,6 +128,7 @@ The earlier WYU inspection was `9c30012`, consuming immutable Groundwork package
 | 2k | #112, repeated Direct sphere impact | Reuse the radius-independent ray impact for ground and atmosphere while preserving stable roots. Ground-view draw/frame p95 improve 0.40%/0.51%; 54 image/depth pairs match exactly. [Implementation and tail limitations](package-g-handover.md#share-direct-ray-impact-between-concentric-spheres). |
 | 2l | #112, runtime optical constants in interior chart compute | Specialize the already admitted profile. Reverse confirmation reduces Surface Air-only chart p95 by 2.98% Color / 4.30% Shadow; no repeated total-frame gain is claimed. [Bounds, measurements and limitations](package-g-handover.md#specialize-interior-chart-optical-constants). |
 | 2m | #112, zero-contribution Direct background composition | Reuse existing disk/star coverage to omit unused transmission/fade. Native night draw/frame p95 improve 12.51%/10.99%; 54 image/depth pairs are exact. [Design, comparison and tail limitations](package-g-handover.md#skip-empty-direct-background-composition). |
+| 2n | #112/#212, unused CPU frustum rounding work | Delay error calculation until a finite negative plane distance. Paired production-predicate CPU timings improve 38.73–51.75% inside, 34.75–35.63% outside and 41.50–42.10% at margins; no whole-frame claim. [Proof, measurements and scope](package-g-handover.md#defer-frustum-error-work-until-a-negative-distance). |
 | 3 | #211, #212, #213 | Implementation is integrated through #219, #220 and #221. Remaining acceptance and consumer-specific qualification stays with the linked issues. |
 | 4 | #161, #162 and feature qualification | Reuse the selected installed baseline and retain the recorded material, residency and protected-work limits. |
 | 5 | #226, #227, #218 | Compute/indirect, optional meshlets and adaptive LOD retain their documented reference and measured-need prerequisites. |
