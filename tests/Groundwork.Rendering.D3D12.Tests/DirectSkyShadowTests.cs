@@ -42,6 +42,14 @@ public sealed partial class PresentationSmokeTests
             sky with { SunDirection = Vector3.Normalize(new(.97f, 0, -1)) },
             sky with { SunDirection = -Vector3.UnitZ, VerticalFieldOfView = .01f },
             sky with { SunDirection = -Vector3.UnitZ, VerticalFieldOfView = 3.13f },
+            sky with { EyeMeters = new(0, 4149, 0), Forward = Vector3.Normalize(new(0, -.35f, -1)), SunDirection = Vector3.UnitY },
+            sky with { EyeMeters = new(0, 4149, 0), Forward = -Vector3.UnitY, Up = Vector3.UnitZ, SunDirection = Vector3.UnitY },
+            sky with { EyeMeters = new(0, 4096.0005f, 0), SunDirection = Vector3.UnitY },
+            sky with { EyeMeters = new(0, 0, -8192), SunDirection = -Vector3.UnitZ },
+            sky with { EyeMeters = new(0, 0, 262144), Forward = Vector3.Normalize(new(.015625f, 0, -1)),
+                VerticalFieldOfView = .01f, SunDirection = Vector3.UnitX },
+            sky with { EyeMeters = new(0, 0, 4352.25f), Forward = Vector3.Normalize(new(.94f, 0, -.34f)),
+                VerticalFieldOfView = .15f, SunDirection = Vector3.UnitX },
         ];
     }
 
@@ -115,7 +123,7 @@ public sealed partial class PresentationSmokeTests
         ulong sequence = 0;
         var poses = DirectSkyShadowPoses();
         foreach (var phase in new[] { (Name: "night", Sky: poses[0]), (Name: "twilight", Sky: poses[1]),
-            (Name: "day", Sky: poses[2]), (Name: "solar-disk", Sky: poses[3]) })
+            (Name: "day", Sky: poses[2]), (Name: "solar-disk", Sky: poses[3]), (Name: "ground", Sky: poses[21]) })
         for (var index = -warmup; index < count; index++)
         {
             var sky = phase.Sky with
