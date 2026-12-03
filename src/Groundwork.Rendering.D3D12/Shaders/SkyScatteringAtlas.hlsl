@@ -6,7 +6,7 @@
 
 cbuffer Atmosphere : ATLAS_REGISTER(b0)
 {
-#if defined(FUSED_TERRAIN_SKY)
+#if defined(FUSED_TERRAIN_SKY) || defined(SKY_INTERIOR_CHART_COMPUTE)
     float4 FusedEyeOuter;
     float4 ForwardTan;
     float4 RightAspect;
@@ -38,8 +38,8 @@ cbuffer Atmosphere : ATLAS_REGISTER(b0)
 #endif
 };
 
-#if defined(FUSED_TERRAIN_SKY)
-// The fused PSO is admitted only for IsSolarTableProfile. The fixed optical
+#if defined(FUSED_TERRAIN_SKY) || defined(SKY_INTERIOR_CHART_COMPUTE)
+// Fused graphics and interior chart compute require IsSolarTableProfile. The fixed optical
 // parameters can fold into the shader while camera and haze still vary.
 #define EyeOuter float4(FusedEyeOuter.xyz, 4208.0f / 4096.0f)
 #define SunEnergy float4(FusedSunEnergy.xyz, 16.0f)
@@ -444,7 +444,7 @@ void IntegrateInteriorAtmosphere(float3 eye, float3 ray, float mu, float distanc
         float r2 = eyeSquared + viewDistance * (viewProjection2 + viewDistance * raySquared);
         float radius = sqrt(r2);
         float height = max(radius - 1, 0);
-#if defined(FUSED_TERRAIN_SKY)
+#if defined(FUSED_TERRAIN_SKY) || defined(SKY_INTERIOR_CHART_COMPUTE)
         // The admitted profile's 112 m shell and 40/14 m scale heights
         // bound the clipped view and solar exponents below 9, with room for roundoff.
         float2 density = exp(-(height * float2(RayleighInverseHeight.w, AerosolInverseHeight.w))) * step;
@@ -477,7 +477,7 @@ void IntegrateInteriorAtmosphere(float3 eye, float3 ray, float mu, float distanc
                 float root = sqrt(max(projection * projection + remaining, 0));
                 float travel = projection > 0 ? remaining / (root + projection) : root - projection;
                 float4 solarDistance = nodes * travel;
-#if defined(FUSED_TERRAIN_SKY)
+#if defined(FUSED_TERRAIN_SKY) || defined(SKY_INTERIOR_CHART_COMPUTE)
                 float4 solarRadiusSquared = r2 + solarDistance * (2 * projection + solarDistance * sunSquared);
                 float4 solarHeight = sqrt(max(solarRadiusSquared, 1)) - 1;
                 float4 weightedDistance = weights * travel;
