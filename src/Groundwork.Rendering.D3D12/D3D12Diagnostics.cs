@@ -42,6 +42,10 @@ public sealed record D3D12DebugMessages(ulong Warnings, ulong Errors, ulong Corr
     /// <summary>Number of reported live objects identified as this session's retained Twilight Preview resources.</summary>
     /// <remarks>Included in <see cref="LiveChildObjects"/>, which keeps the full native count.</remarks>
     public int RetainedSessionPreviewObjects { get; init; }
+
+    /// <summary>Optional role/identity evidence for Direct sky session settlement.</summary>
+    /// <remarks>Absent evidence is unknown, not proof that a session has ended.</remarks>
+    public D3D12DirectRetentionSnapshot? DirectRetention { get; init; }
 }
 
 /// <summary>Bounded numeric diagnostics for a removed device. DRED query results are HRESULTs when available.</summary>

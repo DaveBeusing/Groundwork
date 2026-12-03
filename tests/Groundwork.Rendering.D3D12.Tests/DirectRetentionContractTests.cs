@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json;
 using TerraFX.Interop.DirectX;
 
 namespace Groundwork.Rendering.D3D12.Tests;
@@ -26,6 +27,7 @@ public sealed partial class PresentationSmokeTests
     private static void VerifyMixedDirectSkyRetention(bool sunlitFirst, bool warp, bool reuseDirectQueue)
     {
         using var session = new D3D12DeviceSession(QualificationDiagnostics, useWarp: warp, reuseDirectQueue: reuseDirectQueue);
+        var sessionIdentity = session.RetentionIdentity;
         var basis = SkyFixture() with { EyeMeters = new(0, 4097, 0), SunDirection = Vector3.UnitY };
         (nint Root, nint Graphics, nint Compute) direct = default, sunlit = default;
         byte[]? directPixels = null, sunlitPixels = null;
@@ -104,12 +106,17 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(0UL, gpu.SkyLookupDispatchesForTests);
             Assert.AreEqual(0UL, session.ParkedSkyLookupBytes);
             gpu.Dispose();
+            Console.WriteLine(JsonSerializer.Serialize(gpu.FinalDebugSummary));
             if (owner == 3)
             {
                 AssertCleanDiagnostics(new(gpu.Adapter, gpu.DebugLayerEnabled, gpu.DredEnabled,
                     gpu.FinalDebugSummary, null), diagnosticsRequested: true);
                 Assert.AreEqual(0, gpu.FinalDebugSummary!.RetainedSessionPreviewObjects);
                 Assert.IsFalse(gpu.FinalDebugSummary.RetainedSessionQueue);
+                Assert.IsTrue(D3D12DirectRetentionValidation.IsValid(gpu.FinalDebugSummary,
+                    D3D12RetentionPhase.SessionEnded, sessionIdentity));
+                Assert.IsFalse(D3D12DirectRetentionValidation.IsValid(gpu.FinalDebugSummary,
+                    D3D12RetentionPhase.ActiveSessionHandoff, sessionIdentity));
             }
             else
             {
@@ -125,6 +132,14 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(expectedHandles.Count + (reuseDirectQueue ? 1 : 0), gpu.FinalDebugSummary.LiveChildObjects,
                     "Every live child must be an exactly identified session cache object; no count allowance hides leaks.");
                 Assert.AreEqual(reuseDirectQueue, gpu.FinalDebugSummary.RetainedSessionQueue);
+                Assert.IsTrue(D3D12DirectRetentionValidation.IsValid(gpu.FinalDebugSummary,
+                    D3D12RetentionPhase.ActiveSessionHandoff, sessionIdentity));
+                Assert.IsFalse(D3D12DirectRetentionValidation.IsValid(gpu.FinalDebugSummary,
+                    D3D12RetentionPhase.SessionEnded, sessionIdentity));
+                Assert.AreEqual(owner == 0
+                    ? sunlitFirst ? D3D12DirectSkyVariants.Sunlit : D3D12DirectSkyVariants.Base
+                    : D3D12DirectSkyVariants.Base | D3D12DirectSkyVariants.Sunlit,
+                    gpu.FinalDebugSummary.DirectRetention!.PreparedVariants);
                 AssertDirectRetentionRoles(retained.Preview, direct.Root != 0, sunlit.Root != 0,
                     direct.Root != 0 && sunlit.Root != 0 && direct.Root == sunlit.Root);
                 if (owner == 1)

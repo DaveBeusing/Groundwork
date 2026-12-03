@@ -58,7 +58,31 @@ Capture now deduplicates native pointers **before** naming ordinary and atlas-ca
 
 The original inventory implementation fails the mixed-identity assertion when the root aliases: four manifest entries describe three native objects. The correction must make that test pass without changing the expected unique inventory or any consumer threshold. Existing specialization failure/fallback tests and lookup/session-lifetime regressions remain applicable.
 
-A future installed consumer alignment must distinguish complete typed variant inventories, reject unknown children and retain final-zero proof. It requires a reviewed coherent package/installer pair and renewed applicable R09 qualification. This engine investigation and deterministic test do not themselves approve such alignment or close #211/#42.
+Installed consumer alignment must use the executable role/identity validation below. It requires a reviewed coherent package/installer pair and renewed applicable R09 qualification. This engine investigation and deterministic test do not themselves approve such alignment or close #211/#42.
+
+## Executable role and identity validation
+
+`D3D12DebugMessages.DirectRetention` is an optional immutable evidence snapshot. It records the known session identity, whether that session is still active, the prepared Direct variants, expected ownership bindings and independently observed native bindings. Object IDs are opaque and session-local, not native pointers. The cache's actual retained slots define expectations before debug naming; successful native LIVE-kind and complete object-name matches define observations. Root aliases combine their root roles in one identity. Variant PSOs and the optional queue require distinct identities. Unknown raw children remain included in the live count.
+
+Use `D3D12DirectRetentionValidation.IsValid(report, phase, expectedSessionIdentity)` with the session ID saved independently from the session instance. It requires exact typed role coverage, unique identities, equality of expected and observed identity/role/kind sets, agreement with the complete native live count and legacy counters, and no native errors, corruption or discarded messages. The five-entry storage bound follows the four semantic Direct roles plus queue; fitting within that bound never makes an unidentified object admissible. Missing, truncated, incomplete, foreign-session or legacy evidence fails closed. Lookup/Atlas inventories are outside this Direct validator.
+
+Lifecycle phases are explicit:
+
+- `ActiveSessionHandoff` requires a session that has not been disposed. A detached session between renderer owners is still active and may retain its complete prepared variant inventory and optional queue.
+- `SessionEnded` requires that the same known session was disposed and the final renderer drained/released its references. Expected and observed inventories, prepared variants, Preview and queue counters and the raw native child count must all be empty/zero. An absent report, an unrelated empty session or a stale active-session report is not terminal proof.
+
+```csharp
+// Save this from the actual session, not by echoing an arbitrary received report.
+var sessionId = session.RetentionIdentity;
+// After the handoff owner's normal Stop/drain:
+var handoffValid = D3D12DirectRetentionValidation.IsValid(handoff.DebugMessages,
+    D3D12RetentionPhase.ActiveSessionHandoff, sessionId);
+// Dispose the session, then Stop/drain its final owner before checking:
+var endedValid = D3D12DirectRetentionValidation.IsValid(final.DebugMessages,
+    D3D12RetentionPhase.SessionEnded, sessionId);
+```
+
+The capture is a detached snapshot, not a lifetime capability or synchronization primitive. Concurrent disposal between capture and native reporting can yield a mismatch that must fail closed; a mismatch alone does not establish a leak. Hosts must control their qualification lifecycle. COM references, attachment and fences continue to use their existing ownership protocol.
 
 ## Recorded validation
 

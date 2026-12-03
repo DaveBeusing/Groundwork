@@ -26,6 +26,7 @@ public sealed partial class PresentationSmokeTests
         var trace = new D3D12NativePresentTrace(64);
         using var session = new D3D12DeviceSession(QualificationDiagnostics with { NativePresentTrace = trace },
             useWarp: warp, reuseDirectQueue: true);
+        var sessionIdentity = session.RetentionIdentity;
         try
         {
             Environment.SetEnvironmentVariable(preview, "1");
@@ -42,11 +43,17 @@ public sealed partial class PresentationSmokeTests
             Assert.IsTrue(report.RetainedSessionQueue);
             Assert.AreEqual(2, report.RetainedSessionPreviewObjects);
             Assert.AreEqual(3, report.LiveChildObjects);
+            Assert.IsTrue(D3D12DirectRetentionValidation.IsValid(report,
+                D3D12RetentionPhase.ActiveSessionHandoff, sessionIdentity));
+            Assert.IsFalse(D3D12DirectRetentionValidation.IsValid(report,
+                D3D12RetentionPhase.SessionEnded, sessionIdentity));
 
             var final = await RunOwner(finalOwner: true);
             AssertCleanDiagnostics(final, diagnosticsRequested: true);
             Assert.AreEqual(0, final.DebugMessages!.RetainedSessionPreviewObjects);
             Assert.IsFalse(final.DebugMessages.RetainedSessionQueue);
+            Assert.IsTrue(D3D12DirectRetentionValidation.IsValid(final.DebugMessages,
+                D3D12RetentionPhase.SessionEnded, sessionIdentity));
             var calls = trace.Read(out var dropped);
             Assert.AreEqual(0L, dropped);
             var lifetimes = calls.GroupBy(call => call.SwapChainLifetime).ToArray();

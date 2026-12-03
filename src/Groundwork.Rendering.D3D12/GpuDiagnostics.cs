@@ -207,13 +207,19 @@ internal sealed unsafe partial class GpuDevice
 
             var start = queue->GetNumStoredMessagesAllowedByRetrievalFilter();
             var discarded = queue->GetNumMessagesDiscardedByMessageCountLimit();
-            var retained = _session?.CaptureRetainedDebugObjects() ?? (Queue: null, Preview: []);
+            var retained = _session?.CaptureRetainedDebugObjects() ?? new D3D12DeviceSession.RetainedDebugObjects(null, [],
+                new(Guid.Empty, false, D3D12DirectSkyVariants.None, true, true,
+                    Array.Empty<D3D12RetainedDirectObject>(), Array.Empty<D3D12RetainedDirectObject>()));
             var result = debug->ReportLiveDeviceObjects(D3D12_RLDO_FLAGS.D3D12_RLDO_SUMMARY |
                 D3D12_RLDO_FLAGS.D3D12_RLDO_DETAIL | D3D12_RLDO_FLAGS.D3D12_RLDO_IGNORE_INTERNAL).Value;
             var retainedQueue = false;
             var retainedPreview = 0;
+            D3D12RetainedDirectObject[] observedDirect = [];
+            var directQueue = retained.DirectRetention.ExpectedObjects.FirstOrDefault(
+                item => item.Roles == D3D12DirectRetentionRole.SessionQueue);
             var count = result >= 0 && discarded == queue->GetNumMessagesDiscardedByMessageCountLimit()
-                ? CountLiveChildObjects(queue, start, retained.Queue, retained.Preview, out retainedQueue, out retainedPreview)
+                ? CountLiveChildObjects(queue, start, retained.Queue, retained.Preview, directQueue,
+                    out retainedQueue, out retainedPreview, out observedDirect)
                 : null;
             FinalDebugSummary = FinalDebugSummary with
             {
@@ -221,6 +227,11 @@ internal sealed unsafe partial class GpuDevice
                 LiveChildObjects = count,
                 RetainedSessionQueue = count.HasValue && retainedQueue,
                 RetainedSessionPreviewObjects = count.HasValue ? retainedPreview : 0,
+                DirectRetention = retained.DirectRetention with
+                {
+                    Complete = retained.DirectRetention.Complete && count.HasValue,
+                    ObservedObjects = Array.AsReadOnly(observedDirect),
+                },
             };
         }
         finally
@@ -231,10 +242,13 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private static int? CountLiveChildObjects(ID3D12InfoQueue* queue, ulong start, string? queueName,
-        ReadOnlySpan<D3D12DeviceSession.NamedPreviewObject> previewObjects, out bool retainedQueue, out int retainedPreview)
+        ReadOnlySpan<D3D12DeviceSession.NamedPreviewObject> previewObjects, D3D12RetainedDirectObject directQueue,
+        out bool retainedQueue, out int retainedPreview, out D3D12RetainedDirectObject[] observedDirect)
     {
         retainedQueue = false;
         retainedPreview = 0;
+        observedDirect = [];
+        var directObjects = new List<D3D12RetainedDirectObject>(5);
         var end = queue->GetNumStoredMessagesAllowedByRetrievalFilter();
         nint* buffer = stackalloc nint[DebugMessageBytes / sizeof(nint)];
         var message = (D3D12_MESSAGE*)buffer;
@@ -244,22 +258,25 @@ internal sealed unsafe partial class GpuDevice
         for (var index = start; index < end && index - start < DebugMessageLimit; index++)
         {
             nuint size = DebugMessageBytes;
-            if (queue->GetMessage(index, message, &size).Value < 0)
+            if (queue->GetMessage(index, message, &size).Value < 0 || size < (nuint)sizeof(D3D12_MESSAGE) || size > DebugMessageBytes)
                 return null;
             if (message->ID is D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_OBJECT_SUMMARY or D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_DEVICE)
                 sawReport = true;
             else if (message->ID.ToString().StartsWith("D3D12_MESSAGE_ID_LIVE_", StringComparison.Ordinal))
             {
                 count++;
-                if (message->pDescription == null || message->DescriptionByteLength > DebugMessageBytes)
+                var detail = CopyDebugMessage(message, size);
+                if (detail is not { DescriptionUnavailable: false, DescriptionTruncated: false })
                     continue;
-
-                var description = new ReadOnlySpan<byte>((byte*)message->pDescription, (int)message->DescriptionByteLength);
-                string? name = null;
+                var description = detail.Description;
                 if (queueName is not null && message->ID == D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_COMMANDQUEUE)
                 {
-                    name = System.Text.Encoding.UTF8.GetString(description);
-                    retainedQueue |= name.Contains(queueName, StringComparison.Ordinal);
+                    if (!retainedQueue && MatchesLiveObjectName(description, queueName))
+                    {
+                        retainedQueue = true;
+                        if (directQueue.Identity != 0)
+                            directObjects.Add(directQueue);
+                    }
                 }
 
                 for (var i = 0; i < previewObjects.Length; i++)
@@ -268,17 +285,37 @@ internal sealed unsafe partial class GpuDevice
                     var expected = previewObjects[i];
                     if ((matchedPreviewObjects & bit) != 0 || message->ID != expected.Kind)
                         continue;
-                    name ??= System.Text.Encoding.UTF8.GetString(description);
-                    if (!name.Contains(expected.Name, StringComparison.Ordinal))
+                    if (!MatchesLiveObjectName(description, expected.Name))
                         continue;
                     matchedPreviewObjects |= bit;
                     retainedPreview++;
+                    if (expected.DirectObject is { } directObject)
+                        directObjects.Add(directObject);
                     break;
                 }
             }
         }
 
+        observedDirect = directObjects.ToArray();
         return sawReport && end - start <= DebugMessageLimit ? count : null;
+    }
+
+    // Match the complete native Name field, never an identity embedded in a
+    // different name or elsewhere in the live-object description.
+    internal static bool MatchesLiveObjectName(string description, string expectedName)
+    {
+        const string prefix = "Name: ";
+        var field = description.IndexOf(prefix, StringComparison.Ordinal);
+        if (field < 0 || expectedName.Length == 0)
+            return false;
+        var value = description.AsSpan(field + prefix.Length);
+        var separator = value.IndexOf(',');
+        if (separator < 0)
+            return false;
+        value = value[..separator];
+        if (value.Length >= 2 && (value[0] == '\'' && value[^1] == '\'' || value[0] == '"' && value[^1] == '"'))
+            value = value[1..^1];
+        return value.Equals(expectedName, StringComparison.Ordinal);
     }
 
     internal D3D12DeviceRemoval? CaptureDred()
