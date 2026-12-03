@@ -1814,6 +1814,8 @@ at `47d34669b05f630832d4579ea7e85c320eaf4709`) includes #269/#270. Parent is
 The incoming index-binding field grows the actual managed record from 152 to
 160 bytes; the complete fixed comparison was therefore repeated on that layout.
 The earlier 152-byte development series remains archived separately.
+Final integration also retains #271's pass-plan cache. Its `GetPassPlan` lookup
+is outside this measured method; `PackedMesh` and damage arithmetic are unchanged.
 
 The final comparison calls the actual production method using two real
 production-prepared WARP geometries, real reuse identities and the same frozen
