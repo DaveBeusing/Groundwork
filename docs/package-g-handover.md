@@ -1,5 +1,83 @@
 # Package G Windows integration handover
 
+## Prepare shadow draw bounds once per cascade
+
+`DrawShadow` previously repeated the cascade reciprocal and absolute light axes
+through a separate intersection call for each mesh. Its guarded entry now stays
+inlineable, while the drawing core prepares these values once. X-first rejection,
+inclusive `<=`, NaN rejection, mesh order and `DrawMesh` calls are unchanged.
+Empty/invalid calls return before preparation. This adds no cache, allocation,
+shader, resource or device-admission change. Cached shadow maps already skip
+drawing, so this optimization applies only to actual cascade redraws.
+
+[Filament's culler](https://github.com/google/filament/blob/main/filament/src/Culler.cpp)
+prepares absolute plane normals before its batched box loop.
+[Godot's inclusive AABB test](https://github.com/godotengine/godot/blob/master/core/math/aabb.h)
+rejects axes before later tests. Groundwork keeps its existing scalar arithmetic
+and reuses only cascade-invariant values; it does not adopt either engine's
+representation or different floating-point comparisons.
+
+The 3 December CPU diagnostic compares master `7387162` with implementation
+`4c5ddcb`. It calls actual production `DrawShadow` using a real WARP device,
+allocator/list, shadow PSO/root signature, DSV and uploaded indexed triangle
+meshes. No COM stub or GPU execution is used. Close/reset/rebind/upload occur
+outside each measured batch; only production calls and loop/checksum observation
+are timed. Admitted batches contain 128 calls, rejected batches 4,096 and
+invalid/empty batches 16,384, fixed across arms. Thirty-six cases cover two
+bases, supported region sizes 1/4/9, inside/X-outside/Y-outside/mixed/invalid/empty.
+All-empty public regions produce zero packed entries, without fabricated data.
+
+Fixed ABBA then BAAB retains all 1,440 accepted `G-*` samples, with initial
+calibrated batch counts reused. Configuration: .NET 10.0.14, Intel Core Ultra 9
+285HX, affinity mask 4, tiering/ReadyToRun disabled; Microsoft Basic Render
+Driver WARP 10.0.26100.9711. Shared loaded dependencies are byte-identical.
+
+| Nine meshes | ABBA median ns/call, parent → candidate | BAAB median ns/call, parent → candidate |
+| --- | ---: | ---: |
+| Axes, inside | 565.27 → 515.32 (−8.84%) | 579.67 → 525.92 (−9.27%) |
+| Oblique, inside | 599.92 → 547.10 (−8.80%) | 567.82 → 493.77 (−13.04%) |
+| Axes, mixed | 372.90 → 296.03 (−20.62%) | 332.33 → 297.27 (−10.55%) |
+| Oblique, mixed | 352.62 → 299.84 (−14.97%) | 351.20 → 282.55 (−19.55%) |
+
+All four-/nine-mesh categories have strict process-median separation in both
+series. Single-mesh tradeoffs remain: ABBA axes inside costs +4.93 ns (+8.06%)
+and X rejection +2.11 ns (+34.60%); reverse X rejection costs about +0.2 ns (+3%).
+Other single cases overlap or vary; single-mesh mixed is the same layout as inside.
+Empty calls improve from 0.66–0.74 to 0.475–0.529 ns in this observation loop.
+No universal or tail gain is claimed: a retained mixed-nine candidate batch
+reached 1.548 ms versus reference 0.684 ms; these are bounded 128-call batch
+maxima, not per-call latency percentiles. Samples/tails are never removed.
+
+The initial and early-guard-only variants retain their 2,880 diagnostic samples.
+JIT evidence showed the larger drawing body lost the old entry's inlining and
+added roughly 4 ns to empty calls. The final tiny guard is inlined before the
+private core call. Exact per-mesh admission booleans (168), aggregate results,
+inputs, batch counts and checksums match across arms; timed allocations are zero.
+These booleans do not measure native command counts or full-image equivalence.
+The unchanged drawing source and three targeted WARP/fitting/readback tests
+cover the tested output behavior; all 59 measured shader resources are exact.
+
+Debug smokes preserve 170 matching baseline upload warnings of the exact
+`CREATERESOURCE_STATE_IGNORED` class. These precede recording; every recording
+scope has zero new warnings/errors/corruption. Global errors, corruption,
+discarded messages and live children are zero. Existing project diagnostics
+permit logged setup warnings; no product guard or filter is weakened. The
+initial global-warning-zero smoke failure is retained, not described as clean.
+
+Evidence supports hot multi-mesh CPU recording throughput on this runtime/driver,
+not complete shadow-pass/renderer costs, GPU/frame/WYU gains or the combined
+WP15 CPU-p99 budget. Independent code/render/methodology and separate security
+reviews pass. Interactive UI/UX is unaffected; consumer pin and full qualification
+remain unchanged. Integration of #265/#266 leaves the measured mesh source intact;
+the integrated affected build and three targeted tests pass without skips.
+
+Frozen renderer SHA-256 values are `57D4B938F089760F0416CC40802EBE37682B5F25EE78FBE38716CD73785F5234`
+and `6B0ADB99F31BD7EB65752F6A27C2DBA174358AC79599916DA549A30C48F14C55`.
+Local `C:/temp/ShadowDrawEvidence.zip` retains all 24 processes (4,320 samples),
+complete fixtures, source/binary/JIT harness evidence, diagnostic scopes,
+analysis scripts, package manifest/verification and targeted TRX.
+Archive SHA-256: `0EAA3760F34FAE6627A89DEE5B304621C82372550A41F7165B53C485528665EB`.
+
 ## Let standalone Direct sky initialize frame color
 
 Sky-only Twilight Direct frames previously cleared the entire RGBA target and
