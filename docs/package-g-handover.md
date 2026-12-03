@@ -1,5 +1,99 @@
 # Package G Windows integration handover
 
+## Share packed terrain index bindings
+
+Every region already stores its meshes in one immutable upload buffer, but the
+color loop rebound a different mesh-local index view before every indexed draw.
+Packing now records `FirstIndex = indexOffset / indexStride`; the color loop
+binds the whole resource once per index-format run. For each draw,
+`resourceBase + FirstIndex * indexStride` is exactly the previous view address.
+Four-byte section alignment admits R16 and R32, and the exact resource width
+(not allocation padding) bounds the view. Vertex views, base vertex zero,
+indices, draw order, visibility and the fused host's three-index tail remain
+unchanged. The cache starts Unknown on each `MeshGeometry.Draw`, including
+FollowOn and retries; nonindexed draws preserve IA index state. Shadows retain
+their mesh-local binding helper. There is no repacking, extra native resource,
+shader, root signature or public API. Managed immutable metadata adds one uint
+per packed mesh and one resource base per geometry.
+
+[bgfx's D3D12 immediate path](https://github.com/bkaradzic/bgfx/blob/master/src/renderer_d3d12.cpp)
+caches the complete index view and selects each draw's start index.
+[Diligent's D3D12 context](https://github.com/DiligentGraphics/DiligentCore/blob/master/Graphics/GraphicsEngineD3D12/src/DeviceContextD3D12Impl.cpp)
+tracks committed index-buffer state and invalidates it on index-format changes.
+Groundwork applies this binding reuse within one synchronous geometry draw,
+avoiding a persistent cache across unrelated passes. The address transformation
+uses the existing [D3D12 start-index contract](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-drawindexedinstanced).
+
+The main loop also emits the vertex binding and nonindexed draw directly,
+instead of calling the old per-mesh helper and rechecking an already nonzero
+draw count. Thus the changed managed emission/code layout also affects
+nonindexed meshes: the full measured improvement is not attributable solely
+to fewer index binds. For all-R16 visible sets the source emits 1 binding
+instead of 9 or 97; this is a source-derived command count, not a native trace.
+Mixed-format runs rebind on R16/R32 transitions. Draw/triangle counts stay fixed.
+
+The 3 December fixed CPU comparison uses real WARP targets and production
+`TryRenderWithPresentReadback`: allocator/list reset, terrain and readback-copy
+recording, Close and the existing post-Close rejection. No list executes or
+signals the queue. Debug-disabled timing uses 64 preallocated moving views,
+4,096 warm-up calls and 40 batches of 512 recordings per case. All eight fixed
+ABBA/BAAB processes reuse the same fixture and shared dependencies; only the
+renderer DLL differs. Every batch confirms all 512 closed-list callbacks, so
+an earlier rejection cannot masquerade as recording. The 1,600 batches retain
+all 819,200 measured recordings and all tails, with zero measured thread
+allocations. Affinity is 4, tiering/ReadyToRun disabled, .NET 10.0.15 on the
+Core Ultra 9 285HX workstation. Medians average the middle two batch values;
+p95/p99 use nearest rank. Units are batch-average ns/recording, not individual
+frame-latency percentiles.
+
+| Visible workload | ABBA median ns/recording, parent → candidate | BAAB median ns/recording, parent → candidate |
+| --- | ---: | ---: |
+| One indexed quad | 2996.19 → 2941.02 (−1.84%) | 2934.96 → 2908.01 (−0.92%) |
+| Nine indexed quads | 3504.20 → 3279.00 (−6.43%) | 3463.96 → 3302.93 (−4.65%) |
+| 96 indexed chart tiles + marker | 9959.86 → 7073.34 (−28.98%) | 9371.78 → 6972.46 (−25.60%) |
+| Expanded 96 tiles + marker, no index binds | 8424.41 → 6920.90 (−17.85%) | 7739.84 → 6984.18 (−9.76%) |
+| Nine indexed quads, eight culled | 3214.36 → 2928.61 (−8.89%) | 3046.19 → 2919.53 (−4.16%) |
+
+All four 97-indexed candidate process medians and p95 values are below all four
+references; p95 improves 30.45%/28.10% by order. The corresponding pooled median
+is −27.00%. Expanded meshes have the same native draw/binding counts in both
+versions yet improve, limiting attribution to the index-binding change alone.
+Single-mesh arms overlap. The culled-case ABBA candidate contains a 108.00 µs
+batch-average maximum and p99 +242.00%; reverse p99 is −57.25%, pooled +183.14%.
+Nothing is excluded or rerun to remove that spike, and there is no tail-wide
+or hardware-driver CPU-cadence claim. The 97-mesh fixture uses the public fixed
+orbital region contract: 96 tiles × 512 triangles plus a separate marker,
+with horizon testing disabled. It measures recording, not GPU terrain work.
+
+Both frozen builds pass eight targeted WARP cases without skips, including
+mixed R16/R16/nonindexed/R32/R16 at nonzero offsets with referenced indices above
+65,535, culling the first mesh, rebase, resize, FollowOn, indexed fused tails in
+both widths and horizon/marker controls. An untimed debug smoke confirms native
+Close followed by rejection and zero Execute/signals. Five complete RGBA/float
+depth captures match byte for byte per adapter on WARP and NVIDIA (ten pairs).
+Both NVIDIA processes pass without skips. These are offscreen samples, not
+screenshots or physical-display/installed gameplay evidence. No GPU timing,
+whole-frame improvement, complete #112 budget pass or WYU pin change is claimed.
+
+Measured parent `e22b1eb` has renderer SHA-256
+`5D8BF06F1E55928AB4E4DB07BBA5A9445D0337D72B584B54BA6D9D3E55A9DE40`;
+the candidate after integrating #267 (`69de32a` plus fixture `d4a5c463`) is
+`5B76D5501FB3528A9F60ABC45D3F0B25B21901691B96B6A8D19AC9E41A49F017`.
+All 41 shared DLLs and all 59 embedded shader programs match; #267 changes
+DrawShadow outside the unshadowed measured path. Raw receipts, full captures,
+controlled binaries and analysis are preserved under local
+`C:/Users/david.beusing/AppData/Local/Temp/groundwork-shared-index/` and
+`artifacts/shared-index-binding/`.
+Integration onto master `082ed7d` (#269) leaves this index/draw implementation
+unchanged. Its zero-source solar change affects only two embedded programs,
+`Preview.Sky.ps.dxil` and `Preview.SkySunlit.ps.dxil`; the other 57 match the
+measured candidate. Neither changed sky program runs in the unshadowed/no-sky
+CPU comparison or the mixed-index captures. The final affected build and all
+13 targeted WARP/CPU cases pass without skips, adding shadow-to-color state
+handoff and the reflection-based frustum controls. All five final full WARP
+captures still match the parent exactly. Independent code/methodology, separate
+security and source/offscreen UI/UX reviews cover this scope.
+
 ## Prepare shadow draw bounds once per cascade
 
 `DrawShadow` previously repeated the cascade reciprocal and absolute light axes
