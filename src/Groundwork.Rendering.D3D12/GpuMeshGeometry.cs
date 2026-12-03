@@ -641,32 +641,31 @@ internal sealed unsafe partial class GpuDevice
             return (min, max);
         }
 
-        internal bool DrawShadow(ID3D12GraphicsCommandList* commands, ShadowBasis basis, ShadowCascade cascade)
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal bool DrawShadow(ID3D12GraphicsCommandList* commands, ShadowBasis basis, ShadowCascade cascade) =>
+            cascade.Valid && _packed.Length != 0 && DrawShadowCore(commands, basis, cascade);
+
+        private bool DrawShadowCore(ID3D12GraphicsCommandList* commands, ShadowBasis basis, ShadowCascade cascade)
         {
+            var radius = 1 / cascade.Area.Z;
+            var absoluteX = System.Numerics.Vector3.Abs(basis.X);
+            var absoluteY = System.Numerics.Vector3.Abs(basis.Y);
             var drawn = false;
             foreach (ref readonly var mesh in _packed.AsSpan())
             {
-                if (mesh.DrawCount != 0 && Intersects(mesh, basis, cascade))
-                {
-                    DrawMesh(commands, mesh);
-                    drawn = true;
-                }
+                if (mesh.DrawCount == 0)
+                    continue;
+                var x = System.Numerics.Vector3.Dot(mesh.Center, basis.X) - cascade.Area.X;
+                // Negating <= retains rejection of unordered values and inclusive boundaries.
+                if (!(MathF.Abs(x) <= radius + System.Numerics.Vector3.Dot(mesh.Extent, absoluteX)))
+                    continue;
+                var y = System.Numerics.Vector3.Dot(mesh.Center, basis.Y) - cascade.Area.Y;
+                if (!(MathF.Abs(y) <= radius + System.Numerics.Vector3.Dot(mesh.Extent, absoluteY)))
+                    continue;
+                DrawMesh(commands, mesh);
+                drawn = true;
             }
             return drawn;
-        }
-
-        private static bool Intersects(in PackedMesh mesh, ShadowBasis basis, ShadowCascade cascade)
-        {
-            if (!cascade.Valid)
-                return false;
-            var x = System.Numerics.Vector3.Dot(mesh.Center, basis.X) - cascade.Area.X;
-            var radius = 1 / cascade.Area.Z;
-            // A rejected X interval needs neither the Y projection nor the unused Z projection.
-            // Negating <= preserves the original rejection for unordered (NaN) values.
-            if (!(MathF.Abs(x) <= radius + System.Numerics.Vector3.Dot(mesh.Extent, System.Numerics.Vector3.Abs(basis.X))))
-                return false;
-            var y = System.Numerics.Vector3.Dot(mesh.Center, basis.Y) - cascade.Area.Y;
-            return MathF.Abs(y) <= radius + System.Numerics.Vector3.Dot(mesh.Extent, System.Numerics.Vector3.Abs(basis.Y));
         }
 
         public void Dispose()
