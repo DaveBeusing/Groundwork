@@ -383,10 +383,11 @@ internal sealed unsafe partial class GpuDevice
             Span<MeshClipPlane> planes = stackalloc MeshClipPlane[6];
             ExtractMeshClipPlanes(matrix, planes);
             var count = Math.Max(_packed.Length, previous._packed.Length);
+            PackedMesh missing = default;
             for (var index = 0; index < count; index++)
             {
-                var before = index < previous._packed.Length ? previous._packed[index] : default;
-                var after = index < _packed.Length ? _packed[index] : default;
+                ref readonly var before = ref (index < previous._packed.Length ? ref previous._packed[index] : ref missing);
+                ref readonly var after = ref (index < _packed.Length ? ref _packed[index] : ref missing);
                 if (!terrainStyleChanged && ReferenceEquals(before.DamageIdentity, after.DamageIdentity) &&
                     before.Translation == after.Translation && before.DrawCount == after.DrawCount)
                     continue;

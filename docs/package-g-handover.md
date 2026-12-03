@@ -1793,6 +1793,71 @@ The manifest identifies the superseded initial overlapping capture export; the
 D:; only this task's generated build artifacts were removed, and successful
 builds used C: artifact directories. Required PR CI and final branch checks must
 cover the delivered head; this local record does not substitute for them.
+## Borrow immutable mesh bounds during atlas damage calculation
+
+Refs #112. In fixed-camera atlas reuse after geometry edits, `TryGetDamage`
+previously copied each previous/current `PackedMesh` before projecting its bounds.
+It now borrows array entries through local read-only references, using the same
+default value for missing entries. Identity shortcuts, projection, clipping,
+rectangle unions and failure outputs are unchanged. No cache, resource, shader,
+public interface or persistent state is added.
+
+The approach follows read-only bounds access used in
+[Filament's culler](https://github.com/google/filament/blob/main/filament/src/Culler.cpp)
+and [Godot's AABB interfaces](https://github.com/godotengine/godot/blob/master/core/math/aabb.h).
+Their C++ reference/restrict semantics are not claimed equivalent to C# references;
+the applicable idea is avoiding whole-record copies when reading immutable bounds.
+
+Final source snapshot `a098b91aab659f83ee4799a903f17609dc93c902` (identical tree
+at `47d34669b05f630832d4579ea7e85c320eaf4709`) includes #269/#270. Parent is
+`15149e3f4481baba78b411e7ea0d0ae99941d43e`, merged as `f1ef5af`.
+The incoming index-binding field grows the actual managed record from 152 to
+160 bytes; the complete fixed comparison was therefore repeated on that layout.
+The earlier 152-byte development series remains archived separately.
+Final integration also retains #271's pass-plan cache. Its `GetPassPlan` lookup
+is outside this measured method; `PackedMesh` and damage arithmetic are unchanged.
+
+The final comparison calls the actual production method using two real
+production-prepared WARP geometries, real reuse identities and the same frozen
+harness/dependencies in both arms. No GPU commands are submitted in timing.
+.NET 10.0.14, disabled tiering/ReadyToRun, affinity mask 4; fresh processes run
+A-B-B-A then B-A-A-B, with identical call counts calibrated to a 50-ms target
+on the first parent arm, five samples and 25-ms warmup per case. All 2,160 timed
+samples are retained across 54 cases:
+two projections, 1/4/9 meshes, moved/replaced/add/remove/style/offscreen/near-plane
+fallback/unchanged/empty. Inputs, all five output integers (including partial
+rectangles on false), checksums and zero allocations match exactly. All 108
+per-order pooled medians improve, with every candidate block below both parent
+blocks; all final sample maxima are also lower. These are batch throughput
+samples, not per-call p99 latency measurements.
+
+| Nine meshes, one edited | ABBA parent → candidate ns | BAAB parent → candidate ns |
+| --- | ---: | ---: |
+| Projection 0, moved | 842.47 → 381.67 (−54.70%) | 872.95 → 382.97 (−56.13%) |
+| Projection 0, replaced | 860.95 → 379.35 (−55.94%) | 870.75 → 379.06 (−56.47%) |
+| Projection 1, moved | 901.92 → 381.51 (−57.70%) | 883.58 → 379.82 (−57.01%) |
+| Projection 1, replaced | 900.70 → 380.10 (−57.80%) | 871.46 → 378.34 (−56.59%) |
+
+JIT listings show four static 160-byte copy sites become zero; method code is
+879 → 745 bytes, with the same 168-byte caller. The affected Release test build
+passes with zero warnings/errors. Five existing NVIDIA atlas-damage versus full
+redraw image/depth tests pass without skips on the final layout. One earlier
+WARP visibility/fallback test passed; it is not an image comparison. Independent
+code/render, measurement and separate security reviews inspect the stable source
+and retained evidence. Required PR CI must cover the delivered head.
+
+This saves about 0.46–0.52 microseconds per measured nine-mesh calculation. It
+does not establish frame, GPU, installed-WYU or complete reference-budget gains.
+Unchanged frames normally bypass this calculation through full-color reuse;
+do not treat that diagnostic control as a new common frame cost. #112 and
+WYU #42/#67 qualification remain open; the consumer package pin is unchanged.
+The original series' overlapping empty-control block and three increased sample
+maxima are preserved rather than replaced by the cleaner final series.
+
+Harness source/binary, frozen dependencies, both raw series, JIT listings,
+independent reproduction analysis, source patch, build logs and test TRX files
+are retained in local `C:/temp/DamageCopyEvidence.zip`, SHA-256
+`16A78B1712916EC97F55D8B1FCAFCD640B297B300BC4C0AFA9BADE34D73699C5`.
 
 ### Reuse the last matching portable pass plan
 
