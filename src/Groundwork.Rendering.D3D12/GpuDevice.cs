@@ -325,6 +325,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             {
                 Check(context.Allocator->Reset(), "Reset allocator");
                 Check(context.Commands->Reset(context.Allocator, _pipeline), "Reset command list");
+                BeginPropMeasurement(context.Commands, frame.Sequence);
                 _recordedSolarUpload = false;
                 _recordedSkySolarTable = false;
                 _recordedSkyPrefilter = false;
@@ -356,6 +357,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                         propRecordGate?.Exit();
                     }
                 }
+                EndPropMeasurement(context.Commands);
                 Check(context.Commands->Close(), "Close command list");
                 if (attempt == 0 && _retirementHooks?.RejectRecordedPlan?.Invoke(frame.Sequence) == true)
                     return GpuFrameSubmitResult.Rejected;
@@ -392,6 +394,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             _resourceDiagnostics?.BeginDraw(frame.Sequence, next);
                             _retirementHooks?.BeforeExecute?.Invoke(frame.Sequence);
                             _queue->ExecuteCommandLists(1, &commands);
+                            MarkPropMeasurementExecuted();
                             Check(SignalQueueWork(next), "Signal queue");
                             if (reuseColor)
                                 PublishPreservedAtlasColor(frame.Sky.HasValue);
@@ -409,7 +412,10 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             context.Retirement = next;
                             _nextFrame = (_nextFrame + 1) % _frames.Length;
                             var recordedProps = _propAdmissionPrepared && _propReportReady && _propFrameStream == reusableColor?.Props?.Stream;
+                            var propCpuStart = BeginPropCpuScope();
                             PublishRecordedProps(deferredProps, frame.Sequence);
+                            EndPropCpuScope(propCpuStart);
+                            SubmitPropMeasurement(frame.Sequence, next);
                             if (reusedProps is { } preserved)
                                 preserved.Stream.Statistics = PropStatistics(0, 0);
                             // Only cache an accepted physical buffer with a settled prop cut.
@@ -468,7 +474,10 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         }
         finally
         {
+            var propCpuStart = BeginPropCpuScope();
             AbortRecordedProps();
+            EndPropCpuScope(propCpuStart);
+            AbortPropMeasurement();
             if (!submitted)
                 InvalidateShadowCache();
         }
@@ -642,6 +651,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
 
     private void ReleaseResources()
     {
+        DisposePropMeasurements();
         foreach (var frame in _frames)
             frame.Dispose();
         ReleaseObservedResource(_depth);

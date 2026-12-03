@@ -43,6 +43,42 @@ public sealed class PropCellAdmission
     private PropPublication _publication;
     private FrameSelection? _frame;
 
+    // Actual array payload bytes, not reservations. Collections and CLR headers are excluded.
+    internal (long Resident, long Pending, long Scratch) MeasureOwnedArrayBytes()
+    {
+        long resident = 0, pending = 0;
+        foreach (var cell in _cells)
+        {
+            if (cell is null) continue;
+            resident += (long)cell.Instances.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<Instance>() + cell.Near.Length;
+            if (cell.Staged is { } staged)
+                pending += (long)staged.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<Instance>() + (cell.StagedNear?.Length ?? 0);
+        }
+        long scratch = (long)_cells.Length * IntPtr.Size + (long)_models.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<PropModel>();
+        if (_frame is { } frame)
+            scratch += frame.Replacements.Length + (long)frame.InstallSlots.Length * sizeof(int) + frame.Near.Length;
+        return (resident, pending, scratch);
+    }
+
+    // Conservative retained managed bound for .NET 10 x64: 32 bytes per array, 256 per cell,
+    // 128 per collection/object, and 128-byte entries plus 4-byte bucket slots. These exceed
+    // the current private entry layouts (including the largest PropCellRequest dictionary key).
+    // EnsureCapacity(0) observes current capacity without growing or allocating.
+    internal long MeasureRetainedCpuUpperBoundBytes()
+    {
+        var payload = MeasureOwnedArrayBytes();
+        long bound = payload.Resident + payload.Pending + payload.Scratch + 512 + 4 * 128 + 3 * 32;
+        bound += 132L * (_slots.EnsureCapacity(0) + _coverage.EnsureCapacity(0) + _workers.EnsureCapacity(0));
+        foreach (var cell in _cells)
+        {
+            if (cell is null) continue;
+            bound += 256 + 2 * 32;
+            if (cell.Staged is not null) bound += 2 * 32;
+        }
+        if (_frame is not null) bound += 128 + 3 * 32;
+        return bound;
+    }
+
     public PropCellUsage Usage { get; private set; }
     public PropCellUsage Peak { get; private set; }
     internal double MaximumModelRange { get; }
@@ -454,6 +490,71 @@ public sealed class PropCellAdmission
         output[..count].Sort(static (left, right) => left.CompareTo(right));
         if (frame is not null)
             frame.Selected = true;
+        return count;
+    }
+
+    internal int SelectFrameMeasured(PropPoint eye, ReadOnlySpan<PropFrustumPlane> frustum, Span<VisibleProp> output,
+        out double visibilityMicroseconds, out double lodMicroseconds)
+    {
+        var frame = ActiveFrame();
+        long visibilityTicks = 0, lodTicks = 0;
+        if (!eye.IsValid || frustum.Length != 6)
+            throw new ArgumentException("A finite eye and six frustum planes are required.");
+        foreach (var plane in frustum)
+            if (!plane.IsValid)
+                throw new ArgumentException("Frustum planes must have unit normals.", nameof(frustum));
+        if (output.Length < (frame?.Residents ?? Usage.ResidentInstances))
+            throw new ArgumentException("Visibility scratch must fit the resident instance count.", nameof(output));
+
+        var count = 0;
+        var offset = 0;
+        for (var slot = 0; slot < _cells.Length; slot++)
+        {
+            if (_cells[slot] is not { } cell)
+                continue;
+            var replacing = frame?.Replacements[slot] == true;
+            var instances = replacing ? cell.Staged! : cell.Instances;
+            if (instances.Length == 0)
+                continue;
+            var center = (replacing ? cell.StagedOrigin : cell.Origin).RelativeTo(eye);
+            var cellVisible = Intersects(center, replacing ? cell.StagedRadius : cell.Radius, frustum);
+            Span<bool> near = frame is null ? cell.Near : frame.Near.AsSpan(offset, instances.Length);
+            var phase = System.Diagnostics.Stopwatch.GetTimestamp();
+            var resident = 0;
+            for (var i = 0; i < instances.Length; i++)
+            {
+                ref readonly var instance = ref instances[i];
+                var model = _models[instance.Model];
+                var t = instance.Data.Translation;
+                var position = new PropPoint(center.X + t.X, center.Y + t.Y, center.Z + t.Z);
+                var distance = position.LengthSquared;
+                var wasNear = replacing ? WasNear(cell, instance, ref resident) : cell.Near[i];
+                var threshold = (double)(wasNear ? model.NearExit : model.NearEnter);
+                near[i] = distance <= threshold * threshold;
+            }
+            lodTicks += System.Diagnostics.Stopwatch.GetTimestamp() - phase;
+            phase = System.Diagnostics.Stopwatch.GetTimestamp();
+            for (var i = 0; i < instances.Length; i++)
+            {
+                ref readonly var instance = ref instances[i];
+                var model = _models[instance.Model];
+                var t = instance.Data.Translation;
+                var position = new PropPoint(center.X + t.X, center.Y + t.Y, center.Z + t.Z);
+                var distance = position.LengthSquared;
+                if (cellVisible && distance <= (double)model.Range * model.Range &&
+                    Intersects(position, (double)instance.Data.Scale * model.Radius, frustum))
+                    output[count++] = new(instance.Id, model.Model, model.Material, near[i] ? (byte)0 : (byte)1, (uint)slot, i);
+            }
+            visibilityTicks += System.Diagnostics.Stopwatch.GetTimestamp() - phase;
+            offset += instances.Length;
+        }
+        var sorting = System.Diagnostics.Stopwatch.GetTimestamp();
+        output[..count].Sort(static (left, right) => left.CompareTo(right));
+        if (frame is not null)
+            frame.Selected = true;
+        visibilityTicks += System.Diagnostics.Stopwatch.GetTimestamp() - sorting;
+        visibilityMicroseconds = visibilityTicks * 1_000_000d / System.Diagnostics.Stopwatch.Frequency;
+        lodMicroseconds = lodTicks * 1_000_000d / System.Diagnostics.Stopwatch.Frequency;
         return count;
     }
 

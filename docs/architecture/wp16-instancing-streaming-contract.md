@@ -39,3 +39,14 @@ Use Windows x64 Release at 1920 × 1080 on the WP11 reference class. Compare pro
 | Uploads and terrain | At most 2 MiB additional uploads per frame and zero new terrain brick requests. Verify movement and edit progress with saturated prop placement and upload capacity, then repeat under the WP11 reference pressure cases. |
 
 Apply the full performance and stress protocol for release or production activation and record it separately from integration under [Groundwork #88](https://github.com/DaveBeusing/Groundwork/issues/88) and [#89](https://github.com/DaveBeusing/Groundwork/issues/89). Merge and unqualified preview follow [ADR-0011](../adr/ADR-0011-reference-measurement-policy.md).
+
+
+## Opt-in qualification measurements
+
+`D3D12DiagnosticsOptions.EnablePropMeasurements` enables a bounded diagnostic on the existing direct queue. The default is disabled. `D3D12Renderer.TryReadPropMeasurement` reads a copied value under a managed lock; it never accesses the driver. The render owner polls completed fences even when no new frame arrives. Volume samples echo the supplied renderer epoch; fixed-mesh renderers use epoch one. Match both epoch and submitted sequence before accepting a sample.
+
+Eight slots retain six timestamp queries each: complete recorded frame, opaque props and deferred transparent props. Prop GPU cost is the sum of the actual prop ranges; a frame with no prop draws has valid zero prop cost. Query results are mapped only after the submission fence completes. A full ring reports an unavailable sample and cumulative dropped count, rather than blocking or inventing zero time. An executed command list with a failed signal keeps its slot quarantined until normal fence-safe device teardown. The diagnostic does not use the test-only terrain timing mode or force queue idleness.
+
+CPU visibility and LOD phases use block-level monotonic timestamps. Draw recording and prop-related render-owner allocations are recorded separately. Instrumented selection splits the visibility and LOD passes, so timings include that diagnostic overhead; disabled selection retains the original path. Memory fields distinguish source, resident, pending and scratch array payloads. Treat the documented ownership coverage and conservative retained bounds separately from caller-owned placement results and process peak memory. Timing readback and ring storage are diagnostic overhead, not prop asset storage.
+
+Shutdown debug summaries retain at most 64 warning/error/corruption details with at most 1,024 description characters each. Descriptions are copied from validated native-buffer ranges before the live-object report. Omitted, truncated and unavailable details remain explicit. No warning filters or acceptance thresholds are weakened. See [native warning classification](../validation/prop-native-warning-classification.md).

@@ -1,3 +1,4 @@
+using System.Text;
 using TerraFX.Interop.DirectX;
 using TerraFX.Interop.Windows;
 using static Groundwork.Rendering.D3D12.GpuNative;
@@ -108,6 +109,8 @@ internal sealed unsafe partial class GpuDevice
         ulong warnings = 0;
         ulong errors = 0;
         ulong corruption = 0;
+        ulong omitted = 0;
+        var details = new List<D3D12DebugMessage>(64);
         var count = queue->GetNumStoredMessagesAllowedByRetrievalFilter();
         var limit = Math.Min(count, DebugMessageLimit);
         var discarded = queue->GetNumMessagesDiscardedByMessageCountLimit() + (count - limit);
@@ -116,7 +119,7 @@ internal sealed unsafe partial class GpuDevice
         for (ulong index = 0; index < limit; index++)
         {
             nuint size = DebugMessageBytes;
-            if (queue->GetMessage(index, message, &size).Value < 0)
+            if (queue->GetMessage(index, message, &size).Value < 0 || size < (nuint)sizeof(D3D12_MESSAGE) || size > DebugMessageBytes)
             {
                 discarded++;
                 continue;
@@ -128,9 +131,65 @@ internal sealed unsafe partial class GpuDevice
                 case D3D12_MESSAGE_SEVERITY.D3D12_MESSAGE_SEVERITY_ERROR: errors++; break;
                 case D3D12_MESSAGE_SEVERITY.D3D12_MESSAGE_SEVERITY_WARNING: warnings++; break;
             }
+            if (message->Severity is D3D12_MESSAGE_SEVERITY.D3D12_MESSAGE_SEVERITY_CORRUPTION or
+                D3D12_MESSAGE_SEVERITY.D3D12_MESSAGE_SEVERITY_ERROR or D3D12_MESSAGE_SEVERITY.D3D12_MESSAGE_SEVERITY_WARNING)
+            {
+                if (details.Count < 64)
+                    details.Add(CopyDebugMessage(message, size)!);
+                else
+                    omitted++;
+            }
         }
 
-        return new D3D12DebugMessages(warnings, errors, corruption, discarded, null, null);
+        return new D3D12DebugMessages(warnings, errors, corruption, discarded, null, null)
+        {
+            Details = details.AsReadOnly(),
+            DetailsOmitted = omitted,
+        };
+    }
+
+    // The info queue returns the description within the caller-owned message buffer.
+    // Validate its complete declared range before reading even a bounded prefix.
+    internal static D3D12DebugMessage? CopyDebugMessage(D3D12_MESSAGE* message, nuint bufferBytes)
+    {
+        if (message == null || bufferBytes < (nuint)sizeof(D3D12_MESSAGE) || bufferBytes > DebugMessageBytes)
+            return null;
+        var severity = message->Severity switch
+        {
+            D3D12_MESSAGE_SEVERITY.D3D12_MESSAGE_SEVERITY_CORRUPTION => D3D12DebugMessageSeverity.Corruption,
+            D3D12_MESSAGE_SEVERITY.D3D12_MESSAGE_SEVERITY_ERROR => D3D12DebugMessageSeverity.Error,
+            D3D12_MESSAGE_SEVERITY.D3D12_MESSAGE_SEVERITY_WARNING => D3D12DebugMessageSeverity.Warning,
+            D3D12_MESSAGE_SEVERITY.D3D12_MESSAGE_SEVERITY_INFO => D3D12DebugMessageSeverity.Information,
+            D3D12_MESSAGE_SEVERITY.D3D12_MESSAGE_SEVERITY_MESSAGE => D3D12DebugMessageSeverity.Message,
+            _ => D3D12DebugMessageSeverity.Unknown,
+        };
+        var start = (nuint)message;
+        var description = (nuint)message->pDescription;
+        var unavailable = description < start || description - start < (nuint)sizeof(D3D12_MESSAGE) ||
+            description - start > bufferBytes || message->DescriptionByteLength > bufferBytes - (description - start);
+        var text = string.Empty;
+        var truncated = false;
+        if (!unavailable)
+        {
+            var bytes = new ReadOnlySpan<byte>((void*)description, (int)message->DescriptionByteLength);
+            var terminator = bytes.IndexOf((byte)0);
+            if (terminator >= 0)
+                bytes = bytes[..terminator];
+            truncated = bytes.Length > 4096;
+            text = Encoding.UTF8.GetString(bytes[..Math.Min(bytes.Length, 4096)]);
+            if (text.Length > 1024)
+            {
+                var length = char.IsHighSurrogate(text[1023]) ? 1023 : 1024;
+                text = text[..length];
+                truncated = true;
+            }
+            text = string.Create(text.Length, text, static (target, source) =>
+            {
+                for (var index = 0; index < target.Length; index++)
+                    target[index] = char.IsControl(source[index]) ? ' ' : source[index];
+            });
+        }
+        return new((int)message->ID, message->ID.ToString(), (int)message->Category, severity, text, truncated, unavailable);
     }
 
     private void FinishDebugReport()
