@@ -69,7 +69,8 @@ public sealed class OrbitalRadiusReductionTests
         CompareShell([default], Vector3.Zero);
         CompareShell([new(RenderMesh.Create([], []), Vector3.Zero)], Vector3.Zero);
         CompareShell([new(ordinary, Vector3.Zero)], new Vector3(float.NaN));
-        CompareShell([new(ordinary, new Vector3(float.PositiveInfinity))], Vector3.Zero);
+        Assert.ThrowsExactly<ArgumentException>(() =>
+            new RenderMeshInstance(ordinary, new Vector3(float.PositiveInfinity)));
         CompareShell([new(ordinary, Vector3.Zero), default], Vector3.Zero);
         var degenerate = RenderMesh.Create([Vector3.UnitX, 2 * Vector3.UnitX, 3 * Vector3.UnitX], [0, 1, 2]);
         Assert.IsFalse(CompareShell([new(degenerate, Vector3.Zero)], Vector3.Zero));
