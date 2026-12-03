@@ -74,9 +74,13 @@ public sealed partial class PresentationSmokeTests
             var stream = new D3D12TextureHandoff(new(16, 16, 16_384, 16_384, 16_384, 2 * 1024 * 1024,
                 4 * 1024 * 1024, 16));
             var draws = 0;
+            var visibilityPreparations = 0;
             ulong rejected = 0;
             var hooks = new GpuRetirementTestHooks(SkyDrawRecorded: () => draws++,
-                RejectRecordedPlan: sequence => sequence == rejected);
+                RejectRecordedPlan: sequence => sequence == rejected)
+            {
+                MeshVisibilityPrepared = () => visibilityPreparations++,
+            };
             var previousAirOnly = Environment.GetEnvironmentVariable("GROUNDWORK_SKY_AIR_ONLY_CHART");
             GpuDevice created;
             try
@@ -167,7 +171,11 @@ public sealed partial class PresentationSmokeTests
                 var fused = gpu.SkyFusedTerrainDrawsForTests;
                 var adaptive = gpu.SkyAdaptiveSingleDrawsForTests;
                 var prefixes = gpu.SkyFusedMaterialPrefixesForTests;
+                var prepared = visibilityPreparations;
                 var frame = GpuDevice.RenderOffscreen(gpu, renderWidth, renderHeight, Frame(shadows));
+                if (fuse)
+                    Assert.AreEqual(prepared + 1, visibilityPreparations,
+                        "Fused admission and draw share one visibility preparation.");
                 Assert.AreEqual(fuse ? 0 : 1, draws - standalone);
                 Assert.AreEqual(fuse ? 1UL : 0UL, gpu.SkyFusedTerrainDrawsForTests - fused);
                 Assert.AreEqual(fuse && firstTriangleCopies > 1 ? 1UL : 0UL, gpu.SkyFusedMaterialPrefixesForTests - prefixes);

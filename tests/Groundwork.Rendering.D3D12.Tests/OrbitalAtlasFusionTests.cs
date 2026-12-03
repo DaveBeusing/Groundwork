@@ -148,7 +148,11 @@ public sealed partial class PresentationSmokeTests
         }
 
         var standaloneDraws = 0;
-        using var candidate = Create(culled, new GpuRetirementTestHooks(SkyDrawRecorded: () => standaloneDraws++));
+        var preparations = 0;
+        using var candidate = Create(culled, new GpuRetirementTestHooks(SkyDrawRecorded: () => standaloneDraws++)
+        {
+            MeshVisibilityPrepared = () => preparations++,
+        });
         using (var target = candidate.CreateSkyTimingTargetForTests(width, height))
         {
             var host = candidate.ActiveMeshGeometry!.FindFusionBatch(matrix, scene, target, damage: null, out var firstSky, out _);
@@ -159,7 +163,10 @@ public sealed partial class PresentationSmokeTests
             Assert.IsGreaterThan(0u, firstSky);
         }
 
+        var beforePreparations = preparations;
         var fused = GpuDevice.RenderOffscreen(candidate, width, height, plain with { Sky = SkyFixture() });
+        Assert.AreEqual(beforePreparations + 1, preparations,
+            "Fused admission and drawing must share one camera/horizon preparation.");
         Assert.AreEqual(1UL, candidate.SkyFusedTerrainDrawsForTests);
         Assert.AreEqual(0, standaloneDraws);
         byte[] skyColor = [255, 0, 255, 255];
@@ -190,6 +197,37 @@ public sealed partial class PresentationSmokeTests
             new(warp: true, enableDebugLayer: true, enableDred: true, region: region, session: session,
                 retirementHooks: hooks, twilightPreview: true, skyLookupPrototype: false, skySolarTable: true,
                 fuseTerrainSky: true, flatFusedSky: true, sessionOrbitalMeshes: true);
+    }
+
+    [TestMethod]
+    public void WarpDamageFusionFallbackKeepsFullAndDamageVisibilitySeparate()
+    {
+        var indexed = RenderMesh.CreateWithTerrainNormals(
+            [new(-.8f, -.3f, -2), new(-.2f, -.3f, -2), new(-.2f, .3f, -2), new(-.8f, .3f, -2)],
+            [0, 1, 2, 0, 2, 3], [], [0, 0, 0, 0]);
+        var tail = RenderMesh.CreateWithTerrainNormals(
+            [new(.3f, -.3f, -2), new(.8f, -.3f, -2), new(.55f, .3f, -2)],
+            [0, 1, 2], [], [0, 0, 0]);
+        using var gpu = new GpuDevice(warp: true, enableDebugLayer: true, enableDred: true,
+            region: new([new(indexed, Vector3.Zero), new(tail, Vector3.Zero)]),
+            twilightPreview: true, skyLookupPrototype: false, skySolarTable: true,
+            fuseTerrainSky: true, flatFusedSky: true);
+        using var target = gpu.CreateSkyTimingTargetForTests(128, 96);
+        var scene = new RenderScene(Matrix4x4.Identity, Vector4.One, Matrix4x4.Identity, 1, .1f, 20);
+        var matrix = Matrix4x4.CreatePerspectiveFieldOfView(1, 128f / 96, .1f, 20);
+        var damage = new GpuDevice.ScreenDamage(0, 0, 64, 96);
+        Span<GpuDevice.MeshClipPlane> fullPlanes = stackalloc GpuDevice.MeshClipPlane[6];
+        Span<GpuDevice.MeshClipPlane> damagePlanes = stackalloc GpuDevice.MeshClipPlane[6];
+        var meshes = gpu.ActiveMeshGeometry!;
+        var visibility = meshes.PrepareVisibility(matrix, scene, target, damage, fullPlanes, damagePlanes);
+        var host = meshes.FindFusionBatch(in visibility, out var firstSky, out var skipped);
+        Assert.AreEqual(1, host, "The full-frustum host must survive the indexed damage-batch fallback.");
+        Assert.AreEqual(3u, firstSky);
+        Assert.AreEqual((0UL, 0UL), skipped, "Full-frustum fallback resets the damage skip receipt.");
+        Assert.IsTrue(visibility.HasDamage, "Drawing must retain the original damage clip planes.");
+        Assert.AreEqual(host, meshes.FindFusionBatch(matrix, scene, target, damage, out var originalFirst, out var originalSkipped));
+        Assert.AreEqual(firstSky, originalFirst);
+        Assert.AreEqual(skipped, originalSkipped);
     }
 
     private static RenderMeshInstance[] ClosedCubeTiles()

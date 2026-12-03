@@ -198,7 +198,18 @@ internal sealed unsafe partial class GpuDevice
         uint DrawCount, Vector3 Center, Vector3 Extent, Vector3 Minimum, Vector3 Maximum, bool SkyTail, bool HasSourceNormals,
         object? DamageIdentity, Vector3 Translation);
 
-    private readonly record struct MeshClipPlane(Vector4 Coefficients, Vector4 ErrorScale);
+    internal readonly record struct MeshClipPlane(Vector4 Coefficients, Vector4 ErrorScale);
+
+    // Recording-local data. Stack-backed planes cannot escape into an owner,
+    // a queued submission, or the next camera/mesh revision.
+    internal readonly ref struct MeshVisibilityContext(ReadOnlySpan<MeshClipPlane> planes,
+        ReadOnlySpan<MeshClipPlane> damagePlanes, OrbitalHorizon? horizon)
+    {
+        internal ReadOnlySpan<MeshClipPlane> Planes { get; } = planes;
+        internal ReadOnlySpan<MeshClipPlane> DamagePlanes { get; } = damagePlanes;
+        internal OrbitalHorizon? Horizon { get; } = horizon;
+        internal bool HasDamage => !DamagePlanes.IsEmpty;
+    }
 
     private static void ExtractMeshClipPlanes(in Matrix4x4 matrix, Span<MeshClipPlane> planes,
         ScreenDamage? damage = null, int width = 0, int height = 0)
@@ -341,6 +352,17 @@ internal sealed unsafe partial class GpuDevice
             OrbitalHorizon.TryCreateForScene(scene, (float)target.Width / target.Height, shell.Inner, shell.Outer, out var horizon)
                 ? horizon : null;
 
+        internal MeshVisibilityContext PrepareVisibility(scoped in Matrix4x4 matrix, scoped in RenderScene scene,
+            GpuTarget target, ScreenDamage? damage, Span<MeshClipPlane> planes, Span<MeshClipPlane> damagePlanes)
+        {
+            ExtractMeshClipPlanes(matrix, planes);
+            if (damage.HasValue)
+                ExtractMeshClipPlanes(matrix, damagePlanes, damage, target.Width, target.Height);
+            var horizon = GetOrbitalHorizon(scene, target);
+            _owner._retirementHooks?.MeshVisibilityPrepared?.Invoke();
+            return new(planes, damage.HasValue ? damagePlanes : default, horizon);
+        }
+
         private bool IsBehindOrbitalHorizon(in PackedMesh mesh, int index, OrbitalHorizon? horizon) =>
             // The final instance of a fixed orbital region is the separate marker.
             horizon is { } test && index < _packed.Length - 1 &&
@@ -373,24 +395,31 @@ internal sealed unsafe partial class GpuDevice
             ScreenDamage? damage, out uint firstSkyVertex, out (ulong Batches, ulong Vertices) skipped)
         {
             Span<MeshClipPlane> planes = stackalloc MeshClipPlane[6];
-            ExtractMeshClipPlanes(worldViewProjection, planes);
             Span<MeshClipPlane> damagePlanes = stackalloc MeshClipPlane[6];
-            if (damage.HasValue)
-                ExtractMeshClipPlanes(worldViewProjection, damagePlanes, damage, target.Width, target.Height);
+            var visibility = PrepareVisibility(worldViewProjection, scene, target, damage, planes, damagePlanes);
+            return FindFusionBatch(in visibility, out firstSkyVertex, out skipped);
+        }
+
+        internal int FindFusionBatch(in MeshVisibilityContext visibility, out uint firstSkyVertex,
+            out (ulong Batches, ulong Vertices) skipped) =>
+            FindFusionBatch(in visibility, visibility.HasDamage, out firstSkyVertex, out skipped);
+
+        private int FindFusionBatch(in MeshVisibilityContext visibility, bool useDamage, out uint firstSkyVertex,
+            out (ulong Batches, ulong Vertices) skipped)
+        {
             firstSkyVertex = 0;
             skipped = default;
-            var horizon = GetOrbitalHorizon(scene, target);
             var tailOnly = -1;
             for (var index = _packed.Length - 1; index >= 0; index--)
             {
                 ref readonly var mesh = ref _packed[index];
                 if (mesh.DrawCount == 0)
                     continue;
-                if (damage.HasValue && tailOnly < 0 && mesh.SkyTail)
+                if (useDamage && tailOnly < 0 && mesh.SkyTail)
                     tailOnly = index;
-                if (IsOutsideMeshFrustum(mesh, planes) || IsBehindOrbitalHorizon(mesh, index, horizon))
+                if (IsOutsideMeshFrustum(mesh, visibility.Planes) || IsBehindOrbitalHorizon(mesh, index, visibility.Horizon))
                     continue;
-                if (damage.HasValue && IsOutsideMeshFrustum(mesh, damagePlanes))
+                if (useDamage && IsOutsideMeshFrustum(mesh, visibility.DamagePlanes))
                 {
                     skipped.Batches++;
                     skipped.Vertices += mesh.DrawCount;
@@ -400,8 +429,8 @@ internal sealed unsafe partial class GpuDevice
                 {
                     // A last batch without a sky tail cannot host the fused draw.
                     // Keep the original fused host if that route can still draw it.
-                    return damage.HasValue
-                        ? FindFusionBatch(worldViewProjection, scene, target, null, out firstSkyVertex, out skipped) : -1;
+                    return useDamage
+                        ? FindFusionBatch(in visibility, useDamage: false, out firstSkyVertex, out skipped) : -1;
                 }
                 firstSkyVertex = mesh.Vertices.SizeInBytes / mesh.Vertices.StrideInBytes;
                 return index;
@@ -422,11 +451,15 @@ internal sealed unsafe partial class GpuDevice
             GpuTarget target, ScreenDamage? damage = null, FusedTerrainSkyDraw? fused = null)
         {
             Span<MeshClipPlane> planes = stackalloc MeshClipPlane[6];
-            ExtractMeshClipPlanes(worldViewProjection, planes);
             Span<MeshClipPlane> damagePlanes = stackalloc MeshClipPlane[6];
-            if (damage.HasValue)
-                ExtractMeshClipPlanes(worldViewProjection, damagePlanes, damage, target.Width, target.Height);
-            var horizon = GetOrbitalHorizon(scene, target);
+            var visibility = PrepareVisibility(worldViewProjection, scene, target, damage, planes, damagePlanes);
+            return Draw(commands, shadows, textured, materialPipeline, in visibility, damage, fused);
+        }
+
+        internal bool Draw(ID3D12GraphicsCommandList* commands, bool shadows, bool textured,
+            ID3D12PipelineState* materialPipeline, in MeshVisibilityContext visibility,
+            ScreenDamage? damage, FusedTerrainSkyDraw? fused)
+        {
             uint stride = 0;
             var sourceNormals = false;
             for (var index = 0; index < _packed.Length; index++)
@@ -475,9 +508,9 @@ internal sealed unsafe partial class GpuDevice
                     if (background.TerrainVertexCount != 0)
                         continue;
                 }
-                if (IsOutsideMeshFrustum(mesh, planes) || IsBehindOrbitalHorizon(mesh, index, horizon))
+                if (IsOutsideMeshFrustum(mesh, visibility.Planes) || IsBehindOrbitalHorizon(mesh, index, visibility.Horizon))
                     continue;
-                if (damage.HasValue && IsOutsideMeshFrustum(mesh, damagePlanes))
+                if (damage.HasValue && IsOutsideMeshFrustum(mesh, visibility.DamagePlanes))
                 {
                     _owner._recordedDamageTerrainBatchesSkipped++;
                     _owner._recordedDamageTerrainVerticesSkipped += mesh.DrawCount;
