@@ -154,6 +154,7 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual(PropCellResult.Accepted, props.TryStage(request, new(0, 0, -5),
             [new(0, 0, Vector3.Zero, Quaternion.Identity, 1, 0x800000ff)]));
         var attempts = new List<int>();
+        var preparations = new List<bool>();
         var hooks = new GpuRetirementTestHooks(BeforeValidateRecordedBindings: (sequence, attempt) =>
         {
             if (sequence != 2)
@@ -162,13 +163,19 @@ public sealed partial class PresentationSmokeTests
             attempts.Add(attempt);
             if (attempt == 0)
                 props.Publish(publication with { CoverageGeneration = 2 }, []);
-        });
+        })
+        {
+            AfterTerrainConstantsPrepared = preparations.Add,
+        };
         var ledger = new ResourceDiagnostics();
         using var gpu = new GpuDevice(warp: true, enableDebugLayer: true, enableDred: true,
             region: new([new(RenderMesh.Create([], []), Vector3.Zero)]), retirementHooks: hooks,
             resourceDiagnostics: ledger, twilightPreview: true, skySolarTable: true);
         gpu.PropStream = props;
         Draw(1);
+        Assert.HasCount(1, preparations);
+        Assert.IsTrue(preparations[0]);
+        preparations.Clear();
         Assert.IsTrue(ledger.TryRead(out var before));
         Assert.IsTrue(before.TryGetPass(GpuPassPlan.TransparentProps, out var transparent));
         Assert.AreEqual(1, transparent.Barriers);
@@ -176,6 +183,9 @@ public sealed partial class PresentationSmokeTests
         Assert.HasCount(2, attempts);
         Assert.AreEqual(0, attempts[0]);
         Assert.AreEqual(1, attempts[1]);
+        Assert.HasCount(1, preparations,
+            "Both recordings must reuse the primary terrain constants for this frame.");
+        Assert.IsTrue(preparations[0]);
         Assert.IsTrue(ledger.TryRead(out var after));
         Assert.AreEqual(2UL, after.FrameSequence);
         Assert.IsTrue(after.TryGetPass(GpuPassPlan.Sky, out var sky));

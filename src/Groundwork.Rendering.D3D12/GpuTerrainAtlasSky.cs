@@ -35,11 +35,12 @@ internal sealed unsafe partial class GpuDevice
     internal ulong SkyFusedOutputPassesForTests { get; private set; }
     internal ulong SkyFusedMaterialPrefixesForTests { get; private set; }
 
-    private bool CanReuseFusedDamage(GpuTarget target, in RenderScene scene, in RenderSky sky)
+    private bool CanReuseFusedDamage(GpuTarget target, in RenderScene scene, in RenderSky sky,
+        ref FrameTerrainPreparation terrainPreparation)
     {
         if (_enableSkySplitDraw || _fusedTerrainSkyUnavailable ||
             ActiveMeshGeometry is not { HasPackedNormals: true } meshes ||
-            meshes.FindFusionBatch(PrepareTerrainDrawConstants(target, scene).WorldViewProjection, scene, target,
+            meshes.FindFusionBatch(terrainPreparation.Get(target, scene).WorldViewProjection, scene, target,
                 damage: null, out _, out _) < 0)
             return false;
         if (!CanFuseOrbitalLighting(meshes, scene))
@@ -63,7 +64,8 @@ internal sealed unsafe partial class GpuDevice
     private bool TryDrawFusedTerrainSky(ID3D12GraphicsCommandList* commands, GpuTarget target,
         in RenderScene scene, in RenderSky sky, D3D12_CPU_DESCRIPTOR_HANDLE dsv, bool preserveDepth, ScreenDamage? damage,
         in ShadowConstants shadows, bool terrainPbr, bool terrainAppearance, bool propsFollow,
-        ref ShadowTimingLayout timingLayout, ref ID3D12GraphicsCommandList4* output)
+        ref FrameTerrainPreparation terrainPreparation, ref ShadowTimingLayout timingLayout,
+        ref ID3D12GraphicsCommandList4* output)
     {
         if (_fusedTerrainSkyUnavailable || _enableSkySplitDraw ||
             ActiveMeshGeometry is not { HasPackedNormals: true } meshes)
@@ -73,7 +75,7 @@ internal sealed unsafe partial class GpuDevice
         if (!_flatFusedSky && !CanBindSkyVrs(target))
             return false;
 
-        var terrain = PrepareTerrainDrawConstants(target, scene);
+        ref readonly var terrain = ref terrainPreparation.Get(target, scene);
         var style = terrainAppearance ? shadows.Enabled ? FusedTerrainStyle.AppearanceShadow : FusedTerrainStyle.Appearance :
             terrainPbr ? shadows.Enabled ? FusedTerrainStyle.PbrShadow : FusedTerrainStyle.Pbr :
             shadows.Enabled ? FusedTerrainStyle.Shadow : FusedTerrainStyle.Color;

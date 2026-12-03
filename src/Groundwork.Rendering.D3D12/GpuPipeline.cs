@@ -467,7 +467,8 @@ internal sealed unsafe partial class GpuDevice
 
     private void Record(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderFrame frame,
         RenderScene? subsequent, Readback? readback, in ShadowWork shadows, ValidatedRenderPlan plan,
-        bool terrainPbr, bool terrainAppearance, out ShadowTimingLayout timingLayout, ScreenDamage? damage = null)
+        bool terrainPbr, bool terrainAppearance, ref FrameTerrainPreparation terrainPreparation,
+        out ShadowTimingLayout timingLayout, ScreenDamage? damage = null)
     {
         timingLayout = default;
         DeferredPropDraw? deferredProps = null;
@@ -521,7 +522,7 @@ internal sealed unsafe partial class GpuDevice
             ActiveMeshGeometry is { HasPackedNormals: true } meshes)
         {
             var scene = frame.Scene!.Value;
-            var projection = PrepareTerrainDrawConstants(target, scene).WorldViewProjection;
+            var projection = terrainPreparation.Get(target, scene).WorldViewProjection;
             var hasTerrain = meshes.HasTerrainInDamage(projection, scene, target, flatDamage, out skippedEmptyTerrain);
             if (!_flatFusedSky && frame.Sky is { } atlasSky && CanBindSkyVrs(target))
             {
@@ -674,7 +675,8 @@ internal sealed unsafe partial class GpuDevice
                 {
                     var bounds = flatRegion.Rect;
                     commands->RSSetScissorRects(1, &bounds);
-                    RecordTerrain(commands, target, scene, shadows.Constants, terrainPbr, terrainAppearance, flatRegion);
+                    RecordTerrain(commands, target, scene, shadows.Constants, terrainPbr, terrainAppearance,
+                        flatRegion, ref terrainPreparation);
                     _recordedAtlasDamage = flatRegion;
                     _recordedDamageFlatTerrainClear = _flatFusedSky;
                     _recordedAtlasTerrainOverPreservedColor = preserveAtlasTerrainColor;
@@ -683,7 +685,7 @@ internal sealed unsafe partial class GpuDevice
                 else if (canFuseTerrain)
                     _recordedFusedTerrainSky = TryDrawFusedTerrainSky(commands, target, scene, frame.Sky!.Value, dsv,
                         preserveDepth: readback is not null, damage, shadows.Constants, terrainPbr, terrainAppearance,
-                        hasPropsPass, ref timingLayout, ref fusedOutput);
+                        hasPropsPass, ref terrainPreparation, ref timingLayout, ref fusedOutput);
                 if (!_recordedFusedTerrainSky)
                 {
                     if (canFuseTerrain)
@@ -699,7 +701,7 @@ internal sealed unsafe partial class GpuDevice
                         _recordedAtlasDamage = changed;
                     }
                     RecordTerrain(commands, target, scene, shadows.Constants, terrainPbr, terrainAppearance,
-                        frame.Sky.HasValue ? null : damage);
+                        frame.Sky.HasValue ? null : damage, ref terrainPreparation);
                 }
                 timingLayout.FusedTerrainSky = _recordedFusedTerrainSky;
                 _terrainTiming?.EndTerrain(commands, ref timingLayout, deferResolve: fusedOutput != null);
@@ -804,15 +806,23 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private void RecordTerrain(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderScene scene,
-        in ShadowConstants shadows, bool terrainPbr, bool terrainAppearance, ScreenDamage? damage) =>
-        Draw(commands, target, scene, shadows, terrainAppearance ? null : FindTexture(_frameTexture),
+        in ShadowConstants shadows, bool terrainPbr, bool terrainAppearance, ScreenDamage? damage,
+        ref FrameTerrainPreparation terrainPreparation) =>
+        Draw(commands, target, scene, ref terrainPreparation, shadows, terrainAppearance ? null : FindTexture(_frameTexture),
             terrainPbr ? scene.TerrainMaterial : null, terrainAppearance, damage);
 
+    private void Draw(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderScene scene)
+    {
+        var preparation = new FrameTerrainPreparation(_retirementHooks?.AfterTerrainConstantsPrepared, primary: false);
+        Draw(commands, target, scene, ref preparation);
+    }
+
     private void Draw(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderScene scene,
+        ref FrameTerrainPreparation terrainPreparation,
         ShadowConstants shadows = default, TextureEntry? texture = null, PbrMaterialDescriptor? material = null,
         bool terrainAppearance = false, ScreenDamage? damage = null)
     {
-        var constants = PrepareTerrainDrawConstants(target, scene);
+        var constants = terrainPreparation.Get(target, scene);
         var meshes = ActiveMeshGeometry;
         ID3D12PipelineState* materialPipeline = null;
         if (terrainAppearance)
@@ -874,6 +884,25 @@ internal sealed unsafe partial class GpuDevice
                 ObserveUse(_nearShadow);
             if (shadows.Far.W != 0)
                 ObserveUse(_farShadow);
+        }
+    }
+
+    private struct FrameTerrainPreparation(Action<bool>? observed, bool primary)
+    {
+        private DrawConstants _constants;
+        private bool _prepared;
+
+        // All callers in a scope use the same scene snapshot and immutable target extent.
+        [System.Diagnostics.CodeAnalysis.UnscopedRef]
+        internal ref readonly DrawConstants Get(GpuTarget target, in RenderScene scene)
+        {
+            if (!_prepared)
+            {
+                _constants = PrepareTerrainDrawConstants(target, scene);
+                _prepared = true;
+                observed?.Invoke(primary);
+            }
+            return ref _constants;
         }
     }
 
