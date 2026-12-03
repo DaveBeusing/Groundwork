@@ -1608,3 +1608,91 @@ Evidence archive: `C:\Users\david.beusing\AppData\Local\Temp\Groundwork-frustum-
 SHA-256: `DC02DE85045F854B5902F4BD1617302C7282D9C604145B5126CA0A8FB1444225`.
 The archive includes frozen renderers/shared dependencies, source/harness, all raw
 samples, reproduction/comparison scripts, JIT captures, hashes and the six-test TRX.
+
+## Omit zero-source Direct solar work
+
+### Triage and design
+
+The 3 December refresh used master `98e3b5d604b97a48ba973a87b7d19e515e42f4e9`,
+which exists and is both default and PR target. Its required Windows check passed
+in [run 47192272468](https://github.com/DaveBeusing/Groundwork/actions/runs/47192272468).
+All 25 open engine issues were inspected, with detailed scope review of #112,
+#210–#213 and the existing handovers. #267 merged during inspection and is in
+this base; its shadow bounds work is not duplicated. #201 remains a conflicting
+measurement draft, with no submitted reviews or unresolved threads; its six-file
+diff retains the already integrated #208 marker lineage. No merge is proposed for it.
+The live branch API listed master, the old C00 probe, two historical cold CI
+branches and #201's source after #267's source was removed. Local remote refs
+also retain historical entries outside the current fetch mapping; these are not
+additional live branches. No historical branch was deleted by this work.
+
+P0 remains #112/#210's installed reference and outstanding GPU/driver-memory and
+display gates. #211–#213 are implemented, with qualification still open; #211's
+mixed-brick homogeneous subregions are a separate portable optimization candidate.
+#161/#162 retain qualification, while later GPU and weather stages retain their
+prerequisites. The first bounded implementation selected here is redundant work
+on the existing Direct zero-radiance input, not a claim that those gates passed.
+
+`RenderSky` admits finite nonnegative radiance. At exactly zero, the former
+Direct path still computed eight solar exits and up to 32 solar density nodes
+before multiplying the scattering by zero. The new uniform source branch omits
+that integral and solar-disk coverage. Visible stars retain exactly the same
+clipped interval, eight midpoint view densities, accumulation order and extinction;
+empty or ground-occluded background pixels need no integral. Positive radiance
+uses the original integrator. CPU selection also avoids acquiring the Sunlit PSO
+until a positive source actually contributes. There are no new pipelines,
+resources, API values or persistent caches. Lookup, Atlas and default/legacy are
+excluded by the shader guards.
+
+The design follows source/contribution separation rather than reducing sampling:
+[Bruneton's reference](https://ebruneton.github.io/precomputed_atmospheric_scattering/atmosphere/functions.glsl.html)
+separates optical transmission from solar-scaled scattering, while
+[Godot's sky material source](https://github.com/godotengine/godot/blob/master/scene/resources/3d/sky_material.cpp)
+gates solar material work by light availability. These are architectural
+comparisons, not claims that the implementations or atmosphere models are equivalent.
+A separate zero-source PSO was rejected: the existing uniform branch avoids
+additional resource custody, acquisition and retirement.
+
+### Targeted verification and measured tradeoffs
+
+Implementation snapshot: `bc67c41a820b744929ee2c6b6c9a735bf1950cb4`, against the
+base above. The affected Release test build passed with zero warnings/errors and
+59 shader validations. Only `Preview.Sky.ps.dxil` and `Preview.SkySunlit.ps.dxil`
+changed; the other 57 shader binaries match. Eight targeted functional tests pass
+without skips, covering zero-source extinction/occlusion on WARP and NVIDIA,
+zero-to-positive-to-zero pipeline acquisition, session handoff, lit controls,
+twilight continuity and original sky regression. Independent code and separate
+security reviews found no blocking defects. Independent UI/UX review inspected
+native readbacks and source: 116/116 complete RGBA/depth pairs match exactly
+(30 zero-source and 28 lit pairs per adapter). No interactive WYU claim is made.
+
+The fixed-camera NVIDIA RTX PRO 5000 Blackwell Generation Laptop GPU, driver
+32.0.15.9653 comparison ran A-B-B-A at 1920x1080: four fresh processes, each with
+four phases, 64 warmups and 256 retained query samples per phase. All 4,096 measured
+rows are retained; all 1,024 warmup executions are counted but their raw values
+are not exported. There are no failed or excluded timing rows. Times below are
+native draw p95 in microseconds, in process order:
+
+| Phase | Baseline A | Candidate B | Candidate C | Baseline D |
+| --- | ---: | ---: | ---: | ---: |
+| Zero source, night | 38.528 | 25.632 | 25.504 | 39.104 |
+| Zero source, high sun | 160.704 | 24.512 | 24.640 | 161.216 |
+| Lit night control | 37.312 | 37.664 | 37.984 | 37.632 |
+| Lit day control | 160.096 | 162.304 | 162.944 | 161.344 |
+
+Zero-source draw p95 improves 33.47–34.78% at night and 84.72–84.75% for high sun;
+offscreen frame p95 improves about 31–32% and 83% respectively. Lit draw p95 costs
+0.94–1.38% and lit draw p99 costs 0.79–1.14%. Lit offscreen frame p95 ranges from
+-0.27% to +0.95%, p99 from -0.52% to +1.15%. These bounded workstation results
+support this zero-source optimization; they do not establish installed-game,
+physical-display, total resource-memory or complete reference-budget acceptance.
+The normal positive-source frame and the default activation policy are retained.
+
+Raw captures, all timing rows, build logs, test TRX files, shader comparison and
+an explicit manifest are retained in local `zero-solar-evidence-bc67c41.zip`,
+SHA-256 `58286D887AC3B029ADD673389A80180901A77625054FFE7F04EDA1D01CC30306`.
+The manifest identifies the superseded initial overlapping capture export; the
+116 authoritative pairs use disjoint zero/lit paths. An initial build exhausted
+D:; only this task's generated build artifacts were removed, and successful
+builds used C: artifact directories. Required PR CI and final branch checks must
+cover the delivered head; this local record does not substitute for them.

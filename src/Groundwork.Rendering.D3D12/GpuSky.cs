@@ -124,7 +124,7 @@ internal sealed unsafe partial class GpuDevice
         var eye = new Vector3(constants.EyeOuter.X, constants.EyeOuter.Y, constants.EyeOuter.Z);
         var sun = new Vector3(constants.SunEnergy.X, constants.SunEnergy.Y, constants.SunEnergy.Z);
         var eyeSquared = Vector3.Dot(eye, eye);
-        return constants.EyeOuter.W <= 1.125f && eyeSquared >= 1 &&
+        return constants.SunEnergy.W > 0 && constants.EyeOuter.W <= 1.125f && eyeSquared >= 1 &&
             eyeSquared < constants.EyeOuter.W * constants.EyeOuter.W && Vector3.Dot(eye, sun) > .5f;
     }
 
