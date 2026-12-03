@@ -570,10 +570,14 @@ internal sealed unsafe partial class GpuDevice
         {
             if (!cascade.Valid)
                 return false;
-            var delta = basis.Project(mesh.Center) - new System.Numerics.Vector3(cascade.Area.X, cascade.Area.Y, 0);
+            var x = System.Numerics.Vector3.Dot(mesh.Center, basis.X) - cascade.Area.X;
             var radius = 1 / cascade.Area.Z;
-            return MathF.Abs(delta.X) <= radius + System.Numerics.Vector3.Dot(mesh.Extent, System.Numerics.Vector3.Abs(basis.X)) &&
-                MathF.Abs(delta.Y) <= radius + System.Numerics.Vector3.Dot(mesh.Extent, System.Numerics.Vector3.Abs(basis.Y));
+            // A rejected X interval needs neither the Y projection nor the unused Z projection.
+            // Negating <= preserves the original rejection for unordered (NaN) values.
+            if (!(MathF.Abs(x) <= radius + System.Numerics.Vector3.Dot(mesh.Extent, System.Numerics.Vector3.Abs(basis.X))))
+                return false;
+            var y = System.Numerics.Vector3.Dot(mesh.Center, basis.Y) - cascade.Area.Y;
+            return MathF.Abs(y) <= radius + System.Numerics.Vector3.Dot(mesh.Extent, System.Numerics.Vector3.Abs(basis.Y));
         }
 
         public void Dispose()
