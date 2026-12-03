@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace Groundwork.Rendering;
 
@@ -123,12 +124,30 @@ public readonly struct OrbitalHorizon
             var px = x - _axisX * depth;
             var py = y - _axisY * depth;
             var pz = z - _axisZ * depth;
-            var lateral = Math.Sqrt(px * px + py * py + pz * pz);
-            if (lateral >= (_cameraDistance - depth) * _coneSlope - margin)
+            if (IsOutsideHorizonCone(px * px + py * py + pz * pz,
+                (_cameraDistance - depth) * _coneSlope - margin))
                 return false;
         }
 
         return true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsOutsideHorizonCone(double lateralSquared, double coneRadius)
+    {
+        if (coneRadius <= 0)
+            return lateralSquared >= 0;
+        var radiusSquared = coneRadius * coneRadius;
+        // Keep the original rounded-root decision close to the cone boundary.
+        // This band exceeds the rounding error of squaring and square root.
+        var roundingBand = radiusSquared * 1e-14;
+        if (!double.IsNormal(roundingBand))
+            return Math.Sqrt(lateralSquared) >= coneRadius;
+        if (lateralSquared < radiusSquared - roundingBand)
+            return false;
+        if (lateralSquared > radiusSquared + roundingBand)
+            return true;
+        return Math.Sqrt(lateralSquared) >= coneRadius;
     }
 
     /// <summary>Bounds inner and outer radii from the exact translated mesh triangles.</summary>
