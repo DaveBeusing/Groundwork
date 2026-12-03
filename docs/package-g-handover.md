@@ -91,6 +91,13 @@ under local `artifacts/single-axis-material/`, with binaries/raw captures in the
 corresponding temporary diagnostic directories. Complete #112/#113 acceptance
 and package-consumer qualification remain open.
 
+The local diagnostic archive is
+`C:/Users/david.beusing/AppData/Local/Temp/groundwork-single-axis-evidence.zip`,
+SHA-256 `68E2089FBA757B136B112E08A4355B59A36E4D5982B06E03038A45C891457C34`.
+It includes shared dependencies, frozen variants/test DLLs, raw rejected and
+accepted series, captures, integrated receipts, sources and reproduction notes.
+It is not a distributable engine package.
+
 ## Share projections within the shadow depth union
 
 On a submitted-depth cache miss, `ShadowDepth` previously called the cascade
