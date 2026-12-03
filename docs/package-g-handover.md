@@ -47,6 +47,38 @@ Both repositories were clean at the fetched master commits. Groundwork rebuilt i
 
 ## Reproduction and remaining qualification
 
+### Prepare immutable mesh visibility bounds during upload
+
+`PackMesh` now prepares the frustum error magnitude and validated orbital bounds
+once from the exact translated positions being uploaded. Frustum, damage and
+fusion tests reuse that magnitude; horizon tests reuse the bounds rather than
+revalidating the same two extrema on every visit. Camera-dependent planes and
+the shell/camera horizon certificate remain recording-local. Replacement and
+rebase create new packed geometry and therefore new bounds. Invalid bounds
+remain fail-open, and the final orbital marker keeps its existing exemption.
+
+The original minimum/maximum fields remain separate because the existing bounds
+factory adds zero, which can change signed zero. The same expressions now run
+at upload time; plane distances, rounding margins and shadow bounds are unchanged.
+The tradeoff is 44 bytes of additional field payload per packed mesh, plus any
+runtime padding, including prop asset meshes. A fixed orbital region contains
+97 packed meshes; prop streams contain at most 96 asset meshes. This adds no GPU
+resource, draw, upload or per-frame allocation.
+
+[Cesium separates bounding-volume construction](https://cesium.com/learn/cesiumjs/ref-doc/BoundingSphere.html)
+from [current-view visibility queries](https://cesium.com/learn/cesiumjs/ref-doc/CullingVolume.html);
+[Unreal's primitive scene proxy](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/FPrimitiveSceneProxy?application_version=5.8)
+also retains primitive bounds. Groundwork follows that lifetime separation while
+retaining its existing conservative box tests and numerical safeguards.
+
+On base `8711f5a1a1d0928414d4178c9ae12d260df5c85c`, the affected Release
+build validates all 57 shaders. Six targeted WARP cases pass with no skips:
+translated meshes and clip intersection, camera-matrix changes, failed private
+mesh packing, visible/hidden orbital markers, damage-host fallback and fog rebase.
+Raw execution evidence is in `artifacts/packed-visibility-bounds/`. This removes
+repeated CPU work; it does not establish a timing gain or installed #112/#212
+qualification. Feature defaults and shader code are unchanged.
+
 ### Share visibility preparation within a fused recording
 
 Fused admission (`FindFusionBatch`) and its following mesh draw previously each
