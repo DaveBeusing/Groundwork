@@ -10,8 +10,18 @@ namespace Groundwork.Voxels;
 public readonly record struct VolumeBrickGenerationTiming(long ReservationTicks, long AllocationTicks,
     long DensityTicks, long MaterialTicks, long SharedVertexTicks, long PublishTicks)
 {
+    /// <summary>New bricks whose closed density domain was proven surface-free analytically.</summary>
+    public int IntervalProvenBricks { get; init; }
+
+    /// <summary>New bricks classified surface-free by analytic or final-sample sign analysis.</summary>
+    public int SurfaceFreeBricks { get; init; }
+
     public static VolumeBrickGenerationTiming operator +(VolumeBrickGenerationTiming left, VolumeBrickGenerationTiming right) =>
         checked(new(left.ReservationTicks + right.ReservationTicks, left.AllocationTicks + right.AllocationTicks,
             left.DensityTicks + right.DensityTicks, left.MaterialTicks + right.MaterialTicks,
-            left.SharedVertexTicks + right.SharedVertexTicks, left.PublishTicks + right.PublishTicks));
+            left.SharedVertexTicks + right.SharedVertexTicks, left.PublishTicks + right.PublishTicks)
+        {
+            IntervalProvenBricks = left.IntervalProvenBricks + right.IntervalProvenBricks,
+            SurfaceFreeBricks = left.SurfaceFreeBricks + right.SurfaceFreeBricks
+        });
 }

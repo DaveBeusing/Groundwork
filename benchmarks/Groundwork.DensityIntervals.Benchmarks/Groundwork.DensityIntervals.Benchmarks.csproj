@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <GroundworkRoot Condition="'$(GroundworkRoot)' == ''">$(MSBuildThisFileDirectory)../..</GroundworkRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(GroundworkRoot)/src/Groundwork.Voxels/Groundwork.Voxels.csproj" />
+  </ItemGroup>
+</Project>

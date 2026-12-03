@@ -178,10 +178,16 @@ public sealed class PlanetBrickStore
                 }
             }
 
-            // Use the final, quantized and edited samples, including all shared faces.
-            // Meshing treats zero as outside, so only a negative/non-negative mix can cross.
+            // Prove the complete closed sampling region, including shared upper
+            // faces and overlay writes. This is derived-work pruning only: all
+            // canonical densities/materials above remain exact and resident for
+            // collision, gradient halos, fingerprints and donor reuse.
             var classificationStarted = measure ? Stopwatch.GetTimestamp() : 0;
-            var uniformDensitySign = HasUniformDensitySign(density);
+            var intervalProven = PlanetDensityIntervals.TryGet(_source, origin, upper, out var interval) &&
+                interval.IsSurfaceFree;
+            // Uncertain bounds and custom/cave fields keep the final-sample proof.
+            // Zero is outside, just as in regular and Transvoxel sign classification.
+            var uniformDensitySign = intervalProven || HasUniformDensitySign(density);
             var sampled = measure ? Stopwatch.GetTimestamp() : 0;
             densityTicks += sampled - classificationStarted;
             lock (_gate)
@@ -201,7 +207,11 @@ public sealed class PlanetBrickStore
                 if (measure)
                 {
                     var publish = Stopwatch.GetTimestamp() - sampled - seams;
-                    timing = new(reserved - started, allocated - reserved, densityTicks, materialTicks, seams, publish);
+                    timing = new(reserved - started, allocated - reserved, densityTicks, materialTicks, seams, publish)
+                    {
+                        IntervalProvenBricks = intervalProven ? 1 : 0,
+                        SurfaceFreeBricks = uniformDensitySign ? 1 : 0
+                    };
                 }
                 return true;
             }
