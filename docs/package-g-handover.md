@@ -93,6 +93,9 @@ CPU comparison or the mixed-index captures. The final affected build and all
 handoff and the reflection-based frustum controls. All five final full WARP
 captures still match the parent exactly. Independent code/methodology, separate
 security and source/offscreen UI/UX reviews cover this scope.
+The immutable local archive is
+`C:/Users/david.beusing/AppData/Local/Temp/groundwork-shared-index-evidence.zip`,
+SHA-256 `E1D3714184542E03180E27FCA9442BFA26DAF3E4DF66E4FA8D9382B623BF6E0D`.
 
 ## Prepare shadow draw bounds once per cascade
 
