@@ -254,6 +254,54 @@ bool DirectIntervalInUmbra(float3 eye, float3 ray, float start, float step)
 }
 #endif
 
+#if defined(SKY_SUNLIT_INTERVAL) && !defined(SKY_LOOKUP)
+bool DirectIntervalFullySunlit(float3 eye, float3 ray, float start, float step, float sunLengthSquared)
+{
+    const float margin = 0.0001;
+    float outer = EyeOuter.w;
+    float3 sun = SunEnergy.xyz;
+    [branch] if (!(outer <= 1.125 && dot(eye, sun) > 0.5 && dot(eye, eye) < outer * outer &&
+                   abs(sunLengthSquared - 1) <= 0.00001))
+        return false;
+
+    float3 first = eye + ray * (start + 0.5 * step);
+    float3 last = eye + ray * (start + 7.5 * step);
+    float radius = outer + margin;
+    // The radius bound is convex, and sun projection is affine between
+    // the midpoints. The nonnegative horizon only raises elevation; the
+    // projection margin covers floating-point error across the interval.
+    return max(dot(first, first), dot(last, last)) <= radius * radius &&
+        min(dot(first, sun), dot(last, sun)) > radius * (UpDisk.w + 0.00001) + margin;
+}
+
+void IntegrateFullySunlitDirectInterval(float3 eye, float3 ray, float mu, float start, float stepSize,
+    float sunLengthSquared, out float3 light, out float2 viewDepth)
+{
+    light = 0;
+    viewDepth = 0;
+    // Match IntegrateAtmosphere's samples and accumulation order. The
+    // interval certificate makes SolarVisibility exactly one at each sample.
+    float rayleighPhase = 0.0596831 * (1 + mu * mu);
+    float aerosolPhase = 0.0286479 * pow(max(1.64 - 1.6 * mu, 0.04), -1.5);
+    [loop] for (uint i = 0; i < 8; ++i)
+    {
+        float3 samplePosition = eye + ray * (start + (i + 0.5) * stepSize);
+        float radiusSquared = dot(samplePosition, samplePosition);
+        float radius = sqrt(radiusSquared);
+        float alongSun = dot(samplePosition, SunEnergy.xyz);
+        float2 density = DensityAtRadius(radius) * stepSize;
+        float solarExit;
+        if (SolarExit(samplePosition, radiusSquared, alongSun, sunLengthSquared, solarExit))
+        {
+            float2 solarDepth = SolarDepth(radiusSquared, alongSun, sunLengthSquared, solarExit);
+            light += Transmission(viewDepth + density * 0.5 + solarDepth) *
+                (density.x * RayleighInverseHeight.rgb * rayleighPhase + density.y * AerosolInverseHeight.rgb * aerosolPhase);
+        }
+        viewDepth += density;
+    }
+}
+#endif
+
 // The contributing Direct rays and Lookup retain the same eight view
 // samples and four solar quadrature samples.
 void IntegrateAtmosphere(float3 eye, float3 ray, float mu, float ground, bool needsDepth,
@@ -279,9 +327,19 @@ void IntegrateAtmosphere(float3 eye, float3 ray, float mu, float ground, bool ne
             [branch] if (!needsDepth && DirectIntervalInUmbra(eye, ray, start, stepSize))
                 return;
 #endif
+#if defined(SKY_SUNLIT_INTERVAL) && !defined(SKY_LOOKUP)
+            float sunLengthSquared = dot(SunEnergy.xyz, SunEnergy.xyz);
+            [branch] if (DirectIntervalFullySunlit(eye, ray, start, stepSize, sunLengthSquared))
+            {
+                IntegrateFullySunlitDirectInterval(eye, ray, mu, start, stepSize, sunLengthSquared, light, viewDepth);
+                return;
+            }
+#endif
             float rayleighPhase = 0.0596831 * (1 + mu * mu);
             float aerosolPhase = 0.0286479 * pow(max(1.64 - 1.6 * mu, 0.04), -1.5);
+#if !defined(SKY_SUNLIT_INTERVAL) || defined(SKY_LOOKUP)
             float sunLengthSquared = dot(SunEnergy.xyz, SunEnergy.xyz);
+#endif
             [loop] for (uint i = 0; i < 8; ++i)
             {
                 float3 samplePosition = eye + ray * (start + (i + 0.5) * stepSize);

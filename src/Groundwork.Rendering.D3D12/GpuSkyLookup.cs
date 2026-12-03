@@ -26,6 +26,7 @@ internal sealed unsafe partial class GpuDevice
     internal ulong SkyLookupAllocatedBytesForTests { get; private set; }
     internal ulong SkyLookupDispatchesForTests { get; private set; }
     internal (nint Root, nint Graphics, nint Compute) SkyLookupPipelineHandlesForTests =>
+        _skySunlitSelected ? ((nint)_skySunlitRoot, (nint)_skySunlitPipeline, 0) :
         ((nint)_skyRoot, (nint)_skyPipeline, (nint)_skyLookupCompute);
     internal (nint Fields, nint Views) SkyLookupStorageHandlesForTests => ((nint)_skyLookupFields, (nint)_skyLookupDescriptors);
 

@@ -638,6 +638,10 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         Release(_skyRoot);
         _skyPipeline = null;
         _skyRoot = null;
+        Release(_skySunlitPipeline);
+        Release(_skySunlitRoot);
+        _skySunlitPipeline = null;
+        _skySunlitRoot = null;
         _presentReadback?.Dispose();
         _presentReadback = null;
         ReleaseProps();

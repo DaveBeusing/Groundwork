@@ -21,6 +21,7 @@ internal sealed unsafe partial class GpuDevice
 
     private void ResetSkyRecordMeasurementForTests()
     {
+        _skySunlitSelected = false;
         if (!MeasuresSkyRecordForTests)
             return;
         _skyRecordMicroseconds = 0;

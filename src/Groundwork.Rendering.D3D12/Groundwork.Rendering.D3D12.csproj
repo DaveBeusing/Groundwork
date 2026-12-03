@@ -64,6 +64,7 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainAppearanceShadow.ps.dxil" LogicalName="Preview.TerrainAppearanceShadow.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.Sky.vs.dxil" LogicalName="Preview.Sky.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.Sky.ps.dxil" LogicalName="Preview.Sky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkySunlit.ps.dxil" LogicalName="Preview.SkySunlit.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkySolarTable.vs.dxil" LogicalName="Preview.SkySolarTable.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkySolarTable.ps.dxil" LogicalName="Preview.SkySolarTable.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.SkyAtlasPrefilter.ps.dxil" LogicalName="Preview.SkyAtlasPrefilter.ps.dxil" WithCulture="false" />
