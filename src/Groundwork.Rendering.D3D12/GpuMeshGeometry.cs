@@ -540,12 +540,32 @@ internal sealed unsafe partial class GpuDevice
             _owner._retirementHooks?.ShadowDepthPrepared?.Invoke();
             var min = float.PositiveInfinity;
             var max = float.NegativeInfinity;
+            if (!near.Valid && !far.Valid)
+                return (min, max);
+            var absoluteX = System.Numerics.Vector3.Abs(basis.X);
+            var absoluteY = System.Numerics.Vector3.Abs(basis.Y);
+            var absoluteZ = System.Numerics.Vector3.Abs(basis.Z);
+            var nearRadius = 1 / near.Area.Z;
+            var farRadius = 1 / far.Area.Z;
             foreach (ref readonly var mesh in _packed.AsSpan())
             {
-                if (mesh.DrawCount == 0 || !Intersects(mesh, basis, near) && !Intersects(mesh, basis, far))
+                if (mesh.DrawCount == 0)
+                    continue;
+                // Both cascades use the same light basis. Share projections only
+                // within this depth union; drawing and published-cache custody stay separate.
+                var x = System.Numerics.Vector3.Dot(mesh.Center, basis.X);
+                var extentX = System.Numerics.Vector3.Dot(mesh.Extent, absoluteX);
+                var nearX = near.Valid && MathF.Abs(x - near.Area.X) <= nearRadius + extentX;
+                var farX = far.Valid && MathF.Abs(x - far.Area.X) <= farRadius + extentX;
+                if (!nearX && !farX)
+                    continue;
+                var y = System.Numerics.Vector3.Dot(mesh.Center, basis.Y);
+                var extentY = System.Numerics.Vector3.Dot(mesh.Extent, absoluteY);
+                if (!(nearX && MathF.Abs(y - near.Area.Y) <= nearRadius + extentY ||
+                    farX && MathF.Abs(y - far.Area.Y) <= farRadius + extentY))
                     continue;
                 var center = System.Numerics.Vector3.Dot(mesh.Center, basis.Z);
-                var extent = System.Numerics.Vector3.Dot(mesh.Extent, System.Numerics.Vector3.Abs(basis.Z));
+                var extent = System.Numerics.Vector3.Dot(mesh.Extent, absoluteZ);
                 min = Math.Min(min, center - extent);
                 max = Math.Max(max, center + extent);
             }

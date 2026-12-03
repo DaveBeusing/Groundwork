@@ -1,5 +1,77 @@
 # Package G Windows integration handover
 
+## Share projections within the shadow depth union
+
+On a submitted-depth cache miss, `ShadowDepth` previously called the cascade
+intersection predicate again after near rejection. Both cascades use the same
+light basis: X center/extent projections are now shared, and Y is computed only
+if either X interval admits the mesh. Absolute basis vectors and reciprocal
+radii are prepared once per invocation. Admitted meshes retain the original
+Z projection and min/max reduction order. Inclusive comparisons and NaN
+rejection are unchanged. Far X is evaluated even when near would admit, a
+tradeoff covered by the near-hit controls. Drawing, cache publication, device
+admission, shaders and resource ownership are unchanged; no scratch array,
+persistent cache or allocation is added. Exact submitted cache hits already
+bypass this scan and receive no benefit from this change.
+
+[Filament's culler](https://github.com/google/filament/blob/main/filament/src/Culler.cpp)
+hoists plane coefficients/absolute normals before its batched NEON box loop.
+[Godot's inclusive AABB test](https://github.com/godotengine/godot/blob/master/core/math/aabb.h)
+rejects axes before later tests. Groundwork combines per-invocation invariant
+preparation with lazy axis work in its existing scalar depth union; neither
+engine's representation or floating-point comparisons are substituted.
+
+The 3 December CPU diagnostic compares frozen master `d82aeda` with implementation
+`9837295`, using .NET 10.0.14 on an Intel Core Ultra 9 285HX, affinity mask 4,
+and disabled tiering/ReadyToRun. A normal WARP device and real supported regions
+of 1/4/9 meshes are created/uploaded outside timing. The loop directly calls
+the production `MeshGeometry.ShadowDepth`; JIT logs confirm this. There is no
+copied predicate, fake owner, private upload bypass or native rendering in the
+timed loop. Eight fixed ABBA/BAAB processes retain 1,920 samples across 48 cases
+(two light bases, three sizes, eight layouts/validity controls). All later arms
+reuse the first full arm's calibrated call counts; no samples are excluded.
+
+| Nine meshes, axes basis | ABBA median ns/call, parent → candidate | BAAB median ns/call, parent → candidate |
+| --- | ---: | ---: |
+| Near hit | 135.15 → 82.10 (−39.25%) | 131.01 → 83.66 (−36.14%) |
+| Far only after near X rejection | 231.57 → 80.59 (−65.20%) | 180.49 → 83.67 (−53.64%) |
+| Far after near Y rejection | 245.46 → 85.19 (−65.29%) | 231.28 → 87.94 (−61.98%) |
+| Both outside X | 190.54 → 28.79 (−84.89%) | 103.07 → 31.88 (−69.07%) |
+| Mixed | 175.66 → 68.55 (−60.98%) | 134.06 → 72.14 (−46.19%) |
+
+Oblique-basis BAAB reductions for these cases are 35.11%, 53.84%, 60.91%,
+72.40% and 44.95%. Every four-/nine-mesh candidate process median is below every
+reference process median within both series, including one-valid/both-invalid
+controls. Single-mesh controls are weaker: axes near-hit BAAB is almost flat
+(−0.43%); oblique `mixed/1` increases from 17.513 to 18.149 ns (+3.63%, 0.636 ns),
+with conservative slowest-candidate/fastest-reference +12.70%. A single-mesh
+mixed fixture necessarily has the same layout as its near-hit case. Five
+BAAB single-mesh cases lack strict block separation. Full block/sample ranges,
+including baseline variation, remain in the archive. These are batch CPU
+component throughput results, not per-call latency percentiles, complete
+shadow preparation/recording costs, GPU or installed-WYU gains. External system
+idleness is not independently established.
+
+All 48 input sets, exact depth results, checksums and 192 untimed single-mesh
+edge records match across all eight runs; timed allocations are zero. Only
+the renderer differs between the shared dependency fixtures. All 58 embedded
+DXIL resources are exact. The affected Release build and two targeted WARP
+tests pass without skips, covering near-Y/NaN/invalid rejection followed by
+far admission, both-invalid sentinels, boundaries, and existing shadow
+direction/split/rebase/replacement readback assertions. These assertions are
+not a full parent/candidate image comparison. Independent code/render/methodology
+and separate security review pass. Interactive UI/UX is unaffected. Full
+#112/#113 and WYU qualification remain open; the package pin is unchanged.
+
+Frozen renderer SHA-256 values are `0412A7E7047214EF71A76802F095FA9F919C62673BC8E01BCF75E3F8A2A37F5A`
+and `EB18EEE78AC987FAA087EAE157254FE8D6ACDB9293CB1FD65603484C69A4332B`.
+Local `C:/temp/ShadowUnionEvidence.zip` contains both complete fixtures, harness
+source/binary, JIT smoke evidence, all eight raw runs, analysis/resource scripts,
+fingerprints, implementation patch, parent package manifest and targeted TRX.
+Archive SHA-256: `D75D48A0D516F98A091D18E6565A57ABCC39927A18E7685EB3FC0A2F59F743A8`.
+Integration onto `765eaa2` retains the measured method and test source unchanged;
+its separately reviewed frame-sky preparation does not alter this depth scan.
+
 ## Skip fully shadowed PBR direct work
 
 Twilight PBR previously evaluated view normalization and its GGX direct BRDF even
