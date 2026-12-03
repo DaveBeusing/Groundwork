@@ -1095,6 +1095,10 @@ hardware-GPU timing is claimed. A failed new fixture assumption about constructi
 nonfinite mesh translations is retained; the corrected test asserts the existing
 constructor rejection rather than bypassing it.
 
+The candidate is integrated onto `88ed4dd` (#262). That standalone material
+specialization does not change the portable horizon methods or shell inputs;
+the integrated horizon/sky/marker cases are rechecked on this final base.
+
 Local evidence archive: `C:\Users\DAVID~1.BEU\AppData\Local\Temp\Groundwork-orbital-radius-evidence.zip`.
 SHA-256: `4A2D70FF74F874134D5BD3C6B3AA5C47B52F89AEBD42254D986FAA7AF4544BBC`. It preserves all eight raw runs, process receipts,
 frozen parent/candidate runtime directories, harness source, both analyses, prior
