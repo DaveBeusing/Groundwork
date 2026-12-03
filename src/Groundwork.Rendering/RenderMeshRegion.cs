@@ -35,8 +35,9 @@ public sealed class RenderMeshRegion
     }
 
     /// <summary>Creates an immutable fixed-resolution orbital surface with a separate, uncullable-by-horizon marker.</summary>
-    /// <remarks>Horizon testing requires the caller to establish that the current tiles form the complete, closed and
-    /// opaque planet-centred shell. Use the grouped-only mode for partial, cut-out or otherwise unverified surfaces.</remarks>
+    /// <remarks>Horizon testing verifies exact-position edge closure and outward planet-centred triangles on this
+    /// immutable snapshot. The caller must still establish opacity for its material/rendering policy. Missing or
+    /// uncertain geometric proof retains grouped-only rendering; no seam welding is performed.</remarks>
     public static RenderMeshRegion CreateFixedOrbital(ReadOnlySpan<RenderMeshInstance> tiles, RenderMeshInstance marker,
         bool enableHorizonCulling)
     {
@@ -58,7 +59,8 @@ public sealed class RenderMeshRegion
         source[^1] = marker;
 
         (double Inner, double Outer)? shell = null;
-        if (enableHorizonCulling && OrbitalHorizon.TryGetClosedShellRadiusBounds(
+        if (enableHorizonCulling && OrbitalShellCertificate.IsClosedOutwardShell(source.AsSpan(0, tiles.Length)) &&
+            OrbitalHorizon.TryGetClosedShellRadiusBounds(
             source.AsSpan(0, tiles.Length), default, out var inner, out var outer))
             shell = (inner, outer);
         return new RenderMeshRegion(source, shell);
