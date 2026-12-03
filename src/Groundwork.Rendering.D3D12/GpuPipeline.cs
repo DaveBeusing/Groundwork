@@ -468,6 +468,7 @@ internal sealed unsafe partial class GpuDevice
     private void Record(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderFrame frame,
         RenderScene? subsequent, Readback? readback, in ShadowWork shadows, ValidatedRenderPlan plan,
         bool terrainPbr, bool terrainAppearance, ref FrameTerrainPreparation terrainPreparation,
+        ref FrameSkyPreparation skyPreparation,
         out ShadowTimingLayout timingLayout, ScreenDamage? damage = null)
     {
         timingLayout = default;
@@ -621,7 +622,7 @@ internal sealed unsafe partial class GpuDevice
                     skyDsv.ptr += _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
                 }
                 BindFrameTargets(commands, target, rtv, skyDsv);
-                DrawSky(commands, target, frame.Sky!.Value, ref timingLayout);
+                DrawSky(commands, target, frame.Sky!.Value, ref skyPreparation, ref timingLayout);
                 // The following transparent-prop pass reads the same depth attachment.
                 if (TwilightPreviewEnabledForTests && deferredProps is null)
                     RestoreWritableDepth(commands);
@@ -685,7 +686,7 @@ internal sealed unsafe partial class GpuDevice
                 else if (canFuseTerrain)
                     _recordedFusedTerrainSky = TryDrawFusedTerrainSky(commands, target, scene, frame.Sky!.Value, dsv,
                         preserveDepth: readback is not null, damage, shadows.Constants, terrainPbr, terrainAppearance,
-                        hasPropsPass, ref terrainPreparation, ref timingLayout, ref fusedOutput);
+                        hasPropsPass, ref terrainPreparation, ref skyPreparation, ref timingLayout, ref fusedOutput);
                 if (!_recordedFusedTerrainSky)
                 {
                     if (canFuseTerrain)
