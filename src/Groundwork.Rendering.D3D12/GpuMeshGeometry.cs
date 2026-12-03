@@ -256,10 +256,9 @@ internal sealed unsafe partial class GpuDevice
         foreach (ref readonly var plane in planes)
         {
             var coefficients = plane.Coefficients;
-            var furthest = new Vector4(
-                coefficients.X >= 0 ? mesh.Maximum.X : mesh.Minimum.X,
-                coefficients.Y >= 0 ? mesh.Maximum.Y : mesh.Minimum.Y,
-                coefficients.Z >= 0 ? mesh.Maximum.Z : mesh.Minimum.Z, 1);
+            var furthest = Vector4.ConditionalSelect(
+                Vector4.GreaterThanOrEqual(coefficients, Vector4.Zero),
+                new Vector4(mesh.Maximum, 1), new Vector4(mesh.Minimum, 1));
             var distance = Vector4.Dot(coefficients, furthest);
             // Allow for cancellation in the plane and rounding in the shader's clip-space dots.
             // Nonfinite or ambiguous results keep the mesh eligible to draw.
