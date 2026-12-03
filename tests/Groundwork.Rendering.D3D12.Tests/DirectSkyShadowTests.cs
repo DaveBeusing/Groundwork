@@ -37,6 +37,11 @@ public sealed partial class PresentationSmokeTests
             sky with { Forward = Vector3.UnitY, Up = Vector3.UnitZ },
             sky with { StarSeed = 0 },
             sky with { StarSeed = uint.MaxValue },
+            sky with { SunDirection = -Vector3.UnitZ, SunAngularRadius = .001f },
+            sky with { SunDirection = -Vector3.UnitZ, SunAngularRadius = .25f },
+            sky with { SunDirection = Vector3.Normalize(new(.97f, 0, -1)) },
+            sky with { SunDirection = -Vector3.UnitZ, VerticalFieldOfView = .01f },
+            sky with { SunDirection = -Vector3.UnitZ, VerticalFieldOfView = 3.13f },
         ];
     }
 
@@ -109,7 +114,8 @@ public sealed partial class PresentationSmokeTests
         var samples = new List<object>();
         ulong sequence = 0;
         var poses = DirectSkyShadowPoses();
-        foreach (var phase in new[] { (Name: "night", Sky: poses[0]), (Name: "twilight", Sky: poses[1]), (Name: "day", Sky: poses[2]) })
+        foreach (var phase in new[] { (Name: "night", Sky: poses[0]), (Name: "twilight", Sky: poses[1]),
+            (Name: "day", Sky: poses[2]), (Name: "solar-disk", Sky: poses[3]) })
         for (var index = -warmup; index < count; index++)
         {
             var sky = phase.Sky with

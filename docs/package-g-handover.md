@@ -1,5 +1,26 @@
 # Package G Windows integration handover
 
+## Direct solar disk coverage bound
+
+Direct Twilight now rejects zero-coverage solar pixels before evaluating their cross product and disk filter. The component sum of `fwidth(ray)` bounds its Euclidean length, so the conservative cone includes the original antialias support. For positive dot product mu, rejecting `mu <= 1 - bound² - 0.00001` implies `mu² <= mu` and therefore cross-product length squared exceeds the support squared. The slack covers normalized FP32 ray/sun arithmetic; wide bounds reduce to the original positive-dot check. Derivatives remain outside the branch and surviving pixels retain the original smoothstep. Sampling, stars, transmission, resources, Lookup and legacy paths are unchanged.
+
+[Godot's physical sky](https://raw.githubusercontent.com/godotengine/godot/master/scene/resources/3d/sky_material.cpp) uses cosine-domain disk coverage; [Hillaire's Unreal reference](https://raw.githubusercontent.com/sebh/UnrealEngineSkyAtmosphere/master/Resources/RenderSkyCommon.hlsl) guards solar evaluation with a directional dot product. Groundwork retains derivative antialiasing and uses a conservative rejection rather than adopting their disk edges. [HLSL fwidth](https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/dx-graphics-hlsl-fwidth) and the [D3D arithmetic specification](https://microsoft.github.io/DirectX-Specs/d3d/archive/D3D11_3_FunctionalSpec.htm#22.10.19) support the bound. Compiled DXIL puts both disk square roots inside the new branch. Previously the cross-product square root was already behind the broader positive-dot test, while its cross arithmetic and AA square root preceded that branch; the optimization saves different work on the two rejected hemispheres.
+
+On the RTX PRO 5000 Blackwell laptop GPU, driver 32.0.15.9653, eight isolated 1920 × 1080 processes used ABBA then BAAB, 40 warmups and 400 moving frames per phase/process. All 12,800 samples are retained. Relative pooled GPU timestamp changes are:
+
+| Phase | Draw p95 | Draw p99 | Frame p95 | Frame p99 |
+| --- | ---: | ---: | ---: | ---: |
+| Night | -3.17% | -3.05% | -2.63% | -2.61% |
+| Twilight | -1.50% | -1.24% | -1.38% | -1.10% |
+| Day | -0.36% | -0.55% | -0.68% | -0.79% |
+| Solar disk | -1.31% | -1.26% | -1.36% | -1.37% |
+
+Each complete series also improves pooled p95/p99 in every phase. Individual candidate-c twilight/day draw p99 reached 156.384/218.976 µs versus baseline-a 124.640/168.864 µs. Other runs at identical inputs do not repeat this pattern; baseline-f also contains day spikes up to 514.304 µs. Their cause is unproven. These results establish a scoped throughput improvement, not elimination of stalls or a worst-case bound. No samples or runs were excluded.
+
+Both adapters pass 21 fixed RGBA/depth poses, including min/max solar radius, frustum-edge sun and min/max FOV: all 42 old/new pairs are byte-identical. Another 40 Direct/Lookup cull captures at radius/FOV extremes are byte-identical. Three targeted WARP regressions pass. Builds validate all 57 shaders; only Direct `Preview.Sky.ps.dxil` changes. Independent code/DXIL, security and source/readback UI/UX reviews cover this ordinary integration. Readback does not establish physical display or moving-image quality. The measurement parent is `f13b5bf`; subsequent integration of `c96038a` changes C# fused visibility preparation only, with shader identity rechecked. Installed WYU/package and complete #112 acceptance remain open.
+
+Local raw runs, TRX, captures and measured old/new renderer binaries are preserved in `artifacts/direct-solar-coverage/evidence.zip`, SHA-256 `E6AD5645B0EC8CC0A944BE6EC1EB360181D3EE26AD09F6A0F50FF5698C9C09CF`. Measured renderer SHA-256: baseline `578ACA565A9BA8AB67A3C71D3D625C102E9AB5B10D8BF91F5E2D4E0681BC306B`, candidate `A74D9D06E5D333E4E201CAB5AA661E431DC83FAC6AD5EF2F1631CE93EA368C9C`. Build metadata changes after integration; shader identity, rather than a new timing claim, links the measured code to the delivered shader.
+
 The workstation replay covers both Far Horizon seeds from surface twilight through ascent, orbit, descent and Continue. The [Package G contract](architecture/package-g-atmosphere-contract.md) defines the renderer and acceptance limits. Package G consumes the shared clock, canonical camera and local terrain fog from the [Package E handover](package-e-handover.md).
 
 | Input | Tested identity |
