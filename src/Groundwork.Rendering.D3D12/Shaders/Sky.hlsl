@@ -302,6 +302,31 @@ void IntegrateFullySunlitDirectInterval(float3 eye, float3 ray, float mu, float 
 }
 #endif
 
+#if !defined(SKY_LOOKUP)
+float2 IntegrateDirectViewDepth(float3 eye, float3 ray, float ground, float impact)
+{
+    float2 depth = 0;
+    float2 segment;
+    if (SphereWithImpact(eye, ray, EyeOuter.w, impact, segment))
+    {
+        float start = max(segment.x, 0);
+        float stepSize = max(0, min(segment.y, ground) - start) / 8;
+        if (stepSize > 0)
+        {
+            // Preserve the contributing path's exact view samples and sum order.
+            [loop] for (uint i = 0; i < 8; ++i)
+            {
+                float3 samplePosition = eye + ray * (start + (i + 0.5) * stepSize);
+                float radiusSquared = dot(samplePosition, samplePosition);
+                float radius = sqrt(radiusSquared);
+                depth += DensityAtRadius(radius) * stepSize;
+            }
+        }
+    }
+    return depth;
+}
+#endif
+
 // The contributing Direct rays and Lookup retain the same eight view
 // samples and four solar quadrature samples.
 void IntegrateAtmosphere(float3 eye, float3 ray, float mu, float ground, bool needsDepth,
@@ -489,7 +514,7 @@ float4 SkyPS(SkyVertex input) : SV_Target
     float3 width = fwidth(ray);
     float diskBound = UpDisk.w + max(width.x + width.y + width.z, 0.00001);
     float disk = 0;
-    [branch] if (mu > max(0, 1 - diskBound * diskBound - 0.00001))
+    [branch] if (SunEnergy.w > 0 && mu > max(0, 1 - diskBound * diskBound - 0.00001))
     {
         float sine = length(cross(ray, SunEnergy.xyz));
         float diskAA = max(length(width), 0.00001);
@@ -517,7 +542,17 @@ float4 SkyPS(SkyVertex input) : SV_Target
     ground = Ground(eye, ray, impact);
     float2 viewDepth;
     bool needsDepth = ground > 1e9 && (stars > 0 || disk > 0);
-    IntegrateAtmosphere(eye, ray, mu, ground, needsDepth, impact, light, viewDepth);
+    // A zero solar source contributes no scattering or disk radiance. Stars
+    // still require view extinction; empty pixels require neither integral.
+    [branch] if (SunEnergy.w == 0)
+    {
+        light = 0;
+        viewDepth = 0;
+        [branch] if (needsDepth)
+            viewDepth = IntegrateDirectViewDepth(eye, ray, ground, impact);
+    }
+    else
+        IntegrateAtmosphere(eye, ray, mu, ground, needsDepth, impact, light, viewDepth);
 #endif
     light *= SunEnergy.w;
 #ifdef SKY_LOOKUP

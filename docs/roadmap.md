@@ -105,9 +105,9 @@ and performance targets are set when their prerequisites are understood.
 
 ### Repository triage · 3 December 2026
 
-Refreshed Groundwork `master` at `8104d4785f5f90463237d100ac5337328624a402`;
+Refreshed Groundwork `master` at `98e3b5d604b97a48ba973a87b7d19e515e42f4e9`;
 `master` exists and is both default and PR target. Its required Windows check
-passed in [run 47113148699](https://github.com/DaveBeusing/Groundwork/actions/runs/47113148699).
+passed in [run 47192272468](https://github.com/DaveBeusing/Groundwork/actions/runs/47192272468).
 The earlier WYU inspection was `9c30012`, consuming immutable Groundwork package
 `0.1.0-dev.46955831721.1`; this engine-only update does not requalify that consumer.
 
@@ -145,6 +145,7 @@ The earlier WYU inspection was `9c30012`, consuming immutable Groundwork package
 | 2ab | #112/#212, repeated hidden-bound corner tests | Certify entire AABBs after the first original corner. Mixed 96-tile CPU predicate throughput improves 21.07%; deep-hidden cases about 70%. Visible/tangent costs and unchanged decisions are explicit. [Proof, variants and scope](package-g-handover.md#certify-wholly-hidden-orbital-bounds). |
 | 2ac | #112/#113, repeated shadow-draw bounds preparation | Hoist cascade-invariant bounds work behind an inline rejection guard. Nine-mesh CPU recording improves 8.80–13.04% inside / 10.55–20.62% mixed; single-mesh costs and batch tails remain explicit. [Design, controls and scope](package-g-handover.md#prepare-shadow-draw-bounds-once-per-cascade). |
 | 2ad | #112/#212, scalar support-coordinate branches | Use ordered SIMD masks for the existing frustum support point. Fixed CPU outside/damage predicates improve 13.21%/25.90%; rotated-view results remain mixed. [Semantics, both orders and scope](package-g-handover.md#vectorize-frustum-support-selection). |
+| 2ae | #112, zero-source Direct solar work | Omit solar integration/disk work and Sunlit preparation at exactly zero radiance; retain the eight-sample star extinction. Zero-source draw p95 improves 33–35% at night and about 85% with high sun; lit-control costs remain explicit. [Design, comparison and limits](package-g-handover.md#omit-zero-source-direct-solar-work). |
 | 3 | #211, #212, #213 | Implementation is integrated through #219, #220 and #221. Remaining acceptance and consumer-specific qualification stays with the linked issues. |
 | 4 | #161, #162 and feature qualification | Reuse the selected installed baseline and retain the recorded material, residency and protected-work limits. |
 | 5 | #226, #227, #218 | Compute/indirect, optional meshlets and adaptive LOD retain their documented reference and measured-need prerequisites. |
@@ -155,8 +156,9 @@ All 25 open engine issues were inspected. #110/#111 and #113–#116 largely reta
 feature-specific qualification; #113 also records measured shadow budget failures.
 #161/#162 retain material/residency qualification. #189–#192 are additional sky
 and volume features; #187/#214–#218 and #226/#227 retain their own prerequisites.
-The selected first implementation item is the redundant Solar preparation under
-#112, rather than relabelling outstanding acceptance as complete. No issue is
-closed solely because its earlier implementation PR merged.
+The selected implementation item is zero-source Direct solar work under #112.
+The earlier lazy Solar preparation is already integrated in #239. The bounded
+optimization does not close #112 or its reference/installed acceptance. No issue
+is closed solely because its implementation PR merged.
 
 The owner-approved Option B in [ADR-0012](adr/ADR-0012-gpu-driven-planetary-terrain.md) defines the incremental shared GPU Scene (initial consumer: orbital terrain; additional consumers only on demonstrated need) and staged delivery: grouped CPU reference (#212), compute and indexed indirect (#226), optional meshlets (#227), adaptive LOD (#218). Coordinate instancing (#214) and installed WYU qualification (#114, #121, #115) in the [delivery tracker](https://github.com/DaveBeusing/Groundwork/issues/210). Activation remains evidence-driven; the existing R09 and reference measurement limits apply.
