@@ -1077,7 +1077,7 @@ CPU-component benefit. Shell/region timing attribution remains limited: the
 unchanged allocating controls still move 28–46 ns in reverse, and the original
 indexed shell B1 median was 28.14% slower than its reference. No sample is excluded
 or normalized by those controls. Keep the exact shell work reduction, but infer
-no causal shell, handoff, GPU, full-frame or installed-WYU speedup from this data.
+no causal shell, region, handoff, GPU, full-frame or installed-WYU speedup from this data.
 The non-isometric scene case executes the changed code and is not an unchanged
 performance control. Full #112/#212 qualification remains open.
 
@@ -1088,8 +1088,8 @@ per call on both versions. Ten targeted CPU tests pass without skips, comparing
 the frozen prior methods across indexed/expanded geometry, relief, scales,
 translations, unused extreme vertices, non-isometric views and failure inputs.
 Two existing WARP readback cases pass, retaining terrain colour/depth, sky and
-marker behaviour against the unculled reference. All 58 shader payloads are
-unchanged. Independent code/numerical, measurement-evidence, security and source/
+marker behaviour against the unculled reference. All 58 original shader payloads
+are unchanged; integrated #262 separately adds one material program. Independent code/numerical, measurement-evidence, security and source/
 readback UI/UX reviews pass. No physical-display/gameplay observation or new
 hardware-GPU timing is claimed. A failed new fixture assumption about constructing
 nonfinite mesh translations is retained; the corrected test asserts the existing
