@@ -62,6 +62,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         SkySolarTableEnabledForTests = TwilightPreviewEnabledForTests && !SkyLookupPrototypeEnabledForTests && (skySolarTable ??
             Environment.GetEnvironmentVariable("GROUNDWORK_SKY_SCATTERING_ATLAS") == "1");
         _replaceSkyColorClear = SkySolarTableEnabledForTests && replaceSkyColorClear;
+        _skyInitializesColor = TwilightPreviewEnabledForTests && replaceSkyColorClear &&
+            !SkyLookupPrototypeEnabledForTests && !SkySolarTableEnabledForTests;
         _enableSkyAtlasPrefilter = skyAtlasPrefilter ??
             Environment.GetEnvironmentVariable("GROUNDWORK_SKY_ATLAS_PREFILTER") == "1";
         _enableParallelSkyChart = parallelSkyChart ??
@@ -271,7 +273,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             terrainAppearance, terrainAppearance ? _frameTerrainMaterials!.Imports : default,
             TransparentPropsAfterSky: TwilightPreviewEnabledForTests && hasProps && frame.Sky.HasValue &&
                 PropStream is { HasTransparentAssets: true }, SkyAfterOpaque: TwilightPreviewEnabledForTests,
-            SkyReplacesColorClear: _replaceSkyColorClear && frame.Scene.HasValue && frame.Sky.HasValue && !subsequent.HasValue);
+            SkyReplacesColorClear: _replaceSkyColorClear && frame.Scene.HasValue && frame.Sky.HasValue && !subsequent.HasValue,
+            SkyInitializesColor: _skyInitializesColor && frame.Scene is null && frame.Sky.HasValue && subsequent is null);
         var reusableColor = ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
         // contains the exact output of this scene and its old cascades.
@@ -419,7 +422,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             PublishSkySolarTable();
                             PublishSkyAtlasPrefilter();
                             PublishFusedTerrainSky();
-                            if (_skyColorClearActivationPending && plan.Passes[0].Id == GpuPassPlan.DepthClear)
+                            if (_skyColorClearActivationPending && shape.SkyReplacesColorClear)
                                 ReportSkyColorClearReplacement();
                             return GpuFrameSubmitResult.Submitted;
                         }
