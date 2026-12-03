@@ -119,6 +119,16 @@ float3 Transmission(float2 depth)
 }
 
 #if defined(TWILIGHT_PREVIEW)
+#if !defined(SKY_LOOKUP)
+float DirectAerosolPhase(float mu)
+{
+    // Keep the existing phase and forward clamp. Cubing the bounded argument
+    // before rsqrt keeps the complete phase outside the integration loop.
+    float x = max(1.64 - 1.6 * mu, 0.04);
+    return 0.0286479 * rsqrt(x * x * x);
+}
+#endif
+
 float SolarVisibility(float radius, float alongSun)
 {
     float horizon = sqrt(max((radius - 1) * (radius + 1), 0));
@@ -282,7 +292,7 @@ void IntegrateFullySunlitDirectInterval(float3 eye, float3 ray, float mu, float 
     // Match IntegrateAtmosphere's samples and accumulation order. The
     // interval certificate makes SolarVisibility exactly one at each sample.
     float rayleighPhase = 0.0596831 * (1 + mu * mu);
-    float aerosolPhase = 0.0286479 * pow(max(1.64 - 1.6 * mu, 0.04), -1.5);
+    float aerosolPhase = DirectAerosolPhase(mu);
     [loop] for (uint i = 0; i < 8; ++i)
     {
         float3 samplePosition = eye + ray * (start + (i + 0.5) * stepSize);
@@ -361,7 +371,11 @@ void IntegrateAtmosphere(float3 eye, float3 ray, float mu, float ground, bool ne
             }
 #endif
             float rayleighPhase = 0.0596831 * (1 + mu * mu);
+#ifdef SKY_LOOKUP
             float aerosolPhase = 0.0286479 * pow(max(1.64 - 1.6 * mu, 0.04), -1.5);
+#else
+            float aerosolPhase = DirectAerosolPhase(mu);
+#endif
 #if !defined(SKY_SUNLIT_INTERVAL) || defined(SKY_LOOKUP)
             float sunLengthSquared = dot(SunEnergy.xyz, SunEnergy.xyz);
 #endif
