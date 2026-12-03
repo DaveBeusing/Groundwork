@@ -1793,3 +1793,92 @@ The manifest identifies the superseded initial overlapping capture export; the
 D:; only this task's generated build artifacts were removed, and successful
 builds used C: artifact directories. Required PR CI and final branch checks must
 cover the delivered head; this local record does not substitute for them.
+
+## Evaluate the Direct aerosol phase before integration
+
+The next bounded #112 implementation replaces the general power in the existing
+Direct aerosol phase, retaining `max(1.64 - 1.6 * mu, 0.04)`, the 0.0286479 scale,
+all eight view samples, four solar samples, clipping, transmission and source
+accumulation. The shared Direct helper evaluates `0.0286479 * rsqrt(x*x*x)`.
+For admitted normalized directions, x is approximately 0.04–3.24; its cube is
+approximately 0.000064–34.013, safely positive, normal and finite. The phase stays
+bounded near 3.581. This is the same real-arithmetic phase, with different FP32
+rounding, not a new scattering approximation or a sample-count reduction.
+
+[Unity's HG and Cornette–Shanks implementation](https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.render-pipelines.core/ShaderLibrary/VolumeRendering.hlsl)
+uses inverse-square-root arithmetic for the same exponent. In contrast,
+[Godot's PhysicalSky material](https://github.com/godotengine/godot/blob/master/scene/resources/3d/sky_material.cpp)
+uses a power in its HG denominator. Groundwork's existing interior Atlas path
+also uses an inverse-root form. These comparisons motivate alternatives, not
+performance equivalence across engines or atmosphere models. Groundwork retains
+its own stronger forward clamp and fixed profile/constants.
+
+### Compiler analysis and rejected alternative
+
+The first implementation cubed `rsqrt(x)`, following the familiar evaluation.
+The pinned DXC 1.9.2609.5 hoisted only its inverse root, sinking three cube/scale
+multiplications into every contributing integration step. Its complete ABBA and
+BAAB comparisons did not establish a useful general gain. All 19,200 measured
+rows remain retained, including the unexplained candidate-C ground draw p95 of
+285.664 microseconds; no causal claim or row exclusion is made.
+
+The delivered form instead cubes the bounded argument before `rsqrt`. Actual
+DXIL confirms that cube, inverse root and final scale dominate the eight-sample
+loop in normal Direct and both loops in Sunlit. The former phase Log/Exp pair is
+replaced by one Rsqrt. No `precise` annotation, new shader permutation, resource,
+lookup, cache or API was added. Lookup, default/legacy and Atlas remain literal
+unchanged programs: only the two Direct pixel binaries change among 59 shaders.
+
+### Native verification and measured scope
+
+Stable source/test snapshot `86f63172e777ac3db943436e8d0eeb5c900a652d` was measured
+against master `082ed7df8b0b1e142ca369ecdba558fa5a2f3d3a`. The existing verified
+#269 Release baseline binary was reused: `git diff bc67c41 082ed7d -- src tests`
+is empty. The later integration base `f1ef5af7b1fb849dd04c0456dea61a15cdd28ecf`
+includes #270's shared packed-index bindings. Those affect mesh command recording,
+not the standalone, scene-free Direct image/timing fixtures. #271's open pass-plan
+cache change was inspected separately; no overlapping implementation was copied.
+#201 remains a conflicting measurement draft. Relevant #112/#113/#161/#162/#210
+requirements retain their acceptance scope. Independent code/DXIL, separate
+security and native-image UI/UX reviews found no blocking source findings.
+
+The affected Release build validates 59 shaders with zero warnings/errors.
+Twelve targeted native WARP/NVIDIA tests pass without skips: aerosol-dominant
+surface/ascent/orbit, maximum coefficients, forward and oblique/backward sun,
+both disk bounds, normal Direct/Sunlit, zero source, twilight continuity, original
+sky/rebase and pipeline handoff. Of 260 complete baseline/candidate RGBA/depth
+pairs, 253 are exact. Only 19 of 45,144,432 RGB channels differ, each by one level;
+alpha and all depth bytes match. RGBA8 output alone does not prove intermediate
+shader finiteness; that conclusion uses the validated input bounds above.
+Independent UI/UX review used unenhanced native images and source, not interactive
+WYU execution. No navigation, input or application-state flow changed.
+
+Four isolated A-B-B-A processes on the RTX PRO 5000 Blackwell Generation Laptop
+GPU, driver 32.0.15.9653, use the existing moving-eye/camera/sun 1920x1080 Direct
+fixture. Each process has six phases, 40 warmups and 400 measured samples per
+phase. All 9,600 measured rows are retained; all 960 warmup executions are counted
+but their raw values are not exported. There are no failed or excluded timing
+rows. Pooled native query results have 800 samples per version/phase:
+
+| Phase | Draw p95 before -> after, microseconds | Draw p99 delta | Offscreen frame p99 delta |
+| --- | ---: | ---: | ---: |
+| Day | 163.104 -> 162.720 | -0.12% | +0.63% |
+| Raised ground | 163.072 -> 162.752 | +0.10% | +0.18% |
+| High-sun limb | 165.120 -> 164.672 | -0.69% | -0.18% |
+| Night control | 39.232 -> 38.784 | +0.39% | +0.07% |
+| Solar disk | 166.656 -> 166.240 | +0.21% | +0.14% |
+| Twilight | 121.952 -> 121.504 | -0.10% | -0.03% |
+
+The lit draw p95 differences are small (0.20–0.37%), with mixed p99 costs and
+control variation. Candidate-B day frame p99 is 171.168 versus baseline-A 168.000
+microseconds; pooled day frame p99 costs 0.63%. Maxima and both process orders
+remain in the raw evidence; no worst-case or universal speedup is established.
+These offscreen workstation observations do not close installed/reference,
+physical-display, driver-memory, R09 or full #112 qualification. Default activation
+and the WYU package pin remain unchanged. Required PR CI must cover the final
+integrated head; local evidence does not replace it.
+
+Raw final and rejected captures/timings, DXIL dumps, assembly/provenance identities,
+build logs, TRX files and the explicit manifest are retained locally as
+`direct-aerosol-evidence-86f6317.zip`, SHA-256
+`291A9E89DC5132D3932D6CD950270DB6DB50B60D7D3097D1EE42C8B3156C0D8B`.

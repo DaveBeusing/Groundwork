@@ -105,9 +105,9 @@ and performance targets are set when their prerequisites are understood.
 
 ### Repository triage · 3 December 2026
 
-Refreshed Groundwork `master` at `98e3b5d604b97a48ba973a87b7d19e515e42f4e9`;
+Refreshed Groundwork `master` at `f1ef5af7b1fb849dd04c0456dea61a15cdd28ecf`;
 `master` exists and is both default and PR target. Its required Windows check
-passed in [run 47192272468](https://github.com/DaveBeusing/Groundwork/actions/runs/47192272468).
+passed in [run 47199110638](https://github.com/DaveBeusing/Groundwork/actions/runs/47199110638).
 The earlier WYU inspection was `9c30012`, consuming immutable Groundwork package
 `0.1.0-dev.46955831721.1`; this engine-only update does not requalify that consumer.
 
@@ -147,6 +147,7 @@ The earlier WYU inspection was `9c30012`, consuming immutable Groundwork package
 | 2ad | #112/#212, scalar support-coordinate branches | Use ordered SIMD masks for the existing frustum support point. Fixed CPU outside/damage predicates improve 13.21%/25.90%; rotated-view results remain mixed. [Semantics, both orders and scope](package-g-handover.md#vectorize-frustum-support-selection). |
 | 2ae | #112, zero-source Direct solar work | Omit solar integration/disk work and Sunlit preparation at exactly zero radiance; retain the eight-sample star extinction. Zero-source draw p95 improves 33–35% at night and about 85% with high sun; lit-control costs remain explicit. [Design, comparison and limits](package-g-handover.md#omit-zero-source-direct-solar-work). |
 | 2af | #112, redundant packed index bindings | Bind one geometry-wide index view per format run and emit main draws directly. Fixed WARP recording medians improve 25.60–28.98% at 97 indexed draws; expanded-control gains and culled tail spikes limit attribution. [Address proof, both orders and scope](package-g-handover.md#share-packed-terrain-index-bindings). |
+| 2ag | #112, general-power Direct aerosol phase | Evaluate the unchanged bounded phase with one inverse square root before the integration loop. Scoped lit draw p95 improves 0.20–0.37%; 19 RGB channels differ by one level across 260 image pairs. [Compiler analysis, rejected variant and limits](package-g-handover.md#evaluate-the-direct-aerosol-phase-before-integration). |
 | 3 | #211, #212, #213 | Implementation is integrated through #219, #220 and #221. Remaining acceptance and consumer-specific qualification stays with the linked issues. |
 | 4 | #161, #162 and feature qualification | Reuse the selected installed baseline and retain the recorded material, residency and protected-work limits. |
 | 5 | #226, #227, #218 | Compute/indirect, optional meshlets and adaptive LOD retain their documented reference and measured-need prerequisites. |
@@ -157,7 +158,7 @@ All 25 open engine issues were inspected. #110/#111 and #113–#116 largely reta
 feature-specific qualification; #113 also records measured shadow budget failures.
 #161/#162 retain material/residency qualification. #189–#192 are additional sky
 and volume features; #187/#214–#218 and #226/#227 retain their own prerequisites.
-The selected implementation item is zero-source Direct solar work under #112.
+The selected implementation item is Direct aerosol phase evaluation under #112.
 The earlier lazy Solar preparation is already integrated in #239. The bounded
 optimization does not close #112 or its reference/installed acceptance. No issue
 is closed solely because its implementation PR merged.
