@@ -2,6 +2,8 @@ using System.IO;
 using System.Buffers.Binary;
 using System.Text.Json;
 using Groundwork.Rendering;
+using SharpGLTF.Schema2;
+using SharpGLTF.Validation;
 
 internal sealed class GlbDocument : IDisposable
 {
@@ -63,13 +65,60 @@ internal sealed class GlbDocument : IDisposable
         try
         {
             VerifyUniqueProperties(document.RootElement);
-            return new GlbDocument(document, bin);
+            var bounded = new GlbDocument(document, bin);
+            bounded.VerifyParserInputs();
+            // ReadGLB has a throwing satellite resolver; it cannot open files or URLs.
+            // Keep the canonical byte extractor separate from the parser's object model.
+            try
+            {
+                using var stream = new MemoryStream(source, writable: false);
+                _ = ModelRoot.ReadGLB(stream, new ReadSettings { Validation = ValidationMode.Strict });
+            }
+            catch (Exception error) when (error is ModelException or ArgumentException or InvalidOperationException)
+            {
+                // Parser diagnostics may contain attacker-controlled names/newlines.
+                throw Invalid("SharpGLTF rejected the static GLB schema or content.");
+            }
+            return bounded;
         }
         catch
         {
             document.Dispose();
             throw;
         }
+    }
+
+    private void VerifyParserInputs()
+    {
+        // Bound every schema collection before the third-party parser, including unused data.
+        _ = Array(Root, "meshes", 32);
+        _ = Array(Root, "nodes", 32, optional: true);
+        _ = Array(Root, "scenes", 1, optional: true);
+        _ = Array(Root, "materials", 64, optional: true);
+        _ = Array(Root, "textures", 64, optional: true);
+        _ = Array(Root, "samplers", 64, optional: true);
+        long records = 0;
+        for (int index = 0; index < _accessors.Length; index++)
+        {
+            var entry = _accessors[index];
+            string type = Required(entry, "type", JsonValueKind.String).GetString()!;
+            records += ReadAccessor(index, type, type == "SCALAR").Count;
+            if (records > 2_000_000)
+                throw Invalid("Aggregate accessor record limit exceeded.");
+        }
+        int primitives = 0;
+        foreach (var mesh in Array(Root, "meshes", 32))
+        {
+            foreach (var primitive in Array(mesh, "primitives", 64 - primitives))
+            {
+                primitives++;
+                var attributes = Required(primitive, "attributes", JsonValueKind.Object);
+                if (attributes.EnumerateObject().Count() > 4)
+                    throw Invalid("Too many vertex attributes.");
+            }
+        }
+        for (int image = 0; image < Array(Root, "images", 64, optional: true).Length; image++)
+            _ = ReadImage(image);
     }
 
     internal ReadOnlyMemory<byte> ReadImage(int index)

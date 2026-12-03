@@ -11,7 +11,7 @@ internal static class StaticAssetCooker
     private const int MaximumIndices = 1_000_000;
     private static readonly JsonSerializerOptions MaterialOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
-    internal static CookResult Cook(GlbDocument document, AssetBundle bundle, PreviousGeometry? previous)
+    internal static CookResult Cook(GlbDocument document, AssetBundle bundle, PreviousGeometry? previous, PreviousTextures? previousTextures = null)
     {
         var root = document.Root;
         var meshes = GlbDocument.Array(root, "meshes", 32);
@@ -19,7 +19,7 @@ internal static class StaticAssetCooker
             throw GlbDocument.Invalid("A static asset requires at least one mesh.");
         VerifyScene(root, meshes.Length);
         var materialInputs = GlbDocument.Array(root, "materials", 64, optional: true);
-        var textures = new EmbeddedTextures(document, bundle);
+        var textures = new EmbeddedTextures(document, bundle, previousTextures);
         var materials = new SortedDictionary<int, AssetFile>();
         var primitives = new List<CookedPrimitive>();
         int totalVertices = 0;

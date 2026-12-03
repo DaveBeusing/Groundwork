@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "repository": "https://github.com/DaveBeusing/wyu",
+  "commit": "3731f116a1353950b72af2a8cf5b7559f748c670",
+  "preparation": "Blender 5.2.2 LTS; weld at 0.00001 m, collapse decimation, centered Y-up WORB 1 mesh",
+  "licenseUrl": "https://polyhaven.com/license",
+  "assets": [
+    {
+      "file": "boulder_01_lod0.bin",
+      "sourceUrl": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/boulder_01/boulder_01_1k.gltf",
+      "license": "CC0-1.0",
+      "sourceSha256": "51487934db898b4c24072780a451e34eca5c02e3ada24a62bbc600bbc4019e92",
+      "sourceBufferUrl": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/boulder_01/boulder_01.bin",
+      "sourceBufferSha256": "7f5b06503d62bd95bfe9c6b8a354a5cc8ff04a4d271a8cf87a3e3125db4232d7",
+      "cookedSha256": "c44605fce6fad2f71c8096763ad6222fe40f82e31aeb23edf88210d185b8f948",
+      "triangles": 2496,
+      "fixture": "boulder_01_lod0.bin",
+      "identity": "WYU Boulder 01 LOD0",
+      "maximumTriangles": 2500,
+      "generatedGlbSha256": "63da0527a1f619542fafe6c23f0675cf297eccfcdc3ffcffe2dc86501fbc972c"
+    },
+    {
+      "file": "boulder_01_lod1.bin",
+      "sourceUrl": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/boulder_01/boulder_01_1k.gltf",
+      "license": "CC0-1.0",
+      "sourceSha256": "51487934db898b4c24072780a451e34eca5c02e3ada24a62bbc600bbc4019e92",
+      "sourceBufferUrl": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/boulder_01/boulder_01.bin",
+      "sourceBufferSha256": "7f5b06503d62bd95bfe9c6b8a354a5cc8ff04a4d271a8cf87a3e3125db4232d7",
+      "cookedSha256": "ab9c68d6097c319b8ba103c6f20bdea9766d06d6ad169ce6450f1528a4033192",
+      "triangles": 496,
+      "fixture": "boulder_01_lod1.bin",
+      "identity": "WYU Boulder 01 LOD1",
+      "maximumTriangles": 500,
+      "generatedGlbSha256": "64c96793c04da079f57975f6244b0baee2470d35a22f1559736a6ddc9dc2bd9a"
+    }
+  ],
+  "construction": {
+    "identity": "WYU 25 cm construction block geometry fixture",
+    "license": "CC0-1.0",
+    "triangles": 12,
+    "cookedSha256": "248cf4e0afa3461577b0bef84ce61e4b4f567b28d76b2a3e1d86efe8d8b9cae6",
+    "generatorSource": "https://github.com/DaveBeusing/wyu/blob/3731f116a1353950b72af2a8cf5b7559f748c670/eng/Test-StaticGlbBoulderCompatibility.py",
+    "generatedGlbSha256": "443134de303d937fc17169c58408c1ab52371964156a3bc5742d3059ab70faf7"
+  }
+}
