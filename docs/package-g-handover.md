@@ -120,6 +120,70 @@ Both repositories were clean at the fetched master commits. Groundwork rebuilt i
 
 ## Reproduction and remaining qualification
 
+### Reuse published shadow depth bounds
+
+Cached shadow maps previously still scanned every packed mesh to reconstruct
+their shared depth range before determining that both maps were cached.
+`PrepareShadows` now reuses the already padded minimum and inverse depth when
+the immutable mesh reference, light basis and both fitted cascades exactly match
+the submitted keys. Both cascades must be valid and their stored depth ranges
+must agree. Every other case retains the existing scan and key calculation.
+Publication still follows successful execution/signaling; rejected recordings,
+mesh disposal/replacement and shadow-resource release retain invalidation.
+No additional cache, shader, GPU resource or per-frame allocation is introduced.
+
+[Unreal's conventional shadow-map cache](https://dev.epicgames.com/documentation/en-us/unreal-engine/movable-light-mobility-in-unreal-engine#shadowmapcaching)
+reuses work for unchanged geometry and lights; [Cesium's shadow state](https://github.com/CesiumGS/cesium/blob/main/packages/engine/Source/Scene/ShadowMap.js)
+tracks light cameras, cascades and update state. Groundwork applies conditional
+reuse to CPU depth metadata using its existing submitted two-cascade keys.
+
+The comparison uses base `8104d4785f5f90463237d100ac5337328624a402` and
+the implementation committed as `25b5d253084a2538bbf7ed5b35d1d1f4c8f419b2`.
+An emitted typed loop calls the **actual private `PrepareShadows` method**;
+WARP device initialization and initial map publication happen outside timing.
+The timed loop has no rendering/submission, reflection invocation or boxing.
+All arms pin the same public `Groundwork.Rendering.dll`; the requested parent
+or candidate renderer is loaded separately. Actual loaded paths/hashes are in
+each result, independently of the fixture inventory. Builds retain base-version
+metadata. All 58 shader binaries are identical across the two renderer builds.
+
+Twenty-one cases cover 2/9/97 meshes, unchanged and subtexel-snapped views,
+changed light/projection, absent keys and each disabled cascade. The initial
+unrestricted ABBA series had large process variation. One predefined ABBA
+confirmation pins every process to affinity mask `4`, using the same DLLs and
+original iteration counts, .NET 10.0.15, TieredCompilation/ReadyToRun disabled,
+200 ms warmups and three retained timing batches per case. Counts were calibrated
+on the parent toward 200 ms; candidate batches naturally finish sooner on hits.
+
+| Cached preparation | Parent A → Candidate B (ns/call) | Parent D → Candidate C (ns/call) | Paired reduction |
+| --- | ---: | ---: | ---: |
+| 2 meshes, unchanged | 128.98 → 84.02 | 125.26 → 81.32 | 34.86–35.08% |
+| 9 meshes, unchanged | 242.49 → 79.53 | 236.88 → 83.97 | 64.55–67.20% |
+| 97 meshes, unchanged | 1748.61 → 79.67 | 1879.14 → 80.74 | 95.44–95.70% |
+
+Subtexel hits repeat these savings. All 21 returned key/constant/kind
+fingerprints agree across arms; all 504 timed samples across both series have
+zero measured managed allocations. These are medians of batch-mean CPU
+preparation times, not individual-call p99, complete recording/frame times or
+installed WYU qualification. Savings apply to cache hits; changing light or
+fits keeps the original scan. Miss cost is not claimed unchanged: the fixed
+series' 9-mesh fit control adds 1.74/12.10 ns (+0.72/+5.12%). The first candidate
+process has retained 97-mesh fit/near-disabled/far-disabled increases of
+19.43/20.10/11.98%, while the reverse pair is approximately flat. The initial
+series and every control/spike remain available; no samples are excluded.
+
+The extended WARP readback passes cache counters, light/cascade changes, rebase,
+mesh replacement, rejection/invalidation and exact full-frame color/depth
+recovery. Repeated single-cascade cases still scan. Release builds pass; zero
+debug errors/corruption/live child objects are recorded. The local diagnostic
+archive `artifacts/shadow-depth-reuse/evidence.zip` contains both renderer sets,
+the actual shared dependency, harness binary/source, both raw series and TRX;
+SHA-256 `AB9FA564FA0ECB27764B9329564F08E11C8AB25BD81F9FD6034B9465813EA8E9`.
+After extraction, set `DOTNET_TieredCompilation=0`, `DOTNET_ReadyToRun=0` and
+`GROUNDWORK_SHADOW_BENCH_AFFINITY=4`, then run
+`dotnet bench/bin/Release/net10.0/ShadowBench.dll --renderer <absolute renderer/parent-or-candidate/Groundwork.Rendering.D3D12.dll> --output <fresh JSON> --samples 3 --target-ms 200 --warm-ms 200 --counts <absolute parent-a.json>`
+in alternating processes. This is diagnostic evidence, not a shipping package.
+
 ### Defer frustum error work until a negative distance
 
 The CPU mesh-frustum predicate previously calculated its rounding allowance for
