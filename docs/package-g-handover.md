@@ -1,5 +1,103 @@
 # Package G Windows integration handover
 
+## Specialize certified single-axis terrain sampling
+
+Triplanar material sampling issued three texture reads even on exact axis-aligned
+triangles, whose other two blend weights are zero. The immutable upload now
+certifies every referenced triangle: its three vertices must have the same
+canonical signed ten-bit axis normal and mapping state. Any mixed, diagonal,
+missing or noncanonical data keeps the original path. Empty batches do not
+qualify a region by themselves. This is a conservative certificate, not a
+dominant-axis approximation or a blend-sharpness change.
+
+A single additional Twilight Appearance pixel program samples the existing
+active signed UV once per material map. It supplies that finite UNORM value to
+the unchanged RGB, alpha and normal blend expressions. The generic programs
+retain their three original reads. The specialization applies only to admitted
+identity-world, unshadowed standalone terrain frames without sky; sky, fused,
+shadowed, transformed and mixed-normal routes retain their original selection.
+All 58 predecessor shaders remain byte-identical on the diagnostic base.
+
+The generic PSO is prepared first. An optional additional owner PSO shares its
+root signature; healthy-device OOM/unsupported creation is latched once and
+retains the generic material path. Other errors still propagate. Binding checks
+the current geometry and frame permission again, including after a warm PSO
+and mesh replacement. The additional PSO is released before its shared root.
+There are no new targets, descriptors, texture formats or public switches. The
+extra upload certificate scans triangle indices and one PSO can remain resident;
+cold preparation cost, driver backing and upload-time budgets are not qualified
+by warm GPU measurements.
+
+[Godot's material generator](https://github.com/godotengine/godot/blob/52535d7ab25322f0c8e19d59c4f39913ea9f297c/scene/resources/material.cpp)
+accumulates three weighted texture projections. [Unreal's aligned material functions](https://dev.epicgames.com/documentation/en-us/unreal-engine/texturing-material-functions-in-unreal-engine)
+provide planar and three-axis outputs. Groundwork preserves its general blend
+and chooses the one-plane program only when uploaded geometry proves it exact.
+A first dynamic per-pixel certificate was rejected: all six native diagnostic
+cases slowed by roughly 6–13%, despite fewer texture reads. Those original
+9,600 samples and captures are retained separately; the compiled variant avoids
+that new branch in the general program.
+
+The final diagnostic uses the RTX PRO 5000 Blackwell Generation Laptop GPU,
+driver 596.53, at 1920 × 1080 with Debug Layer and DRED. Eight fixed ABBA/BAAB
+processes retain all 19,200 measured frames: separate and packed maps, each with
+one-, two- and three-axis geometry, 40 warmups and 400 samples per case/process.
+Only the one-axis cases bind the specialization (440 observed bindings including
+warmup); mixed cases bind it zero times. Materials are resident before timing,
+the camera is static, and no sky or shadow pass runs. Raw retired terrain/frame
+timestamp edges precede readback transfer. Percentiles use nearest rank.
+
+| Layout / geometry | Terrain p95 old → new (µs) | GPU frame p95 old → new (µs) | Frame p99 old → new (µs) |
+| --- | ---: | ---: | ---: |
+| Packed / one axis | 56.256 → 54.464 (−3.19%) | 61.120 → 59.360 (−2.88%) | 63.104 → 61.312 (−2.84%) |
+| Separate / one axis | 59.936 → 60.320 (+0.64%) | 64.896 → 65.248 (+0.54%) | 66.400 → 67.264 (+1.30%) |
+| Packed / two axes | 55.936 → 56.032 | 60.864 → 60.928 | 62.432 → 62.688 |
+| Packed / three axes | 55.936 → 56.352 | 60.800 → 61.216 | 62.464 → 62.880 |
+| Separate / two axes | 59.840 → 60.032 | 64.800 → 64.864 | 66.368 → 66.464 |
+| Separate / three axes | 59.840 → 59.904 | 64.832 → 64.896 | 66.112 → 66.688 |
+
+Packed one-axis terrain/frame p95 improves 3.03%/2.94% in ABBA and 3.46%/2.98%
+in BAAB. Every candidate process beats every reference process for that case.
+The separate layout has no measured gain; its small overhead is retained.
+Mixed fallback frame-p95 variation is at most 0.69%, with the original program
+and GPU commands. All samples, maxima and reverse clock/power telemetry are
+preserved; there are no exclusions or clock-normalized values. This establishes
+a scoped warm packed-material benefit, not a general planet-rendering speedup.
+Radial planet normals usually do not qualify. No installed WYU, moving image,
+physical display, CPU, upload-time, cold pipeline or full-route result follows.
+
+Validation is **PASSED** for the affected Release builds and seven integrated
+CPU/WARP cases without skips. The certificate tests indexed triangles, signed
+axes, mixed corners/mapping, absent/noncanonical data and ignored unreferenced
+vertices. Replacement and warm-state tests render eligible → mixed → eligible
+→ sky → shadow → transformed → eligible on one owner, with specialized binding
+counts `1,1,2,2,2,2,3`. Both healthy-device creation failures keep the generic
+mapped pipeline and attempt the optional creation only once. All 68 matched
+320 × 180 RGBA/depth pairs across WARP/NVIDIA are exact, covering signed axes,
+mixed normals, packed/separate maps, fog, emission and mapped PCF shadows.
+All 34 integrated WARP captures also match the diagnostic candidate exactly.
+Independent code, security and source/readback UI/UX reviews cover the change.
+
+Frozen renderer SHA-256 values are baseline
+`CF2CDDEA638F07EEEB1B3FCA70500B831ACF72EEF14948B8F6E2EE669BE78E03` and candidate
+`CA6FCB3AB5FD4556D47E42A39ADA99BB6499BE0BC1476F0909F76A0131BE4F7C`.
+The reference has the `d82aeda` shader set; its earlier CPU shadow code cannot
+run in the unshadowed timing fixture. Before delivery, integration onto
+`0ae3be9` incorporates #259's sky preparation, #260's shadow union and #261's
+Lookup compute change. Only Lookup compute differs between diagnostic and
+integrated GPU resources; it cannot run in these no-sky timings. The added
+single-axis program is byte-identical. Integrated shadow readbacks cover the
+combined CPU shadow changes. Reproduction scripts and summaries are retained
+under local `artifacts/single-axis-material/`, with binaries/raw captures in the
+corresponding temporary diagnostic directories. Complete #112/#113 acceptance
+and package-consumer qualification remain open.
+
+The local diagnostic archive is
+`C:/Users/david.beusing/AppData/Local/Temp/groundwork-single-axis-evidence.zip`,
+SHA-256 `68E2089FBA757B136B112E08A4355B59A36E4D5982B06E03038A45C891457C34`.
+It includes shared dependencies, frozen variants/test DLLs, raw rejected and
+accepted series, captures, integrated receipts, sources and reproduction notes.
+It is not a distributable engine package.
+
 ## Share projections within the shadow depth union
 
 On a submitted-depth cache miss, `ShadowDepth` previously called the cascade
