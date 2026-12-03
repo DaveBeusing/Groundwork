@@ -81,7 +81,7 @@ public readonly struct OrbitalHorizon
         var eye = camera.Translation;
         var halfHeight = scene.NearPlane * Math.Tan(scene.VerticalFieldOfView * 0.5);
         var halfWidth = halfHeight * aspectRatio;
-        var nearClipRay = 0d;
+        var nearClipRaySquared = 0d;
         for (var corner = 0; corner < 4; corner++)
         {
             var x = (corner & 1) == 0 ? -halfWidth : halfWidth;
@@ -90,7 +90,7 @@ public readonly struct OrbitalHorizon
             var dx = x * camera.M11 + y * camera.M21 + z * camera.M31;
             var dy = x * camera.M12 + y * camera.M22 + z * camera.M32;
             var dz = x * camera.M13 + y * camera.M23 + z * camera.M33;
-            nearClipRay = Math.Max(nearClipRay, Math.Sqrt(dx * dx + dy * dy + dz * dz));
+            nearClipRaySquared = Math.Max(nearClipRaySquared, dx * dx + dy * dy + dz * dz);
         }
 
         // Use the farthest transformed near corner, since admitted views can differ
@@ -99,7 +99,7 @@ public readonly struct OrbitalHorizon
             Math.Abs((double)eye.X) + Math.Abs((double)eye.Y) + Math.Abs((double)eye.Z));
         var error = magnitude * 0.00001;
         return TryCreate(eye, Vector3.Zero, innerRadius - error, outerRadius + error,
-            nearClipRay + error, out horizon);
+            Math.Sqrt(nearClipRaySquared) + error, out horizon);
     }
 
     /// <summary>Returns true only when the whole bounds lie behind the opaque sphere.</summary>
@@ -144,7 +144,7 @@ public readonly struct OrbitalHorizon
             return false;
 
         var minimum = double.PositiveInfinity;
-        var maximum = 0d;
+        var maximumSquared = 0d;
         foreach (ref readonly var instance in shell)
         {
             if (instance.Mesh is null || instance.Mesh.Indices.IsEmpty)
@@ -161,7 +161,7 @@ public readonly struct OrbitalHorizon
                 var dx = (double)vertex.X - planetCenter.X;
                 var dy = (double)vertex.Y - planetCenter.Y;
                 var dz = (double)vertex.Z - planetCenter.Z;
-                maximum = Math.Max(maximum, Math.Sqrt(dx * dx + dy * dy + dz * dz));
+                maximumSquared = Math.Max(maximumSquared, dx * dx + dy * dy + dz * dz);
             }
 
             for (var index = 0; index < indices.Length; index += 3)
@@ -207,7 +207,8 @@ public readonly struct OrbitalHorizon
         }
 
         innerRadius = minimum;
-        outerRadius = maximum * (1 + RelativeMargin);
+        // Square root is monotone: only the largest squared radius needs conversion.
+        outerRadius = Math.Sqrt(maximumSquared) * (1 + RelativeMargin);
         return true;
     }
 }
