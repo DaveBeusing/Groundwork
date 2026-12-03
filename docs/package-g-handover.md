@@ -915,3 +915,82 @@ integrated test fixtures, emitted-delegate source/binary and implementation diff
 Its path and SHA-256 are in `evidence-archive.json`. After extraction, use
 `dotnet bench-build/SkyPrepBench.dll --renderer <parent-or-candidate>/Groundwork.Rendering.D3D12.dll --output <new-json> --mode <baseline-or-shared> --iterations 1000000 --samples 5`
 with `DOTNET_TieredCompilation=0` and `DOTNET_ReadyToRun=0`; preserve the original receipts.
+
+## Avoid lookup neighbor intersection roots
+
+The diagnostic 256 × 128 Lookup compute pass classifies four cardinal neighbors
+for its conservative fallback halo. Those neighbors need only the ground/air
+class, but previously calculated the complete ground and outer-sphere roots.
+They now reuse the existing full-resolution pixel classifier. Its body and
+cross-product tangent arithmetic are unchanged: strictly interior eyes use the
+class-only decision, while shell-boundary and exterior eyes retain the original
+root path. The central ray still calculates its actual ground distance and runs
+the original integration. Neighbor offsets, clamping, halo accumulation, fallback,
+sample counts, resource sizes, barriers and feature defaults are unchanged.
+
+[Bruneton's atmosphere implementation](https://ebruneton.github.io/precomputed_atmospheric_scattering/atmosphere/functions.glsl.html#RayIntersectsGround)
+separates ground intersection predicates from boundary distances, while explicitly
+warning about finite-precision horizon classification. [Unreal's atmosphere reference](https://github.com/sebh/UnrealEngineSkyAtmosphere/blob/master/Resources/RenderSkyRayMarching.hlsl)
+uses ground/top intersections to bound actual integration. Groundwork therefore
+retains its own robust cross-product predicate and full roots where distances are
+consumed, rather than substituting a cheaper discriminant near the horizon.
+
+For an interior eye, the outer roots straddle zero, so the positive clipped air
+interval starts at zero. The existing surface-zero rule identifies exactly those
+inward surface rays whose ground clip leaves no air. Otherwise an inward ground
+hit has positive roots, and the same strict `distance < radius` predicates classify
+tangents. Exterior eyes use the original function verbatim. This permits class-only
+neighbor evaluation without changing the central ray's integration distance.
+
+The 3 December 2026 diagnostic compares parent `765eaa2` with implementation
+`ce9febb`, with a timing-only fixture correction at `8feac57`, subsequently
+integrated onto `5d6463f` at `e8154d7`. NVIDIA RTX PRO 5000
+Blackwell Generation Laptop GPU, driver `32.0.15.9653`, 1920 × 1080 offscreen,
+Debug Layer and DRED enabled. Four processes run fixed A1/B1/B2/A2 order, each with
+40 warmups and 400 moving-eye/yaw samples per phase. Each row pools 800 samples
+per version, using nearest-rank percentiles. All 6,400 measured samples are retained
+without exclusions. Both renderers use one byte-identical test DLL with the required
+Lookup split-timestamp hook; the baseline renderer itself remains unchanged.
+
+| Phase | Lookup compute p95 µs, old → new | Paired p95 changes | GPU-frame p95 µs, old → new | GPU-frame p99 µs, old → new |
+| --- | ---: | ---: | ---: | ---: |
+| Surface | 9.632 → 8.960 (−6.98%) | −7.33% / −6.95% | 48.736 → 48.192 (−1.12%) | 50.368 → 49.312 (−2.10%) |
+| Twilight | 8.224 → 7.456 (−9.34%) | −9.34% / −9.34% | 45.472 → 44.896 (−1.27%) | 46.016 → 45.664 (−0.76%) |
+| Ascent | 9.344 → 8.704 (−6.85%) | −6.51% / −7.51% | 51.104 → 50.624 (−0.94%) | 52.480 → 51.680 (−1.52%) |
+| Exterior control | 8.320 → 8.224 (−1.15%) | −1.53% / −1.54% | 60.192 → 60.160 (−0.05%) | 61.728 → 62.368 (+1.04%) |
+
+The interior compute gain repeats in both pairs and exceeds the control's roughly
+1.5% p95 drift. Exterior control frame p99 increases 1.04% pooled, including +3.32%
+in one pair; ascent frame p99 increases 0.43% in one pair. These tails are retained,
+not removed. Compute timestamps cover the existing sky-start-to-compute-end
+interval, including preceding GPU binding/setup commands, not a pure kernel-only
+measurement. This improves only the explicitly enabled diagnostic Lookup path;
+it does not qualify or enable Lookup for production, replace Direct/Atlas, establish
+installed-WYU timing, or close the remaining #112 acceptance criteria.
+
+There are 204 exact complete RGBA/depth baseline/candidate pairs: 34 poses × normal,
+fallback-mask and restored output on WARP and NVIDIA. Poses cover day/night/twilight,
+planet and atmosphere limbs, below/at/above shell boundaries, extreme FOV and far
+orbit. Only `SkyLookup.cs.dxil` changes among 58 shaders; all 58 integrated shader
+resources match the measured candidate. The affected Release builds have zero
+warnings/errors, and four integrated strict-debug WARP cases pass without skips,
+covering new boundaries, original oracle/freshness, timestamp retirement and
+qualification exclusion. Both native image tests and all four timing processes pass
+and drain their owned process jobs. Independent code, numerical, measurement,
+security and source/readback UI/UX reviews pass. No physical display or gameplay
+interaction is claimed; UI controls and assets are unchanged.
+
+A baseline-only test failure from assuming opaque diagnostic alpha and a baseline
+timing attempt without its required split hook are retained. The corrected image
+fixture preceded the shader edit; the timing-only hook correction was applied to
+the identical fixture on both sides. The baseline renderer hash remains unchanged;
+the candidate rebuild changes assembly version metadata but preserves all 58 shader
+payload hashes. Image and timing receipts retain their respective renderer identities.
+Raw measurements, comparison scripts, complete captures, failures and frozen DLL
+fixtures are preserved in the evidence archive recorded below.
+
+Local archive: `C:\Users\DAVID~1.BEU\AppData\Local\Temp\Groundwork-lookup-neighbor-evidence.zip`.
+SHA-256: `1241554169DEE37A0FAF78224A3C4B3EE36FD444BA5DCA1C7FD7E2CA4EF8EB5F`. Raw analysis is `measurements/Analyze.py`;
+run it after extraction to reproduce all pooled and paired percentiles from the
+four retained `Final*` runs. `Invoke-Timing.ps1` records the fixed sequence and
+bounded test-process protocol; choose fresh output names when rerunning.
