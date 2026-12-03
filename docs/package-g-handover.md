@@ -1,5 +1,27 @@
 # Package G Windows integration handover
 
+## Share Direct ray impact between concentric spheres
+
+Compiled Direct Twilight repeated `length(cross(eye, ray))`: once for an inward ground test and again for the atmospheric shell. The distance is independent of sphere radius. Direct now computes it once and supplies it to both intersections. Each radius retains its original factored discriminant, strict tangent rejection, signed stable root, product-of-roots division and sorting. Ground fast exits and integration clipping remain intact. Outward rays already needed this distance for the outer sphere. A separate Direct-only helper keeps the original `Sphere` implementation literal for Lookup, legacy and solar-ray fallback. Integrator samples, phase functions, star/disk work, resources and defaults are unchanged.
+
+[Bruneton](https://ebruneton.github.io/precomputed_atmospheric_scattering/atmosphere/functions.glsl.html) represents concentric atmosphere boundaries using the common radial/view geometry and radius-specific discriminants. [Hillaire's Unreal reference](https://raw.githubusercontent.com/sebh/UnrealEngineSkyAtmosphere/master/Resources/SkyAtmosphereCommon.hlsl) similarly separates ray geometry from sphere radius. Groundwork reuses the common impact without replacing its existing cross-product/factored formulation with their quadratic expressions, preserving the established distant-limb precision rules. DXIL verifies one shared impact square root instead of two on inward non-surface rays; the two radius-dependent root square roots remain. Only `Preview.Sky.ps.dxil` changes among 57 resources.
+
+Four isolated 1920 × 1080 ABBA processes on RTX PRO 5000 Blackwell laptop GPU, driver 32.0.15.9653, retain all 8,000 samples: 40 warmups and 400 moving-eye/camera/sun frames per phase and run. The added raised, downward-looking ground phase measures the removed work: pooled draw p95 167.712 → 167.040 µs (**−0.40%**), GPU-frame p95 177.184 → 176.288 µs (**−0.51%**). Both candidate runs beat both baselines on those two metrics. Ground draw/frame p99 change −0.44%/−0.12%. This supports a modest scoped gain, not a robust improvement in every phase.
+
+| Phase | Pooled draw p95 delta | Pooled draw p99 delta | Pooled GPU-frame p95 delta | Pooled GPU-frame p99 delta |
+| --- | ---: | ---: | ---: | ---: |
+| Night | -0.94% | -0.41% | -0.51% | -0.14% |
+| Twilight | -0.29% | -0.37% | -0.20% | -0.37% |
+| Day | -0.19% | -0.08% | -0.02% | -0.25% |
+| Solar disk | -0.17% | +0.53% | -0.02% | +0.52% |
+| Ground | -0.40% | -0.44% | -0.51% | -0.12% |
+
+No outliers were excluded. Candidate solar-disk draw maxima are 456.800/465.216 µs versus baseline maximum 170.528 µs; candidate-b day peaks at 745.344 µs and baseline-a ground at 474.624 µs. Their cause is unproven, and these timings do not establish worst-case behavior or eliminate stalls. The small other-phase pooled changes are observations rather than dependable per-run gains. Existing #112 installed/default-activation qualification remains open.
+
+The final affected Release build passes with 57 shader validations and no warnings/errors. All 54 WARP/NVIDIA fixed-view RGBA/depth pairs match exactly (27 per adapter), including raised/downward ground rays, near-ground, space miss, 64-radius limb and outer-shell edge. The final four targeted WARP boundary/regression cases pass without skips. Independent code/DXIL/raw-timing, security and source/readback UI/UX reviews pass. No installed gameplay, dynamic-image or physical-display acceptance is claimed.
+
+Baseline shader identity is the `8711f5a` set. Its saved renderer predates the C# mesh-only changes in #246; those paths cannot execute in these sky-only fixtures. Integration of #248 at `f6017ef` also affects mesh visibility only. Both variants use the same newly built test fixture/dependencies. Raw traces, all captures, TRX, fixtures and measured binaries are preserved in local `artifacts/direct-shared-impact/evidence.zip`, SHA-256 `D6805CF42B5D93CF481479882DB242E45F21992FFDD769A55537932F9DADB282`. Measured renderer SHA-256: baseline `A74D9D06E5D333E4E201CAB5AA661E431DC83FAC6AD5EF2F1631CE93EA368C9C`, candidate `C205E0374193901D1C4AFF38E41E36424F949CF5741BABF344FD2261D7E4241A`. Build metadata changes after integration; final shader identity links the delivered code to the measurements.
+
 ## Direct solar disk coverage bound
 
 Direct Twilight now rejects zero-coverage solar pixels before evaluating their cross product and disk filter. The component sum of `fwidth(ray)` bounds its Euclidean length, so the conservative cone includes the original antialias support. For positive dot product mu, rejecting `mu <= 1 - bound² - 0.00001` implies `mu² <= mu` and therefore cross-product length squared exceeds the support squared. The slack covers normalized FP32 ray/sun arithmetic; wide bounds reduce to the original positive-dot check. Derivatives remain outside the branch and surviving pixels retain the original smoothstep. Sampling, stars, transmission, resources, Lookup and legacy paths are unchanged.
