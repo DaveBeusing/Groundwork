@@ -184,6 +184,7 @@ internal sealed unsafe partial class GpuDevice
         // including admission, fallback and recording retries. Graphics overrides
         // are derived copies and never modify this base preparation.
         [System.Diagnostics.CodeAnalysis.UnscopedRef]
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         internal ref readonly SkyConstants Get(GpuTarget target, in RenderSky sky)
         {
             // The diagnostic mask may be changed while an owner is idle,
@@ -191,7 +192,7 @@ internal sealed unsafe partial class GpuDevice
             var fallbackMask = owner._skyLookupFallbackMaskForTests;
             if (!_prepared || _fallbackMask != fallbackMask)
             {
-                _constants = owner.PrepareSkyConstants(target, sky);
+                owner.PrepareSkyConstants(target, sky, out _constants);
                 _prepared = true;
                 _fallbackMask = fallbackMask;
                 owner._retirementHooks?.AfterSkyConstantsPrepared?.Invoke();
@@ -200,7 +201,7 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
-    private SkyConstants PrepareSkyConstants(GpuTarget target, in RenderSky sky)
+    private void PrepareSkyConstants(GpuTarget target, in RenderSky sky, out SkyConstants constants)
     {
         var radius = sky.PlanetRadiusMeters;
         var forward = Vector3.Normalize(sky.Forward);
@@ -214,7 +215,7 @@ internal sealed unsafe partial class GpuDevice
             rayleighScale = 1f / rayleighScale;
             aerosolScale = 1f / aerosolScale;
         }
-        return new SkyConstants(
+        constants = new SkyConstants(
             new(sky.EyeMeters / radius, sky.AtmosphereRadiusMeters / radius),
             new(forward, MathF.Tan(sky.VerticalFieldOfView * 0.5f)),
             new(right, (float)target.Width / target.Height),
