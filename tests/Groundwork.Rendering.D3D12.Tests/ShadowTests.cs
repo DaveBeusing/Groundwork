@@ -244,11 +244,14 @@ public sealed partial class PresentationSmokeTests
         var scene = new RenderScene(Matrix4x4.Identity, Vector4.One, Matrix4x4.Identity, 0.7f, 28, 100)
             { ShadowOrigin = new(-4096, 512, -16) };
         var basis = ShadowBasis.Create(Vector3.Normalize(new(0.02f, 1, 0.03f)));
-        Assert.IsFalse(basis.Fit(scene, 16f / 9, 0, 26).Valid);
-        var straight = basis.Fit(scene, 16f / 9, 22, 64);
-        var turned = basis.Fit(scene with { View = Matrix4x4.CreateRotationY(1.4f) }, 16f / 9, 22, 64);
+        var clipped = basis.FitCascades(scene, 16f / 9);
+        Assert.IsFalse(clipped.Near.Valid);
+        var straight = clipped.Far;
+        var turned = basis.FitCascades(scene with { View = Matrix4x4.CreateRotationY(1.4f) }, 16f / 9).Far;
         Assert.IsTrue(straight.Valid && turned.Valid);
         Assert.AreEqual(straight.Area.Z, turned.Area.Z);
-        Assert.IsFalse(basis.Fit(scene with { FarPlane = 20, NearPlane = 0.1f }, 1, 22, 64).Valid);
+        Assert.IsFalse(basis.FitCascades(scene with { FarPlane = 20, NearPlane = 0.1f }, 1).Far.Valid);
+        var outside = basis.FitCascades(scene with { NearPlane = 80, FarPlane = 100, ShadowOrigin = null }, 1);
+        Assert.IsFalse(outside.Near.Valid || outside.Far.Valid);
     }
 }
