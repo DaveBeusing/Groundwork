@@ -110,7 +110,8 @@ public sealed partial class PresentationSmokeTests
         const int count = 400, warmup = 40;
         using var gpu = new GpuDevice(false, enableDebugLayer: true, enableDred: true,
             twilightPreview: true, skyLookupPrototype: true, skySolarTable: false,
-            retirementHooks: new(AfterSkyGpuPassDetailsRetired: (_, _, _, _, _, _) => { }));
+            retirementHooks: new(AfterSkyLookupGpuTimingRetired: (_, _, _, _) => { },
+                AfterSkyGpuPassDetailsRetired: (_, _, _, _, _, _) => { }));
         AssertPlanetAdapter(gpu.Adapter, false);
         gpu.EnableSkyTimingForTests();
         using var target = gpu.CreateSkyTimingTargetForTests(1920, 1080);
