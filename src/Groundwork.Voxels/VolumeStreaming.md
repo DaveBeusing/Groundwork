@@ -13,6 +13,35 @@ VolumeStreamingCoordinator composes immutable terrain with Core's world root. Gr
 
 The coordinator builds the portable 3D window at B01 strides 1 and 2. Renderer submission and broader planetary presentation belong to C03. Terrain brushes and their coupled ECS edits belong to D01. The publication root already binds plan, density, material, terrain revision, view, origin and frame evidence.
 
+## Conservative density intervals
+
+`PlanetDensityField.GetDensityInterval` bounds all quantized density vertices in
+an inclusive lattice box. A box is surface-free only when its upper bound is
+negative or its lower bound is nonnegative; zero remains non-solid. The radial
+extrema use the scalar sampler's exact integer norm rounding. The elevation
+envelope includes the complete recipe amplitudes and interpolation quantization.
+
+Brick generation uses that proof for the complete closed 33³ sampling domain,
+including shared upper faces. Sparse edit overlays widen it with every density
+write in that box. Material changes do not imply density changes. Custom sources
+and V2/V3 cave/connected fields currently decline analytic proofs; an uncertain
+interval uses the existing final-sample sign scan. Selection retains its complete
+rectangular window and mandatory collision-support halo, regardless of the proof.
+
+Every requested density and material is still sampled exactly, stored and charged.
+This avoids redundant derived sign classification, rather than replacing samples
+with a constant or omitting bricks. The existing mesher skips regular and
+Transvoxel cases only after a same-store/shared-face validated sign proof. Their
+sign stencils stay inside the closed brick; gradient/material halos remain exact
+for triangles emitted by adjacent mixed bricks. Independently borrowed stores
+retain the existing conservative extraction fallback. Brick and mesh reuse,
+revision, plan/save identity, collision authority and lease retirement are unchanged.
+
+Profiled generation reports `IntervalProvenBricks` separately from
+`SurfaceFreeBricks` (analytic or exact-scan classification). Neither count
+represents omitted canonical sampling or guarantees that a later plan skips a
+brick. See [the portable investigation](../../benchmarks/Groundwork.DensityIntervals.Benchmarks/README.md).
+
 ## Accounting and evidence
 
 CPU credits include brick arrays, plan/request metadata, one validated triangle count per mesh region, mesh references and the reserved mesh payload. Plan validation records counts for the layout that passes the winding check, including recalculation on the all-fine fallback. Native/upload/retirement amounts are admission credits for later provider ownership. They are not measured physical GPU usage. Q01/Q02 establish production limits and reference-hardware qualification.

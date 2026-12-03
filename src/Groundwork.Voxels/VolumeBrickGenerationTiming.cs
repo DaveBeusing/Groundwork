@@ -13,7 +13,7 @@ public readonly record struct VolumeBrickGenerationTiming(long ReservationTicks,
     /// <summary>New bricks whose closed density domain was proven surface-free analytically.</summary>
     public int IntervalProvenBricks { get; init; }
 
-    /// <summary>New bricks skipped by meshing after analytic or final-sample sign classification.</summary>
+    /// <summary>New bricks classified surface-free by analytic or final-sample sign analysis.</summary>
     public int SurfaceFreeBricks { get; init; }
 
     public static VolumeBrickGenerationTiming operator +(VolumeBrickGenerationTiming left, VolumeBrickGenerationTiming right) =>

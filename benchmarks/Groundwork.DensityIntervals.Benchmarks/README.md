@@ -13,7 +13,8 @@ and six eight-brick neighborhoods for each seed. V1 covers axis surface,
 homogeneous interior, homogeneous exterior, cube-sphere chart edge and chart
 corner directions. V2 covers caves with every eligible portal/shaft enabled.
 All have radius 128 m, cell size 1 m and the same bounded relief recipe. Exact
-parameters, minimum bricks and recipe hashes are written to `environment.json`.
+minimum bricks and recipe hashes are written to `environment.json`; exact recipe
+parameters are fixed in `Program.cs`.
 One requested brick is fine and seven coarse; normal plan refinement and
 Transvoxel fallback remain enabled. This is a fixed synthetic CPU cohort, not
 an installed game route or comprehensive chart-seam correctness test.
@@ -66,3 +67,15 @@ alongside the raw files. The harness writes `environment.json`, `samples.csv`
 and `summary.csv`. A/B comparisons require equal fixture hashes and output
 hashes. Compare per-fixture tails as well as total cold-cohort elapsed times;
 do not hide cave or surface regressions in homogeneous cohorts.
+
+For directories named `pair-1-master`, `pair-1-candidate`, through pair 5:
+
+```powershell
+python benchmarks/Groundwork.DensityIntervals.Benchmarks/Compare.py artifacts/issue211-comparison
+```
+
+The standard-library aggregator requires equal iteration/warmup counts, complete
+unique fixture rows, finite nonnegative observations, identical fixture inputs,
+resource counts and canonical output hashes. It writes pooled `comparison.csv`
+and separate `paired-p95.csv`. A zero baseline with nonzero candidate cost has
+an undefined (blank) percentage. See [the recorded workstation results](results/2026-12-03/Report.md).
