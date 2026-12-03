@@ -29,6 +29,7 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12PipelineState* _terrainAppearanceShadowPipeline;
     private ID3D12PipelineState* _terrainSingleAxisPipeline;
     private bool _terrainSingleAxisUnavailable;
+    private readonly bool _skyInitializesColor;
     private bool _terrainAppearanceUnavailable;
     private bool _terrainAppearanceShadowUnavailable;
 
@@ -503,7 +504,9 @@ internal sealed unsafe partial class GpuDevice
             PropStream is { HasTransparentAssets: true };
         _resourceDiagnostics?.BeginRecording();
         Span<RenderPassId> stages = stackalloc RenderPassId[GpuPassPlan.LastPassId];
-        var replacesColorClear = plan.Passes[0].Id == GpuPassPlan.DepthClear;
+        var depthOnlyClear = plan.Passes[0].Id == GpuPassPlan.DepthClear;
+        var replacesColorClear = depthOnlyClear && frame.Scene.HasValue;
+        var skyInitializesColor = depthOnlyClear && frame.Scene is null;
         var stageCount = plan.Passes.Length;
         if (replacesColorClear)
         {
@@ -522,7 +525,7 @@ internal sealed unsafe partial class GpuDevice
             }
         }
 
-        var hasPropsPass = stages[..stageCount].Contains(GpuPassPlan.Props);
+        var hasPropsPass = replacesColorClear && stages[..stageCount].Contains(GpuPassPlan.Props);
         var canFuseTerrain = _enableFusedTerrainSky && replacesColorClear && frame.Sky.HasValue &&
             (terrainAppearance || FindTexture(_frameTexture) is null) &&
             (!_flatFusedSky || !terrainPbr && !terrainAppearance && !shadows.Constants.Enabled && !hasPropsPass) &&
@@ -623,6 +626,9 @@ internal sealed unsafe partial class GpuDevice
                     }
                     continue;
                 }
+                if (skyInitializesColor)
+                    RecordTransition(commands, target.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
+                        D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.SkyStart = shadowTiming.Stamp(commands, ref timingLayout);
                 ObserveUse(target.Buffer);
@@ -786,9 +792,10 @@ internal sealed unsafe partial class GpuDevice
             terrainTiming.ResolveTerrain(commands);
     }
 
-    private static void ClearFrameColor(ID3D12GraphicsCommandList* commands, D3D12_CPU_DESCRIPTOR_HANDLE rtv,
+    private void ClearFrameColor(ID3D12GraphicsCommandList* commands, D3D12_CPU_DESCRIPTOR_HANDLE rtv,
         Vector4 color, ScreenDamage? damage)
     {
+        _retirementHooks?.ColorClearRecorded?.Invoke();
         var bounds = damage.GetValueOrDefault().Rect;
         commands->ClearRenderTargetView(rtv, (float*)&color, damage.HasValue ? 1u : 0u, damage.HasValue ? &bounds : null);
     }
