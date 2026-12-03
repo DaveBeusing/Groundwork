@@ -613,7 +613,7 @@ internal sealed unsafe partial class GpuDevice
 
         internal bool DrawShadow(ID3D12GraphicsCommandList* commands, ShadowBasis basis, ShadowCascade cascade)
         {
-            if (!cascade.Valid)
+            if (!cascade.Valid || _packed.Length == 0)
                 return false;
             var radius = 1 / cascade.Area.Z;
             var absoluteX = System.Numerics.Vector3.Abs(basis.X);
