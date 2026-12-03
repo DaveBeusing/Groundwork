@@ -1085,6 +1085,105 @@ Its path and SHA-256 are in `evidence-archive.json`. After extraction, use
 `dotnet bench-build/SkyPrepBench.dll --renderer <parent-or-candidate>/Groundwork.Rendering.D3D12.dll --output <new-json> --mode <baseline-or-shared> --iterations 1000000 --samples 5`
 with `DOTNET_TieredCompilation=0` and `DOTNET_ReadyToRun=0`; preserve the original receipts.
 
+## Certify wholly hidden orbital bounds
+
+The existing horizon predicate tests eight box corners against the tangent plane
+and cone. After the first corner passes its original checks, a private, non-inlined
+helper can now certify the complete AABB and finish early. It uses the box-centre
+bounding sphere and the exact AABB support along the camera axis. A failed or
+uncertain certificate continues the remaining original corners, with their original
+square roots, margins and comparisons. Early plane/cone rejection still precedes
+the helper. No visible group, marker exception, shell certificate or publication
+rule changes; this reduces CPU work for the same selected groups.
+
+[Cesium's horizon-culling derivation](https://cesium.com/blog/2013/04/25/horizon-culling/)
+uses the intersection of a tangent half-space and cone to reject hidden geometry.
+[Three.js Box3.getBoundingSphere](https://github.com/mrdoob/three.js/blob/dev/src/math/Box3.js)
+uses the box centre and half-diagonal radius as an enclosing bound. Groundwork
+combines these ideas into a sufficient whole-box certificate, retaining its exact
+corner predicate as fallback rather than changing the physical occluder or using
+an approximate point in place of a box.
+
+For planet-relative endpoints, let `c` be the box centre, `h` its half extents and
+`a` the stored camera axis. Define `S` as the larger of camera distance and the
+sum of maximum absolute endpoint coordinates, and `M = S * 1e-12`. Then:
+
+- `maximumDepth = dot(c,a) + dot(abs(a),h) + M` bounds every old rounded corner depth.
+- `radius = length(h) + M` bounds corner displacement, including rounding.
+- `length(c-a*dot(c,a)) + radius` bounds every old rounded lateral distance.
+
+The stored axis has squared norm below two, so the operator `I-aaᵀ` has norm at
+most one, even with its small normalization error. A conservative error budget
+for centring, support, projection and norms is below `128u*S`, where `u=2^-53`;
+`M` supplies roughly `9000u*S`. The endpoint max/abs/sum arithmetic also makes `M`
+at least every original corner margin by monotonicity. The helper requires both
+`maximumDepth < tangentPlane-M` and the lateral bound below the original cone
+expression evaluated at `(maximumDepth,M)`. Positive cone slope and floating-point
+monotonicity make that expression no greater than any corner's original threshold.
+Thus certification implies all eight original corners pass. Strict positive
+comparisons retain fallback for uncertainty and nonfinite intermediate results.
+
+The 3 December 2026 CPU diagnostic compares parent `7387162` with final production
+implementation `3fea310`. One frozen typed harness invokes actual public
+`OrbitalHorizon.IsOccluded` methods; geometry, reflection and horizon setup are
+outside timing. Sixty-four scenarios cover deep hidden 1/9-box batches, early
+plane/cone-visible batches, adjacent-ULP tangent points and 96 actual cube-sphere
+tile bounds. The fixed geometry comes from 96 chart patches with 17 × 17 vertices
+each. Its horizon results contain 1,826 hidden groups out of 6,144 tested.
+The benchmark deliberately invokes the horizon predicate for every tile without
+the renderer's preceding frustum rejection: it measures predicate throughput,
+including the caller loop, not complete renderer traversal or a frame budget.
+
+Final A5/B5/B6/A6 order uses five samples per case, .NET 10.0.15, affinity mask 4,
+and tiering/ReadyToRun disabled. Each case first runs three warmup runs of
+`max(64, iterations/8)` batch iterations, outside the measurements. Each batch
+contains the row's 1, 9 or 96 predicate calls. Iterations per sample are
+respectively 1,048,576;
+131,072; 524,288; 262,144; 16,384; and 131,072 for the rows below. Both versions use
+byte-identical harness and Core dependencies. Reported values are means of the
+two per-process five-sample medians; they are not latency percentiles.
+
+| Workload / groups per batch | Old → new ns/batch | Change | Paired changes |
+| --- | ---: | ---: | ---: |
+| Fully hidden / 1 | 64.236 → 19.275 | −69.99% | −70.71% / −69.27% |
+| Fully hidden / 9 | 575.629 → 171.869 | −70.14% | −70.21% / −70.07% |
+| Plane-visible control / 9 | 38.600 → 40.976 | +6.16% | +6.32% / +5.99% |
+| Cone-visible / 9 | 73.843 → 74.915 | +1.45% | +1.54% / +1.37% |
+| Fixed tile mixture / 96 | 2,709.641 → 2,138.849 | −21.07% | −21.90% / −20.23% |
+| Tangent boundary / 9 | 323.805 → 370.098 | +14.30% | +14.34% / +14.25% |
+
+The mixed batch saves 570.8 ns for 96 predicate calls. Costs are retained: plane
+rejection is 0.264 ns/group slower despite unchanged early rejection arithmetic,
+cone-visible costs 0.119 ns/group, and deliberately tangent point bounds cost
+5.144 ns/group. No normalization or sample exclusion hides these costs. This is
+a scoped CPU predicate improvement, with no GPU, frame, installed-WYU, route or
+#112/#212 budget qualification. Feature defaults and the WYU package pin stay unchanged.
+
+Two earlier implemented approaches are preserved separately: the per-corner
+squared-comparison variant regressed 11–26%, and a looser L1 whole-box certificate
+improved deep-hidden cases but left the fixed mixture flat. The final Euclidean
+radius and tighter depth support produce the mixed benefit above. All 120 samples
+per variant remain, 360 total across twelve processes; all exit zero. The final
+120 samples allocate zero and all 384 complete field/geometry/decision entries
+match across arms. No further confirmation series was selected after these stable
+paired results.
+
+Eight CPU cases pass without skips, including 28,812 public legacy-oracle bounds
+comparisons across scales, rebases and relief, certificate-implies-original checks,
+and adjacent-radius tangent transitions. Two existing WARP readback cases pass,
+retaining terrain RGBA/depth and fused flat-sky/marker output against an unculled
+reference. All 59 shader payloads are unchanged. Independent code/numerical,
+performance-evidence, security and source/readback UI/UX reviews pass. No physical
+display/gameplay observation or new hardware-GPU timing is claimed.
+
+Local archive: `C:\Users\DAVID~1.BEU\AppData\Local\Temp\Groundwork-horizon-cone-evidence.zip`.
+SHA-256: `751B94E6D8DEB1AC4AF602C57860C3362FD85B07129D78EE21BB21F4A7F1AB3F`. It preserves frozen parent/candidate runtimes,
+all three variants, source, full raw results, process receipts, tests and analyses.
+After extraction, reproduce the accepted summary with
+`python bench-source/Analyze.py measurements A5,B5,B6,A6 summary-tightbox.json`.
+The frozen runner is `bench-source/Invoke-TightboxAbba.ps1`; use fresh output names
+when rerunning to retain the original receipts.
+
 ## Reduce orbital radius square roots
 
 Orbital horizon preparation needs the largest transformed near-plane corner

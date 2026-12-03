@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace Groundwork.Rendering;
 
@@ -126,9 +127,44 @@ public readonly struct OrbitalHorizon
             var lateral = Math.Sqrt(px * px + py * py + pz * pz);
             if (lateral >= (_cameraDistance - depth) * _coneSlope - margin)
                 return false;
+            if (corner == 0 && BoundsInsideHorizonCone(bounds))
+                return true;
         }
 
         return true;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool BoundsInsideHorizonCone(in OrbitalMeshBounds bounds)
+    {
+        var loX = (double)bounds.Minimum.X - _center.X;
+        var loY = (double)bounds.Minimum.Y - _center.Y;
+        var loZ = (double)bounds.Minimum.Z - _center.Z;
+        var hiX = (double)bounds.Maximum.X - _center.X;
+        var hiY = (double)bounds.Maximum.Y - _center.Y;
+        var hiZ = (double)bounds.Maximum.Z - _center.Z;
+        var x = (loX + hiX) * .5;
+        var y = (loY + hiY) * .5;
+        var z = (loZ + hiZ) * .5;
+        var scale = Math.Max(_cameraDistance, Math.Max(Math.Abs(loX), Math.Abs(hiX)) +
+            Math.Max(Math.Abs(loY), Math.Abs(hiY)) + Math.Max(Math.Abs(loZ), Math.Abs(hiZ)));
+        var margin = scale * RelativeMargin;
+        var halfX = (hiX - loX) * .5;
+        var halfY = (hiY - loY) * .5;
+        var halfZ = (hiZ - loZ) * .5;
+        // Inflate the bounding sphere and depth support for rounding. A miss
+        // keeps the original corners and their unchanged conservative margins.
+        var radius = Math.Sqrt(halfX * halfX + halfY * halfY + halfZ * halfZ) + margin;
+        var depth = x * _axisX + y * _axisY + z * _axisZ;
+        var depthExtent = Math.Abs(_axisX) * halfX + Math.Abs(_axisY) * halfY + Math.Abs(_axisZ) * halfZ;
+        var maximumDepth = depth + depthExtent + margin;
+        if (!(maximumDepth < _tangentPlane - margin))
+            return false;
+        var px = x - _axisX * depth;
+        var py = y - _axisY * depth;
+        var pz = z - _axisZ * depth;
+        var lateral = Math.Sqrt(px * px + py * py + pz * pz);
+        return lateral + radius < (_cameraDistance - maximumDepth) * _coneSlope - margin;
     }
 
     /// <summary>Bounds inner and outer radii from the exact translated mesh triangles.</summary>
