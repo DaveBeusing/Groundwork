@@ -60,7 +60,7 @@ jobs:
               }
             }
           })
-          $validateCooker = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|eng/(StaticGlbCooker/|Test-StaticGlbCooker\.py$)|src/Groundwork\.(Core|Rendering)/|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
+          $validateCooker = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|eng/(StaticGlbCooker/|(Test-StaticGlbCooker|Test-StaticGlbFixtures)\.py$|fixtures/static-glb/)|src/Groundwork\.(Core|Rendering)/|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
           "validate-cooker=$($validateCooker.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           $names = @($projects | ForEach-Object { Resolve-Path -Relative -LiteralPath $_.FullName })
           "projects=$($names -join '|')" >> $env:GITHUB_OUTPUT
@@ -107,6 +107,8 @@ jobs:
           dotnet build eng/StaticGlbCooker/StaticGlbCooker.csproj -c Release --no-restore
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python eng/Test-StaticGlbCooker.py artifacts/bin/StaticGlbCooker/release/StaticGlbCooker.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python eng/Test-StaticGlbFixtures.py artifacts/bin/StaticGlbCooker/release/StaticGlbCooker.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify WP17 prototype profiles and measurement bricks

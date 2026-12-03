@@ -11,7 +11,7 @@ internal enum EmbeddedMap
     BaseColor, Emissive, Roughness, Metallic, Occlusion, Normal,
 }
 
-internal sealed class EmbeddedTextures(GlbDocument document, AssetBundle bundle)
+internal sealed class EmbeddedTextures(GlbDocument document, AssetBundle bundle, PreviousTextures? previous = null)
 {
     private const int MaximumDimension = 1024;
     private const int MaximumMipCount = 11;
@@ -50,11 +50,16 @@ internal sealed class EmbeddedTextures(GlbDocument document, AssetBundle bundle)
         var semantic = color ? TextureSemantic.Color : map == EmbeddedMap.Normal ? TextureSemantic.Normal : TextureSemantic.Data;
         var recipe = new TextureCookRecipe(color ? TextureColorSpace.Srgb : TextureColorSpace.Linear,
             semantic, 32 - int.LeadingZeroCount(Math.Max(width, height)));
-        var error = TextureCooker.CookTga32(tga, recipe, Limits, out var cooked);
-        if (error != TextureCookError.None || cooked is null)
-            throw GlbDocument.Invalid($"Texture cook failed: {error}.");
+        string sourceDigest = AssetBundle.Hash(embedded.Span);
+        var cooked = previous?.Reuse(sourceDigest, map, tga, width, height, recipe, Limits);
+        if (cooked is null)
+        {
+            var error = TextureCooker.CookTga32(tga, recipe, Limits, out cooked);
+            if (error != TextureCookError.None || cooked is null)
+                throw GlbDocument.Invalid($"Texture cook failed: {error}.");
+        }
         var file = bundle.Add(".gwtx", cooked.CanonicalBytes.ToArray());
-        result = new CookedMap(cooked.AssetId, file, AssetBundle.Hash(embedded.Span));
+        result = new CookedMap(cooked.AssetId, file, sourceDigest);
         _cooked.Add((image, map), result);
         return result;
     }

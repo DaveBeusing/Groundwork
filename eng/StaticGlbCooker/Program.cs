@@ -37,12 +37,17 @@ internal static class Program
             using var document = GlbDocument.Parse(source);
             var bundle = new AssetBundle();
             var previous = args.Length == 5 ? PreviousGeometry.Load(args[4]) : null;
-            CookResult result = StaticAssetCooker.Cook(document, bundle, previous);
+            var previousTextures = args.Length == 5 ? PreviousTextures.Load(args[4]) : null;
+            CookResult result = StaticAssetCooker.Cook(document, bundle, previous, previousTextures);
             var manifest = new
             {
                 version = 1,
                 importer = "Groundwork.StaticGlbCooker",
                 importerVersion = 1,
+                parser = new { name = "SharpGLTF.Core", version = "1.0.7" },
+                dependencyGraphVersion = 1,
+                textureRecipeVersion = 1,
+                dependencies = bundle.Dependencies(),
                 source = new { identity, licenseExpression = license, sha256 = AssetBundle.Hash(source) },
                 settings = new { coordinateSystem = "glTF2-Y-up", geometry = "WORB-1", vertexAttributes = "GWVA-1", pngLimit = 1024 },
                 result.Primitives,
@@ -54,6 +59,8 @@ internal static class Program
             bundle.Publish(output, manifestBytes);
             if (previous is not null)
                 Console.Error.WriteLine($"Previous bundle reuse: {previous.ReusedMeshes} geometry, {previous.ReusedAttributes} vertex attributes.");
+            if (previousTextures is not null)
+                Console.Error.WriteLine($"Previous bundle reuse: {previousTextures.ReusedTextures} textures.");
             return 0;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or
@@ -96,6 +103,22 @@ internal sealed class AssetBundle
 
     internal AssetFile[] Describe() =>
         _files.Select(pair => new AssetFile(pair.Key, Path.GetFileNameWithoutExtension(pair.Key), pair.Value.Length)).ToArray();
+
+    // Geometry never depends on materials or textures. Material edges are derived from
+    // the serialized descriptor actually published, not from caller-provided paths.
+    internal object[] Dependencies() => _files.Select(pair =>
+    {
+        string[] dependencies = [];
+        if (pair.Key.EndsWith(".gwmat", StringComparison.Ordinal))
+        {
+            using var material = JsonDocument.Parse(pair.Value);
+            dependencies = material.RootElement.GetProperty("textures").EnumerateObject()
+                .Where(map => map.Value.ValueKind == JsonValueKind.Object)
+                .Select(map => map.Value.GetProperty("asset").GetProperty("file").GetString()!)
+                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        }
+        return (object)new { file = pair.Key, dependsOn = dependencies };
+    }).ToArray();
 
     internal void Publish(string output, byte[] manifest)
     {

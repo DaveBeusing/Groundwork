@@ -25,7 +25,7 @@ def make_png(red, width=1, repetitions=1):
     )
 
 
-def make_glb(red=51, defect=None, height=1.0):
+def make_glb(red=51, defect=None, height=1.0, split_images=False):
     binary = bytearray()
     views = []
 
@@ -41,6 +41,7 @@ def make_glb(red=51, defect=None, height=1.0):
     uv = view(struct.pack("<6f", 0, 0, 1, 0, 0, 1))
     embedded = view(make_png(red, width=1025 if defect == "png" else 1,
                              repetitions=4096 if defect == "png_inflate" else 1))
+    second_image = view(make_png(77)) if split_images else None
     document = {
         "asset": {"version": "2.0"},
         "buffers": [{"byteLength": len(binary)}],
@@ -62,6 +63,21 @@ def make_glb(red=51, defect=None, height=1.0):
         "images": [{"bufferView": embedded, "mimeType": "image/png"}],
         "textures": [{"source": 0}],
     }
+    if split_images:
+        document["images"].append({"bufferView": second_image, "mimeType": "image/png"})
+        document["textures"].append({"source": 1})
+        document["materials"][0]["occlusionTexture"]["index"] = 1
+    if defect == "bounds":
+        document["accessors"][0]["max"] = [0, 0, 0]
+    if defect == "unused_textures":
+        document["textures"] *= 65
+    if defect == "unused_sampler":
+        document["samplers"] = [{}] * 65
+    if defect == "sparse":
+        document["accessors"][0]["sparse"] = {}
+    if defect == "normal":
+        offset = views[normal]["byteOffset"]
+        struct.pack_into("<f", binary, offset, 2.0)
     if defect == "uri":
         document["images"] = [{"uri": "../outside.png"}]
     if defect == "offset":
@@ -101,13 +117,13 @@ def checked_manifest(path):
     return manifest
 
 
-def run(executable, root):
-    def cook(parent, source, *, reject=False, previous=None, expected_reuse=None):
+def run(executable, root, second_executable=None):
+    def cook(parent, source, *, reject=False, previous=None, expected_reuse=None, texture_reuse=None):
         parent.mkdir()
         input_path = parent / "fixture.glb"
         input_path.write_bytes(source)
         output = parent / "cooked"
-        command = [executable, input_path, output, "original/static-cooker-fixture", "CC0-1.0"]
+        command = [second_executable if parent.name == "second" and second_executable else executable, input_path, output, "original/static-cooker-fixture", "CC0-1.0"]
         if previous is not None:
             command.append(previous)
         process = subprocess.run(command, capture_output=True, text=True, check=False)
@@ -122,6 +138,8 @@ def run(executable, root):
         if expected_reuse is not None:
             meshes, attributes = expected_reuse
             assert f"Previous bundle reuse: {meshes} geometry, {attributes} vertex attributes." in process.stderr
+        if texture_reuse is not None:
+            assert f"Previous bundle reuse: {texture_reuse} textures." in process.stderr, process.stderr
         return output
 
     source = make_glb()
@@ -129,7 +147,16 @@ def run(executable, root):
     second = cook(root / "second", source)
     assert snapshot(first) == snapshot(second)
     manifest = checked_manifest(first)
+    assert manifest["parser"] == {"name": "SharpGLTF.Core", "version": "1.0.7"}
+    assert manifest["dependencyGraphVersion"] == 1
+    graph = {entry["file"]: entry["dependsOn"] for entry in manifest["dependencies"]}
+    assert set(graph) == set(snapshot(first)) - {"manifest.json"}
+    assert all(dependency in graph for edges in graph.values() for dependency in edges)
     primitive = manifest["primitives"][0]
+    assert graph[primitive["geometry"]["file"]] == []
+    assert len(graph[primitive["material"]["file"]]) == 2
+    unchanged = cook(root / "unchanged", source, previous=first, expected_reuse=(1, 1), texture_reuse=2)
+    assert snapshot(unchanged) == snapshot(first)
     assert manifest["source"]["sha256"] == hashlib.sha256(source).hexdigest()
     assert primitive["vertices"] == 3 and primitive["triangles"] == 1
     geometry = (first / primitive["geometry"]["file"]).read_bytes()
@@ -145,15 +172,44 @@ def run(executable, root):
 
     changed_source = make_glb(red=155)
     rebuilt = cook(root / "texture-change-full", changed_source)
-    reused = cook(root / "texture-change", changed_source, previous=first, expected_reuse=(1, 1))
+    reused = cook(root / "texture-change", changed_source, previous=first, expected_reuse=(1, 1), texture_reuse=0)
     assert snapshot(reused) == snapshot(rebuilt)
     changed = checked_manifest(reused)["primitives"][0]
     assert changed["geometry"] == primitive["geometry"]
     assert changed["vertexAttributes"] == primitive["vertexAttributes"]
     assert changed["material"] != primitive["material"]
+    model_reused = cook(root / "model-reuse", make_glb(height=0.25), previous=first,
+                        expected_reuse=(0, 1), texture_reuse=2)
     model_change = checked_manifest(cook(root / "second-mesh", make_glb(height=0.25)))["primitives"][0]
+    assert snapshot(model_reused) == snapshot(root / "second-mesh" / "cooked")
     assert model_change["geometry"] != primitive["geometry"]
     assert model_change["material"] == primitive["material"]
+
+    split_first = cook(root / "split-first", make_glb(split_images=True))
+    split_changed = make_glb(red=155, split_images=True)
+    split_reused = cook(root / "split-reuse", split_changed, previous=split_first,
+                        expected_reuse=(1, 1), texture_reuse=1)
+    split_full = cook(root / "split-full", split_changed)
+    assert snapshot(split_reused) == snapshot(split_full)
+    old_graph = {entry["file"]: entry["dependsOn"] for entry in checked_manifest(split_first)["dependencies"]}
+    new_graph = {entry["file"]: entry["dependsOn"] for entry in checked_manifest(split_full)["dependencies"]}
+    assert len(set(old_graph) - set(new_graph)) == 2  # one texture and its material
+
+    # Stale recipes and damaged files are cache misses, not failed imports.
+    for case in ("cache-corrupt-texture", "cache-old-recipe"):
+        cache = root / case
+        cache.mkdir()
+        for name, content in snapshot(first).items():
+            (cache / name).write_bytes(content)
+        if case == "cache-corrupt-texture":
+            for path in cache.glob("*.gwtx"):
+                path.write_bytes(b"corrupt")
+        else:
+            cached_manifest = checked_manifest(cache)
+            cached_manifest["textureRecipeVersion"] = 999
+            (cache / "manifest.json").write_text(json.dumps(cached_manifest), encoding="utf-8")
+        fallback = cook(root / (case + "-result"), source, previous=cache, texture_reuse=0)
+        assert snapshot(fallback) == snapshot(first)
 
     # A valid digest over a different mesh is not sufficient to trust the former output.
     untrusted = root / "tampered-bundle"
@@ -172,7 +228,8 @@ def run(executable, root):
     assert snapshot(missing) == snapshot(rebuilt)
 
     for defect in ("uri", "external_buffer", "offset", "index", "png", "png_inflate", "transform", "oversize",
-                   "duplicate", "control_in_attribute", "min_version", "accessor_extension"):
+                   "duplicate", "control_in_attribute", "min_version", "accessor_extension",
+                   "bounds", "unused_textures", "unused_sampler", "sparse", "normal"):
         cook(root / defect, make_glb(defect=defect), reject=True)
     cook(root / "truncated", source[:-1], reject=True)
 
@@ -188,6 +245,8 @@ def run(executable, root):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("executable", type=Path)
+    parser.add_argument("--second-executable", type=Path)
     arguments = parser.parse_args()
     with TemporaryDirectory(prefix="groundwork-glb-test-") as directory:
-        run(arguments.executable.resolve(strict=True), Path(directory))
+        run(arguments.executable.resolve(strict=True), Path(directory),
+            arguments.second_executable.resolve(strict=True) if arguments.second_executable else None)
