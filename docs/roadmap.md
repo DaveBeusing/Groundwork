@@ -105,9 +105,9 @@ and performance targets are set when their prerequisites are understood.
 
 ### Repository triage · 3 December 2026
 
-Refreshed Groundwork `master` at `e0edeb3ecd9b4617e21d738a8f2d873f6f66eb9e`;
+Refreshed Groundwork `master` at `8104d4785f5f90463237d100ac5337328624a402`;
 `master` exists and is both default and PR target. Its required Windows check
-passed in [run 47096772978](https://github.com/DaveBeusing/Groundwork/actions/runs/47096772978).
+passed in [run 47113148699](https://github.com/DaveBeusing/Groundwork/actions/runs/47113148699).
 The earlier WYU inspection was `9c30012`, consuming immutable Groundwork package
 `0.1.0-dev.46955831721.1`; this engine-only update does not requalify that consumer.
 
@@ -131,6 +131,7 @@ The earlier WYU inspection was `9c30012`, consuming immutable Groundwork package
 | 2n | #112/#212, unused CPU frustum rounding work | Delay error calculation until a finite negative plane distance. Paired production-predicate CPU timings improve 38.73–51.75% inside, 34.75–35.63% outside and 41.50–42.10% at margins; no whole-frame claim. [Proof, measurements and scope](package-g-handover.md#defer-frustum-error-work-until-a-negative-distance). |
 | 2o | #112, repeated fully lit Direct visibility | A selectively cached shader certifies whole eight-sample intervals, retaining the normal Direct program elsewhere. Day/Ground draw p95 improve 3.54%/3.66% and frame p95 3.58%/3.34%; 56 exact image/depth pairs. [Design, variants, controls and tails](package-g-handover.md#direct-fully-sunlit-visibility). |
 | 2p | #112, empty parallel exterior groups | Certify outward group footprints before shared reductions. Space chart p95 improves 28.47%, with aggregate GPU-frame p95 −2.90%; limb overhead and unchanged controls are recorded. [Proof, measurements and scope](package-g-handover.md#skip-certified-empty-exterior-groups). |
+| 2q | #112/#113, rescanning cached shadow depth | Reuse the submitted depth pair for identical immutable geometry, light and cascade fits. Fixed-affinity preparation timings drop about 35%/65%/95.5% for 2/9/97-mesh cache hits; miss overhead and retained spikes are explicit. [Design, controls and scope](package-g-handover.md#reuse-published-shadow-depth-bounds). |
 | 3 | #211, #212, #213 | Implementation is integrated through #219, #220 and #221. Remaining acceptance and consumer-specific qualification stays with the linked issues. |
 | 4 | #161, #162 and feature qualification | Reuse the selected installed baseline and retain the recorded material, residency and protected-work limits. |
 | 5 | #226, #227, #218 | Compute/indirect, optional meshlets and adaptive LOD retain their documented reference and measured-need prerequisites. |

@@ -2,6 +2,11 @@
 
 Set WYU_WP15=on to enable directional sunlight and two near-terrain shadow cascades on Far Horizon. The default uses Package E lighting. The [WP15 contract](architecture/wp15-sunlight-shadow-contract.md) records the requirements for default enablement.
 
+The later [published-depth reuse optimization](package-g-handover.md#reuse-published-shadow-depth-bounds)
+reduces CPU preparation for unchanged cached cascades. Its local WARP and CPU
+evidence is separate from the installed baseline below; default enablement and
+complete frame/route qualification remain unchanged.
+
 | Input | Verified identity |
 | --- | --- |
 | Groundwork master | 20871f43a809aa81c6347e4ab93b163fca9df1df. [Windows CI](https://github.com/DaveBeusing/Groundwork/actions/runs/43527092534) |
