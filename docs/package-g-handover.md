@@ -1,5 +1,79 @@
 # Package G Windows integration handover
 
+## Skip fully shadowed PBR direct work
+
+Twilight PBR previously evaluated view normalization and its GGX direct BRDF even
+when the final shadow visibility was zero. Terrain-Appearance additionally read
+normal/roughness maps whose values affect only that direct term. The existing
+`evaluateDirect` condition now excludes exactly zero final visibility. PCF,
+receiver derivatives, cascade blending and distance fade still run first;
+positive partial visibility keeps the original shading path. Albedo, metallic,
+ambient, occlusion, emission and fog retain their calculations. The six shadowed
+Twilight PBR pixel programs change; all 52 other shader resources remain exact.
+No additional shader variant, resource, draw or public switch is introduced.
+
+The omitted direct expression is finite for admitted inputs: material scalars
+are in [0,1], sunlight gains at most four, and the 0.08 roughness floor keeps
+the GGX/Smith denominators positive. Consequently its zero-weighted contribution
+cannot change the current UNORM output. The predicate deliberately retains the
+old path for nonzero values, including anomalous negative/NaN visibility.
+Mapped reads use explicit LOD and their projection derivatives precede the
+branch. This is a contribution test, not a change to the shadow filter.
+
+[Filament's directional lighting](https://github.com/google/filament/blob/main/shaders/src/surface_light_directional.fs)
+also skips fully occluded lights when the material permits skipping lighting;
+its custom surface functions can require different treatment. In contrast,
+[Godot's forward lighting](https://github.com/godotengine/godot/blob/master/servers/rendering/renderer_rd/shaders/scene_forward_lights_inc.glsl)
+deliberately avoids an attenuation branch for directional lights. That difference
+is relevant: awaiting shadow visibility can reduce instruction/texture overlap
+on lit pixels, so full-shadow, lit-but-shadow-enabled and mixed-PCF scenes must
+be measured separately before claiming a benefit for Groundwork.
+
+The 3 December 2026 diagnostic compares `00558da` with the shader implementation
+committed as `b7c0b1f`. The RTX PRO 5000 Blackwell Generation Laptop GPU uses
+driver 596.53. Eight isolated native processes run ABBA then BAAB, each with
+three 1920 × 1080 scenes, 40 warmups and 400 measured frames per scene. All 9,600
+samples are retained. The same test DLL and dependencies are used for both
+renderer versions. Fence-retired timestamp edges measure terrain and the GPU
+frame before readback transfer. The fixed, front-facing numeric PBR receiver has
+nonzero sunlight and an offscreen caster; shadow maps are settled and reused in
+measured frames. There is no sky draw or timed material-texture workload.
+
+| Numeric PBR scene | Terrain p95 old → new (µs) | GPU frame p95 old → new (µs) | Frame p99 old → new (µs) |
+| --- | ---: | ---: | ---: |
+| Full shadow | 46.976 → 34.176 (−27.25%) | 51.968 → 39.072 (−24.82%) | 54.112 → 40.640 (−24.90%) |
+| Mixed / PCF edge | 46.656 → 41.184 (−11.73%) | 51.520 → 46.112 (−10.50%) | 53.152 → 47.776 (−10.11%) |
+| Lit, shadow-enabled control | 46.336 → 46.656 (+0.69%) | 51.264 → 51.520 (+0.50%) | 53.312 → 53.600 (+0.54%) |
+
+Every full-shadow/mixed candidate process has lower terrain and frame p95 than
+every reference process. The lit frame-p95 delta is +1.00% in ABBA and −0.25% in
+BAAB; the small pooled overhead is retained. Reverse-run clock/power telemetry
+is diagnostic only; no clock normalization or outlier exclusions are applied.
+These are static offscreen numeric-PBR GPU measurements, not installed WYU,
+moving-image, CPU, texture-path timing or cold shadow-map preparation results.
+
+Validation is **PASSED** for the affected Release builds and targeted WARP/native
+readbacks, with zero skips. All 54 matched 320 × 180 RGBA/depth pairs are exact:
+numeric PBR and mapped materials on both WARP and NVIDIA, including separate
+normal/roughness maps, packed normal-alpha roughness, fog and emission. Each
+adapter verifies 42,624 fully shaded/lit receiver pixels and 151 partially
+shadowed PCF pixels in the numeric mixed scene. Native material-binding counters
+verify the mapped fixtures actually use their resident textures and both shadow
+maps. Their correctness evidence does not establish a mapped or fused GPU gain.
+The numeric timing routine is unchanged by the later mapped-test addition.
+Independent code, security and source/readback UI/UX reviews cover the change.
+Physical display, full routes, package-consumer acceptance and complete #112/#113
+qualification remain open; no feature defaults or package pins change.
+
+Frozen renderer SHA-256: baseline
+`03B1B4C896914BB208F87D85BFC1F773A132E39A26F2A44C63298D1A17CE7164`, candidate
+`CF2CDDEA638F07EEEB1B3FCA70500B831ACF72EEF14948B8F6E2EE669BE78E03`.
+Local reproduction scripts are under `artifacts/shadowed-pbr-direct/`; raw JSON,
+TRX, binaries and captures are retained in the corresponding temporary evidence
+directory and diagnostic archive. Those binaries retain their diagnostic build
+metadata; the shader source and resource comparison bind the implementation to
+the measured program.
+
 ## Share primary-frame terrain constants
 
 Atlas damage projection, fusion admission, damage visibility and the eventual
