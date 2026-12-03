@@ -1563,6 +1563,9 @@ bool CertifyParallelSkySpaceCell(float3 eye, uint2 id)
 
 bool ParallelSkyGroupHasNoAtmosphere(float3 eye, uint2 origin)
 {
+    // Keep the existing absolute cone margin within its bounded projection domain.
+    if (ForwardTan.w * max(1, RightAspect.w) > 4)
+        return false;
     float radius = length(eye);
     float expandedOuter = EyeOuter.w + ExteriorLimbGuard;
     if (!isfinite(radius) || radius <= expandedOuter)

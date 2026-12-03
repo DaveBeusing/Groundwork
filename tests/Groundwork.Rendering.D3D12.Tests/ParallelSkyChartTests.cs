@@ -16,7 +16,14 @@ public sealed partial class PresentationSmokeTests
     [TestCategory("WindowsDesktopSmoke")]
     public void NvidiaParallelSkyChartPreserves1080pSpaceAndLimb() => VerifyParallelSkyChart(false, 1920, 1080, true);
 
-    private static void VerifyParallelSkyChart(bool warp, int width = 320, int height = 180, bool exteriorSpace = false)
+    [TestMethod]
+    [DataRow(3.12f, 320, 180)]
+    [DataRow(1.1f, 640, 32)]
+    public void WarpParallelSkyChartPreservesWideProjections(float fieldOfView, int width, int height) =>
+        VerifyParallelSkyChart(true, width, height, true, fieldOfView);
+
+    private static void VerifyParallelSkyChart(bool warp, int width = 320, int height = 180,
+        bool exteriorSpace = false, float? exteriorFieldOfView = null)
     {
         var surface = SkyFixture() with
         {
@@ -35,7 +42,7 @@ public sealed partial class PresentationSmokeTests
         ];
         if (exteriorSpace)
         {
-            var orbit = surface with { EyeMeters = new(0, 0, 8192), VerticalFieldOfView = 1.1f };
+            var orbit = surface with { EyeMeters = new(0, 0, 8192), VerticalFieldOfView = exteriorFieldOfView ?? 1.1f };
             states = [
                 orbit with { Forward = Vector3.Normalize(new(.55f, 0, -1)), SunDirection = Vector3.UnitX },
                 orbit with { Forward = Vector3.UnitZ, SunDirection = Vector3.UnitX },
