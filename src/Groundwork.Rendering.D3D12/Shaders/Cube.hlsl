@@ -467,7 +467,9 @@ float3 DirectBrdf(float3 normal, float3 view, float normalLight, float normalVie
 #if defined(TWILIGHT_PREVIEW)
 float4 ShadeTerrainPbr(VertexOutput input, float shadow)
 {
-    bool evaluateDirect = any(SunDirect > 0);
+    // The final cascade visibility already includes PCF, blends and distance fade.
+    // Ambient/emissive/fog do not consume the direct BRDF or its material maps.
+    bool evaluateDirect = shadow != 0 && any(SunDirect > 0);
     float3 view = 0;
     [branch] if (evaluateDirect)
         view = UnitOrZero(PbrHalfEye - 0.5 * input.Local);
