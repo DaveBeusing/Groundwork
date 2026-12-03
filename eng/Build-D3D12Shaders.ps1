@@ -58,6 +58,7 @@ $shaders = @(
     @{ EntryPoint = 'PSPbrShadowTerrain'; Profile = 'ps_6_0'; Output = 'Preview.TerrainAppearanceShadow.ps.dxil'; Source = 'Cube.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'TERRAIN_PBR=1', '-D', 'TERRAIN_APPEARANCE=1') },
     @{ EntryPoint = 'SkyVS'; Profile = 'vs_6_0'; Output = 'Preview.Sky.vs.dxil'; Source = 'Sky.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1') },
     @{ EntryPoint = 'SkyPS'; Profile = 'ps_6_0'; Output = 'Preview.Sky.ps.dxil'; Source = 'Sky.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1') },
+    @{ EntryPoint = 'SkyPS'; Profile = 'ps_6_0'; Output = 'Preview.SkySunlit.ps.dxil'; Source = 'Sky.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SUNLIT_INTERVAL=1') },
     @{ EntryPoint = 'SkyPS'; Profile = 'ps_6_0'; Output = 'SkyLookup.ps.dxil'; Source = 'Sky.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_LOOKUP=1') },
     @{ EntryPoint = 'SkyScatteringAtlasVS'; Profile = 'vs_6_0'; Output = 'Preview.SkySolarTable.vs.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1') },
     @{ EntryPoint = 'SkyScatteringAtlasPS'; Profile = 'ps_6_0'; Output = 'Preview.SkySolarTable.ps.dxil'; Source = 'SkyScatteringAtlas.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1') },

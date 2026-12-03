@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Diagnostics;
 using TerraFX.Interop.DirectX;
+using static Groundwork.Rendering.D3D12.GpuNative;
 
 namespace Groundwork.Rendering.D3D12;
 
@@ -9,8 +10,13 @@ internal sealed unsafe partial class GpuDevice
     private const uint SkyConstantCount = 40;
     private ID3D12RootSignature* _skyRoot;
     private ID3D12PipelineState* _skyPipeline;
+    private ID3D12RootSignature* _skySunlitRoot;
+    private ID3D12PipelineState* _skySunlitPipeline;
+    private bool _skySunlitUnavailable;
+    private bool _skySunlitSelected;
 
     internal bool SkySplitDrawRecordedForTests { get; private set; }
+    internal bool SkySunlitSelectedForTests => _skySunlitSelected;
 
     private void DrawSky(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderSky sky,
         ref ShadowTimingLayout timingLayout)
@@ -34,9 +40,19 @@ internal sealed unsafe partial class GpuDevice
         }
         if (!atlasReady)
         {
-            EnsureSkyPipeline();
-            commands->SetPipelineState(_skyPipeline);
-            commands->SetGraphicsRootSignature(_skyRoot);
+            _skySunlitSelected = TwilightPreviewEnabledForTests && !SkyLookupPrototypeEnabledForTests &&
+                IsSunlitSkyCandidate(constants) && TryPrepareSunlitSkyPipeline();
+            if (_skySunlitSelected)
+            {
+                commands->SetPipelineState(_skySunlitPipeline);
+                commands->SetGraphicsRootSignature(_skySunlitRoot);
+            }
+            else
+            {
+                EnsureSkyPipeline();
+                commands->SetPipelineState(_skyPipeline);
+                commands->SetGraphicsRootSignature(_skyRoot);
+            }
         }
         var drawTiming = _terrainTiming is { MeasuresPassEdges: true } timing ? timing : null;
         var graphicsInputs = vrs == null ? constants : AdaptiveSkyGraphicsInputs(constants, target);
@@ -101,6 +117,61 @@ internal sealed unsafe partial class GpuDevice
                 _session?.RetainSkyPipeline(_skyRoot, _skyPipeline);
         }
         _retirementHooks?.AfterSkyPipelineReady?.Invoke(started, Stopwatch.GetTimestamp(), reused);
+    }
+
+    private static bool IsSunlitSkyCandidate(in SkyConstants constants)
+    {
+        var eye = new Vector3(constants.EyeOuter.X, constants.EyeOuter.Y, constants.EyeOuter.Z);
+        var sun = new Vector3(constants.SunEnergy.X, constants.SunEnergy.Y, constants.SunEnergy.Z);
+        var eyeSquared = Vector3.Dot(eye, eye);
+        return constants.EyeOuter.W <= 1.125f && eyeSquared >= 1 &&
+            eyeSquared < constants.EyeOuter.W * constants.EyeOuter.W && Vector3.Dot(eye, sun) > .5f;
+    }
+
+    private bool TryPrepareSunlitSkyPipeline()
+    {
+        if (_skySunlitUnavailable)
+            return false;
+        if (_skySunlitPipeline != null)
+            return true;
+        var started = _retirementHooks?.AfterSkyPipelineReady is not null ? Stopwatch.GetTimestamp() : 0;
+        Span<nint> objects = stackalloc nint[2];
+        var reused = _session?.TryAcquireAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.DirectSunlit, objects) == true;
+        if (reused)
+        {
+            _skySunlitRoot = (ID3D12RootSignature*)objects[0];
+            _skySunlitPipeline = (ID3D12PipelineState*)objects[1];
+        }
+        else
+        {
+            ID3D12RootSignature* preparedRoot = null;
+            ID3D12PipelineState* preparedPipeline = null;
+            try
+            {
+                preparedRoot = CreateFrameRoot(SkyConstantCount);
+                if (_retirementHooks?.SkySunlitPipelineCreationFailure?.Invoke() is { } failure)
+                    Check(failure, "Injected sunlit sky pipeline creation");
+                preparedPipeline = CreateFramePipeline(preparedRoot, sky: true, skySunlit: true);
+                _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.DirectSunlit,
+                    [(nint)preparedRoot, (nint)preparedPipeline]);
+                _skySunlitRoot = preparedRoot;
+                _skySunlitPipeline = preparedPipeline;
+                preparedRoot = null;
+                preparedPipeline = null;
+            }
+            catch (GpuNativeException error) when (error.HResult is (TextureOutOfMemory or TextureUnsupported) && !IsRemoved)
+            {
+                _skySunlitUnavailable = true;
+                return false;
+            }
+            finally
+            {
+                Release(preparedPipeline);
+                Release(preparedRoot);
+            }
+        }
+        _retirementHooks?.AfterSkyPipelineReady?.Invoke(started, Stopwatch.GetTimestamp(), reused);
+        return true;
     }
 
     private SkyConstants PrepareSkyConstants(GpuTarget target, in RenderSky sky)

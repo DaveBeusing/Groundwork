@@ -255,7 +255,7 @@ internal sealed unsafe partial class GpuDevice
         bool terrainPbr = false, bool terrainAppearance = false, bool skyLookup = false, bool translucent = false, bool skySolarTable = false,
         bool skyAtlasPrefilter = false, bool skyExteriorPrefilter = false, bool skyAdaptiveRate = false,
         bool skyFineTile = false, ID3D12Device2* meshDevice = null, bool skyAdaptiveSingleDraw = false,
-        bool fusedSky = false, bool flatFusedSky = false)
+        bool fusedSky = false, bool flatFusedSky = false, bool skySunlit = false)
     {
         var preview = TwilightPreviewEnabledForTests;
         var vertexShader = meshDevice != null ? Array.Empty<byte>() : LoadShader(flatFusedSky ? "Preview.TerrainFlatSky.vs.dxil" :
@@ -270,7 +270,8 @@ internal sealed unsafe partial class GpuDevice
             skyAdaptiveRate ? skyExteriorPrefilter ? "SkyExteriorAdaptiveRate.ps.dxil" : "SkyAtlasAdaptiveRate.ps.dxil" :
             skyFineTile ? (skyExteriorPrefilter ? "SkySparseExterior.ps.dxil" : "SkySparseInterior.ps.dxil") :
             skyExteriorPrefilter ? "SkyExteriorPrefilter.ps.dxil" :
-            skyAtlasPrefilter ? "SkyAtlasPrefilter.ps.dxil" : skySolarTable ? "SkySolarTable.ps.dxil" : "Sky.ps.dxil" :
+            skyAtlasPrefilter ? "SkyAtlasPrefilter.ps.dxil" : skySolarTable ? "SkySolarTable.ps.dxil" :
+            skySunlit ? "SkySunlit.ps.dxil" : "Sky.ps.dxil" :
             terrainAppearance ? shadow ? "TerrainAppearanceShadow.ps.dxil" : "TerrainAppearance.ps.dxil" :
             terrainPbr ? shadow ? "PbrShadowTerrain.ps.dxil" : "PbrTerrain.ps.dxil" :
             texture ? shadow ? "TextureShadowTerrain.ps.dxil" : "TextureTerrain.ps.dxil" :

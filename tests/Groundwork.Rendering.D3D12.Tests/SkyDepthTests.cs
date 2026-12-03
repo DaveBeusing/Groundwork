@@ -70,7 +70,8 @@ public sealed partial class PresentationSmokeTests
             Assert.IsGreaterThan(0, uncovered);
             if (capture is not null)
                 WriteSkyDepthComparison(Path.Combine(capture, sequence.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                    width, height, opaque, background, combined, phase, gpu.Adapter, covered, uncovered);
+                    width, height, opaque, background, combined, phase, gpu.Adapter, covered, uncovered,
+                    gpu.SkySunlitSelectedForTests ? "Preview.SkySunlit.ps.dxil" : "Preview.Sky.ps.dxil");
         }
         Assert.IsNull(gpu.CaptureDred());
         WriteSkyDepthWarnings(gpu);
@@ -109,7 +110,7 @@ public sealed partial class PresentationSmokeTests
 
     private static void WriteSkyDepthComparison(string directory, int width, int height, OffscreenFrame opaque,
         OffscreenFrame sky, OffscreenFrame combined, RenderSky parameters, D3D12AdapterInfo adapter,
-        int covered, int uncovered)
+        int covered, int uncovered, string pixelResource)
     {
         Directory.CreateDirectory(directory);
         var expected = Path.Combine(directory, "expected-composite.bmp");
@@ -121,7 +122,7 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual(expectedHash, actualHash);
         var assembly = typeof(GpuDevice).Assembly;
         using var vertex = assembly.GetManifestResourceStream("Preview.Sky.vs.dxil")!;
-        using var pixel = assembly.GetManifestResourceStream("Preview.Sky.ps.dxil")!;
+        using var pixel = assembly.GetManifestResourceStream(pixelResource)!;
         using var manifest = File.Create(Path.Combine(directory, "manifest.json"));
         JsonSerializer.Serialize(manifest, new
         {
@@ -133,6 +134,7 @@ public sealed partial class PresentationSmokeTests
             Actual = new { File = "actual.bmp", Sha256 = actualHash },
             VertexShaderSha256 = Convert.ToHexString(SHA256.HashData(vertex)),
             PixelShaderSha256 = Convert.ToHexString(SHA256.HashData(pixel)),
+            PixelShaderResource = pixelResource,
             AssemblySha256 = SkyDepthFileHash(assembly.Location), Adapter = adapter,
             Eye = new { parameters.EyeMeters.X, parameters.EyeMeters.Y, parameters.EyeMeters.Z },
             Sun = new { parameters.SunDirection.X, parameters.SunDirection.Y, parameters.SunDirection.Z },

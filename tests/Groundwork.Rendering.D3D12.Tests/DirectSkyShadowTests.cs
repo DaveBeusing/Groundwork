@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
 using System.Security.Cryptography;
+using System.Reflection;
 using System.Text.Json;
 
 namespace Groundwork.Rendering.D3D12.Tests;
@@ -42,7 +43,8 @@ public sealed partial class PresentationSmokeTests
             sky with { SunDirection = Vector3.Normalize(new(.97f, 0, -1)) },
             sky with { SunDirection = -Vector3.UnitZ, VerticalFieldOfView = .01f },
             sky with { SunDirection = -Vector3.UnitZ, VerticalFieldOfView = 3.13f },
-            sky with { EyeMeters = new(0, 4149, 0), Forward = Vector3.Normalize(new(0, -.35f, -1)), SunDirection = Vector3.UnitY },
+            sky with { EyeMeters = new(0, 4149, 0), Forward = Vector3.Normalize(new(0, -.35f, -1)),
+                Up = Vector3.Normalize(new(0, 1, -.35f)), SunDirection = Vector3.UnitY },
             sky with { EyeMeters = new(0, 4149, 0), Forward = -Vector3.UnitY, Up = Vector3.UnitZ, SunDirection = Vector3.UnitY },
             sky with { EyeMeters = new(0, 4096.0005f, 0), SunDirection = Vector3.UnitY },
             sky with { EyeMeters = new(0, 0, -8192), SunDirection = -Vector3.UnitZ },
@@ -50,6 +52,9 @@ public sealed partial class PresentationSmokeTests
                 VerticalFieldOfView = .01f, SunDirection = Vector3.UnitX },
             sky with { EyeMeters = new(0, 0, 4352.25f), Forward = Vector3.Normalize(new(.94f, 0, -.34f)),
                 VerticalFieldOfView = .15f, SunDirection = Vector3.UnitX },
+            sky with { SunDirection = Vector3.Normalize(new(0, .51f, .86f)), SunAngularRadius = .25f,
+                Forward = Vector3.Normalize(new(0, -.015f, -1)), Up = Vector3.Normalize(new(0, 1, -.015f)),
+                VerticalFieldOfView = 1.2f },
         ];
     }
 
@@ -122,16 +127,22 @@ public sealed partial class PresentationSmokeTests
         var samples = new List<object>();
         ulong sequence = 0;
         var poses = DirectSkyShadowPoses();
+        // Keep this fixture executable with the frozen pre-variant renderer.
+        var sunlitSelection = typeof(GpuDevice).GetField("_skySunlitSelected", BindingFlags.Instance | BindingFlags.NonPublic);
         foreach (var phase in new[] { (Name: "night", Sky: poses[0]), (Name: "twilight", Sky: poses[1]),
-            (Name: "day", Sky: poses[2]), (Name: "solar-disk", Sky: poses[3]), (Name: "ground", Sky: poses[21]) })
+            (Name: "day", Sky: poses[2]), (Name: "solar-disk", Sky: poses[3]), (Name: "ground", Sky: poses[21]),
+            (Name: "high-sun-limb", Sky: poses[27]) })
         for (var index = -warmup; index < count; index++)
         {
+            var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, index * .0005f);
             var sky = phase.Sky with
             {
                 EyeMeters = phase.Sky.EyeMeters + new Vector3(index * .005f, 0, 0),
-                Forward = Vector3.Transform(phase.Sky.Forward, Quaternion.CreateFromAxisAngle(Vector3.UnitY, index * .0005f)),
+                Forward = Vector3.Transform(phase.Sky.Forward, rotation),
+                Up = Vector3.Transform(phase.Sky.Up, rotation),
                 SunDirection = Vector3.Transform(phase.Sky.SunDirection, Quaternion.CreateFromAxisAngle(Vector3.UnitZ, index * .00005f)),
             };
+            Assert.IsLessThanOrEqualTo(.0001f, MathF.Abs(Vector3.Dot(sky.Forward, sky.Up)), "Timing cameras must stay orthogonal.");
             Assert.AreEqual(GpuFrameSubmitResult.Submitted,
                 gpu.TryRenderSkyTimingForTests(target, new RenderFrame(++sequence, Vector4.Zero) { Sky = sky }));
             var wait = Stopwatch.GetTimestamp();
@@ -144,7 +155,8 @@ public sealed partial class PresentationSmokeTests
             var timing = gpu.ReadSkyTimingForTests(sequence);
             Assert.IsTrue(timing.HasSky);
             Assert.IsGreaterThan(timing.PassEdges.DrawStart, timing.PassEdges.DrawEnd);
-            if (index >= 0) samples.Add(new { phase = phase.Name, index, sky, timing });
+            if (index >= 0) samples.Add(new { phase = phase.Name, index, sky, timing,
+                sunlitVariantSelected = sunlitSelection?.GetValue(gpu) as bool? });
         }
         Assert.AreEqual(0UL, gpu.SkySolarTableDrawsForTests);
         Assert.AreEqual(0UL, gpu.SkyPrefilterDispatchesForTests);
