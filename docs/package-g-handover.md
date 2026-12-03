@@ -1,5 +1,74 @@
 # Package G Windows integration handover
 
+## Share primary-frame terrain constants
+
+Atlas damage projection, fusion admission, damage visibility and the eventual
+terrain draw recomputed the same perspective matrix, world/view product, fog
+payload and normalized sunlight. A lazy stack-local scope now prepares the
+160-byte value once per primary `TryRender`, including recording retries.
+Only these pure values are shared: resource readiness, bindings, visibility and
+submission authorization are still evaluated at their existing points.
+The target extent and primary scene are fixed within that call; FollowOn gets
+its own scope, and every new frame/target starts fresh. Known full-color reuse
+and scene-free frames avoid preparation. A zero-damage result discovered by
+projection can still need one preparation. The read-only reference accessor
+avoids copying the entire payload at every projection consumer; actual native
+root-constant uploads retain their local value.
+
+[Unreal's common view-uniform setup](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/FSceneView/SetupCommonViewUniformBufferPara-?lang=en-US)
+centralizes shared view parameters. [Cesium's UniformState](https://github.com/CesiumGS/cesium/blob/main/packages/engine/Source/Renderer/UniformState.js)
+uses dirty-derived view/model/projection matrices. Groundwork applies the same
+reuse principle within one immutable scene snapshot, avoiding a persistent
+cache key and cross-frame invalidation protocol.
+
+The 3 December 2026 CPU diagnostic compares base `8104d47` with the final
+preparation implementation. Reflection.Emit delegates call the actual private
+production methods in frozen renderer DLLs; there is no copied matrix/fog/light
+algorithm, native device or reflection invocation in the timed loop. Each
+logical frame starts a fresh scope and uses one of 64 varying scenes. Earlier
+consumers observe the projection matrix, and the final consumer observes all
+40 floats. Two processes run six ABBA or BAAB rounds per consumer count,
+one million logical frames per batch, on .NET 10.0.15 with tiering disabled
+and process affinity mask 4. All 144 batches and measured checksums are retained;
+each has zero measured managed allocations on the calling thread.
+
+| Consumers per logical frame | ABBA median ns, old → new | BAAB median ns, old → new |
+| --- | ---: | ---: |
+| 1, ordinary-draw control | 67.3455 → 71.2088 (+5.74%) | 67.9095 → 67.1509 (−1.12%) |
+| 2 | 86.2353 → 81.77135 (−5.18%) | 85.90875 → 77.9108 (−9.31%) |
+| 4, damage/fallback component workload | 129.6333 → 104.5644 (−19.34%) | 130.03775 → 100.2170 (−22.93%) |
+
+Every candidate batch is below every reference batch for two and four consumers
+within each series. The single-consumer control has no repeatable benefit,
+including a 3.86 ns increase in ABBA. These are isolated component throughput
+measurements, including the observation loop, not frame-latency percentiles or
+an installed-game speedup. The absolute four-consumer saving is only 25–30 ns.
+Neither GPU timing nor complete #112 acceptance follows from this result.
+
+Both processes check 1,024 exact 160-byte constant pairs across four extents,
+64 scenes and four consumers. All 58 embedded shader resources are byte-identical.
+The affected Release build and six strict-debug WARP cases pass, covering retry
+reuse, distinct FollowOn constants/depth, fresh resized frames, scene-free work,
+fog/rebase, indexed orbital fusion and damage/fusion visibility separation.
+Five existing NVIDIA damage-versus-full-redraw cases also pass without skips,
+including sky on/off, fused flat background and clear-only damage paths, after
+integration onto the updated master. These are correctness checks, not GPU timings.
+Independent code, security and source/readback UI/UX reviews pass. No physical
+display, motion, installed WYU, package pin or full-route qualification is claimed.
+
+The final source was integrated onto `a48b0e1` (#255); that change prepares shadow
+depth bounds and does not change this pure function or its inputs. Measured DLL
+SHA-256 values are recorded in the raw receipts; build metadata and the unrelated
+shadow change distinguish the integrated DLL from those frozen binaries.
+Local `artifacts/frame-terrain-constants/evidence.zip` preserves the frozen DLLs,
+dependency set, harness source/binary, raw receipts, exploratory runs and TRX.
+Archive SHA-256: `024827589E7FE1927A5CE5BDF0E883DEFDAF4DA12B3219294634F7D9F92D5F8D`.
+The measured baseline renderer is `8F2607F440AC9CFB33F75287E827DF81EC39B8F0AFA35E9B481B669E18B8E52F`,
+the candidate `48E81B143A2F8374274CDED9710645160178CE702E7251740FD73061D63E0C47`.
+After extraction, run `dotnet bench-build/bin/Bench/release/FrameTerrainBench.dll <absolute extraction root>`
+for ABBA, and append `reverse` for BAAB; use a copy to preserve the original receipts.
+The accepted reports are `cpu-results-abba.json` and `cpu-results-baab.json`.
+
 ## Direct fully sunlit visibility
 
 The Direct integrator evaluated its horizon square root, elevation division and finite-disk smoothstep at every view sample. It now checks once whether all eight samples have full visibility. The certificate is restricted to interior high-sun cameras, outer radius at most 1.125 and nearly unit sun direction. First/last sample positions bound the interval: with `R = outer + 0.0001`, their squared radii must be at most `R²` and their minimum sun projection must exceed `R * (diskSine + 0.00001) + 0.0001`. The norm is convex and projection affine; margins cover rounded interior positions rather than assuming exact floating-point convexity. Even allowing 0.00002 error in projection and radius leaves over 0.000075 projection slack at the largest disk. A nonnegative horizon only increases elevation, so the original filter is exactly one throughout this certified interval.
