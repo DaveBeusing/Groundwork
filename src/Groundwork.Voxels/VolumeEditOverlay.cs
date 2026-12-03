@@ -147,6 +147,42 @@ internal sealed class VolumeEditOverlay : IPlanetBrickSource
     internal PlanetGeologyField? GeologyBaseline => _baseline as PlanetGeologyField;
     internal bool SupportsRowSampling => DensityBaseline is not null;
 
+    // A baseline proof alone is not a proof about this revision. Widen it with
+    // every final density write in the inclusive sampling box. Material writes
+    // cannot change solidity. Unknown generator types retain exact sampling.
+    internal bool TryGetDensityInterval(LatticeCoordinate minimum, LatticeCoordinate maximum,
+        out PlanetDensityInterval interval)
+    {
+        if (!PlanetDensityIntervals.TryGet(_baseline, minimum, maximum, out interval))
+            return false;
+
+        var low = interval.Minimum;
+        var high = interval.Maximum;
+        var start = 0;
+        var end = _densityCount;
+        while (start < end)
+        {
+            var middle = start + (end - start) / 2;
+            if (Compare(_density[middle].Key, minimum) < 0)
+                start = middle + 1;
+            else
+                end = middle;
+        }
+        for (var index = start; index < _densityCount; index++)
+        {
+            var row = _density[index];
+            if (row.Key.X > maximum.X)
+                break;
+            if (row.Key.Y < minimum.Y || row.Key.Y > maximum.Y ||
+                row.Key.Z < minimum.Z || row.Key.Z > maximum.Z)
+                continue;
+            low = Math.Min(low, row.Value);
+            high = Math.Max(high, row.Value);
+        }
+        interval = new(low, high);
+        return true;
+    }
+
     internal bool TrySampleDensityRow(LatticeCoordinate origin, Span<long> values)
     {
         if (_baseline is not PlanetDensityField field)

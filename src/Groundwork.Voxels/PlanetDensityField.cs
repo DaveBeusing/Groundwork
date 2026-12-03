@@ -71,6 +71,40 @@ public sealed class PlanetDensityField : IPlanetBrickSource
     /// <summary>Samples a vertex in this field's planet lattice.</summary>
     public long SampleDensity(LatticeCoordinate vertex) => SampleDensity(vertex, 0);
 
+    /// <summary>
+    /// Conservatively bounds every canonical density sample in an inclusive lattice box.
+    /// This proof does not replace requested density values or account for external edits.
+    /// </summary>
+    public PlanetDensityInterval GetDensityInterval(LatticeCoordinate minimum, LatticeCoordinate maximum)
+    {
+        ValidateCoordinate(minimum);
+        ValidateCoordinate(maximum);
+        if (minimum.X > maximum.X || minimum.Y > maximum.Y || minimum.Z > maximum.Z)
+            throw new ArgumentException("The inclusive sampling box must be ordered.", nameof(maximum));
+
+        var nearX = Near(minimum.X, maximum.X);
+        var nearY = Near(minimum.Y, maximum.Y);
+        var nearZ = Near(minimum.Z, maximum.Z);
+        var farX = Far(minimum.X, maximum.X);
+        var farY = Far(minimum.Y, maximum.Y);
+        var farZ = Far(minimum.Z, maximum.Z);
+        // The scalar sampler rounds this same integer norm. Nearest rounding is
+        // monotone, so exact radial extrema need no floating-point error margin.
+        var nearest = NearestSquareRoot((Square(nearX) + Square(nearY) + Square(nearZ)) << 16);
+        var farthest = NearestSquareRoot((Square(farX) + Square(farY) + Square(farZ)) << 16);
+
+        // Each rounded noise interpolation remains in its corner range. Base
+        // elevation stays between recipe endpoints, ridges in [0, amplitude],
+        // and signed detail in [-amplitude, amplitude], including quantization.
+        var lowElevation = (long)_recipe.LowElevation - _recipe.Valleys.Amplitude - _recipe.Detail.Amplitude;
+        var highElevation = (long)_recipe.HighElevation + _recipe.Mountains.Amplitude + _recipe.Detail.Amplitude;
+        return new(checked(nearest - _radius - highElevation), checked(farthest - _radius - lowElevation));
+
+        static long Near(long low, long high) => low <= 0 && high >= 0 ? 0 :
+            Math.Min(Math.Abs(low), Math.Abs(high));
+        static long Far(long low, long high) => Math.Max(Math.Abs(low), Math.Abs(high));
+    }
+
     internal long SampleDensity(LatticeCoordinate vertex, long relief)
     {
         ValidateCoordinate(vertex);
