@@ -99,6 +99,18 @@ internal sealed unsafe partial class GpuDevice
         var aspect = (float)target.Width / target.Height;
         var near = basis.Fit(scene, aspect, 0, 26);
         var far = basis.Fit(scene, aspect, 22, 64);
+        // Immutable geometry and identical fitted projections reproduce the
+        // same depth union. Reuse only the pair published after submission;
+        // independently updated keys must also agree on the padded depth range.
+        if (near.Valid && far.Valid && ReferenceEquals(_shadowMesh, mesh) &&
+            _nearShadowKey is { } cachedNear && _farShadowKey is { } cachedFar &&
+            cachedNear.Basis == basis && cachedFar.Basis == basis &&
+            cachedNear.Cascade == near && cachedFar.Cascade == far &&
+            cachedNear.Min == cachedFar.Min && cachedNear.InverseDepth == cachedFar.InverseDepth)
+            return new(mesh, cachedNear, cachedFar, ShadowPassKind.Cached, ShadowPassKind.Cached,
+                new(new(basis.X, cachedNear.Min), new(basis.Y, cachedNear.InverseDepth),
+                    new(basis.Z, 0), near.Area, far.Area));
+
         var (min, max) = mesh.ShadowDepth(basis, near, far);
         var range = max - min + 2;
         if (!float.IsFinite(range))

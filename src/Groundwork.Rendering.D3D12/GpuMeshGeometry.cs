@@ -537,6 +537,7 @@ internal sealed unsafe partial class GpuDevice
 
         internal (float Min, float Max) ShadowDepth(ShadowBasis basis, ShadowCascade near, ShadowCascade far)
         {
+            _owner._retirementHooks?.ShadowDepthPrepared?.Invoke();
             var min = float.PositiveInfinity;
             var max = float.NegativeInfinity;
             foreach (ref readonly var mesh in _packed.AsSpan())

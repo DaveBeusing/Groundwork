@@ -19,7 +19,11 @@ public sealed partial class PresentationSmokeTests
     private static void VerifyShadows(bool warp, bool debug)
     {
         var origin = PlanetLocalFrame.Create(default);
-        var gpu = new GpuDevice(warp, enableDebugLayer: true, enableDred: true, region: Region(origin, true));
+        var depthPreparations = 0;
+        var rejectRecording = false;
+        var gpu = new GpuDevice(warp, enableDebugLayer: true, enableDred: true, region: Region(origin, true),
+            retirementHooks: new(RejectRecordedPlan: _ => rejectRecording)
+            { ShadowDepthPrepared = () => depthPreparations++ });
         using (gpu)
         {
             AssertPlanetAdapter(gpu.Adapter, warp);
@@ -31,11 +35,14 @@ public sealed partial class PresentationSmokeTests
             var left = Read(origin, positive, 0);
             var firstPasses = gpu.RecordedShadowPasses;
             Assert.AreEqual(2UL, firstPasses);
+            Assert.AreEqual(1, depthPreparations);
             var reused = Read(origin, positive, 0);
             Assert.AreEqual(firstPasses, gpu.RecordedShadowPasses);
+            Assert.AreEqual(1, depthPreparations, "Published unchanged cascades must reuse their depth range.");
             Assert.IsTrue(left.ColorAt(65, 48).SequenceEqual(reused.ColorAt(65, 48)));
             var right = Read(origin, negative, 0);
             Assert.AreEqual(firstPasses + 2, gpu.RecordedShadowPasses);
+            Assert.AreEqual(2, depthPreparations, "A changed light basis must recompute depth.");
             Assert.IsGreaterThan(left.ColorAt(65, 48)[0] + 80, left.ColorAt(95, 48)[0]);
             Assert.IsGreaterThan(right.ColorAt(95, 48)[0] + 80, right.ColorAt(65, 48)[0]);
 
@@ -67,6 +74,33 @@ public sealed partial class PresentationSmokeTests
             for (var x = 55; x <= 105; x++)
                 Assert.AreEqual((float)lowLit.ColorAt(x, 48)[0], lowShadowed.ColorAt(x, 48)[0], 1f, $"Low sun x={x}");
             Assert.IsGreaterThan(left.ColorAt(65, 48)[0] + 80, edited.ColorAt(65, 48)[0]);
+
+            var stable = Read(shifted, positive, 0);
+            var beforeRejected = depthPreparations;
+            var passesBeforeRejected = gpu.RecordedShadowPasses;
+            rejectRecording = true;
+            Assert.ThrowsExactly<InvalidOperationException>(() => Read(shifted, positive, 0));
+            Assert.AreEqual(beforeRejected, depthPreparations,
+                "A cached recording uses only the submitted depth pair.");
+            Assert.AreEqual(passesBeforeRejected, gpu.RecordedShadowPasses);
+            rejectRecording = false;
+            var recovered = Read(shifted, positive, 0);
+            Assert.AreEqual(beforeRejected + 1, depthPreparations,
+                "Rejected recording invalidates the published pair before retry.");
+            Assert.AreEqual(passesBeforeRejected + 2, gpu.RecordedShadowPasses);
+            for (var y = 0; y < 96; y++)
+            for (var x = 0; x < 160; x++)
+            {
+                Assert.IsTrue(stable.ColorAt(x, y).SequenceEqual(recovered.ColorAt(x, y)));
+                Assert.AreEqual(stable.DepthAt(x, y), recovered.DepthAt(x, y));
+            }
+            var beforeClippedCascades = depthPreparations;
+            Read(shifted, positive, 0, nearPlane: 28);
+            Read(shifted, positive, 0, nearPlane: 28);
+            Read(shifted, positive, 0, farPlane: 20);
+            Read(shifted, positive, 0, farPlane: 20);
+            Assert.AreEqual(beforeClippedCascades + 4, depthPreparations,
+                "A missing cascade must retain the full depth preparation path.");
             Assert.IsNull(gpu.CaptureDred());
         }
         Assert.AreEqual(0, gpu.LiveMeshBuffers);
@@ -79,10 +113,11 @@ public sealed partial class PresentationSmokeTests
             old?.Dispose();
         }
 
-        OffscreenFrame Read(PlanetLocalFrame local, Vector3 sun, double eyeZ, bool fog = false, bool shadows = true)
+        OffscreenFrame Read(PlanetLocalFrame local, Vector3 sun, double eyeZ, bool fog = false, bool shadows = true,
+            float nearPlane = .1f, float farPlane = 100)
         {
             var camera = new VolumeCamera(new(1, 1, local), new(0, 0, eyeZ), -Vector3.UnitZ, Vector3.UnitY,
-                0.65f, 0.1f, 100, Vector4.One, Vector4.Zero)
+                0.65f, nearPlane, farPlane, Vector4.One, Vector4.Zero)
             {
                 Sunlight = new(sun, new(0.85f), new(0.12f)), TerrainShadows = shadows,
                 Fog = fog ? new(Vector3.UnitZ, 0, 64, 1) : null,
