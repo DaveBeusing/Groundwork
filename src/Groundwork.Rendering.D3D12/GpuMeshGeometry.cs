@@ -170,9 +170,14 @@ internal sealed unsafe partial class GpuDevice
         };
         // The next mesh's float and uint vertex fields require four-byte alignment.
         offset = checked(offset + layout.Size);
+        // These inputs depend on the exact uploaded positions, not on the view.
+        // Preserve the original extrema separately: TryCreate adds zero, which
+        // can change signed zero, while frustum and damage arithmetic stay exact.
+        var clipErrorMagnitude = new Vector4(Vector3.Max(Vector3.Abs(minimum), Vector3.Abs(maximum)), 1);
+        OrbitalMeshBounds.TryCreate([minimum, maximum], Vector3.Zero, out var horizonBounds);
         return new(vertexView, indexView, (uint)indices.Length, (minimum + maximum) * 0.5f, (maximum - minimum) * 0.5f,
             minimum, maximum, skyTail != 0, !normals.IsEmpty, trackDamage ? DamageMeshIdentities.GetValue(instance.Mesh, _ => new object()) : null,
-            instance.Translation);
+            instance.Translation, clipErrorMagnitude, horizonBounds);
     }
 
     private static void DrawMesh(ID3D12GraphicsCommandList* commands, in PackedMesh mesh)
@@ -196,7 +201,7 @@ internal sealed unsafe partial class GpuDevice
 
     private readonly record struct PackedMesh(D3D12_VERTEX_BUFFER_VIEW Vertices, D3D12_INDEX_BUFFER_VIEW Indices,
         uint DrawCount, Vector3 Center, Vector3 Extent, Vector3 Minimum, Vector3 Maximum, bool SkyTail, bool HasSourceNormals,
-        object? DamageIdentity, Vector3 Translation);
+        object? DamageIdentity, Vector3 Translation, Vector4 ClipErrorMagnitude, OrbitalMeshBounds HorizonBounds);
 
     internal readonly record struct MeshClipPlane(Vector4 Coefficients, Vector4 ErrorScale);
 
@@ -248,7 +253,6 @@ internal sealed unsafe partial class GpuDevice
 
     private static bool IsOutsideMeshFrustum(in PackedMesh mesh, ReadOnlySpan<MeshClipPlane> planes)
     {
-        var magnitude = new Vector4(Vector3.Max(Vector3.Abs(mesh.Minimum), Vector3.Abs(mesh.Maximum)), 1);
         foreach (ref readonly var plane in planes)
         {
             var coefficients = plane.Coefficients;
@@ -259,7 +263,7 @@ internal sealed unsafe partial class GpuDevice
             var distance = Vector4.Dot(coefficients, furthest);
             // Allow for cancellation in the plane and rounding in the shader's clip-space dots.
             // Nonfinite or ambiguous results keep the mesh eligible to draw.
-            var error = MathF.Max(1, Vector4.Dot(plane.ErrorScale, magnitude)) * (16f / 16_777_216f);
+            var error = MathF.Max(1, Vector4.Dot(plane.ErrorScale, mesh.ClipErrorMagnitude)) * (16f / 16_777_216f);
             if (float.IsFinite(distance) && distance < -error)
                 return true;
         }
@@ -366,8 +370,7 @@ internal sealed unsafe partial class GpuDevice
         private bool IsBehindOrbitalHorizon(in PackedMesh mesh, int index, OrbitalHorizon? horizon) =>
             // The final instance of a fixed orbital region is the separate marker.
             horizon is { } test && index < _packed.Length - 1 &&
-            OrbitalMeshBounds.TryCreate([mesh.Minimum, mesh.Maximum], Vector3.Zero, out var bounds) &&
-            test.IsOccluded(bounds);
+            test.IsOccluded(mesh.HorizonBounds);
 
         internal bool HasTerrainInDamage(in Matrix4x4 worldViewProjection, in RenderScene scene, GpuTarget target,
             ScreenDamage damage, out (ulong Batches, ulong Vertices) skipped)
