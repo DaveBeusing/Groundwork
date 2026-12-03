@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Numerics;
 using Groundwork.Voxels;
 using TerraFX.Interop.DirectX;
@@ -157,6 +159,23 @@ internal sealed unsafe partial class GpuDevice
     private DeferredPropDraw? DrawProps(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderScene scene,
         ulong sequence, bool deferTransparent)
     {
+        if (_propTiming is null) return DrawPropsCore(commands, target, scene, sequence, deferTransparent);
+        var allocated = BeginPropCpuScope();
+        var start = Stopwatch.GetTimestamp();
+        var before = _propTiming.Visibility + _propTiming.Lod;
+        try { return DrawPropsCore(commands, target, scene, sequence, deferTransparent); }
+        finally
+        {
+            _propTiming.Recording += (Stopwatch.GetTimestamp() - start) * 1_000_000d / Stopwatch.Frequency -
+                (_propTiming.Visibility + _propTiming.Lod - before);
+            MeasurePropCpuMemory();
+            EndPropCpuScope(allocated);
+        }
+    }
+
+    private DeferredPropDraw? DrawPropsCore(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderScene scene,
+        ulong sequence, bool deferTransparent)
+    {
         if (PropStream is not { } stream || PropTerrain is not { } terrain || scene.PropOrigin is not { } origin)
             return null;
 
@@ -221,7 +240,15 @@ internal sealed unsafe partial class GpuDevice
                 return null;
             }
             _propReportReady = true;
-            var count = stream.Admission.SelectFrame(scene.PropEye, planes, _visibleProps);
+            int count;
+            if (_propTiming is { } timing)
+            {
+                count = stream.Admission.SelectFrameMeasured(scene.PropEye, planes, _visibleProps,
+                    out var visibility, out var lod);
+                timing.Visibility += visibility;
+                timing.Lod += lod;
+            }
+            else count = stream.Admission.SelectFrame(scene.PropEye, planes, _visibleProps);
             var requiredDraw = stream.RequiredDraw;
             _requiredPropDrawIncluded = requiredDraw is null;
             for (var i = 0; i < count; i++)
@@ -261,12 +288,16 @@ internal sealed unsafe partial class GpuDevice
                 var constants = new DrawConstants(projection, tint, fogColor, fogDepth, default, default, default);
                 commands->SetPipelineState(_propPipeline);
                 var references = BindPropConstants(commands, constants);
+                _propTiming?.PropEdge(commands, transparent: false, end: false);
                 draws = DrawPropGroups(commands, stream, count, references, transparent: false);
+                _propTiming?.PropEdge(commands, transparent: false, end: true);
                 if (_transparentPropPipeline != null)
                 {
                     if (deferTransparent)
                         return new DeferredPropDraw(stream, constants, count, draws);
+                    _propTiming?.PropEdge(commands, transparent: true, end: false);
                     draws += DrawTransparentPropGroups(commands, stream, count, references);
+                    _propTiming?.PropEdge(commands, transparent: true, end: true);
                 }
             }
             RecordPropStatistics(draws, count);
@@ -274,9 +305,70 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
+    private void MeasurePropCpuMemory()
+    {
+        if (_propTiming is not { } timing || PropStream is not { } stream) return;
+        lock (stream.Gate)
+        {
+            var admission = stream.Admission.MeasureOwnedArrayBytes();
+            timing.Resident = admission.Resident;
+            timing.Pending = admission.Pending;
+            timing.Scratch = admission.Scratch;
+            timing.Source = 0;
+            for (int i = 0; i < stream.Assets.Length * 2; i++)
+            {
+                var mesh = i % 2 == 0 ? stream.Assets[i / 2].Near : stream.Assets[i / 2].Far;
+                bool duplicate = false;
+                for (int j = 0; j < i; j++)
+                    if (ReferenceEquals(mesh, j % 2 == 0 ? stream.Assets[j / 2].Near : stream.Assets[j / 2].Far))
+                    { duplicate = true; break; }
+                if (!duplicate) timing.Source += mesh.Positions.Length * 12L + mesh.Indices.Length * 4L +
+                    mesh.Colors.Length * 4L + mesh.PackedNormals.Length * 4L + mesh.TerrainAppearance.Length * 16L;
+            }
+            timing.Scratch += (_propMeshes?.Length ?? 0) * (long)Unsafe.SizeOf<PackedMesh>() +
+                (_visibleProps?.Length ?? 0) * (long)Unsafe.SizeOf<VisibleProp>() +
+                (_propResidentPayloads.Length * (long)IntPtr.Size) +
+                _propUploads.Length * (long)Unsafe.SizeOf<PropUpload>() +
+                (_propFreePayloads.Length + _propCandidateBySlot.Length + _propPreparedUploads.Length) * 4L +
+                (_propReferences.Length + _propWrittenReferences.Length) * (long)Unsafe.SizeOf<PropReference>();
+            foreach (var payload in _propResidentPayloads)
+                timing.Resident += (payload?.Length ?? 0) * 4L;
+            // Ready payload arrays become resident by ownership transfer; do not count upload aliases twice.
+            foreach (var ready in stream.Ready)
+                timing.Pending += (ready.PayloadIndices?.Length ?? 0) * 4L;
+            // Fixed owner arrays, stream/lock, mesh objects and their five arrays, queued payload
+            // array headers, required scene capacity, and value-only retired scene snapshots.
+            // Mesh duplicate references are deliberately charged twice here for a safe upper bound.
+            var ownerPayload = timing.Scratch - admission.Scratch;
+            timing.RetainedBound = stream.Admission.MeasureRetainedCpuUpperBoundBytes() +
+                ownerPayload + timing.Source +
+                (timing.Resident - admission.Resident) + (timing.Pending - admission.Pending) +
+                stream.Assets.Length * (long)Unsafe.SizeOf<D3D12PropAsset>() +
+                stream.Ready.Length * (long)Unsafe.SizeOf<D3D12PropCells.StagedCell>() +
+                stream.Limits.Cells * (long)Unsafe.SizeOf<PropCellKey>() +
+                1024 + 16 * 32 + stream.Assets.Length * 2L * (128 + 5 * 32) +
+                (_propResidentPayloads.Length + stream.Ready.Length) * 32L;
+        }
+    }
+
     private readonly record struct DeferredPropDraw(D3D12PropCells Stream, DrawConstants Constants, int Count, int OpaqueDraws);
 
     private void DrawDeferredProps(ID3D12GraphicsCommandList* commands, GpuTarget target, in DeferredPropDraw pending)
+    {
+        if (_propTiming is null) { DrawDeferredPropsCore(commands, target, pending); return; }
+        var allocated = BeginPropCpuScope();
+        var start = Stopwatch.GetTimestamp();
+        _propTiming.PropEdge(commands, transparent: true, end: false);
+        try { DrawDeferredPropsCore(commands, target, pending); }
+        finally
+        {
+            _propTiming.PropEdge(commands, transparent: true, end: true);
+            _propTiming.Recording += (Stopwatch.GetTimestamp() - start) * 1_000_000d / Stopwatch.Frequency;
+            EndPropCpuScope(allocated);
+        }
+    }
+
+    private void DrawDeferredPropsCore(ID3D12GraphicsCommandList* commands, GpuTarget target, in DeferredPropDraw pending)
     {
         ObserveUse(target.Buffer);
         ObserveUse(_depth);

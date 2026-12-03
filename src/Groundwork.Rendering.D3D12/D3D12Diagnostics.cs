@@ -8,6 +8,9 @@ public readonly record struct D3D12DiagnosticsOptions(bool EnableDebugLayer = fa
     /// <summary>Publish a bounded per-pass GPU backing and fence snapshot for host observation.</summary>
     public bool EnableResourceSnapshots { get; init; }
 
+    /// <summary>Collect optional prop CPU and GPU measurements; disabled by default.</summary>
+    public bool EnablePropMeasurements { get; init; }
+
     /// <summary>Optional model identifier for native indexed prop-draw observations in resource snapshots.</summary>
     public uint ObservedPropModel { get; init; }
     public uint ObservedPropMaterial { get; init; }
@@ -27,6 +30,12 @@ public sealed record D3D12AdapterInfo(string Description, uint VendorId, uint De
 public sealed record D3D12DebugMessages(ulong Warnings, ulong Errors, ulong Corruption, ulong Discarded,
     int? LiveObjectReportResult, int? LiveChildObjects)
 {
+    /// <summary>First 64 warning, error, or corruption messages, copied before the live-object report.</summary>
+    public IReadOnlyList<D3D12DebugMessage> Details { get; init; } = Array.Empty<D3D12DebugMessage>();
+
+    /// <summary>Retrieved warning, error, or corruption messages omitted by the detail limit.</summary>
+    public ulong DetailsOmitted { get; init; }
+
     /// <summary>Whether the live-object report includes this renderer's intentionally retained session queue.</summary>
     public bool RetainedSessionQueue { get; init; }
 
@@ -48,3 +57,12 @@ public sealed record D3D12Breadcrumb(uint Completed, uint Total, int? LastComple
 /// available when the render thread releases the GPU resources. Device removal may be reported without DRED data.</remarks>
 public sealed record D3D12DiagnosticsSnapshot(D3D12AdapterInfo? Adapter, bool DebugLayerEnabled, bool DredEnabled,
     D3D12DebugMessages? DebugMessages, D3D12DeviceRemoval? DeviceRemoval);
+
+/// <summary>Native severity of an independently owned debug-queue message.</summary>
+public enum D3D12DebugMessageSeverity { Corruption, Error, Warning, Information, Message, Unknown }
+
+/// <summary>A bounded native message copied at shutdown, without native pointers.</summary>
+/// <remarks>Description contains at most 1024 characters; control characters are replaced with spaces.
+/// Unavailable indicates invalid native description bounds. Truncated indicates the bounded copy omitted text.</remarks>
+public sealed record D3D12DebugMessage(int Id, string Name, int Category, D3D12DebugMessageSeverity Severity,
+    string Description, bool DescriptionTruncated, bool DescriptionUnavailable);

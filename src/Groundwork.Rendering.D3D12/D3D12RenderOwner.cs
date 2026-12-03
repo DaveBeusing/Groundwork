@@ -119,6 +119,8 @@ public sealed partial class D3D12Renderer
                 retirementHooks: _retirementHooks, region: Interlocked.Exchange(ref _initialGeometry, null),
                 session: _deviceSession, resourceDiagnostics: _resourceDiagnostics, twilightPreview: TwilightPreviewForTests,
                 deferVolumeTerrainPipeline: _volume is not null, sessionOrbitalMeshes: _sessionOrbitalMeshes);
+            if (_diagnosticsOptions.EnablePropMeasurements)
+                gpu.EnablePropMeasurements(_volumeEpoch == 0 ? 1UL : _volumeEpoch);
             Volatile.Write(ref _observedGpu, gpu);
             gpu.PropStream = _props;
             if (_fixedTextureQualificationView.IsValid &&
@@ -199,6 +201,7 @@ public sealed partial class D3D12Renderer
 
         while (!ShouldStop(target))
         {
+            CollectPropMeasurements(gpu);
             var snapshot = target.Read();
             ObserveTargetChanges(target, snapshot.Revision, ref targetChange);
 
@@ -215,6 +218,9 @@ public sealed partial class D3D12Renderer
                     continue;
                 }
 
+                // Collect after the idle observation too: the fence may have completed
+                // since the loop's first poll, and no further frame need arrive.
+                CollectPropMeasurements(gpu);
                 if (!watchdog.Complete())
                     break;
                 pendingRetirement = false;
@@ -685,6 +691,8 @@ public sealed partial class D3D12Renderer
                     wake.WaitOne(ProgressPollMilliseconds);
             }
 
+            if (gpu is not null && !gpu.IsRemoved)
+                CollectPropMeasurements(gpu);
             long queueSettled = Timestamp();
             // Stop has already closed admission. Keep the device and lifetime lease during diagnostics.
             if (gpu?.CaptureDred() is { } removal)
