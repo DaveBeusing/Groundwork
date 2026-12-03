@@ -1,5 +1,60 @@
 # Package G Windows integration handover
 
+## Defer unused shadow-axis projections
+
+`MeshGeometry.Intersects` previously projected a bounds center onto all three
+shadow axes before checking X and Y. It now computes X first, rejects outside
+its inclusive interval, and computes Y only for survivors. Z was unused here;
+`ShadowDepth` still computes its depth projection for admitted meshes. Both
+depth preparation and shadow drawing use the same predicate. No cache, shader,
+resource lifetime, device admission or shadow-map quality changes are involved.
+The original dot products and inclusive comparisons remain; negating `<=`
+retains rejection of unordered NaN values.
+
+[Godot's inclusive AABB intersection](https://github.com/godotengine/godot/blob/master/core/math/aabb.h)
+similarly rejects separate axes early. [Filament's culler](https://github.com/google/filament/blob/main/filament/src/Culler.cpp)
+instead batches plane tests for vectorization. Groundwork keeps its existing
+scalar traversal and removes unnecessary projections rather than introducing
+another bounds representation or speculative SIMD infrastructure.
+
+The 3 December CPU diagnostic compares master `00558da4` with implementation
+`d395af16`. An emitted typed traversal calls the actual private production
+predicate, without copied math or reflection invocation in the timed loop.
+Frozen renderer SHA-256 values are `313B62970FC1C530DCC26BB82A03B21105D8FAE38EF00CF80C0802D8AAFD1591`
+and `00EE8068E4AD8F4EE670345127165373272B4C2324C5ADA655A1F1987E601EED`.
+Each of eight processes records five samples per case, identical calibrated
+traversal counts, .NET 10.0.14, disabled tiering/ReadyToRun and affinity mask 4.
+
+| Bounds layout | Reverse BAAB median ns/predicate, parent → candidate (128 / 1024 meshes) |
+| --- | --- |
+| Inside | 13.14 → 11.43 (−13.02%) / 13.14 → 11.42 (−13.05%) |
+| Outside X | 12.26 → 5.74 (−53.16%) / 12.43 → 5.83 (−53.07%) |
+| Outside Y | 13.21 → 11.49 (−13.00%) / 13.31 → 11.50 (−13.63%) |
+| Mixed/boundary | 12.94 → 9.35 (−27.75%) / 12.93 → 9.47 (−26.75%) |
+
+Both candidate-process medians are below both baseline-process medians in every
+reverse case. The first ABBA overlapped a local test build and was noisy:
+inside/1024 and mixed/128 pooled medians regressed 17.80% and 7.93%; one parent
+outside-Y sample reached 177.73 ns. All original samples remain in the evidence.
+Exactly one predeclared reverse confirmation used the same DLLs and counts,
+without another local build. External system idleness is not independently
+proven. These are synthetic CPU component costs, including traversal/checksum
+overhead, not frame percentiles or a measured WYU/GPU improvement.
+
+All 4,608 per-element decisions and 96 special-value decisions match across
+the eight processes; timed allocations are zero. All 58 embedded DXIL resources
+are byte-identical. The affected Release build
+and two targeted WARP tests pass without skips: analytic inclusive boundaries,
+adjacent floats, invalid/NaN cascades, far-cascade admission, plus existing
+shadow readback/direction/split/rebase/replacement coverage. Readback assertions
+are not a complete parent/candidate image comparison. Independent code/render
+and separate security reviews pass; interactive UI/UX is unaffected. No new
+WYU package pin, installed build or full-route qualification is claimed.
+Local `artifacts/shadow-intersection-work/evidence.zip` preserves both complete
+DLL fixtures, harness source/binary, eight raw runs, analysis/resource scripts,
+fingerprints, implementation patch, parent package manifest and targeted TRX.
+Archive SHA-256: `2956EC9CC2DA8AD57CD3A784123CA7F82A80C79986C9A6257056E430118DF75D`.
+
 ## Share primary-frame terrain constants
 
 Atlas damage projection, fusion admission, damage visibility and the eventual
