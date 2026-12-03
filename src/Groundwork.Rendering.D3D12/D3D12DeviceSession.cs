@@ -126,6 +126,9 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
             // Only the debug report calls this method. Device creation and
             // normal Preview timing runs do not need to name session objects.
             var preview = new List<NamedPreviewObject>((int)PreviewRole.LookupViews + 1);
+            // Different immutable variants can share one native root signature.
+            // Name each identity once; role-owned COM references remain independent.
+            var namedObjects = new HashSet<nint>();
             Add(PreviewRole.DirectRoot, D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_ROOTSIGNATURE, (ID3D12Object*)_skyRoot);
             Add(PreviewRole.DirectDraw, D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_PIPELINESTATE, (ID3D12Object*)_skyPipeline);
             Add(PreviewRole.LookupRoot, D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_ROOTSIGNATURE, (ID3D12Object*)_skyLookupRoot);
@@ -138,12 +141,12 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
             if (_sharedSkyTable is { } table)
                 preview.AddRange(table.GetDebugNames());
             if (_atlasPipelineSets is { } sets)
-                AddAtlasPipelineDebugNames(sets, preview);
+                AddAtlasPipelineDebugNames(sets, preview, namedObjects);
             return (queue, preview.ToArray());
 
             void Add(PreviewRole role, D3D12_MESSAGE_ID kind, ID3D12Object* resource, ulong stamp = 0)
             {
-                if (resource == null)
+                if (resource == null || !namedObjects.Add((nint)resource))
                     return;
                 if (NamePreviewObject(role, resource, stamp) is { } name)
                     preview.Add(new(kind, name));
@@ -153,7 +156,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
 
     // Only the debug report names these objects. Each set stores its root
     // signatures first, followed by its pipeline state objects.
-    private void AddAtlasPipelineDebugNames(nint[]?[] sets, List<NamedPreviewObject> preview)
+    private void AddAtlasPipelineDebugNames(nint[]?[] sets, List<NamedPreviewObject> preview, HashSet<nint> namedObjects)
     {
         if (_previewDebugIdentity == Guid.Empty)
             _previewDebugIdentity = Guid.NewGuid();
@@ -175,6 +178,8 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
             };
             for (var i = 0; i < objects.Length; i++)
             {
+                if (!namedObjects.Add(objects[i]))
+                    continue;
                 var kind = i < rootCount ? D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_ROOTSIGNATURE
                     : D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_PIPELINESTATE;
                 var name = $"|Groundwork retained Preview {_previewDebugIdentity:N}:Atlas:{role}:{i}|";
