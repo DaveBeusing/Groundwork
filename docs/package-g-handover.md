@@ -1817,8 +1817,8 @@ The 3 December 2026 fixed CPU diagnostic compares parent `082ed7d` with runtime
 `932f659`. A real WARP owner is constructed with debug/DRED enabled before timing;
 no command lists are recorded or executed. An emitted typed loop calls the actual
 private `GetPassPlan`, checks every hot return against the expected plan object,
-and consumes a checksum. Full keys/plans and all 42 loaded parent DLL dependencies
-are identical across versions. Eight processes run ABBA then BAAB, affinity 4,
+and consumes a checksum. Full keys/plans and the 42 frozen shared-parent-directory DLL file hashes
+match across versions; the file inventory is not a loaded-assembly manifest. Eight processes run ABBA then BAAB, affinity 4,
 .NET 10.0.15 x64, tiering/ReadyToRun disabled. Each hot case has three fixed warmups
 and five samples of 1,048,576 calls; cold samples use 256 distinct keys and no warmup.
 The eight-entry capacity makes every cold call a real miss, including later samples.
@@ -1863,7 +1863,12 @@ are retained. No selected positive rows were used to accept that experiment.
 Rejected archive: `C:/Users/david.beusing/AppData/Local/Temp/Groundwork-damage-frustum-rejected-evidence.zip`,
 SHA-256 `16BB84F705ECE02DB4F371E2C24B77F18398B2DE0512EBF0551C4B18FD8D91E9`.
 
-Delivered-candidate evidence: `C:/Users/david.beusing/AppData/Local/Temp/Groundwork-pass-plan-last-hit-evidence.zip`,
-SHA-256 `1324DB13750C9DE6E7720846775C84BC0768522CD249191E67C917A559C5C3BA`.
+Delivered-candidate evidence: `C:/Users/david.beusing/AppData/Local/Temp/Groundwork-pass-plan-last-hit-evidence-final.zip`,
+SHA-256 `45C0F4B6C51F7647E7BCAD059CF88196AD104256F9B1B3BB460013CA4FAD68BB`.
 It preserves source snapshots, frozen renderers/shared dependencies, both harness
 versions, raw samples, scripts, smokes, JIT captures, TRX and payload hashes.
+
+The integrated candidate on master base "f1ef5af" also passes the affected Release
+build and all 13 targeted cases without skips; the lookup implementation and full
+key definition are unchanged. The additional TRX is retained at
+"C:/Users/david.beusing/AppData/Local/Temp/Groundwork-pass-plan-evidence/integrated-verification/pass-plan-integrated.trx".
