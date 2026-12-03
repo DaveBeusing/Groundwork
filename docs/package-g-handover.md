@@ -110,6 +110,12 @@ programs are exact between these builds; the covered no-scene path never
 enters cascade fitting. Source, fixtures, raw JSON, analysis and TRX remain in
 local `artifacts/sky-only-initialization/` and
 `C:/Users/david.beusing/AppData/Local/Temp/groundwork-sky-only-initialization/`.
+The final integrated build on `202859f` / master `c621ea1` (#265) and all
+15 targeted WARP/plan tests pass without skips. The additional orbital predicate
+is outside this no-scene path; all 59 final embedded shaders still match.
+The complete local archive is
+`C:/Users/david.beusing/AppData/Local/Temp/groundwork-sky-only-initialization-evidence.zip`,
+SHA-256 `2D22EA6BFB0BA00EA3858E9FF2FBAB0422C0478EF9B656B4EBB8446B18EC23E6`.
 
 ## Share cascade fit preparation before the cache lookup
 
