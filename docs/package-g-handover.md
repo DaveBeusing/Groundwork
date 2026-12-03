@@ -73,6 +73,12 @@ TRX, binaries and captures are retained in the corresponding temporary evidence
 directory and diagnostic archive. Those binaries retain their diagnostic build
 metadata; the shader source and resource comparison bind the implementation to
 the measured program.
+The diagnostic archive is
+`C:/Users/david.beusing/AppData/Local/Temp/groundwork-shadowed-pbr-direct-evidence.zip`,
+SHA-256 `AB2DEB4760DA62BDE650090486F265E1EE9E780F5F348BF6B45C8B62B7FBA36D`.
+It includes one shared dependency set, both renderer DLLs, the unchanged numeric
+and additional mapped test DLLs, all raw receipts/captures, sources and reproduction
+instructions. It is not a distributable engine package.
 
 ## Share primary-frame terrain constants
 
