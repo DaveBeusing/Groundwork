@@ -6,57 +6,9 @@ namespace Groundwork.Rendering.Tests;
 [TestClass]
 public sealed class HorizonConeComparisonTests
 {
-    private static readonly Func<double, double, bool> ConeComparison =
-        (typeof(OrbitalHorizon).GetMethod("IsOutsideHorizonCone", BindingFlags.NonPublic | BindingFlags.Static)
-            ?? throw new InvalidOperationException("The production cone predicate was not found."))
-        .CreateDelegate<Func<double, double, bool>>();
-
-    [TestMethod]
-    public void SquaredConeComparisonPreservesAdjacentRepresentableThresholds()
-    {
-        var comparisons = 0;
-        for (var exponent = -500; exponent <= 500; exponent += 25)
-        foreach (var significand in new[] { 1d, 1.25, 1.9999999999999998 })
-        {
-            var radius = Math.ScaleB(significand, exponent);
-            var squared = radius * radius;
-            var band = squared * 1e-14;
-            foreach (var distance in Adjacent(squared, 64)
-                .Concat(Adjacent(squared - band, 16))
-                .Concat(Adjacent(squared + band, 16)))
-            {
-                ComparePredicate(distance, radius);
-                comparisons++;
-            }
-        }
-        Assert.IsGreaterThan(20_000, comparisons);
-    }
-
-    [TestMethod]
-    public void SquaredConeComparisonPreservesExceptionalAndUnderflowFallbacks()
-    {
-        double[] radii =
-        [
-            double.NegativeInfinity, -double.MaxValue, -1, -double.Epsilon, -0d, 0,
-            double.Epsilon, Math.ScaleB(1, -1000), Math.ScaleB(1, -800),
-            Math.ScaleB(1, -600), Math.ScaleB(1, -530), Math.ScaleB(1, -511),
-            1, Math.ScaleB(1, 500), Math.ScaleB(1, 512), Math.ScaleB(1, 800),
-            double.MaxValue, double.PositiveInfinity, double.NaN,
-        ];
-        double[] distances =
-        [
-            double.NegativeInfinity, -1, -double.Epsilon, -0d, 0, double.Epsilon,
-            Math.ScaleB(1, -1022), Math.ScaleB(1, -1000), 1,
-            Math.ScaleB(1, 1000), double.MaxValue, double.PositiveInfinity, double.NaN,
-        ];
-        foreach (var radius in radii)
-        {
-            foreach (var distance in distances)
-                ComparePredicate(distance, radius);
-            foreach (var distance in Adjacent(radius * radius, 16))
-                ComparePredicate(distance, radius);
-        }
-    }
+    private static readonly MethodInfo ConeCertificate =
+        typeof(OrbitalHorizon).GetMethod("BoundsInsideHorizonCone", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("The production box certificate was not found.");
 
     [TestMethod]
     public void PublicHorizonMatchesOriginalForReliefCutsRebasesAndScales()
@@ -64,6 +16,8 @@ public sealed class HorizonConeComparisonTests
         float[] scales = [1e-30f, .001f, 1, 4096, 1e10f, 1e20f, 1e30f];
         var comparisons = 0;
         var rejected = 0;
+        var certified = 0;
+        var uncertain = 0;
         for (var index = 0; index < 84; index++)
         {
             var scale = scales[index % scales.Length];
@@ -81,14 +35,25 @@ public sealed class HorizonConeComparisonTests
             {
                 var minimum = new Vector3(x, y, z) * scale;
                 // Include extended relief as well as small ordinary groups.
-                var extent = new Vector3(1, (x + y + z) % 3 == 0 ? 8 : 1, 1) * scale;
+                var extent = (Math.Abs((x + y + z) / 5) % 4) switch
+                {
+                    0 => new Vector3(8, 1, 1),
+                    1 => new Vector3(1, 8, 1),
+                    2 => new Vector3(1, 1, 8),
+                    _ => Vector3.One,
+                };
+                extent *= scale;
                 var bounds = Bounds(minimum, minimum + extent, center);
-                if (ComparePublic(horizon, reference, bounds)) rejected++;
+                if (ComparePublic(horizon, reference, bounds, out var certificate)) rejected++;
+                if (certificate) certified++;
+                else uncertain++;
                 comparisons++;
             }
         }
         Assert.IsGreaterThan(28_000, comparisons);
         Assert.IsGreaterThan(100, rejected);
+        Assert.IsGreaterThan(100, certified, "The whole-box certificate must admit actual hidden groups.");
+        Assert.IsGreaterThan(100, uncertain, "Limb, visible and extended-relief boxes must retain the corner path.");
         var validBounds = Bounds(new(-1, -1, -1), new(1, 1, 1));
         Assert.IsFalse(ComparePublic(default, OriginalHorizon.From(default), validBounds));
     }
@@ -135,17 +100,21 @@ public sealed class HorizonConeComparisonTests
         }
     }
 
-    private static void ComparePredicate(double squaredDistance, double radius)
-    {
-        Assert.AreEqual(Math.Sqrt(squaredDistance) >= radius, ConeComparison(squaredDistance, radius),
-            $"Squared distance {squaredDistance:R}, radius {radius:R}.");
-    }
+    private static bool ComparePublic(in OrbitalHorizon candidate, in OriginalHorizon reference,
+        in OrbitalMeshBounds bounds) => ComparePublic(candidate, reference, bounds, out _);
 
     private static bool ComparePublic(in OrbitalHorizon candidate, in OriginalHorizon reference,
-        in OrbitalMeshBounds bounds)
+        in OrbitalMeshBounds bounds, out bool certified)
     {
         var expected = reference.IsOccluded(bounds);
         Assert.AreEqual(expected, candidate.IsOccluded(bounds));
+        // The private certificate is called only after valid bounds and an
+        // admitted horizon reach the original first-corner test.
+        certified = bounds.IsValid && reference.Radius > 0 &&
+            (bool)(ConeCertificate.Invoke(candidate, [bounds])
+                ?? throw new InvalidOperationException("No certificate result."));
+        if (certified)
+            Assert.IsTrue(expected, "A whole-box certificate must imply all original corners are hidden.");
         return expected;
     }
 

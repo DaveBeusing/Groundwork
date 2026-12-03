@@ -153,7 +153,8 @@ public readonly struct OrbitalHorizon
         // centre/projection rounding; uncertain boxes retain the original corners.
         var radius = (hiX - loX) * .5 + (hiY - loY) * .5 + (hiZ - loZ) * .5 + margin;
         var depth = x * _axisX + y * _axisY + z * _axisZ;
-        var maximumDepth = depth + radius;
+        var depthExtent = Math.Abs(_axisX) * halfX + Math.Abs(_axisY) * halfY + Math.Abs(_axisZ) * halfZ;
+        var maximumDepth = depth + depthExtent + margin;
         if (!(maximumDepth < _tangentPlane - margin))
             return false;
         var px = x - _axisX * depth;
