@@ -1,5 +1,76 @@
 # Package G Windows integration handover
 
+## Share cascade fit preparation before the cache lookup
+
+`PrepareShadows` fits the near/far bands before checking its submitted-depth
+cache, so even cache hits reconstructed the same camera eye, FOV tangent,
+aspect factor and canonical-origin projections twice. `FitCascades` now prepares
+these immutable values once on the stack. Each band retains its original
+clipping, center, radius, canonical summation, round-to-even texel snap and float
+casts. Both-invalid bands return defaults before accessing a null origin;
+one active band keeps the existing origin requirement. The three private
+arithmetic helpers are inlined to avoid structure-passing/call overhead.
+No persistent cache, allocation, public API, device guard, shader, resource
+lifetime or shadow quality changes are involved.
+
+[Filament's shadow manager](https://github.com/google/filament/blob/main/filament/src/ShadowMapManager.cpp)
+prepares scene-dependent directional-light information before its cascade loop.
+[Three.js CSM](https://github.com/mrdoob/three.js/blob/dev/examples/jsm/csm/CSM.js)
+prepares the light orientation and its inverse before iterating cascades.
+Groundwork applies the same per-pair lifetime principle while retaining its
+existing canonical coordinates, clipping and texel-grid arithmetic.
+
+The 3 December CPU diagnostic compares frozen master `0ae3be9` with implementation
+`ccbd7cb0`, on .NET 10.0.14 / Intel Core Ultra 9 285HX, affinity mask 4 with
+tiering/ReadyToRun disabled. Typed emitted loops invoke the actual old `Fit`
+twice or the new `FitCascades` once and observe the same components. Each of four
+categories contains 64 varying, production-valid scenes: both bands, near only,
+far only, neither. Camera, light basis, aspect/FOV and canonical-origin/rebase
+inputs vary outside the timed loop. No fitting algorithm is copied into the
+harness. Fixed ABBA/BAAB processes reuse the initial calibrated call counts.
+
+| Band validity | Controlled ABBA median ns/pair, parent → candidate | Controlled BAAB median ns/pair, parent → candidate |
+| --- | ---: | ---: |
+| Both valid | 56.27 → 28.59 (−49.19%) | 53.12 → 27.17 (−48.86%) |
+| Near only | 35.17 → 24.49 (−30.36%) | 35.81 → 23.70 (−33.82%) |
+| Far only | 33.97 → 24.72 (−27.22%) | 33.63 → 23.89 (−28.95%) |
+| Both invalid | 12.88 → 10.26 (−20.30%) | 12.51 → 9.59 (−23.32%) |
+
+The accepted `C-*` receipts retain all 160 batch samples; every candidate sample
+is below every reference sample within each category. Only the renderer differs
+in these controlled fixtures; loaded shared dependencies match exactly. All
+256 exact scene results and 26 exception/clip-edge controls match across runs,
+and timed allocations are zero. Three targeted tests pass without skips,
+including fitting/clipped/null-origin cases and existing depth-boundary and
+shadow direction/split/rebase/replacement readback assertions. These are not
+full parent/candidate image captures. All 58 measured shader resources are exact.
+
+The initial helper-call implementation is rejected and retained: single-band
+cases cost 29–35% more despite a 4–7% two-band saving. JIT evidence identified
+extra `Fit`/`Snap` calls. Final controlled codegen has one `Tan`, the existing
+null-origin throw path and no arithmetic-helper calls (1,362 native bytes).
+The intervening `F-*` series had an additional rebuilt `Groundwork.Rendering.dll`
+hash and is retained as diagnostic evidence, not acceptance. Correcting that
+fixture changed no code, harness, scenes or call counts. No samples are removed.
+
+These are hot CPU component throughput measurements including traversal and
+output-observation overhead, not per-call latency percentiles, complete
+`PrepareShadows`/recording costs or frame/GPU/WYU improvement. The absolute
+two-band saving is only about 26–28 ns here; inlining and benefit depend on the
+runtime/JIT. Independent code/render/methodology and separate security reviews
+pass. Interactive UI/UX is unaffected. Full #112/#113 and WYU qualification
+remain open; there is no consumer-pin or default-activation change.
+
+Renderer SHA-256 values are `790E6C802646DAA399396D27A174284C54D2CE22FCA0F7940B45CADBF5BC3044`
+and `A7F55F21BE9A48C446796AA0F316DDA90057399A9680EDEF96BD9A5D0620547A`.
+Local `C:/temp/ShadowFitEvidence.zip` preserves all 24 processes (480 samples),
+the rejected/diagnostic/controlled fixtures, source/binary/JIT harness evidence,
+analysis scripts, package verification, patches and targeted TRX.
+Archive SHA-256: `C7CC591D89032560E76E57429DFA6EC14766E5D2E4C2626BB0C6B9D94FFFB6BE`.
+Integration onto `88ed4dd` (#262) and `7398f26` (#263) leaves the measured fitting source unchanged;
+its separately reviewed additional SingleAxis shader is outside this comparison.
+The integrated affected build and the same three targeted tests pass without skips.
+
 ## Specialize certified single-axis terrain sampling
 
 Triplanar material sampling issued three texture reads even on exact axis-aligned
