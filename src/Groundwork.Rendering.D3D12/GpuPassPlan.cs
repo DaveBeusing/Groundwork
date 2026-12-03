@@ -10,7 +10,7 @@ internal readonly record struct GpuPassShape(
     ShadowPassKind Near, ShadowPassKind Far, bool Readback, bool Present, GpuFrameTextureImport Texture = default,
     bool MaterialConstants = false, ImmutableArray<GpuFrameTextureImport> MaterialMaps = default,
     bool TransparentPropsAfterSky = false, bool SkyAfterOpaque = false, bool SkyReplacesColorClear = false,
-    bool PreserveColor = false);
+    bool PreserveColor = false, bool SkyInitializesColor = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -55,6 +55,8 @@ internal static class GpuPassPlan
                 shape.MaterialConstants || shape.Near != ShadowPassKind.Disabled || shape.Far != ShadowPassKind.Disabled) ||
             shape.TransparentPropsAfterSky && (!shape.SkyAfterOpaque || !shape.Sky || !shape.Props) ||
             shape.SkyReplacesColorClear && (!shape.Scene || !shape.Sky || !shape.SkyAfterOpaque || shape.FollowOn) ||
+            shape.SkyInitializesColor && (shape.Scene || !shape.Sky || !shape.SkyAfterOpaque || shape.Props ||
+                shape.FollowOn || shape.PreserveColor || shape.SkyReplacesColorClear) ||
             shape.PreserveColor && (!shape.Present || !shape.Scene || shape.FollowOn || shape.Props ||
                 shape.Sky && !shape.SkyReplacesColorClear) ||
             !shape.Readback && !shape.Present ||
@@ -82,7 +84,7 @@ internal static class GpuPassPlan
         }
         var geometry = shape.GeometryBytes == 0
             ? ImmutableArray<RenderPassInput>.Empty : [Input(Geometry, RenderResourceState.VertexBuffer)];
-        if (shape.SkyReplacesColorClear)
+        if (shape.SkyReplacesColorClear || shape.SkyInitializesColor)
             // The recorder's Clear initializes every depth sample in the active scissor.
             Add(DepthClear, [], [Output(Depth, RenderResourceState.DepthWrite, RenderLoadAction.Clear)]);
         else if (shape.PreserveColor)
@@ -157,7 +159,9 @@ internal static class GpuPassPlan
         // integration. Sky only reads depth and never changes its coverage.
         if (shape.Sky && shape.SkyAfterOpaque && !shape.SkyReplacesColorClear)
             Add(Sky, [Input(Depth, RenderResourceState.DepthRead)],
-                [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
+                [Output(Color, RenderResourceState.ColorAttachment,
+                    shape.SkyInitializesColor ? RenderLoadAction.Discard : RenderLoadAction.Load,
+                    shape.SkyInitializesColor ? RenderWriteCoverage.Complete : RenderWriteCoverage.Partial)]);
         if (shape.TransparentPropsAfterSky)
             Add(TransparentProps, [Input(Depth, RenderResourceState.DepthRead)],
                 [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);

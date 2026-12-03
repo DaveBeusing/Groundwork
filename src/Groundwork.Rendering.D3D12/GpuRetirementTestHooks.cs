@@ -46,4 +46,5 @@ internal sealed record GpuRetirementTestHooks(
     internal Action? AfterSkyConstantsPrepared { get; init; }
     internal Action<bool>? AfterTerrainConstantsPrepared { get; init; }
     internal Func<int?>? TerrainSingleAxisPipelineCreationFailure { get; init; }
+    internal Action? ColorClearRecorded { get; init; }
 }
