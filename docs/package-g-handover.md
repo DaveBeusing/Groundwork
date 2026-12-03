@@ -916,6 +916,95 @@ Its path and SHA-256 are in `evidence-archive.json`. After extraction, use
 `dotnet bench-build/SkyPrepBench.dll --renderer <parent-or-candidate>/Groundwork.Rendering.D3D12.dll --output <new-json> --mode <baseline-or-shared> --iterations 1000000 --samples 5`
 with `DOTNET_TieredCompilation=0` and `DOTNET_ReadyToRun=0`; preserve the original receipts.
 
+## Reduce orbital radius square roots
+
+Orbital horizon preparation needs the largest transformed near-plane corner
+radius. Fixed orbital region construction also needs the largest planet-relative
+vertex radius. Both paths previously computed a square root at each element and
+then selected the maximum. They now select the maximum squared distance first
+and take one square root after the reduction. Scene preparation removes three
+square roots per call. A 96-tile indexed shell removes 27,743 vertex roots; its
+expanded equivalent removes 147,455. The triangle-interior proof still performs
+its original 49,152 normal lengths. Region-shell work occurs at immutable region
+construction, not every rendered frame.
+
+[Three.js Sphere.setFromPoints](https://github.com/mrdoob/three.js/blob/dev/src/math/Sphere.js)
+uses the same maximum-squared-radius followed by one square root.
+[Cesium's horizon-culling derivation](https://cesium.com/blog/2013/04/25/horizon-culling/)
+also keeps distances squared in hot visibility decisions. Groundwork adopts the
+reduction principle without changing its horizon cone comparison, transformed
+near-corner geometry, opaque-shell certificate, marker exception or margins.
+It retains the existing fixed planet centre rather than deriving another centre
+from a bounding box.
+
+For accepted shell vertices, the existing finite float positions produce finite,
+nonnegative binary64 squared distances. Correctly rounded square root is monotone,
+so `max(sqrt(s))` equals `sqrt(max(s))`, including output bits. The squared-sum
+expression order and final radius margin stay unchanged. Scene NaN/Infinity still
+propagate to `TryCreate`, which rejects them with the same default output. The
+inner triangle proof and `IsOccluded` are unchanged. No thresholds, resource
+lifetimes, geometry publication contracts, feature switches or public API change.
+
+The 3 December 2026 CPU diagnostic compares parent `0ae3be9` with implementation
+`11b108e`. One typed harness calls the actual public production methods in frozen
+Rendering assemblies; no copied radius algorithm is timed. Four complete closed
+cube-sphere corpora use radii 1, 10, 4,096 and 1,000,000. Each contains 96 tiles,
+49,152 triangles and either 27,744 shared vertices or 147,456 expanded vertices.
+The end-to-end region case calls the actual `CreateFixedOrbital` constructor;
+its disabled control traverses the same bounded region without horizon preparation.
+Sixty-four ordinary and 64 slightly non-isometric camera cases exercise actual
+scene preparation and consume the resulting horizon with a non-inlined sink.
+
+Eight processes run fixed ABBA followed by one predeclared reverse BAAB, with
+five samples per case: 256 shell/region calls, 32,768 disabled-region calls, and
+1,000,000 scene calls per sample. .NET 10.0.15, affinity mask 4, tiering/ReadyToRun
+disabled. All 320 samples, including the first series' large drift, remain retained.
+Values below are means of the two per-process five-sample medians in each series;
+they are component call throughput, not frame percentiles or renderer handoff.
+
+| Workload | Original ABBA ns, old → new | Reverse BAAB ns, old → new | Reverse paired changes |
+| --- | ---: | ---: | ---: |
+| Scene, ordinary | 176.288 → 150.213 (−14.79%) | 162.351 → 149.766 (−7.75%) | −8.67% / −6.83% |
+| Scene, non-isometric (affected path) | 180.851 → 150.241 (−16.93%) | 162.617 → 148.460 (−8.71%) | −8.62% / −8.79% |
+| Shell, indexed | 1,103,026 → 1,261,127 (+14.33%) | 1,095,455 → 1,082,740 (−1.16%) | −1.09% / −1.23% |
+| Shell, expanded | 1,681,927 → 1,792,198 (+6.56%) | 1,536,875 → 1,486,843 (−3.26%) | −3.36% / −3.15% |
+| Complete region, indexed | 1,182,132 → 1,337,861 (+13.17%) | 1,105,784 → 1,084,533 (−1.92%) | −2.27% / −1.57% |
+| Complete region, expanded | 1,756,310 → 1,490,290 (−15.15%) | 1,535,296 → 1,491,714 (−2.84%) | −2.93% / −2.75% |
+| Disabled indexed, unchanged control | 417.145 → 338.411 (−18.87%) | 387.048 → 341.086 (−11.88%) | −7.23% / −15.62% |
+| Disabled expanded, unchanged control | 414.075 → 333.444 (−19.47%) | 372.040 → 343.607 (−7.64%) | −0.65% / −13.45% |
+
+Scene preparation improves in all four paired comparisons across both orders;
+the reverse saving is 12.6–14.2 ns per call. This is the supported measurable
+CPU-component benefit. Shell/region timing attribution remains limited: the
+unchanged allocating controls still move 28–46 ns in reverse, and the original
+indexed shell B1 median was 28.14% slower than its reference. No sample is excluded
+or normalized by those controls. Keep the exact shell work reduction, but infer
+no causal shell, handoff, GPU, full-frame or installed-WYU speedup from this data.
+The non-isometric scene case executes the changed code and is not an unchanged
+performance control. Full #112/#212 qualification remains open.
+
+All 136 complete semantic entries match across all eight arms: radius bits,
+private horizon fields and geometry fingerprints. Pure preparation has zero
+measured managed allocation; region construction allocates the same 2,408 bytes
+per call on both versions. Ten targeted CPU tests pass without skips, comparing
+the frozen prior methods across indexed/expanded geometry, relief, scales,
+translations, unused extreme vertices, non-isometric views and failure inputs.
+Two existing WARP readback cases pass, retaining terrain colour/depth, sky and
+marker behaviour against the unculled reference. All 58 shader payloads are
+unchanged. Independent code/numerical, measurement-evidence, security and source/
+readback UI/UX reviews pass. No physical-display/gameplay observation or new
+hardware-GPU timing is claimed. A failed new fixture assumption about constructing
+nonfinite mesh translations is retained; the corrected test asserts the existing
+constructor rejection rather than bypassing it.
+
+Local evidence archive: `C:\Users\DAVID~1.BEU\AppData\Local\Temp\Groundwork-orbital-radius-evidence.zip`.
+SHA-256: `4A2D70FF74F874134D5BD3C6B3AA5C47B52F89AEBD42254D986FAA7AF4544BBC`. It preserves all eight raw runs, process receipts,
+frozen parent/candidate runtime directories, harness source, both analyses, prior
+source and test fixtures. After extraction, run `python bench-source/Analyze.py measurements`
+for ABBA and append `B3,A3,A4,B4 summary-reverse.json` for the reverse series.
+To rerun, launch the matching `runtime-parent` or `runtime-candidate/OrbitalRadiusBench.dll`
+with `--output <fresh-json> --samples 5 --scale 1` and both DOTNET flags set to `0`.
+
 ## Avoid lookup neighbor intersection roots
 
 The diagnostic 256 × 128 Lookup compute pass classifies four cardinal neighbors
