@@ -1793,3 +1793,77 @@ The manifest identifies the superseded initial overlapping capture export; the
 D:; only this task's generated build artifacts were removed, and successful
 builds used C: artifact directories. Required PR CI and final branch checks must
 cover the delivered head; this local record does not substitute for them.
+
+### Reuse the last matching portable pass plan
+
+The eight-entry render-plan cache previously searched from slot zero on every
+lookup. A device-local index now tries the last successful slot first, requiring
+both a non-null validated plan and the complete existing `GpuPassShape` equality.
+Fallback scans the same eight entries by readonly reference, updating the hint on
+a hit or successful insertion. Invalid shapes still pass through the original
+validator, and the original round-robin replacement policy remains unchanged.
+The hint adds one integer per device; it holds no plan/resource reference.
+Symbolic plans remain immutable and native bindings are checked on every use.
+
+[Filament's OpenGL state cache](https://raw.githubusercontent.com/google/filament/main/filament/backend/src/opengl/OpenGLState.cpp)
+checks the current framebuffer/buffer identity before repeating state work.
+[Godot's render-pipeline binding](https://raw.githubusercontent.com/godotengine/godot/master/servers/rendering/rendering_device.cpp)
+validates the requested pipeline and returns early for the current identity.
+Groundwork uses that temporal-locality principle for portable descriptions, with
+complete key comparison rather than trusting a pointer or a partial/hash key.
+Native binding validation and command emission keep their existing ownership.
+
+The 3 December 2026 fixed CPU diagnostic compares parent `082ed7d` with runtime
+`932f659`. A real WARP owner is constructed with debug/DRED enabled before timing;
+no command lists are recorded or executed. An emitted typed loop calls the actual
+private `GetPassPlan`, checks every hot return against the expected plan object,
+and consumes a checksum. Full keys/plans and all 42 loaded parent DLL dependencies
+are identical across versions. Eight processes run ABBA then BAAB, affinity 4,
+.NET 10.0.15 x64, tiering/ReadyToRun disabled. Each hot case has three fixed warmups
+and five samples of 1,048,576 calls; cold samples use 256 distinct keys and no warmup.
+The eight-entry capacity makes every cold call a real miss, including later samples.
+All 320 samples are retained; the combined column compares medians of arm medians.
+
+| CPU lookup case | Old → new ns/call | ABBA / BAAB change |
+| --- | ---: | ---: |
+| Stable slot 0 | 12.39 → 9.79 | −23.15% / −17.40% |
+| Stable slot 1 | 17.45 → 10.07 | −43.35% / −41.95% |
+| Stable slot 7 | 47.58 → 9.91 | −79.56% / −78.55% |
+| Alternating slots 0/1 | 14.83 → 13.21 | −10.57% / −11.72% |
+| Alternating slots 0/7 | 29.94 → 19.08 | −36.97% / −37.25% |
+| Cycling eight keys | 30.29 → 18.51 | −40.22% / −38.59% |
+| Same-size, alternating final field | 16.78 → 20.17 | **+18.43% / +19.73%** |
+| Cold miss | 1742.58 → 1578.71 | −12.26% / −6.00% |
+
+Hot lookups allocate zero bytes; cold creation retains the original 2,752 bytes
+per call. Ordinary alternating keys differ in width, permitting early mismatch.
+The adversarial same-size pair differs only in the final `SkyInitializesColor`
+field: it costs a repeated **3.39 ns / 20.23%** combined. The hint is therefore
+not a universal win. Results cover the combined hint/readonly-scan implementation
+and include loop/identity-check overhead, not solely the hint instruction cost.
+The measured GetPassPlan body grows 489 → 584 native bytes; the observation loop
+is 285 bytes for both. These nanosecond CPU-component results establish no frame,
+GPU, physical-display or installed-WYU gain and do not close #112 qualification.
+
+Four new real-WARP-owner tests cover stable/alternating keys, invalid requests,
+ring eviction, every shape field and material-array identity. Together with the
+existing plan, sky-initialization and independent-target/live-binding checks,
+13 targeted tests pass without skips on implementation base `082ed7d`. The affected
+Release build has zero warnings/errors; all 59 shader payloads match that parent.
+Independent code, test, measurement and separate security reviews pass; source
+UI/UX assessment finds no changed interface flow. Integration of #270 changes
+mesh binding/layout, leaving the measured cache function and key definition intact.
+
+A preceding paired-frustum experiment is **not delivered**. Its 680-sample fixed
+series retained a 161.13% full-reject-96 regression and 37.56% no-damage-preparation
+cost despite other positive cases. Untimed checks confirmed identical classifications,
+correct call counts and identical predicate code; the large wrapper-level cost's
+cause remains unproven. Both broken initial harness smokes and their correction
+are retained. No selected positive rows were used to accept that experiment.
+Rejected archive: `C:/Users/david.beusing/AppData/Local/Temp/Groundwork-damage-frustum-rejected-evidence.zip`,
+SHA-256 `16BB84F705ECE02DB4F371E2C24B77F18398B2DE0512EBF0551C4B18FD8D91E9`.
+
+Delivered-candidate evidence: `C:/Users/david.beusing/AppData/Local/Temp/Groundwork-pass-plan-last-hit-evidence.zip`,
+SHA-256 `1324DB13750C9DE6E7720846775C84BC0768522CD249191E67C917A559C5C3BA`.
+It preserves source snapshots, frozen renderers/shared dependencies, both harness
+versions, raw samples, scripts, smokes, JIT captures, TRX and payload hashes.
