@@ -35,12 +35,12 @@ internal sealed unsafe partial class GpuDevice
         FrameTerrainMaterialAddress = 0;
     }
 
-    private bool PrepareFrameTerrainMaterials(bool scene, bool shadows)
+    private bool PrepareFrameTerrainMaterials(bool scene, bool shadows, bool prepareSingleAxis)
     {
         FrameTerrainMaterialAddress = 0;
         if (!scene || ActiveMeshGeometry is not { HasTerrainAppearance: true } || _frameTerrainMaterials is not { } materials ||
             materials.UsesPackedNormalRoughness && !TwilightPreviewEnabledForTests ||
-            _frameMaterialStream is not { } stream || !TryPrepareTerrainAppearance(shadows) || !TryAllocateMaterialConstants(stream))
+            _frameMaterialStream is not { } stream || !TryPrepareTerrainAppearance(shadows, prepareSingleAxis) || !TryAllocateMaterialConstants(stream))
             return false;
 
         // The selected frame context was checked for retirement before writing its constant slice.

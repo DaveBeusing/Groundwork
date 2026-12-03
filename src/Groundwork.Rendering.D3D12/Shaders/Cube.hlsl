@@ -277,9 +277,19 @@ TerrainAxisSamples ReadTerrainAxes(uint slot, TerrainProjection projection)
 {
     uint index = NonUniformResourceIndex(slot);
     TerrainAxisSamples samples;
+#if defined(TERRAIN_SINGLE_AXIS)
+    // The uploaded geometry certifies one constant canonical axis per triangle.
+    float2 uv = projection.Weights.x != 0 ? projection.X :
+        projection.Weights.y != 0 ? projection.Y : projection.Z;
+    float4 value = TerrainMaps[index].SampleLevel(MaterialSampler, uv, 0);
+    samples.X = value;
+    samples.Y = value;
+    samples.Z = value;
+#else
     samples.X = TerrainMaps[index].SampleLevel(MaterialSampler, projection.X, 0);
     samples.Y = TerrainMaps[index].SampleLevel(MaterialSampler, projection.Y, 0);
     samples.Z = TerrainMaps[index].SampleLevel(MaterialSampler, projection.Z, 0);
+#endif
     return samples;
 }
 

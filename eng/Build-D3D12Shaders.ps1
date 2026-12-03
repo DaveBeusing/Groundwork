@@ -55,6 +55,7 @@ $shaders = @(
     @{ EntryPoint = 'PSPbrTerrain'; Profile = 'ps_6_0'; Output = 'Preview.PbrTerrain.ps.dxil'; Source = 'Cube.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'TERRAIN_PBR=1') },
     @{ EntryPoint = 'PSPbrShadowTerrain'; Profile = 'ps_6_0'; Output = 'Preview.PbrShadowTerrain.ps.dxil'; Source = 'Cube.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'TERRAIN_PBR=1') },
     @{ EntryPoint = 'PSPbrTerrain'; Profile = 'ps_6_0'; Output = 'Preview.TerrainAppearance.ps.dxil'; Source = 'Cube.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'TERRAIN_PBR=1', '-D', 'TERRAIN_APPEARANCE=1') },
+    @{ EntryPoint = 'PSPbrTerrain'; Profile = 'ps_6_0'; Output = 'Preview.TerrainAppearanceSingleAxis.ps.dxil'; Source = 'Cube.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'TERRAIN_PBR=1', '-D', 'TERRAIN_APPEARANCE=1', '-D', 'TERRAIN_SINGLE_AXIS=1') },
     @{ EntryPoint = 'PSPbrShadowTerrain'; Profile = 'ps_6_0'; Output = 'Preview.TerrainAppearanceShadow.ps.dxil'; Source = 'Cube.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'TERRAIN_PBR=1', '-D', 'TERRAIN_APPEARANCE=1') },
     @{ EntryPoint = 'SkyVS'; Profile = 'vs_6_0'; Output = 'Preview.Sky.vs.dxil'; Source = 'Sky.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1') },
     @{ EntryPoint = 'SkyPS'; Profile = 'ps_6_0'; Output = 'Preview.Sky.ps.dxil'; Source = 'Sky.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1') },

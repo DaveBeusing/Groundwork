@@ -27,6 +27,8 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12RootSignature* _terrainAppearanceRoot;
     private ID3D12PipelineState* _terrainAppearancePipeline;
     private ID3D12PipelineState* _terrainAppearanceShadowPipeline;
+    private ID3D12PipelineState* _terrainSingleAxisPipeline;
+    private bool _terrainSingleAxisUnavailable;
     private bool _terrainAppearanceUnavailable;
     private bool _terrainAppearanceShadowUnavailable;
 
@@ -47,19 +49,26 @@ internal sealed unsafe partial class GpuDevice
             : TryPreparePbrVariant(shadows, ref _pbrRoot, ref _pbrPipeline, ref _pbrUnavailable);
     }
 
-    private bool TryPrepareTerrainAppearance(bool shadows)
+    internal ulong TerrainSingleAxisBindingsForTests { get; private set; }
+
+    private bool TryPrepareTerrainAppearance(bool shadows, bool prepareSingleAxis)
     {
         if (ActiveMeshGeometry is not { HasTerrainAppearance: true })
             return false;
-        return shadows
+        var ready = shadows
             ? TryPreparePbrVariant(shadows, ref _terrainAppearanceRoot, ref _terrainAppearanceShadowPipeline,
                 ref _terrainAppearanceShadowUnavailable, terrainAppearance: true)
             : TryPreparePbrVariant(shadows, ref _terrainAppearanceRoot, ref _terrainAppearancePipeline,
                 ref _terrainAppearanceUnavailable, terrainAppearance: true);
+        if (ready && prepareSingleAxis && !shadows && TwilightPreviewEnabledForTests &&
+            ActiveMeshGeometry is { HasSingleAxisTerrainNormals: true })
+            TryPreparePbrVariant(false, ref _terrainAppearanceRoot, ref _terrainSingleAxisPipeline,
+                ref _terrainSingleAxisUnavailable, terrainAppearance: true, singleAxis: true);
+        return ready;
     }
 
     private bool TryPreparePbrVariant(bool shadows, ref ID3D12RootSignature* root, ref ID3D12PipelineState* pipeline,
-        ref bool unavailable, bool terrainAppearance = false)
+        ref bool unavailable, bool terrainAppearance = false, bool singleAxis = false)
     {
         if (pipeline != null)
             return true;
@@ -77,8 +86,11 @@ internal sealed unsafe partial class GpuDevice
                     : CreateFrameRoot(PbrConstantCount, shadow: shadows);
             if (!terrainAppearance)
                 Check(_retirementHooks?.PbrPipelineCreationFailure?.Invoke(shadows) ?? 0, "Prepare terrain PBR pipeline");
+            if (singleAxis)
+                Check(_retirementHooks?.TerrainSingleAxisPipelineCreationFailure?.Invoke() ?? 0,
+                    "Prepare single-axis terrain pipeline");
             pipeline = CreateFramePipeline(preparedRoot == null ? root : preparedRoot, sky: false, normals: true,
-                shadow: shadows, terrainPbr: true, terrainAppearance: terrainAppearance);
+                shadow: shadows, terrainPbr: true, terrainAppearance: terrainAppearance, terrainSingleAxis: singleAxis);
             if (preparedRoot != null)
             {
                 root = preparedRoot;
@@ -112,6 +124,8 @@ internal sealed unsafe partial class GpuDevice
 
     private void ReleaseTerrainAppearancePipelines()
     {
+        Release(_terrainSingleAxisPipeline);
+        _terrainSingleAxisPipeline = null;
         Release(_terrainAppearanceShadowPipeline);
         Release(_terrainAppearancePipeline);
         Release(_terrainAppearanceRoot);
@@ -255,7 +269,7 @@ internal sealed unsafe partial class GpuDevice
         bool terrainPbr = false, bool terrainAppearance = false, bool skyLookup = false, bool translucent = false, bool skySolarTable = false,
         bool skyAtlasPrefilter = false, bool skyExteriorPrefilter = false, bool skyAdaptiveRate = false,
         bool skyFineTile = false, ID3D12Device2* meshDevice = null, bool skyAdaptiveSingleDraw = false,
-        bool fusedSky = false, bool flatFusedSky = false, bool skySunlit = false)
+        bool fusedSky = false, bool flatFusedSky = false, bool skySunlit = false, bool terrainSingleAxis = false)
     {
         var preview = TwilightPreviewEnabledForTests;
         var vertexShader = meshDevice != null ? Array.Empty<byte>() : LoadShader(flatFusedSky ? "Preview.TerrainFlatSky.vs.dxil" :
@@ -272,7 +286,8 @@ internal sealed unsafe partial class GpuDevice
             skyExteriorPrefilter ? "SkyExteriorPrefilter.ps.dxil" :
             skyAtlasPrefilter ? "SkyAtlasPrefilter.ps.dxil" : skySolarTable ? "SkySolarTable.ps.dxil" :
             skySunlit ? "SkySunlit.ps.dxil" : "Sky.ps.dxil" :
-            terrainAppearance ? shadow ? "TerrainAppearanceShadow.ps.dxil" : "TerrainAppearance.ps.dxil" :
+            terrainAppearance ? shadow ? "TerrainAppearanceShadow.ps.dxil" :
+                terrainSingleAxis ? "TerrainAppearanceSingleAxis.ps.dxil" : "TerrainAppearance.ps.dxil" :
             terrainPbr ? shadow ? "PbrShadowTerrain.ps.dxil" : "PbrTerrain.ps.dxil" :
             texture ? shadow ? "TextureShadowTerrain.ps.dxil" : "TextureTerrain.ps.dxil" :
             shadow ? "ShadowTerrain.ps.dxil" : "Cube.ps.dxil";
@@ -702,7 +717,7 @@ internal sealed unsafe partial class GpuDevice
                         _recordedAtlasDamage = changed;
                     }
                     RecordTerrain(commands, target, scene, shadows.Constants, terrainPbr, terrainAppearance,
-                        frame.Sky.HasValue ? null : damage, ref terrainPreparation);
+                        frame.Sky.HasValue ? null : damage, ref terrainPreparation, allowSingleAxis: frame.Sky is null);
                 }
                 timingLayout.FusedTerrainSky = _recordedFusedTerrainSky;
                 _terrainTiming?.EndTerrain(commands, ref timingLayout, deferResolve: fusedOutput != null);
@@ -808,9 +823,9 @@ internal sealed unsafe partial class GpuDevice
 
     private void RecordTerrain(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderScene scene,
         in ShadowConstants shadows, bool terrainPbr, bool terrainAppearance, ScreenDamage? damage,
-        ref FrameTerrainPreparation terrainPreparation) =>
+        ref FrameTerrainPreparation terrainPreparation, bool allowSingleAxis = false) =>
         Draw(commands, target, scene, ref terrainPreparation, shadows, terrainAppearance ? null : FindTexture(_frameTexture),
-            terrainPbr ? scene.TerrainMaterial : null, terrainAppearance, damage);
+            terrainPbr ? scene.TerrainMaterial : null, terrainAppearance, damage, allowSingleAxis);
 
     private void Draw(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderScene scene)
     {
@@ -821,14 +836,14 @@ internal sealed unsafe partial class GpuDevice
     private void Draw(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderScene scene,
         ref FrameTerrainPreparation terrainPreparation,
         ShadowConstants shadows = default, TextureEntry? texture = null, PbrMaterialDescriptor? material = null,
-        bool terrainAppearance = false, ScreenDamage? damage = null)
+        bool terrainAppearance = false, ScreenDamage? damage = null, bool allowSingleAxis = false)
     {
         var constants = terrainPreparation.Get(target, scene);
         var meshes = ActiveMeshGeometry;
         ID3D12PipelineState* materialPipeline = null;
         if (terrainAppearance)
         {
-            materialPipeline = BindTerrainAppearance(commands, scene.View, constants, shadows);
+            materialPipeline = BindTerrainAppearance(commands, scene.View, constants, shadows, allowSingleAxis);
         }
         else if (material is not null && meshes is { HasPackedNormals: true, HasGeneratedOrbitalNormals: false } && texture is null)
         {
@@ -942,7 +957,7 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private ID3D12PipelineState* BindTerrainAppearance(ID3D12GraphicsCommandList* commands, in Matrix4x4 view,
-        in DrawConstants lighting, ShadowConstants shadows)
+        in DrawConstants lighting, ShadowConstants shadows, bool allowSingleAxis = false)
     {
         commands->SetGraphicsRootSignature(_terrainAppearanceRoot);
         var heap = _shadowSrv;
@@ -955,6 +970,12 @@ internal sealed unsafe partial class GpuDevice
         commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, &constants, 0);
         if (shadows.Enabled)
             commands->SetGraphicsRoot32BitConstants(0, ShadowConstantCount, &shadows, FrameConstantCount);
+        if (allowSingleAxis && !shadows.Enabled && TwilightPreviewEnabledForTests && _terrainSingleAxisPipeline != null &&
+            ActiveMeshGeometry is { HasSingleAxisTerrainNormals: true })
+        {
+            TerrainSingleAxisBindingsForTests++;
+            return _terrainSingleAxisPipeline;
+        }
         return shadows.Enabled ? _terrainAppearanceShadowPipeline : _terrainAppearancePipeline;
     }
 
