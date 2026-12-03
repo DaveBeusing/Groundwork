@@ -30,6 +30,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
     private bool _skyColorClearActivationPending;
     private readonly (GpuPassShape Shape, ValidatedRenderPlan? Plan)[] _passPlans = new (GpuPassShape, ValidatedRenderPlan?)[8];
     private int _nextPassPlan;
+    private int _lastPassPlan;
     private int _nextFrame;
     private readonly D3D12_HEAP_TYPE _meshUploadHeap;
     private GpuRetirement _retirement;
@@ -482,9 +483,19 @@ internal sealed unsafe partial class GpuDevice : IDisposable
 
     private ValidatedRenderPlan? GetPassPlan(in GpuPassShape shape)
     {
-        foreach (var entry in _passPlans.AsSpan())
+        ref readonly var last = ref _passPlans[_lastPassPlan];
+        if (last.Plan is not null && last.Shape == shape)
+            return last.Plan;
+
+        for (var index = 0; index < _passPlans.Length; index++)
+        {
+            ref readonly var entry = ref _passPlans[index];
             if (entry.Plan is not null && entry.Shape == shape)
+            {
+                _lastPassPlan = index;
                 return entry.Plan;
+            }
+        }
 
         if (!GpuPassPlan.TryCreate(shape, out var plan))
             return null;
@@ -492,6 +503,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         // Descriptions have only symbolic slots. The actual bindings are checked separately
         // on every use, including after resize or a new target reusing the same extent.
         _passPlans[_nextPassPlan] = (shape, plan);
+        _lastPassPlan = _nextPassPlan;
         _nextPassPlan = (_nextPassPlan + 1) % _passPlans.Length;
         return plan;
     }
