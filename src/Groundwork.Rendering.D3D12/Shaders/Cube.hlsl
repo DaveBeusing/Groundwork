@@ -249,9 +249,6 @@ struct TerrainProjection
     float2 Z;
     float3 Weights;
     float3 Signs;
-#if defined(TWILIGHT_PREVIEW)
-    uint SingleAxis;
-#endif
 };
 
 TerrainProjection ProjectTerrain(float3 texels, float3 normal)
@@ -261,12 +258,6 @@ TerrainProjection ProjectTerrain(float3 texels, float3 normal)
     projection.Signs = float3(normal.x < 0 ? -1 : 1, normal.y < 0 ? -1 : 1, normal.z < 0 ? -1 : 1);
     float3 axisWeights = abs(normal);
     projection.Weights = axisWeights / (axisWeights.x + axisWeights.y + axisWeights.z);
-#if defined(TWILIGHT_PREVIEW)
-    // Certify an exact one-axis blend, including zero weights on both other axes.
-    projection.SingleAxis = all(projection.Weights == float3(1, 0, 0)) ? 1 :
-        all(projection.Weights == float3(0, 1, 0)) ? 2 :
-        all(projection.Weights == float3(0, 0, 1)) ? 3 : 0;
-#endif
     // Start from interpolated Cartesian coordinates. The anchor is a whole repeat on each axis.
     projection.X = frac(float2(projection.Signs.x * texels.y, texels.z) / TexelsPerRepeat);
     projection.Y = frac(float2(projection.Signs.y * texels.z, texels.x) / TexelsPerRepeat);
@@ -286,21 +277,19 @@ TerrainAxisSamples ReadTerrainAxes(uint slot, TerrainProjection projection)
 {
     uint index = NonUniformResourceIndex(slot);
     TerrainAxisSamples samples;
-    [branch] if (projection.SingleAxis != 0)
-    {
-        float2 uv = projection.SingleAxis == 1 ? projection.X :
-            projection.SingleAxis == 2 ? projection.Y : projection.Z;
-        float4 value = TerrainMaps[index].SampleLevel(MaterialSampler, uv, 0);
-        // The two unused axes have exact zero weights. Replicate the finite UNORM
-        // value so the existing RGB, alpha and normal blend arithmetic stays intact.
-        samples.X = value;
-        samples.Y = value;
-        samples.Z = value;
-        return samples;
-    }
+#if defined(TERRAIN_SINGLE_AXIS)
+    // The uploaded geometry certifies one constant canonical axis per triangle.
+    float2 uv = projection.Weights.x != 0 ? projection.X :
+        projection.Weights.y != 0 ? projection.Y : projection.Z;
+    float4 value = TerrainMaps[index].SampleLevel(MaterialSampler, uv, 0);
+    samples.X = value;
+    samples.Y = value;
+    samples.Z = value;
+#else
     samples.X = TerrainMaps[index].SampleLevel(MaterialSampler, projection.X, 0);
     samples.Y = TerrainMaps[index].SampleLevel(MaterialSampler, projection.Y, 0);
     samples.Z = TerrainMaps[index].SampleLevel(MaterialSampler, projection.Z, 0);
+#endif
     return samples;
 }
 
