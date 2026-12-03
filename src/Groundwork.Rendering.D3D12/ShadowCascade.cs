@@ -35,6 +35,7 @@ internal readonly record struct ShadowBasis(Vector3 X, Vector3 Y, Vector3 Z)
         return (prepared.Fit(nearStart, nearEnd), prepared.Fit(farStart, farEnd));
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static double Offset(RenderShadowOrigin origin, Vector3 axis) =>
         origin.X * axis.X + origin.Y * axis.Y + origin.Z * axis.Z;
 
