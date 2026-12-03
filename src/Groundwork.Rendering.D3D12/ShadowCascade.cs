@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace Groundwork.Rendering.D3D12;
 
@@ -40,6 +41,7 @@ internal readonly record struct ShadowBasis(Vector3 X, Vector3 Y, Vector3 Z)
     private readonly record struct FitPreparation(Vector3 Eye, Vector3 ViewZ, Vector3 X, Vector3 Y,
         double Tangent, double AspectFactor, double OffsetX, double OffsetY)
     {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal ShadowCascade Fit(float start, float end)
         {
             if (end <= start)
@@ -53,6 +55,7 @@ internal readonly record struct ShadowBasis(Vector3 X, Vector3 Y, Vector3 Z)
                 (float)(1 / radius), 1), true);
         }
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static double Snap(Vector3 axis, double offset, Vector3 center, double texel)
         {
             var canonical = offset + (double)center.X * axis.X + (double)center.Y * axis.Y + (double)center.Z * axis.Z;
