@@ -1819,8 +1819,9 @@ The final comparison calls the actual production method using two real
 production-prepared WARP geometries, real reuse identities and the same frozen
 harness/dependencies in both arms. No GPU commands are submitted in timing.
 .NET 10.0.14, disabled tiering/ReadyToRun, affinity mask 4; fresh processes run
-A-B-B-A then B-A-A-B, with identical calibrated call counts, five 50-ms samples
-and 25-ms warmup per case. All 2,160 timed samples are retained across 54 cases:
+A-B-B-A then B-A-A-B, with identical call counts calibrated to a 50-ms target
+on the first parent arm, five samples and 25-ms warmup per case. All 2,160 timed
+samples are retained across 54 cases:
 two projections, 1/4/9 meshes, moved/replaced/add/remove/style/offscreen/near-plane
 fallback/unchanged/empty. Inputs, all five output integers (including partial
 rectangles on false), checksums and zero allocations match exactly. All 108
