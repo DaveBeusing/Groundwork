@@ -149,9 +149,12 @@ public readonly struct OrbitalHorizon
         var scale = Math.Max(_cameraDistance, Math.Max(Math.Abs(loX), Math.Abs(hiX)) +
             Math.Max(Math.Abs(loY), Math.Abs(hiY)) + Math.Max(Math.Abs(loZ), Math.Abs(hiZ)));
         var margin = scale * RelativeMargin;
-        // L1 half extent bounds the box's Euclidean radius. Inflation covers
-        // centre/projection rounding; uncertain boxes retain the original corners.
-        var radius = (hiX - loX) * .5 + (hiY - loY) * .5 + (hiZ - loZ) * .5 + margin;
+        var halfX = (hiX - loX) * .5;
+        var halfY = (hiY - loY) * .5;
+        var halfZ = (hiZ - loZ) * .5;
+        // Inflate the bounding sphere and depth support for rounding. A miss
+        // keeps the original corners and their unchanged conservative margins.
+        var radius = Math.Sqrt(halfX * halfX + halfY * halfY + halfZ * halfZ) + margin;
         var depth = x * _axisX + y * _axisY + z * _axisZ;
         var depthExtent = Math.Abs(_axisX) * halfX + Math.Abs(_axisY) * halfY + Math.Abs(_axisZ) * halfZ;
         var maximumDepth = depth + depthExtent + margin;
