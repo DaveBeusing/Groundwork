@@ -68,7 +68,7 @@ Evidence supports hot multi-mesh CPU recording throughput on this runtime/driver
 not complete shadow-pass/renderer costs, GPU/frame/WYU gains or the combined
 WP15 CPU-p99 budget. Independent code/render/methodology and separate security
 reviews pass. Interactive UI/UX is unaffected; consumer pin and full qualification
-remain unchanged. Integration of #265/#266 leaves the measured mesh source intact;
+remain unchanged. Integration of #265/#266/#268 leaves the measured shadow-draw methods intact;
 the integrated affected build and three targeted tests pass without skips.
 
 Frozen renderer SHA-256 values are `57D4B938F089760F0416CC40802EBE37682B5F25EE78FBE38716CD73785F5234`
@@ -1550,3 +1550,61 @@ SHA-256: `1241554169DEE37A0FAF78224A3C4B3EE36FD444BA5DCA1C7FD7E2CA4EF8EB5F`. Raw
 run it after extraction to reproduce all pooled and paired percentiles from the
 four retained `Final*` runs. `Invoke-Timing.ps1` records the fixed sequence and
 bounded test-process protocol; choose fresh output names when rerunning.
+
+### Vectorize frustum support selection
+
+The shared CPU mesh-frustum predicate now selects the support vertex with an
+ordered `Vector4.GreaterThanOrEqual` mask and bitwise `ConditionalSelect`, replacing
+three scalar coordinate branches. Both operands carry homogeneous W=1. NaN still
+selects the minimum, signed zero still selects the maximum, and selected bound
+bits are preserved. The distance Dot, negative/finite guard, lazy rounding allowance
+and strict rejection comparison remain unchanged. No mesh/plane layout, cache,
+shader, native resource, visibility policy or public API changes.
+
+[Filament's Culler](https://raw.githubusercontent.com/google/filament/main/filament/src/Culler.cpp)
+vectorizes plane/box work; [Godot's AABB tests](https://raw.githubusercontent.com/godotengine/godot/master/core/math/aabb.h)
+use support points for convex classification. Groundwork applies the vectorization
+principle to its existing support selection, retaining its conservative floating-point
+contract rather than adopting a center/extent formula with different rounding.
+The [.NET 10 Vector4 implementation](https://raw.githubusercontent.com/dotnet/runtime/v10.0.0/src/libraries/System.Private.CoreLib/src/System/Numerics/Vector4.cs)
+provides ordered masks and bitwise selection without a platform-specific ISA dependency.
+
+A fixed CPU ABBA then BAAB comparison on 3 December 2026 measures the actual private
+predicate in parent `c621ea1` and implementation `a08e5f9`. An emitted direct-call
+loop cycles 256 meshes; rotated-view and damage planes come from the actual plane
+extractor before timing. Each of eight processes records five samples of 4,194,304
+calls per case, three fixed warmups, affinity 4, .NET 10.0.15 x64, tiering/ReadyToRun
+disabled, and identical frozen parent dependencies. All 400 samples and process
+receipts are retained; all inputs, per-mesh classifications and checksums match,
+with zero managed allocations. The combined column compares medians of arm medians.
+
+| CPU predicate case | Old → new ns/call | ABBA / BAAB change |
+| --- | ---: | ---: |
+| Inside-heavy | 11.092 → 10.578 | −8.21% / −4.69% |
+| Outside-heavy | 8.400 → 7.290 | −13.51% / −14.17% |
+| Intersecting negative margin | 9.990 → 8.050 | −21.05% / −18.69% |
+| Damage scissor | 9.110 → 6.750 | −28.07% / −24.67% |
+| Mixed-sign planes | 13.030 → 10.320 | −23.16% / −17.43% |
+| Rotated view | 10.570 → 10.310 | −6.22% / **+0.90%** |
+
+Rounded absolute costs illustrate the nanosecond scale; raw values are retained.
+The rotated case is mixed and has no repeatable gain claim. Nonfinite/extreme/error
+sanity cases also retain all results. This establishes scoped CPU-predicate savings,
+not integrated recording, frame latency, GPU timing or installed-WYU qualification.
+Issues #112 and #212 retain their broader acceptance work.
+
+Separate untimed JIT captures shrink the predicate from 272 to 180 bytes on the
+measured machine: three scalar compare/branch blocks become compare/blend instructions.
+Distance/error Dot and allowance instruction order remain identical. Four CPU oracle
+tests exercise the actual private predicate against the frozen scalar implementation,
+including all normal signs, scales, NaN/infinity/signed zero/subnormal values and ULP
+allowance boundaries. Two existing strict WARP regressions cover full/damage visibility
+and ambiguous/nonfinite clipping. All six pass without skips on integrated `4815019`;
+the affected Release build has zero warnings/errors and all 59 shader payloads match
+the parent. Independent code/numerical/measurement and security reviews pass; source
+UI/UX review finds no changed interface flow. No gameplay or physical-display claim.
+
+Evidence archive: `C:\Users\david.beusing\AppData\Local\Temp\Groundwork-frustum-support-selection-evidence.zip`.
+SHA-256: `DC02DE85045F854B5902F4BD1617302C7282D9C604145B5126CA0A8FB1444225`.
+The archive includes frozen renderers/shared dependencies, source/harness, all raw
+samples, reproduction/comparison scripts, JIT captures, hashes and the six-test TRX.
