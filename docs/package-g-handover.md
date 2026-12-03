@@ -782,3 +782,64 @@ Validation is **PASSED** for 57 shader validations, the affected Release build w
 Run WYU's `eng/Test-VerifiedGroundworkConsumer.ps1` against the exact archive, commit and manifest above. On an unobstructed Windows desktop run `eng/Test-ReferenceSky.ps1` for hardware and again with `-Adapter warp`. Set `WYU_PACKAGE_G=off` for `eng/Test-ProceduralFlight.ps1`. For Groundwork, run the D3D12 test project in Release with `GROUNDWORK_SKY_REQUIRE_DEBUG=1`, `ContinuousIntegrationBuild=true` and the filter `FullyQualifiedName~SkyReadback|FullyQualifiedName~InvalidSky|FullyQualifiedName~DistanceFog|FullyQualifiedName~ClearWritesTheExpectedRgbaAndDepth|FullyQualifiedName~AsymmetricWorldViewAndProjection|FullyQualifiedName~DepthReadbackPreservesTheNearCube`.
 
 The workstation replay qualifies integration and pixel continuity. The contract's 1080p reference-class sky-pass and total-frame timestamps, matched-camera A/B, handoff, CPU and GPU memory budgets and WP11 pressure and production qualification remain open. [Groundwork #112](https://github.com/DaveBeusing/Groundwork/issues/112) · [WYU #42](https://github.com/DaveBeusing/wyu/issues/42) · [Groundwork #88](https://github.com/DaveBeusing/Groundwork/issues/88) · [Groundwork #89](https://github.com/DaveBeusing/Groundwork/issues/89)
+
+## Share frame sky preparation
+
+Damage-reuse admission, a later fused draw, a failed fusion followed by the standalone sky,
+and recording retries can prepare identical sky constants more than once. A lazy,
+stack-local `FrameSkyPreparation` now shares the 160-byte value within `TryRender`.
+Every new frame and target gets a fresh scope; changing the diagnostic lookup mask
+invalidates that scope even during a recording retry. Derived fused and adaptive
+inputs remain local copies. Resource preparation, visibility and submission gates
+still execute at their original points. The constant arithmetic and shader programs
+are unchanged. Direct `out` filling and a read-only reference accessor avoid copying
+the entire payload between preparation consumers.
+
+[Unreal's common view-uniform setup](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/FSceneView/SetupCommonViewUniformBufferPara-?lang=en-US)
+centralizes shared view parameters. [Godot's global shader uniforms](https://docs.godotengine.org/en/stable/tutorials/shaders/shader_reference/shading_language.html#global-uniforms)
+share inputs across shader consumers. Groundwork uses the same principle of shared
+view inputs, but keeps this pure CPU value local to one immutable rendering call;
+it introduces no persistent cache, global shader state or cross-frame invalidation.
+
+The 3 December 2026 fixed-affinity CPU diagnostic compares parent `00558da4` with
+the final preparation implementation, subsequently integrated onto `d82aeda3`.
+Reflection.Emit delegates invoke the actual private production functions from frozen
+DLLs. Each logical frame varies one of 256 valid sky/extent combinations and creates
+a fresh scope. An identical non-inlined sink reads all 160 bytes per consumer.
+Four processes run A1/B1/B2/A2, five samples of one million scopes per case, for
+Legacy/Preview and one through four consumers. .NET 10.0.15, affinity mask 4,
+tiering and ReadyToRun disabled; all 160 samples have zero timed allocations.
+
+| Consumers | Preview ns, old → new | Legacy ns, old → new |
+| --- | ---: | ---: |
+| 1, ordinary-draw control | 22.876 → 24.289 (+6.17%) | 22.583 → 24.509 (+8.53%) |
+| 2, duplicate preparation | 45.72 → 39.88 (−12.78%) | 45.304 → 41.003 (−9.49%) |
+| 3 | 68.63 → 46.08 (−32.86%) | 67.680 → 46.177 (−31.77%) |
+| 4 | 91.90 → 52.58 (−42.78%) | 90.586 → 51.987 (−42.61%) |
+
+Two-consumer savings repeat in both paired comparisons. The ordinary single-consumer
+path costs 1.4–1.9 ns more; most successful fused or standalone draws have only one
+consumer. Full retained-color reuse has none, and some damage paths have just the
+admission consumer. Four consumers are a synthetic component stress case, not a
+claim about every frame. This is a scoped reduction of duplicate CPU work, with
+small absolute savings; it establishes no frame-latency, GPU, installed-WYU or route
+budget improvement. Complete #112 qualification remains open.
+
+All 256 complete payloads per mode match byte-for-byte across the four arms, as do
+fallback-mask transition checks. Earlier copied-result and reference-only variants
+were slower and are retained alongside the accepted direct-fill measurements.
+Seven strict-debug WARP cases pass, including changed sky/extent, fresh frames,
+Legacy/Preview/Lookup, a real recording retry and same-frame mask invalidation.
+Five NVIDIA damage-versus-full-redraw cases pass without skips on the integrated
+snapshot `116fca1`, with one preparation per participating damage frame. The native
+job exited zero and drained at 17:41:17 UTC. Independent code, security and source/
+readback UI/UX reviews pass. No interactive physical-display validation was needed
+for this CPU-only change; UI controls and assets are unchanged.
+
+Evidence is retained under local `artifacts/sky-frame-preparation/`: raw DirectFill
+ABBA receipts, complete payload captures, analysis, rejected experiments and TRX.
+The external evidence archive also includes frozen parent, measured candidate and
+integrated test fixtures, emitted-delegate source/binary and implementation diff.
+Its path and SHA-256 are in `evidence-archive.json`. After extraction, use
+`dotnet bench-build/SkyPrepBench.dll --renderer <parent-or-candidate>/Groundwork.Rendering.D3D12.dll --output <new-json> --mode <baseline-or-shared> --iterations 1000000 --samples 5`
+with `DOTNET_TieredCompilation=0` and `DOTNET_ReadyToRun=0`; preserve the original receipts.

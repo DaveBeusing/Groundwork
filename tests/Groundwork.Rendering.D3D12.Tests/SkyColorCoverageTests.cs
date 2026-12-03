@@ -142,7 +142,12 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
-    public void WarpOpaqueAndSkyRetrySkipsRejectedTransparentPropCut()
+    public void WarpOpaqueAndSkyRetrySkipsRejectedTransparentPropCut() => VerifySkyPreparationRetry(false);
+
+    [TestMethod]
+    public void WarpLookupRetryRefreshesDiagnosticMaskWithinTheFrame() => VerifySkyPreparationRetry(true);
+
+    private static void VerifySkyPreparationRetry(bool lookup)
     {
         var mesh = RenderMesh.Create([new(-.5f, -.5f, 0), new(.5f, -.5f, 0), new(0, .5f, 0)], [0, 1, 2]);
         var props = new D3D12PropCells(new(1, 1, 1, 1, 2), 1, 42, 1,
@@ -155,6 +160,8 @@ public sealed partial class PresentationSmokeTests
             [new(0, 0, Vector3.Zero, Quaternion.Identity, 1, 0x800000ff)]));
         var attempts = new List<int>();
         var preparations = new List<bool>();
+        var skyPreparations = 0;
+        GpuDevice? recordingGpu = null;
         var hooks = new GpuRetirementTestHooks(BeforeValidateRecordedBindings: (sequence, attempt) =>
         {
             if (sequence != 2)
@@ -162,20 +169,27 @@ public sealed partial class PresentationSmokeTests
 
             attempts.Add(attempt);
             if (attempt == 0)
+            {
                 props.Publish(publication with { CoverageGeneration = 2 }, []);
+                if (lookup) recordingGpu!.SetSkyLookupFallbackMaskForTests(true);
+            }
         })
         {
             AfterTerrainConstantsPrepared = preparations.Add,
+            AfterSkyConstantsPrepared = () => skyPreparations++,
         };
         var ledger = new ResourceDiagnostics();
         using var gpu = new GpuDevice(warp: true, enableDebugLayer: true, enableDred: true,
             region: new([new(RenderMesh.Create([], []), Vector3.Zero)]), retirementHooks: hooks,
-            resourceDiagnostics: ledger, twilightPreview: true, skySolarTable: true);
+            resourceDiagnostics: ledger, twilightPreview: true, skySolarTable: true, skyLookupPrototype: lookup);
+        recordingGpu = gpu;
         gpu.PropStream = props;
         Draw(1);
         Assert.HasCount(1, preparations);
         Assert.IsTrue(preparations[0]);
+        Assert.AreEqual(1, skyPreparations);
         preparations.Clear();
+        skyPreparations = 0;
         Assert.IsTrue(ledger.TryRead(out var before));
         Assert.IsTrue(before.TryGetPass(GpuPassPlan.TransparentProps, out var transparent));
         Assert.AreEqual(1, transparent.Barriers);
@@ -186,10 +200,13 @@ public sealed partial class PresentationSmokeTests
         Assert.HasCount(1, preparations,
             "Both recordings must reuse the primary terrain constants for this frame.");
         Assert.IsTrue(preparations[0]);
+        Assert.AreEqual(lookup ? 2 : 1, skyPreparations,
+            "Retries share a preparation unless the diagnostic mask changes.");
         Assert.IsTrue(ledger.TryRead(out var after));
         Assert.AreEqual(2UL, after.FrameSequence);
         Assert.IsTrue(after.TryGetPass(GpuPassPlan.Sky, out var sky));
-        Assert.AreEqual(2, sky.Barriers);
+        Assert.AreEqual(lookup ? 4 : 2, sky.Barriers,
+            "Lookup also transitions its two compute fields for the sky pass.");
         Assert.IsFalse(after.TryGetPass(GpuPassPlan.Props, out _));
         Assert.IsFalse(after.TryGetPass(GpuPassPlan.TransparentProps, out _));
         Assert.IsNull(gpu.CaptureDred());

@@ -19,9 +19,9 @@ internal sealed unsafe partial class GpuDevice
     internal bool SkySunlitSelectedForTests => _skySunlitSelected;
 
     private void DrawSky(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderSky sky,
-        ref ShadowTimingLayout timingLayout)
+        ref FrameSkyPreparation preparation, ref ShadowTimingLayout timingLayout)
     {
-        var constants = PrepareSkyConstants(target, sky);
+        ref readonly var constants = ref preparation.Get(target, sky);
         if (SkyLookupPrototypeEnabledForTests)
         {
             EnsureSkyPipeline();
@@ -174,7 +174,34 @@ internal sealed unsafe partial class GpuDevice
         return true;
     }
 
-    private SkyConstants PrepareSkyConstants(GpuTarget target, in RenderSky sky)
+    private struct FrameSkyPreparation(GpuDevice owner)
+    {
+        private SkyConstants _constants;
+        private bool _prepared;
+        private bool _fallbackMask;
+
+        // The owner, sky snapshot and target extent remain fixed during TryRender,
+        // including admission, fallback and recording retries. Graphics overrides
+        // are derived copies and never modify this base preparation.
+        [System.Diagnostics.CodeAnalysis.UnscopedRef]
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        internal ref readonly SkyConstants Get(GpuTarget target, in RenderSky sky)
+        {
+            // The diagnostic mask may be changed while an owner is idle,
+            // including by a test hook before a recording retry.
+            var fallbackMask = owner._skyLookupFallbackMaskForTests;
+            if (!_prepared || _fallbackMask != fallbackMask)
+            {
+                owner.PrepareSkyConstants(target, sky, out _constants);
+                _prepared = true;
+                _fallbackMask = fallbackMask;
+                owner._retirementHooks?.AfterSkyConstantsPrepared?.Invoke();
+            }
+            return ref _constants;
+        }
+    }
+
+    private void PrepareSkyConstants(GpuTarget target, in RenderSky sky, out SkyConstants constants)
     {
         var radius = sky.PlanetRadiusMeters;
         var forward = Vector3.Normalize(sky.Forward);
@@ -188,7 +215,7 @@ internal sealed unsafe partial class GpuDevice
             rayleighScale = 1f / rayleighScale;
             aerosolScale = 1f / aerosolScale;
         }
-        return new SkyConstants(
+        constants = new SkyConstants(
             new(sky.EyeMeters / radius, sky.AtmosphereRadiusMeters / radius),
             new(forward, MathF.Tan(sky.VerticalFieldOfView * 0.5f)),
             new(right, (float)target.Width / target.Height),
