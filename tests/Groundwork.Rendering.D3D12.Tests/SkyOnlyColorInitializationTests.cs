@@ -1,8 +1,11 @@
 using System.Diagnostics;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Groundwork.Rendering.Passes;
+using TerraFX.Interop.DirectX;
+using static TerraFX.Interop.Windows.Windows;
 
 namespace Groundwork.Rendering.D3D12.Tests;
 
@@ -149,6 +152,79 @@ public sealed partial class PresentationSmokeTests
 
     [TestMethod]
     [TestCategory("WindowsDesktopSmoke")]
+    public void NvidiaSkyOnlyColorInitializationReportsWarnings()
+    {
+        if (Environment.GetEnvironmentVariable("GROUNDWORK_SKY_ONLY_DIAGNOSTIC") != "1")
+            Assert.Inconclusive("Opt into the bounded native warning diagnostic explicitly.");
+
+        // The persistent target uses zero as its optimized clear color. Run
+        // the off-color clear last so its report cannot mask the controls.
+        foreach (var (replace, arbitrary) in new[] { (false, false), (true, false), (true, true), (false, true) })
+        {
+            using var gpu = new GpuDevice(false, enableDebugLayer: true, enableDred: true,
+                twilightPreview: true, skyLookupPrototype: false, skySolarTable: false, replaceSkyColorClear: replace);
+            AssertPlanetAdapter(gpu.Adapter, false);
+            Assert.IsTrue(gpu.DebugLayerEnabled);
+            var before = WriteSkyOnlyDebugMessages(gpu, null);
+            gpu.EnableSkyTimingForTests();
+            using var target = gpu.CreateSkyTimingTargetForTests(1920, 1080);
+            var color = arbitrary ? new Vector4(.89f, .13f, .67f, .17f) : Vector4.Zero;
+            for (ulong sequence = 1; sequence <= 2; sequence++)
+            {
+                Assert.AreEqual(GpuFrameSubmitResult.Submitted,
+                    gpu.TryRenderSkyTimingForTests(target, new RenderFrame(sequence, color) { Sky = DirectSkyShadowPoses()[1] }));
+                var started = Stopwatch.GetTimestamp();
+                while (!gpu.IsIdle)
+                {
+                    Assert.IsFalse(gpu.IsRemoved);
+                    Assert.IsLessThan(TimeSpan.FromSeconds(10), Stopwatch.GetElapsedTime(started));
+                    Thread.Sleep(1);
+                }
+            }
+            WriteSkyOnlyDebugMessages(gpu, $"replace={replace}, arbitraryClear={arbitrary}", before);
+            target.Dispose();
+            Assert.IsNull(gpu.CaptureDred());
+            gpu.Dispose();
+            AssertCleanDiagnostics(new(gpu.Adapter, gpu.DebugLayerEnabled, gpu.DredEnabled, gpu.FinalDebugSummary, null), true);
+        }
+    }
+
+    private static unsafe ulong WriteSkyOnlyDebugMessages(GpuDevice gpu, string? stage, ulong start = 0)
+    {
+        ID3D12InfoQueue* queue = null;
+        if (gpu.Device->QueryInterface(__uuidof<ID3D12InfoQueue>(), (void**)&queue).Value < 0)
+            return 0;
+        try
+        {
+            var end = queue->GetNumStoredMessagesAllowedByRetrievalFilter();
+            if (stage is null)
+                return end;
+
+            Console.WriteLine($"Sky-only {stage}: stored={end}, first={start}, " +
+                $"discarded={queue->GetNumMessagesDiscardedByMessageCountLimit()}");
+            var storage = stackalloc byte[4096];
+            var written = 0;
+            for (var index = start; index < end && written < 8; index++)
+            {
+                nuint size = 4096;
+                var message = (D3D12_MESSAGE*)storage;
+                if (queue->GetMessage(index, message, &size).Value < 0 || message->Severity is not
+                    (D3D12_MESSAGE_SEVERITY.D3D12_MESSAGE_SEVERITY_WARNING or
+                     D3D12_MESSAGE_SEVERITY.D3D12_MESSAGE_SEVERITY_ERROR or
+                     D3D12_MESSAGE_SEVERITY.D3D12_MESSAGE_SEVERITY_CORRUPTION))
+                    continue;
+                var description = Marshal.PtrToStringUTF8((nint)message->pDescription,
+                    checked((int)Math.Min(message->DescriptionByteLength, 4095U)))?.TrimEnd('\0');
+                Console.WriteLine($"Sky-only {stage}: {(int)message->ID} {message->ID}: {description}");
+                written++;
+            }
+            return end;
+        }
+        finally { queue->Release(); }
+    }
+
+    [TestMethod]
+    [TestCategory("WindowsDesktopSmoke")]
     public void NvidiaSkyOnlyColorInitializationCollectsPaired1080pTimings()
     {
         if (Environment.GetEnvironmentVariable("GROUNDWORK_SKY_ONLY_TIMING") != "1")
@@ -189,7 +265,8 @@ public sealed partial class PresentationSmokeTests
                     SunDirection = Vector3.Transform(phase.Sky.SunDirection,
                         Quaternion.CreateFromAxisAngle(Vector3.UnitZ, index * .00005f)),
                 };
-                var clearColor = new Vector4(.89f, .13f, .67f, .17f);
+                // Match the timing target's optimized clear value on the reference path.
+                var clearColor = Vector4.Zero;
                 var before = replace ? coveredCalls : clearCalls;
                 Assert.AreEqual(GpuFrameSubmitResult.Submitted,
                     gpu.TryRenderSkyTimingForTests(target, new RenderFrame(++sequence, clearColor) { Sky = sky }));
@@ -211,14 +288,6 @@ public sealed partial class PresentationSmokeTests
             }
         }
 
-        clearTarget.Dispose();
-        coveredTarget.Dispose();
-        Assert.IsNull(clear.CaptureDred());
-        Assert.IsNull(covered.CaptureDred());
-        clear.Dispose();
-        covered.Dispose();
-        AssertCleanDiagnostics(new(covered.Adapter, covered.DebugLayerEnabled, covered.DredEnabled,
-            covered.FinalDebugSummary, null), true);
         var directory = Path.GetFullPath(output!);
         Directory.CreateDirectory(directory);
         File.WriteAllText(Path.Combine(directory, "timings.json"), JsonSerializer.Serialize(new
@@ -228,6 +297,16 @@ public sealed partial class PresentationSmokeTests
             scope = "Matched offscreen Direct GPU timings with/without standalone color clear; frame timing ends before copy.",
             samples,
         }, DirectShadowEvidenceOptions));
+        WriteSkyOnlyDebugMessages(clear, "paired timing baseline before cleanup");
+        WriteSkyOnlyDebugMessages(covered, "paired timing candidate before cleanup");
+        clearTarget.Dispose();
+        coveredTarget.Dispose();
+        Assert.IsNull(clear.CaptureDred());
+        Assert.IsNull(covered.CaptureDred());
+        clear.Dispose();
+        covered.Dispose();
+        AssertCleanDiagnostics(new(covered.Adapter, covered.DebugLayerEnabled, covered.DredEnabled,
+            covered.FinalDebugSummary, null), true);
 
         static GpuDevice Create(bool replace, Action observe) => new(false, enableDebugLayer: true,
             enableDred: true, twilightPreview: true, skyLookupPrototype: false, skySolarTable: false,
