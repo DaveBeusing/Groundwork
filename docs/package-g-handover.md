@@ -1,5 +1,139 @@
 # Package G Windows integration handover
 
+## Skip fully shadowed PBR direct work
+
+Twilight PBR previously evaluated view normalization and its GGX direct BRDF even
+when the final shadow visibility was zero. Terrain-Appearance additionally read
+normal/roughness maps whose values affect only that direct term. The existing
+`evaluateDirect` condition now excludes exactly zero final visibility. PCF,
+receiver derivatives, cascade blending and distance fade still run first;
+positive partial visibility keeps the original shading path. Albedo, metallic,
+ambient, occlusion, emission and fog retain their calculations. The six shadowed
+Twilight PBR pixel programs change; all 52 other shader resources remain exact.
+No additional shader variant, resource, draw or public switch is introduced.
+
+The omitted direct expression is finite for admitted inputs: material scalars
+are in [0,1], sunlight gains at most four, and the 0.08 roughness floor keeps
+the GGX/Smith denominators positive. Consequently its zero-weighted contribution
+cannot change the current UNORM output. The predicate deliberately retains the
+old path for nonzero values, including anomalous negative/NaN visibility.
+Receiver-plane derivatives precede the branch, and mapped reads use explicit
+LOD. This is a contribution test, not a change to the shadow filter.
+
+[Filament's directional lighting](https://github.com/google/filament/blob/main/shaders/src/surface_light_directional.fs)
+also skips fully occluded lights when the material permits skipping lighting;
+its custom surface functions can require different treatment. In contrast,
+[Godot's forward lighting](https://github.com/godotengine/godot/blob/master/servers/rendering/renderer_rd/shaders/scene_forward_lights_inc.glsl)
+deliberately avoids an attenuation branch for directional lights. That difference
+is relevant: awaiting shadow visibility can reduce instruction/texture overlap
+on lit pixels, so full-shadow, lit-but-shadow-enabled and mixed-PCF scenes must
+be measured separately before claiming a benefit for Groundwork.
+
+The 3 December 2026 diagnostic compares `00558da` with the shader implementation
+committed as `b7c0b1f`. The RTX PRO 5000 Blackwell Generation Laptop GPU uses
+driver 596.53. Eight isolated native processes run ABBA then BAAB, each with
+three 1920 × 1080 scenes, 40 warmups and 400 measured frames per scene. All 9,600
+samples are retained. The same test DLL and dependencies are used for both
+renderer versions. Fence-retired timestamp edges measure terrain and the GPU
+frame before readback transfer. The fixed, front-facing numeric PBR receiver has
+nonzero sunlight and an offscreen caster; shadow maps are settled and reused in
+measured frames. There is no sky draw or timed material-texture workload.
+
+| Numeric PBR scene | Terrain p95 old → new (µs) | GPU frame p95 old → new (µs) | Frame p99 old → new (µs) |
+| --- | ---: | ---: | ---: |
+| Full shadow | 46.976 → 34.176 (−27.25%) | 51.968 → 39.072 (−24.82%) | 54.112 → 40.640 (−24.90%) |
+| Mixed / PCF edge | 46.656 → 41.184 (−11.73%) | 51.520 → 46.112 (−10.50%) | 53.152 → 47.776 (−10.11%) |
+| Lit, shadow-enabled control | 46.336 → 46.656 (+0.69%) | 51.264 → 51.520 (+0.50%) | 53.312 → 53.600 (+0.54%) |
+
+Every full-shadow/mixed candidate process has lower terrain and frame p95 than
+every reference process. The lit frame-p95 delta is +1.00% in ABBA and −0.25% in
+BAAB; the small pooled overhead is retained. Reverse-run clock/power telemetry
+is diagnostic only; no clock normalization or outlier exclusions are applied.
+These are static offscreen numeric-PBR GPU measurements, not installed WYU,
+moving-image, CPU, texture-path timing or cold shadow-map preparation results.
+
+Validation is **PASSED** for the affected Release builds and targeted WARP/native
+readbacks, with zero skips. All 54 matched 320 × 180 RGBA/depth pairs are exact:
+numeric PBR and mapped materials on both WARP and NVIDIA, including separate
+normal/roughness maps, packed normal-alpha roughness, fog and emission. Each
+adapter verifies 42,624 receiver pixels in each numeric full-shadow and lit
+scene, plus 151 partially shadowed PCF pixels in the numeric mixed scene. Native material-binding counters
+verify the mapped fixtures actually use their resident textures and both shadow
+maps. Their correctness evidence does not establish a mapped or fused GPU gain.
+The numeric timing routine is unchanged by the later mapped-test addition.
+Independent code, security and source/readback UI/UX reviews cover the change.
+Physical display, full routes, package-consumer acceptance and complete #112/#113
+qualification remain open; no feature defaults or package pins change.
+
+Frozen renderer SHA-256: baseline
+`03B1B4C896914BB208F87D85BFC1F773A132E39A26F2A44C63298D1A17CE7164`, candidate
+`CF2CDDEA638F07EEEB1B3FCA70500B831ACF72EEF14948B8F6E2EE669BE78E03`.
+Local reproduction scripts are under `artifacts/shadowed-pbr-direct/`; raw JSON,
+TRX, binaries and captures are retained in the corresponding temporary evidence
+directory and diagnostic archive. Those binaries retain their diagnostic build
+metadata; the shader source and resource comparison bind the implementation to
+the measured program.
+The diagnostic archive is
+`C:/Users/david.beusing/AppData/Local/Temp/groundwork-shadowed-pbr-direct-evidence.zip`,
+SHA-256 `AB2DEB4760DA62BDE650090486F265E1EE9E780F5F348BF6B45C8B62B7FBA36D`.
+It includes one shared dependency set, both renderer DLLs, the unchanged numeric
+and additional mapped test DLLs, all raw receipts/captures, sources and reproduction
+instructions. It is not a distributable engine package.
+## Defer unused shadow-axis projections
+
+`MeshGeometry.Intersects` previously projected a bounds center onto all three
+shadow axes before checking X and Y. It now computes X first, rejects outside
+its inclusive interval, and computes Y only for survivors. Z was unused here;
+`ShadowDepth` still computes its depth projection for admitted meshes. Both
+depth preparation and shadow drawing use the same predicate. No cache, shader,
+resource lifetime, device admission or shadow-map quality changes are involved.
+The original dot products and inclusive comparisons remain; negating `<=`
+retains rejection of unordered NaN values.
+
+[Godot's inclusive AABB intersection](https://github.com/godotengine/godot/blob/master/core/math/aabb.h)
+similarly rejects separate axes early. [Filament's culler](https://github.com/google/filament/blob/main/filament/src/Culler.cpp)
+instead batches plane tests for vectorization. Groundwork keeps its existing
+scalar traversal and removes unnecessary projections rather than introducing
+another bounds representation or speculative SIMD infrastructure.
+
+The 3 December CPU diagnostic compares master `00558da4` with implementation
+`d395af16`. An emitted typed traversal calls the actual private production
+predicate, without copied math or reflection invocation in the timed loop.
+Frozen renderer SHA-256 values are `313B62970FC1C530DCC26BB82A03B21105D8FAE38EF00CF80C0802D8AAFD1591`
+and `00EE8068E4AD8F4EE670345127165373272B4C2324C5ADA655A1F1987E601EED`.
+Each of eight processes records five samples per case, identical calibrated
+traversal counts, .NET 10.0.14, disabled tiering/ReadyToRun and affinity mask 4.
+
+| Bounds layout | Reverse BAAB median ns/predicate, parent → candidate (128 / 1024 meshes) |
+| --- | --- |
+| Inside | 13.14 → 11.43 (−13.02%) / 13.14 → 11.42 (−13.05%) |
+| Outside X | 12.26 → 5.74 (−53.16%) / 12.43 → 5.83 (−53.07%) |
+| Outside Y | 13.21 → 11.49 (−13.00%) / 13.31 → 11.50 (−13.63%) |
+| Mixed/boundary | 12.94 → 9.35 (−27.75%) / 12.93 → 9.47 (−26.75%) |
+
+Both candidate-process medians are below both baseline-process medians in every
+reverse case. The first ABBA overlapped a local test build and was noisy:
+inside/1024 and mixed/128 pooled medians regressed 17.80% and 7.93%; one parent
+outside-Y sample reached 177.73 ns. All original samples remain in the evidence.
+Exactly one predeclared reverse confirmation used the same DLLs and counts,
+without another local build. External system idleness is not independently
+proven. These are synthetic CPU component costs, including traversal/checksum
+overhead, not frame percentiles or a measured WYU/GPU improvement.
+
+All 4,608 per-element decisions and 96 special-value decisions match across
+the eight processes; timed allocations are zero. All 58 embedded DXIL resources
+are byte-identical. The affected Release build
+and two targeted WARP tests pass without skips: analytic inclusive boundaries,
+adjacent floats, invalid/NaN cascades, far-cascade admission, plus existing
+shadow readback/direction/split/rebase/replacement coverage. Readback assertions
+are not a complete parent/candidate image comparison. Independent code/render
+and separate security reviews pass; interactive UI/UX is unaffected. No new
+WYU package pin, installed build or full-route qualification is claimed.
+Local `artifacts/shadow-intersection-work/evidence.zip` preserves both complete
+DLL fixtures, harness source/binary, eight raw runs, analysis/resource scripts,
+fingerprints, implementation patch, parent package manifest and targeted TRX.
+Archive SHA-256: `2956EC9CC2DA8AD57CD3A784123CA7F82A80C79986C9A6257056E430118DF75D`.
+
 ## Share primary-frame terrain constants
 
 Atlas damage projection, fusion admission, damage visibility and the eventual
