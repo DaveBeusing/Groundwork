@@ -230,6 +230,35 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual(skipped, originalSkipped);
     }
 
+    [TestMethod]
+    public void WarpFrustumErrorAllowanceKeepsBoundaryAndNonfiniteDistances()
+    {
+        var triangle = RenderMesh.CreateWithTerrainNormals(
+            [new(-.2f, -.2f, -2), new(.2f, -.2f, -2), new(0, .2f, -2)],
+            [0, 1, 2], [], [0, 0, 0]);
+        using var gpu = new GpuDevice(warp: true, enableDebugLayer: true, enableDred: true,
+            region: new([new(triangle, Vector3.Zero)]),
+            twilightPreview: true, skyLookupPrototype: false, skySolarTable: true,
+            fuseTerrainSky: true, flatFusedSky: true);
+        const float allowance = 16f / 16_777_216f;
+        Span<GpuDevice.MeshClipPlane> planes = stackalloc GpuDevice.MeshClipPlane[1];
+        foreach (var (distance, errorScale, rejected) in new[]
+        {
+            (1f, 1f, false), (0f, 1f, false), (-0f, 1f, false),
+            (-allowance * .5f, 1f, false), (-allowance, 1f, false),
+            (-allowance * 2, 1f, true),
+            (float.NaN, 1f, false), (float.PositiveInfinity, 1f, false),
+            (float.NegativeInfinity, 1f, false),
+            (-1f, float.NaN, false), (-1f, float.PositiveInfinity, false),
+        })
+        {
+            planes[0] = new(new(0, 0, 0, distance), new(0, 0, 0, errorScale));
+            var visibility = new GpuDevice.MeshVisibilityContext(planes, [], null);
+            var host = gpu.ActiveMeshGeometry!.FindFusionBatch(in visibility, out _, out _);
+            Assert.AreEqual(rejected ? -1 : 0, host, $"Distance {distance:R}, error scale {errorScale:R}.");
+        }
+    }
+
     private static RenderMeshInstance[] ClosedCubeTiles()
     {
         const int tileCount = 4;
