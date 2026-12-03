@@ -1,5 +1,116 @@
 # Package G Windows integration handover
 
+## Let standalone Direct sky initialize frame color
+
+Sky-only Twilight Direct frames previously cleared the entire RGBA target and
+then overwrote every pixel with the fullscreen sky. The pass plan now declares
+the sky as the complete first color writer and retains the depth-only clear.
+Recording moves the existing PRESENT/COMMON-to-RTV transition to the sky stage;
+depth still clears to exactly 1 and uses the existing read-only LESS_EQUAL test.
+Copy, readback and Present keep their original final states. The internal clear
+observer counts actual recorded native clears, not just graph declarations.
+
+Admission requires no scene or follow-on and an enabled Twilight Direct path,
+excluding Lookup and SolarTable. The existing fullscreen triangle, full viewport
+and scissor, single sample, all-channel write mask, disabled blending and opaque
+pixel programs establish complete coverage. Both Direct and its optional Sunlit
+program write every pixel; a failed optional PSO retains Direct. A rejected
+recording never publishes partial output. Terrain fusion and its activation
+receipt remain separate, as do sky-off, legacy, Lookup and preserved-color paths.
+No shader, image formula, resource, PSO or public API is added.
+
+[Unity URP's camera initialization guidance](https://docs.unity.com/en-us/engine/7000.0/manual/cameras/urp/camera-components-reference/camera-component-reference)
+permits uninitialized color only when subsequent rendering covers every pixel.
+[Filament's frame graph](https://github.com/google/filament/blob/main/filament/src/fg/PassNode.cpp)
+derives initial discard from writer history and honors imported-target retention.
+Groundwork applies that coverage/lifetime principle with its existing D3D12
+barriers. `Discard` here is a graph load declaration, not a new native
+`DiscardResource` command or a blanket removal of clears.
+
+Targeted WARP and NVIDIA readbacks compare every RGBA/depth sample for 15 pairs
+per adapter: Direct, Lookup and legacy paths across four sky poses, followed by
+a sky-off frame. Tests include 1×1 and odd portrait/landscape extents, different
+clear colors, Sunlit and generic Direct selection, native clear counters and
+resource-ledger use counts. The eligible Direct pairs have no color clear and
+match exactly; controls retain their clear. Four plan cases cover invalid
+coverage and the readback/Present terminal combinations. The integrated affected
+build and 14 targeted tests pass without skips on master `7387162` plus this
+change. Present is graph coverage here, not measured physical scanout.
+
+The engine uses sky-only frames for `TrySubmitVolumeMask` while terrain
+publication is held. This change removes one redundant native command from
+eligible frames without changing their image or advancing terrain publication.
+It does not qualify an installed WYU route or change a consumer package pin.
+
+The 3 December CPU comparison uses real WARP targets, allocator/list reset,
+normal `TryRenderWithPresentReadback` preparation, sky and copy recording,
+native Close and the existing post-Close rejection hook. No list executes or
+signals the queue. An untimed debug smoke checks six closed lists, zero
+Execute/signals, clear counts and Direct/Sunlit selection. Measurement disables
+debug, GPU timers and the clear observer; both modes use the same post-Close
+counter. Each batch asserts all 1,024 closed lists, excluding early rejection.
+Each order has 40 batches × four arms × three categories, after 4,096 warm-up
+recordings per arm. The same 64 varying preallocated frames repeat in each arm.
+The fixed ABBA and reverse BAAB retain all 960 batches / 983,040 recordings with
+zero measured thread allocations. Median means the average of the middle two
+batch values; p95/p99 use nearest rank. These are batch-average nanoseconds per
+recording, not individual frame-latency percentiles.
+
+| WARP CPU category | ABBA median ns/recording, clear → sky initializes | BAAB median ns/recording, clear → sky initializes |
+| --- | ---: | ---: |
+| Night Direct | 2915.72 → 2850.24 (−2.25%) | 2959.81 → 2866.31 (−3.16%) |
+| Day Sunlit | 2884.28 → 2851.07 (−1.15%) | 2951.66 → 2991.60 (+1.35%) |
+| Sky-off, identical commands | 1891.94 → 1942.43 (+2.67%) | 1935.06 → 1979.10 (+2.28%) |
+
+Both candidate night-arm medians are below both references in each order;
+night batch p95 changes −3.73%/−8.18%. Day tails remain severe and mixed
+(batch p95 +83.70%/−8.17%, maxima up to 40.22 µs/recording), with no exclusions.
+The unchanged control quantifies nonzero variation: only the observed warm
+WARP night recording difference is repeated, not a general CPU or cadence gain.
+The test host inherits affinity mask 4 with tiering and ReadyToRun disabled on
+the Core Ultra 9 285HX / .NET 10.0.15 workstation. GPU execution, hardware-driver
+CPU recording, submission, physical Present and terrain throughput are outside
+that CPU measurement.
+
+Native NVIDIA RTX PRO 5000 Blackwell Laptop / driver 596.53 GPU diagnostics use
+the same frozen renderer in both modes, 1920×1080 moving inputs, 40 warm-ups and
+400 measured frames per arm/phase. Each fixed ABBA/BAAB process has 9,600 frames;
+all 19,200 are retained. Clear counters, sky parameters and Sunlit selection
+match their expected mode. The full-frame interval ends before copy. Results
+do **not** establish a repeated GPU gain:
+
+| Phase | ABBA GPU-frame p95/p99 change | BAAB GPU-frame p95/p99 change |
+| --- | ---: | ---: |
+| Night | −6.72% / −5.81% | +1.56% / +0.28% |
+| Twilight | −0.10% / −0.46% | +0.17% / −0.07% |
+| Day | −0.23% / −0.75% | +0.19% / +0.28% |
+| Solar disk | +0.24% / +0.38% | +0.18% / +1.25% |
+| Ground | −0.11% / −0.56% | +0.11% / −0.17% |
+| High-sun limb | +0.07% / +0.11% | −0.61% / −0.37% |
+
+Sky-draw p95 rises 5.86% for pooled night and about 0.83–1.27% elsewhere;
+removing a clear also changes render-target work preceding the draw. The pooled
+night frame −2.92% is not confirmation because reverse order changes sign.
+An initial GPU timing attempt failed after rendering all frames because its
+arbitrary clear color disagreed with the target's zero optimized clear value,
+overflowing the debug queue. Its failed TRX/log remain preserved; the original
+fixture did not persist its raw timings before failure. A bounded eight-frame
+diagnostic identifies only ID 820 mismatch warnings. Correcting the fixture
+to zero changes no renderer code; both subsequent orders pass with zero debug
+messages. Readback tests independently keep contrasting clear colors.
+
+Independent code, measurement, security and source/offscreen UI/UX reviews pass.
+No installed frame-budget, physical display or complete #112 acceptance is
+claimed. The CPU renderer SHA-256 is
+`941D37A99A1E1864F14BF9CD938AFDF9C6421592D0EFFC4B7E29B65F276E4A59`;
+the earlier GPU fixture uses
+`5D67F88783AFEB6A34195AF7D8B10601D8496E1C0AEC4A666E82132F31269698`
+before the unrelated #264 cascade-fitting integration. All 59 embedded shader
+programs are exact between these builds; the covered no-scene path never
+enters cascade fitting. Source, fixtures, raw JSON, analysis and TRX remain in
+local `artifacts/sky-only-initialization/` and
+`C:/Users/david.beusing/AppData/Local/Temp/groundwork-sky-only-initialization/`.
+
 ## Share cascade fit preparation before the cache lookup
 
 `PrepareShadows` fits the near/far bands before checking its submitted-depth

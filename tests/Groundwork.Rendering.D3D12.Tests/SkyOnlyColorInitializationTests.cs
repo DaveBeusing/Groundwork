@@ -224,6 +224,152 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
+    public void WarpSkyOnlyColorInitializationCpuProbeRecordsWithoutSubmission()
+    {
+        foreach (var replace in new[] { false, true })
+        {
+            var recordings = 0;
+            var executions = 0;
+            var signals = 0;
+            var colorClears = 0;
+            var hooks = new GpuRetirementTestHooks(RejectRecordedPlan: _ =>
+            {
+                recordings++;
+                return true;
+            }, BeforeExecute: _ => executions++, SignalFailure: (_, _) =>
+            {
+                signals++;
+                return null;
+            })
+            { ColorClearRecorded = () => colorClears++ };
+            using var gpu = new GpuDevice(true, enableDebugLayer: true, enableDred: true,
+                twilightPreview: true, skyLookupPrototype: false, skySolarTable: false,
+                replaceSkyColorClear: replace, retirementHooks: hooks);
+            AssertPlanetAdapter(gpu.Adapter, true);
+            Assert.IsTrue(gpu.DebugLayerEnabled);
+            using var target = gpu.CreateSkyTimingTargetForTests(1920, 1080);
+            var beforeSignals = signals;
+            var beforeExecutions = executions;
+            var poses = DirectSkyShadowPoses();
+            RenderFrame[] frames =
+                [new(1, Vector4.Zero) { Sky = poses[0] }, new(2, Vector4.Zero) { Sky = poses[2] }, new(3, Vector4.Zero)];
+            for (var index = 0; index < frames.Length; index++)
+            {
+                Assert.AreEqual(GpuFrameSubmitResult.Rejected,
+                    gpu.TryRenderWithPresentReadback(target, in frames[index], owner: null!));
+                Assert.IsTrue(gpu.IsIdle);
+                if (index < 2) Assert.AreEqual(index == 1, gpu.SkySunlitSelectedForTests);
+            }
+            Assert.AreEqual(frames.Length, recordings, "Rejection must occur after all native command lists close.");
+            Assert.AreEqual(beforeExecutions, executions);
+            Assert.AreEqual(beforeSignals, signals);
+            Assert.AreEqual(replace ? 1 : 3, colorClears);
+            target.Dispose();
+            Assert.IsNull(gpu.CaptureDred());
+            gpu.Dispose();
+            AssertCleanDiagnostics(new(gpu.Adapter, gpu.DebugLayerEnabled, gpu.DredEnabled, gpu.FinalDebugSummary, null), true);
+        }
+    }
+
+    [TestMethod]
+    public void WarpSkyOnlyColorInitializationCollectsPairedCpuRecordings()
+    {
+        if (Environment.GetEnvironmentVariable("GROUNDWORK_SKY_ONLY_CPU_TIMING") != "1")
+            Assert.Inconclusive("Opt into the isolated CPU recording benchmark explicitly.");
+        var output = Environment.GetEnvironmentVariable("GROUNDWORK_SKY_ONLY_OUTPUT");
+        Assert.IsFalse(string.IsNullOrEmpty(output), "Use a separate output directory per run.");
+        var reverse = Environment.GetEnvironmentVariable("GROUNDWORK_SKY_ONLY_TIMING_REVERSE") == "1";
+        const int width = 1920, height = 1080, warmup = 4096, recordings = 1024, batches = 40, poseCount = 64;
+        var poses = DirectSkyShadowPoses();
+        var clearRecordings = 0;
+        var coveredRecordings = 0;
+        using var clear = Create(false, _ => { clearRecordings++; return true; });
+        using var covered = Create(true, _ => { coveredRecordings++; return true; });
+        AssertPlanetAdapter(covered.Adapter, true);
+        Assert.IsFalse(clear.DebugLayerEnabled);
+        Assert.IsFalse(covered.DebugLayerEnabled);
+        using var clearTarget = clear.CreateSkyTimingTargetForTests(width, height);
+        using var coveredTarget = covered.CreateSkyTimingTargetForTests(width, height);
+        var samples = new List<object>(batches * 4 * 3);
+        foreach (var category in new[] { (Name: "night", Sky: (RenderSky?)poses[0]), (Name: "day", Sky: (RenderSky?)poses[2]),
+            (Name: "sky-off", Sky: (RenderSky?)null) })
+        {
+            var frames = new RenderFrame[poseCount];
+            for (var index = 0; index < frames.Length; index++)
+            {
+                frames[index] = new RenderFrame((ulong)index + 1, Vector4.Zero);
+                if (category.Sky is { } sky)
+                {
+                    var rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, index * .0005f);
+                    frames[index] = frames[index] with { Sky = sky with
+                    {
+                        EyeMeters = sky.EyeMeters + new Vector3(index * .005f, 0, 0),
+                        Forward = Vector3.Transform(sky.Forward, rotation),
+                        Up = Vector3.Transform(sky.Up, rotation),
+                    } };
+                }
+            }
+            for (var arm = 0; arm < 4; arm++)
+            {
+                var replace = (arm is 1 or 2) != reverse;
+                var gpu = replace ? covered : clear;
+                var target = replace ? coveredTarget : clearTarget;
+                var beforeWarmup = replace ? coveredRecordings : clearRecordings;
+                Assert.AreEqual(warmup, RecordBatch(gpu, target, frames, warmup));
+                Assert.AreEqual(warmup, (replace ? coveredRecordings : clearRecordings) - beforeWarmup);
+                Assert.IsTrue(gpu.IsIdle);
+                Assert.AreEqual(category.Name == "day", gpu.SkySunlitSelectedForTests);
+                for (var batch = 0; batch < batches; batch++)
+                {
+                    var beforeRecording = replace ? coveredRecordings : clearRecordings;
+                    var allocated = GC.GetAllocatedBytesForCurrentThread();
+                    var started = Stopwatch.GetTimestamp();
+                    var rejected = RecordBatch(gpu, target, frames, recordings);
+                    var ticks = Stopwatch.GetTimestamp() - started;
+                    var allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
+                    var recorded = (replace ? coveredRecordings : clearRecordings) - beforeRecording;
+                    Assert.AreEqual(recordings, rejected);
+                    Assert.AreEqual(recordings, recorded, "Every rejection must follow a closed native command list.");
+                    Assert.IsTrue(gpu.IsIdle);
+                    samples.Add(new { category = category.Name, arm, batch, replace, ticks, allocatedBytes, rejected, recorded });
+                }
+            }
+        }
+
+        var directory = Path.GetFullPath(output!);
+        Directory.CreateDirectory(directory);
+        File.WriteAllText(Path.Combine(directory, "cpu-recordings.json"), JsonSerializer.Serialize(new
+        {
+            covered.Adapter, width, height, warmup, recordings, batches, poseCount, order = reverse ? "BAAB" : "ABBA",
+            frequency = Stopwatch.Frequency, processor = Environment.ProcessorCount, runtime = Environment.Version.ToString(),
+            rendererSha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(GpuDevice).Assembly.Location))),
+            scope = "WARP CPU wall time for actual reset, draw and readback-copy command recording, closed and rejected before Execute/Signal. No GPU work or per-call timer.",
+            samples,
+        }, DirectShadowEvidenceOptions));
+        clearTarget.Dispose();
+        coveredTarget.Dispose();
+        Assert.IsNull(clear.CaptureDred());
+        Assert.IsNull(covered.CaptureDred());
+        clear.Dispose();
+        covered.Dispose();
+        Assert.IsNull(clear.FinalDebugSummary);
+        Assert.IsNull(covered.FinalDebugSummary);
+
+        static GpuDevice Create(bool replace, Func<ulong, bool> reject) => new(true, enableDebugLayer: false, enableDred: false,
+            twilightPreview: true, skyLookupPrototype: false, skySolarTable: false,
+            replaceSkyColorClear: replace, retirementHooks: new(RejectRecordedPlan: reject));
+
+        static int RecordBatch(GpuDevice gpu, GpuTarget target, RenderFrame[] frames, int count)
+        {
+            var rejected = 0;
+            for (var index = 0; index < count; index++)
+                rejected += gpu.TryRenderWithPresentReadback(target, in frames[index & (poseCount - 1)], owner: null!) ==
+                    GpuFrameSubmitResult.Rejected ? 1 : 0;
+            return rejected;
+        }
+    }
+
+    [TestMethod]
     [TestCategory("WindowsDesktopSmoke")]
     public void NvidiaSkyOnlyColorInitializationCollectsPaired1080pTimings()
     {
