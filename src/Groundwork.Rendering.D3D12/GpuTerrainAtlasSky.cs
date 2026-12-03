@@ -77,7 +77,10 @@ internal sealed unsafe partial class GpuDevice
         var style = terrainAppearance ? shadows.Enabled ? FusedTerrainStyle.AppearanceShadow : FusedTerrainStyle.Appearance :
             terrainPbr ? shadows.Enabled ? FusedTerrainStyle.PbrShadow : FusedTerrainStyle.Pbr :
             shadows.Enabled ? FusedTerrainStyle.Shadow : FusedTerrainStyle.Color;
-        var batch = meshes.FindFusionBatch(terrain.WorldViewProjection, scene, target, damage, out var firstSkyVertex, out var skipped);
+        Span<MeshClipPlane> planes = stackalloc MeshClipPlane[6];
+        Span<MeshClipPlane> damagePlanes = stackalloc MeshClipPlane[6];
+        var visibility = meshes.PrepareVisibility(terrain.WorldViewProjection, scene, target, damage, planes, damagePlanes);
+        var batch = meshes.FindFusionBatch(in visibility, out var firstSkyVertex, out var skipped);
         if (batch < 0)
             return false;
 
@@ -104,7 +107,7 @@ internal sealed unsafe partial class GpuDevice
                     2f * (rect.Right - rect.Left) / target.Width, 2f * (rect.Bottom - rect.Top) / target.Height)
                 : new Vector4(-1, -1, 2, 2);
             var flat = new FlatTerrainBackground(clip, firstSkyVertex);
-            RecordFusedTerrainDraw(commands, target, dsv, preserveDepth, damage, meshes, ref output,
+            RecordFusedTerrainDraw(commands, target, dsv, preserveDepth, damage, meshes, in visibility, ref output,
                 new(batch, firstSkyVertex, terrain, 0, flat), scene);
             return true;
         }
@@ -153,7 +156,7 @@ internal sealed unsafe partial class GpuDevice
             var timing = _terrainTiming is { MeasuresPassEdges: true } edges ? edges : null;
             if (timing is not null)
                 timingLayout.SkyDrawStart = timing.Stamp(commands, ref timingLayout);
-            RecordFusedTerrainDraw(commands, target, dsv, preserveDepth, damage, meshes, ref output, background,
+            RecordFusedTerrainDraw(commands, target, dsv, preserveDepth, damage, meshes, in visibility, ref output, background,
                 scene, shadows, terrainAppearance, material, propsFollow);
             if (timing is not null)
                 timingLayout.SkyDrawEnd = timing.Stamp(commands, ref timingLayout);
@@ -175,7 +178,7 @@ internal sealed unsafe partial class GpuDevice
 
     private void RecordFusedTerrainDraw(ID3D12GraphicsCommandList* commands, GpuTarget target,
         D3D12_CPU_DESCRIPTOR_HANDLE dsv, bool preserveDepth, ScreenDamage? damage, MeshGeometry meshes,
-        ref ID3D12GraphicsCommandList4* output, in FusedTerrainSkyDraw background,
+        in MeshVisibilityContext visibility, ref ID3D12GraphicsCommandList4* output, in FusedTerrainSkyDraw background,
         in RenderScene scene, ShadowConstants shadows = default,
         bool terrainAppearance = false, PbrMaterialDescriptor? material = null, bool propsFollow = false)
     {
@@ -202,8 +205,8 @@ internal sealed unsafe partial class GpuDevice
             commands->RSSetScissorRects(1, &bounds);
             _recordedAtlasDamage = changed;
         }
-        meshes.Draw(commands, terrain.WorldViewProjection, shadows.Enabled, textured: false,
-            materialPipeline, scene, target, damage, background);
+        meshes.Draw(commands, shadows.Enabled, textured: false,
+            materialPipeline, in visibility, damage, background);
         // Props use the same attachments before the depth store can be discarded.
         if (!propsFollow)
             EndFusedTerrainOutputPass(ref output);

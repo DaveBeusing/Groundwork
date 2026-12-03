@@ -26,6 +26,40 @@ Both repositories were clean at the fetched master commits. Groundwork rebuilt i
 
 ## Reproduction and remaining qualification
 
+### Share visibility preparation within a fused recording
+
+Fused admission (`FindFusionBatch`) and its following mesh draw previously each
+extracted the same clip planes and prepared the same optional orbital horizon.
+For fixed orbital geometry, horizon preparation includes inverse-view recovery,
+near-corner distances and the conservative shell certificate.
+
+`TryDrawFusedTerrainSky` now prepares one stack-backed visibility context and
+passes it synchronously through admission and drawing. The full frustum and
+optional damage planes stay separate: a damage-host fallback searches the full
+frustum and resets its skip receipt, while drawing keeps the original scissor
+visibility. Standalone entrypoints still prepare their own context. Earlier
+damage admission and shadow passes remain independent. A readonly ref struct
+prevents retaining the stack spans in an owner or queued submission; each new
+recording, camera, extent and mesh revision gets fresh inputs.
+
+This follows the separation of per-view culling data from object tests in
+[Unreal's FSceneView/FConvexVolume](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/FSceneView?application_version=5.8)
+and [Cesium's CullingVolume](https://cesium.com/learn/cesiumjs/ref-doc/CullingVolume.html)
+and [camera-dependent horizon occluder](https://cesium.com/learn/cesiumjs/ref-doc/EllipsoidalOccluder.html).
+Groundwork keeps its existing plane arithmetic, numerical margins, shell proof
+and marker exclusion. Only duplicate preparation is removed; no visibility
+results or frame-to-frame cache are introduced.
+
+On base `f13b5bfaa46281c0ee79aeaadc0b49392fa6269e`, the affected Release build
+and 57 shader validations pass without warnings/errors. Five strict-debug WARP
+cases pass: both index widths, visible/hidden orbital markers and the indexed
+damage-host fallback. Counters verify one preparation for a successful fused
+admission/draw pair, replacing the former two. Hardware fixtures additionally
+check this count with materials, shadows, changed extents and actual sky output.
+Raw execution evidence is kept in `artifacts/visibility-context/` and the PR.
+This is a CPU work-elimination claim, not installed CPU/GPU timing or full #112
+qualification. Shaders, GPU command selection and feature defaults are unchanged.
+
 ### Prepare the standalone graphics root only on demand
 
 After #241/#242 separated graphics PSOs, common Prefilter preparation still

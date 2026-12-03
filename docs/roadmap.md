@@ -105,9 +105,9 @@ and performance targets are set when their prerequisites are understood.
 
 ### Repository triage · 2 December 2026
 
-Refreshed Groundwork `master` at `1b7dfa2d33808b73c7f5ac35d6c13b328010c6ee`;
+Refreshed Groundwork `master` at `f13b5bfaa46281c0ee79aeaadc0b49392fa6269e`;
 `master` exists and is both default and PR target. Its required Windows check
-passed in [run 46986450169](https://github.com/DaveBeusing/Groundwork/actions/runs/46986450169).
+passed in [run 46992673113](https://github.com/DaveBeusing/Groundwork/actions/runs/46992673113).
 The earlier WYU inspection was `9c30012`, consuming immutable Groundwork package
 `0.1.0-dev.46955831721.1`; this engine-only update does not requalify that consumer.
 
@@ -120,8 +120,9 @@ The earlier WYU inspection was `9c30012`, consuming immutable Groundwork package
 | 2c | #112, unused full-rate Prefilter pipelines | Integrated in #241. Adaptive/fused owners avoid acquiring two unused full-rate PSOs. [Design and checks](package-g-handover.md#prepare-full-rate-prefilter-graphics-only-when-selected). |
 | 2d | #112, unused adaptive graphics on Fused owners | Integrated in #242. Fused owners avoid two adaptive PSOs while preserving classifier/image custody. [Design and checks](package-g-handover.md#separate-vrs-classification-from-standalone-graphics). |
 | 2e | #112, empty Direct star coverage | Reject empty hash tags and pixels outside maximum star support before distance/AA work. Moving Direct diagnostics reduce draw p95 by 1.79–4.15% and GPU-frame p95 by 1.65–2.90%. [Evidence, precision and scope](package-g-handover.md#direct-star-coverage-rejection). |
-| 2f | #112, unused standalone graphics root | Defer the common standalone graphics root until full-rate/adaptive preparation. Pure Fused owners retain only the compute root; preserve late demand, Solar fallback and session reuse. [Design and checks](package-g-handover.md#prepare-the-standalone-graphics-root-only-on-demand). |
+| 2f | #112, unused standalone graphics root | Integrated in #244. Pure Fused owners avoid acquiring the standalone root. [Design and checks](package-g-handover.md#prepare-the-standalone-graphics-root-only-on-demand). |
 | 2g | #112, redundant fused density bounds | Specialize inactive density caps to the exact admitted profile and fold the solar-height clamp. Surface Shadow diagnostics reduce draw p95 by 2.80–3.89% and GPU-frame p95 by 2.78–3.05%, with exact fused pixel/depth parity. [Proof, measurements and scope](package-g-handover.md#bounded-fused-atmosphere-densities). |
+| 2h | #112, duplicate fused visibility preparation | Share full/damage clip planes and the optional horizon across admission and draw within one recording; keep conservative tests and per-recording freshness. [Design and checks](package-g-handover.md#share-visibility-preparation-within-a-fused-recording). |
 | 3 | #211, #212, #213 | Implementation is integrated through #219, #220 and #221. Remaining acceptance and consumer-specific qualification stays with the linked issues. |
 | 4 | #161, #162 and feature qualification | Reuse the selected installed baseline and retain the recorded material, residency and protected-work limits. |
 | 5 | #226, #227, #218 | Compute/indirect, optional meshlets and adaptive LOD retain their documented reference and measured-need prerequisites. |
