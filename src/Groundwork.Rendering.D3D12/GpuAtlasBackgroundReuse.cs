@@ -45,7 +45,8 @@ internal sealed unsafe partial class GpuDevice
         return new(mesh, frame with { Sequence = 0 }, _frameTerrainMaterials, props);
     }
 
-    private static ScreenDamage? FindAtlasDamage(GpuTarget target, AtlasColorKey? candidate)
+    private static ScreenDamage? FindAtlasDamage(GpuTarget target, AtlasColorKey? candidate,
+        ref FrameTerrainPreparation terrainPreparation)
     {
         if (candidate is not { } next || target.AtlasColor is not { } previous ||
             next.Materials is not null || previous.Materials is not null || next.Props.HasValue || previous.Props.HasValue ||
@@ -57,7 +58,7 @@ internal sealed unsafe partial class GpuDevice
             oldScene.FarPlane != newScene.FarPlane)
             return null;
 
-        var matrix = PrepareTerrainDrawConstants(target, newScene).WorldViewProjection;
+        var matrix = terrainPreparation.Get(target, newScene).WorldViewProjection;
         if (!next.Mesh.TryGetDamage(previous.Mesh, matrix, target.Width, target.Height, oldScene != newScene, out var damage))
             return null;
         return damage.PixelCount == (long)target.Width * target.Height ? null : damage;

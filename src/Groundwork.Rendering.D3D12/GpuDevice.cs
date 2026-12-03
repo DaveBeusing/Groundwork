@@ -276,9 +276,11 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         // contains the exact output of this scene and its old cascades.
         var reuseColor = !damageReadbackForTests && shape.Near != ShadowPassKind.Draw && shape.Far != ShadowPassKind.Draw &&
             reusableColor.HasValue && target.AtlasColor == reusableColor;
-        var damage = reuseColor ? null : FindAtlasDamage(target, reusableColor);
+        // The primary scene and target extent stay fixed across recording retries.
+        var terrainPreparation = new FrameTerrainPreparation(_retirementHooks?.AfterTerrainConstantsPrepared, primary: true);
+        var damage = reuseColor ? null : FindAtlasDamage(target, reusableColor, ref terrainPreparation);
         if (damage.HasValue && frame.Sky is { } damageSky && frame.Scene is { } damageScene &&
-            !CanReuseFusedDamage(target, damageScene, damageSky))
+            !CanReuseFusedDamage(target, damageScene, damageSky, ref terrainPreparation))
         {
             // A new mesh can lose the full-frame fused host. Refresh the
             // entire buffer before switching away from the cached sky color.
@@ -341,7 +343,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                     try
                     {
                         Record(context.Commands, target, frame, subsequent, readback, shadows, plan, terrainPbr,
-                            terrainAppearance, out timingLayout, damage);
+                            terrainAppearance, ref terrainPreparation, out timingLayout, damage);
                     }
                     finally
                     {
