@@ -104,6 +104,14 @@ public sealed partial class PresentationSmokeTests
             Assert.IsGreaterThan(0UL, gpu.SkyExteriorChartDrawsForTests);
             Assert.IsNull(gpu.CaptureDred());
             var pipeline = gpu.SkyParallelChartPipelineForTests;
+            var captureRoot = Environment.GetEnvironmentVariable("GROUNDWORK_SKY_PARALLEL_CAPTURE_DIR");
+            if (!string.IsNullOrWhiteSpace(captureRoot))
+            {
+                var directory = Path.Combine(captureRoot, $"{warp}-{width}-{height}-{exteriorSpace}-{parallel}-{lastOwner}");
+                Directory.CreateDirectory(directory);
+                for (var index = 0; index < frames.Count; index++)
+                    WriteFusedSkyCapture(Path.Combine(directory, $"frame-{index}.bin.gz"), frames[index], width, height);
+            }
             if (lastOwner)
                 session.Dispose();
             gpu.Dispose();
