@@ -32,7 +32,9 @@ public sealed partial class PresentationSmokeTests
         var original = new RenderMeshRegion([new(staticMesh, Vector3.Zero), new(edit, new(-.48f, 0, 0)), distant]);
         var moved = new RenderMeshRegion([new(staticMesh, Vector3.Zero), new(edit, new(.46f, 0, 0)), distant]);
         var standaloneSkyDraws = 0;
-        var hooks = new GpuRetirementTestHooks(SkyDrawRecorded: () => standaloneSkyDraws++);
+        var skyPreparations = 0;
+        var hooks = new GpuRetirementTestHooks(SkyDrawRecorded: () => standaloneSkyDraws++)
+        { AfterSkyConstantsPrepared = () => skyPreparations++ };
         using var gpu = new GpuDevice(warp: false, enableDebugLayer: true, enableDred: true, region: original,
             twilightPreview: true, skySolarTable: true, fuseTerrainSky: true, skyAtlasPrefilter: true, flatFusedSky: flat,
             retirementHooks: hooks);
@@ -57,7 +59,11 @@ public sealed partial class PresentationSmokeTests
             var outputPasses = gpu.SkyFusedOutputPassesForTests;
             var culled = gpu.DamageTerrainBatchesSkippedForTests;
             var culledVertices = gpu.DamageTerrainVerticesSkippedForTests;
+            var preparedBeforeDamage = skyPreparations;
             var partial = gpu.RenderDamageReadbackForTests(target, frame, out var recorded, flatTerrainClear);
+            if (skyEnabled && !flat)
+                Assert.AreEqual(preparedBeforeDamage + 1, skyPreparations,
+                    "Damage admission and the following sky draw must share one preparation.");
             Assert.AreEqual(culled + 1, gpu.DamageTerrainBatchesSkippedForTests);
             Assert.AreEqual(culledVertices + 3, gpu.DamageTerrainVerticesSkippedForTests);
             Assert.AreEqual(0UL, gpu.DamageSkyTailOnlyForTests);

@@ -36,7 +36,7 @@ internal sealed unsafe partial class GpuDevice
     internal ulong SkyFusedMaterialPrefixesForTests { get; private set; }
 
     private bool CanReuseFusedDamage(GpuTarget target, in RenderScene scene, in RenderSky sky,
-        ref FrameTerrainPreparation terrainPreparation)
+        ref FrameTerrainPreparation terrainPreparation, ref FrameSkyPreparation skyPreparation)
     {
         if (_enableSkySplitDraw || _fusedTerrainSkyUnavailable ||
             ActiveMeshGeometry is not { HasPackedNormals: true } meshes ||
@@ -51,7 +51,7 @@ internal sealed unsafe partial class GpuDevice
             (_ownsSkyAtlasUpload && _skyAtlasNextUpload < AtlasResourceCount))
             return false;
 
-        var atmosphere = PrepareSkyConstants(target, sky);
+        ref readonly var atmosphere = ref skyPreparation.Get(target, sky);
         var eye = new Vector3(atmosphere.EyeOuter.X, atmosphere.EyeOuter.Y, atmosphere.EyeOuter.Z);
         var distance = eye.LengthSquared();
         var inner = atmosphere.EyeOuter.W - .0001f;
@@ -64,7 +64,8 @@ internal sealed unsafe partial class GpuDevice
     private bool TryDrawFusedTerrainSky(ID3D12GraphicsCommandList* commands, GpuTarget target,
         in RenderScene scene, in RenderSky sky, D3D12_CPU_DESCRIPTOR_HANDLE dsv, bool preserveDepth, ScreenDamage? damage,
         in ShadowConstants shadows, bool terrainPbr, bool terrainAppearance, bool propsFollow,
-        ref FrameTerrainPreparation terrainPreparation, ref ShadowTimingLayout timingLayout,
+        ref FrameTerrainPreparation terrainPreparation, ref FrameSkyPreparation skyPreparation,
+        ref ShadowTimingLayout timingLayout,
         ref ID3D12GraphicsCommandList4* output)
     {
         if (_fusedTerrainSkyUnavailable || _enableSkySplitDraw ||
@@ -114,7 +115,7 @@ internal sealed unsafe partial class GpuDevice
             return true;
         }
 
-        var atmosphere = PrepareSkyConstants(target, sky);
+        ref readonly var atmosphere = ref skyPreparation.Get(target, sky);
         var eye = new Vector3(atmosphere.EyeOuter.X, atmosphere.EyeOuter.Y, atmosphere.EyeOuter.Z);
         var outer = atmosphere.EyeOuter.W + .0001f;
         var exterior = eye.LengthSquared() > outer * outer;

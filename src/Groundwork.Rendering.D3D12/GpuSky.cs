@@ -19,9 +19,9 @@ internal sealed unsafe partial class GpuDevice
     internal bool SkySunlitSelectedForTests => _skySunlitSelected;
 
     private void DrawSky(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderSky sky,
-        ref ShadowTimingLayout timingLayout)
+        ref FrameSkyPreparation preparation, ref ShadowTimingLayout timingLayout)
     {
-        var constants = PrepareSkyConstants(target, sky);
+        ref readonly var constants = ref preparation.Get(target, sky);
         if (SkyLookupPrototypeEnabledForTests)
         {
             EnsureSkyPipeline();
@@ -172,6 +172,32 @@ internal sealed unsafe partial class GpuDevice
         }
         _retirementHooks?.AfterSkyPipelineReady?.Invoke(started, Stopwatch.GetTimestamp(), reused);
         return true;
+    }
+
+    private struct FrameSkyPreparation(GpuDevice owner)
+    {
+        private SkyConstants _constants;
+        private bool _prepared;
+        private bool _fallbackMask;
+
+        // The owner, sky snapshot and target extent remain fixed during TryRender,
+        // including admission, fallback and recording retries. Graphics overrides
+        // are derived copies and never modify this base preparation.
+        [System.Diagnostics.CodeAnalysis.UnscopedRef]
+        internal ref readonly SkyConstants Get(GpuTarget target, in RenderSky sky)
+        {
+            // The diagnostic mask may be changed while an owner is idle,
+            // including by a test hook before a recording retry.
+            var fallbackMask = owner._skyLookupFallbackMaskForTests;
+            if (!_prepared || _fallbackMask != fallbackMask)
+            {
+                _constants = owner.PrepareSkyConstants(target, sky);
+                _prepared = true;
+                _fallbackMask = fallbackMask;
+                owner._retirementHooks?.AfterSkyConstantsPrepared?.Invoke();
+            }
+            return ref _constants;
+        }
     }
 
     private SkyConstants PrepareSkyConstants(GpuTarget target, in RenderSky sky)
