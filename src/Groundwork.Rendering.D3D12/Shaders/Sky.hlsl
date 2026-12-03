@@ -386,9 +386,23 @@ float4 SkyPS(SkyVertex input) : SV_Target
     float3 ray = normalize(ForwardTan.xyz + ForwardTan.w *
         (input.Screen.x * RightAspect.w * RightAspect.xyz + input.Screen.y * UpDisk.xyz));
     float mu = dot(ray, SunEnergy.xyz);
+#ifdef SKY_LOOKUP
     float sine = length(cross(ray, SunEnergy.xyz));
     float diskAA = max(length(fwidth(ray)), 0.00001);
     float disk = mu > 0 ? 1 - smoothstep(max(0, UpDisk.w - diskAA), UpDisk.w + diskAA, sine) : 0;
+#else
+    // The summed derivative width bounds the disk filter, with slack for
+    // normalization roundoff. Compute derivatives before the coverage branch.
+    float3 width = fwidth(ray);
+    float diskBound = UpDisk.w + max(width.x + width.y + width.z, 0.00001);
+    float disk = 0;
+    [branch] if (mu > max(0, 1 - diskBound * diskBound - 0.00001))
+    {
+        float sine = length(cross(ray, SunEnergy.xyz));
+        float diskAA = max(length(width), 0.00001);
+        disk = 1 - smoothstep(max(0, UpDisk.w - diskAA), UpDisk.w + diskAA, sine);
+    }
+#endif
     float stars = Stars(ray);
     float3 eye = SkyEye();
     float ground;
