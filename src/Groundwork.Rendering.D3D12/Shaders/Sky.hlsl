@@ -52,8 +52,30 @@ bool Sphere(float3 eye, float3 ray, float radius, out float2 roots)
     return true;
 }
 
+#if defined(TWILIGHT_PREVIEW) && !defined(SKY_LOOKUP)
+// Match Sphere's root arithmetic while reusing the Direct eye-ray impact.
+bool SphereWithImpact(float3 eye, float3 ray, float radius, float impact, out float2 roots)
+{
+    float b = dot(eye, ray);
+    float c = dot(eye, eye) - radius * radius;
+    float discriminant = (radius - impact) * (radius + impact);
+    roots = 0;
+    if (discriminant <= 0)
+        return false;
+    float d = sqrt(discriminant);
+    float q = -b - (b < 0 ? -d : d);
+    float other = c / q;
+    roots = float2(min(q, other), max(q, other));
+    return true;
+}
+#endif
+
 #if defined(TWILIGHT_PREVIEW)
+#ifdef SKY_LOOKUP
 float Ground(float3 eye, float3 ray)
+#else
+float Ground(float3 eye, float3 ray, float impact)
+#endif
 {
     float b = dot(eye, ray);
     // The stable root q = -b-d is negative for b >= 0, so the original
@@ -63,7 +85,11 @@ float Ground(float3 eye, float3 ray)
     float2 hit;
     if (dot(eye, eye) <= 1.0000003 && b < 0)
         return 0;
+#ifdef SKY_LOOKUP
     return Sphere(eye, ray, 1, hit) && hit.x >= 0 && hit.y > 0 ? hit.x : 1e10;
+#else
+    return SphereWithImpact(eye, ray, 1, impact, hit) && hit.x >= 0 && hit.y > 0 ? hit.x : 1e10;
+#endif
 }
 
 float2 DensityAtRadius(float radius)
@@ -231,12 +257,19 @@ bool DirectIntervalInUmbra(float3 eye, float3 ray, float start, float step)
 // The contributing Direct rays and Lookup retain the same eight view
 // samples and four solar quadrature samples.
 void IntegrateAtmosphere(float3 eye, float3 ray, float mu, float ground, bool needsDepth,
+#ifndef SKY_LOOKUP
+    float impact,
+#endif
     out float3 light, out float2 viewDepth)
 {
     float2 segment;
     light = 0;
     viewDepth = 0;
+#ifdef SKY_LOOKUP
     if (Sphere(eye, ray, EyeOuter.w, segment))
+#else
+    if (SphereWithImpact(eye, ray, EyeOuter.w, impact, segment))
+#endif
     {
         float start = max(segment.x, 0);
         float stepSize = max(0, min(segment.y, ground) - start) / 8;
@@ -419,10 +452,12 @@ float4 SkyPS(SkyVertex input) : SV_Target
         transmission = ground > 1e9 ? Transmission(directDepth) : 1;
     }
 #else
-    ground = Ground(eye, ray);
+    // Both intersections use the same normalized ray and differ only in radius.
+    float impact = length(cross(eye, ray));
+    ground = Ground(eye, ray, impact);
     float2 viewDepth;
     bool needsDepth = ground > 1e9 && (stars > 0 || disk > 0);
-    IntegrateAtmosphere(eye, ray, mu, ground, needsDepth, light, viewDepth);
+    IntegrateAtmosphere(eye, ray, mu, ground, needsDepth, impact, light, viewDepth);
 #endif
     light *= SunEnergy.w;
     if (ground > 1e9)
