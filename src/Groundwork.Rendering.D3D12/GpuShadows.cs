@@ -97,8 +97,7 @@ internal sealed unsafe partial class GpuDevice
             return default;
         var basis = ShadowBasis.Create(sun.Direction);
         var aspect = (float)target.Width / target.Height;
-        var near = basis.Fit(scene, aspect, 0, 26);
-        var far = basis.Fit(scene, aspect, 22, 64);
+        var (near, far) = basis.FitCascades(scene, aspect);
         // Immutable geometry and identical fitted projections reproduce the
         // same depth union. Reuse only the pair published after submission;
         // independently updated keys must also agree on the padded depth range.
