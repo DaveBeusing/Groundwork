@@ -263,9 +263,13 @@ internal sealed unsafe partial class GpuDevice
             var distance = Vector4.Dot(coefficients, furthest);
             // Allow for cancellation in the plane and rounding in the shader's clip-space dots.
             // Nonfinite or ambiguous results keep the mesh eligible to draw.
-            var error = MathF.Max(1, Vector4.Dot(plane.ErrorScale, mesh.ClipErrorMagnitude)) * (16f / 16_777_216f);
-            if (float.IsFinite(distance) && distance < -error)
-                return true;
+            // A nonnegative distance cannot beat the positive error allowance.
+            if (distance < 0 && float.IsFinite(distance))
+            {
+                var error = MathF.Max(1, Vector4.Dot(plane.ErrorScale, mesh.ClipErrorMagnitude)) * (16f / 16_777_216f);
+                if (distance < -error)
+                    return true;
+            }
         }
 
         return false;
