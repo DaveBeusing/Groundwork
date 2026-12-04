@@ -44,8 +44,10 @@ internal sealed unsafe partial class GpuDevice
             throw new InvalidOperationException("The prepared mesh exceeds the native geometry budget.");
 
         var allocationBytes = (long)allocation.SizeInBytes;
-        var resource = CreateResource(_device, _meshUploadHeap,
-            description, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
+        var initialState = _meshUploadHeap == D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_GPU_UPLOAD
+            ? D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON
+            : D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ;
+        var resource = CreateResource(_device, _meshUploadHeap, description, initialState);
         ObserveResource(resource, D3D12ResourceOwner.Terrain, allocation.SizeInBytes);
         Interlocked.Add(ref _liveMeshBytes, allocationBytes);
         Interlocked.Increment(ref _liveMeshBuffers);

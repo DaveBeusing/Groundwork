@@ -346,7 +346,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 {
                     // The depth certificate and prop recording must see the same staged and resident cut.
                     var propRecordGate = _enableFusedTerrainSky && shape.Props && frame.Sky.HasValue ? PropStream?.Gate : null;
-                    propRecordGate?.Enter();
+                    if (propRecordGate is not null) Monitor.Enter(propRecordGate);
                     try
                     {
                         Record(context.Commands, target, frame, subsequent, readback, shadows, plan, terrainPbr,
@@ -354,7 +354,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                     }
                     finally
                     {
-                        propRecordGate?.Exit();
+                        if (propRecordGate is not null) Monitor.Exit(propRecordGate);
                     }
                 }
                 EndPropMeasurement(context.Commands);
@@ -369,7 +369,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 var reusedProps = reuseColor ? reusableColor?.Props : null;
                 var propGate = reusedProps?.Stream.Gate ?? _propFrameStream?.Gate;
                 var textureGate = owner?.RecordedTextureGate;
-                propGate?.Enter();
+                if (propGate is not null) Monitor.Enter(propGate);
                 textureGate?.Enter();
                 bool textureIsCurrent;
                 try
@@ -438,7 +438,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 finally
                 {
                     textureGate?.Exit();
-                    propGate?.Exit();
+                    if (propGate is not null) Monitor.Exit(propGate);
                 }
 
                 bool PropsMatch() => reusedProps is { } expected ? ReadReusablePropColor() == expected : RecordedPropsAreCurrent();
