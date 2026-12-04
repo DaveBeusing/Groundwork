@@ -1,0 +1,667 @@
+{
+  "schema": "groundwork.solver-prototype.v1",
+  "verifyOnly": false,
+  "build": "0.1.0\u002Bd8b76ff3af50355ac26637bc31950ff07ec66b18",
+  "configuration": "Release",
+  "runtime": ".NET 10.0.14",
+  "os": "Microsoft Windows 10.0.26300",
+  "architecture": "X64",
+  "stopwatchFrequency": 10000000,
+  "scope": "Single-owner opt-in local solver; full borrowed terrain geometry and centroid queries, cold solver reset, solve, late check, Core commit/observer/next BeginTick. No rendering, GPU, lifecycle changes or gameplay controller.",
+  "quantization": {
+    "positionMeters": 0.0001,
+    "orientation": 1E-06,
+    "linearMomentumKgMetersPerSecond": 0.0001,
+    "angularMomentumKgMetersSquaredPerSecond": 0.0001,
+    "contactDepthMeters": 0.0001,
+    "contactNormal": 1E-06,
+    "rounding": "ties-to-even",
+    "encoding": "little-endian signed int64",
+    "digest": "SHA-256 of status, Core tick, terrain revision, ordered contacts and every committed body state"
+  },
+  "notes": "Diagnostic observations, not approved time budgets. Allocations cover the complete serialized host including immutable Core publication states, not only the solver kernel. Timings include the occasional edit/republication and rejected/paused calls. The last 1024 pool capacity samples are taken after each stopwatch region. Shared process memory samples are not live incremental solver peaks. OS peaks include all fixtures, JIT, runtime and measurement arrays. Source commit/snapshot must accompany a development build whose assembly informational version identifies its base.",
+  "processHighWater": {
+    "workingSetBytes": 315969536,
+    "pagedMemoryBytes": 288645120
+  },
+  "replays": [
+    {
+      "scenario": "contacts",
+      "bodies": 2,
+      "children": 2,
+      "ticks": 10000,
+      "hash": "ABB75031ADCE3574EAC534C3B70C737A339097519541AA07513EADD109628B31",
+      "repeatedHash": "ABB75031ADCE3574EAC534C3B70C737A339097519541AA07513EADD109628B31",
+      "Accepted": 10000,
+      "Paused": 0,
+      "Held": 0,
+      "RenderRebases": 100,
+      "PhysicsOriginChanges": 0,
+      "ScannedTriangles": 30480000,
+      "TerrainSweeps": 20000,
+      "MaximumContacts": 1,
+      "MaximumPoolBytes": 1966080,
+      "finalCoreTick": 10003,
+      "finalBodyTick": 10000
+    },
+    {
+      "scenario": "gravity",
+      "bodies": 1,
+      "children": 1,
+      "ticks": 10000,
+      "hash": "892F15D7BF07A6793069A00B4C488E16EE9EBECB0885B1B781F18625879118AD",
+      "repeatedHash": "892F15D7BF07A6793069A00B4C488E16EE9EBECB0885B1B781F18625879118AD",
+      "Accepted": 10000,
+      "Paused": 0,
+      "Held": 0,
+      "RenderRebases": 100,
+      "PhysicsOriginChanges": 0,
+      "ScannedTriangles": 20320000,
+      "TerrainSweeps": 10000,
+      "MaximumContacts": 4,
+      "MaximumPoolBytes": 1966080,
+      "finalCoreTick": 10003,
+      "finalBodyTick": 10000
+    },
+    {
+      "scenario": "constraint",
+      "bodies": 2,
+      "children": 2,
+      "ticks": 10000,
+      "hash": "B7FB7BDEFAA927A67A9B9349D595478A2FC136A5259CC6093E2E9F2B4A18322C",
+      "repeatedHash": "B7FB7BDEFAA927A67A9B9349D595478A2FC136A5259CC6093E2E9F2B4A18322C",
+      "Accepted": 10000,
+      "Paused": 0,
+      "Held": 0,
+      "RenderRebases": 100,
+      "PhysicsOriginChanges": 0,
+      "ScannedTriangles": 30480000,
+      "TerrainSweeps": 20000,
+      "MaximumContacts": 4,
+      "MaximumPoolBytes": 2097152,
+      "finalCoreTick": 10003,
+      "finalBodyTick": 10000
+    },
+    {
+      "scenario": "rebase-pause",
+      "bodies": 1,
+      "children": 1,
+      "ticks": 10000,
+      "hash": "C1A2E5B45405277DCBDC3F30AD1C1F3D2FCA74D33F5BCF5BA575FAC4F89A7AED",
+      "repeatedHash": "C1A2E5B45405277DCBDC3F30AD1C1F3D2FCA74D33F5BCF5BA575FAC4F89A7AED",
+      "Accepted": 9900,
+      "Paused": 100,
+      "Held": 0,
+      "RenderRebases": 100,
+      "PhysicsOriginChanges": 1,
+      "ScannedTriangles": 20116800,
+      "TerrainSweeps": 9900,
+      "MaximumContacts": 0,
+      "MaximumPoolBytes": 1835008,
+      "finalCoreTick": 10003,
+      "finalBodyTick": 9900
+    },
+    {
+      "scenario": "edit-coverage",
+      "bodies": 1,
+      "children": 1,
+      "ticks": 10000,
+      "hash": "513B446D9E56594AA2BBA3FB6011DCB4774619F9C978A8AC53F94B13B4CE1C92",
+      "repeatedHash": "513B446D9E56594AA2BBA3FB6011DCB4774619F9C978A8AC53F94B13B4CE1C92",
+      "Accepted": 9980,
+      "Paused": 0,
+      "Held": 20,
+      "RenderRebases": 100,
+      "PhysicsOriginChanges": 0,
+      "ScannedTriangles": 20291920,
+      "TerrainSweeps": 9990,
+      "MaximumContacts": 4,
+      "MaximumPoolBytes": 1966080,
+      "finalCoreTick": 10010,
+      "finalBodyTick": 9980
+    },
+    {
+      "scenario": "fleet-max",
+      "bodies": 16,
+      "children": 64,
+      "ticks": 10000,
+      "hash": "D10D1F32F24BBD7A200A3D081A1CCC2668B3D829D0C3496E0617E24AE4602122",
+      "repeatedHash": "D10D1F32F24BBD7A200A3D081A1CCC2668B3D829D0C3496E0617E24AE4602122",
+      "Accepted": 10000,
+      "Paused": 0,
+      "Held": 0,
+      "RenderRebases": 100,
+      "PhysicsOriginChanges": 0,
+      "ScannedTriangles": 172720000,
+      "TerrainSweeps": 160000,
+      "MaximumContacts": 0,
+      "MaximumPoolBytes": 1835008,
+      "finalCoreTick": 10003,
+      "finalBodyTick": 10000
+    }
+  ],
+  "measurements": [
+    {
+      "scenario": "contacts",
+      "repetitions": 5,
+      "warmupTicks": 256,
+      "measuredTicksPerRepetition": 10000,
+      "unit": "nanoseconds per complete serialized fleet step",
+      "p50": 68000,
+      "p95": 117000,
+      "p99": 228500,
+      "max": 1694500,
+      "callingThreadAllocatedBytes": [
+        34960640,
+        34960512,
+        34960512,
+        34960512,
+        34960256
+      ],
+      "sampledManagedProcessBytes": [
+        79017128,
+        101260568,
+        128080872,
+        150326312,
+        90434824
+      ],
+      "poolHighWaterBytes": [
+        1966080,
+        1966080,
+        1966080,
+        1966080,
+        1966080
+      ],
+      "poolAfterWarmupBytes": [
+        1835008,
+        1835008,
+        1835008,
+        1835008,
+        1835008
+      ],
+      "poolAfterMeasuredRunBytes": [
+        1966080,
+        1966080,
+        1966080,
+        1966080,
+        1966080
+      ],
+      "final1024TickPoolMinimumBytes": [
+        1966080,
+        1966080,
+        1966080,
+        1966080,
+        1966080
+      ],
+      "final1024TickPoolMaximumBytes": [
+        1966080,
+        1966080,
+        1966080,
+        1966080,
+        1966080
+      ],
+      "rawSamples": {
+        "file": "contacts-samples.csv.gz",
+        "sha256": "5A384DDF320840D6F6A1053B41ACC819999B4C3A841CEB35801CCC1A63D31F2D",
+        "encoding": "gzip UTF-8 CSV",
+        "chronologicalSamples": 50000
+      },
+      "accepted": [
+        10000,
+        10000,
+        10000,
+        10000,
+        10000
+      ],
+      "held": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "paused": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "scenario": "gravity",
+      "repetitions": 5,
+      "warmupTicks": 256,
+      "measuredTicksPerRepetition": 10000,
+      "unit": "nanoseconds per complete serialized fleet step",
+      "p50": 79200,
+      "p95": 158400,
+      "p99": 195200,
+      "max": 1757600,
+      "callingThreadAllocatedBytes": [
+        34320512,
+        34328072,
+        34320512,
+        34320512,
+        34320512
+      ],
+      "sampledManagedProcessBytes": [
+        90362952,
+        90639816,
+        97906256,
+        118459328,
+        144630304
+      ],
+      "poolHighWaterBytes": [
+        1966080,
+        1966080,
+        1966080,
+        1966080,
+        1966080
+      ],
+      "poolAfterWarmupBytes": [
+        1966080,
+        1966080,
+        1966080,
+        1966080,
+        1966080
+      ],
+      "poolAfterMeasuredRunBytes": [
+        1966080,
+        1966080,
+        1966080,
+        1966080,
+        1966080
+      ],
+      "final1024TickPoolMinimumBytes": [
+        1966080,
+        1966080,
+        1966080,
+        1966080,
+        1966080
+      ],
+      "final1024TickPoolMaximumBytes": [
+        1966080,
+        1966080,
+        1966080,
+        1966080,
+        1966080
+      ],
+      "rawSamples": {
+        "file": "gravity-samples.csv.gz",
+        "sha256": "6EDFD5F20B579AC3C3FEE1566B7B6D71C35E94C5FDAFEC8488D9F7779B9C3134",
+        "encoding": "gzip UTF-8 CSV",
+        "chronologicalSamples": 50000
+      },
+      "accepted": [
+        10000,
+        10000,
+        10000,
+        10000,
+        10000
+      ],
+      "held": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "paused": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "scenario": "constraint",
+      "repetitions": 5,
+      "warmupTicks": 256,
+      "measuredTicksPerRepetition": 10000,
+      "unit": "nanoseconds per complete serialized fleet step",
+      "p50": 83400,
+      "p95": 191600,
+      "p99": 271400,
+      "max": 6840400,
+      "callingThreadAllocatedBytes": [
+        35602664,
+        35600512,
+        35600512,
+        35600512,
+        35600256
+      ],
+      "sampledManagedProcessBytes": [
+        76031552,
+        103552768,
+        126455624,
+        86625104,
+        109521256
+      ],
+      "poolHighWaterBytes": [
+        2097152,
+        2097152,
+        2097152,
+        2097152,
+        2097152
+      ],
+      "poolAfterWarmupBytes": [
+        2097152,
+        2097152,
+        2097152,
+        2097152,
+        2097152
+      ],
+      "poolAfterMeasuredRunBytes": [
+        2097152,
+        2097152,
+        2097152,
+        2097152,
+        2097152
+      ],
+      "final1024TickPoolMinimumBytes": [
+        2097152,
+        2097152,
+        2097152,
+        2097152,
+        2097152
+      ],
+      "final1024TickPoolMaximumBytes": [
+        2097152,
+        2097152,
+        2097152,
+        2097152,
+        2097152
+      ],
+      "rawSamples": {
+        "file": "constraint-samples.csv.gz",
+        "sha256": "3885474AF17FA4D73C22FC8BB09F7309168EBD2A70F2EAC056E5B8462F4C45F5",
+        "encoding": "gzip UTF-8 CSV",
+        "chronologicalSamples": 50000
+      },
+      "accepted": [
+        10000,
+        10000,
+        10000,
+        10000,
+        10000
+      ],
+      "held": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "paused": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "scenario": "rebase-pause",
+      "repetitions": 5,
+      "warmupTicks": 256,
+      "measuredTicksPerRepetition": 10000,
+      "unit": "nanoseconds per complete serialized fleet step",
+      "p50": 46300,
+      "p95": 76000,
+      "p99": 106800,
+      "max": 1259800,
+      "callingThreadAllocatedBytes": [
+        33645448,
+        33640512,
+        33640512,
+        33640512,
+        33640512
+      ],
+      "sampledManagedProcessBytes": [
+        90674648,
+        95483496,
+        120956016,
+        141835240,
+        167307128
+      ],
+      "poolHighWaterBytes": [
+        1835008,
+        1835008,
+        1835008,
+        1835008,
+        1835008
+      ],
+      "poolAfterWarmupBytes": [
+        1835008,
+        1835008,
+        1835008,
+        1835008,
+        1835008
+      ],
+      "poolAfterMeasuredRunBytes": [
+        1835008,
+        1835008,
+        1835008,
+        1835008,
+        1835008
+      ],
+      "final1024TickPoolMinimumBytes": [
+        1835008,
+        1835008,
+        1835008,
+        1835008,
+        1835008
+      ],
+      "final1024TickPoolMaximumBytes": [
+        1835008,
+        1835008,
+        1835008,
+        1835008,
+        1835008
+      ],
+      "rawSamples": {
+        "file": "rebase-pause-samples.csv.gz",
+        "sha256": "CC99DE699EF6B6FF09E0CE9788ED49854DE0136B550A450945D78A6019517142",
+        "encoding": "gzip UTF-8 CSV",
+        "chronologicalSamples": 50000
+      },
+      "accepted": [
+        9900,
+        9900,
+        9900,
+        9900,
+        9900
+      ],
+      "held": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "paused": [
+        100,
+        100,
+        100,
+        100,
+        100
+      ]
+    },
+    {
+      "scenario": "edit-coverage",
+      "repetitions": 5,
+      "warmupTicks": 256,
+      "measuredTicksPerRepetition": 10000,
+      "unit": "nanoseconds per complete serialized fleet step",
+      "p50": 70300,
+      "p95": 113000,
+      "p99": 189100,
+      "max": 31523000,
+      "callingThreadAllocatedBytes": [
+        102480392,
+        102480872,
+        102485288,
+        102481128,
+        102480648
+      ],
+      "sampledManagedProcessBytes": [
+        124818288,
+        121092624,
+        135802040,
+        113756800,
+        189168368
+      ],
+      "poolHighWaterBytes": [
+        1966080,
+        1966080,
+        1966080,
+        1966080,
+        1966080
+      ],
+      "poolAfterWarmupBytes": [
+        1966080,
+        1966080,
+        1966080,
+        1966080,
+        1966080
+      ],
+      "poolAfterMeasuredRunBytes": [
+        1966080,
+        1966080,
+        1966080,
+        1966080,
+        1966080
+      ],
+      "final1024TickPoolMinimumBytes": [
+        1966080,
+        1966080,
+        1966080,
+        1966080,
+        1966080
+      ],
+      "final1024TickPoolMaximumBytes": [
+        1966080,
+        1966080,
+        1966080,
+        1966080,
+        1966080
+      ],
+      "rawSamples": {
+        "file": "edit-coverage-samples.csv.gz",
+        "sha256": "74932A6D5D522E2C02BFD61089DB165629DA9ADE064898306BFDA5C9B24917DC",
+        "encoding": "gzip UTF-8 CSV",
+        "chronologicalSamples": 50000
+      },
+      "accepted": [
+        9980,
+        9980,
+        9980,
+        9980,
+        9980
+      ],
+      "held": [
+        20,
+        20,
+        20,
+        20,
+        20
+      ],
+      "paused": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "scenario": "fleet-max",
+      "repetitions": 5,
+      "warmupTicks": 256,
+      "measuredTicksPerRepetition": 10000,
+      "unit": "nanoseconds per complete serialized fleet step",
+      "p50": 423900,
+      "p95": 877100,
+      "p99": 1277700,
+      "max": 3583700,
+      "callingThreadAllocatedBytes": [
+        52880768,
+        52880768,
+        52880768,
+        52886336,
+        52880768
+      ],
+      "sampledManagedProcessBytes": [
+        84216240,
+        106040576,
+        132489488,
+        89704104,
+        97264048
+      ],
+      "poolHighWaterBytes": [
+        1835008,
+        1835008,
+        1835008,
+        1835008,
+        1835008
+      ],
+      "poolAfterWarmupBytes": [
+        1835008,
+        1835008,
+        1835008,
+        1835008,
+        1835008
+      ],
+      "poolAfterMeasuredRunBytes": [
+        1835008,
+        1835008,
+        1835008,
+        1835008,
+        1835008
+      ],
+      "final1024TickPoolMinimumBytes": [
+        1835008,
+        1835008,
+        1835008,
+        1835008,
+        1835008
+      ],
+      "final1024TickPoolMaximumBytes": [
+        1835008,
+        1835008,
+        1835008,
+        1835008,
+        1835008
+      ],
+      "rawSamples": {
+        "file": "fleet-max-samples.csv.gz",
+        "sha256": "63E1E3F780096449805CB5B136632C1513F69FCA32F1A1F720FFA626D15F6CCF",
+        "encoding": "gzip UTF-8 CSV",
+        "chronologicalSamples": 50000
+      },
+      "accepted": [
+        10000,
+        10000,
+        10000,
+        10000,
+        10000
+      ],
+      "held": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "paused": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ]
+}

@@ -66,3 +66,9 @@ B00 exclusively owns shared root settings, solution and project files.
 L1 owns Platform.Windows, L2 Simulation, L3A Ecs, L3B Jobs, L5 Diagnostics.
 L4 owns CI and verified package staging; WYU L6 owns exact consumer pins and
 the generated lock files. Public Core API decisions require contract review.
+
+## Optional bounded physics solver
+
+The approved eleventh module `Groundwork.Physics.Bepu` is optional: existing Core/Voxels consumers retain their previous dependencies. The solver pins BepuPhysics and BepuUtilities exactly to 2.4.0 with generated locks and packaged Apache license/provenance. `eng/Confirm-BepuDependencies.ps1` verifies signed archive SHA-256, NuGet signatures and expanded runtime assemblies. Normalized NuGet lock hashes are distinct from raw signed archive hashes.
+
+The producer emits eleven Groundwork packages and validates the optional solver graph. Verified staging still accepts authenticated historical six-through-ten package sets, rejecting unknown/extra packages. The isolated consumer maps only known third-party IDs to NuGet.org and Groundwork packages exclusively to the verified feed. A preview package remains unqualified for production under ADR-0011. See [ADR-0013](adr/ADR-0013-bounded-local-physics-solver.md) and the [solver contract](architecture/bounded-solver-adapter-contract.md).
