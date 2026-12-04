@@ -27,12 +27,22 @@ internal sealed unsafe partial class GpuDevice
         var completed = _fence->GetCompletedValue();
         return completed != ulong.MaxValue && _propTiming.TryCollect(completed, out measurement);
     }
-    internal long BeginPropCpuScope() => _propTiming is null ? 0 : GC.GetAllocatedBytesForCurrentThread();
+    internal long BeginPropCpuScope()
+    {
+        if (_propTiming is not { } timing) return 0;
+        timing.BeginAllocationTrace();
+        return GC.GetAllocatedBytesForCurrentThread();
+    }
     internal void EndPropCpuScope(long start)
     {
-        if (_propTiming is { } timing) timing.Allocated += GC.GetAllocatedBytesForCurrentThread() - start;
+        if (_propTiming is { } timing)
+        {
+            var bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+            timing.Allocated += bytes;
+            timing.EndAllocationTrace(bytes);
+        }
     }
-    private sealed class PropTiming : IDisposable
+    private sealed partial class PropTiming : IDisposable
     {
         private const int Capacity = 8, QueriesPerSlot = 6;
         private ID3D12QueryHeap* _heap;
@@ -67,6 +77,7 @@ internal sealed unsafe partial class GpuDevice
             {
                 _results = CreateResource(device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK,
                     Buffer(Capacity * QueriesPerSlot * sizeof(ulong)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST);
+                _allocationTrace = AllocationTrace.Create();
             }
             catch { Dispose(); throw; }
         }
@@ -124,7 +135,8 @@ internal sealed unsafe partial class GpuDevice
                 Visibility, Lod, Recording, Allocated, Source, Resident, Pending, Scratch, _dropped)
             {
                 RetainedCpuUpperBoundBytes = RetainedBound,
-                MeasurementCpuUpperBoundBytes = Capacity * System.Runtime.CompilerServices.Unsafe.SizeOf<Slot>() + 1024,
+                MeasurementCpuUpperBoundBytes = Capacity * System.Runtime.CompilerServices.Unsafe.SizeOf<Slot>() + 1024 +
+                    (_allocationTrace?.RetainedUpperBoundBytes ?? 0),
                 MeasurementReadbackBytes = Capacity * QueriesPerSlot * sizeof(ulong),
             };
             _active = -1;
@@ -173,6 +185,10 @@ internal sealed unsafe partial class GpuDevice
             return true;
         }
         private double? Duration(ulong start, ulong end) => end < start ? null : (end - start) * 1_000_000d / _frequency;
-        public void Dispose() { Release(_results); Release(_heap); _results = null; _heap = null; }
+        public void Dispose()
+        {
+            try { _allocationTrace?.Dispose(); }
+            finally { Release(_results); Release(_heap); _results = null; _heap = null; }
+        }
     }
 }

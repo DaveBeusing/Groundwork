@@ -251,17 +251,22 @@ internal sealed unsafe partial class GpuDevice
             else count = stream.Admission.SelectFrame(scene.PropEye, planes, _visibleProps);
             var requiredDraw = stream.RequiredDraw;
             _requiredPropDrawIncluded = requiredDraw is null;
+            var referenceSlot = uint.MaxValue;
+            Vector3 referenceOrigin = default;
+            int[]? referencePayload = null;
             for (var i = 0; i < count; i++)
             {
                 var visible = _visibleProps![i];
-                _requiredPropDrawIncluded |= visible.Id.Cell == requiredDraw;
-                if (!stream.Admission.TryReadFrame(visible, out _, out var point))
-                    throw new InvalidOperationException("Prop visibility references a missing frame cell.");
-                var delta = point.RelativeTo(origin);
-                var candidate = _propCandidateBySlot[visible.CellSlot];
-                var payload = candidate >= 0 ? _propUploads[candidate].Payload : _propResidentPayloads[visible.CellSlot]!;
-                _propReferences[i] = new(new((float)delta.X, (float)delta.Y, (float)delta.Z),
-                    (uint)payload[visible.InstanceIndex]);
+                if (visible.CellSlot != referenceSlot)
+                {
+                    referenceSlot = visible.CellSlot;
+                    _requiredPropDrawIncluded |= visible.Id.Cell == requiredDraw;
+                    var delta = stream.Admission.ReadFrameOrigin(referenceSlot).RelativeTo(origin);
+                    referenceOrigin = new((float)delta.X, (float)delta.Y, (float)delta.Z);
+                    var candidate = _propCandidateBySlot[referenceSlot];
+                    referencePayload = candidate >= 0 ? _propUploads[candidate].Payload : _propResidentPayloads[referenceSlot]!;
+                }
+                _propReferences[i] = new(referenceOrigin, (uint)referencePayload![visible.InstanceIndex]);
             }
             if (!WritePropReferences(count))
             {
@@ -602,6 +607,12 @@ internal sealed unsafe partial class GpuDevice
 
     private bool WritePropReferences(int count)
     {
+        // Bitwise identity implies the existing value equality. A mismatch still
+        // follows the original scalar path (including equal signed zeros).
+        if (count <= _propWrittenReferenceCount &&
+            System.Runtime.InteropServices.MemoryMarshal.AsBytes(_propReferences.AsSpan(0, count)).SequenceEqual(
+                System.Runtime.InteropServices.MemoryMarshal.AsBytes(_propWrittenReferences.AsSpan(0, count))))
+            return true;
         var changed = 0;
         for (var i = 0; i < count; i++)
             if (i >= _propWrittenReferenceCount || _propReferences[i] != _propWrittenReferences[i])

@@ -4,7 +4,9 @@ namespace Groundwork.Rendering;
 /// <remarks>Call publication, installation and selection serially at frame boundaries. Workers receive only request values.</remarks>
 public sealed partial class PropCellAdmission
 {
-    private readonly record struct Instance(PropInstanceId Id, int Model, PropInstanceData Data);
+    // Seed/recipe belong to this admission owner; the cell key is already retained
+    // once by Cell. Only the ordinal varies within an immutable placement array.
+    private readonly record struct Instance(uint Ordinal, int Model, PropInstanceData Data);
     private sealed class Cell
     {
         internal PropCellKey Key;
@@ -16,6 +18,8 @@ public sealed partial class PropCellAdmission
         internal PropPoint StagedOrigin;
         internal double Radius;
         internal double StagedRadius;
+        internal PropPoint BoundsOffset, StagedBoundsOffset;
+        internal double BoundsRadius, StagedBoundsRadius;
         internal Instance[] Instances = [];
         internal bool[] Near = [];
     }
@@ -213,6 +217,8 @@ public sealed partial class PropCellAdmission
         var radius = 0d;
         var scaledRadius = 0d;
         uint previous = 0;
+        var minimum = new PropPoint(double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
+        var maximum = new PropPoint(double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity);
         for (var i = 0; i < placements.Length; i++)
         {
             ref readonly var item = ref placements[i];
@@ -225,19 +231,29 @@ public sealed partial class PropCellAdmission
             previous = item.Ordinal;
             var instanceRadius = (double)item.Scale * _models[item.ModelIndex].Radius;
             var offset = new PropPoint(item.Translation.X, item.Translation.Y, item.Translation.Z);
+            minimum = new(Math.Min(minimum.X, offset.X), Math.Min(minimum.Y, offset.Y), Math.Min(minimum.Z, offset.Z));
+            maximum = new(Math.Max(maximum.X, offset.X), Math.Max(maximum.Y, offset.Y), Math.Max(maximum.Z, offset.Z));
             radius = Math.Max(radius, Math.Sqrt(offset.LengthSquared) + instanceRadius);
             scaledRadius = Math.Max(scaledRadius, instanceRadius);
         }
 
         var instances = new Instance[placements.Length];
+        var boundsOffset = placements.IsEmpty ? default : new PropPoint((minimum.X + maximum.X) * .5,
+            (minimum.Y + maximum.Y) * .5, (minimum.Z + maximum.Z) * .5);
+        var boundsRadius = 0d;
         for (var i = 0; i < instances.Length; i++)
         {
             ref readonly var item = ref placements[i];
-            instances[i] = new(new(_seed, _recipe, cell.Key, item.Ordinal), item.ModelIndex,
+            instances[i] = new(item.Ordinal, item.ModelIndex,
                 PropInstanceData.Pack(item, (uint)slot));
+            var delta = new PropPoint(item.Translation.X - boundsOffset.X,
+                item.Translation.Y - boundsOffset.Y, item.Translation.Z - boundsOffset.Z);
+            boundsRadius = Math.Max(boundsRadius, Math.Sqrt(delta.LengthSquared) + (double)item.Scale * _models[item.ModelIndex].Radius);
         }
         cell.StagedOrigin = origin;
         cell.StagedRadius = radius;
+        cell.StagedBoundsOffset = boundsOffset;
+        cell.StagedBoundsRadius = boundsRadius;
         cell.StagedNear = new bool[instances.Length];
         cell.Staged = instances;
         // Include staged and resident meshes for any later renderer cut.
@@ -337,10 +353,10 @@ public sealed partial class PropCellAdmission
 
     private static bool WasNear(Cell cell, in Instance instance, ref int resident)
     {
-        var ordinal = instance.Id.Ordinal;
-        while (resident < cell.Instances.Length && cell.Instances[resident].Id.Ordinal < ordinal)
+        var ordinal = instance.Ordinal;
+        while (resident < cell.Instances.Length && cell.Instances[resident].Ordinal < ordinal)
             resident++;
-        return resident < cell.Instances.Length && cell.Instances[resident].Id.Ordinal == ordinal &&
+        return resident < cell.Instances.Length && cell.Instances[resident].Ordinal == ordinal &&
             cell.Instances[resident].Model == instance.Model && cell.Near[resident];
     }
 
@@ -350,6 +366,8 @@ public sealed partial class PropCellAdmission
         var instances = cell.Staged!;
         cell.Origin = cell.StagedOrigin;
         cell.Radius = cell.StagedRadius;
+        cell.BoundsOffset = cell.StagedBoundsOffset;
+        cell.BoundsRadius = cell.StagedBoundsRadius;
         cell.Instances = instances;
         cell.Near = cell.StagedNear!;
         Cancel(cell);
@@ -473,6 +491,8 @@ public sealed partial class PropCellAdmission
                 continue;
             var center = (replacing ? cell.StagedOrigin : cell.Origin).RelativeTo(eye);
             var cellVisible = Intersects(center, replacing ? cell.StagedRadius : cell.Radius, frustum);
+            var inside = cellVisible && FullyInside(center, replacing ? cell.StagedBoundsOffset : cell.BoundsOffset,
+                replacing ? cell.StagedBoundsRadius : cell.BoundsRadius, frustum);
             Span<bool> near = frame is null ? cell.Near : frame.Near.AsSpan(_selectionOrder.NearOffset(slot), instances.Length);
             var resident = 0;
             for (var i = 0; i < instances.Length; i++)
@@ -486,11 +506,10 @@ public sealed partial class PropCellAdmission
                 var threshold = (double)(wasNear ? model.NearExit : model.NearEnter);
                 near[i] = distance <= threshold * threshold;
                 if (cellVisible && distance <= (double)model.Range * model.Range &&
-                    Intersects(position, (double)instance.Data.Scale * model.Radius, frustum))
+                    (inside || Intersects(position, (double)instance.Data.Scale * model.Radius, frustum)))
                 {
                     var lod = near[i] ? (byte)0 : (byte)1;
-                    _selectionOrder.Record(count, instance.Model, lod);
-                    output[count++] = new(instance.Id, model.Model, model.Material, lod, (uint)slot, i);
+                    _selectionOrder.Record(count++, instance.Model, lod, slot, i);
                 }
             }
         }
@@ -525,6 +544,8 @@ public sealed partial class PropCellAdmission
                 continue;
             var center = (replacing ? cell.StagedOrigin : cell.Origin).RelativeTo(eye);
             var cellVisible = Intersects(center, replacing ? cell.StagedRadius : cell.Radius, frustum);
+            var inside = cellVisible && FullyInside(center, replacing ? cell.StagedBoundsOffset : cell.BoundsOffset,
+                replacing ? cell.StagedBoundsRadius : cell.BoundsRadius, frustum);
             Span<bool> near = frame is null ? cell.Near : frame.Near.AsSpan(_selectionOrder.NearOffset(slot), instances.Length);
             var phase = System.Diagnostics.Stopwatch.GetTimestamp();
             var resident = 0;
@@ -549,11 +570,10 @@ public sealed partial class PropCellAdmission
                 var position = new PropPoint(center.X + t.X, center.Y + t.Y, center.Z + t.Z);
                 var distance = position.LengthSquared;
                 if (cellVisible && distance <= (double)model.Range * model.Range &&
-                    Intersects(position, (double)instance.Data.Scale * model.Radius, frustum))
+                    (inside || Intersects(position, (double)instance.Data.Scale * model.Radius, frustum)))
                 {
                     var lod = near[i] ? (byte)0 : (byte)1;
-                    _selectionOrder.Record(count, instance.Model, lod);
-                    output[count++] = new(instance.Id, model.Model, model.Material, lod, (uint)slot, i);
+                    _selectionOrder.Record(count++, instance.Model, lod, slot, i);
                 }
             }
             visibilityTicks += System.Diagnostics.Stopwatch.GetTimestamp() - phase;
@@ -575,13 +595,26 @@ public sealed partial class PropCellAdmission
     internal bool TryReadFrame(VisibleProp visible, out PropInstanceData data, out PropPoint origin) =>
         TryRead(visible, ActiveFrame(), out data, out origin);
 
+    // The native owner calls this only for its just-selected references, while
+    // holding the stream gate. A cell run shares one origin; no payload copy or
+    // per-instance identity validation is needed to read that immutable value.
+    internal PropPoint ReadFrameOrigin(uint slot)
+    {
+        var frame = ActiveFrame();
+        if (slot >= (uint)_cells.Length || _cells[(int)slot] is not { } cell)
+            throw new InvalidOperationException("Prop selection references a missing frame cell.");
+        return frame.Replacements[slot] ? cell.StagedOrigin : cell.Origin;
+    }
+
     private bool TryRead(VisibleProp visible, FrameSelection? frame, out PropInstanceData data, out PropPoint origin)
     {
         if (visible.CellSlot < (uint)_cells.Length && _cells[(int)visible.CellSlot] is { } cell)
         {
             var replacing = frame?.Replacements[visible.CellSlot] == true;
             var instances = replacing ? cell.Staged! : cell.Instances;
-            if ((uint)visible.InstanceIndex < (uint)instances.Length && instances[visible.InstanceIndex].Id == visible.Id)
+            if ((uint)visible.InstanceIndex < (uint)instances.Length &&
+                visible.Id.Seed == _seed && visible.Id.Recipe == _recipe && visible.Id.Cell == cell.Key &&
+                instances[visible.InstanceIndex].Ordinal == visible.Id.Ordinal)
             {
                 data = instances[visible.InstanceIndex].Data;
                 origin = replacing ? cell.StagedOrigin : cell.Origin;
@@ -639,6 +672,22 @@ public sealed partial class PropCellAdmission
         _selectionOrder.Invalidate();
         _slots.Remove(cell.Key);
         Usage = Usage with { Cells = _slots.Count, ResidentInstances = Usage.ResidentInstances - cell.Instances.Length };
+    }
+
+    // Positive-only fast acceptance: the existing rejection and every boundary
+    // instance predicate remain unchanged. The enlarged tight sphere accounts for
+    // accepted near-unit plane normals and generous double-arithmetic error.
+    private static bool FullyInside(PropPoint origin, PropPoint offset, double radius, ReadOnlySpan<PropFrustumPlane> frustum)
+    {
+        var center = new PropPoint(origin.X + offset.X, origin.Y + offset.Y, origin.Z + offset.Z);
+        foreach (var plane in frustum)
+        {
+            var error = 1e-9 + 1e-12 * (Math.Abs(origin.X) + Math.Abs(origin.Y) + Math.Abs(origin.Z) +
+                Math.Abs(offset.X) + Math.Abs(offset.Y) + Math.Abs(offset.Z) + Math.Abs(plane.Offset));
+            if (!(plane.Evaluate(center) > radius * 1.001 + error))
+                return false;
+        }
+        return true;
     }
 
     private static bool Intersects(PropPoint center, double radius, ReadOnlySpan<PropFrustumPlane> frustum)
