@@ -30,6 +30,8 @@ Offline decoding needs the installed `DhCorProfilerProvider.manifest.xml` plus c
 
 Use `-PackageCacheRoot` for a nonstandard NuGet cache. `-AllowLegacyV1` explicitly permits the old source634 capture without a completion receipt; it does not upgrade that source's evidence. The decoder compares exact raw/ETLX per-thread timestamp/size sequences, checks clock/loss/caps, and correlates exact owner-thread intervals. Nonzero counter deltas without callbacks stay unattributed. Raw ETLs can contain unrelated process/module metadata: keep them private and publish only vetted target summaries/stacks.
 
+`Test-AllocationTupleCleanup.ps1` exercises the decoder's actual helpers and cleanup block with real hash objects and injected parse/cap/finalization/disposal failures. It does not open traces or start a renderer/collector. Both tuple tables release hashes on early failure as well as successful finalization.
+
 ## GPU pipeline counters
 
 `GROUNDWORK_PROP_PIPELINE_TRACE=<fresh-absolute-file>` enables bounded statistics when prop measurements are enabled. It exports existing retired opaque/transparent query slots and pass-presence flags, without additional waits. Zero counters, pixel invocations and logical readback sizes must not be interpreted as visibility, unique pixels or physical committed memory. This path still awaits final hardware validation; no performance or native-warning gate is claimed from source review.

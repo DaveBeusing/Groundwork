@@ -22,6 +22,14 @@ if(![IO.Path]::IsPathFullyQualified($OutputDirectory)){throw 'Output must be an 
 if(Test-Path -LiteralPath $out){throw 'Output exists; refusing reuse'}
 New-Item -ItemType Directory -Path $out -ErrorAction Stop | Out-Null
 $trace=$null
+$script:rawTuples=@{};$script:etlxTuples=@{}
+function Close-TupleHashes($table){
+ foreach($entry in $table.Values){
+  if($null -ne $entry.hash){
+   try {$entry.hash.Dispose()} finally {$entry.hash=$null}
+  }
+ }
+}
 try {
  $lib=Join-Path $PackageCacheRoot 'microsoft.diagnostics.tracing.traceevent/4.0.0/lib/netstandard2.0'
  $client=Join-Path $PackageCacheRoot 'microsoft.diagnostics.netcore.client/0.2.661903/lib/net8.0/Microsoft.Diagnostics.NETCore.Client.dll'
@@ -46,10 +54,12 @@ try {
  }
  function Finish-Tuples($table){
   $result=@{}
-  foreach($tid in $table.Keys){$result[$tid]=[pscustomobject]@{count=$table[$tid].count;sha256=[Convert]::ToHexString($table[$tid].hash.GetHashAndReset())};$table[$tid].hash.Dispose()}
-  return $result
+  try {
+   foreach($tid in $table.Keys){$result[$tid]=[pscustomobject]@{count=$table[$tid].count;sha256=[Convert]::ToHexString($table[$tid].hash.GetHashAndReset())}}
+   return $result
+  } finally {Close-TupleHashes $table}
  }
- $script:rawEvents=0;$script:rawAllocations=0;$script:rawTuples=@{}
+ $script:rawEvents=0;$script:rawAllocations=0
  $raw=[Microsoft.Diagnostics.Tracing.ETWTraceEventSource]::new($etlPath)
  try {
   $raw.Dynamic.AddDynamicProvider([Microsoft.Diagnostics.Tracing.Parsers.ProviderManifest]::new($manifestPath),$true) | Out-Null
@@ -118,7 +128,7 @@ try {
  $trace=[Microsoft.Diagnostics.Tracing.Etlx.TraceLog]::new($etlxPath)
  if($trace.EventsLost -ne 0 -or $trace.EventCount -ge $MaximumEvents+1){throw 'ETLX reports loss or conversion cap'}
  if([long]$frequencyField.GetValue($trace) -ne $frequency){throw 'ETLX clock frequency changed'}
- $script:eventsByThread=@{};$script:stacks=@{};$script:etlxTuples=@{};$script:allocationIndex=0;$script:noStack=0
+ $script:eventsByThread=@{};$script:stacks=@{};$script:allocationIndex=0;$script:noStack=0
  $source=$trace.Events.GetSource()
  $source.Dynamic.AddDynamicProvider([Microsoft.Diagnostics.Tracing.Parsers.ProviderManifest]::new($manifestPath),$true) | Out-Null
  $null=$source.Clr
@@ -176,7 +186,13 @@ try {
 } catch {
  [pscustomobject]@{status='BLOCKED';error=$_.Exception.Message;detail=$_.ScriptStackTrace;productionQualified=$false;defaultActivation=$false} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out 'failure.json')
  throw
-} finally {if($null -ne $trace){$trace.Dispose()}}
+} finally {
+ try {if($null -ne $trace){$trace.Dispose()}}
+ finally {
+  try {Close-TupleHashes $script:rawTuples}
+  finally {Close-TupleHashes $script:etlxTuples}
+ }
+}
 
 
 

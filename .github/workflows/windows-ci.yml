@@ -96,6 +96,7 @@ jobs:
       - name: Verify WP16 rendering regressions
         if: github.event_name == 'pull_request' && contains(steps.scope.outputs.projects, 'Groundwork.Rendering')
         run: |
+          ./benchmarks/Groundwork.PropPerformance/Test-AllocationTupleCleanup.ps1
           dotnet test tests/Groundwork.Rendering.Tests/Groundwork.Rendering.Tests.csproj -c Release -p:RestoreLockedMode=true --logger "trx;LogFileName=rendering.trx" --results-directory artifacts/wp16-regression-results
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/Groundwork.Rendering.D3D12.Tests/Groundwork.Rendering.D3D12.Tests.csproj -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~PropMeasurementSelectionTests|FullyQualifiedName~PropSelectionPerformanceTests|FullyQualifiedName~PropVisibilityOracleTests|FullyQualifiedName~PropAllocationTraceTests|FullyQualifiedName~PropGateAllocationTests" --logger "trx;LogFileName=props.trx" --results-directory artifacts/wp16-regression-results
