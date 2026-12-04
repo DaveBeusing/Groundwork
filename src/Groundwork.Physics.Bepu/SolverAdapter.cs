@@ -183,9 +183,12 @@ public sealed class SolverAdapter : IDisposable
                 var candidate = outputs[i];
                 var oldCenter = AggregateDynamics.GetCenterOfMass(bodies[i].Definition, inputs[i]);
                 if (!AggregateDynamics.IsValid(bodies[i].Definition, candidate) || candidate.BodyId != inputs[i].BodyId ||
-                    candidate.Revision != inputs[i].Revision || candidate.Tick != inputs[i].Tick + 1 ||
-                    Length(AggregateDynamics.GetLinearVelocity(bodies[i].Definition, candidate)) > MaximumLinearSpeed ||
-                    Length(AggregateDynamics.GetAngularVelocity(bodies[i].Definition, candidate)) > MaximumAngularSpeed ||
+                    candidate.Revision != inputs[i].Revision || candidate.Tick != inputs[i].Tick + 1)
+                { status = SolverStatus.NumericalFailure; break; }
+                double angularSpeed = Length(AggregateDynamics.GetAngularVelocity(bodies[i].Definition, candidate));
+                if (Length(AggregateDynamics.GetLinearVelocity(bodies[i].Definition, candidate)) > MaximumLinearSpeed ||
+                    angularSpeed > MaximumAngularSpeed ||
+                    radii[i] * angularSpeed * AggregateDynamics.StepSeconds > 0.025 ||
                     Length(Subtract(AggregateDynamics.GetCenterOfMass(bodies[i].Definition, candidate), oldCenter)) >
                         (MaximumLinearSpeed + 2) * AggregateDynamics.StepSeconds + 0.05)
                 { status = SolverStatus.NumericalFailure; break; }

@@ -37,10 +37,10 @@ Contacts report canonical world position, signed depth and a unit normal from Bo
 | Body | conservative collision radius at most 8 m; cuboid dimensions at least 0.1 m; sphere radius 0.05..8 m |
 | Mass/conditioning | body mass 0.1..10000 kg; maximum island mass ratio 1000; float inverse-tensor normalized Cholesky pivots above 1e-5 |
 | Local domain | COM within 16 m of deterministic origin; local COM offset at most 8 m; copied vertices within ±128 m/component |
-| Motion | v at most 10 m/s; omega at most 10 rad/s; preflight angular surface displacement at most 0.025 m/tick |
+| Motion | v at most 10 m/s; omega at most 10 rad/s; input, predicted and candidate angular surface displacement at most 0.025 m/tick |
 | Wrench/gravity | existing aggregate finite force/torque caps; gravity at most 100 m/s²; predicted speeds must remain in the supported domain |
 | Constraint anchors | finite construction-local offsets of magnitude at most 8 m |
-| Candidate | original identity/revision, accepted tick +1, valid normalized orientation, bounded speeds and COM displacement |
+| Candidate | original identity/revision, accepted tick +1, valid normalized orientation, bounded speeds, angular surface displacement and COM displacement |
 
 These are approved prototype safety/admission choices, not new production latency or memory acceptance budgets. A stricter unsupported configuration holds instead of attempting an unstable solve. Source spans cannot force input-sized allocations beyond the fixed caps. Working arrays and pooled geometry are bounded by admitted topology/work; immutable host root publication may allocate and is measured separately.
 
