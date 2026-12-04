@@ -211,7 +211,7 @@ public sealed class VolumeStreamingWork : IDisposable
                 : _generation.Selection.Requests;
             var overlayPrepared = measure ? Stopwatch.GetTimestamp() : 0;
             var store = new PlanetBrickStore((IPlanetBrickSource?)overlay ?? _generation.Source,
-                (long)requests.Length * PlanetBrickStore.BrickPayloadBytes, requests.Length);
+                (long)requests.Length * PlanetBrickStore.BrickPayloadBytes, requests.Length, _owner.IntervalMode);
             VolumeMeshPlan? plan = null;
             long bricksGenerated, planCreated, meshBuilt;
             VolumeBrickGenerationTiming brickTiming = default;

@@ -13,6 +13,9 @@ public readonly record struct VolumeBrickGenerationTiming(long ReservationTicks,
     /// <summary>New bricks whose closed density domain was proven surface-free analytically.</summary>
     public int IntervalProvenBricks { get; init; }
 
+    /// <summary>New bricks classified by scanning final samples, including uncertain or disabled analytic proofs.</summary>
+    public int FullSignScanBricks { get; init; }
+
     /// <summary>New bricks classified surface-free by analytic or final-sample sign analysis.</summary>
     public int SurfaceFreeBricks { get; init; }
 
@@ -22,6 +25,7 @@ public readonly record struct VolumeBrickGenerationTiming(long ReservationTicks,
             left.SharedVertexTicks + right.SharedVertexTicks, left.PublishTicks + right.PublishTicks)
         {
             IntervalProvenBricks = left.IntervalProvenBricks + right.IntervalProvenBricks,
+            FullSignScanBricks = left.FullSignScanBricks + right.FullSignScanBricks,
             SurfaceFreeBricks = left.SurfaceFreeBricks + right.SurfaceFreeBricks
         });
 }
