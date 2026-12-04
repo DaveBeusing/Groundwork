@@ -16,14 +16,14 @@ Engine project names use the `Groundwork.` prefix.
 | Runtime | `Core`, `Simulation`, `Ecs`, `Jobs`, `Diagnostics` | Host lifecycle contracts, fixed-step simulation, entity and component storage, job scheduling, state publication, and fault reporting |
 | Windows host | `Platform.Windows` | Win32 window lifecycle, input translation, and the presentation target |
 | Graphics | `Rendering`, `Rendering.D3D12` | Renderer contracts, GPU uploads, drawing, swap-chain presentation, and fence-based resource retirement |
-| Terrain | `Voxels` | Seeded volumetric planet generation, meshing across levels of detail, terrain streaming, collision queries, and terrain edits |
+| Terrain | `Voxels` | Seeded volumetric planet generation, meshing across levels of detail, terrain streaming, collision queries, terrain edits, and portable planet physics |
 | Storage | `Persistence` | Versioned world checkpoints and recovery from interrupted saves |
 
 The simulation uses explicit tick phases and commit barriers to publish world
 state. Terrain generation and meshing can run as jobs. Collision and rendering
 consume published terrain data.
 
-[Runtime contracts](docs/architecture/runtime-contracts.md) · [WP01 foundation module boundaries](docs/architecture/module-boundaries.md) · [D3D12 renderer contract](docs/architecture/wp02-d3d12-renderer-contract.md)
+[Runtime contracts](docs/architecture/runtime-contracts.md) · [WP01 foundation module boundaries](docs/architecture/module-boundaries.md) · [D3D12 renderer contract](docs/architecture/wp02-d3d12-renderer-contract.md) · [Aggregate rigid-body prototype](docs/architecture/aggregate-rigid-body-prototype.md)
 
 ## Example game
 

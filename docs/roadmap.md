@@ -169,3 +169,7 @@ optimization does not close #112 or its reference/installed acceptance. No issue
 is closed solely because its implementation PR merged.
 
 The owner-approved Option B in [ADR-0012](adr/ADR-0012-gpu-driven-planetary-terrain.md) defines the incremental shared GPU Scene (initial consumer: orbital terrain; additional consumers only on demonstrated need) and staged delivery: grouped CPU reference (#212), compute and indexed indirect (#226), optional meshlets (#227), adaptive LOD (#218). Coordinate instancing (#214) and installed WYU qualification (#114, #121, #115) in the [delivery tracker](https://github.com/DaveBeusing/Groundwork/issues/210). Activation remains evidence-driven; the existing R09 and reference measurement limits apply.
+
+## Aggregate rigid-body prototype
+
+[Groundwork #187](https://github.com/DaveBeusing/Groundwork/issues/187) has a bounded, headless portable [prototype contract](architecture/aggregate-rigid-body-prototype.md) and [analytic/replay measurement evidence](validation/aggregate-rigid-body-prototype.md). The domain is free connected cuboid aggregates with optional uniform gravity and closed parameter edits. Production collision integration, solver adaptation (#216) and WYU flight assistance remain separate. Proposed numeric tolerances and observed performance do not approve new gameplay or production budgets.
