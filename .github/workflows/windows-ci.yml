@@ -62,11 +62,13 @@ jobs:
           })
           $validateCooker = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|eng/(StaticGlbCooker/|(Test-StaticGlbCooker|Test-StaticGlbFixtures)\.py$|fixtures/static-glb/)|src/Groundwork\.(Core|Rendering)/|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
           "validate-cooker=$($validateCooker.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          $validateAggregate = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|src/Groundwork\.Voxels/Aggregate[^/]*\.cs$|tests/Groundwork\.Voxels\.Tests/Aggregate[^/]*\.cs$|benchmarks/Groundwork\.AggregatePrototype/|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
+          "validate-aggregate=$($validateAggregate.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           $names = @($projects | ForEach-Object { Resolve-Path -Relative -LiteralPath $_.FullName })
           "projects=$($names -join '|')" >> $env:GITHUB_OUTPUT
 
       - name: Set up .NET SDK
-        if: github.event_name != 'pull_request' || steps.scope.outputs.projects != '' || steps.scope.outputs.validate-cooker == 'true'
+        if: github.event_name != 'pull_request' || steps.scope.outputs.projects != '' || steps.scope.outputs.validate-cooker == 'true' || steps.scope.outputs.validate-aggregate == 'true'
         uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -98,6 +100,16 @@ jobs:
       - name: Validate solution, restore, build and test
         if: inputs.mode == 'milestone'
         run: ./scripts/Verify-Bootstrap.ps1 -TestResultsDirectory (Join-Path $env:RUNNER_TEMP 'groundwork-test-results')
+
+      - name: Verify aggregate rigid-body analytic cases and replays
+        if: github.event_name != 'pull_request' || steps.scope.outputs.validate-aggregate == 'true'
+        run: |
+          dotnet test tests/Groundwork.Voxels.Tests -c Release -p:RestoreLockedMode=true --filter FullyQualifiedName~Aggregate
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet restore benchmarks/Groundwork.AggregatePrototype --locked-mode
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project benchmarks/Groundwork.AggregatePrototype -c Release --no-restore -- --verify-only
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify static GLB cooking and asset reuse
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-cooker == 'true'
