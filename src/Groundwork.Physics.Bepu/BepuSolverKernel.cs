@@ -131,9 +131,9 @@ internal sealed class BepuSolverKernel : IDisposable
             var triangles = pendingTriangles;
             for (int i = 0; i < terrain.Length; i++)
             {
-                // Groundwork uses outward cross(B-A,C-A); BEPU's one-sided front uses cross(C-A,B-A).
-                triangles[i] = new Triangle(ToFloat(Subtract(terrain[i].A, origin)),
-                    ToFloat(Subtract(terrain[i].C, origin)), ToFloat(Subtract(terrain[i].B, origin)));
+                if (!TryProjectTriangle(terrain[i], origin, out var projected))
+                    return SolverStatus.InvalidInput;
+                triangles[i] = projected;
             }
             ownedMesh = new Mesh(triangles, Vector3.One, pool);
             ownsMesh = true;
@@ -177,6 +177,38 @@ internal sealed class BepuSolverKernel : IDisposable
         }
         return SolverStatus.Ready;
     }
+
+    /// <summary>Fails closed when local float projection loses a usable outward terrain face.</summary>
+    internal static bool TryProjectTriangle(VolumePhysicsTriangle source, PlanetVector physicsOrigin, out Triangle projected)
+    {
+        projected = default;
+        if (!IsFinite(source.A) || !IsFinite(source.B) || !IsFinite(source.C) || !IsFinite(physicsOrigin))
+            return false;
+        var a = ToFloat(Subtract(source.A, physicsOrigin));
+        // Groundwork uses outward cross(B-A,C-A); BEPU's one-sided front uses cross(C-A,B-A).
+        var b = ToFloat(Subtract(source.C, physicsOrigin));
+        var c = ToFloat(Subtract(source.B, physicsOrigin));
+        if (!FiniteFloat(a) || !FiniteFloat(b) || !FiniteFloat(c)) return false;
+        var ab = b - a;
+        var ca = a - c;
+        var normal = Vector3.Cross(c - a, b - a);
+        float abSquared = ab.LengthSquared(), caSquared = ca.LengthSquared(), normalLength = normal.Length();
+        if (!float.IsFinite(abSquared) || !float.IsFinite(caSquared) || !float.IsFinite(normalLength))
+            return false;
+        // Use the pinned BEPU 2.4.0 narrow-phase admissibility test itself: normal length must
+        // exceed 1e-6 * sqrt(max(edge lengths squared)). A nonzero projected area is insufficient.
+        TriangleWide.ComputeNondegenerateTriangleMask(new Vector<float>(abSquared), new Vector<float>(caSquared),
+            new Vector<float>(normalLength), out _, out var nondegenerate);
+        if (nondegenerate[0] == 0) return false;
+        var originalNormal = Cross(Subtract(source.B, source.A), Subtract(source.C, source.A));
+        double windingDot = Dot(originalNormal, ToDouble(normal));
+        if (!IsFinite(originalNormal) || !double.IsFinite(windingDot) || !(windingDot > 0))
+            return false;
+        projected = new Triangle(a, b, c);
+        return true;
+    }
+
+    private static bool FiniteFloat(Vector3 v) => float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z);
 
     private TypedIndex AddBodyShape(SolverBody body)
     {
