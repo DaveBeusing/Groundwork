@@ -514,7 +514,9 @@ public sealed partial class PropCellAdmission
                 if (!cellVisible) continue;
                 if (inside && allInRange)
                 {
-                    count = RecordCell(slot, instances, near, count);
+                    _selectionOrder.RecordCell(count, replacing ? cell.StagedUniformModel : cell.UniformModel,
+                        (byte)uniformLod, slot, instances.Length);
+                    count += instances.Length;
                     continue;
                 }
             }
@@ -593,9 +595,14 @@ public sealed partial class PropCellAdmission
             }
             lodTicks += System.Diagnostics.Stopwatch.GetTimestamp() - phase;
             phase = System.Diagnostics.Stopwatch.GetTimestamp();
-            if (cellVisible && inside && allInRange)
-                count = RecordCell(slot, instances, near, count);
-            else for (var i = 0; i < instances.Length; i++)
+            if (cellVisible && inside && allInRange && uniformLod >= 0)
+            {
+                _selectionOrder.RecordCell(count, replacing ? cell.StagedUniformModel : cell.UniformModel,
+                    (byte)uniformLod, slot, instances.Length);
+                count += instances.Length;
+            }
+            else if (cellVisible && inside && allInRange) count = RecordCell(slot, instances, near, count);
+            else if (cellVisible) for (var i = 0; i < instances.Length; i++)
             {
                 ref readonly var instance = ref instances[i];
                 var model = _models[instance.Model];

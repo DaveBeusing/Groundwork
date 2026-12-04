@@ -82,6 +82,14 @@ public sealed partial class PropCellAdmission
             _counts[group]++;
         }
 
+        internal void RecordCell(int index, int model, byte lod, int slot, int count)
+        {
+            var group = _modelGroups[model] + lod;
+            _groups.AsSpan(index, count).Fill((byte)group);
+            _counts[group] += count;
+            for (var i = 0; i < count; i++) _scratch[index + i] = new(slot, i);
+        }
+
         internal void SortGroups(Span<VisibleProp> output, int count)
         {
             var offset = 0;
@@ -90,15 +98,25 @@ public sealed partial class PropCellAdmission
                 _starts[group] = offset;
                 offset += _counts[group];
             }
+            var previousSlot = -1;
+            Instance[] instances = [];
+            PropCellKey key = default;
+            var seed = _owner._seed;
+            var recipe = _owner._recipe;
             for (var i = 0; i < count; i++)
             {
                 var reference = _scratch[i];
-                var cell = _owner._cells[reference.Slot]!;
-                var instances = _frame?.Replacements[reference.Slot] == true ? cell.Staged! : cell.Instances;
+                if (reference.Slot != previousSlot)
+                {
+                    previousSlot = reference.Slot;
+                    var cell = _owner._cells[reference.Slot]!;
+                    instances = _frame?.Replacements[reference.Slot] == true ? cell.Staged! : cell.Instances;
+                    key = cell.Key;
+                }
                 ref readonly var instance = ref instances[reference.InstanceIndex];
                 var model = _owner._models[instance.Model];
                 var group = _groups[i];
-                output[_starts[group]++] = new(new(_owner._seed, _owner._recipe, cell.Key, instance.Ordinal),
+                output[_starts[group]++] = new(new(seed, recipe, key, instance.Ordinal),
                     model.Model, model.Material, (byte)(group & 1), (uint)reference.Slot, reference.InstanceIndex);
             }
         }

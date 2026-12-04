@@ -6,6 +6,51 @@ namespace Groundwork.Rendering.D3D12.Tests;
 public sealed class PropVisibilityOracleTests
 {
     [TestMethod]
+    public void CellObjectFitsTheExistingRetainedMemoryAllowance()
+    {
+        var type = typeof(PropCellAdmission).GetNestedType("Cell", System.Reflection.BindingFlags.NonPublic)!;
+        for (var i = 0; i < 64; i++)
+        {
+            _ = GC.GetAllocatedBytesForCurrentThread();
+            GC.KeepAlive(System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type));
+        }
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var cell = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type);
+        var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        GC.KeepAlive(cell);
+        Assert.IsLessThanOrEqualTo(256L, bytes);
+    }
+
+    [TestMethod]
+    public void LargeUniformCellRetainsSparseIdentityOrderWithoutWarmAllocations()
+    {
+        const int count = 52001;
+        var owner = new PropCellAdmission(new(1, 1, count, count, 2), 42, 3, [new(1, 2, .1f, 100, 4, 8)]);
+        var key = new PropCellKey(-4, 7, 2);
+        owner.Publish(new(Guid.NewGuid(), 1, 1, 1), [key]);
+        var placements = Enumerable.Range(0, count).Select(i => new PropPlacement((uint)(i * 3), 0,
+            new(i % 8, i % 6, i % 4), Quaternion.Identity, 1, uint.MaxValue)).ToArray();
+        owner.TryRequest(key, count, out var request);
+        owner.TryStage(request, default, placements);
+        owner.TryInstall(request);
+        PropFrustumPlane[] planes = [new(Vector3.UnitX, 100), new(-Vector3.UnitX, 100),
+            new(Vector3.UnitY, 100), new(-Vector3.UnitY, 100), new(Vector3.UnitZ, 100), new(-Vector3.UnitZ, 100)];
+        var output = new VisibleProp[count];
+        for (var i = 0; i < 64; i++) Step();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 2000; i++) Step();
+        Assert.AreEqual(before, GC.GetAllocatedBytesForCurrentThread());
+        for (var i = 0; i < count; i++)
+            Assert.AreEqual(new VisibleProp(new(42, 3, key, (uint)(i * 3)), 1, 2, 1, 0, i), output[i]);
+        void Step()
+        {
+            owner.BeginFrame();
+            owner.SelectFrameMeasured(new(0, 0, 50), planes, output, out _, out _);
+            owner.AbortFrame();
+        }
+    }
+
+    [TestMethod]
     public void UniformCellBulkLodPreservesExactThresholdsAcrossCommitAndAbort()
     {
         var owner = new PropCellAdmission(new(1, 1, 3, 3, 2), 42, 3, [new(1, 2, .1f, 20, 10, 12)]);
