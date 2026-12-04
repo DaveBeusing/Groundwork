@@ -221,6 +221,51 @@ public sealed class SolverAdapterTests
         }
     }
 
+    [TestMethod]
+    public void ContactGeneratedSpinOutsideAngularSurfaceDomainHoldsTheWholeProposal()
+    {
+        using var host = new SolverPrototypeHost();
+        SolverBody[] bodies = [SolverFixtures.Body(100), SolverFixtures.Body(200)];
+        Assert.IsTrue(AggregateDynamics.TryCreateState(bodies[0].Definition, new(0, 0, 16.69),
+            new(0, Math.Sin(Math.PI / 12), 0, Math.Cos(Math.PI / 12)), new(0, 0, -9), default, out var impact));
+        var untouched = SolverFixtures.State(bodies[1], new(3, 0, 18), new(0.1, 0, 0));
+        AggregateBodyState[] initial = [impact, untouched];
+        host.SetStates(initial);
+        var proposal = host.ProposeOnly(bodies, new(0, 0, -9.81), null, false, false, out var outcome);
+        var output = (AggregateBodyState[])initial.Clone();
+        var contacts = new SolverContact[SolverAdapter.MaximumContacts];
+        var sentinel = new SolverContact(999, 998, new(1, 2, 3), new(0, 0, 1), 0.125);
+        Array.Fill(contacts, sentinel);
+        bool copied = host.Copy(proposal, outcome, output, contacts);
+        // Without candidate admission this contact produces 2.956 rad/s: below 10 rad/s,
+        // but the conservative 0.866 m radius travels 0.0427 m/tick, above 0.025 m.
+        Assert.AreEqual(SolverStatus.NumericalFailure, proposal.Status);
+        Assert.AreEqual(0, proposal.ContactCount);
+        Assert.IsGreaterThan(0, proposal.ScannedTriangles);
+        Assert.IsFalse(copied);
+        CollectionAssert.AreEqual(initial, output);
+        Assert.IsTrue(contacts.All(contact => contact == sentinel));
+        Assert.AreEqual(SolverStatus.NumericalFailure, host.Advance(bodies, new(0, 0, -9.81)));
+        CollectionAssert.AreEqual(initial, host.States);
+        CollectionAssert.AreEqual(initial, host.CommittedStates.ToArray());
+        // Reduce the predicted impact without replacing the held canonical snapshot.
+        // Rejected contacts must not contaminate the next solve with warm-start history.
+        using var reference = new SolverPrototypeHost();
+        reference.SetStates(initial);
+        AggregateWrench[] braking = [new(new(0, 0, 369.81), default), default];
+        Assert.AreEqual(SolverStatus.Ready, host.Advance(bodies, new(0, 0, -9.81), wrenches: braking));
+        Assert.AreEqual(SolverStatus.Ready, reference.Advance(bodies, new(0, 0, -9.81), wrenches: braking));
+        Assert.IsGreaterThan(0, host.Contacts);
+        CollectionAssert.AreEqual(reference.States, host.States);
+        CollectionAssert.AreEqual(reference.ContactValues.ToArray(), host.ContactValues.ToArray());
+        Assert.AreEqual(impact.Tick + 1, host.States[0].Tick);
+        double angularSpeed = Length(AggregateDynamics.GetAngularVelocity(bodies[0].Definition, host.States[0]));
+        Assert.IsLessThanOrEqualTo(0.025, Math.Sqrt(3) / 2 * angularSpeed * AggregateDynamics.StepSeconds);
+        Assert.AreEqual(SolverStatus.Ready, host.Advance(bodies, new(0, 0, -9.81)));
+        Assert.AreEqual(SolverStatus.Ready, reference.Advance(bodies, new(0, 0, -9.81)));
+        CollectionAssert.AreEqual(reference.States, host.States);
+    }
+
     private static void Near(double expected, double actual, double tolerance) => Assert.AreEqual(expected, actual, tolerance);
     private static PlanetVector Add(PlanetVector a, PlanetVector b) => new(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
     private static PlanetVector Subtract(PlanetVector a, PlanetVector b) => new(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
