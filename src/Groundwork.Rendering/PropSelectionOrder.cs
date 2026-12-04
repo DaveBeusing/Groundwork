@@ -1,0 +1,90 @@
+using System.Runtime.CompilerServices;
+
+namespace Groundwork.Rendering;
+
+public sealed partial class PropCellAdmission
+{
+    internal static long SelectionOrderUpperBoundBytes(PropCellLimits limits, int models) =>
+        (long)limits.ResidentInstances * (Unsafe.SizeOf<VisibleProp>() + 1) +
+        8L * limits.Cells + 20L * models + 7 * 32 + 2 * 128;
+
+    // Cells have immutable keys and staged instances have strictly increasing ordinals.
+    // Visit cells in key order, then stable-count by the at most 96 model/material/LOD
+    // groups. This preserves the complete public order without N log N large-record comparisons.
+    private sealed class SelectionOrder : IComparer<int>
+    {
+        private readonly PropCellAdmission _owner;
+        private readonly VisibleProp[] _scratch;
+        private readonly byte[] _groups;
+        private readonly int[] _slots, _nearOffsets, _modelGroups, _counts, _starts;
+        private int _slotCount;
+        private bool _dirty = true;
+
+        internal SelectionOrder(PropCellAdmission owner)
+        {
+            _owner = owner;
+            _scratch = new VisibleProp[owner._limits.ResidentInstances];
+            _groups = new byte[owner._limits.ResidentInstances];
+            _slots = new int[owner._limits.Cells];
+            _nearOffsets = new int[owner._limits.Cells];
+            _modelGroups = new int[owner._models.Length];
+            _counts = new int[owner._models.Length * 2];
+            _starts = new int[_counts.Length];
+            // Model identities are unique and immutable; rank them once at admission creation.
+            for (var i = 0; i < owner._models.Length; i++)
+                for (var j = 0; j < owner._models.Length; j++)
+                    if (owner._models[j].Model < owner._models[i].Model ||
+                        owner._models[j].Model == owner._models[i].Model &&
+                        owner._models[j].Material < owner._models[i].Material)
+                        _modelGroups[i] += 2;
+        }
+
+        internal long OwnedArrayBytes => (long)_scratch.Length * Unsafe.SizeOf<VisibleProp>() + _groups.Length +
+            (long)(_slots.Length + _nearOffsets.Length + _modelGroups.Length + _counts.Length + _starts.Length) * sizeof(int);
+        internal ReadOnlySpan<int> Slots => _slots.AsSpan(0, _slotCount);
+        internal int NearOffset(int slot) => _nearOffsets[slot];
+        internal void Invalidate() => _dirty = true;
+
+        internal void Prepare(FrameSelection? frame)
+        {
+            Array.Clear(_counts);
+            var offset = 0;
+            if (_dirty) _slotCount = 0;
+            for (var slot = 0; slot < _owner._cells.Length; slot++)
+            {
+                if (_owner._cells[slot] is not { } cell) continue;
+                _nearOffsets[slot] = offset;
+                offset += frame?.Replacements[slot] == true ? cell.Staged!.Length : cell.Instances.Length;
+                if (_dirty) _slots[_slotCount++] = slot;
+            }
+            if (_dirty)
+            {
+                Array.Sort(_slots, 0, _slotCount, this);
+                _dirty = false;
+            }
+        }
+
+        public int Compare(int x, int y) => _owner._cells[x]!.Key.CompareTo(_owner._cells[y]!.Key);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal void Record(int index, int model, byte lod)
+        {
+            var group = _modelGroups[model] + lod;
+            _groups[index] = (byte)group;
+            _counts[group]++;
+        }
+
+        internal void SortGroups(Span<VisibleProp> output, int count)
+        {
+            var offset = 0;
+            for (var group = 0; group < _counts.Length; group++)
+            {
+                _starts[group] = offset;
+                offset += _counts[group];
+            }
+            output[..count].CopyTo(_scratch);
+            for (var i = 0; i < count; i++)
+                output[_starts[_groups[i]]++] = _scratch[i];
+        }
+    }
+}
