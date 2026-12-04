@@ -34,6 +34,8 @@ Use `-PackageCacheRoot` for a nonstandard NuGet cache. `-AllowLegacyV1` explicit
 
 ## GPU pipeline counters
 
-`GROUNDWORK_PROP_PIPELINE_TRACE=<fresh-absolute-file>` enables bounded statistics when prop measurements are enabled. It exports existing retired opaque/transparent query slots and pass-presence flags, without additional waits. Zero counters, pixel invocations and logical readback sizes must not be interpreted as visibility, unique pixels or physical committed memory. This path still awaits final hardware validation; no performance or native-warning gate is claimed from source review.
+`GROUNDWORK_PROP_PIPELINE_TRACE=<fresh-absolute-file>` enables bounded statistics when prop measurements are enabled. It exports existing retired opaque/transparent query slots and pass-presence flags, without additional waits. Zero counters, pixel invocations and logical readback sizes must not be interpreted as visibility, unique pixels or physical committed memory. Source `5857edf` completed one targeted hardware run with 2,000 warm samples, no dropped samples and zero native warnings; this does not establish full performance qualification.
+
+If collector export stalls, retain and hash the private raw files before recovery. Pause/detach only the recorded owned session/target. The documented session lifetime monitor (`update <owned-session> /lifetimeProcess:<owned-helper-pid>`) can remove that session when its helper exits; verify session absence. Never restart a shared collector service or stop foreign sessions to recover a capture. Missing packaged export or uncorrelated raw chunks remain blocked evidence even after resource cleanup succeeds.
 
 The full installed campaign, verified package pinning and production/default activation remain separate. Do not change their definitions or thresholds to make these diagnostics pass.
