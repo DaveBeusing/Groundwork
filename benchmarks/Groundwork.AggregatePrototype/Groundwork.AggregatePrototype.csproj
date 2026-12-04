@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Groundwork.Voxels/Groundwork.Voxels.csproj" />
+    <Compile Include="../../tests/Groundwork.Voxels.Tests/AggregateReplayHarness.cs" Link="AggregateReplayHarness.cs" />
+  </ItemGroup>
+</Project>
