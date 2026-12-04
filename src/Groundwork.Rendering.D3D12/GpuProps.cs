@@ -465,13 +465,19 @@ internal sealed unsafe partial class GpuDevice
         if (dataBytes > 64 * 1024 * 1024 || geometryBytes > 64 * 1024 * 1024 - dataBytes)
             throw new GpuNativeException("Prop native allocation exceeds 64 MiB", unchecked((int)0x8007000E));
 
-        _propData = CreateResource(_device, _meshUploadHeap, data, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
+        // GPU-upload buffers use COMMON with implicit buffer promotion. The ordinary
+        // upload fallback retains its required GENERIC_READ creation state.
+        var initialState = _meshUploadHeap == D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_GPU_UPLOAD
+            ? D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON
+            : D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ;
+        _propData = CreateResource(_device, _meshUploadHeap, data, initialState);
         ObserveResource(_propData, D3D12ResourceOwner.Props, dataBytes);
         PropInitializationForTests?.Invoke();
-        _propGeometry = CreateResource(_device, _meshUploadHeap, geometry, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
+        _propGeometry = CreateResource(_device, _meshUploadHeap, geometry, initialState);
         ObserveResource(_propGeometry, D3D12ResourceOwner.Props, geometryBytes);
         _propMapped = MapProp(_propData);
         _propGeometryMapped = MapProp(_propGeometry);
+        _propWrittenReferenceCount = 0;
         _propNativeBytes = (long)(dataBytes + geometryBytes);
         _propMeshes = new PackedMesh[stream.Assets.Length * 2];
         _visibleProps = new VisibleProp[stream.Limits.ResidentInstances];
@@ -701,7 +707,8 @@ internal sealed unsafe partial class GpuDevice
         _propUploadSequence = null;
         _propPayloadWritten = 0;
         _propMetadataWritten = 0;
-        _propWrittenReferenceCount = 0;
+        // Mapped references outlive a submission. Only arena replacement invalidates
+        // their written contents; sequence budgets still reset independently.
     }
 
     private static bool SameGroup(VisibleProp left, VisibleProp right) =>
@@ -750,6 +757,7 @@ internal sealed unsafe partial class GpuDevice
         Release(_propRoot);
         _propMapped = null;
         _propGeometryMapped = null;
+        _propWrittenReferenceCount = 0;
         _propData = null;
         _propGeometry = null;
         _propPipeline = null;

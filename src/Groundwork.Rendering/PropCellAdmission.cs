@@ -2,7 +2,7 @@ namespace Groundwork.Rendering;
 
 /// <summary>Owner-thread prop admission and visibility. Prop slots are independent of terrain admission.</summary>
 /// <remarks>Call publication, installation and selection serially at frame boundaries. Workers receive only request values.</remarks>
-public sealed class PropCellAdmission
+public sealed partial class PropCellAdmission
 {
     private readonly record struct Instance(PropInstanceId Id, int Model, PropInstanceData Data);
     private sealed class Cell
@@ -42,6 +42,7 @@ public sealed class PropCellAdmission
     private ulong _generation;
     private PropPublication _publication;
     private FrameSelection? _frame;
+    private readonly SelectionOrder _selectionOrder;
 
     // Actual array payload bytes, not reservations. Collections and CLR headers are excluded.
     internal (long Resident, long Pending, long Scratch) MeasureOwnedArrayBytes()
@@ -54,7 +55,8 @@ public sealed class PropCellAdmission
             if (cell.Staged is { } staged)
                 pending += (long)staged.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<Instance>() + (cell.StagedNear?.Length ?? 0);
         }
-        long scratch = (long)_cells.Length * IntPtr.Size + (long)_models.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<PropModel>();
+        long scratch = (long)_cells.Length * IntPtr.Size + (long)_models.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<PropModel>() +
+            _selectionOrder.OwnedArrayBytes;
         if (_frame is { } frame)
             scratch += frame.Replacements.Length + (long)frame.InstallSlots.Length * sizeof(int) + frame.Near.Length;
         return (resident, pending, scratch);
@@ -67,7 +69,7 @@ public sealed class PropCellAdmission
     internal long MeasureRetainedCpuUpperBoundBytes()
     {
         var payload = MeasureOwnedArrayBytes();
-        long bound = payload.Resident + payload.Pending + payload.Scratch + 512 + 4 * 128 + 3 * 32;
+        long bound = payload.Resident + payload.Pending + payload.Scratch + 512 + 4 * 128 + 3 * 32 + 2 * 128 + 7 * 32;
         bound += 132L * (_slots.EnsureCapacity(0) + _coverage.EnsureCapacity(0) + _workers.EnsureCapacity(0));
         foreach (var cell in _cells)
         {
@@ -108,6 +110,7 @@ public sealed class PropCellAdmission
         _cells = new Cell[limits.Cells];
         _slots = new(limits.Cells);
         _coverage.EnsureCapacity(limits.Cells);
+        _selectionOrder = new(this);
     }
 
     /// <summary>Replace the eligible coverage cut. Null invalidation drops older terrain revisions in full.</summary>
@@ -179,6 +182,7 @@ public sealed class PropCellAdmission
         {
             slot = Array.IndexOf(_cells, null);
             _cells[slot] = new Cell { Key = key };
+            _selectionOrder.Invalidate();
             _slots.Add(key, slot);
         }
         var cell = _cells[slot]!;
@@ -458,8 +462,8 @@ public sealed class PropCellAdmission
             throw new ArgumentException("Visibility scratch must fit the resident instance count.", nameof(output));
 
         var count = 0;
-        var offset = 0;
-        for (var slot = 0; slot < _cells.Length; slot++)
+        _selectionOrder.Prepare(frame);
+        foreach (var slot in _selectionOrder.Slots)
         {
             if (_cells[slot] is not { } cell)
                 continue;
@@ -469,7 +473,7 @@ public sealed class PropCellAdmission
                 continue;
             var center = (replacing ? cell.StagedOrigin : cell.Origin).RelativeTo(eye);
             var cellVisible = Intersects(center, replacing ? cell.StagedRadius : cell.Radius, frustum);
-            Span<bool> near = frame is null ? cell.Near : frame.Near.AsSpan(offset, instances.Length);
+            Span<bool> near = frame is null ? cell.Near : frame.Near.AsSpan(_selectionOrder.NearOffset(slot), instances.Length);
             var resident = 0;
             for (var i = 0; i < instances.Length; i++)
             {
@@ -483,11 +487,14 @@ public sealed class PropCellAdmission
                 near[i] = distance <= threshold * threshold;
                 if (cellVisible && distance <= (double)model.Range * model.Range &&
                     Intersects(position, (double)instance.Data.Scale * model.Radius, frustum))
-                    output[count++] = new(instance.Id, model.Model, model.Material, near[i] ? (byte)0 : (byte)1, (uint)slot, i);
+                {
+                    var lod = near[i] ? (byte)0 : (byte)1;
+                    _selectionOrder.Record(count, instance.Model, lod);
+                    output[count++] = new(instance.Id, model.Model, model.Material, lod, (uint)slot, i);
+                }
             }
-            offset += instances.Length;
         }
-        output[..count].Sort(static (left, right) => left.CompareTo(right));
+        _selectionOrder.SortGroups(output, count);
         if (frame is not null)
             frame.Selected = true;
         return count;
@@ -507,8 +514,8 @@ public sealed class PropCellAdmission
             throw new ArgumentException("Visibility scratch must fit the resident instance count.", nameof(output));
 
         var count = 0;
-        var offset = 0;
-        for (var slot = 0; slot < _cells.Length; slot++)
+        _selectionOrder.Prepare(frame);
+        foreach (var slot in _selectionOrder.Slots)
         {
             if (_cells[slot] is not { } cell)
                 continue;
@@ -518,7 +525,7 @@ public sealed class PropCellAdmission
                 continue;
             var center = (replacing ? cell.StagedOrigin : cell.Origin).RelativeTo(eye);
             var cellVisible = Intersects(center, replacing ? cell.StagedRadius : cell.Radius, frustum);
-            Span<bool> near = frame is null ? cell.Near : frame.Near.AsSpan(offset, instances.Length);
+            Span<bool> near = frame is null ? cell.Near : frame.Near.AsSpan(_selectionOrder.NearOffset(slot), instances.Length);
             var phase = System.Diagnostics.Stopwatch.GetTimestamp();
             var resident = 0;
             for (var i = 0; i < instances.Length; i++)
@@ -543,13 +550,16 @@ public sealed class PropCellAdmission
                 var distance = position.LengthSquared;
                 if (cellVisible && distance <= (double)model.Range * model.Range &&
                     Intersects(position, (double)instance.Data.Scale * model.Radius, frustum))
-                    output[count++] = new(instance.Id, model.Model, model.Material, near[i] ? (byte)0 : (byte)1, (uint)slot, i);
+                {
+                    var lod = near[i] ? (byte)0 : (byte)1;
+                    _selectionOrder.Record(count, instance.Model, lod);
+                    output[count++] = new(instance.Id, model.Model, model.Material, lod, (uint)slot, i);
+                }
             }
             visibilityTicks += System.Diagnostics.Stopwatch.GetTimestamp() - phase;
-            offset += instances.Length;
         }
         var sorting = System.Diagnostics.Stopwatch.GetTimestamp();
-        output[..count].Sort(static (left, right) => left.CompareTo(right));
+        _selectionOrder.SortGroups(output, count);
         if (frame is not null)
             frame.Selected = true;
         visibilityTicks += System.Diagnostics.Stopwatch.GetTimestamp() - sorting;
@@ -626,6 +636,7 @@ public sealed class PropCellAdmission
     private void Remove(int slot, Cell cell)
     {
         _cells[slot] = null;
+        _selectionOrder.Invalidate();
         _slots.Remove(cell.Key);
         Usage = Usage with { Cells = _slots.Count, ResidentInstances = Usage.ResidentInstances - cell.Instances.Length };
     }

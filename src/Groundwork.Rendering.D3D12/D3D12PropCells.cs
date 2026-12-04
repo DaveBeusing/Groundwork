@@ -14,7 +14,9 @@ public sealed class D3D12PropCells
 {
     public const int MaximumUploadBytes = 2 * 1024 * 1024;
     private const int MaximumGpuBytes = 64 * 1024 * 1024;
-    internal readonly Lock Gate = new();
+    // Monitor preserves the same reentrant critical regions without Lock's lazy
+    // managed wait-event allocation on the first contention after warmup.
+    internal readonly object Gate = new();
     internal readonly PropCellAdmission Admission;
     internal readonly D3D12PropAsset[] Assets;
     internal readonly bool HasTransparentAssets;
@@ -74,8 +76,9 @@ public sealed class D3D12PropCells
         }
 
         // Include the resident payload and visibility records, both reference tables,
-        // provisional indices and LOD scratch. Pending records have no visibility tables.
-        if (meshBytes + 128L * limits.PendingInstances + 224L * limits.ResidentInstances + 768L * limits.Cells > MaximumGpuBytes)
+        // provisional indices, stable grouping and LOD scratch. Pending records have no visibility tables.
+        if (meshBytes + 128L * limits.PendingInstances + 224L * limits.ResidentInstances + 768L * limits.Cells +
+            PropCellAdmission.SelectionOrderUpperBoundBytes(limits, assets.Length) > MaximumGpuBytes)
             throw new ArgumentOutOfRangeException(nameof(limits));
         var payloadBytes = (limits.Cells + 1L) * instancesPerCell * PropInstanceData.ByteSize;
         if (meshBytes + payloadBytes + 16L * limits.ResidentInstances + 128 * 1024 > MaximumGpuBytes)

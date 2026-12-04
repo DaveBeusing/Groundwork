@@ -456,7 +456,9 @@ public sealed partial class PresentationSmokeTests
         var priorSignals = signals;
 
         placements[0] = placements[0] with { Scale = 1, Tint = 0xff00ff00 };
-        replacement = Stage(replacedCell, new(0, 0, -5));
+        // The far-LOD replacement moves behind the retained near group, changing
+        // every reference even when prior-sequence metadata is reusable.
+        replacement = Stage(replacedCell, new(0, 0, -25));
         Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(retainedCell, 1, out var held));
         Assert.ThrowsExactly<InvalidOperationException>(() => DrawPropFrame(gpu, sequence));
         Assert.IsFalse(rejectOnce);
