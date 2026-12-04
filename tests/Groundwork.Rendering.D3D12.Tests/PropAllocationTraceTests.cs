@@ -44,7 +44,36 @@ public sealed class PropAllocationTraceTests
             Assert.AreEqual(1400, sample.RootElement.GetProperty("bytes").GetInt64());
             Assert.IsGreaterThanOrEqualTo(sample.RootElement.GetProperty("startQpc").GetInt64(), sample.RootElement.GetProperty("endQpc").GetInt64());
             Assert.IsGreaterThan(0u, sample.RootElement.GetProperty("tid").GetUInt32());
+            Assert.IsTrue(File.Exists(path + ".complete"));
         }
-        finally { File.Delete(path); }
+        finally { File.Delete(path); File.Delete(path + ".complete"); }
+    }
+
+    [TestMethod]
+    public void DiagnosticFlushFailureCannotInterruptNativeTeardown()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"prop-allocation-{Guid.NewGuid():N}.log");
+        try
+        {
+            var type = typeof(GpuDevice).GetNestedType("PropTiming", BindingFlags.NonPublic)!
+                .GetNestedType("AllocationTrace", BindingFlags.NonPublic)!;
+            using var trace = (IDisposable)Activator.CreateInstance(type, BindingFlags.Instance | BindingFlags.NonPublic,
+                null, [path], null)!;
+            var field = type.GetField("_output", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            ((StreamWriter)field.GetValue(trace)!).Dispose();
+            field.SetValue(trace, new StreamWriter(new FailedOutput()));
+            // This call is the first step of native resource release. A disk
+            // failure must not throw past it; no completion may be claimed.
+            trace.Dispose();
+            Assert.IsFalse(File.Exists(path + ".complete"));
+        }
+        finally { File.Delete(path); File.Delete(path + ".complete"); }
+    }
+
+    private sealed class FailedOutput : MemoryStream
+    {
+        public override void Flush() => throw new IOException("Injected diagnostic disk failure");
+        public override void Write(byte[] buffer, int offset, int count) => throw new IOException("Injected diagnostic disk failure");
+        public override void Write(ReadOnlySpan<byte> buffer) => throw new IOException("Injected diagnostic disk failure");
     }
 }

@@ -21,16 +21,29 @@ var samples = args.Length > 0 ? int.Parse(args[0], System.Globalization.CultureI
 if (samples is < 100 or > 10000) throw new ArgumentOutOfRangeException(nameof(args));
 var processor = args.Length > 1 ? int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture) : -1;
 if (processor >= 0) ThreadCycles.Pin(processor);
-PropModel[] models = [new(7, 20, .1f, 100, 4, 8), new(1, 3, .1f, 100, 4, 8), new(7, 2, .1f, 100, 4, 8)];
-PropCellKey[] keys = [new(9, -1, 5), new(-3, 10, 2), new(9, -2, 8), new(9, -1, -6)];
-var owner = new PropCellAdmission(new(4, 4, 52001, 52001, 6), 42, 1, models);
+var fixture = args.Length > 2 ? args[2] : "mixed";
+if (fixture is not ("mixed" or "wp16")) throw new ArgumentException("Expected mixed or wp16 fixture", nameof(args));
+var stress = fixture == "wp16";
+var rawDirectory = args.Length > 3 ? args[3] : null;
+if (rawDirectory is not null) Directory.CreateDirectory(rawDirectory);
+PropModel[] models = stress ? [new(1, 1, .06f, 128, 20, 24), new(2, 2, 1.35f, 128, 30, 35), new(3, 3, .217f, 128, 30, 35)] :
+    [new(7, 20, .1f, 100, 4, 8), new(1, 3, .1f, 100, 4, 8), new(7, 2, .1f, 100, 4, 8)];
+PropCellKey[] keys = stress ? Enumerable.Range(0, 53).Select(i => new PropCellKey(i, 0, 0)).ToArray() :
+    [new(9, -1, 5), new(-3, 10, 2), new(9, -2, 8), new(9, -1, -6)];
+var owner = new PropCellAdmission(new(keys.Length, keys.Length, 52001, 52001, 6), 42, 1, models);
 owner.Publish(new(new Guid("00000000-0000-0000-0000-000000000042"), 1, 1, 1), keys);
 for (var slot = 0; slot < keys.Length; slot++)
 {
-    var placements = new PropPlacement[13000 + (slot == 0 ? 1 : 0)];
+    var placements = new PropPlacement[stress ? slot == 52 ? 1 : 1000 : 13000 + (slot == 0 ? 1 : 0)];
     for (var i = 0; i < placements.Length; i++)
-        placements[i] = new((uint)(i * 3), (i + slot) % models.Length,
-            new(i % 8, i % 6, i % 4), Quaternion.Identity, 1, uint.MaxValue);
+    {
+        var index = slot * 1000 + i;
+        var model = stress ? slot < 50 ? 0 : slot < 52 ? 1 : 2 : (i + slot) % models.Length;
+        var position = !stress ? new Vector3(i % 8, i % 6, i % 4) : slot < 50 ?
+            new((index % 224 - 111.5f) * .09f, -25, (index / 224 - 111.5f) * .09f) : slot < 52 ?
+            new((i % 40 - 19.5f) * .3f, slot == 50 ? -20 : -40, (i / 40 - 12) * .3f) : new Vector3(14, -25, 0);
+        placements[i] = new((uint)(i * 3), model, position, Quaternion.Identity, stress && model == 1 ? .1f : 1, uint.MaxValue);
+    }
     if (owner.TryRequest(keys[slot], placements.Length, out var request) != PropCellResult.Accepted ||
         owner.TryStage(request, default, placements) != PropCellResult.Accepted ||
         owner.TryInstall(request) != PropCellResult.Accepted) throw new InvalidOperationException("Fixture admission failed");
@@ -48,6 +61,7 @@ foreach (var phase in new[] { "inside", "boundary", "rejected" })
         var ticks = new long[samples];
         var readTicks = new long[samples];
         var allocations = new long[samples];
+        var totalTicks = new long[samples];
         int count = 0;
         for (var warm = 0; warm < 128; warm++) Step(default, out _, out _);
         // Wait-free fixed inputs, no placement work, recording or GPU. Keep GC policy unchanged.
@@ -59,10 +73,18 @@ foreach (var phase in new[] { "inside", "boundary", "rejected" })
             Step(eye, out var selection, out var read);
             ticks[i] = selection - start;
             readTicks[i] = read - selection;
+            totalTicks[i] = read - start;
             allocations[i] = GC.GetAllocatedBytesForCurrentThread() - allocated;
         }
         var bytes = JsonSerializer.SerializeToUtf8Bytes(output[..count]);
+        if (rawDirectory is not null)
+        {
+            using var raw = new StreamWriter(new FileStream(Path.Combine(rawDirectory, phase + "-" + diagnostic + ".csv"), FileMode.CreateNew));
+            raw.WriteLine("sample,selectionTicks,readTicks,totalTicks,allocatedBytes");
+            for (var i = 0; i < samples; i++) raw.WriteLine(FormattableString.Invariant($"{i},{ticks[i]},{readTicks[i]},{totalTicks[i]},{allocations[i]}"));
+        }
         results.Add(new { phase, diagnostic, count, selection = Quantiles(ticks), readReferences = Quantiles(readTicks),
+            total = Quantiles(totalTicks),
             allocated = allocations.Sum(), nonzeroAllocationWindows = allocations.Count(x => x != 0),
             visibleSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) });
         void Step(PropPoint eye, out long selection, out long read)
@@ -95,7 +117,7 @@ foreach (var phase in new[] { "inside", "boundary", "rejected" })
 }
 Console.WriteLine(JsonSerializer.Serialize(new { runtime = Environment.Version.ToString(), architecture = RuntimeInformation.ProcessArchitecture.ToString(),
     cpuCount = Environment.ProcessorCount, stopwatchFrequency = Stopwatch.Frequency, samples,
-    processor,
+    processor, fixture,
     instanceBytes = PrivateInstanceBytes(), visibleBytes = Unsafe.SizeOf<VisibleProp>(), results }));
 static int PrivateInstanceBytes() => Marshal.SizeOf(typeof(PropCellAdmission).GetNestedType("Instance", BindingFlags.NonPublic)!);
 static object Quantiles(long[] data)

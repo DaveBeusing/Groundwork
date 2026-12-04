@@ -20,6 +20,8 @@ public sealed partial class PropCellAdmission
         internal double StagedRadius;
         internal PropPoint BoundsOffset, StagedBoundsOffset;
         internal double BoundsRadius, StagedBoundsRadius;
+        internal System.Numerics.Vector3 BoundsExtent, StagedBoundsExtent;
+        internal int UniformModel = -1, StagedUniformModel = -1;
         internal Instance[] Instances = [];
         internal bool[] Near = [];
     }
@@ -219,6 +221,7 @@ public sealed partial class PropCellAdmission
         uint previous = 0;
         var minimum = new PropPoint(double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
         var maximum = new PropPoint(double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity);
+        var uniformModel = placements.IsEmpty ? -1 : placements[0].ModelIndex;
         for (var i = 0; i < placements.Length; i++)
         {
             ref readonly var item = ref placements[i];
@@ -229,6 +232,7 @@ public sealed partial class PropCellAdmission
                 !(MathF.Abs(item.Translation.X) <= 4096 && MathF.Abs(item.Translation.Y) <= 4096 && MathF.Abs(item.Translation.Z) <= 4096))
                 return PropCellResult.Invalid;
             previous = item.Ordinal;
+            if (item.ModelIndex != uniformModel) uniformModel = -1;
             var instanceRadius = (double)item.Scale * _models[item.ModelIndex].Radius;
             var offset = new PropPoint(item.Translation.X, item.Translation.Y, item.Translation.Z);
             minimum = new(Math.Min(minimum.X, offset.X), Math.Min(minimum.Y, offset.Y), Math.Min(minimum.Z, offset.Z));
@@ -254,6 +258,11 @@ public sealed partial class PropCellAdmission
         cell.StagedRadius = radius;
         cell.StagedBoundsOffset = boundsOffset;
         cell.StagedBoundsRadius = boundsRadius;
+        cell.StagedBoundsExtent = placements.IsEmpty ? default : new(
+            MathF.BitIncrement((float)((maximum.X - minimum.X) * .5)),
+            MathF.BitIncrement((float)((maximum.Y - minimum.Y) * .5)),
+            MathF.BitIncrement((float)((maximum.Z - minimum.Z) * .5)));
+        cell.StagedUniformModel = uniformModel;
         cell.StagedNear = new bool[instances.Length];
         cell.Staged = instances;
         // Include staged and resident meshes for any later renderer cut.
@@ -368,6 +377,8 @@ public sealed partial class PropCellAdmission
         cell.Radius = cell.StagedRadius;
         cell.BoundsOffset = cell.StagedBoundsOffset;
         cell.BoundsRadius = cell.StagedBoundsRadius;
+        cell.BoundsExtent = cell.StagedBoundsExtent;
+        cell.UniformModel = cell.StagedUniformModel;
         cell.Instances = instances;
         cell.Near = cell.StagedNear!;
         Cancel(cell);
@@ -494,6 +505,19 @@ public sealed partial class PropCellAdmission
             var inside = cellVisible && FullyInside(center, replacing ? cell.StagedBoundsOffset : cell.BoundsOffset,
                 replacing ? cell.StagedBoundsRadius : cell.BoundsRadius, frustum);
             Span<bool> near = frame is null ? cell.Near : frame.Near.AsSpan(_selectionOrder.NearOffset(slot), instances.Length);
+            var uniformLod = ClassifyCellLod(center, replacing ? cell.StagedBoundsOffset : cell.BoundsOffset,
+                replacing ? cell.StagedBoundsExtent : cell.BoundsExtent,
+                replacing ? cell.StagedUniformModel : cell.UniformModel, out var allInRange);
+            if (uniformLod >= 0)
+            {
+                near.Fill(uniformLod == 0);
+                if (!cellVisible) continue;
+                if (inside && allInRange)
+                {
+                    count = RecordCell(slot, instances, near, count);
+                    continue;
+                }
+            }
             var resident = 0;
             for (var i = 0; i < instances.Length; i++)
             {
@@ -502,9 +526,12 @@ public sealed partial class PropCellAdmission
                 var t = instance.Data.Translation;
                 var position = new PropPoint(center.X + t.X, center.Y + t.Y, center.Z + t.Z);
                 var distance = position.LengthSquared;
-                var wasNear = replacing ? WasNear(cell, instance, ref resident) : cell.Near[i];
-                var threshold = (double)(wasNear ? model.NearExit : model.NearEnter);
-                near[i] = distance <= threshold * threshold;
+                if (uniformLod < 0)
+                {
+                    var wasNear = replacing ? WasNear(cell, instance, ref resident) : cell.Near[i];
+                    var threshold = (double)(wasNear ? model.NearExit : model.NearEnter);
+                    near[i] = distance <= threshold * threshold;
+                }
                 if (cellVisible && distance <= (double)model.Range * model.Range &&
                     (inside || Intersects(position, (double)instance.Data.Scale * model.Radius, frustum)))
                 {
@@ -548,8 +575,12 @@ public sealed partial class PropCellAdmission
                 replacing ? cell.StagedBoundsRadius : cell.BoundsRadius, frustum);
             Span<bool> near = frame is null ? cell.Near : frame.Near.AsSpan(_selectionOrder.NearOffset(slot), instances.Length);
             var phase = System.Diagnostics.Stopwatch.GetTimestamp();
+            var uniformLod = ClassifyCellLod(center, replacing ? cell.StagedBoundsOffset : cell.BoundsOffset,
+                replacing ? cell.StagedBoundsExtent : cell.BoundsExtent,
+                replacing ? cell.StagedUniformModel : cell.UniformModel, out var allInRange);
             var resident = 0;
-            for (var i = 0; i < instances.Length; i++)
+            if (uniformLod >= 0) near.Fill(uniformLod == 0);
+            else for (var i = 0; i < instances.Length; i++)
             {
                 ref readonly var instance = ref instances[i];
                 var model = _models[instance.Model];
@@ -562,7 +593,9 @@ public sealed partial class PropCellAdmission
             }
             lodTicks += System.Diagnostics.Stopwatch.GetTimestamp() - phase;
             phase = System.Diagnostics.Stopwatch.GetTimestamp();
-            for (var i = 0; i < instances.Length; i++)
+            if (cellVisible && inside && allInRange)
+                count = RecordCell(slot, instances, near, count);
+            else for (var i = 0; i < instances.Length; i++)
             {
                 ref readonly var instance = ref instances[i];
                 var model = _models[instance.Model];
@@ -688,6 +721,40 @@ public sealed partial class PropCellAdmission
                 return false;
         }
         return true;
+    }
+
+    private int RecordCell(int slot, Instance[] instances, ReadOnlySpan<bool> near, int count)
+    {
+        for (var i = 0; i < instances.Length; i++)
+            _selectionOrder.Record(count++, instances[i].Model, near[i] ? (byte)0 : (byte)1, slot, i);
+        return count;
+    }
+
+    // Center-position AABB, not the larger mesh sphere. Outward-rounded extents
+    // and generous arithmetic margins prove a uniform result for every instance.
+    // Uncertain cells keep the original scalar distance/hysteresis predicates.
+    private int ClassifyCellLod(PropPoint origin, PropPoint offset, System.Numerics.Vector3 extent, int uniformModel,
+        out bool allInRange)
+    {
+        allInRange = false;
+        if (uniformModel < 0) return -1;
+        static (double Lower, double Upper) Axis(double origin, double offset, float extent)
+        {
+            var center = Math.Abs(origin + offset);
+            var error = 1e-9 + 1e-12 * (Math.Abs(origin) + Math.Abs(offset) + extent);
+            var lower = Math.Max(0, center - extent - error);
+            var upper = center + extent + error;
+            return (lower * lower, upper * upper);
+        }
+        var x = Axis(origin.X, offset.X, extent.X);
+        var y = Axis(origin.Y, offset.Y, extent.Y);
+        var z = Axis(origin.Z, offset.Z, extent.Z);
+        var lower = x.Lower + y.Lower + z.Lower;
+        var upper = x.Upper + y.Upper + z.Upper;
+        var model = _models[uniformModel];
+        allInRange = upper <= (double)model.Range * model.Range;
+        if (upper <= (double)model.NearEnter * model.NearEnter) return 0;
+        return lower > (double)model.NearExit * model.NearExit ? 1 : -1;
     }
 
     private static bool Intersects(PropPoint center, double radius, ReadOnlySpan<PropFrustumPlane> frustum)

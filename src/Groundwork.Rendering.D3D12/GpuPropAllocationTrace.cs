@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text.Json;
 using static TerraFX.Interop.Windows.Windows;
 
@@ -23,6 +24,7 @@ internal sealed unsafe partial class GpuDevice
             private readonly record struct Scope(ulong Sequence, long Start, long End, long Bytes, uint Tid, bool Measured);
             private readonly Scope[] _scopes = new Scope[32768];
             private readonly StreamWriter _output;
+            private readonly string _path;
             private Scope _pending;
             private int _count, _dropped;
             private bool _active, _disposed;
@@ -30,6 +32,7 @@ internal sealed unsafe partial class GpuDevice
 
             private AllocationTrace(string path)
             {
+                _path = path;
                 _output = new(path, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.Read });
                 RetainedUpperBoundBytes = _scopes.Length * (long)Unsafe.SizeOf<Scope>() + path.Length * 2L + 16384;
             }
@@ -64,17 +67,34 @@ internal sealed unsafe partial class GpuDevice
             {
                 if (_disposed) return;
                 _disposed = true;
-                using (_output)
+                try
                 {
-                    _output.WriteLine("PROP ALLOCATION TRACE " + JsonSerializer.Serialize(new
-                    { pid = Environment.ProcessId, qpcFrequency = Stopwatch.Frequency, count = _count, dropped = _dropped, pending = _active }));
-                    for (var i = 0; i < _count; i++)
+                    using (_output)
                     {
-                        var scope = _scopes[i];
-                        _output.WriteLine("PROP ALLOCATION SCOPE " + JsonSerializer.Serialize(new
-                        { sequence = scope.Sequence, scope = i, tid = scope.Tid, startQpc = scope.Start, endQpc = scope.End,
-                            bytes = scope.Bytes, measured = scope.Measured }));
+                        _output.WriteLine("PROP ALLOCATION TRACE " + JsonSerializer.Serialize(new
+                        { version = 2, pid = Environment.ProcessId, qpcFrequency = Stopwatch.Frequency,
+                            count = _count, dropped = _dropped, pending = _active }));
+                        for (var i = 0; i < _count; i++)
+                        {
+                            var scope = _scopes[i];
+                            _output.WriteLine("PROP ALLOCATION SCOPE " + JsonSerializer.Serialize(new
+                            { sequence = scope.Sequence, scope = i, tid = scope.Tid, startQpc = scope.Start, endQpc = scope.End,
+                                bytes = scope.Bytes, measured = scope.Measured }));
+                        }
                     }
+                    // A missing/incomplete completion receipt makes diagnostic
+                    // attribution fail closed, even if a failed flush left rows.
+                    using var input = File.OpenRead(_path);
+                    var sha256 = Convert.ToHexString(SHA256.HashData(input));
+                    using var complete = new FileStream(_path + ".complete", FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+                    JsonSerializer.Serialize(complete, new { version = 2, pid = Environment.ProcessId, count = _count, sha256 });
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    // Optional diagnostic IO must never skip the remaining
+                    // native resource teardown in GpuDevice.ReleaseResources.
+                    try { Console.Error.WriteLine("PROP ALLOCATION TRACE FAILED: " + error.GetType().Name); }
+                    catch (Exception reportError) when (reportError is IOException or UnauthorizedAccessException or ObjectDisposedException) { }
                 }
             }
         }
