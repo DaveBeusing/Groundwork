@@ -1,0 +1,394 @@
+{
+  "schema": "groundwork.aggregate-prototype.v1",
+  "verifyOnly": false,
+  "runtime": ".NET 10.0.14",
+  "os": "Microsoft Windows 10.0.26300",
+  "architecture": "X64",
+  "build": "0.1.0+b6f8f9e90cd75731e4a4f4a10804b46a032db480",
+  "buildProvenance": "Assembly informational version identifies the Git base during uncommitted development; acceptance evidence must also record the final source commit or source snapshot digest.",
+  "configuration": "Release",
+  "stopwatchFrequency": 10000000,
+  "scope": "Fixed-step free rigid bodies; no contacts, terrain, fuel, adapter or gameplay controller.",
+  "quantization": {
+    "positionMeters": 1e-06,
+    "quaternionComponents": 1e-10,
+    "momentum": 1e-09,
+    "rounding": "ties-to-even",
+    "byteOrder": "little-endian signed int64",
+    "digest": "SHA-256 of every authoritative tick",
+    "reproducibility": "same build/runtime/architecture only"
+  },
+  "measurementNotes": "Diagnostic observations, not approved performance gates. Fleet-step timings include harness status/normalization checks; edit scenario includes one allocating rebuild. Payload estimate excludes object/array headers, references and shared infrastructure. GC.GetTotalMemory samples cover the managed process and are not process peak memory. Rebuild timings include validation, connectivity and publication allocations.",
+  "replays": [
+    {
+      "scenario": "isotropic",
+      "bodies": 1,
+      "elementsPerBody": 1,
+      "ticks": 10000,
+      "hash": "F3A858424E1F1B4D690212577DBC655E97B4744A06AD90F34945D9C86E81A892",
+      "repeatedHash": "F3A858424E1F1B4D690212577DBC655E97B4744A06AD90F34945D9C86E81A892",
+      "maximumQuaternionError": 4.440892098500626e-16,
+      "initialRotationalEnergyJoules": 0.029433333333333332,
+      "finalRotationalEnergyJoules": 0.029433333333333332,
+      "relativeRotationalEnergyChange": 0,
+      "rebases": 0,
+      "finalSimulationTick": 10000,
+      "ownedPayloadEstimateBytes": 320
+    },
+    {
+      "scenario": "anisotropic",
+      "bodies": 1,
+      "elementsPerBody": 1,
+      "ticks": 10000,
+      "hash": "E6D51266AA2F4E51D25CF5D307A5026CDE392D3707C5C41AB30E3C2D4B992FF6",
+      "repeatedHash": "E6D51266AA2F4E51D25CF5D307A5026CDE392D3707C5C41AB30E3C2D4B992FF6",
+      "maximumQuaternionError": 4.440892098500626e-16,
+      "initialRotationalEnergyJoules": 0.10322500000000001,
+      "finalRotationalEnergyJoules": 0.10322500036382802,
+      "relativeRotationalEnergyChange": 3.524611376958121e-09,
+      "rebases": 0,
+      "finalSimulationTick": 10000,
+      "ownedPayloadEstimateBytes": 320
+    },
+    {
+      "scenario": "gravity",
+      "bodies": 1,
+      "elementsPerBody": 2,
+      "ticks": 10000,
+      "hash": "0DFA0706E073AA391292B0FB2D9F4DED15F7A54BD10451CFAC69559ABB4B502E",
+      "repeatedHash": "0DFA0706E073AA391292B0FB2D9F4DED15F7A54BD10451CFAC69559ABB4B502E",
+      "maximumQuaternionError": 4.440892098500626e-16,
+      "initialRotationalEnergyJoules": 0.2264125,
+      "finalRotationalEnergyJoules": 0.22641250321054762,
+      "relativeRotationalEnergyChange": 1.4180081193853285e-08,
+      "rebases": 0,
+      "finalSimulationTick": 10000,
+      "ownedPayloadEstimateBytes": 432
+    },
+    {
+      "scenario": "wrench",
+      "bodies": 1,
+      "elementsPerBody": 64,
+      "ticks": 10000,
+      "hash": "1DF83AB4B55DC73E1D76D6A343A74C17B374B44E0C7B50BC8C24329231685E73",
+      "repeatedHash": "1DF83AB4B55DC73E1D76D6A343A74C17B374B44E0C7B50BC8C24329231685E73",
+      "maximumQuaternionError": 5.551115123125783e-16,
+      "initialRotationalEnergyJoules": 878.5684000000002,
+      "finalRotationalEnergyJoules": 879.5452652173606,
+      "relativeRotationalEnergyChange": 0.0011118829420228877,
+      "rebases": 0,
+      "finalSimulationTick": 10000,
+      "ownedPayloadEstimateBytes": 7376
+    },
+    {
+      "scenario": "edit-pause-rebase",
+      "bodies": 1,
+      "elementsPerBody": 2,
+      "ticks": 10000,
+      "hash": "6F3FF975AF1AD8C361F9C2C03B86E5D21839EF6A7918E5A9982F611655BD887C",
+      "repeatedHash": "6F3FF975AF1AD8C361F9C2C03B86E5D21839EF6A7918E5A9982F611655BD887C",
+      "maximumQuaternionError": 4.440892098500626e-16,
+      "initialRotationalEnergyJoules": 0.2264125,
+      "finalRotationalEnergyJoules": 0.5131595925721832,
+      "relativeRotationalEnergyChange": 1.2664808372867367,
+      "rebases": 36,
+      "finalSimulationTick": 9900,
+      "ownedPayloadEstimateBytes": 432
+    },
+    {
+      "scenario": "fleet",
+      "bodies": 64,
+      "elementsPerBody": 1,
+      "ticks": 10000,
+      "hash": "2952E29D817E757ECD9BC7A601036656ECA8D44EFAA8543A7DD105B471305FC4",
+      "repeatedHash": "2952E29D817E757ECD9BC7A601036656ECA8D44EFAA8543A7DD105B471305FC4",
+      "maximumQuaternionError": 4.440892098500626e-16,
+      "initialRotationalEnergyJoules": 0.029433333333333332,
+      "finalRotationalEnergyJoules": 0.029433333333333332,
+      "relativeRotationalEnergyChange": 0,
+      "rebases": 0,
+      "finalSimulationTick": 10000,
+      "ownedPayloadEstimateBytes": 20480
+    },
+    {
+      "scenario": "fleet-max",
+      "bodies": 64,
+      "elementsPerBody": 64,
+      "ticks": 10000,
+      "hash": "ECF4A2CCB35E36217D62A293C62C1A0211C1B30E6AD51C0DC83170F2CA3A1DB9",
+      "repeatedHash": "ECF4A2CCB35E36217D62A293C62C1A0211C1B30E6AD51C0DC83170F2CA3A1DB9",
+      "maximumQuaternionError": 6.661338147750939e-16,
+      "initialRotationalEnergyJoules": 878.5684000000002,
+      "finalRotationalEnergyJoules": 878.5684817093838,
+      "relativeRotationalEnergyChange": 9.300287104297286e-08,
+      "rebases": 0,
+      "finalSimulationTick": 10000,
+      "ownedPayloadEstimateBytes": 472064
+    }
+  ],
+  "timings": [
+    {
+      "scenario": "isotropic",
+      "warmupTicksPerRepetition": 256,
+      "repetitions": 5,
+      "ticksPerRepetition": 10000,
+      "unit": "nanoseconds per fleet step",
+      "p50": 1400,
+      "p95": 2600,
+      "p99": 2700,
+      "max": 151100,
+      "warmedThreadAllocatedBytesPerRepetition": [
+        128,
+        0,
+        0,
+        0,
+        0
+      ],
+      "sampledGcTotalMemoryBytes": [
+        1691568,
+        1691568,
+        1691568,
+        1699728,
+        1699728
+      ],
+      "ownedPayloadEstimateBytes": 320
+    },
+    {
+      "scenario": "anisotropic",
+      "warmupTicksPerRepetition": 256,
+      "repetitions": 5,
+      "ticksPerRepetition": 10000,
+      "unit": "nanoseconds per fleet step",
+      "p50": 2000,
+      "p95": 4000,
+      "p99": 4200,
+      "max": 259800,
+      "warmedThreadAllocatedBytesPerRepetition": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "sampledGcTotalMemoryBytes": [
+        2099752,
+        2107976,
+        2107976,
+        2107976,
+        2107976
+      ],
+      "ownedPayloadEstimateBytes": 320
+    },
+    {
+      "scenario": "gravity",
+      "warmupTicksPerRepetition": 256,
+      "repetitions": 5,
+      "ticksPerRepetition": 10000,
+      "unit": "nanoseconds per fleet step",
+      "p50": 2300,
+      "p95": 3300,
+      "p99": 4300,
+      "max": 257300,
+      "warmedThreadAllocatedBytesPerRepetition": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "sampledGcTotalMemoryBytes": [
+        2516224,
+        2516224,
+        2516224,
+        2524448,
+        2524448
+      ],
+      "ownedPayloadEstimateBytes": 432
+    },
+    {
+      "scenario": "wrench",
+      "warmupTicksPerRepetition": 256,
+      "repetitions": 5,
+      "ticksPerRepetition": 10000,
+      "unit": "nanoseconds per fleet step",
+      "p50": 2300,
+      "p95": 2800,
+      "p99": 3800,
+      "max": 251000,
+      "warmedThreadAllocatedBytesPerRepetition": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "sampledGcTotalMemoryBytes": [
+        2982040,
+        3031384,
+        3088952,
+        3138296,
+        3195864
+      ],
+      "ownedPayloadEstimateBytes": 7376
+    },
+    {
+      "scenario": "edit-pause-rebase",
+      "warmupTicksPerRepetition": 256,
+      "repetitions": 5,
+      "ticksPerRepetition": 10000,
+      "unit": "nanoseconds per fleet step",
+      "p50": 2300,
+      "p95": 3500,
+      "p99": 4200,
+      "max": 390200,
+      "warmedThreadAllocatedBytesPerRepetition": [
+        2128,
+        2128,
+        2128,
+        2128,
+        2128
+      ],
+      "sampledGcTotalMemoryBytes": [
+        3595888,
+        3604112,
+        3604112,
+        3612336,
+        3620560
+      ],
+      "ownedPayloadEstimateBytes": 432
+    },
+    {
+      "scenario": "fleet",
+      "warmupTicksPerRepetition": 256,
+      "repetitions": 5,
+      "ticksPerRepetition": 10000,
+      "unit": "nanoseconds per fleet step",
+      "p50": 75200,
+      "p95": 135400,
+      "p99": 163200,
+      "max": 1275100,
+      "warmedThreadAllocatedBytesPerRepetition": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "sampledGcTotalMemoryBytes": [
+        4102840,
+        4193320,
+        4275576,
+        4366056,
+        4456536
+      ],
+      "ownedPayloadEstimateBytes": 20480
+    },
+    {
+      "scenario": "fleet-max",
+      "warmupTicksPerRepetition": 256,
+      "repetitions": 5,
+      "ticksPerRepetition": 10000,
+      "unit": "nanoseconds per fleet step",
+      "p50": 136500,
+      "p95": 240800,
+      "p99": 312500,
+      "max": 1211500,
+      "warmedThreadAllocatedBytesPerRepetition": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "sampledGcTotalMemoryBytes": [
+        4030680,
+        7410872,
+        4030448,
+        7410640,
+        3571784
+      ],
+      "ownedPayloadEstimateBytes": 472064
+    }
+  ],
+  "rebuilds": [
+    {
+      "elements": 1,
+      "iterations": 5000,
+      "unit": "nanoseconds per complete mass-property/topology rebuild",
+      "p50": 500,
+      "p95": 3600,
+      "p99": 5000,
+      "max": 24400,
+      "warmedThreadAllocatedBytes": 7240000
+    },
+    {
+      "elements": 2,
+      "iterations": 5000,
+      "unit": "nanoseconds per complete mass-property/topology rebuild",
+      "p50": 700,
+      "p95": 1800,
+      "p99": 3600,
+      "max": 184200,
+      "warmedThreadAllocatedBytes": 8920000
+    },
+    {
+      "elements": 64,
+      "iterations": 5000,
+      "unit": "nanoseconds per complete mass-property/topology rebuild",
+      "p50": 20700,
+      "p95": 38500,
+      "p99": 101800,
+      "max": 644500,
+      "warmedThreadAllocatedBytes": 157280000
+    }
+  ],
+  "memory": [
+    {
+      "scenario": "isotropic",
+      "fixtureOwnedPayloadEstimateBytes": 320,
+      "constructorAnd256StepThreadAllocationUpperBoundBytes": 2288,
+      "interpretation": "Cumulative allocations during construction plus warmup bound incremental managed allocations of this measured prefix; includes temporary construction scratch. This is not a full replay live-memory peak or an approved budget."
+    },
+    {
+      "scenario": "anisotropic",
+      "fixtureOwnedPayloadEstimateBytes": 320,
+      "constructorAnd256StepThreadAllocationUpperBoundBytes": 2288,
+      "interpretation": "Cumulative allocations during construction plus warmup bound incremental managed allocations of this measured prefix; includes temporary construction scratch. This is not a full replay live-memory peak or an approved budget."
+    },
+    {
+      "scenario": "gravity",
+      "fixtureOwnedPayloadEstimateBytes": 432,
+      "constructorAnd256StepThreadAllocationUpperBoundBytes": 2848,
+      "interpretation": "Cumulative allocations during construction plus warmup bound incremental managed allocations of this measured prefix; includes temporary construction scratch. This is not a full replay live-memory peak or an approved budget."
+    },
+    {
+      "scenario": "wrench",
+      "fixtureOwnedPayloadEstimateBytes": 7376,
+      "constructorAnd256StepThreadAllocationUpperBoundBytes": 53096,
+      "interpretation": "Cumulative allocations during construction plus warmup bound incremental managed allocations of this measured prefix; includes temporary construction scratch. This is not a full replay live-memory peak or an approved budget."
+    },
+    {
+      "scenario": "edit-pause-rebase",
+      "fixtureOwnedPayloadEstimateBytes": 432,
+      "constructorAnd256StepThreadAllocationUpperBoundBytes": 2848,
+      "interpretation": "Cumulative allocations during construction plus warmup bound incremental managed allocations of this measured prefix; includes temporary construction scratch. This is not a full replay live-memory peak or an approved budget."
+    },
+    {
+      "scenario": "fleet",
+      "fixtureOwnedPayloadEstimateBytes": 20480,
+      "constructorAnd256StepThreadAllocationUpperBoundBytes": 86736,
+      "interpretation": "Cumulative allocations during construction plus warmup bound incremental managed allocations of this measured prefix; includes temporary construction scratch. This is not a full replay live-memory peak or an approved budget."
+    },
+    {
+      "scenario": "fleet-max",
+      "fixtureOwnedPayloadEstimateBytes": 472064,
+      "constructorAnd256StepThreadAllocationUpperBoundBytes": 3376936,
+      "interpretation": "Cumulative allocations during construction plus warmup bound incremental managed allocations of this measured prefix; includes temporary construction scratch. This is not a full replay live-memory peak or an approved budget."
+    }
+  ],
+  "processPeak": {
+    "workingSetBytes": 65609728,
+    "pagedMemoryBytes": 42242048,
+    "interpretation": "Observed OS high-water marks for the entire executable lifetime up to report construction, including all fixtures, JIT, measurement arrays and runtime. Not fixture-incremental, not managed-only, not an approved budget."
+  }
+}
