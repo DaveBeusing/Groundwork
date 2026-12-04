@@ -215,11 +215,12 @@ internal sealed unsafe partial class GpuDevice
             var retainedQueue = false;
             var retainedPreview = 0;
             D3D12RetainedDirectObject[] observedDirect = [];
+            var observationsComplete = true;
             var directQueue = retained.DirectRetention.ExpectedObjects.FirstOrDefault(
                 item => item.Roles == D3D12DirectRetentionRole.SessionQueue);
             var count = result >= 0 && discarded == queue->GetNumMessagesDiscardedByMessageCountLimit()
                 ? CountLiveChildObjects(queue, start, retained.Queue, retained.Preview, directQueue,
-                    out retainedQueue, out retainedPreview, out observedDirect)
+                    out retainedQueue, out retainedPreview, out observedDirect, out observationsComplete)
                 : null;
             FinalDebugSummary = FinalDebugSummary with
             {
@@ -229,7 +230,7 @@ internal sealed unsafe partial class GpuDevice
                 RetainedSessionPreviewObjects = count.HasValue ? retainedPreview : 0,
                 DirectRetention = retained.DirectRetention with
                 {
-                    Complete = retained.DirectRetention.Complete && count.HasValue,
+                    Complete = retained.DirectRetention.Complete && count.HasValue && observationsComplete,
                     ObservedObjects = Array.AsReadOnly(observedDirect),
                 },
             };
@@ -243,11 +244,13 @@ internal sealed unsafe partial class GpuDevice
 
     private static int? CountLiveChildObjects(ID3D12InfoQueue* queue, ulong start, string? queueName,
         ReadOnlySpan<D3D12DeviceSession.NamedPreviewObject> previewObjects, D3D12RetainedDirectObject directQueue,
-        out bool retainedQueue, out int retainedPreview, out D3D12RetainedDirectObject[] observedDirect)
+        out bool retainedQueue, out int retainedPreview, out D3D12RetainedDirectObject[] observedDirect,
+        out bool observationsComplete)
     {
         retainedQueue = false;
         retainedPreview = 0;
         observedDirect = [];
+        observationsComplete = true;
         var directObjects = new List<D3D12RetainedDirectObject>(5);
         var end = queue->GetNumStoredMessagesAllowedByRetrievalFilter();
         nint* buffer = stackalloc nint[DebugMessageBytes / sizeof(nint)];
@@ -267,7 +270,10 @@ internal sealed unsafe partial class GpuDevice
                 count++;
                 var detail = CopyDebugMessage(message, size);
                 if (detail is not { DescriptionUnavailable: false, DescriptionTruncated: false })
+                {
+                    observationsComplete = false;
                     continue;
+                }
                 var description = detail.Description;
                 if (queueName is not null && message->ID == D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_COMMANDQUEUE)
                 {
