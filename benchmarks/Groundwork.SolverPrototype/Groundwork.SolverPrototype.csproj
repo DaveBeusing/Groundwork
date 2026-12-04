@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Groundwork.Physics.Bepu/Groundwork.Physics.Bepu.csproj" />
+    <Compile Include="../../tests/Groundwork.Physics.Bepu.Tests/SolverPrototypeHost.cs" Link="SolverPrototypeHost.cs" />
+    <Compile Include="../../tests/Groundwork.Physics.Bepu.Tests/SolverReplayHarness.cs" Link="SolverReplayHarness.cs" />
+  </ItemGroup>
+</Project>

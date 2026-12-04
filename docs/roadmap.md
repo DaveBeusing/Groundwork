@@ -173,3 +173,7 @@ The owner-approved Option B in [ADR-0012](adr/ADR-0012-gpu-driven-planetary-terr
 ## Aggregate rigid-body prototype
 
 [Groundwork #187](https://github.com/DaveBeusing/Groundwork/issues/187) has a bounded, headless portable [prototype contract](architecture/aggregate-rigid-body-prototype.md) and [analytic/replay measurement evidence](validation/aggregate-rigid-body-prototype.md). The domain is free connected cuboid aggregates with optional uniform gravity and closed parameter edits. Production collision integration, solver adaptation (#216) and WYU flight assistance remain separate. Proposed numeric tolerances and observed performance do not approve new gameplay or production budgets.
+
+## Bounded local solver prototype
+
+Groundwork #187 is integrated through #282. [ADR-0013](adr/ADR-0013-bounded-local-physics-solver.md) records the owner-approved optional BEPU prototype for #216, with [supported domain](architecture/bounded-solver-adapter-contract.md) and [validation/raw measurements](validation/bounded-solver-adapter.md). Groundwork retains canonical state, terrain and publication authority. A verified preview package prepares WYU #112; consumer gameplay, resource debit, installed qualification and production activation remain separate. Existing #116 and #88 acceptance scopes are unchanged.
