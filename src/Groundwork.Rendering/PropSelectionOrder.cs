@@ -11,18 +11,22 @@ public sealed partial class PropCellAdmission
     // Cells have immutable keys and staged instances have strictly increasing ordinals.
     // Visit cells in key order, then stable-count by the at most 96 model/material/LOD
     // groups. This preserves the complete public order without N log N large-record comparisons.
-    private sealed class SelectionOrder : IComparer<int>
+    private sealed class SelectionOrder
     {
         private readonly PropCellAdmission _owner;
         private readonly VisibleProp[] _scratch;
         private readonly byte[] _groups;
         private readonly int[] _slots, _nearOffsets, _modelGroups, _counts, _starts;
+        private readonly Comparison<int> _compareSlots;
         private int _slotCount;
         private bool _dirty = true;
 
         internal SelectionOrder(PropCellAdmission owner)
         {
             _owner = owner;
+            // Passing IComparer<int> to Array.Sort creates a method-group adapter
+            // on each dirty cut. Retain the delegate once instead.
+            _compareSlots = CompareSlots;
             _scratch = new VisibleProp[owner._limits.ResidentInstances];
             _groups = new byte[owner._limits.ResidentInstances];
             _slots = new int[owner._limits.Cells];
@@ -59,12 +63,12 @@ public sealed partial class PropCellAdmission
             }
             if (_dirty)
             {
-                Array.Sort(_slots, 0, _slotCount, this);
+                _slots.AsSpan(0, _slotCount).Sort(_compareSlots);
                 _dirty = false;
             }
         }
 
-        public int Compare(int x, int y) => _owner._cells[x]!.Key.CompareTo(_owner._cells[y]!.Key);
+        private int CompareSlots(int x, int y) => _owner._cells[x]!.Key.CompareTo(_owner._cells[y]!.Key);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void Record(int index, int model, byte lod)

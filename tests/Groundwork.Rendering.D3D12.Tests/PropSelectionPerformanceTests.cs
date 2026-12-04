@@ -88,7 +88,11 @@ public sealed class PropSelectionPerformanceTests
         CollectionAssert.AreEqual(new[] { keys[1], keys[2], keys[0] }, output.Select(p => p.Id.Cell).ToArray());
         Assert.IsTrue(owner.TryEvict(keys[0]));
         Install(replacement);
-        Assert.AreEqual(3, owner.Select(default, planes, output));
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
+        var count = owner.Select(default, planes, output);
+        var changedOrderAllocation = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        Assert.AreEqual(0L, changedOrderAllocation);
+        Assert.AreEqual(3, count);
         CollectionAssert.AreEqual(new[] { replacement, keys[1], keys[2] }, output.Select(p => p.Id.Cell).ToArray());
         void Install(PropCellKey key)
         {

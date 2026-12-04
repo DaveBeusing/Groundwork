@@ -14,7 +14,9 @@ public sealed class D3D12PropCells
 {
     public const int MaximumUploadBytes = 2 * 1024 * 1024;
     private const int MaximumGpuBytes = 64 * 1024 * 1024;
-    internal readonly Lock Gate = new();
+    // Monitor preserves the same reentrant critical regions without Lock's lazy
+    // managed wait-event allocation on the first contention after warmup.
+    internal readonly object Gate = new();
     internal readonly PropCellAdmission Admission;
     internal readonly D3D12PropAsset[] Assets;
     internal readonly bool HasTransparentAssets;
