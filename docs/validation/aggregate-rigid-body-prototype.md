@@ -75,3 +75,7 @@ Independent code and security source reviews found no blocking defects. The sugg
 - Self-review and whitespace check: no unintended implementation changes outside the declared physics domain. Rendering/GPU, Cooker and R09 suites were not rerun locally because their implementations are unaffected; configured PR CI retains its own existing cooker checks.
 
 Local TRX reports are retained under `artifacts/aggregate-prototype/tests/`; these local results do not replace the required GitHub check. The committed measurement JSON and replay hashes are the portable evidence for this prototype. Collision coverage, gameplay interaction and installed WYU qualification are outside the chosen domain, not claimed as passed.
+
+### Final current-master integration
+
+PR #281 merged while this PR was being opened, advancing `master` to `0f08229fdf706b3b18efb411d7b873b68b2e11a1`. It was merged without conflicts into integration commit `9f6f92599bdcb3bf562dab216747425452bf107b`. **PASSED:** the complete combined Voxels suite now has 320/320 passing tests, zero failed/skipped. Core/Simulation code and their applicable earlier results are unchanged. Independent code/security reviewers inspected the seven upstream density/streaming files and found no aggregate interaction; the aggregate code/test/fixture/CI snapshot and source digest are unchanged. Rendering, Cooker and R09 implementation changes do not appear in this PR's diff against the updated target. Final PR CI covers the delivered head separately.
