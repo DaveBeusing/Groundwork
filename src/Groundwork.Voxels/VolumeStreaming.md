@@ -42,6 +42,24 @@ Profiled generation reports `IntervalProvenBricks` separately from
 represents omitted canonical sampling or guarantees that a later plan skips a
 brick. See [the portable investigation](../../benchmarks/Groundwork.DensityIntervals.Benchmarks/README.md).
 
+For a same-package diagnostic comparison, the `PlanetBrickStore` and
+`VolumeStreamingCoordinator` constructor overloads accept an immutable
+`DensityIntervalMode`, exposed as `IntervalMode`. Existing overloads retain
+`ConservativeProof`; `FullSignScan` skips only analytic interval evaluation and
+classifies the same final samples with the existing sign scan. The source object,
+canonical row/material sampling, mesher early-outs, edits, reuse, lease accounting
+and terrain/save identities are unchanged. The coordinator passes its mode to
+every new store, including editable and restored worlds; no environment variable
+or timing-based mode selection occurs in the engine.
+
+`FullSignScanBricks` counts newly generated bricks that used the final-sample
+classification, including uncertain analytic results. Together with
+`IntervalProvenBricks` it accounts for every successfully newly generated brick
+in a detailed profile. Imported or already-known bricks contribute neither count.
+Report these separately from `SurfaceFreeBricks` and reuse; changing the mode
+does not imply that canonical samples or mesh work were omitted. This comparison
+option does not introduce a production performance threshold or activation gate.
+
 ## Accounting and evidence
 
 CPU credits include brick arrays, plan/request metadata, one validated triangle count per mesh region, mesh references and the reserved mesh payload. Plan validation records counts for the layout that passes the winding check, including recalculation on the all-fine fallback. Native/upload/retirement amounts are admission credits for later provider ownership. They are not measured physical GPU usage. Q01/Q02 establish production limits and reference-hardware qualification.
