@@ -3,7 +3,7 @@ param([string] $TestResultsDirectory)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$modules = @('Core', 'Platform.Windows', 'Simulation', 'Ecs', 'Jobs', 'Diagnostics', 'Rendering', 'Rendering.D3D12', 'Voxels', 'Persistence')
+$modules = @('Core', 'Platform.Windows', 'Simulation', 'Ecs', 'Jobs', 'Diagnostics', 'Rendering', 'Rendering.D3D12', 'Voxels', 'Persistence', 'Physics.Bepu')
 function Assert-True([bool] $condition, [string] $message) {
     if (-not $condition) { throw $message }
 }
@@ -37,6 +37,11 @@ try {
         if ($module -eq 'Rendering.D3D12') {
             Assert-True ($packages.Count -eq 1 -and $packages[0].GetAttribute('Include') -ceq 'TerraFX.Interop.Windows' -and
                 $packages[0].GetAttribute('Version') -ceq '[10.0.26100.6]') 'Invalid D3D12 binding reference.'
+        } elseif ($module -eq 'Physics.Bepu') {
+            $allowedPackages = @('BepuPhysics', 'BepuUtilities')
+            Assert-True ($packages.Count -eq 2 -and
+                @($packages | Where-Object { $_.GetAttribute('Include') -cnotin $allowedPackages -or $_.GetAttribute('Version') -cne '[2.4.0]' }).Count -eq 0 -and
+                @($packages | ForEach-Object { $_.GetAttribute('Include') } | Sort-Object -Unique).Count -eq 2) 'Invalid optional solver package references.'
         } else {
             Assert-True ($packages.Count -eq 0) ("Unexpected shipping package reference: " + $id)
         }
@@ -45,6 +50,10 @@ try {
             Assert-True ($refs.Count -eq 0) ("$id must not have project references.")
         } elseif ($module -eq 'Persistence') {
             Assert-True (($refs.Count -eq 1) -and ($refs[0] -ceq '../Groundwork.Voxels/Groundwork.Voxels.csproj')) 'Invalid Persistence project dependencies.'
+        } elseif ($module -eq 'Physics.Bepu') {
+            $allowed = @('../Groundwork.Core/Groundwork.Core.csproj', '../Groundwork.Voxels/Groundwork.Voxels.csproj')
+            Assert-True ($refs.Count -eq $allowed.Count -and @($refs | Sort-Object -Unique).Count -eq $refs.Count -and
+                @($refs | Where-Object { $_ -cnotin $allowed }).Count -eq 0) 'Invalid optional solver project dependencies.'
         } elseif ($module -eq 'Rendering.D3D12') {
             $allowed = @('../Groundwork.Core/Groundwork.Core.csproj', '../Groundwork.Platform.Windows/Groundwork.Platform.Windows.csproj',
                 '../Groundwork.Rendering/Groundwork.Rendering.csproj', '../Groundwork.Voxels/Groundwork.Voxels.csproj')

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Groundwork.Physics.Bepu</AssemblyName>
+    <RootNamespace>Groundwork.Physics.Bepu</RootNamespace>
+    <PackageId>Groundwork.Physics.Bepu</PackageId>
+    <Description>Optional bounded local rigid-body solver prototype for Groundwork.</Description>
+    <IsPackable>true</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="BepuPhysics" Version="[2.4.0]" />
+    <PackageReference Include="BepuUtilities" Version="[2.4.0]" />
+    <ProjectReference Include="../Groundwork.Core/Groundwork.Core.csproj" />
+    <ProjectReference Include="../Groundwork.Voxels/Groundwork.Voxels.csproj" />
+    <None Update="licenses/Bepu.LICENSE.txt" Pack="true" PackagePath="licenses/Bepu.LICENSE.txt" />
+    <None Update="licenses/Bepu.PROVENANCE.txt" Pack="true" PackagePath="licenses/Bepu.PROVENANCE.txt" />
+  </ItemGroup>
+</Project>

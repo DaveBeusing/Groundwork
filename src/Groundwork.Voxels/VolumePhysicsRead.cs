@@ -5,7 +5,7 @@ namespace Groundwork.Voxels;
 public enum VolumePhysicsReadStatus { Completed, StaleTick, CoverageUnavailable, ReaderQuota, Stopped }
 
 /// <summary>A synchronous, borrowed view of the terrain used to plan one physics tick.</summary>
-public readonly ref struct VolumePhysicsRead
+public readonly ref partial struct VolumePhysicsRead
 {
     private readonly VolumeGeneration? _generation;
 
