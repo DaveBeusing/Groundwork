@@ -17,7 +17,15 @@ On 2026-12-03, `NativeDebugDetailsTests` passed four test cases: description bou
 
 Adapters: Microsoft Basic Render Driver (software, driver `10.0.26100.9711`) and NVIDIA RTX PRO 5000 Blackwell Generation Laptop GPU (hardware, driver `32.0.15.9653`). These IDs were observed before any renderer correction; this instrumentation changes neither resource creation nor rendering.
 
-The earlier WYU dense legacy/cooked runs each reported three aggregate warnings without IDs. One clear warning plus two buffer-state warnings is a plausible explanation, but matching the aggregate count does not establish identity. The full WYU qualification must record the new detail snapshots and classify those exact three messages. Until then, their exact identity remains unverified. Warning counts remain visible and existing gates are not relaxed.
+## Installed WYU identity evidence · 4 December 2026
+
+The installed instrumented WYU run identifies the exact three warnings as **three occurrences of ID1328 `CREATERESOURCE_STATE_IGNORED`**, all with complete descriptions: the requested `GENERIC_READ` initial state is ignored and the buffers are effectively created in `COMMON`. ID820 is absent from these WYU captures. The earlier hypothesis of one clear warning plus two buffer warnings was not confirmed.
+
+The matched props-off arm reports one ID1328; both legacy and cooked arms report three. The two additional warnings therefore belong to prop-buffer initialization shared by both asset paths. These are pre-existing resource-state configuration warnings, with no asset-dependent warning difference. The captures report zero errors, corruption, discarded messages and live children. They do not measure a performance penalty attributable to the warnings.
+
+Evidence uses Groundwork master `9111f06c440debbe7faee89854a4aaa824a0129a`, exact package `0.1.0-dev.47223925032.1`, and installed WYU source `77e0962bad77a5ce3d6991373d78a4a44a399e9b`. [Immutable package](https://github.com/DaveBeusing/Groundwork/releases/tag/archive-groundwork-0.1.0-dev.47223925032.1-immutable-complete). The exact native summaries are retained in WYU `artifacts/cooker-qualification/campaign-77e0962/seed-42-dense-pair-1-{off,legacy,cooked}/native.log`; [WYU qualification PR134](https://github.com/DaveBeusing/wyu/pull/134) records the consumer evidence.
+
+The strict zero-warning qualification gate remains failed. No native resource-state correction, warning suppression or rendering behavior change is included in this classification.
 
 Run the focused checks with the repository .NET SDK:
 
