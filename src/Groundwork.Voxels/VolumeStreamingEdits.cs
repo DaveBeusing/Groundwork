@@ -24,7 +24,12 @@ public sealed partial class VolumeStreamingCoordinator
     /// <summary>Creates a world with one immutable generator lineage and a bounded sparse edit overlay.</summary>
     public VolumeStreamingCoordinator(WorldSafetyPorts world, IPlanetBrickSource baseline, VolumeStreamingLimits limits,
         int maximumOverlaySamples)
-        : this(world, ValidateEditConfiguration(baseline, maximumOverlaySamples), limits)
+        : this(world, baseline, limits, maximumOverlaySamples, DensityIntervalMode.ConservativeProof) { }
+
+    /// <summary>Creates an editable world with a fixed homogeneous-sign comparison mode.</summary>
+    public VolumeStreamingCoordinator(WorldSafetyPorts world, IPlanetBrickSource baseline, VolumeStreamingLimits limits,
+        int maximumOverlaySamples, DensityIntervalMode densityIntervalMode)
+        : this(world, ValidateEditConfiguration(baseline, maximumOverlaySamples), limits, densityIntervalMode)
     {
         _editBaseline = baseline;
         _initialOverlay = new VolumeEditOverlay(baseline);
@@ -39,13 +44,25 @@ public sealed partial class VolumeStreamingCoordinator
         int maximumOverlaySamples, PlanetDescriptor checkpointPlanet, ulong restoredTerrainRevision, ReadOnlySpan<byte> overlay,
         Func<ushort, bool> supportsMaterial, PlanetWalkState? restoredPlayer = null)
         : this(world, baseline, limits, maximumOverlaySamples, restoredTerrainRevision, restoredPlayer,
-            ReadInitialOverlay(baseline, limits, maximumOverlaySamples, checkpointPlanet, restoredTerrainRevision, overlay, supportsMaterial))
+            ReadInitialOverlay(baseline, limits, maximumOverlaySamples, checkpointPlanet, restoredTerrainRevision, overlay, supportsMaterial),
+            DensityIntervalMode.ConservativeProof)
+    {
+    }
+
+    /// <summary>Restores an editable world with a fixed homogeneous-sign comparison mode.</summary>
+    public VolumeStreamingCoordinator(WorldSafetyPorts world, IPlanetBrickSource baseline, VolumeStreamingLimits limits,
+        int maximumOverlaySamples, PlanetDescriptor checkpointPlanet, ulong restoredTerrainRevision, ReadOnlySpan<byte> overlay,
+        Func<ushort, bool> supportsMaterial, PlanetWalkState? restoredPlayer, DensityIntervalMode densityIntervalMode)
+        : this(world, baseline, limits, maximumOverlaySamples, restoredTerrainRevision, restoredPlayer,
+            ReadInitialOverlay(baseline, limits, maximumOverlaySamples, checkpointPlanet, restoredTerrainRevision, overlay, supportsMaterial),
+            densityIntervalMode)
     {
     }
 
     private VolumeStreamingCoordinator(WorldSafetyPorts world, IPlanetBrickSource baseline, VolumeStreamingLimits limits,
-        int maximumOverlaySamples, ulong restoredTerrainRevision, PlanetWalkState? restoredPlayer, VolumeEditOverlay overlay)
-        : this(world, baseline.Descriptor, limits)
+        int maximumOverlaySamples, ulong restoredTerrainRevision, PlanetWalkState? restoredPlayer, VolumeEditOverlay overlay,
+        DensityIntervalMode densityIntervalMode)
+        : this(world, baseline.Descriptor, limits, densityIntervalMode)
     {
         _editBaseline = baseline;
         _initialOverlay = overlay;

@@ -46,10 +46,18 @@ public sealed partial class VolumeStreamingCoordinator : IDisposable
     private ulong _maskReadyTick;
 
     public VolumeStreamingCoordinator(WorldSafetyPorts world, PlanetDescriptor descriptor, VolumeStreamingLimits limits)
+        : this(world, descriptor, limits, DensityIntervalMode.ConservativeProof) { }
+
+    /// <summary>Creates an authority with one fixed homogeneous-sign comparison mode for all its work.</summary>
+    public VolumeStreamingCoordinator(WorldSafetyPorts world, PlanetDescriptor descriptor, VolumeStreamingLimits limits,
+        DensityIntervalMode densityIntervalMode)
     {
         ArgumentNullException.ThrowIfNull(world);
         ArgumentNullException.ThrowIfNull(descriptor);
         ArgumentNullException.ThrowIfNull(limits);
+        if (densityIntervalMode is not (DensityIntervalMode.ConservativeProof or DensityIntervalMode.FullSignScan))
+            throw new ArgumentOutOfRangeException(nameof(densityIntervalMode));
+        IntervalMode = densityIntervalMode;
         _world = world;
         _descriptor = descriptor;
         _limits = limits;
@@ -59,6 +67,9 @@ public sealed partial class VolumeStreamingCoordinator : IDisposable
         _view = new VolumeViewIdentity(1, 1, PlanetLocalFrame.Create(default));
         _custody = world.Ownership.TryTrack(this) ?? throw new InvalidOperationException("Runtime custody quota is unavailable.");
     }
+
+    /// <summary>The immutable mode used by every newly generated brick; it is not part of terrain identity.</summary>
+    public DensityIntervalMode IntervalMode { get; }
 
     public VolumeViewIdentity View
     {

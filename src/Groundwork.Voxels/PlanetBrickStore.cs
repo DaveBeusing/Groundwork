@@ -20,6 +20,15 @@ public enum BrickAvailability
     Unavailable,
 }
 
+/// <summary>Immutable choice of homogeneous-sign analysis for a controlled comparison.</summary>
+public enum DensityIntervalMode
+{
+    /// <summary>Use conservative analytic proofs, then scan final samples when uncertain.</summary>
+    ConservativeProof,
+    /// <summary>Skip only analytic proofs and classify the same final samples by a full sign scan.</summary>
+    FullSignScan,
+}
+
 /// <summary>
 /// Sparse baseline storage scoped to a single planet descriptor. Quotas cover logical array payload
 /// (including in-flight and retained bricks) and the number of live reader leases.
@@ -41,10 +50,17 @@ public sealed class PlanetBrickStore
     private long _chargedBytes;
 
     public PlanetBrickStore(IPlanetBrickSource source, long payloadByteLimit, int leaseLimit)
+        : this(source, payloadByteLimit, leaseLimit, DensityIntervalMode.ConservativeProof) { }
+
+    /// <summary>Creates a store with a fixed comparison mode; canonical sampling and reuse are unchanged.</summary>
+    public PlanetBrickStore(IPlanetBrickSource source, long payloadByteLimit, int leaseLimit,
+        DensityIntervalMode densityIntervalMode)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentOutOfRangeException.ThrowIfNegative(payloadByteLimit);
         ArgumentOutOfRangeException.ThrowIfNegative(leaseLimit);
+        if (densityIntervalMode is not (DensityIntervalMode.ConservativeProof or DensityIntervalMode.FullSignScan))
+            throw new ArgumentOutOfRangeException(nameof(densityIntervalMode));
 
         Descriptor = source.Descriptor ?? throw new ArgumentException("The source requires a descriptor.", nameof(source));
         if (Descriptor.TerrainSchemaVersion != PlanetDensityField.TerrainSchemaVersion)
@@ -53,9 +69,11 @@ public sealed class PlanetBrickStore
         _source = source;
         _payloadLimit = payloadByteLimit;
         _leaseLimit = leaseLimit;
+        IntervalMode = densityIntervalMode;
     }
 
     public PlanetDescriptor Descriptor { get; }
+    public DensityIntervalMode IntervalMode { get; }
 
     public long ChargedPayloadBytes
     {
@@ -183,7 +201,8 @@ public sealed class PlanetBrickStore
             // canonical densities/materials above remain exact and resident for
             // collision, gradient halos, fingerprints and donor reuse.
             var classificationStarted = measure ? Stopwatch.GetTimestamp() : 0;
-            var intervalProven = PlanetDensityIntervals.TryGet(_source, origin, upper, out var interval) &&
+            var intervalProven = IntervalMode == DensityIntervalMode.ConservativeProof &&
+                PlanetDensityIntervals.TryGet(_source, origin, upper, out var interval) &&
                 interval.IsSurfaceFree;
             // Uncertain bounds and custom/cave fields keep the final-sample proof.
             // Zero is outside, just as in regular and Transvoxel sign classification.
@@ -210,6 +229,7 @@ public sealed class PlanetBrickStore
                     timing = new(reserved - started, allocated - reserved, densityTicks, materialTicks, seams, publish)
                     {
                         IntervalProvenBricks = intervalProven ? 1 : 0,
+                        FullSignScanBricks = intervalProven ? 0 : 1,
                         SurfaceFreeBricks = uniformDensitySign ? 1 : 0
                     };
                 }
