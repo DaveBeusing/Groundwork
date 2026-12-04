@@ -21,6 +21,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
     private ID3D12DescriptorHeap* _parkedSkyLookupViews;
     private Guid _previewDebugIdentity;
     private string?[]? _previewDebugNames;
+    private Dictionary<nint, ulong>? _directRetentionIdentities;
     private ulong _parkedSkyLookupBytes;
     private ulong _parkedSkyLookupStamp;
     private ulong _nextSkyLookupStamp;
@@ -45,6 +46,20 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
 
     internal D3D12DiagnosticsOptions Diagnostics { get; }
     internal bool UseWarp { get; }
+
+    /// <summary>Opaque identity used to correlate this session's handoff and terminal reports.</summary>
+    public Guid RetentionIdentity
+    {
+        get
+        {
+            lock (_gate)
+            {
+                if (_previewDebugIdentity == Guid.Empty)
+                    _previewDebugIdentity = Guid.NewGuid();
+                return _previewDebugIdentity;
+            }
+        }
+    }
 
     /// <summary>Native texture backing owned by the session between opted-in sky lookup owners.</summary>
     /// <remarks>Active or retiring LUT resources are tracked by the attached renderer. This
@@ -78,7 +93,13 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         }
     }
 
-    internal readonly record struct NamedPreviewObject(D3D12_MESSAGE_ID Kind, string Name);
+    internal readonly record struct NamedPreviewObject(D3D12_MESSAGE_ID Kind, string Name)
+    {
+        internal D3D12RetainedDirectObject? DirectObject { get; init; }
+    }
+
+    internal readonly record struct RetainedDebugObjects(string? Queue, NamedPreviewObject[] Preview,
+        D3D12DirectRetentionSnapshot DirectRetention);
 
     internal enum AtlasPipelineSet
     {
@@ -114,18 +135,51 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         LookupViews,
     }
 
-    internal (string? Queue, NamedPreviewObject[] Preview) CaptureRetainedDebugObjects()
+    internal RetainedDebugObjects CaptureRetainedDebugObjects()
     {
         lock (_gate)
         {
             var queue = _queue == null ? null : _queueName;
-            if (_skyRoot == null && _skyLookupRoot == null && _parkedSkyLookupFields == null
-                && _sharedSkyTable is null && _atlasPipelineSets is null)
-                return (queue, []);
+            if (_previewDebugIdentity == Guid.Empty)
+                _previewDebugIdentity = Guid.NewGuid();
+            var complete = true;
+            var variants = D3D12DirectSkyVariants.None;
+            var direct = new Dictionary<nint, D3D12RetainedDirectObject>();
+            if (_skyRoot != null || _skyPipeline != null)
+            {
+                variants |= D3D12DirectSkyVariants.Base;
+                complete &= _skyRoot != null && _skyPipeline != null;
+                Expect((nint)_skyRoot, D3D12RetainedObjectKind.RootSignature, D3D12DirectRetentionRole.BaseRoot);
+                Expect((nint)_skyPipeline, D3D12RetainedObjectKind.GraphicsPipeline, D3D12DirectRetentionRole.BasePipeline);
+            }
+            var directOnly = _skyLookupRoot == null && _skyLookupGraphics == null && _skyLookupCompute == null &&
+                _parkedSkyLookupFields == null && _parkedSkyLookupViews == null && _sharedSkyTable is null;
+            if (_atlasPipelineSets is { } retainedSets)
+            {
+                for (var index = 0; index < retainedSets.Length; index++)
+                {
+                    if (retainedSets[index] is not { } pair)
+                        continue;
+                    if ((AtlasPipelineSet)index != AtlasPipelineSet.DirectSunlit)
+                    {
+                        directOnly = false;
+                        continue;
+                    }
+                    variants |= D3D12DirectSkyVariants.Sunlit;
+                    complete &= pair.Length == 2 && !pair.Contains((nint)0);
+                    if (pair.Length > 0)
+                        Expect(pair[0], D3D12RetainedObjectKind.RootSignature, D3D12DirectRetentionRole.SunlitRoot);
+                    if (pair.Length > 1)
+                        Expect(pair[1], D3D12RetainedObjectKind.GraphicsPipeline, D3D12DirectRetentionRole.SunlitPipeline);
+                }
+            }
 
             // Only the debug report calls this method. Device creation and
             // normal Preview timing runs do not need to name session objects.
             var preview = new List<NamedPreviewObject>((int)PreviewRole.LookupViews + 1);
+            // Different immutable variants can share one native root signature.
+            // Name each identity once; role-owned COM references remain independent.
+            var namedObjects = new HashSet<nint>();
             Add(PreviewRole.DirectRoot, D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_ROOTSIGNATURE, (ID3D12Object*)_skyRoot);
             Add(PreviewRole.DirectDraw, D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_PIPELINESTATE, (ID3D12Object*)_skyPipeline);
             Add(PreviewRole.LookupRoot, D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_ROOTSIGNATURE, (ID3D12Object*)_skyLookupRoot);
@@ -138,22 +192,60 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
             if (_sharedSkyTable is { } table)
                 preview.AddRange(table.GetDebugNames());
             if (_atlasPipelineSets is { } sets)
-                AddAtlasPipelineDebugNames(sets, preview);
-            return (queue, preview.ToArray());
+                AddAtlasPipelineDebugNames(sets, preview, namedObjects, direct);
+            var expected = direct.Values.ToList();
+            if (_queue != null)
+            {
+                complete &= queue is not null;
+                // Four immutable Direct cache identities and one distinct queue slot.
+                expected.Add(new(5, D3D12RetainedObjectKind.CommandQueue, D3D12DirectRetentionRole.SessionQueue));
+            }
+            complete &= preview.Count(item => item.DirectObject.HasValue) == direct.Count;
+            var snapshot = new D3D12DirectRetentionSnapshot(_previewDebugIdentity, !_disposed, variants, directOnly,
+                complete, expected.AsReadOnly(), Array.Empty<D3D12RetainedDirectObject>());
+            return new(queue, preview.ToArray(), snapshot);
+
+            void Expect(nint pointer, D3D12RetainedObjectKind kind, D3D12DirectRetentionRole role)
+            {
+                if (pointer == 0)
+                    return;
+                if (direct.TryGetValue(pointer, out var existing))
+                {
+                    complete &= existing.Kind == kind;
+                    direct[pointer] = existing with { Roles = existing.Roles | role };
+                    return;
+                }
+                _directRetentionIdentities ??= [];
+                if (!_directRetentionIdentities.TryGetValue(pointer, out var identity))
+                {
+                    if (_directRetentionIdentities.Count >= 4)
+                    {
+                        complete = false;
+                        return;
+                    }
+                    identity = (ulong)_directRetentionIdentities.Count + 1;
+                    _directRetentionIdentities.Add(pointer, identity);
+                }
+                direct.Add(pointer, new(identity, kind, role));
+            }
 
             void Add(PreviewRole role, D3D12_MESSAGE_ID kind, ID3D12Object* resource, ulong stamp = 0)
             {
-                if (resource == null)
+                if (resource == null || !namedObjects.Add((nint)resource))
                     return;
                 if (NamePreviewObject(role, resource, stamp) is { } name)
-                    preview.Add(new(kind, name));
+                    preview.Add(new(kind, name)
+                    {
+                        DirectObject = direct.TryGetValue((nint)resource, out var item) ? item : null,
+                    });
             }
         }
     }
 
     // Only the debug report names these objects. Each set stores its root
     // signatures first, followed by its pipeline state objects.
-    private void AddAtlasPipelineDebugNames(nint[]?[] sets, List<NamedPreviewObject> preview)
+    private void AddAtlasPipelineDebugNames(nint[]?[] sets, List<NamedPreviewObject> preview, HashSet<nint> namedObjects,
+        Dictionary<nint, D3D12RetainedDirectObject> direct)
     {
         if (_previewDebugIdentity == Guid.Empty)
             _previewDebugIdentity = Guid.NewGuid();
@@ -175,13 +267,18 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
             };
             for (var i = 0; i < objects.Length; i++)
             {
+                if (!namedObjects.Add(objects[i]))
+                    continue;
                 var kind = i < rootCount ? D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_ROOTSIGNATURE
                     : D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_PIPELINESTATE;
                 var name = $"|Groundwork retained Preview {_previewDebugIdentity:N}:Atlas:{role}:{i}|";
                 fixed (char* value = name)
                 {
                     if (((ID3D12Object*)objects[i])->SetName(value).Value >= 0)
-                        preview.Add(new(kind, name));
+                        preview.Add(new(kind, name)
+                        {
+                            DirectObject = direct.TryGetValue(objects[i], out var item) ? item : null,
+                        });
                 }
             }
         }
@@ -482,6 +579,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                 _skyRoot->Release();
             _skyPipeline = null;
             _skyRoot = null;
+            _directRetentionIdentities = null;
             if (_skyLookupCompute != null)
                 _skyLookupCompute->Release();
             if (_skyLookupGraphics != null)
