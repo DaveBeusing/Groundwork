@@ -1,0 +1,65 @@
+{
+  "status": "PASSED",
+  "scope": "Offline correlation coverage only; not performance acceptance or proof of counter cause",
+  "targetPid": 12500,
+  "qpcFrequency": 10000000,
+  "traceStartQpc": 3519686460779,
+  "traceEndQpc": 3520110817960,
+  "rawEvents": 517441,
+  "etlxEvents": 517441,
+  "rawEventsLost": 0,
+  "etlxEventsLost": 0,
+  "rawEtlxAllocationTuplesIdentical": true,
+  "allocationEvents": 183884,
+  "missingAllocationStacks": 0,
+  "uniqueStacks": 8795,
+  "truncatedStacks": 0,
+  "traceHeader": {
+    "pid": 12500,
+    "qpcFrequency": 10000000,
+    "count": 6193,
+    "dropped": 0,
+    "pending": false
+  },
+  "scopes": 6193,
+  "measuredFlagScopes": 4128,
+  "nonzeroMeasuredFlagScopes": 1,
+  "nonzeroCounterScopes": 1,
+  "outsideTraceScopes": 0,
+  "overlappingScopes": 0,
+  "intervalPolicy": "Inclusive QPC bounds; overlapping scopes independently count events, so do not sum them",
+  "relations": [
+    {
+      "Name": "ALIGNED_SUM_MATCH",
+      "Count": 1
+    },
+    {
+      "Name": "ZERO_COUNTER_NO_CALLBACK_OBSERVED",
+      "Count": 6192
+    }
+  ],
+  "caps": {
+    "stackDepth": 100,
+    "matchVisits": 5000000,
+    "scopes": 20000,
+    "events": 5000000,
+    "uniqueStacks": 20000,
+    "allocations": 1000000
+  },
+  "etlSha256": "1094B02E7DDA830C88449AFA2E2FB0E58788D2FE6AE9DFEC50149688BFE7B715",
+  "scopeLogSha256": "8D47AD4C4B0C6FFD93B0EADC5EF2C6B9624B1994435C9244B016C2E028401D8C",
+  "analyzerSha256": "AD343CBAFEB5C7F8874793F0503A3BAC0CA6F805D96EB566102F901F855BA68A",
+  "privacy": "Raw ETL can contain unrelated process/module metadata; export only vetted target scope/stack records",
+  "productionQualified": false,
+  "defaultActivation": false,
+  "source": "634ed55f4a4d66528891c3ebf19f9e073fe12ce5",
+  "warmMeasuredSequenceRange": [
+    66,
+    2065
+  ],
+  "warmMeasuredScopes": 4000,
+  "warmCounterNonzeroScopes": 0,
+  "warmAllocationCallbacks": 0,
+  "historical1400And7856Reproduced": false,
+  "formatNote": "Legacy v1 record; new v2 requires completion receipt. Do not relabel source."
+}

@@ -93,6 +93,22 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
+      - name: Verify WP16 rendering regressions
+        if: github.event_name == 'pull_request' && contains(steps.scope.outputs.projects, 'Groundwork.Rendering')
+        run: |
+          dotnet test tests/Groundwork.Rendering.Tests/Groundwork.Rendering.Tests.csproj -c Release -p:RestoreLockedMode=true --logger "trx;LogFileName=rendering.trx" --results-directory artifacts/wp16-regression-results
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests/Groundwork.Rendering.D3D12.Tests.csproj -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~PropMeasurementSelectionTests|FullyQualifiedName~PropSelectionPerformanceTests|FullyQualifiedName~PropVisibilityOracleTests|FullyQualifiedName~PropAllocationTraceTests|FullyQualifiedName~PropGateAllocationTests" --logger "trx;LogFileName=props.trx" --results-directory artifacts/wp16-regression-results
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload WP16 rendering regression results
+        if: always() && github.event_name == 'pull_request' && contains(steps.scope.outputs.projects, 'Groundwork.Rendering')
+        uses: actions/upload-artifact@v4
+        with:
+          name: wp16-rendering-regressions
+          path: artifacts/wp16-regression-results/
+          if-no-files-found: error
+
       - name: Configure fresh package cache
         if: inputs.mode == 'milestone'
         run: |

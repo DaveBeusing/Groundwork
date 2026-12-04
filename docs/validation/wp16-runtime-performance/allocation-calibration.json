@@ -1,0 +1,55 @@
+{
+  "status": "PASSED",
+  "scope": "Non-GPU exact allocation callback/stack calibration only",
+  "collectorSessionId": 219,
+  "collectorSessionGuid": "db97e42f-003d-4f91-a845-6404cf289e84",
+  "sessionStopped": true,
+  "targetPid": 55880,
+  "ownerOsThreadId": 55708,
+  "allocationCallbacks": 8929,
+  "callbacksWithStacks": 8929,
+  "eventsLost": 0,
+  "expectedMakeAnchorControls": 152,
+  "observedMakeAnchorControls": 152,
+  "positiveControlCallsiteCount": 24,
+  "directAnchorCallsiteCount": 128,
+  "profilerRawObjectBytes": 77,
+  "unprofiledAlignedCounterBytes": 80,
+  "emptyWindowAllocationCallbacks": 0,
+  "profiledCounterCorrelation": "BLOCKED: profiled target stdout was not retained, so its empty-window counter deltas are unknown",
+  "traceProcessIntervalMS": 5059.6073,
+  "unprofiledProcessElapsedMS": 519.7184,
+  "overheadConclusion": "Timing is perturbed; separate launches do not isolate overhead or establish an acceptance metric",
+  "initialAttempt": "GUID session failed CreateSession with argument-range exception despite exit0; no session existed",
+  "subsequentStatus": "Read-only collector status returned access denied after successful stop. No privilege widening or further collector calls",
+  "privacy": "ETL contains broader process/module metadata; raw traces remain local ignored artifacts",
+  "productionQualified": false,
+  "defaultActivation": false,
+  "files": [
+    {
+      "relativePath": "numeric-attempt-02/calibration.diagsession",
+      "sha256": "B7FEE664251E606EF846D0D79A48C7E52B0E10EA41E8CD45FC30AC0DA62B70AC",
+      "bytes": 6652899
+    },
+    {
+      "relativePath": "numeric-attempt-02/calibration.etl",
+      "sha256": "AB78118D52B85575479356522853CF2D6D513092AB639053807EBCBD6BB34C07",
+      "bytes": 46727168
+    },
+    {
+      "relativePath": "numeric-attempt-02/Analyze-Calibration.ps1",
+      "sha256": "E33B161F5A73329A4072FDAF3CE2F6913E95E68F67B1AD074C3FBD821F8C7555",
+      "bytes": 3090
+    },
+    {
+      "relativePath": "numeric-attempt-02/allocation-summary.json",
+      "sha256": "0BD2C0F7E83EF64615CEC70E1514C820FA5C29F92C10DFEEF0F70BC60D7FEA88",
+      "bytes": 2069
+    },
+    {
+      "relativePath": "numeric-attempt-02/coverage-check.json",
+      "sha256": "EA76AABC312C27F9C904C6713D392DD0D9E60F237F2F1B950E24F4A67F780ACF",
+      "bytes": 214
+    }
+  ]
+}
