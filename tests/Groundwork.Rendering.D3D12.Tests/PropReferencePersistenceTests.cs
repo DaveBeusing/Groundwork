@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Security.Cryptography;
 using Groundwork.Voxels;
 
 namespace Groundwork.Rendering.D3D12.Tests;
@@ -6,6 +7,41 @@ namespace Groundwork.Rendering.D3D12.Tests;
 [TestClass]
 public sealed class PropReferencePersistenceTests
 {
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void IdentityAndGeneralPackedRotationProduceStablePixelControls(bool warp)
+    {
+        Span<byte> depth = stackalloc byte[4];
+        foreach (var rotation in new[] { Quaternion.Identity, Quaternion.CreateFromYawPitchRoll(.3f, .4f, .7f) })
+        {
+            var mesh = RenderMesh.Create([new(-1, -.7f, 0), new(.8f, -.4f, 0), new(.2f, 1, 0)], [0, 1, 2],
+                [0xff0000ff, 0xff00ff00, 0xffff0000]);
+            var props = new D3D12PropCells(new(1, 1, 1, 1, 2), 1, 42, 1, [new(new(1, 1, 2, 40, 20, 24), mesh, mesh)]);
+            props.Publish(new(Guid.NewGuid(), 1, 1, 1), [default]);
+            Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(default, 1, out var request));
+            Assert.AreEqual(PropCellResult.Accepted, props.TryStage(request, new(0, 0, -5),
+                [new(0, 0, Vector3.Zero, rotation, .8f, uint.MaxValue)]));
+            using var gpu = new GpuDevice(warp, enableDebugLayer: true, region: new([new(RenderMesh.Create([], []), Vector3.Zero)]));
+            gpu.PropStream = props;
+            var view = new VolumeViewIdentity(1, 1, PlanetLocalFrame.Create(default));
+            gpu.PropTerrain = new(1, 1, view, default, 1, "props");
+            var camera = new VolumeCamera(view, default, -Vector3.UnitZ, Vector3.UnitY,
+                MathF.PI / 4, .1f, 100, Vector4.One, Vector4.Zero);
+            Assert.IsTrue(D3D12Renderer.TryCreateVolumeFrame(camera, 1, out var frame));
+            var image = GpuDevice.RenderOffscreen(gpu, 64, 64, frame);
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            for (var y = 0; y < 64; y++)
+                for (var x = 0; x < 64; x++)
+                {
+                    hash.AppendData(image.ColorAt(x, y));
+                    BitConverter.TryWriteBytes(depth, image.DepthAt(x, y));
+                    hash.AppendData(depth);
+                }
+            Console.WriteLine($"PROP ROTATION PIXELS: warp={warp}; identity={rotation == Quaternion.Identity}; sha256={Convert.ToHexString(hash.GetHashAndReset())}");
+        }
+    }
+
     [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
