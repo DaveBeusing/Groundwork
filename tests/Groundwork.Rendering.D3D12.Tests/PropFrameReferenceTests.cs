@@ -7,6 +7,38 @@ namespace Groundwork.Rendering.D3D12.Tests;
 public sealed class PropFrameReferenceTests
 {
     [TestMethod]
+    public void ModelRankMapCoversAllFortyEightModelsAndBothLods()
+    {
+        var models = Enumerable.Range(0, 48).Select(i => new PropModel((uint)((47 - i) / 3 + 1),
+            (uint)(48 - i), .1f, 100, 2, 4)).ToArray();
+        var placements = Enumerable.Range(0, 96).Select(i => new PropPlacement((uint)(i * 3), i / 2,
+            new(0, 0, i % 2 == 0 ? 0 : 10), Quaternion.Identity, 1, uint.MaxValue)).ToArray();
+        var full = Create(); var compact = Create();
+        var output = new VisibleProp[96]; var references = new PropFrameReference[96];
+        PropFrustumPlane[] planes = [new(Vector3.UnitX, 100), new(-Vector3.UnitX, 100),
+            new(Vector3.UnitY, 100), new(-Vector3.UnitY, 100), new(Vector3.UnitZ, 100), new(-Vector3.UnitZ, 100)];
+        full.BeginFrame(); compact.BeginFrame();
+        Assert.AreEqual(96, full.SelectFrameMeasured(default, planes, output, out _, out _));
+        Assert.AreEqual(96, compact.SelectFrameReferencesMeasured(default, planes, references, out _, out _));
+        for (var i = 0; i < 96; i++)
+            Assert.AreEqual(new PropFrameReference(output[i].Model, output[i].Material, output[i].Lod,
+                output[i].CellSlot, output[i].InstanceIndex), references[i]);
+        CollectionAssert.AreEqual(Enumerable.Repeat(1, 96).ToArray(), compact.SelectedGroupCounts.ToArray());
+        full.AbortFrame(); compact.AbortFrame();
+
+        PropCellAdmission Create()
+        {
+            var owner = new PropCellAdmission(new(1, 1, 96, 96, 96), 42, 3, models);
+            var key = new PropCellKey(1, 2, 3);
+            owner.Publish(new(new Guid("00000000-0000-0000-0000-000000000042"), 1, 1, 1), [key]);
+            Assert.AreEqual(PropCellResult.Accepted, owner.TryRequest(key, 96, out var request));
+            Assert.AreEqual(PropCellResult.Accepted, owner.TryStage(request, default, placements));
+            Assert.AreEqual(PropCellResult.Accepted, owner.TryInstall(request));
+            return owner;
+        }
+    }
+
+    [TestMethod]
     public void CompactFramesMatchIndependentPublicOwnersAcrossReplacementAbortAndSlotReuse()
     {
         PropModel[] models = [new(7, 3, .1f, 40, 4, 8), new(1, 4, .2f, 40, 4, 8), new(1, 2, .3f, 40, 6, 9)];
