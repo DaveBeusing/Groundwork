@@ -87,6 +87,8 @@ public sealed partial class PropCellAdmission
             _counts[group]++;
         }
 
+        // Keep the bulk-only branch out of scalar selection's generated hot loop.
+        [MethodImpl(MethodImplOptions.NoInlining)]
         internal void RecordCell(int index, int model, byte lod, int slot, int count)
         {
             if (count == 0) return;
