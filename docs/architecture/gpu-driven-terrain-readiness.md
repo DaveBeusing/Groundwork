@@ -8,16 +8,22 @@ Refs [#210](https://github.com/DaveBeusing/Groundwork/issues/210),
 ## Audited baseline and integration
 
 The source audit covers Groundwork `master`
-`aeb7fc449357c718e4803bc4973703e50c8ffc6a` on 3 December 2026.
+`dabddbbe35cb520e17c6e99902ad2dabd5c99331` on 5 December 2026, paired with WYU `a7211839cb333517ba9fdd31aa25713d66f19162`.
 This is a source comparison baseline, not a frozen installed candidate.
 Both the actual default branch and the integration target are `master`.
 
 - [#220](https://github.com/DaveBeusing/Groundwork/pull/220) merged as
   `b217fa5814724c3f4308d0e12dcf81d160623ae4`: the fixed 96-tile CPU/grouped/horizon
   preview already exists. Do not implement that path again.
-- [WYU #117](https://github.com/DaveBeusing/wyu/pull/117) is merged and pins
-  `0.1.0-dev.46541171743.1`. That historical package does not identify a new
-  candidate built from the audited source baseline.
+- [WYU #117](https://github.com/DaveBeusing/wyu/pull/117) is merged; its original
+  `0.1.0-dev.46541171743.1` evidence remains historical. Current WYU pins eleven
+  verified modules at `0.1.0-dev.47330351087.1` from `dabddbbe`. A new source
+  correction still requires authorized integration and its own immutable package.
+- [#274](https://github.com/DaveBeusing/Groundwork/pull/274) added geometric
+  closure proof. It does not certify canonical destructive-world opacity.
+- The full R09 comparison integrated by WYU #138 remains **CHANGES REQUIRED**;
+  its retained 134.6177/72.4709 ms observations exceed 50 ms. No waiver or
+  correction is introduced by this preparation.
 - [#271](https://github.com/DaveBeusing/Groundwork/pull/271),
   [#272](https://github.com/DaveBeusing/Groundwork/pull/272) and
   [#273](https://github.com/DaveBeusing/Groundwork/pull/273) are merged. Retain
@@ -99,3 +105,35 @@ and [native orbital tests](../../tests/Groundwork.Rendering.D3D12.Tests/OrbitalA
 are useful controls, not evidence for unimplemented compute/indirect behavior.
 Stress 96/1536/24576 groups only within approved budgets. Optional meshlets and
 adaptive LOD retain their separate measured-need and qualification decisions.
+
+## Minimal shared GPU Scene data requirements for #226 and #214
+
+This is interface analysis under approved ADR-0012 Option B, not a new runtime,
+portable resource state or submission implementation. Coordinate reusable
+primitives with #214 without transferring WP16-specific activation gates.
+
+| Contract | Required applicability / existing reuse |
+| --- | --- |
+| Stable group ID | Canonical world/recipe/tile identity and generation, independent of camera, floating origin and temporary packed offsets. Current 96-array ordering alone is not a persistent cross-revision ID. Reuse slot-generation identity conventions. |
+| Packed geometry | Generation, checked vertex/index ranges, index format/topology, material reference and fixed quality/recipe identity. Reuse `GpuMeshGeometry` packing/index ownership; do not create a duplicate resource pipeline. |
+| Bounds / occluder certificate | Conservative finite bounds plus world, mesh generation, terrain/edit revision, material/opacity policy and proof validity. Geometric closure alone is insufficient for destructive-world opacity. Unknown, incomplete, stale or opened coverage disables horizon rejection. |
+| Revision updates | Immutable frame cut, bounded changed ranges, explicit invalidation before changed coverage, and rejection of stale world/epoch/generation completions. Reuse `RenderResourceId` and `PropPublication` patterns without importing prop gameplay ownership. |
+| Visibility inputs | Canonical double camera/origin, checked finite camera-relative conversion, frustum, planet transform and matching proof revision. Cuts/rebases cannot inherit unsafe cached visibility. CPU reference/oracle remains available. |
+| Capability selection | Groundwork owns qualified capability/workload profile and measured break-even; WYU supplies scene/quality. Missing profile retains CPU/indexed fallback. Authorized ready frame-boundary switches, bounded dwell/hysteresis; no instantaneous autotuning. |
+| Custody / retirement | Existing serialized render owner/direct queue, precharged bounded buffers/overlap, copy/draw/post-Present fences, safe retirement and signal-failure quarantine. No second fence authority or protected-work wait. |
+| Future compute/indirect declarations | Explicit UAV-write and indirect-argument usage/state, initialization, dependencies, hazards, barriers and bounded overflow coverage. Current portable contracts do not express these; implement only in the later approved work. |
+
+**GO:** portable conservative-reference correction, package-backed consumer
+checks, deterministic fixture/protocol preparation and this interface audit.
+**NO-GO:** #226 runtime implementation, GPU Scene, compute terrain culling,
+ExecuteIndirect, meshlets, adaptive LOD or default activation. Reasons: fixed
+reference installed gates are not accepted; R09 remains blocked; true uncullable
+B awaits its new verified package; actual-world C lacks a trusted opacity proof;
+full phase-specific collectors/installed visual/display results are missing.
+
+Record the qualified fixed-resolution reference before #226 implementation.
+Then retain separate measured decisions for compute/indirect, optional #227 and
+#218/WYU #115. A recorded later no-go can retain the fastest qualified predecessor;
+absence of a decision cannot silently unblock adaptive work. Existing native
+Present markers do not establish physical display latency. Historical scoped
+p95 exceptions and #220 triangle observations do not weaken the current gates.

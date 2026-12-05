@@ -66,6 +66,8 @@ jobs:
           "validate-aggregate=$($validateAggregate.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           $validateSolver = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|src/Groundwork\.Physics\.Bepu/|tests/Groundwork\.Physics\.Bepu\.Tests/|src/Groundwork\.Voxels/VolumePhysics|tests/Groundwork\.Voxels\.Tests/VolumePhysics|benchmarks/Groundwork\.SolverPrototype/|eng/(Confirm-BepuDependencies|Test-SolverPackageManifest|New-PackageManifest|Stage-VerifiedPackages|Test-IsolatedNuGetConsumer)\.ps1$|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
           "validate-solver=$($validateSolver.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          $validateOrbit = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|src/Groundwork\.Rendering(?:\.D3D12)?/|tests/Groundwork\.Rendering(?:\.D3D12)?\.Tests/|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
+          "validate-orbit=$($validateOrbit.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           $names = @($projects | ForEach-Object { Resolve-Path -Relative -LiteralPath $_.FullName })
           "projects=$($names -join '|')" >> $env:GITHUB_OUTPUT
 
@@ -84,6 +86,14 @@ jobs:
             dotnet build $project -c Release -p:RestoreLockedMode=true
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+
+      - name: Verify fixed-orbit CPU reference and conservative visibility
+        if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
+        run: |
+          dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~FixedOrbitalRegionTests|FullyQualifiedName~OrbitalHorizonTests|FullyQualifiedName~OrbitalRadiusReductionTests|FullyQualifiedName~HorizonConeComparisonTests"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~FixedOrbitalVisibilityPolicyTests|FullyQualifiedName~FrustumSupportSelectionTests"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build shipping projects for the versioned package artifact
         if: github.event_name == 'push' || inputs.mode == 'package'

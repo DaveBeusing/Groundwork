@@ -22,17 +22,17 @@ internal sealed unsafe partial class GpuDevice
         PrepareMeshGeometry([meshes.First, meshes.Second]);
 
     internal MeshGeometry PrepareMeshGeometry(RenderMeshRegion region, long nativeLimit = long.MaxValue,
-        bool sessionOrbitalMeshes = false) => PrepareMeshGeometry(region.Instances, nativeLimit, sessionOrbitalMeshes, region.OrbitalShell);
+        bool sessionOrbitalMeshes = false) => PrepareMeshGeometry(region.Instances, nativeLimit, sessionOrbitalMeshes, region.OrbitalShell, region.UsesFrustumCulling);
 
     private MeshGeometry PrepareMeshGeometry(ReadOnlySpan<RenderMeshInstance> meshes, long nativeLimit = long.MaxValue,
-        bool sessionOrbitalMeshes = false, (double Inner, double Outer)? orbitalShell = null)
+        bool sessionOrbitalMeshes = false, (double Inner, double Outer)? orbitalShell = null, bool enableFrustumCulling = true)
     {
         var bytes = 0;
         foreach (ref readonly var instance in meshes)
             bytes = checked(bytes + GetMeshLayout(instance, sessionOrbitalMeshes).Size);
 
         if (bytes == 0)
-            return new MeshGeometry(this, null, 0, meshes);
+            return new MeshGeometry(this, null, 0, meshes, sessionOrbitalMeshes, orbitalShell, enableFrustumCulling);
         if (LiveMeshBuffers >= 2)
             throw new InvalidOperationException("The active and private mesh buffers already occupy both geometry slots.");
 
@@ -53,7 +53,7 @@ internal sealed unsafe partial class GpuDevice
         Interlocked.Increment(ref _liveMeshBuffers);
         try
         {
-            return new MeshGeometry(this, resource, allocationBytes, meshes, sessionOrbitalMeshes, orbitalShell);
+            return new MeshGeometry(this, resource, allocationBytes, meshes, sessionOrbitalMeshes, orbitalShell, enableFrustumCulling);
         }
         catch
         {
@@ -283,6 +283,7 @@ internal sealed unsafe partial class GpuDevice
         private readonly PackedMesh[] _packed;
         private readonly long _allocationBytes;
         private readonly (double Inner, double Outer)? _orbitalShell;
+        private readonly bool _enableFrustumCulling;
         private readonly ulong _indexBufferLocation;
         private ID3D12Resource* _resource;
         internal ID3D12Resource* Resource => _resource;
@@ -297,12 +298,13 @@ internal sealed unsafe partial class GpuDevice
 
         internal MeshGeometry(GpuDevice owner, ID3D12Resource* resource, long allocationBytes,
             ReadOnlySpan<RenderMeshInstance> meshes, bool sessionOrbitalMeshes = false,
-            (double Inner, double Outer)? orbitalShell = null)
+            (double Inner, double Outer)? orbitalShell = null, bool enableFrustumCulling = true)
         {
             _owner = owner;
             _resource = resource;
             _allocationBytes = allocationBytes;
             _orbitalShell = orbitalShell;
+            _enableFrustumCulling = enableFrustumCulling;
             PackedBytes = resource == null ? 0 : checked((int)resource->GetDesc().Width);
             if (resource == null)
             {
@@ -408,12 +410,13 @@ internal sealed unsafe partial class GpuDevice
         internal MeshVisibilityContext PrepareVisibility(scoped in Matrix4x4 matrix, scoped in RenderScene scene,
             GpuTarget target, ScreenDamage? damage, Span<MeshClipPlane> planes, Span<MeshClipPlane> damagePlanes)
         {
-            ExtractMeshClipPlanes(matrix, planes);
+            if (_enableFrustumCulling)
+                ExtractMeshClipPlanes(matrix, planes);
             if (damage.HasValue)
                 ExtractMeshClipPlanes(matrix, damagePlanes, damage, target.Width, target.Height);
             var horizon = GetOrbitalHorizon(scene, target);
             _owner._retirementHooks?.MeshVisibilityPrepared?.Invoke();
-            return new(planes, damage.HasValue ? damagePlanes : default, horizon);
+            return new(_enableFrustumCulling ? planes : default, damage.HasValue ? damagePlanes : default, horizon);
         }
 
         private bool IsBehindOrbitalHorizon(in PackedMesh mesh, int index, OrbitalHorizon? horizon) =>
@@ -426,14 +429,15 @@ internal sealed unsafe partial class GpuDevice
         {
             Span<MeshClipPlane> planes = stackalloc MeshClipPlane[6];
             Span<MeshClipPlane> damagePlanes = stackalloc MeshClipPlane[6];
-            ExtractMeshClipPlanes(worldViewProjection, planes);
+            if (_enableFrustumCulling)
+                ExtractMeshClipPlanes(worldViewProjection, planes);
             ExtractMeshClipPlanes(worldViewProjection, damagePlanes, damage, target.Width, target.Height);
             skipped = default;
             var horizon = GetOrbitalHorizon(scene, target);
             for (var index = 0; index < _packed.Length; index++)
             {
                 ref readonly var mesh = ref _packed[index];
-                if (mesh.DrawCount == 0 || IsOutsideMeshFrustum(mesh, planes) || IsBehindOrbitalHorizon(mesh, index, horizon))
+                if (mesh.DrawCount == 0 || (_enableFrustumCulling && IsOutsideMeshFrustum(mesh, planes)) || IsBehindOrbitalHorizon(mesh, index, horizon))
                     continue;
                 if (!IsOutsideMeshFrustum(mesh, damagePlanes))
                     return true;
