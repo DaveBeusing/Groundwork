@@ -90,6 +90,7 @@ public sealed partial class PropCellAdmission
         internal void RecordCell(int index, int model, byte lod, int slot, int count)
         {
             if (count == 0) return;
+            if (count == 1) { Record(index, model, lod, slot, 0); return; }
             var group = _modelGroups[model] + lod;
             // A whole, uniformly classified cell is one logical run. Only its
             // head is initialized; expansion skips the reserved tail exactly.
