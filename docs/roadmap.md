@@ -101,6 +101,11 @@ The WP11 baseline has scoped [reference measurements](https://github.com/DaveBeu
 Milestones express dependencies and acceptance conditions. Calendar dates
 and performance targets are set when their prerequisites are understood.
 
+
+## Performance-first consolidation · 5 December 2026
+
+The owner-directed [consolidated architecture and delivery plan](architecture/performance-first-consolidation.md) coordinates G01–G07 and supersedes the older sequential planning order for independent design and authorized development. Existing issue-specific runtime start, integration, and production/default-activation gates remain binding. #210 tracks cross-repository coordination; historical triage and evidence below remain unchanged.
+
 ## GPU-driven planetary terrain rendering
 
 ### Repository triage · original snapshot, 3 December 2026
