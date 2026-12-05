@@ -99,7 +99,7 @@ jobs:
           ./benchmarks/Groundwork.PropPerformance/Test-AllocationTupleCleanup.ps1
           dotnet test tests/Groundwork.Rendering.Tests/Groundwork.Rendering.Tests.csproj -c Release -p:RestoreLockedMode=true --logger "trx;LogFileName=rendering.trx" --results-directory artifacts/wp16-regression-results
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Groundwork.Rendering.D3D12.Tests/Groundwork.Rendering.D3D12.Tests.csproj -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~PropMeasurementSelectionTests|FullyQualifiedName~PropSelectionPerformanceTests|FullyQualifiedName~PropVisibilityOracleTests|FullyQualifiedName~PropAllocationTraceTests|FullyQualifiedName~PropGateAllocationTests" --logger "trx;LogFileName=props.trx" --results-directory artifacts/wp16-regression-results
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests/Groundwork.Rendering.D3D12.Tests.csproj -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~PropMeasurementSelectionTests|FullyQualifiedName~PropSelectionPerformanceTests|FullyQualifiedName~PropVisibilityOracleTests|FullyQualifiedName~PropFrameReferenceTests|FullyQualifiedName~PropAllocationTraceTests|FullyQualifiedName~PropGateAllocationTests" --logger "trx;LogFileName=props.trx" --results-directory artifacts/wp16-regression-results
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload WP16 rendering regression results

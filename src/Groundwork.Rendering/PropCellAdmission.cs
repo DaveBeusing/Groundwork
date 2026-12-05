@@ -479,15 +479,18 @@ public sealed partial class PropCellAdmission
     internal int SelectFrame(PropPoint eye, ReadOnlySpan<PropFrustumPlane> frustum, Span<VisibleProp> output) =>
         Select(eye, frustum, output, ActiveFrame());
 
+    internal int SelectFrameReferences(PropPoint eye, ReadOnlySpan<PropFrustumPlane> frustum, Span<PropFrameReference> output) =>
+        Select(eye, frustum, default, ActiveFrame(), output);
+
     private int Select(PropPoint eye, ReadOnlySpan<PropFrustumPlane> frustum, Span<VisibleProp> output,
-        FrameSelection? frame)
+        FrameSelection? frame, Span<PropFrameReference> compact = default)
     {
         if (!eye.IsValid || frustum.Length != 6)
             throw new ArgumentException("A finite eye and six frustum planes are required.");
         foreach (var plane in frustum)
             if (!plane.IsValid)
                 throw new ArgumentException("Frustum planes must have unit normals.", nameof(frustum));
-        if (output.Length < (frame?.Residents ?? Usage.ResidentInstances))
+        if (Math.Max(output.Length, compact.Length) < (frame?.Residents ?? Usage.ResidentInstances))
             throw new ArgumentException("Visibility scratch must fit the resident instance count.", nameof(output));
 
         var count = 0;
@@ -542,13 +545,23 @@ public sealed partial class PropCellAdmission
                 }
             }
         }
-        _selectionOrder.SortGroups(output, count);
+        if (compact.IsEmpty) _selectionOrder.SortGroups(output, count);
+        else _selectionOrder.SortFrameGroups(compact, count);
         if (frame is not null)
             frame.Selected = true;
         return count;
     }
 
     internal int SelectFrameMeasured(PropPoint eye, ReadOnlySpan<PropFrustumPlane> frustum, Span<VisibleProp> output,
+        out double visibilityMicroseconds, out double lodMicroseconds)
+        => SelectFrameMeasuredCore(eye, frustum, output, default, out visibilityMicroseconds, out lodMicroseconds);
+
+    internal int SelectFrameReferencesMeasured(PropPoint eye, ReadOnlySpan<PropFrustumPlane> frustum, Span<PropFrameReference> output,
+        out double visibilityMicroseconds, out double lodMicroseconds)
+        => SelectFrameMeasuredCore(eye, frustum, default, output, out visibilityMicroseconds, out lodMicroseconds);
+
+    private int SelectFrameMeasuredCore(PropPoint eye, ReadOnlySpan<PropFrustumPlane> frustum,
+        Span<VisibleProp> output, Span<PropFrameReference> compact,
         out double visibilityMicroseconds, out double lodMicroseconds)
     {
         var frame = ActiveFrame();
@@ -558,7 +571,7 @@ public sealed partial class PropCellAdmission
         foreach (var plane in frustum)
             if (!plane.IsValid)
                 throw new ArgumentException("Frustum planes must have unit normals.", nameof(frustum));
-        if (output.Length < (frame?.Residents ?? Usage.ResidentInstances))
+        if (Math.Max(output.Length, compact.Length) < (frame?.Residents ?? Usage.ResidentInstances))
             throw new ArgumentException("Visibility scratch must fit the resident instance count.", nameof(output));
 
         var count = 0;
@@ -619,7 +632,8 @@ public sealed partial class PropCellAdmission
             visibilityTicks += System.Diagnostics.Stopwatch.GetTimestamp() - phase;
         }
         var sorting = System.Diagnostics.Stopwatch.GetTimestamp();
-        _selectionOrder.SortGroups(output, count);
+        if (compact.IsEmpty) _selectionOrder.SortGroups(output, count);
+        else _selectionOrder.SortFrameGroups(compact, count);
         if (frame is not null)
             frame.Selected = true;
         visibilityTicks += System.Diagnostics.Stopwatch.GetTimestamp() - sorting;
@@ -644,6 +658,14 @@ public sealed partial class PropCellAdmission
         if (slot >= (uint)_cells.Length || _cells[(int)slot] is not { } cell)
             throw new InvalidOperationException("Prop selection references a missing frame cell.");
         return frame.Replacements[slot] ? cell.StagedOrigin : cell.Origin;
+    }
+
+    internal PropCellKey ReadFrameCellKey(uint slot)
+    {
+        _ = ActiveFrame();
+        if (slot >= (uint)_cells.Length || _cells[(int)slot] is not { } cell)
+            throw new InvalidOperationException("Prop selection references a missing frame cell.");
+        return cell.Key;
     }
 
     private bool TryRead(VisibleProp visible, FrameSelection? frame, out PropInstanceData data, out PropPoint origin)

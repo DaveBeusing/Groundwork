@@ -12,6 +12,8 @@ dotnet artifacts/bin/Groundwork.PropPerformance/release/Groundwork.PropPerforman
 
 Arguments: samples100–10000 (default2000), optional processor (default unpinned), fixture `mixed`/`wp16` (default mixed), optional raw CSV directory. Raw output files use CreateNew. Runtime quick-JIT-for-loops is false, matching the frozen diagnostic client. Record SDK/runtime, source, DLL hashes, topology, order and concurrent workloads. Use before/candidate/candidate/before with the **same benchmark binary, fixture and settings**. The baseline may lack the optimized internal origin reader; startup reflection binds its original reader instead. Reflection and serialization occur outside measured intervals. Visible SHA-256 is over serialized public fields, not struct padding.
 
+A fifth argument selects an extra isolated diagnostic block: `none` (default, original interval), `scan` (old native group-range scan), `counts` (retained group counts), or `emit` (repeat public sorted-record emission for attribution). `groupTicks` covers only that block; optional totals include it once. These probes exclude D3D12 calls and cannot establish native render CPU or GPU acceptance. Scan/count checksums must match, along with visible hashes/counts. Emission repeats immutable fixture output; it does not simulate staging or installation.
+
 The mixed fixture stresses model/material order and sparse identities. The WP16-shaped fixture has53cells and52,001instances using the scene's positions/model thresholds, sparse ordinals and probe planes; it is not the installed route. CSV totals are per-sample selection+origin-read intervals. Report them separately from the native500-microsecond gate.
 
 ## Exact allocation stacks

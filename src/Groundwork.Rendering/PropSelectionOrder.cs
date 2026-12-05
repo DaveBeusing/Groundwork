@@ -96,12 +96,38 @@ public sealed partial class PropCellAdmission
         }
 
         internal void SortGroups(Span<VisibleProp> output, int count)
+            => SortGroupsCore(output, default, count);
+
+        internal void SortFrameGroups(Span<PropFrameReference> output, int count)
+            => SortGroupsCore(default, output, count);
+
+        private void SortGroupsCore(Span<VisibleProp> output, Span<PropFrameReference> compact, int count)
         {
             var offset = 0;
             for (var group = 0; group < _counts.Length; group++)
             {
                 _starts[group] = offset;
                 offset += _counts[group];
+            }
+            if (!compact.IsEmpty)
+            {
+                var previous = -1;
+                Instance[] selected = [];
+                for (var i = 0; i < count; i++)
+                {
+                    var reference = _scratch[i];
+                    if (reference.Slot != previous)
+                    {
+                        previous = reference.Slot;
+                        var cell = _owner._cells[previous]!;
+                        selected = _frame?.Replacements[previous] == true ? cell.Staged! : cell.Instances;
+                    }
+                    var model = _owner._models[selected[reference.InstanceIndex].Model];
+                    var group = _groups[i];
+                    compact[_starts[group]++] = new(model.Model, model.Material, (byte)(group & 1),
+                        (uint)reference.Slot, reference.InstanceIndex);
+                }
+                return;
             }
             var previousSlot = -1;
             Instance[] instances = [];

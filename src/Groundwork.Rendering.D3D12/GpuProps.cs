@@ -20,7 +20,7 @@ internal sealed unsafe partial class GpuDevice
     private byte* _propMapped;
     private byte* _propGeometryMapped;
     private PackedMesh[]? _propMeshes;
-    private VisibleProp[]? _visibleProps;
+    private PropFrameReference[]? _visibleProps;
     private int[]?[] _propResidentPayloads = [];
     private PropUpload[] _propUploads = [];
     private int[] _propFreePayloads = [];
@@ -243,12 +243,12 @@ internal sealed unsafe partial class GpuDevice
             int count;
             if (_propTiming is { } timing)
             {
-                count = stream.Admission.SelectFrameMeasured(scene.PropEye, planes, _visibleProps,
+                count = stream.Admission.SelectFrameReferencesMeasured(scene.PropEye, planes, _visibleProps,
                     out var visibility, out var lod);
                 timing.Visibility += visibility;
                 timing.Lod += lod;
             }
-            else count = stream.Admission.SelectFrame(scene.PropEye, planes, _visibleProps);
+            else count = stream.Admission.SelectFrameReferences(scene.PropEye, planes, _visibleProps);
             var requiredDraw = stream.RequiredDraw;
             _requiredPropDrawIncluded = requiredDraw is null;
             var referenceSlot = uint.MaxValue;
@@ -260,7 +260,7 @@ internal sealed unsafe partial class GpuDevice
                 if (visible.CellSlot != referenceSlot)
                 {
                     referenceSlot = visible.CellSlot;
-                    _requiredPropDrawIncluded |= visible.Id.Cell == requiredDraw;
+                    _requiredPropDrawIncluded = _requiredPropDrawIncluded || stream.Admission.ReadFrameCellKey(referenceSlot) == requiredDraw;
                     var delta = stream.Admission.ReadFrameOrigin(referenceSlot).RelativeTo(origin);
                     referenceOrigin = new((float)delta.X, (float)delta.Y, (float)delta.Z);
                     var candidate = _propCandidateBySlot[referenceSlot];
@@ -331,7 +331,7 @@ internal sealed unsafe partial class GpuDevice
                     mesh.Colors.Length * 4L + mesh.PackedNormals.Length * 4L + mesh.TerrainAppearance.Length * 16L;
             }
             timing.Scratch += (_propMeshes?.Length ?? 0) * (long)Unsafe.SizeOf<PackedMesh>() +
-                (_visibleProps?.Length ?? 0) * (long)Unsafe.SizeOf<VisibleProp>() +
+                (_visibleProps?.Length ?? 0) * (long)Unsafe.SizeOf<PropFrameReference>() +
                 (_propResidentPayloads.Length * (long)IntPtr.Size) +
                 _propUploads.Length * (long)Unsafe.SizeOf<PropUpload>() +
                 (_propFreePayloads.Length + _propCandidateBySlot.Length + _propPreparedUploads.Length) * 4L +
@@ -486,7 +486,7 @@ internal sealed unsafe partial class GpuDevice
         _propWrittenReferenceCount = 0;
         _propNativeBytes = (long)(dataBytes + geometryBytes);
         _propMeshes = new PackedMesh[stream.Assets.Length * 2];
-        _visibleProps = new VisibleProp[stream.Limits.ResidentInstances];
+        _visibleProps = new PropFrameReference[stream.Limits.ResidentInstances];
         _propResidentPayloads = new int[stream.Limits.Cells][];
         _propUploads = new PropUpload[stream.Limits.PendingCells];
         _propCandidateBySlot = new int[stream.Limits.Cells];
@@ -722,7 +722,8 @@ internal sealed unsafe partial class GpuDevice
         // Mapped references outlive a submission. Only arena replacement invalidates
         // their written contents; sequence budgets still reset independently.
     }
-    private static int FindPropAsset(D3D12PropCells stream, VisibleProp prop)
+
+    private static int FindPropAsset(D3D12PropCells stream, PropFrameReference prop)
     {
         for (var i = 0; i < stream.Assets.Length; i++)
             if (stream.Assets[i].Model.Model == prop.Model && stream.Assets[i].Model.Material == prop.Material)
