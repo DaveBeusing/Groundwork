@@ -519,24 +519,43 @@ public sealed partial class D3D12Renderer
         stage = RendererStage.MeshReplacement;
         if (!watchdog.Begin(stage, null, _operationTimeout))
             return false;
+        var uploadTrace = _retirementHooks?.VolumeUploadTrace;
+        var traceEpoch = candidate.Lease.Info.View.RendererEpoch;
+        var traceGeneration = candidate.Lease.Info.Generation;
         _retirementHooks?.BeforeVolumeUpload?.Invoke(gpu);
+        uploadTrace?.Begin(traceEpoch, traceGeneration);
         var prepared = gpu.PrepareMeshGeometry(candidate.Region, candidate.NativeLimit);
+        uploadTrace?.Record(GpuVolumeUploadTraceEvent.Prepared, traceEpoch, traceGeneration);
         if (!watchdog.Complete())
         {
+            uploadTrace?.Reject();
             prepared.Dispose();
             return false;
         }
+        var installed = false;
+        uploadTrace?.Record(GpuVolumeUploadTraceEvent.ConfirmationRequested, traceEpoch, traceGeneration);
         lock (_volumeGate)
         {
+            uploadTrace?.Record(GpuVolumeUploadTraceEvent.ConfirmationEntered, traceEpoch, traceGeneration);
             if (VolumeAdmissionOpen && _volume!.ConfirmPreparedGeometry(_volumeAuthority!, candidate.Lease.Info))
             {
                 candidate.Native = prepared;
-                return true;
+                uploadTrace?.Record(GpuVolumeUploadTraceEvent.NativeReadyWritten, traceEpoch, traceGeneration);
+                installed = true;
             }
-            if (!VolumeAdmissionOpen)
-                CloseVolumeAdmission();
-            stale = DetachVolumeStage();
+            else
+            {
+                if (!VolumeAdmissionOpen)
+                    CloseVolumeAdmission();
+                stale = DetachVolumeStage();
+            }
         }
+        if (installed)
+        {
+            uploadTrace?.Record(GpuVolumeUploadTraceEvent.Completed, traceEpoch, traceGeneration);
+            return true;
+        }
+        uploadTrace?.Reject();
         prepared.Dispose();
         DisposeVolumeStage(stale);
         return true;
