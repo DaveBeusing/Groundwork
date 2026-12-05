@@ -39,7 +39,9 @@ public sealed class PropFrameReferenceTests
     }
 
     [TestMethod]
-    public void CompactFramesMatchIndependentPublicOwnersAcrossReplacementAbortAndSlotReuse()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void CompactFramesMatchIndependentPublicOwnersAcrossReplacementAbortAndSlotReuse(bool includeWholeCells)
     {
         PropModel[] models = [new(7, 3, .1f, 40, 4, 8), new(1, 4, .2f, 40, 4, 8), new(1, 2, .3f, 40, 6, 9)];
         PropCellKey[] keys = [new(9, -1, 5), new(-3, 10, 2), new(9, -2, 8)];
@@ -68,6 +70,10 @@ public sealed class PropFrameReferenceTests
             Prepare(full, requests[0]); Prepare(compact, requests[1]);
             var eye = new PropPoint(cut % 12 is 0 or 1 ? 4 : cut % 12 is 2 or 3 ? 8 + 1e-8 : cut % 12, 0, cut % 7);
             planes[0] = new(Vector3.UnitX, cut % 11 == 0 ? -100 : cut % 3 == 0 ? -3 : 100);
+            // A new/overwritten destination must receive every selected record,
+            // including adjacent uniform runs which share a group.
+            if (cut % 7 == 0) compactOutput = new PropFrameReference[32];
+            Array.Fill(compactOutput, new PropFrameReference(uint.MaxValue, uint.MaxValue, 255, uint.MaxValue, -1));
             if (cut % 5 == 0)
             {
                 Assert.ThrowsExactly<ArgumentException>(() => compact.SelectFrameReferences(eye, planes, []));
@@ -100,7 +106,8 @@ public sealed class PropFrameReferenceTests
         }
         PropCellRequest Stage(PropCellAdmission owner, int cell, int count)
         {
-            var placements = Enumerable.Range(0, count).Select(i => new PropPlacement((uint)(i * 3 + 1), i % 3,
+            var placements = Enumerable.Range(0, count).Select(i => new PropPlacement((uint)(i * 3 + 1),
+                includeWholeCells && cell != 1 ? 0 : i % 3,
                 new(i * .5f, cell, -i), Quaternion.Identity, 1, uint.MaxValue)).ToArray();
             Assert.AreEqual(PropCellResult.Accepted, owner.TryRequest(keys[cell], count, out var request));
             Assert.AreEqual(PropCellResult.Accepted, owner.TryStage(request, new(cell * 5, 0, 0), placements));

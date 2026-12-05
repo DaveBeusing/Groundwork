@@ -89,10 +89,21 @@ public sealed partial class PropCellAdmission
 
         internal void RecordCell(int index, int model, byte lod, int slot, int count)
         {
+            if (count == 0) return;
             var group = _modelGroups[model] + lod;
-            _groups.AsSpan(index, count).Fill((byte)group);
+            // A whole, uniformly classified cell is one logical run. Only its
+            // head is initialized; expansion skips the reserved tail exactly.
+            _groups[index] = (byte)group;
+            _scratch[index] = new(slot, -count);
             _counts[group] += count;
-            for (var i = 0; i < count; i++) _scratch[index + i] = new(slot, i);
+        }
+
+        private static int ReadRunLength(int marker, int remaining, int cellLength)
+        {
+            var length = checked(-marker);
+            if (length <= 0 || length > remaining || length > cellLength)
+                throw new InvalidOperationException("Invalid whole-cell selection run.");
+            return length;
         }
 
         internal void SortGroups(Span<VisibleProp> output, int count)
@@ -113,7 +124,7 @@ public sealed partial class PropCellAdmission
             {
                 var previous = -1;
                 Instance[] selected = [];
-                for (var i = 0; i < count; i++)
+                for (var i = 0; i < count;)
                 {
                     var reference = _scratch[i];
                     if (reference.Slot != previous)
@@ -122,10 +133,23 @@ public sealed partial class PropCellAdmission
                         var cell = _owner._cells[previous]!;
                         selected = _frame?.Replacements[previous] == true ? cell.Staged! : cell.Instances;
                     }
-                    var model = _owner._models[selected[reference.InstanceIndex].Model];
                     var group = _groups[i];
-                    compact[_starts[group]++] = new(model.Model, model.Material, (byte)(group & 1),
+                    if (reference.InstanceIndex < 0)
+                    {
+                        var length = ReadRunLength(reference.InstanceIndex, count - i, selected.Length);
+                        var model = _owner._models[selected[0].Model];
+                        var destination = compact.Slice(_starts[group], length);
+                        for (var instance = 0; instance < length; instance++)
+                            destination[instance] = new(model.Model, model.Material, (byte)(group & 1),
+                                (uint)reference.Slot, instance);
+                        _starts[group] += length;
+                        i += length;
+                        continue;
+                    }
+                    var scalarModel = _owner._models[selected[reference.InstanceIndex].Model];
+                    compact[_starts[group]++] = new(scalarModel.Model, scalarModel.Material, (byte)(group & 1),
                         (uint)reference.Slot, reference.InstanceIndex);
+                    i++;
                 }
                 return;
             }
@@ -134,7 +158,7 @@ public sealed partial class PropCellAdmission
             PropCellKey key = default;
             var seed = _owner._seed;
             var recipe = _owner._recipe;
-            for (var i = 0; i < count; i++)
+            for (var i = 0; i < count;)
             {
                 var reference = _scratch[i];
                 if (reference.Slot != previousSlot)
@@ -144,11 +168,24 @@ public sealed partial class PropCellAdmission
                     instances = _frame?.Replacements[reference.Slot] == true ? cell.Staged! : cell.Instances;
                     key = cell.Key;
                 }
-                ref readonly var instance = ref instances[reference.InstanceIndex];
-                var model = _owner._models[instance.Model];
                 var group = _groups[i];
+                if (reference.InstanceIndex < 0)
+                {
+                    var length = ReadRunLength(reference.InstanceIndex, count - i, instances.Length);
+                    var model = _owner._models[instances[0].Model];
+                    var destination = output.Slice(_starts[group], length);
+                    for (var index = 0; index < length; index++)
+                        destination[index] = new(new(seed, recipe, key, instances[index].Ordinal),
+                            model.Model, model.Material, (byte)(group & 1), (uint)reference.Slot, index);
+                    _starts[group] += length;
+                    i += length;
+                    continue;
+                }
+                ref readonly var instance = ref instances[reference.InstanceIndex];
+                var scalarModel = _owner._models[instance.Model];
                 output[_starts[group]++] = new(new(seed, recipe, key, instance.Ordinal),
-                    model.Model, model.Material, (byte)(group & 1), (uint)reference.Slot, reference.InstanceIndex);
+                    scalarModel.Model, scalarModel.Material, (byte)(group & 1), (uint)reference.Slot, reference.InstanceIndex);
+                i++;
             }
         }
     }
