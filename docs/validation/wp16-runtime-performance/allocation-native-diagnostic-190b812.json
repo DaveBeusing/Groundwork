@@ -1,0 +1,50 @@
+{
+  "kind": "exact-allocation diagnostic; MONITOR_GC absent, observer still perturbs execution",
+  "source": "190b8123e333da53b6cddd20596fe37518f06e8d",
+  "startedUtc": "2026-12-05T17:25:03.798250+00:00",
+  "timingQualified": false,
+  "productionQualified": false,
+  "defaultActivation": false,
+  "calibration": {
+    "passed": true,
+    "scopes": 400,
+    "knownPositive80": 200,
+    "idle": 200,
+    "dumpSha256": "91e4a61aa87b6bc42f9c27a17e5c95f82c7e9f5d7287cb2318a9797a4704b489"
+  },
+  "endedUtc": "2026-12-05T17:25:42.448186+00:00",
+  "slotStartUtc": "2026-12-05T17:25:00Z",
+  "slotEndUtc": "2026-12-05T17:33:00Z",
+  "runs": [
+    {
+      "attempt": 1,
+      "targetExitCode": 0,
+      "helperExitCode": 0,
+      "dllSha256": "62bb4d7906f3288c5e71e5606a9903c2ccd9839513e6334e4fc0fb38fedb7e16",
+      "counterMatchesNativeFrames": true,
+      "warmScopes": 4000,
+      "positiveScopes": [],
+      "zeroCounterNonzeroCallbackCount": 0,
+      "dumpSha256": "ab0258405b493005ce82928c19a614b0e95f9ded3cc636c302bb0f0cf9756195",
+      "measuredFrames": 2000,
+      "nativeWarnings": 0,
+      "nativeErrors": 0
+    }
+  ],
+  "ownedCleanup": {
+    "passed": true,
+    "ownedProcessesAfterCleanup": 0
+  },
+  "historical7856Reproduced": false,
+  "zeroWarmGatePassed": false,
+  "limitations": [
+    "Instrumentation changes execution; no timing acceptance.",
+    "No positive native scope occurred; historical allocation attribution remains open."
+  ],
+  "privateEvidenceSha256": {
+    "scenario.json": "cc22579c178cf2d2d64cd331af1b896aec5d67ba1606d6a2fcb29ce7c08891a6",
+    "native-1/native.log": "01b3580fc615c51a7aec269c0f33f30dc7f3dd3fe9f3f18c7564328aa2d17840",
+    "native-1/allocation-correlation.json": "aab38187ca9483c58ab663a0773db14046bac5f0df601b369a502cec5dc2233e",
+    "native-1/scopes.log": "9a9e733bb6d33e86331835c2f4321839fa2cb48d9c6ef084f62915646d003bc6"
+  }
+}

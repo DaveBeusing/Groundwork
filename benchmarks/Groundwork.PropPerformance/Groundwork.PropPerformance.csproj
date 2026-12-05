@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../../src/Groundwork.Rendering/Groundwork.Rendering.csproj" /></ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Groundwork.LandformPrototype/ThreadCycles.cs" Link="ThreadCycles.cs" />
+    <RuntimeHostConfigurationOption Include="System.Runtime.TieredCompilation.QuickJitForLoops" Value="false" />
+  </ItemGroup>
+</Project>

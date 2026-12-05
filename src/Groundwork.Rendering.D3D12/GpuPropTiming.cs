@@ -27,12 +27,22 @@ internal sealed unsafe partial class GpuDevice
         var completed = _fence->GetCompletedValue();
         return completed != ulong.MaxValue && _propTiming.TryCollect(completed, out measurement);
     }
-    internal long BeginPropCpuScope() => _propTiming is null ? 0 : GC.GetAllocatedBytesForCurrentThread();
+    internal long BeginPropCpuScope()
+    {
+        if (_propTiming is not { } timing) return 0;
+        timing.BeginAllocationTrace();
+        return GC.GetAllocatedBytesForCurrentThread();
+    }
     internal void EndPropCpuScope(long start)
     {
-        if (_propTiming is { } timing) timing.Allocated += GC.GetAllocatedBytesForCurrentThread() - start;
+        if (_propTiming is { } timing)
+        {
+            var bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+            timing.Allocated += bytes;
+            timing.EndAllocationTrace(bytes);
+        }
     }
-    private sealed class PropTiming : IDisposable
+    private sealed partial class PropTiming : IDisposable
     {
         private const int Capacity = 8, QueriesPerSlot = 6;
         private ID3D12QueryHeap* _heap;
@@ -67,6 +77,8 @@ internal sealed unsafe partial class GpuDevice
             {
                 _results = CreateResource(device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK,
                     Buffer(Capacity * QueriesPerSlot * sizeof(ulong)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST);
+                _allocationTrace = AllocationTrace.Create();
+                _pipelineTrace = PipelineTrace.Create(device);
             }
             catch { Dispose(); throw; }
         }
@@ -99,6 +111,7 @@ internal sealed unsafe partial class GpuDevice
             ref var slot = ref _slots[_active];
             if (transparent) slot.Transparent = true; else slot.Opaque = true;
             Stamp(commands, (transparent ? 4 : 2) + (end ? 1 : 0));
+            _pipelineTrace?.Edge(commands, _active, transparent, end);
         }
         internal void End(ID3D12GraphicsCommandList* commands)
         {
@@ -111,6 +124,7 @@ internal sealed unsafe partial class GpuDevice
                 commands->ResolveQueryData(_heap, D3D12_QUERY_TYPE.D3D12_QUERY_TYPE_TIMESTAMP, start + 2, 2, _results, (start + 2) * sizeof(ulong));
             if (_slots[_active].Transparent)
                 commands->ResolveQueryData(_heap, D3D12_QUERY_TYPE.D3D12_QUERY_TYPE_TIMESTAMP, start + 4, 2, _results, (start + 4) * sizeof(ulong));
+            _pipelineTrace?.Resolve(commands, _active, _slots[_active].Opaque, _slots[_active].Transparent);
             _slots[_active].Ended = true;
         }
         internal void Submit(ulong sequence, ulong fence)
@@ -124,8 +138,9 @@ internal sealed unsafe partial class GpuDevice
                 Visibility, Lod, Recording, Allocated, Source, Resident, Pending, Scratch, _dropped)
             {
                 RetainedCpuUpperBoundBytes = RetainedBound,
-                MeasurementCpuUpperBoundBytes = Capacity * System.Runtime.CompilerServices.Unsafe.SizeOf<Slot>() + 1024,
-                MeasurementReadbackBytes = Capacity * QueriesPerSlot * sizeof(ulong),
+                MeasurementCpuUpperBoundBytes = Capacity * System.Runtime.CompilerServices.Unsafe.SizeOf<Slot>() + 1024 +
+                    (_allocationTrace?.RetainedUpperBoundBytes ?? 0) + (_pipelineTrace?.RetainedUpperBoundBytes ?? 0),
+                MeasurementReadbackBytes = Capacity * QueriesPerSlot * sizeof(ulong) + (_pipelineTrace is null ? 0 : PipelineTrace.ReadbackBytes),
             };
             _active = -1;
         }
@@ -169,10 +184,19 @@ internal sealed unsafe partial class GpuDevice
                     Status = frame.HasValue && props.HasValue ? D3D12PropMeasurementStatus.Retired : D3D12PropMeasurementStatus.Unavailable };
             }
             finally { D3D12_RANGE written = default; _results->Unmap(0, &written); }
+            _pipelineTrace?.Collect(selected, slot.Sequence, slot.Opaque, slot.Transparent, measurement);
             _slots[selected] = default;
             return true;
         }
         private double? Duration(ulong start, ulong end) => end < start ? null : (end - start) * 1_000_000d / _frequency;
-        public void Dispose() { Release(_results); Release(_heap); _results = null; _heap = null; }
+        public void Dispose()
+        {
+            try { _allocationTrace?.Dispose(); }
+            finally
+            {
+                try { _pipelineTrace?.Dispose(); }
+                finally { Release(_results); Release(_heap); _results = null; _heap = null; }
+            }
+        }
     }
 }

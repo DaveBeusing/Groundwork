@@ -1,0 +1,136 @@
+{
+  "kind": "process-scoped-eventpipe-diagnostic",
+  "productionQualified": false,
+  "defaultActivation": false,
+  "timingQualified": false,
+  "traceEventVersion": "4.0.0",
+  "diagnosticsClientVersion": "0.2.661903",
+  "runtimeKeywords": "0x19 (GC, loader, JIT)",
+  "privateRuntimeKeywords": "0x1",
+  "bufferMiB": 16,
+  "cpuLane": {
+    "components": {
+      "source": "0511861dbc5af9d974abc3140a67b20de91d99f4",
+      "overrides": {
+        "Groundwork.Core.dll": "746c4a7007418422a47d6f39cbd9236e820ced42bc85b124e51e73c4cddf644f",
+        "Groundwork.Platform.Windows.dll": "e9014df7e3deb592352594006bf19bfed168041d992a02abbe70ba8a0530f445",
+        "Groundwork.Rendering.dll": "95bacc26440b8ae1ae2230b8dfa1ccb438667aab4bef30df77eaced6783bdcff",
+        "Groundwork.Rendering.D3D12.dll": "7c2eae5e33d4cdef0ca7965f765b3f63aa16fa168b2001178ec3fc3d59e2cdda",
+        "Groundwork.Voxels.dll": "49343b92674961dbded75e0a4ae286277443da675b7e728d1e74e7463356f9cf"
+      },
+      "componentSources": {
+        "Groundwork.Core.dll": "0511861dbc5af9d974abc3140a67b20de91d99f4",
+        "Groundwork.Platform.Windows.dll": "0511861dbc5af9d974abc3140a67b20de91d99f4",
+        "Groundwork.Rendering.dll": "0511861dbc5af9d974abc3140a67b20de91d99f4",
+        "Groundwork.Rendering.D3D12.dll": "0511861dbc5af9d974abc3140a67b20de91d99f4",
+        "Groundwork.Voxels.dll": "0511861dbc5af9d974abc3140a67b20de91d99f4"
+      }
+    },
+    "traceSha256": "ff178a6a8e21e2e0eb516dcc85ffa1b866af5916bd614ab1de2a4ab61fed2bd9",
+    "targetPid": 59996,
+    "targetExitCode": 0,
+    "helperPid": 40912,
+    "helperExitCode": 0,
+    "scopeSha256": "5F39D03F7F0BAB9CCF98283744B54974C61734E9F77EB7ABB4FC0E6BC2BADFF6",
+    "completionSha256": "9AD0039D008656BE578FF83E1511AF741DF36AD5030051D26CF192A0FBD2D9F2",
+    "qpcFrequency": 10000000,
+    "events": 244811,
+    "eventsLost": 0,
+    "warmMeasuredScopes": 4000,
+    "outsideTraceWarmScopes": 84,
+    "sampleProfilerEnabled": true,
+    "requestRundown": true,
+    "stopRequestedAfterFrame": 1950,
+    "externalSamples": 137090,
+    "managedSamples": 5555,
+    "matchedWarmManagedSamples": 671,
+    "matchedMissingStacks": 0,
+    "exclusiveMatchedMethods": [
+      {
+        "method": "SelectionOrder.SortGroupsCore",
+        "samples": 246
+      },
+      {
+        "method": "GpuDevice.DrawPropsCore",
+        "samples": 203
+      },
+      {
+        "method": "Thread.PollGCWorker",
+        "samples": 109
+      },
+      {
+        "method": "SpanHelpers.SequenceEqual",
+        "samples": 62
+      },
+      {
+        "method": "PropCellAdmission.SelectFrameMeasuredCore",
+        "samples": 18
+      },
+      {
+        "method": "GpuDevice.DrawPropGroups",
+        "samples": 18
+      },
+      {
+        "method": "GpuDevice.WritePropReferences",
+        "samples": 8
+      },
+      {
+        "method": "GpuDevice.BindPropConstants",
+        "samples": 3
+      }
+    ],
+    "nonzero": {
+      "interpretation": "Temporal overlap only. Final marker is 337 us after scope end. No all-object callbacks or unused allocation-context witness; origin unresolved.",
+      "bytes": 7856,
+      "insideTrace": true,
+      "markerOffsetsMicroseconds": {
+        "BGC2ndConStart": 114.7,
+        "BGC2ndNonConStop": 111.1,
+        "BGC2ndNonConStart": 27.1,
+        "BGC2ndConStop": 1527.7,
+        "BGC1stConStop": 7.7
+      },
+      "durationMicroseconds": 1190.7,
+      "sequence": 1577
+    },
+    "interpretation": "Managed stack samples inside measured scopes, not CPU cycles. External samples excluded. PollGC samples are instrumented; do not infer uninstrumented runtime cost.",
+    "otherMatchedSamples": 4
+  },
+  "gcLane": {
+    "components": {
+      "source": "0511861dbc5af9d974abc3140a67b20de91d99f4",
+      "overrides": {
+        "Groundwork.Core.dll": "746c4a7007418422a47d6f39cbd9236e820ced42bc85b124e51e73c4cddf644f",
+        "Groundwork.Platform.Windows.dll": "e9014df7e3deb592352594006bf19bfed168041d992a02abbe70ba8a0530f445",
+        "Groundwork.Rendering.dll": "79a857fcf517ece350b815635343494fcd6b27b93d220533b95e0ef11965bdf2",
+        "Groundwork.Rendering.D3D12.dll": "c326a035f6e560a0485a608b19723fdf7f5d31d9d013219d7ca306d274bc193d",
+        "Groundwork.Voxels.dll": "49343b92674961dbded75e0a4ae286277443da675b7e728d1e74e7463356f9cf"
+      },
+      "componentSources": {
+        "Groundwork.Core.dll": "0511861dbc5af9d974abc3140a67b20de91d99f4",
+        "Groundwork.Platform.Windows.dll": "0511861dbc5af9d974abc3140a67b20de91d99f4",
+        "Groundwork.Rendering.dll": "5857edfb3d7ff24cb75ee010715d2826ffffbb72",
+        "Groundwork.Rendering.D3D12.dll": "5857edfb3d7ff24cb75ee010715d2826ffffbb72",
+        "Groundwork.Voxels.dll": "0511861dbc5af9d974abc3140a67b20de91d99f4"
+      }
+    },
+    "traceSha256": "304ee1942c5a858d0543a006bf402dbbff7237c165fc4982b7533a2cefb0563e",
+    "targetPid": 10184,
+    "targetExitCode": 0,
+    "helperPid": 46072,
+    "helperExitCode": 0,
+    "scopeSha256": "3E9E4A48572C6E68E64A7ED3A965B5F4AE222329157232D2018836FA16FE8E07",
+    "completionSha256": "10F778CE68BEB4BCDFBFEB4C22AAF584C66CA42BD99DF712011A90AECC703D2F",
+    "events": 18507,
+    "eventsLost": 0,
+    "warmMeasuredScopes": 4000,
+    "outsideTraceWarmScopes": 0,
+    "nonzeroWarmScopes": 0,
+    "sampleProfilerEnabled": false,
+    "requestRundown": false,
+    "interpretation": "Different source/provider settings: not a causal sampler comparison."
+  },
+  "captureSourceSha256": "66480B66BE8795567FC9A971127B2018D0231BDF1CDC3F934463D3797F3412DB",
+  "analysisSourceSha256": "62BD33DDA73522A44A073FA8F40D2CBC140CA9E6BB52443649BD41BF63C98A15",
+  "privacy": "Raw traces/full stack and GC exports stay private. This receipt omits machine/session identities and raw stacks."
+}

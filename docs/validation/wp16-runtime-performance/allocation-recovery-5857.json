@@ -1,0 +1,41 @@
+{
+  "source": "5857edfb3d7ff24cb75ee010715d2826ffffbb72",
+  "recoveredOn": "2026-12-05",
+  "kind": "offline-recovered-target-allocation-correlation",
+  "status": "PASSED",
+  "merge": "xperf -merge <kernel> <injected> <paged> <fresh-output> -mergeonly",
+  "inputManifestSha256": "DD0C18AE025EE24EA826D8D25D5B07BE4E4224CA9C9E9F9FF3814659A4AFDC54",
+  "mergedSha256": "F71308A8E0F4D0D409FE99562F5055A600F21CE3A23D31FF81A8D39BC6AEF90F",
+  "analyzerSha256": "7F4A9C7D0DE41A02EAB8BBE4632C0B697C47F11F314259FC07EAA0B0E6C48ABE",
+  "summarySha256": "6F250329E3FCE28B402435ED2596A3C1FF8F1BC883C322E805303CB5BF5857AE",
+  "sourcePreservationReportSha256": "B406A1FD0D9710544EAB19E4C6A7203451C53BB963BA8C54F130F418A75414E5",
+  "sourceToMergedTuplesPreserved": true,
+  "rawToConvertedTuplesPreserved": true,
+  "rawEvents": 394693,
+  "convertedEvents": 394693,
+  "allocationEvents": 184601,
+  "missingStacks": 0,
+  "truncatedStacks": 0,
+  "rawEventsLost": 0,
+  "convertedEventsLost": 0,
+  "scopes": 6193,
+  "outsideTraceScopes": 0,
+  "overlappingScopes": 0,
+  "traceFormat": "V2_COMPLETION_VERIFIED",
+  "scopeLogSha256": "DF6FEB5B44694E2662B4F5155E415262D4DE6D0A25E5B9700F581323AACA39A4",
+  "completionReceiptSha256": "72DBB6C6101159E6B249540038101E8F73924CFDD8881AA34ADB21F081253071",
+  "warmSequences": [
+    66,
+    2065
+  ],
+  "warmMeasuredScopes": 4000,
+  "warmCounterNonzero": 0,
+  "warmAllocationCallbacks": 0,
+  "historical7856Attribution": "UNRESOLVED: events were in separate unprofiled runs",
+  "failedAttempts": [
+    "Original collector packaged export timed out; preserved chunks recovered offline",
+    "First preservation-report serialization rejected integer dictionary keys after parsing; one corrected bounded verification succeeded"
+  ],
+  "productionQualified": false,
+  "defaultActivation": false
+}
