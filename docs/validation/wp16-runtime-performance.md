@@ -2,7 +2,68 @@
 
 **Acceptance: CHANGES REQUIRED. #214 recommendation: NO-GO.** This work reduces bounded CPU work and adds opt-in diagnostic attribution. It does not qualify WP16, change defaults, or implement GPU Scene, compute culling, GPU-driven instancing or ExecuteIndirect. The original [prop report](wp16-prop-performance.md) and WYU's `static-glb-wp16-results.md` / `static-glb-prop-performance` remain authoritative for their original sources and failed gates.
 
-## Targeted native follow-up after slot release
+## Follow-up · 5 December 2026
+
+Groundwork master remains `dabddbbe35cb520e17c6e99902ad2dabd5c99331`; WYU master refreshed to `a7211839cb333517ba9fdd31aa25713d66f19162`. Both repositories still use remote/default/target `master`. The diagnostic client remains frozen at `77e0962bad77a5ce3d6991373d78a4a44a399e9b`; source overlays are not relabeled as a current installed package. No package pin or activation changes.
+
+### CPU attribution and bounded candidates
+
+The existing native `5857edf` LOD data separates the following observations. Quantiles of individual components must not be added to construct a combined percentile.
+
+| Component | p50 / p95 / p99, µs | Share of summed component time |
+| --- | ---: | ---: |
+| Visibility, instance predicates and stable output emission | 705.5 / 1,655.1 / 2,013.7 | 58.73% |
+| LOD selection | 3.2 / 9.0 / 12.2 | 0.29% |
+| Draw preparation and recording | 556.4 / 832.1 / 1,099.6 | 40.98% |
+
+Visibility dominates 19 of the 20 worst combined frames. The 1,870 frames without uploads still have combined p99 2,897.1 µs; upload work does not explain the dominant tail. Cell tests, record generation, material selection, locks, descriptor/native calls and bindings are not each independently timed by these counters. Normal selection is fused; diagnostic selection separately times LOD and visibility. There is no contention or binding bottleneck claim.
+
+`79402716ca33620f47c86905ecd2d840dedfe4d1` consumes the existing stable group counts instead of rescanning all selected 72-byte public records per opaque/transparent pass. No array, draw, binding or resource lifetime is added. A pinned-processor-2 diagnostic ABBA probe observed inside group-scan p99 77.9/78.1 µs versus counts 0.2/0.3 µs; boundary 20.3/21.8 versus 0.2/0.2 µs. Counts, checksums and visible hashes match; warm counters are zero. Total probe timing drift prevents an overall latency claim. This probe includes no D3D12 calls. Its precommit prototype binaries and raw CSVs are retained separately; the committed benchmark reproduces the same scan/count blocks, with an additional optional emission block.
+
+Repeating only public output emission in the immutable fixture costs 357.5 µs p99 in the normal phase and 605.1 µs in the separately measured phase. These diagnostic observations motivated `0511861dbc5af9d974abc3140a67b20de91d99f4`: emit internal 20-byte `PropFrameReference` values directly from the same ordered scratch. Native recording needs model/material/LOD and cell/index, not the public seed/recipe/cell/ordinal identity in every record. Public `VisibleProp`, public identity validation and visibility/LOD predicates remain unchanged. The immutable cell key for required-draw validation is read under the same stream gate; frame revision and submission checks remain unchanged. At 52,001 slots this removes **2,704,052 array-payload bytes**. Actual accounting uses the new size; admission reservations remain conservative. The public benchmark does not exercise compact emission, so its original intervals cannot establish this candidate's latency benefit.
+
+Independent-owner tests cover mixed groups, sparse ordinals, rejected/boundary cuts, hysteresis, staged replacement, abort/retry, dirty-slot reuse, capacity rejection and warm allocation in measured and unmeasured compact selection. [Required CI for `0511861`](https://github.com/DaveBeusing/Groundwork/actions/runs/47509669217) passed 163 portable Rendering and 17 targeted prop/diagnostic tests, zero skipped, plus the cleanup regression. Independent code, architecture and security source reviews passed. The bounded native comparison is recorded below. Source review and CI do not establish feature performance acceptance.
+
+### Native comparisons and disposition
+
+Three bounded blocks use identical frozen client/assets, camera inputs, seed, resolution and render profile. All five module hashes and per-component sources are bound in each receipt, with identical common modules in both arms. Counts and byte-identical enabled first captures, uploads and all CPU/GPU CSV rows were independently checked against raw logs. This is **26,000 unprofiled measured frames in one LOD phase**, not a repeat of the original 180,000-frame reference campaign. Diagnostic CPU probes and 4,000 later profiled frames have separate denominators.
+
+| Diagnostic ABBA block | Before CPU p99, µs | Candidate CPU p99, µs | Paired changes | Disposition |
+| --- | ---: | ---: | ---: | --- |
+| [Group ranges `7940271` versus `5857edf`](wp16-runtime-performance/native-groups-7940271.json) | 2,731.4 / 2,593.7 | 2,582.4 / 2,534.0 | −5.46% / −2.30% | Retain with isolated scan/count evidence. |
+| [Combined retained path `0511861` versus `5857edf`](wp16-runtime-performance/native-compact-0511861.json) | 2,719.9 / 2,836.1 | **2,502.0 / 2,305.8** | **−8.01% / −18.70%** | Retain; still fails 500 µs. |
+| [Rank-map experiment `1b54b4a` versus `0511861`](wp16-runtime-performance/native-rank-1b54b4a.json) | 2,285.9 / 2,285.0 | 2,263.3 / 2,176.3 | −0.99% / −4.76% | **Rejected; implementation restored to `0511861`.** |
+
+Do not sum these improvements or attribute the combined-path delta to compact emission alone. For the rejected experiment, first-pair combined p95 worsens 1,910.5→1,983.8 µs (+3.8%). Independent performance review considers the small and variable improvements insufficiently attributable under the requirement to retain proven benefits. The maximum-48-model/96-group parity test is retained as coverage for compact output. After rollback, `git diff 0511861 -- src` is empty: retained runtime source is unchanged; final required CI is bound to the delivered head in the PR.
+
+The retained path has accounted CPU maximum **6,138,324 B versus 8,842,376 B**, exactly 2,704,052 B less. Native backing stays **4,259,840 B**, metadata/payload totals **1,721,920/640,000 B**, maximum upload **32,000 B** and maximum draws **4**. Both retained-candidate runs in that block have zero warm counter deltas. However, the same retained Rendering path records 7,856 B in both later unprofiled before arms of the rank experiment, and the profiled retained candidate reproduces it again. Zero-allocation acceptance remains CHANGES REQUIRED.
+
+The fresh single matching off arm has GPU frame p95/p99 467.904/545.888 µs. Retained candidates have relative p95/p99 **+75.51/+71.52%** and **+114.87/+91.38%**, still above +15/+20%. Their absolute prop p95/p99 are 412.992/433.536 and 527.200/535.488 µs. GPU drift is visible across arms; no GPU improvement is attributed to CPU-only changes. Full five-pair/per-phase acceptance remains open.
+
+All unprofiled process-final native reports record zero warnings/errors/corruption/discarded details/live children. The retained runtime passed 17 targeted native test executions, zero skipped: WARP/hardware pixels and rebase, transparent deferral/real Present, abort/cancellation, replacement/upload pressure and allocation failure. Native case sources are unchanged from the retained test driver (SHA256 `E600730DFE80D23EE77B26CFDC2569C9026514D7F0724D8A13670640E73766B9`); its exact five runtime DLLs are separately preserved for each source and match the variant receipts. No new full-route movement-hold or complete peak-residency proof is inferred.
+
+**Coordination deviation:** the last block was granted by the peer from 11:10:28 UTC for five minutes. I anchored its start at first local work (11:12:17) and learned the peer's explicit timestamp later. Native execution ended 11:16:11 UTC, **43 seconds after the peer deadline**; host release was sent 11:16:50, **82 seconds late**. The recorder's original local deadline is preserved but is not the agreed deadline. The peer reported waiting throughout; no overlap is known, without claiming forensic host-wide proof. The error was disclosed and future coordination uses absolute UTC deadlines. These observations remain unqualified diagnostics; no deadline or formal qualification pass is claimed. No further local measurements are planned in this workpackage iteration.
+### Recovered allocation capture
+
+The [new recovery receipt](wp16-runtime-performance/allocation-recovery-5857.json) supersedes only the callback-correlation blocker of the earlier `5857edf` capture. All three original ETL chunks were merged offline with `xperf -merge ... -mergeonly`, preserving their hashes. Independent source-chunk/merged verification preserves all **184,601 allocation tuples**, including duplicates and per-thread QPC/size identity, matching origin/clock headers, EOF and zero reported loss. The strict analyzer then preserves merged-raw/converted tuples across 394,693 events, with **zero missing or truncated stacks**, all 6,193 scopes within coverage, no overlap/drop/pending, and an intact v2 completion receipt. Warm sequences 66–2065 contain 4,000 measured scopes with zero counters and callbacks. The original export failure and the first verification-report serialization failure remain recorded; no live collector was retried.
+
+This capture does not contain the historical 7,856-byte events and cannot supply their stacks. A concrete bookkeeping hypothesis follows from the pinned [.NET 10.0.14 counter implementation](https://github.com/dotnet/runtime/blob/v10.0.14/src/coreclr/vm/comutilnative.cpp#L857) and [background GC allocation-context retirement](https://github.com/dotnet/runtime/blob/v10.0.14/src/coreclr/gc/gc.cpp#L7448): the counter subtracts unused context space, while one retirement path clears the context pointers without the ordinary unused-space adjustment. This is an inference from runtime source, not attribution of an observed event. Coincident GC/QPC evidence is now available below; an unused-context witness and exact object-allocation attribution remain missing. No GC policy, counter definition, threshold or gate was changed or waived.
+
+### Bounded CPU/GC EventPipe attribution
+
+The [curated EventPipe receipt](wp16-runtime-performance/eventpipe-0511861.json) records two process-scoped diagnostic captures, each 2,000 frames. CLR GC/loader/JIT keywords `0x19`, private GC `0x1`, a 16 MiB buffer and the optional sample profiler were used through Diagnostics.NETCore.Client 0.2.661903; TraceEvent 4.0.0 converted with local symbols only and a 500,000-event cap. Raw traces and full exports remain private. Capture/analyzer source hashes and component hashes are retained. The [host inventory](wp16-runtime-performance/host-2026-12-05.json) records CPU, GPUs, driver, OS, SDK and runtime, without machine identifiers.
+
+The `0511861` CPU lane has 142,645 thread-stack samples: 137,090 external and 5,555 managed. Only **671 managed samples** fall inside measured warm render scopes; all 671 have stacks. Leaf counts include sorted output emission 246, DrawPropsCore 203, PollGCWorker 109 and byte comparison 62. These are sample counts, not on-core cycles or component timing percentages. Sampling introduces suspension/polling work; the PollGC population must not be presented as normal runtime cost. It identifies output emission and reference/draw preparation for investigation, without isolating locks or individual bindings.
+
+Rundown was requested after frame 1,950. **84 of 4,000 warm scopes lie outside this trace**; zero event loss does not remove that coverage gap. The valid v2 completion receipt still covers the full scope log. A 7,856-byte delta at sequence 1,577 lies inside trace coverage, in a 1,190.7 µs scope. On a separate GC thread, BGC1stConStop, BGC2ndNonConStart and BGC2ndNonConStop occur +7.7/+27.1/+111.1 µs after scope start. BGC2ndConStop occurs +1,527.7 µs, **337 µs after scope end**. This confirms temporal overlap with background marking; it does not identify an allocated object or prove context retirement caused the delta. Exact all-object callbacks/context state remain missing, so no bookkeeping waiver is made.
+
+The GC-only control uses Rendering/backend `5857edf`, common modules `0511861`, different providers and no sample profiler/rundown. It covers all 4,000 warm scopes with zero deltas. Source/provider differences confound any claim that the sampler caused the positive event. Both owned targets and helpers exited zero; offline processing completed and no global collector was created.
+### GPU attribution limits
+
+The dense pipeline fixture submits 100,000 grass triangles, 2,496,000 near-Boulder triangles, 496,000 far-Boulder triangles and 12 Construction triangles, exactly matching 3,092,012 pipeline primitives. Boulders therefore account for **96.77% of submitted prop triangles**. This prioritizes their geometry workload; it does not attribute GPU time to a stage or model. About 4.95 million VS invocations and 356 thousand PS invocations do not measure vertex-cache misses, physical bandwidth, unique pixels or overdraw ratios. Existing depth tests/writes do not expose their rejection cost separately. This flat prop path has no prop shadows or PBR texture shading. Four draws and existing resource bindings/barriers remain; their GPU cost is not independently timed.
+
+No GPU optimization is claimed or implemented in this follow-up. Existing 16-bit indices and capability-selected GPU-upload buffers were not reimplemented. The previously rejected identity-quaternion shader branch was not repeated. Relative GPU limits remain +15/+20%; #214 remains NO-GO.
+## Historical targeted native follow-up · 4 December 2026
 
 The P2 decoder cleanup was corrected in `716e205`, integrated with master `dabddbbe35cb520e17c6e99902ad2dabd5c99331` at **`5857edfb3d7ff24cb75ee010715d2826ffffbb72`**. Both tuple tables now drain on parse/cap/finalization failure, including when trace disposal throws. Independent code/security follow-up passed. [CI 47331206482](https://github.com/DaveBeusing/Groundwork/actions/runs/47331206482) passed the actual-helper cleanup regression, 163 portable Rendering tests and 15 targeted prop/diagnostic cases, zero skipped.
 
@@ -32,7 +93,7 @@ The final direct profile's v2 receipt is intact: 6,193 scopes, zero dropped/pend
 
 All native targets ended before the agreed 12:25:08 UTC deadline. Cleanup overran the host window: session 219 was paused and its exited target detached; no service, foreign process, privilege or registry setting was changed. The documented session lifetime monitor was attached to an owned short-lived helper; after its exit, status confirmed **session 219 no longer exists**. Host release was sent to the stability path at 12:38:36 UTC. The timeout/recovery is preserved in the receipt. No new measurement ran during cleanup and no profiler-free claim preceded verified session removal.
 
-**Current outcome: CPU, relative GPU and unprofiled warm allocation remain CHANGES REQUIRED.** Targeted native warnings, first-capture parity, resource correctness, upload and accounted-memory checks pass within the scope above. There is no new full-route movement-hold evidence and no default activation. Further native/performance work and CPU-intensive ETL reconstruction wait for another coordinated slot.
+**Historical outcome at the end of 4 December: CPU, relative GPU and unprofiled warm allocation remained CHANGES REQUIRED.** Targeted native warnings, first-capture parity, resource correctness, upload and accounted-memory checks pass within the scope above. There is no new full-route movement-hold evidence and no default activation. The 5 December follow-up above supersedes that pending reconstruction status.
 
 ## Integration and source identities
 
@@ -82,11 +143,11 @@ The fallback diagnostic adds bounded D3D12 pipeline statistics around existing o
 
 | Requirement | Current disposition |
 | --- | --- |
-| CPU p99 <=0.50 ms | **CHANGES REQUIRED:** targeted native LOD p99 = 2.8795 ms. |
+| CPU p99 <=0.50 ms | **CHANGES REQUIRED:** retained-path paired candidate p99 = 2.5020/2.3058 ms; later before arms 2.2859/2.2850 ms. No gate pass. |
 | Prop GPU p95/p99 <=2/3 ms | **PASSED** in the targeted LOD comparison; full protocol remains open. |
-| Relative GPU p95/p99 <=+15/+20% | **CHANGES REQUIRED:** targeted +101.62/+155.31%. |
-| Zero warm allocation | **CHANGES REQUIRED:** unprofiled 7,856 B events recur; latest profiled callback correlation **BLOCKED** by export/reconstruction. |
-| Native warnings, first captures, resource/upload/accounted-memory regressions | **PASSED** for the targeted `5857edf` runs and 21 native cases; scope limits above apply. |
+| Relative GPU p95/p99 <=+15/+20% | **CHANGES REQUIRED:** fresh retained-path +75.51/+71.52% and +114.87/+91.38%, using one matching off control. Full protocol remains open. |
+| Zero warm allocation | **CHANGES REQUIRED:** retained-path 7,856 B events recur. Older exact-stack export recovered; the new positive event has GC proximity but no exact object/context attribution. |
+| Native warnings, first captures, resource/upload/accounted-memory regressions | **PASSED** within the retained `0511861` runs and 17 targeted native test executions; scope limits above apply. |
 | Full route/close-view, movement holds, installed package/reference acceptance | **BLOCKED**; no new full qualification claim. |
 
-After another explicit host/analysis release: reconstruct the preserved ETL chunks, correlate actual callbacks with v2 scopes, then address remaining CPU and vertex/geometry work using equivalent workloads. The initial paired/native/counter block above is complete and must not be blindly repeated. Implement a GPU change only if measurements support it. Repeat the full installed campaign only after the blockers and exact package/reference prerequisites are resolved. WYU #67 material/Construction close-view and owner acceptance remain open. **#214 stays NO-GO; no default activation.**
+The preserved ETL reconstruction is complete. Remaining work is exact adjudication of positive counter windows, additional measured CPU output/reference-preparation work, and GPU stage/model attribution on equivalent workloads. The rejected rank map is not retained. No further local measurements are planned in this iteration; do not blindly repeat completed blocks. Implement a GPU change only if measurements support it. Repeat the full installed campaign only after the blockers and exact package/reference prerequisites are resolved. WYU #67 material/Construction close-view and owner acceptance remain open. **#214 stays NO-GO; no default activation.**

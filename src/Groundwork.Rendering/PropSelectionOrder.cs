@@ -111,17 +111,19 @@ public sealed partial class PropCellAdmission
             }
             if (!compact.IsEmpty)
             {
-                // Every group already identifies one immutable model/material.
-                // Invert its rank once (at most 48 ints / 192 stack bytes), instead
-                // of rereading cell, staged and 40-byte instance arrays per output.
-                Span<int> modelByRank = stackalloc int[_modelGroups.Length];
-                for (var modelIndex = 0; modelIndex < _modelGroups.Length; modelIndex++)
-                    modelByRank[_modelGroups[modelIndex] >> 1] = modelIndex;
+                var previous = -1;
+                Instance[] selected = [];
                 for (var i = 0; i < count; i++)
                 {
                     var reference = _scratch[i];
+                    if (reference.Slot != previous)
+                    {
+                        previous = reference.Slot;
+                        var cell = _owner._cells[previous]!;
+                        selected = _frame?.Replacements[previous] == true ? cell.Staged! : cell.Instances;
+                    }
+                    var model = _owner._models[selected[reference.InstanceIndex].Model];
                     var group = _groups[i];
-                    var model = _owner._models[modelByRank[group >> 1]];
                     compact[_starts[group]++] = new(model.Model, model.Material, (byte)(group & 1),
                         (uint)reference.Slot, reference.InstanceIndex);
                 }

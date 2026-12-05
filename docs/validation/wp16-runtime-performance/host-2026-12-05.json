@@ -1,0 +1,31 @@
+{
+  "observedUtc": "2026-12-05T10:59:28.0412097Z",
+  "cpu": [
+    {
+      "Name": "Intel(R) Core(TM) Ultra 9 285HX",
+      "NumberOfCores": 24,
+      "NumberOfLogicalProcessors": 24
+    }
+  ],
+  "gpu": [
+    {
+      "Name": "NVIDIA RTX PRO 5000 Blackwell Generation Laptop GPU",
+      "DriverVersion": "32.0.15.9653"
+    },
+    {
+      "Name": "Intel(R) Graphics",
+      "DriverVersion": "32.0.101.8724"
+    }
+  ],
+  "os": [
+    {
+      "Caption": "Microsoft Windows 11 Enterprise",
+      "Version": "10.0.26300",
+      "BuildNumber": "26300"
+    }
+  ],
+  "sdk": "10.0.403",
+  "targetRuntime": "10.0.14",
+  "processArchitecture": "x64"
+}
+
