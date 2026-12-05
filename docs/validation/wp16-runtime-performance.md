@@ -1,8 +1,55 @@
-# WP16 runtime performance engineering · 4 December 2026
+# WP16 runtime performance engineering · 5 December 2026
 
 **Acceptance: CHANGES REQUIRED. #214 recommendation: NO-GO.** This work reduces bounded CPU work and adds opt-in diagnostic attribution. It does not qualify WP16, change defaults, or implement GPU Scene, compute culling, GPU-driven instancing or ExecuteIndirect. The original [prop report](wp16-prop-performance.md) and WYU's `static-glb-wp16-results.md` / `static-glb-prop-performance` remain authoritative for their original sources and failed gates.
 
-## Follow-up · 5 December 2026
+## Whole-cell output and allocation follow-up · 5 December 2026
+
+Groundwork master `5e33e9f19b6ef69985da920093fe23ffd58941d7` (PR #288) was integrated unchanged in `1f8307e8b6c79940d64d71aa1526f60aa4681f63`; WYU master remains `55f7991941e621fd357674f77890246aa4f64ab2`. Both remote/default/target branches are `master`. The R09 diagnostic changes are disjoint from this follow-up's `PropSelectionOrder` change. PR #285 remains a draft. PR #201 remains open and does not provide this optimization. #213 is closed; #114, #210, #214 and WYU #44/#67 remain open.
+
+### Whole-cell run expansion
+
+`d62a423` records one negative-length marker in existing scratch only after the existing full-cell visibility, range and uniform-model/LOD proof. Group expansion writes each original instance directly to its stable destination. It skips the reserved, intentionally stale scratch tail; checked length validation bounds it by the remaining selected count and active cell length. Singleton cells remain scalar (`598ca7a`). No extra array, cache, visibility predicate, identity, quota, upload or lifetime contract is introduced.
+
+A fresh, exclusively coordinated ABBA at `598ca7a97be8188cde0246f051ffa9b01f91bc0d` completed 8,000 native LOD-transition frames. Combined CPU quantiles use each frame's summed phases, never sums of component quantiles:
+
+| Arm | CPU p50 / p95 / p99, µs | Warm allocation |
+| --- | ---: | ---: |
+| Before A1 | 876.8 / 1,845.0 / 2,107.1 | 0 |
+| Candidate B2 | 378.3 / 1,163.1 / 1,824.1 | 0 |
+| Candidate B3 | 389.3 / 1,208.8 / 1,782.3 | **7,856 B**, frame 1,536 / sequence 1,601 |
+| Before A4 | 751.6 / 1,636.2 / 1,973.8 | 0 |
+
+Paired CPU-p99 changes are **−13.43% / −9.70%**; the 500 µs gate still fails. First-capture BMP and pixel hashes are identical; all four arms have matching camera inputs, instance/draw workload, upload totals and peaks. Accounted CPU maximum is 6,138,324 B; native backing is 4,259,840 B. Metadata uploads total 1,721,920 B in 110 frames, payload 640,000 B in 20 frames, maximum per frame 32,000 B. Native warnings/errors/corruption/live children are zero. This supplies no new off-arm relative-GPU gate or complete-route/movement-hold evidence.
+
+The associated mixed scalar probe revealed a real regression signal: normal rejected selection p50 increased from 137.1/133.6 to 175.0/165.8 µs; normal inside p99 from 1,080.1/997.7 to 1,334.4/1,239.3 µs. It is not dismissed because the rejected loop's source is unchanged. An isolated six-arm private experiment changed only `SelectionOrder.RecordCell` to `NoInlining`. Rejected p50 was 133.5/130.3 µs, versus before 140.3/130.7 and automatically inlined candidate 203.8/163.6 µs; outputs/counts match and all portable allocation counters are zero. Some inside/boundary tails drift materially, so those observations are not a general latency guarantee.
+
+Two **separate instrumented** JIT dumps, excluded from timing evidence, show the cause candidate: the before Select retains a `RecordCell` call (3,431 native code bytes), while the candidate inlines it (3,626 bytes). Both dumps are Tier0-FullOpts; both retain `SortGroupsCore` calls. `190b8123e333da53b6cddd20596fe37518f06e8d` adds only the measured method boundary and an explanatory comment. No GC/tiering/PGO setting was changed in timing runs. Final native validation is recorded separately below; do not transfer the `598ca7a` timing claim to a different source.
+
+### Allocation hypothesis: controlled rejection, not attribution
+
+The unprofiled **7,856 B** delta recurs with zero payload and metadata uploads. It remains an unsatisfied zero-warm-allocation gate. Prior EventPipe GC proximity does not identify an object or prove a counter correction.
+
+A private owned-child .NET 10.0.14 control used the exact matching DAC and pinned ClrMD 3.1.512801 assembly. Synchronized owner-thread counter rereads bracketed suspended DAC snapshots, with stable pre/post gaps. Idle produced delta 0; a known aligned 80 B object produced delta 80. The background case completed concurrent GC (index 0→3) and cleared allocation-context pointer/limit, with unused bytes 8,120→0, but **counter delta remained 0** and derived counter-plus-unused changed 8,200→80. Its bookkeeping classification and acceptance are **false**. Therefore clearing a context is insufficient to explain the observed positive deltas. This control does not identify the historical allocations or waive the gate.
+
+Attempt 1 failed closed because this exact ClrMD version does not register `SOSDac` directly. The corrected observer borrows the exact provider's named `_sos` field through `IAbstractDacController`, with assembly/type/field guards and the runtime lifetime. Attempt 2 completed with parent and all three children exit 0, no timeout and zero owned processes after Job cleanup. Addresses, process/thread identities and raw trace metadata stay private. The observer never attaches to foreign processes and introduces no product dependency or runtime setting.
+
+The .NET runtime's startup-profiler path can disable concurrent GC when a profiler requests `COR_PRF_MONITOR_GC` ([pinned runtime source](https://github.com/dotnet/runtime/blob/6aa72daa24f66c01c3d7b6a32519e9d21396deec/src/coreclr/vm/profilinghelper.cpp#L1313)). The actual VS Base mask was not established: this is a conditional source finding, not proof that the old capture disabled BGC. Its zero-allocation capture remains scoped evidence and cannot retroactively settle the unprofiled positive events.
+
+### Exclusive host accounting
+
+All times are 2026-12-05 UTC. The 14:50–15:00 block retained a partial ABA; no late fourth arm was appended. Its last native process ended 14:58:21; the release notification was late, after 15:00, and no overlapping workload is inferred. The fresh 15:25:30–15:35:30 block completed and automatically returned the host at 15:29:13. A 15:31:53–15:33:53 control attempt rejected insufficient remaining budget **before any build/child**. Its separately confirmed 15:34–15:36 replacement completed and returned at 15:34:10. The six CPU probes and two separate JIT captures in the confirmed 15:40–15:44 block ended and returned at 15:40:28. The final 15:46–15:50 block ended and returned at 15:46:54. No full reference campaign or default activation was performed.
+
+### Final-source disposition and reproduction
+
+At `190b812`, **16 targeted tests passed, zero failed/skipped**, and [required Windows CI passed](https://github.com/DaveBeusing/Groundwork/actions/runs/47537685390). The final native ABBA is **BLOCKED**: its first before arm exited 1 when the unchanged first-capture guard found the window obscured by Explorer. No complete 2,000-frame arm exists; no later arm launched and no late retry or guard bypass was performed. The final NoInlining source therefore has no native performance acceptance claim. Do not relabel the successful `598ca7a` measurements as `190b812` measurements.
+
+Recompute CPU quantiles from the compressed rows using the unchanged nearest-rank definition; use each row's `combinedCpuUs`. Before is one explicit `e66db1a` source-file override built on the integrated master, not the old full package. All common overlay binaries match between arms; [the receipt](wp16-runtime-performance/native-whole-cell-598ca7a.json) binds their SHA-256 values, source override, frozen client, camera inputs, fixed environment, commands and first captures. [Native raw rows](wp16-runtime-performance/native-whole-cell-598ca7a.csv.gz) contain all 8,000 frames. [Fallback receipt and per-sample rows](wp16-runtime-performance/cpu-fallback-noinline-190b812.json) bind six independent processes, 500 samples per phase, processor 2 and the unchanged benchmark (`mixed`, grouping `none`); the only private source override adds the retained NoInlining attribute. JIT outputs are separate, instrumented evidence. The [sanitized allocation control](wp16-runtime-performance/allocation-context-control-190b812.json) preserves both failed classification and containment results. [Final blocked attempt](wp16-runtime-performance/native-final-190b812-blocked.json) records the failed guard and tested source.
+
+Independent source/code and security reviews passed the run decoder and final attribute-only fix. Independent data review recomputed the native log hashes/CPU quantiles and framewise workload/upload equality and identified the fallback regression before correction. It confirmed the private NoInlining override matches production apart from the comment; the timing drift and missing final native run remain explicit limitations. Architecture review of the preceding compact-reference/run approach remains applicable: this follow-up adds no resource, native interface or ownership change. UI/UX interaction review is **NOT APPLICABLE** to this private selection-method change; scoped visual evidence is capture equality, not a full gameplay review.
+
+**CHANGES REQUIRED / #214 NO-GO.** Remaining work: unobstructed, newly coordinated final-source native comparison; exact attribution of positive 7,856 B scopes with GC-policy-neutral evidence; residual visibility/draw-recording CPU work; equivalent-workload relative-GPU qualification; existing WYU #67 close-view and installed-reference prerequisites. The current failed control narrows the allocation hypothesis and does not settle it. No full campaign is justified while these blockers remain.
+
+## Earlier follow-up · 5 December 2026
 
 At measurement/implementation start, Groundwork master was `dabddbbe35cb520e17c6e99902ad2dabd5c99331` and WYU master was `a7211839cb333517ba9fdd31aa25713d66f19162`. Final recheck found Groundwork master `915cdde64c62f0c9349320851f7fece8c27ee853` (PR #287) and WYU master `55f7991941e621fd357674f77890246aa4f64ab2` (PR #141). Groundwork master was integrated unchanged in `8a8c828b345072407c9dd4260c95937925694e01`; the workflow auto-merge preserves both Orbit and WP16 checks. The new Orbit reference policy does not alter static prop mesh packing or the WP16 source files. No hardware timing or installed qualification is claimed for this reconciled head. Both repositories still use remote/default/target `master`. The diagnostic client remains frozen at `77e0962bad77a5ce3d6991373d78a4a44a399e9b`; source overlays are not relabeled as a current installed package. No package pin or activation changes.
 
@@ -143,10 +190,10 @@ The fallback diagnostic adds bounded D3D12 pipeline statistics around existing o
 
 | Requirement | Current disposition |
 | --- | --- |
-| CPU p99 <=0.50 ms | **CHANGES REQUIRED:** retained-path paired candidate p99 = 2.5020/2.3058 ms; later before arms 2.2859/2.2850 ms. No gate pass. |
+| CPU p99 <=0.50 ms | **CHANGES REQUIRED:** whole-cell source `598ca7a` p99 = 1.8241/1.7823 ms; final `190b812` native comparison blocked by the first-capture guard. No gate pass. |
 | Prop GPU p95/p99 <=2/3 ms | **PASSED** in the targeted LOD comparison; full protocol remains open. |
 | Relative GPU p95/p99 <=+15/+20% | **CHANGES REQUIRED:** fresh retained-path +75.51/+71.52% and +114.87/+91.38%, using one matching off control. Full protocol remains open. |
-| Zero warm allocation | **CHANGES REQUIRED:** retained-path 7,856 B events recur. Older exact-stack export recovered; the new positive event has GC proximity but no exact object/context attribution. |
+| Zero warm allocation | **CHANGES REQUIRED:** 7,856 B recurs at `598ca7a` frame 1,536. The independent DAC control does not reproduce a positive bookkeeping delta; exact object/context attribution remains open. |
 | Native warnings, first captures, resource/upload/accounted-memory regressions | **PASSED** within the retained `0511861` runs and 17 targeted native test executions; scope limits above apply. |
 | Full route/close-view, movement holds, installed package/reference acceptance | **BLOCKED**; no new full qualification claim. |
 

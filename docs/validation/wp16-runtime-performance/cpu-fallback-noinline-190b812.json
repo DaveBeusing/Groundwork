@@ -1,0 +1,1257 @@
+{
+  "source": "190b8123e333da53b6cddd20596fe37518f06e8d",
+  "kind": "private attribute-only CPU and separate JIT experiment",
+  "productionQualified": false,
+  "defaultActivation": false,
+  "slot": {
+    "startUtc": "2026-12-05T15:40:04.390073+00:00",
+    "deadlineUtc": "2026-12-05T15:44:00Z",
+    "source": "598ca7a97be8188cde0246f051ffa9b01f91bc0d",
+    "productionQualified": false,
+    "defaultActivation": false,
+    "steps": [
+      {
+        "name": "build",
+        "exitCode": 0,
+        "endedUtc": "2026-12-05T15:40:06.223866+00:00"
+      },
+      {
+        "name": "1-before",
+        "exitCode": 0,
+        "endedUtc": "2026-12-05T15:40:09.526975+00:00"
+      },
+      {
+        "name": "2-candidate",
+        "exitCode": 0,
+        "endedUtc": "2026-12-05T15:40:13.751773+00:00"
+      },
+      {
+        "name": "3-noinline",
+        "exitCode": 0,
+        "endedUtc": "2026-12-05T15:40:17.013931+00:00"
+      },
+      {
+        "name": "4-noinline",
+        "exitCode": 0,
+        "endedUtc": "2026-12-05T15:40:19.982520+00:00"
+      },
+      {
+        "name": "5-candidate",
+        "exitCode": 0,
+        "endedUtc": "2026-12-05T15:40:22.973873+00:00"
+      },
+      {
+        "name": "6-before",
+        "exitCode": 0,
+        "endedUtc": "2026-12-05T15:40:25.885803+00:00"
+      },
+      {
+        "name": "jit-before",
+        "exitCode": 0,
+        "endedUtc": "2026-12-05T15:40:27.241889+00:00"
+      },
+      {
+        "name": "jit-candidate",
+        "exitCode": 0,
+        "endedUtc": "2026-12-05T15:40:28.605589+00:00"
+      }
+    ],
+    "dllSha256": {
+      "before": "dacd28d415556318e15056f99e1f7e5c25c0116f1f5eefaedf38d0c01fc7ca14",
+      "candidate": "f68c2255ecbcc1c3ae487bd1aa5248c8e5f61cfb8dd07200c482b3ed8b4955f2",
+      "noinline": "fdc40d17eeec86ba52be75d8310e0ec8add0e96580e07ed5c20026581f2569df"
+    },
+    "overrideSha256": "20ebb014cfe2b0c39cab91954bb2e9b1ae1c2e51967219a9bf5063be5a0b4039",
+    "endedUtc": "2026-12-05T15:40:28.605704+00:00"
+  },
+  "runs": [
+    {
+      "order": 1,
+      "variant": "before",
+      "logSha256": "143960c69bd2cd59f69e1c9a58b897521eb896d7fadf054426adb3b1510dbed7",
+      "result": {
+        "runtime": "10.0.14",
+        "architecture": "X64",
+        "cpuCount": 24,
+        "stopwatchFrequency": 10000000,
+        "samples": 500,
+        "processor": 2,
+        "fixture": "mixed",
+        "grouping": "none",
+        "instanceBytes": 40,
+        "visibleBytes": 72,
+        "results": [
+          {
+            "phase": "inside",
+            "diagnostic": false,
+            "count": 52001,
+            "selection": {
+              "p50Us": 982.3,
+              "p95Us": 1096.5,
+              "p99Us": 1927.8
+            },
+            "readReferences": {
+              "p50Us": 125.6,
+              "p95Us": 187,
+              "p99Us": 257.8
+            },
+            "total": {
+              "p50Us": 1109.6,
+              "p95Us": 1267.8,
+              "p99Us": 2273.4
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "04C623C4C706BF4C817DFB146D979AA6AFCD9C464BF160D164D229581C717F90"
+          },
+          {
+            "phase": "inside",
+            "diagnostic": true,
+            "count": 52001,
+            "selection": {
+              "p50Us": 891.8,
+              "p95Us": 1006,
+              "p99Us": 1191.1
+            },
+            "readReferences": {
+              "p50Us": 113.7,
+              "p95Us": 156.4,
+              "p99Us": 203.1
+            },
+            "total": {
+              "p50Us": 1006.7,
+              "p95Us": 1170.2,
+              "p99Us": 1388.8
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "04C623C4C706BF4C817DFB146D979AA6AFCD9C464BF160D164D229581C717F90"
+          },
+          {
+            "phase": "boundary",
+            "diagnostic": false,
+            "count": 26000,
+            "selection": {
+              "p50Us": 905,
+              "p95Us": 1006.3,
+              "p99Us": 1756.1
+            },
+            "readReferences": {
+              "p50Us": 59.1,
+              "p95Us": 71.3,
+              "p99Us": 86.6
+            },
+            "total": {
+              "p50Us": 964.3,
+              "p95Us": 1071,
+              "p99Us": 1824.1
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "6010E4B946E5DD1135821555FFC10EEF2DAF33DE0AB2CB654F4506173CCA71B2"
+          },
+          {
+            "phase": "boundary",
+            "diagnostic": true,
+            "count": 26000,
+            "selection": {
+              "p50Us": 916.7,
+              "p95Us": 1028,
+              "p99Us": 1158
+            },
+            "readReferences": {
+              "p50Us": 54.8,
+              "p95Us": 63.9,
+              "p99Us": 73.9
+            },
+            "total": {
+              "p50Us": 970.6,
+              "p95Us": 1091.3,
+              "p99Us": 1226.2
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "6010E4B946E5DD1135821555FFC10EEF2DAF33DE0AB2CB654F4506173CCA71B2"
+          },
+          {
+            "phase": "rejected",
+            "diagnostic": false,
+            "count": 0,
+            "selection": {
+              "p50Us": 140.3,
+              "p95Us": 147.7,
+              "p99Us": 163.6
+            },
+            "readReferences": {
+              "p50Us": 0,
+              "p95Us": 0.1,
+              "p99Us": 0.3
+            },
+            "total": {
+              "p50Us": 140.4,
+              "p95Us": 147.8,
+              "p99Us": 163.7
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+          },
+          {
+            "phase": "rejected",
+            "diagnostic": true,
+            "count": 0,
+            "selection": {
+              "p50Us": 125.4,
+              "p95Us": 132.7,
+              "p99Us": 150.2
+            },
+            "readReferences": {
+              "p50Us": 0,
+              "p95Us": 0.1,
+              "p99Us": 0.2
+            },
+            "total": {
+              "p50Us": 125.4,
+              "p95Us": 132.7,
+              "p99Us": 150.6
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+          }
+        ]
+      },
+      "rawRowCount": 3000
+    },
+    {
+      "order": 2,
+      "variant": "candidate",
+      "logSha256": "c3bf6e3ee7610c97a46dc808ac325ec02d21e74e48745b62e1625285e5190cfc",
+      "result": {
+        "runtime": "10.0.14",
+        "architecture": "X64",
+        "cpuCount": 24,
+        "stopwatchFrequency": 10000000,
+        "samples": 500,
+        "processor": 2,
+        "fixture": "mixed",
+        "grouping": "none",
+        "instanceBytes": 40,
+        "visibleBytes": 72,
+        "results": [
+          {
+            "phase": "inside",
+            "diagnostic": false,
+            "count": 52001,
+            "selection": {
+              "p50Us": 1098.5,
+              "p95Us": 1367.8,
+              "p99Us": 2316.2
+            },
+            "readReferences": {
+              "p50Us": 117.8,
+              "p95Us": 171.6,
+              "p99Us": 219.6
+            },
+            "total": {
+              "p50Us": 1230.9,
+              "p95Us": 1536,
+              "p99Us": 2546.9
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "04C623C4C706BF4C817DFB146D979AA6AFCD9C464BF160D164D229581C717F90"
+          },
+          {
+            "phase": "inside",
+            "diagnostic": true,
+            "count": 52001,
+            "selection": {
+              "p50Us": 966,
+              "p95Us": 1159,
+              "p99Us": 1869.3
+            },
+            "readReferences": {
+              "p50Us": 120.1,
+              "p95Us": 170.4,
+              "p99Us": 286
+            },
+            "total": {
+              "p50Us": 1086.8,
+              "p95Us": 1352.6,
+              "p99Us": 2106
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "04C623C4C706BF4C817DFB146D979AA6AFCD9C464BF160D164D229581C717F90"
+          },
+          {
+            "phase": "boundary",
+            "diagnostic": false,
+            "count": 26000,
+            "selection": {
+              "p50Us": 1749.8,
+              "p95Us": 1910.9,
+              "p99Us": 2362
+            },
+            "readReferences": {
+              "p50Us": 54,
+              "p95Us": 69.5,
+              "p99Us": 85.2
+            },
+            "total": {
+              "p50Us": 1804.7,
+              "p95Us": 1978.2,
+              "p99Us": 2451.6
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "6010E4B946E5DD1135821555FFC10EEF2DAF33DE0AB2CB654F4506173CCA71B2"
+          },
+          {
+            "phase": "boundary",
+            "diagnostic": true,
+            "count": 26000,
+            "selection": {
+              "p50Us": 1042.2,
+              "p95Us": 1193.3,
+              "p99Us": 1534.5
+            },
+            "readReferences": {
+              "p50Us": 65.1,
+              "p95Us": 79,
+              "p99Us": 98.9
+            },
+            "total": {
+              "p50Us": 1108.7,
+              "p95Us": 1279.7,
+              "p99Us": 1613.9
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "6010E4B946E5DD1135821555FFC10EEF2DAF33DE0AB2CB654F4506173CCA71B2"
+          },
+          {
+            "phase": "rejected",
+            "diagnostic": false,
+            "count": 0,
+            "selection": {
+              "p50Us": 203.8,
+              "p95Us": 214.3,
+              "p99Us": 247.7
+            },
+            "readReferences": {
+              "p50Us": 0.1,
+              "p95Us": 0.1,
+              "p99Us": 0.4
+            },
+            "total": {
+              "p50Us": 203.9,
+              "p95Us": 214.4,
+              "p99Us": 248.2
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+          },
+          {
+            "phase": "rejected",
+            "diagnostic": true,
+            "count": 0,
+            "selection": {
+              "p50Us": 148.8,
+              "p95Us": 166.2,
+              "p99Us": 252.4
+            },
+            "readReferences": {
+              "p50Us": 0.1,
+              "p95Us": 0.2,
+              "p99Us": 0.4
+            },
+            "total": {
+              "p50Us": 148.9,
+              "p95Us": 166.9,
+              "p99Us": 252.8
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+          }
+        ]
+      },
+      "rawRowCount": 3000
+    },
+    {
+      "order": 3,
+      "variant": "noinline",
+      "logSha256": "35e51474e284c1b5c9fe9a16c624307c3432ad07087603d677b44a5f8123dc04",
+      "result": {
+        "runtime": "10.0.14",
+        "architecture": "X64",
+        "cpuCount": 24,
+        "stopwatchFrequency": 10000000,
+        "samples": 500,
+        "processor": 2,
+        "fixture": "mixed",
+        "grouping": "none",
+        "instanceBytes": 40,
+        "visibleBytes": 72,
+        "results": [
+          {
+            "phase": "inside",
+            "diagnostic": false,
+            "count": 52001,
+            "selection": {
+              "p50Us": 902.3,
+              "p95Us": 931.3,
+              "p99Us": 1112.1
+            },
+            "readReferences": {
+              "p50Us": 103.4,
+              "p95Us": 109.2,
+              "p99Us": 113.3
+            },
+            "total": {
+              "p50Us": 1006.6,
+              "p95Us": 1037.8,
+              "p99Us": 1249.9
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "04C623C4C706BF4C817DFB146D979AA6AFCD9C464BF160D164D229581C717F90"
+          },
+          {
+            "phase": "inside",
+            "diagnostic": true,
+            "count": 52001,
+            "selection": {
+              "p50Us": 830.7,
+              "p95Us": 864.9,
+              "p99Us": 898.6
+            },
+            "readReferences": {
+              "p50Us": 104.3,
+              "p95Us": 111.1,
+              "p99Us": 120.1
+            },
+            "total": {
+              "p50Us": 935.2,
+              "p95Us": 974.2,
+              "p99Us": 1011.3
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "04C623C4C706BF4C817DFB146D979AA6AFCD9C464BF160D164D229581C717F90"
+          },
+          {
+            "phase": "boundary",
+            "diagnostic": false,
+            "count": 26000,
+            "selection": {
+              "p50Us": 788.8,
+              "p95Us": 807.4,
+              "p99Us": 861.5
+            },
+            "readReferences": {
+              "p50Us": 52.2,
+              "p95Us": 53.6,
+              "p99Us": 57.1
+            },
+            "total": {
+              "p50Us": 841.1,
+              "p95Us": 859.2,
+              "p99Us": 916.4
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "6010E4B946E5DD1135821555FFC10EEF2DAF33DE0AB2CB654F4506173CCA71B2"
+          },
+          {
+            "phase": "boundary",
+            "diagnostic": true,
+            "count": 26000,
+            "selection": {
+              "p50Us": 842.8,
+              "p95Us": 871.9,
+              "p99Us": 963.4
+            },
+            "readReferences": {
+              "p50Us": 53.1,
+              "p95Us": 56.6,
+              "p99Us": 61.6
+            },
+            "total": {
+              "p50Us": 896.1,
+              "p95Us": 927,
+              "p99Us": 1016.6
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "6010E4B946E5DD1135821555FFC10EEF2DAF33DE0AB2CB654F4506173CCA71B2"
+          },
+          {
+            "phase": "rejected",
+            "diagnostic": false,
+            "count": 0,
+            "selection": {
+              "p50Us": 133.5,
+              "p95Us": 140.4,
+              "p99Us": 160.6
+            },
+            "readReferences": {
+              "p50Us": 0,
+              "p95Us": 0.1,
+              "p99Us": 0.1
+            },
+            "total": {
+              "p50Us": 133.5,
+              "p95Us": 140.4,
+              "p99Us": 160.6
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+          },
+          {
+            "phase": "rejected",
+            "diagnostic": true,
+            "count": 0,
+            "selection": {
+              "p50Us": 113.7,
+              "p95Us": 119.7,
+              "p99Us": 134.9
+            },
+            "readReferences": {
+              "p50Us": 0,
+              "p95Us": 0.1,
+              "p99Us": 0.1
+            },
+            "total": {
+              "p50Us": 113.7,
+              "p95Us": 119.8,
+              "p99Us": 135
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+          }
+        ]
+      },
+      "rawRowCount": 3000
+    },
+    {
+      "order": 4,
+      "variant": "noinline",
+      "logSha256": "966c81e7bc8654bba05af3abee3a2a977e19964c5df8021ff23eb59950a5c50e",
+      "result": {
+        "runtime": "10.0.14",
+        "architecture": "X64",
+        "cpuCount": 24,
+        "stopwatchFrequency": 10000000,
+        "samples": 500,
+        "processor": 2,
+        "fixture": "mixed",
+        "grouping": "none",
+        "instanceBytes": 40,
+        "visibleBytes": 72,
+        "results": [
+          {
+            "phase": "inside",
+            "diagnostic": false,
+            "count": 52001,
+            "selection": {
+              "p50Us": 915.6,
+              "p95Us": 938.8,
+              "p99Us": 984.4
+            },
+            "readReferences": {
+              "p50Us": 101.5,
+              "p95Us": 106.1,
+              "p99Us": 126.8
+            },
+            "total": {
+              "p50Us": 1017.5,
+              "p95Us": 1041.3,
+              "p99Us": 1131.1
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "04C623C4C706BF4C817DFB146D979AA6AFCD9C464BF160D164D229581C717F90"
+          },
+          {
+            "phase": "inside",
+            "diagnostic": true,
+            "count": 52001,
+            "selection": {
+              "p50Us": 829.4,
+              "p95Us": 838.9,
+              "p99Us": 873.3
+            },
+            "readReferences": {
+              "p50Us": 101.6,
+              "p95Us": 106.6,
+              "p99Us": 116.6
+            },
+            "total": {
+              "p50Us": 931.1,
+              "p95Us": 942.9,
+              "p99Us": 992.2
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "04C623C4C706BF4C817DFB146D979AA6AFCD9C464BF160D164D229581C717F90"
+          },
+          {
+            "phase": "boundary",
+            "diagnostic": false,
+            "count": 26000,
+            "selection": {
+              "p50Us": 779.2,
+              "p95Us": 794.6,
+              "p99Us": 835.1
+            },
+            "readReferences": {
+              "p50Us": 49.7,
+              "p95Us": 52.4,
+              "p99Us": 61.8
+            },
+            "total": {
+              "p50Us": 828.9,
+              "p95Us": 848.3,
+              "p99Us": 885.2
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "6010E4B946E5DD1135821555FFC10EEF2DAF33DE0AB2CB654F4506173CCA71B2"
+          },
+          {
+            "phase": "boundary",
+            "diagnostic": true,
+            "count": 26000,
+            "selection": {
+              "p50Us": 825.1,
+              "p95Us": 847.4,
+              "p99Us": 949.3
+            },
+            "readReferences": {
+              "p50Us": 50,
+              "p95Us": 53.9,
+              "p99Us": 66
+            },
+            "total": {
+              "p50Us": 875,
+              "p95Us": 901.9,
+              "p99Us": 1002.1
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "6010E4B946E5DD1135821555FFC10EEF2DAF33DE0AB2CB654F4506173CCA71B2"
+          },
+          {
+            "phase": "rejected",
+            "diagnostic": false,
+            "count": 0,
+            "selection": {
+              "p50Us": 130.3,
+              "p95Us": 134,
+              "p99Us": 171.8
+            },
+            "readReferences": {
+              "p50Us": 0,
+              "p95Us": 0.1,
+              "p99Us": 0.1
+            },
+            "total": {
+              "p50Us": 130.3,
+              "p95Us": 134,
+              "p99Us": 171.9
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+          },
+          {
+            "phase": "rejected",
+            "diagnostic": true,
+            "count": 0,
+            "selection": {
+              "p50Us": 111.2,
+              "p95Us": 114.7,
+              "p99Us": 121.9
+            },
+            "readReferences": {
+              "p50Us": 0,
+              "p95Us": 0.1,
+              "p99Us": 0.1
+            },
+            "total": {
+              "p50Us": 111.3,
+              "p95Us": 114.7,
+              "p99Us": 121.9
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+          }
+        ]
+      },
+      "rawRowCount": 3000
+    },
+    {
+      "order": 5,
+      "variant": "candidate",
+      "logSha256": "d85b72c0567fdbd5de38e2a6e4b97e57b6799302622874e60b1fa03fa42750c3",
+      "result": {
+        "runtime": "10.0.14",
+        "architecture": "X64",
+        "cpuCount": 24,
+        "stopwatchFrequency": 10000000,
+        "samples": 500,
+        "processor": 2,
+        "fixture": "mixed",
+        "grouping": "none",
+        "instanceBytes": 40,
+        "visibleBytes": 72,
+        "results": [
+          {
+            "phase": "inside",
+            "diagnostic": false,
+            "count": 52001,
+            "selection": {
+              "p50Us": 948.6,
+              "p95Us": 1155.6,
+              "p99Us": 1322.8
+            },
+            "readReferences": {
+              "p50Us": 102.6,
+              "p95Us": 108.3,
+              "p99Us": 120.7
+            },
+            "total": {
+              "p50Us": 1051.4,
+              "p95Us": 1259.9,
+              "p99Us": 1449.1
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "04C623C4C706BF4C817DFB146D979AA6AFCD9C464BF160D164D229581C717F90"
+          },
+          {
+            "phase": "inside",
+            "diagnostic": true,
+            "count": 52001,
+            "selection": {
+              "p50Us": 830.5,
+              "p95Us": 842.6,
+              "p99Us": 893.7
+            },
+            "readReferences": {
+              "p50Us": 102.7,
+              "p95Us": 109.9,
+              "p99Us": 122.5
+            },
+            "total": {
+              "p50Us": 933.5,
+              "p95Us": 949.6,
+              "p99Us": 1006.4
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "04C623C4C706BF4C817DFB146D979AA6AFCD9C464BF160D164D229581C717F90"
+          },
+          {
+            "phase": "boundary",
+            "diagnostic": false,
+            "count": 26000,
+            "selection": {
+              "p50Us": 788,
+              "p95Us": 803.2,
+              "p99Us": 854.7
+            },
+            "readReferences": {
+              "p50Us": 53.7,
+              "p95Us": 55.4,
+              "p99Us": 60.3
+            },
+            "total": {
+              "p50Us": 841.8,
+              "p95Us": 857.6,
+              "p99Us": 908.3
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "6010E4B946E5DD1135821555FFC10EEF2DAF33DE0AB2CB654F4506173CCA71B2"
+          },
+          {
+            "phase": "boundary",
+            "diagnostic": true,
+            "count": 26000,
+            "selection": {
+              "p50Us": 816.5,
+              "p95Us": 839,
+              "p99Us": 1065.2
+            },
+            "readReferences": {
+              "p50Us": 53.8,
+              "p95Us": 55.4,
+              "p99Us": 58.8
+            },
+            "total": {
+              "p50Us": 870.6,
+              "p95Us": 892.8,
+              "p99Us": 1141.2
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "6010E4B946E5DD1135821555FFC10EEF2DAF33DE0AB2CB654F4506173CCA71B2"
+          },
+          {
+            "phase": "rejected",
+            "diagnostic": false,
+            "count": 0,
+            "selection": {
+              "p50Us": 163.6,
+              "p95Us": 175,
+              "p99Us": 238.5
+            },
+            "readReferences": {
+              "p50Us": 0,
+              "p95Us": 0.1,
+              "p99Us": 0.1
+            },
+            "total": {
+              "p50Us": 163.6,
+              "p95Us": 175,
+              "p99Us": 238.5
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+          },
+          {
+            "phase": "rejected",
+            "diagnostic": true,
+            "count": 0,
+            "selection": {
+              "p50Us": 111.3,
+              "p95Us": 115,
+              "p99Us": 122.4
+            },
+            "readReferences": {
+              "p50Us": 0,
+              "p95Us": 0.1,
+              "p99Us": 0.1
+            },
+            "total": {
+              "p50Us": 111.3,
+              "p95Us": 115,
+              "p99Us": 122.4
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+          }
+        ]
+      },
+      "rawRowCount": 3000
+    },
+    {
+      "order": 6,
+      "variant": "before",
+      "logSha256": "dbcd4d82ac94abcf4aa6089d797310729d8a866b5157a87d1b78cc34c2bb5ee5",
+      "result": {
+        "runtime": "10.0.14",
+        "architecture": "X64",
+        "cpuCount": 24,
+        "stopwatchFrequency": 10000000,
+        "samples": 500,
+        "processor": 2,
+        "fixture": "mixed",
+        "grouping": "none",
+        "instanceBytes": 40,
+        "visibleBytes": 72,
+        "results": [
+          {
+            "phase": "inside",
+            "diagnostic": false,
+            "count": 52001,
+            "selection": {
+              "p50Us": 899.4,
+              "p95Us": 921.6,
+              "p99Us": 969
+            },
+            "readReferences": {
+              "p50Us": 102.4,
+              "p95Us": 107,
+              "p99Us": 113.5
+            },
+            "total": {
+              "p50Us": 1002.3,
+              "p95Us": 1027.6,
+              "p99Us": 1070.9
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "04C623C4C706BF4C817DFB146D979AA6AFCD9C464BF160D164D229581C717F90"
+          },
+          {
+            "phase": "inside",
+            "diagnostic": true,
+            "count": 52001,
+            "selection": {
+              "p50Us": 822.9,
+              "p95Us": 833.3,
+              "p99Us": 1030.5
+            },
+            "readReferences": {
+              "p50Us": 102.4,
+              "p95Us": 107.8,
+              "p99Us": 121.2
+            },
+            "total": {
+              "p50Us": 925.4,
+              "p95Us": 937.9,
+              "p99Us": 1158.9
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "04C623C4C706BF4C817DFB146D979AA6AFCD9C464BF160D164D229581C717F90"
+          },
+          {
+            "phase": "boundary",
+            "diagnostic": false,
+            "count": 26000,
+            "selection": {
+              "p50Us": 774,
+              "p95Us": 787.4,
+              "p99Us": 921.6
+            },
+            "readReferences": {
+              "p50Us": 53.1,
+              "p95Us": 54.3,
+              "p99Us": 58.8
+            },
+            "total": {
+              "p50Us": 827.1,
+              "p95Us": 840.9,
+              "p99Us": 975.3
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "6010E4B946E5DD1135821555FFC10EEF2DAF33DE0AB2CB654F4506173CCA71B2"
+          },
+          {
+            "phase": "boundary",
+            "diagnostic": true,
+            "count": 26000,
+            "selection": {
+              "p50Us": 833.9,
+              "p95Us": 891.6,
+              "p99Us": 985.5
+            },
+            "readReferences": {
+              "p50Us": 54.1,
+              "p95Us": 57.2,
+              "p99Us": 62.2
+            },
+            "total": {
+              "p50Us": 888.1,
+              "p95Us": 947.8,
+              "p99Us": 1041.9
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "6010E4B946E5DD1135821555FFC10EEF2DAF33DE0AB2CB654F4506173CCA71B2"
+          },
+          {
+            "phase": "rejected",
+            "diagnostic": false,
+            "count": 0,
+            "selection": {
+              "p50Us": 130.7,
+              "p95Us": 135.5,
+              "p99Us": 178.1
+            },
+            "readReferences": {
+              "p50Us": 0,
+              "p95Us": 0.1,
+              "p99Us": 0.1
+            },
+            "total": {
+              "p50Us": 130.7,
+              "p95Us": 135.5,
+              "p99Us": 178.1
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+          },
+          {
+            "phase": "rejected",
+            "diagnostic": true,
+            "count": 0,
+            "selection": {
+              "p50Us": 111.4,
+              "p95Us": 114.6,
+              "p99Us": 121.9
+            },
+            "readReferences": {
+              "p50Us": 0,
+              "p95Us": 0.1,
+              "p99Us": 0.1
+            },
+            "total": {
+              "p50Us": 111.4,
+              "p95Us": 114.7,
+              "p99Us": 121.9
+            },
+            "groups": {
+              "p50Us": 0,
+              "p95Us": 0,
+              "p99Us": 0
+            },
+            "groupChecksum": 0,
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+          }
+        ]
+      },
+      "rawRowCount": 3000
+    }
+  ],
+  "instrumentedJit": {
+    "before": {
+      "sha256": "6d765477a32399238c03220457558c1ac1f416e5dda840cb2b220964c7ec2833",
+      "codeBytes": 3431,
+      "recordCellCallPresent": true,
+      "sortGroupsCoreCallsPresent": true,
+      "tier": "Tier0-FullOpts",
+      "notTimingEvidence": true
+    },
+    "candidate": {
+      "sha256": "9db19b0c4cf0909359ccb6bbc400bbdb56b99c7549d31053006c09caf04f3e84",
+      "codeBytes": 3626,
+      "recordCellCallPresent": false,
+      "sortGroupsCoreCallsPresent": true,
+      "tier": "Tier0-FullOpts",
+      "notTimingEvidence": true
+    }
+  },
+  "limits": "Large early-arm tail drift; attribute-only normal rejected medians return near before. No general production fallback latency or final native guarantee.",
+  "rawCsv": {
+    "path": "cpu-fallback-noinline-190b812.csv.gz",
+    "rows": 18000,
+    "sha256": "d0fe6b27eb2371a0f28e7228f0c147f99627bea03afbb00eaddab0f80a7eecba"
+  }
+}

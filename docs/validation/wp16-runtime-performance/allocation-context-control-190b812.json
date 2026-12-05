@@ -1,0 +1,129 @@
+{
+  "runtime": "10.0.14",
+  "elapsedMs": 906,
+  "results": [
+    {
+      "mode": "idle",
+      "counterBefore": 80,
+      "counterBeforeRecheck": 80,
+      "counterAfter": 80,
+      "counterAfterRecheck": 80,
+      "afterGapStable": true,
+      "delta": 0,
+      "unusedDelta": 0,
+      "derivedBefore": 8200,
+      "derivedAfter": 8200,
+      "before": {
+        "unusedBytes": 8120,
+        "zeroedPointerAndLimit": false,
+        "nativeRuntimeVersion": "10.0.1426.52326"
+      },
+      "after": {
+        "unusedBytes": 8120,
+        "zeroedPointerAndLimit": false,
+        "nativeRuntimeVersion": "10.0.1426.52326"
+      },
+      "gen2Before": 0,
+      "gen2After": 0,
+      "bgBeforeIndex": 0,
+      "bgAfterIndex": 0,
+      "bgBeforeConcurrent": false,
+      "bgAfterConcurrent": false,
+      "completedBackgroundGc": false,
+      "zeroedAfterContext": false,
+      "bookkeepingClassification": false,
+      "accepted": true
+    },
+    {
+      "mode": "positive80",
+      "counterBefore": 80,
+      "counterBeforeRecheck": 80,
+      "counterAfter": 160,
+      "counterAfterRecheck": 160,
+      "afterGapStable": true,
+      "delta": 80,
+      "unusedDelta": 80,
+      "derivedBefore": 8200,
+      "derivedAfter": 8200,
+      "before": {
+        "unusedBytes": 8120,
+        "zeroedPointerAndLimit": false,
+        "nativeRuntimeVersion": "10.0.1426.52326"
+      },
+      "after": {
+        "unusedBytes": 8040,
+        "zeroedPointerAndLimit": false,
+        "nativeRuntimeVersion": "10.0.1426.52326"
+      },
+      "gen2Before": 0,
+      "gen2After": 0,
+      "bgBeforeIndex": 0,
+      "bgAfterIndex": 0,
+      "bgBeforeConcurrent": false,
+      "bgAfterConcurrent": false,
+      "completedBackgroundGc": false,
+      "zeroedAfterContext": false,
+      "bookkeepingClassification": false,
+      "accepted": true
+    },
+    {
+      "mode": "background",
+      "counterBefore": 80,
+      "counterBeforeRecheck": 80,
+      "counterAfter": 80,
+      "counterAfterRecheck": 80,
+      "afterGapStable": true,
+      "delta": 0,
+      "unusedDelta": 8120,
+      "derivedBefore": 8200,
+      "derivedAfter": 80,
+      "before": {
+        "unusedBytes": 8120,
+        "zeroedPointerAndLimit": false,
+        "nativeRuntimeVersion": "10.0.1426.52326"
+      },
+      "after": {
+        "unusedBytes": 0,
+        "zeroedPointerAndLimit": true,
+        "nativeRuntimeVersion": "10.0.1426.52326"
+      },
+      "gen2Before": 0,
+      "gen2After": 3,
+      "bgBeforeIndex": 0,
+      "bgAfterIndex": 3,
+      "bgBeforeConcurrent": false,
+      "bgAfterConcurrent": true,
+      "completedBackgroundGc": true,
+      "zeroedAfterContext": true,
+      "bookkeepingClassification": false,
+      "accepted": false
+    }
+  ],
+  "source": "190b8123e333da53b6cddd20596fe37518f06e8d",
+  "kind": "private owned-child allocation-context causal control",
+  "productCodeChanged": false,
+  "productionQualified": false,
+  "defaultActivation": false,
+  "causalAttributionEstablished": false,
+  "attempt1": {
+    "result": "FAILED CLOSED: No SOSDac service",
+    "parentExitCode": 1,
+    "ownedProcessesAfterCleanup": 0
+  },
+  "attempt2Watchdog": {
+    "startedUtc": "2026-12-05T15:34:07.857092+00:00",
+    "budgetSeconds": 80,
+    "productionQualified": false,
+    "defaultActivation": false,
+    "timedOut": false,
+    "exitCode": 0,
+    "terminateOwnedJobSucceeded": true,
+    "ownedProcessesAfterCleanup": 0,
+    "endedUtc": "2026-12-05T15:34:09.234329+00:00",
+    "elapsedSeconds": 1.3772563934326172,
+    "jobClosed": true
+  },
+  "observerSourceSha256": "bec77144cbced934be870cae11fb1c16574c22d95cecfd1f166adbdc48570724",
+  "watchdogSourceSha256": "9813c6990e61ccc9ab9581e4c4d816bd65c3617bf9cb078515f4bfaf0f3c746d",
+  "method": "Pinned CLRMD3.1.512801 and local matching10.0.14 DAC; exact guarded IAbstractDacController/provider/_sos; synchronized stable counter rereads and suspended DAC snapshots; idle and new byte[56] positive80, other-thread96x1MiB LOH churn plus nonblocking background collection in CONTROL only. Product GC policy unchanged. No object/context attribution of native7856 event."
+}
