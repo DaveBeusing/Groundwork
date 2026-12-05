@@ -6,9 +6,9 @@ Refs [Groundwork #212](https://github.com/DaveBeusing/Groundwork/issues/212),
 
 ## Integration baseline
 
-The source baseline is Groundwork `aeb7fc449357c718e4803bc4973703e50c8ffc6a`.
+The preparation baseline on 5 December 2026 is Groundwork `dabddbbe35cb520e17c6e99902ad2dabd5c99331` and WYU `a7211839cb333517ba9fdd31aa25713d66f19162`.
 Remote `origin/master` exists and is both the default and PR target. Its required
-Windows [build/package check](https://github.com/DaveBeusing/Groundwork/actions/runs/47202688946)
+Windows [build/package check](https://github.com/DaveBeusing/Groundwork/actions/runs/47330351087)
 passed. This freezes a source comparison, not a new qualified installed package.
 
 - [#220](https://github.com/DaveBeusing/Groundwork/pull/220) already merged the
@@ -23,9 +23,18 @@ passed. This freezes a source comparison, not a new qualified installed package.
   its opt-in native Present markers already arrived through merged #208.
   Do not cherry-pick or reimplement that patch. No unresolved GitHub review
   threads were returned for #201/#220/#271 at this check.
-- [WYU #117](https://github.com/DaveBeusing/wyu/pull/117) is merged and pins
-  `0.1.0-dev.46541171743.1`. Existing preview evidence belongs to that payload;
-  it does not qualify today's source or a replacement consumer package.
+- [WYU #117](https://github.com/DaveBeusing/wyu/pull/117) is merged. Its original
+  `0.1.0-dev.46541171743.1` package and scoped evidence are historical.
+  Current WYU consumes eleven modules from verified immutable master package
+  `0.1.0-dev.47330351087.1`, engine source `dabddbbe`. This later pin does not
+  transfer historical installed qualification to a new candidate.
+- [#274](https://github.com/DaveBeusing/Groundwork/pull/274) already integrated
+  the immutable geometric closure certificate; retain it rather than add another
+  shell system. It deliberately does not establish current-world opacity.
+- WYU [#138](https://github.com/DaveBeusing/wyu/pull/138), integrated at `a721183`,
+  records the complete R09 comparison as **CHANGES REQUIRED**: 134.6177 ms and
+  72.4709 ms exceed the unchanged 50 ms gate. The parallel correction owns this
+  blocker; this work neither changes nor waives it.
 
 ## Geometric admission
 
@@ -73,3 +82,67 @@ extreme relief, edits, rebase, cuts, ascent and landing. Keep native Present and
 physical display endpoints separate. Preserve historical failed runs and scoped
 owner exceptions; do not extend them to this candidate. Preview integration
 alone does not release the #226 implementation dependency.
+
+## Three reference paths and current preparation gaps
+
+| Path | CPU visibility | Geometry and authority |
+| --- | --- | --- |
+| A | Existing two-mesh path, unchanged coarse behavior | Existing canonical fixed-resolution sampling/materials and voxel collision authority |
+| B | 96 immutable groups plus separate marker; no per-group view-frustum or horizon rejection | Exactly the same indexed corners, materials and fixed quality as A |
+| C | 96 groups plus marker; conservative view-frustum and, only with valid current-world proof, horizon rejection | Same geometry/quality and collision authority |
+
+The existing `enableHorizonCulling:false` API alone is not B: it retains
+per-group frustum rejection. The new explicit four-argument
+`CreateFixedOrbital(..., enableHorizonCulling:false, enableFrustumCulling:false)`
+prepares B while retaining the existing three-argument ABI/default. Its policy is
+immutable with the geometry; recording-local visibility and pass-plan binding
+caches cannot reuse a differently configured geometry. Only view-frustum
+rejection is bypassed; damage/scissor clipping and shadows retain their current
+contracts. Fixed-function GPU clipping is not a quality change or CPU group
+visibility decision.
+
+This addition is an unmerged source candidate. WYU's existing verified package
+does not expose it. Do not label its legacy `grouped` mode as uncullable B, use a
+local project reference, manufacture package coordinates, or claim a verified
+new master archive before separately authorized integration and producer checks.
+
+A geometric closure certificate proves only the immutable drawn mesh. It cannot
+establish opacity of a destructively edited canonical world, tunnels, damaged
+coverage or a stale terrain revision. Current WYU has no authoritative global
+opaque-volume certificate producer; its actual-world horizon request must fail
+open. Synthetic immutable-shell probes can test positive admission, but must not
+be reported as current-world proof. Stable world, geometry generation,
+terrain/edit revision, view epoch, complete bounds/coverage and material opacity
+must match the admitted cut. Unknown/stale information, openings and destructive
+changes invalidate admission before rejection. A generic boolean or nominal
+planet radius is not such evidence.
+
+Portable checks and a prepared route plan are **not installed acceptance**.
+The baseline still needs the corrected immutable master package, matching WYU
+pin/locks, an authoritative current-world proof producer for actual C, complete
+phase collectors and approved R09 evidence. No complete installed campaign starts
+before those prerequisites pass. CPU/GPU p95 must not regress; p99 is at most
++2% separately per phase; require >=20% fewer submitted triangles in declared
+Orbit views and zero false rejection, visual regression or added normal-route
+holds. Five paired 2,000-frame runs apply. Triangle reduction of 40â€“50% and 10%
+Orbit GPU improvement are stretch goals only.
+
+The old held-view sampler is bounded to 400â€“1000 frames at three views and its
+Present receipt is not CPU execution, GPU timing or physical display latency.
+The prepared WYU matrix must expose missing collectors/metrics as unavailable,
+not synthesize zeroes or relabel those receipts. Surface, ascent, horizon, orbit,
+return, landing, extreme relief, rapid turns, cuts, edits, rebases, upload pressure,
+handoff and recovery need separate declared fixtures. Preserve every failed,
+interrupted or excluded attempt and the existing R09/landform controls.
+
+## Portable preparation checks
+
+The candidate's targeted SDK 10.0.403 Release checks pass 30 cases: 12 fixed-region
+admission/default/parity cases, eight actual backend policy/frustum predicate
+cases without device creation, and ten horizon/radius/cone regression cases.
+The affected builds report zero warnings/errors. Existing shader bytecode
+validation is compilation evidence, not a native rendering or GPU result.
+Local native/hardware, timing, installed A/B/C and display checks are NOT RUN
+in this mission; no shared measurement window or protected runtime is used.
+Required PR CI and independent code/architecture/security review remain the
+integration gates, separate from the blocked installed qualification.

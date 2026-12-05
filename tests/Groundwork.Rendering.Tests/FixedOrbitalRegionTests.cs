@@ -26,6 +26,29 @@ public sealed class FixedOrbitalRegionTests
     }
 
     [TestMethod]
+    public void FixedOrbitalGroupingOnlyDisablesBothBoundsTestsWithoutChangingGeometry()
+    {
+        var tiles = ClosedCubeTiles();
+        var ordinary = new RenderMeshRegion([tiles[0], Marker]);
+        var existing = RenderMeshRegion.CreateFixedOrbital(tiles, Marker, enableHorizonCulling: false);
+        var uncullable = RenderMeshRegion.CreateFixedOrbital(tiles, Marker,
+            enableHorizonCulling: false, enableFrustumCulling: false);
+        var culled = RenderMeshRegion.CreateFixedOrbital(tiles, Marker,
+            enableHorizonCulling: true, enableFrustumCulling: true);
+
+        Assert.IsTrue(ordinary.UsesFrustumCulling);
+        Assert.IsTrue(existing.UsesFrustumCulling, "The existing overload retains its original default.");
+        Assert.IsFalse(uncullable.UsesFrustumCulling);
+        Assert.IsFalse(uncullable.UsesOrbitalHorizon);
+        Assert.IsTrue(culled.UsesFrustumCulling);
+        Assert.IsTrue(culled.UsesOrbitalHorizon);
+        CollectionAssert.AreEqual(existing.Instances.ToArray(), uncullable.Instances.ToArray());
+        CollectionAssert.AreEqual(existing.Instances.ToArray(), culled.Instances.ToArray());
+        var replacement = RendererFrameAdmission.CreateWithMeshRegionReplacement().MeshRegionReplacement!;
+        Assert.AreEqual(MeshReplacementSubmissionResult.InvalidRegion, replacement.TrySubmitMeshRegion(1, uncullable));
+    }
+
+    [TestMethod]
     public void FixedOrbitalRegionRejectsInvalidShapeAndCanKeepHorizonDisabled()
     {
         var tiles = Tiles();

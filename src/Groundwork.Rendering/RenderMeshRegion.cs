@@ -10,6 +10,8 @@ public sealed class RenderMeshRegion
 
     private readonly RenderMeshInstance[] _instances;
     internal bool IsFixedOrbital { get; }
+    /// <summary>Whether camera-frustum bounds rejection is enabled. False is an explicit fixed-orbit reference mode.</summary>
+    public bool UsesFrustumCulling { get; } = true;
     /// <summary>Whether the supplied immutable shell admitted horizon testing.</summary>
     public bool UsesOrbitalHorizon => OrbitalShell.HasValue;
     internal (double Inner, double Outer)? OrbitalShell { get; }
@@ -27,11 +29,12 @@ public sealed class RenderMeshRegion
         }
     }
 
-    private RenderMeshRegion(RenderMeshInstance[] instances, (double Inner, double Outer)? shell)
+    private RenderMeshRegion(RenderMeshInstance[] instances, (double Inner, double Outer)? shell, bool enableFrustumCulling)
     {
         _instances = instances;
         IsFixedOrbital = true;
         OrbitalShell = shell;
+        UsesFrustumCulling = enableFrustumCulling;
     }
 
     /// <summary>Creates an immutable fixed-resolution orbital surface with a separate, uncullable-by-horizon marker.</summary>
@@ -39,7 +42,14 @@ public sealed class RenderMeshRegion
     /// immutable snapshot. The caller must still establish opacity for its material/rendering policy. Missing or
     /// uncertain geometric proof retains grouped-only rendering; no seam welding is performed.</remarks>
     public static RenderMeshRegion CreateFixedOrbital(ReadOnlySpan<RenderMeshInstance> tiles, RenderMeshInstance marker,
-        bool enableHorizonCulling)
+        bool enableHorizonCulling) => CreateFixedOrbital(tiles, marker, enableHorizonCulling, enableFrustumCulling: true);
+
+    /// <summary>Creates the fixed-resolution orbital surface with explicit camera-frustum policy.</summary>
+    /// <remarks>Disable both culling options only for the grouping-only comparison. Raster clipping,
+    /// damage/scissor rejection and shadow visibility remain unchanged. Horizon admission still requires
+    /// the geometric proof and caller-established current opaque coverage described by the other overload.</remarks>
+    public static RenderMeshRegion CreateFixedOrbital(ReadOnlySpan<RenderMeshInstance> tiles, RenderMeshInstance marker,
+        bool enableHorizonCulling, bool enableFrustumCulling)
     {
         if (tiles.Length != FixedOrbitalTileCount)
             throw new ArgumentOutOfRangeException(nameof(tiles), "A fixed orbital region requires 96 chart tiles.");
@@ -63,7 +73,7 @@ public sealed class RenderMeshRegion
             OrbitalHorizon.TryGetClosedShellRadiusBounds(
             source.AsSpan(0, tiles.Length), default, out var inner, out var outer))
             shell = (inner, outer);
-        return new RenderMeshRegion(source, shell);
+        return new RenderMeshRegion(source, shell, enableFrustumCulling);
     }
 
     public ReadOnlySpan<RenderMeshInstance> Instances => _instances;
