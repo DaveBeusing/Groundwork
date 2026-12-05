@@ -1,0 +1,51 @@
+[
+  {
+    "version": 1,
+    "protocolStatus": "REJECTED",
+    "reason": "Closed timestamp control envelopes include additional callbacks; no filtering or boundary exclusion.",
+    "rows": 448,
+    "positiveEmpty": 45,
+    "positiveDeltaHistogram": {
+      "264": 2,
+      "552": 1,
+      "1496": 23,
+      "6968": 16,
+      "7256": 2,
+      "7544": 1
+    },
+    "startedUtc": "2026-12-05T17:55:25.090322+00:00",
+    "endedUtc": "2026-12-05T17:55:30.299892+00:00",
+    "childExitCode": 1,
+    "ownedCleanupPassed": true,
+    "sourceAndRawHashes": {
+      "scopes.json": "4b847cb496e35258eb3fcc03d6550ee67a22843d555b158aedc626932e777c95",
+      "alloc.bin": "c1ff56691bd8f485326244d19a6ec130953531d5f4cec219310c7c5ec180acf1",
+      "receipt.json": "9a332aba4e907d8cfbac271f5bf1c01507062f5bc10bba40279bc5d1fae430a3",
+      "correlation-rejected.json": "04e001b29d8a9105e36d74679c1f78259489b5b4adfdd968d8deed2b1baf7680"
+    }
+  },
+  {
+    "version": 2,
+    "protocolStatus": "REJECTED",
+    "reason": "Closed timestamp control envelopes include additional callbacks; no filtering or boundary exclusion.",
+    "rows": 448,
+    "positiveEmpty": 39,
+    "positiveDeltaHistogram": {
+      "264": 1,
+      "6600": 1,
+      "6968": 22,
+      "7256": 11,
+      "7624": 4
+    },
+    "startedUtc": "2026-12-05T18:15:03.840118+00:00",
+    "endedUtc": "2026-12-05T18:15:09.004537+00:00",
+    "childExitCode": 1,
+    "ownedCleanupPassed": true,
+    "sourceAndRawHashes": {
+      "scopes.json": "123bf3492165b0a686e3e86cea59e76ca6d7650f1b9e6365789ca0270bcdf2c5",
+      "alloc.bin": "1ff00739457cd72f4ade3dab9d093ad4e0ba38baf7c08c873d118808ad81d6b2",
+      "receipt.json": "c1a2b948804ae0024e53f904e77ab8ad06907381b9d0901c17ea43e2cf95a867",
+      "correlation-rejected.json": "1e36b94a21d839d35703920768cb65dd996725a76d2a1305cf69a26c1bfc3096"
+    }
+  }
+]

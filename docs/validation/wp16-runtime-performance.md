@@ -2,6 +2,46 @@
 
 **Acceptance: CHANGES REQUIRED. #214 recommendation: NO-GO.** This work reduces bounded CPU work and adds opt-in diagnostic attribution. It does not qualify WP16, change defaults, or implement GPU Scene, compute culling, GPU-driven instancing or ExecuteIndirect. The original [prop report](wp16-prop-performance.md) and WYU's `static-glb-wp16-results.md` / `static-glb-prop-performance` remain authoritative for their original sources and failed gates.
 
+
+## Native confirmation and allocation follow-up at `190b812` - 5 December 2026
+
+**Native correctness/parity: PASSED. WP16 performance: CHANGES REQUIRED. #214: NO-GO.** Runtime source remains `190b8123e333da53b6cddd20596fe37518f06e8d`; this follow-up changes evidence only. Groundwork remote/default/target master remains `5e33e9f`; WYU master advanced to `a3000b0` (#142). Frozen client `77e0962` and declared source overlays are not a current installed immutable package.
+
+| Arm | Combined CPU p50 / p95 / p99, microseconds | Warm counter bytes |
+| --- | ---: | ---: |
+| Before A1 | 711.4 / 1661.0 / 1975.4 | 0 |
+| Candidate B2 | 409.8 / 1161.8 / 1829.4 | 0 |
+| Candidate B3 | 375.2 / 1067.7 / 1786.5 | **7856**, frame 1536 / sequence 1601 |
+| Before A4 | 758.3 / 1624.3 / 2009.1 | 0 |
+
+All four 2000-frame arms passed the unchanged unobstructed-capture guard and exited zero. First BMPs/pixels, per-frame camera inputs, instance/LOD/draw workload, uploads and accounted memory match. Native warnings/errors/corruption/discarded messages/live children and retained-session preview objects are zero. CPU accounting remains 6,138,324 B, native backing 4,259,840 B and maximum measured-frame upload 32,000 B. [Receipt and reproduction](wp16-runtime-performance/native-confirmation-190b812.json), [all 8000 raw frame rows](wp16-runtime-performance/native-confirmation-190b812.csv.gz).
+
+**Timing limitation:** window enumeration and two unsuccessful Computer Use owner-binding/activation attempts occurred during A1. Their separation from measured frames was not established; A1/B2 timing is diagnostic only. No UI activity occurred during B2/B3/A4. The unperturbed B3/A4 pair observes **-11.08% CPU p99**, still **1.7865 ms > 0.50 ms**. Four completed arms do not establish the five-pair installed reference protocol, relative-GPU acceptance, full-route visual/gameplay or movement-hold qualification.
+
+### Exact allocation callbacks and bounded controls
+
+A private, explicitly activated startup profiler records ObjectAllocated QPC/OS-thread/size events in a fixed 1,048,576 x 48 B native buffer. SetEventMask2/GetEventMask2 verify LOW `0x00800100`, HIGH `0`, without MONITOR_GC. This is not a claim of general observer neutrality: allocation helpers and scheduling change. No registry, installed runtime, product GC policy or default changes. Raw addresses, ClassIDs, PIDs/TIDs and traces remain private. All owned children start suspended, join their kill-on-close Job before resume and retain process handles for bounded timeout/cleanup.
+
+Calibration alternates 200 empty / 200 aligned 80 B windows. Exact data/completion lengths and schema, child PID, masks, monotonic clocks, committed record indices, zero overflow/size/QPC errors and same-thread nonoverlapping coverage are mandatory. Missing or dirty output is never evidence of zero allocations. The final direct-parent native diagnostic completed 2000 frames / **4000 warm scopes**, with zero counter deltas and zero callbacks throughout. Trace sums match every native frame; native diagnostics and Job cleanup pass. **The unprofiled 7856 B observation was not reproduced.** No instrumented timing is acceptance evidence. [Native diagnostic receipt](wp16-runtime-performance/allocation-native-diagnostic-190b812.json).
+
+Pinned runtime source offers a concrete, still unassigned candidate: initial `fix_allocation_context(TRUE)` subtracts unused context bytes before clearing pointers; later `void_allocation` can clear a context without that subtraction. A new context acquired during ongoing background GC is therefore a missing condition in the earlier idle-worker DAC control. Its zero delta does not exclude this later path. See [pinned allocation-context implementation](https://github.com/dotnet/runtime/blob/6aa72daa24f66c01c3d7b6a32519e9d21396deec/src/coreclr/gc/gc.cpp) and [upstream report 134724](https://github.com/dotnet/runtime/issues/134724). External reproductions do not attribute WYU frame 1536.
+
+V1/V2 standalone CPU controls on exactly .NET 10.0.14/x64 produced 45/192 and 39/192 positive SpinWait-only counter windows. Both whole controls remain **REJECTED**: enclosing timestamp windows also include extra 288 B callbacks in baseline/known-allocation controls with correct zero/80 counter deltas. V2 located all twelve affected baseline callbacks exactly on a QPC start/end tick. The runtime [allocates metadata in GetGCMemoryInfo](https://github.com/dotnet/runtime/blob/v10.0.14/src/coreclr/System.Private.CoreLib/src/System/GC.CoreCLR.cs); that alone does not identify a callback class. No 288 B records were filtered and closed intervals/gates were not weakened. [Rejected attempts and raw hashes](wp16-runtime-performance/allocation-counter-controls-rejected.json).
+
+V3 corrects only the recorder: opaque NoInlining metadata calls and strictly later QPC ticks separate metadata from both closed probe boundaries. Original counter reads, SpinWait body, 448 rows, 80 B controls, bounded heap/worker and adverse exit codes remain. V1/V2 sources, binaries and unfavorable data are retained separately.
+
+**V3 diagnostic protocol: PASSED; observed counter behavior remains adverse.** One execution built successfully and retained child exit **1**. Independent recomputation of 276,184 exact callbacks confirms all 448 rows: 32 baseline windows have delta/callbacks 0/0; 32 positive and 192 anchor windows each have delta 80 B and one aligned 80 B callback. All 192 background-empty windows have zero callbacks; **37 have positive deltas**: 7544 x 1, 6968 x 12, 7256 x 3, 1496 x 15, 552 x 5 and 264 x 1 B. No negative deltas, lost records, size errors or incomplete windows. Background-GC indices advance 0 to 83 across surrounding observations; this does not timestamp completion inside a counter body.
+
+This establishes **counter/callback separation in this instrumented standalone workload**, not a unique allocation-context cause or attribution of the historical 7856 B native scope. **Zero Warm Allocations remains CHANGES REQUIRED**; no bytes are subtracted and the definition/threshold is unchanged. No production correction follows from an unassigned counter discrepancy. [Sanitized receipt](wp16-runtime-performance/allocation-counter-control-v3.json), [all 448 rows](wp16-runtime-performance/allocation-counter-control-v3.csv.gz), [reproduction sources](wp16-runtime-performance/allocation-control/README.md). Unique attribution still requires a covered positive native scope with simultaneous object-allocation and allocation-context evidence under unchanged runtime policy. Standalone success cannot supply that missing observation.
+
+### Exclusive host and attempt accounting
+
+All times are 2026-12-05 UTC. The 16:15-16:20 native window returned at **16:17:32**. The first 16:40 diagnostic build failed in vcvars before compiler/control/native work because of inherited long PATH; correction uses only ephemeral setlocal PATH. The 16:42 and 16:55 diagnostics each passed 400 calibration windows but failed their first native capture guard: no complete frame corpus; all owned processes ended. The 17:18:11 direct attempt was rejected before Job/child creation by its unchanged 300-second budget guard. The replacement 17:25-17:33 direct-parent diagnostic returned at **17:25:42**. Success does not establish the cause of previous GUI failures.
+
+Unused 16:30 and 17:45 windows retain NOT RUN status where reviews/minimum start budget prevented execution. Rejected CPU V1/V2 ended and returned at **17:55:30** / **18:15:09**, with cleanups passed. The separately confirmed final CPU-only V3 window was **18:35:00-18:43:00**; its single build/control ran **18:35:24-18:35:29.446770**, cleanup reported zero owned processes, and explicit host return was **18:35:30**, before the hard deadline. No retries followed. No full reference campaign, package pin change, merge, GPU-driven infrastructure or default activation was performed.
+
+Independent code/performance review recomputed native rows/hashes/parity and all V3 callbacks; source/security reviews cover profiler, recorder and containment. UI/UX interaction review is NOT APPLICABLE to evidence-only changes; capture equality is scoped visual evidence. Existing 16 targeted tests and required CI at `1322cdc` cover unchanged runtime source; delivery-head CI is tracked on PR #285. Older blocked-attempt sections below remain historical, superseded by this native confirmation.
+
 ## Whole-cell output and allocation follow-up · 5 December 2026
 
 Groundwork master `5e33e9f19b6ef69985da920093fe23ffd58941d7` (PR #288) was integrated unchanged in `1f8307e8b6c79940d64d71aa1526f60aa4681f63`; WYU master remains `55f7991941e621fd357674f77890246aa4f64ab2`. Both remote/default/target branches are `master`. The R09 diagnostic changes are disjoint from this follow-up's `PropSelectionOrder` change. PR #285 remains a draft. PR #201 remains open and does not provide this optimization. #213 is closed; #114, #210, #214 and WYU #44/#67 remain open.
@@ -39,7 +79,7 @@ The .NET runtime's startup-profiler path can disable concurrent GC when a profil
 
 All times are 2026-12-05 UTC. The 14:50–15:00 block retained a partial ABA; no late fourth arm was appended. Its last native process ended 14:58:21; the release notification was late, after 15:00, and no overlapping workload is inferred. The fresh 15:25:30–15:35:30 block completed and automatically returned the host at 15:29:13. A 15:31:53–15:33:53 control attempt rejected insufficient remaining budget **before any build/child**. Its separately confirmed 15:34–15:36 replacement completed and returned at 15:34:10. The six CPU probes and two separate JIT captures in the confirmed 15:40–15:44 block ended and returned at 15:40:28. The final 15:46–15:50 block ended and returned at 15:46:54. No full reference campaign or default activation was performed.
 
-### Final-source disposition and reproduction
+### Earlier final-source blocked attempt (superseded above)
 
 At `190b812`, **16 targeted tests passed, zero failed/skipped**, and [required Windows CI passed](https://github.com/DaveBeusing/Groundwork/actions/runs/47537685390). The final native ABBA is **BLOCKED**: its first before arm exited 1 when the unchanged first-capture guard found the window obscured by Explorer. No complete 2,000-frame arm exists; no later arm launched and no late retry or guard bypass was performed. The final NoInlining source therefore has no native performance acceptance claim. Do not relabel the successful `598ca7a` measurements as `190b812` measurements.
 
@@ -47,7 +87,7 @@ Recompute CPU quantiles from the compressed rows using the unchanged nearest-ran
 
 Independent source/code and security reviews passed the run decoder and final attribute-only fix. Independent data review recomputed the native log hashes/CPU quantiles and framewise workload/upload equality and identified the fallback regression before correction. It confirmed the private NoInlining override matches production apart from the comment; the timing drift and missing final native run remain explicit limitations. Architecture review of the preceding compact-reference/run approach remains applicable: this follow-up adds no resource, native interface or ownership change. UI/UX interaction review is **NOT APPLICABLE** to this private selection-method change; scoped visual evidence is capture equality, not a full gameplay review.
 
-**CHANGES REQUIRED / #214 NO-GO.** Remaining work: unobstructed, newly coordinated final-source native comparison; exact attribution of positive 7,856 B scopes with GC-policy-neutral evidence; residual visibility/draw-recording CPU work; equivalent-workload relative-GPU qualification; existing WYU #67 close-view and installed-reference prerequisites. The current failed control narrows the allocation hypothesis and does not settle it. No full campaign is justified while these blockers remain.
+**Historical blocked-attempt disposition: CHANGES REQUIRED / #214 NO-GO.** The unobstructed comparison is completed above; remaining work includes exact attribution of positive 7,856 B scopes with GC-policy-neutral evidence; residual visibility/draw-recording CPU work; equivalent-workload relative-GPU qualification; existing WYU #67 close-view and installed-reference prerequisites. The current failed control narrows the allocation hypothesis and does not settle it. No full campaign is justified while these blockers remain.
 
 ## Earlier follow-up · 5 December 2026
 
@@ -190,10 +230,10 @@ The fallback diagnostic adds bounded D3D12 pipeline statistics around existing o
 
 | Requirement | Current disposition |
 | --- | --- |
-| CPU p99 <=0.50 ms | **CHANGES REQUIRED:** whole-cell source `598ca7a` p99 = 1.8241/1.7823 ms; final `190b812` native comparison blocked by the first-capture guard. No gate pass. |
+| CPU p99 <=0.50 ms | **CHANGES REQUIRED:** final `190b812` clean B3/A4 pair = 1.7865/2.0091 ms (-11.08%); first pair is timing-diagnostic due to UI activity. No gate pass. |
 | Prop GPU p95/p99 <=2/3 ms | **PASSED** in the targeted LOD comparison; full protocol remains open. |
 | Relative GPU p95/p99 <=+15/+20% | **CHANGES REQUIRED:** fresh retained-path +75.51/+71.52% and +114.87/+91.38%, using one matching off control. Full protocol remains open. |
-| Zero warm allocation | **CHANGES REQUIRED:** 7,856 B recurs at `598ca7a` frame 1,536. The independent DAC control does not reproduce a positive bookkeeping delta; exact object/context attribution remains open. |
+| Zero warm allocation | **CHANGES REQUIRED:** 7,856 B recurs at final `190b812` frame 1,536. V3 establishes standalone counter/callback separation; the exact native scope and allocation-context cause remain unassigned. No waiver. |
 | Native warnings, first captures, resource/upload/accounted-memory regressions | **PASSED** within the retained `0511861` runs and 17 targeted native test executions; scope limits above apply. |
 | Full route/close-view, movement holds, installed package/reference acceptance | **BLOCKED**; no new full qualification claim. |
 

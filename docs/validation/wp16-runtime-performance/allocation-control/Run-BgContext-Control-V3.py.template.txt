@@ -1,0 +1,33 @@
+import datetime,hashlib,importlib.util,json,os,subprocess,time
+from pathlib import Path
+r=Path(r'@ART_ROOT@');start=datetime.datetime(2026,12,5,18,35,tzinfo=datetime.timezone.utc).timestamp();deadline=start+480
+if not start<=time.time()<deadline-300:raise RuntimeError('No confirmed300sminimum budget')
+for name,digest in json.loads((r/'bg-context-reviewed-v3.json').read_text()).items():
+ if hashlib.sha256((r/name).read_bytes()).hexdigest()!=digest:raise RuntimeError('Reviewed CPU control source changed: '+name)
+o=r/'bg-context-result-1014-v3';o.mkdir(exist_ok=False);dotnet=Path(r'@DOTNET_EXE@');env={k:v for k,v in os.environ.items() if not k.upper().startswith(('DOTNET_','COMPLUS_','CORECLR_','COR_','GW_EXACT_'))};env['PATH']=str(dotnet.parent)+os.pathsep+env.get('PATH','')
+sp=importlib.util.spec_from_file_location('owned',r/'Direct-Owned-Children.py');owned=importlib.util.module_from_spec(sp);sp.loader.exec_module(owned);job=owned.OwnedJob();record={'runtime':'10.0.14','kind':'isolated CPU mechanism control, not historical native attribution','productionQualified':False,'defaultActivation':False,'startedUtc':datetime.datetime.now(datetime.timezone.utc).isoformat()}
+try:
+ with (o/'build.log').open('x') as log:
+  builder=job.spawn([str(dotnet),'build',str(r/'bg-context-repro-v3/BgContextRepro.csproj'),'-c','Release','--disable-build-servers','-p:UseSharedCompilation=false','-v','quiet'],cwd=str(r/'bg-context-repro-v3'),env=env,stdout=log)
+  record['buildExitCode']=builder.wait(timeout=45)
+ if record['buildExitCode']:raise RuntimeError('CPU control build failed')
+ if deadline-time.time()<60:raise RuntimeError('No control/cleanup budget')
+ env.update({'CORECLR_ENABLE_PROFILING':'1','CORECLR_PROFILER':'{E120CF51-483E-44E4-B773-9566FA2A1167}','CORECLR_PROFILER_PATH':str(r/'gc-neutral-profiler/ExactAllocationProfiler.dll'),'GW_EXACT_ALLOC_OUTPUT':str(o/'alloc.bin')})
+ with (o/'run.log').open('x') as log:
+  child=job.spawn([str(dotnet),str(r/'bg-context-repro-v3/bin/Release/net10.0/BgContextRepro.dll'),str(o/'scopes.json')],cwd=str(r/'bg-context-repro-v3/bin/Release/net10.0'),env=env,stdout=log)
+  record['childPid']=child.pid;code=child.wait(timeout=30);record['childExitCode']=code
+ if code not in [0,1]:raise RuntimeError('CPU controls failed or incomplete')
+ data=json.loads((o/'scopes.json').read_text());rows=data['rows']
+ if data.get('probeVersion')!=3 or data.get('envelopeMode')!='inside-noinline-probe-metadata-fenced' or data['pid']!=child.pid or data['runtime']!='10.0.14' or data['architecture']!='X64' or data['serverGC'] or not data['controlsPassed'] or not data['workerJoined'] or not data['complete'] or data['failure'] is not None or len(rows)!=448 or data['exitCode']!=code:raise RuntimeError('Control identity/completion mismatch')
+ expected=['baseline-empty']*32+['positive80']*32+['anchor80','background-empty']*192
+ if [x['index'] for x in rows]!=list(range(448)) or [x['kind'] for x in rows]!=expected or any(x['after']-x['before']!=x['delta'] for x in rows):raise RuntimeError('Control row shape/counter differs')
+ sp=importlib.util.spec_from_file_location('decoder',r/'Exact-Allocation-Decode.py');decoder=importlib.util.module_from_spec(sp);sp.loader.exec_module(decoder);z=decoder.correlate(o/'alloc.bin',child.pid,rows,data['qpcFrequency'])
+ for x in z['scopes']:
+  if x['kind']=='baseline-empty' and (x['delta'] or x['callbackCount']):raise RuntimeError('Baseline empty control failed')
+  if x['kind'] in ['positive80','anchor80'] and (x['callbackCount']!=1 or x['callbackAlignedBytes']!=80):raise RuntimeError('Known80callback control failed')
+  if x['kind']=='positive80' and x['delta']!=80:raise RuntimeError('Known80counter control failed')
+ background=[x for x in z['scopes'] if x['kind']=='background-empty'];record['backgroundWindows']=192;record['positiveEmpty']=sum(x['delta']>0 for x in background);record['negativeEmpty']=sum(x['delta']<0 for x in background);record['counterOnlyWindows']=[x for x in background if x['delta'] and x['callbackCount']==0];record['realAllocationWindows']=[x for x in background if x['callbackCount']];record['completedBackgroundObserved']=any(x['bgConcurrentAfter'] and x['bgIndexAfter']>0 for x in rows);record['profilerHeader']=z['header'];record['dumpSha256']=z['dumpSha256'];record['scopeSha256']=hashlib.sha256((o/'scopes.json').read_bytes()).hexdigest();(o/'correlation.json').write_text(json.dumps(z,indent=2));print(json.dumps({k:record[k] for k in ['childExitCode','positiveEmpty','negativeEmpty','completedBackgroundObserved']}),flush=True)
+finally:
+ record['ownedJob']=job.cleanup(o/'owned-job.json');record['endedUtc']=datetime.datetime.now(datetime.timezone.utc).isoformat();(o/'receipt.json').write_text(json.dumps(record,indent=2));print('CPU CONTROL CLEANUP passed='+str(record['ownedJob']['passed'])+' '+record['endedUtc'],flush=True)
+if not record['ownedJob']['passed']:raise RuntimeError('Owned-job cleanup failed')
+

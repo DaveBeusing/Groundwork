@@ -1,0 +1,11 @@
+{
+  "Run-BgContext-Control-V3.py": "4ba08d02f3698f9d2122f760caec07bb550a16a7946257748185916dc31c2973",
+  "Direct-Owned-Children.py": "f1d9a7310fb8485221f8693f3713c8799217803ac5cc18cab0be3e530a4f291a",
+  "Exact-Allocation-Decode.py": "c81169ac9dcb19e268be4a6c7d3967dacb6f144219e998ca297ac53c69505876",
+  "bg-context-repro-v3/Program.cs": "b59ca9535c420cf3a8d9546a98b10cd5c73878d4c501096350e85e2f2500a771",
+  "bg-context-repro-v3/BgContextRepro.csproj": "f2c15d312ca59ea08b98cea88bd122466c03a87ab4b0638b09b3b2ae8a7dfd6c",
+  "bg-context-repro-v3/global.json": "830ef8b8bb52e6cbf69c2c315f314855066a0d31f4a7de1b09920c7fc06658e7",
+  "bg-context-repro-v3/Directory.Build.props": "5c10e0dca89d53fa828e2b8ad817f7ddeccb7775bef36c1e75dba0d87a103ee6",
+  "bg-context-repro-v3/Directory.Build.targets": "5c10e0dca89d53fa828e2b8ad817f7ddeccb7775bef36c1e75dba0d87a103ee6",
+  "gc-neutral-profiler/ExactAllocationProfiler.dll": "62bb4d7906f3288c5e71e5606a9903c2ccd9839513e6334e4fc0fb38fedb7e16"
+}
