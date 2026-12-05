@@ -8,6 +8,11 @@ WYU is the practical reference for Groundwork's reusable rendering capabilities.
 
 The delivery sequence is fixed-resolution grouped terrain and CPU visibility, compute visibility, indexed indirect submission, optional meshlets, and adaptive LOD. The selected Option B is an incremental shared GPU Scene, initially implemented only for orbital terrain in #226. Its minimal reusable data model stores stable IDs, packed geometry references, bounds, material references and revision metadata. WP16 props (#214), voxel chunks, vegetation, construction, asteroids and spacecraft may reuse or extend the infrastructure only when concrete WYU requirements and profiling justify it. Neither a terrain-only duplicate pipeline nor a wholesale GPU-driven renderer rewrite is selected. Update only changed ranges; retain resource ownership, bounded capacity and fence-safe retirement. Keep CPU visibility as reference and fallback. Select the fastest qualified path; no technology is mandatory for activation.
 
+
+## Performance-first consolidation · 5 December 2026
+
+Design the common scene, resource, visibility and geometry contracts for orbital terrain, WP16 props/vegetation, meshlet-compatible geometry and adaptive LOD together, as described in the [consolidated delivery plan](../architecture/performance-first-consolidation.md). Plan shared infrastructure once and pull forward independent design and already-authorized development. The staged runtime start conditions and measured activation decisions remain binding; #226 does not start runtime implementation before its qualified fixed reference. Keep separate terrain/prop gates, CPU oracle/fallback, current-world opacity proof, protected work and all qualification limits. This planning amendment does not qualify or activate any path.
+
 ## Visibility and submission
 
 Use conservative frustum and planet-horizon predicates in camera-relative coordinates. A horizon occluder is valid only when proven opaque for the current planet revision, including relief and destructive edits. Invalidate stale proofs and fail open on uncertain data, openings, camera cuts or unsafe bounds. Never infer opacity from nominal radius alone. Compare GPU results against a conservative CPU oracle.
