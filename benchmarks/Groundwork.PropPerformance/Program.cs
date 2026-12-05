@@ -17,6 +17,7 @@ var measured = Bind<Measured>("SelectFrameMeasured");
 var readFrame = Bind<Read>("TryReadFrame");
 var originMethod = typeof(PropCellAdmission).GetMethod("ReadFrameOrigin", flags);
 var readOrigin = originMethod?.CreateDelegate<Func<PropCellAdmission, uint, PropPoint>>();
+var readGroups = typeof(PropCellAdmission).GetMethod("get_SelectedGroupCounts", flags)?.CreateDelegate<ReadGroups>();
 var samples = args.Length > 0 ? int.Parse(args[0], System.Globalization.CultureInfo.InvariantCulture) : 2000;
 if (samples is < 100 or > 10000) throw new ArgumentOutOfRangeException(nameof(args));
 var processor = args.Length > 1 ? int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture) : -1;
@@ -25,12 +26,17 @@ var fixture = args.Length > 2 ? args[2] : "mixed";
 if (fixture is not ("mixed" or "wp16")) throw new ArgumentException("Expected mixed or wp16 fixture", nameof(args));
 var stress = fixture == "wp16";
 var rawDirectory = args.Length > 3 ? args[3] : null;
+var grouping = args.Length > 4 ? args[4] : "none";
+if (grouping is not ("none" or "scan" or "counts" or "emit")) throw new ArgumentException("Expected none, scan, counts or emit grouping");
+if (grouping == "counts" && readGroups is null) throw new InvalidOperationException("Group counts unavailable");
 if (rawDirectory is not null) Directory.CreateDirectory(rawDirectory);
 PropModel[] models = stress ? [new(1, 1, .06f, 128, 20, 24), new(2, 2, 1.35f, 128, 30, 35), new(3, 3, .217f, 128, 30, 35)] :
     [new(7, 20, .1f, 100, 4, 8), new(1, 3, .1f, 100, 4, 8), new(7, 2, .1f, 100, 4, 8)];
 PropCellKey[] keys = stress ? Enumerable.Range(0, 53).Select(i => new PropCellKey(i, 0, 0)).ToArray() :
     [new(9, -1, 5), new(-3, 10, 2), new(9, -2, 8), new(9, -1, -6)];
 var owner = new PropCellAdmission(new(keys.Length, keys.Length, 52001, 52001, 6), 42, 1, models);
+var selectionOrder = typeof(PropCellAdmission).GetField("_selectionOrder", flags)!.GetValue(owner)!;
+var emit = selectionOrder.GetType().GetMethod("SortGroups", flags)!.CreateDelegate<Emit>(selectionOrder);
 owner.Publish(new(new Guid("00000000-0000-0000-0000-000000000042"), 1, 1, 1), keys);
 for (var slot = 0; slot < keys.Length; slot++)
 {
@@ -62,32 +68,36 @@ foreach (var phase in new[] { "inside", "boundary", "rejected" })
         var readTicks = new long[samples];
         var allocations = new long[samples];
         var totalTicks = new long[samples];
+        var groupTicks = new long[samples];
+        int groupChecksum = 0;
         int count = 0;
-        for (var warm = 0; warm < 128; warm++) Step(default, out _, out _);
+        for (var warm = 0; warm < 128; warm++) Step(default, out _, out _, out _);
         // Wait-free fixed inputs, no placement work, recording or GPU. Keep GC policy unchanged.
         for (var i = 0; i < samples; i++)
         {
             var eye = new PropPoint((i % 7) * .001, 0, 0);
             var allocated = GC.GetAllocatedBytesForCurrentThread();
             var start = Stopwatch.GetTimestamp();
-            Step(eye, out var selection, out var read);
+            Step(eye, out var selection, out var read, out var grouped);
             ticks[i] = selection - start;
             readTicks[i] = read - selection;
-            totalTicks[i] = read - start;
+            totalTicks[i] = grouped - start;
+            groupTicks[i] = grouped - read;
             allocations[i] = GC.GetAllocatedBytesForCurrentThread() - allocated;
         }
         var bytes = JsonSerializer.SerializeToUtf8Bytes(output[..count]);
         if (rawDirectory is not null)
         {
             using var raw = new StreamWriter(new FileStream(Path.Combine(rawDirectory, phase + "-" + diagnostic + ".csv"), FileMode.CreateNew));
-            raw.WriteLine("sample,selectionTicks,readTicks,totalTicks,allocatedBytes");
-            for (var i = 0; i < samples; i++) raw.WriteLine(FormattableString.Invariant($"{i},{ticks[i]},{readTicks[i]},{totalTicks[i]},{allocations[i]}"));
+            raw.WriteLine("sample,selectionTicks,readTicks,groupTicks,totalTicks,allocatedBytes");
+            for (var i = 0; i < samples; i++) raw.WriteLine(FormattableString.Invariant($"{i},{ticks[i]},{readTicks[i]},{groupTicks[i]},{totalTicks[i]},{allocations[i]}"));
         }
         results.Add(new { phase, diagnostic, count, selection = Quantiles(ticks), readReferences = Quantiles(readTicks),
             total = Quantiles(totalTicks),
+            groups = Quantiles(groupTicks), groupChecksum,
             allocated = allocations.Sum(), nonzeroAllocationWindows = allocations.Count(x => x != 0),
             visibleSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) });
-        void Step(PropPoint eye, out long selection, out long read)
+        void Step(PropPoint eye, out long selection, out long read, out long grouped)
         {
             begin(owner);
             count = diagnostic ? measured(owner, eye, planes, output, out _, out _) : select(owner, eye, planes, output);
@@ -110,6 +120,10 @@ foreach (var phase in new[] { "inside", "boundary", "rejected" })
             }
             abort(owner);
             read = Stopwatch.GetTimestamp();
+            if (grouping == "scan") groupChecksum = ScanGroups(output.AsSpan(0, count));
+            else if (grouping == "counts") groupChecksum = CountGroups(readGroups!(owner));
+            else if (grouping == "emit") emit(output, count);
+            grouped = grouping == "none" ? read : Stopwatch.GetTimestamp();
         }
         bool ReadBefore(PropCellAdmission admission, VisibleProp visible, out PropInstanceData data, out PropPoint origin) =>
             readFrame(admission, visible, out data, out origin);
@@ -117,9 +131,38 @@ foreach (var phase in new[] { "inside", "boundary", "rejected" })
 }
 Console.WriteLine(JsonSerializer.Serialize(new { runtime = Environment.Version.ToString(), architecture = RuntimeInformation.ProcessArchitecture.ToString(),
     cpuCount = Environment.ProcessorCount, stopwatchFrequency = Stopwatch.Frequency, samples,
-    processor, fixture,
+    processor, fixture, grouping,
     instanceBytes = PrivateInstanceBytes(), visibleBytes = Unsafe.SizeOf<VisibleProp>(), results }));
 static int PrivateInstanceBytes() => Marshal.SizeOf(typeof(PropCellAdmission).GetNestedType("Instance", BindingFlags.NonPublic)!);
+[MethodImpl(MethodImplOptions.NoInlining)]
+static int ScanGroups(ReadOnlySpan<VisibleProp> visible)
+{
+    var checksum = 0;
+    for (var start = 0; start < visible.Length;)
+    {
+        var first = visible[start];
+        var end = start + 1;
+        while (end < visible.Length && first.Model == visible[end].Model &&
+            first.Material == visible[end].Material && first.Lod == visible[end].Lod) end++;
+        checksum = unchecked(checksum * 31 + start + end);
+        start = end;
+    }
+    return checksum;
+}
+[MethodImpl(MethodImplOptions.NoInlining)]
+static int CountGroups(ReadOnlySpan<int> counts)
+{
+    var checksum = 0;
+    var start = 0;
+    foreach (var count in counts)
+    {
+        if (count == 0) continue;
+        var end = start + count;
+        checksum = unchecked(checksum * 31 + start + end);
+        start = end;
+    }
+    return checksum;
+}
 static object Quantiles(long[] data)
 {
     Array.Sort(data);
@@ -129,3 +172,5 @@ static object Quantiles(long[] data)
 delegate int Select(PropCellAdmission owner, PropPoint eye, ReadOnlySpan<PropFrustumPlane> frustum, Span<VisibleProp> output);
 delegate int Measured(PropCellAdmission owner, PropPoint eye, ReadOnlySpan<PropFrustumPlane> frustum, Span<VisibleProp> output, out double visibility, out double lod);
 delegate bool Read(PropCellAdmission owner, VisibleProp visible, out PropInstanceData data, out PropPoint origin);
+delegate ReadOnlySpan<int> ReadGroups(PropCellAdmission owner);
+delegate void Emit(Span<VisibleProp> output, int count);

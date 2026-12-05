@@ -5,6 +5,26 @@ namespace Groundwork.Rendering.D3D12.Tests;
 [TestClass]
 public sealed class PropVisibilityOracleTests
 {
+    private static void AssertGroupRanges(PropCellAdmission owner, ReadOnlySpan<VisibleProp> visible)
+    {
+        var start = 0;
+        foreach (var count in owner.SelectedGroupCounts)
+        {
+            Assert.IsGreaterThanOrEqualTo(0, count);
+            if (count == 0) continue;
+            var end = start + count;
+            Assert.IsLessThanOrEqualTo(visible.Length, end);
+            for (var i = start + 1; i < end; i++)
+                Assert.AreEqual((visible[start].Model, visible[start].Material, visible[start].Lod),
+                    (visible[i].Model, visible[i].Material, visible[i].Lod));
+            if (end < visible.Length)
+                Assert.AreNotEqual((visible[start].Model, visible[start].Material, visible[start].Lod),
+                    (visible[end].Model, visible[end].Material, visible[end].Lod));
+            start = end;
+        }
+        Assert.AreEqual(visible.Length, start);
+    }
+
     [TestMethod]
     public void CellObjectFitsTheExistingRetainedMemoryAllowance()
     {
@@ -85,6 +105,7 @@ public sealed class PropVisibilityOracleTests
             owner.BeginFrame();
             var count = cut % 2 == 0 ? owner.SelectFrameMeasured(eye, planes, output, out _, out _) : owner.SelectFrame(eye, planes, output);
             CollectionAssert.AreEqual(expected.OrderBy(p => p.Lod).ThenBy(p => p.Id.Ordinal).ToArray(), output[..count]);
+            AssertGroupRanges(owner, output.AsSpan(0, count));
             if (cut % 3 == 0) owner.AbortFrame();
             else { owner.CommitFrame(); near = pendingNear; }
         }
@@ -144,6 +165,7 @@ public sealed class PropVisibilityOracleTests
             owner.BeginFrame();
             var count = cut % 2 == 0 ? owner.SelectFrameMeasured(eye, planes, output, out _, out _) : owner.SelectFrame(eye, planes, output);
             CollectionAssert.AreEqual(expected, output[..count]);
+            AssertGroupRanges(owner, output.AsSpan(0, count));
             if (cut % 3 == 0) owner.AbortFrame();
             else { owner.CommitFrame(); near = candidateNear; }
         }
@@ -178,16 +200,19 @@ public sealed class PropVisibilityOracleTests
                 Assert.AreEqual(origin, owner.ReadFrameOrigin((uint)slot));
                 var count = owner.SelectFrameMeasured(default, planes, output, out _, out _);
                 CollectionAssert.AreEqual(Golden(second), output[..count]);
+                AssertGroupRanges(owner, output.AsSpan(0, count));
                 if (pass == 0)
                 {
                     owner.AbortFrame();
                     count = owner.Select(default, planes, output);
                     CollectionAssert.AreEqual(Golden(first), output[..count]);
+                    AssertGroupRanges(owner, output.AsSpan(0, count));
                 }
                 else owner.CommitFrame();
             }
             var finalCount = owner.Select(default, planes, output);
             CollectionAssert.AreEqual(Golden(second), output[..finalCount]);
+            AssertGroupRanges(owner, output.AsSpan(0, finalCount));
 
             PropCellRequest Stage(PropPlacement[] items)
             {

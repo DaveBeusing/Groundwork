@@ -409,12 +409,12 @@ internal sealed unsafe partial class GpuDevice
     {
         var draws = 0;
         var diagnostics = _resourceDiagnostics is { TracksPropDraws: true } tracking ? tracking : null;
-        for (var start = 0; start < count;)
+        var start = 0;
+        foreach (var groupCount in stream.Admission.SelectedGroupCounts)
         {
+            if (groupCount == 0) continue;
             var first = _visibleProps![start];
-            var end = start + 1;
-            while (end < count && SameGroup(first, _visibleProps[end]))
-                end++;
+            var end = start + groupCount;
             var asset = FindPropAsset(stream, first);
             if (stream.Assets[asset].Transparent == transparent)
             {
@@ -431,6 +431,7 @@ internal sealed unsafe partial class GpuDevice
             }
             start = end;
         }
+        Debug.Assert(start == count);
         return draws;
     }
 
@@ -721,10 +722,6 @@ internal sealed unsafe partial class GpuDevice
         // Mapped references outlive a submission. Only arena replacement invalidates
         // their written contents; sequence budgets still reset independently.
     }
-
-    private static bool SameGroup(VisibleProp left, VisibleProp right) =>
-        left.Model == right.Model && left.Material == right.Material && left.Lod == right.Lod;
-
     private static int FindPropAsset(D3D12PropCells stream, VisibleProp prop)
     {
         for (var i = 0; i < stream.Assets.Length; i++)
