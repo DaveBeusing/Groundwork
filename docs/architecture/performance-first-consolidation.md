@@ -28,6 +28,15 @@ Planning priorities are not defect severities. Audio and inspector are independe
 
 Each lane refreshes master, PRs and issues, claims exact files, reuses merged work, records dependency and conflict status, tests affected projects, and opens separate PRs targeting master. No direct master pushes, no duplicate work, no unqualified default activation. Shared docs have one editor at a time; link instead of copying contracts.
 
+## Resource, material and optical handoff · 6 December 2026
+
+The [shared resource/material boundary](shared-resource-material-contract.md) and
+[optical composition contract](optical-composition-contract.md) define G04–G06's
+handoff to the G01–G03 owner. Portable tangent-basis validation and homogeneous
+optical reference arithmetic accompany the design; no central native renderer,
+GPU Scene, IBL or volumetric feature is activated. [G07 follow-up](simulation-scalability-follow-up.md)
+remains a separate runtime scheduling PR. Existing runtime and activation gates remain binding.
+
 ## Measurement and acceptance
 
 Retain current fixed-reference prerequisite: R09 50 ms gate, true uncullable B, authoritative current-world opacity for C, full phase capture and exact installed evidence. #210 records B package integration as passed; recheck current evidence before rerunning. Historical 134.6177/72.4709 ms failures cannot be erased. #285 diagnostic prop p99 1.7865 ms versus 0.50 ms limit is not qualification. Compare each GPU technique against its appropriate equal-quality qualified predecessor, retain all existing p95/p99, triangle, memory, visual and protected-work requirements. No false rejection, new holds, blocking visibility readback or unsafe resource lifetime. Record scoped results as PASSED/FAILED/NOT RUN and exact package/installer hashes. Use incremental ablations plus integrated milestone campaign rather than redundant full campaigns. No-go retains fastest qualified predecessor.
@@ -35,3 +44,12 @@ Retain current fixed-reference prerequisite: R09 50 ms gate, true uncullable B, 
 ## Implementation ordering
 
 Start recovery and independent contract work concurrently. Freeze interfaces before shared native edits. On applicable gate clearance, implement reusable infrastructure once, then separate terrain/prop indirect, meshlet and LOD experiments with individual measured decisions. Integrate material/optical features against the same contracts; validate the combined installed WYU outcome. Do not build an obsolete temporary foundation merely to satisfy a planning sequence, but do not conflate prototype readiness with release acceptance.
+
+## G01–G03 contract milestone · 6 December 2026
+
+The [shared contract](shared-gpu-scene-contract.md) supplies concrete ID/buffer/
+geometry and resource-hazard obligations plus isolated executable design vectors.
+This is the GPU architecture lane's design milestone; production scene/pass API,
+compute/indirect, meshlet and adaptive implementation retain existing gates.
+B package availability is cleared as recorded in #226, while installed reference
+qualification remains blocked. G04–G06 shared requirements align with counterpart PR #290; concrete native schemas remain open and shared-file ownership is unchanged. Preserve both PR milestone sections when integrating the parallel plan additions.
