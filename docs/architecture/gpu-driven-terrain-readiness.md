@@ -121,7 +121,7 @@ primitives with #214 without transferring WP16-specific activation gates.
 | Visibility inputs | Canonical double camera/origin, checked finite camera-relative conversion, frustum, planet transform and matching proof revision. Cuts/rebases cannot inherit unsafe cached visibility. CPU reference/oracle remains available. |
 | Capability selection | Groundwork owns qualified capability/workload profile and measured break-even; WYU supplies scene/quality. Missing profile retains CPU/indexed fallback. Authorized ready frame-boundary switches, bounded dwell/hysteresis; no instantaneous autotuning. |
 | Custody / retirement | Existing serialized render owner/direct queue, precharged bounded buffers/overlap, copy/draw/post-Present fences, safe retirement and signal-failure quarantine. No second fence authority or protected-work wait. |
-| Future compute/indirect declarations | Explicit UAV-write and indirect-argument usage/state, initialization, dependencies, hazards, barriers and bounded overflow coverage. Current portable contracts do not express these; implement only in the later approved work. |
+| Future compute/indirect declarations | Explicit UAV-write and indirect-argument usage/state, initialization, dependencies, hazards, barriers and bounded overflow coverage. Portable declarations/pure validation are now owner-approved as recorded below; native use remains later gated work. |
 
 **GO:** portable conservative-reference correction, package-backed consumer
 checks, deterministic fixture/protocol preparation and this interface audit.
@@ -156,3 +156,14 @@ design vectors are not a production GPU Scene, portable resource-state API
 extension, meshlet construction or adaptive implementation. Those remain subject
 to the existing later-approved-work and runtime start conditions above. No gate
 waiver, native qualification or default activation is introduced.
+
+## Approved portable API scope · 6 December 2026
+
+After #291 merged as 0beac514c1705d344b9464252fe051eaba4c2a42, the owner
+approved its narrow amendment: UAV, bounded dispatch and indirect-argument
+declarations with pure validation may be implemented before fixed-reference
+qualification. This supersedes earlier portable-only deferral wording; it does not
+change #226/#214 runtime starts, #227/#218 decisions, R09 or installed/default
+qualification. New declarations need explicit portable capability opt-in; the
+existing native caller retains legacy validation. No shader, command recording,
+GPU Scene, native resource, fence or package activation is authorized here.

@@ -66,7 +66,9 @@ public enum RenderResourceUsage
     IndexBuffer = 1 << 6,
     ConstantBuffer = 1 << 7,
     Present = 1 << 8,
-    Readback = 1 << 9
+    Readback = 1 << 9,
+    UnorderedAccess = 1 << 10,
+    IndirectArguments = 1 << 11
 }
 
 /// <summary>
@@ -86,7 +88,9 @@ public enum RenderResourceState
     IndexBuffer,
     ConstantBuffer,
     Present,
-    Readback
+    Readback,
+    UnorderedAccess,
+    IndirectArguments
 }
 
 /// <summary>

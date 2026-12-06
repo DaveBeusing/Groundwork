@@ -12,11 +12,23 @@ public static partial class RenderPlanValidator
         in RenderPlanDescriptor descriptor,
         [NotNullWhen(true)] out ValidatedRenderPlan? plan,
         out RenderPlanFailure failure)
+        => TryValidate(descriptor, RenderPlanCapabilities.None, out plan, out failure);
+
+    /// <summary>Validates declarations with explicit permissions, never hardware or execution qualification.</summary>
+    public static bool TryValidate(
+        in RenderPlanDescriptor descriptor, RenderPlanCapabilities capabilities,
+        [NotNullWhen(true)] out ValidatedRenderPlan? plan, out RenderPlanFailure failure)
     {
         plan = null;
         var resources = descriptor.Resources.AsSpan();
         var passes = descriptor.Passes.AsSpan();
         failure = CheckLimits(resources, passes, out var accessCount, out var subresourceCount);
+        if (failure.Error != RenderPlanError.None)
+        {
+            return false;
+        }
+
+        failure = CheckPortableDeclarations(resources, passes, capabilities);
         if (failure.Error != RenderPlanError.None)
         {
             return false;
@@ -64,7 +76,9 @@ public static partial class RenderPlanValidator
         }
 
         plan = new ValidatedRenderPlan(
-            descriptor.Resources.IsDefault ? [] : descriptor.Resources, ordered.MoveToImmutable());
+            descriptor.Resources.IsDefault ? [] : descriptor.Resources, ordered.MoveToImmutable(),
+            (capabilities & RenderPlanCapabilities.UnorderedAccess) == 0
+                ? [] : CollectUavOrdering(resources, passes, accesses));
         return true;
     }
 
@@ -195,13 +209,13 @@ public static partial class RenderPlanValidator
 
                 if (!SupportsState(resources[resource], output.State) ||
                     output.State is not (RenderResourceState.ColorAttachment or RenderResourceState.DepthWrite or
-                        RenderResourceState.CopyDestination))
+                        RenderResourceState.CopyDestination or RenderResourceState.UnorderedAccess))
                 {
                     return new(RenderPlanError.InvalidState, pass.Id, output.Resource);
                 }
 
                 if (!Enum.IsDefined(output.Load) || !Enum.IsDefined(output.Store) || !Enum.IsDefined(output.Coverage) ||
-                    (output.Load == RenderLoadAction.Clear && output.State == RenderResourceState.CopyDestination))
+                    (output.Load == RenderLoadAction.Clear && output.State is RenderResourceState.CopyDestination or RenderResourceState.UnorderedAccess))
                 {
                     return new(RenderPlanError.InvalidOutputAction, pass.Id, output.Resource);
                 }

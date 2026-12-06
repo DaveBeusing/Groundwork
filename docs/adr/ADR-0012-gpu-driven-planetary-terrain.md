@@ -50,7 +50,16 @@ The [G01–G03 contract](../architecture/shared-gpu-scene-contract.md) defines t
 common identity, proposed GPU ABI, geometry addressing, bounded revision and
 visibility/indirect obligations, adaptive coverage and residency handoffs. It
 preserves the existing GpuMeshGeometry allocation/view model and render-owner
-custody. Executable offline vectors validate design invariants only. Production
-pass API extensions and all runtime implementations retain their existing start
-gates; proposed layouts are not an installed or qualified ABI. G04–G06 interface requirements align with the counterpart source review of PR #290; concrete native schemas remain open. Meshlet and adaptive measured
+custody. Executable offline vectors validate design invariants only. Native/runtime implementations retain their existing start
+gates; the later portable amendment below is the sole admission change; proposed layouts are not an installed or qualified ABI. G04–G06 interface requirements align with the counterpart source review of PR #290; concrete native schemas remain open. Meshlet and adaptive measured
 decisions remain separate. This elaboration does not accept or activate a path.
+
+## Portable declaration/validation admission · 6 December 2026
+
+The owner approved the narrow amendment in the [shared contract](../architecture/shared-gpu-scene-contract.md):
+portable UAV access, bounded dispatch and indirect-argument declarations with
+pure validation may precede fixed-reference qualification. The existing
+validation entry point remains legacy-only; explicit portable capabilities admit
+the new declarations without native execution. This supersedes only earlier
+portable-API deferral wording. All native/runtime, meshlet/adaptive, R09, custody
+and installed/default qualification gates are unchanged.

@@ -7,13 +7,14 @@ WYU #114, #121, #115. Extends the design in ADR-0008, ADR-0010 and
 ## Scope and admission
 
 This is a common target contract and executable specification, not an installed
-GPU Scene, a new render owner, a portable pass API extension or an activated
-rendering path. The offline conformance fixture beside this document validates
+GPU Scene, a new render owner or an activated rendering path. The approved
+portable declaration/validation extension below does not admit native execution.
+The offline conformance fixture beside this document validates
 invariants without importing production code. It establishes no GPU correctness,
 timing or installed acceptance evidence. Runtime work remains gated by #226;
 prop runtime work retains #214. Meshlet construction and adaptive selection retain
-#227/#218 start conditions. No production resource-state enum, native owner, shader
-or package changes are part of this milestone.
+#227/#218 start conditions. The approved portable scope extends declarations and
+their pure validator; native owner, shader and package qualification are unchanged.
 
 Audited remote default and target branches are master in both repositories:
 Groundwork 5a20da3999bf7ca90e5122f489187f0e31f7f493;
@@ -141,11 +142,11 @@ prevents a switch. Terrain and props share primitives but not thresholds or go
 decisions. Do not select from instantaneous frame timing. Async compute and wave
 intrinsics require separate measured benefit; graphics/direct queue is initial.
 
-## Future pass declarations and hazard obligations
+## Portable pass declarations and native hazard obligations
 
-These are requirements for the later admitted portable/native extension, not new
-values in today's RenderResourceUsage/State. Keep ADR-0008's existing ordered
-validator and owner state authority. Buffer byte intervals are not currently
+Portable declarations now express the approved subset below; native transitions,
+execution and custody remain later gated work. Keep ADR-0008's existing ordered
+validator and owner state authority. Buffer byte intervals are not
 portable subresources (a buffer has one whole subresource).
 
 | Stage | Access / required state | Initialization and dependency |
@@ -247,8 +248,9 @@ telemetry and separate Present/QPC, GPU timing and physical-display endpoints.
 
 | Work | Current permission / prerequisite |
 | --- | --- |
-| Joint contracts and offline executable design vectors | GO; no production API or runtime integration |
-| Persistent scene, UAV/compute/indirect production implementation | BLOCKED: #226 qualified fixed reference; #214 separate measured prop start |
+| Joint contracts and offline executable design vectors | GO; no runtime integration |
+| Portable UAV/dispatch/indirect declarations and pure validation | Owner-approved on 6 December 2026; explicit portable capability opt-in, no native execution |
+| Persistent scene and native UAV/compute/indirect implementation | BLOCKED: #226 qualified fixed reference; #214 separate measured prop start |
 | Meshoptimizer construction / meshlet runtime | BLOCKED: #227 predecessor decision and measured need |
 | Adaptive selector / runtime | BLOCKED: #218 fixed reference, recorded #226/#227 decisions, confirmed targets and measured residual pressure |
 | Optional Hi-Z / mesh shaders / async / wave paths | Separate capability, correctness and measured go/no-go |
@@ -260,18 +262,62 @@ They are design conformance evidence only. Future production tests must exercise
 actual serialization, shaders, overflow selection, live imported state, device
 loss and held fences; offline vectors cannot substitute for them.
 
-### Proposed narrow contract amendment for approval
+### Approved narrow portable contract amendment · 6 December 2026
 
-Not approved or implemented: permit only production **portable declaration and
-pure validation** extensions for UAV accesses, bounded dispatch and indirect
-argument consumption before the qualified fixed reference. This conflicts with
-readiness's current "implement only in the later approved work" restriction;
-#289 alone does not remove it. The justification is independent hazard,
-initialization, capacity and capability testing against the existing ordered
-validator before native integration, preventing a second incompatible pass model.
-Acceptance would require independent architecture/code/security review and CI of
-the exact portable patch, without native handles, allocation, shader execution,
-scene runtime or path activation. #226/#214 native implementation, #227/#218,
-R09, custody and all installed qualification gates stay unchanged. Until explicit
-reviewed approval, no such production API code is added. Recovery and the full
-reference campaign remain with their existing lane.
+The owner approved production **portable declaration and pure validation** for UAV
+accesses, bounded dispatch and indirect-argument consumption before the qualified
+fixed reference. This supersedes only readiness's earlier "implement only in the
+later approved work" restriction for that pure portable scope.
+
+The existing validation entry point stays legacy-only. New declarations require
+an explicit portable capability opt-in; this is declaration admission, not device
+capability detection, workload qualification or native execution permission.
+Validate initialization, bounded dimensions/coverage, checked indirect storage,
+dependencies and UAV ordering obligations using the existing ordered pass model.
+A validated obligation is not a recorded native barrier.
+
+Independent architecture/code/security review and required CI cover the exact
+portable patch. Native handles, shader execution, GPU Scene, native allocation/fences,
+#226/#214 native implementation, #227/#218, R09 and every installed/default
+qualification gate remain unchanged. Recovery and the full reference campaign
+remain with their existing lane.
+
+### Portable API envelope
+
+RenderPlanValidator.TryValidate retains its original legacy-only overload.
+The overload taking RenderPlanCapabilities independently admits UnorderedAccess,
+ComputeDispatch and IndexedIndirect declarations. Unknown capability bits fail.
+These flags do not query or qualify a device. Native GpuPassPlan still calls the
+legacy overload and cannot gain new declaration acceptance from this change.
+
+RenderPassDescriptor retains its four positional fields. Optional init properties
+Dispatch and IndexedIndirect carry RenderComputeDispatch and
+RenderIndexedIndirectDraw. UAV inputs are reads; outputs use Load for initialized
+read/modify/write or Discard plus Complete/Store for full initialization. Clear
+remains attachment-only. Generic UAV writes need not claim compute dispatch;
+without Dispatch there is no validated thread-coverage claim. Complete coverage
+and excess-thread guards remain producer obligations, not shader proofs.
+
+Dispatch records Groups, ThreadsPerGroup and WorkItems. Each group axis is positive
+and at most 65535; local X/Y are at most 1024, local Z at most 64, and local product
+at most 1024. Group counts must exactly ceil-divide WorkItems by local dimensions;
+the checked total launched invocation count is at most 2^30. These are portable
+declaration ceilings, not runtime workload or protected-work budgets.
+
+Indexed indirect commands contain five 32-bit draw fields (20 bytes). Argument
+offset, optional uint count offset and stride are four-byte aligned, stride is at
+least 20, and MaxCommandCount is in 1..2^20. Reserve the complete
+MaxCommandCount * Stride envelope, including last-command padding; count and
+argument envelopes cannot overlap. Every IndirectArguments input must match the
+declared argument/count identity and consume an initialized whole buffer in that
+state. The validator checks generations, storage and declarations; it does not
+inspect argument/count bytes, command signatures or actual geometry. The future
+native owner must enforce bounded count consumption and compatible bindings.
+See [ExecuteIndirect's validation contract](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-executeindirect).
+
+ValidatedRenderPlan.UavOrderingRequirements records ordered overlapping UAV
+conflicts after dependency/content validation. The maximum obligation count is
+bounded by the 512 admitted accesses: 512 * 511 / 2. Legacy validation does not
+collect these obligations. They preserve resource/pass identities for the future
+owner; they neither issue barriers nor replace live state/fence validation.
+The existing buffer, access, import, subresource and scratch limits remain.
