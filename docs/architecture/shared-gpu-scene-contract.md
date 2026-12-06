@@ -202,8 +202,7 @@ descriptor/heap version plus deterministic fallback. Keep those versions through
 every applicable copy/draw use; do not reuse a descriptor merely because a scene
 slot was removed. G06 consumes the same latched depth/view/exposure identities;
 it supplies optional history invalidation, never visibility/terrain authority.
-These are interface handoff requirements awaiting G04–G06 counterpart review;
-no absent counterpart agreement is claimed.
+Counterpart source review against PR #290 (`9e7f49fa5a47e787688da465b7c0f6fc53d0aa28`) confirms these shared handoff requirements. Concrete native material resolution and HDR/depth/history schemas remain to be agreed before their admitted implementation.
 
 Install at an authorized frame boundary only after required upload readiness.
 Retain existing distinct copy/draw and post-Present roles, quarantine on uncertain

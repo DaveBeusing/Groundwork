@@ -43,5 +43,4 @@ geometry and resource-hazard obligations plus isolated executable design vectors
 This is the GPU architecture lane's design milestone; production scene/pass API,
 compute/indirect, meshlet and adaptive implementation retain existing gates.
 B package availability is cleared as recorded in #226, while installed reference
-qualification remains blocked. G04–G06 handoffs are proposed requirements pending
-counterpart review; native shared-file ownership remains unchanged.
+qualification remains blocked. G04–G06 shared requirements align with counterpart PR #290; concrete native schemas remain open and shared-file ownership is unchanged. Preserve both PR milestone sections when integrating the parallel plan additions.
