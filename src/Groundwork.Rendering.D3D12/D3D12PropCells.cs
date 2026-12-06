@@ -1,9 +1,13 @@
+using Groundwork.Rendering.Assets;
+
 namespace Groundwork.Rendering.D3D12;
 
 /// <summary>Immutable near and far meshes for one WP16 model and material.</summary>
 public readonly record struct D3D12PropAsset(PropModel Model, RenderMesh Near, RenderMesh Far)
 {
     public bool Transparent { get; init; }
+    public CookedVertexAttributes? NearAttributes { get; init; }
+    public CookedVertexAttributes? FarAttributes { get; init; }
 }
 
 public readonly record struct D3D12PropStatistics(int UploadBytes, int PayloadBytes, int MetadataBytes, int Draws,
@@ -20,6 +24,7 @@ public sealed class D3D12PropCells
     internal readonly PropCellAdmission Admission;
     internal readonly D3D12PropAsset[] Assets;
     internal readonly bool HasTransparentAssets;
+    internal readonly bool HasMaterialAssets;
     internal readonly StagedCell[] Ready;
     internal readonly PropCellLimits Limits;
     internal readonly int InstancesPerCell;
@@ -59,25 +64,35 @@ public sealed class D3D12PropCells
             var asset = assets[i];
             if (asset.Near is null || asset.Far is null)
                 throw new ArgumentException("Both prop LOD meshes are required.", nameof(assets));
+            var hasAttributes = asset.NearAttributes is not null || asset.FarAttributes is not null;
+            if (hasAttributes && (asset.Transparent || !asset.Near.TerrainAppearance.IsEmpty || !asset.Far.TerrainAppearance.IsEmpty ||
+                !HasCompleteAttributes(asset.NearAttributes, asset.Near.Positions.Length) ||
+                !HasCompleteAttributes(asset.FarAttributes, asset.Far.Positions.Length)))
+                throw new ArgumentException("Opaque material props require complete matching attributes for both LODs.", nameof(assets));
             models[i] = asset.Model;
-            foreach (var mesh in new[] { asset.Near, asset.Far })
+            for (var lod = 0; lod < 2; lod++)
             {
+                var mesh = lod == 0 ? asset.Near : asset.Far;
+                var attributes = lod == 0 ? asset.NearAttributes : asset.FarAttributes;
                 var radius = (double)asset.Model.Radius;
                 if (mesh.Indices.IsEmpty)
                     throw new ArgumentException("Empty prop asset.", nameof(assets));
                 foreach (var vertex in mesh.Positions)
                     if ((double)vertex.X * vertex.X + (double)vertex.Y * vertex.Y + (double)vertex.Z * vertex.Z > radius * radius)
                         throw new ArgumentException("Prop radius must enclose both LOD meshes.", nameof(assets));
-                var bytes = (long)mesh.Positions.Length * (mesh.PackedNormals.IsEmpty ? 16 : 20) + 4L * mesh.Indices.Length;
+                var bytes = (long)mesh.Positions.Length * (mesh.PackedNormals.IsEmpty ? 16 : 20) + 4L * mesh.Indices.Length +
+                    (attributes is null ? 0 : (long)attributes.VertexCount * GpuDevice.PropAttributeVertexStride);
                 meshBytes += bytes;
                 if (bytes > MaximumUploadBytes - 16L * limits.ResidentInstances)
                     throw new ArgumentException("A prop mesh exceeds the per-frame upload slice.", nameof(assets));
             }
         }
 
+        GpuDevice.MeasurePropAttributeCpuMemory(assets, out var attributeSource, out var attributeHeaders);
+
         // Include the resident payload and visibility records, both reference tables,
         // provisional indices, stable grouping and LOD scratch. Pending records have no visibility tables.
-        if (meshBytes + 128L * limits.PendingInstances + 224L * limits.ResidentInstances + 768L * limits.Cells +
+        if (meshBytes + attributeSource + attributeHeaders + 128L * limits.PendingInstances + 224L * limits.ResidentInstances + 768L * limits.Cells +
             PropCellAdmission.SelectionOrderUpperBoundBytes(limits, assets.Length) > MaximumGpuBytes)
             throw new ArgumentOutOfRangeException(nameof(limits));
         var payloadBytes = (limits.Cells + 1L) * instancesPerCell * PropInstanceData.ByteSize;
@@ -89,8 +104,13 @@ public sealed class D3D12PropCells
         InstancesPerCell = instancesPerCell;
         Assets = assets.ToArray();
         HasTransparentAssets = Assets.Any(static asset => asset.Transparent);
+        HasMaterialAssets = Assets.Any(static asset => asset.NearAttributes is not null);
         Ready = new StagedCell[limits.PendingCells];
     }
+
+    private static bool HasCompleteAttributes(CookedVertexAttributes? attributes, int count) =>
+        attributes is not null && attributes.VertexCount == count && attributes.Normals.Length == count &&
+        attributes.TexCoord0.Length == count && attributes.Tangents.Length == count;
 
     public void Publish(PropPublication publication, ReadOnlySpan<PropCellKey> coverage, IReadOnlySet<PropCellKey>? invalidated = null)
     {

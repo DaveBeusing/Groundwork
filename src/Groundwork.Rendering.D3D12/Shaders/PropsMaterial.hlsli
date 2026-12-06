@@ -1,0 +1,142 @@
+#include "DirectBrdf.hlsli"
+
+cbuffer PropFrame : register(b0)
+{
+    row_major float4x4 WorldViewProjection;
+    float4 Tint;
+    float4 FogColorOpacity;
+    float4 FogDepth;
+    float4 SunDirection;
+    float4 SunDirect;
+    float4 SunAmbient;
+    float3 HalfEye;
+    uint MaterialRow;
+};
+
+static const uint PropMaterialCapacity = 32;
+static const uint PropTextureCapacity = 32;
+struct PropMaterialRow
+{
+    float4 BaseColorMetallic;
+    float4 EmissiveOcclusion;
+    float Roughness;
+    float NormalStrength;
+    uint MaterialId;
+    uint RoughnessInNormalAlpha;
+    uint4 TextureSlots;
+    uint EmissiveSlot;
+    uint OcclusionSlot;
+    float OcclusionStrength;
+    uint Padding;
+};
+cbuffer PropAppearance : register(b1)
+{
+    uint PropMaterialCount;
+    uint3 PropMaterialPadding;
+    PropMaterialRow MissingPropMaterial;
+    PropMaterialRow PropMaterials[PropMaterialCapacity];
+};
+Texture2D<float4> PropMaps[PropTextureCapacity] : register(t4);
+SamplerState PropSampler : register(s1);
+struct PropReference
+{
+    float3 CellOffset;
+    uint Payload;
+};
+ByteAddressBuffer PropPayloads : register(t2);
+StructuredBuffer<PropReference> PropReferences : register(t3);
+
+struct PropMaterialVertex
+{
+    float4 Position : SV_Position;
+    float4 Color : COLOR;
+    float3 Local : TEXCOORD0;
+    float3 Normal : NORMAL;
+    float2 Uv : TEXCOORD1;
+    float4 Tangent : TANGENT;
+    float ViewDepth : TEXCOORD2;
+};
+float3 PropUnit(float3 value)
+{
+    float scale = max(max(abs(value.x), abs(value.y)), abs(value.z));
+    return scale == 0 ? 0 : normalize(value / scale);
+}
+float3 PropRotate(float3 value, float4 q)
+{
+    float3 crossTerm = 2 * cross(q.xyz, value);
+    return value + q.w * crossTerm + cross(q.xyz, crossTerm);
+}
+PropMaterialVertex VSPropsMaterial(float3 position : POSITION, float4 color : COLOR,
+    float3 normal : NORMAL, float2 uv : TEXCOORD0, float4 tangent : TANGENT, uint instance : SV_InstanceID)
+{
+    PropReference reference = PropReferences[instance];
+    uint offset = reference.Payload * 32;
+    float3 translation = asfloat(PropPayloads.Load3(offset));
+    uint2 rotation = PropPayloads.Load2(offset + 12);
+    int4 packedRotation = int4((int)(rotation.x << 16) >> 16, (int)rotation.x >> 16,
+        (int)(rotation.y << 16) >> 16, (int)rotation.y >> 16);
+    float4 q = normalize(float4(packedRotation));
+    uint rgba = PropPayloads.Load(offset + 24);
+    float4 tint = float4(rgba & 255, (rgba >> 8) & 255, (rgba >> 16) & 255, rgba >> 24) / 255;
+    PropMaterialVertex output;
+    output.Local = PropRotate(position * asfloat(PropPayloads.Load(offset + 20)), q) + translation + reference.CellOffset;
+    output.Position = mul(float4(output.Local, 1), WorldViewProjection);
+    output.ViewDepth = output.Position.w;
+    output.Color = color * tint * Tint;
+    output.Normal = PropRotate(normal, q);
+    output.Tangent = float4(PropRotate(tangent.xyz, q), tangent.w);
+    output.Uv = uv;
+    return output;
+}
+float4 PSPropsMaterial(PropMaterialVertex input) : SV_Target
+{
+    PropMaterialRow surface = MissingPropMaterial;
+    if (MaterialRow < min(PropMaterialCount, PropMaterialCapacity))
+        surface = PropMaterials[MaterialRow];
+    float3 baseColor = surface.BaseColorMetallic.rgb;
+    float metallic = surface.BaseColorMetallic.a;
+    float roughness = surface.Roughness;
+    float3 emissive = surface.EmissiveOcclusion.rgb;
+    float occlusion = surface.EmissiveOcclusion.a;
+    if (surface.TextureSlots.x < PropTextureCapacity)
+        baseColor *= PropMaps[surface.TextureSlots.x].SampleLevel(PropSampler, input.Uv, 0).rgb;
+    if (surface.TextureSlots.w < PropTextureCapacity)
+        metallic *= PropMaps[surface.TextureSlots.w].SampleLevel(PropSampler, input.Uv, 0).r;
+    if (surface.EmissiveSlot < PropTextureCapacity)
+        emissive *= PropMaps[surface.EmissiveSlot].SampleLevel(PropSampler, input.Uv, 0).rgb;
+    if (surface.OcclusionSlot < PropTextureCapacity)
+        occlusion *= lerp(1, PropMaps[surface.OcclusionSlot].SampleLevel(PropSampler, input.Uv, 0).r,
+            surface.OcclusionStrength);
+    float3 normal = PropUnit(input.Normal);
+    float3 geometricNormal = normal;
+    if (surface.TextureSlots.y < PropTextureCapacity)
+    {
+        float4 mapped = PropMaps[surface.TextureSlots.y].SampleLevel(PropSampler, input.Uv, 0);
+        if (surface.RoughnessInNormalAlpha != 0)
+            roughness *= mapped.a;
+        if (surface.NormalStrength > 0)
+        {
+            float3 tangent = PropUnit(input.Tangent.xyz - normal * dot(normal, input.Tangent.xyz));
+            float3 bitangent = input.Tangent.w * cross(normal, tangent);
+            float3 tangentNormal = PropUnit(float3((mapped.xy * 2 - 1) * surface.NormalStrength, mapped.z * 2 - 1));
+            normal = PropUnit(tangentNormal.x * tangent + tangentNormal.y * bitangent + tangentNormal.z * normal);
+        }
+    }
+    if (surface.RoughnessInNormalAlpha == 0 && surface.TextureSlots.z < PropTextureCapacity)
+        roughness *= PropMaps[surface.TextureSlots.z].SampleLevel(PropSampler, input.Uv, 0).r;
+    baseColor *= input.Color.rgb;
+    float3 color = baseColor * (1 - metallic) * occlusion * SunAmbient.rgb + emissive;
+    float3 view = PropUnit(HalfEye - 0.5 * input.Local);
+    float normalLight = saturate(dot(normal, SunDirection.xyz));
+    float normalView = saturate(dot(normal, view));
+    if (normalLight > 0 && normalView > 0 && dot(geometricNormal, SunDirection.xyz) > 0 && dot(geometricNormal, view) > 0)
+        color += EvaluateDirectBrdf(normal, view, normalLight, normalView, baseColor, metallic, roughness,
+            SunDirection.xyz) * SunDirect.rgb * normalLight;
+    if (FogColorOpacity.a > 0)
+    {
+        float amount = FogColorOpacity.a * saturate((input.ViewDepth * FogDepth.z - FogDepth.x) * FogDepth.y);
+        precise float3 blended = color * (1 - amount) + FogColorOpacity.rgb * amount;
+        color = blended;
+    }
+    return float4(color, input.Color.a);
+}

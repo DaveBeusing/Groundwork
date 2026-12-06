@@ -21,6 +21,8 @@ $commonFlags = @('-HV', '2021', '-O3', '-WX', '-Zpr')
 $fusedTerrainShaderDefines = @('-D', 'FUSED_TERRAIN_SKY=1', '-D', 'TWILIGHT_PREVIEW=1',
     '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_ADAPTIVE_RATE_PIXEL=1')
 $shaders = @(
+    @{ EntryPoint = 'VSPropsMaterial'; Profile = 'vs_6_0'; Output = 'PropsMaterial.vs.dxil'; Source = 'Cube.hlsl'; Defines = @('-D', 'PROP_MATERIALS=1') },
+    @{ EntryPoint = 'PSPropsMaterial'; Profile = 'ps_6_0'; Output = 'PropsMaterial.ps.dxil'; Source = 'Cube.hlsl'; Defines = @('-D', 'PROP_MATERIALS=1') },
     @{ EntryPoint = 'VSProps'; Profile = 'vs_6_0'; Output = 'Props.vs.dxil'; Source = 'Cube.hlsl' },
     @{ EntryPoint = 'VSMain'; Profile = 'vs_6_0'; Output = 'Cube.vs.dxil'; Source = 'Cube.hlsl' },
     @{ EntryPoint = 'VSNormals'; Profile = 'vs_6_0'; Output = 'TerrainNormals.vs.dxil'; Source = 'Cube.hlsl' },
@@ -96,6 +98,10 @@ function Build-Shaders([string]$Directory) {
         Copy-Item -LiteralPath (Join-Path $source $file) -Destination $Directory
     }
 
+    Get-ChildItem -LiteralPath $source -Filter '*.hlsli' -File | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination $Directory
+    }
+
     foreach ($shader in $shaders) {
         $inputFile = Join-Path $Directory ($shader.Source)
         $compiled = Join-Path $Directory $shader.Output
@@ -166,6 +172,9 @@ try {
         compilerIdentity = $identity
         toolHashes = @($toolFiles | ForEach-Object {
             [ordered]@{ file = $_; sha256 = (Get-FileHash -LiteralPath (Join-Path $tools $_)).Hash }
+        })
+        includes = @(Get-ChildItem -LiteralPath $source -Filter '*.hlsli' -File | Sort-Object Name | ForEach-Object {
+            [ordered]@{ file = $_.Name; sha256 = (Get-FileHash -LiteralPath $_.FullName).Hash }
         })
         source = 'Cube.hlsl'
         sourceSha256 = (Get-FileHash -LiteralPath (Join-Path $first 'Cube.hlsl')).Hash
