@@ -45,3 +45,7 @@ We need reusable, visually plausible materials for terrain, caves and props with
 ## Consequences / approval
 
 Material identity and portable contracts become reusable foundations for caves, props, HDR and future lighting. Shading and texture bandwidth costs require explicit per-quality-tier limits. No complete PBR pipeline or benchmark is claimed. Four ADR-0007 specialist reviews, a sequential integration review and explicit owner sign-off are mandatory before this proposed decision becomes approved.
+
+## Consolidated boundary · 6 December 2026
+
+See [shared resource/material contract](../architecture/shared-resource-material-contract.md) and [optical composition](../architecture/optical-composition-contract.md) for the G01–G06 handoff. Reuse existing custody, palette and texture mechanisms. This addendum does not change this ADR's historical approval status, authorize a new allocator/native pipeline, or waive feature gates.

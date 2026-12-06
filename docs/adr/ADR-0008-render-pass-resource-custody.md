@@ -51,3 +51,7 @@ Positive: explicit contracts for postprocessing and future material passes; easi
 ## Approval gate
 
 This ADR is a proposal. Obtain the ADR-0007 four independent specialist reviews, sequential integration review and explicit owner acceptance of the exact final head SHA. No implementation issue is authorized for merge by this document alone.
+
+## Consolidated boundary · 6 December 2026
+
+See [shared resource/material contract](../architecture/shared-resource-material-contract.md) and [optical composition](../architecture/optical-composition-contract.md) for the G01–G06 handoff. Reuse existing custody, palette and texture mechanisms. This addendum does not change this ADR's historical approval status, authorize a new allocator/native pipeline, or waive feature gates.

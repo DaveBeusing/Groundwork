@@ -48,3 +48,7 @@ The renderer already provides bounded terrain and prop upload admission, resourc
 ## Consequences / approval
 
 Requires importer and asset-validation work, stable GPU descriptor ownership and observable memory budgets. Enables textured PBR, HDR and larger visual environments without making world state dependent on graphics residency. Four independent ADR-0007 specialist reviews, sequential integration review and explicit owner sign-off are required before accepting the decision or merging implementation.
+
+## Consolidated boundary · 6 December 2026
+
+See [shared resource/material contract](../architecture/shared-resource-material-contract.md) and [optical composition](../architecture/optical-composition-contract.md) for the G01–G06 handoff. Reuse existing custody, palette and texture mechanisms. This addendum does not change this ADR's historical approval status, authorize a new allocator/native pipeline, or waive feature gates.
