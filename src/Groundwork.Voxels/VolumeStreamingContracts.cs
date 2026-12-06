@@ -491,6 +491,17 @@ public sealed class VolumeStreamingLease : IDisposable
         }
     }
 
+    /// <summary>Proves a solid core for this retained committed revision, which may no longer be current.</summary>
+    /// <remarks>Explicit bounded proof construction, outside protected work. Opacity and draw coverage remain caller policy.</remarks>
+    public bool TryGetSolidCoreCertificate(out PlanetSolidCoreCertificate? certificate)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_generation is null, this);
+            return PlanetSolidCoreCertificate.TryCreate(_generation, out certificate);
+        }
+    }
+
     public bool TryReadDensity(PlanetLatticeSample sample, out long density)
     {
         lock (_gate)

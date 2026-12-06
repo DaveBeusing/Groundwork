@@ -524,7 +524,8 @@ public sealed partial class D3D12Renderer
         var traceGeneration = candidate.Lease.Info.Generation;
         _retirementHooks?.BeforeVolumeUpload?.Invoke(gpu);
         uploadTrace?.Begin(traceEpoch, traceGeneration);
-        var prepared = gpu.PrepareMeshGeometry(candidate.Region, candidate.NativeLimit);
+        var prepared = gpu.PrepareMeshGeometry(candidate.Region, candidate.NativeLimit,
+            preparation: new(uploadTrace, traceEpoch, traceGeneration));
         uploadTrace?.Record(GpuVolumeUploadTraceEvent.Prepared, traceEpoch, traceGeneration);
         if (!watchdog.Complete())
         {

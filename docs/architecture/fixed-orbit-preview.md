@@ -146,3 +146,14 @@ Local native/hardware, timing, installed A/B/C and display checks are NOT RUN
 in this mission; no shared measurement window or protected runtime is used.
 Required PR CI and independent code/architecture/security review remain the
 integration gates, separate from the blocked installed qualification.
+
+
+## Revision-bound solid-core prerequisite
+
+The recovery candidate adds `VolumeStreamingLease.TryGetSolidCoreCertificate` for known V1/V2/V3 generators. Request it explicitly outside protected work on an already retained, committed lease. The lease stays charged throughout the bounded overlay scan; a root reference alone cannot retain the edit snapshot. The immutable certificate binds the complete descriptor and publication, including the plan's edit digest, revision, generation, view and renderer epoch. `OverlaySha256` exposes the exact density and material overlay digest. Unknown sources, uncommitted publications and nonpositive safe radii fail open. No source/overlay arrays are retained in the certificate.
+
+The bound includes the lowest landform elevation, maximum cave depth, connected valley/cut relief, density rounding and a full interpolation-cell diagonal. Every final non-solid edit vertex reduces the bound; a central opening can make the proof unavailable. Refilling an edit is evaluated from the final immutable overlay. This proves a solid canonical core only: material opacity, drawn coverage and current-publication admission are independent obligations. A certificate for an old revision remains old even after its lease is released.
+
+Before C admission, compare `certificate.Matches(descriptor, currentPublication)` at the actual admission cut and separately establish opaque material policy and complete drawn coverage. Pass its radius in mesh-space units to `RenderMeshRegion.CreateFixedOrbital(..., guaranteedOpaqueRadius: radius)`. That overload uses the smaller of the proven world radius and geometric inner radius; it never replaces the outer shell bound used for camera/near-plane safety. Invalid radii disable horizon rejection. Current camera cuts, rebase and near-plane checks remain recording-local.
+
+This engine capability does not activate WYU C. The current consumer pin predates it; a verified successor package, reviewed client admission at publication boundaries, full capture adapters, accepted R09 and installed equal-quality evidence are still required. #212 and DaveBeusing/wyu#114 remain open; #226 runtime remains NO-GO.

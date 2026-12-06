@@ -109,3 +109,14 @@ Other work advanced the targets to Groundwork master `915cdde64c62f0c9349320851f
 Integrated validation: the17 portable engine cases passed again after rebasing onto915cdde. WYU Release build against its unchanged master pin0.1.0-dev.47511523128.1 passed with0warnings/errors after independently verifying all11packages/manifest/license/archive record from the successful master producer and restoring through a fresh, mapped cache. An initial missing-local-feed restore failure is retained; no locks or pins were weakened. Final PR CI remains separately required.
 
 [Consumer report and exact diagnostic evidence](https://github.com/DaveBeusing/wyu/blob/9d096e65def290543506a6819651f61a85b3238b/docs/qualification/r09-latency-2026-12-05.md).
+
+
+## Detailed preparation candidate · 6 December 2026
+
+The next bounded diagnostic preserves the original v1 readiness schema and adds a separate preparation snapshot on the same optional probe. It separates layout, native allocation query, resource creation, Map, packing/attribute validation and Unmap, retaining intervening budget/accounting/dispatch gaps. The default null probe takes no diagnostic timestamps. Empty geometry explicitly records that no native allocation/mapping took place. Single-attempt snapshots retain generation/epoch identity, finite ordering, zero warmed managed allocation and the original ready-before-service-completion race.
+
+WYU emits the additional `WYU R09 PREPARATION v2` record only with `WYU_R09_PREPARATION_TRACE=1` plus `WYU_R09_UPLOAD_LATENCY_TRACE=1`. Missing engine support rejects the detailed request; the existing package pin and v1 diagnostic path are unchanged. The separate strict decoder correlates all three paths with original identity, QPC and observed-ready evidence, conserving native-preparation and total elapsed intervals. It does not replace either 50-ms endpoint.
+
+Source inspection finds one allocation query, resource creation, Map, packing pass and Unmap; there is no separate terrain staging-copy submission or copy-fence wait in this endpoint. Layout arithmetic repeats per mesh, while an optional single-axis attribute scan is included in packing time. No stage measurement yet attributes the historical long episodes. Pooling, suballocation, scheduling/GC policy and polling changes are not presented as fixes: they require evidence and must preserve two-buffer/64-MiB, COM-identity, Direct/Sunlit, recovery and fence-retirement contracts.
+
+The same recovery candidate supplies a lease-bound solid-core prerequisite and an explicit smaller-radius renderer admission, documented in [fixed Orbit preview](../architecture/fixed-orbit-preview.md). Those are correctness capabilities, not R09 performance improvements or installed C acceptance. Final native observations and exact source identities are recorded below when available.

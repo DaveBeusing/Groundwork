@@ -49,7 +49,16 @@ public sealed class RenderMeshRegion
     /// damage/scissor rejection and shadow visibility remain unchanged. Horizon admission still requires
     /// the geometric proof and caller-established current opaque coverage described by the other overload.</remarks>
     public static RenderMeshRegion CreateFixedOrbital(ReadOnlySpan<RenderMeshInstance> tiles, RenderMeshInstance marker,
-        bool enableHorizonCulling, bool enableFrustumCulling)
+        bool enableHorizonCulling, bool enableFrustumCulling) =>
+        CreateFixedOrbital(tiles, marker, enableHorizonCulling, enableFrustumCulling, double.MaxValue);
+
+    /// <summary>Creates a fixed orbital region bounded by the current world's proven opaque core.</summary>
+    /// <remarks>The caller must bind the proof to the actual world, generator, edit snapshot and publication,
+    /// and establish material opacity and drawn coverage before enabling horizon rejection. This radius is
+    /// in the same planet-centred units as the mesh positions. It can only reduce the geometric inner radius.
+    /// Missing, nonfinite or nonpositive proof fails open without changing geometry or frustum policy.</remarks>
+    public static RenderMeshRegion CreateFixedOrbital(ReadOnlySpan<RenderMeshInstance> tiles, RenderMeshInstance marker,
+        bool enableHorizonCulling, bool enableFrustumCulling, double guaranteedOpaqueRadius)
     {
         if (tiles.Length != FixedOrbitalTileCount)
             throw new ArgumentOutOfRangeException(nameof(tiles), "A fixed orbital region requires 96 chart tiles.");
@@ -69,10 +78,11 @@ public sealed class RenderMeshRegion
         source[^1] = marker;
 
         (double Inner, double Outer)? shell = null;
-        if (enableHorizonCulling && OrbitalShellCertificate.IsClosedOutwardShell(source.AsSpan(0, tiles.Length)) &&
+        if (enableHorizonCulling && double.IsFinite(guaranteedOpaqueRadius) && guaranteedOpaqueRadius > 0 &&
+            OrbitalShellCertificate.IsClosedOutwardShell(source.AsSpan(0, tiles.Length)) &&
             OrbitalHorizon.TryGetClosedShellRadiusBounds(
             source.AsSpan(0, tiles.Length), default, out var inner, out var outer))
-            shell = (inner, outer);
+            shell = (Math.Min(inner, guaranteedOpaqueRadius), outer);
         return new RenderMeshRegion(source, shell, enableFrustumCulling);
     }
 

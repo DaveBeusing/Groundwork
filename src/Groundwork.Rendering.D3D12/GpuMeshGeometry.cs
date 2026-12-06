@@ -22,14 +22,17 @@ internal sealed unsafe partial class GpuDevice
         PrepareMeshGeometry([meshes.First, meshes.Second]);
 
     internal MeshGeometry PrepareMeshGeometry(RenderMeshRegion region, long nativeLimit = long.MaxValue,
-        bool sessionOrbitalMeshes = false) => PrepareMeshGeometry(region.Instances, nativeLimit, sessionOrbitalMeshes, region.OrbitalShell, region.UsesFrustumCulling);
+        bool sessionOrbitalMeshes = false, GpuVolumePreparationProbe preparation = default) =>
+        PrepareMeshGeometry(region.Instances, nativeLimit, sessionOrbitalMeshes, region.OrbitalShell, region.UsesFrustumCulling, preparation);
 
     private MeshGeometry PrepareMeshGeometry(ReadOnlySpan<RenderMeshInstance> meshes, long nativeLimit = long.MaxValue,
-        bool sessionOrbitalMeshes = false, (double Inner, double Outer)? orbitalShell = null, bool enableFrustumCulling = true)
+        bool sessionOrbitalMeshes = false, (double Inner, double Outer)? orbitalShell = null, bool enableFrustumCulling = true,
+        GpuVolumePreparationProbe preparation = default)
     {
         var bytes = 0;
         foreach (ref readonly var instance in meshes)
             bytes = checked(bytes + GetMeshLayout(instance, sessionOrbitalMeshes).Size);
+        preparation.Record(GpuVolumePreparationEvent.LayoutCompleted, empty: bytes == 0);
 
         if (bytes == 0)
             return new MeshGeometry(this, null, 0, meshes, sessionOrbitalMeshes, orbitalShell, enableFrustumCulling);
@@ -39,7 +42,9 @@ internal sealed unsafe partial class GpuDevice
         // Meshes draw directly from this upload resource. There is no separate staging buffer.
         // Query the native allocation, which includes the device's buffer alignment.
         var description = Buffer((ulong)bytes);
+        preparation.Record(GpuVolumePreparationEvent.AllocationQueryStarted);
         var allocation = _device->GetResourceAllocationInfo(1, 1, &description);
+        preparation.Record(GpuVolumePreparationEvent.AllocationQueryCompleted);
         if (allocation.SizeInBytes < (ulong)bytes || allocation.SizeInBytes > (ulong)Math.Min(nativeLimit, MaximumNativeMeshBytes - LiveMeshBytes))
             throw new InvalidOperationException("The prepared mesh exceeds the native geometry budget.");
 
@@ -47,13 +52,15 @@ internal sealed unsafe partial class GpuDevice
         var initialState = _meshUploadHeap == D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_GPU_UPLOAD
             ? D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON
             : D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ;
+        preparation.Record(GpuVolumePreparationEvent.ResourceCreationStarted);
         var resource = CreateResource(_device, _meshUploadHeap, description, initialState);
+        preparation.Record(GpuVolumePreparationEvent.ResourceCreationCompleted);
         ObserveResource(resource, D3D12ResourceOwner.Terrain, allocation.SizeInBytes);
         Interlocked.Add(ref _liveMeshBytes, allocationBytes);
         Interlocked.Increment(ref _liveMeshBuffers);
         try
         {
-            return new MeshGeometry(this, resource, allocationBytes, meshes, sessionOrbitalMeshes, orbitalShell, enableFrustumCulling);
+            return new MeshGeometry(this, resource, allocationBytes, meshes, sessionOrbitalMeshes, orbitalShell, enableFrustumCulling, preparation);
         }
         catch
         {
@@ -298,7 +305,8 @@ internal sealed unsafe partial class GpuDevice
 
         internal MeshGeometry(GpuDevice owner, ID3D12Resource* resource, long allocationBytes,
             ReadOnlySpan<RenderMeshInstance> meshes, bool sessionOrbitalMeshes = false,
-            (double Inner, double Outer)? orbitalShell = null, bool enableFrustumCulling = true)
+            (double Inner, double Outer)? orbitalShell = null, bool enableFrustumCulling = true,
+            GpuVolumePreparationProbe preparation = default)
         {
             _owner = owner;
             _resource = resource;
@@ -319,7 +327,9 @@ internal sealed unsafe partial class GpuDevice
             var singleAxis = owner.TwilightPreviewEnabledForTests;
             var unread = new D3D12_RANGE();
             void* mapped = null;
+            preparation.Record(GpuVolumePreparationEvent.MappingStarted);
             Check(resource->Map(0, &unread, &mapped), "Map mesh geometry");
+            preparation.Record(GpuVolumePreparationEvent.MappingCompleted);
             try
             {
                 var address = resource->GetGPUVirtualAddress();
@@ -340,10 +350,12 @@ internal sealed unsafe partial class GpuDevice
                         HasTerrainAppearance &= packed.Vertices.StrideInBytes == TerrainAppearanceVertexStride;
                     }
                 }
+                preparation.Record(GpuVolumePreparationEvent.PackingCompleted);
             }
             finally
             {
                 resource->Unmap(0, null);
+                preparation.Record(GpuVolumePreparationEvent.UnmappingCompleted);
             }
             HasSingleAxisTerrainNormals = hasTriangles && singleAxis;
         }

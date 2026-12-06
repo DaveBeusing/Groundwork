@@ -19,6 +19,7 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
     private readonly PlanetGeologyRecipe _recipe;
     private readonly long _portalDepthMargin;
     private readonly PlanetConnectedRelief? _relief;
+    private readonly long _minimumConnectedElevation;
 
     public const uint ConnectedGeneratorVersion = 3;
 
@@ -40,6 +41,8 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
         Descriptor = descriptor;
         _recipe = recipe;
         _relief = connected is null ? null : new(descriptor.Seed, connected);
+        _minimumConnectedElevation = connected is null ? 0 :
+            -(long)Math.Max(connected.MainValleyAmplitude, connected.TributaryAmplitude) - connected.CutAmplitude;
         _portalDepthMargin = PortalDepthMargin(recipe.Landform) + (connected?.MaximumReliefVariation ?? 0);
         _landform = new PlanetDensityField(new PlanetDescriptor(descriptor.WorldId, descriptor.PlanetId,
             descriptor.Seed, PlanetDensityField.GeneratorVersion, descriptor.TerrainSchemaVersion,
@@ -51,6 +54,11 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
         generatorVersion is GeneratorVersion or ConnectedGeneratorVersion;
 
     public PlanetDescriptor Descriptor { get; }
+    // Carve returns the natural negative density unchanged at/under MaximumCaveDepth.
+    // V3 valley/cut minima must be included before applying that depth bound.
+    internal double SolidCoreRadiusCells => _landform.SolidCoreRadiusCells +
+        _minimumConnectedElevation / (double)Unit - _recipe.MaximumCaveDepth;
+
     internal ushort OreMaterial => _recipe.Ore;
     internal ushort OreHostMaterial => _recipe.MiddleRock;
 

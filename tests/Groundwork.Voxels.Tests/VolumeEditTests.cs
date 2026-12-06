@@ -660,12 +660,13 @@ public sealed partial class VolumeEditTests
 
         private readonly ulong _initialRevision;
         internal EditRun(int limit = 256, int journalRecords = 256, byte[]? restored = null, PlanetGeologyField? geology = null,
-            ulong restoredRevision = 2, int restoredOreCount = 0, VolumeStreamingLimits? qualificationLimits = null)
+            ulong restoredRevision = 2, int restoredOreCount = 0, VolumeStreamingLimits? qualificationLimits = null,
+            PlanetDensityField? density = null)
         {
             _tick = restored is null ? 0UL : 21UL;
             World = _fixture.OpenWorld(completedTick: _tick);
-            _baseline = (IPlanetBrickSource?)geology ?? Source;
-            Center = geology is null ? default : new(64, 33, 26);
+            _baseline = (IPlanetBrickSource?)geology ?? density ?? (IPlanetBrickSource)Source;
+            Center = geology is not null ? new(64, 33, 26) : density is not null ? new(128, 0, 0) : default;
             _meshBytes = geology is null ? 8_000_000 : 32_000_000;
             _initialInventory = geology is null ? null : new(World.Publication.Committed.Read().Root.World, 1, restoredOreCount);
             Selection = Select(Center);
@@ -679,15 +680,16 @@ public sealed partial class VolumeEditTests
             _initialRevision = restored is null ? 1UL : restoredRevision;
             Coordinator = restored is null ? new(World, _baseline, limits, limit) :
                 new(World, _baseline, limits, limit, _baseline.Descriptor, _initialRevision, restored,
-                    geology is null ? static material => material == 7 : static material => material is >= 21 and <= 24,
-                    geology is null ? new(new(0, 0, 12), new(1, 0, 0), new(0, 0, -2)) : null);
+                    geology is not null ? static material => material is >= 21 and <= 24 :
+                        density is not null ? static material => material is 7 or 19 : static material => material == 7,
+                    geology is null && density is null ? new(new(0, 0, 12), new(1, 0, 0), new(0, 0, -2)) : null);
         }
 
         private VolumeStreamingSelection Select(PlanetVector center, VolumeEditDependencies? edit = null) =>
             _baseline is PlanetGeologyField
                 ? VolumeStreamingSelection.SelectCave(_baseline.Descriptor, center, new(-1, 0, 0),
                     new(center, center, 0.5), default, edit)
-                : VolumeStreamingSelection.Select(Source.Descriptor, center, new(-1, 0, 0));
+                : VolumeStreamingSelection.Select(_baseline.Descriptor, center, new(-1, 0, 0));
 
         internal Task BuildInitial()
         {
