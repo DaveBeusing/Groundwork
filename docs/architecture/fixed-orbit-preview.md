@@ -157,3 +157,12 @@ The bound includes the lowest landform elevation, maximum cave depth, connected 
 Before C admission, compare `certificate.Matches(descriptor, currentPublication)` at the actual admission cut and separately establish opaque material policy and complete drawn coverage. Pass its radius in mesh-space units to `RenderMeshRegion.CreateFixedOrbital(..., guaranteedOpaqueRadius: radius)`. That overload uses the smaller of the proven world radius and geometric inner radius; it never replaces the outer shell bound used for camera/near-plane safety. Invalid radii disable horizon rejection. Current camera cuts, rebase and near-plane checks remain recording-local.
 
 This engine capability does not activate WYU C. The current consumer pin predates it; a verified successor package, reviewed client admission at publication boundaries, full capture adapters, accepted R09 and installed equal-quality evidence are still required. #212 and DaveBeusing/wyu#114 remain open; #226 runtime remains NO-GO.
+
+
+## Per-frame proof invalidation
+
+`RenderScene.SuppressOrbitalHorizon` only disables an immutable region's existing horizon capability. It cannot grant opacity or enable culling on an uncertified region. The recording-time visibility and damage predicates both honor it; camera/frustum, shadow, marker and resource/fence ownership remain unchanged. Changing the flag invalidates retained atlas damage reuse and forces a complete color refresh, without geometry replacement or new mesh residency.
+
+The caller binds its exact source publication separately from the destination renderer epoch and checks that source at each submission cut. When proof becomes stale/unknown, submit the same geometry with suppression instead of restarting the renderer or holding movement. Record requested mode, static region capability and effective frame admission separately; a suppressed frame is not C evidence. Default A/B routes retain their original frame and avoid current-world proof work.
+
+Targeted validation of this disable-only capability: seven portable recording-policy cases passed, including frame equality/cache keys and unchanged frustum decisions. Two actual WARP/NVIDIA pixel/depth readbacks passed with zero skips, proving full retained-color refresh on suppression/readmission while native mesh identity, live buffer count and charged bytes stay unchanged. These are native correctness checks, not installed C acceptance or a performance result.
