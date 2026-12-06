@@ -15,7 +15,7 @@ G04/G05 design handoff, 6 December 2026. Groundwork master `5a20da3999bf7ca90e51
 
 ## Common handoff semantics
 
-Align with G01's shared GPU scene design revision 1: GPU `(slot:uint32,generation:uint32)` references are renderer-epoch-local, nonzero when valid, and distinct from canonical object identity. A complete zero pair is null; generation exhaustion never wraps into a live identity. These are design requirements, not an installed GPU Scene or a new ID allocator.
+Align with G01's shared GPU scene design revision 1: GPU `(slot:uint32,generation:uint32)` references are renderer-epoch-local, nonzero when valid, and distinct from canonical object identity. A complete zero pair is null; generation exhaustion never wraps into a live identity. These are design requirements, not an installed GPU Scene or a new ID allocator. The corresponding [G01–G03 design in PR #291](https://github.com/DaveBeusing/Groundwork/pull/291) requires separate review and integration; neither PR authorizes the other lane's native implementation.
 
 | Handoff | Required data | Validation/owner |
 | --- | --- | --- |
