@@ -7,7 +7,8 @@ public static partial class RenderPlanValidator
     private const RenderResourceUsage Copy = RenderResourceUsage.CopySource | RenderResourceUsage.CopyDestination;
     private const RenderResourceUsage TextureRead = Copy | RenderResourceUsage.ShaderRead;
     private const RenderResourceUsage Buffer = TextureRead | RenderResourceUsage.VertexBuffer |
-        RenderResourceUsage.IndexBuffer | RenderResourceUsage.ConstantBuffer | RenderResourceUsage.Readback;
+        RenderResourceUsage.IndexBuffer | RenderResourceUsage.ConstantBuffer | RenderResourceUsage.Readback |
+        RenderResourceUsage.UnorderedAccess | RenderResourceUsage.IndirectArguments;
 
     private static RenderPlanFailure CheckLimits(
         ReadOnlySpan<RenderResourceDescriptor> resources, ReadOnlySpan<RenderPassDescriptor> passes,
@@ -247,10 +248,13 @@ public static partial class RenderPlanValidator
         var allowed = resource.Format switch
         {
             RenderResourceFormat.Buffer => Buffer,
-            RenderResourceFormat.Rgba8Unorm or RenderResourceFormat.Bgra8Unorm =>
+            RenderResourceFormat.Rgba8Unorm =>
+                TextureRead | RenderResourceUsage.ColorAttachment | RenderResourceUsage.Present | RenderResourceUsage.UnorderedAccess,
+            RenderResourceFormat.Bgra8Unorm =>
                 TextureRead | RenderResourceUsage.ColorAttachment | RenderResourceUsage.Present,
-            RenderResourceFormat.Rgba8UnormSrgb or RenderResourceFormat.Rgba16Float =>
-                TextureRead | RenderResourceUsage.ColorAttachment,
+            RenderResourceFormat.Rgba16Float =>
+                TextureRead | RenderResourceUsage.ColorAttachment | RenderResourceUsage.UnorderedAccess,
+            RenderResourceFormat.Rgba8UnormSrgb => TextureRead | RenderResourceUsage.ColorAttachment,
             RenderResourceFormat.Depth32Float => TextureRead | RenderResourceUsage.DepthAttachment,
             RenderResourceFormat.Bc1Unorm or RenderResourceFormat.Bc1UnormSrgb => TextureRead,
             _ => RenderResourceUsage.None
@@ -271,6 +275,8 @@ public static partial class RenderPlanValidator
     {
         var usage = state switch
         {
+            RenderResourceState.UnorderedAccess => RenderResourceUsage.UnorderedAccess,
+            RenderResourceState.IndirectArguments => RenderResourceUsage.IndirectArguments,
             RenderResourceState.ShaderRead => RenderResourceUsage.ShaderRead,
             RenderResourceState.ColorAttachment => RenderResourceUsage.ColorAttachment,
             RenderResourceState.DepthRead or RenderResourceState.DepthWrite => RenderResourceUsage.DepthAttachment,

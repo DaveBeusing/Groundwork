@@ -59,7 +59,11 @@ public readonly record struct RenderPassDescriptor(
     RenderPassId Id,
     ImmutableArray<RenderPassId> Dependencies,
     ImmutableArray<RenderPassInput> Inputs,
-    ImmutableArray<RenderPassOutput> Outputs);
+    ImmutableArray<RenderPassOutput> Outputs)
+{
+    public RenderComputeDispatch? Dispatch { get; init; }
+    public RenderIndexedIndirectDraw? IndexedIndirect { get; init; }
+}
 
 /// <summary>One branch of portable pass declarations ready for validation.</summary>
 public readonly record struct RenderPlanDescriptor(
@@ -71,11 +75,17 @@ public readonly record struct RenderPlanDescriptor(
 public sealed class ValidatedRenderPlan
 {
     internal ValidatedRenderPlan(
-        ImmutableArray<RenderResourceDescriptor> resources, ImmutableArray<RenderPassDescriptor> passes)
+        ImmutableArray<RenderResourceDescriptor> resources, ImmutableArray<RenderPassDescriptor> passes,
+        ImmutableArray<RenderUavOrderingRequirement> uavOrderingRequirements)
     {
         Resources = resources;
         Passes = passes;
+        UavOrderingRequirements = uavOrderingRequirements;
     }
+
+    /// <summary>Declaration ordering obligations; the owner must realize synchronization and state transitions.
+    /// At most RenderPlanLimits.UavOrderingRequirements entries, derived from pairs of admitted accesses.</summary>
+    public ImmutableArray<RenderUavOrderingRequirement> UavOrderingRequirements { get; }
 
     public ImmutableArray<RenderResourceDescriptor> Resources { get; }
     public ImmutableArray<RenderPassDescriptor> Passes { get; }
