@@ -158,6 +158,12 @@ jobs:
           python eng/Test-StaticGlbFixtures.py artifacts/bin/StaticGlbCooker/release/StaticGlbCooker.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Verify cooked material and vertex inputs
+        if: github.event_name != 'pull_request' || steps.scope.outputs.validate-cooker == 'true'
+        run: |
+          dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~CookedMaterialTests|FullyQualifiedName~CookedVertexAttributesTests|FullyQualifiedName~PbrMaterialDescriptorTests|FullyQualifiedName~MaterialTangentBasisTests"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Verify WP17 prototype profiles and measurement bricks
         if: inputs.mode == 'milestone'
         run: |

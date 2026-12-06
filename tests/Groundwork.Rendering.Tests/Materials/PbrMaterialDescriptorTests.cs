@@ -135,6 +135,24 @@ public sealed class PbrMaterialDescriptorTests
             new(Vector3.One, 0f, roughness, 1f, Vector3.Zero, 1f, textures);
     }
 
+    [TestMethod]
+    public void OcclusionTextureStrengthIsIndependentValidatedAndPartOfEquality()
+    {
+        var legacy = new PbrMaterialDescriptor(Vector3.One, 0, 1, 0.4f, Vector3.Zero, 1);
+        Assert.AreEqual(1f, legacy.OcclusionTextureStrength);
+        var weakened = new PbrMaterialDescriptor(Vector3.One, 0, 1, 0.4f, Vector3.Zero, 1,
+            occlusionTextureStrength: 0.25f);
+        Assert.AreEqual(0.4f, weakened.AmbientOcclusion);
+        Assert.AreEqual(0.25f, weakened.OcclusionTextureStrength);
+        Assert.AreNotEqual(legacy, weakened);
+        foreach (float value in new[] { 0f, 1f })
+            Assert.AreEqual(value, new PbrMaterialDescriptor(Vector3.One, 0, 1, 1, Vector3.Zero, 1,
+                occlusionTextureStrength: value).OcclusionTextureStrength);
+        foreach (float invalid in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, -float.Epsilon, float.BitIncrement(1) })
+            AssertInvalid("occlusionTextureStrength", () => new PbrMaterialDescriptor(Vector3.One, 0, 1, 1, Vector3.Zero, 1,
+                occlusionTextureStrength: invalid));
+    }
+
     private static void AssertInvalid(string parameterName, Func<PbrMaterialDescriptor> create) =>
         Assert.AreEqual(parameterName, Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => { _ = create(); }).ParamName);
 }
