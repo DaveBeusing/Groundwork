@@ -6,7 +6,8 @@ namespace Groundwork.Rendering.Materials;
 public sealed record PbrMaterialDescriptor
 {
     public PbrMaterialDescriptor(Vector3 baseColor, float metallic, float roughness,
-        float ambientOcclusion, Vector3 emissive, float normalStrength, MaterialTextureSet? textures = null)
+        float ambientOcclusion, Vector3 emissive, float normalStrength, MaterialTextureSet? textures = null,
+        float occlusionTextureStrength = 1)
     {
         if (!InUnitRange(baseColor.X) || !InUnitRange(baseColor.Y) || !InUnitRange(baseColor.Z))
             throw new ArgumentOutOfRangeException(nameof(baseColor), "Each linear base color channel must be finite and in [0, 1].");
@@ -21,12 +22,16 @@ public sealed record PbrMaterialDescriptor
         if (!float.IsFinite(normalStrength) || normalStrength < 0)
             throw new ArgumentOutOfRangeException(nameof(normalStrength), "Normal strength must be finite and nonnegative.");
 
+        if (!InUnitRange(occlusionTextureStrength))
+            throw new ArgumentOutOfRangeException(nameof(occlusionTextureStrength), "Occlusion texture strength must be finite and in [0, 1].");
+
         BaseColor = baseColor;
         Metallic = metallic;
         Roughness = roughness;
         AmbientOcclusion = ambientOcclusion;
         Emissive = emissive;
         NormalStrength = normalStrength;
+        OcclusionTextureStrength = occlusionTextureStrength;
         Textures = textures ?? MaterialTextureSet.Empty;
     }
 
@@ -36,6 +41,8 @@ public sealed record PbrMaterialDescriptor
     public float AmbientOcclusion { get; }
     public Vector3 Emissive { get; }
     public float NormalStrength { get; }
+    /// <summary>Texture AO interpolation strength, independent of scalar ambient occlusion.</summary>
+    public float OcclusionTextureStrength { get; }
     public MaterialTextureSet Textures { get; }
 
     private static bool InUnitRange(float value) => value is >= 0 and <= 1;

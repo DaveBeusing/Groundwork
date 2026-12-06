@@ -25,7 +25,7 @@ def make_png(red, width=1, repetitions=1):
     )
 
 
-def make_glb(red=51, defect=None, height=1.0, split_images=False):
+def make_glb(red=51, defect=None, height=1.0, split_images=False, full_material=False):
     binary = bytearray()
     views = []
 
@@ -39,6 +39,12 @@ def make_glb(red=51, defect=None, height=1.0, split_images=False):
     indices = view(struct.pack("<3H", 0, 1, 3 if defect == "index" else 2))
     normal = view(struct.pack("<9f", *([0, 0, 1] * 3)))
     uv = view(struct.pack("<6f", 0, 0, 1, 0, 0, 1))
+    tangent = None
+    if full_material or defect in ("parallel_tangent", "bad_tangent_handedness"):
+        basis = [0, 0, 1, -1] if defect == "parallel_tangent" else [1, 0, 0, -1]
+        if defect == "bad_tangent_handedness":
+            basis[3] = 0
+        tangent = view(struct.pack("<12f", *(basis * 3)))
     embedded = view(make_png(red, width=1025 if defect == "png" else 1,
                              repetitions=4096 if defect == "png_inflate" else 1))
     second_image = view(make_png(77)) if split_images else None
@@ -63,6 +69,18 @@ def make_glb(red=51, defect=None, height=1.0, split_images=False):
         "images": [{"bufferView": embedded, "mimeType": "image/png"}],
         "textures": [{"source": 0}],
     }
+    if tangent is not None:
+        document["accessors"].append({"bufferView": tangent, "componentType": 5126, "count": 3, "type": "VEC4"})
+        document["meshes"][0]["primitives"][0]["attributes"]["TANGENT"] = 4
+    if full_material:
+        material = document["materials"][0]
+        material["pbrMetallicRoughness"].update({"baseColorFactor": [0.25, 0.5, 0.75, 1],
+                                               "metallicFactor": 0.25, "roughnessFactor": 0.75,
+                                               "metallicRoughnessTexture": {"index": 0}})
+        material["normalTexture"] = {"index": 0, "scale": 0.5}
+        material["emissiveTexture"] = {"index": 0}
+        material["emissiveFactor"] = [0.1, 0.2, 0.3]
+        material["occlusionTexture"]["strength"] = 0.35
     if split_images:
         document["images"].append({"bufferView": second_image, "mimeType": "image/png"})
         document["textures"].append({"source": 1})
@@ -141,6 +159,18 @@ def run(executable, root, second_executable=None):
         if texture_reuse is not None:
             assert f"Previous bundle reuse: {texture_reuse} textures." in process.stderr, process.stderr
         return output
+
+    full = cook(root / "full-material", make_glb(full_material=True))
+    full_manifest = checked_manifest(full)
+    full_material = json.loads((full / full_manifest["materials"][0]["file"]).read_bytes())
+    assert full_material["occlusionTextureStrength"] == 0.35
+    assert full_material["ambientOcclusion"] == 1
+    assert all(value is not None for value in full_material["textures"].values())
+    attributes = (full / full_manifest["primitives"][0]["vertexAttributes"]["file"]).read_bytes()
+    assert struct.unpack_from("<4sIII", attributes) == (b"GWVA", 1, 3, 7)
+    assert struct.unpack_from("<4f", attributes, 16 + 3 * (12 + 8)) == (1, 0, 0, -1)
+    for defect in ("parallel_tangent", "bad_tangent_handedness"):
+        cook(root / defect, make_glb(defect=defect), reject=True)
 
     source = make_glb()
     first = cook(root / "first", source)

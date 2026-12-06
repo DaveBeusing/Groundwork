@@ -54,3 +54,16 @@ Keep visual revision separate from saved catalogue semantics, and geometry hashe
 IBL #215 retains qualified PBR/mip, cooker and sky prerequisites. Plan common environment identity/orientation, linear sun/sky irradiance, prefiltered-specular/BRDF data and one final exposure/display transform with G06. Current GWTX single-layer 2D RGBA8/BC1 is not HDR/cube support. New formats require bounded validated cooking/lifetime extensions.
 
 Portable tests establish numeric contracts only. Native UV material binding, environment resources and GPU Scene need the central owner's handoff, affected native correctness tests, reviews and CI. Preserve #161/#162, #113/#114, #111/#112 and all feature activation gates; installed composition stays WYU #67. See [optical contract](optical-composition-contract.md) and [G07 follow-up](simulation-scalability-follow-up.md).
+
+## Cooked input implementation · 6 December 2026
+
+The [portable GWMAT/GWVA readers](../../src/Groundwork.Rendering/Assets/README.md)
+now validate existing cooked bytes into immutable vertex attributes and the shared
+PBR descriptor, preserving all six texture references and AO texture strength.
+The existing cooker exercises those consumers before publication, including
+cache reuse. G01–G03 confirmed hash/count/recipe pairing and later resolution into
+its epoch-local slot/generation and exact latched descriptor/heap snapshot.
+No native file ownership was transferred. A parsed asset is not a GPU-ready binding;
+prop uint keys still cannot be narrowed to terrain ushort IDs. Native UV material
+sampling, admission/accounting, unsupported AO/emissive shaders and installed
+qualification remain open. No start, performance or activation gate changes.

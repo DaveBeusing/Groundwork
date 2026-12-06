@@ -2,6 +2,7 @@ using System.IO;
 using System.Numerics;
 using System.Text.Json;
 using Groundwork.Rendering;
+using Groundwork.Rendering.Assets;
 using Groundwork.Rendering.Materials;
 
 internal static class StaticAssetCooker
@@ -9,6 +10,9 @@ internal static class StaticAssetCooker
     private const int MaximumPrimitives = 64;
     private const int MaximumVertices = 500_000;
     private const int MaximumIndices = 1_000_000;
+    private static readonly CookedVertexAttributeLimits AttributeLimits = new(16 + RenderMesh.MaximumVertexCount * 36,
+        RenderMesh.MaximumVertexCount * 36, RenderMesh.MaximumVertexCount);
+    private static readonly CookedMaterialLimits MaterialLimits = new(16 * 1024, 6 * 1024 * 1024);
     private static readonly JsonSerializerOptions MaterialOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     internal static CookResult Cook(GlbDocument document, AssetBundle bundle, PreviousGeometry? previous, PreviousTextures? previousTextures = null)
@@ -67,10 +71,16 @@ internal static class StaticAssetCooker
 
                 var geometry = bundle.Add(".worb",
                     previous?.ReuseMesh(meshIndex, primitiveIndex, positions, indices) ?? EncodeMesh(positions, indices));
-                AssetFile? vertexAttributes = normal.HasValue || uv.HasValue || tangent.HasValue
-                    ? bundle.Add(".gwva", previous?.ReuseAttributes(meshIndex, primitiveIndex, positions.Count, normal, uv, tangent)
-                        ?? EncodeAttributes(positions.Count, normal, uv, tangent))
-                    : null;
+                AssetFile? vertexAttributes = null;
+                if (normal.HasValue || uv.HasValue || tangent.HasValue)
+                {
+                    var attributeBytes = previous?.ReuseAttributes(meshIndex, primitiveIndex, positions.Count, normal, uv, tangent)
+                        ?? EncodeAttributes(positions.Count, normal, uv, tangent);
+                    if (CookedVertexAttributesReader.Read(attributeBytes, AssetBundle.Hash(attributeBytes), positions.Count,
+                        AttributeLimits, out _) != CookedAssetReadError.None)
+                        throw GlbDocument.Invalid("Vertex attributes do not satisfy the cooked consumer contract.");
+                    vertexAttributes = bundle.Add(".gwva", attributeBytes);
+                }
                 primitives.Add(new CookedPrimitive(meshIndex, primitiveIndex, positions.Count, indices.Count / 3,
                     geometry, vertexAttributes, cookedMaterial));
             }
@@ -221,19 +231,23 @@ internal static class StaticAssetCooker
             normal = textures.Cook(source, "normalTexture", EmbeddedMap.Normal),
         };
         var material = new PbrMaterialDescriptor(baseColor, GlbDocument.Float(pbr, "metallicFactor", 1),
-            GlbDocument.Float(pbr, "roughnessFactor", 1), 1, emissive, GlbDocument.Float(normal, "scale", 1, 16));
-        return bundle.Add(".gwmat", JsonSerializer.SerializeToUtf8Bytes(new
+            GlbDocument.Float(pbr, "roughnessFactor", 1), 1, emissive, GlbDocument.Float(normal, "scale", 1, 16),
+            occlusionTextureStrength: GlbDocument.Float(occlusion, "strength", 1));
+        var materialBytes = JsonSerializer.SerializeToUtf8Bytes(new
         {
             version = 1,
             baseColor = new[] { material.BaseColor.X, material.BaseColor.Y, material.BaseColor.Z },
             metallic = material.Metallic,
             roughness = material.Roughness,
             ambientOcclusion = material.AmbientOcclusion,
-            occlusionTextureStrength = GlbDocument.Float(occlusion, "strength", 1),
+            occlusionTextureStrength = material.OcclusionTextureStrength,
             emissive = new[] { material.Emissive.X, material.Emissive.Y, material.Emissive.Z },
             normalStrength = material.NormalStrength,
             textures = maps,
-        }, MaterialOptions));
+        }, MaterialOptions);
+        if (CookedMaterialReader.Read(materialBytes, AssetBundle.Hash(materialBytes), MaterialLimits, out _) != CookedAssetReadError.None)
+            throw GlbDocument.Invalid("Material does not satisfy the cooked consumer contract.");
+        return bundle.Add(".gwmat", materialBytes);
     }
 
     private static Vector3 ReadColor(JsonElement item, string name, Vector3 fallback, bool alpha)

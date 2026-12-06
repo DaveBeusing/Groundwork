@@ -38,6 +38,18 @@ An optional previous bundle lets the cooker reuse unaffected geometry and attrib
 
 WYU's existing WORB path can consume geometry from the bundle. Material and attribute sidecars still require an installed consumer integration for these bundle formats and the original Boulder 01 authoring/decimation workflow remains a separate source preparation step.
 
+## Portable consumer validation
+
+The existing GWMAT/GWVA version-1 outputs are now consumed by the bounded,
+hash-checked [portable readers](../../src/Groundwork.Rendering/Assets/README.md).
+The cooker checks both newly encoded and reused attribute sidecars, and each
+material sidecar, before atomic publication. All six texture semantics and the
+separate AO texture strength are retained; a full-map fixture covers mirrored
+tangents. This adds no output format, runtime parser dependency or native binding.
+Zero/parallel tangent bases are rejected rather than being published as usable
+normal-map inputs. Installed UV-textured props and descriptor admission remain a
+separate native integration.
+
 ## Dependency and extension contract
 
 The manifest retains format/importer version 1 for the existing WYU consumer. Additive `parser`, `textureRecipeVersion`, `dependencyGraphVersion` and `dependencies` fields identify this toolchain and its version-1 cooked-file graph. Every cooked file has one graph node. Material nodes depend on their distinct texture files; geometry, attribute and texture nodes are independent leaves. Primitive records bind geometry, attributes and material without making a material or texture part of the mesh hash. Source identity, license expression and whole-GLB hash remain provenance, not geometry cache keys. File ordering uses ordinal comparisons and output contains no paths, timestamps or cache-hit counters.
