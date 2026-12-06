@@ -127,8 +127,8 @@ primitives with #214 without transferring WP16-specific activation gates.
 checks, deterministic fixture/protocol preparation and this interface audit.
 **NO-GO:** #226 runtime implementation, GPU Scene, compute terrain culling,
 ExecuteIndirect, meshlets, adaptive LOD or default activation. Reasons: fixed
-reference installed gates are not accepted; R09 remains blocked; true uncullable
-B awaits its new verified package; actual-world C lacks a trusted opacity proof;
+reference installed gates are not accepted; R09 remains blocked; actual-world C
+lacks a trusted opacity proof; B package availability is cleared as recorded below;
 full phase-specific collectors/installed visual/display results are missing.
 
 Record the qualified fixed-resolution reference before #226 implementation.
