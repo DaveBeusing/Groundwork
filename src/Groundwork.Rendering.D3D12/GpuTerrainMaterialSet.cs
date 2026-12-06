@@ -22,11 +22,12 @@ internal sealed class GpuTerrainMaterialSet
     private readonly GpuTerrainMap[] _maps;
 
     internal GpuTerrainMaterialSet(D3D12TextureView view, MaterialPalette palette,
-        ReadOnlySpan<D3D12TerrainTextureBinding> bindings, ReadOnlySpan<GpuTerrainMap> maps)
+        ReadOnlySpan<D3D12TerrainTextureBinding> bindings, ReadOnlySpan<GpuTerrainMap> maps, PropMaterialPalette? propPalette = null)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(palette.Entries.Length, Capacity);
         View = view;
         Palette = palette;
+        PropMaterials = propPalette is null ? null : new GpuPropMaterialSet(propPalette, maps);
         _bindings = bindings.ToArray();
         _maps = maps.ToArray();
         Imports = maps.IsEmpty ? [] : [.. _maps.Select(static map => map.Import)];
@@ -45,20 +46,21 @@ internal sealed class GpuTerrainMaterialSet
 
     internal D3D12TextureView View { get; }
     internal MaterialPalette Palette { get; }
+    internal GpuPropMaterialSet? PropMaterials { get; }
     internal ImmutableArray<GpuFrameTextureImport> Imports { get; }
     internal bool UsesPackedNormalRoughness { get; }
     internal ReadOnlySpan<byte> Payload => _payload;
     internal ReadOnlySpan<GpuTerrainMap> Maps => _maps;
 
-    internal bool Matches(D3D12TextureView view, MaterialPalette palette, ReadOnlySpan<D3D12TerrainTextureBinding> bindings) =>
-        View == view && ReferenceEquals(Palette, palette) && bindings.SequenceEqual(_bindings);
+    internal bool Matches(D3D12TextureView view, MaterialPalette palette, ReadOnlySpan<D3D12TerrainTextureBinding> bindings, PropMaterialPalette? props = null) =>
+        View == view && ReferenceEquals(Palette, palette) && ReferenceEquals(PropMaterials?.Palette, props) && bindings.SequenceEqual(_bindings);
 
     private static MaterialRow CreateRow(ushort id, PbrMaterialDescriptor descriptor, ReadOnlySpan<GpuTerrainMap> maps)
     {
         uint baseColor = Missing, normal = Missing, roughness = Missing, metallic = Missing;
         foreach (ref readonly var map in maps)
         {
-            if (map.Target.Slot.Material != id)
+            if (map.Target.Slot.IsProp || map.Target.Slot.Material != id)
                 continue;
             var index = (uint)map.Identity.Slot;
             switch (map.Target.Slot.Semantic)
