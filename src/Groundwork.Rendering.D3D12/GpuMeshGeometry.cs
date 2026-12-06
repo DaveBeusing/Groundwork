@@ -415,7 +415,7 @@ internal sealed unsafe partial class GpuDevice
         }
 
         private OrbitalHorizon? GetOrbitalHorizon(in RenderScene scene, GpuTarget target) =>
-            _orbitalShell is { } shell &&
+            !scene.SuppressOrbitalHorizon && _orbitalShell is { } shell &&
             OrbitalHorizon.TryCreateForScene(scene, (float)target.Width / target.Height, shell.Inner, shell.Outer, out var horizon)
                 ? horizon : null;
 
