@@ -33,11 +33,13 @@ internal sealed unsafe partial class GpuDevice
         _frameTerrainMaterials = materials;
         _frameMaterialStream = stream;
         FrameTerrainMaterialAddress = 0;
+        FramePropMaterialAddress = 0;
     }
 
-    private bool PrepareFrameTerrainMaterials(bool scene, bool shadows, bool prepareSingleAxis)
+    private bool PrepareFrameTerrainMaterials(bool scene, bool shadows, bool prepareSingleAxis, bool props = false)
     {
         FrameTerrainMaterialAddress = 0;
+        PrepareFramePropMaterials(scene && props);
         if (!scene || ActiveMeshGeometry is not { HasTerrainAppearance: true } || _frameTerrainMaterials is not { } materials ||
             materials.UsesPackedNormalRoughness && !TwilightPreviewEnabledForTests ||
             _frameMaterialStream is not { } stream || !TryPrepareTerrainAppearance(shadows, prepareSingleAxis) || !TryAllocateMaterialConstants(stream))
@@ -115,6 +117,7 @@ internal sealed unsafe partial class GpuDevice
 
     private void ReleaseTerrainMaterialConstants()
     {
+        ReleasePropMaterialConstants();
         if (_materialConstants == null)
             return;
 

@@ -156,7 +156,7 @@ public sealed partial class D3D12Renderer
         if (!frame.Scene.HasValue || _fixedTextureQualificationView.IsValid || _textureOwner is not { } owner)
             return;
         var view = CurrentTextureView();
-        if (gpu.ActiveMeshGeometry is { HasTerrainAppearance: true } && owner.CaptureTerrainMaterials(view) is { } materials)
+        if ((gpu.ActiveMeshGeometry is { HasTerrainAppearance: true } || gpu.PropStream is { HasMaterialAssets: true }) && owner.CaptureTerrainMaterials(view) is { } materials)
         {
             _textureFrameView = view;
             _textureFrameMaterials = materials;
@@ -225,7 +225,7 @@ public sealed partial class D3D12Renderer
             if (allowLegacyTexture)
                 TryResolve(view, out _, out next);
             var previousMaterials = _materials;
-            _materials = gpu.ActiveMeshGeometry is { HasTerrainAppearance: true } ? CaptureTerrainMaterials(view) : null;
+            _materials = (gpu.ActiveMeshGeometry is { HasTerrainAppearance: true } || gpu.PropStream is { HasMaterialAssets: true }) ? CaptureTerrainMaterials(view) : null;
             var changed = next != _selected || !ReferenceEquals(previousMaterials, _materials);
             _selected = next;
             return changed;
@@ -234,13 +234,13 @@ public sealed partial class D3D12Renderer
         internal GpuTerrainMaterialSet? CaptureTerrainMaterials(D3D12TextureView view)
         {
             var bindings = _appearanceScratch ??= new D3D12TerrainTextureBinding[GpuTerrainMaterialSet.Capacity];
-            if (!stream.TryCaptureTerrainAppearance(view, bindings, out var palette, out var count))
+            if (!stream.TryCaptureTerrainAppearance(view, bindings, out var palette, out var props, out var count))
                 return null;
             var cut = bindings.AsSpan(0, count);
             var ready = 0;
             try
             {
-                if (_materials is { } previous && previous.Matches(view, palette!, cut))
+                if (_materials is { } previous && previous.Matches(view, palette!, cut, props))
                     return previous;
 
                 var maps = _mapScratch ??= new GpuTerrainMap[GpuTerrainMaterialSet.Capacity];
@@ -252,7 +252,7 @@ public sealed partial class D3D12Renderer
                         return null;
                     maps[ready++] = map;
                 }
-                return new GpuTerrainMaterialSet(view, palette!, cut, maps.AsSpan(0, ready));
+                return new GpuTerrainMaterialSet(view, palette!, cut, maps.AsSpan(0, ready), props);
             }
             finally
             {
@@ -264,10 +264,10 @@ public sealed partial class D3D12Renderer
         internal bool IsCurrent(GpuTerrainMaterialSet materials)
         {
             var bindings = _appearanceScratch!;
-            if (!stream.TryCaptureTerrainAppearance(materials.View, bindings, out var palette, out var count))
+            if (!stream.TryCaptureTerrainAppearance(materials.View, bindings, out var palette, out var props, out var count))
                 return false;
             var cut = bindings.AsSpan(0, count);
-            var current = materials.Matches(materials.View, palette!, cut);
+            var current = materials.Matches(materials.View, palette!, cut, props);
             cut.Clear();
             return current;
         }

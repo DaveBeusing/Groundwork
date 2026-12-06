@@ -289,14 +289,14 @@ internal sealed unsafe partial class GpuDevice
                 commands->SetPipelineState(_propPipeline);
                 var references = BindPropConstants(commands, constants);
                 _propTiming?.PropEdge(commands, transparent: false, end: false);
-                draws = DrawPropGroups(commands, stream, count, references, transparent: false);
+                draws = DrawPropGroups(commands, stream, count, references, transparent: false, constants, scene);
                 _propTiming?.PropEdge(commands, transparent: false, end: true);
                 if (_transparentPropPipeline != null)
                 {
                     if (deferTransparent)
                         return new DeferredPropDraw(stream, constants, count, draws);
                     _propTiming?.PropEdge(commands, transparent: true, end: false);
-                    draws += DrawTransparentPropGroups(commands, stream, count, references);
+                    draws += DrawTransparentPropGroups(commands, stream, count, references, constants);
                     _propTiming?.PropEdge(commands, transparent: true, end: true);
                 }
             }
@@ -325,6 +325,9 @@ internal sealed unsafe partial class GpuDevice
                 if (!duplicate) timing.Source += mesh.Positions.Length * 12L + mesh.Indices.Length * 4L +
                     mesh.Colors.Length * 4L + mesh.PackedNormals.Length * 4L + mesh.TerrainAppearance.Length * 16L;
             }
+            MeasurePropAttributeCpuMemory(stream.Assets, out var attributeSource, out var attributeHeaders);
+            timing.Source += attributeSource;
+            timing.Scratch += (_propAttributeViews?.Length ?? 0) * (long)Unsafe.SizeOf<D3D12_VERTEX_BUFFER_VIEW>();
             timing.Scratch += (_propMeshes?.Length ?? 0) * (long)Unsafe.SizeOf<PackedMesh>() +
                 (_visibleProps?.Length ?? 0) * (long)Unsafe.SizeOf<VisibleProp>() +
                 (_propResidentPayloads.Length * (long)IntPtr.Size) +
@@ -341,7 +344,7 @@ internal sealed unsafe partial class GpuDevice
             // Mesh duplicate references are deliberately charged twice here for a safe upper bound.
             var ownerPayload = timing.Scratch - admission.Scratch;
             timing.RetainedBound = stream.Admission.MeasureRetainedCpuUpperBoundBytes() +
-                ownerPayload + timing.Source +
+                ownerPayload + timing.Source + attributeHeaders + (_propAttributeViews is null ? 0 : 32) +
                 (timing.Resident - admission.Resident) + (timing.Pending - admission.Pending) +
                 stream.Assets.Length * (long)Unsafe.SizeOf<D3D12PropAsset>() +
                 stream.Ready.Length * (long)Unsafe.SizeOf<D3D12PropCells.StagedCell>() +
@@ -377,7 +380,7 @@ internal sealed unsafe partial class GpuDevice
         // The original recording owns these references. A stale view is rejected
         // by the same submission check as the opaque prop draws.
         var references = BindPropConstants(commands, pending.Constants);
-        var draws = DrawTransparentPropGroups(commands, pending.Stream, pending.Count, references);
+        var draws = DrawTransparentPropGroups(commands, pending.Stream, pending.Count, references, pending.Constants);
         RecordPropStatistics(pending.OpaqueDraws + draws, pending.Count);
     }
 
@@ -391,18 +394,22 @@ internal sealed unsafe partial class GpuDevice
         return address + (uint)_propPayloadCapacity;
     }
 
-    private int DrawTransparentPropGroups(ID3D12GraphicsCommandList* commands, D3D12PropCells stream, int count, ulong references)
+    private int DrawTransparentPropGroups(ID3D12GraphicsCommandList* commands, D3D12PropCells stream, int count, ulong references,
+        in DrawConstants constants)
     {
         commands->SetPipelineState(_transparentPropPipeline);
+        if (stream.HasMaterialAssets)
+            BindPropConstants(commands, constants);
         float* blendFactor = stackalloc float[4] { 0.38f, 0.38f, 0.38f, 1f };
         commands->OMSetBlendFactor(blendFactor);
-        return DrawPropGroups(commands, stream, count, references, transparent: true);
+        return DrawPropGroups(commands, stream, count, references, transparent: true, constants);
     }
 
     private int DrawPropGroups(ID3D12GraphicsCommandList* commands, D3D12PropCells stream, int count, ulong references,
-        bool transparent)
+        bool transparent, in DrawConstants constants, RenderScene? materialScene = null)
     {
         var draws = 0;
+        var previousMaterial = false;
         var diagnostics = _resourceDiagnostics is { TracksPropDraws: true } tracking ? tracking : null;
         for (var start = 0; start < count;)
         {
@@ -414,12 +421,28 @@ internal sealed unsafe partial class GpuDevice
             if (stream.Assets[asset].Transparent == transparent)
             {
                 var mesh = _propMeshes![asset * 2 + first.Lod];
+                var referenceAddress = references + (ulong)start * (uint)sizeof(PropReference);
+                var useMaterial = !transparent && materialScene is { } litScene &&
+                    _propAttributeViews is { } materialViews && materialViews[asset * 2 + first.Lod].SizeInBytes != 0 &&
+                    BindPropMaterialGroup(commands, litScene, constants.WorldViewProjection, first.Material,
+                        _propData->GetGPUVirtualAddress(), referenceAddress);
+                if (!useMaterial && previousMaterial)
+                {
+                    commands->SetPipelineState(transparent ? _transparentPropPipeline : _propPipeline);
+                    BindPropConstants(commands, constants);
+                }
+                previousMaterial = useMaterial;
                 var vertices = mesh.Vertices;
                 var indices = mesh.Indices;
                 commands->IASetVertexBuffers(0, 1, &vertices);
+                if (_propAttributeViews is { } attributeViews && attributeViews[asset * 2 + first.Lod].SizeInBytes != 0)
+                {
+                    var attributeView = attributeViews[asset * 2 + first.Lod];
+                    commands->IASetVertexBuffers(1, 1, &attributeView);
+                }
                 commands->IASetIndexBuffer(&indices);
                 // SV_InstanceID starts at zero for each draw. Point that draw at its own reference range.
-                commands->SetGraphicsRootShaderResourceView(2, references + (ulong)start * (uint)sizeof(PropReference));
+                commands->SetGraphicsRootShaderResourceView(2, referenceAddress);
                 commands->DrawIndexedInstanced(mesh.DrawCount, (uint)(end - start), 0, 0, 0);
                 diagnostics?.RecordPropDraw(stream.Assets[asset].Model, first.Lod, mesh.DrawCount, end - start);
                 draws++;
@@ -480,6 +503,7 @@ internal sealed unsafe partial class GpuDevice
         _propWrittenReferenceCount = 0;
         _propNativeBytes = (long)(dataBytes + geometryBytes);
         _propMeshes = new PackedMesh[stream.Assets.Length * 2];
+        _propAttributeViews = stream.HasMaterialAssets ? new D3D12_VERTEX_BUFFER_VIEW[_propMeshes.Length] : null;
         _visibleProps = new VisibleProp[stream.Limits.ResidentInstances];
         _propResidentPayloads = new int[stream.Limits.Cells][];
         _propUploads = new PropUpload[stream.Limits.PendingCells];
@@ -531,11 +555,12 @@ internal sealed unsafe partial class GpuDevice
             var asset = stream.Assets[_propMeshCursor / 2];
             var mesh = (_propMeshCursor & 1) == 0 ? asset.Near : asset.Far;
             var layout = GetMeshLayout(mesh, indexFree: false);
-            var bytes = layout.Size;
+            var attributes = (_propMeshCursor & 1) == 0 ? asset.NearAttributes : asset.FarAttributes;
+            var bytes = checked(layout.Size + (attributes is null ? 0 : attributes.VertexCount * PropAttributeVertexStride));
             if (bytes > available - _propPayloadWritten)
                 return;
-            _propMeshes[_propMeshCursor++] = PackMesh(new(mesh, Vector3.Zero), _propGeometryMapped,
-                _propGeometry->GetGPUVirtualAddress(), ref _propGeometryOffset, layout, trackDamage: false);
+            _propMeshes[_propMeshCursor] = PackPropMesh(mesh, attributes, layout, _propMeshCursor);
+            _propMeshCursor++;
             _propPayloadWritten += bytes;
         }
 
@@ -757,6 +782,7 @@ internal sealed unsafe partial class GpuDevice
         Release(_propRoot);
         _propMapped = null;
         _propGeometryMapped = null;
+        _propAttributeViews = null;
         _propWrittenReferenceCount = 0;
         _propData = null;
         _propGeometry = null;

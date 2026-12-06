@@ -12,7 +12,15 @@ public readonly record struct D3D12TextureView(Guid World, VolumeViewIdentity Vi
         TerrainRevision != 0 && CoverageGeneration != 0;
 }
 
-public readonly record struct D3D12TextureSlot(ushort Material, MaterialTextureSemantic Semantic);
+public readonly record struct D3D12TextureSlot(ushort Material, MaterialTextureSemantic Semantic)
+{
+    public bool IsProp { get; private init; }
+    public uint PropMaterial { get; private init; }
+    public static D3D12TextureSlot ForProp(uint material, MaterialTextureSemantic semantic)
+    {
+        return new(0, semantic) { IsProp = true, PropMaterial = material };
+    }
+}
 
 /// <summary>Sequence belongs to the individual slot. Unrelated palette changes preserve a current target.</summary>
 public readonly record struct D3D12TextureTarget(D3D12TextureSlot Slot, ulong Sequence, MaterialTextureReference Reference);
@@ -119,9 +127,11 @@ public sealed class D3D12TextureHandoff
     private D3D12TextureView _view;
     private ulong _paletteRevision;
     private MaterialPalette? _terrainPalette;
+    private PropMaterialPalette? _propPalette;
     private int _targetCount;
     private ulong _generation;
     private long _materialBacking;
+    private readonly long[] _materialBackings = new long[2];
     private D3D12TextureUsage _peak;
     private Action? _wake;
     private int _revoked;
@@ -155,7 +165,19 @@ public sealed class D3D12TextureHandoff
         return palette.Entries.Length <= MaximumSlots && Publish(view, palette.VisualRevision, targets, palette);
     }
 
-    private bool Publish(D3D12TextureView view, ulong paletteRevision, ReadOnlySpan<D3D12TextureTarget> targets, MaterialPalette? terrainPalette)
+    /// <summary>Atomically publishes both material domains within one global visual revision and shared quota.</summary>
+    public bool PublishMaterials(D3D12TextureView view, MaterialPalette terrainPalette, PropMaterialPalette propPalette,
+        ReadOnlySpan<D3D12TextureTarget> targets)
+    {
+        ArgumentNullException.ThrowIfNull(terrainPalette);
+        ArgumentNullException.ThrowIfNull(propPalette);
+        return terrainPalette.VisualRevision == propPalette.VisualRevision &&
+            terrainPalette.Entries.Length + propPalette.Entries.Length <= MaximumSlots &&
+            Publish(view, terrainPalette.VisualRevision, targets, terrainPalette, propPalette);
+    }
+
+    private bool Publish(D3D12TextureView view, ulong paletteRevision, ReadOnlySpan<D3D12TextureTarget> targets,
+        MaterialPalette? terrainPalette, PropMaterialPalette? propPalette = null)
     {
         if (Closed)
             return false;
@@ -179,9 +201,10 @@ public sealed class D3D12TextureHandoff
                 for (var i = 0; i < stableTargets.Length; i++)
                 {
                     var target = stableTargets[i];
-                    if (target.Slot.Material == 0 || target.Sequence == 0 || target.Reference is null ||
+                    if ((!target.Slot.IsProp && target.Slot.Material == 0) || (target.Slot.IsProp && (propPalette is null || target.Slot.Material != 0)) || target.Sequence == 0 || target.Reference is null ||
                         target.Reference.Semantic != target.Slot.Semantic ||
-                        terrainPalette is not null && GetMap(terrainPalette.Resolve(target.Slot.Material), target.Slot.Semantic) != target.Reference)
+                        (target.Slot.IsProp ? GetPropMap(propPalette!.Resolve(target.Slot.PropMaterial), target.Slot.Semantic) != target.Reference :
+                        terrainPalette is not null && GetMap(terrainPalette.Resolve(target.Slot.Material), target.Slot.Semantic) != target.Reference))
                         return false;
                     for (var j = 0; j < i; j++)
                         if (stableTargets[j].Slot == target.Slot)
@@ -194,7 +217,7 @@ public sealed class D3D12TextureHandoff
 
                 if (sameView && paletteRevision == _paletteRevision)
                 {
-                    if (stableTargets.Length != _targetCount || _terrainPalette != terrainPalette)
+                    if (stableTargets.Length != _targetCount || _terrainPalette != terrainPalette || _propPalette != propPalette)
                         return false;
                     foreach (var target in stableTargets)
                         if (FindTarget(target.Slot) != target)
@@ -203,11 +226,13 @@ public sealed class D3D12TextureHandoff
                 }
 
                 var previousPalette = _terrainPalette;
+                var previousProps = _propPalette;
                 var carryResidents = !sameView && _retainTerrainResidents && previousPalette is not null &&
                     terrainPalette is not null && view.View.RendererEpoch == _view.View.RendererEpoch;
                 _view = view;
                 _paletteRevision = paletteRevision;
                 _terrainPalette = terrainPalette;
+                _propPalette = propPalette;
                 Array.Clear(_targets);
                 stableTargets.CopyTo(_targets);
                 _targetCount = stableTargets.Length;
@@ -216,7 +241,7 @@ public sealed class D3D12TextureHandoff
                     if (entry.State == State.Free)
                         continue;
                     var unchanged = FindTarget(entry.Target.Slot) == entry.Target &&
-                        RequiresPackedNormal(previousPalette, entry.Target.Slot) == RequiresPackedNormal(terrainPalette, entry.Target.Slot);
+                        RequiresPackedNormal(previousPalette, previousProps, entry.Target.Slot) == RequiresPackedNormal(terrainPalette, propPalette, entry.Target.Slot);
                     if (carryResidents && unchanged && entry.State == State.Resident && !entry.Invalidated)
                         entry.View = view;
                     else if (entry.View != view || !unchanged)
@@ -227,7 +252,7 @@ public sealed class D3D12TextureHandoff
                     if (demand.Target.Sequence == 0)
                         continue;
                     if ((!sameView && !carryResidents) || FindTarget(demand.Target.Slot) != demand.Target ||
-                        RequiresPackedNormal(previousPalette, demand.Target.Slot) != RequiresPackedNormal(terrainPalette, demand.Target.Slot))
+                        RequiresPackedNormal(previousPalette, previousProps, demand.Target.Slot) != RequiresPackedNormal(terrainPalette, propPalette, demand.Target.Slot))
                         demand = default;
                     else if (carryResidents)
                         demand.Failed = false;
@@ -246,8 +271,12 @@ public sealed class D3D12TextureHandoff
     }
 
     internal bool TryCaptureTerrainAppearance(D3D12TextureView view, Span<D3D12TerrainTextureBinding> bindings,
-        out MaterialPalette? palette, out int count)
+        out MaterialPalette? palette, out int count) => TryCaptureTerrainAppearance(view, bindings, out palette, out _, out count);
+
+    internal bool TryCaptureTerrainAppearance(D3D12TextureView view, Span<D3D12TerrainTextureBinding> bindings,
+        out MaterialPalette? palette, out PropMaterialPalette? props, out int count)
     {
+        props = null;
         palette = null;
         count = 0;
         lock (Gate)
@@ -256,6 +285,7 @@ public sealed class D3D12TextureHandoff
                 return false;
 
             palette = _terrainPalette;
+            props = _propPalette;
             count = _targetCount;
             for (var i = 0; i < count; i++)
             {
@@ -275,9 +305,17 @@ public sealed class D3D12TextureHandoff
         _ => null,
     };
 
-    private static bool RequiresPackedNormal(MaterialPalette? palette, D3D12TextureSlot slot) =>
-        slot.Semantic == MaterialTextureSemantic.Normal &&
-        palette?.Resolve(slot.Material).Textures.RoughnessInNormalAlpha == true;
+    private static MaterialTextureReference? GetPropMap(PbrMaterialDescriptor descriptor, MaterialTextureSemantic semantic) => semantic switch
+    {
+        MaterialTextureSemantic.Emissive => descriptor.Textures.Emissive,
+        MaterialTextureSemantic.AmbientOcclusion => descriptor.Textures.AmbientOcclusion,
+        _ => GetMap(descriptor, semantic),
+    };
+
+    private static bool RequiresPackedNormal(MaterialPalette? palette, PropMaterialPalette? props, D3D12TextureSlot slot) =>
+        slot.Semantic == MaterialTextureSemantic.Normal && (slot.IsProp
+            ? props?.Resolve(slot.PropMaterial).Textures.RoughnessInNormalAlpha == true
+            : palette?.Resolve(slot.Material).Textures.RoughnessInNormalAlpha == true);
 
     private bool CanAdvanceView(D3D12TextureView view)
     {
@@ -460,7 +498,7 @@ public sealed class D3D12TextureHandoff
             }
 
             if (texture.CanonicalBytes.Length > entry.Reservation.PayloadBytes ||
-                (RequiresPackedNormal(_terrainPalette, entry.Target.Slot) && texture.Format != TextureFormat.Rgba8) ||
+                (RequiresPackedNormal(_terrainPalette, _propPalette, entry.Target.Slot) && texture.Format != TextureFormat.Rgba8) ||
                 !MatchesBinding(entry.Target.Reference, texture))
             {
                 MarkDemandFailed(in entry);
@@ -522,10 +560,12 @@ public sealed class D3D12TextureHandoff
     {
         lock (Gate)
         {
-            if (Closed || bytes <= 0 || _materialBacking != 0 || bytes > _limits.NativeBytes - CountUsage().NativeBytes)
+            var free = Array.IndexOf(_materialBackings, 0L);
+            if (Closed || bytes <= 0 || free < 0 || bytes > _limits.NativeBytes - CountUsage().NativeBytes)
                 return false;
 
-            _materialBacking = bytes;
+            _materialBackings[free] = bytes;
+            _materialBacking += bytes;
             RecordPeak(CountUsage());
             return true;
         }
@@ -535,9 +575,11 @@ public sealed class D3D12TextureHandoff
     {
         lock (Gate)
         {
-            if (bytes <= 0 || bytes != _materialBacking)
+            var index = Array.IndexOf(_materialBackings, bytes);
+            if (bytes <= 0 || index < 0)
                 throw new InvalidOperationException("The retired material buffer does not match its reserved backing.");
-            _materialBacking = 0;
+            _materialBackings[index] = 0;
+            _materialBacking -= bytes;
         }
     }
 
@@ -578,6 +620,7 @@ public sealed class D3D12TextureHandoff
             _drained = true;
             _wake = null;
             _terrainPalette = null;
+            _propPalette = null;
             foreach (ref var entry in _entries.AsSpan())
                 if (entry.State != State.Free)
                     Invalidate(ref entry);
@@ -781,7 +824,7 @@ public sealed class D3D12TextureHandoff
             for (var i = 0; i < _targetCount; i++)
             {
                 var candidate = _targets[i].Slot;
-                if (candidate.Semantic == MaterialTextureSemantic.BaseColor && (slot.Material == 0 || candidate.Material < slot.Material))
+                if (!candidate.IsProp && candidate.Semantic == MaterialTextureSemantic.BaseColor && (slot.Material == 0 || candidate.Material < slot.Material))
                     slot = candidate;
             }
 

@@ -10,7 +10,7 @@ internal readonly record struct GpuPassShape(
     ShadowPassKind Near, ShadowPassKind Far, bool Readback, bool Present, GpuFrameTextureImport Texture = default,
     bool MaterialConstants = false, ImmutableArray<GpuFrameTextureImport> MaterialMaps = default,
     bool TransparentPropsAfterSky = false, bool SkyAfterOpaque = false, bool SkyReplacesColorClear = false,
-    bool PreserveColor = false, bool SkyInitializesColor = false);
+    bool PreserveColor = false, bool SkyInitializesColor = false, bool PropMaterialConstants = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -41,6 +41,8 @@ internal static class GpuPassPlan
     private const int FirstMaterialMap = 8;
     private static readonly RenderResourceId MaterialConstants = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity, 1);
 
+    private static readonly RenderResourceId PropMaterialConstants = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 1, 1);
+
     internal static bool TryCreate(in GpuPassShape shape, out ValidatedRenderPlan? plan)
     {
         plan = null;
@@ -49,10 +51,11 @@ internal static class GpuPassPlan
             shape.GeometryBytes is < 0 or > RenderPlanLimits.BufferBytes ||
             !Enum.IsDefined(shape.Near) || !Enum.IsDefined(shape.Far) ||
             shape.Texture != default && !IsMaterialTextureFormat(shape.Texture.Format) ||
-            shape.MaterialConstants && shape.Texture != default ||
-            !shape.MaterialMaps.IsDefaultOrEmpty && (!shape.MaterialConstants || shape.MaterialMaps.Length > GpuTerrainMaterialSet.Capacity) ||
+            (shape.MaterialConstants || shape.PropMaterialConstants) && shape.Texture != default ||
+            shape.PropMaterialConstants && !shape.Props ||
+            !shape.MaterialMaps.IsDefaultOrEmpty && (!(shape.MaterialConstants || shape.PropMaterialConstants) || shape.MaterialMaps.Length > GpuTerrainMaterialSet.Capacity) ||
             !shape.Scene && (shape.Props || shape.FollowOn || shape.GeometryBytes != 0 || shape.Texture != default ||
-                shape.MaterialConstants || shape.Near != ShadowPassKind.Disabled || shape.Far != ShadowPassKind.Disabled) ||
+                shape.MaterialConstants || shape.PropMaterialConstants || shape.Near != ShadowPassKind.Disabled || shape.Far != ShadowPassKind.Disabled) ||
             shape.TransparentPropsAfterSky && (!shape.SkyAfterOpaque || !shape.Sky || !shape.Props) ||
             shape.SkyReplacesColorClear && (!shape.Scene || !shape.Sky || !shape.SkyAfterOpaque || shape.FollowOn) ||
             shape.SkyInitializesColor && (shape.Scene || !shape.Sky || !shape.SkyAfterOpaque || shape.Props ||
@@ -120,19 +123,29 @@ internal static class GpuPassPlan
                     RenderResourceUsage.ShaderRead, RenderResourceState.ShaderRead, initialized: true)
                     with { Admission = RenderResourceAdmission.OptionalVisual });
                 inputs.Add(Input(MaterialConstants, RenderResourceState.ShaderRead));
-                if (!shape.MaterialMaps.IsDefaultOrEmpty)
+            }
+            var propInputs = ImmutableArray.CreateBuilder<RenderPassInput>();
+            if (shape.PropMaterialConstants)
+            {
+                resources.Add(Import(PropMaterialConstants, RenderResourceFormat.Buffer,
+                    new(RenderExtentClass.Buffer, GpuPropMaterialSet.PayloadBytes, 1),
+                    RenderResourceUsage.ShaderRead, RenderResourceState.ShaderRead, initialized: true)
+                    with { Admission = RenderResourceAdmission.OptionalVisual });
+                propInputs.Add(Input(PropMaterialConstants, RenderResourceState.ShaderRead));
+            }
+            if (!shape.MaterialMaps.IsDefaultOrEmpty)
+            {
+                for (var mapIndex = 0; mapIndex < shape.MaterialMaps.Length; mapIndex++)
                 {
-                    for (var mapIndex = 0; mapIndex < shape.MaterialMaps.Length; mapIndex++)
-                    {
-                        var map = shape.MaterialMaps[mapIndex];
-                        if (!IsMaterialTextureFormat(map.Format))
-                            return false;
-                        var id = new RenderResourceId((uint)(FirstMaterialMap + mapIndex), 1);
-                        resources.Add(Import(id, map.Format, new(RenderExtentClass.FixedTexture, map.Width, map.Height),
-                            RenderResourceUsage.ShaderRead, RenderResourceState.ShaderRead, initialized: true)
-                            with { Admission = RenderResourceAdmission.OptionalVisual });
-                        inputs.Add(Input(id, RenderResourceState.ShaderRead));
-                    }
+                    var map = shape.MaterialMaps[mapIndex];
+                    if (!IsMaterialTextureFormat(map.Format))
+                        return false;
+                    var id = new RenderResourceId((uint)(FirstMaterialMap + mapIndex), 1);
+                    resources.Add(Import(id, map.Format, new(RenderExtentClass.FixedTexture, map.Width, map.Height),
+                        RenderResourceUsage.ShaderRead, RenderResourceState.ShaderRead, initialized: true)
+                        with { Admission = RenderResourceAdmission.OptionalVisual });
+                    if (shape.MaterialConstants) inputs.Add(Input(id, RenderResourceState.ShaderRead));
+                    if (shape.PropMaterialConstants) propInputs.Add(Input(id, RenderResourceState.ShaderRead));
                 }
             }
             // Prop storage is prepared and validated by its bounded native arena under the stream gate.
@@ -140,7 +153,7 @@ internal static class GpuPassPlan
             {
                 // Each sample receives an opaque RGBA write with depth < 1, or a sky
                 // RGBA write at depth 1. No intermediate stage reads destination color.
-                Add(shape.Props ? OpaquePropsWithSky : OpaqueWithSky, inputs.ToImmutable(),
+                Add(shape.Props ? OpaquePropsWithSky : OpaqueWithSky, inputs.Concat(propInputs).Distinct().ToImmutableArray(),
                     [Output(Color, RenderResourceState.ColorAttachment,
                         shape.PreserveColor ? RenderLoadAction.Load : RenderLoadAction.Discard,
                         shape.PreserveColor ? RenderWriteCoverage.Partial : RenderWriteCoverage.Complete),
@@ -150,7 +163,7 @@ internal static class GpuPassPlan
             {
                 Add(Terrain, inputs.ToImmutable(), Attachments(RenderLoadAction.Load));
                 if (shape.Props)
-                    Add(Props, [], Attachments(RenderLoadAction.Load));
+                    Add(Props, propInputs.ToImmutable(), Attachments(RenderLoadAction.Load));
                 if (shape.FollowOn)
                     Add(FollowOn, geometry, Attachments(RenderLoadAction.Load));
             }
