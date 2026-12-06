@@ -1,59 +1,129 @@
 # Groundwork Engine
 
-Groundwork Engine is a C# game engine developed by **undefined behavior Studios**.
-It targets .NET 10 and uses Win32 for windowing and input on Windows, with a
-Direct3D 12 rendering backend.
+**A modular C# 3D game engine for procedural, editable planetary worlds.**
 
-[Architecture](#architecture) · [Example game](#example-game) · [Build and verification](#build-and-verification) · [Roadmap](docs/roadmap.md)
+Developed by **undefined behavior Studios**.
+
+![C# 14](https://img.shields.io/badge/C%23-14-512BD4)
+![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
+![Windows](https://img.shields.io/badge/Windows-11%20x64-0078D4)
+![Graphics](https://img.shields.io/badge/Graphics-Direct3D%2012-0078D4)
+[![Windows CI](https://github.com/DaveBeusing/Groundwork/actions/workflows/windows-ci.yml/badge.svg?branch=master)](https://github.com/DaveBeusing/Groundwork/actions/workflows/windows-ci.yml)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue)](LICENSE)
+
+[Capabilities](#capabilities) · [Architecture](#architecture) · [Getting started](#getting-started) · [Documentation](#documentation) · [Development status](#development-status) · [Reference game](#reference-game)
+
+Groundwork combines a fixed-step simulation runtime, entity-component storage, bounded background jobs, a native Direct3D 12 renderer and sparse volumetric terrain. It is developed against concrete game workloads while keeping engine modules independent of game rules, content and UI.
+
+> [!NOTE]
+> Groundwork is in active development. Integrated features and workstation-verified previews are not automatically production-qualified. See the [qualification policy](docs/adr/ADR-0011-reference-measurement-policy.md).
+
+## Capabilities
+
+| Domain | Integrated scope |
+| --- | --- |
+| Runtime | Lifecycle and ownership, fixed-step simulation, ECS, bounded jobs, state publication and diagnostics |
+| Planetary worlds | Seeded sparse volumetric density, spherical coordinates, local reference frames, geology, caves and connected relief |
+| Terrain | Multi-LOD meshing, seam handling, bounded streaming, editable density, collision queries and revision-aware publication |
+| Rendering | Direct3D 12 mesh and terrain rendering, surface-to-orbit representations, biome colors, fog, sky and atmosphere |
+| Lighting and detail | Directional sunlight, opt-in terrain shadows, bounded prop instancing, PBR material inputs and texture residency |
+| Assets | Cooked material and vertex inputs, shared texture ownership and opaque prop UV material bindings |
+| Physics | Planetary gravity and movement, terrain collision, loose-sphere and aggregate physics foundations, optional bounded Bepu solver |
+| Persistence | Versioned world checkpoints, terrain edit persistence and interrupted-save recovery |
+
+Some paths are opt-in or have outstanding qualification requirements. This table describes integrated scope, not release readiness or measured performance.
 
 ## Architecture
 
-The [solution](Groundwork.slnx) contains the engine modules and their test projects.
-Engine project names use the `Groundwork.` prefix.
+The [solution](Groundwork.slnx) contains eleven engine modules and eleven corresponding test projects. All module names use the `Groundwork.` prefix.
 
-| Area | Modules | Responsibilities |
-| --- | --- | --- |
-| Runtime | `Core`, `Simulation`, `Ecs`, `Jobs`, `Diagnostics` | Host lifecycle contracts, fixed-step simulation, entity and component storage, job scheduling, state publication, and fault reporting |
-| Windows host | `Platform.Windows` | Win32 window lifecycle, input translation, and the presentation target |
-| Graphics | `Rendering`, `Rendering.D3D12` | Renderer contracts, GPU uploads, drawing, swap-chain presentation, and fence-based resource retirement |
-| Terrain | `Voxels` | Seeded volumetric planet generation, meshing across levels of detail, terrain streaming, collision queries, terrain edits, and portable planet physics |
-| Physics (optional) | `Physics.Bepu` | Bounded local rigid-body solver proposals over canonical aggregate states and authoritative terrain |
-| Storage | `Persistence` | Versioned world checkpoints and recovery from interrupted saves |
+| Module | Responsibility |
+| --- | --- |
+| Core | Runtime lifecycle, common ownership and safety contracts |
+| Simulation | Fixed-step scheduling and simulation phases |
+| Ecs | Entity and component storage and publication |
+| Jobs | Bounded background work and result handling |
+| Diagnostics | Fault reporting and runtime observations |
+| Platform.Windows | Win32 window lifecycle, input and presentation target |
+| Rendering | Portable render contracts, materials, assets and pass validation |
+| Rendering.D3D12 | Native rendering, GPU resource ownership, uploads and presentation |
+| Voxels | Planet generation, meshing, streaming, edits and terrain physics |
+| Persistence | Versioned checkpoints and recovery |
+| Physics.Bepu | Optional bounded local rigid-body solver adapter |
 
-The simulation uses explicit tick phases and commit barriers to publish world
-state. Terrain generation and meshing can run as jobs. Collision and rendering
-consume published terrain data.
+Simulation and terrain workers produce results that cross explicit publication boundaries. Rendering and collision consume published data; the renderer owns native GPU resource lifetimes and fence-safe retirement.
 
-[Runtime contracts](docs/architecture/runtime-contracts.md) · [WP01 foundation module boundaries](docs/architecture/module-boundaries.md) · [D3D12 renderer contract](docs/architecture/wp02-d3d12-renderer-contract.md) · [Aggregate rigid-body prototype](docs/architecture/aggregate-rigid-body-prototype.md) · [Bounded solver adapter](docs/architecture/bounded-solver-adapter-contract.md)
+See [module boundaries](docs/architecture/module-boundaries.md), [ownership](docs/architecture/ownership.md) and [repository boundaries](docs/adr/ADR-0001-repository-boundaries.md).
 
-## Example game
+## Getting started
 
-[Worlds Yet Unseen (WYU)](https://github.com/DaveBeusing/wyu) is an example game
-built with Groundwork Engine. Its Windows client consumes exact versions of
-Groundwork NuGet packages from verified archives. The game repository owns
-gameplay rules, content, controls, and the user interface.
+### Prerequisites
 
-The [volumetric planet handover](docs/wp11-handover.md) documents the integration
-for terrain streaming, collision, edits, and save/reload.
+- Windows 11 x64
+- .NET 10 SDK (10.0.100 or a later 10.0 feature band)
+- Git and PowerShell 7
+- Compatible Direct3D 12 hardware for hardware rendering; WARP is available for scoped software verification
 
-## Build and verification
+### Clone and verify
 
-Build and verify the solution on Windows with the .NET 10 SDK, Git, and
-PowerShell 7. The [build and verification guide](docs/build-bootstrap.md)
-covers locked restore, Release builds, test execution, and package provenance.
-Pull requests target `master`.
+```powershell
+git clone https://github.com/DaveBeusing/Groundwork.git
+cd Groundwork
+$testResults = Join-Path $env:TEMP ('groundwork-tests-' + [guid]::NewGuid().ToString('N'))
+./scripts/Verify-Bootstrap.ps1 -TestResultsDirectory $testResults
+```
 
-## Roadmap and handovers
+The verification script performs locked restore, Release build and test verification. Build outputs are written to the ignored `artifacts/` directory. For ordinary changes, build affected projects and run targeted tests rather than repeating milestone-wide validation.
 
-The [Groundwork and Worlds Yet Unseen roadmap](docs/roadmap.md) tracks work
-packages, dependencies, and acceptance evidence across both repositories.
+Groundwork is a library-based engine, not a standalone game executable. Use the reference game for an integrated playable application.
 
-- [Windows alpha handover](docs/wp10-handover.md)
-- [Volumetric planet handover](docs/wp11-handover.md)
-- [Underground geology handover](docs/wp12-handover.md)
-- [Planetary landforms handover](docs/wp17-handover.md)
+See the [build and verification guide](docs/build-bootstrap.md), [D3D12 backend guide](src/Groundwork.Rendering.D3D12/README.md) and [package provenance decision](docs/adr/ADR-0006-packaging-release.md).
+
+## Documentation
+
+| Topic | Resources |
+| --- | --- |
+| Runtime and architecture | [Architecture](docs/architecture) · [Verified runtime foundation](docs/wp01-handover.md) · [Architecture decisions](docs/adr) |
+| Volumetric worlds | [Planet contract](docs/architecture/wp11-procedural-planet-contract.md) · [Streaming](src/Groundwork.Voxels/VolumeStreaming.md) · [Collision](src/Groundwork.Voxels/VolumeCollision.md) · [Edits](src/Groundwork.Voxels/VolumeEdits.md) |
+| World detail | [Geology](docs/architecture/wp12-underground-geology-contract.md) · [Biomes](docs/architecture/wp13-biome-rendering-contract.md) · [Landforms](docs/architecture/wp17-landform-contract.md) |
+| Rendering | [D3D12 contract](docs/architecture/wp02-d3d12-renderer-contract.md) · [Atmosphere](docs/architecture/package-g-atmosphere-contract.md) · [Sunlight and shadows](docs/architecture/wp15-sunlight-shadow-contract.md) · [Instancing](docs/architecture/wp16-instancing-streaming-contract.md) |
+| Materials and resources | [PBR decision](docs/adr/ADR-0009-pbr-material-model.md) · [Texture residency](src/Groundwork.Rendering.D3D12/TextureResidency.md) · [Shared resource and material boundary](docs/architecture/shared-resource-material-contract.md) |
+| Physics and storage | [Bounded solver contract](docs/architecture/bounded-solver-adapter-contract.md) · [Volume checkpoints](docs/architecture/wp11-volume-checkpoints.md) |
+| GPU architecture | [GPU-driven terrain decision](docs/adr/ADR-0012-gpu-driven-planetary-terrain.md) · [Shared GPU scene contract](docs/architecture/shared-gpu-scene-contract.md) · [Readiness audit](docs/architecture/gpu-driven-terrain-readiness.md) |
+| Validation | [Qualification policy](docs/adr/ADR-0011-reference-measurement-policy.md) · [Validation records](docs/validation) |
+
+Contracts describe intended boundaries and acceptance requirements; consult implementation and handover records for delivered behavior.
+
+## Development status
+
+| Scope | Recorded status |
+| --- | --- |
+| Runtime through Windows alpha | Accepted milestone ([WP10](docs/wp10-handover.md)) |
+| Volumetric planetary terrain | Workstation integration verified ([WP11](docs/wp11-handover.md)) |
+| Underground geology | Installed cave route verified ([WP12](docs/wp12-handover.md)) |
+| Biomes, fog and atmosphere | Workstation integration verified ([WP13](docs/wp13-handover.md), [fog](docs/package-e-handover.md), [atmosphere](docs/package-g-handover.md)) |
+| Sunlight and shadows | Opt-in integration verified; default activation remains gated ([WP15](docs/wp15-opt-in-handover.md)) |
+| Props and vegetation | Bounded instancing integrated; stress and reference qualification open ([WP16](docs/wp16-handover.md)) |
+| Connected relief | Workstation route verified; additional qualification open ([WP17](docs/wp17-handover.md)) |
+
+### GPU-driven rendering direction
+
+The current renderer includes a fixed grouped orbital preview, conservative visibility and current-world opacity proof foundations, as well as portable compute, indirect and UAV hazard validation. These foundations do not establish an operational shared GPU Scene or a qualified GPU-driven terrain submission path.
+
+The approved direction consolidates shared scene identity, visibility, geometry, material and residency contracts before further runtime expansion. Compute visibility, indexed indirect submission, optional meshlets and adaptive LOD remain subject to staged implementation and measured qualification. The CPU/indexed path remains the reference and fallback.
+
+See the [performance-first consolidation plan](docs/architecture/performance-first-consolidation.md), [roadmap](docs/roadmap.md) and [open issues](https://github.com/DaveBeusing/Groundwork/issues).
+
+## Reference game
+
+[**Worlds Yet Unseen (WYU)**](https://github.com/DaveBeusing/wyu) is Groundwork's primary practical reference: a first-person survival and exploration game targeting procedural, destructible planetary worlds and surface-to-orbit travel.
+
+Groundwork owns reusable engine capabilities. WYU owns gameplay rules, content, controls and UI, and integrates exact versions of verified Groundwork NuGet packages. The repositories remain independently buildable.
+
+## Contributing
+
+Target `master` through focused pull requests. Preserve module boundaries, data safety and package provenance; update relevant documentation and verify affected builds and tests. See [development governance](AGENTS.md).
 
 ## License
 
-Groundwork is licensed under the [Apache License, Version 2.0](LICENSE)
-(SPDX identifier: `Apache-2.0`).
+Groundwork is licensed under the [Apache License 2.0](LICENSE).
