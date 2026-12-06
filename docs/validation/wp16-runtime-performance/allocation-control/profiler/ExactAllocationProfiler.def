@@ -1,0 +1,4 @@
+LIBRARY ExactAllocationProfiler
+EXPORTS
+ DllGetClassObject
+ DllCanUnloadNow

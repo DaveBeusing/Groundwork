@@ -1,0 +1,736 @@
+{
+  "source": "5857edfb3d7ff24cb75ee010715d2826ffffbb72",
+  "base": "dabddbbe35cb520e17c6e99902ad2dabd5c99331",
+  "kind": "targeted-unqualified-source-overlay",
+  "qualification": "CHANGES REQUIRED",
+  "productionQualified": false,
+  "defaultActivation": false,
+  "completeReferenceCampaign": false,
+  "measuredFrames": 8000,
+  "additionalProfiledFrames": 2000,
+  "variants": {
+    "kind": "unqualified-source-overlay",
+    "baselineReceiptSha256": "214e018d6ffd689411c335a467b9d8696bdab7004f0d58c48893df26be5cdec0",
+    "variants": {
+      "before": {
+        "source": "5857edfb3d7ff24cb75ee010715d2826ffffbb72",
+        "overrides": {
+          "Groundwork.Platform.Windows.dll": "acea61cd98cb68d16b76a8fdae793c9cb1b30e7094d60db5945179d172254d3f",
+          "Groundwork.Rendering.dll": "f7c786e4be9675cff181732f6924fdba5d276f4c2937817946d29014fb015113",
+          "Groundwork.Rendering.D3D12.dll": "d0244add81da332264c4a1b81581cd1eb27dfa8d99674bfb7e950d4a0827e5a7",
+          "Groundwork.Voxels.dll": "8d550a555ba1249299db06e2145cb242ea5639fe7b78c3b01f2b8f8245b15af1",
+          "Groundwork.Core.dll": "a16becc621d9d0eef25069e551a8560628ecde07b79fd8226de4444dc3b49b32"
+        },
+        "componentSources": {
+          "Groundwork.Platform.Windows.dll": "5857edfb3d7ff24cb75ee010715d2826ffffbb72",
+          "Groundwork.Rendering.dll": "094c7c93ffb0a6692b4e4ef854333878c2ab5a5f",
+          "Groundwork.Rendering.D3D12.dll": "094c7c93ffb0a6692b4e4ef854333878c2ab5a5f",
+          "Groundwork.Voxels.dll": "5857edfb3d7ff24cb75ee010715d2826ffffbb72",
+          "Groundwork.Core.dll": "5857edfb3d7ff24cb75ee010715d2826ffffbb72"
+        }
+      },
+      "candidate": {
+        "source": "5857edfb3d7ff24cb75ee010715d2826ffffbb72",
+        "overrides": {
+          "Groundwork.Platform.Windows.dll": "acea61cd98cb68d16b76a8fdae793c9cb1b30e7094d60db5945179d172254d3f",
+          "Groundwork.Rendering.dll": "79a857fcf517ece350b815635343494fcd6b27b93d220533b95e0ef11965bdf2",
+          "Groundwork.Rendering.D3D12.dll": "c326a035f6e560a0485a608b19723fdf7f5d31d9d013219d7ca306d274bc193d",
+          "Groundwork.Voxels.dll": "8d550a555ba1249299db06e2145cb242ea5639fe7b78c3b01f2b8f8245b15af1",
+          "Groundwork.Core.dll": "a16becc621d9d0eef25069e551a8560628ecde07b79fd8226de4444dc3b49b32"
+        },
+        "componentSources": {
+          "Groundwork.Platform.Windows.dll": "5857edfb3d7ff24cb75ee010715d2826ffffbb72",
+          "Groundwork.Rendering.dll": "5857edfb3d7ff24cb75ee010715d2826ffffbb72",
+          "Groundwork.Rendering.D3D12.dll": "5857edfb3d7ff24cb75ee010715d2826ffffbb72",
+          "Groundwork.Voxels.dll": "5857edfb3d7ff24cb75ee010715d2826ffffbb72",
+          "Groundwork.Core.dll": "5857edfb3d7ff24cb75ee010715d2826ffffbb72"
+        }
+      }
+    },
+    "productionQualified": false,
+    "defaultActivation": false
+  },
+  "runs": {
+    "pipeline": {
+      "count": 2000,
+      "cpu": {
+        "p50": 2084.5,
+        "p95": 3591.1,
+        "p99": 12338.3
+      },
+      "allocations": [
+        {
+          "frame": 462,
+          "sequence": 527,
+          "bytes": 7856
+        }
+      ],
+      "native": [
+        {
+          "Warnings": 0,
+          "Errors": 0,
+          "Corruption": 0,
+          "Discarded": 0,
+          "LiveObjectReportResult": 0,
+          "LiveChildObjects": 0,
+          "Details": [],
+          "DetailsOmitted": 0,
+          "RetainedSessionQueue": false,
+          "RetainedSessionPreviewObjects": 0,
+          "DirectRetention": {
+            "SessionIdentity": "00000000-0000-0000-0000-000000000000",
+            "SessionActive": false,
+            "PreparedVariants": 0,
+            "DirectOnly": true,
+            "Complete": true,
+            "ExpectedObjects": [],
+            "ObservedObjects": []
+          }
+        }
+      ],
+      "logSha256": "3017452d9e3d8c539b0e8b5595e6893c8f83e24e0160c178ad968fe2470480ab",
+      "receipt": {
+        "mode": "pipeline",
+        "variant": "candidate",
+        "phase": "dense",
+        "arm": "cooked",
+        "exitCode": 0,
+        "seconds": 42.61347129999194,
+        "logSha256": "3017452d9e3d8c539b0e8b5595e6893c8f83e24e0160c178ad968fe2470480ab",
+        "productionQualified": false,
+        "defaultActivation": false,
+        "instrumentedPipeline": true,
+        "summary": {
+          "gateFailures": [
+            "Combined prop CPU p99 exceeds 0.50 ms",
+            "Post-warmup render-owner prop allocation is nonzero"
+          ],
+          "measuredFrames": 2000,
+          "firstSequence": 66,
+          "lastSequence": 2065,
+          "cameraInputsSha256": "39634fd10474b284826a817eb563fa47ba974cf8331705bfb999ce1eb0e773e7",
+          "metrics": {
+            "FrameGpuMicroseconds": {
+              "p50": 818.112,
+              "p95": 847.808,
+              "p99": 2890.592,
+              "max": 3033.44
+            },
+            "PropGpuMicroseconds": {
+              "p50": 455.68,
+              "p95": 460.64,
+              "p99": 2522.112,
+              "max": 2667.488
+            },
+            "VisibilityCpuMicroseconds": {
+              "p50": 1422.3,
+              "p95": 2482.8,
+              "p99": 9266.7,
+              "max": 14945.3
+            },
+            "LodCpuMicroseconds": {
+              "p50": 3.5,
+              "p95": 5.3,
+              "p99": 6.6,
+              "max": 177
+            },
+            "DrawRecordingCpuMicroseconds": {
+              "p50": 641.8999999999999,
+              "p95": 1012.0999999999997,
+              "p99": 1303.7999999999997,
+              "max": 12089.099999999999
+            },
+            "RenderOwnerAllocatedBytes": {
+              "p50": 0,
+              "p95": 0,
+              "p99": 0,
+              "max": 7856
+            }
+          }
+        }
+      },
+      "cpuAccountedMaximum": 9792584,
+      "nativeBackingMaximum": 4259840,
+      "uploads": {
+        "metadataTotal": 0,
+        "payloadTotal": 0,
+        "maximum": 0
+      },
+      "captures": [
+        {
+          "file": "cooked-dense-first.bmp",
+          "bytes": 8294454,
+          "sha256": "45ce7ffa92afb657f68aecbbb017e233826dfee7c27c2e49d09cd1bea285908f"
+        }
+      ]
+    },
+    "run-before": {
+      "count": 2000,
+      "cpu": {
+        "p50": 5101.0,
+        "p95": 8457.5,
+        "p99": 12630.6
+      },
+      "allocations": [],
+      "native": [
+        {
+          "Warnings": 0,
+          "Errors": 0,
+          "Corruption": 0,
+          "Discarded": 0,
+          "LiveObjectReportResult": 0,
+          "LiveChildObjects": 0,
+          "Details": [],
+          "DetailsOmitted": 0,
+          "RetainedSessionQueue": false,
+          "RetainedSessionPreviewObjects": 0,
+          "DirectRetention": {
+            "SessionIdentity": "00000000-0000-0000-0000-000000000000",
+            "SessionActive": false,
+            "PreparedVariants": 0,
+            "DirectOnly": true,
+            "Complete": true,
+            "ExpectedObjects": [],
+            "ObservedObjects": []
+          }
+        }
+      ],
+      "logSha256": "a5e94dcc75b6398ff7172bfbfcf67d3dfd968f2a3de9e7cbb43c64eb3c6bea52",
+      "receipt": {
+        "mode": "before",
+        "variant": "before",
+        "phase": "lod-transition",
+        "arm": "cooked",
+        "exitCode": 0,
+        "seconds": 40.140142899996135,
+        "logSha256": "a5e94dcc75b6398ff7172bfbfcf67d3dfd968f2a3de9e7cbb43c64eb3c6bea52",
+        "productionQualified": false,
+        "defaultActivation": false,
+        "instrumentedPipeline": false,
+        "summary": {
+          "gateFailures": [
+            "Combined prop CPU p99 exceeds 0.50 ms"
+          ],
+          "measuredFrames": 2000,
+          "firstSequence": 66,
+          "lastSequence": 2065,
+          "cameraInputsSha256": "86a4d8281c0a3ff949434fa5d50fbd7de799b90ece33e20750fa8b77dedd4521",
+          "metrics": {
+            "FrameGpuMicroseconds": {
+              "p50": 648.704,
+              "p95": 815.68,
+              "p99": 1042.464,
+              "max": 3000.608
+            },
+            "PropGpuMicroseconds": {
+              "p50": 248.096,
+              "p95": 408.192,
+              "p99": 657.632,
+              "max": 2594.688
+            },
+            "VisibilityCpuMicroseconds": {
+              "p50": 2048.3,
+              "p95": 3588,
+              "p99": 5064.1,
+              "max": 13598.7
+            },
+            "LodCpuMicroseconds": {
+              "p50": 380.8,
+              "p95": 499.8,
+              "p99": 599.4,
+              "max": 1366
+            },
+            "DrawRecordingCpuMicroseconds": {
+              "p50": 2581.9999999999995,
+              "p95": 4654.7,
+              "p99": 7325.500000000001,
+              "max": 14953.9
+            },
+            "RenderOwnerAllocatedBytes": {
+              "p50": 0,
+              "p95": 0,
+              "p99": 0,
+              "max": 0
+            }
+          }
+        }
+      },
+      "cpuAccountedMaximum": 14666488,
+      "nativeBackingMaximum": 4259840,
+      "uploads": {
+        "metadataTotal": 1721920,
+        "payloadTotal": 640000,
+        "maximum": 32000
+      },
+      "captures": [
+        {
+          "file": "cooked-lod-transition-first.bmp",
+          "bytes": 8294454,
+          "sha256": "a75d036347c047b17966fbec0d594c766aff468e2b0bd69e7f3fcafa20fcd6db"
+        }
+      ]
+    },
+    "run-candidate": {
+      "count": 2000,
+      "cpu": {
+        "p50": 1260.1,
+        "p95": 2342.5,
+        "p99": 2879.5
+      },
+      "allocations": [
+        {
+          "frame": 1536,
+          "sequence": 1601,
+          "bytes": 7856
+        }
+      ],
+      "native": [
+        {
+          "Warnings": 0,
+          "Errors": 0,
+          "Corruption": 0,
+          "Discarded": 0,
+          "LiveObjectReportResult": 0,
+          "LiveChildObjects": 0,
+          "Details": [],
+          "DetailsOmitted": 0,
+          "RetainedSessionQueue": false,
+          "RetainedSessionPreviewObjects": 0,
+          "DirectRetention": {
+            "SessionIdentity": "00000000-0000-0000-0000-000000000000",
+            "SessionActive": false,
+            "PreparedVariants": 0,
+            "DirectOnly": true,
+            "Complete": true,
+            "ExpectedObjects": [],
+            "ObservedObjects": []
+          }
+        }
+      ],
+      "logSha256": "d8dba81c428ea228190f508ec571c1fc2416ac0392b33b7cbd38f93ce494a666",
+      "receipt": {
+        "mode": "candidate",
+        "variant": "candidate",
+        "phase": "lod-transition",
+        "arm": "cooked",
+        "exitCode": 0,
+        "seconds": 37.13471379998373,
+        "logSha256": "d8dba81c428ea228190f508ec571c1fc2416ac0392b33b7cbd38f93ce494a666",
+        "productionQualified": false,
+        "defaultActivation": false,
+        "instrumentedPipeline": false,
+        "summary": {
+          "gateFailures": [
+            "Combined prop CPU p99 exceeds 0.50 ms",
+            "Post-warmup render-owner prop allocation is nonzero"
+          ],
+          "measuredFrames": 2000,
+          "firstSequence": 66,
+          "lastSequence": 2065,
+          "cameraInputsSha256": "86a4d8281c0a3ff949434fa5d50fbd7de799b90ece33e20750fa8b77dedd4521",
+          "metrics": {
+            "FrameGpuMicroseconds": {
+              "p50": 648.384,
+              "p95": 815.904,
+              "p99": 1072.448,
+              "max": 2866.24
+            },
+            "PropGpuMicroseconds": {
+              "p50": 248.256,
+              "p95": 408.96,
+              "p99": 681.888,
+              "max": 2476.704
+            },
+            "VisibilityCpuMicroseconds": {
+              "p50": 705.5,
+              "p95": 1655.1,
+              "p99": 2013.7,
+              "max": 2472.9
+            },
+            "LodCpuMicroseconds": {
+              "p50": 3.2,
+              "p95": 9,
+              "p99": 12.2,
+              "max": 23.5
+            },
+            "DrawRecordingCpuMicroseconds": {
+              "p50": 556.4000000000001,
+              "p95": 832.1,
+              "p99": 1099.6,
+              "max": 1669.6999999999998
+            },
+            "RenderOwnerAllocatedBytes": {
+              "p50": 0,
+              "p95": 0,
+              "p99": 0,
+              "max": 7856
+            }
+          }
+        }
+      },
+      "cpuAccountedMaximum": 8842376,
+      "nativeBackingMaximum": 4259840,
+      "uploads": {
+        "metadataTotal": 1721920,
+        "payloadTotal": 640000,
+        "maximum": 32000
+      },
+      "captures": [
+        {
+          "file": "cooked-lod-transition-first.bmp",
+          "bytes": 8294454,
+          "sha256": "a75d036347c047b17966fbec0d594c766aff468e2b0bd69e7f3fcafa20fcd6db"
+        }
+      ]
+    },
+    "run-off": {
+      "count": 2000,
+      "cpu": {
+        "p50": 0,
+        "p95": 0,
+        "p99": 0
+      },
+      "allocations": [],
+      "native": [
+        {
+          "Warnings": 0,
+          "Errors": 0,
+          "Corruption": 0,
+          "Discarded": 0,
+          "LiveObjectReportResult": 0,
+          "LiveChildObjects": 0,
+          "Details": [],
+          "DetailsOmitted": 0,
+          "RetainedSessionQueue": false,
+          "RetainedSessionPreviewObjects": 0,
+          "DirectRetention": {
+            "SessionIdentity": "00000000-0000-0000-0000-000000000000",
+            "SessionActive": false,
+            "PreparedVariants": 0,
+            "DirectOnly": true,
+            "Complete": true,
+            "ExpectedObjects": [],
+            "ObservedObjects": []
+          }
+        }
+      ],
+      "logSha256": "2f3dfe1852ee917e2c1237e65c5a80b5c87e07f60192233cd45ad16c373a3393",
+      "receipt": {
+        "mode": "off",
+        "variant": "candidate",
+        "phase": "lod-transition",
+        "arm": "off",
+        "exitCode": 0,
+        "seconds": 37.21295060002012,
+        "logSha256": "2f3dfe1852ee917e2c1237e65c5a80b5c87e07f60192233cd45ad16c373a3393",
+        "productionQualified": false,
+        "defaultActivation": false,
+        "instrumentedPipeline": false,
+        "summary": {
+          "gateFailures": [],
+          "measuredFrames": 2000,
+          "firstSequence": 65,
+          "lastSequence": 2064,
+          "cameraInputsSha256": "86a4d8281c0a3ff949434fa5d50fbd7de799b90ece33e20750fa8b77dedd4521",
+          "metrics": {
+            "FrameGpuMicroseconds": {
+              "p50": 382.4,
+              "p95": 404.672,
+              "p99": 420.064,
+              "max": 2600.544
+            },
+            "PropGpuMicroseconds": {
+              "p50": 0,
+              "p95": 0,
+              "p99": 0,
+              "max": 0
+            },
+            "VisibilityCpuMicroseconds": {
+              "p50": 0,
+              "p95": 0,
+              "p99": 0,
+              "max": 0
+            },
+            "LodCpuMicroseconds": {
+              "p50": 0,
+              "p95": 0,
+              "p99": 0,
+              "max": 0
+            },
+            "DrawRecordingCpuMicroseconds": {
+              "p50": 0,
+              "p95": 0,
+              "p99": 0,
+              "max": 0
+            },
+            "RenderOwnerAllocatedBytes": {
+              "p50": 0,
+              "p95": 0,
+              "p99": 0,
+              "max": 0
+            }
+          }
+        }
+      },
+      "cpuAccountedMaximum": 48856,
+      "nativeBackingMaximum": 0,
+      "uploads": {
+        "metadataTotal": 0,
+        "payloadTotal": 0,
+        "maximum": 0
+      },
+      "captures": [
+        {
+          "file": "cooked-lod-transition-first.bmp",
+          "bytes": 8294454,
+          "sha256": "8ebc16d144e778840e788f3932bfe770596d8accd13e0bc6a0818191290b43d4"
+        }
+      ]
+    }
+  },
+  "slot": {
+    "startedUtc": "2026-12-04T12:15:08.7496310Z",
+    "agreedDeadlineUtc": "2026-12-04T12:25:08.7562874Z",
+    "slotReleasedUtc": "2026-12-04T12:38:36.6860083Z",
+    "nativeTargetsFinishedBeforeAgreedDeadline": true,
+    "cleanupOverrun": true,
+    "collectorSessionAbsentConfirmed": true
+  },
+  "nativeTests": [
+    {
+      "file": "runtime-native-5857.trx",
+      "sha256": "fe7af5681accdf06e9933282402f23f08ffd8cc6c3b717d46c8906efb7435e24",
+      "counts": {
+        "total": "5",
+        "executed": "5",
+        "passed": "5",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      }
+    },
+    {
+      "file": "runtime-native-budget-5857.trx",
+      "sha256": "1dcb9bf41dbc0f09cfa17b0071975cacb8df8bdf86e0b06f9000dacd3ef8a8c8",
+      "counts": {
+        "total": "9",
+        "executed": "9",
+        "passed": "9",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      }
+    },
+    {
+      "file": "runtime-native-abort-5857.trx",
+      "sha256": "7a57b411dc1c1e2224ec069027eefbaa114150b65f30cec7316135ec0907578c",
+      "counts": {
+        "total": "7",
+        "executed": "7",
+        "passed": "7",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      }
+    }
+  ],
+  "pipelineCounters": {
+    "count": 2000,
+    "first": {
+      "sequence": 66,
+      "frameUs": 487.808,
+      "propUs": 284.16,
+      "opaquePresent": true,
+      "transparentPresent": false,
+      "opaque": {
+        "IAVertices": 9276036,
+        "IAPrimitives": 3092012,
+        "VSInvocations": 4948052,
+        "GSInvocations": 0,
+        "GSPrimitives": 0,
+        "CInvocations": 3092012,
+        "CPrimitives": 3092012,
+        "PSInvocations": 356759,
+        "HSInvocations": 0,
+        "DSInvocations": 0,
+        "CSInvocations": 0
+      },
+      "transparent": {
+        "IAVertices": 0,
+        "IAPrimitives": 0,
+        "VSInvocations": 0,
+        "GSInvocations": 0,
+        "GSPrimitives": 0,
+        "CInvocations": 0,
+        "CPrimitives": 0,
+        "PSInvocations": 0,
+        "HSInvocations": 0,
+        "DSInvocations": 0,
+        "CSInvocations": 0
+      }
+    },
+    "last": {
+      "sequence": 2065,
+      "frameUs": 822.528,
+      "propUs": 458.176,
+      "opaquePresent": true,
+      "transparentPresent": false,
+      "opaque": {
+        "IAVertices": 9276036,
+        "IAPrimitives": 3092012,
+        "VSInvocations": 4948052,
+        "GSInvocations": 0,
+        "GSPrimitives": 0,
+        "CInvocations": 3092012,
+        "CPrimitives": 3092012,
+        "PSInvocations": 356149,
+        "HSInvocations": 0,
+        "DSInvocations": 0,
+        "CSInvocations": 0
+      },
+      "transparent": {
+        "IAVertices": 0,
+        "IAPrimitives": 0,
+        "VSInvocations": 0,
+        "GSInvocations": 0,
+        "GSPrimitives": 0,
+        "CInvocations": 0,
+        "CPrimitives": 0,
+        "PSInvocations": 0,
+        "HSInvocations": 0,
+        "DSInvocations": 0,
+        "CSInvocations": 0
+      }
+    },
+    "opaqueRanges": {
+      "IAVertices": [
+        9276036,
+        9276036
+      ],
+      "IAPrimitives": [
+        3092012,
+        3092012
+      ],
+      "VSInvocations": [
+        4948045,
+        4948069
+      ],
+      "GSInvocations": [
+        0,
+        0
+      ],
+      "GSPrimitives": [
+        0,
+        0
+      ],
+      "CInvocations": [
+        3092012,
+        3092012
+      ],
+      "CPrimitives": [
+        3092012,
+        3092012
+      ],
+      "PSInvocations": [
+        356149,
+        356759
+      ],
+      "HSInvocations": [
+        0,
+        0
+      ],
+      "DSInvocations": [
+        0,
+        0
+      ],
+      "CSInvocations": [
+        0,
+        0
+      ]
+    }
+  },
+  "singlePairCpuP99Delta": -0.7720219150317483,
+  "singlePairRelativeGpu": {
+    "p95": 1.016210659497074,
+    "p99": 1.5530585815494784
+  },
+  "lodFirstCaptureByteEqual": true,
+  "allocationCaptureRecovery": {
+    "source": "5857edfb3d7ff24cb75ee010715d2826ffffbb72",
+    "targetPid": 19268,
+    "targetExited": true,
+    "targetExitCode": 0,
+    "exportStatus": "BLOCKED: Stop timed out; retries E_ACCESSDENIED",
+    "sessionGuid": "db97e42f-003d-4f91-a845-6404cf289e84",
+    "sessionId": 219,
+    "recovery": "Paused, raw ETLs preserved and hashed, lifetime monitor bound to own helper51368; session absence verified",
+    "sessionAbsent": true,
+    "sessionAbsenceRecheck": {"result": "Session 219 does not exist.", "logSha256": "707800D8A8869EEFB3C2D994F432049A115309F01A3E3AB2371F0E402865B544"},
+    "slotReleasedUtc": "2026-12-04T12:38:36.6860083+00:00",
+    "scopeFileSha256": "DF6FEB5B44694E2662B4F5155E415262D4DE6D0A25E5B9700F581323AACA39A4",
+    "completionSha256": "72DBB6C6101159E6B249540038101E8F73924CFDD8881AA34ADB21F081253071",
+    "productionQualified": false,
+    "defaultActivation": false
+  },
+  "profiledAllocationScopes": {
+    "header": {
+      "version": 2,
+      "pid": 19268,
+      "qpcFrequency": 10000000,
+      "count": 6193,
+      "dropped": 0,
+      "pending": false
+    },
+    "warmMeasuredScopes": 4000,
+    "warmNonzeroCounters": 0,
+    "callbackCorrelation": "BLOCKED: packaged export failed; preserved ETL chunks require offline reconstruction/correlation in an agreed analysis slot",
+    "completionReceiptVerified": true,
+    "rawEtlFiles": [
+      {
+        "File": "sc.kernel.1.etl",
+        "Bytes": 9306112,
+        "Sha256": "DEA8D0DF3B11768B4A0739240939DDECFE3ACB5C43508E5C427616DE56D0E719"
+      },
+      {
+        "File": "sc.user_injected.1.etl",
+        "Bytes": 131072,
+        "Sha256": "5494211BA8A78A6C3FF3E2039683A7A47CEC82BB44332CD3BEB54BF2C26E6C91"
+      },
+      {
+        "File": "sc.user_paged.1.etl",
+        "Bytes": 170196992,
+        "Sha256": "F701B148E59273F27632E1E81513C1CB10A013DE73FFB119C2368813E2602319"
+      }
+    ]
+  }
+}

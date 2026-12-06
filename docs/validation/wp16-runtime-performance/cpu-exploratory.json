@@ -1,0 +1,524 @@
+{
+  "status": "BLOCKED",
+  "scope": "Portable selection/reference-origin probes, not native recording or acceptance",
+  "acceptanceEligible": false,
+  "concurrentR09": true,
+  "concurrencyNote": "A full independent R09 campaign was discovered after the probes. UTC 2026-12-04 11:05:46-11:06:45 overlaps; all timings retained as exploratory observations only. Repeat affected paired CPU probe after exclusive host release.",
+  "beforeRenderingSource": "094c7c93ffb0a6692b4e4ef854333878c2ab5a5f",
+  "beforeMasterTreeEquivalent": "de3bbf147c941171a0359a0744d65f506b9dc472",
+  "candidateSource": "634ed55f4a4d66528891c3ebf19f9e073fe12ce5",
+  "variants": {
+    "before": {
+      "Groundwork.Core.dll": "aa1749d02c948f8251a408c9fa3b09047891e3e2e3d92f831d623d11c505fa95",
+      "Groundwork.PropPerformance.deps.json": "50daaade74d8e0d0341042c247fd8dd75bbf349c33e962a6756b56d297570939",
+      "Groundwork.PropPerformance.dll": "4d13da4eb3210f2f73b2e8c64c1fed2d7279c1d030f643828307b9bd857fb26e",
+      "Groundwork.PropPerformance.runtimeconfig.json": "f4279de961008cd542e7f209c35d0dd3c777f1bd3b3677f45e807f826ab19881",
+      "Groundwork.Rendering.dll": "f7c786e4be9675cff181732f6924fdba5d276f4c2937817946d29014fb015113"
+    },
+    "candidate": {
+      "Groundwork.Core.dll": "acc316ea8d6d49bd1bdc27a656287008c36df2aedad280ccc42ffb08bef060fa",
+      "Groundwork.PropPerformance.deps.json": "50daaade74d8e0d0341042c247fd8dd75bbf349c33e962a6756b56d297570939",
+      "Groundwork.PropPerformance.dll": "4d13da4eb3210f2f73b2e8c64c1fed2d7279c1d030f643828307b9bd857fb26e",
+      "Groundwork.PropPerformance.runtimeconfig.json": "f4279de961008cd542e7f209c35d0dd3c777f1bd3b3677f45e807f826ab19881",
+      "Groundwork.Rendering.dll": "837212a70072862453247048fde0f2219737645a3166993969a7913c38863575"
+    }
+  },
+  "runs": [
+    {
+      "file": "1-before.json",
+      "sha256": "497d51a90a7c902385bbdf2de58933195659f2d26ac415ab6c5039ac04cd27e7",
+      "result": {
+        "runtime": "10.0.14",
+        "architecture": "X64",
+        "cpuCount": 24,
+        "stopwatchFrequency": 10000000,
+        "samples": 2000,
+        "processor": 12,
+        "instanceBytes": 88,
+        "visibleBytes": 72,
+        "results": [
+          {
+            "phase": "inside",
+            "diagnostic": false,
+            "count": 52001,
+            "selection": {
+              "p50Us": 1497.7,
+              "p95Us": 1608.4,
+              "p99Us": 1703.3
+            },
+            "readReferences": {
+              "p50Us": 902.4,
+              "p95Us": 988.3,
+              "p99Us": 1036.8
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "04C623C4C706BF4C817DFB146D979AA6AFCD9C464BF160D164D229581C717F90"
+          },
+          {
+            "phase": "inside",
+            "diagnostic": true,
+            "count": 52001,
+            "selection": {
+              "p50Us": 1748.2,
+              "p95Us": 1917.4,
+              "p99Us": 2130.5
+            },
+            "readReferences": {
+              "p50Us": 909.3,
+              "p95Us": 1013.8,
+              "p99Us": 1205.3
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "04C623C4C706BF4C817DFB146D979AA6AFCD9C464BF160D164D229581C717F90"
+          },
+          {
+            "phase": "boundary",
+            "diagnostic": false,
+            "count": 26000,
+            "selection": {
+              "p50Us": 842.2,
+              "p95Us": 922.8,
+              "p99Us": 970.9
+            },
+            "readReferences": {
+              "p50Us": 496.3,
+              "p95Us": 528.1,
+              "p99Us": 562.7
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "6010E4B946E5DD1135821555FFC10EEF2DAF33DE0AB2CB654F4506173CCA71B2"
+          },
+          {
+            "phase": "boundary",
+            "diagnostic": true,
+            "count": 26000,
+            "selection": {
+              "p50Us": 995.9,
+              "p95Us": 1072.3,
+              "p99Us": 1139.7
+            },
+            "readReferences": {
+              "p50Us": 491.7,
+              "p95Us": 515.2,
+              "p99Us": 539.9
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "6010E4B946E5DD1135821555FFC10EEF2DAF33DE0AB2CB654F4506173CCA71B2"
+          },
+          {
+            "phase": "rejected",
+            "diagnostic": false,
+            "count": 0,
+            "selection": {
+              "p50Us": 151.2,
+              "p95Us": 194.2,
+              "p99Us": 293.8
+            },
+            "readReferences": {
+              "p50Us": 0.1,
+              "p95Us": 0.1,
+              "p99Us": 0.3
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+          },
+          {
+            "phase": "rejected",
+            "diagnostic": true,
+            "count": 0,
+            "selection": {
+              "p50Us": 225.3,
+              "p95Us": 246.4,
+              "p99Us": 253.7
+            },
+            "readReferences": {
+              "p50Us": 0.1,
+              "p95Us": 0.1,
+              "p99Us": 0.1
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+          }
+        ]
+      }
+    },
+    {
+      "file": "2-candidate.json",
+      "sha256": "4b64bcaf0c9c0f4e5f55521b0c0095288cd526d96afdd740dc2ce65594e11cfd",
+      "result": {
+        "runtime": "10.0.14",
+        "architecture": "X64",
+        "cpuCount": 24,
+        "stopwatchFrequency": 10000000,
+        "samples": 2000,
+        "processor": 12,
+        "instanceBytes": 40,
+        "visibleBytes": 72,
+        "results": [
+          {
+            "phase": "inside",
+            "diagnostic": false,
+            "count": 52001,
+            "selection": {
+              "p50Us": 1002,
+              "p95Us": 1104.1,
+              "p99Us": 1152.8
+            },
+            "readReferences": {
+              "p50Us": 117.2,
+              "p95Us": 136.3,
+              "p99Us": 146
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "04C623C4C706BF4C817DFB146D979AA6AFCD9C464BF160D164D229581C717F90"
+          },
+          {
+            "phase": "inside",
+            "diagnostic": true,
+            "count": 52001,
+            "selection": {
+              "p50Us": 875.6,
+              "p95Us": 926.4,
+              "p99Us": 956.8
+            },
+            "readReferences": {
+              "p50Us": 115.6,
+              "p95Us": 127.2,
+              "p99Us": 131
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "04C623C4C706BF4C817DFB146D979AA6AFCD9C464BF160D164D229581C717F90"
+          },
+          {
+            "phase": "boundary",
+            "diagnostic": false,
+            "count": 26000,
+            "selection": {
+              "p50Us": 832.6,
+              "p95Us": 1064.4,
+              "p99Us": 1475.4
+            },
+            "readReferences": {
+              "p50Us": 67.2,
+              "p95Us": 85.3,
+              "p99Us": 115.6
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "6010E4B946E5DD1135821555FFC10EEF2DAF33DE0AB2CB654F4506173CCA71B2"
+          },
+          {
+            "phase": "boundary",
+            "diagnostic": true,
+            "count": 26000,
+            "selection": {
+              "p50Us": 950.6,
+              "p95Us": 1130.4,
+              "p99Us": 1264.7
+            },
+            "readReferences": {
+              "p50Us": 65.3,
+              "p95Us": 77.2,
+              "p99Us": 86.8
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "6010E4B946E5DD1135821555FFC10EEF2DAF33DE0AB2CB654F4506173CCA71B2"
+          },
+          {
+            "phase": "rejected",
+            "diagnostic": false,
+            "count": 0,
+            "selection": {
+              "p50Us": 136.4,
+              "p95Us": 151.4,
+              "p99Us": 156.5
+            },
+            "readReferences": {
+              "p50Us": 0,
+              "p95Us": 0.1,
+              "p99Us": 0.1
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+          },
+          {
+            "phase": "rejected",
+            "diagnostic": true,
+            "count": 0,
+            "selection": {
+              "p50Us": 193.1,
+              "p95Us": 206.4,
+              "p99Us": 213.1
+            },
+            "readReferences": {
+              "p50Us": 0,
+              "p95Us": 0.1,
+              "p99Us": 0.1
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+          }
+        ]
+      }
+    },
+    {
+      "file": "3-candidate.json",
+      "sha256": "249ca1f4283da8103e0638a1e623a164bfd2a0d5c02f1eaf4fb2c94a0c8e8092",
+      "result": {
+        "runtime": "10.0.14",
+        "architecture": "X64",
+        "cpuCount": 24,
+        "stopwatchFrequency": 10000000,
+        "samples": 2000,
+        "processor": 12,
+        "instanceBytes": 40,
+        "visibleBytes": 72,
+        "results": [
+          {
+            "phase": "inside",
+            "diagnostic": false,
+            "count": 52001,
+            "selection": {
+              "p50Us": 997.9,
+              "p95Us": 1073.6,
+              "p99Us": 1117
+            },
+            "readReferences": {
+              "p50Us": 114.9,
+              "p95Us": 129,
+              "p99Us": 138.1
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "04C623C4C706BF4C817DFB146D979AA6AFCD9C464BF160D164D229581C717F90"
+          },
+          {
+            "phase": "inside",
+            "diagnostic": true,
+            "count": 52001,
+            "selection": {
+              "p50Us": 945.3,
+              "p95Us": 1359.3,
+              "p99Us": 1553.5
+            },
+            "readReferences": {
+              "p50Us": 124.4,
+              "p95Us": 196.8,
+              "p99Us": 230.3
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "04C623C4C706BF4C817DFB146D979AA6AFCD9C464BF160D164D229581C717F90"
+          },
+          {
+            "phase": "boundary",
+            "diagnostic": false,
+            "count": 26000,
+            "selection": {
+              "p50Us": 834.6,
+              "p95Us": 938.7,
+              "p99Us": 1059.9
+            },
+            "readReferences": {
+              "p50Us": 66.2,
+              "p95Us": 74.4,
+              "p99Us": 83.4
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "6010E4B946E5DD1135821555FFC10EEF2DAF33DE0AB2CB654F4506173CCA71B2"
+          },
+          {
+            "phase": "boundary",
+            "diagnostic": true,
+            "count": 26000,
+            "selection": {
+              "p50Us": 993.1,
+              "p95Us": 1295.9,
+              "p99Us": 1427.6
+            },
+            "readReferences": {
+              "p50Us": 67.6,
+              "p95Us": 88.4,
+              "p99Us": 99.5
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "6010E4B946E5DD1135821555FFC10EEF2DAF33DE0AB2CB654F4506173CCA71B2"
+          },
+          {
+            "phase": "rejected",
+            "diagnostic": false,
+            "count": 0,
+            "selection": {
+              "p50Us": 128.6,
+              "p95Us": 135.8,
+              "p99Us": 141.8
+            },
+            "readReferences": {
+              "p50Us": 0,
+              "p95Us": 0.1,
+              "p99Us": 0.1
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+          },
+          {
+            "phase": "rejected",
+            "diagnostic": true,
+            "count": 0,
+            "selection": {
+              "p50Us": 188.2,
+              "p95Us": 194.7,
+              "p99Us": 202.3
+            },
+            "readReferences": {
+              "p50Us": 0,
+              "p95Us": 0.1,
+              "p99Us": 0.1
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+          }
+        ]
+      }
+    },
+    {
+      "file": "4-before.json",
+      "sha256": "786c55541b84f1688d4d2ffd6e3fc5c38086398b94c1161bbc88b3ecc19452ef",
+      "result": {
+        "runtime": "10.0.14",
+        "architecture": "X64",
+        "cpuCount": 24,
+        "stopwatchFrequency": 10000000,
+        "samples": 2000,
+        "processor": 12,
+        "instanceBytes": 88,
+        "visibleBytes": 72,
+        "results": [
+          {
+            "phase": "inside",
+            "diagnostic": false,
+            "count": 52001,
+            "selection": {
+              "p50Us": 1545.9,
+              "p95Us": 1863.2,
+              "p99Us": 2026.7
+            },
+            "readReferences": {
+              "p50Us": 953.4,
+              "p95Us": 1152.5,
+              "p99Us": 1261.1
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "04C623C4C706BF4C817DFB146D979AA6AFCD9C464BF160D164D229581C717F90"
+          },
+          {
+            "phase": "inside",
+            "diagnostic": true,
+            "count": 52001,
+            "selection": {
+              "p50Us": 1752.9,
+              "p95Us": 2338.7,
+              "p99Us": 3240.2
+            },
+            "readReferences": {
+              "p50Us": 936,
+              "p95Us": 1284.6,
+              "p99Us": 1790.6
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "04C623C4C706BF4C817DFB146D979AA6AFCD9C464BF160D164D229581C717F90"
+          },
+          {
+            "phase": "boundary",
+            "diagnostic": false,
+            "count": 26000,
+            "selection": {
+              "p50Us": 857.7,
+              "p95Us": 978.9,
+              "p99Us": 1117.9
+            },
+            "readReferences": {
+              "p50Us": 514.2,
+              "p95Us": 576.4,
+              "p99Us": 672.6
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "6010E4B946E5DD1135821555FFC10EEF2DAF33DE0AB2CB654F4506173CCA71B2"
+          },
+          {
+            "phase": "boundary",
+            "diagnostic": true,
+            "count": 26000,
+            "selection": {
+              "p50Us": 1008.1,
+              "p95Us": 1104,
+              "p99Us": 1165.4
+            },
+            "readReferences": {
+              "p50Us": 515.9,
+              "p95Us": 558,
+              "p99Us": 592
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "6010E4B946E5DD1135821555FFC10EEF2DAF33DE0AB2CB654F4506173CCA71B2"
+          },
+          {
+            "phase": "rejected",
+            "diagnostic": false,
+            "count": 0,
+            "selection": {
+              "p50Us": 137.4,
+              "p95Us": 149.2,
+              "p99Us": 165
+            },
+            "readReferences": {
+              "p50Us": 0.1,
+              "p95Us": 0.1,
+              "p99Us": 0.2
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+          },
+          {
+            "phase": "rejected",
+            "diagnostic": true,
+            "count": 0,
+            "selection": {
+              "p50Us": 216.1,
+              "p95Us": 234.1,
+              "p99Us": 257.5
+            },
+            "readReferences": {
+              "p50Us": 0.1,
+              "p95Us": 0.1,
+              "p99Us": 0.2
+            },
+            "allocated": 0,
+            "nonzeroAllocationWindows": 0,
+            "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+          }
+        ]
+      }
+    }
+  ]
+}

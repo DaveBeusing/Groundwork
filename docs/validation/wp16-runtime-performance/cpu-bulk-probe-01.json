@@ -1,0 +1,189 @@
+{
+  "status": "BLOCKED",
+  "acceptanceEligible": false,
+  "concurrentR09": true,
+  "source": "1c597524d9fb46378b01be35792f7654f7e9596c",
+  "result": {
+    "runtime": "10.0.14",
+    "architecture": "X64",
+    "cpuCount": 24,
+    "stopwatchFrequency": 10000000,
+    "samples": 2000,
+    "processor": 12,
+    "fixture": "wp16",
+    "instanceBytes": 40,
+    "visibleBytes": 72,
+    "results": [
+      {
+        "phase": "inside",
+        "diagnostic": false,
+        "count": 52001,
+        "selection": {
+          "p50Us": 759.3,
+          "p95Us": 848,
+          "p99Us": 896.8
+        },
+        "readReferences": {
+          "p50Us": 125.9,
+          "p95Us": 142.2,
+          "p99Us": 151.3
+        },
+        "total": {
+          "p50Us": 884.3,
+          "p95Us": 985.2,
+          "p99Us": 1043.4
+        },
+        "allocated": 0,
+        "nonzeroAllocationWindows": 0,
+        "visibleSha256": "3D4D5ABEEAC541EF6A08E29FB93075D39799CBECC1B277519434F19E73947886"
+      },
+      {
+        "phase": "inside",
+        "diagnostic": true,
+        "count": 52001,
+        "selection": {
+          "p50Us": 742,
+          "p95Us": 859.2,
+          "p99Us": 1112.5
+        },
+        "readReferences": {
+          "p50Us": 125.6,
+          "p95Us": 145.4,
+          "p99Us": 202.1
+        },
+        "total": {
+          "p50Us": 866,
+          "p95Us": 999.4,
+          "p99Us": 1308.7
+        },
+        "allocated": 0,
+        "nonzeroAllocationWindows": 0,
+        "visibleSha256": "3D4D5ABEEAC541EF6A08E29FB93075D39799CBECC1B277519434F19E73947886"
+      },
+      {
+        "phase": "boundary",
+        "diagnostic": false,
+        "count": 16953,
+        "selection": {
+          "p50Us": 569.1,
+          "p95Us": 622.3,
+          "p99Us": 659.5
+        },
+        "readReferences": {
+          "p50Us": 44.4,
+          "p95Us": 48.6,
+          "p99Us": 51.6
+        },
+        "total": {
+          "p50Us": 613.6,
+          "p95Us": 670.7,
+          "p99Us": 710.4
+        },
+        "allocated": 0,
+        "nonzeroAllocationWindows": 0,
+        "visibleSha256": "73B71D166984907105BAED7EF52A5CC18065E1A92251B38EE9AB1F56B8A8C5EC"
+      },
+      {
+        "phase": "boundary",
+        "diagnostic": true,
+        "count": 16953,
+        "selection": {
+          "p50Us": 735.9,
+          "p95Us": 923.7,
+          "p99Us": 1186.5
+        },
+        "readReferences": {
+          "p50Us": 48.6,
+          "p95Us": 60.9,
+          "p99Us": 77.9
+        },
+        "total": {
+          "p50Us": 784.6,
+          "p95Us": 985.1,
+          "p99Us": 1270
+        },
+        "allocated": 0,
+        "nonzeroAllocationWindows": 0,
+        "visibleSha256": "73B71D166984907105BAED7EF52A5CC18065E1A92251B38EE9AB1F56B8A8C5EC"
+      },
+      {
+        "phase": "rejected",
+        "diagnostic": false,
+        "count": 0,
+        "selection": {
+          "p50Us": 1.7,
+          "p95Us": 1.8,
+          "p99Us": 1.9
+        },
+        "readReferences": {
+          "p50Us": 0,
+          "p95Us": 0.1,
+          "p99Us": 0.1
+        },
+        "total": {
+          "p50Us": 1.8,
+          "p95Us": 1.9,
+          "p99Us": 1.9
+        },
+        "allocated": 0,
+        "nonzeroAllocationWindows": 0,
+        "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+      },
+      {
+        "phase": "rejected",
+        "diagnostic": true,
+        "count": 0,
+        "selection": {
+          "p50Us": 97.3,
+          "p95Us": 114.5,
+          "p99Us": 122.3
+        },
+        "readReferences": {
+          "p50Us": 0,
+          "p95Us": 0.1,
+          "p99Us": 0.1
+        },
+        "total": {
+          "p50Us": 97.3,
+          "p95Us": 114.5,
+          "p99Us": 122.5
+        },
+        "allocated": 0,
+        "nonzeroAllocationWindows": 0,
+        "visibleSha256": "4F53CDA18C2BAA0C0354BB5F9A3ECBE5ED12AB4D8E11BA873C2F11161202B945"
+      }
+    ]
+  },
+  "rawFiles": [
+    {
+      "file": "boundary-False.csv",
+      "bytes": 42951,
+      "sha256": "3a841b0af9731e94937a53199acbe765b758d0e5cdaf2a4c7ada72e54a9da00d"
+    },
+    {
+      "file": "boundary-True.csv",
+      "bytes": 43091,
+      "sha256": "5cda47297be3428e6e06a6b8c738c8154457154bd9022a3be7fa4d36e92a6a39"
+    },
+    {
+      "file": "inside-False.csv",
+      "bytes": 45024,
+      "sha256": "1c4c6bbce7d2adb90fcdff0af4d79b7a40ee410d5c7f83bbe4889b1029b65aae"
+    },
+    {
+      "file": "inside-True.csv",
+      "bytes": 45084,
+      "sha256": "cfe0508ef59a8a06a3111611720f459afc7c453823e00273a83d3121c320d8bb"
+    },
+    {
+      "file": "rejected-False.csv",
+      "bytes": 30951,
+      "sha256": "277d6d907ede748e92970e24e9e6a682edd0079971d5905d9b352b120c4dc8d3"
+    },
+    {
+      "file": "rejected-True.csv",
+      "bytes": 36479,
+      "sha256": "217fde8a354128a88f879c464701f0a2b151c7d8570ddd452b261e7c7a7d3203"
+    }
+  ]
+}

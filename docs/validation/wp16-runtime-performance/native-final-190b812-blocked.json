@@ -1,0 +1,41 @@
+{
+  "source": "190b8123e333da53b6cddd20596fe37518f06e8d",
+  "base": "5e33e9f19b6ef69985da920093fe23ffd58941d7",
+  "slot": {
+    "slotStartUtc": "2026-12-05T15:46:00Z",
+    "slotEndUtc": "2026-12-05T15:50:00Z",
+    "nativeDeadlineUtc": "2026-12-05T15:49:40Z",
+    "startedUtc": "2026-12-05T15:46:04.269989+00:00",
+    "source": "190b8123e333da53b6cddd20596fe37518f06e8d",
+    "base": "5e33e9f19b6ef69985da920093fe23ffd58941d7",
+    "productionQualified": false,
+    "defaultActivation": false,
+    "steps": [
+      {
+        "name": "candidate-tests",
+        "exitCode": 0,
+        "endedUtc": "2026-12-05T15:46:34.012133+00:00"
+      }
+    ],
+    "endedUtc": "2026-12-05T15:46:54.359849+00:00",
+    "completeABBA": false
+  },
+  "targetedTests": {
+    "passed": 16,
+    "failed": 0,
+    "skipped": 0
+  },
+  "nativeAttempt": {
+    "status": "BLOCKED",
+    "firstBeforeExitCode": 1,
+    "completeMeasuredRuns": 0,
+    "cause": "First capture unobstructed guard failed; observed owner was Explorer rather than target. No guard bypass, no delayed retry or timing claim.",
+    "logSha256": "3b602168c39b2fbbf86409ade171d25b95115e8f2a7cb73fe2182a60cfbe1760"
+  },
+  "requiredCi": {
+    "status": "PASSED",
+    "url": "https://github.com/DaveBeusing/Groundwork/actions/runs/47537685390"
+  },
+  "productionQualified": false,
+  "defaultActivation": false
+}

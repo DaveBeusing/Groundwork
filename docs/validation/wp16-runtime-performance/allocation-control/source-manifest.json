@@ -1,0 +1,99 @@
+{
+  "formatVersion": 1,
+  "purpose": "Source reconstruction for V3 CPU mechanism control; no run result or historical native attribution",
+  "probeVersion": 3,
+  "probeEnvelopeMode": "inside-noinline-probe-metadata-fenced",
+  "originalPathBase": "private ART directory, intentionally not published",
+  "files": [
+    {
+      "privateArtifactRelativePath": "bg-context-repro-v3/Program.cs",
+      "publishedPath": "probe/Program.cs.txt",
+      "originalSha256": "b59ca9535c420cf3a8d9546a98b10cd5c73878d4c501096350e85e2f2500a771",
+      "publishedSha256": "b59ca9535c420cf3a8d9546a98b10cd5c73878d4c501096350e85e2f2500a771",
+      "adaptation": "none; byte-for-byte source copy"
+    },
+    {
+      "privateArtifactRelativePath": "bg-context-repro-v3/BgContextRepro.csproj",
+      "publishedPath": "probe/BgContextRepro.csproj.txt",
+      "originalSha256": "f2c15d312ca59ea08b98cea88bd122466c03a87ab4b0638b09b3b2ae8a7dfd6c",
+      "publishedSha256": "f2c15d312ca59ea08b98cea88bd122466c03a87ab4b0638b09b3b2ae8a7dfd6c",
+      "adaptation": "none; byte-for-byte source copy"
+    },
+    {
+      "privateArtifactRelativePath": "bg-context-repro-v3/Directory.Build.props",
+      "publishedPath": "probe/Directory.Build.props.txt",
+      "originalSha256": "5c10e0dca89d53fa828e2b8ad817f7ddeccb7775bef36c1e75dba0d87a103ee6",
+      "publishedSha256": "5c10e0dca89d53fa828e2b8ad817f7ddeccb7775bef36c1e75dba0d87a103ee6",
+      "adaptation": "none; byte-for-byte source copy"
+    },
+    {
+      "privateArtifactRelativePath": "bg-context-repro-v3/Directory.Build.targets",
+      "publishedPath": "probe/Directory.Build.targets.txt",
+      "originalSha256": "5c10e0dca89d53fa828e2b8ad817f7ddeccb7775bef36c1e75dba0d87a103ee6",
+      "publishedSha256": "5c10e0dca89d53fa828e2b8ad817f7ddeccb7775bef36c1e75dba0d87a103ee6",
+      "adaptation": "none; byte-for-byte source copy"
+    },
+    {
+      "privateArtifactRelativePath": "bg-context-repro-v3/global.json",
+      "publishedPath": "probe/global.json.txt",
+      "originalSha256": "830ef8b8bb52e6cbf69c2c315f314855066a0d31f4a7de1b09920c7fc06658e7",
+      "publishedSha256": "830ef8b8bb52e6cbf69c2c315f314855066a0d31f4a7de1b09920c7fc06658e7",
+      "adaptation": "none; byte-for-byte source copy"
+    },
+    {
+      "privateArtifactRelativePath": "bg-context-repro-v3/UPSTREAM-LICENSE.txt",
+      "publishedPath": "UPSTREAM-LICENSE.txt",
+      "originalSha256": "21314cb5e2ecf957cdfa0981caa14e9fcc2963c86131bb595c9d114e80e6ae8f",
+      "publishedSha256": "21314cb5e2ecf957cdfa0981caa14e9fcc2963c86131bb595c9d114e80e6ae8f",
+      "adaptation": "none; byte-for-byte source copy"
+    },
+    {
+      "privateArtifactRelativePath": "gc-neutral-profiler/ExactAllocationProfiler.cpp",
+      "publishedPath": "profiler/ExactAllocationProfiler.cpp",
+      "originalSha256": "70d4ca0455d6ba9cee380de4a1979abc2c8aa1fb168a2ade39a1471d7e682f24",
+      "publishedSha256": "70d4ca0455d6ba9cee380de4a1979abc2c8aa1fb168a2ade39a1471d7e682f24",
+      "adaptation": "none; byte-for-byte source copy"
+    },
+    {
+      "privateArtifactRelativePath": "gc-neutral-profiler/CallbackNoops.inc",
+      "publishedPath": "profiler/CallbackNoops.inc",
+      "originalSha256": "bd1802ed9b6bcaf096e1479dccbadccadfcd2aec5c16ca63b8a5e30e4cc213fe",
+      "publishedSha256": "bd1802ed9b6bcaf096e1479dccbadccadfcd2aec5c16ca63b8a5e30e4cc213fe",
+      "adaptation": "none; byte-for-byte source copy"
+    },
+    {
+      "privateArtifactRelativePath": "gc-neutral-profiler/ExactAllocationProfiler.def",
+      "publishedPath": "profiler/ExactAllocationProfiler.def",
+      "originalSha256": "9d504867760b1f1a44602e4e53236b9dfbde01f2daf97e6925401cecaa7c6007",
+      "publishedSha256": "9d504867760b1f1a44602e4e53236b9dfbde01f2daf97e6925401cecaa7c6007",
+      "adaptation": "none; byte-for-byte source copy"
+    },
+    {
+      "privateArtifactRelativePath": "Exact-Allocation-Decode.py",
+      "publishedPath": "Exact-Allocation-Decode.py",
+      "originalSha256": "c81169ac9dcb19e268be4a6c7d3967dacb6f144219e998ca297ac53c69505876",
+      "publishedSha256": "c81169ac9dcb19e268be4a6c7d3967dacb6f144219e998ca297ac53c69505876",
+      "adaptation": "none; byte-for-byte source copy"
+    },
+    {
+      "privateArtifactRelativePath": "Direct-Owned-Children.py",
+      "publishedPath": "Direct-Owned-Children.py",
+      "originalSha256": "f1d9a7310fb8485221f8693f3713c8799217803ac5cc18cab0be3e530a4f291a",
+      "publishedSha256": "f1d9a7310fb8485221f8693f3713c8799217803ac5cc18cab0be3e530a4f291a",
+      "adaptation": "none; byte-for-byte source copy"
+    },
+    {
+      "privateArtifactRelativePath": "Run-BgContext-Control-V3.py",
+      "publishedPath": "Run-BgContext-Control-V3.py.template.txt",
+      "originalSha256": "4ba08d02f3698f9d2122f760caec07bb550a16a7946257748185916dc31c2973",
+      "publishedSha256": "7cb5e496cb0628723d8b459aa6a70c8ca3db6e0c6ca79a21490d0c9d8b3d3bc1",
+      "adaptation": "template only: ART_ROOT and DOTNET_EXE replace private absolute paths; generated text is not the reviewed private execution file"
+    }
+  ],
+  "originalProfilerBinary": {
+    "artifactRelativePath": "gc-neutral-profiler/ExactAllocationProfiler.dll",
+    "sha256": "62bb4d7906f3288c5e71e5606a9903c2ccd9839513e6334e4fc0fb38fedb7e16",
+    "included": false,
+    "qualification": "Reference from the private reviewed-input binding; rebuilding may produce a different binary hash"
+  }
+}

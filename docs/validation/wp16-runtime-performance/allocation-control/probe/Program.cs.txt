@@ -1,0 +1,77 @@
+// Derived from RuntimeAllocationProbe, copyright (c) 2026 Wiesław Šoltés; MIT, see UPSTREAM-LICENSE.txt.
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+class Program {
+ [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+ static object? anchor; static long lastEnd; static uint tid;
+ record struct Row(int index,string kind,uint tid,long start,long end,long before,long after,long delta,int gen0Before,int gen0After,int gen1Before,int gen1After,int gen2Before,int gen2After,long bgIndexBefore,long bgIndexAfter,bool bgConcurrentBefore,bool bgConcurrentAfter,int requestsBefore,int requestsAfter);
+ sealed class Node(long value) { public readonly long Value=value; public readonly long Check=~value; }
+ [MethodImpl(MethodImplOptions.NoInlining)] static object Allocate80()=>new byte[56];
+ [MethodImpl(MethodImplOptions.NoInlining)] static GCMemoryInfo ReadBgMetadata()=>GC.GetGCMemoryInfo(GCKind.Background);
+ [MethodImpl(MethodImplOptions.NoInlining)] static void MeasureEmpty(out long before,out long after,out long start,out long end) {
+  start=Stopwatch.GetTimestamp();before=GC.GetAllocatedBytesForCurrentThread(); Thread.SpinWait(100_000); after=GC.GetAllocatedBytesForCurrentThread();end=Stopwatch.GetTimestamp();
+ }
+ [MethodImpl(MethodImplOptions.NoInlining)] static void MeasurePositive(out long before,out long after,out long start,out long end) {
+  start=Stopwatch.GetTimestamp();before=GC.GetAllocatedBytesForCurrentThread(); anchor=Allocate80(); Thread.SpinWait(100_000); after=GC.GetAllocatedBytesForCurrentThread();end=Stopwatch.GetTimestamp();
+ }
+ [MethodImpl(MethodImplOptions.NoInlining)] static void MeasureAnchor(out long before,out long after,out long start,out long end) {
+  start=Stopwatch.GetTimestamp();before=GC.GetAllocatedBytesForCurrentThread();anchor=Allocate80();after=GC.GetAllocatedBytesForCurrentThread();end=Stopwatch.GetTimestamp();
+ }
+ static Row Observe(int index,string kind,ref int requests) {
+  int g0=GC.CollectionCount(0),g1=GC.CollectionCount(1),g2=GC.CollectionCount(2),r0=Volatile.Read(ref requests);
+  var bg0=ReadBgMetadata();long fence=Stopwatch.GetTimestamp(),before,after,start,end;
+  while(Stopwatch.GetTimestamp()<=Math.Max(fence,lastEnd)) Thread.SpinWait(1); // Strictly beyond front metadata/prior scope tick.
+  if(kind=="anchor80") MeasureAnchor(out before,out after,out start,out end);
+  else if(kind=="positive80") MeasurePositive(out before,out after,out start,out end); else MeasureEmpty(out before,out after,out start,out end);
+  lastEnd=end;
+  while(Stopwatch.GetTimestamp()<=end) Thread.SpinWait(1); // Trailing metadata starts in a later QPC tick.
+  int a0=GC.CollectionCount(0),a1=GC.CollectionCount(1),a2=GC.CollectionCount(2),r1=Volatile.Read(ref requests);
+  var bg1=ReadBgMetadata();
+  return new(index,kind,tid,start,end,before,after,after-before,g0,a0,g1,a1,g2,a2,bg0.Index,bg1.Index,bg0.Concurrent,bg1.Concurrent,r0,r1);
+ }
+ static int Main(string[] args) {
+  if(args.Length!=1||!Path.IsPathFullyQualified(args[0]))throw new ArgumentException("Fresh absolute scopes JSON path required");
+  if(Environment.Version.ToString()!="10.0.14"||RuntimeInformation.ProcessArchitecture!=Architecture.X64)return 2;
+  long began=Stopwatch.GetTimestamp();tid=GetCurrentThreadId();int requests=0,n=0;var rows=new Row[448];
+  Observe(-1,"empty",ref requests);Observe(-1,"positive80",ref requests);Observe(-1,"anchor80",ref requests);
+  for(int i=0;i<32;i++)rows[n]=Observe(n++,"baseline-empty",ref requests);
+  for(int i=0;i<32;i++)rows[n]=Observe(n++,"positive80",ref requests);
+  using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(Math.Max(0,20-Stopwatch.GetElapsedTime(began).TotalSeconds)));
+  using var ready=new ManualResetEventSlim();using var go=new ManualResetEventSlim();Exception? workerError=null;string? failure=null;
+  var worker=new Thread(()=>{
+   try {
+    var ring=new byte[16][];for(int i=0;i<ring.Length;i++)ring[i]=new byte[1024*1024];
+    var roots=new object[262144];for(int i=0;i<roots.Length;i++)roots[i]=new Node(i);
+    GC.Collect(2,GCCollectionMode.Forced,blocking:true,compacting:false); // Primary repro's setup, before ready/scopes.
+    ready.Set();go.Wait(stop.Token);
+    for(int i=0;i<256&&!stop.IsCancellationRequested;i++) {
+     int slot=i%ring.Length;ring[slot]=null!;ring[slot]=new byte[1024*1024];
+     Interlocked.Increment(ref requests);GC.Collect(2,GCCollectionMode.Forced,blocking:false,compacting:false);Thread.Sleep(4);
+    }
+    GC.KeepAlive(roots);GC.KeepAlive(ring);
+   }catch(OperationCanceledException)when(stop.IsCancellationRequested){}catch(Exception error){workerError=error;ready.Set();}
+  }){IsBackground=true,Name="Bounded CPU allocation-context control"};
+  worker.Start();
+  try {
+   if(!ready.Wait(TimeSpan.FromSeconds(5)))throw new TimeoutException("Worker startup exceeded five seconds");
+   if(workerError is not null)throw new InvalidOperationException("Worker setup failed",workerError);
+   go.Set();
+   for(int i=0;i<192;i++) {
+    if(stop.IsCancellationRequested||Stopwatch.GetElapsedTime(began)>TimeSpan.FromSeconds(20))throw new TimeoutException("Whole measurement budget exceeded twenty seconds");
+    rows[n]=Observe(n++,"anchor80",ref requests);rows[n]=Observe(n++,"background-empty",ref requests);GC.KeepAlive(anchor);
+   }
+  }catch(Exception error){failure=error.ToString();}
+  finally {stop.Cancel();go.Set();if(!worker.Join(TimeSpan.FromSeconds(5)))Environment.Exit(3);}
+  if(workerError is not null)failure=workerError.ToString();
+  bool controls=n>=64&&rows.Take(32).All(x=>x.delta==0)&&rows.Skip(32).Take(32).All(x=>x.delta==80);
+  int positiveEmpty=rows.Take(n).Count(x=>x.kind=="background-empty"&&x.delta>0),negativeEmpty=rows.Take(n).Count(x=>x.kind=="background-empty"&&x.delta<0);
+  int exit=failure is not null||n!=448?3:!controls?2:positiveEmpty+negativeEmpty>0?1:0;
+  var result=new{probeVersion=3,envelopeMode="inside-noinline-probe-metadata-fenced",pid=Environment.ProcessId,runtime=Environment.Version.ToString(),framework=RuntimeInformation.FrameworkDescription,architecture=RuntimeInformation.ProcessArchitecture.ToString(),serverGC=System.Runtime.GCSettings.IsServerGC,qpcFrequency=Stopwatch.Frequency,qpcStart=began,qpcEnd=Stopwatch.GetTimestamp(),elapsedMs=Stopwatch.GetElapsedTime(began).TotalMilliseconds,requests,workerJoined=true,complete=n==448,controlsPassed=controls,positiveEmpty,negativeEmpty,failure,exitCode=exit,rows=rows.Take(n).ToArray()};
+  using(var output=new FileStream(args[0],FileMode.CreateNew,FileAccess.Write,FileShare.Read))JsonSerializer.Serialize(output,result);
+  Console.WriteLine($"CPU control complete={n==448}; controls={controls}; positiveEmpty={positiveEmpty}; negativeEmpty={negativeEmpty}; exit={exit}");return exit;
+ }
+}
+
+

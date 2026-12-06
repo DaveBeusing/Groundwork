@@ -1,5 +1,7 @@
 # WP16 prop performance correction · 4 December 2026
 
+The subsequent [runtime performance workpackage](wp16-runtime-performance.md) preserves these results and records new source snapshots, allocation-stack attribution and remaining qualification blockers.
+
 Refs #114, #213, #214; WYU #44, #67. Implementation: [PR283](https://github.com/DaveBeusing/Groundwork/pull/283). Consumer receipts and reproducible runner: WYU `docs/qualification/static-glb-prop-performance/README.md`.
 
 ## Delivered correction
