@@ -28,7 +28,11 @@ public readonly record struct RenderIndexedIndirectDraw(
     RenderResourceId Arguments, ulong ArgumentOffset, uint Stride, uint MaxCommandCount,
     RenderResourceId? CountBuffer = null, ulong CountOffset = 0);
 
-/// <summary>Ordered overlapping access involving UAV writes; the owner must realize appropriate UAV
-/// synchronization or a state transition before AfterPass. This is not a recorded native barrier.</summary>
+/// <summary>Ordered overlapping access conflict involving UAV state and at least one write.</summary>
+/// <remarks>This includes a UAV read followed by a non-UAV write. All conflicting declared pairs are
+/// represented once per pass pair/resource, even with intervening passes. This is not a minimal barrier
+/// sequence: the owner must realize appropriate synchronization and state transitions from live state.
+/// Read/read state changes can require dependencies without producing a UAV ordering requirement.
+/// No native barrier is recorded by this declaration.</remarks>
 public readonly record struct RenderUavOrderingRequirement(
     RenderPassId BeforePass, RenderPassId AfterPass, RenderResourceId Resource);
