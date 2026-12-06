@@ -145,4 +145,3 @@ public sealed class OpticalCompositionTests
         Assert.AreEqual(expected.Z, actual.Z, 2e-6f * MathF.Max(1, MathF.Abs(expected.Z)));
     }
 }
-

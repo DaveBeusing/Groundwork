@@ -76,4 +76,3 @@ public sealed class MaterialTangentBasisTests
         Assert.IsLessThan(tolerance, Vector3.Distance(handedness * Vector3.Cross(basis.Normal, basis.Tangent), basis.Bitangent));
     }
 }
-
