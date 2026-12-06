@@ -35,3 +35,12 @@ Retain current fixed-reference prerequisite: R09 50 ms gate, true uncullable B, 
 ## Implementation ordering
 
 Start recovery and independent contract work concurrently. Freeze interfaces before shared native edits. On applicable gate clearance, implement reusable infrastructure once, then separate terrain/prop indirect, meshlet and LOD experiments with individual measured decisions. Integrate material/optical features against the same contracts; validate the combined installed WYU outcome. Do not build an obsolete temporary foundation merely to satisfy a planning sequence, but do not conflate prototype readiness with release acceptance.
+
+## Resource, material and optical handoff · 6 December 2026
+
+The [shared resource/material boundary](shared-resource-material-contract.md) and
+[optical composition contract](optical-composition-contract.md) define G04–G06's
+handoff to the G01–G03 owner. Portable tangent-basis validation and homogeneous
+optical reference arithmetic accompany the design; no central native renderer,
+GPU Scene, IBL or volumetric feature is activated. [G07 follow-up](simulation-scalability-follow-up.md)
+remains a separate runtime scheduling PR. Existing runtime and activation gates remain binding.
