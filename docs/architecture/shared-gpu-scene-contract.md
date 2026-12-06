@@ -116,7 +116,7 @@ existing recovery instead of treating invalid ranges as valid fallback geometry.
 Frustum rejection requires a conservative separating plane. Planet horizon
 rejection additionally requires a trusted opaque-volume proof matching the
 current world, terrain/edit revision, transform and material opacity policy.
-Nominal radius and geometric closure alone are insufficient. Destructive openings
+The proof sidecar must carry the authoritative center and conservative inner opaque-core radius with units, transform and revision validity. This occluder radius is distinct from the outer visual/group bound; never substitute a mesh maximum radius or nominal planet radius. Nominal radius and geometric closure alone are insufficient. Destructive openings
 invalidate the proof before visibility selection; uncertainty disables rejection.
 Keep the existing OrbitalHorizon CPU reference. Optional Hi-Z requires conservative
 depth for the matching view/revision, depth convention and bounds; stale history,
@@ -260,10 +260,18 @@ They are design conformance evidence only. Future production tests must exercise
 actual serialization, shaders, overflow selection, live imported state, device
 loss and held fences; offline vectors cannot substitute for them.
 
-No start-gate waiver is requested by this milestone. If production pass-state or
-persistent-scene implementation is desired before fixed-reference qualification,
-the required amendment must identify that exact scope against readiness's
-"later approved work" restriction, justify independent correctness evidence, and
-receive reviewed approval while preserving runtime/default and R09 gates. Until
-then it remains unimplemented. Recovery and the full reference campaign stay with
-their existing lane.
+### Proposed narrow contract amendment for approval
+
+Not approved or implemented: permit only production **portable declaration and
+pure validation** extensions for UAV accesses, bounded dispatch and indirect
+argument consumption before the qualified fixed reference. This conflicts with
+readiness's current "implement only in the later approved work" restriction;
+#289 alone does not remove it. The justification is independent hazard,
+initialization, capacity and capability testing against the existing ordered
+validator before native integration, preventing a second incompatible pass model.
+Acceptance would require independent architecture/code/security review and CI of
+the exact portable patch, without native handles, allocation, shader execution,
+scene runtime or path activation. #226/#214 native implementation, #227/#218,
+R09, custody and all installed qualification gates stay unchanged. Until explicit
+reviewed approval, no such production API code is added. Recovery and the full
+reference campaign remain with their existing lane.
