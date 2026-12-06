@@ -43,3 +43,14 @@ Fixed reference: at least 20% fewer submitted triangles in declared orbit views;
 - [Nanite documentation](https://dev.epicgames.com/documentation/en-us/unreal-engine/nanite-virtualized-geometry-in-unreal-engine)
 
 References inform candidate design, not proof of Groundwork performance or current backend support.
+
+## Shared contract elaboration · 6 December 2026
+
+The [G01–G03 contract](../architecture/shared-gpu-scene-contract.md) defines the
+common identity, proposed GPU ABI, geometry addressing, bounded revision and
+visibility/indirect obligations, adaptive coverage and residency handoffs. It
+preserves the existing GpuMeshGeometry allocation/view model and render-owner
+custody. Executable offline vectors validate design invariants only. Production
+pass API extensions and all runtime implementations retain their existing start
+gates; proposed layouts are not an installed or qualified ABI. G04–G06 interface requirements align with the counterpart source review of PR #290; concrete native schemas remain open. Meshlet and adaptive measured
+decisions remain separate. This elaboration does not accept or activate a path.
