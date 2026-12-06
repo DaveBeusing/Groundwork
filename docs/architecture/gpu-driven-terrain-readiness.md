@@ -137,3 +137,22 @@ Then retain separate measured decisions for compute/indirect, optional #227 and
 absence of a decision cannot silently unblock adaptive work. Existing native
 Present markers do not establish physical display latency. Historical scoped
 p95 exceptions and #220 triangle observations do not weaken the current gates.
+
+## Shared contract checkpoint · 6 December 2026
+
+The audited baseline and earlier package statements above are historical. Current
+Groundwork master is `5a20da3999bf7ca90e5122f489187f0e31f7f493`; WYU master is
+`a3000b061dacfb2730f7e9f727412a923880f3e6`. Both default/target branches are master.
+PR #289 is merged. Issue #226 records **PASSED** B availability: immutable
+`0.1.0-dev.47511523128.1` from engine `915cdde64c62f0c9349320851f7fece8c27ee853`,
+consumed through WYU #141 (`55f7991941e621fd357674f77890246aa4f64ab2`).
+This clears package availability only, not installed qualification. R09, trusted
+current-world C opacity and full capture/installed evidence remain blockers.
+
+The [shared G01–G03 contract](shared-gpu-scene-contract.md) specifies IDs, explicit
+GPU layouts, packed-view-compatible geometry, hierarchy, revision deltas,
+capabilities, overflow and future pass hazards together. Its isolated executable
+design vectors are not a production GPU Scene, portable resource-state API
+extension, meshlet construction or adaptive implementation. Those remain subject
+to the existing later-approved-work and runtime start conditions above. No gate
+waiver, native qualification or default activation is introduced.

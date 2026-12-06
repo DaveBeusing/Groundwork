@@ -35,3 +35,13 @@ Retain current fixed-reference prerequisite: R09 50 ms gate, true uncullable B, 
 ## Implementation ordering
 
 Start recovery and independent contract work concurrently. Freeze interfaces before shared native edits. On applicable gate clearance, implement reusable infrastructure once, then separate terrain/prop indirect, meshlet and LOD experiments with individual measured decisions. Integrate material/optical features against the same contracts; validate the combined installed WYU outcome. Do not build an obsolete temporary foundation merely to satisfy a planning sequence, but do not conflate prototype readiness with release acceptance.
+
+## G01–G03 contract milestone · 6 December 2026
+
+The [shared contract](shared-gpu-scene-contract.md) supplies concrete ID/buffer/
+geometry and resource-hazard obligations plus isolated executable design vectors.
+This is the GPU architecture lane's design milestone; production scene/pass API,
+compute/indirect, meshlet and adaptive implementation retain existing gates.
+B package availability is cleared as recorded in #226, while installed reference
+qualification remains blocked. G04–G06 handoffs are proposed requirements pending
+counterpart review; native shared-file ownership remains unchanged.
