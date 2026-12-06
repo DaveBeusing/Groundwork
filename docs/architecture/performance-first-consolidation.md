@@ -28,6 +28,15 @@ Planning priorities are not defect severities. Audio and inspector are independe
 
 Each lane refreshes master, PRs and issues, claims exact files, reuses merged work, records dependency and conflict status, tests affected projects, and opens separate PRs targeting master. No direct master pushes, no duplicate work, no unqualified default activation. Shared docs have one editor at a time; link instead of copying contracts.
 
+## Resource, material and optical handoff · 6 December 2026
+
+The [shared resource/material boundary](shared-resource-material-contract.md) and
+[optical composition contract](optical-composition-contract.md) define G04–G06's
+handoff to the G01–G03 owner. Portable tangent-basis validation and homogeneous
+optical reference arithmetic accompany the design; no central native renderer,
+GPU Scene, IBL or volumetric feature is activated. [G07 follow-up](simulation-scalability-follow-up.md)
+remains a separate runtime scheduling PR. Existing runtime and activation gates remain binding.
+
 ## Measurement and acceptance
 
 Retain current fixed-reference prerequisite: R09 50 ms gate, true uncullable B, authoritative current-world opacity for C, full phase capture and exact installed evidence. #210 records B package integration as passed; recheck current evidence before rerunning. Historical 134.6177/72.4709 ms failures cannot be erased. #285 diagnostic prop p99 1.7865 ms versus 0.50 ms limit is not qualification. Compare each GPU technique against its appropriate equal-quality qualified predecessor, retain all existing p95/p99, triangle, memory, visual and protected-work requirements. No false rejection, new holds, blocking visibility readback or unsafe resource lifetime. Record scoped results as PASSED/FAILED/NOT RUN and exact package/installer hashes. Use incremental ablations plus integrated milestone campaign rather than redundant full campaigns. No-go retains fastest qualified predecessor.
