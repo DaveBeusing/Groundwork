@@ -52,6 +52,5 @@ visibility/indirect obligations, adaptive coverage and residency handoffs. It
 preserves the existing GpuMeshGeometry allocation/view model and render-owner
 custody. Executable offline vectors validate design invariants only. Production
 pass API extensions and all runtime implementations retain their existing start
-gates; proposed layouts are not an installed or qualified ABI. G04–G06 interface
-requirements still need counterpart review. Meshlet and adaptive measured
+gates; proposed layouts are not an installed or qualified ABI. G04–G06 interface requirements align with the counterpart source review of PR #290; concrete native schemas remain open. Meshlet and adaptive measured
 decisions remain separate. This elaboration does not accept or activate a path.

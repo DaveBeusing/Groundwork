@@ -268,4 +268,3 @@ the required amendment must identify that exact scope against readiness's
 receive reviewed approval while preserving runtime/default and R09 gates. Until
 then it remains unimplemented. Recovery and the full reference campaign stay with
 their existing lane.
-
