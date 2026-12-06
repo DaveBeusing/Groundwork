@@ -315,8 +315,13 @@ inspect argument/count bytes, command signatures or actual geometry. The future
 native owner must enforce bounded count consumption and compatible bindings.
 See [ExecuteIndirect's validation contract](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-executeindirect).
 
-ValidatedRenderPlan.UavOrderingRequirements records ordered overlapping UAV
-conflicts after dependency/content validation. The maximum obligation count is
+ValidatedRenderPlan.UavOrderingRequirements records ordered overlapping conflicts
+with at least one write and at least one access in UAV state, including UAV-read
+to non-UAV-write hazards. Each pass-pair/resource appears once even when several
+mip ranges overlap. Disjoint mips and read/read pairs produce no UAV obligations;
+differing read states still require a declared dependency and future native state
+transition. Requirements cover all conflicting declared pairs, not just adjacent
+accesses, and are not a minimal native barrier schedule. The maximum obligation count is
 bounded by the 512 admitted accesses: 512 * 511 / 2. Legacy validation does not
 collect these obligations. They preserve resource/pass identities for the future
 owner; they neither issue barriers nor replace live state/fence validation.

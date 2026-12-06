@@ -167,3 +167,27 @@ change #226/#214 runtime starts, #227/#218 decisions, R09 or installed/default
 qualification. New declarations need explicit portable capability opt-in; the
 existing native caller retains legacy validation. No shader, command recording,
 GPU Scene, native resource, fence or package activation is authorized here.
+
+## Start-condition recheck · 6 December 2026
+
+Checked default/target master: Groundwork
+60d6d12cb62238e1f0206bb72f9cef14e1a3d22f and WYU
+e21566db2e8fe95a037bb4ed469c82b22d31d346. Both repositories have master.
+Merged #293 supplies the approved portable declarations/validator. Merged #292 /
+WYU #143 supply solid-density core proof and R09 diagnostic prerequisites; they
+do not establish the qualified fixed-resolution reference required by #226.
+
+**NO-GO remains:** #226 scene/compute/indirect runtime, #227 meshlet construction
+and #218 adaptive runtime. Historical 134.6177/72.4709 ms R09 violations remain
+unresolved; scoped source-overlay flights did not reproduce or causally correct
+them. Live current-world C admission is still Recovery work, alongside the exact
+successor-package handoff, complete phase capture and installed acceptance.
+The successful [60d6d12 producer](https://github.com/DaveBeusing/Groundwork/actions/runs/47648816107)
+is source/build evidence, not installed qualification or a gate waiver.
+
+The next admitted step stays inside #293's pure validation scope: exact UAV hazard
+requirements, read-to-write semantics, disjoint mip exclusions, deduplication,
+determinism and the existing 512-access declaration ceiling. No generic transition
+planner or native barrier execution is added. Recovery retains ownership of
+RenderFrame/RenderScene, GpuMeshGeometry and GpuAtlasBackgroundReuse; no native
+measurement slot or reference campaign is claimed by this checkpoint.
