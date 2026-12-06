@@ -105,6 +105,13 @@ public sealed class PlanetDensityField : IPlanetBrickSource
         static long Far(long low, long high) => Math.Max(Math.Abs(low), Math.Abs(high));
     }
 
+    // Every vertex of an interpolation cell touching the certified ball must be solid.
+    // One density unit covers radial rounding and strict negative sign; a full cell
+    // diagonal covers all incident lattice vertices (including quantized queries).
+    internal double SolidCoreRadiusCells =>
+        checked(_radius + (long)_recipe.LowElevation - _recipe.Valleys.Amplitude - _recipe.Detail.Amplitude - 1) /
+        (double)UnitsPerCell - Math.Sqrt(3);
+
     internal long SampleDensity(LatticeCoordinate vertex, long relief)
     {
         ValidateCoordinate(vertex);

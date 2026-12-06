@@ -177,6 +177,48 @@ public sealed class FixedOrbitalRegionTests
         Assert.AreEqual(previousFirst, prior.Instances[0]);
     }
 
+    [TestMethod]
+    public void WorldCoreRadiusCanOnlyReduceTheGeometricOccluder()
+    {
+        var tiles = ClosedCubeTiles();
+        var limited = RenderMeshRegion.CreateFixedOrbital(tiles, Marker, true, true, .25);
+        var oversized = RenderMeshRegion.CreateFixedOrbital(tiles, Marker, true, true, 100);
+        Assert.IsTrue(limited.UsesOrbitalHorizon);
+        Assert.IsTrue(oversized.UsesOrbitalHorizon);
+        CollectionAssert.AreEqual(limited.Instances.ToArray(), oversized.Instances.ToArray());
+        var shellProperty = typeof(RenderMeshRegion).GetProperty("OrbitalShell",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var limitedShell = ((double Inner, double Outer))shellProperty.GetValue(limited)!;
+        var largeShell = ((double Inner, double Outer))shellProperty.GetValue(oversized)!;
+        Assert.AreEqual(.25, limitedShell.Inner);
+        Assert.IsTrue(largeShell.Inner < 1.01 && largeShell.Inner > .99);
+        Assert.AreEqual(largeShell.Outer, limitedShell.Outer);
+        // A far-side group hidden by the closed rendered cube remains visible when
+        // a shaft/edit means only the smaller world core can be trusted as opaque.
+        Assert.IsTrue(OrbitalMeshBounds.TryCreate([new Vector3(.5f, 0, -.9f)], Vector3.Zero, out var group));
+        Assert.IsTrue(OrbitalHorizon.TryCreate(new(0, 0, 4), Vector3.Zero,
+            largeShell.Inner, largeShell.Outer, 0, out var largeHorizon));
+        Assert.IsTrue(OrbitalHorizon.TryCreate(new(0, 0, 4), Vector3.Zero,
+            limitedShell.Inner, limitedShell.Outer, 0, out var smallHorizon));
+        Assert.IsTrue(largeHorizon.IsOccluded(group));
+        Assert.IsFalse(smallHorizon.IsOccluded(group));
+    }
+
+    [TestMethod]
+    [DataRow(0d)]
+    [DataRow(-1d)]
+    [DataRow(double.NaN)]
+    [DataRow(double.PositiveInfinity)]
+    public void UnavailableWorldCoreRetainsAllGeometryAndFrustumPolicy(double radius)
+    {
+        var tiles = ClosedCubeTiles();
+        var region = RenderMeshRegion.CreateFixedOrbital(tiles, Marker, true, false, radius);
+        Assert.IsFalse(region.UsesOrbitalHorizon);
+        Assert.IsFalse(region.UsesFrustumCulling);
+        Assert.AreEqual(97, region.Instances.Length);
+        CollectionAssert.AreEqual(tiles, region.Instances[..tiles.Length].ToArray());
+    }
+
     private static RenderMeshInstance[] ClosedCubeTiles()
     {
         const int tilesPerSide = 4, cells = 16, row = cells + 1;

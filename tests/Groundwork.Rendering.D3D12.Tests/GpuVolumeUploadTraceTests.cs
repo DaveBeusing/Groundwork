@@ -7,6 +7,137 @@ namespace Groundwork.Rendering.D3D12.Tests;
 public sealed class GpuVolumeUploadTraceTests
 {
     [TestMethod]
+    public void PreparationDetailsConserveStagesWithoutChangingReadyEndpoint()
+    {
+        var trace = new GpuVolumeUploadTrace();
+        trace.Begin(1, 2, 100);
+        Assert.IsTrue(trace.TryReadPreparation(out var partial));
+        Assert.IsFalse(partial.Complete);
+        FinishPreparation(trace, 1, 2, 100);
+        Assert.IsTrue(trace.TryReadPreparation(out var detail));
+        Assert.IsTrue(detail.Complete);
+        Assert.IsFalse(detail.Empty);
+        Assert.AreEqual(101L, detail.LayoutCompleted);
+        Assert.AreEqual(109L, detail.UnmappingCompleted);
+        Assert.AreEqual(1L, detail.AllocationQueryCompleted - detail.AllocationQueryStarted);
+        Assert.AreEqual(1L, detail.ResourceCreationCompleted - detail.ResourceCreationStarted);
+        Assert.AreEqual(1L, detail.MappingCompleted - detail.MappingStarted);
+        Assert.IsTrue(trace.TryRead(out var original));
+        Assert.IsFalse(original.Ready);
+        trace.Record(GpuVolumeUploadTraceEvent.Prepared, 1, 2, 110);
+        trace.Record(GpuVolumeUploadTraceEvent.ConfirmationRequested, 1, 2, 111);
+        trace.Record(GpuVolumeUploadTraceEvent.ConfirmationEntered, 1, 2, 112);
+        trace.Record(GpuVolumeUploadTraceEvent.NativeReadyWritten, 1, 2, 113);
+        Assert.IsTrue(trace.TryRead(out original));
+        Assert.IsTrue(original.Ready);
+        Assert.IsFalse(original.Complete);
+        trace.Record(GpuVolumeUploadTraceEvent.Completed, 1, 2, 114);
+        Assert.IsTrue(trace.TryReadPreparation(out var after));
+        Assert.AreEqual(detail, after);
+    }
+
+    [TestMethod]
+    public void EmptyPreparationReportsNoNativeCallsAndBeginClearsSameGenerationDetails()
+    {
+        var trace = new GpuVolumeUploadTrace();
+        trace.Begin(1, 2, 100);
+        trace.RecordPreparation(GpuVolumePreparationEvent.LayoutCompleted, 1, 2, 101, empty: true);
+        Assert.IsTrue(trace.TryReadPreparation(out var empty));
+        Assert.IsTrue(empty.Empty && empty.Complete);
+        Assert.AreEqual(0L, empty.AllocationQueryStarted);
+        Assert.AreEqual(0L, empty.UnmappingCompleted);
+        trace.Begin(1, 2, 200);
+        Assert.IsTrue(trace.TryReadPreparation(out var replaced));
+        Assert.AreEqual(200L, replaced.PreparationStarted);
+        Assert.AreEqual(0L, replaced.LayoutCompleted);
+        Assert.IsFalse(replaced.Empty || replaced.Complete);
+        trace.Reject();
+        Assert.IsFalse(trace.TryReadPreparation(out _));
+    }
+
+    [TestMethod]
+    [DataRow((int)GpuVolumePreparationEvent.MappingStarted, 1UL, 2UL, 101L, false)]
+    [DataRow((int)GpuVolumePreparationEvent.LayoutCompleted, 3UL, 2UL, 101L, false)]
+    [DataRow((int)GpuVolumePreparationEvent.LayoutCompleted, 1UL, 3UL, 101L, false)]
+    [DataRow((int)GpuVolumePreparationEvent.LayoutCompleted, 1UL, 2UL, 99L, false)]
+    [DataRow(99, 1UL, 2UL, 101L, false)]
+    public void InvalidPreparationEventsFailClosed(int point, ulong epoch, ulong generation, long timestamp, bool empty)
+    {
+        var trace = new GpuVolumeUploadTrace();
+        trace.Begin(1, 2, 100);
+        trace.RecordPreparation((GpuVolumePreparationEvent)point, epoch, generation, timestamp, empty);
+        Assert.IsFalse(trace.TryReadPreparation(out _));
+        FinishPreparation(trace, 1, 2, 100);
+        Assert.IsFalse(trace.TryReadPreparation(out _));
+    }
+
+    [TestMethod]
+    public void DuplicateOrLatePreparationCannotReplaceCompletedDetails()
+    {
+        var trace = new GpuVolumeUploadTrace();
+        trace.Begin(1, 2, 100);
+        FinishPreparation(trace, 1, 2, 100);
+        trace.RecordPreparation(GpuVolumePreparationEvent.UnmappingCompleted, 1, 2, 110);
+        Assert.IsFalse(trace.TryReadPreparation(out _));
+        trace.Begin(1, 2, 200);
+        trace.Record(GpuVolumeUploadTraceEvent.Prepared, 1, 2, 210);
+        trace.RecordPreparation(GpuVolumePreparationEvent.LayoutCompleted, 1, 2, 211);
+        Assert.IsFalse(trace.TryReadPreparation(out _));
+    }
+
+    [TestMethod]
+    public void WarmedPreparationWriterAndReaderAllocateNoManagedMemory()
+    {
+        var trace = new GpuVolumeUploadTrace();
+        for (var i = 0; i < 100; i++) { trace.Begin(1, 2, 100); FinishPreparation(trace, 1, 2, 100); }
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var valid = true;
+        for (var i = 0; i < 1000; i++)
+        {
+            trace.Begin(1, 2, 100);
+            FinishPreparation(trace, 1, 2, 100);
+            valid &= trace.TryReadPreparation(out var detail) && detail.Complete;
+        }
+        var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.IsTrue(valid);
+        Assert.AreEqual(0L, bytes);
+    }
+
+    [TestMethod]
+    public async Task PreparationConcurrentSnapshotsNeverMixGenerations()
+    {
+        var trace = new GpuVolumeUploadTrace();
+        using var start = new ManualResetEventSlim();
+        var writer = Task.Run(() =>
+        {
+            start.Wait();
+            for (ulong generation = 1; generation <= 2000; generation++)
+            {
+                trace.Begin(1, generation, (long)generation * 100);
+                FinishPreparation(trace, 1, generation, (long)generation * 100);
+            }
+        });
+        start.Set();
+        for (var attempt = 0; attempt < 10000; attempt++)
+            if (trace.TryReadPreparation(out var snapshot))
+            {
+                Assert.AreEqual((long)snapshot.Generation * 100, snapshot.PreparationStarted);
+                if (snapshot.LayoutCompleted != 0) Assert.AreEqual(snapshot.PreparationStarted + 1, snapshot.LayoutCompleted);
+                if (snapshot.Complete) Assert.AreEqual(snapshot.PreparationStarted + 9, snapshot.UnmappingCompleted);
+            }
+        await writer.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.IsTrue(trace.TryReadPreparation(out var final));
+        Assert.IsTrue(final.Complete);
+        Assert.AreEqual(2000UL, final.Generation);
+    }
+
+    private static void FinishPreparation(GpuVolumeUploadTrace trace, ulong epoch, ulong generation, long started)
+    {
+        for (var point = GpuVolumePreparationEvent.LayoutCompleted; point <= GpuVolumePreparationEvent.UnmappingCompleted; point++)
+            trace.RecordPreparation(point, epoch, generation, started + (int)point);
+    }
+
+    [TestMethod]
     public void EmptyPartialAndCompleteCapturesHaveDistinctReadiness()
     {
         var trace = new GpuVolumeUploadTrace();

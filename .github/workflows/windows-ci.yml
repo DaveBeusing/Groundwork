@@ -68,6 +68,8 @@ jobs:
           "validate-solver=$($validateSolver.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           $validateOrbit = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|src/Groundwork\.Rendering(?:\.D3D12)?/|tests/Groundwork\.Rendering(?:\.D3D12)?\.Tests/|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
           "validate-orbit=$($validateOrbit.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          $validateSolidCore = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|src/Groundwork\.Voxels/|tests/Groundwork\.Voxels\.Tests/|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
+          "validate-solid-core=$($validateSolidCore.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           $names = @($projects | ForEach-Object { Resolve-Path -Relative -LiteralPath $_.FullName })
           "projects=$($names -join '|')" >> $env:GITHUB_OUTPUT
 
@@ -105,6 +107,12 @@ jobs:
           dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~FixedOrbitalRegionTests|FullyQualifiedName~OrbitalHorizonTests|FullyQualifiedName~OrbitalRadiusReductionTests|FullyQualifiedName~HorizonConeComparisonTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~FixedOrbitalVisibilityPolicyTests|FullyQualifiedName~FrustumSupportSelectionTests|FullyQualifiedName~GpuVolumeUploadTraceTests"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify revision-bound solid-core certificates and terrain edits
+        if: github.event_name != 'pull_request' || steps.scope.outputs.validate-solid-core == 'true'
+        run: |
+          dotnet test tests/Groundwork.Voxels.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~SolidCore|FullyQualifiedName~PlanetDensityInterval|FullyQualifiedName~PlanetConnectedField|FullyQualifiedName~VolumeEditTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build shipping projects for the versioned package artifact

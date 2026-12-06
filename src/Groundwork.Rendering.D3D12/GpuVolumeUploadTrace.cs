@@ -9,6 +9,9 @@ internal sealed class GpuVolumeUploadTrace
     private long _completed;
     private GpuVolumeUploadTraceSnapshot _snapshot;
     private GpuVolumeUploadTraceEvent _lastEvent;
+    private GpuVolumePreparationSnapshot _preparation;
+    private GpuVolumePreparationEvent _lastPreparationEvent;
+    private long _lastPreparationTimestamp;
 
     // Public members allow the opt-in qualification consumer to bind this internal type by reflection.
     public GpuVolumeUploadTrace() { }
@@ -23,6 +26,10 @@ internal sealed class GpuVolumeUploadTrace
         _lastEvent = GpuVolumeUploadTraceEvent.PreparationStarted;
         _snapshot = new(rendererEpoch, generation, Stopwatch.Frequency, timestamp, 0, 0, 0, 0, 0,
             false, false, rendererEpoch != 0 && generation != 0 && timestamp > 0);
+        _preparation = new(rendererEpoch, generation, Stopwatch.Frequency, timestamp,
+            0, 0, 0, 0, 0, 0, 0, 0, 0, false, false, _snapshot.Valid);
+        _lastPreparationEvent = GpuVolumePreparationEvent.Started;
+        _lastPreparationTimestamp = timestamp;
         EndWrite();
     }
 
@@ -63,6 +70,7 @@ internal sealed class GpuVolumeUploadTrace
     {
         BeginWrite();
         _snapshot = _snapshot with { Valid = false, Complete = true, Ready = false };
+        _preparation = _preparation with { Valid = false };
         EndWrite();
     }
 
@@ -83,6 +91,54 @@ internal sealed class GpuVolumeUploadTrace
             captured = captured with { Completed = completed, Complete = true };
         snapshot = captured;
         return captured.Valid;
+    }
+
+    // Independent detail schema: it does not change the original readiness events.
+    public bool TryReadPreparation(out GpuVolumePreparationSnapshot snapshot)
+    {
+        snapshot = default;
+        var before = Volatile.Read(ref _sequence);
+        if ((before & 1) != 0) return false;
+        Thread.MemoryBarrier();
+        var captured = _preparation;
+        Thread.MemoryBarrier();
+        if (before != Volatile.Read(ref _sequence)) return false;
+        snapshot = captured;
+        return captured.Valid;
+    }
+
+    internal void RecordPreparation(GpuVolumePreparationEvent point, ulong epoch, ulong generation, bool empty = false) =>
+        RecordPreparation(point, epoch, generation, Stopwatch.GetTimestamp(), empty);
+
+    internal void RecordPreparation(GpuVolumePreparationEvent point, ulong epoch, ulong generation, long timestamp, bool empty = false)
+    {
+        BeginWrite();
+        if (!_preparation.Valid || _preparation.Complete || !_snapshot.Valid ||
+            _lastEvent != GpuVolumeUploadTraceEvent.PreparationStarted ||
+            epoch != _preparation.RendererEpoch || generation != _preparation.Generation ||
+            point != _lastPreparationEvent + 1 || point > GpuVolumePreparationEvent.UnmappingCompleted ||
+            timestamp <= 0 || timestamp < _lastPreparationTimestamp ||
+            empty && point != GpuVolumePreparationEvent.LayoutCompleted)
+            _preparation = _preparation with { Valid = false };
+        else
+        {
+            _preparation = point switch
+            {
+                GpuVolumePreparationEvent.LayoutCompleted => _preparation with { LayoutCompleted = timestamp, Empty = empty, Complete = empty },
+                GpuVolumePreparationEvent.AllocationQueryStarted => _preparation with { AllocationQueryStarted = timestamp },
+                GpuVolumePreparationEvent.AllocationQueryCompleted => _preparation with { AllocationQueryCompleted = timestamp },
+                GpuVolumePreparationEvent.ResourceCreationStarted => _preparation with { ResourceCreationStarted = timestamp },
+                GpuVolumePreparationEvent.ResourceCreationCompleted => _preparation with { ResourceCreationCompleted = timestamp },
+                GpuVolumePreparationEvent.MappingStarted => _preparation with { MappingStarted = timestamp },
+                GpuVolumePreparationEvent.MappingCompleted => _preparation with { MappingCompleted = timestamp },
+                GpuVolumePreparationEvent.PackingCompleted => _preparation with { PackingCompleted = timestamp },
+                GpuVolumePreparationEvent.UnmappingCompleted => _preparation with { UnmappingCompleted = timestamp, Complete = true },
+                _ => _preparation with { Valid = false },
+            };
+            _lastPreparationEvent = point;
+            _lastPreparationTimestamp = timestamp;
+        }
+        EndWrite();
     }
 
     private bool CanRecord(GpuVolumeUploadTraceEvent point, ulong rendererEpoch, ulong generation, long timestamp) =>
@@ -130,3 +186,24 @@ internal readonly record struct GpuVolumeUploadTraceSnapshot(
     ulong RendererEpoch, ulong Generation, long Frequency,
     long PreparationStarted, long Prepared, long ConfirmationRequested, long ConfirmationEntered,
     long NativeReadyWritten, long Completed, bool Complete, bool Ready, bool Valid);
+
+internal enum GpuVolumePreparationEvent
+{
+    Started, LayoutCompleted, AllocationQueryStarted, AllocationQueryCompleted,
+    ResourceCreationStarted, ResourceCreationCompleted, MappingStarted, MappingCompleted,
+    PackingCompleted, UnmappingCompleted,
+}
+
+/// <summary>Optional native preparation detail. Empty geometry performs no allocation or mapping.</summary>
+internal readonly record struct GpuVolumePreparationSnapshot(
+    ulong RendererEpoch, ulong Generation, long Frequency, long PreparationStarted,
+    long LayoutCompleted, long AllocationQueryStarted, long AllocationQueryCompleted,
+    long ResourceCreationStarted, long ResourceCreationCompleted, long MappingStarted,
+    long MappingCompleted, long PackingCompleted, long UnmappingCompleted,
+    bool Empty, bool Complete, bool Valid);
+
+internal readonly record struct GpuVolumePreparationProbe(GpuVolumeUploadTrace? Trace, ulong RendererEpoch, ulong Generation)
+{
+    internal void Record(GpuVolumePreparationEvent point, bool empty = false) =>
+        Trace?.RecordPreparation(point, RendererEpoch, Generation, empty);
+}

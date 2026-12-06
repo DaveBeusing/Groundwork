@@ -109,3 +109,38 @@ Other work advanced the targets to Groundwork master `915cdde64c62f0c9349320851f
 Integrated validation: the17 portable engine cases passed again after rebasing onto915cdde. WYU Release build against its unchanged master pin0.1.0-dev.47511523128.1 passed with0warnings/errors after independently verifying all11packages/manifest/license/archive record from the successful master producer and restoring through a fresh, mapped cache. An initial missing-local-feed restore failure is retained; no locks or pins were weakened. Final PR CI remains separately required.
 
 [Consumer report and exact diagnostic evidence](https://github.com/DaveBeusing/wyu/blob/9d096e65def290543506a6819651f61a85b3238b/docs/qualification/r09-latency-2026-12-05.md).
+
+
+## Detailed preparation candidate · 6 December 2026
+
+The next bounded diagnostic preserves the original v1 readiness schema and adds a separate preparation snapshot on the same optional probe. It separates layout, native allocation query, resource creation, Map, packing/attribute validation and Unmap, retaining intervening budget/accounting/dispatch gaps. The default null probe takes no diagnostic timestamps. Empty geometry explicitly records that no native allocation/mapping took place. Single-attempt snapshots retain generation/epoch identity, finite ordering, zero warmed managed allocation and the original ready-before-service-completion race.
+
+WYU emits the additional `WYU R09 PREPARATION v2` record only with `WYU_R09_PREPARATION_TRACE=1` plus `WYU_R09_UPLOAD_LATENCY_TRACE=1`. Missing engine support rejects the detailed request; the existing package pin and v1 diagnostic path are unchanged. The separate strict decoder correlates all three paths with original identity, QPC and observed-ready evidence, conserving native-preparation and total elapsed intervals. It does not replace either 50-ms endpoint.
+
+Source inspection finds one allocation query, resource creation, Map, packing pass and Unmap; there is no separate terrain staging-copy submission or copy-fence wait in this endpoint. Layout arithmetic repeats per mesh, while an optional single-axis attribute scan is included in packing time. No stage measurement yet attributes the historical long episodes. Pooling, suballocation, scheduling/GC policy and polling changes are not presented as fixes: they require evidence and must preserve two-buffer/64-MiB, COM-identity, Direct/Sunlit, recovery and fence-retirement contracts.
+
+The same recovery candidate supplies a lease-bound solid-core prerequisite and an explicit smaller-radius renderer admission, documented in [fixed Orbit preview](../architecture/fixed-orbit-preview.md). Those are correctness capabilities, not R09 performance improvements or installed C acceptance. Final native observations and exact source identities are recorded below when available.
+
+
+### Native diagnostic result
+
+The accepted workstation (Ultra9 285HX / NVIDIA RTX PRO5000 Blackwell Laptop, driver32.0.15.9653) ran ten targeted WARP/NVIDIA correctness cases successfully: cavity/rebase, revision/retirement and mixed Direct/Sunlit exact-identity retention. No failed or skipped cases. The exclusive slot was12:00–12:20UTC and was released early after collection; no owned application/test process remained.
+
+The detailed Stock/Natural/AtHandoff/Retry pair completed12:04:37.1452149–12:05:58.2656048UTC on6December2026. Runtime source is engine `c888cb524b6d5a586e6b2ae4edd5d7b78d8e243d` (base `0beac514c1705d344b9464252fe051eaba4c2a42`) and WYU `68375fe344a1b5276a7465d189f2145bac76c523`. Five engine DLLs were explicitly source-overridden in a separate payload atop accepted package47532206000.1. Every actual payload file is hashed. This is an unqualified source-overlay build, not a new immutable package, installer or installed reference. Frozen full collector SHA256 is `E54EB3E0D1DEAA276C4AE2B2B8A3328DFB2EA798C69F1325B0C6CADE332FB57E`; v1 and detailed helpers are separately bound. Compiler SDK10.0.404 differs from the earlier installed campaign; no old binary identity is reused.
+
+Twelve credited flights (two warmups, ten measured) retain36 detailed observations,144 original numeric checks with zero violations,2,304 equal brick pairs and288 equal mesh pairs including warmups. All credited flights exit0, land, pass full strict parsing and finish with zero native children and settled Retry terrain/readers/generations. There were13 physical native flights: the initial otherwise-clean flight failed the full collector's unsupported-detail parser and remains uncredited. A second attempt failed before launch because the custom harness omitted its new switch variable. Both failures remain in the ledger and archive; the corrected run starts in a fresh directory. Full protocol regression now validates details before admitting the new record family; no raw records are filtered and default/v1-only parsing still rejects it.
+
+Each cell below is the maximum of five measured flights, equal to nearest-rank p95/p99 in this N5 sample; component maxima are not additive. Times are elapsed milliseconds, not thread CPU or GPU execution.
+
+| Arm/path | Original release→observed-ready | Native prepare | Resource create | Map | Pack |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| FullSignScan Movement | 8.4452 | 1.6764 | 0.5882 | 0.7105 | 0.6169 |
+| FullSignScan FirstEdit | 8.5323 | 1.3856 | 0.6305 | 0.2603 | 0.4937 |
+| FullSignScan Recovery | 8.9683 | 2.1899 | 1.2378 | 0.2889 | 0.6158 |
+| ConservativeProof Movement | 9.1193 | 1.3239 | 0.5674 | 0.2953 | 0.4735 |
+| ConservativeProof FirstEdit | 8.8627 | 1.1259 | 0.6136 | 0.2354 | 0.3842 |
+| ConservativeProof Recovery | 8.9954 | 2.2482 | 1.3327 | 0.3819 | 0.6221 |
+
+Across all36 observations including warmups, original max9.1193ms, native-prepare max3.5921ms, resource-create max2.6699ms, allocation-query max0.0809ms, Map max0.7105ms, Pack max0.6513ms and Unmap max0.0116ms. Observation lag max7.8324ms and wake max0.0835ms. Process-wide GC-pause/collection checkpoint deltas are zero in these windows. These finite samples neither attribute nor disprove the historical stalls. No historical long episode recurred, so134.6177/72.4709ms remain unresolved and no structural allocator/scheduler/polling correction is established. R09 and installed reference remain CHANGES REQUIRED/BLOCKED; #226 runtime remains NO-GO.
+
+[Raw evidence, failed attempts, exact payload/collector provenance and independent arithmetic inputs](https://github.com/DaveBeusing/wyu/tree/tasks/issue-42-performance-recovery/docs/qualification/r09-preparation-2026-12-06). The full earlier R09/installer/B evidence is reused unchanged.

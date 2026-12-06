@@ -145,6 +145,22 @@ internal sealed class VolumeEditOverlay : IPlanetBrickSource
 
     internal PlanetDensityField? DensityBaseline => _baseline as PlanetDensityField;
     internal PlanetGeologyField? GeologyBaseline => _baseline as PlanetGeologyField;
+    internal double ConstrainSolidCoreRadiusCells(double radius)
+    {
+        // Final immutable writes are authoritative; history is irrelevant after refill.
+        // Any non-solid vertex can affect each incident unit interpolation cell.
+        foreach (var row in _density.AsSpan(0, _densityCount))
+        {
+            if (row.Value < 0) continue;
+            var x = (double)row.Key.X;
+            var y = (double)row.Key.Y;
+            var z = (double)row.Key.Z;
+            var distance = Math.Sqrt(x * x + y * y + z * z);
+            radius = Math.Min(radius, distance - Math.Sqrt(3) - distance * 1e-12);
+        }
+        return radius;
+    }
+
     internal bool SupportsRowSampling => DensityBaseline is not null;
 
     // A baseline proof alone is not a proof about this revision. Widen it with
