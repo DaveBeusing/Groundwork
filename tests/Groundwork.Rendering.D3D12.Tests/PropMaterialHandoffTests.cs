@@ -124,5 +124,3 @@ public sealed class PropMaterialHandoffTests
 }
 
 #pragma warning restore MSTEST0032
-
-
