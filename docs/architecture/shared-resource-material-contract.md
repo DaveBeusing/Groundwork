@@ -67,3 +67,58 @@ No native file ownership was transferred. A parsed asset is not a GPU-ready bind
 prop uint keys still cannot be narrowed to terrain ushort IDs. Native UV material
 sampling, admission/accounting, unsupported AO/emissive shaders and installed
 qualification remain open. No start, performance or activation gate changes.
+
+## Opt-in native opaque prop UV binding · 6 December 2026
+
+The next implementation uses the existing **volume** prop renderer. Supply both
+`D3D12PropAsset.NearAttributes` and `FarAttributes` from checked GWVA inputs,
+with normals, UVs and tangents matching each mesh. Missing one side, wrong counts,
+transparent models or terrain-mapping sidecars on attributed meshes are rejected.
+Omitting both retains the existing color path. Positive uniform instance scale and
+quaternion rotation preserve the authored tangent handedness; no nonuniform transform
+or alpha/two-sided vegetation support is introduced.
+
+Attach the existing `D3D12PropCells` and `D3D12TextureHandoff` to the same volume
+renderer. Publish a complete immutable cut with `PublishMaterials(view,
+terrainPalette, propPalette, targets)`: both palettes use the same nonzero visual
+revision. Include the current terrain palette even when changing only props; use
+an empty terrain palette when there are no terrain materials. Prop entries use
+`PropMaterialPaletteEntry(uint key, descriptor)` and targets use
+`D3D12TextureSlot.ForProp(key, semantic)`. Keys `0`, `65537` and `uint.MaxValue`
+remain distinct from terrain `ushort` IDs. The descriptor's exact texture reference
+must match each target. Request, complete and install using the existing bounded
+texture handoff; parsing/cooking alone never grants native readiness.
+
+For example, after obtaining the renderer's authorized `view`:
+
+```csharp
+var props = new PropMaterialPalette(revision,
+    [new PropMaterialPaletteEntry(propKey, material)]);
+var target = new D3D12TextureTarget(
+    D3D12TextureSlot.ForProp(propKey, MaterialTextureSemantic.BaseColor),
+    sequence, material.Textures.BaseColor!);
+stream.PublishMaterials(view, terrainPalette, props, [target]);
+```
+
+Publish all six referenced targets when present. Base color and emissive use sRGB
+SRVs; normal, roughness, metallic and AO use linear SRVs. Samples multiply their
+numeric factors, including AO texture strength; packed normal-alpha roughness is
+supported. Pending maps use numeric factors. Unknown keys use untextured magenta,
+including when valid key zero has resident maps. This is direct GGX lighting and
+existing fog, without new IBL, HDR, shadow-receiver or environment qualification.
+
+The 36-byte normal/UV/tangent sidecar lives in the same prop geometry arena and is
+included in retained source, upload-slice and actual native backing accounting.
+Terrain and prop materials share the existing 32 targets/descriptors and combined
+32 material entries. The two aligned terrain/prop constant resources reserve from
+the same native ceiling; replacements and retiring predecessors remain charged.
+The prop CBV has a 16-byte header, separate 80-byte fallback and 32 80-byte rows;
+its ring stride is 2816 bytes. The root signature uses 51 DWORDs.
+
+One outer immutable material snapshot latches the prop palette and exact texture
+slot/generation/heap identities through existing recording/retry custody. Sampled
+resources and constants retain target-local fence tracking. No central render owner,
+mesh geometry, frame-admission or background-reuse authority is replaced. PR #285
+remains a separate unmerged optimization lane; its GpuProps changes must be reconciled
+against these draw bindings when integrated. This implementation changes no #226
+runtime, installed-reference, performance or default-activation gate.

@@ -178,6 +178,13 @@ jobs:
           dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~CookedMaterialTests|FullyQualifiedName~CookedVertexAttributesTests|FullyQualifiedName~PbrMaterialDescriptorTests|FullyQualifiedName~MaterialTangentBasisTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Verify opt-in prop UV materials and native WARP readbacks
+        if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
+        run: |
+          dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~PropMaterialPaletteTests"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~PropMaterialHandoffTests|FullyQualifiedName~PropVertexAttributeTests|FullyQualifiedName~PropMaterialShaderLayoutTests|FullyQualifiedName~PropMaterialPlanTests|FullyQualifiedName~WarpPropAuthoredUvs|FullyQualifiedName~WarpPropMaterial|FullyQualifiedName~WarpPublicPropMaterialOwner"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify WP17 prototype profiles and measurement bricks
         if: inputs.mode == 'milestone'
         run: |

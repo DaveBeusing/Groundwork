@@ -125,6 +125,7 @@ internal sealed unsafe partial class GpuDevice
 
     private void ReleaseTerrainAppearancePipelines()
     {
+        ReleasePropMaterialPipeline();
         Release(_terrainSingleAxisPipeline);
         _terrainSingleAxisPipeline = null;
         Release(_terrainAppearanceShadowPipeline);
@@ -135,7 +136,7 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private ID3D12RootSignature* CreateFrameRoot(uint count, bool shadow = false, bool props = false,
-        bool texture = false, bool terrainAppearance = false, bool fusedSky = false)
+        bool texture = false, bool terrainAppearance = false, bool fusedSky = false, bool propMaterials = false)
     {
         var rootParameter = new D3D12_ROOT_PARAMETER
         {
@@ -197,6 +198,22 @@ internal sealed unsafe partial class GpuDevice
                     Descriptor = new() { ShaderRegister = i + 1 },
                 };
         }
+        if (propMaterials)
+        {
+            textureRange.NumDescriptors = MaxTextureSlots;
+            parameters[3] = new()
+            {
+                ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+                ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+                DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &textureRange },
+            };
+            parameters[4] = new()
+            {
+                ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_CBV,
+                ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+                Descriptor = new() { ShaderRegister = 1 },
+            };
+        }
         var shadowSampler = new D3D12_STATIC_SAMPLER_DESC
         {
             Filter = D3D12_FILTER.D3D12_FILTER_MIN_MAG_MIP_POINT,
@@ -237,10 +254,10 @@ internal sealed unsafe partial class GpuDevice
         }
         var rootDescription = new D3D12_ROOT_SIGNATURE_DESC
         {
-            NumParameters = litFusion ? 5u : fusedSky || props || texture || terrainAppearance ? 3u : shadow ? 2u : 1u,
+            NumParameters = litFusion || propMaterials ? 5u : fusedSky || props || texture || terrainAppearance ? 3u : shadow ? 2u : 1u,
             pParameters = parameters,
-            NumStaticSamplers = litFusion ? 3u : texture || terrainAppearance ? 2u : fusedSky || shadow ? 1u : 0u,
-            pStaticSamplers = fusedSky || texture || shadow || terrainAppearance ? samplers : null,
+            NumStaticSamplers = litFusion ? 3u : texture || terrainAppearance || propMaterials ? 2u : fusedSky || shadow ? 1u : 0u,
+            pStaticSamplers = fusedSky || texture || shadow || terrainAppearance || propMaterials ? samplers : null,
             Flags = D3D12_ROOT_SIGNATURE_FLAGS.D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT,
         };
         ID3DBlob* rootBlob = null;
@@ -270,17 +287,18 @@ internal sealed unsafe partial class GpuDevice
         bool terrainPbr = false, bool terrainAppearance = false, bool skyLookup = false, bool translucent = false, bool skySolarTable = false,
         bool skyAtlasPrefilter = false, bool skyExteriorPrefilter = false, bool skyAdaptiveRate = false,
         bool skyFineTile = false, ID3D12Device2* meshDevice = null, bool skyAdaptiveSingleDraw = false,
-        bool fusedSky = false, bool flatFusedSky = false, bool skySunlit = false, bool terrainSingleAxis = false)
+        bool fusedSky = false, bool flatFusedSky = false, bool skySunlit = false, bool terrainSingleAxis = false,
+        bool propMaterials = false)
     {
         var preview = TwilightPreviewEnabledForTests;
-        var vertexShader = meshDevice != null ? Array.Empty<byte>() : LoadShader(flatFusedSky ? "Preview.TerrainFlatSky.vs.dxil" :
+        var vertexShader = meshDevice != null ? Array.Empty<byte>() : LoadShader(propMaterials ? "PropsMaterial.vs.dxil" : flatFusedSky ? "Preview.TerrainFlatSky.vs.dxil" :
             fusedSky ? terrainAppearance ? "Preview.TerrainAtlasAppearanceSky.vs.dxil" : "Preview.TerrainAtlasSky.vs.dxil" :
             terrainAppearance ? "TerrainAppearance.vs.dxil" : props ? "Props.vs.dxil" :
             depthOnly ? "ShadowDepth.vs.dxil" : sky ? skyFineTile ? "Preview.SkyFineTile.vs.dxil" :
             skySolarTable ? "Preview.SkySolarTable.vs.dxil" :
             preview ? "Preview.Sky.vs.dxil" : "Sky.vs.dxil" :
             normals ? "TerrainNormals.vs.dxil" : "Cube.vs.dxil");
-        var pixelShaderName = sky ? skyLookup ? "SkyLookup.ps.dxil" :
+        var pixelShaderName = propMaterials ? "PropsMaterial.ps.dxil" : sky ? skyLookup ? "SkyLookup.ps.dxil" :
             skyAdaptiveSingleDraw ? skyExteriorPrefilter ? "SkyExteriorSingleDraw.ps.dxil" : "SkyAtlasSingleDraw.ps.dxil" :
             skyAdaptiveRate ? skyExteriorPrefilter ? "SkyExteriorAdaptiveRate.ps.dxil" : "SkyAtlasAdaptiveRate.ps.dxil" :
             skyFineTile ? (skyExteriorPrefilter ? "SkySparseExterior.ps.dxil" : "SkySparseInterior.ps.dxil") :
@@ -305,7 +323,7 @@ internal sealed unsafe partial class GpuDevice
         }
         var pixelShader = depthOnly ? [] : LoadShader(pixelShaderName);
         fixed (byte* vs = vertexShader, ps = pixelShader, position = "POSITION\0"u8, color = "COLOR\0"u8,
-            normal = "NORMAL\0"u8, texcoord = "TEXCOORD\0"u8)
+            normal = "NORMAL\0"u8, texcoord = "TEXCOORD\0"u8, tangent = "TANGENT\0"u8)
         {
             D3D12_INPUT_ELEMENT_DESC* elements = stackalloc D3D12_INPUT_ELEMENT_DESC[5]
             {
@@ -346,6 +364,24 @@ internal sealed unsafe partial class GpuDevice
                 Format = DXGI_FORMAT.DXGI_FORMAT_R32_UINT,
                 AlignedByteOffset = VertexStride,
             };
+            if (propMaterials)
+            {
+                elements[2] = new()
+                {
+                    SemanticName = (sbyte*)normal, Format = DXGI_FORMAT.DXGI_FORMAT_R32G32B32_FLOAT,
+                    InputSlot = 1,
+                };
+                elements[3] = new()
+                {
+                    SemanticName = (sbyte*)texcoord, Format = DXGI_FORMAT.DXGI_FORMAT_R32G32_FLOAT,
+                    InputSlot = 1, AlignedByteOffset = 12,
+                };
+                elements[4] = new()
+                {
+                    SemanticName = (sbyte*)tangent, Format = DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT,
+                    InputSlot = 1, AlignedByteOffset = 20,
+                };
+            }
             var description = new D3D12_GRAPHICS_PIPELINE_STATE_DESC
             {
                 pRootSignature = root,
@@ -354,7 +390,7 @@ internal sealed unsafe partial class GpuDevice
                 InputLayout = sky ? default : new D3D12_INPUT_LAYOUT_DESC
                 {
                     pInputElementDescs = elements,
-                    NumElements = terrainAppearance ? 5u : depthOnly ? 1u : normals ? 3u : 2u,
+                    NumElements = terrainAppearance || propMaterials ? 5u : depthOnly ? 1u : normals ? 3u : 2u,
                 },
                 SampleMask = uint.MaxValue,
                 RasterizerState = new D3D12_RASTERIZER_DESC

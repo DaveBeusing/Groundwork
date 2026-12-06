@@ -262,20 +262,21 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             return GpuFrameSubmitResult.Rejected;
 
         var shadows = frame.Scene is { } scene ? PrepareShadows(target, scene) : default;
-        var terrainAppearance = PrepareFrameTerrainMaterials(frame.Scene is { World.IsIdentity: true }, shadows.Constants.Enabled,
-            prepareSingleAxis: frame.Sky is null);
         var hasProps = frame.Scene is { PropOrigin: not null } && PropTerrain.HasValue && PropStream is not null;
+        var terrainAppearance = PrepareFrameTerrainMaterials(frame.Scene is { World.IsIdentity: true }, shadows.Constants.Enabled,
+            prepareSingleAxis: frame.Sky is null, props: hasProps);
         var shape = new GpuPassShape(target.Width, target.Height,
             frame.Scene.HasValue ? ActiveMeshGeometry?.PackedBytes ?? checked((int)(VertexCount * VertexStride)) : 0,
             frame.Scene.HasValue, frame.Sky.HasValue,
             hasProps,
             frame.Scene.HasValue && subsequent.HasValue, shadows.NearKind, shadows.FarKind,
             readback is not null, owner is not null || damageReadbackForTests, frame.Scene.HasValue && !terrainAppearance ? FrameTextureImport() : default,
-            terrainAppearance, terrainAppearance ? _frameTerrainMaterials!.Imports : default,
+            terrainAppearance, terrainAppearance || (hasProps && FramePropMaterialAddress != 0) ? _frameTerrainMaterials!.Imports : default,
             TransparentPropsAfterSky: TwilightPreviewEnabledForTests && hasProps && frame.Sky.HasValue &&
                 PropStream is { HasTransparentAssets: true }, SkyAfterOpaque: TwilightPreviewEnabledForTests,
             SkyReplacesColorClear: _replaceSkyColorClear && frame.Scene.HasValue && frame.Sky.HasValue && !subsequent.HasValue,
-            SkyInitializesColor: _skyInitializesColor && frame.Scene is null && frame.Sky.HasValue && subsequent is null);
+            SkyInitializesColor: _skyInitializesColor && frame.Scene is null && frame.Sky.HasValue && subsequent is null,
+            PropMaterialConstants: hasProps && FramePropMaterialAddress != 0);
         var reusableColor = ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
         // contains the exact output of this scene and its old cascades.
@@ -299,13 +300,14 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         shape = shape with { PreserveColor = damage is { PixelCount: > 0 } };
         if (GetPassPlan(shape) is not { } plan)
         {
-            if (!terrainAppearance)
+            if (!terrainAppearance && FramePropMaterialAddress == 0)
                 return GpuFrameSubmitResult.Rejected;
-            shape = shape with { MaterialConstants = false, MaterialMaps = default };
+            shape = shape with { MaterialConstants = false, PropMaterialConstants = false, MaterialMaps = default };
             if (GetPassPlan(shape) is not { } fallback)
                 return GpuFrameSubmitResult.Rejected;
             terrainAppearance = false;
             FrameTerrainMaterialAddress = 0;
+            FramePropMaterialAddress = 0;
             reusableColor = null;
             reuseColor = false;
             damage = null;
@@ -463,9 +465,12 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                     damage = null;
                     owner!.ClearFrameTexture(this);
                     terrainAppearance = false;
-                    shape = shape with { Texture = default, MaterialConstants = false, MaterialMaps = default, PreserveColor = false };
+                    shape = shape with { Texture = default, MaterialConstants = false, PropMaterialConstants = false, MaterialMaps = default, PreserveColor = false };
                 }
-                if (attempt == maxRecordings - 1 || GetPassPlan(shape with { Props = false, TransparentPropsAfterSky = false }) is not { } terrainPlan)
+                FramePropMaterialAddress = 0;
+                if (attempt == maxRecordings - 1 || GetPassPlan(shape with
+                    { Props = false, TransparentPropsAfterSky = false, PropMaterialConstants = false,
+                        MaterialMaps = terrainAppearance ? _frameTerrainMaterials!.Imports : default }) is not { } terrainPlan)
                     return GpuFrameSubmitResult.Rejected;
                 plan = terrainPlan;
                 terrainPbr = !terrainAppearance && TryPrepareTerrainPbr(frame.Scene, shadows.Constants.Enabled);

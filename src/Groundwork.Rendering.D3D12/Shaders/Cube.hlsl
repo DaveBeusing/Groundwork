@@ -1,3 +1,7 @@
+#if defined(PROP_MATERIALS)
+#include "PropsMaterial.hlsli"
+#else
+#include "DirectBrdf.hlsli"
 cbuffer Frame : register(b0)
 {
     row_major float4x4 WorldViewProjection;
@@ -446,32 +450,8 @@ float3 DirectBrdf(float3 normal, float3 view, float normalLight, float normalVie
     float PbrMetallic = surface.BaseColorMetallic.a;
     float PbrRoughness = surface.Roughness;
 #endif
-    const float Pi = 3.141592653589793;
-    const float DielectricF0 = 0.04;
-    const float MinimumRoughness = 0.08;
-    float3 halfway = UnitOrZero(view + SunDirection);
-    float normalHalf = saturate(dot(normal, halfway));
-    float viewHalf = saturate(dot(view, halfway));
-
-    // Perceptual roughness is squared to give alpha. This expansion stays nonzero at N.H = 1.
-    float roughness = max(PbrRoughness, MinimumRoughness);
-    float alpha = roughness * roughness;
-    float alphaSquared = alpha * alpha;
-    float normalHalfSquared = normalHalf * normalHalf;
-    float denominator = (1 - normalHalfSquared) + alphaSquared * normalHalfSquared;
-    float distribution = alphaSquared / (Pi * denominator * denominator);
-
-    // Exact, separable Smith GGX. Evaluate G/(4 N.L N.V) with the cosines cancelled.
-    float viewTerm = normalView + sqrt(alphaSquared + (1 - alphaSquared) * normalView * normalView);
-    float lightTerm = normalLight + sqrt(alphaSquared + (1 - alphaSquared) * normalLight * normalLight);
-    float visibility = 1 / (viewTerm * lightTerm);
-
-    float3 f0 = lerp(DielectricF0, PbrBaseColor, PbrMetallic);
-    float edge = 1 - viewHalf;
-    float edgeSquared = edge * edge;
-    float3 fresnel = f0 + (1 - f0) * edgeSquared * edgeSquared * edge;
-    float3 diffuse = (1 - fresnel) * (1 - PbrMetallic) * PbrBaseColor / Pi;
-    return diffuse + distribution * visibility * fresnel;
+    return EvaluateDirectBrdf(normal, view, normalLight, normalView,
+        PbrBaseColor, PbrMetallic, PbrRoughness, SunDirection);
 }
 
 #if defined(TWILIGHT_PREVIEW)
@@ -625,3 +605,5 @@ VertexOutput VSProps(float3 position : POSITION, float4 color : COLOR, uint inst
     float4 tint = float4(rgba & 255, (rgba >> 8) & 255, (rgba >> 16) & 255, rgba >> 24) / 255;
     return VSMain(v + q.w * crossTerm + cross(q.xyz, crossTerm) + translation + reference.CellOffset, color * tint);
 }
+
+#endif // PROP_MATERIALS
