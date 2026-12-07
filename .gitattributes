@@ -1,0 +1,2 @@
+scripts/night-sky/** text eol=lf
+src/Groundwork.Rendering.D3D12/Shaders/CelestialCatalogue.generated.hlsli text eol=lf
