@@ -25,7 +25,11 @@ public readonly record struct LooseBodyFleetPublication
 }
 public interface ILooseBodyFleetWorldState : IWorldStateRoot { LooseBodyFleetProposal FleetProposal { get; } }
 public readonly record struct LooseBodyFleetStatistics(int Bodies, int Active, int Sleeping,
-    int WakeDebt, int WakeRechecks, int Sweeps, int HeldBodies);
+    int WakeDebt, int WakeRechecks, int Sweeps, int HeldBodies)
+{
+    public int CachedHolds { get; init; }
+    public int ExecutedSweeps { get; init; }
+}
 
 /// <summary>Bounded sphere proposals. Host serializes lifecycle, terrain, Core commit and adoption.
 /// Snapshot copies and adoption are atomic. Rejected proposals never mutate committed bodies/debt/cursor.</summary>
@@ -34,7 +38,8 @@ public sealed partial class LooseBodyFleet
     public const int MaximumActive = 128, MaximumSleeping = 1024, Capacity = 1152, WakeRechecksPerTick = 32, WakeAttemptsPerTick = 128;
     /// <summary>Conservative fixed managed storage allowance, including array/object headers. No terrain backing is owned.</summary>
     public static long FixedStorageBytes => 4096L + Capacity * (2L * System.Runtime.CompilerServices.Unsafe.SizeOf<Entry>() +
-        System.Runtime.CompilerServices.Unsafe.SizeOf<Command>() + sizeof(ulong) + 2L * System.Runtime.CompilerServices.Unsafe.SizeOf<Footprint>()) +
+        System.Runtime.CompilerServices.Unsafe.SizeOf<Command>() + sizeof(ulong) + 2L * System.Runtime.CompilerServices.Unsafe.SizeOf<Footprint>() +
+        2L * System.Runtime.CompilerServices.Unsafe.SizeOf<FailedStepMemo>()) +
         4L * VolumePhysicsRead.MaximumMeshRegions * System.Runtime.CompilerServices.Unsafe.SizeOf<VolumePhysicsMeshRegion>();
     private readonly object _gate = new();
     private readonly Entry[] _committed = new Entry[Capacity], _proposal = new Entry[Capacity];
@@ -114,6 +119,7 @@ public sealed partial class LooseBodyFleet
                 _sequence == ulong.MaxValue || (_publication.Sequence != 0 && terrain.Stamp.Tick <= _publication.Stamp.Tick)) return false;
             _pending = default;
             Array.Copy(_committed, _proposal, Capacity);
+            Array.Copy(_failedSteps, _proposalFailedSteps, Capacity);
             for (int i = 0; i < Capacity; i++)
             {
                 if (_commands[i].Kind == 1) _proposal[i] = _commands[i].Body;
@@ -122,13 +128,13 @@ public sealed partial class LooseBodyFleet
             foreach (var e in _proposal)
                 if (e.Used && e.Settings.Radius > 32 * terrain.CellSizeMeters) return false;
             StageTerrainChanges(terrain);
-            int active = 0, sleeping = 0, sweeps = 0, held = 0, rechecks = 0;
+            int active = 0, sleeping = 0, sweeps = 0, held = 0, rechecks = 0, cachedHolds = 0, executedSweeps = 0;
             foreach (var e in _proposal) if (e.Used) { if (e.State.Sleeping) sleeping++; else active++; }
             for (int i = 0; i < Capacity; i++)
             {
                 ref var e = ref _proposal[i];
                 if (!e.Used || e.State.Sleeping) continue;
-                var result = LooseSpherePhysics.Step(terrain, e.State, e.Settings, queryLimits);
+                var result = StepBody(i, terrain, e.State, e.Settings, queryLimits, ref cachedHolds, ref executedSweeps);
                 sweeps += result.Sweeps;
                 e.Status = result.Status;
                 if (result.Status is VolumeQueryStatus.Clear or VolumeQueryStatus.Contact)
@@ -148,7 +154,7 @@ public sealed partial class LooseBodyFleet
                 if (!e.Used || !e.State.Sleeping || !e.Wake) continue;
                 if (active == MaximumActive) break;
                 attempts++;
-                var result = LooseSpherePhysics.Step(terrain, e.State with { RestTicks = 0 }, e.Settings, queryLimits);
+                var result = StepBody(i, terrain, e.State with { RestTicks = 0 }, e.Settings, queryLimits, ref cachedHolds, ref executedSweeps);
                 sweeps += result.Sweeps;
                 e.Status = result.Status;
                 _proposalCursor = (i + 1) % Capacity;
@@ -161,7 +167,8 @@ public sealed partial class LooseBodyFleet
             BuildProposalIndex(terrain.CellSizeMeters);
             int bodies = 0, debt = 0;
             foreach (var e in _proposal) if (e.Used) { bodies++; if (e.Wake) debt++; }
-            _proposalStatistics = new(bodies, active, sleeping, debt, rechecks, sweeps, held);
+            _proposalStatistics = new(bodies, active, sleeping, debt, rechecks, sweeps, held)
+                { CachedHolds = cachedHolds, ExecutedSweeps = executedSweeps };
             _pending = proposal = new(this, ++_sequence, terrain.Stamp, terrain.Terrain);
             return true;
         }
@@ -182,6 +189,7 @@ public sealed partial class LooseBodyFleet
         {
             if (!proposal.IsValid || proposal != _pending || !coordinator.ValidateCommittedLooseBodyFleet(proposal, outcome)) return false;
             Array.Copy(_proposal, _committed, Capacity);
+            Array.Copy(_proposalFailedSteps, _failedSteps, Capacity);
             Array.Clear(_commands);
             CommitTerrainChanges();
             _cursor = _proposalCursor;
@@ -201,9 +209,3 @@ public sealed partial class LooseBodyFleet
         state.RestTicks is >= 0 and <= LooseSpherePhysics.TicksToSleep && double.IsFinite(settings.Radius) && settings.Radius > 0 &&
         settings.Friction is >= 0 and <= 1 && settings.Restitution is >= 0 and <= 1;
 }
-
-
-
-
-
-

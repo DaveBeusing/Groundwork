@@ -1,0 +1,56 @@
+namespace Groundwork.Voxels;
+
+/// <summary>Exact deterministic kernel inputs; floating components compare by bits, including signed zero.</summary>
+internal readonly record struct LooseBodyFailedStepKey(Guid CollisionIdentity, LooseBodyId Body,
+    LooseSphereState State, LooseSphereSettings Settings, VolumeQueryLimits Limits)
+{
+    internal bool Matches(in LooseBodyFailedStepKey other) => CollisionIdentity == other.CollisionIdentity && Body == other.Body &&
+        SameState(State, other.State) && Same(Settings.Radius, other.Settings.Radius) &&
+        Same(Settings.Friction, other.Settings.Friction) && Same(Settings.Restitution, other.Settings.Restitution) && Limits == other.Limits;
+
+    internal static bool SameState(LooseSphereState a, LooseSphereState b) => Same(a.Position, b.Position) &&
+        Same(a.Velocity, b.Velocity) && Same(a.AngularVelocity, b.AngularVelocity) && a.RestTicks == b.RestTicks &&
+        Same(a.Orientation.X, b.Orientation.X) && Same(a.Orientation.Y, b.Orientation.Y) &&
+        Same(a.Orientation.Z, b.Orientation.Z) && Same(a.Orientation.W, b.Orientation.W);
+    private static bool Same(PlanetVector a, PlanetVector b) => Same(a.X, b.X) && Same(a.Y, b.Y) && Same(a.Z, b.Z);
+    private static bool Same(double a, double b) => BitConverter.DoubleToInt64Bits(a) == BitConverter.DoubleToInt64Bits(b);
+    private static bool Same(float a, float b) => BitConverter.SingleToInt32Bits(a) == BitConverter.SingleToInt32Bits(b);
+}
+
+public sealed partial class LooseBodyFleet
+{
+    private readonly bool _enableFailedStepCache;
+    private readonly FailedStepMemo[] _failedSteps = new FailedStepMemo[Capacity], _proposalFailedSteps = new FailedStepMemo[Capacity];
+    private struct FailedStepMemo
+    {
+        public LooseBodyFailedStepKey Key;
+        public VolumeQueryStatus Status;
+        public int Sweeps;
+    }
+
+    public LooseBodyFleet() : this(true) { }
+    internal LooseBodyFleet(bool enableFailedStepCache) => _enableFailedStepCache = enableFailedStepCache;
+
+    private LooseSphereStep StepBody(int slot, scoped VolumePhysicsRead terrain, LooseSphereState state,
+        LooseSphereSettings settings, VolumeQueryLimits limits, ref int cachedHolds, ref int executedSweeps)
+    {
+        var key = new LooseBodyFailedStepKey(terrain.CollisionIdentity, _proposal[slot].Id, state, settings, limits);
+        ref var memo = ref _proposalFailedSteps[slot];
+        if (_enableFailedStepCache && key.CollisionIdentity != Guid.Empty && Failed(memo.Status) && memo.Key.Matches(key))
+        {
+            cachedHolds++;
+            return new(state, memo.Status, memo.Sweeps);
+        }
+        var result = LooseSpherePhysics.Step(terrain, state, settings, limits);
+        executedSweeps += result.Sweeps;
+        memo = default;
+        // Clear/Contact and partial state changes are never reusable. The entry remains provisional until Core adoption.
+        if (_enableFailedStepCache && key.CollisionIdentity != Guid.Empty && Failed(result.Status) &&
+            LooseBodyFailedStepKey.SameState(state, result.State))
+            memo = new() { Key = key, Status = result.Status, Sweeps = result.Sweeps };
+        return result;
+    }
+
+    private static bool Failed(VolumeQueryStatus status) => status is VolumeQueryStatus.InitialOverlap or
+        VolumeQueryStatus.CoverageUnavailable or VolumeQueryStatus.BudgetExceeded or VolumeQueryStatus.Invalid;
+}

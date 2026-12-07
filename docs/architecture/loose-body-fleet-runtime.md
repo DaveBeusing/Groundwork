@@ -18,6 +18,12 @@ Wake debt is deduplicated per stable body and bound to the newest required terra
 
 Original-order triangle blocks and compact triangle bounds are owned by the terrain generation. Allocation is charged before generation work, including overlapping retained generations. Conservative distance bounds skip arithmetic while retaining logical triangle-test charges, original traversal order, transition ties, coverage checks and budget exhaustion behavior. Geometry copies may skip only prevalidated groups; distant malformed triangles still fail at the original position. The exhaustive path remains an internal test oracle.
 
+## Repeated deterministic holds
+
+A fixed value-only cache may reuse a failed sphere step only for the bit-identical actual kernel input, settings, effective query limits, stable body identity and immutable collision-generation nonce. Clear/contact results are never cached. The nonce changes for every generation, including recreated coordinators, and carries no geometry reference. Both cache arrays are counted in fixed storage. New entries remain provisional and are promoted only by the same successful Core adoption; cancelled, incomplete or rejected reads cannot populate the committed cache.
+
+Every hit still runs inside a freshly admitted coherent terrain read and preserves the complete input state, failure reason, wake debt and logical sweep charge. `Sweeps` reports logical work; `ExecutedSweeps` and `CachedHolds` distinguish physical query calls from reused failures. Cached budget exhaustion remains failed contact evidence. Reduced cost of a repeated hold does not qualify successful active simulation or close the WP18 gates.
+
 ## Verification and qualification
 
 Run the focused publication, wake and exact-collision tests with:

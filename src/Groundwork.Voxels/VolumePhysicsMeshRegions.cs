@@ -15,6 +15,7 @@ public readonly record struct VolumePhysicsMeshRegionsResult(VolumeQueryStatus S
 public readonly ref partial struct VolumePhysicsRead
 {
     public const int MaximumMeshRegions = 64;
+    internal Guid CollisionIdentity => _generation?.CollisionIdentity ?? Guid.Empty;
 
     internal VolumeSweepResult SweepExhaustive(VolumeCapsule capsule, PlanetVector displacement, VolumeQueryLimits limits) =>
         _generation is { } generation ? VolumeCollision.Sweep(generation, capsule, displacement, limits, exhaustive: true) : default;
@@ -41,7 +42,7 @@ public readonly ref partial struct VolumePhysicsRead
 internal readonly record struct VolumeCollisionMeshMetadata(VolumePhysicsMeshRegion Region, bool Valid)
 {
     // Managed array header/alignment allowance is charged once as well as each value payload.
-    internal static long RequiredBytes(int count, long meshBytes) => checked(128L + (long)count * (Unsafe.SizeOf<VolumeCollisionMeshMetadata>() + 3 * IntPtr.Size + 96) +
+    internal static long RequiredBytes(int count, long meshBytes) => checked(144L + (long)count * (Unsafe.SizeOf<VolumeCollisionMeshMetadata>() + 3 * IntPtr.Size + 96) +
         (meshBytes / PlanetVolumeMesher.TrianglePayloadBytes) * Unsafe.SizeOf<VolumeCollisionTriangleBounds>() +
         (meshBytes / PlanetVolumeMesher.TrianglePayloadBytes / VolumeCollisionBlock.Length + count) * (Unsafe.SizeOf<VolumeCollisionBlock>() + 2 * Unsafe.SizeOf<VolumeCollisionRange>()));
 

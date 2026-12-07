@@ -1,0 +1,115 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO.Compression;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Groundwork.LooseBodyPrototype;
+using Groundwork.Voxels;
+
+bool verifyOnly=false; bool diagnostic=false; string output="artifacts/loose-body-prototype/report.json";
+for(int i=0;i<args.Length;i++)
+{
+    if(args[i]=="--diagnostic") { diagnostic=true; continue; }
+    if(args[i]=="--verify-only") { verifyOnly=true; continue; }
+    if(args[i]=="--output"&&i+1<args.Length) { output=args[++i]; continue; }
+    throw new ArgumentException("Usage: Groundwork.LooseBodyPrototype [--verify-only] [--diagnostic] [--output path]");
+}
+string directory=Path.GetDirectoryName(Path.GetFullPath(output))!; Directory.CreateDirectory(directory);
+int repetitions=diagnostic?1:5, measuredTicks=diagnostic?64:10000, warmupTicks=diagnostic?32:256;
+var hashOptions=new JsonSerializerOptions { IncludeFields=true };
+var verification=new List<object>(); var measurements=new List<object>();
+foreach(string scenario in (string[])["mixed-lod-plane","mixed-lod-slope-wall"])
+{
+    var hashes=new string[2]; int verificationHeld=0; object? geometry=null,contacts=null,memory=null;
+    for(int repeat=0;repeat<2;repeat++)
+    {
+        Console.Error.WriteLine($"Verifying {scenario} repeat={repeat+1}");
+        using var fixture=new FleetHost(scenario);
+        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        for(int tick=0;tick<128;tick++)
+        {
+            var stats=fixture.Advance(); verificationHeld+=stats.HeldBodies;
+            // Explicit serialization gives a deterministic replay digest without object/padding identities.
+            hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(new { tick,stats,snapshot=fixture.Snapshot },hashOptions));
+        }
+        hashes[repeat]=Convert.ToHexStringLower(hash.GetHashAndReset());
+        Console.Error.WriteLine($"Verified {scenario} repeat={repeat+1} heldBodyTicksCumulative={verificationHeld}");
+        geometry=fixture.GeometryEvidence; contacts=fixture.ContactEvidence;memory=new { admitted=fixture.MemoryEvidence,stable=fixture.ActualMemoryEvidence,validatedSleepingBootstrapTicks=fixture.BootstrapTicks,fixture.QuietSleepersVerified };
+    }
+    FleetHost.Check(hashes[0]==hashes[1],"Deterministic replay "+scenario);
+    verification.Add(new { scenario,ticks=128,activeEveryTick=128,sleepingEveryTick=1024,minimumSweepsEveryTick=128,
+        hash=hashes[0],repeatHash=hashes[1],functionalInvariantStatus="PASSED",totalHeldBodyTicks=verificationHeld,
+        contactQualification=verificationHeld==0?"PASSED":"NO-GO",geometry,contacts,memory });
+    if(verifyOnly) continue;
+    int sampleCount=repetitions*measuredTicks;
+    var samples=new double[sampleCount]; var prepare=new double[sampleCount]; var sweeps=new int[sampleCount]; var held=new int[sampleCount]; var executed=new int[sampleCount]; var cachedHolds=new int[sampleCount];
+    var allocations=new long[repetitions]; var prepareAllocations=new long[repetitions]; var managed=new long[repetitions]; var reserved=new long[repetitions];
+    var lastHashes=new string[repetitions]; var perRepetition=new List<object>(); bool timingPassed=true;
+    var statuses=new long[6]; var activeStatuses=new long[6];long incrementalCpuWorstCase=0,actualStableIncrementalCpu=0;
+    for(int repeat=0;repeat<repetitions;repeat++)
+    {
+        using var fixture=new FleetHost(scenario);
+        for(int tick=0;tick<warmupTicks;tick++) fixture.Advance();
+        long before=GC.GetAllocatedBytesForCurrentThread();
+        for(int tick=0;tick<measuredTicks;tick++)
+        {
+            long start=Stopwatch.GetTimestamp(); var stats=fixture.Advance();
+            int index=repeat*measuredTicks+tick;
+            samples[index]=Stopwatch.GetElapsedTime(start).TotalNanoseconds;
+            prepare[index]=fixture.PrepareNanoseconds; prepareAllocations[repeat]+=fixture.PrepareAllocatedBytes;
+            sweeps[index]=stats.Sweeps; held[index]=stats.HeldBodies; executed[index]=stats.ExecutedSweeps; cachedHolds[index]=stats.CachedHolds;
+            for(int status=0;status<statuses.Length;status++) { statuses[status]+=fixture.StatusCounts[status]; activeStatuses[status]+=fixture.ActiveStatusCounts[status]; }
+        }
+        allocations[repeat]=GC.GetAllocatedBytesForCurrentThread()-before;
+        var ordered=samples.AsSpan(repeat*measuredTicks,measuredTicks).ToArray(); Array.Sort(ordered);
+        var orderedPrepare=prepare.AsSpan(repeat*measuredTicks,measuredTicks).ToArray(); Array.Sort(orderedPrepare);
+        bool pass=Percentile(ordered,.95)<=1000000&&Percentile(ordered,.99)<=2000000;
+        timingPassed &= pass;
+        perRepetition.Add(new { repetition=repeat+1, fullStepNanoseconds=new {p50=Percentile(ordered,.5),p95=Percentile(ordered,.95),p99=Percentile(ordered,.99),max=ordered[^1]},
+            prepareNanoseconds=new {p50=Percentile(orderedPrepare,.5),p95=Percentile(orderedPrepare,.95),p99=Percentile(orderedPrepare,.99),max=orderedPrepare[^1]},timingStatus=pass?"PASSED":"NO-GO" });
+        incrementalCpuWorstCase=fixture.IncrementalCpuWorstCaseBytes;actualStableIncrementalCpu=fixture.ActualStableIncrementalCpuBytes;
+        managed[repeat]=GC.GetTotalMemory(false); reserved[repeat]=fixture.Terrain.Statistics.Peak.CpuBytes;
+        lastHashes[repeat]=Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(fixture.Snapshot,hashOptions)));
+    }
+    string name=scenario+"-samples.csv.gz",path=Path.Combine(directory,name);
+    using(var file=File.Create(path)) using(var gzip=new GZipStream(file,CompressionLevel.SmallestSize)) using(var writer=new StreamWriter(gzip))
+    {
+        writer.WriteLine("repetition,tick,totalNanoseconds,physicsPrepareNanoseconds,active,sleeping,logicalSweeps,executedSweeps,cachedHolds,held");
+        for(int i=0;i<samples.Length;i++) writer.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"{i/measuredTicks+1},{i%measuredTicks+warmupTicks},{samples[i]:R},{prepare[i]:R},128,1024,{sweeps[i]},{executed[i]},{cachedHolds[i]},{held[i]}"));
+    }
+    string sha=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+    Array.Sort(samples);Array.Sort(prepare);
+    measurements.Add(new { scenario,repetitions,warmupTicks,measuredTicksPerRepetition=measuredTicks,diagnostic,perRepetition,
+        activeEveryTick=128,sleepingEveryTick=1024,minimumLogicalSweeps=sweeps.Min(),maximumLogicalSweeps=sweeps.Max(),totalExecutedSweeps=executed.Sum(),totalCachedHolds=cachedHolds.Sum(),
+        totalStepNanoseconds=new {p50=Percentile(samples,.5),p95=Percentile(samples,.95),p99=Percentile(samples,.99),max=samples[^1]},
+        physicsPrepareNanoseconds=new {p50=Percentile(prepare,.5),p95=Percentile(prepare,.95),p99=Percentile(prepare,.99),max=prepare[^1]},
+        callingThreadAllocatedBytes=allocations,physicsPrepareAllocatedBytes=prepareAllocations,
+        sampledManagedProcessBytes=managed,quotaChargedTerrainCpuPeakBytes=reserved,finalSnapshotHashes=lastHashes,
+        raw=new {file=name,sha256=sha,chronologicalSamples=sampleCount},
+        committedSnapshotStatusHistogram=statuses.Select((count,status)=>new {status=((VolumeQueryStatus)status).ToString(),bodyTicks=count}).ToArray(),
+        activeCommittedStatusHistogram=activeStatuses.Select((count,status)=>new {status=((VolumeQueryStatus)status).ToString(),bodyTicks=count}).ToArray(),
+        heldBodyTicks=held.Sum(),heldBodyTickFraction=held.Sum()/(128d*sampleCount),
+        gates=new {timing=timingPassed?"PASSED":"NO-GO",zeroPhysicsPrepareAllocation=prepareAllocations.All(x=>x==0)?"PASSED":"NO-GO",
+            sustainedCountsAndSweepLimit="PASSED",contactQualification=held.All(x=>x==0)?"PASSED":"NO-GO",
+            stableIncrementalCpu=actualStableIncrementalCpu<=8*1024*1024?"PASSED":"NO-GO",
+            allAdmittedGenerationCreditIncrementalCpuReservation=incrementalCpuWorstCase<=8*1024*1024?"PASSED":"NO-GO",unaffectedSleepers="PASSED: validated1024sleeping quiet tick zero sweeps/rechecks",
+            terrainRequestsUnchanged="BLOCKED: counter attribution required"},
+        fullAcceptance="BLOCKED" });
+}
+using var process=Process.GetCurrentProcess();process.Refresh();
+string? cpuModel=OperatingSystem.IsWindows() ? Microsoft.Win32.Registry.GetValue(
+    @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0","ProcessorNameString",null) as string : null;
+string binarySha256=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Assembly.GetExecutingAssembly().Location)));
+string voxelsBinarySha256=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(typeof(VolumePhysicsRead).Assembly.Location)));
+var report=new { schema="wp18-loose-body-fleet-v1",verifyOnly,diagnostic,
+    environment=new { os=RuntimeInformation.OSDescription,runtime=RuntimeInformation.FrameworkDescription,architecture=RuntimeInformation.ProcessArchitecture.ToString(),
+        processors=Environment.ProcessorCount,cpuModel,binarySha256,voxelsBinarySha256,cpuIdentifier=Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER"),queryLimits=VolumeQueryLimits.Default,assembly=Assembly.GetExecutingAssembly().GetName().Version?.ToString(),stopwatchFrequency=Stopwatch.Frequency },
+    workload="128 sustained active frictionless spinning spheres +1024 explicit sleepers, real published mixed-LOD terrain. No inter-body contacts. Every tick asserts128 active,1024sleeping,>=128 logical sweeps, exact per-body failed-query retention; executed sweeps and memoized holds are separate; held body ticks remain explicit NO-GO contact evidence. Total includes borrowed physics, Core commit/adoption, snapshot and BeginTick; physicsPrepare is separately observed.",
+    verification,measurements,processPeakWorkingSetBytes=process.PeakWorkingSet64,
+    limitations="Portable workstation evidence only; no native/GPU/installed or reference qualification. Source/commit and concurrent CPU window must be recorded externally. Cached BudgetExceeded outcomes remain held failures and cannot qualify successful active simulation." };
+string json=JsonSerializer.Serialize(report,new JsonSerializerOptions {WriteIndented=true,IncludeFields=true});
+File.WriteAllText(output,json);Console.WriteLine(json);
+static double Percentile(double[] sorted,double value)=>sorted[(int)Math.Ceiling(value*sorted.Length)-1];

@@ -4,7 +4,7 @@ using Groundwork.Core.Tests;
 namespace Groundwork.Voxels.Tests;
 
 [TestClass]
-public sealed class LooseBodyFleetTests
+public sealed partial class LooseBodyFleetTests
 {
     private static readonly PlanetDescriptor Descriptor = new(new Guid("00112233-4455-6677-8899-aabbccddeeff"),
         new Guid("10213243-5465-7687-98a9-bacbdcedfe0f"), 42, 1, 1, 1, new string('a', 64), 128);
@@ -404,6 +404,7 @@ public sealed class LooseBodyFleetTests
         public void Dispose() { Coordinator.Stop(); fixture.Dispose(); }
     }
 }
+
 
 
 

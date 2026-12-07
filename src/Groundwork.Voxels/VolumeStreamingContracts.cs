@@ -85,6 +85,8 @@ internal sealed class VolumeGeneration(ulong id, VolumeWorkClass kind, VolumeStr
     ulong sourceRevision, ulong targetRevision, VolumeViewIdentity view, long meshLimit, VolumeResources resources,
     IPlanetBrickSource source)
 {
+    // Value-only cache identity; never reused by a recreated coordinator or retained generation.
+    internal Guid CollisionIdentity { get; } = Guid.NewGuid();
     public ulong Id { get; } = id;
     public VolumeWorkClass Kind { get; } = kind;
     public VolumeStreamingSelection Selection { get; } = selection;
