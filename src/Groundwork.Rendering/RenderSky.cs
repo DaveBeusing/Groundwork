@@ -8,11 +8,14 @@ public readonly record struct RenderSky(Vector3 EyeMeters, Vector3 Forward, Vect
     Vector3 RayleighScattering, Vector3 AerosolScattering, Vector3 RayleighExtinction, Vector3 AerosolExtinction,
     Vector3 SunDirection, float SunRadiance, float SunAngularRadius, uint StarSeed)
 {
+    /// <summary>Optional built-in J2000 catalogue preview. Null retains the legacy seeded sky.</summary>
+    public RenderCelestialSky? Celestial { get; init; }
+
     internal bool IsValid
     {
         get
         {
-            if (PlanetRadiusMeters is not (>= 1 and <= 1e9f))
+            if (Celestial is { IsValid: false } || PlanetRadiusMeters is not (>= 1 and <= 1e9f))
                 return false;
             var radius = PlanetRadiusMeters;
             var eye = EyeMeters / radius;

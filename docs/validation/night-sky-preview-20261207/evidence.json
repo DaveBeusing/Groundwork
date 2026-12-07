@@ -1,0 +1,1681 @@
+{
+  "format": "groundwork-night-sky-preview-evidence-v1",
+  "productionSource": "b7cb8997fb7fbfbbcc734b77c3f29627d5801fb3",
+  "base": "482c3bcd4c0d14e11e5bd6d68bc1eb7dcbc8e7d0",
+  "scope": "Native offscreen correctness and diagnostic GPU timestamps, not WYU gameplay, physical display, installed or performance qualification",
+  "testSourceSha256": "64a3de64700f4eb2b97b5336e4043f6a4816b8af573baa168716c34a746caa2f",
+  "portableSourceChange": "Full corrected Rendering suite:229 passed,zero skipped.",
+  "nativeResults": [
+    {
+      "path": "artifacts\\test-results\\night-sky-native-1\\david.beusing_L-KOLDBEUSING_2026-12-07_22_33_13_net10.0.trx",
+      "sha256": "5ac71b31bcb55ea3a5de31e95a3d6a6693ea1b3680520533fd82ea3dd78e2d40",
+      "counters": {
+        "total": "4",
+        "executed": "4",
+        "passed": "4",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      }
+    },
+    {
+      "path": "artifacts\\test-results\\night-sky-native-1080-1\\david.beusing_L-KOLDBEUSING_2026-12-07_22_37_28_net10.0.trx",
+      "sha256": "d6c299dc0c58d095c60e2fb71e2f6f881911dce28c9a3ec8dc8995ce165f5b70",
+      "counters": {
+        "total": "1",
+        "executed": "1",
+        "passed": "1",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      }
+    },
+    {
+      "path": "artifacts\\test-results\\night-sky-portable\\david.beusing_L-KOLDBEUSING_2026-12-07_22_25_56_net10.0.trx",
+      "sha256": "2c2a084097dda1814ad74296c6d421ac930e8298c6dd913507bbc7954a028e9c",
+      "counters": {
+        "total": "228",
+        "executed": "228",
+        "passed": "228",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      }
+    },
+    {
+      "path": "artifacts\\test-results\\night-sky-portable-final\\david.beusing_L-KOLDBEUSING_2026-12-07_22_40_54_net10.0.trx",
+      "sha256": "b59e362262aa2c06547914253469f65f0e5377fa44dedf0b49af9fa3b9b94977",
+      "counters": {
+        "total": "229",
+        "executed": "229",
+        "passed": "229",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      }
+    }
+  ],
+  "reports": [
+    {
+      "path": "native-1/warp/legacy/captures.json",
+      "sha256": "229cf20c6f475dd20f9f0daee38c73850da5498b62ced0befe4cc140730d713c",
+      "width": 321,
+      "height": 181,
+      "adapter": {
+        "Description": "Microsoft Basic Render Driver",
+        "VendorId": 5140,
+        "DeviceId": 140,
+        "IsSoftware": true,
+        "DriverVersion": "10.0.26100.9711"
+      },
+      "runtime": "10.0.15",
+      "preview": false,
+      "trackedNewNativeResourceBytes": 0,
+      "capturedImages": 12,
+      "selectedCaptures": [
+        {
+          "SourceSequence": 5,
+          "File": "galactic-centre.bmp",
+          "Sha256": "52F44DAE34F0E31F6F7D5E3DB852096C0E1BD120503B820E1EC73B8E452B349B",
+          "MeanLinearUnormLuminance": 0.012168261016735413,
+          "Eye": [
+            -449.54065,
+            -3963.577,
+            7155.197
+          ],
+          "Forward": [
+            -0.054875568,
+            -0.48383507,
+            0.8734371
+          ],
+          "Up": [
+            -0.030338164,
+            0.87515914,
+            0.482883
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 0,
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 5,
+            "HasSky": true,
+            "FrameMicroseconds": 1007.4,
+            "SkyMicroseconds": 995.8,
+            "FrameStart": 1235062638986,
+            "FrameEnd": 1235062649060,
+            "SkyStart": 1235062639098,
+            "SkyEnd": 1235062649056,
+            "Frequency": 10000000,
+            "HostWaitAndReadbackMicroseconds": 2664.1
+          }
+        },
+        {
+          "SourceSequence": 14,
+          "File": "orion.bmp",
+          "Sha256": "E04AAB61EB1CBA9A446509609D1AFC208649E2BA09496A3BF9465FAC0C342277",
+          "MeanLinearUnormLuminance": 2.916379219283799e-05,
+          "Eye": [
+            856.2972,
+            0,
+            -8147.1235
+          ],
+          "Forward": [
+            0.104528464,
+            0,
+            -0.9945219
+          ],
+          "Up": [
+            0,
+            1,
+            0
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 0,
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 0,
+          "gpuTiming": {
+            "Sequence": 14,
+            "HasSky": true,
+            "FrameMicroseconds": 3525.7,
+            "SkyMicroseconds": 3510,
+            "FrameStart": 1235064332278,
+            "FrameEnd": 1235064367535,
+            "SkyStart": 1235064332407,
+            "SkyEnd": 1235064367507,
+            "Frequency": 10000000,
+            "HostWaitAndReadbackMicroseconds": 6655
+          }
+        },
+        {
+          "SourceSequence": 15,
+          "File": "daylight.bmp",
+          "Sha256": "7760D57712C53B91E8C4F1D2D54923F00190B2A45CEA357206917BC492226455",
+          "MeanLinearUnormLuminance": 0.31056729914873515,
+          "Eye": [
+            0,
+            4097,
+            0
+          ],
+          "Forward": [
+            0,
+            1,
+            0
+          ],
+          "Up": [
+            0,
+            0,
+            1
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 16,
+          "Rotation": [
+            0.70710677,
+            0,
+            0,
+            0.70710677
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 15,
+            "HasSky": true,
+            "FrameMicroseconds": 5448.4,
+            "SkyMicroseconds": 5420.6,
+            "FrameStart": 1235064550893,
+            "FrameEnd": 1235064605377,
+            "SkyStart": 1235064551046,
+            "SkyEnd": 1235064605252,
+            "Frequency": 10000000,
+            "HostWaitAndReadbackMicroseconds": 8497.5
+          }
+        },
+        {
+          "SourceSequence": 16,
+          "File": "midnight.bmp",
+          "Sha256": "08C2EC61F4679D0C3042E6552175D1DD717719867DF5DEA337981373706286E6",
+          "MeanLinearUnormLuminance": 0.0030860599814185427,
+          "Eye": [
+            0,
+            4097,
+            0
+          ],
+          "Forward": [
+            0,
+            1,
+            0
+          ],
+          "Up": [
+            0,
+            0,
+            1
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            -1,
+            0
+          ],
+          "SunRadiance": 16,
+          "Rotation": [
+            0.70710677,
+            0,
+            0,
+            0.70710677
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 16,
+            "HasSky": true,
+            "FrameMicroseconds": 4940.1,
+            "SkyMicroseconds": 4917.7,
+            "FrameStart": 1235064655361,
+            "FrameEnd": 1235064704762,
+            "SkyStart": 1235064655569,
+            "SkyEnd": 1235064704746,
+            "Frequency": 10000000,
+            "HostWaitAndReadbackMicroseconds": 9811
+          }
+        },
+        {
+          "SourceSequence": 17,
+          "File": "cave-aperture.bmp",
+          "Sha256": "0808CE3B86B2E3F1D012B9CE784B3981BF2C751FCB89D80827D27414A06D5CEB",
+          "MeanLinearUnormLuminance": 0.005717855755579087,
+          "Eye": [
+            -449.54065,
+            -3963.577,
+            7155.197
+          ],
+          "Forward": [
+            -0.054875568,
+            -0.48383507,
+            0.8734371
+          ],
+          "Up": [
+            -0.030338164,
+            0.87515914,
+            0.482883
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 0,
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 17,
+            "HasSky": true,
+            "FrameMicroseconds": 2228.4,
+            "SkyMicroseconds": 1802.2,
+            "FrameStart": 1235065153513,
+            "FrameEnd": 1235065175797,
+            "SkyStart": 1235065153615,
+            "SkyEnd": 1235065171637,
+            "Frequency": 10000000,
+            "HostWaitAndReadbackMicroseconds": 15767.4
+          }
+        }
+      ]
+    },
+    {
+      "path": "native-1/warp/preview/captures.json",
+      "sha256": "a005ae014189e48ae365358548769d4603bf0e41d2ce28bda04ffcebd2bc7c31",
+      "width": 321,
+      "height": 181,
+      "adapter": {
+        "Description": "Microsoft Basic Render Driver",
+        "VendorId": 5140,
+        "DeviceId": 140,
+        "IsSoftware": true,
+        "DriverVersion": "10.0.26100.9711"
+      },
+      "runtime": "10.0.15",
+      "preview": true,
+      "trackedNewNativeResourceBytes": 0,
+      "capturedImages": 12,
+      "selectedCaptures": [
+        {
+          "SourceSequence": 5,
+          "File": "galactic-centre.bmp",
+          "Sha256": "52F44DAE34F0E31F6F7D5E3DB852096C0E1BD120503B820E1EC73B8E452B349B",
+          "MeanLinearUnormLuminance": 0.012168261016735413,
+          "Eye": [
+            -449.54065,
+            -3963.577,
+            7155.197
+          ],
+          "Forward": [
+            -0.054875568,
+            -0.48383507,
+            0.8734371
+          ],
+          "Up": [
+            -0.030338164,
+            0.87515914,
+            0.482883
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 0,
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 5,
+            "HasSky": true,
+            "FrameMicroseconds": 1561.2,
+            "SkyMicroseconds": 1509.9,
+            "FrameStart": 1235067382239,
+            "FrameEnd": 1235067397851,
+            "SkyStart": 1235067382671,
+            "SkyEnd": 1235067397770,
+            "Frequency": 10000000,
+            "HostWaitAndReadbackMicroseconds": 4203
+          }
+        },
+        {
+          "SourceSequence": 14,
+          "File": "orion.bmp",
+          "Sha256": "E04AAB61EB1CBA9A446509609D1AFC208649E2BA09496A3BF9465FAC0C342277",
+          "MeanLinearUnormLuminance": 2.916379219283799e-05,
+          "Eye": [
+            856.2972,
+            0,
+            -8147.1235
+          ],
+          "Forward": [
+            0.104528464,
+            0,
+            -0.9945219
+          ],
+          "Up": [
+            0,
+            1,
+            0
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 0,
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 0,
+          "gpuTiming": {
+            "Sequence": 14,
+            "HasSky": true,
+            "FrameMicroseconds": 976,
+            "SkyMicroseconds": 962.8,
+            "FrameStart": 1235068448819,
+            "FrameEnd": 1235068458579,
+            "SkyStart": 1235068448947,
+            "SkyEnd": 1235068458575,
+            "Frequency": 10000000,
+            "HostWaitAndReadbackMicroseconds": 2092.1
+          }
+        },
+        {
+          "SourceSequence": 15,
+          "File": "daylight.bmp",
+          "Sha256": "2F733CB76CD5A6B720878E818E38A2916BAC2E33C198C5C870A28FEB5233B431",
+          "MeanLinearUnormLuminance": 0.3092359606918049,
+          "Eye": [
+            0,
+            4097,
+            0
+          ],
+          "Forward": [
+            0,
+            1,
+            0
+          ],
+          "Up": [
+            0,
+            0,
+            1
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 16,
+          "Rotation": [
+            0.70710677,
+            0,
+            0,
+            0.70710677
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 15,
+            "HasSky": true,
+            "FrameMicroseconds": 5480.8,
+            "SkyMicroseconds": 5467.5,
+            "FrameStart": 1235068563038,
+            "FrameEnd": 1235068617846,
+            "SkyStart": 1235068563150,
+            "SkyEnd": 1235068617825,
+            "Frequency": 10000000,
+            "HostWaitAndReadbackMicroseconds": 9741.3
+          }
+        },
+        {
+          "SourceSequence": 16,
+          "File": "midnight.bmp",
+          "Sha256": "08C2EC61F4679D0C3042E6552175D1DD717719867DF5DEA337981373706286E6",
+          "MeanLinearUnormLuminance": 0.0030860599814185427,
+          "Eye": [
+            0,
+            4097,
+            0
+          ],
+          "Forward": [
+            0,
+            1,
+            0
+          ],
+          "Up": [
+            0,
+            0,
+            1
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            -1,
+            0
+          ],
+          "SunRadiance": 16,
+          "Rotation": [
+            0.70710677,
+            0,
+            0,
+            0.70710677
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 16,
+            "HasSky": true,
+            "FrameMicroseconds": 1765.4,
+            "SkyMicroseconds": 1749,
+            "FrameStart": 1235068650540,
+            "FrameEnd": 1235068668194,
+            "SkyStart": 1235068650672,
+            "SkyEnd": 1235068668162,
+            "Frequency": 10000000,
+            "HostWaitAndReadbackMicroseconds": 3929.4
+          }
+        },
+        {
+          "SourceSequence": 17,
+          "File": "cave-aperture.bmp",
+          "Sha256": "0808CE3B86B2E3F1D012B9CE784B3981BF2C751FCB89D80827D27414A06D5CEB",
+          "MeanLinearUnormLuminance": 0.005717855755579087,
+          "Eye": [
+            -449.54065,
+            -3963.577,
+            7155.197
+          ],
+          "Forward": [
+            -0.054875568,
+            -0.48383507,
+            0.8734371
+          ],
+          "Up": [
+            -0.030338164,
+            0.87515914,
+            0.482883
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 0,
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 17,
+            "HasSky": true,
+            "FrameMicroseconds": 2615.6,
+            "SkyMicroseconds": 355.9,
+            "FrameStart": 1235069464403,
+            "FrameEnd": 1235069490559,
+            "SkyStart": 1235069486994,
+            "SkyEnd": 1235069490553,
+            "Frequency": 10000000,
+            "HostWaitAndReadbackMicroseconds": 16574.2
+          }
+        }
+      ]
+    },
+    {
+      "path": "native-1/nvidia/legacy/captures.json",
+      "sha256": "c35f6c4f937aab647c915f9120ead8a03e12a5bc3984a9f2ea02748dceb0e3a1",
+      "width": 321,
+      "height": 181,
+      "adapter": {
+        "Description": "NVIDIA RTX PRO 5000 Blackwell Generation Laptop GPU",
+        "VendorId": 4318,
+        "DeviceId": 11320,
+        "IsSoftware": false,
+        "DriverVersion": "32.0.15.9653"
+      },
+      "runtime": "10.0.15",
+      "preview": false,
+      "trackedNewNativeResourceBytes": 0,
+      "capturedImages": 12,
+      "selectedCaptures": [
+        {
+          "SourceSequence": 5,
+          "File": "galactic-centre.bmp",
+          "Sha256": "C2291AA54A5138DB49FEC2108DFABA5445CF5081F76AAE725AF4A2DFCB19E1E8",
+          "MeanLinearUnormLuminance": 0.012102162137535535,
+          "Eye": [
+            -449.54065,
+            -3963.577,
+            7155.197
+          ],
+          "Forward": [
+            -0.054875568,
+            -0.48383507,
+            0.8734371
+          ],
+          "Up": [
+            -0.030338164,
+            0.87515914,
+            0.482883
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 0,
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 5,
+            "HasSky": true,
+            "FrameMicroseconds": 14.368,
+            "SkyMicroseconds": 10.112,
+            "FrameStart": 1796679192946429568,
+            "FrameEnd": 1796679192946443936,
+            "SkyStart": 1796679192946433824,
+            "SkyEnd": 1796679192946443936,
+            "Frequency": 1000000000,
+            "HostWaitAndReadbackMicroseconds": 3037.6
+          }
+        },
+        {
+          "SourceSequence": 14,
+          "File": "orion.bmp",
+          "Sha256": "48794699651716EF036FCF2C8F572DF857ED9BBAA8213681AAD809F2E9C382C0",
+          "MeanLinearUnormLuminance": 2.7413425775466753e-05,
+          "Eye": [
+            856.2972,
+            0,
+            -8147.1235
+          ],
+          "Forward": [
+            0.104528464,
+            0,
+            -0.9945219
+          ],
+          "Up": [
+            0,
+            1,
+            0
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 0,
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 0,
+          "gpuTiming": {
+            "Sequence": 14,
+            "HasSky": true,
+            "FrameMicroseconds": 10.464,
+            "SkyMicroseconds": 5.856,
+            "FrameStart": 1796679193037528256,
+            "FrameEnd": 1796679193037538720,
+            "SkyStart": 1796679193037532864,
+            "SkyEnd": 1796679193037538720,
+            "Frequency": 1000000000,
+            "HostWaitAndReadbackMicroseconds": 3194.8
+          }
+        },
+        {
+          "SourceSequence": 15,
+          "File": "daylight.bmp",
+          "Sha256": "1B7555389D6F8FC23978C44C172A882BDE7ADF2FC1943AB74DD0208F327991F7",
+          "MeanLinearUnormLuminance": 0.31046072299382554,
+          "Eye": [
+            0,
+            4097,
+            0
+          ],
+          "Forward": [
+            0,
+            1,
+            0
+          ],
+          "Up": [
+            0,
+            0,
+            1
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 16,
+          "Rotation": [
+            0.70710677,
+            0,
+            0,
+            0.70710677
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 15,
+            "HasSky": true,
+            "FrameMicroseconds": 14.752,
+            "SkyMicroseconds": 10.4,
+            "FrameStart": 1796679193050036608,
+            "FrameEnd": 1796679193050051360,
+            "SkyStart": 1796679193050040960,
+            "SkyEnd": 1796679193050051360,
+            "Frequency": 1000000000,
+            "HostWaitAndReadbackMicroseconds": 4061.7
+          }
+        },
+        {
+          "SourceSequence": 16,
+          "File": "midnight.bmp",
+          "Sha256": "BD4E1C28A4966332E8164FA46AC331F5B8C06DF40CDF25829755F00C308F7BC0",
+          "MeanLinearUnormLuminance": 0.0030435183222185806,
+          "Eye": [
+            0,
+            4097,
+            0
+          ],
+          "Forward": [
+            0,
+            1,
+            0
+          ],
+          "Up": [
+            0,
+            0,
+            1
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            -1,
+            0
+          ],
+          "SunRadiance": 16,
+          "Rotation": [
+            0.70710677,
+            0,
+            0,
+            0.70710677
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 16,
+            "HasSky": true,
+            "FrameMicroseconds": 16.992,
+            "SkyMicroseconds": 11.904,
+            "FrameStart": 1796679193053545440,
+            "FrameEnd": 1796679193053562432,
+            "SkyStart": 1796679193053550528,
+            "SkyEnd": 1796679193053562432,
+            "Frequency": 1000000000,
+            "HostWaitAndReadbackMicroseconds": 2991.2
+          }
+        },
+        {
+          "SourceSequence": 17,
+          "File": "cave-aperture.bmp",
+          "Sha256": "142F3FA7C63BE38A59AA59CD2493E068C6A6D4F35AE89372705DAA8DDBA4B510",
+          "MeanLinearUnormLuminance": 0.005700403145165378,
+          "Eye": [
+            -449.54065,
+            -3963.577,
+            7155.197
+          ],
+          "Forward": [
+            -0.054875568,
+            -0.48383507,
+            0.8734371
+          ],
+          "Up": [
+            -0.030338164,
+            0.87515914,
+            0.482883
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 0,
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 17,
+            "HasSky": true,
+            "FrameMicroseconds": 8.928,
+            "SkyMicroseconds": 6.016,
+            "FrameStart": 1796679193072187520,
+            "FrameEnd": 1796679193072196448,
+            "SkyStart": 1796679193072190272,
+            "SkyEnd": 1796679193072196288,
+            "Frequency": 1000000000,
+            "HostWaitAndReadbackMicroseconds": 3587.6
+          }
+        }
+      ]
+    },
+    {
+      "path": "native-1/nvidia/preview/captures.json",
+      "sha256": "b14fcea5d888eb8c9f60dedba333b0e7fdc9fc7d698dd064129a8641341ab965",
+      "width": 321,
+      "height": 181,
+      "adapter": {
+        "Description": "NVIDIA RTX PRO 5000 Blackwell Generation Laptop GPU",
+        "VendorId": 4318,
+        "DeviceId": 11320,
+        "IsSoftware": false,
+        "DriverVersion": "32.0.15.9653"
+      },
+      "runtime": "10.0.15",
+      "preview": true,
+      "trackedNewNativeResourceBytes": 0,
+      "capturedImages": 12,
+      "selectedCaptures": [
+        {
+          "SourceSequence": 5,
+          "File": "galactic-centre.bmp",
+          "Sha256": "C2291AA54A5138DB49FEC2108DFABA5445CF5081F76AAE725AF4A2DFCB19E1E8",
+          "MeanLinearUnormLuminance": 0.012102162137535535,
+          "Eye": [
+            -449.54065,
+            -3963.577,
+            7155.197
+          ],
+          "Forward": [
+            -0.054875568,
+            -0.48383507,
+            0.8734371
+          ],
+          "Up": [
+            -0.030338164,
+            0.87515914,
+            0.482883
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 0,
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 5,
+            "HasSky": true,
+            "FrameMicroseconds": 14.016,
+            "SkyMicroseconds": 9.728,
+            "FrameStart": 1796679193534789248,
+            "FrameEnd": 1796679193534803264,
+            "SkyStart": 1796679193534793536,
+            "SkyEnd": 1796679193534803264,
+            "Frequency": 1000000000,
+            "HostWaitAndReadbackMicroseconds": 2859
+          }
+        },
+        {
+          "SourceSequence": 14,
+          "File": "orion.bmp",
+          "Sha256": "48794699651716EF036FCF2C8F572DF857ED9BBAA8213681AAD809F2E9C382C0",
+          "MeanLinearUnormLuminance": 2.7413425775466753e-05,
+          "Eye": [
+            856.2972,
+            0,
+            -8147.1235
+          ],
+          "Forward": [
+            0.104528464,
+            0,
+            -0.9945219
+          ],
+          "Up": [
+            0,
+            1,
+            0
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 0,
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 0,
+          "gpuTiming": {
+            "Sequence": 14,
+            "HasSky": true,
+            "FrameMicroseconds": 10.688,
+            "SkyMicroseconds": 6.208,
+            "FrameStart": 1796679193686226208,
+            "FrameEnd": 1796679193686236896,
+            "SkyStart": 1796679193686230688,
+            "SkyEnd": 1796679193686236896,
+            "Frequency": 1000000000,
+            "HostWaitAndReadbackMicroseconds": 4722.6
+          }
+        },
+        {
+          "SourceSequence": 15,
+          "File": "daylight.bmp",
+          "Sha256": "CCB89CB9D4C4B38A268F6206004B268D4D9CC9A2A387E65AF133868E457CB5CB",
+          "MeanLinearUnormLuminance": 0.3091235641652698,
+          "Eye": [
+            0,
+            4097,
+            0
+          ],
+          "Forward": [
+            0,
+            1,
+            0
+          ],
+          "Up": [
+            0,
+            0,
+            1
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 16,
+          "Rotation": [
+            0.70710677,
+            0,
+            0,
+            0.70710677
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 15,
+            "HasSky": true,
+            "FrameMicroseconds": 15.232,
+            "SkyMicroseconds": 10.304,
+            "FrameStart": 1796679193721032672,
+            "FrameEnd": 1796679193721047904,
+            "SkyStart": 1796679193721037600,
+            "SkyEnd": 1796679193721047904,
+            "Frequency": 1000000000,
+            "HostWaitAndReadbackMicroseconds": 4021
+          }
+        },
+        {
+          "SourceSequence": 16,
+          "File": "midnight.bmp",
+          "Sha256": "BD4E1C28A4966332E8164FA46AC331F5B8C06DF40CDF25829755F00C308F7BC0",
+          "MeanLinearUnormLuminance": 0.0030435183222185806,
+          "Eye": [
+            0,
+            4097,
+            0
+          ],
+          "Forward": [
+            0,
+            1,
+            0
+          ],
+          "Up": [
+            0,
+            0,
+            1
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            -1,
+            0
+          ],
+          "SunRadiance": 16,
+          "Rotation": [
+            0.70710677,
+            0,
+            0,
+            0.70710677
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 16,
+            "HasSky": true,
+            "FrameMicroseconds": 13.952,
+            "SkyMicroseconds": 9.696,
+            "FrameStart": 1796679193723720320,
+            "FrameEnd": 1796679193723734272,
+            "SkyStart": 1796679193723724576,
+            "SkyEnd": 1796679193723734272,
+            "Frequency": 1000000000,
+            "HostWaitAndReadbackMicroseconds": 2898.6
+          }
+        },
+        {
+          "SourceSequence": 17,
+          "File": "cave-aperture.bmp",
+          "Sha256": "142F3FA7C63BE38A59AA59CD2493E068C6A6D4F35AE89372705DAA8DDBA4B510",
+          "MeanLinearUnormLuminance": 0.005700403145165378,
+          "Eye": [
+            -449.54065,
+            -3963.577,
+            7155.197
+          ],
+          "Forward": [
+            -0.054875568,
+            -0.48383507,
+            0.8734371
+          ],
+          "Up": [
+            -0.030338164,
+            0.87515914,
+            0.482883
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 0,
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 17,
+            "HasSky": true,
+            "FrameMicroseconds": 8.288,
+            "SkyMicroseconds": 2.656,
+            "FrameStart": 1796679193777546560,
+            "FrameEnd": 1796679193777554848,
+            "SkyStart": 1796679193777552192,
+            "SkyEnd": 1796679193777554848,
+            "Frequency": 1000000000,
+            "HostWaitAndReadbackMicroseconds": 3830
+          }
+        }
+      ]
+    },
+    {
+      "path": "native-1080-1/nvidia/legacy/captures.json",
+      "sha256": "3f248ff2591d3d4eefc4d6457f3e54509e893543286fa7984833cff7ed29feae",
+      "width": 1920,
+      "height": 1080,
+      "adapter": {
+        "Description": "NVIDIA RTX PRO 5000 Blackwell Generation Laptop GPU",
+        "VendorId": 4318,
+        "DeviceId": 11320,
+        "IsSoftware": false,
+        "DriverVersion": "32.0.15.9653"
+      },
+      "runtime": "10.0.15",
+      "preview": false,
+      "trackedNewNativeResourceBytes": 0,
+      "capturedImages": 12,
+      "selectedCaptures": [
+        {
+          "SourceSequence": 5,
+          "File": "galactic-centre.bmp",
+          "Sha256": "3824C0EC706B19B786253DCB891C98478E8AF049510C43B12003EA85E5FCE7C0",
+          "MeanLinearUnormLuminance": 0.012073966379587844,
+          "Eye": [
+            -449.54065,
+            -3963.577,
+            7155.197
+          ],
+          "Forward": [
+            -0.054875568,
+            -0.48383507,
+            0.8734371
+          ],
+          "Up": [
+            -0.030338164,
+            0.87515914,
+            0.482883
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 0,
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 5,
+            "HasSky": true,
+            "FrameMicroseconds": 49.376,
+            "SkyMicroseconds": 44.768,
+            "FrameStart": 1796679438425423008,
+            "FrameEnd": 1796679438425472384,
+            "SkyStart": 1796679438425427616,
+            "SkyEnd": 1796679438425472384,
+            "Frequency": 1000000000,
+            "HostWaitAndReadbackMicroseconds": 8088.2
+          }
+        },
+        {
+          "SourceSequence": 14,
+          "File": "orion.bmp",
+          "Sha256": "215E9D311169461799249FFC2A52EAB7EFB5EEEC16AD6373116822AFA5AFA7FB",
+          "MeanLinearUnormLuminance": 2.6232784132171448e-05,
+          "Eye": [
+            856.2972,
+            0,
+            -8147.1235
+          ],
+          "Forward": [
+            0.104528464,
+            0,
+            -0.9945219
+          ],
+          "Up": [
+            0,
+            1,
+            0
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 0,
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 0,
+          "gpuTiming": {
+            "Sequence": 14,
+            "HasSky": true,
+            "FrameMicroseconds": 49.984,
+            "SkyMicroseconds": 45.472,
+            "FrameStart": 1796679441161222528,
+            "FrameEnd": 1796679441161272512,
+            "SkyStart": 1796679441161227040,
+            "SkyEnd": 1796679441161272512,
+            "Frequency": 1000000000,
+            "HostWaitAndReadbackMicroseconds": 7926.2
+          }
+        },
+        {
+          "SourceSequence": 15,
+          "File": "daylight.bmp",
+          "Sha256": "A7AFADE9C0A88998FE5D30D76FBF14F285B3C1AF3BB8EE07D29A9F69C1172D3B",
+          "MeanLinearUnormLuminance": 0.31023607243326107,
+          "Eye": [
+            0,
+            4097,
+            0
+          ],
+          "Forward": [
+            0,
+            1,
+            0
+          ],
+          "Up": [
+            0,
+            0,
+            1
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 16,
+          "Rotation": [
+            0.70710677,
+            0,
+            0,
+            0.70710677
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 15,
+            "HasSky": true,
+            "FrameMicroseconds": 198.72,
+            "SkyMicroseconds": 194.08,
+            "FrameStart": 1796679441491039328,
+            "FrameEnd": 1796679441491238048,
+            "SkyStart": 1796679441491043968,
+            "SkyEnd": 1796679441491238048,
+            "Frequency": 1000000000,
+            "HostWaitAndReadbackMicroseconds": 9904.3
+          }
+        },
+        {
+          "SourceSequence": 16,
+          "File": "midnight.bmp",
+          "Sha256": "D7EDED604A7294EE97EE6CB00D26A11A0912A54BB1E4BED12A50006FFF77C925",
+          "MeanLinearUnormLuminance": 0.003033854190129146,
+          "Eye": [
+            0,
+            4097,
+            0
+          ],
+          "Forward": [
+            0,
+            1,
+            0
+          ],
+          "Up": [
+            0,
+            0,
+            1
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            -1,
+            0
+          ],
+          "SunRadiance": 16,
+          "Rotation": [
+            0.70710677,
+            0,
+            0,
+            0.70710677
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 16,
+            "HasSky": true,
+            "FrameMicroseconds": 131.04,
+            "SkyMicroseconds": 126.176,
+            "FrameStart": 1796679441500899328,
+            "FrameEnd": 1796679441501030368,
+            "SkyStart": 1796679441500904192,
+            "SkyEnd": 1796679441501030368,
+            "Frequency": 1000000000,
+            "HostWaitAndReadbackMicroseconds": 7839.6
+          }
+        },
+        {
+          "SourceSequence": 17,
+          "File": "cave-aperture.bmp",
+          "Sha256": "EBD91561227B7913B67A9E39434DDD12B2BF694A1F6C7BBB08E3017342DFFC8D",
+          "MeanLinearUnormLuminance": 0.0056444668588105,
+          "Eye": [
+            -449.54065,
+            -3963.577,
+            7155.197
+          ],
+          "Forward": [
+            -0.054875568,
+            -0.48383507,
+            0.8734371
+          ],
+          "Up": [
+            -0.030338164,
+            0.87515914,
+            0.482883
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 0,
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 17,
+            "HasSky": true,
+            "FrameMicroseconds": 58.56,
+            "SkyMicroseconds": 46.816,
+            "FrameStart": 1796679442042028288,
+            "FrameEnd": 1796679442042086848,
+            "SkyStart": 1796679442042032800,
+            "SkyEnd": 1796679442042079616,
+            "Frequency": 1000000000,
+            "HostWaitAndReadbackMicroseconds": 16178.1
+          }
+        }
+      ]
+    },
+    {
+      "path": "native-1080-1/nvidia/preview/captures.json",
+      "sha256": "6584d789e0e9a6aadeb8a4ce226fa351b9a1edba9f34c35fd1791b73884d8d26",
+      "width": 1920,
+      "height": 1080,
+      "adapter": {
+        "Description": "NVIDIA RTX PRO 5000 Blackwell Generation Laptop GPU",
+        "VendorId": 4318,
+        "DeviceId": 11320,
+        "IsSoftware": false,
+        "DriverVersion": "32.0.15.9653"
+      },
+      "runtime": "10.0.15",
+      "preview": true,
+      "trackedNewNativeResourceBytes": 0,
+      "capturedImages": 12,
+      "selectedCaptures": [
+        {
+          "SourceSequence": 5,
+          "File": "galactic-centre.bmp",
+          "Sha256": "3824C0EC706B19B786253DCB891C98478E8AF049510C43B12003EA85E5FCE7C0",
+          "MeanLinearUnormLuminance": 0.012073966379587844,
+          "Eye": [
+            -449.54065,
+            -3963.577,
+            7155.197
+          ],
+          "Forward": [
+            -0.054875568,
+            -0.48383507,
+            0.8734371
+          ],
+          "Up": [
+            -0.030338164,
+            0.87515914,
+            0.482883
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 0,
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 5,
+            "HasSky": true,
+            "FrameMicroseconds": 56.544,
+            "SkyMicroseconds": 52.192,
+            "FrameStart": 1796679442794887616,
+            "FrameEnd": 1796679442794944160,
+            "SkyStart": 1796679442794891968,
+            "SkyEnd": 1796679442794944160,
+            "Frequency": 1000000000,
+            "HostWaitAndReadbackMicroseconds": 7756.8
+          }
+        },
+        {
+          "SourceSequence": 14,
+          "File": "orion.bmp",
+          "Sha256": "215E9D311169461799249FFC2A52EAB7EFB5EEEC16AD6373116822AFA5AFA7FB",
+          "MeanLinearUnormLuminance": 2.6232784132171448e-05,
+          "Eye": [
+            856.2972,
+            0,
+            -8147.1235
+          ],
+          "Forward": [
+            0.104528464,
+            0,
+            -0.9945219
+          ],
+          "Up": [
+            0,
+            1,
+            0
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 0,
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 0,
+          "gpuTiming": {
+            "Sequence": 14,
+            "HasSky": true,
+            "FrameMicroseconds": 42.816,
+            "SkyMicroseconds": 38.336,
+            "FrameStart": 1796679445730493824,
+            "FrameEnd": 1796679445730536640,
+            "SkyStart": 1796679445730498304,
+            "SkyEnd": 1796679445730536640,
+            "Frequency": 1000000000,
+            "HostWaitAndReadbackMicroseconds": 12384
+          }
+        },
+        {
+          "SourceSequence": 15,
+          "File": "daylight.bmp",
+          "Sha256": "D637CED92DD7FCFE5B5EF71E1782286A958560DFCF809680A997F2E1EB2CF2B8",
+          "MeanLinearUnormLuminance": 0.3089132525107401,
+          "Eye": [
+            0,
+            4097,
+            0
+          ],
+          "Forward": [
+            0,
+            1,
+            0
+          ],
+          "Up": [
+            0,
+            0,
+            1
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 16,
+          "Rotation": [
+            0.70710677,
+            0,
+            0,
+            0.70710677
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 15,
+            "HasSky": true,
+            "FrameMicroseconds": 177.184,
+            "SkyMicroseconds": 172.672,
+            "FrameStart": 1796679446175062368,
+            "FrameEnd": 1796679446175239552,
+            "SkyStart": 1796679446175066880,
+            "SkyEnd": 1796679446175239552,
+            "Frequency": 1000000000,
+            "HostWaitAndReadbackMicroseconds": 8912.6
+          }
+        },
+        {
+          "SourceSequence": 16,
+          "File": "midnight.bmp",
+          "Sha256": "D7EDED604A7294EE97EE6CB00D26A11A0912A54BB1E4BED12A50006FFF77C925",
+          "MeanLinearUnormLuminance": 0.003033854190129146,
+          "Eye": [
+            0,
+            4097,
+            0
+          ],
+          "Forward": [
+            0,
+            1,
+            0
+          ],
+          "Up": [
+            0,
+            0,
+            1
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            -1,
+            0
+          ],
+          "SunRadiance": 16,
+          "Rotation": [
+            0.70710677,
+            0,
+            0,
+            0.70710677
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 16,
+            "HasSky": true,
+            "FrameMicroseconds": 92.384,
+            "SkyMicroseconds": 87.712,
+            "FrameStart": 1796679446183813920,
+            "FrameEnd": 1796679446183906304,
+            "SkyStart": 1796679446183818560,
+            "SkyEnd": 1796679446183906272,
+            "Frequency": 1000000000,
+            "HostWaitAndReadbackMicroseconds": 8110.9
+          }
+        },
+        {
+          "SourceSequence": 17,
+          "File": "cave-aperture.bmp",
+          "Sha256": "EBD91561227B7913B67A9E39434DDD12B2BF694A1F6C7BBB08E3017342DFFC8D",
+          "MeanLinearUnormLuminance": 0.0056444668588105,
+          "Eye": [
+            -449.54065,
+            -3963.577,
+            7155.197
+          ],
+          "Forward": [
+            -0.054875568,
+            -0.48383507,
+            0.8734371
+          ],
+          "Up": [
+            -0.030338164,
+            0.87515914,
+            0.482883
+          ],
+          "VerticalFieldOfView": 1,
+          "Sun": [
+            0,
+            1,
+            0
+          ],
+          "SunRadiance": 0,
+          "Rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "StarRadiance": 1,
+          "BackgroundRadiance": 1,
+          "gpuTiming": {
+            "Sequence": 17,
+            "HasSky": true,
+            "FrameMicroseconds": 17.856,
+            "SkyMicroseconds": 5.216,
+            "FrameStart": 1796679446812245344,
+            "FrameEnd": 1796679446812263200,
+            "SkyStart": 1796679446812257984,
+            "SkyEnd": 1796679446812263200,
+            "Frequency": 1000000000,
+            "HostWaitAndReadbackMicroseconds": 15287.1
+          }
+        }
+      ]
+    }
+  ],
+  "images": [
+    {
+      "file": "cave-aperture.png",
+      "sha256": "fc835c1deab259e84696591d4e086f3144447ce39305cac3a28c6a8cc2a780ac",
+      "conversion": "Lossless RGB from native BGRA BMP; no exposure/gamma editing"
+    },
+    {
+      "file": "daylight.png",
+      "sha256": "73627b909d59f3acac050426c24d2af9eaa0a7e5219d576bff6e1c634f96f516",
+      "conversion": "Lossless RGB from native BGRA BMP; no exposure/gamma editing"
+    },
+    {
+      "file": "galactic-centre.png",
+      "sha256": "05e11cc89ef97c93d1cb8f352982aa54066a690dc9902bd4e630ca517a7b2393",
+      "conversion": "Lossless RGB from native BGRA BMP; no exposure/gamma editing"
+    },
+    {
+      "file": "midnight.png",
+      "sha256": "e516bd2b41a66f5bd684ea542632739e95e13d5809759926b1ca3825fc8cbadb",
+      "conversion": "Lossless RGB from native BGRA BMP; no exposure/gamma editing"
+    },
+    {
+      "file": "orion.png",
+      "sha256": "bc758762ed74f0aceba43feb762c62c10a89756b3be60368e9a16d41e9370bcb",
+      "conversion": "Lossless RGB from native BGRA BMP; no exposure/gamma editing"
+    }
+  ]
+}

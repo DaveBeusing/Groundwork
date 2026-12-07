@@ -7,7 +7,8 @@ namespace Groundwork.Rendering.D3D12;
 
 internal sealed unsafe partial class GpuDevice
 {
-    private const uint SkyConstantCount = 40;
+    // 48 root constants plus two lookup descriptor tables occupy 50 of 64 DWORDs.
+    private const uint SkyConstantCount = 48;
     private ID3D12RootSignature* _skyRoot;
     private ID3D12PipelineState* _skyPipeline;
     private ID3D12RootSignature* _skySunlitRoot;
@@ -124,7 +125,7 @@ internal sealed unsafe partial class GpuDevice
         var eye = new Vector3(constants.EyeOuter.X, constants.EyeOuter.Y, constants.EyeOuter.Z);
         var sun = new Vector3(constants.SunEnergy.X, constants.SunEnergy.Y, constants.SunEnergy.Z);
         var eyeSquared = Vector3.Dot(eye, eye);
-        return constants.SunEnergy.W > 0 && constants.EyeOuter.W <= 1.125f && eyeSquared >= 1 &&
+        return constants.CelestialStrength.Z == 0 && constants.SunEnergy.W > 0 && constants.EyeOuter.W <= 1.125f && eyeSquared >= 1 &&
             eyeSquared < constants.EyeOuter.W * constants.EyeOuter.W && Vector3.Dot(eye, sun) > .5f;
     }
 
@@ -215,6 +216,7 @@ internal sealed unsafe partial class GpuDevice
             rayleighScale = 1f / rayleighScale;
             aerosolScale = 1f / aerosolScale;
         }
+        var rotation = sky.Celestial is { } profile ? Quaternion.Normalize(profile.CelestialToPlanet) : default;
         constants = new SkyConstants(
             new(sky.EyeMeters / radius, sky.AtmosphereRadiusMeters / radius),
             new(forward, MathF.Tan(sky.VerticalFieldOfView * 0.5f)),
@@ -224,7 +226,9 @@ internal sealed unsafe partial class GpuDevice
             new(sky.RayleighScattering * radius, rayleighScale),
             new(sky.AerosolScattering * radius, aerosolScale),
             new(sky.RayleighExtinction * radius, 0),
-            new(sky.AerosolExtinction * radius, 0), sky.StarSeed, _skyLookupFallbackMaskForTests ? 1u : 0u, (uint)target.Height, 0);
+            new(sky.AerosolExtinction * radius, 0), sky.StarSeed, _skyLookupFallbackMaskForTests ? 1u : 0u, (uint)target.Height, 0,
+            new Vector4(rotation.X, rotation.Y, rotation.Z, rotation.W),
+            sky.Celestial is { } strengths ? new Vector4(strengths.StarRadiance, strengths.BackgroundRadiance, 1, 0) : Vector4.Zero);
     }
 
     private void RecordSkyDraw(ID3D12GraphicsCommandList* commands, uint instanceCount)
@@ -237,5 +241,6 @@ internal sealed unsafe partial class GpuDevice
 
     private readonly record struct SkyConstants(Vector4 EyeOuter, Vector4 ForwardTan, Vector4 RightAspect,
         Vector4 UpDisk, Vector4 SunEnergy, Vector4 RayleighScale, Vector4 AerosolScale,
-        Vector4 RayleighLoss, Vector4 AerosolLoss, uint StarSeed, uint FallbackMask, uint TargetHeight, uint Padding);
+        Vector4 RayleighLoss, Vector4 AerosolLoss, uint StarSeed, uint FallbackMask, uint TargetHeight, uint Padding,
+        Vector4 CelestialRotation, Vector4 CelestialStrength);
 }
