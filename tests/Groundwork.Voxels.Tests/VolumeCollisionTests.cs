@@ -898,6 +898,36 @@ public sealed class VolumeCollisionTests
             }));
     }
 
+    [TestMethod]
+    public async Task RemainingReachPruningMatchesExactAdvanceAndChangingEndpointCapsules()
+    {
+        using var run = new Run(p => p.Z - 32,P(0,0,32),forward:P(-1,0,0));
+        await run.Publish(); using var frame = await run.Open();
+        int unused = 0;
+        Assert.AreEqual(VolumePhysicsReadStatus.Completed,run.Coordinator.ReadPhysicsTick(run.World.Publication.Committed.Read().Stamp,
+            ref unused,static (scoped VolumePhysicsRead read,ref int _) =>
+            {
+                foreach(double x in (ReadOnlySpan<double>)[0,32])
+                foreach(double travel in (ReadOnlySpan<double>)[.000001,.0001,.01,1,8])
+                foreach(double boundary in (ReadOnlySpan<double>)[-.0000002,-.00000001,0,.00000001,.0000002])
+                foreach(int iterations in (ReadOnlySpan<int>)[1,2,64])
+                foreach(int budget in (ReadOnlySpan<int>)[31,32,33,14720,2000000])
+                {
+                    var a = P(x,0,32.2501 + travel + boundary);
+                    var b = P(x,.5,a.Z);
+                    var capsule = new VolumeCapsule(a,b,.25);
+                    var limits = new VolumeQueryLimits(budget,iterations);
+                    var d = P(0,0,-travel);
+                    Assert.AreEqual(read.SweepExhaustive(capsule,d,limits),read.Sweep(capsule,d,limits),
+                        $"x={x} travel={travel} boundary={boundary} budget={budget} iterations={iterations}");
+                    var endA = P(a.X+.0001,a.Y-.0001,a.Z-travel);
+                    var endB = P(b.X-.0001,b.Y+.0001,b.Z-travel);
+                    Assert.AreEqual(read.SweepEndpointOracle(capsule,endA,endB,limits,true),
+                        read.SweepEndpointOracle(capsule,endA,endB,limits,false),"Changing endpoint capsule");
+                }
+            }));
+    }
+
     private sealed class Source(Func<LatticeCoordinate, long> density, PlanetDescriptor? descriptor = null) : IPlanetBrickSource
     {
         public PlanetDescriptor Descriptor => descriptor ?? VolumeCollisionTests.Descriptor;

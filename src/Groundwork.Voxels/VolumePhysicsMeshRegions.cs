@@ -19,6 +19,10 @@ public readonly ref partial struct VolumePhysicsRead
     internal VolumeSweepResult SweepExhaustive(VolumeCapsule capsule, PlanetVector displacement, VolumeQueryLimits limits) =>
         _generation is { } generation ? VolumeCollision.Sweep(generation, capsule, displacement, limits, exhaustive: true) : default;
 
+    internal VolumeSweepResult SweepEndpointOracle(VolumeCapsule capsule, PlanetVector endA, PlanetVector endB,
+        VolumeQueryLimits limits, bool exhaustive) => _generation is { } generation
+            ? VolumeCollision.Sweep(generation,capsule,default,limits,endA,endB,exhaustive:exhaustive) : default;
+
     /// <summary>Copies detached generation metadata. Discard provisional results unless the borrowed read completes.</summary>
     public VolumePhysicsMeshRegionsResult CopyMeshRegions(Span<VolumePhysicsMeshRegion> destination)
     {

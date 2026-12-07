@@ -129,6 +129,9 @@ internal static class VolumeCollision
         {
             var currentA = a + da * fraction;
             var currentB = b + db * fraction;
+            // Beyond the remaining maximum endpoint reach, a nearest candidate can only
+            // produce the original Clear result. Keep the cap out of contact/advance arithmetic.
+            var terminalDistance = speed <= 1024 ? r + skin + speed * Math.Max(0, 1 - fraction) : double.PositiveInfinity;
             var nearest = double.PositiveInfinity; var normal = default(CollisionVector);
             var nearestTransition = false;
             var artifacts = g.Artifacts!;
@@ -140,15 +143,13 @@ internal static class VolumeCollision
                 int nodeIndex = 0;
                 for (int triangleIndex = 0; triangleIndex < mesh.Triangles.Length; triangleIndex++)
                 {
-                    // At exactly zero speed, a nearest distance above the contact threshold
-                    // only leads to Clear with no normal. Such ranges cannot affect the result.
                     bool skipped = false;
                     if (!exhaustive && artifacts.CollisionMetadata[meshIndex].Valid)
                     {
                         while (nodeIndex < hierarchy.Length && hierarchy[nodeIndex].FirstTriangle == triangleIndex)
                         {
                             var node = hierarchy[nodeIndex];
-                            if (node.Bounds.CannotImprove(meshOffset, currentA, currentB, speed == 0 ? Math.Min(nearest, r + skin) : nearest, r - skin))
+                            if (node.Bounds.CannotImprove(meshOffset, currentA, currentB, Math.Min(nearest, terminalDistance), r - skin))
                             {
                                 if (node.TriangleCount > limits.TriangleTests - tests)
                                     return new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, limits.TriangleTests);
@@ -163,7 +164,7 @@ internal static class VolumeCollision
                     }
                     if (skipped) continue;
                     if (!exhaustive && artifacts.CollisionMetadata[meshIndex].Valid &&
-                        artifacts.CollisionTriangleBounds[meshIndex][triangleIndex].CannotImprove(meshOffset, currentA, currentB, speed == 0 ? Math.Min(nearest, r + skin) : nearest, r - skin))
+                        artifacts.CollisionTriangleBounds[meshIndex][triangleIndex].CannotImprove(meshOffset, currentA, currentB, Math.Min(nearest, terminalDistance), r - skin))
                     {
                         if (++tests > limits.TriangleTests) return new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests - 1);
                         continue;
