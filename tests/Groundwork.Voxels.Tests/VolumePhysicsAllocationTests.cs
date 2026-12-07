@@ -169,14 +169,14 @@ public sealed class VolumePhysicsAllocationTests
     private static long MeasurePositive()
     {
         long before = GC.GetAllocatedBytesForCurrentThread();
-        object value = AllocatePositive();
+        byte[] value = AllocatePositive();
         long after = GC.GetAllocatedBytesForCurrentThread();
         GC.KeepAlive(value);
         return after - before;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static object AllocatePositive() => new byte[37]; // 24-byte array header +37 bytes rounded to64 on x64.
+    private static byte[] AllocatePositive() => new byte[37]; // 24-byte array header +37 bytes rounded to64 on x64.
 
     private interface ICastTarget { int Value { get; } }
     private class CastTarget : ICastTarget { public int Value => 7; }
