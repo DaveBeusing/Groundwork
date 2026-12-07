@@ -1,0 +1,30 @@
+# Bounded loose-body fleet runtime
+
+Refs #116 and DaveBeusing/wyu#46. This implements the portable WP18 runtime on the existing `LooseSpherePhysics` kernel. It adds no solver, body-to-body contacts, concurrent publication permit or GPU runtime authority. Production, installed and performance qualification remain subject to the existing WP18 limits.
+
+## Publication and ownership
+
+One serialized host owns a `LooseBodyFleet`: at most 128 active and 1,024 sleeping spheres. Stable IDs combine a fixed slot and a monotonically reserved generation. Queued membership changes are provisional until adoption. The host borrows one coherent `VolumePhysicsRead` for the whole 60 Hz tick, prepares a proposal, commits its exact metadata in an `ILooseBodyFleetWorldState` through Core, then calls `TryAdopt`. The coordinator checks the actual current Core root, terrain identity, tick and safety state. This check is not a concurrency permit; terrain, lifecycle and Core publication must remain serialized through adoption.
+
+Committed and provisional state occupy separate fixed buffers. Core roots retain only proposal identity, never mutable body arrays. Consumers copy the current publication into caller-owned storage; stale publication tokens fail without a partial snapshot. Rejected, cancelled, stale or fabricated commits cannot change body poses, membership, wake debt or the scheduling cursor. A failed terrain query preserves the body's entire last valid state.
+
+## Selective wake
+
+Sleeping support/body footprints use canonical metre coordinates and a two-cell collision halo. A bounded interval index sorted by minimum X supplies conservative candidates for changed geometry. Generation-owned mesh metadata records exact ordered geometry fingerprints and canonical bounds. Old and new changed regions are compared once; render rebases with identical geometry do not create wakes. Missing or invalid metadata conservatively schedules all sleepers.
+
+Wake debt is deduplicated per stable body and bound to the newest required terrain revision. Stable cyclic slot order admits at most 32 eligible rechecks per tick, with at most 128 attempts; coverage-blocked entries retain debt and advance the cursor on adoption. The 128-in-four-ticks requirement assumes available active capacity and coverage, as in the original contract. Checkpoint restoration conservatively revalidates sleeping support because a saved pose is not proof of current terrain identity.
+
+## Collision acceleration
+
+Original-order triangle blocks and compact triangle bounds are owned by the terrain generation. Allocation is charged before generation work, including overlapping retained generations. Conservative distance bounds skip arithmetic while retaining logical triangle-test charges, original traversal order, transition ties, coverage checks and budget exhaustion behavior. Geometry copies may skip only prevalidated groups; distant malformed triangles still fail at the original position. The exhaustive path remains an internal test oracle.
+
+## Verification and qualification
+
+Run the focused publication, wake and exact-collision tests with:
+
+```powershell
+dotnet test tests/Groundwork.Voxels.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~LooseBody|FullyQualifiedName~VolumeCollision|FullyQualifiedName~VolumePhysics"
+dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release -- --verify-only
+```
+
+The benchmark's correctness mode does not establish timing qualification. The full protocol preserves five repetitions of at least 10,000 ticks after warm-up, sustained active work, separate full-step/physics timing, chronological samples and explicit allocation/memory/query evidence. WP18 still requires p95 ≤1 ms, p99 ≤2 ms, at most two sweeps per active body/tick, no unaffected-sleeper queries, 128 eligible wakes in four ticks, ≤8 MiB incremental CPU memory, zero warmed physics allocations and no extra terrain requests. Live-versus-playback frame limits and protected movement/edit qualification remain separate. No portable result changes #226 or #214.
