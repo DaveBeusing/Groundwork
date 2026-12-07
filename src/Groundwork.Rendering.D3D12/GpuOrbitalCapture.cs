@@ -5,6 +5,7 @@ namespace Groundwork.Rendering.D3D12;
 
 internal sealed unsafe partial class GpuDevice
 {
+    internal long OrbitalCaptureSwapChainLifetime { get; set; }
     private readonly GpuOrbitalCaptureTrace? _orbitalCapture;
     private readonly long _orbitalCaptureOwner;
     private readonly OrbitalCaptureRecording? _orbitalRecording;
@@ -16,7 +17,7 @@ internal sealed unsafe partial class GpuDevice
     {
         if (_orbitalRecording is not { } recording)
             return;
-        var record = recording.Finish(fence);
+        var record = recording.Finish(fence) with { SwapChainLifetime = OrbitalCaptureSwapChainLifetime };
         _orbitalCapture!.Record(_orbitalCaptureOwner, record);
         if (target.AtlasColor.HasValue && record.GeometrySha256 is not null)
         {

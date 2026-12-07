@@ -764,6 +764,7 @@ public sealed partial class D3D12Renderer
             else
                 chain.Resize(snapshot.ClientWidth, snapshot.ClientHeight);
         }
+        gpu.OrbitalCaptureSwapChainLifetime = chain.TraceLifetime;
         return SurfaceApplication.Applied;
     }
 

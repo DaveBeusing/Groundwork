@@ -15,6 +15,8 @@ public readonly record struct D3D12OrbitalGroupMask(ulong Low, ulong High)
 public readonly record struct D3D12OrbitalFrameRecord
 {
     public long OwnerLifetime { get; init; }
+    /// <summary>Actual attached swap-chain trace lifetime; zero means no Present identity is available.</summary>
+    public long SwapChainLifetime { get; init; }
     public int ProcessId { get; init; }
     public uint NativeThreadId { get; init; }
     public ulong Sequence { get; init; }

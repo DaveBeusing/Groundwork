@@ -22,7 +22,7 @@ The queue is single-producer/single-consumer and preallocated. The GPU owner doe
 
 ## Endpoints and qualification limits
 
-Execute plus successful signal is not GPU completion, Present or physical display. A Present join additionally needs actual PID/native-thread/fence/QPC brackets, unique matching and swap-chain lifetime evidence. Native Present instrumentation remains separate; physical scanout requires an independently measured endpoint. Requested switches, host eligibility and a sidecar digest alone cannot establish actual authoritative C.
+Execute plus successful signal is not GPU completion, Present or physical display. A Present join additionally needs actual PID/native-thread/fence/QPC brackets, unique matching and the recorded actual swap-chain lifetime. A zero lifetime remains unavailable. Native Present instrumentation remains separate; physical scanout requires an independently measured endpoint. Requested switches, host eligibility and a sidecar digest alone cannot establish actual authoritative C.
 
 The consumer must bind a real current-world certificate, exact source/destination epoch and publication, actual geometry/material and expected public frame to these native observations. Native masks must be checked against an independent conservative triangle oracle. Missing or borderline authority remains unknown. Full-phase host/GPU/residency costs, equal-quality material verification, installed provenance, the complete paired A/B/A/C matrix and original R09 clearance remain required.
 
