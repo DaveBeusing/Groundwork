@@ -58,7 +58,8 @@ internal sealed unsafe partial class GpuDevice
     {
         float hazeScale = value.AerosolLoss.X / (.0024f * 4096);
         float aerosol = value.AerosolScale.X;
-        return value.EyeOuter.W == 4208f / 4096 &&
+        // The procedural-star atlas classifiers are not certificates for catalogue coverage.
+        return value.CelestialStrength.Z == 0 && value.EyeOuter.W == 4208f / 4096 &&
             value.RayleighScale.W == 1f / (40f / 4096) && value.AerosolScale.W == 1f / (14f / 4096) &&
             new Vector3(value.RayleighScale.X, value.RayleighScale.Y, value.RayleighScale.Z) ==
                 new Vector3(.0012f, .0026f, .005f) * 4096 &&

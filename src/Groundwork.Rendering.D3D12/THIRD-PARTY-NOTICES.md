@@ -32,3 +32,7 @@ The provider build uses the DirectX Shader Compiler and validator from this
 package. The build-tool record preserves the package's `LICENSE-LLVM.txt` and
 `LICENSE-MS.txt`. The provider carries the compiled Groundwork shader bytecode.
 [DXC release](https://github.com/microsoft/DirectXShaderCompiler/releases/tag/v1.9.2609)
+
+## Built-in celestial catalogue preview
+
+The generated bright-star arrays derive from HYG v4.1 by David Nash / Astronexus and contributors, licensed CC BY-SA 4.0. The selection, generated arrays and their modifications remain available under that licence; engine code retains its repository licence. See `licenses/celestial/NOTICE.md`, the complete data licence, selected source rows and provenance manifest in this package. The same files are embedded as `Celestial.*` resources in the renderer assembly so attribution accompanies binary redistribution. No photographic sky background or third-party renderer code is bundled.
