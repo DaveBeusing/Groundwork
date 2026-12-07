@@ -35,12 +35,15 @@ internal readonly record struct VolumeCollisionBlock(CollisionVector Minimum, Co
     {
         if (!double.IsFinite(nearest) || !Minimum.Finite || !Maximum.Finite) return false;
         var low = Minimum + offset; var high = Maximum + offset;
+        if (!low.Finite || !high.Finite || Math.Max(Math.Max(Math.Abs(low.X),Math.Abs(low.Y)),Math.Abs(low.Z)) > 1024 ||
+            Math.Max(Math.Max(Math.Abs(high.X),Math.Abs(high.Y)),Math.Abs(high.Z)) > 1024) return false;
         double x = Gap(Math.Min(a.X,b.X),Math.Max(a.X,b.X),low.X,high.X);
         double y = Gap(Math.Min(a.Y,b.Y),Math.Max(a.Y,b.Y),low.Y,high.Y);
         double z = Gap(Math.Min(a.Z,b.Z),Math.Max(a.Z,b.Z),low.Z,high.Z);
         // Bounded plan-local coordinates are at most 256 cells; expand by orders of magnitude
         // more than arithmetic roundoff, preserving the original 1e-10 transition tie.
-        return Math.Sqrt(x*x+y*y+z*z) > Math.Max(nearest + 1e-10, radius) + 1e-7;
+        var lower = Math.Sqrt(x*x+y*y+z*z);
+        return double.IsFinite(lower) && lower > Math.Max(nearest + 1e-10, radius) + 1e-7;
         static double Gap(double a, double b, double low, double high) => Math.Max(0, Math.Max(low-b,a-high));
     }
 }
