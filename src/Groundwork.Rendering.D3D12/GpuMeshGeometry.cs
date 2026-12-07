@@ -299,6 +299,14 @@ internal sealed unsafe partial class GpuDevice
         internal bool HasGeneratedOrbitalNormals { get; }
         internal bool HasTerrainAppearance { get; }
         internal bool HasSingleAxisTerrainNormals { get; }
+        internal string? CaptureGeometrySha256 { get; }
+        internal string? CapturePositionsSha256 { get; }
+        internal int CaptureGroupCount => _packed.Length;
+        internal int CaptureMarkerIndex => _packed.Length == RenderMeshRegion.FixedOrbitalTileCount + 1 ? _packed.Length - 1 : -1;
+        internal bool CaptureFrustumEnabled => _enableFrustumCulling;
+        internal bool CaptureHorizonAvailable => _orbitalShell.HasValue;
+        internal double? CaptureInnerRadius => _orbitalShell?.Inner;
+        internal double? CaptureOuterRadius => _orbitalShell?.Outer;
 
         internal bool HasLiveBinding(GpuDevice owner) =>
             ReferenceEquals(_owner, owner) && (PackedBytes == 0 || _resource != null);
@@ -321,6 +329,11 @@ internal sealed unsafe partial class GpuDevice
             }
 
             _packed = new PackedMesh[meshes.Length];
+            if (owner._orbitalRecording is not null)
+            {
+                CaptureGeometrySha256 = OrbitalCaptureIdentity.ComputeGeometrySha256(meshes);
+                CapturePositionsSha256 = OrbitalCaptureIdentity.ComputePositionIndexSha256(meshes);
+            }
             HasPackedNormals = true;
             HasTerrainAppearance = true;
             var hasTriangles = false;
@@ -427,6 +440,7 @@ internal sealed unsafe partial class GpuDevice
             if (damage.HasValue)
                 ExtractMeshClipPlanes(matrix, damagePlanes, damage, target.Width, target.Height);
             var horizon = GetOrbitalHorizon(scene, target);
+            _owner._orbitalRecording?.Policy(this, matrix, horizon.HasValue);
             _owner._retirementHooks?.MeshVisibilityPrepared?.Invoke();
             return new(_enableFrustumCulling ? planes : default, damage.HasValue ? damagePlanes : default, horizon);
         }
@@ -435,6 +449,25 @@ internal sealed unsafe partial class GpuDevice
             // The final instance of a fixed orbital region is the separate marker.
             horizon is { } test && index < _packed.Length - 1 &&
             test.IsOccluded(mesh.HorizonBounds);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private bool CaptureReject(in PackedMesh mesh, int index, ReadOnlySpan<MeshClipPlane> planes, OrbitalHorizon? horizon)
+        {
+            if (_owner._orbitalRecording is null)
+                return IsOutsideMeshFrustum(mesh, planes) || IsBehindOrbitalHorizon(mesh, index, horizon);
+            if (IsOutsideMeshFrustum(mesh, planes))
+            {
+                _owner._orbitalRecording?.Classify(this, index, OrbitalCaptureRecording.Frustum);
+                return true;
+            }
+            if (IsBehindOrbitalHorizon(mesh, index, horizon))
+            {
+                _owner._orbitalRecording?.Classify(this, index, OrbitalCaptureRecording.Horizon);
+                return true;
+            }
+            _owner._orbitalRecording?.Classify(this, index, OrbitalCaptureRecording.Visible);
+            return false;
+        }
 
         internal bool HasTerrainInDamage(in Matrix4x4 worldViewProjection, in RenderScene scene, GpuTarget target,
             ScreenDamage damage, out (ulong Batches, ulong Vertices) skipped)
@@ -446,13 +479,20 @@ internal sealed unsafe partial class GpuDevice
             ExtractMeshClipPlanes(worldViewProjection, damagePlanes, damage, target.Width, target.Height);
             skipped = default;
             var horizon = GetOrbitalHorizon(scene, target);
+            _owner._orbitalRecording?.Policy(this, worldViewProjection, horizon.HasValue);
             for (var index = 0; index < _packed.Length; index++)
             {
                 ref readonly var mesh = ref _packed[index];
-                if (mesh.DrawCount == 0 || (_enableFrustumCulling && IsOutsideMeshFrustum(mesh, planes)) || IsBehindOrbitalHorizon(mesh, index, horizon))
+                if (mesh.DrawCount == 0)
+                {
+                    _owner._orbitalRecording?.Classify(this, index, OrbitalCaptureRecording.Empty);
+                    continue;
+                }
+                if (CaptureReject(mesh, index, _enableFrustumCulling ? planes : default, horizon))
                     continue;
                 if (!IsOutsideMeshFrustum(mesh, damagePlanes))
                     return true;
+                _owner._orbitalRecording?.Classify(this, index, OrbitalCaptureRecording.Damage);
                 skipped.Batches++;
                 skipped.Vertices += mesh.DrawCount;
             }
@@ -482,13 +522,17 @@ internal sealed unsafe partial class GpuDevice
             {
                 ref readonly var mesh = ref _packed[index];
                 if (mesh.DrawCount == 0)
+                {
+                    _owner._orbitalRecording?.Classify(this, index, OrbitalCaptureRecording.Empty);
                     continue;
+                }
                 if (useDamage && tailOnly < 0 && mesh.SkyTail)
                     tailOnly = index;
-                if (IsOutsideMeshFrustum(mesh, visibility.Planes) || IsBehindOrbitalHorizon(mesh, index, visibility.Horizon))
+                if (CaptureReject(mesh, index, visibility.Planes, visibility.Horizon))
                     continue;
                 if (useDamage && IsOutsideMeshFrustum(mesh, visibility.DamagePlanes))
                 {
+                    _owner._orbitalRecording?.Classify(this, index, OrbitalCaptureRecording.Damage);
                     skipped.Batches++;
                     skipped.Vertices += mesh.DrawCount;
                     continue;
@@ -533,11 +577,15 @@ internal sealed unsafe partial class GpuDevice
             // may have left a different resource or a mesh-local view bound.
             var indexFormat = DXGI_FORMAT.DXGI_FORMAT_UNKNOWN;
             var sourceNormals = false;
+            _owner._orbitalRecording?.DrawPass(this, shadows, textured, materialPipeline != null);
             for (var index = 0; index < _packed.Length; index++)
             {
                 ref readonly var mesh = ref _packed[index];
                 if (mesh.DrawCount == 0)
+                {
+                    _owner._orbitalRecording?.Classify(this, index, OrbitalCaptureRecording.Empty);
                     continue;
+                }
                 if (fused is { } background && index == background.Batch)
                 {
                     var vertices = mesh.Vertices;
@@ -548,7 +596,7 @@ internal sealed unsafe partial class GpuDevice
                         commands->IASetVertexBuffers(0, 1, &vertices);
                         commands->DrawInstanced(prefix, 1, 0, 0);
                         // Rebase the vertex view so the fused shader sees IDs
-                        // 0–2 for one real terrain triangle and 3–5 for the sky.
+                        // 0Ã¢â‚¬â€œ2 for one real terrain triangle and 3Ã¢â‚¬â€œ5 for the sky.
                         var prefixBytes = prefix * vertices.StrideInBytes;
                         vertices.BufferLocation += prefixBytes;
                         vertices.SizeInBytes -= prefixBytes;
@@ -572,15 +620,19 @@ internal sealed unsafe partial class GpuDevice
                         BindSharedIndexBuffer(commands, mesh.Indices.Format, ref indexFormat);
                         commands->DrawIndexedInstanced(mesh.DrawCount + 3, 1, mesh.FirstIndex, 0, 0);
                     }
+                    _owner._orbitalRecording?.Drawn(this, index,
+                        background.TerrainVertexCount == 0 ? 0 : mesh.Indices.SizeInBytes == 0 ? background.TerrainVertexCount : mesh.DrawCount,
+                        prefix == 0 ? 1U : 2U, 1, (int)background.Style);
                     if (!damage.HasValue)
                         return true;
                     if (background.TerrainVertexCount != 0)
                         continue;
                 }
-                if (IsOutsideMeshFrustum(mesh, visibility.Planes) || IsBehindOrbitalHorizon(mesh, index, visibility.Horizon))
+                if (CaptureReject(mesh, index, visibility.Planes, visibility.Horizon))
                     continue;
                 if (damage.HasValue && IsOutsideMeshFrustum(mesh, visibility.DamagePlanes))
                 {
+                    _owner._orbitalRecording?.Classify(this, index, OrbitalCaptureRecording.Damage);
                     _owner._recordedDamageTerrainBatchesSkipped++;
                     _owner._recordedDamageTerrainVerticesSkipped += mesh.DrawCount;
                     continue;
@@ -601,6 +653,7 @@ internal sealed unsafe partial class GpuDevice
                     BindSharedIndexBuffer(commands, mesh.Indices.Format, ref indexFormat);
                     commands->DrawIndexedInstanced(mesh.DrawCount, 1, mesh.FirstIndex, 0, 0);
                 }
+                _owner._orbitalRecording?.Drawn(this, index, mesh.DrawCount, 1, 0);
             }
             return fused.HasValue || stride != 0;
         }
