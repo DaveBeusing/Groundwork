@@ -20,6 +20,9 @@ public readonly record struct D3D12DiagnosticsOptions(bool EnableDebugLayer = fa
 
     /// <summary>Record bounded native Present call brackets for external display-trace correlation.</summary>
     public D3D12NativePresentTrace? NativePresentTrace { get; init; }
+
+    /// <summary>Optional bounded native orbital command records. Disabled by default.</summary>
+    public GpuOrbitalCaptureTrace? OrbitalCapture { get; init; }
 }
 
 /// <summary>The DXGI adapter selected by the renderer. Driver version is optional.</summary>
