@@ -104,7 +104,7 @@ internal static class VolumeCollision
     }
 
     internal static VolumeSweepResult Sweep(VolumeGeneration g, VolumeCapsule capsule, PlanetVector displacement,
-        VolumeQueryLimits limits, PlanetVector? endA = null, PlanetVector? endB = null, bool requireFine = false)
+        VolumeQueryLimits limits, PlanetVector? endA = null, PlanetVector? endB = null, bool requireFine = false, bool exhaustive = false)
     {
         var a = Local(g, capsule.A); var b = Local(g, capsule.B);
         var cell = g.Selection.Descriptor.CellSizeMeters;
@@ -131,11 +131,32 @@ internal static class VolumeCollision
             var currentB = b + db * fraction;
             var nearest = double.PositiveInfinity; var normal = default(CollisionVector);
             var nearestTransition = false;
-            foreach (var mesh in g.Artifacts!.Meshes)
+            var artifacts = g.Artifacts!;
+            for (int meshIndex = 0; meshIndex < artifacts.Meshes.Length; meshIndex++)
             {
+                var mesh = artifacts.Meshes[meshIndex];
                 var meshOffset = MeshOffset(g, mesh);
-                foreach (var triangle in mesh.Triangles)
+                for (int triangleIndex = 0; triangleIndex < mesh.Triangles.Length; triangleIndex++)
                 {
+                    if (!exhaustive && triangleIndex % VolumeCollisionBlock.Length == 0 &&
+                        artifacts.CollisionMetadata[meshIndex].Valid &&
+                        artifacts.CollisionBlocks[meshIndex][triangleIndex / VolumeCollisionBlock.Length].CannotImprove(
+                            meshOffset, currentA, currentB, nearest, r - skin))
+                    {
+                        int count = Math.Min(VolumeCollisionBlock.Length, mesh.Triangles.Length - triangleIndex);
+                        if (count > limits.TriangleTests - tests)
+                            return new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, limits.TriangleTests);
+                        tests += count;
+                        triangleIndex += count - 1;
+                        continue;
+                    }
+                    if (!exhaustive && artifacts.CollisionMetadata[meshIndex].Valid &&
+                        artifacts.CollisionTriangleBounds[meshIndex][triangleIndex].CannotImprove(meshOffset, currentA, currentB, nearest, r - skin))
+                    {
+                        if (++tests > limits.TriangleTests) return new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests - 1);
+                        continue;
+                    }
+                    var triangle = mesh.Triangles[triangleIndex];
                     if (++tests > limits.TriangleTests) return new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests - 1);
                     var x = Vertex(meshOffset, triangle.A.Position); var y = Vertex(meshOffset, triangle.B.Position); var z = Vertex(meshOffset, triangle.C.Position);
                     var face = CollisionVector.Cross(y - x, z - x);

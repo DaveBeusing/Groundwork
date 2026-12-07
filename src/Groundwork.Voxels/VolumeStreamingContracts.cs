@@ -56,6 +56,9 @@ internal sealed class VolumeArtifacts(PlanetBrickStore store, VolumeMeshPlan pla
     internal PlanetBrickStore Store { get; } = store;
     public VolumeMeshPlan Plan { get; } = plan;
     public PlanetVolumeMesh[] Meshes { get; } = meshes;
+    internal VolumeCollisionMeshMetadata[] CollisionMetadata { get; } = VolumeCollisionMeshMetadata.Build(meshes);
+    internal VolumeCollisionBlock[][] CollisionBlocks { get; } = VolumeCollisionBlock.Build(meshes);
+    internal VolumeCollisionTriangleBounds[][] CollisionTriangleBounds { get; } = VolumeCollisionTriangleBounds.Build(meshes);
     public void Dispose()
     {
         // Eviction revokes new readers while plan leases continue to pin the payload.

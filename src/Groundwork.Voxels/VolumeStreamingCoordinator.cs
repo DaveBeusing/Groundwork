@@ -101,7 +101,7 @@ public sealed partial class VolumeStreamingCoordinator : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegative(meshBytes);
         return checked((long)selection.Requests.Length * (PlanetBrickStore.BrickPayloadBytes +
             Unsafe.SizeOf<VolumeMeshRequest>()) + VolumeMeshPlan.RequiredMetadataBytes(selection.Requests.Length) +
-            (long)selection.MeshCount * IntPtr.Size + meshBytes);
+            (long)selection.MeshCount * IntPtr.Size + VolumeCollisionMeshMetadata.RequiredBytes(selection.MeshCount, meshBytes) + meshBytes);
     }
 
     public VolumeViewIdentity ChangeView(PlanetLocalFrame frame, ulong rendererEpoch) =>
