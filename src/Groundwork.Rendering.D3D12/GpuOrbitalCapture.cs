@@ -15,10 +15,17 @@ internal sealed unsafe partial class GpuDevice
 
     private void PublishOrbitalCapture(GpuTarget target, ulong fence)
     {
-        if (_orbitalRecording is not { } recording)
+        if (_orbitalRecording is not { Requested: true } recording)
+        {
+            target.CaptureRenderOwner = 0; target.CaptureRenderSequence = 0; target.CaptureRenderFence = 0;
+            target.CaptureColorOwner = 0; target.CaptureColorSequence = 0; target.CaptureColorFence = 0;
             return;
+        }
         var record = recording.Finish(fence) with { SwapChainLifetime = OrbitalCaptureSwapChainLifetime };
         _orbitalCapture!.Record(_orbitalCaptureOwner, record);
+        target.CaptureRenderOwner = _orbitalCaptureOwner;
+        target.CaptureRenderSequence = record.Sequence;
+        target.CaptureRenderFence = fence;
         if (target.AtlasColor.HasValue && record.GeometrySha256 is not null)
         {
             target.CaptureColorOwner = _orbitalCaptureOwner;
@@ -41,10 +48,13 @@ internal sealed unsafe partial class GpuDevice
         private D3D12OrbitalFrameRecord _record;
         private bool _unsupported;
         private int _drawPasses;
+        internal bool Requested { get; private set; }
 
         internal void Begin(GpuTarget target, in RenderFrame frame, MeshGeometry? mesh, bool preserved, bool partial,
             bool subsequent, long owner)
         {
+            Requested = frame.OrbitalCaptureBinding is not null;
+            if (!Requested) { _mesh = null; _record = default; return; }
             _decisions.AsSpan().Clear();
             _mesh = frame.Scene.HasValue ? mesh : null;
             _unsupported = subsequent || !frame.IsValid;

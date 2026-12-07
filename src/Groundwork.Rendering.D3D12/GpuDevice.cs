@@ -770,6 +770,9 @@ internal sealed unsafe class GpuTarget : IDisposable
     internal int Height { get; }
     internal bool PreservesColorOnPresent { get; }
     internal GpuDevice.AtlasColorKey? AtlasColor { get; set; }
+    internal long CaptureRenderOwner { get; set; }
+    internal ulong CaptureRenderSequence { get; set; }
+    internal ulong CaptureRenderFence { get; set; }
     internal long CaptureColorOwner { get; set; }
     internal ulong CaptureColorSequence { get; set; }
     internal ulong CaptureColorFence { get; set; }

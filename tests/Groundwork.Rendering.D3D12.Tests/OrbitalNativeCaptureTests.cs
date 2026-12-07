@@ -40,6 +40,8 @@ public sealed partial class PresentationSmokeTests
             flatFusedSky: fused, sessionOrbitalMeshes: true, orbitalCapture: trace))
         {
             AssertPlanetAdapter(gpu.Adapter, warp);
+            _ = GpuDevice.RenderOffscreen(gpu, 128, 96, frame with { OrbitalCaptureBinding = null });
+            Assert.IsFalse(trace.TryRead(out _), "Null metadata means orbital capture was not requested.");
             var before = GpuDevice.RenderOffscreen(gpu, 128, 96, frame);
             Assert.IsTrue(trace.TryRead(out var first));
             Assert.IsTrue(first.Complete); Assert.IsTrue(first.HorizonAdmitted);
@@ -113,8 +115,9 @@ public sealed partial class PresentationSmokeTests
         if (Environment.GetEnvironmentVariable("GROUNDWORK_SKY_REUSE_BACKGROUND") != "1" ||
             Environment.GetEnvironmentVariable("GROUNDWORK_TWILIGHT_PREVIEW") != "1" ||
             Environment.GetEnvironmentVariable("GROUNDWORK_SKY_SCATTERING_ATLAS") != "1" ||
-            Environment.GetEnvironmentVariable("GROUNDWORK_SKY_FUSE_TERRAIN") != "1")
-            Assert.Inconclusive("The native retained-color fixture requires the explicit Atlas/fusion preview flags.");
+            Environment.GetEnvironmentVariable("GROUNDWORK_SKY_FUSE_TERRAIN") != "1" ||
+            Environment.GetEnvironmentVariable("GROUNDWORK_SKY_FUSED_FLAT") != "1")
+            Assert.Inconclusive("The native retained-color fixture requires the explicit portable flat Atlas/fusion preview flags.");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
         var token = timeout.Token;
         var timing = new RuntimeTimingLimits(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
@@ -124,10 +127,11 @@ public sealed partial class PresentationSmokeTests
             [new(-.65f, -.7f, -3), new(.8f, -.7f, -3), new(.1f, .65f, -3)], [0, 1, 2], [], [0, 0, 0]);
         var pair = new RenderMeshPair(new(mesh, Vector3.Zero), new(RenderMesh.Create([], []), Vector3.Zero));
         var trace = new GpuOrbitalCaptureTrace(128);
+        var presents = new D3D12NativePresentTrace(128);
         var title = $"Groundwork native capture {Guid.NewGuid():N}";
         await using var window = new WindowsHostModule(new WindowsHostOptions(title, 320, 180, 32), runtime.UiWake, runtime.RuntimeOwnership);
         await using var renderer = D3D12Renderer.CreateWithMeshes(window, runtime.RuntimeOwnership, pair,
-            QualificationDiagnostics with { OrbitalCapture = trace }, useWarp: warp,
+            QualificationDiagnostics with { OrbitalCapture = trace, NativePresentTrace = presents }, useWarp: warp,
             startupTimeout: TimeSpan.FromSeconds(10), operationTimeout: TimeSpan.FromSeconds(5));
         var records = new Dictionary<ulong, D3D12OrbitalFrameRecord>();
         var preserved = 0;
@@ -166,6 +170,25 @@ public sealed partial class PresentationSmokeTests
             Assert.IsGreaterThan(0, preserved, "Changing only the diagnostic digest must not invalidate color reuse.");
             Assert.AreEqual(0L, trace.DroppedCount); Assert.AreEqual(0L, trace.AttachmentFailures);
             await renderer.StopAsync(token); await window.StopAsync(token);
+            while (trace.TryRead(out var finalRecord)) records.Add(finalRecord.QueueFence, finalRecord);
+            var markers = presents.Read(out var presentDrops);
+            Assert.AreEqual(0L, presentDrops);
+            var joined = 0;
+            foreach (var present in markers)
+            {
+                if (present.RenderQueueFence == 0) continue;
+                Assert.IsTrue(records.TryGetValue(present.RenderQueueFence, out var rendered));
+                Assert.AreEqual(rendered.OwnerLifetime, present.RenderOwnerLifetime);
+                Assert.AreEqual(rendered.Sequence, present.RenderFrameSequence);
+                Assert.AreEqual(rendered.SwapChainLifetime, present.SwapChainLifetime);
+                Assert.AreEqual(rendered.ProcessId, present.ProcessId);
+                Assert.AreEqual(rendered.NativeThreadId, present.NativeThreadId);
+                Assert.IsTrue(rendered.SubmittedQpc <= present.BeforeQpc);
+                Assert.IsGreaterThan(rendered.QueueFence, present.QueueFence, "Present owns a distinct later signal; no +1 mapping is assumed.");
+                joined++;
+            }
+            Assert.IsGreaterThanOrEqualTo(12, joined);
+
             AssertCleanDiagnostics(renderer.ReadDiagnostics(), true);
         }
         finally { runtime.StopControl.RequestStop(HostStopReason.ExternalCancellation); }

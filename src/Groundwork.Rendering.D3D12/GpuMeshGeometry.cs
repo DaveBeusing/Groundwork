@@ -598,7 +598,7 @@ internal sealed unsafe partial class GpuDevice
                         commands->IASetVertexBuffers(0, 1, &vertices);
                         commands->DrawInstanced(prefix, 1, 0, 0);
                         // Rebase the vertex view so the fused shader sees IDs
-                        // 0ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“2 for one real terrain triangle and 3ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“5 for the sky.
+                        // 0-2 for one real terrain triangle and 3-5 for the sky.
                         var prefixBytes = prefix * vertices.StrideInBytes;
                         vertices.BufferLocation += prefixBytes;
                         vertices.SizeInBytes -= prefixBytes;

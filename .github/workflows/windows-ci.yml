@@ -116,6 +116,7 @@ jobs:
           GROUNDWORK_SKY_REUSE_BACKGROUND: '1'
           GROUNDWORK_SKY_SCATTERING_ATLAS: '1'
           GROUNDWORK_SKY_FUSE_TERRAIN: '1'
+          GROUNDWORK_SKY_FUSED_FLAT: '1'
         run: |
           dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~WarpNativeOrbitalCapture"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

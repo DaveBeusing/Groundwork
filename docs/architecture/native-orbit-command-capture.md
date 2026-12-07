@@ -27,3 +27,12 @@ Execute plus successful signal is not GPU completion, Present or physical displa
 The consumer must bind a real current-world certificate, exact source/destination epoch and publication, actual geometry/material and expected public frame to these native observations. Native masks must be checked against an independent conservative triangle oracle. Missing or borderline authority remains unknown. Full-phase host/GPU/residency costs, equal-quality material verification, installed provenance, the complete paired A/B/A/C matrix and original R09 clearance remain required.
 
 This change supplies measurement capability only. #226 runtime and #214 activation remain NO-GO. Historical 134.6177/72.4709 ms failures are not resolved or waived.
+
+
+## Request scope and actual Present linkage
+
+Null frame binding means no orbital capture request; it cannot fill the queue during preceding near/surface phases. Non-null malformed bindings are recorded as incomplete with the unsafe string removed. A new accepted unrequested draw clears diagnostic buffer lineage and render mapping, without changing its pixels or normal cache policy.
+
+A native Present reserves its own queue fence. It must not be equated to a render fence or inferred with a numeric increment. Optional Present marker fields copy the actual last accepted render owner/sequence/fence from the physical buffer before DXGI advances the buffer index. Combine that tuple with the actual swap-chain lifetime, PID/thread and QPC bracket. Zero/ambiguous mapping remains unavailable and never proves physical display.
+
+The retained-color WARP fixture explicitly selects the existing flat fused prototype (`GROUNDWORK_TWILIGHT_PREVIEW=1`, `GROUNDWORK_SKY_REUSE_BACKGROUND=1`, `GROUNDWORK_SKY_SCATTERING_ATLAS=1`, `GROUNDWORK_SKY_FUSE_TERRAIN=1`, `GROUNDWORK_SKY_FUSED_FLAT=1`). Non-flat Atlas fusion additionally requires the supported VRS profile and viewport; absence of that profile is not a cache defect. Flat lineage evidence does not qualify non-flat VRS/PBR retention.
