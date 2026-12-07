@@ -77,7 +77,7 @@ public sealed partial class LooseBodyFleet
             {
                 if (_committed[i].Used || _commands[i].Kind != 0 || _generations[i] == ulong.MaxValue) continue;
                 id = new(i, ++_generations[i]);
-                _commands[i] = new() { Kind = 1, Body = new() { Used = true, Id = id, State = state, Settings = settings } };
+                _commands[i] = new() { Kind = 1, Body = new() { Used = true, Id = id, State = state, Settings = settings, Wake = state.Sleeping } };
                 return true;
             }
             return false;
@@ -201,6 +201,7 @@ public sealed partial class LooseBodyFleet
         state.RestTicks is >= 0 and <= LooseSpherePhysics.TicksToSleep && double.IsFinite(settings.Radius) && settings.Radius > 0 &&
         settings.Friction is >= 0 and <= 1 && settings.Restitution is >= 0 and <= 1;
 }
+
 
 
 

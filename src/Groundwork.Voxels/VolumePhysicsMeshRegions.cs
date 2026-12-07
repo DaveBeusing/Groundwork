@@ -37,9 +37,9 @@ public readonly ref partial struct VolumePhysicsRead
 internal readonly record struct VolumeCollisionMeshMetadata(VolumePhysicsMeshRegion Region, bool Valid)
 {
     // Managed array header/alignment allowance is charged once as well as each value payload.
-    internal static long RequiredBytes(int count, long meshBytes) => checked(96L + (long)count * (Unsafe.SizeOf<VolumeCollisionMeshMetadata>() + 2 * IntPtr.Size + 64) +
+    internal static long RequiredBytes(int count, long meshBytes) => checked(128L + (long)count * (Unsafe.SizeOf<VolumeCollisionMeshMetadata>() + 3 * IntPtr.Size + 96) +
         (meshBytes / PlanetVolumeMesher.TrianglePayloadBytes) * Unsafe.SizeOf<VolumeCollisionTriangleBounds>() +
-        (meshBytes / PlanetVolumeMesher.TrianglePayloadBytes / VolumeCollisionBlock.Length + count) * Unsafe.SizeOf<VolumeCollisionBlock>());
+        (meshBytes / PlanetVolumeMesher.TrianglePayloadBytes / VolumeCollisionBlock.Length + count) * (Unsafe.SizeOf<VolumeCollisionBlock>() + 2 * Unsafe.SizeOf<VolumeCollisionRange>()));
 
     internal static VolumeCollisionMeshMetadata[] Build(PlanetVolumeMesh[] meshes)
     {

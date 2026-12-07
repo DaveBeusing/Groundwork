@@ -136,20 +136,30 @@ internal static class VolumeCollision
             {
                 var mesh = artifacts.Meshes[meshIndex];
                 var meshOffset = MeshOffset(g, mesh);
+                var hierarchy = artifacts.CollisionHierarchy[meshIndex];
+                int nodeIndex = 0;
                 for (int triangleIndex = 0; triangleIndex < mesh.Triangles.Length; triangleIndex++)
                 {
-                    if (!exhaustive && triangleIndex % VolumeCollisionBlock.Length == 0 &&
-                        artifacts.CollisionMetadata[meshIndex].Valid &&
-                        artifacts.CollisionBlocks[meshIndex][triangleIndex / VolumeCollisionBlock.Length].CannotImprove(
-                            meshOffset, currentA, currentB, nearest, r - skin))
+                    bool skipped = false;
+                    if (!exhaustive && artifacts.CollisionMetadata[meshIndex].Valid)
                     {
-                        int count = Math.Min(VolumeCollisionBlock.Length, mesh.Triangles.Length - triangleIndex);
-                        if (count > limits.TriangleTests - tests)
-                            return new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, limits.TriangleTests);
-                        tests += count;
-                        triangleIndex += count - 1;
-                        continue;
+                        while (nodeIndex < hierarchy.Length && hierarchy[nodeIndex].FirstTriangle == triangleIndex)
+                        {
+                            var node = hierarchy[nodeIndex];
+                            if (node.Bounds.CannotImprove(meshOffset, currentA, currentB, nearest, r - skin))
+                            {
+                                if (node.TriangleCount > limits.TriangleTests - tests)
+                                    return new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, limits.TriangleTests);
+                                tests += node.TriangleCount;
+                                triangleIndex += node.TriangleCount - 1;
+                                nodeIndex = node.Escape;
+                                skipped = true;
+                                break;
+                            }
+                            nodeIndex++;
+                        }
                     }
+                    if (skipped) continue;
                     if (!exhaustive && artifacts.CollisionMetadata[meshIndex].Valid &&
                         artifacts.CollisionTriangleBounds[meshIndex][triangleIndex].CannotImprove(meshOffset, currentA, currentB, nearest, r - skin))
                     {

@@ -9,6 +9,8 @@ public sealed partial class LooseBodyFleet
     private readonly Footprint[] _footprints = new Footprint[Capacity], _nextFootprints = new Footprint[Capacity];
     private int _regionCount, _nextRegionCount, _footprintCount, _nextFootprintCount;
     private bool _regionsComplete, _nextRegionsComplete;
+    private double _indexCellSize, _nextIndexCellSize;
+    private ulong _indexBuildCount, _nextIndexBuildCount;
     private readonly record struct Footprint(int Slot, PlanetVector Minimum, PlanetVector Maximum);
 
     private void StageTerrainChanges(scoped VolumePhysicsRead read)
@@ -57,6 +59,24 @@ public sealed partial class LooseBodyFleet
     }
     private void BuildProposalIndex(double cellSize)
     {
+        _nextIndexCellSize = cellSize;
+        _nextIndexBuildCount = _indexBuildCount;
+        bool unchanged = cellSize == _indexCellSize;
+        for (int i = 0; i < Capacity && unchanged; i++)
+        {
+            var before = _committed[i]; var after = _proposal[i];
+            bool wasSleeping = before.Used && before.State.Sleeping;
+            bool isSleeping = after.Used && after.State.Sleeping;
+            unchanged = wasSleeping == isSleeping && (!wasSleeping ||
+                before.Id == after.Id && before.State.Position == after.State.Position && before.Settings.Radius == after.Settings.Radius);
+        }
+        if (unchanged)
+        {
+            _nextFootprintCount = _footprintCount;
+            Array.Copy(_footprints, _nextFootprints, _footprintCount);
+            return;
+        }
+        if (_nextIndexBuildCount != ulong.MaxValue) _nextIndexBuildCount++;
         _nextFootprintCount = 0;
         for (int i = 0; i < Capacity; i++)
         {
@@ -98,6 +118,8 @@ public sealed partial class LooseBodyFleet
         _regionCount = _nextRegionCount;
         _footprintCount = _nextFootprintCount;
         _regionsComplete = _nextRegionsComplete;
+        _indexCellSize = _nextIndexCellSize;
+        _indexBuildCount = _nextIndexBuildCount;
     }
     private static bool Contains(VolumePhysicsMeshRegion region, VolumePhysicsMeshRegion[] others, int count)
     {
@@ -105,3 +127,4 @@ public sealed partial class LooseBodyFleet
         return false;
     }
 }
+

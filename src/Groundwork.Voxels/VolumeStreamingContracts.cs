@@ -51,14 +51,25 @@ public sealed class VolumeWorldRoot : IWorldStateRoot
     }
 }
 
-internal sealed class VolumeArtifacts(PlanetBrickStore store, VolumeMeshPlan plan, PlanetVolumeMesh[] meshes) : IDisposable
+internal sealed class VolumeArtifacts : IDisposable
 {
-    internal PlanetBrickStore Store { get; } = store;
-    public VolumeMeshPlan Plan { get; } = plan;
-    public PlanetVolumeMesh[] Meshes { get; } = meshes;
-    internal VolumeCollisionMeshMetadata[] CollisionMetadata { get; } = VolumeCollisionMeshMetadata.Build(meshes);
-    internal VolumeCollisionBlock[][] CollisionBlocks { get; } = VolumeCollisionBlock.Build(meshes);
-    internal VolumeCollisionTriangleBounds[][] CollisionTriangleBounds { get; } = VolumeCollisionTriangleBounds.Build(meshes);
+    internal VolumeArtifacts(PlanetBrickStore store, VolumeMeshPlan plan, PlanetVolumeMesh[] meshes)
+    {
+        Store = store;
+        Plan = plan;
+        Meshes = meshes;
+        CollisionMetadata = VolumeCollisionMeshMetadata.Build(meshes);
+        CollisionBlocks = VolumeCollisionBlock.Build(meshes);
+        CollisionTriangleBounds = VolumeCollisionTriangleBounds.Build(meshes);
+        CollisionHierarchy = VolumeCollisionRange.Build(CollisionBlocks, meshes);
+    }
+    internal PlanetBrickStore Store { get; }
+    public VolumeMeshPlan Plan { get; }
+    public PlanetVolumeMesh[] Meshes { get; }
+    internal VolumeCollisionMeshMetadata[] CollisionMetadata { get; }
+    internal VolumeCollisionBlock[][] CollisionBlocks { get; }
+    internal VolumeCollisionTriangleBounds[][] CollisionTriangleBounds { get; }
+    internal VolumeCollisionRange[][] CollisionHierarchy { get; }
     public void Dispose()
     {
         // Eviction revokes new readers while plan leases continue to pin the payload.

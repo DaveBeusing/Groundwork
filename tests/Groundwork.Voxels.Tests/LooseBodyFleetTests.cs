@@ -11,6 +11,9 @@ public sealed class LooseBodyFleetTests
     private static LooseSphereState Body(bool asleep = false, double x = 0, double z = 20) =>
         new(new(x, 0, z), Quaternion.Identity, default, default, asleep ? 30 : 0);
     private static readonly LooseSphereSettings Settings = new(.25, .4, .2);
+    private static readonly System.Reflection.FieldInfo IndexBuilds = typeof(LooseBodyFleet).GetField("_indexBuildCount",
+        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+    private static ulong BuildCount(LooseBodyFleet fleet) => (ulong)IndexBuilds.GetValue(fleet)!;
     private sealed record Root(WorldId World, LooseBodyFleetProposal FleetProposal) : ILooseBodyFleetWorldState;
 
     [TestMethod]
@@ -48,8 +51,8 @@ public sealed class LooseBodyFleetTests
         Assert.IsFalse(fleet.TryQueueRemove(firstId));
         await run.Commit(fleet, second);
         Assert.AreEqual(2, fleet.Statistics.Bodies);
-        Assert.AreEqual(1, fleet.Statistics.Active);
-        Assert.AreEqual(1, fleet.Statistics.Sleeping);
+        Assert.AreEqual(2, fleet.Statistics.Active);
+        Assert.AreEqual(0, fleet.Statistics.Sleeping);
         Assert.IsFalse(fleet.TryAdopt(second, run.Coordinator, new(BarrierStatus.Committed, fleet.Publication.Stamp)));
         var token = fleet.Publication;
         var output = new LooseBodySnapshot[2];
@@ -89,8 +92,8 @@ public sealed class LooseBodyFleetTests
     {
         using var run = new Run(); await run.Publish(); using var frame = await run.Open();
         var fleet = new LooseBodyFleet();
-        for (int i = 0; i < 1024; i++) Assert.IsTrue(fleet.TryQueueAdd(Body(true), Settings, out _));
-        await run.Commit(fleet, run.Plan(fleet)); await run.Begin();
+        for (int i = 0; i < 1024; i++) Assert.IsTrue(fleet.TryQueueAdd(Body(true, 0, 16.25), Settings, out _));
+        await run.Settle(fleet, 1024); await run.Begin();
         var first = run.Plan(fleet); Assert.IsTrue(fleet.Cancel(first));
         _ = GC.GetAllocatedBytesForCurrentThread(); long before = GC.GetAllocatedBytesForCurrentThread();
         var proposed = run.Plan(fleet);
@@ -124,9 +127,9 @@ public sealed class LooseBodyFleetTests
         var fleet = new LooseBodyFleet();
         using (await run.Open())
         {
-            for (int i = 0; i < 128; i++) Assert.IsTrue(fleet.TryQueueAdd(Body(false, 100000), Settings, out _));
             for (int i = 0; i < 100; i++) Assert.IsTrue(fleet.TryQueueAdd(Body(true, 0, 16.25), Settings, out _));
-            Assert.IsTrue(fleet.TryQueueAdd(Body(true, 100000), Settings, out _));
+            await run.Settle(fleet, 100); await run.Begin();
+            for (int i = 0; i < 128; i++) Assert.IsTrue(fleet.TryQueueAdd(Body(false, 100000), Settings, out _));
             await run.Commit(fleet, run.Plan(fleet));
         }
         await run.ReplaceTerrain(1, 2);
@@ -144,10 +147,10 @@ public sealed class LooseBodyFleetTests
         {
             await run.Commit(fleet, run.Plan(fleet));
             Assert.AreEqual(100, fleet.Statistics.WakeDebt);
-            var output = new LooseBodySnapshot[229];
+            var output = new LooseBodySnapshot[228];
             Assert.IsTrue(fleet.CopySnapshot(fleet.Publication, output, out int count));
-            Assert.AreEqual(229, count);
-            Assert.AreEqual(3UL, output[128].RequiredTerrainRevision);
+            Assert.AreEqual(228, count);
+            Assert.AreEqual(3UL, output[0].RequiredTerrainRevision);
             Assert.IsFalse(output[^1].WakePending);
         }
     }
@@ -160,9 +163,10 @@ public sealed class LooseBodyFleetTests
         using (await run.Open())
         {
             Assert.IsTrue(fleet.TryQueueAdd(Body(true, 0, 16.25), Settings, out _));
-            await run.Commit(fleet, run.Plan(fleet));
+            await run.Settle(fleet, 1);
         }
         var before = fleet.Publication;
+        var buildsBeforeRebase = BuildCount(fleet);
         Assert.IsTrue(run.Coordinator.View.Frame.TryRebase(new(1000, 0, 0), out var frame));
         run.Coordinator.ChangeView(frame, run.Coordinator.View.RendererEpoch);
         Assert.IsTrue(run.Coordinator.ConfirmMask(run.Coordinator.View));
@@ -171,6 +175,7 @@ public sealed class LooseBodyFleetTests
         {
             await run.Commit(fleet, run.Plan(fleet));
             Assert.AreEqual(0, fleet.Statistics.WakeDebt); Assert.AreEqual(0, fleet.Statistics.Sweeps);
+            Assert.AreEqual(buildsBeforeRebase, BuildCount(fleet));
             var output = new LooseBodySnapshot[1]; Assert.IsTrue(fleet.CopySnapshot(fleet.Publication, output, out _));
             Assert.AreEqual(Body(true, 0, 16.25), output[0].State);
             Assert.IsFalse(fleet.CopySnapshot(before, output, out _));
@@ -192,6 +197,7 @@ public sealed class LooseBodyFleetTests
         Assert.AreEqual(saved.State, output[0].State);
         Assert.IsTrue(output[0].WakePending); Assert.AreEqual(2UL, output[0].RequiredTerrainRevision);
         Assert.AreEqual(VolumeQueryStatus.InitialOverlap, output[0].LastStatus);
+        Assert.AreEqual(1UL, BuildCount(fleet));
     }
 
     [TestMethod]
@@ -212,6 +218,76 @@ public sealed class LooseBodyFleetTests
         }
         Assert.AreEqual(24, fleet.Statistics.Active); Assert.AreEqual(1000, fleet.Statistics.WakeDebt);
     }
+    [TestMethod]
+    public async Task RequestedSleepingAddCannotCertifyUnsupportedOrUncoveredSleepAndCancelIsAtomic()
+    {
+        using var run = new Run(); await run.Publish(); using var frame = await run.Open();
+        var fleet = new LooseBodyFleet();
+        var uncovered = Body(true, 100000);
+        var unsupported = Body(true);
+        Assert.IsTrue(fleet.TryQueueAdd(uncovered, Settings, out _));
+        Assert.IsTrue(fleet.TryQueueAdd(unsupported, Settings, out _));
+        var canceled = run.Plan(fleet);
+        Assert.AreEqual(0UL, BuildCount(fleet));
+        Assert.IsTrue(fleet.Cancel(canceled));
+        Assert.AreEqual(0, fleet.Statistics.Bodies);
+        await run.Commit(fleet, run.Plan(fleet));
+        var output = new LooseBodySnapshot[2];
+        Assert.IsTrue(fleet.CopySnapshot(fleet.Publication, output, out _));
+        Assert.AreEqual(uncovered, output[0].State);
+        Assert.IsTrue(output[0].WakePending);
+        Assert.AreEqual(1UL, output[0].RequiredTerrainRevision);
+        Assert.AreEqual(VolumeQueryStatus.CoverageUnavailable, output[0].LastStatus);
+        Assert.IsFalse(output[1].State.Sleeping);
+        Assert.IsFalse(output[1].WakePending);
+        Assert.IsLessThan(unsupported.Position.Z, output[1].State.Position.Z);
+        Assert.AreEqual(1, fleet.Statistics.WakeDebt);
+        Assert.AreEqual(1, fleet.Statistics.Active);
+    }
+
+    [TestMethod]
+    public async Task IndexBuildsOnlyForCommittedFootprintChangesAcrossWakeSleepRemoveAndRestore()
+    {
+        using var run = new Run(); await run.Publish();
+        var fleet = new LooseBodyFleet();
+        LooseBodyId id;
+        using (await run.Open())
+        {
+            Assert.IsTrue(fleet.TryQueueAdd(Body(true, 0, 16.25), Settings, out id));
+            await run.Settle(fleet, 1);
+            ulong settledBuilds = BuildCount(fleet);
+            Assert.AreEqual(2UL, settledBuilds); // Initial empty index, then the actual sleep transition.
+            await run.Begin(); await run.Commit(fleet, run.Plan(fleet));
+            Assert.AreEqual(settledBuilds, BuildCount(fleet));
+        }
+        await run.ReplaceTerrain(-1, 2);
+        using (await run.Open())
+        {
+            ulong beforeWake = BuildCount(fleet);
+            var rejectedWake = run.Plan(fleet);
+            Assert.AreEqual(beforeWake, BuildCount(fleet));
+            Assert.IsTrue(fleet.Cancel(rejectedWake));
+            await run.Commit(fleet, run.Plan(fleet));
+            Assert.AreEqual(beforeWake + 1, BuildCount(fleet));
+            Assert.AreEqual(1, fleet.Statistics.Active);
+            await run.Begin(); await run.Settle(fleet, 1);
+            Assert.AreEqual(beforeWake + 2, BuildCount(fleet));
+            await run.Begin();
+            Assert.IsTrue(fleet.TryQueueRemove(id));
+            ulong beforeRemove = BuildCount(fleet);
+            var rejectedRemove = run.Plan(fleet); Assert.IsTrue(fleet.Cancel(rejectedRemove));
+            Assert.AreEqual(beforeRemove, BuildCount(fleet));
+            await run.Commit(fleet, run.Plan(fleet));
+            Assert.AreEqual(beforeRemove + 1, BuildCount(fleet));
+            Assert.AreEqual(0, fleet.Statistics.Bodies);
+            await run.Begin();
+            var restore = new LooseBodySnapshot(new(4, 8), Body(true, 0, 15.25), Settings, 1, false, VolumeQueryStatus.Clear);
+            Assert.IsTrue(fleet.TryQueueRestore([restore]));
+            await run.Settle(fleet, 1);
+            Assert.AreEqual(beforeRemove + 2, BuildCount(fleet));
+        }
+    }
+
     private sealed class Source(int offset = 0) : IPlanetBrickSource
     {
         public PlanetDescriptor Descriptor => LooseBodyFleetTests.Descriptor;
@@ -308,6 +384,16 @@ public sealed class LooseBodyFleetTests
             Assert.IsTrue(fleet.TryAdopt(proposal, Coordinator, outcome));
             CoreRuntimeFixture.PublishObserver(World, outcome.Stamp!.Value, (int)Tick);
         }
+        public async Task Settle(LooseBodyFleet fleet, int expected)
+        {
+            for (int tick = 0; tick < 512; tick++)
+            {
+                await Commit(fleet, Plan(fleet));
+                if (fleet.Statistics.Sleeping == expected && fleet.Statistics.Active == 0 && fleet.Statistics.WakeDebt == 0) return;
+                await Begin();
+            }
+            Assert.Fail("Seeded spheres did not actually settle on validated terrain.");
+        }
         public async Task Begin()
         {
             await CoreRuntimeFixture.AdvanceEmptyBarrierAsync(World, ++Tick, BarrierKind.BeginTick);
@@ -318,6 +404,9 @@ public sealed class LooseBodyFleetTests
         public void Dispose() { Coordinator.Stop(); fixture.Dispose(); }
     }
 }
+
+
+
 
 
 
