@@ -17,6 +17,10 @@
     <PackageReference Include="TerraFX.Interop.Windows" Version="[10.0.26100.6]" GeneratePathProperty="true" />
     <InternalsVisibleTo Include="Groundwork.Rendering.D3D12.Tests" />
     <None Update="THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="/" />
+    <None Include="../../scripts/night-sky/NOTICE.md;../../scripts/night-sky/LICENSE-CC-BY-SA-4.0.txt;../../scripts/night-sky/source/hyg-v41-bright.csv;../../scripts/night-sky/manifest.json"
+          Pack="true" PackagePath="licenses/celestial/" />
+    <EmbeddedResource Include="../../scripts/night-sky/NOTICE.md;../../scripts/night-sky/LICENSE-CC-BY-SA-4.0.txt;../../scripts/night-sky/source/hyg-v41-bright.csv;../../scripts/night-sky/manifest.json"
+                      LogicalName="Celestial.%(Filename)%(Extension)" WithCulture="false" />
   </ItemGroup>
   <Target Name="BuildD3D12Shaders" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
     <PropertyGroup>

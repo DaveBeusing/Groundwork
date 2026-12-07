@@ -33,6 +33,8 @@ cbuffer Atmosphere : ATLAS_REGISTER(b0)
     float4 AerosolLoss;
 #endif
     uint4 Star;
+    float4 CelestialRotation;
+    float4 CelestialStrength;
 #if defined(FUSED_TERRAIN_SKY)
     uint FusedFirstSkyVertex;
 #endif
