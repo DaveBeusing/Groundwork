@@ -874,6 +874,30 @@ public sealed class VolumeCollisionTests
         }
     }
 
+    [TestMethod]
+    public async Task ZeroSpeedPruningRetainsExactContactOverlapAndBudgetSemantics()
+    {
+        using var run = new Run(p => p.Z - 32,P(0,0,32),forward:P(-1,0,0));
+        await run.Publish(); using var frame = await run.Open();
+        int unused = 0;
+        Assert.AreEqual(VolumePhysicsReadStatus.Completed,run.Coordinator.ReadPhysicsTick(run.World.Publication.Committed.Read().Stamp,
+            ref unused,static (scoped VolumePhysicsRead read,ref int _) =>
+            {
+                foreach(double x in (ReadOnlySpan<double>)[0,31.9999,32,32.0001])
+                foreach(double radius in (ReadOnlySpan<double>)[.25,1])
+                foreach(double gap in (ReadOnlySpan<double>)[-.00010001,-.0000999,0,.0000999,.0001,.00010001,.0002,2])
+                foreach(int budget in (ReadOnlySpan<int>)[1,31,32,33,1024,14719,14720,14721,2000000])
+                foreach(var displacement in (ReadOnlySpan<PlanetVector>)[default,P(.0001,0,0)])
+                {
+                    var p = P(x,0,32 + radius + gap);
+                    var capsule = new VolumeCapsule(p,p,radius);
+                    var limits = new VolumeQueryLimits(budget,64);
+                    Assert.AreEqual(read.SweepExhaustive(capsule,displacement,limits),read.Sweep(capsule,displacement,limits),
+                        $"x={x} r={radius} gap={gap} budget={budget} displacement={displacement}");
+                }
+            }));
+    }
+
     private sealed class Source(Func<LatticeCoordinate, long> density, PlanetDescriptor? descriptor = null) : IPlanetBrickSource
     {
         public PlanetDescriptor Descriptor => descriptor ?? VolumeCollisionTests.Descriptor;

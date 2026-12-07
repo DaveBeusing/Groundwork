@@ -140,13 +140,15 @@ internal static class VolumeCollision
                 int nodeIndex = 0;
                 for (int triangleIndex = 0; triangleIndex < mesh.Triangles.Length; triangleIndex++)
                 {
+                    // At exactly zero speed, a nearest distance above the contact threshold
+                    // only leads to Clear with no normal. Such ranges cannot affect the result.
                     bool skipped = false;
                     if (!exhaustive && artifacts.CollisionMetadata[meshIndex].Valid)
                     {
                         while (nodeIndex < hierarchy.Length && hierarchy[nodeIndex].FirstTriangle == triangleIndex)
                         {
                             var node = hierarchy[nodeIndex];
-                            if (node.Bounds.CannotImprove(meshOffset, currentA, currentB, nearest, r - skin))
+                            if (node.Bounds.CannotImprove(meshOffset, currentA, currentB, speed == 0 ? Math.Min(nearest, r + skin) : nearest, r - skin))
                             {
                                 if (node.TriangleCount > limits.TriangleTests - tests)
                                     return new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, limits.TriangleTests);
@@ -161,7 +163,7 @@ internal static class VolumeCollision
                     }
                     if (skipped) continue;
                     if (!exhaustive && artifacts.CollisionMetadata[meshIndex].Valid &&
-                        artifacts.CollisionTriangleBounds[meshIndex][triangleIndex].CannotImprove(meshOffset, currentA, currentB, nearest, r - skin))
+                        artifacts.CollisionTriangleBounds[meshIndex][triangleIndex].CannotImprove(meshOffset, currentA, currentB, speed == 0 ? Math.Min(nearest, r + skin) : nearest, r - skin))
                     {
                         if (++tests > limits.TriangleTests) return new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests - 1);
                         continue;
