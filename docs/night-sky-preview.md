@@ -11,3 +11,5 @@ The Milky Way is a separately authored smooth galactic-plane/bulge/dust approxim
 The [existing optical contract](architecture/optical-composition-contract.md) records the exact native boundary: atmospheric RGB transmission and scattering precede one sky tone map; this does not create an opaque-scene HDR pipeline. The existing depth test blocks background celestial light. Catalogue mode excludes legacy procedural-star atlas/fused coverage certificates; legacy inputs retain their original paths.
 
 The renderer package carries attribution, complete CC BY-SA 4.0 data licence, selected rows and provenance manifest under `licenses/celestial/` and embeds the same evidence in its assembly. Adapted catalogue data retains CC BY-SA 4.0; renderer/cooker code retains the repository licence. Use the existing prepared shaders and package provenance path for redistribution.
+
+[Native correctness, images and diagnostic costs](validation/night-sky-preview-20261207/README.md) cover the corrected renderer. They establish the engine preview, not WYU gameplay or the existing installed/performance/default gates.

@@ -67,7 +67,9 @@ public sealed partial class PresentationSmokeTests
 
     private static void VerifyCelestialSky(bool warp)
     {
-        const int width = 321, height = 181;
+        var highResolution = !warp && Environment.GetEnvironmentVariable("GROUNDWORK_CELESTIAL_1080P") == "1";
+        var width = highResolution ? 1920 : 321;
+        var height = highResolution ? 1080 : 181;
         foreach (var preview in new[] { false, true })
         {
             var ledger = new ResourceDiagnostics();
@@ -242,7 +244,7 @@ public sealed partial class PresentationSmokeTests
                     Catalogue = RenderCelestialCatalogue.BrightStarsJ2000V1.ToString(),
                     starPixels, backgroundPixels, rotationPixels, OpaquePixels = covered, OpeningPixels = opening,
                     Captures = captures, Timings = timings,
-                    TimingScope = "Diagnostic native GPU and host wait/readback at 321x181; no performance qualification",
+                    TimingScope = "Diagnostic native GPU and host wait/readback at the recorded extent; no performance qualification",
                 }, SkyDepthCaptureOptions);
             }
             gpu.Dispose();
