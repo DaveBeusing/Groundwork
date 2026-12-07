@@ -4,7 +4,7 @@ Refs #116 and DaveBeusing/wyu#46. This implements the portable WP18 runtime on t
 
 ## Publication and ownership
 
-One serialized host owns a `LooseBodyFleet`: at most 128 active and 1,024 sleeping spheres. Stable IDs combine a fixed slot and a monotonically reserved generation. Queued membership changes are provisional until adoption. The host borrows one coherent `VolumePhysicsRead` for the whole 60 Hz tick, prepares a proposal, commits its exact metadata in an `ILooseBodyFleetWorldState` through Core, then calls `TryAdopt`. The coordinator checks the actual current Core root, terrain identity, tick and safety state. This check is not a concurrency permit; terrain, lifecycle and Core publication must remain serialized through adoption.
+One serialized host owns a `LooseBodyFleet`: at most 128 active and 1,024 sleeping spheres. Stable IDs combine a fixed slot and a monotonically reserved generation. Queued membership changes are provisional until adoption. The host borrows one coherent `VolumePhysicsRead` for the whole 60 Hz tick, prepares a proposal, commits its exact metadata in an `ILooseBodyFleetWorldState` through Core, then calls `TryAdopt`. The host must discard/cancel the proposal unless ReadPhysicsTick returns Completed. The coordinator checks the actual current Core root, terrain identity, tick and safety state; this does not add a separate read-completion certificate. This check is not a concurrency permit; terrain, lifecycle and Core publication must remain serialized through adoption.
 
 Committed and provisional state occupy separate fixed buffers. Core roots retain only proposal identity, never mutable body arrays. Consumers copy the current publication into caller-owned storage; stale publication tokens fail without a partial snapshot. Rejected, cancelled, stale or fabricated commits cannot change body poses, membership, wake debt or the scheduling cursor. A failed terrain query preserves the body's entire last valid state.
 
@@ -16,7 +16,7 @@ Wake debt is deduplicated per stable body and bound to the newest required terra
 
 ## Collision acceleration
 
-Original-order triangle blocks and compact triangle bounds are owned by the terrain generation. Allocation is charged before generation work, including overlapping retained generations. Conservative distance bounds skip arithmetic while retaining logical triangle-test charges, original traversal order, transition ties, coverage checks and budget exhaustion behavior. Geometry copies may skip only prevalidated groups; distant malformed triangles still fail at the original position. The exhaustive path remains an internal test oracle.
+Original-order triangle blocks and compact triangle bounds are owned by the terrain generation. Allocation is charged before generation work, including overlapping retained generations. Conservative distance bounds skip arithmetic while retaining logical triangle-test charges, original traversal order, transition ties, coverage checks and budget exhaustion behavior. Geometry copies may skip only prevalidated groups; distant malformed triangles still fail at the original position. Exact oriented axis-plane certificates may additionally reuse the existing four-endpoint rejection predicate for a whole contiguous range. Certificates use the same shifted vertices and normalization as the original query, require identical normals/plane coordinates throughout the range, and fall through on plan-origin mismatch. The exhaustive path remains an internal test oracle.
 
 ## Repeated deterministic holds
 
@@ -34,3 +34,5 @@ dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release -- --ve
 ```
 
 The benchmark's correctness mode does not establish timing qualification. The full protocol preserves five repetitions of at least 10,000 ticks after warm-up, sustained active work, separate full-step/physics timing, chronological samples and explicit allocation/memory/query evidence. WP18 still requires p95 ≤1 ms, p99 ≤2 ms, at most two sweeps per active body/tick, no unaffected-sleeper queries, 128 eligible wakes in four ticks, ≤8 MiB incremental CPU memory, zero warmed physics allocations and no extra terrain requests. Live-versus-playback frame limits and protected movement/edit qualification remain separate. No portable result changes #226 or #214.
+
+Allocation attribution is a separate instrumented diagnostic: use --allocation-diagnostic with the benchmark. It preserves the original read/prepare counter while reporting sub-stages, collection counters, thread IDs and all chronological rows. Its additional probes cannot establish timing qualification; nonzero counters are never subtracted or dismissed as runtime noise without evidence.

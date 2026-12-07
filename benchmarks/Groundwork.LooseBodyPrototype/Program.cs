@@ -8,13 +8,21 @@ using System.Text.Json;
 using Groundwork.LooseBodyPrototype;
 using Groundwork.Voxels;
 
-bool verifyOnly=false; bool diagnostic=false; string output="artifacts/loose-body-prototype/report.json";
+bool verifyOnly=false; bool diagnostic=false; bool allocationDiagnostic=false; bool outputSpecified=false; string output="artifacts/loose-body-prototype/report.json";
 for(int i=0;i<args.Length;i++)
 {
+    if(args[i]=="--allocation-diagnostic") { allocationDiagnostic=true; continue; }
     if(args[i]=="--diagnostic") { diagnostic=true; continue; }
     if(args[i]=="--verify-only") { verifyOnly=true; continue; }
-    if(args[i]=="--output"&&i+1<args.Length) { output=args[++i]; continue; }
-    throw new ArgumentException("Usage: Groundwork.LooseBodyPrototype [--verify-only] [--diagnostic] [--output path]");
+    if(args[i]=="--output"&&i+1<args.Length) { output=args[++i]; outputSpecified=true; continue; }
+    throw new ArgumentException("Usage: Groundwork.LooseBodyPrototype [--verify-only] [--diagnostic] [--allocation-diagnostic] [--output path]");
+}
+if(allocationDiagnostic)
+{
+    if(verifyOnly||diagnostic) throw new ArgumentException("Allocation diagnostics cannot be combined with verification or timing diagnostics.");
+    if(!outputSpecified) output="artifacts/loose-body-prototype/allocation-diagnostic/report.json";
+    AllocationDiagnostic.Run(output);
+    return;
 }
 string directory=Path.GetDirectoryName(Path.GetFullPath(output))!; Directory.CreateDirectory(directory);
 int repetitions=diagnostic?1:5, measuredTicks=diagnostic?64:10000, warmupTicks=diagnostic?32:256;

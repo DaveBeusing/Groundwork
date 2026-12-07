@@ -61,7 +61,7 @@ internal sealed class VolumeArtifacts : IDisposable
         CollisionMetadata = VolumeCollisionMeshMetadata.Build(meshes);
         CollisionBlocks = VolumeCollisionBlock.Build(meshes);
         CollisionTriangleBounds = VolumeCollisionTriangleBounds.Build(meshes);
-        CollisionHierarchy = VolumeCollisionRange.Build(CollisionBlocks, meshes);
+        CollisionHierarchy = VolumeCollisionRange.Build(CollisionBlocks, meshes, plan.Minimum);
     }
     internal PlanetBrickStore Store { get; }
     public VolumeMeshPlan Plan { get; }

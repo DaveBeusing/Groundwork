@@ -141,6 +141,7 @@ internal static class VolumeCollision
                 var meshOffset = MeshOffset(g, mesh);
                 var hierarchy = artifacts.CollisionHierarchy[meshIndex];
                 int nodeIndex = 0;
+                bool planeOriginMatches = artifacts.Plan.Minimum == g.Selection.Minimum;
                 for (int triangleIndex = 0; triangleIndex < mesh.Triangles.Length; triangleIndex++)
                 {
                     bool skipped = false;
@@ -149,7 +150,8 @@ internal static class VolumeCollision
                         while (nodeIndex < hierarchy.Length && hierarchy[nodeIndex].FirstTriangle == triangleIndex)
                         {
                             var node = hierarchy[nodeIndex];
-                            if (node.Bounds.CannotImprove(meshOffset, currentA, currentB, Math.Min(nearest, terminalDistance), r - skin))
+                            if (planeOriginMatches && node.Plane.Rejects(currentA,currentB,lastA,lastB,frontLimit,backLimit) ||
+                                node.Bounds.CannotImprove(meshOffset, currentA, currentB, Math.Min(nearest, terminalDistance), r - skin))
                             {
                                 if (node.TriangleCount > limits.TriangleTests - tests)
                                     return new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, limits.TriangleTests);
