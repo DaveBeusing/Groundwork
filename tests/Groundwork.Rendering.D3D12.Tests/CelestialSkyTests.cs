@@ -84,7 +84,7 @@ public sealed partial class PresentationSmokeTests
             Assert.IsTrue(gpu.DebugLayerEnabled);
             gpu.EnableSkyTimingForTests();
             ulong sequence = 0;
-            var forward = Vector3.Normalize(new Vector3(-.05487556f, -.483835f, -.873437f));
+            var forward = Vector3.Normalize(new Vector3(-.05487556f, -.483835f, .873437f));
             var up = Vector3.Normalize(Vector3.UnitY - forward * Vector3.Dot(Vector3.UnitY, forward));
             var basis = SkyFixture() with
             {
@@ -158,8 +158,23 @@ public sealed partial class PresentationSmokeTests
                 }
             }
             Assert.IsTrue(CelestialCoordinates.TryDirection(5.6, 0, out var orion));
-            var orionSky = PointAt(basis, orion);
-            Capture("orion", Read(orionSky), orionSky);
+            var orionSky = PointAt(basis with { Celestial = new(Quaternion.Identity, 1, 0) }, orion);
+            var orionImage = Read(orionSky);
+            Assert.IsTrue(CelestialCoordinates.TryDirection(5.919529, 7.407063, out var betelgeuse));
+            Assert.IsTrue(CelestialCoordinates.TryDirection(5.418851, 6.349702, out var bellatrix));
+            var betelgeuseProjection = ProjectCelestialLandmark(betelgeuse, orionSky, width, height);
+            var bellatrixProjection = ProjectCelestialLandmark(bellatrix, orionSky, width, height);
+            Assert.IsLessThan(width / 2f, betelgeuseProjection.X,
+                "North-up Orion must place eastern Betelgeuse to the left of the RA5.6h centre.");
+            Assert.IsGreaterThan(width / 2f, bellatrixProjection.X,
+                "North-up Orion must place western Bellatrix to the right of the RA5.6h centre.");
+            Assert.IsLessThan(height / 2f, betelgeuseProjection.Y);
+            Assert.IsLessThan(height / 2f, bellatrixProjection.Y);
+            var betelgeusePeak = LandmarkPeak(orionImage, betelgeuseProjection);
+            var bellatrixPeak = LandmarkPeak(orionImage, bellatrixProjection);
+            Assert.IsLessThan(bellatrixPeak.X, betelgeusePeak.X,
+                "Actual native pixels must preserve the signed constellation order.");
+            Capture("orion", orionImage, orionSky);
 
             var sunlit = SkyFixture() with
             {
@@ -252,6 +267,23 @@ public sealed partial class PresentationSmokeTests
                 });
             }
 
+            Vector2 LandmarkPeak(OffscreenFrame image, Vector2 expected)
+            {
+                var maximum = -1;
+                var peak = Vector2.Zero;
+                for (var y = (int)MathF.Round(expected.Y) - 3; y <= (int)MathF.Round(expected.Y) + 3; y++)
+                for (var x = (int)MathF.Round(expected.X) - 3; x <= (int)MathF.Round(expected.X) + 3; x++)
+                {
+                    var colour = image.ColorAt(x, y);
+                    var intensity = colour[0] + colour[1] + colour[2];
+                    if (intensity > maximum) { maximum = intensity; peak = new(x, y); }
+                }
+                Assert.IsGreaterThan(2, maximum, "Expected Orion source must be visible at its signed projection.");
+                Assert.IsLessThanOrEqualTo(2f, Vector2.Distance(expected, peak),
+                    "Measured native source must agree with the north-up J2000 projection.");
+                return peak;
+            }
+
             double MeanLuminance(OffscreenFrame image)
             {
                 double sum = 0;
@@ -284,6 +316,31 @@ public sealed partial class PresentationSmokeTests
                 return image;
             }
         }
+    }
+
+    [TestMethod]
+    public void CelestialSkyOrionProjectionPreservesNorthUpHandedness()
+    {
+        Assert.IsTrue(CelestialCoordinates.TryDirection(5.6, 0, out var forward));
+        var sky = PointAt(SkyFixture(), forward);
+        Assert.IsTrue(CelestialCoordinates.TryDirection(5.919529, 7.407063, out var betelgeuse));
+        Assert.IsTrue(CelestialCoordinates.TryDirection(5.418851, 6.349702, out var bellatrix));
+        var left = ProjectCelestialLandmark(betelgeuse, sky, 321, 181);
+        var right = ProjectCelestialLandmark(bellatrix, sky, 321, 181);
+        Assert.IsLessThan(160f, left.X);
+        Assert.IsGreaterThan(160f, right.X);
+        Assert.IsLessThan(90f, left.Y);
+        Assert.IsLessThan(90f, right.Y);
+    }
+
+    private static Vector2 ProjectCelestialLandmark(Vector3 direction, RenderSky sky, int width, int height)
+    {
+        var right = Vector3.Normalize(Vector3.Cross(sky.Forward, sky.Up));
+        var up = Vector3.Cross(right, sky.Forward);
+        var scale = Vector3.Dot(direction, sky.Forward) * MathF.Tan(sky.VerticalFieldOfView * .5f);
+        var x = Vector3.Dot(direction, right) / (scale * width / height);
+        var y = Vector3.Dot(direction, up) / scale;
+        return new((x * .5f + .5f) * width - .5f, (.5f - y * .5f) * height - .5f);
     }
 
     private static RenderSky PointAt(RenderSky basis, Vector3 direction) => basis with

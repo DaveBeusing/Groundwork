@@ -4,7 +4,7 @@ namespace Groundwork.Rendering;
 
 /// <summary>Immutable built-in bright-star catalogue and authored galactic-background preview.</summary>
 /// <param name="CelestialToPlanet">Unit quaternion rotating J2000 celestial directions into planet axes.
-/// Celestial +X is right ascension zero, +Y the north pole and +Z right ascension six hours.
+/// Celestial +X is right ascension zero, +Y the north pole and +Z right ascension eighteen hours.
 /// Translation and camera rebase never enter this transform; the consumer supplies observer orientation.</param>
 /// <param name="StarRadiance">Independent scene-linear stellar radiance multiplier, between zero and sixteen.</param>
 /// <param name="BackgroundRadiance">Independent scene-linear galactic radiance multiplier, between zero and four.</param>

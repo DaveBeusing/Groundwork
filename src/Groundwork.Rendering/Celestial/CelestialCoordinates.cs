@@ -2,7 +2,8 @@ using System.Numerics;
 
 namespace Groundwork.Rendering.Celestial;
 
-/// <summary>J2000 equatorial directions: +X is RA 0 h, +Y north, +Z RA 6 h.
+/// <summary>J2000 equatorial directions: +X is RA 0 h, +Y north, +Z RA 18 h.
+/// Increasing RA runs left in a north-up outward view with right = cross(forward, up).
 /// These distant directions have no parallax, refraction, proper motion or observer translation.</summary>
 public static class CelestialCoordinates
 {
@@ -15,7 +16,7 @@ public static class CelestialCoordinates
         var ra = rightAscensionHours * (Math.PI / 12);
         var dec = declinationDegrees * (Math.PI / 180);
         var cosine = Math.Cos(dec);
-        direction = new((float)(cosine * Math.Cos(ra)), (float)Math.Sin(dec), (float)(cosine * Math.Sin(ra)));
+        direction = new((float)(cosine * Math.Cos(ra)), (float)Math.Sin(dec), (float)(-cosine * Math.Sin(ra)));
         return true;
     }
 
@@ -37,9 +38,9 @@ public static class CelestialCoordinates
         if (!IsUnit(direction))
             return false;
         galacticDirection = new(
-            -0.0548755604f * direction.X - 0.4838350155f * direction.Y - 0.8734370902f * direction.Z,
-             0.4941094279f * direction.X + 0.7469822445f * direction.Y - 0.4448296300f * direction.Z,
-            -0.8676661490f * direction.X + 0.4559837762f * direction.Y - 0.1980763734f * direction.Z);
+            -0.0548755604f * direction.X - 0.4838350155f * direction.Y + 0.8734370902f * direction.Z,
+             0.4941094279f * direction.X + 0.7469822445f * direction.Y + 0.4448296300f * direction.Z,
+            -0.8676661490f * direction.X + 0.4559837762f * direction.Y + 0.1980763734f * direction.Z);
         return true;
     }
 

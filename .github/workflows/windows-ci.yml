@@ -187,7 +187,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~Celestial"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~CelestialSkyRejects|FullyQualifiedName~CelestialSkyConstants|FullyQualifiedName~WarpCelestialSky"
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~CelestialSkyRejects|FullyQualifiedName~CelestialSkyConstants|FullyQualifiedName~CelestialSkyOrionProjection|FullyQualifiedName~WarpCelestialSky"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify opt-in prop UV materials and native WARP readbacks

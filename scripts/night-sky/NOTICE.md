@@ -15,7 +15,8 @@ Field and epoch notes: <https://github.com/astronexus/HYG-Database/blob/c7f7f883
 Changes: exclude the Sun and sources fainter than apparent visual magnitude 4.5;
 retain 925 sources sorted by HYG ID; select ID/name/RA/Dec/magnitude/B-V fields;
 convert RA hours and Dec degrees into unit J2000 directions (+X RA0, +Y north,
-+Z RA6h); approximate linear RGB from B-V with authored linear interpolation;
++Z RA18h, so increasing RA projects left in a north-up outward view with
+renderer right = cross(forward, up)); approximate linear RGB from B-V with authored linear interpolation;
 four missing B-V values use 0.65; normalize colour luminance before multiplying
 by `10^(-0.4 * magnitude)`. Directions are epoch/equinox J2000.0, with no proper
 motion, precession, atmospheric refraction or parallax. This is a fixed distant

@@ -2,7 +2,7 @@
 
 Refs #189 and DaveBeusing/wyu#79. This opt-in extension uses the existing sky pass. It is an unqualified preview, with default/installed/comprehensive performance acceptance still open.
 
-`RenderSky.Celestial` selects the immutable `BrightStarsJ2000V1` content. Null retains the original seeded stars. The public celestial orientation maps +X (RA zero), +Y (north pole), +Z (RA six hours) into planet axes; translation/rebase never enters it. WYU supplies observer/clock policy. Star and diffuse-background gains are scene-linear radiance controls, independent of global exposure and opaque lighting.
+`RenderSky.Celestial` selects the immutable `BrightStarsJ2000V1` content. Null retains the original seeded stars. The public celestial orientation maps +X (RA zero), +Y (north pole), +Z (RA eighteen hours) into planet axes; translation/rebase never enters it. WYU supplies observer/clock policy. Star and diffuse-background gains are scene-linear radiance controls, independent of global exposure and opaque lighting.
 
 The offline cooker in `scripts/night-sky/` selects 925 HYG v4.1 stars with visual magnitude at most 4.5, preserving relative magnitude and bounded B-V-derived colour. It pins the source revision, complete input hash and selected/cooked hashes. The 1,536 cube cells contain 7,961 overlap indices, at most 23 candidates per pixel. The 0.06-radian filter support includes seams, corners and poles without dropping overflowing bins. Declared logical catalogue storage is 57,812 bytes; compiled shader and packaged evidence bytes are additional and reported separately. No runtime catalogue parsing or resource upload occurs. No new GPU allocations, descriptor heaps, CPU history or per-frame preparation arrays are needed.
 

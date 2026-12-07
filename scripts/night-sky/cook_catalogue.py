@@ -30,7 +30,8 @@ def sha256(data):
 
 def direction(ra, dec):
     a, d = math.pi * ra / 12, math.pi * dec / 180
-    return (math.cos(d) * math.cos(a), math.sin(d), math.cos(d) * math.sin(a))
+    # +X RA0, +Y north, +Z RA18: increasing RA is left in an outward north-up view.
+    return (math.cos(d) * math.cos(a), math.sin(d), -math.cos(d) * math.sin(a))
 
 
 def dot(a, b):
@@ -178,9 +179,9 @@ float3 CatalogueRadiance(float3 ray, float angularPixelRadius)
 float3 GalacticBackgroundRadiance(float3 ray)
 {
     // J2000 equatorial (+Y north) -> conventional galactic (+Z north).
-    float3 g = float3(dot(ray, float3(-0.0548755604, -0.4838350155, -0.8734370902)),
-                      dot(ray, float3( 0.4941094279,  0.7469822445, -0.4448296300)),
-                      dot(ray, float3(-0.8676661490,  0.4559837762, -0.1980763734)));
+    float3 g = float3(dot(ray, float3(-0.0548755604, -0.4838350155,  0.8734370902)),
+                      dot(ray, float3( 0.4941094279,  0.7469822445,  0.4448296300)),
+                      dot(ray, float3(-0.8676661490,  0.4559837762,  0.1980763734)));
     // Authored smooth unresolved-light approximation, not an observational panorama.
     // No point stars in this field: catalogue sources are added separately.
     float band = exp(-g.z*g.z*150);
@@ -201,6 +202,7 @@ float3 GalacticBackgroundRadiance(float3 ray)
         "maxBinCandidates": maximum, "filterSupportRadians": SUPPORT,
         "logicalCatalogueBytes": len(stars)*32 + len(ranges)*8 + len(packed)*4,
         "missingColourCount": sum(not r["ci"] for r in rows),
+        "directionAxes": "+X RA0h, +Y north, +Z RA18h; increasing RA projects left north-up",
         "licence": "CC-BY-SA-4.0", "generator": "cook_catalogue.py, Python stdlib",
     }
     manifest_path = HERE / "manifest.json"

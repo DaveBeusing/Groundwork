@@ -15,7 +15,7 @@ public sealed class CelestialCatalogueTests
         Assert.IsTrue(CelestialCoordinates.TryDirection(18, 90, out var north));
         Assert.IsTrue(CelestialCoordinates.TryDirection(0, -90, out var south));
         Near(Vector3.UnitX, zero);
-        Near(Vector3.UnitZ, six);
+        Near(-Vector3.UnitZ, six);
         Near(-Vector3.UnitX, twelve);
         Near(Vector3.UnitY, north);
         Near(-Vector3.UnitY, south);
@@ -48,6 +48,20 @@ public sealed class CelestialCatalogueTests
         Assert.IsTrue(CelestialCoordinates.TryToPlanet(betelgeuse, orientation, out var pBetelgeuse));
         Assert.AreEqual(Vector3.Dot(rigel, betelgeuse), Vector3.Dot(pRigel, pBetelgeuse), 0.000001f);
         Near(rigel, Vector3.Transform(pRigel, Quaternion.Conjugate(orientation)));
+    }
+
+    [TestMethod]
+    public void OrionHasCorrectSignedNorthUpChirality()
+    {
+        Assert.IsTrue(CelestialCoordinates.TryDirection(5.65, 0, out var forward));
+        Assert.IsTrue(CelestialCoordinates.TryDirection(5.919529, 7.407063, out var betelgeuse));
+        Assert.IsTrue(CelestialCoordinates.TryDirection(5.418851, 6.349703, out var bellatrix));
+        var right = Vector3.Normalize(Vector3.Cross(forward, Vector3.UnitY));
+        var betelgeuseX = Vector3.Dot(betelgeuse, right) / Vector3.Dot(betelgeuse, forward);
+        var bellatrixX = Vector3.Dot(bellatrix, right) / Vector3.Dot(bellatrix, forward);
+        Assert.IsLessThan(bellatrixX, betelgeuseX, "Higher-RA Betelgeuse must appear left of Bellatrix.");
+        Assert.IsLessThan(0, betelgeuseX);
+        Assert.IsGreaterThan(0, bellatrixX);
     }
 
     [TestMethod]
