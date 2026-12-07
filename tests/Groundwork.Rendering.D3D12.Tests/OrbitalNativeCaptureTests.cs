@@ -183,7 +183,7 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(rendered.SwapChainLifetime, present.SwapChainLifetime);
                 Assert.AreEqual(rendered.ProcessId, present.ProcessId);
                 Assert.AreEqual(rendered.NativeThreadId, present.NativeThreadId);
-                Assert.IsTrue(rendered.SubmittedQpc <= present.BeforeQpc);
+                Assert.IsGreaterThanOrEqualTo(rendered.SubmittedQpc, present.BeforeQpc);
                 Assert.IsGreaterThan(rendered.QueueFence, present.QueueFence, "Present owns a distinct later signal; no +1 mapping is assumed.");
                 joined++;
             }
