@@ -1,0 +1,26 @@
+{
+  "schema": "wp18-envelope-gc-control-v1",
+  "runtime": ".NET 10.0.15",
+  "architecture": "X64",
+  "serverGc": false,
+  "repetitionsPerArm": 8,
+  "expectedEnvelopePostGcBytes": 0,
+  "rawCounterSubtraction": false,
+  "observations": [
+    {
+      "phase": "before",
+      "source": "c27b6dd62d8789b614fdc6a48fcea032b9175880",
+      "outcome": "Failed",
+      "rawTrxSha256": "D43F95B2A32A49E390E0A157A015BCBF1DB43F270A857266F7F4AE034ADA915A",
+      "stdout": "TestContext-Meldungen:\r\nSpinWait.warmed-no-explicit-GC=0,0,0,0,0,0,0,0\r\nSpinWait.post-GC=0,0,0,0,0,0,0,0\r\nEnum.IsDefined<VolumeWorkClass>.warmed-no-explicit-GC=0,0,0,0,0,0,0,0\r\nEnum.IsDefined<VolumeWorkClass>.post-GC=256,256,256,256,256,256,256,256\r\nVolumeStreamingLimits.Envelope.warmed-no-explicit-GC=0,0,0,0,0,0,0,0\r\nVolumeStreamingLimits.Envelope.post-GC=256,256,256,256,256,256,256,256\r\nClassCast.warmed-no-explicit-GC=0,0,0,0,0,0,0,0\r\nClassCast.post-GC=0,0,0,0,0,0,0,0\r\nInterfaceCast.warmed-no-explicit-GC=0,0,0,0,0,0,0,0\r\nInterfaceCast.post-GC=0,0,0,0,0,0,0,0\r\nPositive64ByteArray.warmed-no-explicit-GC=64,64,64,64,64,64,64,64\r\nPositive64ByteArray.post-GC=64,64,64,64,64,64,64,64\r\nRuntime=.NET 10.0.15; architecture=X64; serverGC=False; repetitions=8"
+    },
+    {
+      "phase": "after",
+      "source": "cc3814885ee5a399d89a5b6fc611850f624ae1a6",
+      "outcome": "Passed",
+      "rawTrxSha256": "E849768507AB8A519217BA7394228C415876C363E30C36776A520DCB64D7F63D",
+      "stdout": "TestContext-Meldungen:\r\nSpinWait.warmed-no-explicit-GC=0,0,0,0,0,0,0,0\r\nSpinWait.post-GC=0,0,0,0,0,0,0,0\r\nEnum.IsDefined<VolumeWorkClass>.warmed-no-explicit-GC=0,0,0,0,0,0,0,0\r\nEnum.IsDefined<VolumeWorkClass>.post-GC=256,256,256,256,256,256,256,256\r\nVolumeStreamingLimits.Envelope.warmed-no-explicit-GC=0,0,0,0,0,0,0,0\r\nVolumeStreamingLimits.Envelope.post-GC=0,0,0,0,0,0,0,0\r\nClassCast.warmed-no-explicit-GC=0,0,0,0,0,0,0,0\r\nClassCast.post-GC=0,0,0,0,0,0,0,0\r\nInterfaceCast.warmed-no-explicit-GC=0,0,0,0,0,0,0,0\r\nInterfaceCast.post-GC=0,0,0,0,0,0,0,0\r\nPositive64ByteArray.warmed-no-explicit-GC=64,64,64,64,64,64,64,64\r\nPositive64ByteArray.post-GC=64,64,64,64,64,64,64,64\r\nRuntime=.NET 10.0.15; architecture=X64; serverGC=False; repetitions=8"
+    }
+  ],
+  "interpretation": "Before: production Envelope and direct Enum each allocate256B after every controlled fullGC; warmed calls/cast/SpinWait controls0, heap positive control64. After equivalent fixed-table bounds validation, Envelope is0 while direct Enum remains256. This fixes that source path only; the separate4992B Prepare residual and full latency/contact/peak-memory gates remain unqualified."
+}
