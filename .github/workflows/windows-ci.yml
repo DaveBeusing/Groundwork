@@ -66,7 +66,7 @@ jobs:
           "validate-aggregate=$($validateAggregate.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           $validateSolver = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|src/Groundwork\.Physics\.Bepu/|tests/Groundwork\.Physics\.Bepu\.Tests/|src/Groundwork\.Voxels/VolumePhysics|tests/Groundwork\.Voxels\.Tests/VolumePhysics|benchmarks/Groundwork\.SolverPrototype/|eng/(Confirm-BepuDependencies|Test-SolverPackageManifest|New-PackageManifest|Stage-VerifiedPackages|Test-IsolatedNuGetConsumer)\.ps1$|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
           "validate-solver=$($validateSolver.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-          $validateOrbit = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|src/Groundwork\.Rendering(?:\.D3D12)?/|tests/Groundwork\.Rendering(?:\.D3D12)?\.Tests/|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
+          $validateOrbit = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|scripts/night-sky/|src/Groundwork\.Rendering(?:\.D3D12)?/|tests/Groundwork\.Rendering(?:\.D3D12)?\.Tests/|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
           "validate-orbit=$($validateOrbit.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           $validateSolidCore = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|src/Groundwork\.Voxels/|tests/Groundwork\.Voxels\.Tests/|benchmarks/Groundwork\.LooseBodyPrototype/|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
           "validate-solid-core=$($validateSolidCore.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
@@ -186,6 +186,18 @@ jobs:
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-cooker == 'true' || steps.scope.outputs.validate-orbit == 'true'
         run: |
           dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~CookedMaterialTests|FullyQualifiedName~CookedVertexAttributesTests|FullyQualifiedName~PbrMaterialDescriptorTests|FullyQualifiedName~MaterialTangentBasisTests"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify bounded catalogue sky and native WARP preview
+        if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
+        run: |
+          python scripts/night-sky/cook_catalogue.py --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git diff --exit-code -- scripts/night-sky/manifest.json src/Groundwork.Rendering.D3D12/Shaders/CelestialCatalogue.generated.hlsli
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~Celestial"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~CelestialSkyRejects|FullyQualifiedName~CelestialSkyConstants|FullyQualifiedName~CelestialSkyOrionProjection|FullyQualifiedName~WarpCelestialSky"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify opt-in prop UV materials and native WARP readbacks

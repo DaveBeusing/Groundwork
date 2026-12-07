@@ -15,6 +15,8 @@ cbuffer Atmosphere : register(b0)
     float4 RayleighLoss;
     float4 AerosolLoss;
     uint4 Star;
+    float4 CelestialRotation;
+    float4 CelestialStrength;
 };
 
 struct SkyVertex
@@ -218,6 +220,20 @@ float Stars(float3 ray)
     float aa = clamp(max(length(ddx(ray)), length(ddy(ray))) * 64, 0.01, 0.1);
     return (h >> 24) < 9 ? 1 - smoothstep(0.045 - aa * 0.3, 0.045 + aa, distance) : 0;
 #endif
+}
+
+#include "CelestialCatalogue.generated.hlsli"
+
+float3 CelestialRadiance(float3 ray)
+{
+    // Inverse unit quaternion: planet-relative direction -> canonical J2000.
+    float3 q = -CelestialRotation.xyz;
+    float3 celestial = ray + 2 * cross(q, cross(q, ray) + CelestialRotation.w * ray);
+    // The prepared catalogue's conservative bins include the entire support.
+    // Derivatives remain outside coverage branches and use a bounded support.
+    float pixelRadius = clamp(max(length(ddx(ray)), length(ddy(ray))), 0.00001, 0.03);
+    return CelestialStrength.x * CatalogueRadiance(celestial, pixelRadius) +
+        CelestialStrength.y * GalacticBackgroundRadiance(celestial);
 }
 
 #if defined(TWILIGHT_PREVIEW)
@@ -535,7 +551,14 @@ float4 SkyPS(SkyVertex input) : SV_Target
         disk = 1 - smoothstep(max(0, UpDisk.w - diskAA), UpDisk.w + diskAA, sine);
     }
 #endif
-    float stars = Stars(ray);
+    float stars = 0;
+    float3 celestial = 0;
+    // Profile selection is uniform for the draw. Keep catalogue traversal off
+    // the legacy path instead of permitting eager ternary evaluation.
+    [branch] if (CelestialStrength.z != 0)
+        celestial = CelestialRadiance(ray);
+    else
+        stars = Stars(ray);
     float3 eye = SkyEye();
     float ground;
     float3 light;
@@ -555,7 +578,7 @@ float4 SkyPS(SkyVertex input) : SV_Target
     float impact = length(cross(eye, ray));
     ground = Ground(eye, ray, impact);
     float2 viewDepth;
-    bool needsDepth = ground > 1e9 && (stars > 0 || disk > 0);
+    bool needsDepth = ground > 1e9 && (stars > 0 || any(celestial > 0) || disk > 0);
     // A zero solar source contributes no scattering or disk radiance. Stars
     // still require view extinction; empty pixels require neither integral.
     [branch] if (SunEnergy.w == 0)
@@ -580,7 +603,8 @@ float4 SkyPS(SkyVertex input) : SV_Target
 #ifndef SKY_LOOKUP
         float3 transmission = Transmission(viewDepth);
 #endif
-        light += transmission * (disk * SunEnergy.w + stars * fade * 1.6);
+        light += transmission * (disk * SunEnergy.w +
+            (CelestialStrength.z != 0 ? celestial * fade : stars * fade * 1.6));
     }
 #ifdef SKY_LOOKUP
     // Only the idle-guarded internal capture helper sets Star.y. Normal output
@@ -599,7 +623,14 @@ float4 SkyPS(SkyVertex input) : SV_Target
     float sine = length(cross(ray, SunEnergy.xyz));
     float diskAA = max(length(fwidth(ray)), 0.00001);
     float disk = mu > 0 ? 1 - smoothstep(max(0, UpDisk.w - diskAA), UpDisk.w + diskAA, sine) : 0;
-    float stars = Stars(ray);
+    float stars = 0;
+    float3 celestial = 0;
+    // Profile selection is uniform for the draw. Keep catalogue traversal off
+    // the legacy path instead of permitting eager ternary evaluation.
+    [branch] if (CelestialStrength.z != 0)
+        celestial = CelestialRadiance(ray);
+    else
+        stars = Stars(ray);
     float3 eye = EyeOuter.xyz;
     if (dot(eye, eye) < 1)
         eye = normalize(eye);
@@ -637,7 +668,8 @@ float4 SkyPS(SkyVertex input) : SV_Target
     if (ground > 1e9)
     {
         float fade = exp(-8 * dot(light, float3(0.2126, 0.7152, 0.0722)));
-        light += Transmission(viewDepth) * (disk * SunEnergy.w + stars * fade * 1.6);
+        light += Transmission(viewDepth) * (disk * SunEnergy.w +
+            (CelestialStrength.z != 0 ? celestial * fade : stars * fade * 1.6));
     }
     return float4(light / (1 + light), 1);
 }

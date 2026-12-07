@@ -38,7 +38,7 @@ internal sealed unsafe partial class GpuDevice
     private bool CanReuseFusedDamage(GpuTarget target, in RenderScene scene, in RenderSky sky,
         ref FrameTerrainPreparation terrainPreparation, ref FrameSkyPreparation skyPreparation)
     {
-        if (_enableSkySplitDraw || _fusedTerrainSkyUnavailable ||
+        if (sky.Celestial.HasValue || _enableSkySplitDraw || _fusedTerrainSkyUnavailable ||
             ActiveMeshGeometry is not { HasPackedNormals: true } meshes ||
             meshes.FindFusionBatch(terrainPreparation.Get(target, scene).WorldViewProjection, scene, target,
                 damage: null, out _, out _) < 0)
@@ -68,7 +68,7 @@ internal sealed unsafe partial class GpuDevice
         ref ShadowTimingLayout timingLayout,
         ref ID3D12GraphicsCommandList4* output)
     {
-        if (_fusedTerrainSkyUnavailable || _enableSkySplitDraw ||
+        if (sky.Celestial.HasValue || _fusedTerrainSkyUnavailable || _enableSkySplitDraw ||
             ActiveMeshGeometry is not { HasPackedNormals: true } meshes)
             return false;
         if (!CanFuseOrbitalLighting(meshes, scene))

@@ -1,0 +1,21 @@
+{
+  "format": "groundwork-celestial-catalogue-v1",
+  "sourceRevision": "c7f7f883fe678cc7680169a50ccd7dcc49b060ce",
+  "sourceUrl": "https://raw.githubusercontent.com/astronexus/HYG-Database/c7f7f883fe678cc7680169a50ccd7dcc49b060ce/hyg/CURRENT/hygdata_v41.csv",
+  "sourceSha256": "d9f69fd86bbf90a4e4d52b4c5c53eacfa6dfc0bfdef85bfd94f095e0bebe4ebd",
+  "selectedSha256": "6e68a9d4e9e949e37a0e657894e70e7e98f57c58f96be35030897ef7a6542a11",
+  "shaderSha256": "73e80aa3d8cae8d25ae12513ee0edd30384f3e2bfa047e14c6e8144d81741bf9",
+  "starCount": 925,
+  "maximumStars": 1024,
+  "magnitudeLimit": 4.5,
+  "cubeFaceSize": 16,
+  "binCount": 1536,
+  "indexCount": 7961,
+  "maxBinCandidates": 23,
+  "filterSupportRadians": 0.06,
+  "logicalCatalogueBytes": 57812,
+  "missingColourCount": 4,
+  "directionAxes": "+X RA0h, +Y north, +Z RA18h; increasing RA projects left north-up",
+  "licence": "CC-BY-SA-4.0",
+  "generator": "cook_catalogue.py, Python stdlib"
+}
