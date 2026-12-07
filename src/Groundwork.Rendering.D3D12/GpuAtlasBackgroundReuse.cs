@@ -42,7 +42,7 @@ internal sealed unsafe partial class GpuDevice
         var props = shape.Props ? ReadReusablePropColor() : null;
         if (shape.Props && !props.HasValue)
             return null;
-        return new(mesh, frame with { Sequence = 0 }, _frameTerrainMaterials, props);
+        return new(mesh, frame with { Sequence = 0, OrbitalCaptureBinding = null }, _frameTerrainMaterials, props);
     }
 
     private static ScreenDamage? FindAtlasDamage(GpuTarget target, AtlasColorKey? candidate,

@@ -82,6 +82,10 @@ public readonly record struct RenderFrame(ulong Sequence, Vector4 ClearColor, Re
     /// <summary>Optional sky, including for frames that hold terrain publication.</summary>
     public RenderSky? Sky { get; init; }
 
+    /// <summary>Optional 64-hex digest of the host capture sidecar. Diagnostic correlation only;
+    /// this is not proof authority and does not change validation or rendering.</summary>
+    public string? OrbitalCaptureBinding { get; init; }
+
     /// <summary>Checks frame values independently of admission and sequence history.</summary>
     public bool IsValid => Sequence != 0 && IsColor(ClearColor) && (Sky is null || Sky.Value.IsValid) && (Scene is null || Scene.Value.IsValid);
 

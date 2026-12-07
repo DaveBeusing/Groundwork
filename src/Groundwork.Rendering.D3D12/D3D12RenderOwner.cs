@@ -118,7 +118,8 @@ public sealed partial class D3D12Renderer
             gpu = new GpuDevice(_useWarp, _diagnosticsOptions.EnableDebugLayer, _diagnosticsOptions.EnableDred,
                 retirementHooks: _retirementHooks, region: Interlocked.Exchange(ref _initialGeometry, null),
                 session: _deviceSession, resourceDiagnostics: _resourceDiagnostics, twilightPreview: TwilightPreviewForTests,
-                deferVolumeTerrainPipeline: _volume is not null, sessionOrbitalMeshes: _sessionOrbitalMeshes);
+                deferVolumeTerrainPipeline: _volume is not null, sessionOrbitalMeshes: _sessionOrbitalMeshes,
+                orbitalCapture: _diagnosticsOptions.OrbitalCapture);
             if (_diagnosticsOptions.EnablePropMeasurements)
                 gpu.EnablePropMeasurements(_volumeEpoch == 0 ? 1UL : _volumeEpoch);
             Volatile.Write(ref _observedGpu, gpu);
@@ -763,6 +764,7 @@ public sealed partial class D3D12Renderer
             else
                 chain.Resize(snapshot.ClientWidth, snapshot.ClientHeight);
         }
+        gpu.OrbitalCaptureSwapChainLifetime = chain.TraceLifetime;
         return SurfaceApplication.Applied;
     }
 

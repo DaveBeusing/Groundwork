@@ -104,9 +104,21 @@ jobs:
       - name: Verify fixed-orbit CPU reference and conservative visibility
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
         run: |
-          dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~FixedOrbitalRegionTests|FullyQualifiedName~OrbitalHorizonTests|FullyQualifiedName~OrbitalRadiusReductionTests|FullyQualifiedName~HorizonConeComparisonTests"
+          dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~FixedOrbitalRegionTests|FullyQualifiedName~OrbitalHorizonTests|FullyQualifiedName~OrbitalRadiusReductionTests|FullyQualifiedName~HorizonConeComparisonTests|FullyQualifiedName~OrbitalCaptureIdentityTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~FixedOrbitalVisibilityPolicyTests|FullyQualifiedName~FrustumSupportSelectionTests|FullyQualifiedName~GpuVolumeUploadTraceTests"
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~FixedOrbitalVisibilityPolicyTests|FullyQualifiedName~FrustumSupportSelectionTests|FullyQualifiedName~GpuVolumeUploadTraceTests|FullyQualifiedName~GpuOrbitalCaptureTraceTests"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify opt-in native orbital command records on WARP
+        if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
+        env:
+          GROUNDWORK_TWILIGHT_PREVIEW: '1'
+          GROUNDWORK_SKY_REUSE_BACKGROUND: '1'
+          GROUNDWORK_SKY_SCATTERING_ATLAS: '1'
+          GROUNDWORK_SKY_FUSE_TERRAIN: '1'
+          GROUNDWORK_SKY_FUSED_FLAT: '1'
+        run: |
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~WarpNativeOrbitalCapture"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify revision-bound solid-core certificates and terrain edits

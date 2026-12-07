@@ -128,6 +128,8 @@ internal sealed unsafe class WindowsSwapChain : IDisposable
         _frameReady = false;
         // DXGI queues presentation on the same command queue after the draw fence.
         // Buffer release and resize must also wait for that queue work to retire.
+        // Save the actual presented buffer before DXGI advances its current index.
+        var presentedBuffer = CurrentBuffer;
         var retirement = _gpu.BeginQueueWork();
         if (_gpu.HasResourceDiagnostics)
             _gpu.ObservePresentStart(retirement, CurrentBuffer);
@@ -141,7 +143,12 @@ internal sealed unsafe class WindowsSwapChain : IDisposable
         var presentedAt = needsPresentTimestamp ? afterQpc : 0;
         if (trace is not null)
             trace.Record(new(_traceLifetime, ++_traceOrdinal, _traceProcess, _traceThread, _traceWindow,
-                (ulong)(nuint)_chain, retirement, beforeQpc, afterQpc, syncInterval, flags, result.Value));
+                (ulong)(nuint)_chain, retirement, beforeQpc, afterQpc, syncInterval, flags, result.Value)
+            {
+                RenderOwnerLifetime = presentedBuffer.CaptureRenderOwner,
+                RenderFrameSequence = presentedBuffer.CaptureRenderSequence,
+                RenderQueueFence = presentedBuffer.CaptureRenderFence,
+            });
         if (_preservesColor && result.Value != 0)
             foreach (var buffer in _targets)
                 if (buffer is not null)

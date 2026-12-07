@@ -8,7 +8,14 @@ namespace Groundwork.Rendering.D3D12;
 /// A recorded result identifies a call, including an unsuccessful call. Display requires separate ETW evidence.</remarks>
 public readonly record struct D3D12NativePresentMarker(
     long SwapChainLifetime, ulong CallOrdinal, int ProcessId, uint NativeThreadId, ulong WindowHandle,
-    ulong SwapChainAddress, ulong QueueFence, long BeforeQpc, long AfterQpc, uint SyncInterval, uint Flags, int HResult);
+    ulong SwapChainAddress, ulong QueueFence, long BeforeQpc, long AfterQpc, uint SyncInterval, uint Flags, int HResult)
+{
+    /// <summary>Actual last accepted render submission for this physical buffer. Zero is unavailable.</summary>
+    public long RenderOwnerLifetime { get; init; }
+    public ulong RenderFrameSequence { get; init; }
+    /// <summary>The render signal fence, distinct from this marker's presentation-queue fence.</summary>
+    public ulong RenderQueueFence { get; init; }
+}
 
 /// <summary>QPC boundaries up to the point where a renderer is ready to publish settlement.</summary>
 /// <remarks>Queue settlement may follow confirmed device removal. The last timestamp precedes the owner settlement publication.</remarks>

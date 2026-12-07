@@ -47,13 +47,18 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         bool? twilightPreview = null, bool deferVolumeTerrainPipeline = false, bool? skySolarTable = null,
         bool replaceSkyColorClear = true, bool? fuseTerrainSky = null, bool? skyAtlasPrefilter = null,
         bool? flatFusedSky = null, bool sessionOrbitalMeshes = false, bool? skyFallbackAtlas = null,
-        bool? parallelSkyChart = null)
+        bool? parallelSkyChart = null, GpuOrbitalCaptureTrace? orbitalCapture = null)
     {
         if (meshes is not null && region is not null)
             throw new ArgumentException("Only one initial mesh set may be supplied.", nameof(region));
 
         _retirementHooks = retirementHooks;
         _resourceDiagnostics = resourceDiagnostics;
+        if (orbitalCapture is not null && (_orbitalCaptureOwner = orbitalCapture.TryAttach()) != 0)
+        {
+            _orbitalCapture = orbitalCapture;
+            _orbitalRecording = new();
+        }
         // The nullable override is an explicit native test seam. Runtime
         // diagnostics must still opt into the shared renderer/client preview.
         TwilightPreviewEnabledForTests = twilightPreview ?? (skyLookupPrototype == true ||
@@ -151,9 +156,13 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         }
         catch
         {
-            if (SkyLookupResourceReuseEnabledForTests)
-                _session?.DiscardParkedSkyLookup();
-            ReleaseResources();
+            try
+            {
+                if (SkyLookupResourceReuseEnabledForTests)
+                    _session?.DiscardParkedSkyLookup();
+                ReleaseResources();
+            }
+            finally { _orbitalCapture?.Detach(_orbitalCaptureOwner); }
             throw;
         }
     }
@@ -341,6 +350,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 _recordedAtlasRectCapture = null;
                 _recordedAtlasRectRestore = false;
                 _recordedAtlasTerrainOverPreservedColor = false;
+                BeginOrbitalCapture(target, frame, reuseColor, damage.HasValue, subsequent.HasValue);
                 ShadowTimingLayout timingLayout;
                 if (reuseColor)
                     RecordPreservedAtlasColor(context.Commands, target, frame.Sky.HasValue, out timingLayout);
@@ -426,6 +436,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             target.AtlasColor = propsAreReusable && (reuseColor || _recordedFusedTerrainSky || !frame.Sky.HasValue)
                                 ? reusableColor : null;
                             PublishShadows(shadows);
+                            PublishOrbitalCapture(target, next);
                             submitted = true;
                             PublishSkyQualificationForTests(frame.Sequence, next);
                             PublishSkySolarTable();
@@ -483,6 +494,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             AbortRecordedProps();
             EndPropCpuScope(propCpuStart);
             AbortPropMeasurement();
+            _orbitalRecording?.Abort();
             if (!submitted)
                 InvalidateShadowCache();
         }
@@ -579,6 +591,10 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             if (parkedStamp != 0)
                 session?.DiscardParkedSkyLookup(parkedStamp);
             throw;
+        }
+        finally
+        {
+            _orbitalCapture?.Detach(_orbitalCaptureOwner);
         }
     }
 
@@ -754,6 +770,12 @@ internal sealed unsafe class GpuTarget : IDisposable
     internal int Height { get; }
     internal bool PreservesColorOnPresent { get; }
     internal GpuDevice.AtlasColorKey? AtlasColor { get; set; }
+    internal long CaptureRenderOwner { get; set; }
+    internal ulong CaptureRenderSequence { get; set; }
+    internal ulong CaptureRenderFence { get; set; }
+    internal long CaptureColorOwner { get; set; }
+    internal ulong CaptureColorSequence { get; set; }
+    internal ulong CaptureColorFence { get; set; }
     internal ID3D12Resource* Buffer => _buffer;
     internal D3D12_CPU_DESCRIPTOR_HANDLE Rtv => _heap->GetCPUDescriptorHandleForHeapStart();
 
