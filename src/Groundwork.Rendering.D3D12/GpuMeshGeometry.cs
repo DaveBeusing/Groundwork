@@ -301,6 +301,7 @@ internal sealed unsafe partial class GpuDevice
         internal bool HasSingleAxisTerrainNormals { get; }
         internal string? CaptureGeometrySha256 { get; }
         internal string? CapturePositionsSha256 { get; }
+        internal string? CaptureTrianglePositionsSha256 { get; }
         internal int CaptureGroupCount => _packed.Length;
         internal int CaptureMarkerIndex => _packed.Length == RenderMeshRegion.FixedOrbitalTileCount + 1 ? _packed.Length - 1 : -1;
         internal bool CaptureFrustumEnabled => _enableFrustumCulling;
@@ -333,6 +334,7 @@ internal sealed unsafe partial class GpuDevice
             {
                 CaptureGeometrySha256 = OrbitalCaptureIdentity.ComputeGeometrySha256(meshes);
                 CapturePositionsSha256 = OrbitalCaptureIdentity.ComputePositionIndexSha256(meshes);
+                CaptureTrianglePositionsSha256 = OrbitalCaptureIdentity.ComputeTrianglePositionsSha256(meshes);
             }
             HasPackedNormals = true;
             HasTerrainAppearance = true;
@@ -596,7 +598,7 @@ internal sealed unsafe partial class GpuDevice
                         commands->IASetVertexBuffers(0, 1, &vertices);
                         commands->DrawInstanced(prefix, 1, 0, 0);
                         // Rebase the vertex view so the fused shader sees IDs
-                        // 0Ã¢â‚¬â€œ2 for one real terrain triangle and 3Ã¢â‚¬â€œ5 for the sky.
+                        // 0ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“2 for one real terrain triangle and 3ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“5 for the sky.
                         var prefixBytes = prefix * vertices.StrideInBytes;
                         vertices.BufferLocation += prefixBytes;
                         vertices.SizeInBytes -= prefixBytes;

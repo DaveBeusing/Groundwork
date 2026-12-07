@@ -46,6 +46,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(frame, first.Frame); Assert.AreEqual(97, first.GroupCount); Assert.AreEqual(96, first.MarkerIndex);
             Assert.AreEqual(OrbitalCaptureIdentity.ComputeGeometrySha256(region.Instances), first.GeometrySha256);
             Assert.AreEqual(OrbitalCaptureIdentity.ComputePositionIndexSha256(region.Instances), first.PositionsSha256);
+            Assert.AreEqual(OrbitalCaptureIdentity.ComputeTrianglePositionsSha256(region.Instances), first.TrianglePositionsSha256);
             Assert.AreEqual(.9, first.HorizonInnerRadius!.Value);
             Assert.IsGreaterThan(0, Count(first.HorizonRejected));
             Assert.IsFalse(first.HorizonRejected.Contains(96));

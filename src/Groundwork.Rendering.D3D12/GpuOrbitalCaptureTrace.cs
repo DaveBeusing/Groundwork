@@ -26,6 +26,7 @@ public readonly record struct D3D12OrbitalFrameRecord
     public RenderFrame Frame { get; init; }
     public string? GeometrySha256 { get; init; }
     public string? PositionsSha256 { get; init; }
+    public string? TrianglePositionsSha256 { get; init; }
     public int GroupCount { get; init; }
     public int MarkerIndex { get; init; }
     public bool FrustumEnabled { get; init; }
