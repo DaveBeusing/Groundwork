@@ -119,7 +119,10 @@ internal static class VolumeCollision
         var lastB = b + db;
         if (!Covers(g, Min(Min(a, b), Min(lastA, lastB)) - padding, Max(Max(a, b), Max(lastA, lastB)) + padding, requireFine))
             return new(VolumeQueryStatus.CoverageUnavailable, 0, default, g.Info, 0);
-        if (Solid(g, a) || Solid(g, b) || Solid(g, (a + b) * 0.5))
+        // Covered equal initial endpoints have the same midpoint. Immutable density needs one probe.
+        // Keep the exhaustive oracle on the original three-probe path.
+        bool pointInitialAxis = !exhaustive && a.X == b.X && a.Y == b.Y && a.Z == b.Z;
+        if (Solid(g, a) || !pointInitialAxis && (Solid(g, b) || Solid(g, (a + b) * 0.5)))
             return new(VolumeQueryStatus.InitialOverlap, 0, default, g.Info, 0);
         var speed = Math.Max(da.Length, db.Length); var fraction = 0d; var tests = 0;
         const double skin = 1e-4;

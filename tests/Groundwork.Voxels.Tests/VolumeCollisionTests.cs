@@ -928,6 +928,34 @@ public sealed class VolumeCollisionTests
             }));
     }
 
+    [TestMethod]
+    public async Task EqualInitialEndpointsReuseSolidProbeWhileUnequalCapsulesRetainMidpointOverlap()
+    {
+        using var run = new Run(p => (p.Z-16)*(p.Z-16)-4,P(0,0,16));
+        await run.Publish(); using var frame = await run.Open();
+        int unused = 0;
+        Assert.AreEqual(VolumePhysicsReadStatus.Completed,run.Coordinator.ReadPhysicsTick(run.World.Publication.Committed.Read().Stamp,
+            ref unused,static (scoped VolumePhysicsRead read,ref int _) =>
+            {
+                foreach(double x in (ReadOnlySpan<double>)[-31.9999,0,31.9999,32,32.0001])
+                foreach(double z in (ReadOnlySpan<double>)[12,14,16,18,20])
+                foreach(double delta in (ReadOnlySpan<double>)[0,.0001])
+                foreach(int budget in (ReadOnlySpan<int>)[1,33,2000000])
+                {
+                    var a = P(x,0,z); var b = P(x+delta,0,z);
+                    var capsule = new VolumeCapsule(a,b,.25);
+                    var limits = new VolumeQueryLimits(budget,64);
+                    foreach(var movement in (ReadOnlySpan<PlanetVector>)[default,P(0,0,-8),P(.0001,0,.001)])
+                        Assert.AreEqual(read.SweepExhaustive(capsule,movement,limits),read.Sweep(capsule,movement,limits));
+                }
+                var top = P(0,0,20); var bottom = P(0,0,12);
+                var spanning = new VolumeCapsule(top,bottom,.25);
+                // Both endpoints are void, but their midpoint is in the solid slab.
+                Assert.AreEqual(VolumeQueryStatus.InitialOverlap,read.Sweep(spanning,default,VolumeQueryLimits.Default).Status);
+                Assert.AreEqual(read.SweepExhaustive(spanning,default,VolumeQueryLimits.Default),read.Sweep(spanning,default,VolumeQueryLimits.Default));
+            }));
+    }
+
     private sealed class Source(Func<LatticeCoordinate, long> density, PlanetDescriptor? descriptor = null) : IPlanetBrickSource
     {
         public PlanetDescriptor Descriptor => descriptor ?? VolumeCollisionTests.Descriptor;
