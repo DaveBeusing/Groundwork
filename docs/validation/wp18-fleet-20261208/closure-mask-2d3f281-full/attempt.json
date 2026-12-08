@@ -1,0 +1,24 @@
+{
+  "mode": "full",
+  "pid": 36472,
+  "utcStarted": "2026-12-08T22:50:22.422076+00:00",
+  "utcEnded": "2026-12-08T22:52:13.6854456+00:00",
+  "hardStopUtc": "2026-12-08T23:00:00+00:00",
+  "timeoutSeconds": 180,
+  "timedOut": false,
+  "exitCode": 0,
+  "arguments": [
+    "test",
+    "tests/Groundwork.Voxels.Tests",
+    "-c",
+    "Release",
+    "-p:RestoreLockedMode=true",
+    "--logger",
+    "trx;LogFileName=closure-mask-2d3f281-full.trx",
+    "--results-directory",
+    "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\test-results\\closure-mask-2d3f281-full",
+    "--no-build",
+    "-p:UseSharedCompilation=false"
+  ],
+  "output": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\test-results\\closure-mask-2d3f281-full"
+}

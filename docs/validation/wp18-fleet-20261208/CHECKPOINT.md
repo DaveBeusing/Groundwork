@@ -2,6 +2,23 @@
 
 Delivery remains **BLOCKED**. This is diagnostic/correctness evidence, not complete WP18 qualification or permission to merge/preview. All original limits and #226/#214 Runtime NO-GO remain unchanged.
 
+## Mask and harness checkpoint
+
+Product mask `6409c7d`, test-only follow-up `2d3f281` and harness source `e2d87a6` have separate bounded evidence archived here. Actual completed TRX counters are focused93/93 and full397/397 PASSED, zero failures or skips. The earlier CA2014 source-check attempt exited1 before tests; its original attempt/stdout is retained as failed compile evidence and receives no test credit.
+
+| Single bounded profile | Plane p95/p99 | Slope p95/p99 | Original Prepare bytes, plane/slope |
+| --- | ---: | ---: | ---: |
+| First mask | .4978/.7514ms | 1.4066/2.1603ms | 0/0B |
+| Binary verification observer v2 | .7266/.8608ms | 1.2484/1.8184ms | **7480**/0B |
+
+Both flights retain0 holds, minimum128 actual active state changes per tick and the same final measured JSON snapshot hashes. Slope timing remains outside the p95 limit. The7480B original Plane Prepare value remains positive and unfiltered; no cause or counter correction is asserted. The v2 harness changes only the verification-tick digest to explicit little-endian IEEE full-state encoding, avoiding a JSON buffer each verification tick; the final measured JSON hash remains unchanged. Single flights do not establish stable causal improvement or full qualification.
+
+Four additional no-GC controls each completed1024 observations with valid control status,64B positives before/after and0 original Prepare bytes. These diagnostic controls are not normal-runtime qualification or an explanation of the positive Plane result. The current six-generation construction controls are valid with complete release and0 errors: managed bounds5345688/6189432B, fixed Fleet storage2100360B, both ManagedConstructionBoundStatus PASSED. Overall feature peak remains BLOCKED for unattributed native hashing scratch; earlier pre-mask/pre-cache memory results retain their original scope.
+
+The local CPU trace has3240 sample events among37771 scanned/target events. The compact archived summary binds input/decoder/TraceEvent hashes and preserves loss fields explicitly: logLost0, conversionLost unavailable(null), no reported truncation; null is not zero. Observed serializer inclusive count is1130; observed Advance+Sweep stacks without a resolved constructor total723, with631 ZeroMemory leaf samples. Groups overlap and sample counts are not exact CPU time. No GC cause is proven. The full trace and method groups remain local.
+
+PR302 head `d3238ba` had required CI48175526677 PASSED on actual merge checkout `b232` with identical head/tested-merge tree. This precedes the mask/harness candidate and does not approve it; affected final reviews and required CI must be renewed. Confirmed root/permit allocations outside Prepare still block the full heap criterion. A separately authorized Core/Voxels extension is pending; this checkpoint includes no Core implementation, approval or gate change. Full WP18, package/playable consumer and #226/#214 Runtime gates remain unchanged.
+
 ## Coherent-cache and touched-slot checkpoint
 
 Committed coherent candidate `32993e8` retains the existing Fleet/Core authority and reuses bounded, body-/collision-generation-bound BVH leaf-reference metadata. The touched-slot follow-up is `28b4405`. Separate source code, security and architecture reviews passed the coherent candidate; separate code and security reviews passed the touched-slot change. Those source reviews do not substitute for final head/base CI or full qualification.
@@ -92,6 +109,8 @@ Original normal-GC construction/census candidates (not yet a validated upper bou
 - PR302 remains Draft/unmerged. WYU's prepared isolated consumer remains unpinned; no source overlay is delivered. No GPU runtime/default/qualification gate is changed.
 
 [Manifest](checkpoint-manifest.json) binds the archived reports/raw CSVs/TRX files. Attempt metadata retains actual PID, UTC, timeout and binary hashes. Failed or instrumented attempts are not silently credited as qualification.
+
+
 
 
 

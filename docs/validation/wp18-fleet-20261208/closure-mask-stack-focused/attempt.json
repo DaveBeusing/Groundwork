@@ -1,0 +1,25 @@
+{
+  "mode": "focused",
+  "pid": 42020,
+  "utcStarted": "2026-12-08T22:41:03.583384+00:00",
+  "utcEnded": "2026-12-08T22:41:30.5731288+00:00",
+  "hardStopUtc": "2026-12-08T23:00:00+00:00",
+  "timeoutSeconds": 180,
+  "timedOut": false,
+  "exitCode": 0,
+  "arguments": [
+    "test",
+    "tests/Groundwork.Voxels.Tests",
+    "-c",
+    "Release",
+    "-p:RestoreLockedMode=true",
+    "--logger",
+    "trx;LogFileName=closure-mask-stack-focused.trx",
+    "--results-directory",
+    "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\test-results\\closure-mask-stack-focused",
+    "--filter",
+    "FullyQualifiedName~LooseBody|FullyQualifiedName~VolumeCollision|FullyQualifiedName~VolumePhysics",
+    "-p:UseSharedCompilation=false"
+  ],
+  "output": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\test-results\\closure-mask-stack-focused"
+}
