@@ -1,7 +1,7 @@
-# WP16 selected-group count reuse candidate · 7 December 2026
+# WP16 selected-group count reuse candidate · 8 December 2026
 
 Refs #114, #214 and [PR #285](https://github.com/DaveBeusing/Groundwork/pull/285).
-Base/default/target: `master`, `482c3bcd4c0d14e11e5bd6d68bc1eb7dcbc8e7d0`.
+Base/default/target: `master`, `c037e10cc7813e9d309573dee4fb0dea8788df93`.
 
 ## Bounded change
 
@@ -27,8 +27,12 @@ submission architecture. The frozen #285 branch and its historical data are unch
   `PropMeasurementSelectionTests` and `PropSelectionPerformanceTests`, including
   the existing 52,001-instance order and warm allocation controls; zero skips.
 - **PASSED:** 221 portable Rendering tests; zero skips.
-- **NOT RUN:** native WARP/NVIDIA parity, current allocation/tail attribution,
-  paired performance, required PR CI and independent final reviews.
+- **PASSED:** 17 targeted WARP/NVIDIA native cases after merging master c037e10;
+  zero skipped. Shared-PBR full-width material keys, UV LOD, rotation/rebase,
+  reference offsets, upload rejection/retry and held-fence/signal-failure lifetime
+  controls passed. TRX SHA-256: 789D0D86CAB4CAF20F1895A65C8A3A3B86F662CBFE2C395F5A42A77BAF68F9B7.
+- **BLOCKED:** current allocation/tail attribution and paired CPU/frame-time effect.
+  Required CI must be renewed for this reconciled head.
 
 The new warmed CPU test observes no additional managed allocation or owned-array
 payload while consuming the counts. It is not a native render-path allocation result.
@@ -51,3 +55,16 @@ risk. Existing `PropUvMaterialTests`, `PropReferencePersistenceTests` and
 `PropMeasurementNativeTests` provide targeted native controls. Coordinate their
 hardware window rather than starting a parallel campaign. Full WP16 qualification
 and the measured #214 start condition remain open; #214 stays **NO-GO**.
+
+## Reconciled allocation scope
+
+The historical 7,856-byte observation sums DrawProps and DrawDeferredProps scopes.
+The first includes initialization, upload preparation, selection, reference writes,
+draws and memory accounting. Memory accounting is inside the allocation scope but
+outside its recording timer. GpuPassPlan construction and TrySetSurface run outside
+both measured scopes; their Enum validation and G07's separate post-GC controls do
+not establish this observation's cause. A useful next diagnostic must preserve the
+original total while attributing bounded phase counters on the same owner/thread,
+with exact QPC/GC boundaries and calibrated positive/negative controls. A nonrepeat
+leaves attribution open. No new CPU submission architecture or full #285 import is
+justified by this result.
