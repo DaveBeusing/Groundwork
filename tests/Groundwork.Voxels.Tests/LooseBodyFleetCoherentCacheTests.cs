@@ -62,7 +62,7 @@ public sealed partial class LooseBodyFleetTests
             if(epoch==0){ await run.ReplaceTerrain(0,1); await oracleRun.ReplaceTerrain(0,1); }
             if(epoch==1){ await run.ReplaceTerrain(1,2); await oracleRun.ReplaceTerrain(1,2); }
         }
-        Assert.IsTrue(ticksWithSecondSweep>0,"The trajectory must actually exercise second-sweep cache reuse.");
+        Assert.IsGreaterThan(0,ticksWithSecondSweep,"The trajectory must actually exercise second-sweep cache reuse.");
         Assert.IsLessThanOrEqualTo(8L*1024*1024,LooseBodyFleet.FixedStorageBytes);
     }
 

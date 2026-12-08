@@ -8,9 +8,10 @@ using System.Text.Json;
 using Groundwork.LooseBodyPrototype;
 using Groundwork.Voxels;
 
-string? coldBoundary=null; bool cacheDiagnostic=false; bool captureRuntimeContext=false; bool memoryOverlap=false; bool memoryOverlapNoGc=false; bool allocationNoGc=false; bool profileOnly=false; bool allocationControls=false; bool holdDiagnostic=false; bool verifyOnly=false; bool diagnostic=false; bool allocationDiagnostic=false; bool outputSpecified=false; string output="artifacts/loose-body-prototype/report.json";
+bool withoutCoherentCache=false; string? coldBoundary=null; bool cacheDiagnostic=false; bool captureRuntimeContext=false; bool memoryOverlap=false; bool memoryOverlapNoGc=false; bool allocationNoGc=false; bool profileOnly=false; bool allocationControls=false; bool holdDiagnostic=false; bool verifyOnly=false; bool diagnostic=false; bool allocationDiagnostic=false; bool outputSpecified=false; string output="artifacts/loose-body-prototype/report.json";
 for(int i=0;i<args.Length;i++)
 {
+    if(args[i]=="--without-coherent-cache") { withoutCoherentCache=true; continue; }
     if(args[i]=="--cold-boundary-controls" && i+1<args.Length) { coldBoundary=args[++i]; continue; }
     if(args[i]=="--cache-diagnostic") { cacheDiagnostic=true; continue; }
     if(args[i]=="--runtime-context") { captureRuntimeContext=true; continue; }
@@ -24,8 +25,11 @@ for(int i=0;i<args.Length;i++)
     if(args[i]=="--diagnostic") { diagnostic=true; continue; }
     if(args[i]=="--verify-only") { verifyOnly=true; continue; }
     if(args[i]=="--output"&&i+1<args.Length) { output=args[++i]; outputSpecified=true; continue; }
-    throw new ArgumentException("Usage: Groundwork.LooseBodyPrototype [--verify-only] [--diagnostic] [--allocation-diagnostic] [--hold-diagnostic] [--allocation-controls] [--profile] [--allocation-no-gc-controls] [--memory-overlap] [--memory-overlap-no-gc-controls] [--runtime-context] [--cache-diagnostic] [--cold-boundary-controls failure|region] [--output path]");
+    throw new ArgumentException("Usage: Groundwork.LooseBodyPrototype [--verify-only] [--diagnostic] [--allocation-diagnostic] [--hold-diagnostic] [--allocation-controls] [--profile [--without-coherent-cache]] [--allocation-no-gc-controls] [--memory-overlap] [--memory-overlap-no-gc-controls] [--runtime-context] [--cache-diagnostic] [--cold-boundary-controls failure|region] [--output path]");
 }
+if(withoutCoherentCache && (!profileOnly || coldBoundary is not null || cacheDiagnostic || captureRuntimeContext ||
+    memoryOverlap || memoryOverlapNoGc || allocationNoGc || allocationControls || holdDiagnostic || verifyOnly || diagnostic || allocationDiagnostic))
+    throw new ArgumentException("Without-coherent-cache is an A/B diagnostic allowed only with profile mode.");
 if(cacheDiagnostic)
 {
     if(coldBoundary is not null||captureRuntimeContext||memoryOverlap||memoryOverlapNoGc||allocationNoGc||profileOnly||allocationControls||holdDiagnostic||verifyOnly||diagnostic||allocationDiagnostic)
@@ -94,7 +98,7 @@ foreach(string scenario in (string[])["mixed-lod-plane","mixed-lod-slope-wall"])
     for(int repeat=0;repeat<2;repeat++)
     {
         Console.Error.WriteLine($"Verifying {scenario} repeat={repeat+1}");
-        using var fixture=new FleetHost(scenario);
+        using var fixture=new FleetHost(scenario,enableCoherentCache:!withoutCoherentCache);
         using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         for(int tick=0;tick<128;tick++)
         {
@@ -119,7 +123,7 @@ foreach(string scenario in (string[])["mixed-lod-plane","mixed-lod-slope-wall"])
     var statuses=new long[6]; var activeStatuses=new long[6];long incrementalCpuWorstCase=0,actualStableIncrementalCpu=0;
     for(int repeat=0;repeat<repetitions;repeat++)
     {
-        using var fixture=new FleetHost(scenario);
+        using var fixture=new FleetHost(scenario,enableCoherentCache:!withoutCoherentCache);
         for(int tick=0;tick<warmupTicks;tick++) fixture.Advance();
         long before=GC.GetAllocatedBytesForCurrentThread();
         for(int tick=0;tick<measuredTicks;tick++)
@@ -176,7 +180,7 @@ string? cpuModel=OperatingSystem.IsWindows() ? Microsoft.Win32.Registry.GetValue
     @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0","ProcessorNameString",null) as string : null;
 string binarySha256=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Assembly.GetExecutingAssembly().Location)));
 string voxelsBinarySha256=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(typeof(VolumePhysicsRead).Assembly.Location)));
-var report=new { schema="wp18-loose-body-fleet-v1",verifyOnly,diagnostic,profileOnly,
+var report=new { schema="wp18-loose-body-fleet-v1",verifyOnly,diagnostic,profileOnly,coherentCacheEnabled=!withoutCoherentCache,
     environment=new { os=RuntimeInformation.OSDescription,runtime=RuntimeInformation.FrameworkDescription,architecture=RuntimeInformation.ProcessArchitecture.ToString(),
         processors=Environment.ProcessorCount,cpuModel,binarySha256,voxelsBinarySha256,cpuIdentifier=Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER"),queryLimits=VolumeQueryLimits.Default,assembly=Assembly.GetExecutingAssembly().GetName().Version?.ToString(),stopwatchFrequency=Stopwatch.Frequency },
     workload="128 sustained active frictionless spinning spheres +1024 explicit sleepers, real published mixed-LOD terrain. No inter-body contacts. Every tick asserts128 active,1024sleeping,>=128 logical sweeps, exact per-body failed-query retention; executed sweeps and memoized holds are separate; held body ticks remain explicit NO-GO contact evidence. Total includes borrowed physics, Core commit/adoption, snapshot and BeginTick; physicsPrepare is separately observed.",

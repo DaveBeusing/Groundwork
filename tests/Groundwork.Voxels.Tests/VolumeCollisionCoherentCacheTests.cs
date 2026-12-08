@@ -13,7 +13,7 @@ public sealed partial class VolumeCollisionCertificateTests
         // First query builds the cache, later queries consume it at iteration zero.
         EqualCoherent(fixture, FaceStart, FaceMotion, Radius, VolumeQueryLimits.Default, cache);
         Assert.AreEqual(fixture.Generation.CollisionIdentity, cache[0].CollisionIdentity);
-        Assert.IsTrue(cache[0].Count > 0);
+        Assert.IsGreaterThan(0,cache[0].Count);
         foreach (int budget in new[] {1,35,36,64,65,66,67,129,130,131,259,260,261,2_000_000})
         foreach (var motion in new[] {FaceMotion, default, new CollisionVector(0,0,.03)})
             EqualCoherent(fixture, FaceStart, motion, Radius, new(budget,64), cache);
@@ -35,9 +35,9 @@ public sealed partial class VolumeCollisionCertificateTests
         // Current endpoints exactly on the stored envelope are eligible and still exact.
         EqualCoherent(fixture, old.Maximum, default, Radius, VolumeQueryLimits.Default, cache);
         EqualCoherent(fixture, FaceStart+new CollisionVector(2,0,0), FaceMotion, Radius, VolumeQueryLimits.Default, cache);
-        Assert.IsTrue(cache[0].Minimum.X > old.Minimum.X);
+        Assert.IsGreaterThan(old.Minimum.X,cache[0].Minimum.X);
         EqualCoherent(fixture, FaceStart, FaceMotion*16, Radius, VolumeQueryLimits.Default, cache);
-        Assert.IsTrue(cache[0].SpeedCap >= (FaceMotion*16).Length);
+        Assert.IsGreaterThanOrEqualTo((FaceMotion*16).Length,cache[0].SpeedCap);
         EqualCoherent(fixture, FaceStart, FaceMotion, .3, VolumeQueryLimits.Default, cache);
         Assert.AreEqual(.3,cache[0].Radius);
         EqualCoherent(other, FaceStart, FaceMotion, Radius, VolumeQueryLimits.Default, cache);
