@@ -33,7 +33,9 @@ public sealed partial class PresentationSmokeTests
 
     private static void VerifyAuroraOptical(bool warp, bool preview)
     {
-        const int width = 321, height = 181;
+        var highResolution = !warp && preview && Environment.GetEnvironmentVariable("GROUNDWORK_AURORA_1080P") == "1";
+        var width = highResolution ? 1920 : 321;
+        var height = highResolution ? 1080 : 181;
         var basis = AuroraOpticalSky();
         var forward = basis.Forward;
         var up = basis.Up;
@@ -58,26 +60,27 @@ public sealed partial class PresentationSmokeTests
         gpu.EnableSkyTimingForTests();
         ulong sequence = 0;
         var scene = new RenderScene(Matrix4x4.Identity, Vector4.One,
-            Matrix4x4.CreateLookAt(Vector3.Zero, forward, up), basis.VerticalFieldOfView, .1f, 2000);
+            Matrix4x4.CreateLookAt(Vector3.Zero, forward, up), basis.VerticalFieldOfView, .1f, 20000);
         scene = scene with { PropOrigin = new(basis.EyeMeters.X, basis.EyeMeters.Y, basis.EyeMeters.Z),
             PropEye = new(basis.EyeMeters.X, basis.EyeMeters.Y, basis.EyeMeters.Z) };
         var legacy = Read(basis with { Aurora = null, Optical = null }, scene, "legacy");
+        var opticalEmpty = Read(basis with { Aurora = basis.Aurora!.Value with { Activity = 0 } }, scene, "optical-no-emission");
         var foreground = Read(basis, scene, "orbital-foreground");
-        Assert.IsGreaterThan(100, Changed(legacy, foreground));
+        Assert.IsGreaterThan(100, Changed(opticalEmpty, foreground));
         Assert.IsLessThan(1f, foreground.DepthAt(width / 2, height / 2));
         Assert.AreEqual(D3D12OpticalStatus.Ready, gpu.OpticalStatusForTests);
         Assert.IsTrue(ledger.TryRead(out var submitted));
         Assert.AreEqual(sequence, submitted.FrameSequence);
         Assert.AreEqual(D3D12OpticalStatus.Ready, submitted.OpticalStatus);
-        Read(basis with { Optical = new(1, RenderOpticalQuality.FullResolution64) }, scene, "quality-64");
+        Read(basis with { Optical = new(1, RenderOpticalQuality.FullResolution64) { ReferenceBody = true } }, scene, "quality-64");
         var paused = Read(basis, scene, "paused");
         Assert.AreEqual(0, Changed(foreground, paused));
         var animated = Read(basis with { Aurora = basis.Aurora!.Value with { SimulationTimeSeconds = 3 } }, scene, "animated-3s");
         Assert.IsGreaterThan(100, Changed(foreground, animated));
         var zero = Read(basis with { Aurora = basis.Aurora!.Value with { Activity = 0 } }, scene, "activity-zero");
-        Assert.AreEqual(0, Changed(legacy, zero));
+        Assert.AreEqual(0, Changed(opticalEmpty, zero));
         var wall = Read(basis, scene with { World = Matrix4x4.CreateTranslation(forward * -292) }, "near-wall-blocks");
-        Assert.AreEqual(0, Changed(legacy, wall), "A nearer opaque wall must block all auroral emission behind it.");
+        Assert.AreEqual(0, Changed(opticalEmpty, wall), "A nearer opaque wall must block all auroral emission behind it.");
         var attenuated = Read(basis with { RayleighExtinction = new(.005f, .01f, .02f) }, scene, "rgb-extinction");
         Assert.IsLessThan(Mean(foreground), Mean(attenuated));
         // Observe the finite curtain from just equatorward of its seeded oval, looking across it.
@@ -119,8 +122,10 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual(0, released.GetBalance(D3D12ResourceOwner.Optical).Live);
         Assert.AreEqual(0, released.GetBalance(D3D12ResourceOwner.Optical).Retained);
 
-        OffscreenFrame Read(RenderSky sky, RenderScene? content, string name, int w = width, int h = height)
+        OffscreenFrame Read(RenderSky sky, RenderScene? content, string name, int w = 0, int h = 0)
         {
+            if (w == 0) w = width;
+            if (h == 0) h = height;
             var image = GpuDevice.RenderOffscreen(gpu, w, h, new RenderFrame(++sequence, Vector4.Zero, content) { Sky = sky });
             if (directory is not null)
             {
@@ -131,7 +136,7 @@ public sealed partial class PresentationSmokeTests
             }
             return image;
         }
-        static int Changed(OffscreenFrame a, OffscreenFrame b)
+        int Changed(OffscreenFrame a, OffscreenFrame b)
         {
             var count = 0;
             for (var y = 0; y < height; y++)
@@ -139,7 +144,7 @@ public sealed partial class PresentationSmokeTests
                 if (!a.ColorAt(x, y).SequenceEqual(b.ColorAt(x, y))) count++;
             return count;
         }
-        static double Mean(OffscreenFrame image)
+        double Mean(OffscreenFrame image)
         {
             double sum = 0;
             for (var y = 0; y < height; y++)
@@ -162,7 +167,7 @@ public sealed partial class PresentationSmokeTests
         {
             Celestial = new(Quaternion.Identity, 0, 0),
             Aurora = new(Quaternion.Identity, 0, 7, 1, 64, 96, 4),
-            Optical = new(1),
+            Optical = new(1) { ReferenceBody = true },
         };
     }
 
@@ -172,7 +177,7 @@ public sealed partial class PresentationSmokeTests
         var centre = forward * 300;
         Vector3[] positions = [centre - right * 400 - up * 400, centre + right * 400 - up * 400,
             centre + right * 400 + up * 400, centre - right * 400 + up * 400];
-        var mesh = RenderMesh.Create(positions, [0u, 1, 2, 0, 2, 3], [0xff000000u, 0xff000000u, 0xff000000u, 0xff000000u]);
+        var mesh = RenderMesh.Create(positions, [0u, 1, 2, 0, 2, 3], [0xff080c10u, 0xff080c10u, 0xff080c10u, 0xff080c10u]);
         return new([new(mesh, Vector3.Zero)]);
     }
 }

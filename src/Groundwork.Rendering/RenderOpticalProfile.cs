@@ -12,6 +12,10 @@ public readonly record struct RenderOpticalProfile(float Exposure = 1,
     /// Adds to the inverse-view local eye; it never replaces canonical volume metadata.</summary>
     public PropPoint? SceneOrigin { get; init; }
 
+    /// <summary>Explicit standalone opaque spherical reference body. It is not a current-world proof.
+    /// Streamed/planet/session-world renderers cannot use this opt-in to authorize optical no-hit coverage.</summary>
+    public bool ReferenceBody { get; init; }
+
     internal bool IsValid => (SceneOrigin is null || SceneOrigin.Value.IsValid) && Exposure is >= 0.01f and <= 16 &&
         Quality is RenderOpticalQuality.FullResolution64 or RenderOpticalQuality.FullResolution128;
 }

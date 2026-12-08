@@ -23,7 +23,9 @@ float3 AuroraSource(float3 position)
     float centre = 0.72 + 0.07 * AuroraShell.z + 0.025 * sin(3 * longitude + 127 * phase + seed) +
         0.02 * sin(7 * longitude - 61 * phase + 2 * seed);
     float across = (abs(magnetic.y) - centre) / (0.0015 + 0.0035 * AuroraShell.z);
-    float ray = 0.5 + 0.5 * sin(313 * fold + 257 * phase + seed + 4 * h);
+    float rayPhase = 313 * fold + 257 * phase + seed + 4 * h +
+        1.6 * sin(67 * fold - 61 * phase + seed) + 0.65 * sin(173 * fold + 127 * phase + 2 * seed);
+    float ray = 0.5 + 0.5 * sin(rayPhase);
     float squared = ray * ray;
     float fourth = squared * squared;
     float rays = 0.03 + 0.97 * fourth * fourth;
@@ -94,6 +96,8 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     float2 outerHit;
     float farDistance = Sphere(eye, ray, outer, outerHit) ? max(0, outerHit.y) : 0;
     farDistance = min(farDistance, min(ground, opaqueDistance));
+    // Reference-scene admission covers the finite domain; never integrate beyond its canonical projection.
+    if (AuroraPhase.w > 0) farDistance = min(farDistance, AuroraPhase.w / dot(ray, ForwardTan.xyz));
     float boundaries[8] = { 0, farDistance, 0, 0, 0, 0, 0, 0 };
     uint count = 2;
     AddSphereBoundaries(eye, ray, EyeOuter.w, farDistance, boundaries, count);
@@ -167,7 +171,7 @@ float4 OpticalPS(SkyVertex input) : SV_Target
             OpticalAccumulate(result, step);
         }
     }
-    float3 background = min(max(OpticalScene.Load(int3(pixel, 0)).rgb, 0), 65504);
+    float3 background = OpticalScene.Load(int3(pixel, 0)).rgb;
     if (!opaque)
     {
         background = 0;

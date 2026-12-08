@@ -82,7 +82,7 @@ internal static class GpuPassPlan
         resources.Add(Import(Color, RenderResourceFormat.Rgba8Unorm, extent, colorUsage,
             shape.Present ? RenderResourceState.Present : RenderResourceState.Common, initialized: shape.PreserveColor));
         if (shape.Optical)
-            resources.Add(Import(OpticalColor, RenderResourceFormat.Rgba16Float, extent,
+            resources.Add(Import(OpticalColor, RenderResourceFormat.Rgba32Float, extent,
                 RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead,
                 RenderResourceState.ShaderRead, initialized: false));
         resources.Add(Import(Depth, RenderResourceFormat.Depth32Float, extent,

@@ -20,7 +20,7 @@ public sealed class OpticalPassPlanTests
             GpuPassPlan.Terrain, GpuPassPlan.Props, GpuPassPlan.OpticalComposite,
             GpuPassPlan.Copy, GpuPassPlan.Present, GpuPassPlan.Readback },
             plan.Passes.Select(pass => pass.Id).ToArray());
-        var hdr = plan.Resources.Single(resource => resource.Format == RenderResourceFormat.Rgba16Float);
+        var hdr = plan.Resources.Single(resource => resource.Format == RenderResourceFormat.Rgba32Float);
         var final = plan.Resources.Single(resource => resource.Format == RenderResourceFormat.Rgba8Unorm);
         var depth = plan.Resources.Single(resource => resource.Format == RenderResourceFormat.Depth32Float &&
             resource.Extent.Class == RenderExtentClass.FrameTexture);
@@ -79,7 +79,7 @@ public sealed class OpticalPassPlanTests
         Assert.IsNotNull(plan);
         Assert.IsFalse(plan.Passes.Any(pass => pass.Id == GpuPassPlan.OpticalComposite));
         Assert.IsTrue(plan.Passes.Any(pass => pass.Id == GpuPassPlan.Sky));
-        Assert.IsFalse(plan.Resources.Any(resource => resource.Format == RenderResourceFormat.Rgba16Float));
+        Assert.IsFalse(plan.Resources.Any(resource => resource.Format == RenderResourceFormat.Rgba32Float));
         Assert.AreEqual(2, plan.Resources.Count(resource => resource.Extent.Class == RenderExtentClass.FrameTexture));
         var depth = plan.Resources.Single(resource => resource.Format == RenderResourceFormat.Depth32Float &&
             resource.Extent.Class == RenderExtentClass.FrameTexture);
@@ -113,7 +113,7 @@ public sealed class OpticalPassPlanTests
     {
         Assert.IsTrue(GpuPassPlan.TryCreate(OpticalShape(), out var plan));
         Assert.IsNotNull(plan);
-        var hdr = plan.Resources.Single(resource => resource.Format == RenderResourceFormat.Rgba16Float);
+        var hdr = plan.Resources.Single(resource => resource.Format == RenderResourceFormat.Rgba32Float);
         var hdrIndex = plan.Resources.IndexOf(hdr);
         var mismatch = plan.Resources.SetItem(hdrIndex, hdr with { Extent = hdr.Extent with { Width = hdr.Extent.Width + 1 } });
         Assert.IsFalse(RenderPlanValidator.TryValidate(new(mismatch, plan.Passes), out _, out _));

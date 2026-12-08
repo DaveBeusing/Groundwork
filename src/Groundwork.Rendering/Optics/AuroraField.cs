@@ -55,7 +55,10 @@ public static class AuroraField
         var width = 0.0015 + 0.0035 * aurora.Activity;
         var across = (Math.Abs(magnetic.Y) - ovalCentre) / width;
         var curtain = Math.Exp(-across * across);
-        var ray = 0.5 + 0.5 * Math.Sin(313 * foldedLongitude + 257 * phase + seed + 4 * height);
+        var rayPhase = 313 * foldedLongitude + 257 * phase + seed + 4 * height +
+            1.6 * Math.Sin(67 * foldedLongitude - 61 * phase + seed) +
+            0.65 * Math.Sin(173 * foldedLongitude + 127 * phase + 2 * seed);
+        var ray = 0.5 + 0.5 * Math.Sin(rayPhase);
         var raySquared = ray * ray;
         var rayFourth = raySquared * raySquared;
         var rays = 0.03 + 0.97 * rayFourth * rayFourth;

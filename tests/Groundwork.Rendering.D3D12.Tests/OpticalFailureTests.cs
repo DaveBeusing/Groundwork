@@ -77,7 +77,7 @@ public sealed partial class PresentationSmokeTests
         var sky = OpticalFailureSky();
         var eye = sky.EyeMeters;
         var scene = new RenderScene(Matrix4x4.Identity, Vector4.One,
-            Matrix4x4.CreateLookAt(Vector3.Zero, -Vector3.UnitZ, Vector3.UnitY), 1, .2f, 2000)
+            Matrix4x4.CreateLookAt(Vector3.Zero, -Vector3.UnitZ, Vector3.UnitY), 1, .2f, 20000)
         {
             PropOrigin = new(eye.X, eye.Y, eye.Z),
             PropEye = new(eye.X, eye.Y, eye.Z),
@@ -112,13 +112,109 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual(0, released.GetBalance(D3D12ResourceOwner.Optical).Retained);
     }
 
+    [TestMethod]
+    [TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpOpticalReferenceBodyCannotBypassCurrentWorldCoverage()
+    {
+        const string opticalEnvironment = "GROUNDWORK_OPTICAL_PREVIEW";
+        var priorOptical = Environment.GetEnvironmentVariable(opticalEnvironment);
+        Environment.SetEnvironmentVariable(opticalEnvironment, "1");
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+            var token = timeout.Token;
+            using var run = new VolumeRun(openFloor: true);
+            var runtime = run.Fixture.Runtime;
+            var timing = new Groundwork.Core.RuntimeTimingLimits(TimeSpan.FromSeconds(10),
+                TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10));
+            var context = new Groundwork.Core.EngineModuleContext(run.Fixture.Clock, timing,
+                runtime.Reporter, runtime.StopControl);
+            await using var window = new Groundwork.Platform.Windows.WindowsHostModule(
+                new Groundwork.Platform.Windows.WindowsHostOptions($"Groundwork optical coverage {Guid.NewGuid():N}",
+                    TerrainWidth, TerrainHeight, 32), runtime.UiWake, runtime.RuntimeOwnership);
+            var baseline = new TaskCompletionSource<OffscreenFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var denied = new TaskCompletionSource<(OffscreenFrame Pixels, int Executions)>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            var executions = 0;
+            var hooks = new GpuRetirementTestHooks(
+                BeforeExecute: sequence => { if (sequence == 3) Interlocked.Increment(ref executions); });
+            await using var renderer = new D3D12Renderer(window, runtime.RuntimeOwnership, run.Terrain, 1,
+                QualificationDiagnostics with { EnableResourceSnapshots = true }, true,
+                TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(10), hooks)
+            {
+                TwilightPreviewForTests = true,
+                VolumePresentReadbackForTests = (sequence, _, pixels) =>
+                {
+                    if (sequence == 2) baseline.TrySetResult(pixels);
+                    if (sequence == 3) denied.TrySetResult((pixels, Volatile.Read(ref executions)));
+                },
+            };
+            try
+            {
+                await window.InitializeAsync(context, token);
+                await window.StartAsync(token);
+                await renderer.InitializeAsync(context, token);
+                await renderer.StartAsync(token);
+                Assert.IsTrue(renderer.RequiresCurrentWorldOpticalCoverage);
+                var view = run.Terrain.View;
+                Assert.AreEqual(RenderSubmissionResult.Accepted, renderer.TrySubmitVolumeMask(view, 1, Vector4.Zero));
+                await AwaitStatus(renderer, state => state.LastPresentedSequence == 1, token);
+                await run.Publish(1, cut: false, renderer);
+                using var installed = run.Terrain.TryRead();
+                Assert.IsNotNull(installed);
+                var referenceSky = new RenderSky(new(32, 32, 7), -Vector3.UnitZ, Vector3.UnitY, MathF.PI / 4,
+                    16, 24, 1, .5f, Vector3.Zero, Vector3.Zero, Vector3.Zero, Vector3.Zero,
+                    Vector3.UnitX, 0, .01f, 7)
+                {
+                    Celestial = new(Quaternion.Identity, 0, 0),
+                    Aurora = new(Quaternion.Identity, 0, 7, 1, 1, 2, 4),
+                    Optical = new(1) { ReferenceBody = true },
+                };
+                var camera = VolumeCameraAt(view, 32, 7) with
+                {
+                    TerrainMaterial = new PbrMaterialDescriptor(Vector3.Zero, 0, .5f, 1, new(.05f, .17f, .61f), 1),
+                    Sunlight = null,
+                    Sky = referenceSky with { Optical = null, Aurora = null },
+                };
+                Assert.AreEqual(MeshReplacementSubmissionResult.Accepted,
+                    renderer.TrySubmitVolumeTerrain(installed.Info.Generation, 2, camera));
+                var expected = await baseline.Task.WaitAsync(token);
+                await AwaitStatus(renderer, state => state.LastPresentedSequence == 2, token);
+                Assert.AreEqual(RenderSubmissionResult.Accepted,
+                    renderer.TrySubmitVolumeCamera(installed.Info.Generation, 3, camera with { Sky = referenceSky }));
+                var actual = await denied.Task.WaitAsync(token);
+                await AwaitStatus(renderer, state => state.LastPresentedSequence == 3, token);
+                Assert.AreEqual(1, actual.Executions, "Missing coverage must fail open to one ordinary legacy submission.");
+                for (var y = 0; y < TerrainHeight; y++)
+                for (var x = 0; x < TerrainWidth; x++)
+                {
+                    Assert.IsTrue(expected.ColorAt(x, y).SequenceEqual(actual.Pixels.ColorAt(x, y)),
+                        "A caller's standalone ReferenceBody flag cannot change real-world output without coverage.");
+                    Assert.AreEqual(expected.DepthAt(x, y), actual.Pixels.DepthAt(x, y));
+                }
+                Assert.IsTrue(renderer.TryReadResourceDiagnostics(out var submitted));
+                Assert.AreEqual(3UL, submitted.FrameSequence);
+                Assert.AreEqual(D3D12OpticalStatus.UnsupportedCoverage, submitted.OpticalStatus);
+                Assert.IsFalse(submitted.TryGetPass(GpuPassPlan.OpticalComposite, out _));
+                await renderer.StopAsync(token);
+                await window.StopAsync(token);
+                Assert.IsTrue(renderer.TryReadResourceDiagnostics(out var released));
+                Assert.AreEqual(0, released.GetBalance(D3D12ResourceOwner.Optical).Live);
+                Assert.AreEqual(0, released.GetBalance(D3D12ResourceOwner.Optical).Retained);
+                AssertCleanDiagnostics(renderer.ReadDiagnostics(), diagnosticsRequested: true);
+            }
+            finally { runtime.StopControl.RequestStop(Groundwork.Core.HostStopReason.ExternalCancellation); }
+        }
+        finally { Environment.SetEnvironmentVariable(opticalEnvironment, priorOptical); }
+    }
+
     private static RenderSky OpticalFailureSky() => new(new(0, 0, 4396), -Vector3.UnitZ, Vector3.UnitY,
         1, 4096, 4440, 64, 32, Vector3.Zero, Vector3.Zero, Vector3.Zero, Vector3.Zero,
         Vector3.UnitX, 0, .01f, 7)
     {
         Celestial = new(Quaternion.Identity, 0, 0),
         Aurora = new(Quaternion.Identity, 0, 7, 1, 64, 96, 4),
-        Optical = new(1),
+        Optical = new(1) { ReferenceBody = true },
     };
 
     private static RenderMeshRegion OpticalFailurePlane()

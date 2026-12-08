@@ -1,5 +1,6 @@
 using System.Numerics;
 using Groundwork.Rendering.Optics;
+using Groundwork.Rendering.Materials;
 using TerraFX.Interop.DirectX;
 using static Groundwork.Rendering.D3D12.GpuNative;
 using static TerraFX.Interop.Windows.Windows;
@@ -7,10 +8,12 @@ using static TerraFX.Interop.Windows.Windows;
 namespace Groundwork.Rendering.D3D12;
 
 /// <summary>Actual selected output branch. No visibility, content, or fence authority.</summary>
-public enum D3D12OpticalStatus { Disabled, Ready, LegacyFallback, InvalidView }
+public enum D3D12OpticalStatus { Disabled, Ready, LegacyFallback, InvalidView, UnsupportedCoverage }
 
 internal sealed unsafe partial class GpuDevice
 {
+    internal const float OpticalMaximumOpaqueEmission = float.MaxValue / 64;
+    internal const float OpticalMaximumNormalStrength = 1_000_000;
     internal const int OpticalMaximumPixels = 1920 * 1080;
     private const ulong OpticalMaximumAlignedColorBytes = 32 * 1024 * 1024;
     private readonly bool _opticalEnabled;
@@ -35,18 +38,18 @@ internal sealed unsafe partial class GpuDevice
         ReleaseOpticalTarget();
         try
         {
-            var description = Texture(width, height, DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT,
+            var description = Texture(width, height, DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT,
                 D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
             var allocation = _device->GetResourceAllocationInfo(1, 1, &description).SizeInBytes;
             if (allocation == 0 || allocation > OpticalMaximumAlignedColorBytes) return false;
-            var clear = new D3D12_CLEAR_VALUE { Format = DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT };
+            var clear = new D3D12_CLEAR_VALUE { Format = DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT };
             _opticalColor = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT, description,
                 D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear);
             ObserveResource(_opticalColor, D3D12ResourceOwner.Optical, allocation);
             _opticalRtv = CreateHeap(_device, D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
             _device->CreateRenderTargetView(_opticalColor, null, _opticalRtv->GetCPUDescriptorHandleForHeapStart());
             EnsureFrameSrv();
-            WriteTextureSrv(_opticalColor, DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT, OpticalFirstDescriptor);
+            WriteTextureSrv(_opticalColor, DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT, OpticalFirstDescriptor);
             WriteTextureSrv(_depth, DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT, OpticalFirstDescriptor + 1);
             if (_opticalConstants == null)
             {
@@ -115,12 +118,33 @@ internal sealed unsafe partial class GpuDevice
         finally { Release(error); Release(blob); }
     }
 
-    private bool ValidOpticalView(in RenderFrame frame, RenderScene? subsequent)
+    private static bool HasReferenceOpticalCoverage(in RenderFrame frame, D3D12Renderer? owner)
     {
-        if (subsequent.HasValue || frame.Sky is not { Optical: { } profile } sky || !profile.IsValid ||
+        if (owner?.RequiresCurrentWorldOpticalCoverage == true || frame.Sky is not { Optical: { ReferenceBody: true } } sky)
+            return false;
+        if (frame.Scene is not { } scene) return true;
+        var outer = Math.Max(sky.AtmosphereRadiusMeters, sky.Aurora is { } aurora
+            ? (double)sky.PlanetRadiusMeters + aurora.BaseAltitudeMeters + aurora.ThicknessMeters : sky.PlanetRadiusMeters);
+        var eyeLength = Math.Sqrt((double)sky.EyeMeters.X * sky.EyeMeters.X +
+            (double)sky.EyeMeters.Y * sky.EyeMeters.Y + (double)sky.EyeMeters.Z * sky.EyeMeters.Z);
+        return scene.FarPlane >= eyeLength + outer;
+    }
+
+    private bool ValidOpticalView(in RenderFrame frame, RenderScene? subsequent, D3D12Renderer? owner)
+    {
+        if (subsequent.HasValue || owner?.RequiresCurrentWorldOpticalCoverage == true ||
+            frame.Sky is not { Optical: { } profile } sky || !profile.IsValid || !profile.ReferenceBody ||
             sky.EyeMeters.LengthSquared() < sky.PlanetRadiusMeters * (double)sky.PlanetRadiusMeters ||
             PropStream is { HasTransparentAssets: true }) return false;
         if (frame.Scene is not { } scene) return true;
+        var outer = Math.Max(sky.AtmosphereRadiusMeters, sky.Aurora is { } aurora
+            ? (double)sky.PlanetRadiusMeters + aurora.BaseAltitudeMeters + aurora.ThicknessMeters : sky.PlanetRadiusMeters);
+        var eyeLength = Math.Sqrt((double)sky.EyeMeters.X * sky.EyeMeters.X +
+            (double)sky.EyeMeters.Y * sky.EyeMeters.Y + (double)sky.EyeMeters.Z * sky.EyeMeters.Z);
+        if (scene.FarPlane < eyeLength + outer) return false;
+        var lens = Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView, 1, scene.NearPlane, scene.FarPlane);
+        if (!float.IsFinite(lens.M33) || !float.IsFinite(lens.M43) ||
+            !(lens.M43 / sky.PlanetRadiusMeters < 0)) return false;
         var forward = -new Vector3(scene.View.M13, scene.View.M23, scene.View.M33);
         var up = new Vector3(scene.View.M12, scene.View.M22, scene.View.M32);
         if (!Matrix4x4.Invert(scene.View, out var inverse) ||
@@ -135,15 +159,38 @@ internal sealed unsafe partial class GpuDevice
         if (!eye.IsValid) return false;
         var expectedLocal = new Vector3((float)(eye.X - origin.Value.X), (float)(eye.Y - origin.Value.Y),
             (float)(eye.Z - origin.Value.Z));
-        // Four float epsilons of the represented scale, with a 1mm floor. Origins are canonical doubles.
-        var localTolerance = MathF.Max(.001f, expectedLocal.Length() * 4 * 1.1920929e-7f);
-        var eyeTolerance = MathF.Max(.001f, sky.PlanetRadiusMeters * 4 * 1.1920929e-7f);
-        return Vector3.DistanceSquared(expectedLocal, local) <= localTolerance * localTolerance &&
-            Vector3.DistanceSquared(new((float)eye.X, (float)eye.Y, (float)eye.Z), sky.EyeMeters) <= eyeTolerance * eyeTolerance;
+        var expectedEye = new Vector3((float)eye.X, (float)eye.Y, (float)eye.Z);
+        // Reject unrepresentable or unre-based local views before squared-distance arithmetic.
+        var localLimit = 128.0 * sky.PlanetRadiusMeters;
+        if (!Finite(local) || !Finite(expectedLocal) || !Finite(expectedEye) ||
+            MaxAbs(local) > localLimit || MaxAbs(expectedLocal) > localLimit) return false;
+        if (scene.Sunlight is { } sunlight &&
+            Vector3.DistanceSquared(Vector3.Normalize(sunlight.Direction), sky.SunDirection) > .000001f) return false;
+        // Bound inverse-view roundoff to four represented increments; canonical volume eye conversion needs only one.
+        var localTolerance = OpticalCoordinateTolerance(expectedLocal);
+        var eyeTolerance = OpticalCoordinateTolerance(expectedEye, scene.PropOrigin.HasValue ? 1 : 4);
+        return MaxAbs(expectedLocal - local) <= localTolerance && MaxAbs(expectedEye - sky.EyeMeters) <= eyeTolerance;
     }
 
-    private bool PrepareOpticalDrawPipelines(bool props)
+    private static bool Finite(Vector3 value) => float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z);
+    private static float MaxAbs(Vector3 value) => MathF.Max(MathF.Abs(value.X), MathF.Max(MathF.Abs(value.Y), MathF.Abs(value.Z)));
+    private static float OpticalCoordinateTolerance(Vector3 value, int increments = 4)
     {
+        var maximum = MaxAbs(value);
+        return MathF.Max(.001f, increments * (MathF.BitIncrement(maximum) - maximum));
+    }
+
+    private bool PrepareOpticalDrawPipelines(bool props, RenderScene? scene)
+    {
+        if (scene?.TerrainMaterial is { } scalar && !OpticalMaterialIsSupported(scalar)) return false;
+        if (_frameTerrainMaterials is { } materials)
+        {
+            foreach (var entry in materials.Palette.Entries)
+                if (!OpticalMaterialIsSupported(entry.Descriptor)) return false;
+            if (materials.PropMaterials is { } propMaterials)
+                foreach (var entry in propMaterials.Palette.Entries)
+                    if (!OpticalMaterialIsSupported(entry.Descriptor)) return false;
+        }
         if (props && PropStream is { } stream)
         {
             lock (stream.Gate)
@@ -152,6 +199,9 @@ internal sealed unsafe partial class GpuDevice
         }
         return _opticalPipelinesAvailable;
     }
+
+    internal static bool OpticalMaterialIsSupported(PbrMaterialDescriptor material) =>
+        MaxAbs(material.Emissive) <= OpticalMaximumOpaqueEmission && material.NormalStrength <= OpticalMaximumNormalStrength;
 
     private void DrawOpticalComposite(ID3D12GraphicsCommandList* commands, GpuTarget target,
         in RenderFrame frame, ref FrameSkyPreparation preparation)
@@ -164,6 +214,8 @@ internal sealed unsafe partial class GpuDevice
         var preparedSky = TwilightPreviewEnabledForTests ? sky with
         { RayleighScale = sky.RayleighScale with { W = 1 / sky.RayleighScale.W },
           AerosolScale = sky.AerosolScale with { W = 1 / sky.AerosolScale.W } } : sky;
+        preparedSky = preparedSky with { AuroraPhase = preparedSky.AuroraPhase with
+            { W = frame.Scene is { } coveredScene ? coveredScene.FarPlane / frame.Sky.Value.PlanetRadiusMeters : 0 } };
         var constants = new OpticalConstants(preparedSky, new(lens.M33, lens.M43 / frame.Sky.Value.PlanetRadiusMeters, profile.Exposure,
             profile.Quality == RenderOpticalQuality.FullResolution64 ? 64 : 128));
         var offset = _nextFrame * 256;

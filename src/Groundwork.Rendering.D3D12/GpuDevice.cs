@@ -260,7 +260,13 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         Readback? readback, D3D12Renderer? owner, bool damageReadbackForTests = false)
     {
         var optical = frame.Sky is { Optical: not null };
-        if (optical && !ValidOpticalView(frame, subsequent))
+        if (optical && !HasReferenceOpticalCoverage(frame, owner))
+        {
+            _lastOpticalStatus = D3D12OpticalStatus.UnsupportedCoverage;
+            _resourceDiagnostics?.SetOpticalStatus(_lastOpticalStatus);
+            return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
+        }
+        if (optical && !ValidOpticalView(frame, subsequent, owner))
         {
             _lastOpticalStatus = D3D12OpticalStatus.InvalidView;
             _resourceDiagnostics?.SetOpticalStatus(_lastOpticalStatus);
@@ -294,9 +300,13 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         return result;
     }
 
-    private GpuFrameSubmitResult TryRenderCore(GpuTarget target, in RenderFrame frame, RenderScene? subsequent,
+    private GpuFrameSubmitResult TryRenderCore(GpuTarget target, in RenderFrame submittedFrame, RenderScene? subsequent,
         Readback? readback, D3D12Renderer? owner, bool damageReadbackForTests)
     {
+        // Normalize only renderer-local draw/cache inputs for a selected fallback. Authorization and capture
+        // retain the exact submitted frame, including the requested optical profile.
+        var frame = !_recordingOptical && submittedFrame.Sky is { Optical: not null } requested
+            ? submittedFrame with { Sky = requested with { Optical = null, Aurora = null } } : submittedFrame;
         var completed = ReadCompletedValue();
         if (completed == ulong.MaxValue)
             throw new GpuNativeException("Read GPU retirement fence after device removal", RemovedReason);
@@ -369,7 +379,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             CreatePipeline();
 
         var terrainPbr = !terrainAppearance && TryPrepareTerrainPbr(frame.Scene, shadows.Constants.Enabled);
-        if (_recordingOptical && !PrepareOpticalDrawPipelines(hasProps))
+        if (_recordingOptical && !PrepareOpticalDrawPipelines(hasProps, frame.Scene))
         {
             _opticalPreparationFailed = true;
             return GpuFrameSubmitResult.Rejected;
@@ -402,7 +412,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 _recordedAtlasRectCapture = null;
                 _recordedAtlasRectRestore = false;
                 _recordedAtlasTerrainOverPreservedColor = false;
-                BeginOrbitalCapture(target, frame, reuseColor, damage.HasValue, subsequent.HasValue);
+                BeginOrbitalCapture(target, submittedFrame, reuseColor, damage.HasValue, subsequent.HasValue);
+                if (_recordingOptical) _orbitalRecording?.MarkUnsupportedComposition();
                 ShadowTimingLayout timingLayout;
                 if (reuseColor)
                     RecordPreservedAtlasColor(context.Commands, target, frame.Sky.HasValue, out timingLayout);
@@ -441,7 +452,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                     textureIsCurrent = owner is null || owner.RecordedTextureIsCurrent();
                     if (textureIsCurrent && PropsMatch())
                     {
-                        if (owner is not null && !owner.AuthorizeRecordedFrame(frame))
+                        if (owner is not null && !owner.AuthorizeRecordedFrame(submittedFrame))
                             return GpuFrameSubmitResult.Rejected;
                         textureIsCurrent = owner is null || owner.RecordedTextureIsCurrent();
                         if (textureIsCurrent && PropsMatch())

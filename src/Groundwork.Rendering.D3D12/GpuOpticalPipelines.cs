@@ -23,7 +23,7 @@ internal sealed unsafe partial class GpuDevice
             _opticalPipelinesAvailable = false;
             return original;
         }
-        description.RTVFormats[0] = DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT;
+        description.RTVFormats[0] = DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT;
         ID3D12PipelineState* peer = null;
         var injected = OpticalPipelineCreationFailureForTests?.Invoke();
         var result = injected is { } failure ? new TerraFX.Interop.Windows.HRESULT(failure) :
