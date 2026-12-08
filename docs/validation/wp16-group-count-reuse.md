@@ -58,13 +58,17 @@ and the measured #214 start condition remain open; #214 stays **NO-GO**.
 
 ## Reconciled allocation scope
 
-The historical 7,856-byte observation sums DrawProps and DrawDeferredProps scopes.
-The first includes initialization, upload preparation, selection, reference writes,
-draws and memory accounting. Memory accounting is inside the allocation scope but
+The exported historical allocation total includes DrawProps, DrawDeferredProps
+and the GpuDevice PublishRecordedProps scope before SubmitPropMeasurement. The
+fourth Begin/End scope wraps final AbortRecordedProps after submission; it does not
+alter the already snapshotted accepted measurement and is reset at the next Begin.
+This ordering is present in historical runtime190b812, isolated7940271 and current
+c037e10. DrawProps includes initialization, upload preparation, selection, reference
+writes, draws and memory accounting. Memory accounting is inside the allocation scope but
 outside its recording timer. GpuPassPlan construction and TrySetSurface run outside
 both measured scopes; their Enum validation and G07's separate post-GC controls do
 not establish this observation's cause. A useful next diagnostic must preserve the
 original total while attributing bounded phase counters on the same owner/thread,
-with exact QPC/GC boundaries and calibrated positive/negative controls. A nonrepeat
+including publication, with exact QPC/GC boundaries and calibrated positive/negative controls. Recording-time metrics also omit publication and memory accounting; they do not establish whole-owner CPU time. A nonrepeat
 leaves attribution open. No new CPU submission architecture or full #285 import is
 justified by this result.
