@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -15,6 +16,31 @@ internal static class MemoryOverlapDiagnostic
     private static readonly JsonSerializerOptions ReportOptions = new() { WriteIndented = true, IncludeFields = true };
     internal const long Ceiling = 8 * 1024 * 1024;
     internal const long StackAllowance = 128 * 1024;
+    internal const long NoGcControlBudgetBytes = 512L * 1024 * 1024;
+    internal readonly record struct GcObservation(int Gen0,int Gen1,int Gen2,GCLatencyMode LatencyMode)
+    {
+        internal static GcObservation Read() => new(GC.CollectionCount(0),GC.CollectionCount(1),GC.CollectionCount(2),GCSettings.LatencyMode);
+        internal bool SameCounts(in GcObservation other) => Gen0==other.Gen0 && Gen1==other.Gen1 && Gen2==other.Gen2;
+    }
+    internal sealed class NoGcMemoryControl
+    {
+        public long RequestedProcessWideBudgetBytes { get; set; } = NoGcControlBudgetBytes;
+        public bool FullGcPairCompleted { get; set; }
+        public bool RegionStarted { get; set; }
+        public bool RegionEnded { get; set; }
+        public GcObservation BeforeStart { get; set; }
+        public GcObservation AfterStart { get; set; }
+        public GcObservation BeforeEnd { get; set; }
+        public GcObservation AfterEnd { get; set; }
+        public int ManagedThreadBefore { get; set; }
+        public int ManagedThreadAfter { get; set; }
+        public long RegionCallingThreadBytes { get; set; }
+        public long PositiveBeforeBytes { get; set; }
+        public long PositiveAfterBytes { get; set; }
+        public bool ControlValid { get; set; }
+        public string? Failure { get; set; }
+        public string? EndFailure { get; set; }
+    }
     internal static readonly BindingFlags Flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
     internal sealed record GenerationEvidence(string Role, ulong Generation, long ArrayBytes,
         long CollisionBuildAllocatedBytes, long AddedGenerationAndArtifactFieldsBytes, object[] ArrayTypes);
@@ -38,7 +64,13 @@ internal static class MemoryOverlapDiagnostic
         public long DistinctArrayBytes { get; set; }
         public long ManagedConstructionUpperBoundBytes { get; set; }
         public bool SixDistinctRealGenerations { get; set; }
-        public bool ManagedBoundWithinCeiling { get; set; }
+        // The raw value above is only a candidate until a complete no-GC control validates
+        // its construction counters. Default normal-GC observation never asserts this bound.
+        public bool ManagedConstructionCounterBoundValid { get; set; }
+        public bool ManagedCandidateWithinCeiling { get; set; }
+        public bool ManagedBoundWithinCeiling => ManagedConstructionCounterBoundValid && ManagedCandidateWithinCeiling;
+        public string ManagedConstructionBoundStatus => !ManagedConstructionCounterBoundValid ? "BLOCKED" : ManagedCandidateWithinCeiling ? "PASSED" : "CHANGES REQUIRED";
+        public NoGcMemoryControl? NoGcControl { get; set; }
         public bool ReleaseVerified { get; set; }
         public long BuildThreadAllocatedBytes { get; set; }
         public long ProcessPrivateBefore { get; set; }
@@ -46,7 +78,7 @@ internal static class MemoryOverlapDiagnostic
         public long ProcessLifetimePeakWorkingSet { get; set; }
     }
 
-    public static int Run(string output)
+    public static int Run(string output,bool controlledNoGc=false)
     {
         var path = Path.GetFullPath(output);
         Directory.CreateDirectory(path);
@@ -57,36 +89,120 @@ internal static class MemoryOverlapDiagnostic
         foreach (var scenario in new[] { "mixed-lod-plane", "mixed-lod-slope-wall" })
         {
             if (deadline.IsCancellationRequested) break;
-            FleetHost? host = null;
-            Result result;
-            try
-            {
-                host = new FleetHost(scenario);
-                result = host.MeasureMemoryOverlap(scenario, deadline.Token);
-            }
-            catch (Exception ex)
-            {
-                result = new() { Scenario = scenario };
-                result.Errors.Add(ex.ToString());
-            }
-            finally { host?.Dispose(); }
-            results.Add(result);
+            results.Add(controlledNoGc ? MeasureNoGcScenario(scenario,deadline.Token) : MeasureNormalScenario(scenario,deadline.Token));
         }
         var report = new
         {
             schema = "loose-body-real-owner-memory-overlap-v1", utc = DateTimeOffset.UtcNow,
+            controlledNoGc, controlProcessWideBudgetBytes=controlledNoGc?NoGcControlBudgetBytes:0,
+            complete=results.Count==2 && !deadline.IsCancellationRequested, timedOut=deadline.IsCancellationRequested,
             results, ceilingBytes = Ceiling, fleetFixedStorageBytes = LooseBodyFleet.FixedStorageBytes,
             constructionAndTerminalQueryStackAllowanceBytes = StackAllowance,
             stackAllowanceBasis = "Sequential builders: fingerprint stack buffer 2528 bytes + 32-byte digest; balanced hierarchy recursion is logarithmic in admitted triangle count. 128 KiB covers these bounded frames and sequential terminal query value locals; no per-triangle heap scratch is used by terminal traversal.",
-            interpretation = "Collision arrays are deduplicated by actual object identity across six live owner generations. Cumulative raw thread allocation around collision builders is an upper bound on managed construction payload, not a process/private-memory delta. Reservations include common terrain and remain separate. Build allocation is outside the physics counter. The managed bound takes the greater of cumulative raw construction bytes and the conservative array census per generation, adds56 bytes of new artifact/generation fields, fixed fleet storage, both caller snapshot buffers and declared stack allowance.",
+            interpretation = "Collision arrays are deduplicated by actual object identity across six live owner generations. Raw builder counters remain unadjusted. In default normal-GC mode their cumulative value is only an unqualified construction-bound candidate: runtime bookkeeping may affect those counters. Only a complete valid no-GC control can qualify the managed candidate as a bound. The candidate takes the greater of cumulative raw construction bytes and the conservative array census per generation, adds56 bytes of new artifact/generation fields, fixed fleet storage, both caller snapshot buffers and declared stack allowance. Reservations include common terrain and remain separate. Build allocation is outside the warmed physics counter.",
+            featureMemoryScope = "Additional feature-owned bodies, indexes, queues and scratch, including actual old/current/staged generation overlap. Common terrain, diagnostic process pages, JIT code and GC segment capacity are not newly invented feature-memory gates; process-private deltas do not attribute this feature peak.",
+            controlSequence = "Explicit control only: warm the retained-positive route; blocking fullGC/finalizers/blocking fullGC; request fixed512MiB process-wide NoGCRegion with disallowFullBlockingGC; retained64B probe; entire FleetHost construction including the old generation; real six-generation owner overlap and release; retained64B probe; EndNoGCRegion in finally. Start/end/budget/count/latency/thread/positive/deadline failure invalidates the managed counter bound. No counter is subtracted; no production GC setting or timing qualification is changed. Normal-GC evidence remains separate.",
             fullIncrementalCpuPeakStatus = "BLOCKED",
-            remainingPeakGap = "Native IncrementalHash provider context and runtime/JIT/GC memory are not attributed by the managed builder counter. Process memory includes common terrain and diagnostic machinery; its delta is not a physics peak proof. No <=8 MiB total CPU-peak qualification is asserted.",
+            remainingPeakGap = "Native IncrementalHash provider context/hash scratch ownership and size are not attributed by managed builder counters. In default mode construction counters also remain unqualified. Common runtime/JIT/GC pages are not reclassified as feature-owned memory. No complete <=8MiB feature body/index/queue/scratch CPU-peak qualification is asserted.",
             status = "BLOCKED"
         };
         var json = JsonSerializer.SerializeToUtf8Bytes(report, ReportOptions);
         File.WriteAllBytes(Path.Combine(path, "memory-overlap.json"), json);
         File.WriteAllText(Path.Combine(path, "memory-overlap.sha256"), Convert.ToHexStringLower(SHA256.HashData(json)) + "  memory-overlap.json\n");
         return 2; // The total native+managed CPU peak remains explicitly unqualified.
+    }
+
+    private static Result MeasureNormalScenario(string scenario,CancellationToken cancellation)
+    {
+        FleetHost? host=null;
+        try
+        {
+            host=new FleetHost(scenario);
+            return host.MeasureMemoryOverlap(scenario,cancellation);
+        }
+        catch(Exception ex)
+        {
+            var failed=new Result { Scenario=scenario };
+            failed.Errors.Add(ex.ToString());
+            return failed;
+        }
+        finally { host?.Dispose(); }
+    }
+
+    private static Result MeasureNoGcScenario(string scenario,CancellationToken cancellation)
+    {
+        var result=new Result { Scenario=scenario };
+        var control=new NoGcMemoryControl();
+        FleetHost? host=null;
+        byte[]? positiveBefore=null,positiveAfter=null;
+        Exception? failure=null,endFailure=null;
+        long counterBefore=0;
+        try
+        {
+            // Warm this exact retained-positive route before completing the full-GC pair.
+            _=RetainedPositive(out var warmPositive); GC.KeepAlive(warmPositive);
+            cancellation.ThrowIfCancellationRequested();
+            GC.Collect(GC.MaxGeneration,GCCollectionMode.Forced,blocking:true,compacting:false);
+            GC.WaitForPendingFinalizers();
+            GC.Collect(GC.MaxGeneration,GCCollectionMode.Forced,blocking:true,compacting:false);
+            control.FullGcPairCompleted=true;
+            cancellation.ThrowIfCancellationRequested();
+            control.BeforeStart=GcObservation.Read();
+            control.RegionStarted=GC.TryStartNoGCRegion(NoGcControlBudgetBytes,disallowFullBlockingGC:true);
+            if(!control.RegionStarted) throw new InvalidOperationException("Fixed memory no-GC control budget could not be admitted.");
+            control.AfterStart=GcObservation.Read();
+            control.ManagedThreadBefore=Environment.CurrentManagedThreadId;
+            counterBefore=GC.GetAllocatedBytesForCurrentThread();
+            control.PositiveBeforeBytes=RetainedPositive(out positiveBefore);
+            // Old-generation construction MUST be inside the same validated region.
+            host=new FleetHost(scenario);
+            result=host.MeasureMemoryOverlap(scenario,cancellation);
+            host.Dispose(); host=null;
+            control.PositiveAfterBytes=RetainedPositive(out positiveAfter);
+        }
+        catch(Exception ex) { failure=ex; }
+        finally
+        {
+            try { host?.Dispose(); }
+            catch(Exception ex) { failure??=ex; }
+            finally
+            {
+                if(control.RegionStarted)
+                {
+                    control.ManagedThreadAfter=Environment.CurrentManagedThreadId;
+                    control.RegionCallingThreadBytes=GC.GetAllocatedBytesForCurrentThread()-counterBefore;
+                    control.BeforeEnd=GcObservation.Read();
+                    try { GC.EndNoGCRegion(); control.RegionEnded=true; }
+                    catch(Exception ex) { endFailure=ex; }
+                }
+                control.AfterEnd=GcObservation.Read();
+                // Both positives remain rooted through the complete region and End attempt.
+                GC.KeepAlive(positiveBefore); GC.KeepAlive(positiveAfter);
+            }
+        }
+        // Formatting starts only after the control has ended or its End failure is retained.
+        control.Failure=failure?.ToString(); control.EndFailure=endFailure?.ToString();
+        if(failure is not null) result.Errors.Add(control.Failure!);
+        if(endFailure is not null) result.Errors.Add(control.EndFailure!);
+        control.ControlValid=control.FullGcPairCompleted && control.RegionStarted && control.RegionEnded &&
+            control.AfterStart.LatencyMode==GCLatencyMode.NoGCRegion && control.BeforeEnd.LatencyMode==GCLatencyMode.NoGCRegion &&
+            control.AfterEnd.LatencyMode!=GCLatencyMode.NoGCRegion && control.BeforeStart.SameCounts(control.AfterStart) &&
+            control.AfterStart.SameCounts(control.BeforeEnd) &&
+            control.ManagedThreadBefore==control.ManagedThreadAfter && control.PositiveBeforeBytes==64 && control.PositiveAfterBytes==64 &&
+            control.RegionCallingThreadBytes>=0 && control.RegionCallingThreadBytes<=NoGcControlBudgetBytes &&
+            failure is null && endFailure is null && !cancellation.IsCancellationRequested;
+        result.NoGcControl=control;
+        result.ManagedConstructionCounterBoundValid=control.ControlValid && result.Errors.Count==0 &&
+            result.SixDistinctRealGenerations && result.ReleaseVerified;
+        return result;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long RetainedPositive(out byte[] retained)
+    {
+        long before=GC.GetAllocatedBytesForCurrentThread();
+        retained=new byte[40];
+        return GC.GetAllocatedBytesForCurrentThread()-before;
     }
 
     internal static VolumeGeneration Generation(object leaseOrWork) =>
@@ -181,7 +297,7 @@ internal sealed partial class FleetHost
             Check(result.Generations.All(g=>g.CollisionBuildAllocatedBytes>=0),"Negative raw construction counter cannot establish an upper bound");
             result.ManagedConstructionUpperBoundBytes = checked(result.Generations.Sum(g=>Math.Max(g.CollisionBuildAllocatedBytes,g.ArrayBytes)+g.AddedGenerationAndArtifactFieldsBytes)+LooseBodyFleet.FixedStorageBytes+
                 2L*(32L+(long)Snapshot.Length*Unsafe.SizeOf<LooseBodySnapshot>())+MemoryOverlapDiagnostic.StackAllowance);
-            result.ManagedBoundWithinCeiling = result.ManagedConstructionUpperBoundBytes <= MemoryOverlapDiagnostic.Ceiling;
+            result.ManagedCandidateWithinCeiling = result.ManagedConstructionUpperBoundBytes <= MemoryOverlapDiagnostic.Ceiling;
         }
         catch (Exception ex) { result.Errors.Add(ex.ToString()); }
         finally

@@ -8,11 +8,12 @@ using System.Text.Json;
 using Groundwork.LooseBodyPrototype;
 using Groundwork.Voxels;
 
-bool captureRuntimeContext=false; bool memoryOverlap=false; bool allocationNoGc=false; bool profileOnly=false; bool allocationControls=false; bool holdDiagnostic=false; bool verifyOnly=false; bool diagnostic=false; bool allocationDiagnostic=false; bool outputSpecified=false; string output="artifacts/loose-body-prototype/report.json";
+bool captureRuntimeContext=false; bool memoryOverlap=false; bool memoryOverlapNoGc=false; bool allocationNoGc=false; bool profileOnly=false; bool allocationControls=false; bool holdDiagnostic=false; bool verifyOnly=false; bool diagnostic=false; bool allocationDiagnostic=false; bool outputSpecified=false; string output="artifacts/loose-body-prototype/report.json";
 for(int i=0;i<args.Length;i++)
 {
     if(args[i]=="--runtime-context") { captureRuntimeContext=true; continue; }
     if(args[i]=="--memory-overlap") { memoryOverlap=true; continue; }
+    if(args[i]=="--memory-overlap-no-gc-controls") { memoryOverlapNoGc=true; continue; }
     if(args[i]=="--allocation-no-gc-controls") { allocationNoGc=true; continue; }
     if(args[i]=="--profile") { profileOnly=true; continue; }
     if(args[i]=="--allocation-controls") { allocationControls=true; continue; }
@@ -21,15 +22,15 @@ for(int i=0;i<args.Length;i++)
     if(args[i]=="--diagnostic") { diagnostic=true; continue; }
     if(args[i]=="--verify-only") { verifyOnly=true; continue; }
     if(args[i]=="--output"&&i+1<args.Length) { output=args[++i]; outputSpecified=true; continue; }
-    throw new ArgumentException("Usage: Groundwork.LooseBodyPrototype [--verify-only] [--diagnostic] [--allocation-diagnostic] [--hold-diagnostic] [--allocation-controls] [--profile] [--allocation-no-gc-controls] [--memory-overlap] [--runtime-context] [--output path]");
+    throw new ArgumentException("Usage: Groundwork.LooseBodyPrototype [--verify-only] [--diagnostic] [--allocation-diagnostic] [--hold-diagnostic] [--allocation-controls] [--profile] [--allocation-no-gc-controls] [--memory-overlap] [--memory-overlap-no-gc-controls] [--runtime-context] [--output path]");
 }
-if(captureRuntimeContext && (!allocationControls && !allocationDiagnostic || profileOnly || verifyOnly || diagnostic || holdDiagnostic || memoryOverlap || allocationNoGc))
+if(captureRuntimeContext && (!allocationControls && !allocationDiagnostic || profileOnly || verifyOnly || diagnostic || holdDiagnostic || memoryOverlap || memoryOverlapNoGc || allocationNoGc))
     throw new ArgumentException("Runtime context observation requires allocation controls or allocation diagnostic only.");
-if(memoryOverlap)
+if(memoryOverlap||memoryOverlapNoGc)
 {
-    if(profileOnly||verifyOnly||diagnostic||allocationDiagnostic||holdDiagnostic||allocationControls||allocationNoGc) throw new ArgumentException("Memory overlap cannot be combined with other modes.");
-    if(!outputSpecified) output="artifacts/loose-body-prototype/memory-overlap";
-    Environment.ExitCode=MemoryOverlapDiagnostic.Run(output);
+    if(memoryOverlap&&memoryOverlapNoGc || profileOnly||verifyOnly||diagnostic||allocationDiagnostic||holdDiagnostic||allocationControls||allocationNoGc) throw new ArgumentException("Memory overlap modes cannot be combined with other modes.");
+    if(!outputSpecified) output=memoryOverlapNoGc?"artifacts/loose-body-prototype/memory-overlap-no-gc-controls":"artifacts/loose-body-prototype/memory-overlap";
+    Environment.ExitCode=MemoryOverlapDiagnostic.Run(output,memoryOverlapNoGc);
     return;
 }
 if(allocationNoGc)
