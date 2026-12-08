@@ -797,7 +797,16 @@ internal sealed unsafe partial class GpuDevice
             else if (pass == GpuPassPlan.FollowOn)
                 Draw(commands, target, subsequent!.Value);
             else if (pass == GpuPassPlan.OpticalComposite)
+            {
+                // Reuse the retired diagnostic query pair; the pass identity remains OpticalComposite.
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.SkyStart = shadowTiming.Stamp(commands, ref timingLayout);
+                BeginSkyRecordMeasurementForTests();
                 DrawOpticalComposite(commands, target, frame, ref skyPreparation);
+                EndSkyRecordMeasurementForTests();
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.SkyEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
             else if (pass == GpuPassPlan.Copy)
             {
                 if (_recordedFusedTerrainSky && atlasSeed is { } readbackSeed)

@@ -39,14 +39,23 @@ public sealed partial class PresentationSmokeTests
         var up = basis.Up;
         var ledger = new ResourceDiagnostics();
         var captures = new List<object>();
+        var timings = new List<object>();
+        var hooks = new GpuRetirementTestHooks(
+            AfterSkyTimingRetired: (sequence, fence, frameUs, passUs, present) =>
+                timings.Add(new { Sequence = sequence, Fence = fence, FrameMicroseconds = frameUs,
+                    OpticalOrLegacySkyMicroseconds = passUs, HasPass = present }),
+            AfterSkyRecordMeasured: (sequence, fence, recordUs, bytes, draws) =>
+                timings.Add(new { Sequence = sequence, Fence = fence, RecordMicroseconds = recordUs,
+                    RecordAllocatedBytes = bytes, Draws = draws }));
         var root = Environment.GetEnvironmentVariable("GROUNDWORK_AURORA_EVIDENCE_DIRECTORY");
         var directory = string.IsNullOrEmpty(root) ? null : Path.Combine(root, (warp ? "warp" : "nvidia") + (preview ? "-preview" : "-legacy"));
         if (directory is not null) Directory.CreateDirectory(directory);
         using var gpu = new GpuDevice(warp, enableDebugLayer: true, enableDred: true,
             twilightPreview: preview, opticalPreview: true, skySolarTable: false, fuseTerrainSky: false,
-            resourceDiagnostics: ledger, region: AuroraOpaquePlane(forward, up));
+            resourceDiagnostics: ledger, retirementHooks: hooks, region: AuroraOpaquePlane(forward, up));
         AssertPlanetAdapter(gpu.Adapter, warp);
         Assert.IsTrue(gpu.DebugLayerEnabled);
+        gpu.EnableSkyTimingForTests();
         ulong sequence = 0;
         var scene = new RenderScene(Matrix4x4.Identity, Vector4.One,
             Matrix4x4.CreateLookAt(Vector3.Zero, forward, up), basis.VerticalFieldOfView, .1f, 2000);
@@ -60,6 +69,7 @@ public sealed partial class PresentationSmokeTests
         Assert.IsTrue(ledger.TryRead(out var submitted));
         Assert.AreEqual(sequence, submitted.FrameSequence);
         Assert.AreEqual(D3D12OpticalStatus.Ready, submitted.OpticalStatus);
+        Read(basis with { Optical = new(1, RenderOpticalQuality.FullResolution64) }, scene, "quality-64");
         var paused = Read(basis, scene, "paused");
         Assert.AreEqual(0, Changed(foreground, paused));
         var animated = Read(basis with { Aurora = basis.Aurora!.Value with { SimulationTimeSeconds = 3 } }, scene, "animated-3s");
@@ -99,7 +109,8 @@ public sealed partial class PresentationSmokeTests
             File.WriteAllText(Path.Combine(directory, "captures.json"), JsonSerializer.Serialize(new
             {
                 Width = width, Height = height, Warp = warp, Adapter = gpu.Adapter,
-                Runtime = Environment.Version.ToString(), Captures = captures,
+                Runtime = Environment.Version.ToString(), Captures = captures, Timings = timings,
+                TimingScope = "Diagnostic retired GPU query / native record only; neither paired p95/p99 nor Present/display qualification",
                 Scope = "Finite common HDR/depth optical correctness; no timing, installed or production qualification",
             }, SkyDepthCaptureOptions));
         gpu.Dispose();
