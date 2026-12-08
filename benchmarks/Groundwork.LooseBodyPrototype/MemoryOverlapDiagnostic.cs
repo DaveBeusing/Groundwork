@@ -149,7 +149,8 @@ internal sealed partial class FleetHost
             using (replacement)
             {
                 Check(replacement!.Execute(cancellation), "Overlap replacement execute");
-                Empty(++tick,BarrierKind.BeginTick);
+                // FleetHost construction already opened this BeginTick. Close its CommitResults
+                // directly; another BeginTick here is an invalid Core barrier transition.
                 var cut = Seal(tick,BarrierKind.CommitResults);
                 var prepared = Terrain.TryPreparePublication(replacement.Generation,cut,[]) ?? throw new InvalidOperationException("Overlap publication prepare");
                 var outcome = World.Publication.Finalization.TryFinalize(prepared);
