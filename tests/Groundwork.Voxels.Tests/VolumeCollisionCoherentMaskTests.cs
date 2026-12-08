@@ -49,6 +49,7 @@ public sealed partial class VolumeCollisionCertificateTests
     [TestMethod]
     public void UncertainTriangleBoundsRejectMaskPublicationAtomically()
     {
+        Span<VolumeCollision.LeafRangeRef> leaves=stackalloc VolumeCollision.LeafRangeRef[16];
         foreach(int variant in new[]{0,1,2,3,4})
         {
             using var fixture=new Fixture(Enumerable.Repeat(Slope(),33).ToArray());
@@ -60,7 +61,7 @@ public sealed partial class VolumeCollisionCertificateTests
             if(variant==4) bounds[0][32]=bounds[0][32] with {Minimum=new(129,0,0)};
             var cache=new VolumeCollisionCoherentCache {Body=new(7,9),CollisionIdentity=Guid.NewGuid(),Count=3};
             var before=cache;
-            Span<VolumeCollision.LeafRangeRef> leaves=stackalloc VolumeCollision.LeafRangeRef[16];
+            leaves.Clear();
             Assert.IsFalse(VolumeCollision.TryCoherentLeafRanges(fixture.Generation,FaceStart,
                 FaceStart+FaceMotion,Radius,Skin,FaceMotion.Length,VolumeQueryLimits.Default,
                 ref cache,leaves,out int count));
