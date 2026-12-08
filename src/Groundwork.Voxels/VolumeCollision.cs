@@ -142,6 +142,12 @@ internal static partial class VolumeCollision
         Span<LeafRangeRef> leafCache = stackalloc LeafRangeRef[16];
         int leafCount=0;
         bool leafCacheReady=false;
+        // Query-local values only: the borrowed generation and all builder-owned bounds
+        // are immutable for this entire sweep. Exhaustive execution retains its old path.
+        Span<CollisionVector> meshOffsets=stackalloc CollisionVector[VolumePhysicsRead.MaximumMeshRegions];
+        Span<byte> meshBoundsState=stackalloc byte[VolumePhysicsRead.MaximumMeshRegions];
+        meshBoundsState.Clear(); // bit0: offset cached; bit1: domain checked; bit2: valid domain.
+        bool reuseMeshDomains=!exhaustive && g.Artifacts!.Meshes.Length<=meshOffsets.Length;
         for (var iteration = 0; iteration < limits.Iterations; iteration++)
         {
             var currentA = a + da * fraction;
@@ -166,11 +172,29 @@ internal static partial class VolumeCollision
             for (int meshIndex = 0; meshIndex < artifacts.Meshes.Length; meshIndex++)
             {
                 var mesh = artifacts.Meshes[meshIndex];
-                var meshOffset = MeshOffset(g, mesh);
+                CollisionVector meshOffset;
+                if(reuseMeshDomains && (meshBoundsState[meshIndex]&1)!=0) meshOffset=meshOffsets[meshIndex];
+                else
+                {
+                    meshOffset=MeshOffset(g,mesh);
+                    if(reuseMeshDomains) { meshOffsets[meshIndex]=meshOffset; meshBoundsState[meshIndex]=1; }
+                }
                 var hierarchy = artifacts.CollisionHierarchy[meshIndex];
                 int nodeIndex = 0;
                 bool planeOriginMatches = artifacts.Plan.Minimum == g.Selection.Minimum;
                 bool validMetadata = !exhaustive && artifacts.CollisionMetadata[meshIndex].Valid;
+                bool validatedBounds=false;
+                if(reuseMeshDomains && validMetadata)
+                {
+                    if((meshBoundsState[meshIndex]&2)==0)
+                    {
+                        bool rootDomain=hierarchy.Length>0 && hierarchy[0].FirstTriangle==0 &&
+                            hierarchy[0].TriangleCount==mesh.Triangles.Length && hierarchy[0].Escape==hierarchy.Length &&
+                            hierarchy[0].Bounds.HasFiniteTranslatedDomain(meshOffset);
+                        meshBoundsState[meshIndex]|=(byte)(2|(rootDomain?4:0));
+                    }
+                    validatedBounds=(meshBoundsState[meshIndex]&4)!=0;
+                }
                 // A whole-mesh certificate proves every triangle uses this exact plane predicate.
                 bool sharedPlane = validMetadata && planeOriginMatches && hierarchy.Length > 0 &&
                     hierarchy[0].FirstTriangle == 0 && hierarchy[0].TriangleCount == mesh.Triangles.Length &&
@@ -198,7 +222,8 @@ internal static partial class VolumeCollision
                         }
                         if(triangleIndex==leaf.FirstTriangle &&
                             ((sharedPlane?sharedPlaneRejects:planeOriginMatches && leaf.Plane.Rejects(currentA,currentB,lastA,lastB,frontLimit,backLimit)) ||
-                            leaf.Bounds.CannotImprove(meshOffset,in queryBounds,Math.Min(nearest,terminalDistance),r-skin)))
+                            (validatedBounds ? leaf.Bounds.CannotImproveValidated(meshOffset,in queryBounds,Math.Min(nearest,terminalDistance),r-skin) :
+                                leaf.Bounds.CannotImprove(meshOffset,in queryBounds,Math.Min(nearest,terminalDistance),r-skin))))
                         {
                             if(leaf.TriangleCount>limits.TriangleTests-tests)
                                 return Finish(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,limits.TriangleTests),"TriangleBudgetCachedLeaf");
@@ -212,7 +237,8 @@ internal static partial class VolumeCollision
                         {
                             var node = hierarchy[nodeIndex];
                             if ((sharedPlane ? sharedPlaneRejects : planeOriginMatches && node.Plane.Rejects(currentA,currentB,lastA,lastB,frontLimit,backLimit)) ||
-                                node.Bounds.CannotImprove(meshOffset, in queryBounds, Math.Min(nearest, terminalDistance), r - skin))
+                                (validatedBounds ? node.Bounds.CannotImproveValidated(meshOffset,in queryBounds,Math.Min(nearest,terminalDistance),r-skin) :
+                                    node.Bounds.CannotImprove(meshOffset, in queryBounds, Math.Min(nearest, terminalDistance), r - skin)))
                             {
                                 if (node.TriangleCount > limits.TriangleTests - tests)
                                     return Finish(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, limits.TriangleTests), "TriangleBudgetSkippedNode");
@@ -227,7 +253,8 @@ internal static partial class VolumeCollision
                     }
                     if (skipped) continue;
                     if (validMetadata &&
-                        artifacts.CollisionTriangleBounds[meshIndex][triangleIndex].CannotImprove(meshOffset, in queryBounds, Math.Min(nearest, terminalDistance), r - skin))
+                        (validatedBounds ? artifacts.CollisionTriangleBounds[meshIndex][triangleIndex].CannotImproveValidated(meshOffset,in queryBounds,Math.Min(nearest,terminalDistance),r-skin) :
+                            artifacts.CollisionTriangleBounds[meshIndex][triangleIndex].CannotImprove(meshOffset, in queryBounds, Math.Min(nearest, terminalDistance), r - skin)))
                     {
                         if (++tests > limits.TriangleTests) return Finish(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests - 1), "TriangleBudget");
                         continue;

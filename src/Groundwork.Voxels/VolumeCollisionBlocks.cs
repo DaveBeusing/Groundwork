@@ -48,6 +48,34 @@ internal readonly record struct VolumeCollisionBlock(CollisionVector Minimum, Co
         var low = Minimum + offset; var high = Maximum + offset;
         if (!low.Finite || !high.Finite || Math.Max(Math.Max(Math.Abs(low.X),Math.Abs(low.Y)),Math.Abs(low.Z)) > 1024 ||
             Math.Max(Math.Max(Math.Abs(high.X),Math.Abs(high.Y)),Math.Abs(high.Z)) > 1024) return false;
+        return CannotImproveTranslated(low,high,in query,nearest,radius);
+    }
+
+    // Only the immutable builder-owned hierarchy root may certify this for its contained
+    // descendants. Rounded addition is monotone, so translating any contained child bound
+    // by the same finite offset stays inside these finite translated extrema.
+    internal bool HasFiniteTranslatedDomain(CollisionVector offset)
+    {
+        if(!Minimum.Finite || !Maximum.Finite || Minimum.X>Maximum.X || Minimum.Y>Maximum.Y || Minimum.Z>Maximum.Z)
+            return false;
+        var low=Minimum+offset; var high=Maximum+offset;
+        return low.Finite && high.Finite &&
+            Math.Max(Math.Max(Math.Abs(low.X),Math.Abs(low.Y)),Math.Abs(low.Z))<=1024 &&
+            Math.Max(Math.Max(Math.Abs(high.X),Math.Abs(high.Y)),Math.Abs(high.Z))<=1024;
+    }
+
+    // The caller has proved this bound belongs to a validated immutable root domain.
+    // Keep nearest's finite guard and ALL original gap/sqrt/threshold arithmetic.
+    internal bool CannotImproveValidated(CollisionVector offset,in VolumeCollisionQueryBounds query,double nearest,double radius)
+    {
+        if(!double.IsFinite(nearest)) return false;
+        var low=Minimum+offset; var high=Maximum+offset;
+        return CannotImproveTranslated(low,high,in query,nearest,radius);
+    }
+
+    private static bool CannotImproveTranslated(CollisionVector low,CollisionVector high,
+        in VolumeCollisionQueryBounds query,double nearest,double radius)
+    {
         double x = Gap(query.Minimum.X,query.Maximum.X,low.X,high.X);
         double y = Gap(query.Minimum.Y,query.Maximum.Y,low.Y,high.Y);
         double z = Gap(query.Minimum.Z,query.Maximum.Z,low.Z,high.Z);
@@ -87,4 +115,7 @@ internal readonly record struct VolumeCollisionTriangleBounds(System.Numerics.Ve
     internal bool CannotImprove(CollisionVector offset, in VolumeCollisionQueryBounds query, double nearest, double radius) =>
         new VolumeCollisionBlock(new(Minimum.X,Minimum.Y,Minimum.Z),new(Maximum.X,Maximum.Y,Maximum.Z))
             .CannotImprove(offset,in query,nearest,radius);
+    internal bool CannotImproveValidated(CollisionVector offset,in VolumeCollisionQueryBounds query,double nearest,double radius) =>
+        new VolumeCollisionBlock(new(Minimum.X,Minimum.Y,Minimum.Z),new(Maximum.X,Maximum.Y,Maximum.Z))
+            .CannotImproveValidated(offset,in query,nearest,radius);
 }

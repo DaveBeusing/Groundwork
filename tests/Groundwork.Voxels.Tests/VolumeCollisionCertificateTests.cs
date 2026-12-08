@@ -250,6 +250,24 @@ public sealed class VolumeCollisionCertificateTests
     }
 
     [TestMethod]
+    public void UnprovedRootDomainRetainsExactExhaustiveFallback()
+    {
+        var far=Triangle(new(2048,2048,2048),new(2050,2048,2048),new(2048,2050,2048));
+        var triangles=Enumerable.Repeat(far,65).ToArray(); triangles[35]=Slope();
+        using var fixture=new Fixture(triangles);
+        Assert.IsFalse(fixture.Generation.Artifacts!.CollisionHierarchy[0][0].Bounds.HasFiniteTranslatedDomain(default));
+        var origin=fixture.Generation.Selection.Minimum.Vertex(0,0,0);
+        var position=new PlanetVector(origin.X+FaceStart.X,origin.Y+FaceStart.Y,origin.Z+FaceStart.Z);
+        foreach(int budget in new[] {1,35,36,64,65,66,129,130,131,2_000_000})
+        {
+            var limits=new VolumeQueryLimits(budget,64);
+            var accelerated=VolumeCollision.Sweep(fixture.Generation,new(position,position,Radius),FaceMotion.Planet,limits);
+            var exhaustive=VolumeCollision.Sweep(fixture.Generation,new(position,position,Radius),FaceMotion.Planet,limits,exhaustive:true);
+            Assert.AreEqual(exhaustive,accelerated,$"Budget {budget}");
+        }
+    }
+
+    [TestMethod]
     public void QueryLocalLeafOverflowPublishesNoPartialCache()
     {
         using var fixture=new Fixture(Enumerable.Repeat(Slope(),545).ToArray());
