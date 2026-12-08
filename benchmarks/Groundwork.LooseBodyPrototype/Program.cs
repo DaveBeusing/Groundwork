@@ -8,16 +8,22 @@ using System.Text.Json;
 using Groundwork.LooseBodyPrototype;
 using Groundwork.Voxels;
 
-bool allocationControls=false; bool holdDiagnostic=false; bool verifyOnly=false; bool diagnostic=false; bool allocationDiagnostic=false; bool outputSpecified=false; string output="artifacts/loose-body-prototype/report.json";
+bool profileOnly=false; bool allocationControls=false; bool holdDiagnostic=false; bool verifyOnly=false; bool diagnostic=false; bool allocationDiagnostic=false; bool outputSpecified=false; string output="artifacts/loose-body-prototype/report.json";
 for(int i=0;i<args.Length;i++)
 {
+    if(args[i]=="--profile") { profileOnly=true; continue; }
     if(args[i]=="--allocation-controls") { allocationControls=true; continue; }
     if(args[i]=="--hold-diagnostic") { holdDiagnostic=true; continue; }
     if(args[i]=="--allocation-diagnostic") { allocationDiagnostic=true; continue; }
     if(args[i]=="--diagnostic") { diagnostic=true; continue; }
     if(args[i]=="--verify-only") { verifyOnly=true; continue; }
     if(args[i]=="--output"&&i+1<args.Length) { output=args[++i]; outputSpecified=true; continue; }
-    throw new ArgumentException("Usage: Groundwork.LooseBodyPrototype [--verify-only] [--diagnostic] [--allocation-diagnostic] [--hold-diagnostic] [--allocation-controls] [--output path]");
+    throw new ArgumentException("Usage: Groundwork.LooseBodyPrototype [--verify-only] [--diagnostic] [--allocation-diagnostic] [--hold-diagnostic] [--allocation-controls] [--profile] [--output path]");
+}
+if(profileOnly)
+{
+    if(verifyOnly||diagnostic||allocationDiagnostic||holdDiagnostic||allocationControls) throw new ArgumentException("Profile mode cannot be combined with other modes.");
+    diagnostic=true;
 }
 if(allocationControls)
 {
@@ -41,7 +47,7 @@ if(allocationDiagnostic)
     return;
 }
 string directory=Path.GetDirectoryName(Path.GetFullPath(output))!; Directory.CreateDirectory(directory);
-int repetitions=diagnostic?1:5, measuredTicks=diagnostic?64:10000, warmupTicks=diagnostic?32:256;
+int repetitions=diagnostic?1:5, measuredTicks=profileOnly?1024:diagnostic?64:10000, warmupTicks=profileOnly?256:diagnostic?32:256;
 var hashOptions=new JsonSerializerOptions { IncludeFields=true };
 var verification=new List<object>(); var measurements=new List<object>();
 foreach(string scenario in (string[])["mixed-lod-plane","mixed-lod-slope-wall"])
@@ -69,6 +75,7 @@ foreach(string scenario in (string[])["mixed-lod-plane","mixed-lod-slope-wall"])
     if(verifyOnly) continue;
     int sampleCount=repetitions*measuredTicks;
     var samples=new double[sampleCount]; var prepare=new double[sampleCount]; var sweeps=new int[sampleCount]; var held=new int[sampleCount]; var executed=new int[sampleCount]; var cachedHolds=new int[sampleCount];
+    var actualChanges=new int[sampleCount]; var unchangedActive=new int[sampleCount]; var newAdoptions=new int[sampleCount];
     var allocations=new long[repetitions]; var prepareAllocations=new long[repetitions]; var managed=new long[repetitions]; var reserved=new long[repetitions];
     var lastHashes=new string[repetitions]; var perRepetition=new List<object>(); bool timingPassed=true;
     var statuses=new long[6]; var activeStatuses=new long[6];long incrementalCpuWorstCase=0,actualStableIncrementalCpu=0;
@@ -84,6 +91,7 @@ foreach(string scenario in (string[])["mixed-lod-plane","mixed-lod-slope-wall"])
             samples[index]=Stopwatch.GetElapsedTime(start).TotalNanoseconds;
             prepare[index]=fixture.PrepareNanoseconds; prepareAllocations[repeat]+=fixture.PrepareAllocatedBytes;
             sweeps[index]=stats.Sweeps; held[index]=stats.HeldBodies; executed[index]=stats.ExecutedSweeps; cachedHolds[index]=stats.CachedHolds;
+            actualChanges[index]=fixture.SuccessfulActiveStateChanges; unchangedActive[index]=fixture.SuccessfulActiveUnchanged; newAdoptions[index]=fixture.NewActiveAdoptions;
             for(int status=0;status<statuses.Length;status++) { statuses[status]+=fixture.StatusCounts[status]; activeStatuses[status]+=fixture.ActiveStatusCounts[status]; }
         }
         allocations[repeat]=GC.GetAllocatedBytesForCurrentThread()-before;
@@ -100,9 +108,9 @@ foreach(string scenario in (string[])["mixed-lod-plane","mixed-lod-slope-wall"])
     string name=scenario+"-samples.csv.gz",path=Path.Combine(directory,name);
     using(var file=File.Create(path)) using(var gzip=new GZipStream(file,CompressionLevel.SmallestSize)) using(var writer=new StreamWriter(gzip))
     {
-        writer.WriteLine("repetition,tick,totalNanoseconds,physicsPrepareNanoseconds,active,sleeping,logicalSweeps,executedSweeps,cachedHolds,held");
+        writer.WriteLine("repetition,tick,totalNanoseconds,physicsPrepareNanoseconds,active,sleeping,logicalSweeps,executedSweeps,cachedHolds,held,successfulActiveStateChanges,unchangedSuccessfulActiveStates,newActiveAdoptions");
         for(int i=0;i<samples.Length;i++) writer.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"{i/measuredTicks+1},{i%measuredTicks+warmupTicks},{samples[i]:R},{prepare[i]:R},128,1024,{sweeps[i]},{executed[i]},{cachedHolds[i]},{held[i]}"));
+            $"{i/measuredTicks+1},{i%measuredTicks+warmupTicks},{samples[i]:R},{prepare[i]:R},128,1024,{sweeps[i]},{executed[i]},{cachedHolds[i]},{held[i]},{actualChanges[i]},{unchangedActive[i]},{newAdoptions[i]}"));
     }
     string sha=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
     Array.Sort(samples);Array.Sort(prepare);
@@ -116,8 +124,10 @@ foreach(string scenario in (string[])["mixed-lod-plane","mixed-lod-slope-wall"])
         committedSnapshotStatusHistogram=statuses.Select((count,status)=>new {status=((VolumeQueryStatus)status).ToString(),bodyTicks=count}).ToArray(),
         activeCommittedStatusHistogram=activeStatuses.Select((count,status)=>new {status=((VolumeQueryStatus)status).ToString(),bodyTicks=count}).ToArray(),
         heldBodyTicks=held.Sum(),heldBodyTickFraction=held.Sum()/(128d*sampleCount),
+        actualSuccessfulActiveStateChanges=actualChanges.Sum(),unchangedSuccessfulActiveStates=unchangedActive.Sum(),newActiveAdoptions=newAdoptions.Sum(),
+        minimumActualActiveStateChanges=actualChanges.Min(),
         gates=new {timing=timingPassed?"PASSED":"NO-GO",zeroPhysicsPrepareAllocation=prepareAllocations.All(x=>x==0)?"PASSED":"NO-GO",
-            sustainedCountsAndSweepLimit="PASSED",contactQualification=held.All(x=>x==0)?"PASSED":"NO-GO",
+            sustainedCountsAndSweepLimit="PASSED",contactQualification=held.All(x=>x==0)&&actualChanges.All(x=>x==128)?"PASSED":"NO-GO",
             stableIncrementalCpu=actualStableIncrementalCpu<=8*1024*1024?"PASSED":"NO-GO",
             allAdmittedGenerationCreditIncrementalCpuReservation=incrementalCpuWorstCase<=8*1024*1024?"PASSED":"NO-GO",unaffectedSleepers="PASSED: validated1024sleeping quiet tick zero sweeps/rechecks",
             terrainRequestsUnchanged="BLOCKED: counter attribution required"},
@@ -128,7 +138,7 @@ string? cpuModel=OperatingSystem.IsWindows() ? Microsoft.Win32.Registry.GetValue
     @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0","ProcessorNameString",null) as string : null;
 string binarySha256=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Assembly.GetExecutingAssembly().Location)));
 string voxelsBinarySha256=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(typeof(VolumePhysicsRead).Assembly.Location)));
-var report=new { schema="wp18-loose-body-fleet-v1",verifyOnly,diagnostic,
+var report=new { schema="wp18-loose-body-fleet-v1",verifyOnly,diagnostic,profileOnly,
     environment=new { os=RuntimeInformation.OSDescription,runtime=RuntimeInformation.FrameworkDescription,architecture=RuntimeInformation.ProcessArchitecture.ToString(),
         processors=Environment.ProcessorCount,cpuModel,binarySha256,voxelsBinarySha256,cpuIdentifier=Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER"),queryLimits=VolumeQueryLimits.Default,assembly=Assembly.GetExecutingAssembly().GetName().Version?.ToString(),stopwatchFrequency=Stopwatch.Frequency },
     workload="128 sustained active frictionless spinning spheres +1024 explicit sleepers, real published mixed-LOD terrain. No inter-body contacts. Every tick asserts128 active,1024sleeping,>=128 logical sweeps, exact per-body failed-query retention; executed sweeps and memoized holds are separate; held body ticks remain explicit NO-GO contact evidence. Total includes borrowed physics, Core commit/adoption, snapshot and BeginTick; physicsPrepare is separately observed.",

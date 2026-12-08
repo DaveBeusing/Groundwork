@@ -28,6 +28,9 @@ internal sealed partial class FleetHost : IDisposable
     public LooseBodyFleet Fleet { get; } = new();
     public double PrepareNanoseconds { get; private set; }
     public long PrepareAllocatedBytes { get; private set; }
+    public int SuccessfulActiveStateChanges { get; private set; }
+    public int SuccessfulActiveUnchanged { get; private set; }
+    public int NewActiveAdoptions { get; private set; }
     public LooseBodySnapshot[] Snapshot { get; } = new LooseBodySnapshot[LooseBodyFleet.Capacity];
 
     public FleetHost(string scenario)
@@ -160,10 +163,20 @@ internal sealed partial class FleetHost : IDisposable
         if(enforceWorkload) Check(count==1152&&stats.Active==128&&stats.Sleeping==1024&&stats.Sweeps is >=128 and <=256,"Sustained active/query workload");
         Array.Clear(StatusCounts);
         Array.Clear(ActiveStatusCounts);
+        SuccessfulActiveStateChanges=SuccessfulActiveUnchanged=NewActiveAdoptions=0;
         for(int i=0;i<count;i++)
         {
             var body=Snapshot[i]; StatusCounts[(int)body.LastStatus]++;
-            if(!body.State.Sleeping) ActiveStatusCounts[(int)body.LastStatus]++;
+            if(!body.State.Sleeping)
+            {
+                ActiveStatusCounts[(int)body.LastStatus]++;
+                if(body.LastStatus is VolumeQueryStatus.Clear or VolumeQueryStatus.Contact)
+                {
+                    if(previous[i].Id!=body.Id) NewActiveAdoptions++;
+                    else if(body.State!=previous[i].State) SuccessfulActiveStateChanges++;
+                    else SuccessfulActiveUnchanged++;
+                }
+            }
             if(body.LastStatus is not (VolumeQueryStatus.Clear or VolumeQueryStatus.Contact) && previous[i].Id==body.Id)
                 Check(body.State==previous[i].State,"Failed query must retain exact body state");
         }
