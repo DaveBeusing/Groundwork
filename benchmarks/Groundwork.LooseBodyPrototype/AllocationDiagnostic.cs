@@ -23,7 +23,8 @@ internal struct AllocationSample
     public double PrepareNanoseconds;
     public long FullStepAllocatedBytes;
     public LooseBodyFleetStatistics Statistics;
-    public bool BoundaryComplete, StepCompleted;
+    public bool BoundaryComplete, StepCompleted, NativeContextEnabled;
+    public RuntimeAllocationContext.NativeSnapshot NativeBefore, NativeAfter;
     public readonly long LegacyDelta => A5 - A0;
 }
 
@@ -35,7 +36,7 @@ internal static class AllocationDiagnostic
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(90);
     internal static bool Expired(long started) => Stopwatch.GetElapsedTime(started) >= Deadline;
 
-    internal static void Run(string output)
+    internal static void Run(string output, bool captureRuntimeContext = false)
     {
         string directory = Path.GetDirectoryName(Path.GetFullPath(output))!;
         Directory.CreateDirectory(directory);
@@ -50,6 +51,18 @@ internal static class AllocationDiagnostic
             int count = 0, warmed = 0;
             string? error = null;
             using var fixture = new FleetHost(scenario);
+            string? locator=null;
+            if(captureRuntimeContext)
+            {
+                if(!RuntimeAllocationContext.TryCreate(out var probe,out var reason))
+                {
+                    observations.Add(new { scenario, complete=false, contextLocatorFailure=reason });
+                    allComplete=false;
+                    break;
+                }
+                fixture.AllocationContextProbe=probe;
+                locator=probe!.LocatorReport;
+            }
             for (; warmed < WarmupTicks; warmed++)
             {
                 if (Expired(processStarted)) { timedOut = true; break; }
@@ -96,7 +109,7 @@ internal static class AllocationDiagnostic
             }
             observations.Add(new
             {
-                scenario, repetitions = 1, warmupTicks = warmed, measuredTicksPerRepetition = count,
+                scenario, captureRuntimeContext, locator, repetitions = 1, warmupTicks = warmed, measuredTicksPerRepetition = count,
                 complete = warmed == WarmupTicks && count == MeasuredTicks && error is null && incomplete == 0,
                 error, diagnostic = true, physicsPrepareAllocatedBytes = new[] { legacy }, callingThreadAllocatedBytes = new[] { full },
                 allocationStageBytes = new { beforeRead = a01, readAdmission = a12, fleetPrepare = a23, readCompletion = a34, elapsedConversion = a45 },
@@ -122,6 +135,8 @@ internal static class AllocationDiagnostic
             requestedWarmupTicks = WarmupTicks, requestedMeasuredTicks = MeasuredTicks,
             cooperativeDeadlineSeconds = Deadline.TotalSeconds, timedOut, complete = allComplete && observations.Count == Scenarios.Length && !timedOut, observations,
             measurement = "A0 before Stopwatch start; A1 after committed-stamp read immediately before ReadPhysicsTick; A2 callback entry; A3 after Fleet.Prepare; A4 after ReadPhysicsTick; A5 after elapsed conversion. Legacy physicsPrepareAllocatedBytes is exactly A5-A0. GC collection counters, thread IDs and external QPC samples are outside A0..A5. All chronological rows are retained.",
+            runtimeContextObservation = captureRuntimeContext,
+            runtimeContextLimits = "Snapshots precede A0 and follow A5. Raw counters are unchanged. Valid/stable/formula/thread/QPC agreement plus external GC-suspension exclusion are required for attribution. A before-unused/after-zero pattern alone does NOT prove no objects consumed that context before invalidation.",
             performanceQualification = "NOT APPLICABLE: additional probes perturb execution; this mode cannot establish timing acceptance or replace the original allocation gate.",
             limitations = "The 90-second deadline is cooperative between ticks and fixture constructors, not a preemptive process limit. Use an external process deadline. Cached failure outcomes remain held failures, including BudgetExceeded; no successful active-physics qualification is inferred."
         };
@@ -136,10 +151,10 @@ internal static class AllocationDiagnostic
         using var file = File.Create(path);
         using var gzip = new GZipStream(file, CompressionLevel.SmallestSize);
         using var writer = new StreamWriter(gzip);
-        writer.WriteLine("tick,A0,A1,A2,A3,A4,A5,legacyPrepareAllocatedBytes,beforeReadBytes,readAdmissionBytes,fleetPrepareBytes,readCompletionBytes,elapsedConversionBytes,fullStepAllocatedBytes,physicsPrepareNanoseconds,qpcBefore,qpcAfter,gc0Before,gc1Before,gc2Before,gc0After,gc1After,gc2After,managedThreadBefore,managedThreadAfter,osThreadBefore,osThreadAfter,logicalSweeps,executedSweeps,cachedHolds,held,boundaryComplete,stepCompleted");
+        writer.WriteLine("tick,A0,A1,A2,A3,A4,A5,legacyPrepareAllocatedBytes,beforeReadBytes,readAdmissionBytes,fleetPrepareBytes,readCompletionBytes,elapsedConversionBytes,fullStepAllocatedBytes,physicsPrepareNanoseconds,qpcBefore,qpcAfter,gc0Before,gc1Before,gc2Before,gc0After,gc1After,gc2After,managedThreadBefore,managedThreadAfter,osThreadBefore,osThreadAfter,logicalSweeps,executedSweeps,cachedHolds,held,boundaryComplete,stepCompleted," + RuntimeAllocationContext.CsvHeader);
         foreach (ref readonly var r in rows)
             writer.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                $"{r.Tick},{r.A0},{r.A1},{r.A2},{r.A3},{r.A4},{r.A5},{r.LegacyDelta},{r.A1-r.A0},{r.A2-r.A1},{r.A3-r.A2},{r.A4-r.A3},{r.A5-r.A4},{r.FullStepAllocatedBytes},{r.PrepareNanoseconds:R},{r.QpcBefore},{r.QpcAfter},{r.Gc0Before},{r.Gc1Before},{r.Gc2Before},{r.Gc0After},{r.Gc1After},{r.Gc2After},{r.ManagedThreadBefore},{r.ManagedThreadAfter},{r.OsThreadBefore},{r.OsThreadAfter},{r.Statistics.Sweeps},{r.Statistics.ExecutedSweeps},{r.Statistics.CachedHolds},{r.Statistics.HeldBodies},{r.BoundaryComplete},{r.StepCompleted}"));
+                $"{r.Tick},{r.A0},{r.A1},{r.A2},{r.A3},{r.A4},{r.A5},{r.LegacyDelta},{r.A1-r.A0},{r.A2-r.A1},{r.A3-r.A2},{r.A4-r.A3},{r.A5-r.A4},{r.FullStepAllocatedBytes},{r.PrepareNanoseconds:R},{r.QpcBefore},{r.QpcAfter},{r.Gc0Before},{r.Gc1Before},{r.Gc2Before},{r.Gc0After},{r.Gc1After},{r.Gc2After},{r.ManagedThreadBefore},{r.ManagedThreadAfter},{r.OsThreadBefore},{r.OsThreadAfter},{r.Statistics.Sweeps},{r.Statistics.ExecutedSweeps},{r.Statistics.CachedHolds},{r.Statistics.HeldBodies},{r.BoundaryComplete},{r.StepCompleted},") + RuntimeAllocationContext.CsvValues(r.NativeContextEnabled,r.NativeBefore,r.NativeAfter));
     }
 
     internal static uint OsThreadId() => OperatingSystem.IsWindows() ? GetCurrentThreadId() : 0;
@@ -163,6 +178,8 @@ internal sealed partial class FleetHost
         row.Gc0Before = GC.CollectionCount(0); row.Gc1Before = GC.CollectionCount(1); row.Gc2Before = GC.CollectionCount(2);
         row.QpcBefore = Stopwatch.GetTimestamp();
         var scratch = (Fleet, Proposal: default(LooseBodyFleetProposal), A2: 0L, A3: 0L);
+        row.NativeContextEnabled=AllocationContextProbe is not null;
+        if(AllocationContextProbe is { } beforeProbe) row.NativeBefore=beforeProbe.Read();
         row.A0 = GC.GetAllocatedBytesForCurrentThread();
         long start = Stopwatch.GetTimestamp();
         var stamp = World.Publication.Committed.Read().Stamp;
@@ -178,6 +195,7 @@ internal sealed partial class FleetHost
         row.A4 = GC.GetAllocatedBytesForCurrentThread();
         PrepareNanoseconds = Stopwatch.GetElapsedTime(start).TotalNanoseconds;
         row.A5 = GC.GetAllocatedBytesForCurrentThread();
+        if(AllocationContextProbe is { } afterProbe) row.NativeAfter=afterProbe.Read();
         // Metadata and record storage are outside the original A5-A0 counter interval.
         row.A2 = scratch.A2; row.A3 = scratch.A3;
         row.BoundaryComplete = true;

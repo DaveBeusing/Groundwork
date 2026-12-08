@@ -122,11 +122,13 @@ internal static class AllocationNoGcControl
                 bool noGc = regionStarted && regionEnded && regionStayedActive && countStable &&
                     beforeEnd.LatencyMode == GCLatencyMode.NoGCRegion && beforeEnd.Gen0 == afterStart.Gen0 &&
                     beforeEnd.Gen1 == afterStart.Gen1 && beforeEnd.Gen2 == afterStart.Gen2;
-                int incomplete = 0, nonzero = 0, negative = 0;
+                int incomplete = 0, nonzero = 0, negative = 0, threadChanges = 0, invalidQpc = 0;
                 long raw = 0, admission = 0, callback = 0, fullHost = 0;
                 foreach (ref readonly var row in rows.AsSpan(0, count))
                 {
                     fullHost += row.FullStepAllocatedBytes;
+                    if(row.ManagedThreadBefore!=row.ManagedThreadAfter || row.OsThreadBefore!=row.OsThreadAfter) threadChanges++;
+                    if(row.QpcBefore>=row.QpcAfter) invalidQpc++;
                     if (!row.BoundaryComplete || !row.StepCompleted) { incomplete++; continue; }
                     raw += row.LegacyDelta; admission += row.A2 - row.A1; callback += row.A3 - row.A2;
                     if (row.LegacyDelta != 0) nonzero++;
@@ -135,9 +137,11 @@ internal static class AllocationNoGcControl
                 bool positivesValid = RuntimeInformation.ProcessArchitecture == Architecture.X64 && positiveCount == 2;
                 foreach (ref readonly var probe in positives.AsSpan(0, positiveCount))
                     positivesValid &= probe.Sample.BoundaryComplete && probe.Sample.StepCompleted &&
-                        probe.Sample.LegacyDelta == 64 && probe.Sample.A3 - probe.Sample.A2 == 64;
+                        probe.Sample.LegacyDelta == 64 && probe.Sample.A3 - probe.Sample.A2 == 64 &&
+                    probe.Sample.ManagedThreadBefore == probe.Sample.ManagedThreadAfter &&
+                    probe.Sample.OsThreadBefore == probe.Sample.OsThreadAfter && probe.Sample.QpcBefore < probe.Sample.QpcAfter;
                 bool valid = noGc && positivesValid && exactDiagnosticWarmed && positiveRouteWarmed &&
-                    count == Samples && warmed == Warmup && incomplete == 0 &&
+                    count == Samples && warmed == Warmup && incomplete == 0 && threadChanges == 0 && invalidQpc == 0 &&
                     failure is null && endFailure is null && !timedOut &&
                     (mode != "FirstPrepareAfterCompletedFullGC" || fullGcCompleted);
                 allValid &= valid;
@@ -153,7 +157,7 @@ internal static class AllocationNoGcControl
                         fullHostBytes = p.Sample.FullStepAllocatedBytes, complete = p.Sample.BoundaryComplete && p.Sample.StepCompleted }),
                     rawOriginalReadPrepareBytes = raw, readAdmissionBytes = admission, fleetPrepareBytes = callback,
                     rawFullHostAllocatedBytes = fullHost, regionCallingThreadAllocatedBytes = regionCallingThreadBytes,
-                    nonzeroSamples = nonzero, negativeSamples = negative, incompleteSamples = incomplete,
+                    nonzeroSamples = nonzero, negativeSamples = negative, incompleteSamples = incomplete, threadChanges, invalidQpc,
                     failure = failure?.GetType().FullName + (failure is null ? null : ": " + failure.Message),
                     endFailure = endFailure?.GetType().FullName + (endFailure is null ? null : ": " + endFailure.Message),
                     raw = new { file = name, bytes = new FileInfo(path).Length,

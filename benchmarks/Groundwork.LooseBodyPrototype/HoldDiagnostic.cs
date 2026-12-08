@@ -52,7 +52,7 @@ internal sealed partial class FleetHost
         string path=Path.GetFullPath(output);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path,JsonSerializer.Serialize(report,HoldReportOptions));
-        if(!trace.Frozen) throw new InvalidOperationException("No newly executed hold found within 1024 ticks; report retained.");
+        Console.WriteLine(trace.Frozen ? "First executed hold captured; diagnostic report retained." : "Completed 1024 ticks without a newly executed hold; diagnostic only.");
     }
     private static long[] Bits(PlanetVector v) => [BitConverter.DoubleToInt64Bits(v.X),BitConverter.DoubleToInt64Bits(v.Y),BitConverter.DoubleToInt64Bits(v.Z)];
 }

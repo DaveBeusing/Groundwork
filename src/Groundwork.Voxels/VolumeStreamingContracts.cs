@@ -58,14 +58,19 @@ internal sealed class VolumeArtifacts : IDisposable
         Store = store;
         Plan = plan;
         Meshes = meshes;
+        long collisionBuildStart = GC.GetAllocatedBytesForCurrentThread();
         CollisionMetadata = VolumeCollisionMeshMetadata.Build(meshes);
         CollisionBlocks = VolumeCollisionBlock.Build(meshes);
         CollisionTriangleBounds = VolumeCollisionTriangleBounds.Build(meshes);
         CollisionHierarchy = VolumeCollisionRange.Build(CollisionBlocks, meshes, plan.Minimum);
+        CollisionBuildAllocatedBytes = GC.GetAllocatedBytesForCurrentThread() - collisionBuildStart;
     }
     internal PlanetBrickStore Store { get; }
     public VolumeMeshPlan Plan { get; }
     public PlanetVolumeMesh[] Meshes { get; }
+    // Generation construction only: cumulative raw managed allocations, including temporary
+    // builder objects. Diagnostics use this as an upper bound, never as warmed query data.
+    internal long CollisionBuildAllocatedBytes { get; }
     internal VolumeCollisionMeshMetadata[] CollisionMetadata { get; }
     internal VolumeCollisionBlock[][] CollisionBlocks { get; }
     internal VolumeCollisionTriangleBounds[][] CollisionTriangleBounds { get; }

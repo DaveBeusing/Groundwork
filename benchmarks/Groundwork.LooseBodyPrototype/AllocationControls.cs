@@ -26,7 +26,7 @@ internal static class AllocationControls
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
     private static bool Expired(long start) => Stopwatch.GetElapsedTime(start) >= TimeSpan.FromSeconds(80);
 
-    internal static void Run(string output)
+    internal static void Run(string output, bool captureRuntimeContext = false)
     {
         string full = Path.GetFullPath(output), directory = Path.GetDirectoryName(full)!;
         if (File.Exists(full)) throw new IOException("Fresh control output required.");
@@ -45,6 +45,18 @@ internal static class AllocationControls
             var retained = new byte[]?[rows.Length];
             var warmRetained = new byte[]?[WarmupRounds * ArmCount];
             using var host = new FleetHost(scenario);
+            string? locator=null;
+            if(captureRuntimeContext)
+            {
+                if(!RuntimeAllocationContext.TryCreate(out var probe,out var reason))
+                {
+                    reports.Add(new { scenario, complete=false, contextLocatorFailure=reason });
+                    complete=false;
+                    break;
+                }
+                host.AllocationContextProbe=probe;
+                locator=probe!.LocatorReport;
+            }
             int warmed = 0, count = 0;
             string? error = null;
             try
@@ -106,7 +118,7 @@ internal static class AllocationControls
                 }
             bool done = warmed == WarmupRounds && count == rows.Length && error is null && incomplete == 0;
             complete &= done;
-            reports.Add(new { scenario, warmupRounds = warmed, measuredRows = count, complete = done, error,
+            reports.Add(new { scenario, captureRuntimeContext, locator, warmupRounds = warmed, measuredRows = count, complete = done, error,
                 incompleteRows = incomplete, arms, raw = new { file = name,
                     sha256 = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path))) } });
             GC.KeepAlive(retained); GC.KeepAlive(warmRetained);
@@ -118,6 +130,8 @@ internal static class AllocationControls
             environment = new { runtime = RuntimeInformation.FrameworkDescription, architecture = RuntimeInformation.ProcessArchitecture.ToString(),
                 serverGc = System.Runtime.GCSettings.IsServerGC, stopwatchFrequency = Stopwatch.Frequency,
                 binarySha256 = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Assembly.GetExecutingAssembly().Location))) },
+            captureRuntimeContext,
+            contextLimits = "Native snapshots are outside A0..A5 and never subtract bytes. Context invalidation shape does not alone exclude objects consumed before invalidation; external GC-bound snapshot validation remains required.",
             reports, positiveControl = "new byte[40], retained through measurement. Typical x64 object size is64B; observed raw callback deltas are reported, never assumed or forced.",
             measurement = "Same A0..A5 ReadPhysicsTick bracket; callback noop, approximately1ms SpinWait, retained byte[40], or real Fleet.Prepare. Cancel occurs after A5. Advance and explicit GC requests occur outside all control counters. No proposal is adopted by a control.",
             limitations = "No counter subtraction/clamping. Collection requests do not guarantee background collection or exact overlap; verify actual trace timestamps. Counter and event absence are not zero-allocation proof. No timing qualification or gate replacement. Deadline cooperative between calls; constructor/Advance/GC can overrun, use an external deadline." };
@@ -131,18 +145,19 @@ internal static class AllocationControls
         using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
         using var gzip = new GZipStream(file, CompressionLevel.SmallestSize);
         using var writer = new StreamWriter(gzip);
-        writer.WriteLine("tick,A0,A1,A2,A3,A4,A5,legacyPrepareAllocatedBytes,beforeReadBytes,readAdmissionBytes,fleetPrepareBytes,readCompletionBytes,elapsedConversionBytes,physicsPrepareNanoseconds,qpcBefore,qpcAfter,gc0Before,gc1Before,gc2Before,gc0After,gc1After,gc2After,managedThreadBefore,managedThreadAfter,osThreadBefore,osThreadAfter,boundaryComplete,stepCompleted,arm,requestPhase,collectionRequested,proposalPrepared,proposalCanceled");
+        writer.WriteLine("tick,A0,A1,A2,A3,A4,A5,legacyPrepareAllocatedBytes,beforeReadBytes,readAdmissionBytes,fleetPrepareBytes,readCompletionBytes,elapsedConversionBytes,physicsPrepareNanoseconds,qpcBefore,qpcAfter,gc0Before,gc1Before,gc2Before,gc0After,gc1After,gc2After,managedThreadBefore,managedThreadAfter,osThreadBefore,osThreadAfter,boundaryComplete,stepCompleted,arm,requestPhase,collectionRequested,proposalPrepared,proposalCanceled," + RuntimeAllocationContext.CsvHeader);
         foreach (ref readonly var control in rows)
         {
             ref readonly var r = ref control.Sample;
             writer.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                $"{r.Tick},{r.A0},{r.A1},{r.A2},{r.A3},{r.A4},{r.A5},{r.LegacyDelta},{r.A1-r.A0},{r.A2-r.A1},{r.A3-r.A2},{r.A4-r.A3},{r.A5-r.A4},{r.PrepareNanoseconds:R},{r.QpcBefore},{r.QpcAfter},{r.Gc0Before},{r.Gc1Before},{r.Gc2Before},{r.Gc0After},{r.Gc1After},{r.Gc2After},{r.ManagedThreadBefore},{r.ManagedThreadAfter},{r.OsThreadBefore},{r.OsThreadAfter},{r.BoundaryComplete},{r.StepCompleted},{control.Arm},{control.RequestPhase},{control.CollectionRequested},{control.ProposalPrepared},{control.ProposalCanceled}"));
+                $"{r.Tick},{r.A0},{r.A1},{r.A2},{r.A3},{r.A4},{r.A5},{r.LegacyDelta},{r.A1-r.A0},{r.A2-r.A1},{r.A3-r.A2},{r.A4-r.A3},{r.A5-r.A4},{r.PrepareNanoseconds:R},{r.QpcBefore},{r.QpcAfter},{r.Gc0Before},{r.Gc1Before},{r.Gc2Before},{r.Gc0After},{r.Gc1After},{r.Gc2After},{r.ManagedThreadBefore},{r.ManagedThreadAfter},{r.OsThreadBefore},{r.OsThreadAfter},{r.BoundaryComplete},{r.StepCompleted},{control.Arm},{control.RequestPhase},{control.CollectionRequested},{control.ProposalPrepared},{control.ProposalCanceled},") + RuntimeAllocationContext.CsvValues(r.NativeContextEnabled,r.NativeBefore,r.NativeAfter));
         }
     }
 }
 
 internal sealed partial class FleetHost
 {
+    internal RuntimeAllocationContext? AllocationContextProbe { get; set; }
     private struct AllocationControlScratch
     {
         internal LooseBodyFleet Fleet;
@@ -162,6 +177,8 @@ internal sealed partial class FleetHost
         row.Gc0Before = GC.CollectionCount(0); row.Gc1Before = GC.CollectionCount(1); row.Gc2Before = GC.CollectionCount(2);
         var scratch = new AllocationControlScratch { Fleet = Fleet, Arm = arm };
         row.QpcBefore = Stopwatch.GetTimestamp();
+        row.NativeContextEnabled=AllocationContextProbe is not null;
+        if(AllocationContextProbe is { } beforeProbe) row.NativeBefore=beforeProbe.Read();
         row.A0 = GC.GetAllocatedBytesForCurrentThread();
         long start = Stopwatch.GetTimestamp();
         var stamp = World.Publication.Committed.Read().Stamp;
@@ -185,6 +202,7 @@ internal sealed partial class FleetHost
         row.A4 = GC.GetAllocatedBytesForCurrentThread();
         double elapsed = Stopwatch.GetElapsedTime(start).TotalNanoseconds;
         row.A5 = GC.GetAllocatedBytesForCurrentThread();
+        if(AllocationContextProbe is { } afterProbe) row.NativeAfter=afterProbe.Read();
         row.A2 = scratch.A2; row.A3 = scratch.A3; row.PrepareNanoseconds = elapsed;
         row.BoundaryComplete = scratch.Invoked;
         row.QpcAfter = Stopwatch.GetTimestamp();

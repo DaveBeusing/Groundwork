@@ -83,7 +83,7 @@ internal sealed partial class FleetHost : IDisposable
             var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.Public|System.Reflection.BindingFlags.NonPublic;
             var retained=typeof(VolumeStreamingLease).GetField("_generation",flags)!.GetValue(lease)!;
             var artifacts=retained.GetType().GetProperty("Artifacts",flags)!.GetValue(retained)!;
-            var cacheArrays=artifacts.GetType().GetProperties(flags).Where(p=>p.Name.StartsWith("Collision",StringComparison.Ordinal)).ToArray();
+            var cacheArrays=artifacts.GetType().GetProperties(flags).Where(p=>p.Name.StartsWith("Collision",StringComparison.Ordinal)&&p.PropertyType.IsArray).ToArray();
             long cacheBytes=16+cacheArrays.Sum(p=>ArrayBytes((Array)p.GetValue(artifacts)!));
             ActualStableIncrementalCpuBytes=cacheBytes+LooseBodyFleet.FixedStorageBytes;
             ActualMemoryEvidence=new { generationAccelerationArraysWithConservativeHeadersBytes=cacheBytes,
