@@ -1,0 +1,159 @@
+{
+  "schema": "groundwork.wp16-cold-evidence.v1",
+  "arm": "fixed-profiled",
+  "diagnosticOnly": true,
+  "planned": 1,
+  "completed": 1,
+  "orchestrationError": null,
+  "allTestsPassed": true,
+  "matrixSha256": "305263801987A8F988767304B2174AAFA8232F51920DA1C25F501539D0930E7F",
+  "rows": [
+    {
+      "case": "00-C1",
+      "mode": "C1",
+      "method": "WarpMatchedColdOwnerCounterControl",
+      "testVerification": "PASSED",
+      "counters": {
+        "total": "1",
+        "executed": "1",
+        "passed": "1",
+        "failed": "0",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "exitCode": 0,
+      "host": [
+        {
+          "pid": 35560,
+          "caseId": "00-C1",
+          "runtime": "10.0.15",
+          "framework": ".NET 10.0.15"
+        }
+      ],
+      "failingSamples": [],
+      "controls": [
+        {
+          "index": 0,
+          "expectedBodyBytes": 64,
+          "envelope": {
+            "StartQpc": 2076169827481,
+            "EndQpc": 2076169827493,
+            "StartCounter": 26834040,
+            "EndCounter": 26834104,
+            "StartTid": 34980,
+            "EndTid": 34980,
+            "Positive": true
+          }
+        },
+        {
+          "index": 0,
+          "expectedBodyBytes": 0,
+          "envelope": {
+            "StartQpc": 2076169898480,
+            "EndQpc": 2076169898480,
+            "StartCounter": 26893952,
+            "EndCounter": 26893952,
+            "StartTid": 34980,
+            "EndTid": 34980,
+            "Positive": false
+          }
+        },
+        {
+          "index": 1,
+          "expectedBodyBytes": 64,
+          "envelope": {
+            "StartQpc": 2076169898581,
+            "EndQpc": 2076169898583,
+            "StartCounter": 26895264,
+            "EndCounter": 26895328,
+            "StartTid": 34980,
+            "EndTid": 34980,
+            "Positive": true
+          }
+        },
+        {
+          "index": 1,
+          "expectedBodyBytes": 0,
+          "envelope": {
+            "StartQpc": 2076169898621,
+            "EndQpc": 2076169898621,
+            "StartCounter": 26898248,
+            "EndCounter": 26898248,
+            "StartTid": 34980,
+            "EndTid": 34980,
+            "Positive": false
+          }
+        },
+        {
+          "index": 2,
+          "expectedBodyBytes": 64,
+          "envelope": {
+            "StartQpc": 2076169898651,
+            "EndQpc": 2076169898662,
+            "StartCounter": 26899560,
+            "EndCounter": 26899624,
+            "StartTid": 34980,
+            "EndTid": 34980,
+            "Positive": true
+          }
+        },
+        {
+          "index": 2,
+          "expectedBodyBytes": 0,
+          "envelope": {
+            "StartQpc": 2076169898691,
+            "EndQpc": 2076169898692,
+            "StartCounter": 26900936,
+            "EndCounter": 26900936,
+            "StartTid": 34980,
+            "EndTid": 34980,
+            "Positive": false
+          }
+        },
+        {
+          "index": 3,
+          "expectedBodyBytes": 64,
+          "envelope": {
+            "StartQpc": 2076169898737,
+            "EndQpc": 2076169898738,
+            "StartCounter": 26905392,
+            "EndCounter": 26905456,
+            "StartTid": 34980,
+            "EndTid": 34980,
+            "Positive": true
+          }
+        },
+        {
+          "index": 3,
+          "expectedBodyBytes": 0,
+          "envelope": {
+            "StartQpc": 2076169898767,
+            "EndQpc": 2076169898767,
+            "StartCounter": 26906768,
+            "EndCounter": 26906768,
+            "StartTid": 34980,
+            "EndTid": 34980,
+            "Positive": false
+          }
+        }
+      ],
+      "ownedCleanupPassed": true,
+      "ownedActiveAfter": 0,
+      "infrastructureError": null,
+      "trxSha256": "C1575889BAF28D49B13B43C97F986710B886DABDC664708B1C1841D5C197416C",
+      "fullReceiptSha256": "D6E12682E303204C03485958F00D8CD11F5DB02D811A246EEE8482D6579170EB",
+      "testSha256": "EF8F65FA7260A57300C72AA980A62555128E270D08056A9CBC5E2D2C8FA7E80E",
+      "actualRuntimeDllSha256": "DECF4E5BB9CEB84306318419952CC6C3A4DC36BD545440F60A9A7D8B41423A6B"
+    }
+  ]
+}
