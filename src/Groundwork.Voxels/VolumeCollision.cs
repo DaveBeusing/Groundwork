@@ -104,7 +104,7 @@ internal static partial class VolumeCollision
     }
 
     internal static VolumeSweepResult Sweep(VolumeGeneration g, VolumeCapsule capsule, PlanetVector displacement,
-        VolumeQueryLimits limits, PlanetVector? endA = null, PlanetVector? endB = null, bool requireFine = false, bool exhaustive = false, LooseBodyHoldTrace? trace = null, int traceSweep = 0)
+        VolumeQueryLimits limits, PlanetVector? endA = null, PlanetVector? endB = null, bool requireFine = false, bool exhaustive = false, LooseBodyHoldTrace? trace = null, int traceSweep = 0, bool reuseLeafCache = true)
     {
         VolumeSweepResult Finish(VolumeSweepResult result, string reason)
         {
@@ -139,6 +139,9 @@ internal static partial class VolumeCollision
         var frontLimit = r - skin;
         var backLimit = -r + skin;
         int finalNearestMesh=-1, finalNearestTriangle=-1;
+        Span<LeafRangeRef> leafCache = stackalloc LeafRangeRef[16];
+        int leafCount=0;
+        bool leafCacheReady=false;
         for (var iteration = 0; iteration < limits.Iterations; iteration++)
         {
             var currentA = a + da * fraction;
@@ -159,6 +162,7 @@ internal static partial class VolumeCollision
                 if(traceIndex>=trace.Iterations.Length) traceIndex=-1;
             }
             var artifacts = g.Artifacts!;
+            int leafCursor=0;
             for (int meshIndex = 0; meshIndex < artifacts.Meshes.Length; meshIndex++)
             {
                 var mesh = artifacts.Meshes[meshIndex];
@@ -175,7 +179,34 @@ internal static partial class VolumeCollision
                 for (int triangleIndex = 0; triangleIndex < mesh.Triangles.Length; triangleIndex++)
                 {
                     bool skipped = false;
-                    if (validMetadata)
+                    if (leafCacheReady)
+                    {
+                        while(leafCursor<leafCount && (leafCache[leafCursor].MeshIndex<meshIndex ||
+                            leafCache[leafCursor].MeshIndex==meshIndex &&
+                            hierarchy[leafCache[leafCursor].NodeIndex].FirstTriangle+hierarchy[leafCache[leafCursor].NodeIndex].TriangleCount<=triangleIndex))
+                            leafCursor++;
+                        bool hasLeaf=leafCursor<leafCount && leafCache[leafCursor].MeshIndex==meshIndex;
+                        var leaf=hasLeaf?hierarchy[leafCache[leafCursor].NodeIndex]:default;
+                        int first=hasLeaf?leaf.FirstTriangle:mesh.Triangles.Length;
+                        if(triangleIndex<first)
+                        {
+                            int gap=first-triangleIndex;
+                            if(gap>limits.TriangleTests-tests)
+                                return Finish(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,limits.TriangleTests),"TriangleBudgetCachedGap");
+                            tests+=gap; triangleIndex+=gap-1;
+                            continue;
+                        }
+                        if(triangleIndex==leaf.FirstTriangle &&
+                            ((sharedPlane?sharedPlaneRejects:planeOriginMatches && leaf.Plane.Rejects(currentA,currentB,lastA,lastB,frontLimit,backLimit)) ||
+                            leaf.Bounds.CannotImprove(meshOffset,in queryBounds,Math.Min(nearest,terminalDistance),r-skin)))
+                        {
+                            if(leaf.TriangleCount>limits.TriangleTests-tests)
+                                return Finish(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,limits.TriangleTests),"TriangleBudgetCachedLeaf");
+                            tests+=leaf.TriangleCount; triangleIndex+=leaf.TriangleCount-1; leafCursor++;
+                            continue;
+                        }
+                    }
+                    else if (validMetadata)
                     {
                         while (nodeIndex < hierarchy.Length && hierarchy[nodeIndex].FirstTriangle == triangleIndex)
                         {
@@ -220,12 +251,15 @@ internal static partial class VolumeCollision
                                 Math.Max(Math.Max(fromA, fromB), Math.Max(toA, toB)) <= backLimit) continue;
                         }
                     }
-                    var distance = SegmentTriangle(currentA, currentB, x, y, z, out var separation);
-                    var n = distance > 1e-12 ? separation / distance : CollisionVector.Cross(y - x, z - x);
-                    if (n.Length > 0) n /= n.Length;
-                    if (fraction == 0 && distance < r - skin) return Finish(new(VolumeQueryStatus.InitialOverlap, 0, n.Planet, g.Info, tests), "MeshInitialOverlap");
-                    if (distance < nearest - 1e-10)
+                    var distance = SegmentTriangle(currentA, currentB, x, y, z, out var separation, pointFastPath: !exhaustive);
+                    bool initialOverlap = fraction == 0 && distance < r - skin;
+                    // A losing/tied candidate never contributes its normal. Retain the exact
+                    // normalization arithmetic only when the original result consumes it.
+                    if (initialOverlap || distance < nearest - 1e-10)
                     {
+                        var n = distance > 1e-12 ? separation / distance : CollisionVector.Cross(y - x, z - x);
+                        if (n.Length > 0) n /= n.Length;
+                        if (initialOverlap) return Finish(new(VolumeQueryStatus.InitialOverlap, 0, n.Planet, g.Info, tests), "MeshInitialOverlap");
                         nearest = distance; normal = n; nearestTransition = triangle.IsTransition;
                         nearestMesh=meshIndex; nearestTriangle=triangleIndex;
                         if(trace is not null) { tieCount=0; tieMesh=tieTriangle=-1; }
@@ -263,14 +297,19 @@ internal static partial class VolumeCollision
             if (advance <= 1e-12) return Finish(new(VolumeQueryStatus.Contact, fraction, normal.Planet, g.Info, tests, nearestTransition), "AdvanceTolerance");
             fraction += advance;
             finalNearestMesh=nearestMesh; finalNearestTriangle=nearestTriangle;
+            // Iteration zero is unchanged. Cache only existing BVH leaf classifications;
+            // collection inspects no triangle payload/bounds and never changes test charges.
+            if(iteration==0 && reuseLeafCache && !exhaustive && limits.Iterations>1 &&
+                pointInitialAxis && da.X==db.X && da.Y==db.Y && da.Z==db.Z)
+                leafCacheReady=TryCollectLeafRanges(g,a,b,da,db,r,skin,speed,leafCache,out leafCount);
         }
         // Only a previously exhausted point sweep may use this bounded geometric certificate.
         // It cannot change any earlier Clear/Contact result or raise either query ceiling.
-        if (TryFinishFace(g,a,b,da,db,fraction,r,skin,finalNearestMesh,finalNearestTriangle,limits,ref tests,out var certified))
+        if (TryFinishFace(g,a,b,da,db,fraction,r,skin,finalNearestMesh,finalNearestTriangle,limits,ref tests,out var certified,exhaustive:exhaustive))
             return Finish(certified,"FaceCertificate");
-        if (TryFinishSeparated(g,a,b,da,db,fraction,r,skin,limits,ref tests,out var separated))
+        if (TryFinishSeparated(g,a,b,da,db,fraction,r,skin,limits,ref tests,out var separated,exhaustive:exhaustive))
             return Finish(separated,"SeparatedCertificate");
-        if (TryFinishSkinContact(g,a,b,da,db,fraction,r,skin,finalNearestMesh,finalNearestTriangle,limits,ref tests,out var skinContact))
+        if (TryFinishSkinContact(g,a,b,da,db,fraction,r,skin,finalNearestMesh,finalNearestTriangle,limits,ref tests,out var skinContact,exhaustive:exhaustive))
             return Finish(skinContact,"SkinContactCertificate");
         return Finish(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests), "IterationBudget");
     }
@@ -302,16 +341,40 @@ internal static partial class VolumeCollision
         t = CollisionVector.Dot(f, q) / det;
         return u >= -1e-10 && v >= -1e-10 && u + v <= 1 + 1e-10 && t >= 0 && t <= 1;
     }
-    private static double SegmentTriangle(CollisionVector a, CollisionVector b, CollisionVector x, CollisionVector y, CollisionVector z, out CollisionVector separation)
+    private static double SegmentTriangle(CollisionVector a, CollisionVector b, CollisionVector x, CollisionVector y, CollisionVector z, out CollisionVector separation, bool pointFastPath = false)
     {
-        if (Intersect(a, b - a, x, y, z, out _)) { separation = default; return 0; }
+        // Bit-identical finite positive endpoints give an exactly +0 axis. Intersect cannot
+        // accept that axis, and repeating Closest at b cannot strictly improve its result.
+        var point = pointFastPath && a.Finite && a.X > 0 && a.Y > 0 && a.Z > 0 &&
+            BitConverter.DoubleToInt64Bits(a.X) == BitConverter.DoubleToInt64Bits(b.X) &&
+            BitConverter.DoubleToInt64Bits(a.Y) == BitConverter.DoubleToInt64Bits(b.Y) &&
+            BitConverter.DoubleToInt64Bits(a.Z) == BitConverter.DoubleToInt64Bits(b.Z);
+        if (!point && Intersect(a, b - a, x, y, z, out _)) { separation = default; return 0; }
         separation = a - Closest(a, x, y, z);
         var best = CollisionVector.Dot(separation, separation);
-        Keep(b - Closest(b, x, y, z), ref best, ref separation);
-        Keep(Segments(a, b, x, y), ref best, ref separation);
-        Keep(Segments(a, b, y, z), ref best, ref separation);
-        Keep(Segments(a, b, z, x), ref best, ref separation);
+        if (point)
+        {
+            // Rounded edge candidates can still beat Closest, even for a point axis.
+            Keep(PointSegment(a, x, y), ref best, ref separation);
+            Keep(PointSegment(a, y, z), ref best, ref separation);
+            Keep(PointSegment(a, z, x), ref best, ref separation);
+        }
+        else
+        {
+            Keep(b - Closest(b, x, y, z), ref best, ref separation);
+            Keep(Segments(a, b, x, y), ref best, ref separation);
+            Keep(Segments(a, b, y, z), ref best, ref separation);
+            Keep(Segments(a, b, z, x), ref best, ref separation);
+        }
         return Math.Sqrt(Math.Max(0, best));
+    }
+    private static CollisionVector PointSegment(CollisionVector a, CollisionVector c, CollisionVector d)
+    {
+        var u = default(CollisionVector); var v = d - c; var w = a - c;
+        var bb = CollisionVector.Dot(u, v); var cc = CollisionVector.Dot(v, v); var ee = CollisionVector.Dot(v, w);
+        // Preserve the original signed-zero/NaN arithmetic, including bb * 0 and a + u * 0.
+        var t = cc == 0 ? 0 : Math.Clamp((bb * 0d + ee) / cc, 0, 1);
+        return a + u * 0d - (c + v * t);
     }
     private static void Keep(CollisionVector v, ref double best, ref CollisionVector result)
     { var squared = CollisionVector.Dot(v, v); if (squared < best) { best = squared; result = v; } }

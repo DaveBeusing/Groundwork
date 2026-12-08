@@ -7,7 +7,7 @@ internal static partial class VolumeCollision
     internal static bool TryFinishFace(VolumeGeneration g, CollisionVector a, CollisionVector b,
         CollisionVector da, CollisionVector db, double currentFraction, double r, double skin,
         int nearestMesh, int nearestTriangle, VolumeQueryLimits limits, ref int tests,
-        out VolumeSweepResult result)
+        out VolumeSweepResult result, bool exhaustive = false)
     {
         result=default;
         if(limits.Iterations<VolumeQueryLimits.Default.Iterations || !limits.Valid ||
@@ -63,6 +63,7 @@ internal static partial class VolumeCollision
         var error=FaceInterpolationError(a,da,currentFraction,candidate);
         var threshold=FaceInterval.Point(outer)+speed*delta+error+FaceInterval.Point(1e-10);
         if(!threshold.Finite) return false;
+        var queryBounds=VolumeCollisionQueryBounds.Create(current,current);
         // For arbitrary finite v: min_vertex Dot(p-vertex,v)/|v| <= distance(p,triangle).
         // Thus every other triangle stays outside R for the entire skipped segment:
         // distance is 1-Lipschitz and the interpolation rounding bound is explicit.
@@ -70,8 +71,17 @@ internal static partial class VolumeCollision
         {
             var otherMesh=g.Artifacts.Meshes[mi];
             var otherOffset=MeshOffset(g,otherMesh);
+            var hierarchy=g.Artifacts.CollisionHierarchy[mi];
+            int nodeIndex=0;
             for(int ti=0;ti<otherMesh.Triangles.Length;ti++)
             {
+                if(!exhaustive && g.Artifacts.CollisionMetadata[mi].Valid &&
+                    CertificateSkipRange(hierarchy,ref nodeIndex,ref ti,otherOffset,in queryBounds,
+                        threshold.High,r,mi==nearestMesh?nearestTriangle:-1,1,limits,ref tests,out bool exhausted))
+                {
+                    if(exhausted) return false;
+                    continue;
+                }
                 if(mi==nearestMesh && ti==nearestTriangle) continue;
                 if(tests>=limits.TriangleTests) return false;
                 tests++;
@@ -102,7 +112,7 @@ internal static partial class VolumeCollision
     /// a vector; correctness does not depend on that routine finding the actual closest pair.</summary>
     internal static bool TryFinishSeparated(VolumeGeneration g, CollisionVector a, CollisionVector b,
         CollisionVector da, CollisionVector db, double currentFraction, double r, double skin,
-        VolumeQueryLimits limits, ref int tests, out VolumeSweepResult result)
+        VolumeQueryLimits limits, ref int tests, out VolumeSweepResult result, bool exhaustive = false)
     {
         result=default;
         if(limits.Iterations<VolumeQueryLimits.Default.Iterations || !limits.Valid ||
@@ -121,16 +131,26 @@ internal static partial class VolumeCollision
         // interpolation error (implemented as a larger required separation).
         // FaceInterpolationError bounds TWO endpoint errors; that is conservative
         // here, where the endpoint proof already covers the ideal segment.
-        var threshold=FaceInterval.Point(r+skin)+FaceInterval.Point(1e-10)+
+        var threshold=FaceInterval.Point(r)+FaceInterval.Point(1e-10)+
             FaceInterpolationError(a,da,currentFraction,1);
         if(!threshold.Finite) return false;
+        var queryBounds=VolumeCollisionQueryBounds.Create(current,last);
         var artifacts=g.Artifacts!;
         for(int mi=0;mi<artifacts.Meshes.Length;mi++)
         {
             var mesh=artifacts.Meshes[mi];
             var offset=MeshOffset(g,mesh);
+            var hierarchy=artifacts.CollisionHierarchy[mi];
+            int nodeIndex=0;
             for(int ti=0;ti<mesh.Triangles.Length;ti++)
             {
+                if(!exhaustive && artifacts.CollisionMetadata[mi].Valid &&
+                    CertificateSkipRange(hierarchy,ref nodeIndex,ref ti,offset,in queryBounds,
+                        threshold.High,r,-1,1,limits,ref tests,out bool exhausted))
+                {
+                    if(exhausted) return false;
+                    continue;
+                }
                 if(tests>=limits.TriangleTests) return false;
                 tests++;
                 var triangle=mesh.Triangles[ti];
@@ -167,7 +187,7 @@ internal static partial class VolumeCollision
     internal static bool TryFinishSkinContact(VolumeGeneration g, CollisionVector a, CollisionVector b,
         CollisionVector da, CollisionVector db, double currentFraction, double r, double skin,
         int nearestMesh, int nearestTriangle, VolumeQueryLimits limits, ref int tests,
-        out VolumeSweepResult result)
+        out VolumeSweepResult result, bool exhaustive = false)
     {
         result=default;
         if(limits.Iterations<VolumeQueryLimits.Default.Iterations || !limits.Valid ||
@@ -182,6 +202,7 @@ internal static partial class VolumeCollision
         var selectedOffset=MeshOffset(g,selectedMesh);
         var x=Vertex(selectedOffset,selected.A.Position); var y=Vertex(selectedOffset,selected.B.Position); var z=Vertex(selectedOffset,selected.C.Position);
         double outer=r+skin;
+        double proposalRadius=r+skin*0.5;
         Span<double> candidates=stackalloc double[20];
         int count=0;
         var face=CollisionVector.Cross(y-x,z-x);
@@ -192,16 +213,16 @@ internal static partial class VolumeCollision
             double distance=CollisionVector.Dot(a-x,unit), slope=CollisionVector.Dot(da,unit);
             if(double.IsFinite(distance) && double.IsFinite(slope) && slope!=0)
             {
-                SkinInsert(candidates,ref count,(outer-distance)/slope,currentFraction);
-                SkinInsert(candidates,ref count,(-outer-distance)/slope,currentFraction);
+                SkinInsert(candidates,ref count,(proposalRadius-distance)/slope,currentFraction);
+                SkinInsert(candidates,ref count,(-proposalRadius-distance)/slope,currentFraction);
             }
         }
-        SkinEdgeCandidates(candidates,ref count,a,da,x,y,outer,currentFraction);
-        SkinEdgeCandidates(candidates,ref count,a,da,y,z,outer,currentFraction);
-        SkinEdgeCandidates(candidates,ref count,a,da,z,x,outer,currentFraction);
-        SkinVertexCandidates(candidates,ref count,a,da,x,outer,currentFraction);
-        SkinVertexCandidates(candidates,ref count,a,da,y,outer,currentFraction);
-        SkinVertexCandidates(candidates,ref count,a,da,z,outer,currentFraction);
+        SkinEdgeCandidates(candidates,ref count,a,da,x,y,proposalRadius,currentFraction);
+        SkinEdgeCandidates(candidates,ref count,a,da,y,z,proposalRadius,currentFraction);
+        SkinEdgeCandidates(candidates,ref count,a,da,z,x,proposalRadius,currentFraction);
+        SkinVertexCandidates(candidates,ref count,a,da,x,proposalRadius,currentFraction);
+        SkinVertexCandidates(candidates,ref count,a,da,y,proposalRadius,currentFraction);
+        SkinVertexCandidates(candidates,ref count,a,da,z,proposalRadius,currentFraction);
         var current=a+da*currentFraction;
         var last=a+da;
         if(!current.Finite || !last.Finite) return false;
@@ -214,8 +235,12 @@ internal static partial class VolumeCollision
             var candidate=a+da*fraction;
             if(!candidate.Finite) continue;
             var candidateInterval=FacePosition(a,da,fraction);
-            var threshold=FaceInterval.Point(r)+FaceInterval.Point(1e-10)+FaceInterpolationError(a,da,currentFraction,fraction);
-            if(!threshold.Finite) continue;
+            var interpolationError=FaceInterpolationError(a,da,currentFraction,fraction);
+            var threshold=FaceInterval.Point(r)+FaceInterval.Point(1e-10)+interpolationError;
+            var contactExclusion=FaceInterval.Point(outer)+interpolationError;
+            if(!threshold.Finite || !contactExclusion.Finite) continue;
+            double skipThreshold=Math.Max(threshold.High,contactExclusion.High);
+            var queryBounds=VolumeCollisionQueryBounds.Create(current,candidate);
             bool safe=true, nearestTransition=false;
             double nearest=double.PositiveInfinity;
             var normal=default(CollisionVector);
@@ -223,8 +248,17 @@ internal static partial class VolumeCollision
             {
                 var mesh=artifacts.Meshes[mi];
                 var offset=MeshOffset(g,mesh);
+                var hierarchy=artifacts.CollisionHierarchy[mi];
+                int nodeIndex=0;
                 for(int ti=0;ti<mesh.Triangles.Length;ti++)
                 {
+                    if(!exhaustive && artifacts.CollisionMetadata[mi].Valid &&
+                        CertificateSkipRange(hierarchy,ref nodeIndex,ref ti,offset,in queryBounds,
+                            skipThreshold,r,-1,2,limits,ref tests,out bool exhausted))
+                    {
+                        if(exhausted) return false;
+                        continue;
+                    }
                     if(tests>=limits.TriangleTests) return false;
                     tests++; // Prefix support proposal AND outward-rounded proof for this triangle.
                     var triangle=mesh.Triangles[ti];
@@ -329,6 +363,42 @@ internal static partial class VolumeCollision
         for(int i=count;i>slot;i--) candidates[i]=candidates[i-1];
         candidates[slot]=value;
         count++;
+    }
+
+    // Reuse the generation-owned original-order hierarchy. A successful bound proves
+    // every triangle in the contiguous range irrelevant to the requested certificate.
+    // No selected face range may escape its individual proof. Skin-contact ranges must
+    // be irrelevant to BOTH the physical prefix and the candidate contact/tie scan.
+    private static bool CertificateSkipRange(VolumeCollisionRange[] hierarchy,ref int nodeIndex,
+        ref int triangleIndex,CollisionVector offset,in VolumeCollisionQueryBounds queryBounds,
+        double threshold,double radius,int protectedTriangle,int chargePerTriangle,
+        VolumeQueryLimits limits,ref int tests,out bool exhausted)
+    {
+        exhausted=false;
+        while(nodeIndex<hierarchy.Length && hierarchy[nodeIndex].FirstTriangle==triangleIndex)
+        {
+            var node=hierarchy[nodeIndex];
+            bool protects=protectedTriangle>=node.FirstTriangle &&
+                protectedTriangle-node.FirstTriangle<node.TriangleCount;
+            if(!protects && node.Bounds.CannotImprove(offset,in queryBounds,threshold,radius))
+            {
+                // Division before multiplication prevents overflow, including the 2*N
+                // combined skin proof/contact charge. An unaffordable skip exhausts the
+                // same fixed cap; it never becomes a free geometry certificate.
+                if(node.TriangleCount>(limits.TriangleTests-tests)/chargePerTriangle)
+                {
+                    tests=limits.TriangleTests;
+                    exhausted=true;
+                    return true;
+                }
+                tests+=node.TriangleCount*chargePerTriangle;
+                triangleIndex+=node.TriangleCount-1;
+                nodeIndex=node.Escape;
+                return true;
+            }
+            nodeIndex++;
+        }
+        return false;
     }
 
     private static FaceIntervalVector FacePosition(CollisionVector a,CollisionVector d,double fraction) =>
