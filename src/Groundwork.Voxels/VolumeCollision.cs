@@ -30,7 +30,7 @@ internal readonly record struct CollisionVector(double X, double Y, double Z)
     public static CollisionVector Cross(CollisionVector a, CollisionVector b) => new(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X);
 }
 
-internal static class VolumeCollision
+internal static partial class VolumeCollision
 {
     internal static bool Covers(VolumeGeneration generation, CollisionVector low, CollisionVector high, bool requireFine = false)
     {
@@ -164,15 +164,21 @@ internal static class VolumeCollision
                 var hierarchy = artifacts.CollisionHierarchy[meshIndex];
                 int nodeIndex = 0;
                 bool planeOriginMatches = artifacts.Plan.Minimum == g.Selection.Minimum;
+                bool validMetadata = !exhaustive && artifacts.CollisionMetadata[meshIndex].Valid;
+                // A whole-mesh certificate proves every triangle uses this exact plane predicate.
+                bool sharedPlane = validMetadata && planeOriginMatches && hierarchy.Length > 0 &&
+                    hierarchy[0].FirstTriangle == 0 && hierarchy[0].TriangleCount == mesh.Triangles.Length &&
+                    hierarchy[0].Escape == hierarchy.Length && hierarchy[0].Plane.Valid;
+                bool sharedPlaneRejects = sharedPlane && hierarchy[0].Plane.Rejects(currentA,currentB,lastA,lastB,frontLimit,backLimit);
                 for (int triangleIndex = 0; triangleIndex < mesh.Triangles.Length; triangleIndex++)
                 {
                     bool skipped = false;
-                    if (!exhaustive && artifacts.CollisionMetadata[meshIndex].Valid)
+                    if (validMetadata)
                     {
                         while (nodeIndex < hierarchy.Length && hierarchy[nodeIndex].FirstTriangle == triangleIndex)
                         {
                             var node = hierarchy[nodeIndex];
-                            if (planeOriginMatches && node.Plane.Rejects(currentA,currentB,lastA,lastB,frontLimit,backLimit) ||
+                            if ((sharedPlane ? sharedPlaneRejects : planeOriginMatches && node.Plane.Rejects(currentA,currentB,lastA,lastB,frontLimit,backLimit)) ||
                                 node.Bounds.CannotImprove(meshOffset, currentA, currentB, Math.Min(nearest, terminalDistance), r - skin))
                             {
                                 if (node.TriangleCount > limits.TriangleTests - tests)
@@ -187,7 +193,7 @@ internal static class VolumeCollision
                         }
                     }
                     if (skipped) continue;
-                    if (!exhaustive && artifacts.CollisionMetadata[meshIndex].Valid &&
+                    if (validMetadata &&
                         artifacts.CollisionTriangleBounds[meshIndex][triangleIndex].CannotImprove(meshOffset, currentA, currentB, Math.Min(nearest, terminalDistance), r - skin))
                     {
                         if (++tests > limits.TriangleTests) return Finish(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests - 1), "TriangleBudget");
@@ -196,18 +202,21 @@ internal static class VolumeCollision
                     var triangle = mesh.Triangles[triangleIndex];
                     if (++tests > limits.TriangleTests) return Finish(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests - 1), "TriangleBudget");
                     var x = Vertex(meshOffset, triangle.A.Position); var y = Vertex(meshOffset, triangle.B.Position); var z = Vertex(meshOffset, triangle.C.Position);
-                    var face = CollisionVector.Cross(y - x, z - x);
-                    var faceLength = face.Length;
-                    if (faceLength > 1e-12)
+                    if (!sharedPlane)
                     {
-                        face /= faceLength;
-                        var fromA = CollisionVector.Dot(currentA - x, face);
-                        var fromB = CollisionVector.Dot(currentB - x, face);
-                        var toA = CollisionVector.Dot(lastA - x, face);
-                        var toB = CollisionVector.Dot(lastB - x, face);
-                        // Both ends of the remaining sweep must be on the same side of the plane.
-                        if (Math.Min(Math.Min(fromA, fromB), Math.Min(toA, toB)) >= frontLimit ||
-                            Math.Max(Math.Max(fromA, fromB), Math.Max(toA, toB)) <= backLimit) continue;
+                        var face = CollisionVector.Cross(y - x, z - x);
+                        var faceLength = face.Length;
+                        if (faceLength > 1e-12)
+                        {
+                            face /= faceLength;
+                            var fromA = CollisionVector.Dot(currentA - x, face);
+                            var fromB = CollisionVector.Dot(currentB - x, face);
+                            var toA = CollisionVector.Dot(lastA - x, face);
+                            var toB = CollisionVector.Dot(lastB - x, face);
+                            // Both ends of the remaining sweep must be on the same side of the plane.
+                            if (Math.Min(Math.Min(fromA, fromB), Math.Min(toA, toB)) >= frontLimit ||
+                                Math.Max(Math.Max(fromA, fromB), Math.Max(toA, toB)) <= backLimit) continue;
+                        }
                     }
                     var distance = SegmentTriangle(currentA, currentB, x, y, z, out var separation);
                     var n = distance > 1e-12 ? separation / distance : CollisionVector.Cross(y - x, z - x);
