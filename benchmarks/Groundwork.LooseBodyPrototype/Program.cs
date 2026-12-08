@@ -8,9 +8,10 @@ using System.Text.Json;
 using Groundwork.LooseBodyPrototype;
 using Groundwork.Voxels;
 
-bool profileOnly=false; bool allocationControls=false; bool holdDiagnostic=false; bool verifyOnly=false; bool diagnostic=false; bool allocationDiagnostic=false; bool outputSpecified=false; string output="artifacts/loose-body-prototype/report.json";
+bool allocationNoGc=false; bool profileOnly=false; bool allocationControls=false; bool holdDiagnostic=false; bool verifyOnly=false; bool diagnostic=false; bool allocationDiagnostic=false; bool outputSpecified=false; string output="artifacts/loose-body-prototype/report.json";
 for(int i=0;i<args.Length;i++)
 {
+    if(args[i]=="--allocation-no-gc-controls") { allocationNoGc=true; continue; }
     if(args[i]=="--profile") { profileOnly=true; continue; }
     if(args[i]=="--allocation-controls") { allocationControls=true; continue; }
     if(args[i]=="--hold-diagnostic") { holdDiagnostic=true; continue; }
@@ -18,7 +19,14 @@ for(int i=0;i<args.Length;i++)
     if(args[i]=="--diagnostic") { diagnostic=true; continue; }
     if(args[i]=="--verify-only") { verifyOnly=true; continue; }
     if(args[i]=="--output"&&i+1<args.Length) { output=args[++i]; outputSpecified=true; continue; }
-    throw new ArgumentException("Usage: Groundwork.LooseBodyPrototype [--verify-only] [--diagnostic] [--allocation-diagnostic] [--hold-diagnostic] [--allocation-controls] [--profile] [--output path]");
+    throw new ArgumentException("Usage: Groundwork.LooseBodyPrototype [--verify-only] [--diagnostic] [--allocation-diagnostic] [--hold-diagnostic] [--allocation-controls] [--profile] [--allocation-no-gc-controls] [--output path]");
+}
+if(allocationNoGc)
+{
+    if(profileOnly||verifyOnly||diagnostic||allocationDiagnostic||holdDiagnostic||allocationControls) throw new ArgumentException("No-GC controls cannot be combined with other modes.");
+    if(!outputSpecified) output="artifacts/loose-body-prototype/allocation-no-gc-controls/report.json";
+    AllocationNoGcControl.Run(output);
+    return;
 }
 if(profileOnly)
 {

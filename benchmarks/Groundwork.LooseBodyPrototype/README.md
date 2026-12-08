@@ -15,3 +15,26 @@ The grid is intentionally retained when default sweep budgets are exhausted at n
 The plane scenario includes a fixed ray/sphere crossing at the actual(32,0,32) transition. The slope/wall scenario reports a surface probe and finite sweep through the actual x=48 wall; its active grid is not a wall traversal route. Geometry SHA-256, triangle and transition counts, exact probe outcomes, limits and CPU/runtime identity accompany reports.
 
 Chronological gzip CSV reports full serialized host step time, separately observed borrowed physics prepare time, logical/executed sweep, cached-hold and held-body counts and per-repetition quantiles. The full host includes Core publication/adoption, snapshot copying and BeginTick. Calling-thread allocations for that complete host are distinct from the zero-allocation physics prepare gate. Process memory is reported separately from quota-charged terrain reservation; neither is an incremental fleet-memory proof. Full acceptance remains BLOCKED until every independent gate has direct evidence. Required timing gates are p95<=1ms AND p99<=2ms for every repetition.
+
+
+## Focused closure diagnostics
+
+- `--hold-diagnostic`: capture the first actually executed failed cache miss and
+  both sweeps/iterations, with same-read accelerated/exhaustive replay. At most
+  1024 ticks; preallocated trace backing and formatting after read exit.
+- `--profile`: one 1024-tick exploratory sample after 256 warmups per fixture.
+  This is diagnostic, not the five-repetition acceptance protocol.
+- `--allocation-controls`: original raw read brackets around noop, matched spin,
+  retained positive allocation and real Prepare; collection requests are outside
+  brackets and do not imply observed collection overlap.
+- `--allocation-no-gc-controls`: additional allocation-only control of the same
+  diagnostic callback, including first Prepare after completed full GC. The fixed
+  256-MiB process-wide NoGC region must start/end successfully; raw counters and
+  positive controls remain unchanged. This is neither a production setting nor
+  normal-GC, timing, memory or universal zero-allocation qualification.
+
+Modes are mutually exclusive. Use a fresh `--output` path and an external hard
+process deadline. Normal-GC residuals remain in their original reports; no
+control subtracts, clamps or suppresses positive values. Successful active state
+changes, unchanged successes and new adoptions are reported separately in the
+chronological campaign samples. Held ticks cannot satisfy sustained progress.
