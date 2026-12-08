@@ -118,6 +118,29 @@ public sealed partial class PresentationSmokeTests
         Assert.IsLessThan(1f, opaque.Draw(null).DepthAt(32, 32));
     }
 
+    [TestMethod]
+    public void WarpPropAlphaMaskSkippedGroupPreservesFollowingOpaqueReferenceOffset()
+    {
+        OffscreenFrame control;
+        using (var opaqueOnly = new PropUvFixture(true, alphaMaskRequired: true,
+            followingOpaque: true, includeLeadingMask: false))
+            control = opaqueOnly.Draw(null);
+
+        using var withLeadingMask = new PropUvFixture(true, alphaMaskRequired: true, followingOpaque: true);
+        // Both models are selected. Model1/material65537 sorts before model2/material65538, but the
+        // first asset has no required mask snapshot. Only the later blue opaque quad may draw.
+        var actual = withLeadingMask.Draw(null, expectedDraws: 1, expectedInstances: 2);
+        Assert.AreEqual(1f, actual.DepthAt(9, 32), "The skipped left mask must not become an opaque quad.");
+        Assert.IsTrue(actual.ColorAt(9, 32).SequenceEqual(control.ColorAt(9, 32)));
+        Assert.IsLessThan(1f, actual.DepthAt(55, 32), "The later opaque instance must retain its right-hand placement.");
+        Assert.IsGreaterThan((int)actual.ColorAt(55, 32)[0] + 128, (int)actual.ColorAt(55, 32)[2]);
+        Assert.AreEqual(control.DepthAt(55, 32), actual.DepthAt(55, 32));
+        // A reset reference offset would draw the blue mesh at the skipped mask's position.
+        // Compare every colour/depth sample against the independently rendered opaque-only control.
+        AssertPropUvSamePixels(control, actual);
+        SavePropUvArtifact(actual, "warp-alpha-mask-skipped-before-opaque");
+    }
+
     private static CookedVertexAttributes PropMaskAttributes(bool mirrored)
     {
         var bytes = new byte[16 + 4 * 36];
