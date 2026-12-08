@@ -5,7 +5,36 @@
 Texture2D<float4> OpticalScene : register(t0);
 Texture2D<float> OpticalDepth : register(t1);
 
-float3 AuroraSource(float3 position)
+// Exact phase mean of ((1 + sin(phase))/2)^8; keep unresolved emission energy, not its peak.
+float AuroraFilteredRayPower(float power, float phaseSpan)
+{
+    if (phaseSpan <= 0.5) return power;
+    if (phaseSpan >= 6.28318530718) return 12870.0 / 65536.0;
+    return lerp(power, 12870.0 / 65536.0, smoothstep(0.5, 6.28318530718, phaseSpan));
+}
+
+float AuroraRayPhaseSpan(float3 magneticPosition, float3 magneticRay, float radius, float stepSize, float pixelDiameter)
+{
+    if (stepSize == 0 && pixelDiameter == 0) return 0;
+    float2 p = magneticPosition.xz;
+    float2 d = magneticRay.xz;
+    float speedSquared = dot(d, d);
+    float offset = speedSquared > 0 ? clamp(-dot(p, d) / speedSquared, -stepSize * 0.5, stepSize * 0.5) : 0;
+    float2 closest = p + offset * d;
+    float minimumRadiusSquared = dot(closest, closest);
+    float radiusFloor = radius * 0.000001;
+    if (minimumRadiusSquared <= radiusFloor * radiusFloor) return 6.28318530718;
+    // Constant longitude derivative numerator; a meridional ray does not inherit isotropic step blur.
+    float segmentLongitude = min(6.28318530718, abs(p.x * d.y - p.y * d.x) * stepSize / minimumRadiusSquared);
+    float minimumRadius = sqrt(minimumRadiusSquared);
+    float pixelLongitude = minimumRadius <= pixelDiameter * 0.5 ? 6.28318530718 :
+        min(6.28318530718, pixelDiameter / max(minimumRadius - pixelDiameter * 0.5, radiusFloor));
+    float longitudeSlope = 532.6501 * (1 + 1.040001 * (0.15 + 0.85 * AuroraShell.z));
+    return min(6.28318530718, longitudeSlope * min(6.28318530718, segmentLongitude + pixelLongitude) +
+        4 * (stepSize + pixelDiameter) / AuroraShell.y);
+}
+
+float3 AuroraSource(float3 position, float3 magneticRay, float stepSize, float pixelDiameter)
 {
     if (AuroraPhase.z == 0 || AuroraShell.z == 0 || AuroraShell.w == 0) return 0;
     float radius = length(position);
@@ -28,7 +57,8 @@ float3 AuroraSource(float3 position)
     float ray = 0.5 + 0.5 * sin(rayPhase);
     float squared = ray * ray;
     float fourth = squared * squared;
-    float rays = 0.03 + 0.97 * fourth * fourth;
+    float phaseSpan = AuroraRayPhaseSpan(magnetic * radius, magneticRay, radius, stepSize, pixelDiameter);
+    float rays = 0.03 + 0.97 * AuroraFilteredRayPower(fourth * fourth, phaseSpan);
     float envelope = smoothstep(0, 0.15, h) * (1 - smoothstep(0.65, 1, h));
     float3 colour = lerp(float3(0.18, 1, 0.42), float3(1, 0.12, 0.32), smoothstep(0.5, 0.95, h));
     // Positions/distance normalized by planet radius: j_per_normalized_metre = j_per_metre * radius.
@@ -83,7 +113,10 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     float3 celestial = 0;
     if (CelestialStrength.z != 0) celestial = CelestialRadiance(ray);
     else celestial = Stars(ray) * 1.6;
-    float diskWidth = max(length(fwidth(ray)), 0.00001);
+    float rayDiameter = length(fwidth(ray));
+    float diskWidth = max(rayDiameter, 0.00001);
+    float3 magneticQ = -AuroraRotation.xyz;
+    float3 magneticRay = ray + 2 * cross(magneticQ, cross(magneticQ, ray) + AuroraRotation.w * ray);
     float3 eye = EyeOuter.xyz;
     uint2 pixel = (uint2)input.Position.xy;
     float depth = OpticalDepth.Load(int3(pixel, 0));
@@ -145,7 +178,8 @@ float4 OpticalPS(SkyVertex input) : SV_Target
         float stepSize = distance / steps;
         [loop] for (uint sample = 0; sample < steps; sample++)
         {
-            float3 position = eye + ray * (start + (sample + 0.5) * stepSize);
+            float sampleDistance = start + (sample + 0.5) * stepSize;
+            float3 position = eye + ray * sampleDistance;
             float2 density = OpticalDensity(position);
             float3 extinction = density.x * RayleighLoss.rgb + density.y * AerosolLoss.rgb;
             float3 scattering = 0;
@@ -166,7 +200,11 @@ float4 OpticalPS(SkyVertex input) : SV_Target
 #endif
             }
             // Atmosphere/cloud/fog sigma and local sources enter here once, before integration.
-            OpticalSegment step = OpticalHomogeneous(extinction, scattering + AuroraSource(position), stepSize);
+            // The local differential diameter covers the far end of this finite segment.
+            // It only filters ray modulation; the narrow curtain and optical domain are unchanged.
+            float pixelDiameter = (sampleDistance + stepSize * 0.5) * rayDiameter;
+            OpticalSegment step = OpticalHomogeneous(extinction,
+                scattering + AuroraSource(position, magneticRay, stepSize, pixelDiameter), stepSize);
             atmosphericRadiance += result.transmission * OpticalHomogeneous(extinction, scattering, stepSize).radiance;
             OpticalAccumulate(result, step);
         }
