@@ -42,9 +42,16 @@ internal sealed partial class WorldPublicationAuthority
         {
             if (_committedCut != cut)
                 return;
-            _committedCut = null;
-            cut.Publication = null;
+            ClearCommittedCut();
         }
+    }
+
+    // Called only under the control gate, including authorized world release.
+    private void ClearCommittedCut()
+    {
+        if (_committedCut is { } cut)
+            cut.Publication = null;
+        _committedCut = null;
     }
 
     private void BindCut(BarrierStamp stamp)

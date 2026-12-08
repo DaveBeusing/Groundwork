@@ -357,6 +357,7 @@ internal sealed partial class WorldPublicationAuthority
         lock (_control.Gate)
         {
             ClearBarrier();
+            ClearCommittedCut();
             _jobs.Clear();
             _admissionOrder.Clear();
             _active.Clear();
