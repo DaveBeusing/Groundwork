@@ -139,6 +139,8 @@ internal static partial class VolumeCollision
         var frontLimit = r - skin;
         var backLimit = -r + skin;
         int finalNearestMesh=-1, finalNearestTriangle=-1;
+        // Sixteen 16-byte references: caching the two immutable ordinals adds128B
+        // to the previous128B query-local leaf scratch; capacity remains unchanged.
         Span<LeafRangeRef> leafCache = stackalloc LeafRangeRef[16];
         int leafCount=0;
         bool leafCacheReady=false;
@@ -207,11 +209,10 @@ internal static partial class VolumeCollision
                     {
                         while(leafCursor<leafCount && (leafCache[leafCursor].MeshIndex<meshIndex ||
                             leafCache[leafCursor].MeshIndex==meshIndex &&
-                            hierarchy[leafCache[leafCursor].NodeIndex].FirstTriangle+hierarchy[leafCache[leafCursor].NodeIndex].TriangleCount<=triangleIndex))
+                            leafCache[leafCursor].FirstTriangle+leafCache[leafCursor].TriangleCount<=triangleIndex))
                             leafCursor++;
                         bool hasLeaf=leafCursor<leafCount && leafCache[leafCursor].MeshIndex==meshIndex;
-                        var leaf=hasLeaf?hierarchy[leafCache[leafCursor].NodeIndex]:default;
-                        int first=hasLeaf?leaf.FirstTriangle:mesh.Triangles.Length;
+                        int first=hasLeaf?leafCache[leafCursor].FirstTriangle:mesh.Triangles.Length;
                         if(triangleIndex<first)
                         {
                             int gap=first-triangleIndex;
@@ -220,22 +221,27 @@ internal static partial class VolumeCollision
                             tests+=gap; triangleIndex+=gap-1;
                             continue;
                         }
-                        if(triangleIndex==leaf.FirstTriangle &&
-                            ((sharedPlane?sharedPlaneRejects:planeOriginMatches && leaf.Plane.Rejects(currentA,currentB,lastA,lastB,frontLimit,backLimit)) ||
-                            (validatedBounds ? leaf.Bounds.CannotImproveValidated(meshOffset,in queryBounds,Math.Min(nearest,terminalDistance),r-skin) :
-                                leaf.Bounds.CannotImprove(meshOffset,in queryBounds,Math.Min(nearest,terminalDistance),r-skin))))
+                        if(triangleIndex==first)
                         {
-                            if(leaf.TriangleCount>limits.TriangleTests-tests)
-                                return Finish(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,limits.TriangleTests),"TriangleBudgetCachedLeaf");
-                            tests+=leaf.TriangleCount; triangleIndex+=leaf.TriangleCount-1; leafCursor++;
-                            continue;
+                            // Ordinal tests above need only cached ints. Read the large immutable
+                            // range by reference only at its first original triangle.
+                            ref readonly VolumeCollisionRange leaf = ref hierarchy[leafCache[leafCursor].NodeIndex];
+                            if((sharedPlane?sharedPlaneRejects:planeOriginMatches && leaf.Plane.Rejects(currentA,currentB,lastA,lastB,frontLimit,backLimit)) ||
+                                (validatedBounds ? leaf.Bounds.CannotImproveValidated(meshOffset,in queryBounds,Math.Min(nearest,terminalDistance),r-skin) :
+                                    leaf.Bounds.CannotImprove(meshOffset,in queryBounds,Math.Min(nearest,terminalDistance),r-skin)))
+                            {
+                                if(leaf.TriangleCount>limits.TriangleTests-tests)
+                                    return Finish(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,limits.TriangleTests),"TriangleBudgetCachedLeaf");
+                                tests+=leaf.TriangleCount; triangleIndex+=leaf.TriangleCount-1; leafCursor++;
+                                continue;
+                            }
                         }
                     }
                     else if (validMetadata)
                     {
                         while (nodeIndex < hierarchy.Length && hierarchy[nodeIndex].FirstTriangle == triangleIndex)
                         {
-                            var node = hierarchy[nodeIndex];
+                            ref readonly VolumeCollisionRange node = ref hierarchy[nodeIndex];
                             if ((sharedPlane ? sharedPlaneRejects : planeOriginMatches && node.Plane.Rejects(currentA,currentB,lastA,lastB,frontLimit,backLimit)) ||
                                 (validatedBounds ? node.Bounds.CannotImproveValidated(meshOffset,in queryBounds,Math.Min(nearest,terminalDistance),r-skin) :
                                     node.Bounds.CannotImprove(meshOffset, in queryBounds, Math.Min(nearest, terminalDistance), r - skin)))

@@ -2,10 +2,12 @@ namespace Groundwork.Voxels;
 
 internal static partial class VolumeCollision
 {
-    internal readonly struct LeafRangeRef(int meshIndex, int nodeIndex)
+    internal readonly struct LeafRangeRef(int meshIndex,int nodeIndex,int firstTriangle,int triangleCount)
     {
         internal int MeshIndex { get; } = meshIndex;
         internal int NodeIndex { get; } = nodeIndex;
+        internal int FirstTriangle { get; } = firstTriangle;
+        internal int TriangleCount { get; } = triangleCount;
     }
 
     // Query-local memoization of the generation-owned hierarchy, not another geometry index.
@@ -58,7 +60,7 @@ internal static partial class VolumeCollision
             long blocks = ((long)triangles + VolumeCollisionBlock.Length - 1) / VolumeCollisionBlock.Length;
             if (hierarchy is null || hierarchy.Length != Math.Max(0L, 2 * blocks - 1)) return false;
             if (triangles == 0) continue;
-            var root = hierarchy[0];
+            ref readonly VolumeCollisionRange root = ref hierarchy[0];
             if (root.FirstTriangle != 0 || root.TriangleCount != triangles || root.Escape != hierarchy.Length)
                 return false;
             var offset = MeshOffset(g, mesh);
@@ -67,7 +69,7 @@ internal static partial class VolumeCollision
             for (int nodeIndex = 0; nodeIndex < hierarchy.Length;)
             {
                 if (++visits > 1024) return false;
-                var node = hierarchy[nodeIndex];
+                ref readonly VolumeCollisionRange node = ref hierarchy[nodeIndex];
                 if (node.FirstTriangle != nextTriangle || node.FirstTriangle < 0 ||
                     node.FirstTriangle % VolumeCollisionBlock.Length != 0 || node.TriangleCount <= 0 ||
                     node.TriangleCount > triangles - node.FirstTriangle || node.Escape <= nodeIndex ||
@@ -91,7 +93,7 @@ internal static partial class VolumeCollision
                 else if (leaf)
                 {
                     if (retained == capacity) return false;
-                    storage[retained++] = new(meshIndex, nodeIndex);
+                    storage[retained++] = new(meshIndex,nodeIndex,node.FirstTriangle,node.TriangleCount);
                     nextTriangle = endTriangle;
                     nodeIndex++;
                 }
