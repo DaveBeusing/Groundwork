@@ -62,6 +62,48 @@ public sealed partial class VolumeCollisionCertificateTests
         Assert.AreEqual(new LooseBodyId(7,9),cache.Body); Assert.AreEqual(3,cache.Count);
     }
 
+    [TestMethod]
+    public void PopulatedCoherentCacheIsIgnoredByNonpointChangedAxisAndExhaustiveQueries()
+    {
+        using var fixture=new Fixture(Slope());
+        var cache=new VolumeCollisionCoherentCache[1];
+        EqualCoherent(fixture,FaceStart,FaceMotion,Radius,VolumeQueryLimits.Default,cache);
+        var before=cache[0]; Assert.AreNotEqual(Guid.Empty,before.CollisionIdentity);
+        var origin=fixture.Generation.Selection.Minimum.Vertex(0,0,0);
+        var p=new PlanetVector(origin.X+FaceStart.X,origin.Y+FaceStart.Y,origin.Z+FaceStart.Z);
+        var q=new PlanetVector(p.X,p.Y+.01,p.Z);
+        var capsule=new VolumeCapsule(p,q,Radius);
+        var expected=VolumeCollision.Sweep(fixture.Generation,capsule,FaceMotion.Planet,VolumeQueryLimits.Default);
+        var actual=VolumeCollision.Sweep(fixture.Generation,capsule,FaceMotion.Planet,VolumeQueryLimits.Default,coherentCache:cache);
+        Assert.AreEqual(expected,actual); SameCoherent(before,cache[0]);
+
+        capsule=new(p,p,Radius);
+        var endA=new PlanetVector(p.X+FaceMotion.X,p.Y+FaceMotion.Y,p.Z+FaceMotion.Z);
+        var endB=new PlanetVector(endA.X,endA.Y+.001,endA.Z);
+        expected=VolumeCollision.Sweep(fixture.Generation,capsule,FaceMotion.Planet,VolumeQueryLimits.Default,endA:endA,endB:endB);
+        actual=VolumeCollision.Sweep(fixture.Generation,capsule,FaceMotion.Planet,VolumeQueryLimits.Default,endA:endA,endB:endB,coherentCache:cache);
+        Assert.AreEqual(expected,actual); SameCoherent(before,cache[0]);
+
+        expected=VolumeCollision.Sweep(fixture.Generation,capsule,FaceMotion.Planet,VolumeQueryLimits.Default,exhaustive:true);
+        actual=VolumeCollision.Sweep(fixture.Generation,capsule,FaceMotion.Planet,VolumeQueryLimits.Default,exhaustive:true,coherentCache:cache);
+        Assert.AreEqual(expected,actual); SameCoherent(before,cache[0]);
+    }
+
+    private static void SameCoherent(VolumeCollisionCoherentCache expected,VolumeCollisionCoherentCache actual)
+    {
+        Assert.AreEqual(expected.Body,actual.Body); Assert.AreEqual(expected.CollisionIdentity,actual.CollisionIdentity);
+        Assert.AreEqual(expected.Minimum,actual.Minimum); Assert.AreEqual(expected.Maximum,actual.Maximum);
+        Assert.AreEqual(expected.Radius,actual.Radius); Assert.AreEqual(expected.SpeedCap,actual.SpeedCap);
+        Assert.AreEqual(expected.Count,actual.Count);
+        for(int i=0;i<16;i++)
+        {
+            Assert.AreEqual(expected.Leaves[i].MeshIndex,actual.Leaves[i].MeshIndex);
+            Assert.AreEqual(expected.Leaves[i].NodeIndex,actual.Leaves[i].NodeIndex);
+            Assert.AreEqual(expected.Leaves[i].FirstTriangle,actual.Leaves[i].FirstTriangle);
+            Assert.AreEqual(expected.Leaves[i].TriangleCount,actual.Leaves[i].TriangleCount);
+        }
+    }
+
     private static void EqualCoherent(Fixture fixture, CollisionVector start, CollisionVector motion,
         double radius, VolumeQueryLimits limits, VolumeCollisionCoherentCache[] cache)
     {

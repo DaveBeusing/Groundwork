@@ -25,7 +25,7 @@ internal sealed partial class FleetHost : IDisposable
     public long ActualStableIncrementalCpuBytes { get; }
     public WorldSafetyPorts World { get; }
     public VolumeStreamingCoordinator Terrain { get; }
-    public LooseBodyFleet Fleet { get; } = new();
+    public LooseBodyFleet Fleet { get; }
     public double PrepareNanoseconds { get; private set; }
     public long PrepareAllocatedBytes { get; private set; }
     public int SuccessfulActiveStateChanges { get; private set; }
@@ -33,8 +33,9 @@ internal sealed partial class FleetHost : IDisposable
     public int NewActiveAdoptions { get; private set; }
     public LooseBodySnapshot[] Snapshot { get; } = new LooseBodySnapshot[LooseBodyFleet.Capacity];
 
-    public FleetHost(string scenario)
+    public FleetHost(string scenario, bool enableCoherentCache = true)
     {
+        Fleet = new LooseBodyFleet(true, enableCoherentCache);
         var quota = new ResourceQuota(1,16,new JobQuota(8,4,16,16,4,8,16,65536,65536,65536),
             new DiagnosticQuota(1,16384,12,32768,4,4,64,1024));
         var budget = new ProcessResourceBudget(new ProcessResourceLimits(1,quota));

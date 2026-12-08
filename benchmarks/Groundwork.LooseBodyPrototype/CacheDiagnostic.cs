@@ -92,11 +92,11 @@ internal static class CacheDiagnostic
         complete&=reports.Count==2 && !deadline.IsCancellationRequested;
         var report=new
         {
-            schema="wp18-actual-sweep-leaf-cache-diagnostic-v1",diagnosticOnly=true,complete,
+            schema="wp18-actual-sweep-leaf-cache-diagnostic-v1",diagnosticOnly=true,complete,coherentCacheEnabled=false,
             cooperativeDeadlineSeconds=80,timedOut=deadline.IsCancellationRequested,
             collectorCapacity=16,maximumProbeRowsPerScenario=MaximumRows,maximumSummaryNodesPerScenario=MaximumSummaryNodes,
             reports,
-            method="The original runtime bool wrapper and diagnostic invoke the same status-returning collector. A row is probed only when its original traced first advancement reached a second iteration under the normal point-axis/default-cache gate. Inputs come from recorded live sphere sweeps; Local/cell/displacement/radius/speed arithmetic matches Sweep. Each probe uses the exact identity-matched immutable generation retained by a separate post-Advance lease, which exits before another Core barrier.",
+            method="The original runtime bool wrapper and diagnostic invoke the same status-returning collector. A row is probed only when its original traced first advancement reached a second iteration under the point-axis query-local-cache gate, with coherent reuse explicitly disabled for this path ablation. This is not a trace of the new default coherent path. Inputs come from recorded live sphere sweeps; Local/cell/displacement/radius/speed arithmetic matches Sweep. Each probe uses the exact identity-matched immutable generation retained by a separate post-Advance lease, which exits before another Core barrier.",
             limitations="Additional tracing and collector probes perturb execution. No timing/allocation/qualification claim. No new geometry query, index, observer authority, admission, proposal or publication. Rotating one-body samples do not classify every body query in every tick. A frozen actual failure stops capture and retains original/replay evidence. Runtime counters, contact thresholds, query budgets and16-leaf/1024-node limits remain unchanged."
         };
         File.WriteAllText(path,JsonSerializer.Serialize(report,Options));
@@ -124,7 +124,7 @@ internal sealed partial class FleetHost
         Guid capturedGeneration=Guid.Empty;
         try
         {
-            host=new FleetHost(scenario);
+            host=new FleetHost(scenario, enableCoherentCache:false);
             for(;result.Warmed<CacheDiagnostic.WarmupTicks;result.Warmed++)
             { cancellation.ThrowIfCancellationRequested(); host.Advance(); }
             Span<int> activeSlots=stackalloc int[LooseBodyFleet.MaximumActive];
