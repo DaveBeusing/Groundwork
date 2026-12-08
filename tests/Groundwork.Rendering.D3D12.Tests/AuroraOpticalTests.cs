@@ -126,7 +126,7 @@ public sealed partial class PresentationSmokeTests
         {
             if (w == 0) w = width;
             if (h == 0) h = height;
-            var image = GpuDevice.RenderOffscreen(gpu, w, h, new RenderFrame(++sequence, Vector4.Zero, content) { Sky = sky });
+            var image = GpuDevice.RenderOffscreen(gpu, w, h, new RenderFrame(++sequence, Vector4.UnitW, content) { Sky = sky });
             if (directory is not null)
             {
                 var path = Path.Combine(directory, name + ".bmp");

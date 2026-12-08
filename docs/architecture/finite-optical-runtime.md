@@ -22,9 +22,9 @@ The authored seeded field has evolving narrow magnetic ovals, folded longitude, 
 
 ## Admission and custody
 
-Initial full-frame admission is capped at 2,073,600 pixels. The logical HDR colour uses 16 bytes/pixel; its actual aligned allocation is queried before creation and capped at 32MiB aligned backing; upload constants use three 256-byte slices under the existing frame retirement gates. Two permanent SRV slots extend the existing renderer-controlled heap. No second texture/material owner exists. Actual backing, including constant-buffer alignment, is reported in the existing resource ledger under `Optical`; 32MiB is not a claim about total driver or process memory and is not an approved performance budget.
+Initial full-frame admission is capped at 2,073,600 pixels. The logical HDR colour uses 16 bytes/pixel; its actual aligned allocation is queried before creation and capped at 36MiB aligned backing; upload constants use three 256-byte slices under the existing frame retirement gates. Two permanent SRV slots extend the existing renderer-controlled heap. No second texture/material owner exists. Actual backing, including constant-buffer alignment, is reported in the existing resource ledger under `Optical`; 36MiB is not a claim about total driver or process memory and is not an approved performance budget.
 
-The admitted opaque emissive limit is float.MaxValue/64, leaving headroom for the maximum exposure and finite accumulation; normal-map strength is capped at1,000,000 in this optical profile. Values outside this profile choose legacy before recording; the general material API is unchanged. FP32 preserves high finite source radiance before attenuation instead of clipping it to a half-float range.
+The admitted opaque emissive limit is 1e30, leaving headroom for the maximum exposure and finite accumulation; normal-map strength is capped at1,000,000 in this optical profile. Values outside this profile choose legacy before recording; the general material API is unchanged. FP32 preserves high finite source radiance before attenuation instead of clipping it to a half-float range.
 
 Normal and HDR-format PSOs have independent owning field and registry references. The registry retains at most 32 pairs; partial preparation cleanup cannot invalidate or reuse registry pointers. All resources/peers remain under existing draw/Present fences, quarantine, idle resize and confirmed-removal rules. There is no new fence authority.
 
@@ -32,6 +32,10 @@ Missing/denied optional targets or pipelines select legacy before recording; a l
 
 ## Evidence and remaining gates
 
-Portable field/ray tests, pass declarations, WARP/NVIDIA readbacks and injected preparation failures are recorded at their exact candidate identities. Early native images at 321x181 establish a prototype only. Final 1080p, animation playback, live controls, WYU package integration, combined cloud/fog and installed/reference qualification are separate evidence. Historical Night Sky, E/G/WP15/WP16/R09 results retain their original scope. No default activation or #226/#214 GO is granted.
+Portable field/ray tests, pass declarations, WARP/NVIDIA readbacks and injected preparation failures are recorded at their exact candidate identities. Early native images at 321x181 establish a prototype only. Subsequent 18-case WARP/NVIDIA checks include 1080p readbacks, while the actual source-host interaction demonstrates pause/resume and surface/orbit controls. The corrected host exits with zero debug warnings/errors/corruption and zero live children. These are bounded correctness observations; final review/CI, WYU package integration, combined cloud/fog and installed/reference qualification remain separate gates. Historical Night Sky, E/G/WP15/WP16/R09 results retain their original scope. No default activation or #226/#214 GO is granted.
 
 Actual optical frames conservatively mark the existing orbital capture record incomplete until explicit optical-profile admission. Geometry, matrix, execution and final Present identities remain truthful; a merely requested legacy fallback retains ordinary capture completeness. This is diagnostic scope control, not a new opacity or fence authority.
+
+The optical source cap is 1e30: at maximum exposure16, FP32 transmission flushed below its minimum normal value contributes less than 2e-7 linear radiance per bounded opaque source term. This is a declared numerical bound, not a legacy-material restriction.
+
+The full-frame optical colour target uses canonical zero clear matching its optimized clear value. No-hit pixels obtain their background from the optical sky composite; legacy ClearColor remains unchanged.

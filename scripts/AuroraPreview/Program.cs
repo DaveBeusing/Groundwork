@@ -178,6 +178,7 @@ internal static class Program
             if (diagnostics.DebugMessages is { } messages)
             {
                 Console.WriteLine($"Debug: warnings={messages.Warnings}, errors={messages.Errors}, corruption={messages.Corruption}, live child objects={messages.LiveChildObjects}, report HRESULT={messages.LiveObjectReportResult}.");
+                foreach (var detail in messages.Details) Console.WriteLine($"Debug detail: {detail}");
                 if (messages.Warnings != 0 || messages.Errors != 0 || messages.Corruption != 0 || messages.LiveChildObjects is > 0)
                     exitCode = 1;
             }

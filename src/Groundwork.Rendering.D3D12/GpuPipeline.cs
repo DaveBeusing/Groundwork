@@ -628,7 +628,9 @@ internal sealed unsafe partial class GpuDevice
                     else
                         RecordTransition(commands, target.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
                             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
-                    var clear = emptyDamage.HasValue && frame.Sky.HasValue ? new Vector4(1, 0, 1, 1) : frame.ClearColor;
+                    // Optical no-hit pixels use the composed sky, never cleared SceneColor.
+                    var clear = _recordingOptical ? Vector4.Zero :
+                        emptyDamage.HasValue && frame.Sky.HasValue ? new Vector4(1, 0, 1, 1) : frame.ClearColor;
                     ClearFrameColor(commands, rtv, clear, damage);
                     // A color-only handoff mask goes straight to Present. Any
                     // later terrain frame initializes depth on its own.

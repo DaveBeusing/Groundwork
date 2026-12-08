@@ -185,8 +185,10 @@ public sealed partial class PresentationSmokeTests
                 var actual = await denied.Task.WaitAsync(token);
                 await AwaitStatus(renderer, state => state.LastPresentedSequence == 3, token);
                 Assert.AreEqual(1, actual.Executions, "Missing coverage must fail open to one ordinary legacy submission.");
-                for (var y = 0; y < TerrainHeight; y++)
-                for (var x = 0; x < TerrainWidth; x++)
+                Assert.AreEqual(expected.Width, actual.Pixels.Width);
+                Assert.AreEqual(expected.Height, actual.Pixels.Height);
+                for (var y = 0; y < expected.Height; y++)
+                for (var x = 0; x < expected.Width; x++)
                 {
                     Assert.IsTrue(expected.ColorAt(x, y).SequenceEqual(actual.Pixels.ColorAt(x, y)),
                         "A caller's standalone ReferenceBody flag cannot change real-world output without coverage.");

@@ -12,10 +12,10 @@ public enum D3D12OpticalStatus { Disabled, Ready, LegacyFallback, InvalidView, U
 
 internal sealed unsafe partial class GpuDevice
 {
-    internal const float OpticalMaximumOpaqueEmission = float.MaxValue / 64;
+    internal const float OpticalMaximumOpaqueEmission = 1e30f;
     internal const float OpticalMaximumNormalStrength = 1_000_000;
     internal const int OpticalMaximumPixels = 1920 * 1080;
-    private const ulong OpticalMaximumAlignedColorBytes = 32 * 1024 * 1024;
+    private const ulong OpticalMaximumAlignedColorBytes = 36 * 1024 * 1024;
     private readonly bool _opticalEnabled;
     private ID3D12Resource* _opticalColor;
     private ID3D12Resource* _opticalConstants;
