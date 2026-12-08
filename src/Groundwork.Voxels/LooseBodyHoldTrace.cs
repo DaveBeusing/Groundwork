@@ -13,7 +13,7 @@ internal struct HoldSweepTrace
 internal struct HoldIterationTrace
 {
     public int Sweep, Iteration, TriangleTests, Mesh, Triangle, TieCount, TransitionTieMesh, TransitionTieTriangle;
-    public PlanetVector CurrentA, CurrentB, Normal;
+    public PlanetVector CurrentA, CurrentB, Normal, TriangleA, TriangleB, TriangleC;
     public bool NearestTransition;
     public double Fraction, Speed, Nearest, Advance, NextFraction;
     public string? ReturnReason;

@@ -18,6 +18,14 @@ Wake debt is deduplicated per stable body and bound to the newest required terra
 
 Original-order triangle blocks and compact triangle bounds are owned by the terrain generation. Allocation is charged before generation work, including overlapping retained generations. Conservative distance bounds skip arithmetic while retaining logical triangle-test charges, original traversal order, transition ties, coverage checks and budget exhaustion behavior. Geometry copies may skip only prevalidated groups; distant malformed triangles still fail at the original position. Exact oriented axis-plane certificates may additionally reuse the existing four-endpoint rejection predicate for a whole contiguous range. Certificates use the same shifted vertices and normalization as the original query, require identical normals/plane coordinates throughout the range, and fall through on plan-origin mismatch. The exhaustive path remains an internal test oracle.
 
+The query capsule AABB is computed once per advancement iteration. A valid
+whole-mesh plane certificate reuses the same plane-rejection result across the
+original descendant/triangle order; distance, normal, ties and logical charges
+remain unchanged. The bounded terminal point-sweep certificates in
+[the C02 contract](../../src/Groundwork.Voxels/VolumeCollision.md) address failed
+convergence on the committed geometry, including the mesher's symbolic-offset
+features. They cannot change an earlier successful return or bypass a query cap.
+
 ## Repeated deterministic holds
 
 A fixed value-only cache may reuse a failed sphere step only for the bit-identical actual kernel input, settings, effective query limits, stable body identity and immutable collision-generation nonce. Clear/contact results are never cached. The nonce changes for every generation, including recreated coordinators, and carries no geometry reference. Both cache arrays are counted in fixed storage. New entries remain provisional and are promoted only by the same successful Core adoption; cancelled, incomplete or rejected reads cannot populate the committed cache.

@@ -1,0 +1,395 @@
+namespace Groundwork.Voxels;
+
+internal static partial class VolumeCollision
+{
+    // Optional terminal certificate, never an additional iterative sweep. All interval endpoints
+    // enclose exact real arithmetic on the supplied binary64 values; uncertainty rejects the proof.
+    internal static bool TryFinishFace(VolumeGeneration g, CollisionVector a, CollisionVector b,
+        CollisionVector da, CollisionVector db, double currentFraction, double r, double skin,
+        int nearestMesh, int nearestTriangle, VolumeQueryLimits limits, ref int tests,
+        out VolumeSweepResult result)
+    {
+        result=default;
+        if(limits.Iterations<VolumeQueryLimits.Default.Iterations || !limits.Valid ||
+            a!=b || da!=db || !a.Finite || !da.Finite || !double.IsFinite(currentFraction) ||
+            currentFraction<0 || currentFraction>=1 || !(r>0) || !(skin>0) ||
+            !double.IsFinite(r+skin) || nearestMesh<0 || nearestMesh>=g.Artifacts!.Meshes.Length)
+            return false;
+        var mesh=g.Artifacts.Meshes[nearestMesh];
+        if(nearestTriangle<0 || nearestTriangle>=mesh.Triangles.Length || tests>=limits.TriangleTests) return false;
+        tests++; // Selected feature inspection and interval proof.
+        var triangle=mesh.Triangles[nearestTriangle];
+        var offset=MeshOffset(g,mesh);
+        var x=Vertex(offset,triangle.A.Position); var y=Vertex(offset,triangle.B.Position); var z=Vertex(offset,triangle.C.Position);
+        var ix=FaceIntervalVector.Point(x); var iy=FaceIntervalVector.Point(y); var iz=FaceIntervalVector.Point(z);
+        var face=FaceIntervalVector.Cross(iy-ix,iz-ix);
+        var norm=FaceIntervalVector.Dot(face,face).Sqrt();
+        if(!norm.Positive) return false;
+        var current=a+da*currentFraction;
+        var ip=FacePosition(a,da,currentFraction);
+        var side=FaceIntervalVector.Dot(ip-ix,face);
+        bool reverse=side.High<0;
+        if(reverse) { face=-face; side=-side; }
+        if(!side.Positive || !FaceInterior(ip,ix,iy,iz,face,reverse)) return false;
+        var signed=side/norm;
+        var closing=-FaceIntervalVector.Dot(FaceIntervalVector.Point(da),face)/norm;
+        if(!closing.Positive || !signed.Finite) return false;
+
+        // The midpoint only proposes a candidate. The interval checks below establish it.
+        // Aim strictly inside the EXISTING skin band, with a quarter of the allowed
+        // fraction guard. No radius, skin, contact threshold or query ceiling is enlarged.
+        double approximateClosing=(closing.Low+closing.High)*0.5;
+        double approximateDistance=(signed.Low+signed.High)*0.5;
+        double outer=r+skin;
+        double inset=Math.Min(skin*0.5,approximateClosing*2.5e-7);
+        double candidate=currentFraction+(approximateDistance-(outer-inset))/approximateClosing;
+        if(!double.IsFinite(candidate) || !(candidate>currentFraction) || candidate>1 ||
+            candidate-currentFraction>1e-6) return false;
+        var candidatePoint=a+da*candidate;
+        var ic=FacePosition(a,da,candidate);
+        if(!FaceInterior(ic,ix,iy,iz,face,reverse)) return false;
+        var candidateSide=FaceIntervalVector.Dot(ic-ix,face);
+        var candidateDistance=candidateSide/norm;
+        // Strict same-side closing and a real distance in [r,R] are both certified.
+        if(!candidateSide.Positive || !candidateDistance.Finite || candidateDistance.Low<r || candidateDistance.High>outer)
+            return false;
+        if(tests>=limits.TriangleTests) return false;
+        tests++; // Original candidate geometry predicate, in addition to interval proof.
+        double actual=SegmentTriangle(candidatePoint,candidatePoint,x,y,z,out var separation);
+        if(!double.IsFinite(actual) || actual>outer || actual<r || !separation.Finite || separation.Length<=0) return false;
+
+        var speed=FaceIntervalVector.Dot(FaceIntervalVector.Point(da),FaceIntervalVector.Point(da)).Sqrt();
+        var delta=FaceInterval.Point(candidate)-FaceInterval.Point(currentFraction);
+        var error=FaceInterpolationError(a,da,currentFraction,candidate);
+        var threshold=FaceInterval.Point(outer)+speed*delta+error+FaceInterval.Point(1e-10);
+        if(!threshold.Finite) return false;
+        // For arbitrary finite v: min_vertex Dot(p-vertex,v)/|v| <= distance(p,triangle).
+        // Thus every other triangle stays outside R for the entire skipped segment:
+        // distance is 1-Lipschitz and the interpolation rounding bound is explicit.
+        for(int mi=0;mi<g.Artifacts.Meshes.Length;mi++)
+        {
+            var otherMesh=g.Artifacts.Meshes[mi];
+            var otherOffset=MeshOffset(g,otherMesh);
+            for(int ti=0;ti<otherMesh.Triangles.Length;ti++)
+            {
+                if(mi==nearestMesh && ti==nearestTriangle) continue;
+                if(tests>=limits.TriangleTests) return false;
+                tests++;
+                var t=otherMesh.Triangles[ti];
+                var vx=Vertex(otherOffset,t.A.Position); var vy=Vertex(otherOffset,t.B.Position); var vz=Vertex(otherOffset,t.C.Position);
+                var v=current-Closest(current,vx,vy,vz);
+                if(!v.Finite) return false;
+                var iv=FaceIntervalVector.Point(v);
+                var vn=FaceIntervalVector.Dot(iv,iv).Sqrt();
+                if(!vn.Positive) return false;
+                var pp=FaceIntervalVector.Point(current);
+                var lx=FaceIntervalVector.Dot(pp-FaceIntervalVector.Point(vx),iv)/vn;
+                var ly=FaceIntervalVector.Dot(pp-FaceIntervalVector.Point(vy),iv)/vn;
+                var lz=FaceIntervalVector.Dot(pp-FaceIntervalVector.Point(vz),iv)/vn;
+                if(!lx.Finite || !ly.Finite || !lz.Finite || Math.Min(lx.Low,Math.Min(ly.Low,lz.Low))<=threshold.High)
+                    return false;
+            }
+        }
+        // Preserve the original candidate normal calculation and normalization order.
+        var normal=actual>1e-12?separation/actual:CollisionVector.Cross(y-x,z-x);
+        if(normal.Length>0) normal/=normal.Length;
+        result=new(VolumeQueryStatus.Contact,candidate,normal.Planet,g.Info,tests,triangle.IsTransition);
+        return true;
+    }
+
+    /// <summary>Certifies emptiness of the entire remaining point-axis sweep using separating
+    /// support planes. The separation returned by the existing distance routine merely proposes
+    /// a vector; correctness does not depend on that routine finding the actual closest pair.</summary>
+    internal static bool TryFinishSeparated(VolumeGeneration g, CollisionVector a, CollisionVector b,
+        CollisionVector da, CollisionVector db, double currentFraction, double r, double skin,
+        VolumeQueryLimits limits, ref int tests, out VolumeSweepResult result)
+    {
+        result=default;
+        if(limits.Iterations<VolumeQueryLimits.Default.Iterations || !limits.Valid ||
+            a!=b || da!=db || !a.Finite || !da.Finite || !double.IsFinite(currentFraction) ||
+            currentFraction<0 || currentFraction>1 || !(r>0) || !(skin>0) ||
+            !double.IsFinite(r+skin) || tests<0 || tests>limits.TriangleTests)
+            return false;
+        var current=a+da*currentFraction;
+        var last=a+da;
+        if(!current.Finite || !last.Finite) return false;
+        var firstInterval=FacePosition(a,da,currentFraction);
+        var lastInterval=FacePosition(a,da,1);
+        // Endpoint intervals enclose the exact affine endpoints, hence by linearity
+        // their support minimum bounds the entire ideal affine segment. For every
+        // rounded interpolation inside that segment, additionally subtract the proved
+        // interpolation error (implemented as a larger required separation).
+        // FaceInterpolationError bounds TWO endpoint errors; that is conservative
+        // here, where the endpoint proof already covers the ideal segment.
+        var threshold=FaceInterval.Point(r+skin)+FaceInterval.Point(1e-10)+
+            FaceInterpolationError(a,da,currentFraction,1);
+        if(!threshold.Finite) return false;
+        var artifacts=g.Artifacts!;
+        for(int mi=0;mi<artifacts.Meshes.Length;mi++)
+        {
+            var mesh=artifacts.Meshes[mi];
+            var offset=MeshOffset(g,mesh);
+            for(int ti=0;ti<mesh.Triangles.Length;ti++)
+            {
+                if(tests>=limits.TriangleTests) return false;
+                tests++;
+                var triangle=mesh.Triangles[ti];
+                var x=Vertex(offset,triangle.A.Position); var y=Vertex(offset,triangle.B.Position); var z=Vertex(offset,triangle.C.Position);
+                _=SegmentTriangle(current,last,x,y,z,out var v);
+                if(!v.Finite) return false;
+                var iv=FaceIntervalVector.Point(v);
+                var norm=FaceIntervalVector.Dot(iv,iv).Sqrt();
+                if(!norm.Positive) return false;
+                var ix=FaceIntervalVector.Point(x); var iy=FaceIntervalVector.Point(y); var iz=FaceIntervalVector.Point(z);
+                var ax=FaceIntervalVector.Dot(firstInterval-ix,iv)/norm;
+                var ay=FaceIntervalVector.Dot(firstInterval-iy,iv)/norm;
+                var az=FaceIntervalVector.Dot(firstInterval-iz,iv)/norm;
+                var bx=FaceIntervalVector.Dot(lastInterval-ix,iv)/norm;
+                var by=FaceIntervalVector.Dot(lastInterval-iy,iv)/norm;
+                var bz=FaceIntervalVector.Dot(lastInterval-iz,iv)/norm;
+                if(!ax.Finite || !ay.Finite || !az.Finite || !bx.Finite || !by.Finite || !bz.Finite)
+                    return false;
+                double lower=Math.Min(Math.Min(ax.Low,Math.Min(ay.Low,az.Low)),Math.Min(bx.Low,Math.Min(by.Low,bz.Low)));
+                // Dot(p-q,v)/|v| is a lower bound for |p-q| by Cauchy-Schwarz.
+                // Its minimum on segment x triangle occurs at endpoint/vertex pairs.
+                if(lower<=threshold.High) return false;
+            }
+        }
+        result=new(VolumeQueryStatus.Clear,1,default,g.Info,tests);
+        return true;
+    }
+
+    /// <summary>Resolves a previous iteration failure with the unchanged floating-point
+    /// contact predicate and a separately certified nonpenetrating prefix. This does not
+    /// certify the earliest skin-entry time or an interval upper bound for the real-valued
+    /// contact distance. Analytic roots/minima only propose candidates; the original ordered
+    /// narrowphase supplies contact, normal and transition ties.</summary>
+    internal static bool TryFinishSkinContact(VolumeGeneration g, CollisionVector a, CollisionVector b,
+        CollisionVector da, CollisionVector db, double currentFraction, double r, double skin,
+        int nearestMesh, int nearestTriangle, VolumeQueryLimits limits, ref int tests,
+        out VolumeSweepResult result)
+    {
+        result=default;
+        if(limits.Iterations<VolumeQueryLimits.Default.Iterations || !limits.Valid ||
+            a!=b || da!=db || !a.Finite || !da.Finite || !double.IsFinite(currentFraction) ||
+            currentFraction<0 || currentFraction>=1 || !(r>0) || !(skin>0) ||
+            !double.IsFinite(r+skin) || tests<0 || tests>=limits.TriangleTests ||
+            nearestMesh<0 || nearestMesh>=g.Artifacts!.Meshes.Length) return false;
+        var selectedMesh=g.Artifacts.Meshes[nearestMesh];
+        if(nearestTriangle<0 || nearestTriangle>=selectedMesh.Triangles.Length) return false;
+        tests++; // Inspect the selected proposal feature once, before generating roots.
+        var selected=selectedMesh.Triangles[nearestTriangle];
+        var selectedOffset=MeshOffset(g,selectedMesh);
+        var x=Vertex(selectedOffset,selected.A.Position); var y=Vertex(selectedOffset,selected.B.Position); var z=Vertex(selectedOffset,selected.C.Position);
+        double outer=r+skin;
+        Span<double> candidates=stackalloc double[20];
+        int count=0;
+        var face=CollisionVector.Cross(y-x,z-x);
+        double faceLength=face.Length;
+        if(double.IsFinite(faceLength) && faceLength>0)
+        {
+            var unit=face/faceLength;
+            double distance=CollisionVector.Dot(a-x,unit), slope=CollisionVector.Dot(da,unit);
+            if(double.IsFinite(distance) && double.IsFinite(slope) && slope!=0)
+            {
+                SkinInsert(candidates,ref count,(outer-distance)/slope,currentFraction);
+                SkinInsert(candidates,ref count,(-outer-distance)/slope,currentFraction);
+            }
+        }
+        SkinEdgeCandidates(candidates,ref count,a,da,x,y,outer,currentFraction);
+        SkinEdgeCandidates(candidates,ref count,a,da,y,z,outer,currentFraction);
+        SkinEdgeCandidates(candidates,ref count,a,da,z,x,outer,currentFraction);
+        SkinVertexCandidates(candidates,ref count,a,da,x,outer,currentFraction);
+        SkinVertexCandidates(candidates,ref count,a,da,y,outer,currentFraction);
+        SkinVertexCandidates(candidates,ref count,a,da,z,outer,currentFraction);
+        var current=a+da*currentFraction;
+        var last=a+da;
+        if(!current.Finite || !last.Finite) return false;
+        var startInterval=FacePosition(a,da,currentFraction);
+        double frontLimit=r-skin, backLimit=-r+skin;
+        var artifacts=g.Artifacts;
+        for(int ci=0;ci<count;ci++)
+        {
+            double fraction=candidates[ci];
+            var candidate=a+da*fraction;
+            if(!candidate.Finite) continue;
+            var candidateInterval=FacePosition(a,da,fraction);
+            var threshold=FaceInterval.Point(r)+FaceInterval.Point(1e-10)+FaceInterpolationError(a,da,currentFraction,fraction);
+            if(!threshold.Finite) continue;
+            bool safe=true, nearestTransition=false;
+            double nearest=double.PositiveInfinity;
+            var normal=default(CollisionVector);
+            for(int mi=0;mi<artifacts.Meshes.Length && safe;mi++)
+            {
+                var mesh=artifacts.Meshes[mi];
+                var offset=MeshOffset(g,mesh);
+                for(int ti=0;ti<mesh.Triangles.Length;ti++)
+                {
+                    if(tests>=limits.TriangleTests) return false;
+                    tests++; // Prefix support proposal AND outward-rounded proof for this triangle.
+                    var triangle=mesh.Triangles[ti];
+                    var vx=Vertex(offset,triangle.A.Position); var vy=Vertex(offset,triangle.B.Position); var vz=Vertex(offset,triangle.C.Position);
+                    _=SegmentTriangle(current,candidate,vx,vy,vz,out var v);
+                    if(!SkinPrefixSeparated(startInterval,candidateInterval,vx,vy,vz,v,threshold.High))
+                    { safe=false; break; }
+                    if(tests>=limits.TriangleTests) return false;
+                    tests++; // Original ordered candidate plane predicate and narrowphase.
+                    var triangleFace=CollisionVector.Cross(vy-vx,vz-vx);
+                    double triangleFaceLength=triangleFace.Length;
+                    if(triangleFaceLength>1e-12)
+                    {
+                        triangleFace/=triangleFaceLength;
+                        var fromA=CollisionVector.Dot(candidate-vx,triangleFace);
+                        var fromB=CollisionVector.Dot(candidate-vx,triangleFace);
+                        var toA=CollisionVector.Dot(last-vx,triangleFace);
+                        var toB=CollisionVector.Dot(last-vx,triangleFace);
+                        if(Math.Min(Math.Min(fromA,fromB),Math.Min(toA,toB))>=frontLimit ||
+                            Math.Max(Math.Max(fromA,fromB),Math.Max(toA,toB))<=backLimit) continue;
+                    }
+                    double distance=SegmentTriangle(candidate,candidate,vx,vy,vz,out var separation);
+                    var n=distance>1e-12?separation/distance:CollisionVector.Cross(vy-vx,vz-vx);
+                    if(n.Length>0) n/=n.Length;
+                    if(distance<nearest-1e-10) { nearest=distance; normal=n; nearestTransition=triangle.IsTransition; }
+                    else if(Math.Abs(distance-nearest)<=1e-10 && triangle.IsTransition) nearestTransition=true;
+                }
+            }
+            if(safe && nearest>=r && nearest<=outer && normal.Finite && normal.Length>0)
+            {
+                result=new(VolumeQueryStatus.Contact,fraction,normal.Planet,g.Info,tests,nearestTransition);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool SkinPrefixSeparated(FaceIntervalVector first,FaceIntervalVector last,
+        CollisionVector x,CollisionVector y,CollisionVector z,CollisionVector v,double threshold)
+    {
+        if(!v.Finite) return false;
+        var iv=FaceIntervalVector.Point(v);
+        var norm=FaceIntervalVector.Dot(iv,iv).Sqrt();
+        if(!norm.Positive) return false;
+        var ix=FaceIntervalVector.Point(x); var iy=FaceIntervalVector.Point(y); var iz=FaceIntervalVector.Point(z);
+        var ax=FaceIntervalVector.Dot(first-ix,iv)/norm;
+        var ay=FaceIntervalVector.Dot(first-iy,iv)/norm;
+        var az=FaceIntervalVector.Dot(first-iz,iv)/norm;
+        var bx=FaceIntervalVector.Dot(last-ix,iv)/norm;
+        var by=FaceIntervalVector.Dot(last-iy,iv)/norm;
+        var bz=FaceIntervalVector.Dot(last-iz,iv)/norm;
+        return ax.Finite && ay.Finite && az.Finite && bx.Finite && by.Finite && bz.Finite &&
+            Math.Min(Math.Min(ax.Low,Math.Min(ay.Low,az.Low)),Math.Min(bx.Low,Math.Min(by.Low,bz.Low)))>threshold;
+    }
+
+    private static void SkinEdgeCandidates(Span<double> candidates,ref int count,CollisionVector a,
+        CollisionVector d,CollisionVector x,CollisionVector y,double radius,double currentFraction)
+    {
+        var edge=y-x;
+        double lengthSquared=CollisionVector.Dot(edge,edge);
+        if(!double.IsFinite(lengthSquared) || lengthSquared<=0) return;
+        var from=a-x;
+        var origin=from-edge*(CollisionVector.Dot(from,edge)/lengthSquared);
+        var motion=d-edge*(CollisionVector.Dot(d,edge)/lengthSquared);
+        SkinQuadratic(candidates,ref count,CollisionVector.Dot(motion,motion),
+            2*CollisionVector.Dot(origin,motion),CollisionVector.Dot(origin,origin)-radius*radius,currentFraction);
+    }
+
+    private static void SkinVertexCandidates(Span<double> candidates,ref int count,CollisionVector a,
+        CollisionVector d,CollisionVector vertex,double radius,double currentFraction)
+    {
+        var from=a-vertex;
+        SkinQuadratic(candidates,ref count,CollisionVector.Dot(d,d),2*CollisionVector.Dot(from,d),
+            CollisionVector.Dot(from,from)-radius*radius,currentFraction);
+    }
+
+    private static void SkinQuadratic(Span<double> candidates,ref int count,double aa,double bb,double cc,double currentFraction)
+    {
+        if(!double.IsFinite(aa) || !double.IsFinite(bb) || !double.IsFinite(cc) || aa<=0) return;
+        double minimum=-bb/(2*aa);
+        double discriminant=bb*bb-4*aa*cc;
+        if(double.IsFinite(discriminant) && discriminant>=0)
+        {
+            double root=Math.Sqrt(discriminant);
+            double q=-0.5*(bb+Math.CopySign(root,bb));
+            if(q!=0)
+            {
+                SkinInsert(candidates,ref count,q/aa,currentFraction);
+                SkinInsert(candidates,ref count,cc/q,currentFraction);
+            }
+            else SkinInsert(candidates,ref count,minimum,currentFraction);
+        }
+        SkinInsert(candidates,ref count,minimum,currentFraction);
+    }
+
+    private static void SkinInsert(Span<double> candidates,ref int count,double value,double currentFraction)
+    {
+        if(!double.IsFinite(value) || value<=currentFraction || value>1 || count>=candidates.Length) return;
+        int slot=0;
+        while(slot<count && candidates[slot]<value) slot++;
+        if(slot<count && candidates[slot]==value) return;
+        for(int i=count;i>slot;i--) candidates[i]=candidates[i-1];
+        candidates[slot]=value;
+        count++;
+    }
+
+    private static FaceIntervalVector FacePosition(CollisionVector a,CollisionVector d,double fraction) =>
+        FaceIntervalVector.Point(a)+FaceIntervalVector.Point(d)*FaceInterval.Point(fraction);
+
+    private static bool FaceInterior(FaceIntervalVector p,FaceIntervalVector a,FaceIntervalVector b,
+        FaceIntervalVector c,FaceIntervalVector orientedFace,bool reversed)
+    {
+        // Original winding determines the prism, even when the separating normal was flipped.
+        var originalFace=reversed?-orientedFace:orientedFace;
+        return FaceIntervalVector.Dot(FaceIntervalVector.Cross(b-a,p-a),originalFace).Positive &&
+            FaceIntervalVector.Dot(FaceIntervalVector.Cross(c-b,p-b),originalFace).Positive &&
+            FaceIntervalVector.Dot(FaceIntervalVector.Cross(a-c,p-c),originalFace).Positive;
+    }
+
+    private static FaceInterval FaceInterpolationError(CollisionVector a,CollisionVector d,double first,double last)
+    {
+        // A whole ULP per rounded multiply and add encloses their error (including
+        // subnormals). The magnitude bounds cover every t in [first,last].
+        static FaceInterval Coordinate(double origin,double direction,double first,double last)
+        {
+            double product=Math.Max(Math.Abs(direction*first),Math.Abs(direction*last));
+            product=Math.BitIncrement(product);
+            double sum=(FaceInterval.Point(Math.Abs(origin))+FaceInterval.Point(product)).High;
+            if(!double.IsFinite(sum)) return new(double.NaN,double.NaN);
+            double pe=Math.BitIncrement(product)-product;
+            double se=Math.BitIncrement(sum)-sum;
+            return FaceInterval.Point(pe)+FaceInterval.Point(se);
+        }
+        var x=Coordinate(a.X,d.X,first,last); var y=Coordinate(a.Y,d.Y,first,last); var z=Coordinate(a.Z,d.Z,first,last);
+        // Both the starting sample and any later interpolated sample may round:
+        // |fl(a+d*t)-fl(a+d*t0)| <= |d|*|t-t0| + E(t) + E(t0).
+        return (x*x+y*y+z*z).Sqrt()*FaceInterval.Point(2);
+    }
+
+    private readonly record struct FaceInterval(double Low,double High)
+    {
+        internal bool Finite => double.IsFinite(Low)&&double.IsFinite(High)&&Low<=High;
+        internal bool Positive => Finite&&Low>0;
+        internal static FaceInterval Point(double value)=>new(value,value);
+        public static FaceInterval operator +(FaceInterval a,FaceInterval b)=>new(Math.BitDecrement(a.Low+b.Low),Math.BitIncrement(a.High+b.High));
+        public static FaceInterval operator -(FaceInterval a)=>new(-a.High,-a.Low);
+        public static FaceInterval operator -(FaceInterval a,FaceInterval b)=>a+-b;
+        public static FaceInterval operator *(FaceInterval a,FaceInterval b)
+        {
+            double aa=a.Low*b.Low,ab=a.Low*b.High,ba=a.High*b.Low,bb=a.High*b.High;
+            return new(Math.BitDecrement(Math.Min(Math.Min(aa,ab),Math.Min(ba,bb))),Math.BitIncrement(Math.Max(Math.Max(aa,ab),Math.Max(ba,bb))));
+        }
+        public static FaceInterval operator /(FaceInterval a,FaceInterval b) => !b.Positive
+            ?new(double.NaN,double.NaN):a*new FaceInterval(Math.BitDecrement(1/b.High),Math.BitIncrement(1/b.Low));
+        internal FaceInterval Sqrt()=>!Finite||High<0?new(double.NaN,double.NaN):
+            new(Math.Max(0,Math.BitDecrement(Math.Sqrt(Math.Max(0,Low)))),Math.BitIncrement(Math.Sqrt(High)));
+    }
+    private readonly record struct FaceIntervalVector(FaceInterval X,FaceInterval Y,FaceInterval Z)
+    {
+        internal static FaceIntervalVector Point(CollisionVector v)=>new(FaceInterval.Point(v.X),FaceInterval.Point(v.Y),FaceInterval.Point(v.Z));
+        public static FaceIntervalVector operator +(FaceIntervalVector a,FaceIntervalVector b)=>new(a.X+b.X,a.Y+b.Y,a.Z+b.Z);
+        public static FaceIntervalVector operator -(FaceIntervalVector a)=>new(-a.X,-a.Y,-a.Z);
+        public static FaceIntervalVector operator -(FaceIntervalVector a,FaceIntervalVector b)=>a+-b;
+        public static FaceIntervalVector operator *(FaceIntervalVector a,FaceInterval b)=>new(a.X*b,a.Y*b,a.Z*b);
+        internal static FaceInterval Dot(FaceIntervalVector a,FaceIntervalVector b)=>a.X*b.X+a.Y*b.Y+a.Z*b.Z;
+        internal static FaceIntervalVector Cross(FaceIntervalVector a,FaceIntervalVector b)=>new(a.Y*b.Z-a.Z*b.Y,a.Z*b.X-a.X*b.Z,a.X*b.Y-a.Y*b.X);
+    }
+}

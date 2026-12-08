@@ -30,6 +30,20 @@ iterations; maxima are 16,000,000 and 256. Capsule radius is at most 32 cells an
 axis length at most 64 cells. Counts include scanned triangles, even those
 rejected by a separating plane. Quotas are hard work limits, **not** timing claims.
 
+Coincident-endpoint translating sweeps that would otherwise exhaust at least the
+64 default advancement iterations may attempt a bounded terminal certificate.
+Face and separating-support proofs use outward-rounded interval arithmetic.
+A final fixed set of face/edge/vertex proposals may also resolve a prior failure
+with the original ordered floating-point contact predicate and a separately
+certified nonpenetrating prefix. Such a contact is within the existing query's
+skin semantics; it is not a claim of earliest skin-entry time or an interval
+upper bound for the real-valued contact distance. No previously successful query
+return is replaced. Every additional triangle check is charged to the same hard
+triangle ceiling; there are no additional advancement iterations. Ambiguity,
+nonfinite geometry, unavailable proof or work exhaustion still fails closed.
+These paths use stack/value scratch and do not create a second collision surface,
+solver, streaming request or publication authority.
+
 A retained lease may query an older revision for diagnostics. That does not
 admit player movement. Disposal prevents subsequent queries, and a query holds
 the lease lock throughout its read so plan data cannot be released mid-query.

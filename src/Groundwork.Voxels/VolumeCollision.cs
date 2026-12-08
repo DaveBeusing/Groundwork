@@ -138,10 +138,12 @@ internal static partial class VolumeCollision
         const double skin = 1e-4;
         var frontLimit = r - skin;
         var backLimit = -r + skin;
+        int finalNearestMesh=-1, finalNearestTriangle=-1;
         for (var iteration = 0; iteration < limits.Iterations; iteration++)
         {
             var currentA = a + da * fraction;
             var currentB = b + db * fraction;
+            var queryBounds = VolumeCollisionQueryBounds.Create(currentA,currentB);
             // Beyond the remaining maximum endpoint reach, a nearest candidate can only
             // produce the original Clear result. Keep the cap out of contact/advance arithmetic.
             var terminalDistance = speed <= 1024 ? r + skin + speed * Math.Max(0, 1 - fraction) : double.PositiveInfinity;
@@ -179,7 +181,7 @@ internal static partial class VolumeCollision
                         {
                             var node = hierarchy[nodeIndex];
                             if ((sharedPlane ? sharedPlaneRejects : planeOriginMatches && node.Plane.Rejects(currentA,currentB,lastA,lastB,frontLimit,backLimit)) ||
-                                node.Bounds.CannotImprove(meshOffset, currentA, currentB, Math.Min(nearest, terminalDistance), r - skin))
+                                node.Bounds.CannotImprove(meshOffset, in queryBounds, Math.Min(nearest, terminalDistance), r - skin))
                             {
                                 if (node.TriangleCount > limits.TriangleTests - tests)
                                     return Finish(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, limits.TriangleTests), "TriangleBudgetSkippedNode");
@@ -194,7 +196,7 @@ internal static partial class VolumeCollision
                     }
                     if (skipped) continue;
                     if (validMetadata &&
-                        artifacts.CollisionTriangleBounds[meshIndex][triangleIndex].CannotImprove(meshOffset, currentA, currentB, Math.Min(nearest, terminalDistance), r - skin))
+                        artifacts.CollisionTriangleBounds[meshIndex][triangleIndex].CannotImprove(meshOffset, in queryBounds, Math.Min(nearest, terminalDistance), r - skin))
                     {
                         if (++tests > limits.TriangleTests) return Finish(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests - 1), "TriangleBudget");
                         continue;
@@ -225,7 +227,8 @@ internal static partial class VolumeCollision
                     if (distance < nearest - 1e-10)
                     {
                         nearest = distance; normal = n; nearestTransition = triangle.IsTransition;
-                        if(trace is not null) { nearestMesh=meshIndex; nearestTriangle=triangleIndex; tieCount=0; tieMesh=tieTriangle=-1; }
+                        nearestMesh=meshIndex; nearestTriangle=triangleIndex;
+                        if(trace is not null) { tieCount=0; tieMesh=tieTriangle=-1; }
                     }
                     else if (Math.Abs(distance - nearest) <= 1e-10 && triangle.IsTransition)
                     {
@@ -239,6 +242,15 @@ internal static partial class VolumeCollision
                 ref var observation=ref trace!.Iterations[traceIndex];
                 observation.Nearest=nearest; observation.Normal=normal.Planet; observation.TriangleTests=tests;
                 observation.Mesh=nearestMesh; observation.Triangle=nearestTriangle; observation.TieCount=tieCount;
+                if(nearestMesh>=0)
+                {
+                    var selectedMesh=artifacts.Meshes[nearestMesh];
+                    var selectedTriangle=selectedMesh.Triangles[nearestTriangle];
+                    var selectedOffset=MeshOffset(g,selectedMesh);
+                    observation.TriangleA=Vertex(selectedOffset,selectedTriangle.A.Position).Planet;
+                    observation.TriangleB=Vertex(selectedOffset,selectedTriangle.B.Position).Planet;
+                    observation.TriangleC=Vertex(selectedOffset,selectedTriangle.C.Position).Planet;
+                }
                 observation.TransitionTieMesh=tieMesh; observation.TransitionTieTriangle=tieTriangle;
                 observation.NearestTransition=nearestTransition;
                 observation.ReturnReason="Advance";
@@ -250,7 +262,16 @@ internal static partial class VolumeCollision
             if (fraction + advance > 1) return Finish(new(VolumeQueryStatus.Clear, 1, default, g.Info, tests), "AdvanceBeyondEnd");
             if (advance <= 1e-12) return Finish(new(VolumeQueryStatus.Contact, fraction, normal.Planet, g.Info, tests, nearestTransition), "AdvanceTolerance");
             fraction += advance;
+            finalNearestMesh=nearestMesh; finalNearestTriangle=nearestTriangle;
         }
+        // Only a previously exhausted point sweep may use this bounded geometric certificate.
+        // It cannot change any earlier Clear/Contact result or raise either query ceiling.
+        if (TryFinishFace(g,a,b,da,db,fraction,r,skin,finalNearestMesh,finalNearestTriangle,limits,ref tests,out var certified))
+            return Finish(certified,"FaceCertificate");
+        if (TryFinishSeparated(g,a,b,da,db,fraction,r,skin,limits,ref tests,out var separated))
+            return Finish(separated,"SeparatedCertificate");
+        if (TryFinishSkinContact(g,a,b,da,db,fraction,r,skin,finalNearestMesh,finalNearestTriangle,limits,ref tests,out var skinContact))
+            return Finish(skinContact,"SkinContactCertificate");
         return Finish(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests), "IterationBudget");
     }
 

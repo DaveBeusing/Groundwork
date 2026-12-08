@@ -1,5 +1,13 @@
 namespace Groundwork.Voxels;
 
+// Query endpoints are immutable during each advancement iteration.
+internal readonly record struct VolumeCollisionQueryBounds(CollisionVector Minimum, CollisionVector Maximum)
+{
+    internal static VolumeCollisionQueryBounds Create(CollisionVector a, CollisionVector b) => new(
+        new(Math.Min(a.X,b.X),Math.Min(a.Y,b.Y),Math.Min(a.Z,b.Z)),
+        new(Math.Max(a.X,b.X),Math.Max(a.Y,b.Y),Math.Max(a.Z,b.Z)));
+}
+
 // Original-order blocks: acceleration never changes logical work charging or tie order.
 internal readonly record struct VolumeCollisionBlock(CollisionVector Minimum, CollisionVector Maximum)
 {
@@ -31,15 +39,18 @@ internal readonly record struct VolumeCollisionBlock(CollisionVector Minimum, Co
         return result;
     }
 
-    internal bool CannotImprove(CollisionVector offset, CollisionVector a, CollisionVector b, double nearest, double radius)
+    internal bool CannotImprove(CollisionVector offset, CollisionVector a, CollisionVector b, double nearest, double radius) =>
+        CannotImprove(offset, VolumeCollisionQueryBounds.Create(a,b), nearest, radius);
+
+    internal bool CannotImprove(CollisionVector offset, in VolumeCollisionQueryBounds query, double nearest, double radius)
     {
         if (!double.IsFinite(nearest) || !Minimum.Finite || !Maximum.Finite) return false;
         var low = Minimum + offset; var high = Maximum + offset;
         if (!low.Finite || !high.Finite || Math.Max(Math.Max(Math.Abs(low.X),Math.Abs(low.Y)),Math.Abs(low.Z)) > 1024 ||
             Math.Max(Math.Max(Math.Abs(high.X),Math.Abs(high.Y)),Math.Abs(high.Z)) > 1024) return false;
-        double x = Gap(Math.Min(a.X,b.X),Math.Max(a.X,b.X),low.X,high.X);
-        double y = Gap(Math.Min(a.Y,b.Y),Math.Max(a.Y,b.Y),low.Y,high.Y);
-        double z = Gap(Math.Min(a.Z,b.Z),Math.Max(a.Z,b.Z),low.Z,high.Z);
+        double x = Gap(query.Minimum.X,query.Maximum.X,low.X,high.X);
+        double y = Gap(query.Minimum.Y,query.Maximum.Y,low.Y,high.Y);
+        double z = Gap(query.Minimum.Z,query.Maximum.Z,low.Z,high.Z);
         // Bounded plan-local coordinates are at most 256 cells; expand by orders of magnitude
         // more than arithmetic roundoff, preserving the original 1e-10 transition tie.
         var lower = Math.Sqrt(x*x+y*y+z*z);
@@ -73,4 +84,7 @@ internal readonly record struct VolumeCollisionTriangleBounds(System.Numerics.Ve
     internal bool CannotImprove(CollisionVector offset, CollisionVector a, CollisionVector b, double nearest, double radius) =>
         new VolumeCollisionBlock(new(Minimum.X,Minimum.Y,Minimum.Z),new(Maximum.X,Maximum.Y,Maximum.Z))
             .CannotImprove(offset,a,b,nearest,radius);
+    internal bool CannotImprove(CollisionVector offset, in VolumeCollisionQueryBounds query, double nearest, double radius) =>
+        new VolumeCollisionBlock(new(Minimum.X,Minimum.Y,Minimum.Z),new(Maximum.X,Maximum.Y,Maximum.Z))
+            .CannotImprove(offset,in query,nearest,radius);
 }
