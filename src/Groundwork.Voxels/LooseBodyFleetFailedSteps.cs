@@ -24,6 +24,7 @@ public sealed partial class LooseBodyFleet
     private readonly bool _enableCoherentCache;
     private readonly VolumeCollisionCoherentCache[] _collisionCaches = new VolumeCollisionCoherentCache[Capacity],
         _proposalCollisionCaches = new VolumeCollisionCoherentCache[Capacity];
+    private readonly bool[] _proposalCollisionCacheTouched = new bool[Capacity];
     private readonly FailedStepMemo[] _failedSteps = new FailedStepMemo[Capacity], _proposalFailedSteps = new FailedStepMemo[Capacity];
     private struct FailedStepMemo
     {
@@ -49,10 +50,21 @@ public sealed partial class LooseBodyFleet
         var trace = HoldTrace is { Frozen: false } candidate &&
             (candidate.TargetSlot<0 || candidate.TargetSlot==_proposal[slot].Id.Slot) ? candidate : null;
         trace?.Begin(_proposal[slot].Id, terrain, state, settings, limits);
-        ref var cache = ref _proposalCollisionCaches[slot];
-        if (cache.Body != _proposal[slot].Id) cache = new() { Body = _proposal[slot].Id };
-        var result = LooseSpherePhysics.Step(terrain, state, settings, limits, trace,
-            coherentCache: _enableCoherentCache ? _proposalCollisionCaches.AsSpan(slot, 1) : default);
+        Span<VolumeCollisionCoherentCache> cacheSpan = default;
+        if (_enableCoherentCache)
+        {
+            // Stage only queried slots. A cancelled proposal cannot become the source of
+            // another proposal, and a slot queried twice is copied from committed only once.
+            if (!_proposalCollisionCacheTouched[slot])
+            {
+                _proposalCollisionCaches[slot] = _collisionCaches[slot];
+                _proposalCollisionCacheTouched[slot] = true;
+            }
+            ref var cache = ref _proposalCollisionCaches[slot];
+            if (cache.Body != _proposal[slot].Id) cache = new() { Body = _proposal[slot].Id };
+            cacheSpan = _proposalCollisionCaches.AsSpan(slot, 1);
+        }
+        var result = LooseSpherePhysics.Step(terrain, state, settings, limits, trace, coherentCache: cacheSpan);
         if(trace is not null)
         {
             trace.Result=result; trace.Frozen=Failed(result.Status);

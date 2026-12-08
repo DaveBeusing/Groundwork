@@ -28,6 +28,19 @@ public sealed partial class LooseBodyFleetTests
         Assert.AreEqual(id,committed[id.Slot].Body);
         Assert.AreNotEqual(Guid.Empty,committed[id.Slot].CollisionIdentity);
         Assert.IsTrue(fleet.TryQueueRemove(id)); await run.Begin(); await run.Commit(fleet,run.Plan(fleet));
+        // The removed slot is no longer queried. Poisoned provisional metadata from a
+        // cancelled proposal must neither replace its retained committed cache nor leak
+        // into a later slot-generation reuse.
+        var retainedIdentity=committed[id.Slot].CollisionIdentity;
+        proposed[id.Slot].CollisionIdentity=Guid.NewGuid();
+        await run.Begin(); var empty=run.Plan(fleet); Assert.IsTrue(fleet.Cancel(empty));
+        proposed[id.Slot].CollisionIdentity=Guid.NewGuid();
+        var emptyAgain=run.Plan(fleet);
+        Assert.IsFalse(fleet.TryAdopt(emptyAgain,run.Coordinator,new(BarrierStatus.Committed,emptyAgain.Stamp)));
+        Assert.IsTrue(fleet.Cancel(emptyAgain));
+        await run.Commit(fleet,run.Plan(fleet));
+        Assert.AreEqual(retainedIdentity,committed[id.Slot].CollisionIdentity);
+        Assert.AreEqual(id,committed[id.Slot].Body);
         Assert.IsTrue(fleet.TryQueueAdd(Body(),Settings,out var replacement));
         Assert.AreEqual(id.Slot,replacement.Slot); Assert.AreNotEqual(id.Generation,replacement.Generation);
         await run.Begin(); var next=run.Plan(fleet);
