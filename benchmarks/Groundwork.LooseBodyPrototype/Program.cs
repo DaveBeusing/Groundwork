@@ -94,7 +94,7 @@ var hashOptions=new JsonSerializerOptions { IncludeFields=true };
 var verification=new List<object>(); var measurements=new List<object>();
 foreach(string scenario in (string[])["mixed-lod-plane","mixed-lod-slope-wall"])
 {
-    var hashes=new string[2]; int verificationHeld=0; object? geometry=null,contacts=null,memory=null;
+    var hashes=new string[2]; int verificationHeld=0; object? geometry=null,contacts=null,memory=null,coherentCacheMetadata=null;
     for(int repeat=0;repeat<2;repeat++)
     {
         Console.Error.WriteLine($"Verifying {scenario} repeat={repeat+1}");
@@ -108,12 +108,13 @@ foreach(string scenario in (string[])["mixed-lod-plane","mixed-lod-slope-wall"])
         }
         hashes[repeat]=Convert.ToHexStringLower(hash.GetHashAndReset());
         Console.Error.WriteLine($"Verified {scenario} repeat={repeat+1} heldBodyTicksCumulative={verificationHeld}");
+        coherentCacheMetadata=fixture.CaptureCoherentCacheMetadata();
         geometry=fixture.GeometryEvidence; contacts=fixture.ContactEvidence;memory=new { admitted=fixture.MemoryEvidence,stable=fixture.ActualMemoryEvidence,validatedSleepingBootstrapTicks=fixture.BootstrapTicks,fixture.QuietSleepersVerified };
     }
     FleetHost.Check(hashes[0]==hashes[1],"Deterministic replay "+scenario);
     verification.Add(new { scenario,ticks=128,activeEveryTick=128,sleepingEveryTick=1024,minimumSweepsEveryTick=128,
         hash=hashes[0],repeatHash=hashes[1],functionalInvariantStatus="PASSED",totalHeldBodyTicks=verificationHeld,
-        contactQualification=verificationHeld==0?"PASSED":"NO-GO",geometry,contacts,memory });
+        contactQualification=verificationHeld==0?"PASSED":"NO-GO",geometry,contacts,memory,coherentCacheMetadata });
     if(verifyOnly) continue;
     int sampleCount=repetitions*measuredTicks;
     var samples=new double[sampleCount]; var prepare=new double[sampleCount]; var sweeps=new int[sampleCount]; var held=new int[sampleCount]; var executed=new int[sampleCount]; var cachedHolds=new int[sampleCount];
@@ -142,7 +143,7 @@ foreach(string scenario in (string[])["mixed-lod-plane","mixed-lod-slope-wall"])
         bool pass=Percentile(ordered,.95)<=1000000&&Percentile(ordered,.99)<=2000000;
         timingPassed &= pass;
         perRepetition.Add(new { repetition=repeat+1, fullStepNanoseconds=new {p50=Percentile(ordered,.5),p95=Percentile(ordered,.95),p99=Percentile(ordered,.99),max=ordered[^1]},
-            prepareNanoseconds=new {p50=Percentile(orderedPrepare,.5),p95=Percentile(orderedPrepare,.95),p99=Percentile(orderedPrepare,.99),max=orderedPrepare[^1]},timingStatus=pass?"PASSED":"NO-GO" });
+            prepareNanoseconds=new {p50=Percentile(orderedPrepare,.5),p95=Percentile(orderedPrepare,.95),p99=Percentile(orderedPrepare,.99),max=orderedPrepare[^1]},timingStatus=pass?"PASSED":"NO-GO",coherentCacheMetadata=fixture.CaptureCoherentCacheMetadata() });
         incrementalCpuWorstCase=fixture.IncrementalCpuWorstCaseBytes;actualStableIncrementalCpu=fixture.ActualStableIncrementalCpuBytes;
         managed[repeat]=GC.GetTotalMemory(false); reserved[repeat]=fixture.Terrain.Statistics.Peak.CpuBytes;
         lastHashes[repeat]=Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(fixture.Snapshot,hashOptions)));

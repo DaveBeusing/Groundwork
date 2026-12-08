@@ -1,0 +1,48 @@
+using System.Reflection;
+using Groundwork.Voxels;
+
+namespace Groundwork.LooseBodyPrototype;
+
+internal sealed partial class FleetHost
+{
+    // Post-flight value census only: never called inside timing/allocation counters.
+    // No attempt/hit-rate inference; the scoped lease and metadata arrays never escape.
+    internal object CaptureCoherentCacheMetadata()
+    {
+        using var lease=Terrain.TryRead();
+        Check(lease is not null,"Coherent metadata lease");
+        var generation=MemoryOverlapDiagnostic.Generation(lease!);
+        var caches=(VolumeCollisionCoherentCache[])(typeof(LooseBodyFleet).GetField("_collisionCaches",
+            BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(Fleet)!);
+        int active=0,initialized=0,currentNonce=0,bodyMatches=0,inside=0,stale=0,empty=0,invalidCount=0;
+        var leafCounts=new int[17]; var bodies=new List<object>();
+        foreach(var body in Snapshot)
+        {
+            if(body.Id.Generation==0 || body.State.Sleeping) continue;
+            active++;
+            var cache=caches[body.Id.Slot];
+            var local=VolumeCollision.Local(generation,body.State.Position);
+            bool hasIdentity=cache.CollisionIdentity!=Guid.Empty;
+            bool nonceMatches=hasIdentity&&cache.CollisionIdentity==generation.CollisionIdentity;
+            bool bodyMatchesCache=cache.Body==body.Id;
+            bool contains=hasIdentity&&local.Finite&&local.X>=cache.Minimum.X&&local.X<=cache.Maximum.X&&
+                local.Y>=cache.Minimum.Y&&local.Y<=cache.Maximum.Y&&local.Z>=cache.Minimum.Z&&local.Z<=cache.Maximum.Z;
+            if(hasIdentity) initialized++;
+            if(nonceMatches) currentNonce++;
+            if(bodyMatchesCache) bodyMatches++;
+            if(contains) inside++;
+            if(hasIdentity&&!nonceMatches) stale++;
+            if(!hasIdentity||cache.Count==0) empty++;
+            if(cache.Count is >=0 and <=16) leafCounts[cache.Count]++; else invalidCount++;
+            bodies.Add(new {body.Id,position=body.State.Position,local=local.Planet,
+                cacheBody=cache.Body,collisionIdentity=cache.CollisionIdentity,
+                minimum=cache.Minimum.Planet,maximum=cache.Maximum.Planet,cache.Radius,cache.SpeedCap,
+                leafCount=cache.Count,initialized=hasIdentity,currentNonce=nonceMatches,
+                bodyMatches=bodyMatchesCache,currentPositionInsideEnvelope=contains});
+        }
+        Check(active==LooseBodyFleet.MaximumActive,"Post-flight128active cache census");
+        return new {kind="post-flight committed metadata snapshot, not cache hit/attempt counts",tick,
+            generation=generation.Id,collisionIdentity=generation.CollisionIdentity,active,initialized,
+            currentNonce,bodyMatches,currentPositionInsideEnvelope=inside,stale,empty,invalidCount,leafCounts,bodies};
+    }
+}
