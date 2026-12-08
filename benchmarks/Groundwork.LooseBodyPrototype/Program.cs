@@ -100,11 +100,11 @@ foreach(string scenario in (string[])["mixed-lod-plane","mixed-lod-slope-wall"])
         Console.Error.WriteLine($"Verifying {scenario} repeat={repeat+1}");
         using var fixture=new FleetHost(scenario,enableCoherentCache:!withoutCoherentCache);
         using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        FleetVerificationHash.Begin(hash);
         for(int tick=0;tick<128;tick++)
         {
             var stats=fixture.Advance(); verificationHeld+=stats.HeldBodies;
-            // Explicit serialization gives a deterministic replay digest without object/padding identities.
-            hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(new { tick,stats,snapshot=fixture.Snapshot },hashOptions));
+            FleetVerificationHash.AppendTick(hash,tick,stats,fixture.Snapshot);
         }
         hashes[repeat]=Convert.ToHexStringLower(hash.GetHashAndReset());
         Console.Error.WriteLine($"Verified {scenario} repeat={repeat+1} heldBodyTicksCumulative={verificationHeld}");
@@ -113,7 +113,7 @@ foreach(string scenario in (string[])["mixed-lod-plane","mixed-lod-slope-wall"])
     }
     FleetHost.Check(hashes[0]==hashes[1],"Deterministic replay "+scenario);
     verification.Add(new { scenario,ticks=128,activeEveryTick=128,sleepingEveryTick=1024,minimumSweepsEveryTick=128,
-        hash=hashes[0],repeatHash=hashes[1],functionalInvariantStatus="PASSED",totalHeldBodyTicks=verificationHeld,
+        hashSchema=FleetVerificationHash.Schema,hash=hashes[0],repeatHash=hashes[1],functionalInvariantStatus="PASSED",totalHeldBodyTicks=verificationHeld,
         contactQualification=verificationHeld==0?"PASSED":"NO-GO",geometry,contacts,memory,coherentCacheMetadata });
     if(verifyOnly) continue;
     int sampleCount=repetitions*measuredTicks;
