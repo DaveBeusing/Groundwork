@@ -263,7 +263,7 @@ public sealed partial class PresentationSmokeTests
             }
             else Props = new(new(1, 1, 1, 1, 2), 1, 42, 1, [firstAsset]);
             Props.Publish(new(_view.World, 1, 1, 1), [default]);
-            Assert.AreEqual(PropCellResult.Accepted, Props.TryRequest(default, 1, out var request));
+            Assert.AreEqual(PropCellResult.Accepted, Props.TryRequest(default, followingOpaque && includeLeadingMask ? 2 : 1, out var request));
             PropPlacement[] placements = followingOpaque
                 ? includeLeadingMask
                     ? [new(0, 0, new(-1.5f, 0, 0), Quaternion.Identity, 1, uint.MaxValue),
