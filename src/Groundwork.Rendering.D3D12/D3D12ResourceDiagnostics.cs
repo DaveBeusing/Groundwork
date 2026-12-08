@@ -14,7 +14,8 @@ public enum D3D12ResourceOwner
     Props,
     Readback,
     Texture,
-    TextureStaging
+    TextureStaging,
+    Optical
 }
 
 /// <summary>Native resource counts and aligned backing bytes. Released totals are cumulative.</summary>
@@ -42,6 +43,8 @@ public enum D3D12CustodyStatus
 public struct D3D12ResourceSnapshot
 {
     public ulong FrameSequence { readonly get; internal set; }
+    /// <summary>Actual optical branch for this submitted frame; diagnostic only, never terrain/fence authority.</summary>
+    public D3D12OpticalStatus OpticalStatus { readonly get; internal set; }
     public long DrawTimestamp { readonly get; internal set; }
     public ulong DrawFence { readonly get; internal set; }
     public ulong PresentedSequence { readonly get; internal set; }
@@ -95,7 +98,7 @@ public struct D3D12ResourceSnapshot
     [InlineArray(Length)]
     internal struct OwnerBalances
     {
-        internal const int Length = 8;
+        internal const int Length = 9;
         private D3D12ResourceBalance _element;
     }
 
@@ -113,6 +116,8 @@ internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint obser
     // Keep the original scene inventory plus all 32 texture slots and one copy staging allocation.
     private const int Capacity = 128;
     private readonly Entry[] _entries = new Entry[Capacity];
+    private D3D12OpticalStatus _opticalStatus;
+    internal void SetOpticalStatus(D3D12OpticalStatus status) => _opticalStatus = status;
     private D3D12ResourceSnapshot _state;
     private D3D12ResourceSnapshot _published;
     private long _revision;
@@ -318,6 +323,7 @@ internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint obser
         if (draw)
         {
             _state.FrameSequence = _state.UnassignedFrameSequence;
+            _state.OpticalStatus = _opticalStatus;
             _state.DrawTimestamp = Stopwatch.GetTimestamp();
             _state.DrawFence = fence;
             _state.Observations = _passes;

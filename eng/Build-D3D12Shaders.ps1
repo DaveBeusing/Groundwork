@@ -21,6 +21,7 @@ $commonFlags = @('-HV', '2021', '-O3', '-WX', '-Zpr')
 $fusedTerrainShaderDefines = @('-D', 'FUSED_TERRAIN_SKY=1', '-D', 'TWILIGHT_PREVIEW=1',
     '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_ADAPTIVE_RATE_PIXEL=1')
 $shaders = @(
+    @{ EntryPoint = 'OpticalPS'; Profile = 'ps_6_0'; Output = 'Optical.ps.dxil'; Source = 'Optical.hlsl' },
     @{ EntryPoint = 'VSPropsMaterial'; Profile = 'vs_6_0'; Output = 'PropsMaterial.vs.dxil'; Source = 'Cube.hlsl'; Defines = @('-D', 'PROP_MATERIALS=1') },
     @{ EntryPoint = 'PSPropsMaterial'; Profile = 'ps_6_0'; Output = 'PropsMaterial.ps.dxil'; Source = 'Cube.hlsl'; Defines = @('-D', 'PROP_MATERIALS=1') },
     @{ EntryPoint = 'VSProps'; Profile = 'vs_6_0'; Output = 'Props.vs.dxil'; Source = 'Cube.hlsl' },

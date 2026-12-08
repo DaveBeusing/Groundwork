@@ -17,6 +17,12 @@ cbuffer Atmosphere : register(b0)
     uint4 Star;
     float4 CelestialRotation;
     float4 CelestialStrength;
+    float4 AuroraRotation;
+    float4 AuroraShell;
+    float4 AuroraPhase;
+#ifdef OPTICAL_COMPOSITE
+    float4 OpticalParameters;
+#endif
 };
 
 struct SkyVertex
