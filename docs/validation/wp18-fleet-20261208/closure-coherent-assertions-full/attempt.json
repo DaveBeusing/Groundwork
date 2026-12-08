@@ -1,0 +1,24 @@
+{
+  "mode": "full",
+  "pid": 46796,
+  "utcStarted": "2026-12-08T22:02:04.9994416+00:00",
+  "utcEnded": "2026-12-08T22:03:36.5977945+00:00",
+  "hardStopUtc": "2026-12-08T22:25:00+00:00",
+  "timeoutSeconds": 180,
+  "timedOut": false,
+  "exitCode": 0,
+  "arguments": [
+    "test",
+    "tests/Groundwork.Voxels.Tests",
+    "-c",
+    "Release",
+    "-p:RestoreLockedMode=true",
+    "--logger",
+    "trx;LogFileName=closure-coherent-assertions-full.trx",
+    "--results-directory",
+    "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\test-results\\closure-coherent-assertions-full",
+    "--no-build",
+    "-p:UseSharedCompilation=false"
+  ],
+  "output": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\test-results\\closure-coherent-assertions-full"
+}

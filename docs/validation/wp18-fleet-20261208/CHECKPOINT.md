@@ -2,11 +2,33 @@
 
 Delivery remains **BLOCKED**. This is diagnostic/correctness evidence, not complete WP18 qualification or permission to merge/preview. All original limits and #226/#214 Runtime NO-GO remain unchanged.
 
+## Coherent-cache and touched-slot checkpoint
+
+Committed coherent candidate `32993e8` retains the existing Fleet/Core authority and reuses bounded, body-/collision-generation-bound BVH leaf-reference metadata. The touched-slot follow-up is `28b4405`. Separate source code, security and architecture reviews passed the coherent candidate; separate code and security reviews passed the touched-slot change. Those source reviews do not substitute for final head/base CI or full qualification.
+
+| Single bounded diagnostic (256 warmup +1024 measured ticks) | Plane p95/p99 | Slope p95/p99 |
+| --- | ---: | ---: |
+| Coherent cache on (`32993e8`) | .7124/1.1527ms | 1.0129/1.8202ms |
+| Same candidate cache off | 1.1945/1.9870ms | 2.5645/4.3005ms |
+| Touched-slot follow-up (`28b4405`) | .6615/.8338ms | 1.2418/1.9328ms |
+
+Each archived report records0 held ticks, minimum128 actual active state changes per tick,0 original Prepare bytes and the same per-terrain final snapshot hashes as earlier retained diagnostics. These are single bounded observations: neither a stable causal speedup nor five-by10000 timing qualification is established. Slope p95 still exceeds1ms in both cache-on and touched-slot flights. The touched-slot result does not establish a slope improvement over the coherent flight.
+
+Actual archived TRX counters: coherent focused91/91 and full395/395 PASSED, zero failures or skips; touched-slot focused91/91 and full395/395 PASSED, zero failures or skips. The completed touched full-suite TRX and actual attempt are archived; no396-test result is asserted. Raw attempts, reports, compressed chronological CSVs and completed TRX files are copied byte-for-byte; the validation-directory `-text` attribute preserves their line endings. The manifest hashes actual archived bytes.
+
+Older six-generation memory controls precede the added approximately0.8MiB cache buffers and1152B touched-slot flags. Their measured totals must not be presented as coverage of these candidates. A later completed six-generation no-GC control for the touched candidate is archived separately: both terrain controls are valid, retain64B positives before/after, exercise six distinct real generations with0 errors and complete release, and report managed construction bounds5198232/6041976B with fixed Fleet storage1952904B. Both ManagedConstructionBoundStatus values are PASSED. Overall status remains BLOCKED with intentional exit2 because native hashing scratch remains unattributed; this overall gap does not invalidate either control. These are control-specific managed bounds, not complete8MiB qualification. Full incremental peak, historical allocation attribution, timed edit/wake schedules, complete deterministic sequences, integrated frame limits and playable WYU/package delivery remain open.
+
+The current normal-GC allocation diagnostic completed10000 measured ticks per terrain: every original A5-A0 and internal-stage allocation delta was0B, with0 holds and0 memoized holds. Each terrain retains33680000B full-host allocation separately; engine Prepare0B does not imply host0B. This additional single diagnostic still does not replace five complete repetitions or explain historical residuals.
+
+A separate verification-only postflight metadata report records128 current body/identity matches and contained queries per terrain, with no empty, stale or invalid entry. Plane leaf counts span2–7; slope has88 entries of2 leaves and30 of8. These are postflight metadata observations, not hit/attempt counts or proof that every runtime query used the cache. Benchmark source was28b4405 plus the helper now committed as `b33819b`; actual benchmark SHA256 is `EBFDA4FBABC4457EB207963A60464F2082202176F16E7E56AB26E6290CBB4CBC`, with unchanged Voxels `AF7242474643AA1D6F7E0A3F317CD005B5533AECB98904BF9CD8B796A69E2142`. Separate code/security reviews passed the helper. Reports and original attempts are archived without relabelling earlier executions.
+
+Current coordinated integration state is Groundwork master `4580b3d` and WYU master `b334cab07c52248a6a886209c62a541cb7bfec02`; refresh exact heads and CI before delivery. This is branch context only, not a relabelling of the recorded binaries or prior CI. PR302 remains Draft/unmerged and #226/#214 Runtime NO-GO is unchanged.
+
 ## Later bounded candidates
 
 The validated-root-domain candidate `d83b177` passed84 focused tests. Readonly hierarchy references (`5bc8d0d`) and the conservative single-axis predicate (`936fd95`) subsequently passed85 focused cases. Both independent code/math and security reviews passed their identified source hashes. The 64-range cache-capacity ablation passed86 correctness cases but established no performance benefit and was reverted; its raw attempt remains archived.
 
-Last retained 1x1024 diagnostic: plane p95/p99=.9411/1.1613ms; slope1.6290/2.5422ms. Both terrains had0 held ticks, minimum128 actual successful active state changes per tick and0 original Prepare bytes. All five bounded optimization/ablation reports have identical per-terrain final snapshot hashes; this is final-state evidence, not a substitute for full intermediate-sequence qualification. Plane's short result does not yet qualify five repetitions; slope remains NO-GO.
+Earlier retained axis-predicate 1x1024 diagnostic: plane p95/p99=.9411/1.1613ms; slope1.6290/2.5422ms. Both terrains had0 held ticks, minimum128 actual successful active state changes per tick and0 original Prepare bytes. All five bounded optimization/ablation reports have identical per-terrain final snapshot hashes; this is final-state evidence, not a substitute for full intermediate-sequence qualification. Plane's short result does not yet qualify five repetitions; slope remains NO-GO.
 
 A separate six-generation no-GC **construction control** is now valid: both64B positives, no collections during the post-entry construction interval, same thread, successful End, six real generations and complete release. Managed construction bounds4367640/5211384B are therefore supported for this declared control. `TryStartNoGCRegion` changed collection counters before entry; that setup lies outside every constructor counter. The first over-strict attempt is retained. The512MiB process-wide control reservation does not relax the8MiB feature-data gate.
 
@@ -16,7 +38,7 @@ The8MiB scope is additional bodies/index/queue/scratch data. General JIT codepag
 
 The rotating actual-query probe completed1024 ticks after256 warmup ticks per terrain, selecting one actual active body per tick and rotating through all128 stable active IDs eight times. Of2048 recorded queries per terrain, plane attempted the existing collector4 times and slope13 times; every attempt succeeded (1–2 and1–5 published leaves respectively). The other2044/2035 queries did not attempt it. Maximum observed iteration counts were4/64. This is sampled actual-query evidence, not an all-body universal count. It does not support a collector-fallback explanation: most sampled work completes before the query-local cache starts at iteration1. The compact archived summary binds the20MB raw local report by SHA256 and byte count.
 
-The next bounded candidate is reuse of existing BVH leaf-reference metadata across ticks, bound to body identity and the exact collision generation. Source architecture review accepts this within the existing Fleet/Core authority, subject to unchanged fresh coverage validation, budgets, narrowphase order and adoption/cancellation rules. Implementation, equivalence, memory and performance verification remain unperformed at this checkpoint; no latency gain or qualification is claimed.
+This first-pass diagnosis motivated the bounded coherent-cache candidate recorded above. Fresh coverage validation, logical budgets, narrowphase order and adoption/cancellation rules remain authoritative. Its bounded execution observations do not constitute full qualification.
 
 Two separate first-boundary controls exercised the first real failing query followed by its memoized repeat, and identical new-generation geometry followed by two Prepare+Cancel probes. Both report ControlValid=true and BoundaryExercised=true, retained64B positives, zero original Prepare/callback bytes in both observations, and unchanged original counters. Full-host bytes were3368/3368 for the failure control and0/0 for the region control; these are separate boundaries. No cold equality allocation was observed here, so no speculative equality change is justified. These observations do not attribute historical5800/7976B values or the separate native WP16 result.
 
@@ -70,3 +92,6 @@ Original normal-GC construction/census candidates (not yet a validated upper bou
 - PR302 remains Draft/unmerged. WYU's prepared isolated consumer remains unpinned; no source overlay is delivered. No GPU runtime/default/qualification gate is changed.
 
 [Manifest](checkpoint-manifest.json) binds the archived reports/raw CSVs/TRX files. Attempt metadata retains actual PID, UTC, timeout and binary hashes. Failed or instrumented attempts are not silently credited as qualification.
+
+
+

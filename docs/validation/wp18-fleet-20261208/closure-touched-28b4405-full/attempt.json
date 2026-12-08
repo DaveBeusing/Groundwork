@@ -1,0 +1,24 @@
+{
+  "mode": "full",
+  "pid": 46036,
+  "utcStarted": "2026-12-08T22:11:29.2610604+00:00",
+  "utcEnded": "2026-12-08T22:13:13.0525786+00:00",
+  "hardStopUtc": "2026-12-08T22:25:00+00:00",
+  "timeoutSeconds": 180,
+  "timedOut": false,
+  "exitCode": 0,
+  "arguments": [
+    "test",
+    "tests/Groundwork.Voxels.Tests",
+    "-c",
+    "Release",
+    "-p:RestoreLockedMode=true",
+    "--logger",
+    "trx;LogFileName=closure-touched-28b4405-full.trx",
+    "--results-directory",
+    "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\test-results\\closure-touched-28b4405-full",
+    "--no-build",
+    "-p:UseSharedCompilation=false"
+  ],
+  "output": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\test-results\\closure-touched-28b4405-full"
+}
