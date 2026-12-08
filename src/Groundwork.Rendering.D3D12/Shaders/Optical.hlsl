@@ -17,13 +17,16 @@ float3 AuroraSource(float3 position)
     float longitude = atan2(magnetic.z, magnetic.x);
     float phase = AuroraPhase.x;
     float seed = AuroraPhase.y;
-    float fold = longitude + 0.12 * sin(5 * longitude + 127 * phase + seed) +
-        0.04 * sin(11 * longitude - 61 * phase + 2 * seed);
+    float motion = 0.15 + 0.85 * AuroraShell.z;
+    float fold = longitude + motion * (0.12 * sin(5 * longitude + 127 * phase + seed) +
+        0.04 * sin(11 * longitude - 61 * phase + 2 * seed));
     float centre = 0.72 + 0.07 * AuroraShell.z + 0.025 * sin(3 * longitude + 127 * phase + seed) +
         0.02 * sin(7 * longitude - 61 * phase + 2 * seed);
-    float across = (abs(magnetic.y) - centre) / (0.018 + 0.035 * AuroraShell.z);
-    float ray = 0.5 + 0.5 * sin(83 * fold + 257 * phase + seed + 4 * h);
-    float rays = 0.35 + 0.65 * ray * ray * ray * ray;
+    float across = (abs(magnetic.y) - centre) / (0.0015 + 0.0035 * AuroraShell.z);
+    float ray = 0.5 + 0.5 * sin(313 * fold + 257 * phase + seed + 4 * h);
+    float squared = ray * ray;
+    float fourth = squared * squared;
+    float rays = 0.03 + 0.97 * fourth * fourth;
     float envelope = smoothstep(0, 0.15, h) * (1 - smoothstep(0.65, 1, h));
     float3 colour = lerp(float3(0.18, 1, 0.42), float3(1, 0.12, 0.32), smoothstep(0.5, 0.95, h));
     // Positions/distance normalized by planet radius: j_per_normalized_metre = j_per_metre * radius.

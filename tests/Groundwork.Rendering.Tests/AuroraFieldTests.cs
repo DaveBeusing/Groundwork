@@ -12,7 +12,7 @@ public sealed class AuroraFieldTests
     [TestMethod]
     public void PausedFieldIsDeterministicAndSimulationTimeAndSeedEvolveIt()
     {
-        var point = Point(0.79f, 0.4f, 0.45f);
+        var point = Point(0.7642801f, 0.4f, 0.45f);
         Assert.IsTrue(AuroraField.TrySample(Profile, Radius, point, out var first));
         Assert.IsTrue(AuroraField.TrySample(Profile, Radius, point, out var paused));
         Assert.AreEqual(first, paused);
@@ -27,7 +27,7 @@ public sealed class AuroraFieldTests
     {
         Assert.AreEqual(AuroraField.AnimationPhase(123.25), AuroraField.AnimationPhase(4096d * 1_000_000_000 + 123.25));
         Assert.AreEqual(0, AuroraField.AnimationPhase(4096));
-        var point = Point(0.79f, 0.4f, 0.45f);
+        var point = Point(0.7642801f, 0.4f, 0.45f);
         Assert.IsTrue(AuroraField.TrySample(Profile with { SimulationTimeSeconds = 4096 - 0.00001 }, Radius, point, out var before));
         Assert.IsTrue(AuroraField.TrySample(Profile with { SimulationTimeSeconds = 0.00001 }, Radius, point, out var after));
         Near(before.SourceRadiancePerMeter, after.SourceRadiancePerMeter, 1e-7f);
@@ -36,7 +36,7 @@ public sealed class AuroraFieldTests
     [TestMethod]
     public void MagneticFrameRotatesTheSamePlanetFieldWithoutCameraOrRebaseInputs()
     {
-        var point = Point(0.79f, 0.4f, 0.45f);
+        var point = Point(0.7642801f, 0.4f, 0.45f);
         var rotation = Quaternion.CreateFromYawPitchRoll(0.6f, -0.3f, 0.2f);
         Assert.IsTrue(AuroraField.TrySample(Profile, Radius, point, out var original));
         Assert.IsTrue(AuroraField.TrySample(Profile with { MagneticToPlanet = rotation }, Radius,
@@ -49,13 +49,13 @@ public sealed class AuroraFieldTests
     {
         foreach (var height in new[] { -1f, 0f, 1f, 2f })
         {
-            Assert.IsTrue(AuroraField.TrySample(Profile, Radius, Point(0.79f, 0.4f, height), out var outside));
+            Assert.IsTrue(AuroraField.TrySample(Profile, Radius, Point(0.7642801f, 0.4f, height), out var outside));
             Near(Vector3.Zero, outside.SourceRadiancePerMeter, 1e-12f);
             Assert.AreEqual(Vector3.Zero, outside.ExtinctionPerMeter);
         }
         foreach (var height in new[] { 0.00001f, 0.99999f })
         {
-            Assert.IsTrue(AuroraField.TrySample(Profile, Radius, Point(0.79f, 0.4f, height), out var edge));
+            Assert.IsTrue(AuroraField.TrySample(Profile, Radius, Point(0.7642801f, 0.4f, height), out var edge));
             Assert.IsLessThanOrEqualTo(1e-9f, edge.SourceRadiancePerMeter.Length());
         }
     }
@@ -77,9 +77,20 @@ public sealed class AuroraFieldTests
         }
         foreach (var inactive in new[] { Profile with { Activity = 0 }, Profile with { EmissionRadiance = 0 } })
         {
-            Assert.IsTrue(AuroraField.TrySample(inactive, Radius, Point(0.79f, 0.4f, 0.45f), out var dark));
+            Assert.IsTrue(AuroraField.TrySample(inactive, Radius, Point(0.7642801f, 0.4f, 0.45f), out var dark));
             Assert.AreEqual(default, dark);
         }
+    }
+
+    [TestMethod]
+    public void ThinCurtainDoesNotBecomeAConstantBroadOvalGlow()
+    {
+        // Analytic oval centre for this fixed seed/time/longitude recipe, independent of sample height.
+        const float centre = 0.7642801f;
+        Assert.IsTrue(AuroraField.TrySample(Profile, Radius, Point(centre, 0.4f, 0.45f), out var curtain));
+        Assert.IsTrue(AuroraField.TrySample(Profile, Radius, Point(centre + 0.03f, 0.4f, 0.45f), out var outside));
+        Assert.IsGreaterThan(1e-6f, curtain.SourceRadiancePerMeter.Length());
+        Assert.IsLessThan(curtain.SourceRadiancePerMeter.Length() * 0.001f, outside.SourceRadiancePerMeter.Length());
     }
 
     [TestMethod]
@@ -118,7 +129,7 @@ public sealed class AuroraFieldTests
     [TestMethod]
     public void AuroraSourceCombinesWithExtinctionBeforeSharedOpticalIntegration()
     {
-        Assert.IsTrue(AuroraField.TrySample(Profile, Radius, Point(0.79f, 0.4f, 0.45f), out var aurora));
+        Assert.IsTrue(AuroraField.TrySample(Profile, Radius, Point(0.7642801f, 0.4f, 0.45f), out var aurora));
         var fog = new OpticalMedium(new(0.001f, 0.002f, 0.003f), new(0.01f, 0.02f, 0.03f));
         Assert.IsTrue(OpticalComposition.TryIntegrateHomogeneous([aurora, fog], 500, out var combined));
         Assert.IsTrue(OpticalComposition.TryIntegrateHomogeneous([new(fog.ExtinctionPerMeter,

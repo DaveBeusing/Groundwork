@@ -46,16 +46,19 @@ public static class AuroraField
         var longitude = Math.Atan2(magnetic.Z, magnetic.X);
         var phase = (double)AnimationPhase(aurora.SimulationTimeSeconds);
         var seed = (double)SeedPhase(aurora.Seed);
-        var foldedLongitude = longitude + 0.12 * Math.Sin(5 * longitude + 127 * phase + seed) +
-            0.04 * Math.Sin(11 * longitude - 61 * phase + 2 * seed);
+        var foldActivity = 0.15 + 0.85 * aurora.Activity;
+        var foldedLongitude = longitude + foldActivity * (0.12 * Math.Sin(5 * longitude + 127 * phase + seed) +
+            0.04 * Math.Sin(11 * longitude - 61 * phase + 2 * seed));
         var ovalCentre = 0.72 + 0.07 * aurora.Activity +
             0.025 * Math.Sin(3 * longitude + 127 * phase + seed) +
             0.02 * Math.Sin(7 * longitude - 61 * phase + 2 * seed);
-        var width = 0.018 + 0.035 * aurora.Activity;
+        var width = 0.0015 + 0.0035 * aurora.Activity;
         var across = (Math.Abs(magnetic.Y) - ovalCentre) / width;
         var curtain = Math.Exp(-across * across);
-        var ray = 0.5 + 0.5 * Math.Sin(83 * foldedLongitude + 257 * phase + seed + 4 * height);
-        var rays = 0.35 + 0.65 * ray * ray * ray * ray;
+        var ray = 0.5 + 0.5 * Math.Sin(313 * foldedLongitude + 257 * phase + seed + 4 * height);
+        var raySquared = ray * ray;
+        var rayFourth = raySquared * raySquared;
+        var rays = 0.03 + 0.97 * rayFourth * rayFourth;
         var envelope = SmoothStep(0, 0.15, height) * (1 - SmoothStep(0.65, 1, height));
         var density = curtain * rays * envelope;
         var colour = Vector3.Lerp(new(0.18f, 1, 0.42f), new(1, 0.12f, 0.32f), (float)SmoothStep(0.5, 0.95, height));

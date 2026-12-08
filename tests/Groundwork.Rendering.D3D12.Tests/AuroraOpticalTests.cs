@@ -70,8 +70,20 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual(0, Changed(legacy, wall), "A nearer opaque wall must block all auroral emission behind it.");
         var attenuated = Read(basis with { RayleighExtinction = new(.005f, .01f, .02f) }, scene, "rgb-extinction");
         Assert.IsLessThan(Mean(foreground), Mean(attenuated));
-        var surface = basis with { EyeMeters = -forward * 4104, Forward = -forward };
-        Read(surface with { Celestial = new(Quaternion.Identity, 1, .2f) }, null, "surface-stars");
+        // Observe the finite curtain from just equatorward of its seeded oval, looking across it.
+        var seedPhase = Groundwork.Rendering.Optics.AuroraField.SeedPhase(7);
+        var latitude = (float)(.79 + .025 * Math.Sin(seedPhase) + .02 * Math.Sin(2 * seedPhase));
+        var observerLatitude = latitude - .035f;
+        var observer = new Vector3(MathF.Sqrt(1 - observerLatitude * observerLatitude), observerLatitude, 0);
+        var tangent = Vector3.Normalize(Vector3.UnitY - observer * observerLatitude);
+        var surfaceForward = Vector3.Normalize(tangent + observer * .4f);
+        var surfaceUp = Vector3.Normalize(observer - surfaceForward * Vector3.Dot(observer, surfaceForward));
+        var surface = basis with { EyeMeters = observer * 4104, Forward = surfaceForward, Up = surfaceUp,
+            Celestial = new(Quaternion.Identity, 1, .2f) };
+        Read(surface, null, "surface-stars");
+        for (var animationFrame = 0; animationFrame < 16; animationFrame++)
+            Read(surface with { Aurora = basis.Aurora.Value with { SimulationTimeSeconds = animationFrame * .25 } },
+                null, $"sequence-{animationFrame:D2}");
         var rebasedBy = new Vector3(1200, -40, 70);
         var rebased = Read(basis, scene with { World = Matrix4x4.CreateTranslation(rebasedBy),
             View = Matrix4x4.CreateLookAt(rebasedBy, rebasedBy + forward, up),

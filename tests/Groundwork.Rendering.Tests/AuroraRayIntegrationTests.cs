@@ -8,7 +8,8 @@ public sealed class AuroraRayIntegrationTests
 {
     private const float Radius = 1_000_000;
     private static readonly RenderAurora Profile = new(Quaternion.Identity, 123, 42, 0.8f, 20_000, 30_000, 3);
-    private static readonly Vector3 Radial = Vector3.Normalize(new(MathF.Sqrt(1 - 0.79f * 0.79f), 0.79f, 0));
+    // Analytic oval centre at longitude zero for the fixed seed/time recipe.
+    private static readonly Vector3 Radial = Vector3.Normalize(new(MathF.Sqrt(1 - 0.7675974f * 0.7675974f), 0.7675974f, 0));
 
     public TestContext TestContext { get; set; } = null!;
 
