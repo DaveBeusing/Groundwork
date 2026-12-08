@@ -1,0 +1,13 @@
+# Bounded WP16 allocation phase diagnostic
+
+Refs #114, #214, #285 and #300. This is diagnostic instrumentation, not an allocation correction or performance qualification.
+
+Set GROUNDWORK_PROP_ALLOCATION_TRACE to a fresh absolute local output path only in the owned child environment of a host with existing prop measurements enabled. No path means no recorder storage or counter samples; added null checks do not establish exact zero overhead. UNC, ADS, malformed paths and existing evidence are rejected. The historical pilot scrubs inherited GROUNDWORK_ values, so forwarding this opt-in requires an explicit reviewed diagnostic launch.
+
+The original whole thread-counter formula and all four Begin/End call sites remain. Opaque and deferred draws have explicit kinds. Existing owner publication/abort calls remain Unclassified with active-slot sequence and measured flags. Publication before SubmitPropMeasurement contributes to the accepted allocation snapshot; final abort after that snapshot does not. An active-slot flag is not GPU completion or an accepted measurement: join the actual retired measurement separately.
+
+Fixed arrays hold at most 32,768 scopes and 524,288 cumulative phase checkpoints. QPC, OS thread identity, original totals and loss/pending/thread-mismatch flags remain raw. Initialization, uploads, selection, reference generation/write, drawing and memory accounting receive phase boundaries. Memory accounting remains inside allocation and outside recording time. Publication remains an explicitly uncategorized owner scope. Positive totals must never be subtracted or explained by a standalone control.
+
+Backing arrays are included in reported MeasurementCpuUpperBoundBytes; this is not a new demonstrated quota reservation. Export occurs after GPU quiescence inside ReleaseResources, before final native/Core settlement. CreateNew output, a SHA-bound completion receipt and explicit loss fields fail attribution closed. Diagnostic I/O failure cannot bypass native query/readback cleanup.
+
+Local validation at the four content hashes before commit: build zero warnings/errors and seven portable recorder cases passed, zero skips. TRX SHA256 EB9C3ADDDC963D691BC2A7C770E7ED6649B256DA0F9EEEACBC1FA85B98C33B46. Separate code/architecture and security source reviews passed. No native/GPU execution, calibrated owner callback experiment, current paired performance or historical 7,856-byte cause is established. Required PR CI and targeted native use remain separate checks. #214 stays NO-GO.

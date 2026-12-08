@@ -160,7 +160,7 @@ internal sealed unsafe partial class GpuDevice
         ulong sequence, bool deferTransparent)
     {
         if (_propTiming is null) return DrawPropsCore(commands, target, scene, sequence, deferTransparent);
-        var allocated = BeginPropCpuScope();
+        var allocated = BeginPropCpuScope(PropAllocationScopeKind.Opaque);
         var start = Stopwatch.GetTimestamp();
         var before = _propTiming.Visibility + _propTiming.Lod;
         try { return DrawPropsCore(commands, target, scene, sequence, deferTransparent); }
@@ -168,7 +168,9 @@ internal sealed unsafe partial class GpuDevice
         {
             _propTiming.Recording += (Stopwatch.GetTimestamp() - start) * 1_000_000d / Stopwatch.Frequency -
                 (_propTiming.Visibility + _propTiming.Lod - before);
+            _propTiming.TraceAllocationPhase(PropAllocationPhase.MemoryAccountingStart);
             MeasurePropCpuMemory();
+            _propTiming.TraceAllocationPhase(PropAllocationPhase.MemoryAccountingEnd);
             EndPropCpuScope(allocated);
         }
     }
@@ -204,10 +206,14 @@ internal sealed unsafe partial class GpuDevice
                 RecordPropStatistics(0, 0);
                 return null;
             }
-            if (!TryInitializeProps(stream))
+            _propTiming?.TraceAllocationPhase(PropAllocationPhase.InitializeStart);
+            var initialized = TryInitializeProps(stream);
+            _propTiming?.TraceAllocationPhase(PropAllocationPhase.InitializeEnd);
+            if (!initialized)
                 return null;
             stream.Admission.BeginFrame();
             _propAdmissionPrepared = true;
+            _propTiming?.TraceAllocationPhase(PropAllocationPhase.UploadStart);
             if (AllowPropUploads)
                 PreparePropUploads(stream);
             else
@@ -217,6 +223,7 @@ internal sealed unsafe partial class GpuDevice
                 _propNextReady = _nextPropRequest;
                 Array.Fill(_propCandidateBySlot, -1);
             }
+            _propTiming?.TraceAllocationPhase(PropAllocationPhase.UploadEnd);
             if (_propMeshCursor != _propMeshes!.Length)
             {
                 _propReportPendingWorkers = true;
@@ -240,6 +247,7 @@ internal sealed unsafe partial class GpuDevice
                 return null;
             }
             _propReportReady = true;
+            _propTiming?.TraceAllocationPhase(PropAllocationPhase.SelectionStart);
             int count;
             if (_propTiming is { } timing)
             {
@@ -249,6 +257,8 @@ internal sealed unsafe partial class GpuDevice
                 timing.Lod += lod;
             }
             else count = stream.Admission.SelectFrame(scene.PropEye, planes, _visibleProps);
+            _propTiming?.TraceAllocationPhase(PropAllocationPhase.SelectionEnd);
+            _propTiming?.TraceAllocationPhase(PropAllocationPhase.ReferencesStart);
             var requiredDraw = stream.RequiredDraw;
             _requiredPropDrawIncluded = requiredDraw is null;
             for (var i = 0; i < count; i++)
@@ -263,7 +273,11 @@ internal sealed unsafe partial class GpuDevice
                 _propReferences[i] = new(new((float)delta.X, (float)delta.Y, (float)delta.Z),
                     (uint)payload[visible.InstanceIndex]);
             }
-            if (!WritePropReferences(count))
+            _propTiming?.TraceAllocationPhase(PropAllocationPhase.ReferencesEnd);
+            _propTiming?.TraceAllocationPhase(PropAllocationPhase.ReferenceWriteStart);
+            var referencesWritten = WritePropReferences(count);
+            _propTiming?.TraceAllocationPhase(PropAllocationPhase.ReferenceWriteEnd);
+            if (!referencesWritten)
             {
                 // A changed prop cut can exhaust the upload allowance of a retried
                 // sequence. Defer this optional pass so protected terrain can submit.
@@ -276,6 +290,7 @@ internal sealed unsafe partial class GpuDevice
             var draws = 0;
             if (count != 0)
             {
+                _propTiming?.TraceAllocationPhase(PropAllocationPhase.OpaqueDrawStart);
                 ObserveUse(target.Buffer);
                 ObserveUse(_depth);
                 ObserveUse(_propData);
@@ -291,13 +306,16 @@ internal sealed unsafe partial class GpuDevice
                 _propTiming?.PropEdge(commands, transparent: false, end: false);
                 draws = DrawPropGroups(commands, stream, count, references, transparent: false, constants, scene);
                 _propTiming?.PropEdge(commands, transparent: false, end: true);
+                _propTiming?.TraceAllocationPhase(PropAllocationPhase.OpaqueDrawEnd);
                 if (_transparentPropPipeline != null)
                 {
                     if (deferTransparent)
                         return new DeferredPropDraw(stream, constants, count, draws);
+                    _propTiming?.TraceAllocationPhase(PropAllocationPhase.TransparentDrawStart);
                     _propTiming?.PropEdge(commands, transparent: true, end: false);
                     draws += DrawTransparentPropGroups(commands, stream, count, references, constants);
                     _propTiming?.PropEdge(commands, transparent: true, end: true);
+                    _propTiming?.TraceAllocationPhase(PropAllocationPhase.TransparentDrawEnd);
                 }
             }
             RecordPropStatistics(draws, count);
@@ -359,13 +377,15 @@ internal sealed unsafe partial class GpuDevice
     private void DrawDeferredProps(ID3D12GraphicsCommandList* commands, GpuTarget target, in DeferredPropDraw pending)
     {
         if (_propTiming is null) { DrawDeferredPropsCore(commands, target, pending); return; }
-        var allocated = BeginPropCpuScope();
+        var allocated = BeginPropCpuScope(PropAllocationScopeKind.Deferred);
         var start = Stopwatch.GetTimestamp();
+        _propTiming.TraceAllocationPhase(PropAllocationPhase.TransparentDrawStart);
         _propTiming.PropEdge(commands, transparent: true, end: false);
         try { DrawDeferredPropsCore(commands, target, pending); }
         finally
         {
             _propTiming.PropEdge(commands, transparent: true, end: true);
+            _propTiming.TraceAllocationPhase(PropAllocationPhase.TransparentDrawEnd);
             _propTiming.Recording += (Stopwatch.GetTimestamp() - start) * 1_000_000d / Stopwatch.Frequency;
             EndPropCpuScope(allocated);
         }
