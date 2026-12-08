@@ -242,14 +242,16 @@ public sealed partial class PresentationSmokeTests
         private readonly D3D12TextureView _view;
         private readonly uint _key;
         private ulong _revision, _sequence;
-        internal PropUvFixture(bool warp, uint key = 65_537, Quaternion? rotation = null, float handedness = 1)
+        internal PropUvFixture(bool warp, uint key = 65_537, Quaternion? rotation = null, float handedness = 1, bool alphaMaskRequired = false, bool varyingMaskUvs = false)
         {
             _key = key;
             _view = new(Guid.NewGuid(), _identity, 1, 1);
             var mesh = RenderMesh.Create([new(-1, -1, 0), new(1, -1, 0), new(1, 1, 0), new(-1, 1, 0)], [0, 1, 2, 0, 2, 3],
                 [0xff808080, 0xff808080, 0xff808080, 0xff808080]);
             Props = new(new(1, 1, 1, 1, 2), 1, 42, 1,
-                [new(new(1, key, 2, 40, 20, 24), mesh, mesh) { NearAttributes = PropUvAttributes(.25f, handedness), FarAttributes = PropUvAttributes(.75f, -handedness) }]);
+                [new(new(1, key, 2, 40, 20, 24), mesh, mesh) { AlphaMaskRequired = alphaMaskRequired,
+                    NearAttributes = varyingMaskUvs ? PropMaskAttributes(false) : PropUvAttributes(.25f, handedness),
+                    FarAttributes = varyingMaskUvs ? PropMaskAttributes(true) : PropUvAttributes(.75f, -handedness) }]);
             Props.Publish(new(_view.World, 1, 1, 1), [default]);
             Assert.AreEqual(PropCellResult.Accepted, Props.TryRequest(default, 1, out var request));
             Assert.AreEqual(PropCellResult.Accepted, Props.TryStage(request, new(0, 0, -5),
@@ -261,7 +263,7 @@ public sealed partial class PresentationSmokeTests
             Assert.IsTrue(Gpu.DredEnabled);
             Gpu.PropStream = Props;
         }
-        internal D3D12TextureTarget[] Publish(PbrMaterialDescriptor material, uint? paletteKey = null)
+        internal D3D12TextureTarget[] Publish(PbrMaterialDescriptor material, uint? paletteKey = null, float? alphaMaskCutoff = null)
         {
             var targets = new List<D3D12TextureTarget>();
             var key = paletteKey ?? _key;
@@ -269,7 +271,7 @@ public sealed partial class PresentationSmokeTests
             var maps = material.Textures;
             foreach (var map in new[] { maps.BaseColor, maps.Normal, maps.Roughness, maps.Metallic, maps.Emissive, maps.AmbientOcclusion })
                 if (map is not null) targets.Add(new(D3D12TextureSlot.ForProp(key, map.Semantic), _revision, map));
-            Assert.IsTrue(Stream.PublishMaterials(_view, new(_revision, []), new(_revision, [new(key, material)]), targets.ToArray()));
+            Assert.IsTrue(Stream.PublishMaterials(_view, new(_revision, []), new(_revision, [new(key, material) { AlphaMaskCutoff = alphaMaskCutoff }]), targets.ToArray()));
             return targets.ToArray();
         }
         internal GpuTerrainMaterialSet Capture()
@@ -281,7 +283,7 @@ public sealed partial class PresentationSmokeTests
                 if (binding.Resident is { } ticket) maps.Add(Textures[ticket]);
             return new(_view, terrain!, bindings.AsSpan(0, count), maps.ToArray(), props);
         }
-        internal OffscreenFrame Draw(GpuTerrainMaterialSet? cut, long originX = 0, double eyeZ = 0)
+        internal OffscreenFrame Draw(GpuTerrainMaterialSet? cut, long originX = 0, double eyeZ = 0, int expectedDraws = 1)
         {
             var identity = new VolumeViewIdentity(1, ++_sequence, PlanetLocalFrame.Create(new(originX, 0, 0)));
             Gpu.PropTerrain = new(1, 1, identity, default, 1, "props");
@@ -291,7 +293,7 @@ public sealed partial class PresentationSmokeTests
             Assert.IsTrue(D3D12Renderer.TryCreateVolumeFrame(camera, _sequence, out var frame));
             Gpu.SelectTerrainMaterials(cut, Stream);
             var image = GpuDevice.RenderOffscreen(Gpu, 64, 64, frame);
-            Assert.AreEqual(1, Props.ReadStatistics().Draws);
+            Assert.AreEqual(expectedDraws, Props.ReadStatistics().Draws);
             Assert.AreEqual(1, Props.ReadStatistics().Instances);
             return image;
         }

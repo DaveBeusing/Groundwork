@@ -22,10 +22,14 @@ internal sealed class GpuPropMaterialSet
         MemoryMarshal.Write(_payload, in count);
         var rows = MemoryMarshal.Cast<byte, MaterialRow>(_payload.AsSpan(16));
         for (var i = 0; i < palette.Entries.Length; i++)
-            rows[i + 1] = CreateRow(palette.Entries[i].MaterialId, palette.Entries[i].Descriptor);
+        {
+            HasAlphaMasks |= palette.Entries[i].AlphaMaskCutoff.HasValue;
+            rows[i + 1] = CreateRow(palette.Entries[i].MaterialId, palette.Entries[i].Descriptor, alphaMaskCutoff: palette.Entries[i].AlphaMaskCutoff);
+        }
         rows[0] = CreateRow(0, MaterialPalette.MissingMaterial, sampleMaps: false);
     }
     internal PropMaterialPalette Palette { get; }
+    internal bool HasAlphaMasks { get; }
     internal ReadOnlySpan<byte> Payload => _payload;
     internal ReadOnlySpan<GpuTerrainMap> Maps => _maps;
     internal int FindRow(uint material)
@@ -34,7 +38,27 @@ internal sealed class GpuPropMaterialSet
             if (Palette.Entries[i].MaterialId == material) return i;
         return Capacity;
     }
-    private MaterialRow CreateRow(uint id, PbrMaterialDescriptor descriptor, bool sampleMaps = true)
+    internal bool HasAlphaMask(uint material)
+    {
+        var row = FindRow(material);
+        return row < Palette.Entries.Length && Palette.Entries[row].AlphaMaskCutoff.HasValue;
+    }
+    internal bool TryGetAlphaMaskMap(uint material, out GpuTerrainMap result)
+    {
+        var row = FindRow(material);
+        if (row < Palette.Entries.Length && Palette.Entries[row] is { AlphaMaskCutoff: not null } entry &&
+            entry.Descriptor.Textures.BaseColor is { } reference)
+            foreach (var map in _maps)
+                if (map.Target.Slot == D3D12TextureSlot.ForProp(material, MaterialTextureSemantic.BaseColor) &&
+                    map.Target.Reference == reference)
+                {
+                    result = map;
+                    return true;
+                }
+        result = default;
+        return false;
+    }
+    private MaterialRow CreateRow(uint id, PbrMaterialDescriptor descriptor, bool sampleMaps = true, float? alphaMaskCutoff = null)
     {
         uint Index(MaterialTextureSemantic semantic)
         {
@@ -48,11 +72,11 @@ internal sealed class GpuPropMaterialSet
             descriptor.Roughness, descriptor.NormalStrength, id, descriptor.Textures.RoughnessInNormalAlpha ? 1u : 0u,
             Index(MaterialTextureSemantic.BaseColor), Index(MaterialTextureSemantic.Normal),
             Index(MaterialTextureSemantic.Roughness), Index(MaterialTextureSemantic.Metallic),
-            Index(MaterialTextureSemantic.Emissive), Index(MaterialTextureSemantic.AmbientOcclusion), descriptor.OcclusionTextureStrength, 0);
+            Index(MaterialTextureSemantic.Emissive), Index(MaterialTextureSemantic.AmbientOcclusion), descriptor.OcclusionTextureStrength, alphaMaskCutoff is { } cutoff ? 0x80000000u | (BitConverter.SingleToUInt32Bits(cutoff) & 0x7fffffffu) : 0);
     }
     [StructLayout(LayoutKind.Sequential, Size = RowBytes)]
     private readonly record struct MaterialRow(Vector4 BaseColorAndMetallic, Vector4 EmissiveAndOcclusion,
         float Roughness, float NormalStrength, uint Id, uint RoughnessInNormalAlpha,
         uint BaseColor, uint Normal, uint RoughnessMap, uint Metallic, uint Emissive, uint AmbientOcclusion,
-        float OcclusionStrength, uint Padding);
+        float OcclusionStrength, uint AlphaMaskBits);
 }

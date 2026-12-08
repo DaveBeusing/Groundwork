@@ -420,12 +420,23 @@ internal sealed unsafe partial class GpuDevice
             var asset = FindPropAsset(stream, first);
             if (stream.Assets[asset].Transparent == transparent)
             {
+                var alphaMaskRequired = stream.Assets[asset].AlphaMaskRequired;
+                if (!PropMaterialBindingMatches(first.Material, alphaMaskRequired))
+                {
+                    start = end;
+                    continue;
+                }
                 var mesh = _propMeshes![asset * 2 + first.Lod];
                 var referenceAddress = references + (ulong)start * (uint)sizeof(PropReference);
                 var useMaterial = !transparent && materialScene is { } litScene &&
                     _propAttributeViews is { } materialViews && materialViews[asset * 2 + first.Lod].SizeInBytes != 0 &&
                     BindPropMaterialGroup(commands, litScene, constants.WorldViewProjection, first.Material,
                         _propData->GetGPUVirtualAddress(), referenceAddress);
+                if (alphaMaskRequired && !useMaterial)
+                {
+                    start = end;
+                    continue;
+                }
                 if (!useMaterial && previousMaterial)
                 {
                     commands->SetPipelineState(transparent ? _transparentPropPipeline : _propPipeline);

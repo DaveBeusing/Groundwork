@@ -6,6 +6,8 @@ namespace Groundwork.Rendering.D3D12;
 public readonly record struct D3D12PropAsset(PropModel Model, RenderMesh Near, RenderMesh Far)
 {
     public bool Transparent { get; init; }
+    /// <summary>Require the exact resident prop alpha-mask material. Missing bindings skip the group, never an opaque fallback.</summary>
+    public bool AlphaMaskRequired { get; init; }
     public CookedVertexAttributes? NearAttributes { get; init; }
     public CookedVertexAttributes? FarAttributes { get; init; }
 }
@@ -65,6 +67,8 @@ public sealed class D3D12PropCells
             if (asset.Near is null || asset.Far is null)
                 throw new ArgumentException("Both prop LOD meshes are required.", nameof(assets));
             var hasAttributes = asset.NearAttributes is not null || asset.FarAttributes is not null;
+            if (asset.AlphaMaskRequired && !hasAttributes)
+                throw new ArgumentException("Alpha-masked props require complete matching attributes for both LODs.", nameof(assets));
             if (hasAttributes && (asset.Transparent || !asset.Near.TerrainAppearance.IsEmpty || !asset.Far.TerrainAppearance.IsEmpty ||
                 !HasCompleteAttributes(asset.NearAttributes, asset.Near.Positions.Length) ||
                 !HasCompleteAttributes(asset.FarAttributes, asset.Far.Positions.Length)))
