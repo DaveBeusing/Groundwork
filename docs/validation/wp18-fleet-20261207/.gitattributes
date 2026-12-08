@@ -1,0 +1,5 @@
+# Preserve exact captured evidence bytes and their SHA256 provenance.
+c28b334-campaign/report.json -text
+6bbb01d-eventpipe/report.json -text
+c28b334-allocation-events/report.json -text
+allocation-attribution/** -text
