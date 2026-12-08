@@ -139,8 +139,8 @@ internal static partial class VolumeCollision
         var frontLimit = r - skin;
         var backLimit = -r + skin;
         int finalNearestMesh=-1, finalNearestTriangle=-1;
-        // Sixteen 16-byte references: caching the two immutable ordinals adds128B
-        // to the previous128B query-local leaf scratch; capacity remains unchanged.
+        // Sixteen20-byte value references, including one32-bit triangle eligibility
+        // mask each:320B bounded query-local scratch; capacity remains unchanged.
         Span<LeafRangeRef> leafCache = stackalloc LeafRangeRef[16];
         int leafCount=0;
         bool leafCacheReady=false;
@@ -238,6 +238,15 @@ internal static partial class VolumeCollision
                                 tests+=leaf.TriangleCount; triangleIndex+=leaf.TriangleCount-1; leafCursor++;
                                 continue;
                             }
+                        }
+                        int relativeTriangle = triangleIndex - first;
+                        if (hasLeaf && (leafCache[leafCursor].EligibilityMask & (1u << relativeTriangle)) == 0)
+                        {
+                            // Every omitted original ordinal is charged exactly once, in
+                            // original order, before continuing past its geometry work.
+                            if (++tests > limits.TriangleTests)
+                                return Finish(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,tests-1),"TriangleBudgetCachedMask");
+                            continue;
                         }
                     }
                     else if (validMetadata)

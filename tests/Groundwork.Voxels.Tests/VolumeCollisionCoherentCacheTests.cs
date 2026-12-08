@@ -101,6 +101,7 @@ public sealed partial class VolumeCollisionCertificateTests
             Assert.AreEqual(expected.Leaves[i].NodeIndex,actual.Leaves[i].NodeIndex);
             Assert.AreEqual(expected.Leaves[i].FirstTriangle,actual.Leaves[i].FirstTriangle);
             Assert.AreEqual(expected.Leaves[i].TriangleCount,actual.Leaves[i].TriangleCount);
+            Assert.AreEqual(expected.Leaves[i].EligibilityMask,actual.Leaves[i].EligibilityMask);
         }
     }
 

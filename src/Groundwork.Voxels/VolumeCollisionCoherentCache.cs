@@ -58,6 +58,11 @@ internal static partial class VolumeCollision
         // distance roundoff. Narrowphase, tie order and exhaustive certificates are untouched.
         if (!TryCollectLeafRanges(generation, low, high, default, default, radius, skin, cap,
             destination, out count)) return false;
+        if (!TryBuildCoherentTriangleMasks(generation, low, high, radius, skin, cap, destination, count))
+        {
+            count = 0;
+            return false;
+        }
         var next = new VolumeCollisionCoherentCache
         {
             Body = cache.Body, CollisionIdentity = identity, Minimum = low, Maximum = high,
@@ -65,6 +70,41 @@ internal static partial class VolumeCollision
         };
         for (int i = 0; i < count; i++) next.Leaves[i] = destination[i];
         cache = next; // Publish only a wholly successful collection into provisional metadata.
+        return true;
+    }
+
+    private static bool TryBuildCoherentTriangleMasks(VolumeGeneration generation, CollisionVector low,
+        CollisionVector high, double radius, double skin, double speedCap, Span<LeafRangeRef> leaves, int count)
+    {
+        var artifacts = generation.Artifacts!;
+        if (artifacts.CollisionTriangleBounds.Length != artifacts.Meshes.Length) return false;
+        for (int mesh = 0; mesh < artifacts.Meshes.Length; mesh++)
+            if (artifacts.CollisionTriangleBounds[mesh] is not { } bounds ||
+                bounds.Length != artifacts.Meshes[mesh].Triangles.Length) return false;
+        var envelope = new VolumeCollisionQueryBounds(low, high);
+        var threshold = radius + skin + speedCap + 1e-6;
+        if (!double.IsFinite(threshold)) return false;
+        for (int index = 0; index < count; index++)
+        {
+            var leaf = leaves[index];
+            var bounds = artifacts.CollisionTriangleBounds[leaf.MeshIndex];
+            if (leaf.TriangleCount is < 1 or > 32 || leaf.FirstTriangle < 0 ||
+                leaf.FirstTriangle > bounds.Length - leaf.TriangleCount) return false;
+            var offset = MeshOffset(generation, artifacts.Meshes[leaf.MeshIndex]);
+            uint mask = 0;
+            for (int triangle = 0; triangle < leaf.TriangleCount; triangle++)
+            {
+                var value = bounds[leaf.FirstTriangle + triangle];
+                var box = new VolumeCollisionBlock(new(value.Minimum.X,value.Minimum.Y,value.Minimum.Z),
+                    new(value.Maximum.X,value.Maximum.Y,value.Maximum.Z));
+                if (!box.HasFiniteTranslatedDomain(offset)) return false;
+                // The exact same full-envelope lower bound and conservative slack as the
+                // leaf collector. A zero bit proves only immutable geometric irrelevance
+                // within this envelope/speed cap, never a contact or free-space result.
+                if (!box.CannotImprove(offset,in envelope,threshold,radius-skin)) mask |= 1u << triangle;
+            }
+            leaves[index] = new(leaf.MeshIndex,leaf.NodeIndex,leaf.FirstTriangle,leaf.TriangleCount,mask);
+        }
         return true;
     }
 

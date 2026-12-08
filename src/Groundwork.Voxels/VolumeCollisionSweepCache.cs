@@ -2,12 +2,13 @@ namespace Groundwork.Voxels;
 
 internal static partial class VolumeCollision
 {
-    internal readonly struct LeafRangeRef(int meshIndex,int nodeIndex,int firstTriangle,int triangleCount)
+    internal readonly struct LeafRangeRef(int meshIndex,int nodeIndex,int firstTriangle,int triangleCount,uint eligibilityMask)
     {
         internal int MeshIndex { get; } = meshIndex;
         internal int NodeIndex { get; } = nodeIndex;
         internal int FirstTriangle { get; } = firstTriangle;
         internal int TriangleCount { get; } = triangleCount;
+        internal uint EligibilityMask { get; } = eligibilityMask;
     }
 
     internal enum LeafRangeCollectionStatus
@@ -107,7 +108,7 @@ internal static partial class VolumeCollision
                 else if (leaf)
                 {
                     if (retained == capacity) return LeafRangeCollectionStatus.Capacity;
-                    storage[retained++] = new(meshIndex,nodeIndex,node.FirstTriangle,node.TriangleCount);
+                    storage[retained++] = new(meshIndex,nodeIndex,node.FirstTriangle,node.TriangleCount,uint.MaxValue);
                     nextTriangle = endTriangle;
                     nodeIndex++;
                 }

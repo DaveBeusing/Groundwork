@@ -14,7 +14,7 @@ internal sealed partial class FleetHost
         var generation=MemoryOverlapDiagnostic.Generation(lease!);
         var caches=(VolumeCollisionCoherentCache[])(typeof(LooseBodyFleet).GetField("_collisionCaches",
             BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(Fleet)!);
-        int active=0,initialized=0,currentNonce=0,bodyMatches=0,inside=0,stale=0,empty=0,invalidCount=0;
+        int active=0,initialized=0,currentNonce=0,bodyMatches=0,inside=0,stale=0,empty=0,invalidCount=0,leafTriangles=0,eligibleTriangles=0;
         var leafCounts=new int[17]; var bodies=new List<object>();
         foreach(var body in Snapshot)
         {
@@ -34,15 +34,26 @@ internal sealed partial class FleetHost
             if(hasIdentity&&!nonceMatches) stale++;
             if(!hasIdentity||cache.Count==0) empty++;
             if(cache.Count is >=0 and <=16) leafCounts[cache.Count]++; else invalidCount++;
+            int bodyLeafTriangles=0,bodyEligibleTriangles=0;
+            if(cache.Count is >=0 and <=16)
+                for(int index=0;index<cache.Count;index++)
+                {
+                    var leaf=cache.Leaves[index];
+                    Check(leaf.TriangleCount is >=1 and <=32,"Metadata leaf triangle count");
+                    uint valid=leaf.TriangleCount==32 ? uint.MaxValue : (1u<<leaf.TriangleCount)-1;
+                    bodyLeafTriangles+=leaf.TriangleCount;
+                    bodyEligibleTriangles+=System.Numerics.BitOperations.PopCount(leaf.EligibilityMask & valid);
+                }
+            leafTriangles+=bodyLeafTriangles; eligibleTriangles+=bodyEligibleTriangles;
             bodies.Add(new {body.Id,position=body.State.Position,local=local.Planet,
                 cacheBody=cache.Body,collisionIdentity=cache.CollisionIdentity,
                 minimum=cache.Minimum.Planet,maximum=cache.Maximum.Planet,cache.Radius,cache.SpeedCap,
-                leafCount=cache.Count,initialized=hasIdentity,currentNonce=nonceMatches,
+                leafCount=cache.Count,leafTriangles=bodyLeafTriangles,eligibleTriangles=bodyEligibleTriangles,initialized=hasIdentity,currentNonce=nonceMatches,
                 bodyMatches=bodyMatchesCache,currentPositionInsideEnvelope=contains});
         }
         Check(active==LooseBodyFleet.MaximumActive,"Post-flight128active cache census");
-        return new {kind="post-flight committed metadata snapshot, not cache hit/attempt counts",tick,
+        return new {kind="post-flight committed metadata snapshot; stored-envelope candidate capacities, not executed or saved triangle tests, hits or attempts",tick,
             generation=generation.Id,collisionIdentity=generation.CollisionIdentity,active,initialized,
-            currentNonce,bodyMatches,currentPositionInsideEnvelope=inside,stale,empty,invalidCount,leafCounts,bodies};
+            currentNonce,bodyMatches,currentPositionInsideEnvelope=inside,stale,empty,invalidCount,leafCounts,leafTriangles,eligibleTriangles,bodies};
     }
 }
