@@ -68,7 +68,11 @@ internal sealed unsafe partial class GpuDevice
                 : null;
     }
 
-    private readonly record struct PropReference(Vector3 Offset, uint Payload);
+    private readonly record struct PropReference(Vector3 Offset, uint Payload)
+    {
+        public bool Equals(PropReference other) => Offset.Equals(other.Offset) && Payload == other.Payload;
+        public override int GetHashCode() => unchecked(Offset.GetHashCode() * -1521134295 + Payload.GetHashCode());
+    }
 
     private struct PropUpload(PropCellRequest request, int slot, int[] payload)
     {

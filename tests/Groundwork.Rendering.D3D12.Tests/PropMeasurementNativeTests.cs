@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Groundwork.Voxels;
@@ -127,6 +129,118 @@ public sealed class PropMeasurementNativeTests
         finally { Environment.SetEnvironmentVariable(variable, inherited); }
     }
 
+    [TestMethod]
+    public void WarpColdTracedOwnerCountersRetainStrictAllocationGuard()
+    {
+        const string variable = "GROUNDWORK_PROP_ALLOCATION_TRACE";
+        var inherited = Environment.GetEnvironmentVariable(variable);
+        var directory = Path.Combine(Path.GetTempPath(), "groundwork-prop-cold-trace-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "owner-trace.jsonl");
+        Console.WriteLine("PROP ALLOCATION COLD EVIDENCE directory=" + directory);
+        try
+        {
+            // In the owned fresh test process this is the first and only device
+            // fixture. No unmeasured prelude, warming, GC or discarded sample.
+            Environment.SetEnvironmentVariable(variable, path);
+            Render(true);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, inherited);
+            try
+            {
+                // Render's using disposes/exports even when its strict assertion
+                // fails. Presence alone is not integrity or native acceptance.
+                Console.WriteLine($"PROP ALLOCATION COLD EXPORT traceExists={File.Exists(path)}; completeExists={File.Exists(path + ".complete")}");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ObjectDisposedException) { }
+        }
+    }
+    [TestMethod]
+    public void WarpMatchedColdOwnerCounterControl()
+    {
+        var mode = Environment.GetEnvironmentVariable("GW_PROP_COLD_CONTROL") ?? "C0";
+        if (mode is not ("C0" or "C1" or "W0" or "W1"))
+        {
+            Assert.Fail("GW_PROP_COLD_CONTROL, when set, must be exactly C0, C1, W0 or W1; absence runs the strict C0 control.");
+            return;
+        }
+        const string variable = "GROUNDWORK_PROP_ALLOCATION_TRACE";
+        var inherited = Environment.GetEnvironmentVariable(variable);
+        var directory = Path.Combine(Path.GetTempPath(), "groundwork-prop-matched-trace-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "owner-trace.jsonl");
+        // Equal-length mode/path preamble in every case; no reflected metadata,
+        // allocation-counter control, explicit GC or warming before the first device.
+        Console.WriteLine($"PROP MATCHED COLD mode={mode}; pid={Environment.ProcessId:D10}; qpcFrequency={Stopwatch.Frequency:D20}; directory={directory}");
+        var renderCompleted = false;
+        try
+        {
+            Environment.SetEnvironmentVariable(variable, null);
+            if (mode is "W0" or "W1") Render(false);
+            Environment.SetEnvironmentVariable(variable, mode is "C1" or "W1" ? path : null);
+            Render(true);
+            renderCompleted = true;
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, inherited);
+            try
+            {
+                // Run only after every reached Render has returned or disposed
+                // during failure unwinding. These do not replace the strict guard.
+                Console.WriteLine($"PROP MATCHED COLD EXPORT mode={mode}; traceExists={File.Exists(path)}; completeExists={File.Exists(path + ".complete")}");
+                for (var index = 0; index < 4; index++)
+                {
+                    var positive = CaptureOwnerCounterControl(positive: true);
+                    Console.WriteLine("PROP MATCHED COUNTER CONTROL " + JsonSerializer.Serialize(new { index, expectedBodyBytes = 64, envelope = positive }));
+                    var empty = CaptureOwnerCounterControl(positive: false);
+                    Console.WriteLine("PROP MATCHED COUNTER CONTROL " + JsonSerializer.Serialize(new { index, expectedBodyBytes = 0, envelope = empty }));
+                }
+            }
+            catch (Exception) when (!renderCompleted)
+            {
+                // Diagnostic/control failure cannot replace the original Render
+                // exception. If Render succeeded, a control failure still fails.
+            }
+        }
+    }
+
+    private readonly record struct OwnerCounterControlEnvelope(long StartQpc, long EndQpc,
+        long StartCounter, long EndCounter, uint StartTid, uint EndTid, bool Positive);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static OwnerCounterControlEnvelope CaptureOwnerCounterControl(bool positive)
+    {
+        var startTid = TerraFX.Interop.Windows.Windows.GetCurrentThreadId();
+        var startQpc = Stopwatch.GetTimestamp();
+        var startCounter = GC.GetAllocatedBytesForCurrentThread();
+        // .NET 10 x64 byte[40] has a 64-byte managed body+header footprint.
+        var allocation = positive ? new byte[40] : null;
+        var endCounter = GC.GetAllocatedBytesForCurrentThread();
+        var endQpc = Stopwatch.GetTimestamp();
+        var endTid = TerraFX.Interop.Windows.Windows.GetCurrentThreadId();
+        GC.KeepAlive(allocation);
+        return new(startQpc, endQpc, startCounter, endCounter, startTid, endTid, positive);
+    }
+    [TestCleanup]
+    public void ReportColdTestHostIdentity()
+    {
+        try
+        {
+            // Deliberately after the test, including failure: no initialization
+            // prelude or metadata reflection before the first rendered device.
+            Console.WriteLine("PROP COLD HOST " + JsonSerializer.Serialize(new
+            {
+                pid = Environment.ProcessId,
+                caseId = Environment.GetEnvironmentVariable("GW_COLD_CASE_ID"),
+                runtime = Environment.Version.ToString(),
+                framework = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
+            }));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ObjectDisposedException or JsonException or NotSupportedException) { }
+    }
     private static JsonElement TraceRow(string line, string prefix)
     {
         Assert.IsTrue(line.StartsWith(prefix, StringComparison.Ordinal));
@@ -182,7 +296,17 @@ public sealed class PropMeasurementNativeTests
                         sample.RetainedCpuUpperBoundBytes);
                     Assert.IsGreaterThan(0L, sample.MeasurementCpuUpperBoundBytes);
                     Assert.AreEqual(384, sample.MeasurementReadbackBytes);
-                    if (sequence > 1) Assert.AreEqual(0L, sample.RenderOwnerAllocatedBytes);
+                    if (sequence > 1)
+                    {
+                        if (sample.RenderOwnerAllocatedBytes != 0)
+                        {
+                            // All nine submissions and this immutable snapshot
+                            // already exist; logging cannot alter the recorded total.
+                            try { Console.WriteLine("PROP ALLOCATION NATIVE COUNTER_FAILURE " + JsonSerializer.Serialize(sample)); }
+                            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ObjectDisposedException or JsonException or NotSupportedException) { }
+                        }
+                        Assert.AreEqual(0L, sample.RenderOwnerAllocatedBytes);
+                    }
                     collected?.Add(sample);
                 }
                 Assert.IsTrue(gpu.TryCollectPropMeasurement(out var dropped));

@@ -1,6 +1,6 @@
 # Bounded WP16 allocation phase diagnostic
 
-Refs #114, #214, #285 and #300. This is diagnostic instrumentation, not an allocation correction or performance qualification.
+Refs #114, #214, #285 and #300. This adds bounded diagnostic instrumentation and a narrowly demonstrated cold-path PropReference equality correction. It is not WP16 or R09 performance qualification.
 
 Set GROUNDWORK_PROP_ALLOCATION_TRACE to a fresh absolute local output path only in the owned child environment of a host with existing prop measurements enabled. No path means no recorder storage or counter samples; added null checks do not establish exact zero overhead. UNC, ADS, malformed paths and existing evidence are rejected. The historical pilot scrubs inherited GROUNDWORK_ values, so forwarding this opt-in requires an explicit reviewed diagnostic launch.
 
@@ -10,7 +10,7 @@ Fixed arrays hold at most 32,768 scopes and 524,288 cumulative phase checkpoints
 
 Backing arrays are included in reported MeasurementCpuUpperBoundBytes; this is not a new demonstrated quota reservation. Export occurs after GPU quiescence inside ReleaseResources, before final native/Core settlement. CreateNew output, a SHA-bound completion receipt and explicit loss fields fail attribution closed. Diagnostic I/O failure cannot bypass native query/readback cleanup.
 
-Local validation at the four content hashes before commit: build zero warnings/errors and seven portable recorder cases passed, zero skips. TRX SHA256 EB9C3ADDDC963D691BC2A7C770E7ED6649B256DA0F9EEEACBC1FA85B98C33B46. Separate code/architecture and security source reviews passed. No successful native qualification, calibrated owner callback experiment, current paired performance or historical 7,856-byte cause is established. Required PR CI and targeted native use remain separate checks. #214 stays NO-GO.
+Initial local checkpoint at the four content hashes before commit: build zero warnings/errors and seven portable recorder cases passed, zero skips. TRX SHA256 EB9C3ADDDC963D691BC2A7C770E7ED6649B256DA0F9EEEACBC1FA85B98C33B46. Separate code/architecture and security source reviews passed. At that checkpoint, native integration and callback attribution had not passed. The controlled follow-up below supersedes that local status; current paired performance and the historical 7,856-byte cause remain unestablished. #214 stays NO-GO.
 
 ## Targeted native integration control
 
@@ -18,10 +18,28 @@ The additional WarpAllocationTraceMatchesRetiredWholeScopesAndPreservesPixels co
 
 After renderer disposal, the control checks baseline pixels/depth, SHA completion, zero recorder loss/pending/thread mismatch, ordered scope-mapped phase checkpoints, exact retired-measurement totals including measured publication, retained raw post-submit abort outside accepted totals, and the reported diagnostic backing difference. Debug errors/corruption remain checked by the existing helper; the new control also checks matching known warnings, no discarded messages or live children, and no retained session queue. It is correctness evidence only, not a calibrated callback attribution or proof of the historical 7,856 bytes. Temporary evidence directories are logged and retained even on failure.
 
-## Native integration attempt: CHANGES REQUIRED
+## Initial native integration attempt (historical): CHANGES REQUIRED
 
 On 8 December2026 the single new WARP integration control failed in its trace-free cold baseline: the existing strict zero-allocation assertion observed88 raw thread-counter bytes. One case executed, zero passed, one failed, zero skipped; no threshold or assertion was changed. Failed TRX SHA256 B438AE360348F53E51F7D781A131563264281078C31AB7E467452F2701662D76.
 
 The traced leg was never reached. Therefore native phase-file integrity, baseline/traced pixels and final debug/live-child assertions are unverified. The using scope performed a disposal attempt and the owned process exited, which does not replace those assertions. The original fixture first renders an unmeasured device then a measured device; the new control starts measured. Earlier native parity results are not a matched cold-process control for this execution. Later list collection cannot retroactively change the already copied CPU snapshot; object allocation, runtime bookkeeping and regression attribution remain unresolved.
 
-Retain this failing control as a reproducer. The next separately reviewed bounded experiment should record the precise failing sequence, compare the unchanged original fixture under matched conditions, and collect a cold trace with the same strict guard. No warming, counter subtraction or filtering may erase the positive observation. Draft only; native approval and merge remain blocked. The separate corrected Dxg provider calibration collected379884 provider records, but this WARP/offscreen execution establishes neither NVIDIA queue attribution nor R09 recovery.
+The failing control remains retained as a reproducer. The historical next-step decision was to record the precise failing sequence, compare the unchanged original fixture under matched conditions, and collect a cold trace with the same strict guard. No warming, counter subtraction or filtering may erase the positive observation. This initial checkpoint did not grant native approval or merge readiness. The separate corrected Dxg provider calibration collected379884 provider records, but this WARP/offscreen execution establishes neither NVIDIA queue attribution nor R09 recovery.
+## Controlled cold-start closure: 8 December 2026
+
+The unprofiled, fresh-process forward/reverse matrix distinguishes C0/C1 (cold, trace off/on) and W0/W1 (the existing unmeasured prelude, trace off/on), together with the original pixel/retirement test and the previously failing full trace/pixel integration test. Equal-length modes share the same preamble; runtime and host/case identities are recorded after each test. No new warmup, sample removal, counter subtraction or threshold change was introduced.
+
+| Local native matrix | Passed | Failed | Result |
+| --- | ---: | ---: | --- |
+| Before typed equality | 6 | 6 | CHANGES REQUIRED; failing snapshots identify sequence 2 and 88 raw bytes |
+| After typed equality | 12 | 0 | PASSED, including the original pixel/retirement and full trace/pixel/retirement controls |
+
+A separate pre-fix profiled cold trace localizes the sequence-2 raw 88-byte delta to ReferenceWrite. Five object-allocation callbacks overlap that QPC/thread envelope, totaling 168 aligned bytes. That sum is distinct from the raw thread counter; it must not be relabelled as a byte-for-byte match. All eight post-render controls on the same thread matched their expected deltas: four byte[40] controls at 64 bytes with one 64-byte callback each, and four empty controls at zero with no callbacks.
+
+The same-layout readonly-record micro-reproducer reports 176 bytes in both original runs; preinitializing only the uint comparer or only the Vector3 comparer leaves 88 bytes in each of two runs. Direct typed equality, fully warmed equality and empty controls each report zero in two runs. Together these isolate first-use synthesized comparer work; they do not attribute the historical 7,856-byte observation.
+
+The correction defines PropReference.Equals directly as Offset.Equals(other.Offset) and Payload == other.Payload. Vector3.Equals preserves the original NaN and signed-zero equality semantics; full-width uint payloads, field layout and the synthesized hash multiplier remain unchanged. The production correction avoids first-use comparer work rather than warming it outside the interval. All original strict allocation, pixel, retirement, upload and lifetime guards remain.
+
+The controlled fixture source is bound to SHA256 EF06053C404558975BD96AE0C41BFA6842EF2BA72341A6653C41AF1B26C37C11; the corrected GpuProps.cs is 8878598F348D588D5EE58AC59C1FFE9A61372447B784202297E0834B319FEEF3. The retained evidence summary/manifest and per-case TRX hashes, host identities, raw controls and cleanup summaries are in docs/validation/wp16-cold-allocation-20261208; larger local raw attempts remain under D:/ChatGPT/GroundworkEngine/artifacts/wp16-cold-controls-20261208. The original failed TRX B438AE360348F53E51F7D781A131563264281078C31AB7E467452F2701662D76 remains historical evidence.
+
+The fixed profiled native test also passed, but its alloc.bin.complete receipt is missing: exact post-fix callback attribution is BLOCKED. No zero-callback claim follows from that run. Required CI is being renewed for the final source; local 12/12 native success does not replace it or the remaining independent final review. Current paired CPU/frame-time benefit, historical 7,856-byte attribution and R09 recovery remain open; #214 remains NO-GO.
