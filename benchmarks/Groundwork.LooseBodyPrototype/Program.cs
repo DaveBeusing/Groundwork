@@ -8,14 +8,22 @@ using System.Text.Json;
 using Groundwork.LooseBodyPrototype;
 using Groundwork.Voxels;
 
-bool verifyOnly=false; bool diagnostic=false; bool allocationDiagnostic=false; bool outputSpecified=false; string output="artifacts/loose-body-prototype/report.json";
+bool holdDiagnostic=false; bool verifyOnly=false; bool diagnostic=false; bool allocationDiagnostic=false; bool outputSpecified=false; string output="artifacts/loose-body-prototype/report.json";
 for(int i=0;i<args.Length;i++)
 {
+    if(args[i]=="--hold-diagnostic") { holdDiagnostic=true; continue; }
     if(args[i]=="--allocation-diagnostic") { allocationDiagnostic=true; continue; }
     if(args[i]=="--diagnostic") { diagnostic=true; continue; }
     if(args[i]=="--verify-only") { verifyOnly=true; continue; }
     if(args[i]=="--output"&&i+1<args.Length) { output=args[++i]; outputSpecified=true; continue; }
-    throw new ArgumentException("Usage: Groundwork.LooseBodyPrototype [--verify-only] [--diagnostic] [--allocation-diagnostic] [--output path]");
+    throw new ArgumentException("Usage: Groundwork.LooseBodyPrototype [--verify-only] [--diagnostic] [--allocation-diagnostic] [--hold-diagnostic] [--output path]");
+}
+if(holdDiagnostic)
+{
+    if(verifyOnly||diagnostic||allocationDiagnostic) throw new ArgumentException("Hold diagnostics cannot be combined with other modes.");
+    if(!outputSpecified) output="artifacts/loose-body-prototype/hold-diagnostic/report.json";
+    FleetHost.RunHoldDiagnostic(output);
+    return;
 }
 if(allocationDiagnostic)
 {

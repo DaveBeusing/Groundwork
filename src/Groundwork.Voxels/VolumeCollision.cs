@@ -104,8 +104,18 @@ internal static class VolumeCollision
     }
 
     internal static VolumeSweepResult Sweep(VolumeGeneration g, VolumeCapsule capsule, PlanetVector displacement,
-        VolumeQueryLimits limits, PlanetVector? endA = null, PlanetVector? endB = null, bool requireFine = false, bool exhaustive = false)
+        VolumeQueryLimits limits, PlanetVector? endA = null, PlanetVector? endB = null, bool requireFine = false, bool exhaustive = false, LooseBodyHoldTrace? trace = null, int traceSweep = 0)
     {
+        VolumeSweepResult Finish(VolumeSweepResult result, string reason)
+        {
+            if(trace is not null)
+            {
+                trace.Sweeps[traceSweep].ReturnReason=reason;
+                if(trace.IterationCount>0 && trace.Iterations[trace.IterationCount-1].Sweep==traceSweep)
+                    trace.Iterations[trace.IterationCount-1].ReturnReason=reason;
+            }
+            return result;
+        }
         var a = Local(g, capsule.A); var b = Local(g, capsule.B);
         var cell = g.Selection.Descriptor.CellSizeMeters;
         var d = new CollisionVector(displacement) / cell; var r = capsule.Radius / cell;
@@ -114,16 +124,16 @@ internal static class VolumeCollision
         var padding = new CollisionVector(r, r, r);
         if (!limits.Valid || !a.Finite || !b.Finite || !d.Finite || !double.IsFinite(d.Length) ||
             !da.Finite || !db.Finite || !double.IsFinite(da.Length) || !double.IsFinite(db.Length) || !double.IsFinite(r) || r <= 0 || r > 32 || (b - a).Length > 64)
-            return new(VolumeQueryStatus.Invalid, 0, default, g.Info, 0);
+            return Finish(new(VolumeQueryStatus.Invalid, 0, default, g.Info, 0), "InvalidInput");
         var lastA = a + da;
         var lastB = b + db;
         if (!Covers(g, Min(Min(a, b), Min(lastA, lastB)) - padding, Max(Max(a, b), Max(lastA, lastB)) + padding, requireFine))
-            return new(VolumeQueryStatus.CoverageUnavailable, 0, default, g.Info, 0);
+            return Finish(new(VolumeQueryStatus.CoverageUnavailable, 0, default, g.Info, 0), "CoverageUnavailable");
         // Covered equal initial endpoints have the same midpoint. Immutable density needs one probe.
         // Keep the exhaustive oracle on the original three-probe path.
         bool pointInitialAxis = !exhaustive && a.X == b.X && a.Y == b.Y && a.Z == b.Z;
         if (Solid(g, a) || !pointInitialAxis && (Solid(g, b) || Solid(g, (a + b) * 0.5)))
-            return new(VolumeQueryStatus.InitialOverlap, 0, default, g.Info, 0);
+            return Finish(new(VolumeQueryStatus.InitialOverlap, 0, default, g.Info, 0), "DensityInitialOverlap");
         var speed = Math.Max(da.Length, db.Length); var fraction = 0d; var tests = 0;
         const double skin = 1e-4;
         var frontLimit = r - skin;
@@ -137,6 +147,15 @@ internal static class VolumeCollision
             var terminalDistance = speed <= 1024 ? r + skin + speed * Math.Max(0, 1 - fraction) : double.PositiveInfinity;
             var nearest = double.PositiveInfinity; var normal = default(CollisionVector);
             var nearestTransition = false;
+            int traceIndex=-1, nearestMesh=-1, nearestTriangle=-1, tieCount=0, tieMesh=-1, tieTriangle=-1;
+            if(trace is not null)
+            {
+                traceIndex=trace.IterationCount;
+                trace.Iteration(new() { Sweep=traceSweep, Iteration=iteration, CurrentA=currentA.Planet, CurrentB=currentB.Planet,
+                    Fraction=fraction, Speed=speed, Nearest=nearest, Mesh=-1, Triangle=-1, TransitionTieMesh=-1,
+                    TransitionTieTriangle=-1, Advance=double.NaN, NextFraction=double.NaN, TriangleTests=tests });
+                if(traceIndex>=trace.Iterations.Length) traceIndex=-1;
+            }
             var artifacts = g.Artifacts!;
             for (int meshIndex = 0; meshIndex < artifacts.Meshes.Length; meshIndex++)
             {
@@ -157,7 +176,7 @@ internal static class VolumeCollision
                                 node.Bounds.CannotImprove(meshOffset, currentA, currentB, Math.Min(nearest, terminalDistance), r - skin))
                             {
                                 if (node.TriangleCount > limits.TriangleTests - tests)
-                                    return new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, limits.TriangleTests);
+                                    return Finish(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, limits.TriangleTests), "TriangleBudgetSkippedNode");
                                 tests += node.TriangleCount;
                                 triangleIndex += node.TriangleCount - 1;
                                 nodeIndex = node.Escape;
@@ -171,11 +190,11 @@ internal static class VolumeCollision
                     if (!exhaustive && artifacts.CollisionMetadata[meshIndex].Valid &&
                         artifacts.CollisionTriangleBounds[meshIndex][triangleIndex].CannotImprove(meshOffset, currentA, currentB, Math.Min(nearest, terminalDistance), r - skin))
                     {
-                        if (++tests > limits.TriangleTests) return new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests - 1);
+                        if (++tests > limits.TriangleTests) return Finish(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests - 1), "TriangleBudget");
                         continue;
                     }
                     var triangle = mesh.Triangles[triangleIndex];
-                    if (++tests > limits.TriangleTests) return new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests - 1);
+                    if (++tests > limits.TriangleTests) return Finish(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests - 1), "TriangleBudget");
                     var x = Vertex(meshOffset, triangle.A.Position); var y = Vertex(meshOffset, triangle.B.Position); var z = Vertex(meshOffset, triangle.C.Position);
                     var face = CollisionVector.Cross(y - x, z - x);
                     var faceLength = face.Length;
@@ -193,19 +212,37 @@ internal static class VolumeCollision
                     var distance = SegmentTriangle(currentA, currentB, x, y, z, out var separation);
                     var n = distance > 1e-12 ? separation / distance : CollisionVector.Cross(y - x, z - x);
                     if (n.Length > 0) n /= n.Length;
-                    if (fraction == 0 && distance < r - skin) return new(VolumeQueryStatus.InitialOverlap, 0, n.Planet, g.Info, tests);
-                    if (distance < nearest - 1e-10) { nearest = distance; normal = n; nearestTransition = triangle.IsTransition; }
-                    else if (Math.Abs(distance - nearest) <= 1e-10 && triangle.IsTransition) nearestTransition = true;
+                    if (fraction == 0 && distance < r - skin) return Finish(new(VolumeQueryStatus.InitialOverlap, 0, n.Planet, g.Info, tests), "MeshInitialOverlap");
+                    if (distance < nearest - 1e-10)
+                    {
+                        nearest = distance; normal = n; nearestTransition = triangle.IsTransition;
+                        if(trace is not null) { nearestMesh=meshIndex; nearestTriangle=triangleIndex; tieCount=0; tieMesh=tieTriangle=-1; }
+                    }
+                    else if (Math.Abs(distance - nearest) <= 1e-10 && triangle.IsTransition)
+                    {
+                        nearestTransition = true;
+                        if(trace is not null) { tieCount++; tieMesh=meshIndex; tieTriangle=triangleIndex; }
+                    }
                 }
             }
-            if (nearest <= r + skin) return new(VolumeQueryStatus.Contact, fraction, normal.Planet, g.Info, tests, nearestTransition);
-            if (speed == 0 || double.IsPositiveInfinity(nearest)) return new(VolumeQueryStatus.Clear, 1, default, g.Info, tests);
+            if(traceIndex>=0)
+            {
+                ref var observation=ref trace!.Iterations[traceIndex];
+                observation.Nearest=nearest; observation.Normal=normal.Planet; observation.TriangleTests=tests;
+                observation.Mesh=nearestMesh; observation.Triangle=nearestTriangle; observation.TieCount=tieCount;
+                observation.TransitionTieMesh=tieMesh; observation.TransitionTieTriangle=tieTriangle;
+                observation.NearestTransition=nearestTransition;
+                observation.ReturnReason="Advance";
+            }
+            if (nearest <= r + skin) return Finish(new(VolumeQueryStatus.Contact, fraction, normal.Planet, g.Info, tests, nearestTransition), "ContactDistance");
+            if (speed == 0 || double.IsPositiveInfinity(nearest)) return Finish(new(VolumeQueryStatus.Clear, 1, default, g.Info, tests), "ZeroSpeedOrNoCandidate");
             var advance = (nearest - r - skin) / speed;
-            if (fraction + advance > 1) return new(VolumeQueryStatus.Clear, 1, default, g.Info, tests);
-            if (advance <= 1e-12) return new(VolumeQueryStatus.Contact, fraction, normal.Planet, g.Info, tests, nearestTransition);
+            if(traceIndex>=0) { trace!.Iterations[traceIndex].Advance=advance; trace.Iterations[traceIndex].NextFraction=fraction+advance; }
+            if (fraction + advance > 1) return Finish(new(VolumeQueryStatus.Clear, 1, default, g.Info, tests), "AdvanceBeyondEnd");
+            if (advance <= 1e-12) return Finish(new(VolumeQueryStatus.Contact, fraction, normal.Planet, g.Info, tests, nearestTransition), "AdvanceTolerance");
             fraction += advance;
         }
-        return new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests);
+        return Finish(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests), "IterationBudget");
     }
 
     private static bool Solid(VolumeGeneration g, CollisionVector p)

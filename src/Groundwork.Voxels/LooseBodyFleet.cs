@@ -37,7 +37,7 @@ public sealed partial class LooseBodyFleet
 {
     public const int MaximumActive = 128, MaximumSleeping = 1024, Capacity = 1152, WakeRechecksPerTick = 32, WakeAttemptsPerTick = 128;
     /// <summary>Conservative fixed managed storage allowance, including array/object headers. No terrain backing is owned.</summary>
-    public static long FixedStorageBytes => 4096L + Capacity * (2L * System.Runtime.CompilerServices.Unsafe.SizeOf<Entry>() +
+    public static long FixedStorageBytes => 4096L + IntPtr.Size + Capacity * (2L * System.Runtime.CompilerServices.Unsafe.SizeOf<Entry>() +
         System.Runtime.CompilerServices.Unsafe.SizeOf<Command>() + sizeof(ulong) + 2L * System.Runtime.CompilerServices.Unsafe.SizeOf<Footprint>() +
         2L * System.Runtime.CompilerServices.Unsafe.SizeOf<FailedStepMemo>()) +
         4L * VolumePhysicsRead.MaximumMeshRegions * System.Runtime.CompilerServices.Unsafe.SizeOf<VolumePhysicsMeshRegion>();

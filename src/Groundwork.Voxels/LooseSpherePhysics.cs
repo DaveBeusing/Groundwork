@@ -23,6 +23,10 @@ public static class LooseSpherePhysics
 
     public static LooseSphereStep Step(scoped VolumePhysicsRead terrain, LooseSphereState state,
         LooseSphereSettings settings, VolumeQueryLimits? limits = null)
+        => Step(terrain, state, settings, limits, null);
+
+    internal static LooseSphereStep Step(scoped VolumePhysicsRead terrain, LooseSphereState state,
+        LooseSphereSettings settings, VolumeQueryLimits? limits, LooseBodyHoldTrace? trace, bool exhaustive = false)
     {
         var queryLimits = limits ?? VolumeQueryLimits.Default;
         var position = new CollisionVector(state.Position);
@@ -49,7 +53,10 @@ public static class LooseSpherePhysics
         while (sweeps < 2 && remaining > 0)
         {
             var delta = velocity * remaining;
-            var hit = terrain.Sweep(new(position.Planet, position.Planet, settings.Radius), delta.Planet, queryLimits);
+            var body = new VolumeCapsule(position.Planet, position.Planet, settings.Radius);
+            if(trace is not null) { trace.SweepCount=sweeps+1; trace.Sweeps[sweeps]=new() { Body=body, Displacement=delta.Planet, RemainingSeconds=remaining }; }
+            var hit = terrain.SweepDiagnostic(body, delta.Planet, queryLimits, trace, sweeps, exhaustive);
+            if(trace is not null) trace.Sweeps[sweeps].Result=hit;
             sweeps++;
             if (hit.Status == VolumeQueryStatus.Clear)
             {

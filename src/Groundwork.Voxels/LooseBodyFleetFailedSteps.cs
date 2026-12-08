@@ -19,6 +19,7 @@ internal readonly record struct LooseBodyFailedStepKey(Guid CollisionIdentity, L
 
 public sealed partial class LooseBodyFleet
 {
+    internal LooseBodyHoldTrace? HoldTrace { get; set; }
     private readonly bool _enableFailedStepCache;
     private readonly FailedStepMemo[] _failedSteps = new FailedStepMemo[Capacity], _proposalFailedSteps = new FailedStepMemo[Capacity];
     private struct FailedStepMemo
@@ -41,7 +42,22 @@ public sealed partial class LooseBodyFleet
             cachedHolds++;
             return new(state, memo.Status, memo.Sweeps);
         }
-        var result = LooseSpherePhysics.Step(terrain, state, settings, limits);
+        var trace = HoldTrace is { Frozen: false } candidate ? candidate : null;
+        trace?.Begin(_proposal[slot].Id, terrain, state, settings, limits);
+        var result = LooseSpherePhysics.Step(terrain, state, settings, limits, trace);
+        if(trace is not null)
+        {
+            trace.Result=result; trace.Frozen=Failed(result.Status);
+            if(trace.Frozen)
+            {
+                var accelerated=trace.AcceleratedReplay!;
+                accelerated.Tick=trace.Tick; accelerated.Begin(_proposal[slot].Id, terrain, state, settings, limits);
+                accelerated.Result=LooseSpherePhysics.Step(terrain,state,settings,limits,accelerated);
+                var exhaustive=trace.ExhaustiveReplay!;
+                exhaustive.Tick=trace.Tick; exhaustive.Begin(_proposal[slot].Id, terrain, state, settings, limits);
+                exhaustive.Result=LooseSpherePhysics.Step(terrain,state,settings,limits,exhaustive,exhaustive:true);
+            }
+        }
         executedSweeps += result.Sweeps;
         memo = default;
         // Clear/Contact and partial state changes are never reusable. The entry remains provisional until Core adoption.

@@ -20,6 +20,11 @@ public readonly ref partial struct VolumePhysicsRead
     public BarrierStamp Stamp { get; }
     public VolumePublicationInfo Terrain => _generation?.Info ?? default;
 
+    internal VolumeSweepResult SweepDiagnostic(VolumeCapsule body, PlanetVector displacement, VolumeQueryLimits limits,
+        LooseBodyHoldTrace? trace, int sweep, bool exhaustive) => _generation is { } generation
+        ? VolumeCollision.Sweep(generation, body, displacement, limits, exhaustive: exhaustive, trace: trace, traceSweep: sweep)
+        : new(VolumeQueryStatus.Invalid, 0, default, default, 0);
+
     public VolumeSweepResult Sweep(VolumeCapsule body, PlanetVector displacement, VolumeQueryLimits limits) =>
         _generation is { } generation ? VolumeCollision.Sweep(generation, body, displacement, limits) :
             new(VolumeQueryStatus.Invalid, 0, default, default, 0);
