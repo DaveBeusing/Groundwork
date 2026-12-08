@@ -39,7 +39,7 @@ public sealed partial class LooseBodyFleet
     /// <summary>Conservative fixed managed storage allowance, including array/object headers. No terrain backing is owned.</summary>
     public static long FixedStorageBytes => 4096L + IntPtr.Size + Capacity * (2L * System.Runtime.CompilerServices.Unsafe.SizeOf<Entry>() +
         System.Runtime.CompilerServices.Unsafe.SizeOf<Command>() + sizeof(ulong) + 2L * System.Runtime.CompilerServices.Unsafe.SizeOf<Footprint>() +
-        2L * System.Runtime.CompilerServices.Unsafe.SizeOf<FailedStepMemo>()) +
+        2L * System.Runtime.CompilerServices.Unsafe.SizeOf<FailedStepMemo>() + 2L * System.Runtime.CompilerServices.Unsafe.SizeOf<VolumeCollisionCoherentCache>()) +
         4L * VolumePhysicsRead.MaximumMeshRegions * System.Runtime.CompilerServices.Unsafe.SizeOf<VolumePhysicsMeshRegion>();
     private readonly object _gate = new();
     private readonly Entry[] _committed = new Entry[Capacity], _proposal = new Entry[Capacity];
@@ -120,6 +120,7 @@ public sealed partial class LooseBodyFleet
             _pending = default;
             Array.Copy(_committed, _proposal, Capacity);
             Array.Copy(_failedSteps, _proposalFailedSteps, Capacity);
+            Array.Copy(_collisionCaches, _proposalCollisionCaches, Capacity);
             for (int i = 0; i < Capacity; i++)
             {
                 if (_commands[i].Kind == 1) _proposal[i] = _commands[i].Body;
@@ -190,6 +191,7 @@ public sealed partial class LooseBodyFleet
             if (!proposal.IsValid || proposal != _pending || !coordinator.ValidateCommittedLooseBodyFleet(proposal, outcome)) return false;
             Array.Copy(_proposal, _committed, Capacity);
             Array.Copy(_proposalFailedSteps, _failedSteps, Capacity);
+            Array.Copy(_proposalCollisionCaches, _collisionCaches, Capacity);
             Array.Clear(_commands);
             CommitTerrainChanges();
             _cursor = _proposalCursor;

@@ -1,3 +1,9 @@
+# Later closure checkpoint � 8 December 2026
+
+[Current diagnostic/correctness evidence](../wp18-fleet-20261208/CHECKPOINT.md) records the zero-hold correction,385 passing Voxels tests, actual normal-GC/control observations, real six-generation overlap, rotating first-pass diagnosis and explicitly uncredited late cold controls. Timing and full WP18 acceptance remain BLOCKED. The historical reports below are retained at their original identities and are not final-candidate evidence.
+
+---
+
 # Latest follow-up at c28b334: still NO-GO
 
 Exact source `c28b334234022bf3c1e753e326dd896260766884`. All **370 local Voxels tests passed**; this correctness evidence does not waive qualification. The [latest complete 5x10000 campaign](c28b334-campaign/report.json) supersedes the older timing observations below without replacing their provenance. It completed in the coordinated **7 December 2026 23:40-23:45 UTC** window, before **23:44:20 UTC**. No new measurements were run for this archive.

@@ -1,0 +1,577 @@
+{
+  "schema": "wp18-loose-body-fleet-v1",
+  "verifyOnly": false,
+  "diagnostic": true,
+  "profileOnly": true,
+  "environment": {
+    "os": "Microsoft Windows 10.0.26300",
+    "runtime": ".NET 10.0.15",
+    "architecture": "X64",
+    "processors": 24,
+    "cpuModel": "Intel(R) Core(TM) Ultra 9 285HX",
+    "binarySha256": "e0da9339c949127dce3a3cc826442984d946c2d0394ca6e073832ff866ac2533",
+    "voxelsBinarySha256": "84691fb3ccc5a019f60857f7295fa09e44e24acb74feffe3e8f0f098a2aa23b6",
+    "cpuIdentifier": "Intel64 Family 6 Model 198 Stepping 2, GenuineIntel",
+    "queryLimits": {
+      "TriangleTests": 2000000,
+      "Iterations": 64
+    },
+    "assembly": "0.1.0.0",
+    "stopwatchFrequency": 10000000
+  },
+  "workload": "128 sustained active frictionless spinning spheres \u002B1024 explicit sleepers, real published mixed-LOD terrain. No inter-body contacts. Every tick asserts128 active,1024sleeping,\u003E=128 logical sweeps, exact per-body failed-query retention; executed sweeps and memoized holds are separate; held body ticks remain explicit NO-GO contact evidence. Total includes borrowed physics, Core commit/adoption, snapshot and BeginTick; physicsPrepare is separately observed.",
+  "verification": [
+    {
+      "scenario": "mixed-lod-plane",
+      "ticks": 128,
+      "activeEveryTick": 128,
+      "sleepingEveryTick": 1024,
+      "minimumSweepsEveryTick": 128,
+      "hash": "03d223dc057bfe0681aaa0c4453155eb2e2611195f8c66c7b900d00ae7e61824",
+      "repeatHash": "03d223dc057bfe0681aaa0c4453155eb2e2611195f8c66c7b900d00ae7e61824",
+      "functionalInvariantStatus": "PASSED",
+      "totalHeldBodyTicks": 0,
+      "contactQualification": "PASSED",
+      "geometry": {
+        "meshCount": 8,
+        "triangles": 14720,
+        "transitionTriangles": 384,
+        "sha256": "021115bfaa8559c93024c32cf46861f2290d863b250973d2e61857c2a43227cd"
+      },
+      "contacts": {
+        "surfaceSweep": {
+          "Status": 1,
+          "Fraction": 0.46874131469435465,
+          "Normal": {
+            "X": 6.103515620854609E-06,
+            "Y": 1.2207031241709218E-05,
+            "Z": 0.9999999999068677
+          },
+          "Terrain": {
+            "Generation": 1,
+            "TerrainRevision": 1,
+            "View": {
+              "RendererEpoch": 1,
+              "View": 1,
+              "Frame": {
+                "Origin": {
+                  "X": 0,
+                  "Y": 0,
+                  "Z": 0
+                },
+                "Revision": 1
+              }
+            },
+            "Minimum": {
+              "X": -2,
+              "Y": -2,
+              "Z": -1
+            },
+            "Width": 4,
+            "PlanIdentity": "5bf70ab9c67b2332824998839462a3462321e1c197cce714e91b1b6442bef1d2"
+          },
+          "TriangleTests": 44160,
+          "IsTransition": true
+        },
+        "actualTransition": true,
+        "transitionRay": {
+          "Status": 1,
+          "Count": 1,
+          "Terrain": {
+            "Generation": 1,
+            "TerrainRevision": 1,
+            "View": {
+              "RendererEpoch": 1,
+              "View": 1,
+              "Frame": {
+                "Origin": {
+                  "X": 0,
+                  "Y": 0,
+                  "Z": 0
+                },
+                "Revision": 1
+              }
+            },
+            "Minimum": {
+              "X": -2,
+              "Y": -2,
+              "Z": -1
+            },
+            "Width": 4,
+            "PlanIdentity": "5bf70ab9c67b2332824998839462a3462321e1c197cce714e91b1b6442bef1d2"
+          },
+          "TriangleTests": 14720
+        },
+        "wall": {
+          "Status": 0,
+          "Fraction": 0,
+          "Normal": {
+            "X": 0,
+            "Y": 0,
+            "Z": 0
+          },
+          "Terrain": {
+            "Generation": 0,
+            "TerrainRevision": 0,
+            "View": {
+              "RendererEpoch": 0,
+              "View": 0,
+              "Frame": {
+                "Origin": {
+                  "X": 0,
+                  "Y": 0,
+                  "Z": 0
+                },
+                "Revision": 0
+              }
+            },
+            "Minimum": {
+              "X": 0,
+              "Y": 0,
+              "Z": 0
+            },
+            "Width": 0,
+            "PlanIdentity": null
+          },
+          "TriangleTests": 0,
+          "IsTransition": false
+        }
+      },
+      "memory": {
+        "admitted": {
+          "baselineSource": "482c3bc",
+          "meshAdmissionBytes": 10000000,
+          "commonBaselinePerGenerationBytes": 32597216,
+          "admittedAccelerationPerGenerationBytes": 3526616,
+          "currentAndRetainedOldAccelerationBytes": 7053232,
+          "allSixFixtureGenerationCreditAccelerationBytes": 21159696,
+          "fleetAndIndexFixedStorageBytes": 1122312,
+          "incrementalWorstCaseBytes": 22282008,
+          "ceilingBytes": 8388608,
+          "status": "NO-GO"
+        },
+        "stable": {
+          "generationAccelerationArraysWithConservativeHeadersBytes": 458096,
+          "fleetAndIndexFixedStorageBytes": 1122312,
+          "stableCurrentGenerationIncrementalBytes": 1580408,
+          "sameGeometryOldAndNewIncrementalBytes": 2038504,
+          "ceilingBytes": 8388608,
+          "stableStatus": "PASSED",
+          "interpretation": "Observed retained acceleration arrays \u002B fixed fleet/index allowance. Excludes fixture scratch, common terrain, temporary construction and other generations; not a publication transient peak proof."
+        },
+        "validatedSleepingBootstrapTicks": 236,
+        "QuietSleepersVerified": true
+      }
+    },
+    {
+      "scenario": "mixed-lod-slope-wall",
+      "ticks": 128,
+      "activeEveryTick": 128,
+      "sleepingEveryTick": 1024,
+      "minimumSweepsEveryTick": 128,
+      "hash": "9adae5a88072c00173da50c336150f966824b54c4cbf1e65b53940e8fd9b8aa5",
+      "repeatHash": "9adae5a88072c00173da50c336150f966824b54c4cbf1e65b53940e8fd9b8aa5",
+      "functionalInvariantStatus": "PASSED",
+      "totalHeldBodyTicks": 0,
+      "contactQualification": "PASSED",
+      "geometry": {
+        "meshCount": 8,
+        "triangles": 19224,
+        "transitionTriangles": 408,
+        "sha256": "37dadfdc93cde5c6d841e584f529eecc6d87179e619c4834e1f5c6f5de84380a"
+      },
+      "contacts": {
+        "surfaceSweep": {
+          "Status": 1,
+          "Fraction": 0.4684946778411402,
+          "Normal": {
+            "X": -0.12403659811962561,
+            "Y": 0,
+            "Z": 0.9922776437705885
+          },
+          "Terrain": {
+            "Generation": 1,
+            "TerrainRevision": 1,
+            "View": {
+              "RendererEpoch": 1,
+              "View": 1,
+              "Frame": {
+                "Origin": {
+                  "X": 0,
+                  "Y": 0,
+                  "Z": 0
+                },
+                "Revision": 1
+              }
+            },
+            "Minimum": {
+              "X": -2,
+              "Y": -2,
+              "Z": -1
+            },
+            "Width": 4,
+            "PlanIdentity": "5bf70ab9c67b2332824998839462a3462321e1c197cce714e91b1b6442bef1d2"
+          },
+          "TriangleTests": 134568,
+          "IsTransition": false
+        },
+        "actualTransition": true,
+        "transitionRay": {
+          "Status": 1,
+          "Count": 1,
+          "Terrain": {
+            "Generation": 1,
+            "TerrainRevision": 1,
+            "View": {
+              "RendererEpoch": 1,
+              "View": 1,
+              "Frame": {
+                "Origin": {
+                  "X": 0,
+                  "Y": 0,
+                  "Z": 0
+                },
+                "Revision": 1
+              }
+            },
+            "Minimum": {
+              "X": -2,
+              "Y": -2,
+              "Z": -1
+            },
+            "Width": 4,
+            "PlanIdentity": "5bf70ab9c67b2332824998839462a3462321e1c197cce714e91b1b6442bef1d2"
+          },
+          "TriangleTests": 19224
+        },
+        "wall": {
+          "Status": 1,
+          "Fraction": 0.4687413146972656,
+          "Normal": {
+            "X": -1,
+            "Y": 0,
+            "Z": 0
+          },
+          "Terrain": {
+            "Generation": 1,
+            "TerrainRevision": 1,
+            "View": {
+              "RendererEpoch": 1,
+              "View": 1,
+              "Frame": {
+                "Origin": {
+                  "X": 0,
+                  "Y": 0,
+                  "Z": 0
+                },
+                "Revision": 1
+              }
+            },
+            "Minimum": {
+              "X": -2,
+              "Y": -2,
+              "Z": -1
+            },
+            "Width": 4,
+            "PlanIdentity": "5bf70ab9c67b2332824998839462a3462321e1c197cce714e91b1b6442bef1d2"
+          },
+          "TriangleTests": 38448,
+          "IsTransition": false
+        }
+      },
+      "memory": {
+        "admitted": {
+          "baselineSource": "482c3bc",
+          "meshAdmissionBytes": 10000000,
+          "commonBaselinePerGenerationBytes": 32597216,
+          "admittedAccelerationPerGenerationBytes": 3526616,
+          "currentAndRetainedOldAccelerationBytes": 7053232,
+          "allSixFixtureGenerationCreditAccelerationBytes": 21159696,
+          "fleetAndIndexFixedStorageBytes": 1122312,
+          "incrementalWorstCaseBytes": 22282008,
+          "ceilingBytes": 8388608,
+          "status": "NO-GO"
+        },
+        "stable": {
+          "generationAccelerationArraysWithConservativeHeadersBytes": 598720,
+          "fleetAndIndexFixedStorageBytes": 1122312,
+          "stableCurrentGenerationIncrementalBytes": 1721032,
+          "sameGeometryOldAndNewIncrementalBytes": 2319752,
+          "ceilingBytes": 8388608,
+          "stableStatus": "PASSED",
+          "interpretation": "Observed retained acceleration arrays \u002B fixed fleet/index allowance. Excludes fixture scratch, common terrain, temporary construction and other generations; not a publication transient peak proof."
+        },
+        "validatedSleepingBootstrapTicks": 236,
+        "QuietSleepersVerified": true
+      }
+    }
+  ],
+  "measurements": [
+    {
+      "scenario": "mixed-lod-plane",
+      "repetitions": 1,
+      "warmupTicks": 256,
+      "measuredTicksPerRepetition": 1024,
+      "diagnostic": true,
+      "perRepetition": [
+        {
+          "repetition": 1,
+          "fullStepNanoseconds": {
+            "p50": 529600,
+            "p95": 941100,
+            "p99": 1161300,
+            "max": 1993000
+          },
+          "prepareNanoseconds": {
+            "p50": 479800,
+            "p95": 866500,
+            "p99": 1057500,
+            "max": 1898300
+          },
+          "timingStatus": "PASSED"
+        }
+      ],
+      "activeEveryTick": 128,
+      "sleepingEveryTick": 1024,
+      "minimumLogicalSweeps": 256,
+      "maximumLogicalSweeps": 256,
+      "totalExecutedSweeps": 262144,
+      "totalCachedHolds": 0,
+      "totalStepNanoseconds": {
+        "p50": 529600,
+        "p95": 941100,
+        "p99": 1161300,
+        "max": 1993000
+      },
+      "physicsPrepareNanoseconds": {
+        "p50": 479800,
+        "p95": 866500,
+        "p99": 1057500,
+        "max": 1898300
+      },
+      "callingThreadAllocatedBytes": [
+        3448832
+      ],
+      "physicsPrepareAllocatedBytes": [
+        0
+      ],
+      "sampledManagedProcessBytes": [
+        127041248
+      ],
+      "quotaChargedTerrainCpuPeakBytes": [
+        36123832
+      ],
+      "finalSnapshotHashes": [
+        "ef1773beceba1251e844595aa3b65cab57a164e4d614722629d97217be267025"
+      ],
+      "raw": {
+        "file": "mixed-lod-plane-samples.csv.gz",
+        "sha256": "f73be4da9f6334590c3fcafa64e9c2e0271e375d4948bf50ba0062aada6f5e58",
+        "chronologicalSamples": 1024
+      },
+      "committedSnapshotStatusHistogram": [
+        {
+          "status": "Clear",
+          "bodyTicks": 0
+        },
+        {
+          "status": "Contact",
+          "bodyTicks": 1179648
+        },
+        {
+          "status": "InitialOverlap",
+          "bodyTicks": 0
+        },
+        {
+          "status": "CoverageUnavailable",
+          "bodyTicks": 0
+        },
+        {
+          "status": "BudgetExceeded",
+          "bodyTicks": 0
+        },
+        {
+          "status": "Invalid",
+          "bodyTicks": 0
+        }
+      ],
+      "activeCommittedStatusHistogram": [
+        {
+          "status": "Clear",
+          "bodyTicks": 0
+        },
+        {
+          "status": "Contact",
+          "bodyTicks": 131072
+        },
+        {
+          "status": "InitialOverlap",
+          "bodyTicks": 0
+        },
+        {
+          "status": "CoverageUnavailable",
+          "bodyTicks": 0
+        },
+        {
+          "status": "BudgetExceeded",
+          "bodyTicks": 0
+        },
+        {
+          "status": "Invalid",
+          "bodyTicks": 0
+        }
+      ],
+      "heldBodyTicks": 0,
+      "heldBodyTickFraction": 0,
+      "actualSuccessfulActiveStateChanges": 131072,
+      "unchangedSuccessfulActiveStates": 0,
+      "newActiveAdoptions": 0,
+      "minimumActualActiveStateChanges": 128,
+      "gates": {
+        "timing": "PASSED",
+        "zeroPhysicsPrepareAllocation": "PASSED",
+        "sustainedCountsAndSweepLimit": "PASSED",
+        "contactQualification": "PASSED",
+        "stableIncrementalCpu": "PASSED",
+        "allAdmittedGenerationCreditIncrementalCpuReservation": "NO-GO",
+        "unaffectedSleepers": "PASSED: validated1024sleeping quiet tick zero sweeps/rechecks",
+        "terrainRequestsUnchanged": "BLOCKED: counter attribution required"
+      },
+      "fullAcceptance": "BLOCKED"
+    },
+    {
+      "scenario": "mixed-lod-slope-wall",
+      "repetitions": 1,
+      "warmupTicks": 256,
+      "measuredTicksPerRepetition": 1024,
+      "diagnostic": true,
+      "perRepetition": [
+        {
+          "repetition": 1,
+          "fullStepNanoseconds": {
+            "p50": 1040200,
+            "p95": 1629000,
+            "p99": 2542200,
+            "max": 3437900
+          },
+          "prepareNanoseconds": {
+            "p50": 991400,
+            "p95": 1560700,
+            "p99": 2378600,
+            "max": 3374500
+          },
+          "timingStatus": "NO-GO"
+        }
+      ],
+      "activeEveryTick": 128,
+      "sleepingEveryTick": 1024,
+      "minimumLogicalSweeps": 256,
+      "maximumLogicalSweeps": 256,
+      "totalExecutedSweeps": 262144,
+      "totalCachedHolds": 0,
+      "totalStepNanoseconds": {
+        "p50": 1040200,
+        "p95": 1629000,
+        "p99": 2542200,
+        "max": 3437900
+      },
+      "physicsPrepareNanoseconds": {
+        "p50": 991400,
+        "p95": 1560700,
+        "p99": 2378600,
+        "max": 3374500
+      },
+      "callingThreadAllocatedBytes": [
+        3448832
+      ],
+      "physicsPrepareAllocatedBytes": [
+        0
+      ],
+      "sampledManagedProcessBytes": [
+        115165080
+      ],
+      "quotaChargedTerrainCpuPeakBytes": [
+        36123832
+      ],
+      "finalSnapshotHashes": [
+        "dae8f9019aafecc305d3ee51435cdb0e89671074960a86d571927f2984284b07"
+      ],
+      "raw": {
+        "file": "mixed-lod-slope-wall-samples.csv.gz",
+        "sha256": "3865548ef07939dff56cc7b07fdeeefcc7e13c8445a0af54ed84fca24d64a3e5",
+        "chronologicalSamples": 1024
+      },
+      "committedSnapshotStatusHistogram": [
+        {
+          "status": "Clear",
+          "bodyTicks": 0
+        },
+        {
+          "status": "Contact",
+          "bodyTicks": 1179648
+        },
+        {
+          "status": "InitialOverlap",
+          "bodyTicks": 0
+        },
+        {
+          "status": "CoverageUnavailable",
+          "bodyTicks": 0
+        },
+        {
+          "status": "BudgetExceeded",
+          "bodyTicks": 0
+        },
+        {
+          "status": "Invalid",
+          "bodyTicks": 0
+        }
+      ],
+      "activeCommittedStatusHistogram": [
+        {
+          "status": "Clear",
+          "bodyTicks": 0
+        },
+        {
+          "status": "Contact",
+          "bodyTicks": 131072
+        },
+        {
+          "status": "InitialOverlap",
+          "bodyTicks": 0
+        },
+        {
+          "status": "CoverageUnavailable",
+          "bodyTicks": 0
+        },
+        {
+          "status": "BudgetExceeded",
+          "bodyTicks": 0
+        },
+        {
+          "status": "Invalid",
+          "bodyTicks": 0
+        }
+      ],
+      "heldBodyTicks": 0,
+      "heldBodyTickFraction": 0,
+      "actualSuccessfulActiveStateChanges": 131072,
+      "unchangedSuccessfulActiveStates": 0,
+      "newActiveAdoptions": 0,
+      "minimumActualActiveStateChanges": 128,
+      "gates": {
+        "timing": "NO-GO",
+        "zeroPhysicsPrepareAllocation": "PASSED",
+        "sustainedCountsAndSweepLimit": "PASSED",
+        "contactQualification": "PASSED",
+        "stableIncrementalCpu": "PASSED",
+        "allAdmittedGenerationCreditIncrementalCpuReservation": "NO-GO",
+        "unaffectedSleepers": "PASSED: validated1024sleeping quiet tick zero sweeps/rechecks",
+        "terrainRequestsUnchanged": "BLOCKED: counter attribution required"
+      },
+      "fullAcceptance": "BLOCKED"
+    }
+  ],
+  "processPeakWorkingSetBytes": 233435136,
+  "limitations": "Portable workstation evidence only; no native/GPU/installed or reference qualification. Source/commit and concurrent CPU window must be recorded externally. Cached BudgetExceeded outcomes remain held failures and cannot qualify successful active simulation."
+}

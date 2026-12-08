@@ -21,8 +21,8 @@ public readonly ref partial struct VolumePhysicsRead
     public VolumePublicationInfo Terrain => _generation?.Info ?? default;
 
     internal VolumeSweepResult SweepDiagnostic(VolumeCapsule body, PlanetVector displacement, VolumeQueryLimits limits,
-        LooseBodyHoldTrace? trace, int sweep, bool exhaustive) => _generation is { } generation
-        ? VolumeCollision.Sweep(generation, body, displacement, limits, exhaustive: exhaustive, trace: trace, traceSweep: sweep)
+        LooseBodyHoldTrace? trace, int sweep, bool exhaustive, scoped Span<VolumeCollisionCoherentCache> coherentCache = default) => _generation is { } generation
+        ? VolumeCollision.Sweep(generation, body, displacement, limits, exhaustive: exhaustive, trace: trace, traceSweep: sweep, coherentCache: coherentCache)
         : new(VolumeQueryStatus.Invalid, 0, default, default, 0);
 
     public VolumeSweepResult Sweep(VolumeCapsule body, PlanetVector displacement, VolumeQueryLimits limits) =>

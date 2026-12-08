@@ -8,9 +8,11 @@ using System.Text.Json;
 using Groundwork.LooseBodyPrototype;
 using Groundwork.Voxels;
 
-bool captureRuntimeContext=false; bool memoryOverlap=false; bool memoryOverlapNoGc=false; bool allocationNoGc=false; bool profileOnly=false; bool allocationControls=false; bool holdDiagnostic=false; bool verifyOnly=false; bool diagnostic=false; bool allocationDiagnostic=false; bool outputSpecified=false; string output="artifacts/loose-body-prototype/report.json";
+string? coldBoundary=null; bool cacheDiagnostic=false; bool captureRuntimeContext=false; bool memoryOverlap=false; bool memoryOverlapNoGc=false; bool allocationNoGc=false; bool profileOnly=false; bool allocationControls=false; bool holdDiagnostic=false; bool verifyOnly=false; bool diagnostic=false; bool allocationDiagnostic=false; bool outputSpecified=false; string output="artifacts/loose-body-prototype/report.json";
 for(int i=0;i<args.Length;i++)
 {
+    if(args[i]=="--cold-boundary-controls" && i+1<args.Length) { coldBoundary=args[++i]; continue; }
+    if(args[i]=="--cache-diagnostic") { cacheDiagnostic=true; continue; }
     if(args[i]=="--runtime-context") { captureRuntimeContext=true; continue; }
     if(args[i]=="--memory-overlap") { memoryOverlap=true; continue; }
     if(args[i]=="--memory-overlap-no-gc-controls") { memoryOverlapNoGc=true; continue; }
@@ -22,7 +24,23 @@ for(int i=0;i<args.Length;i++)
     if(args[i]=="--diagnostic") { diagnostic=true; continue; }
     if(args[i]=="--verify-only") { verifyOnly=true; continue; }
     if(args[i]=="--output"&&i+1<args.Length) { output=args[++i]; outputSpecified=true; continue; }
-    throw new ArgumentException("Usage: Groundwork.LooseBodyPrototype [--verify-only] [--diagnostic] [--allocation-diagnostic] [--hold-diagnostic] [--allocation-controls] [--profile] [--allocation-no-gc-controls] [--memory-overlap] [--memory-overlap-no-gc-controls] [--runtime-context] [--output path]");
+    throw new ArgumentException("Usage: Groundwork.LooseBodyPrototype [--verify-only] [--diagnostic] [--allocation-diagnostic] [--hold-diagnostic] [--allocation-controls] [--profile] [--allocation-no-gc-controls] [--memory-overlap] [--memory-overlap-no-gc-controls] [--runtime-context] [--cache-diagnostic] [--cold-boundary-controls failure|region] [--output path]");
+}
+if(cacheDiagnostic)
+{
+    if(coldBoundary is not null||captureRuntimeContext||memoryOverlap||memoryOverlapNoGc||allocationNoGc||profileOnly||allocationControls||holdDiagnostic||verifyOnly||diagnostic||allocationDiagnostic)
+        throw new ArgumentException("Cache diagnostic cannot be combined with other modes.");
+    if(!outputSpecified) output="artifacts/loose-body-prototype/cache-diagnostic/report.json";
+    Environment.ExitCode=CacheDiagnostic.Run(output);
+    return;
+}
+if(coldBoundary is not null)
+{
+    if(coldBoundary is not ("failure" or "region") || cacheDiagnostic || memoryOverlap || memoryOverlapNoGc || allocationNoGc || profileOnly || allocationControls || holdDiagnostic || verifyOnly || diagnostic || allocationDiagnostic || captureRuntimeContext)
+        throw new ArgumentException("Cold boundary controls require failure or region, without another mode.");
+    if(!outputSpecified) output="artifacts/loose-body-prototype/cold-boundary-"+coldBoundary+"/report.json";
+    Environment.ExitCode=ColdBoundaryControls.Run(coldBoundary,output);
+    return;
 }
 if(captureRuntimeContext && (!allocationControls && !allocationDiagnostic || profileOnly || verifyOnly || diagnostic || holdDiagnostic || memoryOverlap || memoryOverlapNoGc || allocationNoGc))
     throw new ArgumentException("Runtime context observation requires allocation controls or allocation diagnostic only.");

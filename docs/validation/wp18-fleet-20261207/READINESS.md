@@ -1,3 +1,9 @@
+# Later closure checkpoint � 8 December 2026
+
+[Current diagnostic/correctness evidence](../wp18-fleet-20261208/CHECKPOINT.md) records the zero-hold correction,385 passing Voxels tests, actual normal-GC/control observations, real six-generation overlap, rotating first-pass diagnosis and explicitly uncredited late cold controls. Timing and full WP18 acceptance remain BLOCKED. The historical reports below are retained at their original identities and are not final-candidate evidence.
+
+---
+
 # WP18 implementation checkpoint — delivery BLOCKED
 
 Reviewed source: `c28b334234022bf3c1e753e326dd896260766884`.

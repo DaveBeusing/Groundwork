@@ -1,0 +1,690 @@
+{
+  "schema": "wp18-independent-cold-boundary-control-v1",
+  "diagnosticOnly": true,
+  "kind": "region",
+  "complete": true,
+  "ControlValid": true,
+  "BoundaryExercised": true,
+  "cooperativeDeadlineSeconds": 80,
+  "timedOut": false,
+  "fixedProcessWideNoGcBudgetBytes": 268435456,
+  "environment": {
+    "pid": 32596,
+    "runtime": ".NET 10.0.15",
+    "architecture": "X64",
+    "stopwatchFrequency": 10000000,
+    "binarySha256": "20c316b163a3d8f816559379967d45389f4653f099feeab716c0ad44bbbcb7c8",
+    "voxelsSha256": "dcda9a90532004eb43d52830d0d20cb2fa358e3d81935102f9cd5af8d872efca"
+  },
+  "protocol": {
+    "Warmed": 256,
+    "ExactAdvanceWarmed": true,
+    "ExactProbeWarmed": true,
+    "PositiveRouteWarmed": true,
+    "RegionStarted": true,
+    "RegionEnded": true,
+    "BeforeStart": {
+      "Gen0": 4,
+      "Gen1": 4,
+      "Gen2": 4,
+      "Mode": 1
+    },
+    "AfterStart": {
+      "Gen0": 5,
+      "Gen1": 5,
+      "Gen2": 5,
+      "Mode": 4
+    },
+    "BeforeEnd": {
+      "Gen0": 5,
+      "Gen1": 5,
+      "Gen2": 5,
+      "Mode": 4
+    },
+    "AfterEnd": {
+      "Gen0": 5,
+      "Gen1": 5,
+      "Gen2": 5,
+      "Mode": 1
+    },
+    "RegionCallingThreadBytes": 24918424,
+    "ManagedThreadBefore": 2,
+    "ManagedThreadAfter": 2,
+    "Failure": null,
+    "EndFailure": null,
+    "DisposeFailure": null
+  },
+  "boundary": {
+    "OldGeneration": 1,
+    "NewGeneration": 2,
+    "OldRevision": 1,
+    "NewRevision": 2,
+    "OldCollisionIdentity": "654e5ae9-ab7f-49e3-9fe3-09e537c127cd",
+    "NewCollisionIdentity": "fba8eba5-5ab7-4f50-a1df-0143b700b82a",
+    "OldRegionCount": 8,
+    "NewRegionCount": 8,
+    "GeometryEqualByFields": true,
+    "StatesRetained": true,
+    "oldRegions": [
+      {
+        "Origin": {
+          "X": -64,
+          "Y": -64,
+          "Z": -32
+        },
+        "LodMask": 127,
+        "Minimum": {
+          "X": -64,
+          "Y": -64,
+          "Z": 23.999969482421875
+        },
+        "Maximum": {
+          "X": 0,
+          "Y": 0,
+          "Z": 31.999984741210938
+        },
+        "TriangleCount": 4134,
+        "Fingerprint": {
+          "A": 675135153223325054,
+          "B": 1212398722482391423,
+          "C": 5055601553192236512,
+          "D": 2267178482802060691
+        }
+      },
+      {
+        "Origin": {
+          "X": 0,
+          "Y": -64,
+          "Z": -32
+        },
+        "LodMask": 191,
+        "Minimum": {
+          "X": 0,
+          "Y": -64,
+          "Z": 31.999969482421875
+        },
+        "Maximum": {
+          "X": 3.0517578125E-05,
+          "Y": 0,
+          "Z": 32
+        },
+        "TriangleCount": 98,
+        "Fingerprint": {
+          "A": 14345417773150398322,
+          "B": 3695233213377733807,
+          "C": 10195254031352839110,
+          "D": 10581785158292722819
+        }
+      },
+      {
+        "Origin": {
+          "X": -64,
+          "Y": 0,
+          "Z": -32
+        },
+        "LodMask": 223,
+        "Minimum": {
+          "X": -64,
+          "Y": 0,
+          "Z": 23.999969482421875
+        },
+        "Maximum": {
+          "X": 0,
+          "Y": 64,
+          "Z": 31.999984741210938
+        },
+        "TriangleCount": 4134,
+        "Fingerprint": {
+          "A": 14160846830768173584,
+          "B": 16000450152872393647,
+          "C": 12311433162655700143,
+          "D": 14710853202579528897
+        }
+      },
+      {
+        "Origin": {
+          "X": 0,
+          "Y": 0,
+          "Z": -32
+        },
+        "LodMask": 239,
+        "Minimum": {
+          "X": 0,
+          "Y": 0,
+          "Z": 31.999969482421875
+        },
+        "Maximum": {
+          "X": 3.0517578125E-05,
+          "Y": 64,
+          "Z": 32
+        },
+        "TriangleCount": 98,
+        "Fingerprint": {
+          "A": 16791543991214291718,
+          "B": 4372416614095890152,
+          "C": 16132496907433202085,
+          "D": 11622353924169043523
+        }
+      },
+      {
+        "Origin": {
+          "X": -64,
+          "Y": -64,
+          "Z": 32
+        },
+        "LodMask": 247,
+        "Minimum": {
+          "X": -64,
+          "Y": -64,
+          "Z": 32
+        },
+        "Maximum": {
+          "X": -64,
+          "Y": -64,
+          "Z": 32
+        },
+        "TriangleCount": 0,
+        "Fingerprint": {
+          "A": 1449310910991872227,
+          "B": 2646268962349054874,
+          "C": 5517924826087534119,
+          "D": 6176777564751238564
+        }
+      },
+      {
+        "Origin": {
+          "X": 0,
+          "Y": -64,
+          "Z": 32
+        },
+        "LodMask": 251,
+        "Minimum": {
+          "X": 1.52587890625E-05,
+          "Y": -64,
+          "Z": 32
+        },
+        "Maximum": {
+          "X": 48.000030517578125,
+          "Y": 0,
+          "Z": 96
+        },
+        "TriangleCount": 5380,
+        "Fingerprint": {
+          "A": 8561831635276570778,
+          "B": 8036959204926021305,
+          "C": 16830319934210560595,
+          "D": 6091192070328966065
+        }
+      },
+      {
+        "Origin": {
+          "X": -64,
+          "Y": 0,
+          "Z": 32
+        },
+        "LodMask": 253,
+        "Minimum": {
+          "X": -64,
+          "Y": 0,
+          "Z": 32
+        },
+        "Maximum": {
+          "X": -64,
+          "Y": 0,
+          "Z": 32
+        },
+        "TriangleCount": 0,
+        "Fingerprint": {
+          "A": 1449310910991872227,
+          "B": 2646268962349054874,
+          "C": 5517924826087534119,
+          "D": 6176777564751238564
+        }
+      },
+      {
+        "Origin": {
+          "X": 0,
+          "Y": 0,
+          "Z": 32
+        },
+        "LodMask": 254,
+        "Minimum": {
+          "X": 1.52587890625E-05,
+          "Y": 0,
+          "Z": 32
+        },
+        "Maximum": {
+          "X": 48.000030517578125,
+          "Y": 64,
+          "Z": 96
+        },
+        "TriangleCount": 5380,
+        "Fingerprint": {
+          "A": 3016927269352486118,
+          "B": 5315052717936087022,
+          "C": 13162461073382706711,
+          "D": 14549466615858993184
+        }
+      }
+    ],
+    "newRegions": [
+      {
+        "Origin": {
+          "X": -64,
+          "Y": -64,
+          "Z": -32
+        },
+        "LodMask": 127,
+        "Minimum": {
+          "X": -64,
+          "Y": -64,
+          "Z": 23.999969482421875
+        },
+        "Maximum": {
+          "X": 0,
+          "Y": 0,
+          "Z": 31.999984741210938
+        },
+        "TriangleCount": 4134,
+        "Fingerprint": {
+          "A": 675135153223325054,
+          "B": 1212398722482391423,
+          "C": 5055601553192236512,
+          "D": 2267178482802060691
+        }
+      },
+      {
+        "Origin": {
+          "X": 0,
+          "Y": -64,
+          "Z": -32
+        },
+        "LodMask": 191,
+        "Minimum": {
+          "X": 0,
+          "Y": -64,
+          "Z": 31.999969482421875
+        },
+        "Maximum": {
+          "X": 3.0517578125E-05,
+          "Y": 0,
+          "Z": 32
+        },
+        "TriangleCount": 98,
+        "Fingerprint": {
+          "A": 14345417773150398322,
+          "B": 3695233213377733807,
+          "C": 10195254031352839110,
+          "D": 10581785158292722819
+        }
+      },
+      {
+        "Origin": {
+          "X": -64,
+          "Y": 0,
+          "Z": -32
+        },
+        "LodMask": 223,
+        "Minimum": {
+          "X": -64,
+          "Y": 0,
+          "Z": 23.999969482421875
+        },
+        "Maximum": {
+          "X": 0,
+          "Y": 64,
+          "Z": 31.999984741210938
+        },
+        "TriangleCount": 4134,
+        "Fingerprint": {
+          "A": 14160846830768173584,
+          "B": 16000450152872393647,
+          "C": 12311433162655700143,
+          "D": 14710853202579528897
+        }
+      },
+      {
+        "Origin": {
+          "X": 0,
+          "Y": 0,
+          "Z": -32
+        },
+        "LodMask": 239,
+        "Minimum": {
+          "X": 0,
+          "Y": 0,
+          "Z": 31.999969482421875
+        },
+        "Maximum": {
+          "X": 3.0517578125E-05,
+          "Y": 64,
+          "Z": 32
+        },
+        "TriangleCount": 98,
+        "Fingerprint": {
+          "A": 16791543991214291718,
+          "B": 4372416614095890152,
+          "C": 16132496907433202085,
+          "D": 11622353924169043523
+        }
+      },
+      {
+        "Origin": {
+          "X": -64,
+          "Y": -64,
+          "Z": 32
+        },
+        "LodMask": 247,
+        "Minimum": {
+          "X": -64,
+          "Y": -64,
+          "Z": 32
+        },
+        "Maximum": {
+          "X": -64,
+          "Y": -64,
+          "Z": 32
+        },
+        "TriangleCount": 0,
+        "Fingerprint": {
+          "A": 1449310910991872227,
+          "B": 2646268962349054874,
+          "C": 5517924826087534119,
+          "D": 6176777564751238564
+        }
+      },
+      {
+        "Origin": {
+          "X": 0,
+          "Y": -64,
+          "Z": 32
+        },
+        "LodMask": 251,
+        "Minimum": {
+          "X": 1.52587890625E-05,
+          "Y": -64,
+          "Z": 32
+        },
+        "Maximum": {
+          "X": 48.000030517578125,
+          "Y": 0,
+          "Z": 96
+        },
+        "TriangleCount": 5380,
+        "Fingerprint": {
+          "A": 8561831635276570778,
+          "B": 8036959204926021305,
+          "C": 16830319934210560595,
+          "D": 6091192070328966065
+        }
+      },
+      {
+        "Origin": {
+          "X": -64,
+          "Y": 0,
+          "Z": 32
+        },
+        "LodMask": 253,
+        "Minimum": {
+          "X": -64,
+          "Y": 0,
+          "Z": 32
+        },
+        "Maximum": {
+          "X": -64,
+          "Y": 0,
+          "Z": 32
+        },
+        "TriangleCount": 0,
+        "Fingerprint": {
+          "A": 1449310910991872227,
+          "B": 2646268962349054874,
+          "C": 5517924826087534119,
+          "D": 6176777564751238564
+        }
+      },
+      {
+        "Origin": {
+          "X": 0,
+          "Y": 0,
+          "Z": 32
+        },
+        "LodMask": 254,
+        "Minimum": {
+          "X": 1.52587890625E-05,
+          "Y": 0,
+          "Z": 32
+        },
+        "Maximum": {
+          "X": 48.000030517578125,
+          "Y": 64,
+          "Z": 96
+        },
+        "TriangleCount": 5380,
+        "Fingerprint": {
+          "A": 3016927269352486118,
+          "B": 5315052717936087022,
+          "C": 13162461073382706711,
+          "D": 14549466615858993184
+        }
+      }
+    ]
+  },
+  "rawSamples": [
+    {
+      "index": 0,
+      "Tick": 497,
+      "A0": 89782616,
+      "A1": 89782616,
+      "A2": 89782616,
+      "A3": 89782616,
+      "A4": 89782616,
+      "A5": 89782616,
+      "rawReadPrepareBytes": 0,
+      "callbackBytes": 0,
+      "FullStepAllocatedBytes": 0,
+      "PrepareNanoseconds": 970600,
+      "QpcBefore": 2100502421258,
+      "QpcAfter": 2100502430965,
+      "ManagedThreadBefore": 2,
+      "ManagedThreadAfter": 2,
+      "OsThreadBefore": 44564,
+      "OsThreadAfter": 44564,
+      "Gc0Before": 5,
+      "Gc1Before": 5,
+      "Gc2Before": 5,
+      "Gc0After": 5,
+      "Gc1After": 5,
+      "Gc2After": 5,
+      "BoundaryComplete": true,
+      "StepCompleted": true,
+      "failureStatistics": null,
+      "proposalPrepared": true,
+      "proposalCanceled": true
+    },
+    {
+      "index": 1,
+      "Tick": 497,
+      "A0": 89782616,
+      "A1": 89782616,
+      "A2": 89782616,
+      "A3": 89782616,
+      "A4": 89782616,
+      "A5": 89782616,
+      "rawReadPrepareBytes": 0,
+      "callbackBytes": 0,
+      "FullStepAllocatedBytes": 0,
+      "PrepareNanoseconds": 824200,
+      "QpcBefore": 2100502436041,
+      "QpcAfter": 2100502444286,
+      "ManagedThreadBefore": 2,
+      "ManagedThreadAfter": 2,
+      "OsThreadBefore": 44564,
+      "OsThreadAfter": 44564,
+      "Gc0Before": 5,
+      "Gc1Before": 5,
+      "Gc2Before": 5,
+      "Gc0After": 5,
+      "Gc1After": 5,
+      "Gc2After": 5,
+      "BoundaryComplete": true,
+      "StepCompleted": true,
+      "failureStatistics": null,
+      "proposalPrepared": true,
+      "proposalCanceled": true
+    }
+  ],
+  "retainedAfterObservation": [
+    true,
+    true
+  ],
+  "failureActiveStatusCounts": null,
+  "failureStatusOrder": [
+    "Clear",
+    "Contact",
+    "InitialOverlap",
+    "CoverageUnavailable",
+    "BudgetExceeded",
+    "Invalid"
+  ],
+  "positiveControls": [
+    {
+      "Sample": {
+        "LegacyDelta": 64,
+        "Tick": 496,
+        "A0": 64864848,
+        "A1": 64864848,
+        "A2": 64864848,
+        "A3": 64864912,
+        "A4": 64864912,
+        "A5": 64864912,
+        "QpcBefore": 2100501040030,
+        "QpcAfter": 2100501040072,
+        "Gc0Before": 5,
+        "Gc1Before": 5,
+        "Gc2Before": 5,
+        "Gc0After": 5,
+        "Gc1After": 5,
+        "Gc2After": 5,
+        "ManagedThreadBefore": 2,
+        "ManagedThreadAfter": 2,
+        "OsThreadBefore": 44564,
+        "OsThreadAfter": 44564,
+        "PrepareNanoseconds": 4000,
+        "FullStepAllocatedBytes": 0,
+        "Statistics": {
+          "Bodies": 0,
+          "Active": 0,
+          "Sleeping": 0,
+          "WakeDebt": 0,
+          "WakeRechecks": 0,
+          "Sweeps": 0,
+          "HeldBodies": 0,
+          "CachedHolds": 0,
+          "ExecutedSweeps": 0
+        },
+        "BoundaryComplete": true,
+        "StepCompleted": true,
+        "NativeContextEnabled": false,
+        "NativeBefore": {
+          "RawPointer": 0,
+          "RawLimit": 0,
+          "RawBytes": 0,
+          "RawUoh": 0,
+          "Formula": 0,
+          "Valid": false,
+          "Stable": false,
+          "ManagedThreadId": 0,
+          "OsThreadId": 0,
+          "QpcBefore": 0,
+          "QpcAfter": 0
+        },
+        "NativeAfter": {
+          "RawPointer": 0,
+          "RawLimit": 0,
+          "RawBytes": 0,
+          "RawUoh": 0,
+          "Formula": 0,
+          "Valid": false,
+          "Stable": false,
+          "ManagedThreadId": 0,
+          "OsThreadId": 0,
+          "QpcBefore": 0,
+          "QpcAfter": 0
+        }
+      },
+      "rawBytes": 64,
+      "callbackBytes": 64
+    },
+    {
+      "Sample": {
+        "LegacyDelta": 64,
+        "Tick": 497,
+        "A0": 89782616,
+        "A1": 89782616,
+        "A2": 89782616,
+        "A3": 89782680,
+        "A4": 89782680,
+        "A5": 89782680,
+        "QpcBefore": 2100502450405,
+        "QpcAfter": 2100502450418,
+        "Gc0Before": 5,
+        "Gc1Before": 5,
+        "Gc2Before": 5,
+        "Gc0After": 5,
+        "Gc1After": 5,
+        "Gc2After": 5,
+        "ManagedThreadBefore": 2,
+        "ManagedThreadAfter": 2,
+        "OsThreadBefore": 44564,
+        "OsThreadAfter": 44564,
+        "PrepareNanoseconds": 1200,
+        "FullStepAllocatedBytes": 0,
+        "Statistics": {
+          "Bodies": 0,
+          "Active": 0,
+          "Sleeping": 0,
+          "WakeDebt": 0,
+          "WakeRechecks": 0,
+          "Sweeps": 0,
+          "HeldBodies": 0,
+          "CachedHolds": 0,
+          "ExecutedSweeps": 0
+        },
+        "BoundaryComplete": true,
+        "StepCompleted": true,
+        "NativeContextEnabled": false,
+        "NativeBefore": {
+          "RawPointer": 0,
+          "RawLimit": 0,
+          "RawBytes": 0,
+          "RawUoh": 0,
+          "Formula": 0,
+          "Valid": false,
+          "Stable": false,
+          "ManagedThreadId": 0,
+          "OsThreadId": 0,
+          "QpcBefore": 0,
+          "QpcAfter": 0
+        },
+        "NativeAfter": {
+          "RawPointer": 0,
+          "RawLimit": 0,
+          "RawBytes": 0,
+          "RawUoh": 0,
+          "Formula": 0,
+          "Valid": false,
+          "Stable": false,
+          "ManagedThreadId": 0,
+          "OsThreadId": 0,
+          "QpcBefore": 0,
+          "QpcAfter": 0
+        }
+      },
+      "rawBytes": 64,
+      "callbackBytes": 64
+    }
+  ],
+  "sequence": "Fresh child, one case. Warm256 normal steps and the exact diagnostic callback/prepare\u002Bcancel routes with default limits before the boundary. Never touch record comparers, new-generation comparisons or the failing-limit route deliberately to prewarm. Fixed no-GC control starts after warmup. Region: publish identical actual geometry with the existing Core/frame owner outside A0..A5, then two Prepare\u002BCancel probes; cancellation preserves old committed region metadata. Failure: first(1,1) failure commits/adopts, then the same-limit memo hit; raw counter boundaries and last-valid states remain intact. Retained64B positives before/after; EndNoGCRegion always attempted.",
+  "limitations": "No counter subtraction or timing qualification. A first/second difference is evidence for this controlled boundary only; no cause is asserted without observations and attribution. This does not explain historical5976B, R09 or nativeWP16 values. FullHost bytes include Core/publication/assertions outside A0..A5 and remain separate. No product equality implementation is changed."
+}

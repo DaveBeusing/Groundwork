@@ -1,0 +1,7 @@
+{
+  "approvedHardStopUtc": "2026-12-08T21:35:00Z",
+  "actualAttemptMetadata": "attempt.json",
+  "violation": "Child started after agreed hardstop; competing work unknown. Other owners notified immediately after discovery.",
+  "exclusiveWindowCredit": false,
+  "timingQualification": false
+}

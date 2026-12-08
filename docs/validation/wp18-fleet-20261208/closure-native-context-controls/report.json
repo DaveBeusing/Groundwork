@@ -1,0 +1,247 @@
+{
+  "schema": "wp18-allocation-controls-v1",
+  "diagnostic": true,
+  "complete": true,
+  "timedOut": false,
+  "cooperativeDeadlineSeconds": 80,
+  "warmupRounds": 64,
+  "roundsPerPhasePerArm": 256,
+  "environment": {
+    "runtime": ".NET 10.0.15",
+    "architecture": "X64",
+    "serverGc": false,
+    "stopwatchFrequency": 10000000,
+    "binarySha256": "bfe375e4697ea7cd82007fc7c94dc6063a9a0e7a3a9606182210bfb0d0e60114"
+  },
+  "captureRuntimeContext": true,
+  "contextLimits": "Native snapshots are outside A0..A5 and never subtract bytes. Context invalidation shape does not alone exclude objects consumed before invalidation; external GC-bound snapshot validation remains required.",
+  "reports": [
+    {
+      "scenario": "mixed-lod-plane",
+      "captureRuntimeContext": true,
+      "locator": "CoreCLR 10.0.15 win-x64 SHA256=A6988FC77326C245873986446DE4F15218DF929664750D333CB2D42486C071DA; cDAC Thread.RuntimeThreadLocals=32, RuntimeThreadLocals.AllocContext=0, EEAllocContext.GCAllocationContext=8; calibrated retained object=64B",
+      "warmupRounds": 64,
+      "measuredRows": 2048,
+      "complete": true,
+      "error": null,
+      "incompleteRows": 0,
+      "arms": [
+        {
+          "requestPhase": false,
+          "arm": "Noop",
+          "count": 256,
+          "rawBytes": 0,
+          "callbackBytes": 0,
+          "positiveRows": 0,
+          "negativeRows": 0,
+          "requestedCollections": 0,
+          "observedCallbackMinimum": 0,
+          "observedCallbackMaximum": 0
+        },
+        {
+          "requestPhase": false,
+          "arm": "MatchedSpin",
+          "count": 256,
+          "rawBytes": 0,
+          "callbackBytes": 0,
+          "positiveRows": 0,
+          "negativeRows": 0,
+          "requestedCollections": 0,
+          "observedCallbackMinimum": 0,
+          "observedCallbackMaximum": 0
+        },
+        {
+          "requestPhase": false,
+          "arm": "RetainedByteArray",
+          "count": 256,
+          "rawBytes": 16384,
+          "callbackBytes": 16384,
+          "positiveRows": 256,
+          "negativeRows": 0,
+          "requestedCollections": 0,
+          "observedCallbackMinimum": 64,
+          "observedCallbackMaximum": 64
+        },
+        {
+          "requestPhase": false,
+          "arm": "Prepare",
+          "count": 256,
+          "rawBytes": 0,
+          "callbackBytes": 0,
+          "positiveRows": 0,
+          "negativeRows": 0,
+          "requestedCollections": 0,
+          "observedCallbackMinimum": 0,
+          "observedCallbackMaximum": 0
+        },
+        {
+          "requestPhase": true,
+          "arm": "Noop",
+          "count": 256,
+          "rawBytes": 0,
+          "callbackBytes": 0,
+          "positiveRows": 0,
+          "negativeRows": 0,
+          "requestedCollections": 8,
+          "observedCallbackMinimum": 0,
+          "observedCallbackMaximum": 0
+        },
+        {
+          "requestPhase": true,
+          "arm": "MatchedSpin",
+          "count": 256,
+          "rawBytes": 0,
+          "callbackBytes": 0,
+          "positiveRows": 0,
+          "negativeRows": 0,
+          "requestedCollections": 8,
+          "observedCallbackMinimum": 0,
+          "observedCallbackMaximum": 0
+        },
+        {
+          "requestPhase": true,
+          "arm": "RetainedByteArray",
+          "count": 256,
+          "rawBytes": 16384,
+          "callbackBytes": 16384,
+          "positiveRows": 256,
+          "negativeRows": 0,
+          "requestedCollections": 8,
+          "observedCallbackMinimum": 64,
+          "observedCallbackMaximum": 64
+        },
+        {
+          "requestPhase": true,
+          "arm": "Prepare",
+          "count": 256,
+          "rawBytes": 0,
+          "callbackBytes": 0,
+          "positiveRows": 0,
+          "negativeRows": 0,
+          "requestedCollections": 8,
+          "observedCallbackMinimum": 0,
+          "observedCallbackMaximum": 0
+        }
+      ],
+      "raw": {
+        "file": "mixed-lod-plane-controls-allocation-stages.csv.gz",
+        "sha256": "77dbfc7b51f909dd9183b32dd7cf23e3b3d2876120e680764fa5377cf671b370"
+      }
+    },
+    {
+      "scenario": "mixed-lod-slope-wall",
+      "captureRuntimeContext": true,
+      "locator": "CoreCLR 10.0.15 win-x64 SHA256=A6988FC77326C245873986446DE4F15218DF929664750D333CB2D42486C071DA; cDAC Thread.RuntimeThreadLocals=32, RuntimeThreadLocals.AllocContext=0, EEAllocContext.GCAllocationContext=8; calibrated retained object=64B",
+      "warmupRounds": 64,
+      "measuredRows": 2048,
+      "complete": true,
+      "error": null,
+      "incompleteRows": 0,
+      "arms": [
+        {
+          "requestPhase": false,
+          "arm": "Noop",
+          "count": 256,
+          "rawBytes": 0,
+          "callbackBytes": 0,
+          "positiveRows": 0,
+          "negativeRows": 0,
+          "requestedCollections": 0,
+          "observedCallbackMinimum": 0,
+          "observedCallbackMaximum": 0
+        },
+        {
+          "requestPhase": false,
+          "arm": "MatchedSpin",
+          "count": 256,
+          "rawBytes": 0,
+          "callbackBytes": 0,
+          "positiveRows": 0,
+          "negativeRows": 0,
+          "requestedCollections": 0,
+          "observedCallbackMinimum": 0,
+          "observedCallbackMaximum": 0
+        },
+        {
+          "requestPhase": false,
+          "arm": "RetainedByteArray",
+          "count": 256,
+          "rawBytes": 16384,
+          "callbackBytes": 16384,
+          "positiveRows": 256,
+          "negativeRows": 0,
+          "requestedCollections": 0,
+          "observedCallbackMinimum": 64,
+          "observedCallbackMaximum": 64
+        },
+        {
+          "requestPhase": false,
+          "arm": "Prepare",
+          "count": 256,
+          "rawBytes": 0,
+          "callbackBytes": 0,
+          "positiveRows": 0,
+          "negativeRows": 0,
+          "requestedCollections": 0,
+          "observedCallbackMinimum": 0,
+          "observedCallbackMaximum": 0
+        },
+        {
+          "requestPhase": true,
+          "arm": "Noop",
+          "count": 256,
+          "rawBytes": 0,
+          "callbackBytes": 0,
+          "positiveRows": 0,
+          "negativeRows": 0,
+          "requestedCollections": 8,
+          "observedCallbackMinimum": 0,
+          "observedCallbackMaximum": 0
+        },
+        {
+          "requestPhase": true,
+          "arm": "MatchedSpin",
+          "count": 256,
+          "rawBytes": 0,
+          "callbackBytes": 0,
+          "positiveRows": 0,
+          "negativeRows": 0,
+          "requestedCollections": 8,
+          "observedCallbackMinimum": 0,
+          "observedCallbackMaximum": 0
+        },
+        {
+          "requestPhase": true,
+          "arm": "RetainedByteArray",
+          "count": 256,
+          "rawBytes": 16384,
+          "callbackBytes": 16384,
+          "positiveRows": 256,
+          "negativeRows": 0,
+          "requestedCollections": 8,
+          "observedCallbackMinimum": 64,
+          "observedCallbackMaximum": 64
+        },
+        {
+          "requestPhase": true,
+          "arm": "Prepare",
+          "count": 256,
+          "rawBytes": 0,
+          "callbackBytes": 0,
+          "positiveRows": 0,
+          "negativeRows": 0,
+          "requestedCollections": 8,
+          "observedCallbackMinimum": 0,
+          "observedCallbackMaximum": 0
+        }
+      ],
+      "raw": {
+        "file": "mixed-lod-slope-wall-controls-allocation-stages.csv.gz",
+        "sha256": "ecd9d65572e54ae7a11bf45b235040c47eaa75e66f5ee54801ad25c3d73b022c"
+      }
+    }
+  ],
+  "positiveControl": "new byte[40], retained through measurement. Typical x64 object size is64B; observed raw callback deltas are reported, never assumed or forced.",
+  "measurement": "Same A0..A5 ReadPhysicsTick bracket; callback noop, approximately1ms SpinWait, retained byte[40], or real Fleet.Prepare. Cancel occurs after A5. Advance and explicit GC requests occur outside all control counters. No proposal is adopted by a control.",
+  "limitations": "No counter subtraction/clamping. Collection requests do not guarantee background collection or exact overlap; verify actual trace timestamps. Counter and event absence are not zero-allocation proof. No timing qualification or gate replacement. Deadline cooperative between calls; constructor/Advance/GC can overrun, use an external deadline."
+}

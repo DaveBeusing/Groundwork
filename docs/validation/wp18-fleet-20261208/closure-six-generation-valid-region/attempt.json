@@ -1,0 +1,15 @@
+{
+  "mode": "memory-overlap-no-gc-controls",
+  "runtimeContext": false,
+  "eventPipe": false,
+  "sampleStacksOnly": false,
+  "pid": 7940,
+  "utcStarted": "2026-12-08T20:30:39.4018405+00:00",
+  "utcEnded": "2026-12-08T20:30:42.2744172+00:00",
+  "timeoutSeconds": 100,
+  "timedOut": false,
+  "exitCode": 2,
+  "binarySha256": "82D03DF19EBC5634EC575175D335F37B9C866572A65ACDB88550D949A0B6BA7B",
+  "voxelsSha256": "C7E55C6729620A275FC163C733B5B22F24835884930A0F288DC997A2FBE3277C",
+  "output": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\loose-body-prototype\\closure-six-generation-valid-region"
+}

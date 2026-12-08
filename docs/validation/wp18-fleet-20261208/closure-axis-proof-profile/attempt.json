@@ -1,0 +1,15 @@
+{
+  "mode": "profile",
+  "runtimeContext": false,
+  "eventPipe": false,
+  "sampleStacksOnly": false,
+  "pid": 38696,
+  "utcStarted": "2026-12-08T20:38:45.7055426+00:00",
+  "utcEnded": "2026-12-08T20:38:54.5614276+00:00",
+  "timeoutSeconds": 90,
+  "timedOut": false,
+  "exitCode": 0,
+  "binarySha256": "E0DA9339C949127DCE3A3CC826442984D946C2D0394CA6E073832FF866AC2533",
+  "voxelsSha256": "84691FB3CCC5A019F60857F7295FA09E44E24ACB74FEFFE3E8F0F098A2AA23B6",
+  "output": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\loose-body-prototype\\closure-axis-proof-profile\\report.json"
+}

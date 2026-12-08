@@ -168,7 +168,7 @@ internal static class AllocationDiagnostic
 internal sealed partial class FleetHost
 {
     /// <summary>Separate instrumented route; Advance and its normal measurement boundary remain unchanged.</summary>
-    internal void AdvanceAllocationDiagnostic(ref AllocationSample row)
+    internal void AdvanceAllocationDiagnostic(ref AllocationSample row,VolumeQueryLimits? queryLimits=null)
     {
         Array.Copy(Snapshot, previous, Snapshot.Length);
         row.Tick = tick;
@@ -177,7 +177,7 @@ internal sealed partial class FleetHost
         // Avoid GetGCMemoryInfo here: it constructs managed GCMemoryInfoData and would change GC pressure.
         row.Gc0Before = GC.CollectionCount(0); row.Gc1Before = GC.CollectionCount(1); row.Gc2Before = GC.CollectionCount(2);
         row.QpcBefore = Stopwatch.GetTimestamp();
-        var scratch = (Fleet, Proposal: default(LooseBodyFleetProposal), A2: 0L, A3: 0L);
+        var scratch = (Fleet, Proposal: default(LooseBodyFleetProposal), A2: 0L, A3: 0L, Limits:queryLimits);
         row.NativeContextEnabled=AllocationContextProbe is not null;
         if(AllocationContextProbe is { } beforeProbe) row.NativeBefore=beforeProbe.Read();
         row.A0 = GC.GetAllocatedBytesForCurrentThread();
@@ -185,10 +185,10 @@ internal sealed partial class FleetHost
         var stamp = World.Publication.Committed.Read().Stamp;
         row.A1 = GC.GetAllocatedBytesForCurrentThread();
         var read = Terrain.ReadPhysicsTick(stamp, ref scratch,
-            static (scoped VolumePhysicsRead terrain, ref (LooseBodyFleet Fleet, LooseBodyFleetProposal Proposal, long A2, long A3) state) =>
+            static (scoped VolumePhysicsRead terrain, ref (LooseBodyFleet Fleet, LooseBodyFleetProposal Proposal, long A2, long A3,VolumeQueryLimits? Limits) state) =>
             {
                 state.A2 = GC.GetAllocatedBytesForCurrentThread();
-                bool prepared = state.Fleet.Prepare(terrain, out state.Proposal);
+                bool prepared = state.Fleet.Prepare(terrain, out state.Proposal,state.Limits);
                 state.A3 = GC.GetAllocatedBytesForCurrentThread();
                 Check(prepared, "Fleet prepare");
             });

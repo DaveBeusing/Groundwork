@@ -29,6 +29,8 @@ internal sealed class LooseBodyHoldTrace
     internal readonly HoldSweepTrace[] Sweeps = new HoldSweepTrace[2];
     internal readonly HoldIterationTrace[] Iterations = new HoldIterationTrace[512];
     internal int SweepCount, IterationCount;
+    // Diagnostic selector only; -1 retains the original all-body capture behavior.
+    internal int TargetSlot=-1;
     internal bool Frozen, Overflow;
     internal ulong Tick;
     internal double CellSizeMeters;

@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Groundwork.Voxels.Tests;
 
 [TestClass]
-public sealed class VolumeCollisionCertificateTests
+public sealed partial class VolumeCollisionCertificateTests
 {
     private const double Radius = .25, Skin = 1e-4;
     private static readonly CollisionVector FaceStart = new(62.96550819280057, 62.71594768358541, 64.12273490994369);

@@ -1,0 +1,73 @@
+using System.Runtime.CompilerServices;
+
+namespace Groundwork.Voxels;
+
+// Value metadata only: no borrowed generation, terrain backing, object or lease survives a query.
+// The Fleet stages both buffers and promotes this metadata only with its existing Core adoption.
+internal struct VolumeCollisionCoherentCache
+{
+    internal LooseBodyId Body;
+    internal Guid CollisionIdentity;
+    internal CollisionVector Minimum, Maximum;
+    internal double Radius, SpeedCap;
+    internal int Count;
+    internal CoherentLeafStorage Leaves;
+}
+
+[InlineArray(16)]
+internal struct CoherentLeafStorage
+{
+    private VolumeCollision.LeafRangeRef _element0;
+}
+
+internal static partial class VolumeCollision
+{
+    internal static bool TryCoherentLeafRanges(VolumeGeneration generation, CollisionVector start,
+        CollisionVector end, double radius, double skin, double speed, VolumeQueryLimits limits,
+        ref VolumeCollisionCoherentCache cache, Span<LeafRangeRef> destination, out int count)
+    {
+        count = 0;
+        var identity = generation.CollisionIdentity;
+        if (identity == Guid.Empty || !CacheEndpoint(start) || !CacheEndpoint(end) ||
+            !double.IsFinite(speed) || speed < 0 || speed > 1024 || destination.Length < 16)
+            return false;
+        if (cache.CollisionIdentity == identity && cache.Count is >= 0 and <= 16 &&
+            BitConverter.DoubleToInt64Bits(cache.Radius) == BitConverter.DoubleToInt64Bits(radius) &&
+            speed <= cache.SpeedCap && Contains(cache.Minimum, cache.Maximum, start) &&
+            Contains(cache.Minimum, cache.Maximum, end))
+        {
+            count = cache.Count;
+            for (int i = 0; i < count; i++) destination[i] = cache.Leaves[i];
+            return true;
+        }
+
+        // Avoid collection work for tiny logical budgets. Hits still charge every original
+        // ordinal, including omitted gaps, through the unchanged cached-leaf loop.
+        long triangles = 0;
+        foreach (var mesh in generation.Artifacts!.Meshes) triangles += mesh.Triangles.Length;
+        if (triangles > limits.TriangleTests) return false;
+        var margin = new CollisionVector(.5, .5, .5);
+        var low = Max(new CollisionVector(0, 0, 0), Min(start, end) - margin);
+        var high = Min(new CollisionVector(256, 256, 256), Max(start, end) + margin);
+        var cap = Math.Min(1024, Math.Max(.125, speed * 2));
+        // Opposed stationary endpoints represent the full envelope. The existing collector
+        // omits a node only beyond radius+skin+cap+1e-6 from this envelope. Every later
+        // contained sphere endpoint AABB is a subset, and its remaining reach is <=cap.
+        // Thus omitted nodes cannot overlap initially or beat any ordinary/terminal reach
+        // predicate. The collector's bounded-coordinate 1e-6 slack dominates affine and
+        // distance roundoff. Narrowphase, tie order and exhaustive certificates are untouched.
+        if (!TryCollectLeafRanges(generation, low, high, default, default, radius, skin, cap,
+            destination, out count)) return false;
+        var next = new VolumeCollisionCoherentCache
+        {
+            Body = cache.Body, CollisionIdentity = identity, Minimum = low, Maximum = high,
+            Radius = radius, SpeedCap = cap, Count = count
+        };
+        for (int i = 0; i < count; i++) next.Leaves[i] = destination[i];
+        cache = next; // Publish only a wholly successful collection into provisional metadata.
+        return true;
+    }
+
+    private static bool Contains(CollisionVector low, CollisionVector high, CollisionVector p) =>
+        p.X >= low.X && p.X <= high.X && p.Y >= low.Y && p.Y <= high.Y && p.Z >= low.Z && p.Z <= high.Z;
+}

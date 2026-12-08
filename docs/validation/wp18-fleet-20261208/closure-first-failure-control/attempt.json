@@ -1,0 +1,16 @@
+{
+  "mode": "cold-boundary-controls",
+  "coldCase": "failure",
+  "runtimeContext": false,
+  "eventPipe": false,
+  "sampleStacksOnly": false,
+  "pid": 46908,
+  "utcStarted": "2026-12-08T21:35:29.079823+00:00",
+  "utcEnded": "2026-12-08T21:35:30.9491201+00:00",
+  "timeoutSeconds": 90,
+  "timedOut": false,
+  "exitCode": 0,
+  "binarySha256": "20C316B163A3D8F816559379967D45389F4653F099FEEAB716C0AD44BBBCB7C8",
+  "voxelsSha256": "DCDA9A90532004EB43D52830D0D20CB2FA358E3D81935102F9CD5AF8D872EFCA",
+  "output": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\loose-body-prototype\\closure-first-failure-control\\report.json"
+}

@@ -1,0 +1,311 @@
+{
+  "schema": "wp18-closure-checkpoint-manifest-v1",
+  "files": [
+    {
+      "path": "CHECKPOINT.md",
+      "bytes": 12689,
+      "sha256": "706fc6b121017bf4eb27611068a85512e5d01fdb983b7707746321c89a00b310"
+    },
+    {
+      "path": "closure-axis-proof-profile/attempt.json",
+      "bytes": 621,
+      "sha256": "84aaf9427055a241c819560219f751069a267e4fbcc02a6aa5d20ac8660d5289"
+    },
+    {
+      "path": "closure-axis-proof-profile/mixed-lod-plane-samples.csv.gz",
+      "bytes": 8558,
+      "sha256": "f73be4da9f6334590c3fcafa64e9c2e0271e375d4948bf50ba0062aada6f5e58"
+    },
+    {
+      "path": "closure-axis-proof-profile/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 8981,
+      "sha256": "3865548ef07939dff56cc7b07fdeeefcc7e13c8445a0af54ed84fca24d64a3e5"
+    },
+    {
+      "path": "closure-axis-proof-profile/report.json",
+      "bytes": 17971,
+      "sha256": "7723d02387cdd521b47d9bf7270a7fae6e4e312396994d80e1654c291e446383"
+    },
+    {
+      "path": "closure-axis-proof.trx",
+      "bytes": 120117,
+      "sha256": "fe08f8a505dc2a5d58f46fd722fc256238ba3b2ef4f22e24bc5546fac2d432f4"
+    },
+    {
+      "path": "closure-cache64-profile/attempt.json",
+      "bytes": 617,
+      "sha256": "88e74ed6f942c1e9b36c88d6063ce77382991159e1450505e9ae00782349a6f9"
+    },
+    {
+      "path": "closure-cache64-profile/mixed-lod-plane-samples.csv.gz",
+      "bytes": 8529,
+      "sha256": "fe08fcf64df31d61adf6a24bf65a9f514f11b9148593e1bb4522185b01f34315"
+    },
+    {
+      "path": "closure-cache64-profile/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 9253,
+      "sha256": "6a6680c948b3e49639b18bc296a978189c620423b115cb7b6c17673435185ca0"
+    },
+    {
+      "path": "closure-cache64-profile/report.json",
+      "bytes": 17973,
+      "sha256": "b42f6c58f697d494aab2baa758f103772c82c58e7532377f1cab805ed2190469"
+    },
+    {
+      "path": "closure-cache64.trx",
+      "bytes": 121519,
+      "sha256": "260035da06c85ba843f74a519b696aea10564cc5579c0c744d65671b5b8dabf5"
+    },
+    {
+      "path": "closure-current-nogc-controls/attempt.json",
+      "bytes": 639,
+      "sha256": "26263ca8a500f88d8200165018a327437c8b3a18691a966e047e3c13f3dd897c"
+    },
+    {
+      "path": "closure-current-nogc-controls/mixed-lod-plane-FirstPrepareAfterCompletedFullGC-nogc-allocation-stages.csv.gz",
+      "bytes": 23847,
+      "sha256": "a8691d5054ba579fd5557a2a9c89867cd9db96b736210303542d9a470c7c156d"
+    },
+    {
+      "path": "closure-current-nogc-controls/mixed-lod-plane-WarmSteady-nogc-allocation-stages.csv.gz",
+      "bytes": 23747,
+      "sha256": "5a39aa8da196befb3d6788c8a2afc00aa7e63612f22df0c3402536729a1d6f2f"
+    },
+    {
+      "path": "closure-current-nogc-controls/mixed-lod-slope-wall-FirstPrepareAfterCompletedFullGC-nogc-allocation-stages.csv.gz",
+      "bytes": 25036,
+      "sha256": "b1c01e202a201d7717cd6cd2cfd7f7adabdd5a83f5b7bdd0690d849e2be947a6"
+    },
+    {
+      "path": "closure-current-nogc-controls/mixed-lod-slope-wall-WarmSteady-nogc-allocation-stages.csv.gz",
+      "bytes": 25094,
+      "sha256": "7c2b63c067d41508227976b9b474be544383e61c8729ee38046c552eb7560d6a"
+    },
+    {
+      "path": "closure-current-nogc-controls/report.json",
+      "bytes": 9386,
+      "sha256": "29f1909941e6772de9fb68c005d4830753382d1a7a35f243f28d30a115d2f637"
+    },
+    {
+      "path": "closure-d83b177-profile/attempt.json",
+      "bytes": 618,
+      "sha256": "b82b1a866c3c771e15694c9d7aa77a677870454a2359b90c82ac7cceb17823f2"
+    },
+    {
+      "path": "closure-d83b177-profile/mixed-lod-plane-samples.csv.gz",
+      "bytes": 8623,
+      "sha256": "192da143f9ac77a4127514028dd43563a000dd873dddb4cb151cb9fc9ebc5848"
+    },
+    {
+      "path": "closure-d83b177-profile/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 9089,
+      "sha256": "fe0149c44ade681c8c6c1da00994013b378d940870fe8673c9d56e5b01ed5a7d"
+    },
+    {
+      "path": "closure-d83b177-profile/report.json",
+      "bytes": 17973,
+      "sha256": "7c47f1848033987838670ed7bf2793f043f82866371e3623b8bb7e3d6b8e2f1a"
+    },
+    {
+      "path": "closure-d83b177.trx",
+      "bytes": 118736,
+      "sha256": "5a71b68246aec4db679f615b71eabbda8a2fa79be128c99fb1ac87c29adbbe98"
+    },
+    {
+      "path": "closure-e1aa64c-memory/attempt.json",
+      "bytes": 581,
+      "sha256": "54ac685cc6ca3d9d8fe4a976f683142861d488f8b6b1b31894a79d68d728849c"
+    },
+    {
+      "path": "closure-e1aa64c-memory/memory-overlap.json",
+      "bytes": 9820,
+      "sha256": "e6c859c1536192e67c736fb3a2eb7be7de3a10c871c680b98884b9e0184ef743"
+    },
+    {
+      "path": "closure-e1aa64c-memory/memory-overlap.sha256",
+      "bytes": 86,
+      "sha256": "a2aed62496b9fba7ef897a52cdf8eec50c407345119eb7edf3374bee30eeb505"
+    },
+    {
+      "path": "closure-e1aa64c-profile/attempt.json",
+      "bytes": 588,
+      "sha256": "bcf979eb6653800d1261090a7e2b57fd2617468268f1b3e4583eb87b28c0f26c"
+    },
+    {
+      "path": "closure-e1aa64c-profile/mixed-lod-plane-samples.csv.gz",
+      "bytes": 8736,
+      "sha256": "fe4123c7ed915dedbb203ce8c5edc72ee910053ed72a65be2a9d2922ca5ea828"
+    },
+    {
+      "path": "closure-e1aa64c-profile/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 9279,
+      "sha256": "105490e486b485c4250fc1ed70c7aeea7da89392988f58190631b720fd852296"
+    },
+    {
+      "path": "closure-e1aa64c-profile/report.json",
+      "bytes": 17975,
+      "sha256": "7fe77e2719d136989e8432c62a72f6d2e7d7ae9d47741eae1a864a0fd0b06ce8"
+    },
+    {
+      "path": "closure-e1aa64c.trx",
+      "bytes": 114580,
+      "sha256": "1e2aefdf79dd7c6636eafc4df2cdeb00b0c57401e1c94bac19e4337664f4b4a4"
+    },
+    {
+      "path": "closure-first-failure-control/attempt.json",
+      "bytes": 664,
+      "sha256": "72a29ca3e9356b67e773639f4ff6d1eb3f36ae8f953cf244f3ca6b073a401b94"
+    },
+    {
+      "path": "closure-first-failure-control/report.json",
+      "bytes": 9052,
+      "sha256": "f81663de39f26e9c3aea8ad74d785fb2253ca6e06799c042797a4cbaecf675e1"
+    },
+    {
+      "path": "closure-first-failure-control/slot-violation.json",
+      "bytes": 298,
+      "sha256": "e0b26d9f4fe665caa377fa56cc8ec5de4e23942adbfe72c70880dde16313ba71"
+    },
+    {
+      "path": "closure-first-region-control/attempt.json",
+      "bytes": 663,
+      "sha256": "19f9bb33dc8b8817ed8288e6d394d4d7dc4133af466c04798df31883786cb39a"
+    },
+    {
+      "path": "closure-first-region-control/report.json",
+      "bytes": 17407,
+      "sha256": "72b72b4eb9eedc5f6521d3ac4591b93dd1726a152c40bd8ab84c993cd03eb802"
+    },
+    {
+      "path": "closure-first-region-control/slot-violation.json",
+      "bytes": 298,
+      "sha256": "e0b26d9f4fe665caa377fa56cc8ec5de4e23942adbfe72c70880dde16313ba71"
+    },
+    {
+      "path": "closure-full-e1aa64c.trx",
+      "bytes": 533664,
+      "sha256": "e59984d71e2c1173d89bd7986130c972589254dbcff27410fd2d933c6b7bef9d"
+    },
+    {
+      "path": "closure-native-context-controls/attempt.json",
+      "bytes": 606,
+      "sha256": "707e2ede4c02737cb09527a5ab92bd42074bcfd095062cc22f7bf308d33aab47"
+    },
+    {
+      "path": "closure-native-context-controls/mixed-lod-plane-controls-allocation-stages.csv.gz",
+      "bytes": 114623,
+      "sha256": "77dbfc7b51f909dd9183b32dd7cf23e3b3d2876120e680764fa5377cf671b370"
+    },
+    {
+      "path": "closure-native-context-controls/mixed-lod-slope-wall-controls-allocation-stages.csv.gz",
+      "bytes": 117057,
+      "sha256": "ecd9d65572e54ae7a11bf45b235040c47eaa75e66f5ee54801ad25c3d73b022c"
+    },
+    {
+      "path": "closure-native-context-controls/report.json",
+      "bytes": 8549,
+      "sha256": "98cb20e89de1de4fd1ef7b20c15e7f38ebde648272abb87e6ede634285b87d03"
+    },
+    {
+      "path": "closure-normal-gc-allocation/attempt.json",
+      "bytes": 637,
+      "sha256": "b582f673abc148d56fb49788be7e33ffef8f02aef4334946345194b12e772124"
+    },
+    {
+      "path": "closure-normal-gc-allocation/mixed-lod-plane-allocation-stages.csv.gz",
+      "bytes": 233816,
+      "sha256": "06889e6369b2dc973d37e855da6fe15c89c32ee8fd5e6b3a1a90780ab6bafe7d"
+    },
+    {
+      "path": "closure-normal-gc-allocation/mixed-lod-slope-wall-allocation-stages.csv.gz",
+      "bytes": 245465,
+      "sha256": "522ea94f88eac4734d8c9049f3cc12ab35eda79b4c6658744f2a3535f39fcd04"
+    },
+    {
+      "path": "closure-normal-gc-allocation/report.json",
+      "bytes": 5118,
+      "sha256": "36fc8499b0ca4e2ac61f4e5d6e7b50de77d857bef0ba7458aa46e94f96abe919"
+    },
+    {
+      "path": "closure-range-ref-profile/attempt.json",
+      "bytes": 620,
+      "sha256": "ef4b3457af5120251701048f57b3e58e20b29f1d8d482d61583bd05b850aedf2"
+    },
+    {
+      "path": "closure-range-ref-profile/mixed-lod-plane-samples.csv.gz",
+      "bytes": 8240,
+      "sha256": "8b05339f7f3c5deb0c4901e0dd7d54e4c70999f7836a16f32844e3d790d5a599"
+    },
+    {
+      "path": "closure-range-ref-profile/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 9024,
+      "sha256": "33a65652755bf3b87e3cc6d43e6a210de977c65d5d80dd6a526cf801f9ce0cd0"
+    },
+    {
+      "path": "closure-range-ref-profile/report.json",
+      "bytes": 17973,
+      "sha256": "ec55cac1e55fed854ef4c5a19ae7d580598490726ee0728322242f3d5afb00c4"
+    },
+    {
+      "path": "closure-range-ref.trx",
+      "bytes": 118734,
+      "sha256": "62d9fe81bbb9c0c6ccb4371d2fb46eb8412724e622c4b5661aeb40a6e80966c0"
+    },
+    {
+      "path": "closure-real-barrier-memory/attempt.json",
+      "bytes": 584,
+      "sha256": "61d9a5b24241020ff50f8b9a7c8515706b266b5b284d24c1e7dbb16e60d1c41c"
+    },
+    {
+      "path": "closure-real-barrier-memory/memory-overlap.json",
+      "bytes": 30343,
+      "sha256": "f379bba4b6d52057c03f6df84237b2b08e6e7e617fd4ddaaefa12a4ec0e78e30"
+    },
+    {
+      "path": "closure-real-barrier-memory/memory-overlap.sha256",
+      "bytes": 86,
+      "sha256": "3dac871c545832c51beeb8e91d7154912c3294904edcc718ef083eb88cb78a80"
+    },
+    {
+      "path": "closure-rotating-cache-fallbacks/attempt.json",
+      "bytes": 656,
+      "sha256": "fa9d300d99a118d7c842c1b6eb5d3705524aaf4fc07879bb032df48cd0a6d15c"
+    },
+    {
+      "path": "closure-rotating-cache-fallbacks/summary.json",
+      "bytes": 1884,
+      "sha256": "7dfa3d780aad92be5c876d155cf839ecf46ee1780653e1a228316aea846950fb"
+    },
+    {
+      "path": "closure-six-generation-nogc-control/attempt.json",
+      "bytes": 640,
+      "sha256": "638b42be4b63a4c00c06d40df9187fd37e5823e928f4b5747f3d15ef7f34df0b"
+    },
+    {
+      "path": "closure-six-generation-nogc-control/memory-overlap.json",
+      "bytes": 33862,
+      "sha256": "00cd4691ec97ce82a8d3c0a4f52c0e9d92b6825f1054f036b77de60b5a33c654"
+    },
+    {
+      "path": "closure-six-generation-nogc-control/memory-overlap.sha256",
+      "bytes": 86,
+      "sha256": "031ee1987beb6d9a9280bf6eef63dc73ac506b2ec1e2ef26e4d23b5c76eaa386"
+    },
+    {
+      "path": "closure-six-generation-valid-region/attempt.json",
+      "bytes": 639,
+      "sha256": "b6ac690e2344853010396eec48e5f50315ba74ac37bfdfc5118790cbc2ef3b68"
+    },
+    {
+      "path": "closure-six-generation-valid-region/memory-overlap.json",
+      "bytes": 33854,
+      "sha256": "97dcc6a23395fe540babcee1553a824151dfe525504cdce89244fdf98fe91080"
+    },
+    {
+      "path": "closure-six-generation-valid-region/memory-overlap.sha256",
+      "bytes": 86,
+      "sha256": "06ad5419218ca6c4a4bcfdbb56c8d7eedcc82131d99b593734b7988554a82211"
+    }
+  ],
+  "limitations": "Checkpoint only. Raw nettraces, full rotating-query report and offline joins remain local; compact summaries bind omitted raw input hashes. Attempt files retain actual binary hashes/UTC, including uncredited late controls. No timing/allocation/memory/installed overall qualification is asserted."
+}

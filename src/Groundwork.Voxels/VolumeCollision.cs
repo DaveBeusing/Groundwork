@@ -104,7 +104,7 @@ internal static partial class VolumeCollision
     }
 
     internal static VolumeSweepResult Sweep(VolumeGeneration g, VolumeCapsule capsule, PlanetVector displacement,
-        VolumeQueryLimits limits, PlanetVector? endA = null, PlanetVector? endB = null, bool requireFine = false, bool exhaustive = false, LooseBodyHoldTrace? trace = null, int traceSweep = 0, bool reuseLeafCache = true)
+        VolumeQueryLimits limits, PlanetVector? endA = null, PlanetVector? endB = null, bool requireFine = false, bool exhaustive = false, LooseBodyHoldTrace? trace = null, int traceSweep = 0, bool reuseLeafCache = true, scoped Span<VolumeCollisionCoherentCache> coherentCache = default)
     {
         VolumeSweepResult Finish(VolumeSweepResult result, string reason)
         {
@@ -144,6 +144,9 @@ internal static partial class VolumeCollision
         Span<LeafRangeRef> leafCache = stackalloc LeafRangeRef[16];
         int leafCount=0;
         bool leafCacheReady=false;
+        if (!exhaustive && reuseLeafCache && pointInitialAxis && da == db && coherentCache.Length == 1)
+            leafCacheReady = TryCoherentLeafRanges(g, a, lastA, r, skin, speed, limits,
+                ref coherentCache[0], leafCache, out leafCount);
         // Query-local values only: the borrowed generation and all builder-owned bounds
         // are immutable for this entire sweep. Exhaustive execution retains its old path.
         Span<CollisionVector> meshOffsets=stackalloc CollisionVector[VolumePhysicsRead.MaximumMeshRegions];
@@ -330,9 +333,10 @@ internal static partial class VolumeCollision
             if (advance <= 1e-12) return Finish(new(VolumeQueryStatus.Contact, fraction, normal.Planet, g.Info, tests, nearestTransition), "AdvanceTolerance");
             fraction += advance;
             finalNearestMesh=nearestMesh; finalNearestTriangle=nearestTriangle;
-            // Iteration zero is unchanged. Cache only existing BVH leaf classifications;
-            // collection inspects no triangle payload/bounds and never changes test charges.
-            if(iteration==0 && reuseLeafCache && !exhaustive && limits.Iterations>1 &&
+            // Without a coherent hit, collect query-local classifications only after the
+            // original first advancement. Collection reads no triangle payload/bounds
+            // and never changes logical test charges.
+            if(iteration==0 && !leafCacheReady && reuseLeafCache && !exhaustive && limits.Iterations>1 &&
                 pointInitialAxis && da.X==db.X && da.Y==db.Y && da.Z==db.Z)
                 leafCacheReady=TryCollectLeafRanges(g,a,b,da,db,r,skin,speed,leafCache,out leafCount);
         }

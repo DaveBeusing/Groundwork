@@ -1,0 +1,15 @@
+{
+  "mode": "profile",
+  "runtimeContext": false,
+  "eventPipe": false,
+  "sampleStacksOnly": false,
+  "pid": 51972,
+  "utcStarted": "2026-12-08T20:29:43.5831152+00:00",
+  "utcEnded": "2026-12-08T20:29:54.3965233+00:00",
+  "timeoutSeconds": 90,
+  "timedOut": false,
+  "exitCode": 0,
+  "binarySha256": "82D03DF19EBC5634EC575175D335F37B9C866572A65ACDB88550D949A0B6BA7B",
+  "voxelsSha256": "C7E55C6729620A275FC163C733B5B22F24835884930A0F288DC997A2FBE3277C",
+  "output": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\loose-body-prototype\\closure-range-ref-profile\\report.json"
+}

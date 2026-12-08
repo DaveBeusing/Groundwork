@@ -21,6 +21,9 @@ public sealed partial class LooseBodyFleet
 {
     internal LooseBodyHoldTrace? HoldTrace { get; set; }
     private readonly bool _enableFailedStepCache;
+    private readonly bool _enableCoherentCache;
+    private readonly VolumeCollisionCoherentCache[] _collisionCaches = new VolumeCollisionCoherentCache[Capacity],
+        _proposalCollisionCaches = new VolumeCollisionCoherentCache[Capacity];
     private readonly FailedStepMemo[] _failedSteps = new FailedStepMemo[Capacity], _proposalFailedSteps = new FailedStepMemo[Capacity];
     private struct FailedStepMemo
     {
@@ -30,7 +33,8 @@ public sealed partial class LooseBodyFleet
     }
 
     public LooseBodyFleet() : this(true) { }
-    internal LooseBodyFleet(bool enableFailedStepCache) => _enableFailedStepCache = enableFailedStepCache;
+    internal LooseBodyFleet(bool enableFailedStepCache, bool enableCoherentCache = true)
+    { _enableFailedStepCache = enableFailedStepCache; _enableCoherentCache = enableCoherentCache; }
 
     private LooseSphereStep StepBody(int slot, scoped VolumePhysicsRead terrain, LooseSphereState state,
         LooseSphereSettings settings, VolumeQueryLimits limits, ref int cachedHolds, ref int executedSweeps)
@@ -42,9 +46,13 @@ public sealed partial class LooseBodyFleet
             cachedHolds++;
             return new(state, memo.Status, memo.Sweeps);
         }
-        var trace = HoldTrace is { Frozen: false } candidate ? candidate : null;
+        var trace = HoldTrace is { Frozen: false } candidate &&
+            (candidate.TargetSlot<0 || candidate.TargetSlot==_proposal[slot].Id.Slot) ? candidate : null;
         trace?.Begin(_proposal[slot].Id, terrain, state, settings, limits);
-        var result = LooseSpherePhysics.Step(terrain, state, settings, limits, trace);
+        ref var cache = ref _proposalCollisionCaches[slot];
+        if (cache.Body != _proposal[slot].Id) cache = new() { Body = _proposal[slot].Id };
+        var result = LooseSpherePhysics.Step(terrain, state, settings, limits, trace,
+            coherentCache: _enableCoherentCache ? _proposalCollisionCaches.AsSpan(slot, 1) : default);
         if(trace is not null)
         {
             trace.Result=result; trace.Frozen=Failed(result.Status);
