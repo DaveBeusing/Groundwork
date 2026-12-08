@@ -45,4 +45,34 @@ public sealed class VolumeCollisionValidatedBoundsTests
             Assert.AreEqual(triangle.CannotImprove(translated,in q,nearest,.2499),
                 triangle.CannotImproveValidated(translated,in q,nearest,.2499));
     }
+    [TestMethod]
+    public void AxisEarlyRejectionMatchesScalarAtUlpsAndUnprovedQueryDomains()
+    {
+        const double nearest=.25, radius=.2499;
+        double threshold=Math.Max(nearest+1e-10,radius)+1e-7;
+        double guard=threshold+1e-10;
+        double[] gaps=[0d,1e-200,1e-7,Math.BitDecrement(threshold),threshold,Math.BitIncrement(threshold),
+            Math.BitDecrement(guard),guard,Math.BitIncrement(guard),1d,1024d];
+        CollisionVector[] points=[default,new(-0d,0d,-0d),new(double.NaN,0,0),new(0,double.PositiveInfinity,0),new(1e300,0,0)];
+        foreach(var point in points)
+        {
+            var query=VolumeCollisionQueryBounds.Create(point,point);
+            foreach(int axis in new[] {0,1,2})
+            foreach(double gap in gaps)
+            {
+                var p=axis==0?new CollisionVector(gap,0,0):axis==1?new CollisionVector(0,gap,0):new CollisionVector(0,0,gap);
+                var bound=new VolumeCollisionBlock(p,p);
+                foreach(double n in new[] {nearest,-1d,0d,double.NaN,double.NegativeInfinity,double.PositiveInfinity})
+                    Assert.AreEqual(bound.CannotImprove(default,in query,n,radius),
+                        bound.CannotImproveValidated(default,in query,n,radius),$"Axis{axis},gap{gap:R},nearest{n:R},query{point}");
+            }
+        }
+        // No single axis proves rejection here; the unchanged Euclidean sum must decide.
+        var diagonal=new VolumeCollisionBlock(new(.2,.2,.2),new(.2,.2,.2));
+        var zero=VolumeCollisionQueryBounds.Create(default,default);
+        Assert.IsTrue(diagonal.CannotImprove(default,in zero,nearest,radius));
+        Assert.AreEqual(diagonal.CannotImprove(default,in zero,nearest,radius),
+            diagonal.CannotImproveValidated(default,in zero,nearest,radius));
+    }
+
 }
