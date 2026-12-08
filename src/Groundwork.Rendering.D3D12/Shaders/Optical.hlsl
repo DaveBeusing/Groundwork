@@ -46,12 +46,15 @@ float3 AuroraSource(float3 position, float3 magneticRay, float stepSize, float p
     float longitude = atan2(magnetic.z, magnetic.x);
     float phase = AuroraPhase.x;
     float seed = AuroraPhase.y;
-    float motion = 0.15 + 0.85 * AuroraShell.z;
-    float fold = longitude + motion * (0.12 * sin(5 * longitude + 127 * phase + seed) +
-        0.04 * sin(11 * longitude - 61 * phase + 2 * seed));
     float centre = 0.72 + 0.07 * AuroraShell.z + 0.025 * sin(3 * longitude + 127 * phase + seed) +
         0.02 * sin(7 * longitude - 61 * phase + 2 * seed);
     float across = (abs(magnetic.y) - centre) / (0.0015 + 0.0035 * AuroraShell.z);
+    float curtain = exp(-across * across);
+    // Skip only source already represented as exactly zero at this sample; no interval or tail threshold.
+    if (curtain == 0) return 0;
+    float motion = 0.15 + 0.85 * AuroraShell.z;
+    float fold = longitude + motion * (0.12 * sin(5 * longitude + 127 * phase + seed) +
+        0.04 * sin(11 * longitude - 61 * phase + 2 * seed));
     float rayPhase = 313 * fold + 257 * phase + seed + 4 * h +
         1.6 * sin(67 * fold - 61 * phase + seed) + 0.65 * sin(173 * fold + 127 * phase + 2 * seed);
     float ray = 0.5 + 0.5 * sin(rayPhase);
@@ -62,7 +65,7 @@ float3 AuroraSource(float3 position, float3 magneticRay, float stepSize, float p
     float envelope = smoothstep(0, 0.15, h) * (1 - smoothstep(0.65, 1, h));
     float3 colour = lerp(float3(0.18, 1, 0.42), float3(1, 0.12, 0.32), smoothstep(0.5, 0.95, h));
     // Positions/distance normalized by planet radius: j_per_normalized_metre = j_per_metre * radius.
-    return colour * (exp(-across * across) * rays * envelope * AuroraShell.z * AuroraShell.w / AuroraShell.y);
+    return colour * (curtain * rays * envelope * AuroraShell.z * AuroraShell.w / AuroraShell.y);
 }
 
 float2 OpticalDensity(float3 position)
