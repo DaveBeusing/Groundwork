@@ -1,3 +1,5 @@
+> Latest evidence: [c28b334 follow-up](FOLLOWUP.md) and [SHA256/size manifest](latest-evidence-manifest.json). 370 local tests passed; plane timing and residual allocation remain NO-GO/BLOCKED. Historical campaign below is preserved.
+
 # WP18 full static-fixture campaign: NO-GO
 
 Candidate `87e8bce35d09a34deb877ede0d331bd3f482aa78`, based on master `75ea198d061fc08451624a16276edacf8ffdf020`. The [report](report.json) records exact fixture geometry digests, inputs in the matching benchmark source, query limits, binary hashes and the Windows x64/.NET10.0.15/Ultra9 285HX environment. The coordinated exclusive CPU window was 7 December 2026, 22:00-22:15UTC; the bounded full process completed successfully before 22:14:33UTC. No concurrent local builds/tests or native/GPU measurements were admitted in that window. Raw gzip files are chronological; their SHA256 values are in the report. Report SHA256: `7D1F2DF0D0F5AF6B5C6B5BFC59EC829805F865CD11051BB0CCDE2ABA647EFACC`.

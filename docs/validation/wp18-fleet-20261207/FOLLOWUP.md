@@ -1,3 +1,28 @@
+# Latest follow-up at c28b334: still NO-GO
+
+Exact source `c28b334234022bf3c1e753e326dd896260766884`. All **370 local Voxels tests passed**; this correctness evidence does not waive qualification. The [latest complete 5x10000 campaign](c28b334-campaign/report.json) supersedes the older timing observations below without replacing their provenance. It completed in the coordinated **7 December 2026 23:40-23:45 UTC** window, before **23:44:20 UTC**. No new measurements were run for this archive.
+
+| Full serialized host step, 50000 samples/terrain | p95 ms | p99 ms | Timing repetitions | Held active body-ticks | Physics-read/Prepare bytes by repetition |
+| --- | ---: | ---: | --- | ---: | --- |
+| Plane | 1.1394 | 1.4693 | all 5 NO-GO | 4.2102% | 0 / 0 / 0 / 0 / 0 |
+| Slope/wall | 0.5969 | 0.7821 | all 5 PASSED | 70.0808% | 0 / 5800 / 0 / 7976 / 7976 |
+
+Unchanged timing limits are p95 <= 1 ms and p99 <= 2 ms. Slope timing passes do not qualify successful active simulation while most active body-ticks remain held failures. Final snapshot digests agree across all five repetitions for each terrain. Plane's observed zero deltas do not establish the overall zero-allocation gate.
+
+The [6bbb01d EventPipe diagnostic](6bbb01d-eventpipe/report.json) retains a 6216 B plane Prepare delta. The [latest c28b334 allocation-events diagnostic](c28b334-allocation-events/report.json) retains a **positive 5976 B plane Prepare delta**, zero slope delta, unchanged thread identity and complete stage reconciliation. Diagnostic elapsed times are not qualifying timing data. The isolated Envelope enum **256 B control was fixed**; it is **not a proven cause of the residual**. No residual bytes are subtracted, clamped or relabeled.
+
+The latest raw trace contains 1,339,970 sampled allocation events, **zero matching allocation records** in the declared exact-thread QPC windows. The [independent join source and result](allocation-attribution/independent-join/result.txt) check inclusion at both endpoints and the midpoint of all 20000 ranges, with zero endpoint failures; two explicit boundary controls also check endpoint exclusion and wrong-thread rejection. **4503 sample-profiler events** overlap the exact-thread windows, supporting the clock/thread join. This is diagnostic attribution evidence, not proof of allocation absence or the residual's cause. Unresolved sampled type IDs, sampling gaps and metadata margins remain explicit; these windows surround the read observation and do not isolate Prepare alone.
+
+[Manifest](latest-evidence-manifest.json) records SHA256, byte size and archive-relative or absolute local paths for reports, chronological gzip data, raw traces, decoder source/build, decoded outputs and independent-join evidence. Raw .nettrace files and ETLX caches stay local; the small decoder/join sources and join result are archived. Decoder uses Microsoft.Diagnostics.Tracing.TraceEvent 4.0.0. Existing historical evidence remains below.
+
+Full memory/construction/retirement peak qualification, terrain-request attribution, edit/coverage timing, installed provenance and playable/live-versus-playback qualification remain **BLOCKED**. Allocation cause and zero-allocation qualification remain **BLOCKED**. All runtime/default/qualification gates, including #226/#214, remain unchanged.
+
+## Final attempt ledger addition
+
+- c28b334 final coordinated 23:40-23:45 UTC campaign on 7 December completed before 23:44:20 UTC; both terrains completed five 10000-tick repetitions. Separate 6bbb01d and c28b334 trace diagnostics remain bound to their own report/binary hashes. No new measurements were needed or taken for this documentation archive.
+
+---
+
 # Follow-up evidence at 87efc9f: still NO-GO
 
 Exact candidate `87efc9f9bc5dd4afd49a56d7fdf49950ffca746e`. All 367 Voxels tests and 29 targeted fleet/collision cases passed. Independent code/security source reviews passed. These are correctness results; they do not waive qualification.
