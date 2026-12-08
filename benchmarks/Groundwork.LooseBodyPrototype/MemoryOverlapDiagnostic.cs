@@ -186,8 +186,9 @@ internal static class MemoryOverlapDiagnostic
         if(endFailure is not null) result.Errors.Add(control.EndFailure!);
         control.ControlValid=control.FullGcPairCompleted && control.RegionStarted && control.RegionEnded &&
             control.AfterStart.LatencyMode==GCLatencyMode.NoGCRegion && control.BeforeEnd.LatencyMode==GCLatencyMode.NoGCRegion &&
-            control.AfterEnd.LatencyMode!=GCLatencyMode.NoGCRegion && control.BeforeStart.SameCounts(control.AfterStart) &&
-            control.AfterStart.SameCounts(control.BeforeEnd) &&
+            // TryStart may collect before successful entry; all construction counters start
+            // after AfterStart. Preserve startup observations, validate the actual region.
+            control.AfterEnd.LatencyMode!=GCLatencyMode.NoGCRegion && control.AfterStart.SameCounts(control.BeforeEnd) &&
             control.ManagedThreadBefore==control.ManagedThreadAfter && control.PositiveBeforeBytes==64 && control.PositiveAfterBytes==64 &&
             control.RegionCallingThreadBytes>=0 && control.RegionCallingThreadBytes<=NoGcControlBudgetBytes &&
             failure is null && endFailure is null && !cancellation.IsCancellationRequested;
