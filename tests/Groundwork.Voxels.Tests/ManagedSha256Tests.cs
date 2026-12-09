@@ -120,7 +120,7 @@ public sealed class ManagedSha256Tests
         for (int i = 0; i < 1024; i++) VolumeMeshGeometrySha256.Capture(mesh,digest);
         long allocated = GC.GetAllocatedBytesForCurrentThread()-before;
         Assert.AreEqual(0L,allocated);
-        Assert.IsTrue(Unsafe.SizeOf<ManagedSha256>() <= 128);
+        Assert.IsLessThanOrEqualTo(128, Unsafe.SizeOf<ManagedSha256>());
         // Eight state words + one byte count + one count/flags +64-byte inline block; schedule is64 stack words.
         Assert.AreEqual(32, digest.Length);
     }

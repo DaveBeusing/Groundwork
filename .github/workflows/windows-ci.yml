@@ -127,10 +127,14 @@ jobs:
           dotnet test tests/Groundwork.Voxels.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~SolidCore|FullyQualifiedName~PlanetDensityInterval|FullyQualifiedName~PlanetConnectedField|FullyQualifiedName~VolumeEditTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Verify Core publication quotas, values and terminal custody
+        run: |
+          dotnet test tests/Groundwork.Core.Tests -c Release -p:RestoreLockedMode=true
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify bounded loose-body fleet and collision equivalence
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-solid-core == 'true'
         run: |
-          dotnet test tests/Groundwork.Voxels.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~LooseBody|FullyQualifiedName~VolumeCollision|FullyQualifiedName~VolumePhysics"
+          dotnet test tests/Groundwork.Voxels.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~LooseBody|FullyQualifiedName~VolumeCollision|FullyQualifiedName~VolumePhysics|FullyQualifiedName~ManagedSha256"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet restore benchmarks/Groundwork.LooseBodyPrototype --locked-mode
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

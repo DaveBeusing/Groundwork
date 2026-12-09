@@ -11,6 +11,7 @@ namespace Groundwork.LooseBodyPrototype;
 // A focused portable diagnostic. Exit0 means this focused matrix completed, never full WP18 approval.
 internal static class WakeQualification
 {
+    private static readonly JsonSerializerOptions ReportOptions = new() { WriteIndented=true, IncludeFields=true };
     internal static int Run(string output)
     {
         string path=Path.GetFullPath(output);
@@ -53,8 +54,8 @@ internal static class WakeQualification
                 voxelsBinarySha256=Hash(typeof(LooseBodyFleet).Assembly.Location),
                 queryLimits=VolumeQueryLimits.Default
             },
-            fixture="Separate z+abs(x+y)-48 two-face world; baseline plane/slope fixture unchanged; independent spheres, no body/body contacts",
-            sourceIdentity=new { density="z+abs(x+y)-48",parameterSha256=FleetHost.WakeParameterSha256 },
+            fixture="Separate Q8 two-face world (v2); baseline plane/slope fixture unchanged; independent spheres, no body/body contacts",
+            sourceIdentity=new { density="256*(z+abs(x+y)-48)",parameterEncoding="UTF-8 without BOM; exact canonicalParameters text",canonicalParameters=FleetHost.WakeParameters,parameterSha256=FleetHost.WakeParameterSha256 },
             timedOut,
             full,affectedOnlyControl=control,
             unaffectedQueryAttribution=queryAttribution,pairFailure,
@@ -68,7 +69,7 @@ internal static class WakeQualification
             limitations="Portable correctness only. No native renderer readiness, package, installed WYU, integrated playback/frame, Runtime #226/#214 or default-activation qualification. Deadline is cooperative; use a parent-owned hard process timeout. Invalid coverage, unexpected changed-region footprints, stale edits, admission/journal gaps or failed adoption remain failed evidence. No manual sleep certification or wake injection."
         };
         using(var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
-            JsonSerializer.Serialize(file,report,new JsonSerializerOptions { WriteIndented=true,IncludeFields=true });
+            JsonSerializer.Serialize(file,report,ReportOptions);
         Console.WriteLine(path);
         return focusedComplete?0:2;
     }

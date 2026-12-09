@@ -16,13 +16,14 @@ internal sealed partial class FleetHost
     private const long WakeMeshLimit = 10_000_000;
     private const double WakeRadius = .25;
     private const double WakeSeedSeparation = .0002;
+    internal const string WakeParameters = "wp18-wake-two-face-v2|density=256*(z+abs(x+y)-48)|material=1|seed=42|radiusMeters=128|cellSizeMeters=1|affected=128|distant=896|sphereRadiusMeters=0.25|seedSeparationMeters=0.0002|friction=1|restitution=0|removeMin=-20,-20,12|removeMax=-12,-12,20|selectionCamera=0,0,32|selectionForward=-1,0,0";
     private static class WakeDescriptorHolder
     {
         static WakeDescriptorHolder() { } // No beforefieldinit initialization on normal FleetHost construction.
         internal static readonly PlanetDescriptor Value = new(
             new Guid("8d681955-860c-45dd-8adb-0d5fb6a118c0"),
             new Guid("e9b71d06-f843-43a8-88ca-ae9802f8bd20"),
-            42, 1, 1, 1, "fa90d1b8d15aef78e9166f32a4b695f2c1466609d56cce15431d76ede2056a05", 128);
+            42, 1, 1, 1, "80ebc7aa9c86827b8fb94b7774b6d6717dd9da243746676064123302a4d33dc6", 128);
     }
     private static PlanetDescriptor WakeDescriptor=>WakeDescriptorHolder.Value;
     internal static string WakeParameterSha256=>WakeDescriptor.ParameterSha256;
@@ -69,7 +70,7 @@ internal sealed partial class FleetHost
 
             // Force any accidental use through the baseline report to remain unqualified.
             IncrementalCpuWorstCaseBytes = ActualStableIncrementalCpuBytes = long.MaxValue;
-            GeometryEvidence = new { fixture="wp18-wake-two-face-v1",parameterSha256=WakeDescriptor.ParameterSha256,
+            GeometryEvidence = new { fixture="wp18-wake-two-face-v2",parameterSha256=WakeDescriptor.ParameterSha256,
                 selection.Minimum,selection.Width,requests=selection.Requests.Length,selection.MeshCount };
             ContactEvidence = new { scope="Separate actual-settling/edit/wake fixture; no inter-body contacts" };
             MemoryEvidence = new { fullIncrementalPeakStatus="BLOCKED", observationBackingBytes=capture.BackingBytes,
@@ -430,7 +431,10 @@ internal sealed partial class FleetHost
         public long SampleDensity(LatticeCoordinate p)
         {
             Interlocked.Increment(ref _densityCalls);
-            return checked(p.Z+Math.Abs(checked(p.X+p.Y))-48);
+            // Match the existing edit contract: +/-128 is half a cell in Q8 density units.
+            // Positive scaling preserves the original two-face zero surface and its baseline edge weights.
+            // The unscaled v1 fixture instead juxtaposed a 128-unit edit with a one-unit-per-cell field.
+            return checked((p.Z+Math.Abs(checked(p.X+p.Y))-48)*PlanetDensityField.UnitsPerCell);
         }
         public ushort SampleMaterial(LatticeCoordinate p) { Interlocked.Increment(ref _materialCalls); return 1; }
     }
