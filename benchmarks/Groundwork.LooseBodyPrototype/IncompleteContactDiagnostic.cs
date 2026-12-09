@@ -178,7 +178,18 @@ internal sealed partial class FleetHost
                 iterations = trace.Iterations.AsSpan(0, trace.IterationCount).ToArray(),
             },
             chronologicalRows = new ArraySegment<IncompleteContactRow>(rows, 0, attempted),
-            ownerReleaseVerified = released, finalTerrain,
+            ownerReleaseVerified = released,
+            // Project raw scalar dimensions only. VolumeResources.Retained returns the
+            // same resource type recursively and must never be serialized as a DTO.
+            finalTerrain = finalTerrain is { } final ? new
+            {
+                final.Generations, final.Readers, final.MovementHeld,
+                used = new
+                {
+                    final.Used.CpuBytes, final.Used.NativeBytes, final.Used.UploadBytes, final.Used.RetirementBytes,
+                    final.Used.DensityJobs, final.Used.MeshJobs, final.Used.QueueSlots, final.Used.LeaseSlots, final.Used.RetirementSlots,
+                },
+            } : null,
             limitations = "Bounded diagnostic selection only, not a corrected solver, timing/allocation qualification, full campaign, or Runtime gate. Original qualification reports/rows and all simulation inputs remain unchanged. No absence-of-defect inference if unavailable. Constructor failure before host assignment cannot be claimed as verified cleanup. The80s cooperative limit includes cleanup, but synchronous construction/Advance/reporting still require a parent-owned hard process timeout. Partial rows, trigger, capture errors and cleanup failures are retained; named floating-point literals use the existing HoldReportOptions.",
         };
         using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
