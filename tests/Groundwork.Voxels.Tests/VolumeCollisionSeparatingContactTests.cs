@@ -157,12 +157,26 @@ public sealed partial class VolumeCollisionCertificateTests
     [TestMethod]
     public void KernelFrameRebaseKeepsCanonicalResultAndOriginalTriangleCharges()
     {
-        using var fixture = new Fixture(LateTriangles()); var original = fixture.Generation;
-        var rebased = new VolumeGeneration(original.Id, original.Kind, original.Selection, original.SourceRevision, original.TargetRevision,
-            new(1, 2, PlanetLocalFrame.Create(new(1000, 0, 0))), original.MeshLimit, original.Resources, original.Source) { Artifacts = original.Artifacts };
+        using var fixture = new Fixture(LateTriangles()); var source = fixture.Generation;
+        var firstView = new VolumeViewIdentity(1, 1, PlanetLocalFrame.Create(default));
+        Assert.IsTrue(firstView.Frame.TryRebase(new(1000, 0, 0), out var nextFrame));
+        // This is a kernel fixture, not a Core publication. Populate detached generation
+        // receipts exactly as coordinator readiness does; a synthetic constructor alone
+        // does not initialize Info. Keep every real generation/view/revision field visible.
+        var original = new VolumeGeneration(source.Id, source.Kind, source.Selection, source.SourceRevision, source.TargetRevision,
+            firstView, source.MeshLimit, source.Resources, source.Source) { Artifacts = source.Artifacts };
+        original.Info = new(original.Id, original.TargetRevision, original.View, original.Selection.Minimum,
+            original.Selection.Width, original.Artifacts!.Plan.Identity);
+        var rebased = new VolumeGeneration(checked(original.Id + 1), original.Kind, original.Selection, original.SourceRevision, original.TargetRevision,
+            new(1, 2, nextFrame), original.MeshLimit, original.Resources, original.Source) { Artifacts = original.Artifacts };
+        rebased.Info = new(rebased.Id, rebased.TargetRevision, rebased.View, rebased.Selection.Minimum,
+            rebased.Selection.Width, rebased.Artifacts!.Plan.Identity);
         var a = SeparatingSweep(original, LateStart, LateSecondMotion, VolumeQueryLimits.Default);
         var b = SeparatingSweep(rebased, LateStart, LateSecondMotion, VolumeQueryLimits.Default);
         Assert.AreEqual(a.Status, b.Status); Assert.AreEqual(a.Fraction, b.Fraction); Assert.AreEqual(a.Normal, b.Normal); Assert.AreEqual(a.TriangleTests, b.TriangleTests);
+        Assert.AreEqual(original.Info, a.Terrain); Assert.AreEqual(rebased.Info, b.Terrain);
+        Assert.AreNotEqual(a.Terrain.Generation, b.Terrain.Generation);
+        Assert.AreEqual(a.Terrain.TerrainRevision, b.Terrain.TerrainRevision);
         Assert.AreNotEqual(a.Terrain.View, b.Terrain.View, "Actual new frame identity is retained, not normalized to the old receipt.");
         Assert.AreEqual(b, SeparatingSweep(rebased, LateStart, LateSecondMotion, VolumeQueryLimits.Default, exhaustive: true));
     }
