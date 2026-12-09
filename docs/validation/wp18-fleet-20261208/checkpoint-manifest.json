@@ -3,8 +3,8 @@
   "files": [
     {
       "path": "CHECKPOINT.md",
-      "bytes": 16781,
-      "sha256": "3028f69e69035b27336c4e752794eccb2b666750ee78b8c3cc21037381c5afc4"
+      "bytes": 19737,
+      "sha256": "e53970365ad7d6b469cd791695803734d53c917a2d35430d3224990b94129260"
     },
     {
       "path": "closure-axis-proof-profile/attempt.json",
@@ -265,6 +265,131 @@
       "path": "closure-full-e1aa64c.trx",
       "bytes": 533664,
       "sha256": "e59984d71e2c1173d89bd7986130c972589254dbcff27410fd2d933c6b7bef9d"
+    },
+    {
+      "path": "closure-mask-2d3f281-full/attempt.json",
+      "bytes": 800,
+      "sha256": "9a00d27cf73fb52e0790c3d0cc307a10b56cb15d6ba8d28be1fdd706afea3d72"
+    },
+    {
+      "path": "closure-mask-2d3f281-full/closure-mask-2d3f281-full.trx",
+      "bytes": 550442,
+      "sha256": "a8b2043bada697b107dcde3bec5dd20de3d2021e158836a9b5573ea327bd575e"
+    },
+    {
+      "path": "closure-mask-6409c7d-focused/attempt.json",
+      "bytes": 916,
+      "sha256": "610ddac12cd97aa4d73c801b86a2d80da7f3dab209e81db25693cf3a135579cf"
+    },
+    {
+      "path": "closure-mask-6409c7d-focused/stdout.log",
+      "bytes": 967,
+      "sha256": "410f521264b1a9e15ac27bb52310f0048be6d79ba6a1e84812b5a2c0eb8be9c8"
+    },
+    {
+      "path": "closure-mask-binary-verification-profile/attempt.json",
+      "bytes": 736,
+      "sha256": "effafebfc0a7f8a2ac5a2e0a738a56580793b46a197cc4b9f9a5468ad549cf43"
+    },
+    {
+      "path": "closure-mask-binary-verification-profile/mixed-lod-plane-samples.csv.gz",
+      "bytes": 8385,
+      "sha256": "524c9b3834c660c683f5d591f3215d2b2567e490a5f3b17ee141f48c6aadec41"
+    },
+    {
+      "path": "closure-mask-binary-verification-profile/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 8693,
+      "sha256": "5362b21910899506ae72720b150a61d72b01a828405f649424c135eaac4eaeba"
+    },
+    {
+      "path": "closure-mask-binary-verification-profile/report.json",
+      "bytes": 705862,
+      "sha256": "10885d7c0e28c1971da52669f893f14e92446e6d755cb6a21c7e1260f82a2c15"
+    },
+    {
+      "path": "closure-mask-cpu-sample/attempt.json",
+      "bytes": 717,
+      "sha256": "9fb9fbaa1e4bc3623cb35bfa093870a3aacb0e9cf32c44f79ccb7f46d6ccbdbb"
+    },
+    {
+      "path": "closure-mask-cpu-sample/summary.json",
+      "bytes": 2106,
+      "sha256": "afa6842e0fa18b4c824263c9f77b558c2bbe58f27f90222a18bf6717dbf84c45"
+    },
+    {
+      "path": "closure-mask-e2d87a6-no-gc-controls/attempt.json",
+      "bytes": 749,
+      "sha256": "fc8a9c96959b1b59fe4a6bb391dafe7a0488b7f090d8be469cf13fac27e401c5"
+    },
+    {
+      "path": "closure-mask-e2d87a6-no-gc-controls/mixed-lod-plane-FirstPrepareAfterCompletedFullGC-nogc-allocation-stages.csv.gz",
+      "bytes": 23836,
+      "sha256": "4def3a0dfee083e257d599d5b07032316e066a557e2939387a9dd3105c625db3"
+    },
+    {
+      "path": "closure-mask-e2d87a6-no-gc-controls/mixed-lod-plane-WarmSteady-nogc-allocation-stages.csv.gz",
+      "bytes": 23644,
+      "sha256": "3cd5ce35046194fe70c47e27aea25b44ce46c021c0b322722ae5cceb7380aaf1"
+    },
+    {
+      "path": "closure-mask-e2d87a6-no-gc-controls/mixed-lod-slope-wall-FirstPrepareAfterCompletedFullGC-nogc-allocation-stages.csv.gz",
+      "bytes": 24301,
+      "sha256": "03cc55a95c4763202c2646c8f099f13ffa57f6254c0175558246ed137f17a29f"
+    },
+    {
+      "path": "closure-mask-e2d87a6-no-gc-controls/mixed-lod-slope-wall-WarmSteady-nogc-allocation-stages.csv.gz",
+      "bytes": 24370,
+      "sha256": "41271006ff195494bc9b1cbddee20add77b6a457af2fc252df98399c5222997e"
+    },
+    {
+      "path": "closure-mask-e2d87a6-no-gc-controls/report.json",
+      "bytes": 9386,
+      "sha256": "bf2d886b40acf0eeb9f51a2bf68d7f10d54867b51544b0f80ff80051049c6e9a"
+    },
+    {
+      "path": "closure-mask-e2d87a6-six-generation-control/attempt.json",
+      "bytes": 748,
+      "sha256": "8d9abbf1f0809ae39d780fb263e3ea1144f3de19793b28836198adb32182a03f"
+    },
+    {
+      "path": "closure-mask-e2d87a6-six-generation-control/memory-overlap.json",
+      "bytes": 33854,
+      "sha256": "f20acec2080a552770435fdf3e6beb6e6ad3c817be94ed9b4268f635dbde6891"
+    },
+    {
+      "path": "closure-mask-e2d87a6-six-generation-control/memory-overlap.sha256",
+      "bytes": 86,
+      "sha256": "2fe62428753cae11d5af2151ebcda9867e0bf020fa4022aa539a839e93aee385"
+    },
+    {
+      "path": "closure-mask-profile/attempt.json",
+      "bytes": 716,
+      "sha256": "9053b838bed834570a01bdcc8097f339afde200ae6c3996f7ed8b2c28a1191d9"
+    },
+    {
+      "path": "closure-mask-profile/mixed-lod-plane-samples.csv.gz",
+      "bytes": 7845,
+      "sha256": "7075fc48bc67bd7c492df2c403f1fa5669105bcfe15fa8788ecb14249e0c2984"
+    },
+    {
+      "path": "closure-mask-profile/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 8970,
+      "sha256": "aab78ee397bcb5e81a57fa5e1dd23cf20c1c362ca25fd96fd1518485bdb47442"
+    },
+    {
+      "path": "closure-mask-profile/report.json",
+      "bytes": 705758,
+      "sha256": "ad88dcf16bc9d52ea3b9ca53e990ed873cbb883827222181b4ed5ff15eb64740"
+    },
+    {
+      "path": "closure-mask-stack-focused/attempt.json",
+      "bytes": 909,
+      "sha256": "f33a6dcd211778d0ae00e1e7c44db97a2c11eb65ed03221c80a2dabbc6fb3be2"
+    },
+    {
+      "path": "closure-mask-stack-focused/closure-mask-stack-focused.trx",
+      "bytes": 131360,
+      "sha256": "d7d9ca5bbb1995d33389630c3416ca595c892cc962540b866157db922cde5203"
     },
     {
       "path": "closure-native-context-controls/attempt.json",

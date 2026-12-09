@@ -1,0 +1,18 @@
+{
+  "mode": "profile",
+  "coldCase": "",
+  "runtimeContext": false,
+  "eventPipe": true,
+  "sampleStacksOnly": true,
+  "withoutCoherentCache": false,
+  "pid": 18004,
+  "utcStarted": "2026-12-08T22:45:13.5593733+00:00",
+  "utcEnded": "2026-12-08T22:45:20.4286184+00:00",
+  "timeoutSeconds": 100,
+  "hardStopUtc": "2026-12-08T23:00:00+00:00",
+  "timedOut": false,
+  "exitCode": 0,
+  "binarySha256": "028909084D0E6D17565AD5CF88A586E755E36C15CB84556FC1B55FE2BA9B8945",
+  "voxelsSha256": "02A20283C4CA972B347C002656E5B601FE19CEC0B05E48DBC970C63F39A9965F",
+  "output": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\loose-body-prototype\\closure-mask-cpu-sample\\report.json"
+}
