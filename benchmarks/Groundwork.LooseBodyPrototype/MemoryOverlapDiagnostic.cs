@@ -47,7 +47,7 @@ internal static class MemoryOverlapDiagnostic
     internal sealed class Result
     {
         public string Scenario { get; set; } = "";
-        public string Status { get; set; } = "BLOCKED";
+        public string Status => ManagedBoundWithinCeiling ? "PASSED" : Errors.Count > 0 ? "CHANGES REQUIRED" : "BLOCKED";
         public List<object> Attempts { get; } = [];
         public List<string> Errors { get; } = [];
         public List<GenerationEvidence> Generations { get; } = [];
