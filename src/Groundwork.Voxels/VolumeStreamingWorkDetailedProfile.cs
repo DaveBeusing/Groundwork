@@ -32,7 +32,7 @@ public readonly record struct VolumeMeshWorkFingerprint(LatticeCoordinate Origin
 {
     public bool Reused { get; init; }
     private const int VertexBytes = 6 * sizeof(float) + sizeof(ushort);
-    private const int TriangleBytes = 3 * VertexBytes + 1;
+    internal const int TriangleBytes = 3 * VertexBytes + 1;
 
     internal static VolumeMeshWorkFingerprint Capture(PlanetVolumeMesh mesh, long elapsedTicks, CancellationToken cancellationToken)
     {
@@ -42,10 +42,7 @@ public readonly record struct VolumeMeshWorkFingerprint(LatticeCoordinate Origin
         foreach (var triangle in mesh.Triangles)
         {
             var encoded = buffer.Slice(used, TriangleBytes);
-            WriteVertex(encoded, triangle.A);
-            WriteVertex(encoded[VertexBytes..], triangle.B);
-            WriteVertex(encoded[(2 * VertexBytes)..], triangle.C);
-            encoded[^1] = triangle.IsTransition ? (byte)1 : (byte)0;
+            WriteTriangle(encoded, triangle);
             used += TriangleBytes;
             if (used == buffer.Length)
             {
@@ -56,6 +53,14 @@ public readonly record struct VolumeMeshWorkFingerprint(LatticeCoordinate Origin
         }
         hash.AppendData(buffer[..used]);
         return new(mesh.Origin, mesh.LodMask, mesh.Triangles.Length, Convert.ToHexStringLower(hash.GetHashAndReset()), elapsedTicks);
+    }
+
+    internal static void WriteTriangle(Span<byte> encoded, VolumeTriangle triangle)
+    {
+        WriteVertex(encoded, triangle.A);
+        WriteVertex(encoded[VertexBytes..], triangle.B);
+        WriteVertex(encoded[(2 * VertexBytes)..], triangle.C);
+        encoded[TriangleBytes - 1] = triangle.IsTransition ? (byte)1 : (byte)0;
     }
 
     private static void WriteVertex(Span<byte> bytes, VolumeVertex vertex)

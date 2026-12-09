@@ -260,7 +260,10 @@ internal sealed partial class FleetHost : IDisposable
 
     private void Observer(BarrierStamp stamp) => Check(World.Publication.Observer.TryPublish(new(stamp,
         World.State.Read().PendingFaultGeneration, observerRoot)) == ObserverPublication.Published, "Observer");
-    private void Drain() { while (Terrain.TryReadEvent(out _)) { } }
+    private void Drain()
+    {
+        while (Terrain.TryReadEvent(out var e)) ObserveWakeTerrainEvent(in e);
+    }
     internal static void Check(bool success, string message) { if (!success) throw new InvalidOperationException(message); }
     public void Dispose()
     {

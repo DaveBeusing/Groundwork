@@ -63,6 +63,7 @@ internal static class MemoryOverlapDiagnostic
         public object ReleasedSummary => new { Released.Generations, Released.Readers, usedCpuBytes=Released.Used.CpuBytes, peakCpuBytes=Released.Peak.CpuBytes };
         public long DistinctArrayBytes { get; set; }
         public long ManagedConstructionUpperBoundBytes { get; set; }
+        public long CorePublicationBackingBytes { get; set; }
         public bool SixDistinctRealGenerations { get; set; }
         // The raw value above is only a candidate until a complete no-GC control validates
         // its construction counters. Default normal-GC observation never asserts this bound.
@@ -91,25 +92,28 @@ internal static class MemoryOverlapDiagnostic
             if (deadline.IsCancellationRequested) break;
             results.Add(controlledNoGc ? MeasureNoGcScenario(scenario,deadline.Token) : MeasureNormalScenario(scenario,deadline.Token));
         }
+        bool complete = results.Count==2 && !deadline.IsCancellationRequested;
+        bool peakQualified = complete && controlledNoGc && results.All(static result => result.ManagedBoundWithinCeiling);
         var report = new
         {
-            schema = "loose-body-real-owner-memory-overlap-v1", utc = DateTimeOffset.UtcNow,
+            schema = "loose-body-real-owner-memory-overlap-v2", utc = DateTimeOffset.UtcNow,
             controlledNoGc, controlProcessWideBudgetBytes=controlledNoGc?NoGcControlBudgetBytes:0,
-            complete=results.Count==2 && !deadline.IsCancellationRequested, timedOut=deadline.IsCancellationRequested,
+            complete, timedOut=deadline.IsCancellationRequested,
             results, ceilingBytes = Ceiling, fleetFixedStorageBytes = LooseBodyFleet.FixedStorageBytes,
             constructionAndTerminalQueryStackAllowanceBytes = StackAllowance,
+            collisionFingerprintStorage = new { profile="bounded-managed-sha256-v1", stateBytes=Unsafe.SizeOf<ManagedSha256>(), inlineBlockBytes=64, compressionScheduleStackBytes=256, meshEncodingStackBytes=2528, nativeProviderBytes=0 },
             stackAllowanceBasis = "Sequential builders: fingerprint stack buffer 2528 bytes + 32-byte digest; balanced hierarchy recursion is logarithmic in admitted triangle count. 128 KiB covers these bounded frames and sequential terminal query value locals; no per-triangle heap scratch is used by terminal traversal.",
-            interpretation = "Collision arrays are deduplicated by actual object identity across six live owner generations. Raw builder counters remain unadjusted. In default normal-GC mode their cumulative value is only an unqualified construction-bound candidate: runtime bookkeeping may affect those counters. Only a complete valid no-GC control can qualify the managed candidate as a bound. The candidate takes the greater of cumulative raw construction bytes and the conservative array census per generation, adds56 bytes of new artifact/generation fields, fixed fleet storage, both caller snapshot buffers and declared stack allowance. Reservations include common terrain and remain separate. Build allocation is outside the warmed physics counter.",
+            interpretation = "Collision arrays are deduplicated by actual object identity across six live owner generations. Raw builder counters remain unadjusted. In default normal-GC mode their cumulative value is only an unqualified construction-bound candidate: runtime bookkeeping may affect those counters. Only a complete valid no-GC control can qualify the managed candidate as a bound. The candidate takes the greater of cumulative raw construction bytes and the conservative array census per generation, adds56 bytes of new artifact/generation fields, fixed fleet storage, charged Core participant backing, both caller snapshot buffers and declared stack allowance. Reservations include common terrain and remain separate. Build allocation is outside the warmed physics counter.",
             featureMemoryScope = "Additional feature-owned bodies, indexes, queues and scratch, including actual old/current/staged generation overlap. Common terrain, diagnostic process pages, JIT code and GC segment capacity are not newly invented feature-memory gates; process-private deltas do not attribute this feature peak.",
             controlSequence = "Explicit control only: warm the retained-positive route; blocking fullGC/finalizers/blocking fullGC; request fixed512MiB process-wide NoGCRegion with disallowFullBlockingGC; retained64B probe; entire FleetHost construction including the old generation; real six-generation owner overlap and release; retained64B probe; EndNoGCRegion in finally. Start/end/budget/count/latency/thread/positive/deadline failure invalidates the managed counter bound. No counter is subtracted; no production GC setting or timing qualification is changed. Normal-GC evidence remains separate.",
-            fullIncrementalCpuPeakStatus = "BLOCKED",
-            remainingPeakGap = "Native IncrementalHash provider context/hash scratch ownership and size are not attributed by managed builder counters. In default mode construction counters also remain unqualified. Common runtime/JIT/GC pages are not reclassified as feature-owned memory. No complete <=8MiB feature body/index/queue/scratch CPU-peak qualification is asserted.",
-            status = "BLOCKED"
+            fullIncrementalCpuPeakStatus = peakQualified ? "PASSED" : "BLOCKED",
+            remainingPeakGap = peakQualified ? "No remaining feature-data peak gap for these two six-generation fixtures. This does not qualify timing, wake, protected work, integrated frames or consumer runtime." : "Collision fingerprinting now has fixed managed state and stack scratch with no native provider. Default-mode construction counters remain unqualified; complete valid controlled construction, six distinct real generations, release and <=8MiB evidence are still required. Common runtime/JIT/GC pages are not reclassified as feature-owned memory.",
+            status = peakQualified ? "PASSED" : "BLOCKED"
         };
         var json = JsonSerializer.SerializeToUtf8Bytes(report, ReportOptions);
         File.WriteAllBytes(Path.Combine(path, "memory-overlap.json"), json);
         File.WriteAllText(Path.Combine(path, "memory-overlap.sha256"), Convert.ToHexStringLower(SHA256.HashData(json)) + "  memory-overlap.json\n");
-        return 2; // The total native+managed CPU peak remains explicitly unqualified.
+        return peakQualified ? 0 : 2;
     }
 
     private static Result MeasureNormalScenario(string scenario,CancellationToken cancellation)
@@ -240,7 +244,7 @@ internal sealed partial class FleetHost
 {
     internal MemoryOverlapDiagnostic.Result MeasureMemoryOverlap(string scenario, CancellationToken cancellation)
     {
-        var result = new MemoryOverlapDiagnostic.Result { Scenario = scenario, Before = Terrain.Statistics };
+        var result = new MemoryOverlapDiagnostic.Result { Scenario = scenario, Before = Terrain.Statistics, CorePublicationBackingBytes = PublicationBackingBytes };
         var jobs = new List<VolumeStreamingWork>();
         VolumeFrameRegistration? oldFrame = null;
         var arrays = new HashSet<Array>(ReferenceEqualityComparer.Instance);
@@ -296,7 +300,7 @@ internal sealed partial class FleetHost
             result.SixDistinctRealGenerations = result.Generations.Count == 6 && result.Generations.Select(g=>g.Generation).Distinct().Count()==6 && result.Overlap.Generations==6;
             Check(result.SixDistinctRealGenerations,"All six real generations must coexist");
             Check(result.Generations.All(g=>g.CollisionBuildAllocatedBytes>=0),"Negative raw construction counter cannot establish an upper bound");
-            result.ManagedConstructionUpperBoundBytes = checked(result.Generations.Sum(g=>Math.Max(g.CollisionBuildAllocatedBytes,g.ArrayBytes)+g.AddedGenerationAndArtifactFieldsBytes)+LooseBodyFleet.FixedStorageBytes+
+            result.ManagedConstructionUpperBoundBytes = checked(result.Generations.Sum(g=>Math.Max(g.CollisionBuildAllocatedBytes,g.ArrayBytes)+g.AddedGenerationAndArtifactFieldsBytes)+LooseBodyFleet.FixedStorageBytes+PublicationBackingBytes+
                 2L*(32L+(long)Snapshot.Length*Unsafe.SizeOf<LooseBodySnapshot>())+MemoryOverlapDiagnostic.StackAllowance);
             result.ManagedCandidateWithinCeiling = result.ManagedConstructionUpperBoundBytes <= MemoryOverlapDiagnostic.Ceiling;
         }

@@ -66,8 +66,7 @@ internal readonly record struct VolumeCollisionMeshMetadata(VolumePhysicsMeshReg
                 Include(a); Include(b); Include(c);
             }
             if (mesh.Triangles.Length == 0) minimum = maximum = Position(default);
-            var fingerprint = VolumeMeshWorkFingerprint.Capture(mesh, 0, default);
-            Convert.FromHexString(fingerprint.GeometrySha256, digest, out _, out _);
+            VolumeMeshGeometrySha256.Capture(mesh, digest);
             result[i] = new(new(mesh.Origin, mesh.LodMask, minimum, maximum, mesh.Triangles.Length,
                 new(BinaryPrimitives.ReadUInt64LittleEndian(digest), BinaryPrimitives.ReadUInt64LittleEndian(digest[8..]),
                     BinaryPrimitives.ReadUInt64LittleEndian(digest[16..]), BinaryPrimitives.ReadUInt64LittleEndian(digest[24..]))), valid);

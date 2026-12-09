@@ -8,6 +8,36 @@ using System.Text.Json;
 using Groundwork.LooseBodyPrototype;
 using Groundwork.Voxels;
 
+if (Array.IndexOf(args, "--writer-allocation-controls") >= 0)
+{
+    if (args is ["--writer-allocation-controls"])
+    {
+        Environment.ExitCode = WriterAllocationControls.Run("artifacts/loose-body-prototype/writer-allocation-controls/report.json");
+        return;
+    }
+    if (args is ["--writer-allocation-controls", "--output", var writerOutput])
+    {
+        Environment.ExitCode = WriterAllocationControls.Run(writerOutput);
+        return;
+    }
+    throw new ArgumentException("Usage: --writer-allocation-controls [--output fresh-report.json]; cannot combine with other modes.");
+}
+
+if (Array.IndexOf(args, "--wake-diagnostic") >= 0)
+{
+    if (args is ["--wake-diagnostic"])
+    {
+        Environment.ExitCode = WakeQualification.Run("artifacts/loose-body-prototype/wake-diagnostic/report.json");
+        return;
+    }
+    if (args is ["--wake-diagnostic", "--output", var wakeOutput])
+    {
+        Environment.ExitCode = WakeQualification.Run(wakeOutput);
+        return;
+    }
+    throw new ArgumentException("Usage: --wake-diagnostic [--output fresh-report.json]; cannot combine with other modes.");
+}
+
 bool legacyPublication=false; bool withoutCoherentCache=false; string? coldBoundary=null; bool cacheDiagnostic=false; bool captureRuntimeContext=false; bool memoryOverlap=false; bool memoryOverlapNoGc=false; bool allocationNoGc=false; bool profileOnly=false; bool allocationControls=false; bool holdDiagnostic=false; bool verifyOnly=false; bool diagnostic=false; bool allocationDiagnostic=false; bool outputSpecified=false; string output="artifacts/loose-body-prototype/report.json";
 for(int i=0;i<args.Length;i++)
 {
