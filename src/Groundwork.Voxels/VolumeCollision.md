@@ -31,20 +31,21 @@ axis length at most 64 cells. Counts include scanned triangles, even those
 rejected by a separating plane. Quotas are hard work limits, **not** timing claims.
 
 For a coincident-endpoint translating sweep, a triangle already in the contact
-skin band may be excluded only for certified nonzero motion, with no certified
-inward directional projection, and a shared outward-rounded interval proof of
-separation from every triangle vertex over the complete remaining segment.
-The unchanged lower skin boundary is `radius-skin`, including interpolation
-uncertainty. A tangent or uncertain directional dot product alone supplies no
-authority: all six endpoint/vertex lower bounds must still pass strictly.
-Zero movement retains its resting contact; certified inward motion, invalid or
-degenerate geometry, and uncertain complete separation retain the existing path.
-Every inspected triangle stays charged and other triangles remain eligible, so
-this is not permission to move unchecked past another obstacle. The ordinary and
-terminal predicates and exhaustive reference share this rule. It corrects false
-zero-time contacts that discarded nonzero remaining sphere motion while velocity
-accumulated. Historical invalid trajectory hashes remain historical; this is not
-a relabeling of their timing evidence.
+skin band may be excluded only for certified nonzero motion and a shared
+outward-rounded interval proof of separation from every triangle vertex over the
+complete remaining segment. The unchanged lower skin boundary is `radius-skin`,
+including interpolation uncertainty. All six endpoint/vertex lower bounds must
+pass strictly; a directional dot product alone neither authorizes nor refuses
+this complete geometric proof. This agrees with the existing face-plane rule:
+a short approach that remains above the lower skin boundary is not a crossing.
+Zero movement retains its resting contact. Motion that crosses the boundary,
+invalid or degenerate geometry, and uncertain complete separation retain the
+existing path. Every inspected triangle stays charged and other triangles remain
+eligible, so this is not permission to move unchecked past another obstacle.
+The ordinary and terminal predicates and exhaustive reference share this rule.
+It corrects false zero-time contacts that discarded nonzero remaining sphere
+motion while velocity accumulated. Historical invalid trajectory hashes remain
+historical; this is not a relabeling of their timing evidence.
 
 Coincident-endpoint translating sweeps that would otherwise exhaust at least the
 64 default advancement iterations may attempt a bounded terminal certificate.

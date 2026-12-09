@@ -307,13 +307,19 @@ internal static partial class VolumeCollision
         if(!norm.Positive) return false;
         var ix=FaceIntervalVector.Point(x); var iy=FaceIntervalVector.Point(y); var iz=FaceIntervalVector.Point(z);
         var ax=FaceIntervalVector.Dot(first-ix,iv)/norm;
+        if(!ax.Finite || !(ax.Low>threshold)) return false;
         var ay=FaceIntervalVector.Dot(first-iy,iv)/norm;
+        if(!ay.Finite || !(ay.Low>threshold)) return false;
         var az=FaceIntervalVector.Dot(first-iz,iv)/norm;
+        if(!az.Finite || !(az.Low>threshold)) return false;
         var bx=FaceIntervalVector.Dot(last-ix,iv)/norm;
+        if(!bx.Finite || !(bx.Low>threshold)) return false;
         var by=FaceIntervalVector.Dot(last-iy,iv)/norm;
+        if(!by.Finite || !(by.Low>threshold)) return false;
         var bz=FaceIntervalVector.Dot(last-iz,iv)/norm;
-        return ax.Finite && ay.Finite && az.Finite && bx.Finite && by.Finite && bz.Finite &&
-            Math.Min(Math.Min(ax.Low,Math.Min(ay.Low,az.Low)),Math.Min(bx.Low,Math.Min(by.Low,bz.Low)))>threshold;
+        // Equivalent to all finite && minimum of all six Low values > threshold.
+        // An early failure avoids later arithmetic; true still requires every bound.
+        return bz.Finite && bz.Low>threshold;
     }
 
     private static void SkinEdgeCandidates(Span<double> candidates,ref int count,CollisionVector a,

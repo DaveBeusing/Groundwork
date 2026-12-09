@@ -72,6 +72,39 @@ public sealed partial class VolumeCollisionCertificateTests
     }
 
     [TestMethod]
+    public void RecordedTangentWithSmallInwardComponentStillHasCertifiedCompleteSkinSeparation()
+    {
+        var triangle = LateTangentTriangle();
+        var motion = LateTangentSecondMotion - LateTangentNormal * .00001;
+        Assert.IsLessThan(0d, CollisionVector.Dot(motion, LateTangentNormal));
+        Assert.IsTrue(ExcludeAt(LateTangentStart, triangle, motion, .25004999999998373, LateTangentNormal),
+            "A negative direction projection cannot veto the complete remaining support proof above the unchanged inner skin boundary.");
+        using var fixture = new Fixture(triangle);
+        var result = SeparatingSweep(fixture.Generation, LateTangentStart, motion, VolumeQueryLimits.Default);
+        Assert.AreEqual(VolumeQueryStatus.Clear, result.Status); Assert.AreEqual(1d, result.Fraction); Assert.AreEqual(1, result.TriangleTests);
+        Assert.AreEqual(result, SeparatingSweep(fixture.Generation, LateTangentStart, motion, VolumeQueryLimits.Default, exhaustive: true));
+    }
+
+    [TestMethod]
+    public void SmallInwardMotionAboveInnerSkinQualifiesButActualCrossingDoesNot()
+    {
+        var a = new CollisionVector(16, 16, Radius + Skin / 2);
+        var x = new CollisionVector(0, 0, 0); var y = new CollisionVector(128, 0, 0); var z = new CollisionVector(0, 128, 0);
+        var v = new CollisionVector(0, 0, a.Z);
+        var safeMotion = new CollisionVector(.01, 0, -.00001);
+        Assert.IsLessThan(0d, CollisionVector.Dot(safeMotion, v));
+        Assert.IsGreaterThan(Radius - Skin, a.Z + safeMotion.Z);
+        Assert.IsTrue(VolumeCollision.TryExcludeSeparatingSkinTriangle(a, a, safeMotion, safeMotion, 0, Radius, Skin,
+            x, y, z, a.Z, v));
+        var crossing = new CollisionVector(.01, 0, -.001);
+        Assert.IsLessThan(Radius - Skin, a.Z + crossing.Z);
+        Assert.IsFalse(VolumeCollision.TryExcludeSeparatingSkinTriangle(a, a, crossing, crossing, 0, Radius, Skin,
+            x, y, z, a.Z, v), "The complete endpoint proof must reject actual crossing below radius-skin.");
+        Assert.IsFalse(VolumeCollision.TryExcludeSeparatingSkinTriangle(a, a, default, default, 0, Radius, Skin,
+            x, y, z, a.Z, v), "Zero movement remains excluded from the optional certificate.");
+    }
+
+    [TestMethod]
     public void RecordedLateSlopeKeepsFirstInwardContactAndExcludesSeparatingSecondSliver()
     {
         var triangles = LateTriangles();
@@ -112,10 +145,18 @@ public sealed partial class VolumeCollisionCertificateTests
     [DataRow(0)]
     [DataRow(1)]
     [DataRow(2)]
-    public void ZeroAndInwardKeepContactWhileFullyCertifiedTangentMotionClears(int variant)
+    public void ZeroAndInwardCrossingKeepContactWhileFullyCertifiedTangentMotionClears(int variant)
     {
         var motion = variant switch { 0 => default, 1 => new CollisionVector(-.03, 0, -.01), _ => new CollisionVector(0, .01, 0) };
         var triangle = LateTriangles()[1];
+        if (variant == 1)
+        {
+            var endpoint = LateStart + motion;
+            Assert.IsGreaterThan(62d, endpoint.Y); Assert.IsLessThan(63d, endpoint.Y);
+            double edgeDistance = Math.Sqrt(Math.Pow(endpoint.X - 56.00001525878906, 2) + Math.Pow(endpoint.Z - 63, 2));
+            Assert.IsLessThan(Radius - Skin, edgeDistance,
+                "This inward case actually reaches inside the triangle edge's inner boundary, not merely a negative direction dot.");
+        }
         Assert.AreEqual(variant == 2, ExcludeRecorded(triangle, motion, .25006892607513664, LateSecondNormal));
         using var fixture = new Fixture(triangle);
         var result = SeparatingSweep(fixture.Generation, LateStart, motion, VolumeQueryLimits.Default);
