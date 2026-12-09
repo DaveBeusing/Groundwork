@@ -8,6 +8,20 @@ using System.Text.Json;
 using Groundwork.LooseBodyPrototype;
 using Groundwork.Voxels;
 
+if (Array.IndexOf(args, "--hold-diagnostic-long") >= 0)
+{
+    if (args is ["--hold-diagnostic-long"])
+    {
+        Environment.ExitCode = FleetHost.RunHoldDiagnosticLong("artifacts/loose-body-prototype/hold-diagnostic-long/report.json");
+        return;
+    }
+    if (args is ["--hold-diagnostic-long", "--output", var longHoldOutput])
+    {
+        Environment.ExitCode = FleetHost.RunHoldDiagnosticLong(longHoldOutput);
+        return;
+    }
+    throw new ArgumentException("Usage: --hold-diagnostic-long [--output fresh-report.json]; cannot combine with other modes.");
+}
 if (Array.IndexOf(args, "--lifecycle-replay") >= 0)
 {
     if (args is ["--lifecycle-replay"])
