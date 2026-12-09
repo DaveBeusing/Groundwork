@@ -141,9 +141,13 @@ The existing loose-sphere kernel may request eight caller-stack contact proposal
 from its first ordinary query. They contain original normalized feature normals
 and ordinal identities from that query's already charged triangle inspections;
 there is no second scan, extra query or averaged normal. Each advancement resets
-the proposals. Only an ordinary ContactDistance/AdvanceTolerance return marks
-them available at that exact fraction. Terminal certificates and failed scans
-provide no usable sidecar. Collision nonce, complete terrain/view identity, exact
+the proposals. An ordinary ContactDistance/AdvanceTolerance return marks them
+available at that exact fraction. SkinContactCertificate may also collect them
+in its existing final candidate scan, after the unchanged prefix proof and charged
+candidate distance inspection. Each candidate resets the sidecar, and only the
+unchanged successful return confirms the actual returned fraction; no old
+iteration proposals, new scan, query or TOI are used. Face/Separated certificates
+and failed scans provide no usable sidecar. Collision nonce, complete terrain/view identity, exact
 capsule/radius/displacement bits, limits and fraction bind consumer use to the
 actual query. Public nearest normal, transition tie order and logical test charges
 are unchanged. Existing pruning may omit features: this is not a completeness

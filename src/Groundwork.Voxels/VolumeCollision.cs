@@ -376,12 +376,12 @@ internal static partial class VolumeCollision
         }
         // Only a previously exhausted point sweep may use this bounded geometric certificate.
         // It cannot change any earlier Clear/Contact result or raise either query ceiling.
-        manifold.Invalidate(); // Terminal candidates use a different fraction and provide no sidecar.
+        manifold.Invalidate(); // Only SkinContact's final scan may create fresh returned-fraction proposals.
         if (TryFinishFace(g,a,b,da,db,fraction,r,skin,finalNearestMesh,finalNearestTriangle,limits,ref tests,out var certified,exhaustive:exhaustive))
             return Finish(certified,"FaceCertificate");
         if (TryFinishSeparated(g,a,b,da,db,fraction,r,skin,limits,ref tests,out var separated,exhaustive:exhaustive))
             return Finish(separated,"SeparatedCertificate");
-        if (TryFinishSkinContact(g,a,b,da,db,fraction,r,skin,finalNearestMesh,finalNearestTriangle,limits,ref tests,out var skinContact,exhaustive:exhaustive))
+        if (TryFinishSkinContact(g,a,b,da,db,fraction,r,skin,finalNearestMesh,finalNearestTriangle,limits,ref tests,ref manifold,out var skinContact,exhaustive:exhaustive))
             return Finish(skinContact,"SkinContactCertificate");
         return Finish(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests), "IterationBudget");
     }

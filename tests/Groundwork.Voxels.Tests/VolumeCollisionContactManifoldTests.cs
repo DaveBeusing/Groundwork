@@ -18,6 +18,55 @@ public sealed partial class VolumeCollisionCertificateTests
     private static VolumePhysicsRead ManifoldRead(VolumeGeneration generation) =>
         new(generation,new(new(1),307,BarrierKind.BeginTick,613,306));
 
+    private static LooseSphereState PrecedingIncompleteContactInput() => new(
+        new(-.032515311828991686,-1.15420336630984,32.24798000865021),
+        new Quaternion(0,0,.5226873f,.85252446f),
+        new(-1.4732960308142529,.431920776688866,-.1841648139838431),new(0,0,1));
+
+    [TestMethod]
+    public void ActualPrecedingSkinContactScanProvidesReturnedFractionProposalsAndSecondQueryProgresses()
+    {
+        using var fixture=new Fixture(IncompleteContactTriangles());
+        var input=PrecedingIncompleteContactInput(); var settings=new LooseSphereSettings(Radius,0,0);
+        var trace=new LooseBodyHoldTrace(false);
+        var result=LooseSpherePhysics.Step(ManifoldRead(fixture.Generation),input,settings,VolumeQueryLimits.Default,trace);
+        Assert.AreEqual("SkinContactCertificate",trace.Sweeps[0].ReturnReason);
+        Assert.IsGreaterThan(0d,trace.Sweeps[0].Result.Fraction);
+        Assert.IsGreaterThanOrEqualTo(2,trace.Sweeps[0].ProposalCount);
+        Assert.AreEqual(VolumeQueryStatus.Clear,trace.Sweeps[1].Result.Status);
+        Assert.AreEqual(VolumeQueryStatus.Contact,result.Status); Assert.AreEqual(2,result.Sweeps);
+        Assert.AreNotEqual(input.Position,result.State.Position);
+        var oracle=LooseSpherePhysics.Step(ManifoldRead(fixture.Generation),input,settings,VolumeQueryLimits.Default,null,exhaustive:true);
+        Assert.AreEqual(oracle,result); Assert.IsTrue(LooseBodyFailedStepKey.SameState(oracle.State,result.State));
+    }
+
+    [TestMethod]
+    public void SuccessfulSkinCandidateScanKeepsPublicPrimaryCostsAndExactOriginalQueryAnchor()
+    {
+        using var fixture=new Fixture(IncompleteContactTriangles()); var input=PrecedingIncompleteContactInput();
+        var p=new CollisionVector(input.Position);
+        var velocity=new CollisionVector(input.Velocity)-p/p.Length*(PlanetSurfaceWalker.GravityStrength*LooseSpherePhysics.StepSeconds);
+        var delta=(velocity*LooseSpherePhysics.StepSeconds).Planet;
+        var body=new VolumeCapsule(input.Position,input.Position,Radius);
+        var plain=VolumeCollision.Sweep(fixture.Generation,body,delta,VolumeQueryLimits.Default);
+        Assert.AreEqual(VolumeQueryStatus.Contact,plain.Status); Assert.IsGreaterThan(0d,plain.Fraction);
+        Span<VolumeContactProposal> storage=stackalloc VolumeContactProposal[8];
+        var manifold=new VolumeCollisionContactManifold(storage);
+        foreach(int budget in new[]{1,127,128,129,plain.TriangleTests-1,plain.TriangleTests,2_000_000})
+        {
+            var limits=new VolumeQueryLimits(budget,64);
+            var original=VolumeCollision.Sweep(fixture.Generation,body,delta,limits);
+            var captured=VolumeCollision.Sweep(fixture.Generation,body,delta,limits,ref manifold);
+            Assert.AreEqual(original,captured,$"Same final scan, budget {budget}");
+            if(captured.Status==VolumeQueryStatus.Contact)
+            {
+                Assert.IsTrue(manifold.Matches(fixture.Generation.CollisionIdentity,fixture.Generation.Info,body,delta,limits,captured.Fraction));
+                Assert.IsFalse(manifold.Matches(fixture.Generation.CollisionIdentity,fixture.Generation.Info,body,delta,limits,0));
+            }
+            else Assert.IsFalse(manifold.Available);
+        }
+    }
+
     [TestMethod]
     public void RecordedTwoFeatureContactUsesOneQuerySidecarAndSecondQueryAuthorizesProgress()
     {
@@ -177,7 +226,7 @@ public sealed partial class VolumeCollisionCertificateTests
     }
 
     [TestMethod]
-    public void TerminalContactCertificateDoesNotExposeStaleIterationProposals()
+    public void FaceContactCertificateDoesNotExposeStaleIterationProposals()
     {
         using var fixture=new Fixture(Slope());
         var origin=fixture.Generation.Selection.Minimum.Vertex(0,0,0);

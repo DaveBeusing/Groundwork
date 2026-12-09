@@ -189,6 +189,17 @@ internal static partial class VolumeCollision
         int nearestMesh, int nearestTriangle, VolumeQueryLimits limits, ref int tests,
         out VolumeSweepResult result, bool exhaustive = false)
     {
+        var manifold=default(VolumeCollisionContactManifold);
+        return TryFinishSkinContact(g,a,b,da,db,currentFraction,r,skin,nearestMesh,nearestTriangle,limits,
+            ref tests,ref manifold,out result,exhaustive);
+    }
+
+    internal static bool TryFinishSkinContact(VolumeGeneration g, CollisionVector a, CollisionVector b,
+        CollisionVector da, CollisionVector db, double currentFraction, double r, double skin,
+        int nearestMesh, int nearestTriangle, VolumeQueryLimits limits, ref int tests,
+        scoped ref VolumeCollisionContactManifold manifold,out VolumeSweepResult result, bool exhaustive = false)
+    {
+        manifold.Invalidate(); // Preserve the original query anchor, never its iteration proposals.
         result=default;
         if(limits.Iterations<VolumeQueryLimits.Default.Iterations || !limits.Valid ||
             a!=b || da!=db || !a.Finite || !da.Finite || !double.IsFinite(currentFraction) ||
@@ -229,9 +240,11 @@ internal static partial class VolumeCollision
         var startInterval=FacePosition(a,da,currentFraction);
         double frontLimit=r-skin, backLimit=-r+skin;
         var artifacts=g.Artifacts;
+        double speed=da.Length;
         for(int ci=0;ci<count;ci++)
         {
             double fraction=candidates[ci];
+            manifold.BeginIteration(fraction);
             var candidate=a+da*fraction;
             if(!candidate.Finite) continue;
             var candidateInterval=FacePosition(a,da,fraction);
@@ -256,17 +269,17 @@ internal static partial class VolumeCollision
                         CertificateSkipRange(hierarchy,ref nodeIndex,ref ti,offset,in queryBounds,
                             skipThreshold,r,-1,2,limits,ref tests,out bool exhausted))
                     {
-                        if(exhausted) return false;
+                        if(exhausted) { manifold.Invalidate(); return false; }
                         continue;
                     }
-                    if(tests>=limits.TriangleTests) return false;
+                    if(tests>=limits.TriangleTests) { manifold.Invalidate(); return false; }
                     tests++; // Prefix support proposal AND outward-rounded proof for this triangle.
                     var triangle=mesh.Triangles[ti];
                     var vx=Vertex(offset,triangle.A.Position); var vy=Vertex(offset,triangle.B.Position); var vz=Vertex(offset,triangle.C.Position);
                     _=SegmentTriangle(current,candidate,vx,vy,vz,out var v);
                     if(!SkinPrefixSeparated(startInterval,candidateInterval,vx,vy,vz,v,threshold.High))
                     { safe=false; break; }
-                    if(tests>=limits.TriangleTests) return false;
+                    if(tests>=limits.TriangleTests) { manifold.Invalidate(); return false; }
                     tests++; // Original ordered candidate plane predicate and narrowphase.
                     var triangleFace=CollisionVector.Cross(vy-vx,vz-vx);
                     double triangleFaceLength=triangleFace.Length;
@@ -281,6 +294,14 @@ internal static partial class VolumeCollision
                             Math.Max(Math.Max(fromA,fromB),Math.Max(toA,toB))<=backLimit) continue;
                     }
                     double distance=SegmentTriangle(candidate,candidate,vx,vy,vz,out var separation);
+                    // This is the existing final candidate scan, after the unchanged prefix
+                    // proof and charged plane/narrowphase. No rescan or additional TOI/query.
+                    if(manifold.Wants(distance,r,skin,speed,fraction))
+                    {
+                        var proposalNormal=distance>1e-12?separation/distance:CollisionVector.Cross(vy-vx,vz-vx);
+                        if(proposalNormal.Length>0) proposalNormal/=proposalNormal.Length;
+                        manifold.Consider(new(proposalNormal,mi,ti,distance,triangle.IsTransition));
+                    }
                     if(TryExcludeSeparatingSkinTriangle(a,b,da,db,fraction,r,skin,
                         vx,vy,vz,distance,separation)) continue;
                     var n=distance>1e-12?separation/distance:CollisionVector.Cross(vy-vx,vz-vx);
@@ -292,9 +313,11 @@ internal static partial class VolumeCollision
             if(safe && nearest>=r && nearest<=outer && normal.Finite && normal.Length>0)
             {
                 result=new(VolumeQueryStatus.Contact,fraction,normal.Planet,g.Info,tests,nearestTransition);
+                manifold.Confirm(fraction);
                 return true;
             }
         }
+        manifold.Invalidate();
         return false;
     }
 
