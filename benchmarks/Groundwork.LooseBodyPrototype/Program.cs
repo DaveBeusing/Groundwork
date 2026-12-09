@@ -8,6 +8,21 @@ using System.Text.Json;
 using Groundwork.LooseBodyPrototype;
 using Groundwork.Voxels;
 
+if (Array.IndexOf(args, "--incomplete-contact-diagnostic") >= 0)
+{
+    if (args is ["--incomplete-contact-diagnostic"])
+    {
+        Environment.ExitCode = IncompleteContactDiagnostic.Run("artifacts/loose-body-prototype/incomplete-contact-diagnostic/report.json");
+        return;
+    }
+    if (args is ["--incomplete-contact-diagnostic", "--output", var incompleteOutput])
+    {
+        Environment.ExitCode = IncompleteContactDiagnostic.Run(incompleteOutput);
+        return;
+    }
+    throw new ArgumentException("Usage: --incomplete-contact-diagnostic [--output fresh-report.json]; cannot combine with other modes.");
+}
+
 if (Array.IndexOf(args, "--writer-allocation-controls") >= 0)
 {
     if (args is ["--writer-allocation-controls"])
