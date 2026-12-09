@@ -3,7 +3,7 @@ namespace Groundwork.Voxels;
 internal static partial class VolumeCollision
 {
     /// <summary>
-    /// Excludes one already touching triangle from a nonzero translating point-axis sweep only
+    /// Excludes one triangle in the existing contact/AdvanceTolerance decision band only
     /// when a lower bound for the complete remaining motion is certified. Tangent and slightly
     /// inward motion can qualify only through that complete proof, never a direction-sign test.
     /// The distance calculation only proposes the support direction; every bound must succeed.
@@ -15,13 +15,22 @@ internal static partial class VolumeCollision
         if(a!=b || da!=db || !a.Finite || !da.Finite || !x.Finite || !y.Finite || !z.Finite ||
             !separation.Finite || !double.IsFinite(currentFraction) || currentFraction<0 || currentFraction>=1 ||
             !double.IsFinite(radius) || !double.IsFinite(skin) || !(radius>skin) || !(skin>0) ||
-            !double.IsFinite(distance) || distance<radius-skin || distance>radius+skin ||
+            !double.IsFinite(distance) || distance<radius-skin ||
             !double.IsFinite(radius+skin)) return false;
 
         var v=FaceIntervalVector.Point(separation);
         var motion=FaceIntervalVector.Point(da);
         if(!FaceIntervalVector.Dot(v,v).Sqrt().Positive ||
             !FaceIntervalVector.Dot(motion,motion).Sqrt().Positive) return false;
+        double speed=da.Length;
+        if(!double.IsFinite(speed) || !(speed>0)) return false;
+        if(distance>radius+skin)
+        {
+            // Match the ORIGINAL AdvanceTolerance arithmetic and preceding end check.
+            // This only permits attempting the proof; it changes no geometric threshold.
+            double advance=(distance-radius-skin)/speed;
+            if(!double.IsFinite(advance) || advance>1e-12 || !(currentFraction+advance<=1)) return false;
+        }
         var ix=FaceIntervalVector.Point(x); var iy=FaceIntervalVector.Point(y); var iz=FaceIntervalVector.Point(z);
         var face=FaceIntervalVector.Cross(iy-ix,iz-ix);
         // A degenerate/uncertain triangle takes the old path. No geometric feature is dropped

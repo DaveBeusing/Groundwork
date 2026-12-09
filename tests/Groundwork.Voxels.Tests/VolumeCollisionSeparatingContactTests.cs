@@ -24,6 +24,50 @@ public sealed partial class VolumeCollisionCertificateTests
         Triangle(new(64, 65, 63.99998474121094f), new(64.00001525878906f, 65, 64), new(64.00001525878906f, 66, 64));
 
     [TestMethod]
+    public void RecordedAdvanceToleranceKeepsCrossingFirstMotionAndProvesTangentSecondClear()
+    {
+        var a = new CollisionVector(31.978679880809466, 59.34807933808631, 60.249159093998486);
+        var firstMotion = new CollisionVector(3.0332685391416083, .47869735968133537, .257553890571516);
+        var secondMotion = new CollisionVector(3.0331015595722066, .47869735968133537, .2595055482366823);
+        var normal = new CollisionVector(-.08524637821085154, 0, .9963599023454991);
+        const double distance = .2501000000000017;
+        var triangle = Triangle(new(30, 58, 59.75f), new(32, 58, 59.999969482421875f), new(32, 60, 59.999969482421875f));
+        Assert.IsGreaterThan(Radius + Skin, distance);
+        Assert.IsLessThanOrEqualTo(1e-12, (distance - Radius - Skin) / secondMotion.Length);
+        Assert.IsFalse(ExcludeAt(a, triangle, firstMotion, distance, normal));
+        Assert.IsTrue(ExcludeAt(a, triangle, secondMotion, distance, normal));
+        using var fixture = new Fixture(triangle);
+        var first = SeparatingSweep(fixture.Generation, a, firstMotion, VolumeQueryLimits.Default);
+        var second = SeparatingSweep(fixture.Generation, a, secondMotion, VolumeQueryLimits.Default);
+        Assert.AreEqual(VolumeQueryStatus.Contact, first.Status); Assert.AreEqual(0d, first.Fraction); Assert.AreEqual(normal.Planet, first.Normal);
+        Assert.AreEqual(VolumeQueryStatus.Clear, second.Status); Assert.AreEqual(1d, second.Fraction); Assert.AreEqual(1, second.TriangleTests);
+        Assert.AreEqual(first, SeparatingSweep(fixture.Generation, a, firstMotion, VolumeQueryLimits.Default, exhaustive: true));
+        Assert.AreEqual(second, SeparatingSweep(fixture.Generation, a, secondMotion, VolumeQueryLimits.Default, exhaustive: true));
+    }
+
+    [TestMethod]
+    public void ExistingAdvanceToleranceBandDoesNotExpandAndKeepsItsEndCheck()
+    {
+        double distance = Radius + Skin + .00000001;
+        double numerator = distance - Radius - Skin;
+        var a = new CollisionVector(16, 16, distance);
+        var x = new CollisionVector(0, 0, 0); var y = new CollisionVector(128, 0, 0); var z = new CollisionVector(0, 128, 0);
+        var v = new CollisionVector(0, 0, distance);
+        var inside = new CollisionVector(numerator / .5e-12, 0, 0);
+        var outside = new CollisionVector(numerator / 2e-12, 0, 0);
+        Assert.IsLessThanOrEqualTo(1e-12, numerator / inside.Length);
+        Assert.IsGreaterThan(1e-12, numerator / outside.Length);
+        Assert.IsTrue(VolumeCollision.TryExcludeSeparatingSkinTriangle(a, a, inside, inside, 0, Radius, Skin, x, y, z, distance, v));
+        Assert.IsFalse(VolumeCollision.TryExcludeSeparatingSkinTriangle(a, a, outside, outside, 0, Radius, Skin, x, y, z, distance, v));
+        double ulpDistance = Math.BitIncrement(Radius + Skin);
+        var ulpStart = new CollisionVector(16, 16, ulpDistance); var d = new CollisionVector(.01, 0, 0);
+        var ulpVector = new CollisionVector(0, 0, ulpDistance);
+        Assert.IsTrue(VolumeCollision.TryExcludeSeparatingSkinTriangle(ulpStart, ulpStart, d, d, 0, Radius, Skin, x, y, z, ulpDistance, ulpVector));
+        Assert.IsFalse(VolumeCollision.TryExcludeSeparatingSkinTriangle(ulpStart, ulpStart, d, d, Math.BitDecrement(1d), Radius, Skin,
+            x, y, z, ulpDistance, ulpVector), "AdvanceBeyondEnd must remain earlier than AdvanceTolerance eligibility.");
+    }
+
+    [TestMethod]
     public void RecordedLateTangentKeepsFirstInwardContactAndCertifiesCompleteSecondMotion()
     {
         var triangle = LateTangentTriangle();
