@@ -132,7 +132,7 @@ internal static class LifecycleQualification
                 }
             }
             token.ThrowIfCancellationRequested();
-            activeHost.ValidateLifecycle(report);
+            FleetHost.ValidateLifecycle(report);
             report.FunctionalCaseStatus = "PASSED";
         }
         catch (Exception failure) { report.Failure = failure.ToString(); report.FunctionalCaseStatus = "BLOCKED_OR_CHANGES_REQUIRED"; }
@@ -349,7 +349,7 @@ internal sealed class LifecycleCaseReport(string scenario, string role)
     public int CoverageRestorations { get; set; }
     public int ActualRebases { get; set; }
     public bool JournalComplete { get; set; }
-    public string JournalScope => "Starts after existing FleetHost terrain bootstrap and covers two retained fixture steps, every logged command and cleanup. It does not claim capture of constructor events already drained before attachment.";
+    public string JournalScope { get; } = "Starts after existing FleetHost terrain bootstrap and covers two retained fixture steps, every logged command and cleanup. It does not claim capture of constructor events already drained before attachment.";
     public ArraySegment<LifecycleRow> ObservedRows => new(Rows, 0, UsedRows);
     public ArraySegment<VolumeStreamingEvent> ObservedJournal => new(Journal, 0, JournalCount);
     public LifecycleStateArtifact? StateArtifact { get; set; }

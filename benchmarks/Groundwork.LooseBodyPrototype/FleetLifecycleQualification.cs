@@ -38,7 +38,7 @@ internal sealed partial class FleetHost
         row.CurrentFrameBefore = frame is not null && Terrain.IsCurrentFrame(frame);
         Exception? actionFailure = null;
         long allocated = GC.GetAllocatedBytesForCurrentThread(); row.QpcBefore = Stopwatch.GetTimestamp();
-        try { ExecuteLifecycle(input, report, ref row, token, bootstrap); }
+        try { ExecuteLifecycle(input, report, ref row, bootstrap, token); }
         catch (Exception failure) { actionFailure = failure; }
         finally
         {
@@ -87,7 +87,7 @@ internal sealed partial class FleetHost
         }
     }
 
-    private void ExecuteLifecycle(LifecycleInput input, LifecycleCaseReport report, ref LifecycleRow row, CancellationToken token, bool bootstrap)
+    private void ExecuteLifecycle(LifecycleInput input, LifecycleCaseReport report, ref LifecycleRow row, bool bootstrap, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         switch (input.Kind)
@@ -125,10 +125,13 @@ internal sealed partial class FleetHost
                 CloseLifecycleTickWithoutPhysics(); report.CanceledProposals++; break;
             }
             case LifecycleInputKind.LoseCoverage:
-                Check(frame is not null && Terrain.IsCurrentFrame(frame), "Coverage loss begins with a real current frame");
+            {
+                var predecessor = frame ?? throw new InvalidOperationException("Coverage loss requires a predecessor frame");
+                Check(Terrain.IsCurrentFrame(predecessor), "Coverage loss begins with a real current frame");
                 Terrain.ChangeView(Terrain.View.Frame, Terrain.View.RendererEpoch);
-                Check(Terrain.Statistics.MovementHeld && !Terrain.IsCurrentFrame(frame) && !Terrain.AcknowledgeFrame(frame), "Stale frame evidence cannot reopen coverage");
+                Check(Terrain.Statistics.MovementHeld && !Terrain.IsCurrentFrame(predecessor) && !Terrain.AcknowledgeFrame(predecessor), "Stale frame evidence cannot reopen coverage");
                 Drain(); report.CoverageLosses++; break;
+            }
             case LifecycleInputKind.CoverageHeldFrame:
             {
                 var proposal = ReadLifecycle(ref row);
@@ -138,10 +141,10 @@ internal sealed partial class FleetHost
             }
             case LifecycleInputKind.RestoreCoverage:
                 Check(Terrain.Statistics.MovementHeld, "Restoration starts held");
-                PublishLifecycleGeometry(report, token, rebase: null); report.CoverageRestorations++; break;
+                PublishLifecycleGeometry(report, null, token); report.CoverageRestorations++; break;
             case LifecycleInputKind.Rebase:
                 Check(Terrain.View.Frame.TryRebase(input.RebasePosition, out var rebased), "Recorded input must cause an actual rebase");
-                PublishLifecycleGeometry(report, token, rebased); report.ActualRebases++; break;
+                PublishLifecycleGeometry(report, rebased, token); report.ActualRebases++; break;
             default: throw new InvalidOperationException("Unknown lifecycle command");
         }
     }
@@ -172,7 +175,7 @@ internal sealed partial class FleetHost
         Observer(World.Publication.Committed.Read().Stamp); Drain(); Begin();
     }
 
-    private void PublishLifecycleGeometry(LifecycleCaseReport report, CancellationToken token, PlanetLocalFrame? rebase)
+    private void PublishLifecycleGeometry(LifecycleCaseReport report, PlanetLocalFrame? rebase, CancellationToken token)
     {
         var oldFrame = frame ?? throw new InvalidOperationException("Lifecycle predecessor frame unavailable");
         var old = ((VolumeWorldRoot)World.Publication.Committed.Read().Root).Terrain;
@@ -230,7 +233,7 @@ internal sealed partial class FleetHost
         capture.Journal[capture.JournalCount++] = value;
     }
 
-    internal void ValidateLifecycle(LifecycleCaseReport report)
+    internal static void ValidateLifecycle(LifecycleCaseReport report)
     {
         LifecycleQualification.ValidateWorldIdentity(report);
         Check(report.BootstrapAcceptedSteps == 2 && report.AcceptedSteps == 32 && report.PausedFrames == 4 &&
