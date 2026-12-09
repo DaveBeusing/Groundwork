@@ -192,4 +192,61 @@ public sealed partial class VolumeCollisionCertificateTests
         Assert.AreEqual("FaceCertificate",trace.Sweeps[0].ReturnReason);
         Assert.IsFalse(manifold.Available); Assert.AreEqual(0,manifold.Count);
     }
+
+    [TestMethod]
+    public void SeededShortTrajectoriesKeepCompleteCoherentAndExhaustiveStepParity()
+    {
+        const int seeds=16, ticks=64;
+        var features=IncompleteContactTriangles();
+        var wall=Triangle(new(63.7f,60,60),new(63.7f,70,60),new(63.7f,60,70));
+        bool observedInitializedCache=false;
+        for(int variant=0;variant<2;variant++)
+        {
+            using var fixture=variant==0
+                ? new Fixture(features)
+                : new Fixture([..features,features[1] with {IsTransition=true},wall]);
+            var read=ManifoldRead(fixture.Generation);
+            for(int seed=0;seed<seeds;seed++)
+            {
+                uint random=unchecked(0x9e3779b9u*(uint)(seed+1));
+                var basis=IncompleteContactInput();
+                double dx=(ManifoldNextUnit(ref random)-.5)*.0004;
+                double dy=(ManifoldNextUnit(ref random)-.5)*.01;
+                double dz=(ManifoldNextUnit(ref random)-.5)*.00004;
+                var initial=basis with
+                {
+                    Position=new(basis.Position.X+dx,basis.Position.Y+dy,basis.Position.Z+dz),
+                    Orientation=Quaternion.Normalize(Quaternion.CreateFromAxisAngle(Vector3.UnitZ,(seed-8)*.07f)),
+                    Velocity=new(-.4-2*ManifoldNextUnit(ref random),(ManifoldNextUnit(ref random)-.5)*1.5,
+                        -.4+.5*ManifoldNextUnit(ref random)),
+                    AngularVelocity=new((ManifoldNextUnit(ref random)-.5)*2,(ManifoldNextUnit(ref random)-.5)*2,
+                        (ManifoldNextUnit(ref random)-.5)*4),
+                    RestTicks=0,
+                };
+                var settings=new LooseSphereSettings(Radius,(seed%4)/3d,((seed/4)%4)/3d);
+                var optimizedState=initial; var oracleState=initial;
+                // Persistent, independently owned query metadata; no oracle cache or output feedback.
+                var cache=new VolumeCollisionCoherentCache[1]; cache[0].Body=new(1024+seed,1);
+                for(int tick=0;tick<ticks;tick++)
+                {
+                    var optimized=LooseSpherePhysics.Step(read,optimizedState,settings,VolumeQueryLimits.Default,null,
+                        coherentCache:cache);
+                    var oracle=LooseSpherePhysics.Step(read,oracleState,settings,VolumeQueryLimits.Default,null,
+                        exhaustive:true);
+                    Assert.AreEqual(oracle,optimized,$"Fixture {variant}, seed {seed}, tick {tick}: full state/status/sweep count");
+                    optimizedState=optimized.State;
+                    oracleState=oracle.State;
+                    observedInitializedCache|=cache[0].CollisionIdentity==fixture.Generation.CollisionIdentity && cache[0].Count>0;
+                }
+            }
+        }
+        Assert.IsTrue(observedInitializedCache,"The fixed trajectory matrix must actually exercise persistent coherent metadata.");
+    }
+
+    // Explicit xorshift32 sequence, independent of framework Random implementations.
+    private static double ManifoldNextUnit(ref uint state)
+    {
+        state^=state<<13; state^=state>>17; state^=state<<5;
+        return (state&0xffffu)/65535d;
+    }
 }
