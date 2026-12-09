@@ -285,7 +285,7 @@ public sealed class PublicationValueRuntimeTests
     public void OutstandingBorrowRequiresExplicitFallbackBeforeClosingAdmission()
     {
         using var f = new Fixture(); var p = f.World.Publication; var stamp = Empty(f, 1, BarrierKind.BeginTick);
-        var opened = p.Phases.TryOpen(stamp, TickPhase.Base); Assert.IsNotNull(opened.Phase); var phase = opened.Phase;
+        var opened = p.Phases.TryOpen(stamp, TickPhase.Gameplay); Assert.IsNotNull(opened.Phase); var phase = opened.Phase;
         var id = new JobId(stamp.World, 1);
         var submission = new JobSubmission(new(stamp.World, stamp.Tick, phase.Phase, 1, 0, 1), new(1), JobInputKind.Borrowed, JobResultKind.Commandless,
             [], [new(stamp.World, new(1), new(ScopeKind.World, null, null))], [], [], [], new(0, 0, 0, 0, 0));
@@ -296,12 +296,173 @@ public sealed class PublicationValueRuntimeTests
         Assert.AreEqual(BorrowDrainStatus.AllocatingFallbackRequired, Drain(p, request, f.World.CreateBorrowedDrainDeadline()));
         Assert.IsFalse(p.BorrowEvidence.TryRead(request, out _));
         // The rejected fallback did not close the world phase admission.
-        var reopened = p.Phases.TryOpen(stamp, TickPhase.Gameplay);
-        // Base already ran, so its earlier phase remains invalid independently of drain admission.
-        Assert.AreEqual(JobPhaseOpenStatus.InvalidPhase, reopened.Status);
+        var reopened = p.Phases.TryOpen(stamp, TickPhase.Base);
+        Assert.AreEqual(JobPhaseOpenStatus.Opened, reopened.Status);
+        Assert.IsNotNull(reopened.Phase); p.Phases.Close(reopened.Phase);
         lease.Dispose();
         p.Execution.TrySettle(new(permit, JobExecutionStatus.Succeeded, [], []));
         var candidates = Seal(f, 1, BarrierKind.CommitResults); p.ValueFinalization!.TryFinalize(Prepare(f, candidates));
+    }
+
+    [TestMethod]
+    public void MaximumParticipantSequenceCannotWrapOrReplacePublishedEvidence()
+    {
+        using var f = new Fixture(); var p = f.World.Publication;
+        Empty(f, 1, BarrierKind.BeginTick);
+        var committed = Commit(f, 1, ulong.MaxValue, [1, 2, 3, 4]);
+        Assert.AreEqual(BarrierStatus.Committed, committed.Status);
+        Span<byte> before = stackalloc byte[4];
+        Assert.AreEqual(ParticipantReadStatus.Read, p.CommittedParticipants!.TryRead(f.Participant, before, out _, out var evidence));
+        Assert.AreEqual(ulong.MaxValue, evidence.Sequence);
+        Observer(f, committed.Stamp!.Value); Empty(f, 2, BarrierKind.BeginTick);
+        var candidates = Seal(f, 2, BarrierKind.CommitResults);
+        Assert.AreEqual(ParticipantStageStatus.SequenceExhausted, p.ValuePreparation!.TryStage(candidates, f.Participant, 1, p.Committed.Read().Stamp, [5, 6, 7, 8]));
+        Assert.AreEqual(BarrierStatus.Unchanged, p.ValueFinalization!.TryFinalize(Prepare(f, candidates)).Status);
+        Span<byte> after = stackalloc byte[4];
+        Assert.AreEqual(ParticipantReadStatus.Read, p.CommittedParticipants.TryRead(f.Participant, after, out _, out var later));
+        Assert.IsTrue(before.SequenceEqual(after)); Assert.AreEqual(evidence.Sequence, later.Sequence); Assert.AreEqual(evidence.PublishedAt, later.PublishedAt);
+    }
+
+    // Reflection drives otherwise unreachable 64-bit exhaustion boundaries; no production test hook is exposed.
+    private static object Authority(WorldPublicationPorts ports) => typeof(WorldPublicationPorts)
+        .GetField("_authority", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(ports)!;
+    private static object ValueStorage(WorldPublicationPorts ports)
+    {
+        var authority = Authority(ports);
+        return authority.GetType().GetField("_values", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(authority)!;
+    }
+    private static void SetValueIdentity(WorldPublicationPorts ports, string name, ulong value)
+    {
+        var storage = ValueStorage(ports); var field = storage.GetType().GetField("Fields", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var fields = field.GetValue(storage)!;
+        fields.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(fields, value);
+        field.SetValue(storage, fields);
+    }
+    private static ulong ReadValueIdentity(WorldPublicationPorts ports, string name)
+    {
+        var storage = ValueStorage(ports); var fields = storage.GetType().GetField("Fields", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(storage)!;
+        return (ulong)fields.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(fields)!;
+    }
+    [TestMethod]
+    [DataRow("Cycle")]
+    [DataRow("StageGeneration")]
+    [DataRow("RootGrantGeneration")]
+    public void ExhaustedValueIdentityStopsWithoutWrappingOrPublishing(string identity)
+    {
+        using var f = new Fixture(); var p = f.World.Publication;
+        Empty(f, 1, BarrierKind.BeginTick);
+        var before = p.Committed.Read();
+        var request = new BarrierRequest(before.Stamp, 1, BarrierKind.CommitResults);
+        if (identity != "Cycle") Assert.AreEqual(BorrowDrainStatus.Drained, Drain(p, request, f.World.CreateBorrowedDrainDeadline()));
+        ValueCandidateSet candidates = default;
+        if (identity == "RootGrantGeneration") Assert.AreEqual(ValueCandidateSealStatus.Sealed, p.ValueCandidates!.SealCandidates(request, out candidates));
+        SetValueIdentity(p, identity, ulong.MaxValue);
+        if (identity == "Cycle") Assert.AreEqual(BorrowDrainStatus.Stopped, Drain(p, request, f.World.CreateBorrowedDrainDeadline()));
+        else if (identity == "StageGeneration") Assert.AreEqual(ValueCandidateSealStatus.Stopped, p.ValueCandidates!.SealCandidates(request, out _));
+        else Assert.AreEqual(ValueRootChangeStatus.Stopped, p.ValueRootChanges!.TryReserve(candidates, new CoreRuntimeFixture.Root(before.Root.World, 42), out _));
+        Assert.IsTrue(f.World.State.Read().Conditions.HasFlag(SafetyCondition.TerminalStop));
+        Assert.AreEqual(ulong.MaxValue, ReadValueIdentity(p, identity)); Assert.AreEqual(before, p.Committed.Read());
+    }
+
+    [TestMethod]
+    public void AnotherWorldCanSaturateRuntimeDrainCreditAndReleaseItExactlyOnce()
+    {
+        var child = WorldQuota(EnabledQuota()) with { OutstandingOperations = 2 };
+        var j = child.Jobs; var d = child.Diagnostics; var publication = child.Publication;
+        var aggregate = child with
+        {
+            Worlds = 2,
+            Jobs = new(j.Jobs * 2, j.Workers * 2, j.DependencyEdges * 2, j.RetentionHandles * 2,
+                j.BorrowedLeases * 2, j.DeferredBatches * 2, j.ReceiptRecords * 2,
+                j.DescriptorBytes * 2, j.SnapshotBytes * 2, j.ResultBytes * 2),
+            Diagnostics = d with { NormalRecords = d.NormalRecords * 2, NormalBytes = d.NormalBytes * 2,
+                EmergencyRecords = d.EmergencyRecords * 2 + 3, EmergencyBytes = d.EmergencyBytes * 2 + 4096,
+                RequiredEvidenceRecords = d.RequiredEvidenceRecords * 2 },
+            Publication = publication with { Participants = publication.Participants * 2,
+                CandidateBatches = publication.CandidateBatches * 2, BackingBytes = publication.BackingBytes * 2 },
+        };
+        using var runtime = new CoreRuntimeFixture(runtimeQuota: aggregate);
+        Assert.IsTrue(runtime.Runtime.TryAllocateWorldId(out var first));
+        Assert.IsTrue(runtime.Runtime.TryAllocateWorldId(out var second));
+        var a = runtime.Runtime.OpenWorld(first, child, new ContinuePolicy(), new CoreRuntimeFixture.Root(first), new ScopePolicy());
+        var b = runtime.Runtime.OpenWorld(second, child, new ContinuePolicy(), new CoreRuntimeFixture.Root(second), new ScopePolicy());
+        using var held = a.Ownership.TryTrack(new object()); using var released = a.Ownership.TryTrack(new object());
+        Assert.IsNotNull(held); Assert.IsNotNull(released);
+        var before = b.Publication.Committed.Read(); var request = new BarrierRequest(before.Stamp, 1, BarrierKind.BeginTick);
+        Assert.AreEqual(BorrowDrainStatus.CapacityExceeded, Drain(b.Publication, request, b.CreateBorrowedDrainDeadline()));
+        Assert.AreEqual(before, b.Publication.Committed.Read()); Assert.IsFalse(b.Publication.BorrowEvidence.TryRead(request, out _));
+        released.Dispose(); released.Dispose();
+        Assert.AreEqual(BorrowDrainStatus.Drained, Drain(b.Publication, request, b.CreateBorrowedDrainDeadline()));
+        Assert.AreEqual(BorrowDrainStatus.Drained, Drain(b.Publication, request, b.CreateBorrowedDrainDeadline()));
+        Assert.IsNull(a.Ownership.TryTrack(new object()));
+        Assert.AreEqual(ValueCandidateSealStatus.Sealed, b.Publication.ValueCandidates!.SealCandidates(request, out var candidates));
+        Assert.AreEqual(ValuePreparationStatus.Prepared, b.Publication.ValuePreparation!.TryPrepare(candidates, before.Root,
+            b.State.Read().PendingFaultGeneration, [], default, out var prepared));
+        Assert.AreEqual(BarrierStatus.Unchanged, b.Publication.ValueFinalization!.TryFinalize(prepared).Status);
+        using var returned = a.Ownership.TryTrack(new object()); Assert.IsNotNull(returned);
+        Assert.IsNull(a.Ownership.TryTrack(new object()));
+    }
+
+    private static int OperationCount(WorldSafetyPorts world)
+    {
+        var scope = world.Ownership;
+        return (int)scope.GetType().GetProperty("Count", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(scope)!;
+    }
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task LegacyDrainWaitersShareOneCreditUntilBorrowAndBarrierQuiesce(bool stopBeforeRelease)
+    {
+        using var f = new CoreRuntimeFixture(); var world = f.OpenWorld(); var p = world.Publication;
+        var stamp = await CoreRuntimeFixture.AdvanceEmptyBarrierAsync(world, 1, BarrierKind.BeginTick);
+        var opened = p.Phases.TryOpen(stamp, TickPhase.Base); Assert.IsNotNull(opened.Phase); var phase = opened.Phase;
+        var id = new JobId(stamp.World, 1);
+        var submission = new JobSubmission(new(stamp.World, stamp.Tick, phase.Phase, 1, 0, 1), new(1), JobInputKind.Borrowed, JobResultKind.Commandless,
+            [], [new(stamp.World, new(1), new(ScopeKind.World, null, null))], [], [], [], new(0, 0, 0, 0, 0));
+        int beforeAdmission = OperationCount(world);
+        var admitted = p.Execution.TryAdmit(id, submission, phase); Assert.IsNotNull(admitted.Handle); using var handle = admitted.Handle;
+        var dispatched = p.Execution.TryAuthorizeDispatch(id, phase); Assert.IsNotNull(dispatched.Permit); var permit = dispatched.Permit;
+        int baseline = OperationCount(world);
+        Assert.AreEqual(beforeAdmission + 1, baseline); // The admitted job retains its own operation until owner release.
+        var capture = p.Capture.TryAcquire(permit); Assert.IsNotNull(capture.Lease); using var lease = capture.Lease;
+        Assert.AreEqual(baseline + 1, OperationCount(world)); p.Phases.Close(phase);
+        var request = new BarrierRequest(stamp, 1, BarrierKind.CommitResults); var deadline = world.CreateBorrowedDrainDeadline();
+        var first = p.Borrow.CloseAndDrainAsync(request, deadline).AsTask();
+        var second = p.Borrow.CloseAndDrainAsync(request, deadline).AsTask();
+        Assert.IsFalse(first.IsCompleted); Assert.IsFalse(second.IsCompleted);
+        Assert.AreEqual(baseline + 2, OperationCount(world));
+        if (stopBeforeRelease)
+        {
+            var stopDeadline = f.Runtime.StopControl.RequestStop(HostStopReason.ExternalCancellation);
+            Assert.AreEqual(ShutdownSettlement.Pending, f.Runtime.SettleStop());
+            Assert.AreEqual(BorrowDrainStatus.Stopped, await first.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.AreEqual(BorrowDrainStatus.Stopped, await second.WaitAsync(TimeSpan.FromSeconds(5)));
+            // Stopped waiters cannot return the drain credit while its producer still pins the root.
+            Assert.AreEqual(baseline + 2, OperationCount(world));
+            f.Clock.Advance(TimeSpan.FromSeconds(2));
+            Assert.IsTrue(stopDeadline.IsExpired(f.Clock));
+            Assert.AreEqual(ShutdownSettlement.Custody, f.Runtime.SettleStop());
+            Assert.AreEqual(baseline + 2, OperationCount(world));
+            Assert.IsNull(f.Budget.TryReserveRuntime(CoreRuntimeFixture.Quota));
+            lease.Dispose(); lease.Dispose();
+        }
+        else
+        {
+            lease.Dispose(); lease.Dispose();
+            Assert.AreEqual(BorrowDrainStatus.Drained, await first.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.AreEqual(BorrowDrainStatus.Drained, await second.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.AreEqual(baseline + 1, OperationCount(world));
+            Assert.IsTrue(p.BorrowEvidence.TryRead(request, out var evidence)); Assert.IsTrue(evidence.OperationCreditHeld);
+            var sealedCandidates = p.Candidates.SealCandidates(request); Assert.IsNotNull(sealedCandidates.Candidates);
+            Assert.AreEqual(BarrierStatus.Unchanged, p.Finalization.TryFinalize(CoreRuntimeFixture.Prepare(world, sealedCandidates.Candidates, [])).Status);
+        }
+        Assert.AreEqual(stopBeforeRelease ? ExecutionSettlementStatus.Stopped : ExecutionSettlementStatus.Cancelled,
+            p.Execution.TrySettle(new(permit, JobExecutionStatus.Cancelled, [], [])));
+        handle.Dispose(); handle.Dispose();
+        Assert.AreEqual(beforeAdmission, OperationCount(world));
+        f.Runtime.StopControl.RequestStop(HostStopReason.ExternalCancellation);
+        Assert.AreEqual(ShutdownSettlement.Released, f.Runtime.SettleStop());
+        Assert.AreEqual(beforeAdmission, OperationCount(world));
     }
 
     [TestMethod]

@@ -196,7 +196,9 @@ internal sealed partial class FleetHost : IDisposable
     private ValueCandidateSet SealValues(ulong at, BarrierKind kind)
     {
         var request = new BarrierRequest(World.Publication.Committed.Read().Stamp, at, kind);
-        Check(World.Publication.Borrow.CloseAndDrainAsync(request, World.CreateBorrowedDrainDeadline()).GetAwaiter().GetResult() == BorrowDrainStatus.Drained, "Value borrow drain");
+        var drain = World.Publication.Borrow.CloseAndDrainAsync(request, World.CreateBorrowedDrainDeadline());
+        if (!drain.IsCompletedSuccessfully) throw new InvalidOperationException("Value borrow drain must complete synchronously");
+        Check(drain.Result == BorrowDrainStatus.Drained, "Value borrow drain");
         Check(World.Publication.ValueCandidates!.SealCandidates(request, out var candidates) == ValueCandidateSealStatus.Sealed, "Value seal");
         return candidates;
     }
@@ -231,7 +233,9 @@ internal sealed partial class FleetHost : IDisposable
     private CandidateSet Seal(ulong at, BarrierKind kind)
     {
         var request = new BarrierRequest(World.Publication.Committed.Read().Stamp, at, kind);
-        Check(World.Publication.Borrow.CloseAndDrainAsync(request, World.CreateBorrowedDrainDeadline()).GetAwaiter().GetResult() == BorrowDrainStatus.Drained, "Borrow drain");
+        var drain = World.Publication.Borrow.CloseAndDrainAsync(request, World.CreateBorrowedDrainDeadline());
+        if (!drain.IsCompletedSuccessfully) throw new InvalidOperationException("Borrow drain must complete synchronously");
+        Check(drain.Result == BorrowDrainStatus.Drained, "Borrow drain");
         var result = World.Publication.Candidates.SealCandidates(request);
         return result.Candidates ?? throw new InvalidOperationException("Seal failed.");
     }
