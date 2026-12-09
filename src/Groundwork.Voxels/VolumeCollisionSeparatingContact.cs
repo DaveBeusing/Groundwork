@@ -18,10 +18,6 @@ internal static partial class VolumeCollision
             !double.IsFinite(distance) || distance<radius-skin ||
             !double.IsFinite(radius+skin)) return false;
 
-        var v=FaceIntervalVector.Point(separation);
-        var motion=FaceIntervalVector.Point(da);
-        if(!FaceIntervalVector.Dot(v,v).Sqrt().Positive ||
-            !FaceIntervalVector.Dot(motion,motion).Sqrt().Positive) return false;
         double speed=da.Length;
         if(!double.IsFinite(speed) || !(speed>0)) return false;
         if(distance>radius+skin)
@@ -31,6 +27,10 @@ internal static partial class VolumeCollision
             double advance=(distance-radius-skin)/speed;
             if(!double.IsFinite(advance) || advance>1e-12 || !(currentFraction+advance<=1)) return false;
         }
+        var v=FaceIntervalVector.Point(separation);
+        var motion=FaceIntervalVector.Point(da);
+        if(!FaceIntervalVector.Dot(v,v).Sqrt().Positive ||
+            !FaceIntervalVector.Dot(motion,motion).Sqrt().Positive) return false;
         var ix=FaceIntervalVector.Point(x); var iy=FaceIntervalVector.Point(y); var iz=FaceIntervalVector.Point(z);
         var face=FaceIntervalVector.Cross(iy-ix,iz-ix);
         // A degenerate/uncertain triangle takes the old path. No geometric feature is dropped
