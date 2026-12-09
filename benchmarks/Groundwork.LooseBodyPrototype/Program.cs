@@ -38,7 +38,7 @@ if (Array.IndexOf(args, "--wake-diagnostic") >= 0)
     throw new ArgumentException("Usage: --wake-diagnostic [--output fresh-report.json]; cannot combine with other modes.");
 }
 
-bool legacyPublication=false; bool withoutCoherentCache=false; string? coldBoundary=null; bool cacheDiagnostic=false; bool captureRuntimeContext=false; bool memoryOverlap=false; bool memoryOverlapNoGc=false; bool allocationNoGc=false; bool profileOnly=false; bool allocationControls=false; bool holdDiagnostic=false; bool verifyOnly=false; bool diagnostic=false; bool allocationDiagnostic=false; bool outputSpecified=false; string output="artifacts/loose-body-prototype/report.json";
+bool sustainedProfile=false; bool legacyPublication=false; bool withoutCoherentCache=false; string? coldBoundary=null; bool cacheDiagnostic=false; bool captureRuntimeContext=false; bool memoryOverlap=false; bool memoryOverlapNoGc=false; bool allocationNoGc=false; bool profileOnly=false; bool allocationControls=false; bool holdDiagnostic=false; bool verifyOnly=false; bool diagnostic=false; bool allocationDiagnostic=false; bool outputSpecified=false; string output="artifacts/loose-body-prototype/report.json";
 for(int i=0;i<args.Length;i++)
 {
     if(args[i]=="--legacy-publication") { legacyPublication=true; continue; }
@@ -49,6 +49,7 @@ for(int i=0;i<args.Length;i++)
     if(args[i]=="--memory-overlap") { memoryOverlap=true; continue; }
     if(args[i]=="--memory-overlap-no-gc-controls") { memoryOverlapNoGc=true; continue; }
     if(args[i]=="--allocation-no-gc-controls") { allocationNoGc=true; continue; }
+    if(args[i]=="--sustained-profile") { profileOnly=true; sustainedProfile=true; continue; }
     if(args[i]=="--profile") { profileOnly=true; continue; }
     if(args[i]=="--allocation-controls") { allocationControls=true; continue; }
     if(args[i]=="--hold-diagnostic") { holdDiagnostic=true; continue; }
@@ -56,7 +57,7 @@ for(int i=0;i<args.Length;i++)
     if(args[i]=="--diagnostic") { diagnostic=true; continue; }
     if(args[i]=="--verify-only") { verifyOnly=true; continue; }
     if(args[i]=="--output"&&i+1<args.Length) { output=args[++i]; outputSpecified=true; continue; }
-    throw new ArgumentException("Usage: Groundwork.LooseBodyPrototype [--verify-only] [--diagnostic] [--allocation-diagnostic] [--hold-diagnostic] [--allocation-controls] [--profile [--without-coherent-cache] [--legacy-publication]] [--allocation-no-gc-controls] [--memory-overlap] [--memory-overlap-no-gc-controls] [--runtime-context] [--cache-diagnostic] [--cold-boundary-controls failure|region] [--output path]");
+    throw new ArgumentException("Usage: Groundwork.LooseBodyPrototype [--verify-only] [--diagnostic] [--allocation-diagnostic] [--hold-diagnostic] [--allocation-controls] [--profile [--without-coherent-cache] [--legacy-publication]] [--sustained-profile] [--allocation-no-gc-controls] [--memory-overlap] [--memory-overlap-no-gc-controls] [--runtime-context] [--cache-diagnostic] [--cold-boundary-controls failure|region] [--output path]");
 }
 if(legacyPublication && (!profileOnly || coldBoundary is not null || cacheDiagnostic || captureRuntimeContext ||
     memoryOverlap || memoryOverlapNoGc || allocationNoGc || allocationControls || holdDiagnostic || verifyOnly || diagnostic || allocationDiagnostic))
@@ -123,7 +124,7 @@ if(allocationDiagnostic)
     return;
 }
 string directory=Path.GetDirectoryName(Path.GetFullPath(output))!; Directory.CreateDirectory(directory);
-int repetitions=diagnostic?1:5, measuredTicks=profileOnly?1024:diagnostic?64:10000, warmupTicks=profileOnly?256:diagnostic?32:256;
+int repetitions=diagnostic?1:5, measuredTicks=profileOnly?(sustainedProfile?10000:1024):diagnostic?64:10000, warmupTicks=profileOnly?256:diagnostic?32:256;
 var hashOptions=new JsonSerializerOptions { IncludeFields=true };
 var verification=new List<object>(); var measurements=new List<object>();
 foreach(string scenario in (string[])["mixed-lod-plane","mixed-lod-slope-wall"])

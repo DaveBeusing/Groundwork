@@ -131,6 +131,7 @@ internal static partial class VolumeCollision
             return Finish(new(VolumeQueryStatus.CoverageUnavailable, 0, default, g.Info, 0), "CoverageUnavailable");
         // Covered equal initial endpoints have the same midpoint. Immutable density needs one probe.
         // Keep the exhaustive oracle on the original three-probe path.
+        bool pointAxis = a.X == b.X && a.Y == b.Y && a.Z == b.Z && da == db;
         bool pointInitialAxis = !exhaustive && a.X == b.X && a.Y == b.Y && a.Z == b.Z;
         if (Solid(g, a) || !pointInitialAxis && (Solid(g, b) || Solid(g, (a + b) * 0.5)))
             return Finish(new(VolumeQueryStatus.InitialOverlap, 0, default, g.Info, 0), "DensityInitialOverlap");
@@ -298,6 +299,11 @@ internal static partial class VolumeCollision
                     }
                     var distance = SegmentTriangle(currentA, currentB, x, y, z, out var separation, pointFastPath: !exhaustive);
                     bool initialOverlap = fraction == 0 && distance < r - skin;
+                    // This triangle alone is irrelevant only after a proof over the whole remaining
+                    // motion. Keep its original logical charge and continue testing every other
+                    // triangle, including later obstacles and relevant transition/normal ties.
+                    if (!initialOverlap && pointAxis && TryExcludeSeparatingSkinTriangle(a, b, da, db,
+                        fraction, r, skin, x, y, z, distance, separation)) continue;
                     // A losing/tied candidate never contributes its normal. Retain the exact
                     // normalization arithmetic only when the original result consumes it.
                     if (initialOverlap || distance < nearest - 1e-10)

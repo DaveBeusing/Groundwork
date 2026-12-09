@@ -281,6 +281,8 @@ internal static partial class VolumeCollision
                             Math.Max(Math.Max(fromA,fromB),Math.Max(toA,toB))<=backLimit) continue;
                     }
                     double distance=SegmentTriangle(candidate,candidate,vx,vy,vz,out var separation);
+                    if(TryExcludeSeparatingSkinTriangle(a,b,da,db,fraction,r,skin,
+                        vx,vy,vz,distance,separation)) continue;
                     var n=distance>1e-12?separation/distance:CollisionVector.Cross(vy-vx,vz-vx);
                     if(n.Length>0) n/=n.Length;
                     if(distance<nearest-1e-10) { nearest=distance; normal=n; nearestTransition=triangle.IsTransition; }

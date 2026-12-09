@@ -30,6 +30,19 @@ iterations; maxima are 16,000,000 and 256. Capsule radius is at most 32 cells an
 axis length at most 64 cells. Counts include scanned triangles, even those
 rejected by a separating plane. Quotas are hard work limits, **not** timing claims.
 
+For a coincident-endpoint translating sweep, a triangle already in the contact
+skin band may be excluded only by a shared outward-rounded interval proof of
+strictly separating motion and separation from every triangle vertex over the
+complete remaining segment. The unchanged lower skin boundary is `radius-skin`;
+interpolation and projection uncertainty prevent exclusion. Zero/tangent motion,
+inward contact, initial overlap and uncertain/degenerate geometry retain the
+existing path. Every inspected triangle stays charged and other triangles remain
+eligible, so this is not permission to move unchecked past another obstacle.
+The ordinary and terminal predicates and the exhaustive reference use this same
+rule. It corrects a false zero-time separating contact that discarded remaining
+sphere motion while velocity accumulated. Historical invalid trajectory hashes
+remain historical; this correction is not a relabeling of their timing evidence.
+
 Coincident-endpoint translating sweeps that would otherwise exhaust at least the
 64 default advancement iterations may attempt a bounded terminal certificate.
 Face and separating-support proofs use outward-rounded interval arithmetic.
@@ -37,8 +50,8 @@ A final fixed set of face/edge/vertex proposals may also resolve a prior failure
 with the original ordered floating-point contact predicate and a separately
 certified nonpenetrating prefix. Such a contact is within the existing query's
 skin semantics; it is not a claim of earliest skin-entry time or an interval
-upper bound for the real-valued contact distance. No previously successful query
-return is replaced. Every additional triangle check is charged to the same hard
+upper bound for the real-valued contact distance. The terminal fallback itself
+does not replace a successful ordinary-sweep return. Every additional triangle check is charged to the same hard
 triangle ceiling; there are no additional advancement iterations. Ambiguity,
 nonfinite geometry, unavailable proof or work exhaustion still fails closed.
 These paths use stack/value scratch and do not create a second collision surface,
