@@ -56,4 +56,24 @@ internal sealed partial class FleetHost
             generation=generation.Id,collisionIdentity=generation.CollisionIdentity,active,initialized,
             currentNonce,bodyMatches,currentPositionInsideEnvelope=inside,stale,empty,invalidCount,leafCounts,leafTriangles,eligibleTriangles,bodies};
     }
+    // One extra ordinary step AFTER the recorded interval; no probe result supplies simulation authority.
+    internal object CaptureLateSweepProbe()
+    {
+        var caches=(VolumeCollisionCoherentCache[])(typeof(LooseBodyFleet).GetField("_collisionCaches",
+            BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(Fleet)!);
+        int target=-1; double largest=-1;
+        foreach(var body in Snapshot)
+            if(body.Id.Generation!=0 && !body.State.Sleeping && caches[body.Id.Slot].SpeedCap>largest)
+            { target=body.Id.Slot; largest=caches[target].SpeedCap; }
+        Check(target>=0,"Late sweep probe requires an active body");
+        var trace=new LooseBodyHoldTrace { TargetSlot=target, Tick=tick };
+        Fleet.HoldTrace=trace;
+        try { Advance(); }
+        finally { Fleet.HoldTrace=null; }
+        return new { scope="One unmeasured extra ordinary step after all recorded rows; diagnostic only",
+            storedSpeedCapBefore=largest, trace.Tick, trace.Body, trace.Input, trace.Settings, trace.Result,
+            trace.Overflow, trace.Frozen, trace.CellSizeMeters,
+            sweeps=trace.Sweeps.AsSpan(0,trace.SweepCount).ToArray(),
+            iterations=trace.Iterations.AsSpan(0,trace.IterationCount).ToArray() };
+    }
 }

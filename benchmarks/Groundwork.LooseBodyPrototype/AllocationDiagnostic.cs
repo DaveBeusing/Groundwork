@@ -31,7 +31,7 @@ internal struct AllocationSample
 internal static class AllocationDiagnostic
 {
     private const int WarmupTicks = 256, MeasuredTicks = 10000;
-    private static readonly JsonSerializerOptions ReportOptions = new() { WriteIndented = true, IncludeFields = true };
+    private static readonly JsonSerializerOptions ReportOptions = new() { WriteIndented = true, IncludeFields = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
     private static readonly string[] Scenarios = ["mixed-lod-plane", "mixed-lod-slope-wall"];
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(90);
     internal static bool Expired(long started) => Stopwatch.GetElapsedTime(started) >= Deadline;
@@ -118,6 +118,7 @@ internal static class AllocationDiagnostic
                 heldBodyTicks = held, totalCachedHolds = cached, totalLogicalSweeps = logical, totalExecutedSweeps = executed,
                 fixture.BootstrapTicks, fixture.QuietSleepersVerified,
                 coherentCacheMetadata = warmed == WarmupTicks && count == MeasuredTicks && error is null && incomplete == 0 ? fixture.CaptureCoherentCacheMetadata() : null,
+                lateSweepProbe = warmed == WarmupTicks && count == MeasuredTicks && error is null && incomplete == 0 ? fixture.CaptureLateSweepProbe() : null,
                 raw = new { file = name, sha256 = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path))), chronologicalSamples = count },
                 interpretation = "Diagnostic observations only. Correlation with collection counters does not establish allocation or bookkeeping causation; unchanged counters do not exclude an already-running background collection. No subtraction, clamping or filtering of nonzero/negative deltas."
             });
