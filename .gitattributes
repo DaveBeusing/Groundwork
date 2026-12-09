@@ -2,3 +2,5 @@ scripts/night-sky/** text eol=lf
 src/Groundwork.Rendering.D3D12/Shaders/CelestialCatalogue.generated.hlsli text eol=lf
 docs/validation/wp18-fleet-20261208/** -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
 docs/validation/wp16-cold-allocation-20261208/** text eol=lf
+
+docs/validation/wp18-fleet-20261209/** -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
