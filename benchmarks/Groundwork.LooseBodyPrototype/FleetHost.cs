@@ -262,7 +262,11 @@ internal sealed partial class FleetHost : IDisposable
         World.State.Read().PendingFaultGeneration, observerRoot)) == ObserverPublication.Published, "Observer");
     private void Drain()
     {
-        while (Terrain.TryReadEvent(out var e)) ObserveWakeTerrainEvent(in e);
+        while (Terrain.TryReadEvent(out var e))
+        {
+            ObserveWakeTerrainEvent(in e);
+            ObserveLifecycleTerrainEvent(in e);
+        }
     }
     internal static void Check(bool success, string message) { if (!success) throw new InvalidOperationException(message); }
     public void Dispose()

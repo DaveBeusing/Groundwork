@@ -8,6 +8,21 @@ using System.Text.Json;
 using Groundwork.LooseBodyPrototype;
 using Groundwork.Voxels;
 
+if (Array.IndexOf(args, "--lifecycle-replay") >= 0)
+{
+    if (args is ["--lifecycle-replay"])
+    {
+        Environment.ExitCode = LifecycleQualification.Run("artifacts/loose-body-prototype/lifecycle-replay/report.json");
+        return;
+    }
+    if (args is ["--lifecycle-replay", "--output", var lifecycleOutput])
+    {
+        Environment.ExitCode = LifecycleQualification.Run(lifecycleOutput);
+        return;
+    }
+    throw new ArgumentException("Usage: --lifecycle-replay [--output fresh-report.json]; cannot combine with other modes.");
+}
+
 if (Array.IndexOf(args, "--incomplete-contact-diagnostic") >= 0)
 {
     if (args is ["--incomplete-contact-diagnostic"])
