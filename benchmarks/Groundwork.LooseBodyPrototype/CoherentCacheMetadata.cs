@@ -45,7 +45,7 @@ internal sealed partial class FleetHost
                     bodyEligibleTriangles+=System.Numerics.BitOperations.PopCount(leaf.EligibilityMask & valid);
                 }
             leafTriangles+=bodyLeafTriangles; eligibleTriangles+=bodyEligibleTriangles;
-            bodies.Add(new {body.Id,position=body.State.Position,local=local.Planet,
+            bodies.Add(new {body.Id,position=body.State.Position,velocity=body.State.Velocity,stepSeconds=LooseSpherePhysics.StepSeconds,local=local.Planet,
                 cacheBody=cache.Body,collisionIdentity=cache.CollisionIdentity,
                 minimum=cache.Minimum.Planet,maximum=cache.Maximum.Planet,cache.Radius,cache.SpeedCap,
                 leafCount=cache.Count,leafTriangles=bodyLeafTriangles,eligibleTriangles=bodyEligibleTriangles,initialized=hasIdentity,currentNonce=nonceMatches,
