@@ -1,10 +1,10 @@
 # WP18 Core publication and bounded writer checkpoint — 9 December 2026
 
-Delivery remains **BLOCKED** pending the complete WP18 matrix and current required CI. No merge, package, playable consumer or native GPU authorization follows. Runtime #226/#214 remain NO-GO.
+Delivery remains **BLOCKED** pending the complete WP18 matrix. Published-head required CI passed; the functional blockers remain. No merge, package, playable consumer or native GPU authorization follows. Runtime #226/#214 remain NO-GO.
 
 The owner-approved Core extension is implemented under the existing publication authority. Immutable retained roots remain immutable. Registered participant values, bounded candidate storage and the shared finalization transition preserve exact source/collision/terrain/view identity; saturation, revocation, exhaustion and unsupported asynchronous fallback fail before publication. The optional profile leaves ordinary legacy worlds available. See [the interface contract](../../architecture/core-publication-values-contract.md).
 
-The stable executable-source checkpoint is `a99f4bd0af1b82f28af4851ef51f556cfecd9322`; remote default/target `master` is `4580b3dc700a95f2574326a352e9c7f3cd17a8b3`. The subsequent local archive merge changes no Core, Voxels, benchmark, tests or CI blobs. Final integration CI has not yet been claimed.
+The stable executable-source checkpoint is `a99f4bd0af1b82f28af4851ef51f556cfecd9322`; remote default/target `master` is `4580b3dc700a95f2574326a352e9c7f3cd17a8b3`. The subsequent local archive merge changes no Core, Voxels, benchmark, tests or CI blobs. Required CI [48198011249](https://github.com/DaveBeusing/Groundwork/actions/runs/48198011249) passed on published head `ff2a55f`, tested merge `ea2f1234e1002e0e6ec14450032de6abde12b6ed`, exact tree `71fabe86d06cb4f9d4bfcc43d7feb91b1fc36c21`.
 
 | Verification | Observed result and scope |
 | --- | --- |
@@ -25,6 +25,13 @@ Raw unsuccessful attempts remain included: initial Core/test compilation and fix
 
 Earlier normal Prepare positives, including7480 B, remain unfiltered in [the previous archive](../wp18-fleet-20261208/CHECKPOINT.md). These new current-source controls do not establish the cause of those historical values or transfer to R09/WP16. A single1024-tick writer profile is diagnostic only.
 
-Remaining gates: original five-by10000 timing/sequence campaign; complete timed edit/coverage/pause/rebase and live/playback matrix; protected Movement/FirstEdit and integrated CPU-frame +5% p95/+10% p99; final PR head/base reviews and required CI; separately authorized merge, actual verified master package and regular-pin playable WYU consumer. Fixed-reference, installed, rendering and native-GPU gates remain unchanged.
+Remaining gates: passing original five-by10000 timing campaign and complete sequence determinism; complete timed edit/coverage/pause/rebase and live/playback matrix; protected Movement/FirstEdit and integrated CPU-frame +5% p95/+10% p99; final PR head/base reviews and required CI; separately authorized merge, actual verified master package and regular-pin playable WYU consumer. Fixed-reference, installed, rendering and native-GPU gates remain unchanged.
 
 Every archived attempt retains its original timestamps, status and paths. Final release-gated diagnostic folders contain prelaunch source/clean-tree and binary SHA-256 receipts; absent or partial artifacts never count as passed.
+## Retained long-run contact investigation
+
+The original five-by10000 campaign completed with zero raw Full/Prepare bytes and zero held body-ticks in all ten fixture/repetition rows. Plane p95/p99 was 0.5537/0.7416 ms; slope was 1.6852/2.0678 ms and failed the unchanged 1/2 ms limits. This confirms the allocation milestone, not WP18 closure.
+
+Subsequent isolated contact-certificate experiments passed their source reviews and targeted regressions but failed normal 10000-tick functional controls (14233, 307316 and 311715 held body-ticks). No full campaign followed those failures. Their runtime changes are not included in this PR. The latest candidate, 744e8ae, passed145 targeted tests but remained CHANGES REQUIRED with slope p95/p99 1.2952/1.9151 ms and zero raw Full/Prepare bytes. The earlier447-test full suite applies to0f8a119 only.
+
+The retained ordinary and diagnostic rows are in contact-investigation/investigation.json and its listed attempt folders. Body1134 exposed repeated zero-time AdvanceTolerance contacts with unchanged position and increasing velocity; fixing that exact eligibility boundary did not eliminate the whole long-run defect. Further work must capture the first incomplete contact step rather than relabel these failed trajectories. No qualification, merge or consumer package is claimed.

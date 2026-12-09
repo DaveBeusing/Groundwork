@@ -1,0 +1,16 @@
+{
+  "mode": "campaign",
+  "pid": 38664,
+  "utcStarted": "2026-12-09T00:50:15.2044924+00:00",
+  "utcEnded": "2026-12-09T00:51:29.4339822+00:00",
+  "hardStopUtc": "2026-12-09T01:05:00+00:00",
+  "timeoutSeconds": 240,
+  "timedOut": false,
+  "exitCode": 0,
+  "arguments": [
+    "artifacts/bin/Groundwork.LooseBodyPrototype/release/Groundwork.LooseBodyPrototype.dll",
+    "--output",
+    "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\core-values-original-five-by-10000\\report.json"
+  ],
+  "output": "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\core-values-original-five-by-10000"
+}

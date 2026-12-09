@@ -1,11 +1,338 @@
 {
-  "schema": "wp18-core-writer-checkpoint-v1",
+  "schema": "wp18-core-writer-checkpoint-v2",
   "sourceCommit": "a99f4bd0af1b82f28af4851ef51f556cfecd9322",
+  "publishedPrHead": "ff2a55f6d5b8b2100c46cb9f7a4fb920a32df3cb",
+  "investigationRuntimeChangesIncluded": false,
   "files": [
     {
       "path": "CHECKPOINT.md",
-      "bytes": 4703,
-      "sha256": "fb014f92a054d1103fb23b28696b0c87bc6eb0bc87ec6b0f8f925c4fd75dddf0"
+      "bytes": 6310,
+      "sha256": "58a64c44e092994b418956c2aa5ace87bbf9c9aa8b4a3ab6e271e33304ce7b4c"
+    },
+    {
+      "path": "contact-investigation/advance-band-benchmark-build/attempt.json",
+      "bytes": 588,
+      "sha256": "599aede618c2b40f14156c17f7c34a84579efae90c40236bfc8aeb9e332ef5cb"
+    },
+    {
+      "path": "contact-investigation/advance-band-benchmark-build/stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "contact-investigation/advance-band-benchmark-build/stdout.log",
+      "bytes": 723,
+      "sha256": "7868b8056f25d93b45b5377a53a0e31ab06e403de593754f1fa39a287f7649b4"
+    },
+    {
+      "path": "contact-investigation/advance-band-focused/advance-band-focused.trx",
+      "bytes": 205551,
+      "sha256": "23ad6404a4d4094e123f7cddaaf5fecdfca7a77411ab77449ad0ef5af196d6bd"
+    },
+    {
+      "path": "contact-investigation/advance-band-focused/attempt.json",
+      "bytes": 938,
+      "sha256": "69158a628529d9bc394379bc08e06ae53cde34c72d6b8033f983c0807e3810ed"
+    },
+    {
+      "path": "contact-investigation/advance-band-focused/stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "contact-investigation/advance-band-focused/stdout.log",
+      "bytes": 1277,
+      "sha256": "896483950588bbeca8527e7acf2e562cd76f194b70d8a059afca769bd3ebf3af"
+    },
+    {
+      "path": "contact-investigation/advance-band-sustained-control/attempt.json",
+      "bytes": 714,
+      "sha256": "27f0a104800e8dcdec2591ab95304484b6e661d34403e6130183cc1196b3f792"
+    },
+    {
+      "path": "contact-investigation/advance-band-sustained-control/mixed-lod-plane-samples.csv.gz",
+      "bytes": 77908,
+      "sha256": "8682281a14122f306192bdc86939f0370f538c6e5751333ca4aec40b793f6ebc"
+    },
+    {
+      "path": "contact-investigation/advance-band-sustained-control/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 86061,
+      "sha256": "b836f0aa73bed129f9a54a98f5f4070e1e8a74c9261d300fa264ad669b70bd90"
+    },
+    {
+      "path": "contact-investigation/advance-band-sustained-control/provenance.json",
+      "bytes": 721,
+      "sha256": "51be230ba48e86259e132ce89b80d5d4e936776f94a824df4ecc2b2a4430475e"
+    },
+    {
+      "path": "contact-investigation/advance-band-sustained-control/report.json",
+      "bytes": 818353,
+      "sha256": "0fbb77fe670ec0898d1684e51ba4462b6775c942b7ef613d004d519e2cbb8f35"
+    },
+    {
+      "path": "contact-investigation/advance-band-sustained-control/stderr.log",
+      "bytes": 993,
+      "sha256": "4e98c0eaaf8c92c3caab812ef061f569c89d00d82f6cb9e64272010ab55c357c"
+    },
+    {
+      "path": "contact-investigation/advance-band-sustained-control/stdout.log",
+      "bytes": 818355,
+      "sha256": "3440898069e516975331269d87bdfbaef94a3aa303ff844d66f3709bc9ef200b"
+    },
+    {
+      "path": "contact-investigation/contact-proof-complete-voxels/attempt.json",
+      "bytes": 827,
+      "sha256": "cd68750739f57110f7a8a492792920021be4b7fc9e1b0550a8815b7fead2458b"
+    },
+    {
+      "path": "contact-investigation/contact-proof-complete-voxels/contact-proof-complete-voxels.trx",
+      "bytes": 626056,
+      "sha256": "ae7a69e72af90129df3f7a7ca9c0fed1478ad120803809ebf504531bf73d941c"
+    },
+    {
+      "path": "contact-investigation/contact-proof-complete-voxels/stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "contact-investigation/contact-proof-complete-voxels/stdout.log",
+      "bytes": 567,
+      "sha256": "c5bc4b92880b204e9dfc50dcc46ed033d448aa6a1bbbfd0e989486e21dba3739"
+    },
+    {
+      "path": "contact-investigation/contact-proof-focused/attempt.json",
+      "bytes": 942,
+      "sha256": "102292f93d812783b5eef6a3e5fc1efd8b7fca6aa11486d14841122e93f0f892"
+    },
+    {
+      "path": "contact-investigation/contact-proof-focused/contact-proof-focused.trx",
+      "bytes": 202722,
+      "sha256": "b5577d715d0a3773efe05bba35484be302f7bf40de80f7fad1b6bd1ff4a8e592"
+    },
+    {
+      "path": "contact-investigation/contact-proof-focused/stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "contact-investigation/contact-proof-focused/stdout.log",
+      "bytes": 1279,
+      "sha256": "658382a98bae07145154c53d70ad4cb99faee004181ef48f8b37d059f016e89f"
+    },
+    {
+      "path": "contact-investigation/contact-proof-late-successful-contact/attempt.json",
+      "bytes": 729,
+      "sha256": "fb9fe981c482dc22fd354a228fc32c192a5539ffaa76d0d8fbafd3e6234f7e63"
+    },
+    {
+      "path": "contact-investigation/contact-proof-late-successful-contact/mixed-lod-plane-allocation-stages.csv.gz",
+      "bytes": 162232,
+      "sha256": "66114151250493910008d189749071ea00507f0361ddb1a83a7e7048d49d5650"
+    },
+    {
+      "path": "contact-investigation/contact-proof-late-successful-contact/mixed-lod-slope-wall-allocation-stages.csv.gz",
+      "bytes": 169085,
+      "sha256": "0148334e59dc9bce172827674545318d69d129cc90291a234c014929c49c92f5"
+    },
+    {
+      "path": "contact-investigation/contact-proof-late-successful-contact/provenance.json",
+      "bytes": 721,
+      "sha256": "fec0e789b93ab60eb4ef6e8345730847f8beced15c2049d3d80083289bfd64e3"
+    },
+    {
+      "path": "contact-investigation/contact-proof-late-successful-contact/report.json",
+      "bytes": 398839,
+      "sha256": "98bab117d93214de523e660aef26fe8d6634cf3f92c659a08fc3cdf7b1908eb4"
+    },
+    {
+      "path": "contact-investigation/contact-proof-late-successful-contact/stderr.log",
+      "bytes": 195,
+      "sha256": "50d3d17406c6a7099e80f6164ba62d12f007a835bd96fec209d6a7dd751ae986"
+    },
+    {
+      "path": "contact-investigation/contact-proof-late-successful-contact/stdout.log",
+      "bytes": 398841,
+      "sha256": "80177c07c355d39fb942da631253afb02a81884ef12960706416fe9d099b0b91"
+    },
+    {
+      "path": "contact-investigation/contact-proof-sustained-control/attempt.json",
+      "bytes": 716,
+      "sha256": "f835f5a4497db24ad0ca4b5f111c9b69f830046ecfd7bf275144fb435fff86f8"
+    },
+    {
+      "path": "contact-investigation/contact-proof-sustained-control/mixed-lod-plane-samples.csv.gz",
+      "bytes": 79778,
+      "sha256": "adbb860e500d6af590710761d8b911a023a02ce435091b9f38c87750291a8ab3"
+    },
+    {
+      "path": "contact-investigation/contact-proof-sustained-control/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 85737,
+      "sha256": "e6eea4596cc809d123a2f3f3ec7bfe147fc953425c102605e8f31992ed405840"
+    },
+    {
+      "path": "contact-investigation/contact-proof-sustained-control/provenance.json",
+      "bytes": 721,
+      "sha256": "da78c024502315b9788e03146c00364ec933f4f6339038969c9f5943bb01d39e"
+    },
+    {
+      "path": "contact-investigation/contact-proof-sustained-control/report.json",
+      "bytes": 818393,
+      "sha256": "55bc1437ef77ced81c34137ea403909f941e640cd710a9f5bda77a1053452032"
+    },
+    {
+      "path": "contact-investigation/contact-proof-sustained-control/stderr.log",
+      "bytes": 993,
+      "sha256": "4e98c0eaaf8c92c3caab812ef061f569c89d00d82f6cb9e64272010ab55c357c"
+    },
+    {
+      "path": "contact-investigation/contact-proof-sustained-control/stdout.log",
+      "bytes": 818395,
+      "sha256": "4e073dacdbdfffc1f2c9d311e6dacee5cb6e54252af79535139f531e137d5ecd"
+    },
+    {
+      "path": "contact-investigation/core-values-original-five-by-10000/attempt.json",
+      "bytes": 693,
+      "sha256": "34dc543b334d0203f40a3219c6f076e3c6d4191c04a664993ae7306455a5bc79"
+    },
+    {
+      "path": "contact-investigation/core-values-original-five-by-10000/mixed-lod-plane-samples.csv.gz",
+      "bytes": 373181,
+      "sha256": "c90a8c653fe0ed108a224ab7415b3c702638e4de3554201daa7db693e2c9b4a2"
+    },
+    {
+      "path": "contact-investigation/core-values-original-five-by-10000/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 399806,
+      "sha256": "2db6f0dd45c9aa6d93698fb240a52ecf36bd9a0f722a94c8d87f9133e597eb8a"
+    },
+    {
+      "path": "contact-investigation/core-values-original-five-by-10000/provenance.json",
+      "bytes": 839,
+      "sha256": "96028d1ed01a381d13805d87cd5036f526fd80aa3acfc79208324c83c8f1aaec"
+    },
+    {
+      "path": "contact-investigation/core-values-original-five-by-10000/report.json",
+      "bytes": 2171616,
+      "sha256": "757736831ef33379d4e37de08510400c5015e326195765c144fc8e82cf47a2ae"
+    },
+    {
+      "path": "contact-investigation/core-values-original-five-by-10000/stderr.log",
+      "bytes": 1773,
+      "sha256": "d57f36f9449bc11dabeab45c73dc5bccd9e16437e5048225e0aebbffdad00ff0"
+    },
+    {
+      "path": "contact-investigation/core-values-original-five-by-10000/stdout.log",
+      "bytes": 2171618,
+      "sha256": "db40e20b99dbc4362f8b328400663feb912b8942a931827fba8ccb33d1579c0f"
+    },
+    {
+      "path": "contact-investigation/investigation.json",
+      "bytes": 1727,
+      "sha256": "742e873b2527298bb201512d49a603e71ae84cc5aabd9083f4f5d0f03ca671e1"
+    },
+    {
+      "path": "contact-investigation/separating-contact-remaining-late-probe/attempt.json",
+      "bytes": 737,
+      "sha256": "4e5efe7ab1018f588f9214f57120a3e07e5ce08d8db0f5466c4aa9ebfaba6680"
+    },
+    {
+      "path": "contact-investigation/separating-contact-remaining-late-probe/mixed-lod-plane-allocation-stages.csv.gz",
+      "bytes": 161174,
+      "sha256": "5630d572ad19905b0490c6a6ae28613e152df11ad806e03ff1fe3ab5dd891177"
+    },
+    {
+      "path": "contact-investigation/separating-contact-remaining-late-probe/mixed-lod-slope-wall-allocation-stages.csv.gz",
+      "bytes": 167659,
+      "sha256": "45dc4be44a5915b52765a30057b8c035bcec621233436e4103c0c5509d796329"
+    },
+    {
+      "path": "contact-investigation/separating-contact-remaining-late-probe/provenance.json",
+      "bytes": 721,
+      "sha256": "82305bb313166e5d04c4b7ecf35ff077a937f24bfc6282169c3e51628da2adf2"
+    },
+    {
+      "path": "contact-investigation/separating-contact-remaining-late-probe/report.json",
+      "bytes": 398731,
+      "sha256": "06df0efb0c4bf3230b2fcd115da930acd595755ab471da2d15fa80f2c5ced8d1"
+    },
+    {
+      "path": "contact-investigation/separating-contact-remaining-late-probe/stderr.log",
+      "bytes": 195,
+      "sha256": "50d3d17406c6a7099e80f6164ba62d12f007a835bd96fec209d6a7dd751ae986"
+    },
+    {
+      "path": "contact-investigation/separating-contact-remaining-late-probe/stdout.log",
+      "bytes": 398733,
+      "sha256": "e41175cb9a783d8d990ff04dd76abe803087ecf6e7ba945d3a4fb83e4a9a7cb4"
+    },
+    {
+      "path": "contact-investigation/separating-contact-sustained-control/attempt.json",
+      "bytes": 725,
+      "sha256": "89ee5d36f1345eb8093e9f18fe268ad7cb624ac5951c3d133050c8ea2f7e6a26"
+    },
+    {
+      "path": "contact-investigation/separating-contact-sustained-control/mixed-lod-plane-samples.csv.gz",
+      "bytes": 74091,
+      "sha256": "e870bf18b867a3a60c4cd65b74fdb96b98dac1e12ca1f35926cc2f2430097d0d"
+    },
+    {
+      "path": "contact-investigation/separating-contact-sustained-control/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 82062,
+      "sha256": "afc9f555f58afb8a78ef42cf197294a040958005ba2682d6890a5e78685b4fb1"
+    },
+    {
+      "path": "contact-investigation/separating-contact-sustained-control/provenance.json",
+      "bytes": 721,
+      "sha256": "77b720dd8975e61d715bae778fe6a46dc92224655f40fa9377321c1632f4c5ba"
+    },
+    {
+      "path": "contact-investigation/separating-contact-sustained-control/report.json",
+      "bytes": 818849,
+      "sha256": "4570780a89d268ffee02c038ce4e5f830053d6956ed2f8e3eb97f574240cf6a1"
+    },
+    {
+      "path": "contact-investigation/separating-contact-sustained-control/stderr.log",
+      "bytes": 993,
+      "sha256": "4e98c0eaaf8c92c3caab812ef061f569c89d00d82f6cb9e64272010ab55c357c"
+    },
+    {
+      "path": "contact-investigation/separating-contact-sustained-control/stdout.log",
+      "bytes": 818851,
+      "sha256": "abaec3bd99bfff6212879cb1e378bcd4a08cd7f95495bfdb7c745b177a422609"
+    },
+    {
+      "path": "contact-investigation/tangent-contact-sustained-control/attempt.json",
+      "bytes": 719,
+      "sha256": "eedc65ab5cf461b72b8dd8988b35c111f5d380a95cc3a029592964c5e4bf9a4e"
+    },
+    {
+      "path": "contact-investigation/tangent-contact-sustained-control/mixed-lod-plane-samples.csv.gz",
+      "bytes": 82135,
+      "sha256": "6102b96003ba6324110e18df2ad92e52b3ab3572ca6e46ca724098e762c474d0"
+    },
+    {
+      "path": "contact-investigation/tangent-contact-sustained-control/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 80619,
+      "sha256": "e5147367ec5df7a5d82beacb866bc388289c009c0e78142ab22f5970673739ad"
+    },
+    {
+      "path": "contact-investigation/tangent-contact-sustained-control/provenance.json",
+      "bytes": 720,
+      "sha256": "f93d42c62401f4168ffe9e6b8f45681a40dc71a1f1564b219ccccd8c2792e589"
+    },
+    {
+      "path": "contact-investigation/tangent-contact-sustained-control/report.json",
+      "bytes": 818841,
+      "sha256": "897efdf73789b2b0c1de6e5d846255f25fca8ef15c4406c03ec13518ea360582"
+    },
+    {
+      "path": "contact-investigation/tangent-contact-sustained-control/stderr.log",
+      "bytes": 993,
+      "sha256": "4e98c0eaaf8c92c3caab812ef061f569c89d00d82f6cb9e64272010ab55c357c"
+    },
+    {
+      "path": "contact-investigation/tangent-contact-sustained-control/stdout.log",
+      "bytes": 818843,
+      "sha256": "02a12cf36cad63f86188b9e63935c1242895a519102aeea8738a22cc5a67dba1"
     },
     {
       "path": "core-values-bounded-hash-memory-control/attempt.json",
