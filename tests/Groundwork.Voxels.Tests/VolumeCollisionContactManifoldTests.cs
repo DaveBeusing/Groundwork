@@ -234,6 +234,8 @@ public sealed partial class VolumeCollisionCertificateTests
                     var oracle=LooseSpherePhysics.Step(read,oracleState,settings,VolumeQueryLimits.Default,null,
                         exhaustive:true);
                     Assert.AreEqual(oracle,optimized,$"Fixture {variant}, seed {seed}, tick {tick}: full state/status/sweep count");
+                    Assert.IsTrue(LooseBodyFailedStepKey.SameState(oracle.State,optimized.State),
+                        $"Fixture {variant}, seed {seed}, tick {tick}: exact scalar state bits including signed zero");
                     optimizedState=optimized.State;
                     oracleState=oracle.State;
                     observedInitializedCache|=cache[0].CollisionIdentity==fixture.Generation.CollisionIdentity && cache[0].Count>0;
