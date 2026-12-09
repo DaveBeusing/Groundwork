@@ -149,6 +149,8 @@ internal static class LifecycleQualification
     private static void ComparePair(LifecyclePairReport pair)
     {
         var a = pair.Live; var b = pair.Playback;
+        FleetHost.Check(a.JournalComplete && b.JournalComplete && !a.JournalInvalid && !b.JournalInvalid &&
+            a.JournalCount > 0 && b.JournalCount > 0, "Replay requires valid complete final journals after Stop/Drain cleanup");
         ValidateWorldIdentity(a); ValidateWorldIdentity(b); // Includes events appended during actual cleanup.
         FleetHost.Check(a.ActualWorld.Value != 0 && b.ActualWorld.Value != 0 && a.ActualWorld != b.ActualWorld,
             "Fresh lifecycle arms require different actual process-unique WorldIds");

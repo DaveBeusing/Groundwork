@@ -219,10 +219,14 @@ internal sealed partial class FleetHost
     private void ObserveLifecycleTerrainEvent(in VolumeStreamingEvent value)
     {
         if (_lifecycleCapture is not { } capture) return;
+        if (value.Kind == VolumeEventKind.Backpressure)
+        { capture.JournalInvalid = true; capture.JournalComplete = false; }
         if (capture.JournalCount == 0) capture.FirstJournalSequence = value.Sequence;
-        else if (value.Sequence != capture.LastJournalSequence + 1) capture.JournalInvalid = true;
+        else if (value.Sequence != capture.LastJournalSequence + 1)
+        { capture.JournalInvalid = true; capture.JournalComplete = false; }
         capture.LastJournalSequence = value.Sequence;
-        if (capture.JournalCount == capture.Journal.Length) { capture.JournalInvalid = true; return; }
+        if (capture.JournalCount == capture.Journal.Length)
+        { capture.JournalInvalid = true; capture.JournalComplete = false; return; }
         capture.Journal[capture.JournalCount++] = value;
     }
 
@@ -270,6 +274,11 @@ internal sealed partial class FleetHost
             Check(report.RuntimeSettlement == ShutdownSettlement.Released, "Lifecycle Core/runtime custody released");
             report.FinalTerrainStatistics = Terrain.Statistics;
         });
+        // Stop/Drain may append events after the pre-cleanup action checks. Never retain their earlier success blindly.
+        report.JournalComplete = failures.Count == 0 && !report.JournalInvalid && report.JournalCount is > 0 &&
+            report.JournalCount <= report.Journal.Length && report.FirstJournalSequence > 0 &&
+            report.LastJournalSequence >= report.FirstJournalSequence &&
+            report.LastJournalSequence - report.FirstJournalSequence == (ulong)(report.JournalCount - 1);
         report.OwnerReleaseVerified = failures.Count == 0 && report.FinalTerrainStatistics is { } final &&
             final.Stopped && final.Generations == 0 && final.Readers == 0 && final.Used == default &&
             report.RuntimeSettlement == ShutdownSettlement.Released;
