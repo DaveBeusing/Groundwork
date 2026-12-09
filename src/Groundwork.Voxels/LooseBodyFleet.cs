@@ -7,12 +7,13 @@ public readonly record struct LooseBodySnapshot(LooseBodyId Id, LooseSphereState
 /// <summary>Immutable identity only. Contains no mutable snapshot storage.</summary>
 public readonly record struct LooseBodyFleetProposal
 {
-    internal LooseBodyFleetProposal(LooseBodyFleet owner, ulong sequence, BarrierStamp stamp, VolumePublicationInfo terrain)
-    { Owner = owner; Sequence = sequence; Stamp = stamp; Terrain = terrain; }
+    internal LooseBodyFleetProposal(LooseBodyFleet owner, ulong sequence, BarrierStamp stamp, VolumePublicationInfo terrain, Guid collisionIdentity)
+    { Owner = owner; Sequence = sequence; Stamp = stamp; Terrain = terrain; CollisionIdentity = collisionIdentity; }
     internal LooseBodyFleet? Owner { get; }
     public ulong Sequence { get; }
     public BarrierStamp Stamp { get; }
     public VolumePublicationInfo Terrain { get; }
+    internal Guid CollisionIdentity { get; }
     public bool IsValid => Owner is not null && Sequence != 0;
 }
 public readonly record struct LooseBodyFleetPublication
@@ -170,7 +171,7 @@ public sealed partial class LooseBodyFleet
             foreach (var e in _proposal) if (e.Used) { bodies++; if (e.Wake) debt++; }
             _proposalStatistics = new(bodies, active, sleeping, debt, rechecks, sweeps, held)
                 { CachedHolds = cachedHolds, ExecutedSweeps = executedSweeps };
-            _pending = proposal = new(this, ++_sequence, terrain.Stamp, terrain.Terrain);
+            _pending = proposal = new(this, ++_sequence, terrain.Stamp, terrain.Terrain, terrain.CollisionIdentity);
             return true;
         }
     }

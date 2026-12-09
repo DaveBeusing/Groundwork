@@ -14,6 +14,8 @@ internal sealed partial class FleetHost : IDisposable
     private readonly RuntimeSafetyAuthority runtime;
     private VolumeFrameRegistration? frame;
     private ulong tick;
+    private readonly ObserverRoot observerRoot;
+    private readonly bool valuePublication;
     private readonly LooseBodySnapshot[] previous = new LooseBodySnapshot[LooseBodyFleet.Capacity];
     public int[] StatusCounts { get; } = new int[6];
     public int[] ActiveStatusCounts { get; } = new int[6];
@@ -24,6 +26,8 @@ internal sealed partial class FleetHost : IDisposable
     public object ActualMemoryEvidence { get; }
     public long ActualStableIncrementalCpuBytes { get; }
     public WorldSafetyPorts World { get; }
+    public string PublicationProfile => valuePublication ? "core-participant-values-v1" : "legacy-immutable-root-control";
+    public long PublicationBackingBytes { get; }
     public VolumeStreamingCoordinator Terrain { get; }
     public LooseBodyFleet Fleet { get; }
     public double PrepareNanoseconds { get; private set; }
@@ -33,17 +37,25 @@ internal sealed partial class FleetHost : IDisposable
     public int NewActiveAdoptions { get; private set; }
     public LooseBodySnapshot[] Snapshot { get; } = new LooseBodySnapshot[LooseBodyFleet.Capacity];
 
-    public FleetHost(string scenario, bool enableCoherentCache = true)
+    public FleetHost(string scenario, bool enableCoherentCache = true, bool enableValuePublication = true)
     {
         Fleet = new LooseBodyFleet(true, enableCoherentCache);
+        valuePublication = enableValuePublication;
         var quota = new ResourceQuota(1,16,new JobQuota(8,4,16,16,4,8,16,65536,65536,65536),
             new DiagnosticQuota(1,16384,12,32768,4,4,64,1024));
+        if (valuePublication)
+        {
+            var shape = new PublicationQuota(1, LooseBodyFleet.PublicationPayloadBytes, quota.Jobs.ReceiptRecords, 0);
+            quota = quota with { Publication = shape with { BackingBytes = PublicationStorageLayout.RequiredBackingBytes(shape, quota.Jobs) } };
+        }
+        PublicationBackingBytes = quota.Publication.BackingBytes;
         var budget = new ProcessResourceBudget(new ProcessResourceLimits(1,quota));
         var reservation=budget.TryReserveRuntime(quota) ?? throw new InvalidOperationException("Runtime reservation");
         runtime=RuntimeSafetyAuthority.Create(clock,new RuntimeTimingLimits(TimeSpan.FromSeconds(2),TimeSpan.FromSeconds(2),TimeSpan.FromSeconds(2)),reservation);
         Check(runtime.TryAllocateWorldId(out var id),"World ID");
         World=runtime.OpenWorld(id,quota with { OutstandingOperations=8,Diagnostics=quota.Diagnostics with { EmergencyRecords=9,EmergencyBytes=28672 } },
             new ContinuePolicy(),new ActorRoot(id,default),new ScopePolicy());
+        observerRoot = new ObserverRoot(id);
         var source=new Source(scenario);
         var selection=VolumeStreamingSelection.Select(Descriptor,new(0,0,32),new(-1,0,0));
         var unit=new VolumeResources(VolumeStreamingCoordinator.RequiredCpuBytes(selection,10_000_000),100,20,100,1,1,1,selection.Requests.Length,1);
@@ -53,16 +65,18 @@ internal sealed partial class FleetHost : IDisposable
             (long)selection.MeshCount*(sizeof(int)+IntPtr.Size)+10_000_000;
         long metadataPerGeneration=unit.CpuBytes-commonBaseline;
         // This fixture admits two baseline generation credits plus four work-class credits.
-        IncrementalCpuWorstCaseBytes=6*metadataPerGeneration+LooseBodyFleet.FixedStorageBytes;
+        IncrementalCpuWorstCaseBytes=6*metadataPerGeneration+LooseBodyFleet.FixedStorageBytes+PublicationBackingBytes;
         MemoryEvidence=new { baselineSource="482c3bc",meshAdmissionBytes=10_000_000,commonBaselinePerGenerationBytes=commonBaseline,
             admittedAccelerationPerGenerationBytes=metadataPerGeneration,
             currentAndRetainedOldAccelerationBytes=2*metadataPerGeneration,
             allSixFixtureGenerationCreditAccelerationBytes=6*metadataPerGeneration,
+            publicationProfile=PublicationProfile,corePublicationBackingBytes=PublicationBackingBytes,
             fleetAndIndexFixedStorageBytes=LooseBodyFleet.FixedStorageBytes,incrementalWorstCaseBytes=IncrementalCpuWorstCaseBytes,
             ceilingBytes=8*1024*1024,status=IncrementalCpuWorstCaseBytes<=8*1024*1024?"PASSED":"NO-GO" };
         var baseline=unit.Retained+unit.Retained;
         baseline=baseline with { LeaseSlots=baseline.LeaseSlots+16 };
         Terrain=new(World,Descriptor,new(baseline+unit+unit+unit+unit,baseline,unit,unit,unit,unit,16,16,1024));
+        if (valuePublication) Check(Fleet.TryBindPublicationValues(Terrain), "Fleet participant initialization");
         Check(Terrain.ConfirmMask(Terrain.View),"Mask");
         Check(Terrain.TryStage(VolumeWorkClass.Movement,selection,0,1,10_000_000,unit,source,out var work)==VolumeAdmission.Accepted,"Stage");
         using(work)
@@ -86,11 +100,12 @@ internal sealed partial class FleetHost : IDisposable
             var artifacts=retained.GetType().GetProperty("Artifacts",flags)!.GetValue(retained)!;
             var cacheArrays=artifacts.GetType().GetProperties(flags).Where(p=>p.Name.StartsWith("Collision",StringComparison.Ordinal)&&p.PropertyType.IsArray).ToArray();
             long cacheBytes=16+cacheArrays.Sum(p=>ArrayBytes((Array)p.GetValue(artifacts)!));
-            ActualStableIncrementalCpuBytes=cacheBytes+LooseBodyFleet.FixedStorageBytes;
+            ActualStableIncrementalCpuBytes=cacheBytes+LooseBodyFleet.FixedStorageBytes+PublicationBackingBytes;
             ActualMemoryEvidence=new { generationAccelerationArraysWithConservativeHeadersBytes=cacheBytes,
+                publicationProfile=PublicationProfile,corePublicationBackingBytes=PublicationBackingBytes,
                 fleetAndIndexFixedStorageBytes=LooseBodyFleet.FixedStorageBytes,
                 stableCurrentGenerationIncrementalBytes=ActualStableIncrementalCpuBytes,
-                sameGeometryOldAndNewIncrementalBytes=2*cacheBytes+LooseBodyFleet.FixedStorageBytes,
+                sameGeometryOldAndNewIncrementalBytes=2*cacheBytes+LooseBodyFleet.FixedStorageBytes+PublicationBackingBytes,
                 ceilingBytes=8*1024*1024,stableStatus=ActualStableIncrementalCpuBytes<=8*1024*1024?"PASSED":"NO-GO",
                 interpretation="Observed retained acceleration arrays + fixed fleet/index allowance. Excludes fixture scratch, common terrain, temporary construction and other generations; not a publication transient peak proof." };
             GeometryEvidence=new { meshCount=meshes.Length,triangles=meshes.Sum(m=>m.Triangles.Length),
@@ -149,16 +164,7 @@ internal sealed partial class FleetHost : IDisposable
         PrepareNanoseconds=System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalNanoseconds;
         PrepareAllocatedBytes=GC.GetAllocatedBytesForCurrentThread()-before;
         Check(read==VolumePhysicsReadStatus.Completed,"Terrain read");
-        var current=(VolumeWorldRoot)World.Publication.Committed.Read().Root;
-        var next=current.WithState(new ActorRoot(current.World,scratch.Proposal));
-        var cut=Seal(tick,BarrierKind.CommitResults);
-        var permit=World.Publication.RootChanges.TryReserve(cut,next) ?? throw new InvalidOperationException("Root permit");
-        var prep=World.Publication.Preparation.TryPrepare(new(cut,next,World.State.Read().PendingFaultGeneration,[],permit)).Publication;
-        Check(prep is not null,"Prepare publication");
-        var outcome=World.Publication.Finalization.TryFinalize(prep!);
-        Check(outcome.Status==BarrierStatus.Committed,"Fleet commit");
-        Check(Fleet.TryAdopt(scratch.Proposal,Terrain,outcome),"Fleet adopt");
-        Observer(outcome.Stamp!.Value); Drain(); Begin();
+        CommitFleet(scratch.Proposal);
         Check(Fleet.CopySnapshot(Fleet.Publication,Snapshot,out int count),"Snapshot");
         var stats=Fleet.Statistics;
         if(enforceWorkload) Check(count==1152&&stats.Active==128&&stats.Sleeping==1024&&stats.Sweeps is >=128 and <=256,"Sustained active/query workload");
@@ -187,16 +193,59 @@ internal sealed partial class FleetHost : IDisposable
     {
         Empty(++tick,BarrierKind.BeginTick); _=Terrain.BeginTick(World.Publication.Committed.Read().Stamp); Drain();
     }
+    private ValueCandidateSet SealValues(ulong at, BarrierKind kind)
+    {
+        var request = new BarrierRequest(World.Publication.Committed.Read().Stamp, at, kind);
+        Check(World.Publication.Borrow.CloseAndDrainAsync(request, World.CreateBorrowedDrainDeadline()).GetAwaiter().GetResult() == BorrowDrainStatus.Drained, "Value borrow drain");
+        Check(World.Publication.ValueCandidates!.SealCandidates(request, out var candidates) == ValueCandidateSealStatus.Sealed, "Value seal");
+        return candidates;
+    }
+
+    // Both ordinary and instrumented ticks use this exact publication/adoption path. No timing counter moves here.
+    private void CommitFleet(LooseBodyFleetProposal proposal)
+    {
+        BarrierOutcome outcome;
+        var current = (VolumeWorldRoot)World.Publication.Committed.Read().Root;
+        if (valuePublication)
+        {
+            var candidates = SealValues(tick, BarrierKind.CommitResults);
+            Check(Fleet.TryStagePublication(candidates, proposal), "Fleet value stage");
+            Check(World.Publication.ValuePreparation!.TryPrepare(candidates, current,
+                World.State.Read().PendingFaultGeneration, [], default, out var prepared) == ValuePreparationStatus.Prepared, "Fleet value prepare");
+            outcome = World.Publication.ValueFinalization!.TryFinalize(prepared);
+        }
+        else
+        {
+            var next = current.WithState(new ActorRoot(current.World, proposal));
+            var candidates = Seal(tick, BarrierKind.CommitResults);
+            var permit = World.Publication.RootChanges.TryReserve(candidates, next) ?? throw new InvalidOperationException("Root permit");
+            var prepared = World.Publication.Preparation.TryPrepare(new(candidates, next, World.State.Read().PendingFaultGeneration, [], permit)).Publication;
+            Check(prepared is not null, "Prepare publication");
+            outcome = World.Publication.Finalization.TryFinalize(prepared!);
+        }
+        Check(outcome.Status == BarrierStatus.Committed, "Fleet commit");
+        Check(Fleet.TryAdopt(proposal, Terrain, outcome), "Fleet adopt");
+        Observer(outcome.Stamp!.Value); Drain(); Begin();
+    }
+
     private CandidateSet Seal(ulong at, BarrierKind kind)
     {
         var request = new BarrierRequest(World.Publication.Committed.Read().Stamp, at, kind);
-        Check(World.Publication.Borrow.CloseAndDrainAsync(request, World.CreateBorrowedDrainDeadline()).AsTask().GetAwaiter().GetResult() == BorrowDrainStatus.Drained, "Borrow drain");
+        Check(World.Publication.Borrow.CloseAndDrainAsync(request, World.CreateBorrowedDrainDeadline()).GetAwaiter().GetResult() == BorrowDrainStatus.Drained, "Borrow drain");
         var result = World.Publication.Candidates.SealCandidates(request);
         return result.Candidates ?? throw new InvalidOperationException("Seal failed.");
     }
 
     private void Empty(ulong at, BarrierKind kind)
     {
+        if (valuePublication)
+        {
+            var candidates = SealValues(at, kind);
+            Check(World.Publication.ValuePreparation!.TryPrepare(candidates, World.Publication.Committed.Read().Root,
+                World.State.Read().PendingFaultGeneration, [], default, out var publication) == ValuePreparationStatus.Prepared, "Value empty preparation");
+            Check(World.Publication.ValueFinalization!.TryFinalize(publication).Status == BarrierStatus.Unchanged, "Value empty publication");
+            return;
+        }
         var cut = Seal(at, kind);
         var prepared = World.Publication.Preparation.TryPrepare(new BarrierPublicationDraft(cut,
             World.Publication.Committed.Read().Root, World.State.Read().PendingFaultGeneration, []));
@@ -206,7 +255,7 @@ internal sealed partial class FleetHost : IDisposable
     }
 
     private void Observer(BarrierStamp stamp) => Check(World.Publication.Observer.TryPublish(new(stamp,
-        World.State.Read().PendingFaultGeneration, new ObserverRoot(stamp.World))) == ObserverPublication.Published, "Observer");
+        World.State.Read().PendingFaultGeneration, observerRoot)) == ObserverPublication.Published, "Observer");
     private void Drain() { while (Terrain.TryReadEvent(out _)) { } }
     internal static void Check(bool success, string message) { if (!success) throw new InvalidOperationException(message); }
     public void Dispose()

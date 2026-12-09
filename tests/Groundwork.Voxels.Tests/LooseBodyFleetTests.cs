@@ -295,9 +295,24 @@ public sealed partial class LooseBodyFleetTests
         public ushort SampleMaterial(LatticeCoordinate p) => 1;
     }
 
+    private sealed class ValueContinuePolicy : IBarrierSupervisorPolicy
+    {
+        public ValueTask<SupervisorAction> DecideAsync(BarrierReviewRequest request, IFaultEvidenceReader evidence, CancellationToken cancellationToken) => ValueTask.FromResult(SupervisorAction.ContinueAtSafeBarrier);
+    }
+    private sealed record ValueScope(System.Collections.Immutable.ImmutableArray<ResourceKey> ReadScopes,
+        System.Collections.Immutable.ImmutableArray<ResourceKey> CommandScopes) : IAdmittedJobScope;
+    private sealed class ValueScopePolicy : IJobScopePolicy
+    {
+        public JobScopeAdmission ValidateAdmission(JobSubmission submission, in CommittedWorldView world) =>
+            new(JobScopeStatus.Authorized, new ValueScope(submission.ReadScopes, submission.CommandScopes));
+        public bool CanDispatch(IAdmittedJobScope scope, in CommittedWorldView world) => true;
+        public JobScopeOverlap EvaluateOverlap(IAdmittedJobScope first, IAdmittedJobScope second, in CommittedWorldView world) => JobScopeOverlap.Independent;
+    }
+
     private sealed class Run : IDisposable
     {
-        private readonly CoreRuntimeFixture fixture = new();
+        private readonly CoreRuntimeFixture fixture;
+        private readonly bool values;
         private readonly Source source = new();
         private readonly VolumeStreamingSelection selection;
         private readonly VolumeResources unit;
@@ -306,15 +321,28 @@ public sealed partial class LooseBodyFleetTests
         public VolumeStreamingCoordinator Coordinator { get; }
         public ulong Tick { get; private set; }
 
-        public Run()
+        public Run(LooseBodyFleet? valueFleet = null)
         {
-            World = fixture.OpenWorld();
+            values = valueFleet is not null;
+            if (values)
+            {
+                var quota = CoreRuntimeFixture.Quota;
+                var shape = new PublicationQuota(1, LooseBodyFleet.PublicationPayloadBytes, quota.Jobs.ReceiptRecords, 0);
+                quota = quota with { Publication = shape with { BackingBytes = PublicationStorageLayout.RequiredBackingBytes(shape, quota.Jobs) } };
+                fixture = new CoreRuntimeFixture(runtimeQuota: quota);
+                Assert.IsTrue(fixture.Runtime.TryAllocateWorldId(out var id));
+                World = fixture.Runtime.OpenWorld(id, quota with { OutstandingOperations = 8,
+                    Diagnostics = quota.Diagnostics with { EmergencyRecords = 9, EmergencyBytes = 28672 } },
+                    new ValueContinuePolicy(), new Root(id, default), new ValueScopePolicy());
+            }
+            else { fixture = new CoreRuntimeFixture(); World = fixture.OpenWorld(); }
             selection = VolumeStreamingSelection.Select(source.Descriptor, default, new(1, 0, 0));
             unit = new(VolumeStreamingCoordinator.RequiredCpuBytes(selection, 10_000_000), 100, 20, 100, 1, 1, 1, 64, 1);
             var baseline = unit.Retained + unit.Retained;
             baseline = baseline with { LeaseSlots = baseline.LeaseSlots + 16 };
             var limits = new VolumeStreamingLimits(baseline + unit + unit + unit + unit, baseline, unit, unit, unit, unit, 16, 16, 1024);
             Coordinator = new(World, source.Descriptor, limits);
+            if (values) Assert.IsTrue(valueFleet!.TryBindPublicationValues(Coordinator));
             Assert.IsTrue(Coordinator.ConfirmMask(Coordinator.View));
         }
 
@@ -372,6 +400,14 @@ public sealed partial class LooseBodyFleetTests
         }
         public async Task Commit(LooseBodyFleet fleet, LooseBodyFleetProposal proposal)
         {
+            if (values)
+            {
+                var valueOutcome = await FinalizeValues(fleet, proposal);
+                Assert.AreEqual(BarrierStatus.Committed, valueOutcome.Status);
+                Assert.IsTrue(fleet.TryAdopt(proposal, Coordinator, valueOutcome));
+                CoreRuntimeFixture.PublishObserver(World, valueOutcome.Stamp!.Value, (int)Tick);
+                return;
+            }
             var current = (VolumeWorldRoot)World.Publication.Committed.Read().Root;
             var root = current.WithState(new Root(current.World, proposal));
             var candidates = await CoreRuntimeFixture.SealAsync(World, Tick, BarrierKind.CommitResults);
@@ -384,6 +420,17 @@ public sealed partial class LooseBodyFleetTests
             Assert.IsTrue(fleet.TryAdopt(proposal, Coordinator, outcome));
             CoreRuntimeFixture.PublishObserver(World, outcome.Stamp!.Value, (int)Tick);
         }
+        public async Task<BarrierOutcome> FinalizeValues(LooseBodyFleet fleet, LooseBodyFleetProposal proposal)
+        {
+            var request = new BarrierRequest(World.Publication.Committed.Read().Stamp, Tick, BarrierKind.CommitResults);
+            Assert.AreEqual(BorrowDrainStatus.Drained, await World.Publication.Borrow.CloseAndDrainAsync(request, World.CreateBorrowedDrainDeadline()));
+            Assert.AreEqual(ValueCandidateSealStatus.Sealed, World.Publication.ValueCandidates!.SealCandidates(request, out var candidates));
+            Assert.IsTrue(fleet.TryStagePublication(candidates, proposal));
+            Assert.AreEqual(ValuePreparationStatus.Prepared, World.Publication.ValuePreparation!.TryPrepare(candidates,
+                World.Publication.Committed.Read().Root, World.State.Read().PendingFaultGeneration, [], default, out var prepared));
+            return World.Publication.ValueFinalization!.TryFinalize(prepared);
+        }
+
         public async Task Settle(LooseBodyFleet fleet, int expected)
         {
             for (int tick = 0; tick < 512; tick++)

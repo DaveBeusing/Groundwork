@@ -69,8 +69,10 @@ internal sealed class CommittedWorldPort(WorldPublicationAuthority authority) : 
     public CommittedWorldView Read() => authority.ReadCommitted();
 }
 
-internal sealed class BorrowBarrierPort(WorldPublicationAuthority authority) : IBorrowBarrierControl
+internal sealed class BorrowBarrierPort(WorldPublicationAuthority authority) : IBorrowBarrierControl, IBorrowDrainEvidenceSource
 {
     public ValueTask<BorrowDrainStatus> CloseAndDrainAsync(BarrierRequest request, RuntimeDeadline deadline)
         => authority.CloseAndDrainAsync(request, deadline);
+
+    public bool TryRead(in BarrierRequest request, out BorrowDrainEvidence evidence) => authority.TryReadDrain(in request, out evidence);
 }

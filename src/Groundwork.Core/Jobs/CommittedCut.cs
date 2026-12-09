@@ -23,7 +23,7 @@ internal sealed partial class WorldPublicationAuthority
     {
         lock (_control.Gate)
         {
-            if (_control.IsTerminal || _committedCut is not null || _candidates is not null ||
+            if (_control.IsTerminal || _committedCut is not null || _candidates is not null || HasValueCandidates ||
                 _stamp.Kind != BarrierKind.BeginTick || _stamp.Tick != tick)
                 return null;
             return _committedCut = new CommittedCut(this, tick);

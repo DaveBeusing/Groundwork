@@ -97,7 +97,7 @@ internal sealed class WorldControl
         Ledger = new FaultLedger(runtime, world, quota.Diagnostics, StopWorld);
         _evidence = new FaultEvidencePort(Ledger);
         Ownership = new OwnershipScope(runtime, this, quota.OutstandingOperations);
-        Publication = new WorldPublicationAuthority(this, world, initialRoot, scopePolicy, quota.Jobs, runtime.Clock.Provider, Ownership, completedTick);
+        Publication = new WorldPublicationAuthority(this, world, initialRoot, scopePolicy, quota.Jobs, runtime.Clock.Provider, Ownership, completedTick, quota.Publication);
     }
 
     internal object Gate => _runtime.Gate;

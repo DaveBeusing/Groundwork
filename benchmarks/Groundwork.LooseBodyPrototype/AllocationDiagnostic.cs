@@ -109,7 +109,7 @@ internal static class AllocationDiagnostic
             }
             observations.Add(new
             {
-                scenario, captureRuntimeContext, locator, repetitions = 1, warmupTicks = warmed, measuredTicksPerRepetition = count,
+                scenario, publicationProfile=fixture.PublicationProfile, corePublicationBackingBytes=fixture.PublicationBackingBytes, captureRuntimeContext, locator, repetitions = 1, warmupTicks = warmed, measuredTicksPerRepetition = count,
                 complete = warmed == WarmupTicks && count == MeasuredTicks && error is null && incomplete == 0,
                 error, diagnostic = true, physicsPrepareAllocatedBytes = new[] { legacy }, callingThreadAllocatedBytes = new[] { full },
                 allocationStageBytes = new { beforeRead = a01, readAdmission = a12, fleetPrepare = a23, readCompletion = a34, elapsedConversion = a45 },
@@ -206,16 +206,7 @@ internal sealed partial class FleetHost
         PrepareAllocatedBytes = row.LegacyDelta;
         row.PrepareNanoseconds = PrepareNanoseconds;
         Check(read == VolumePhysicsReadStatus.Completed, "Terrain read");
-        var current = (VolumeWorldRoot)World.Publication.Committed.Read().Root;
-        var next = current.WithState(new ActorRoot(current.World, scratch.Proposal));
-        var cut = Seal(tick, BarrierKind.CommitResults);
-        var permit = World.Publication.RootChanges.TryReserve(cut, next) ?? throw new InvalidOperationException("Root permit");
-        var prep = World.Publication.Preparation.TryPrepare(new(cut, next, World.State.Read().PendingFaultGeneration, [], permit)).Publication;
-        Check(prep is not null, "Prepare publication");
-        var outcome = World.Publication.Finalization.TryFinalize(prep!);
-        Check(outcome.Status == BarrierStatus.Committed, "Fleet commit");
-        Check(Fleet.TryAdopt(scratch.Proposal, Terrain, outcome), "Fleet adopt");
-        Observer(outcome.Stamp!.Value); Drain(); Begin();
+        CommitFleet(scratch.Proposal);
         Check(Fleet.CopySnapshot(Fleet.Publication, Snapshot, out int count), "Snapshot");
         var stats = Fleet.Statistics;
         Check(count == 1152 && stats.Active == 128 && stats.Sleeping == 1024 && stats.Sweeps is >= 128 and <= 256, "Sustained active/query workload");

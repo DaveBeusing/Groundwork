@@ -8,9 +8,10 @@ using System.Text.Json;
 using Groundwork.LooseBodyPrototype;
 using Groundwork.Voxels;
 
-bool withoutCoherentCache=false; string? coldBoundary=null; bool cacheDiagnostic=false; bool captureRuntimeContext=false; bool memoryOverlap=false; bool memoryOverlapNoGc=false; bool allocationNoGc=false; bool profileOnly=false; bool allocationControls=false; bool holdDiagnostic=false; bool verifyOnly=false; bool diagnostic=false; bool allocationDiagnostic=false; bool outputSpecified=false; string output="artifacts/loose-body-prototype/report.json";
+bool legacyPublication=false; bool withoutCoherentCache=false; string? coldBoundary=null; bool cacheDiagnostic=false; bool captureRuntimeContext=false; bool memoryOverlap=false; bool memoryOverlapNoGc=false; bool allocationNoGc=false; bool profileOnly=false; bool allocationControls=false; bool holdDiagnostic=false; bool verifyOnly=false; bool diagnostic=false; bool allocationDiagnostic=false; bool outputSpecified=false; string output="artifacts/loose-body-prototype/report.json";
 for(int i=0;i<args.Length;i++)
 {
+    if(args[i]=="--legacy-publication") { legacyPublication=true; continue; }
     if(args[i]=="--without-coherent-cache") { withoutCoherentCache=true; continue; }
     if(args[i]=="--cold-boundary-controls" && i+1<args.Length) { coldBoundary=args[++i]; continue; }
     if(args[i]=="--cache-diagnostic") { cacheDiagnostic=true; continue; }
@@ -25,8 +26,11 @@ for(int i=0;i<args.Length;i++)
     if(args[i]=="--diagnostic") { diagnostic=true; continue; }
     if(args[i]=="--verify-only") { verifyOnly=true; continue; }
     if(args[i]=="--output"&&i+1<args.Length) { output=args[++i]; outputSpecified=true; continue; }
-    throw new ArgumentException("Usage: Groundwork.LooseBodyPrototype [--verify-only] [--diagnostic] [--allocation-diagnostic] [--hold-diagnostic] [--allocation-controls] [--profile [--without-coherent-cache]] [--allocation-no-gc-controls] [--memory-overlap] [--memory-overlap-no-gc-controls] [--runtime-context] [--cache-diagnostic] [--cold-boundary-controls failure|region] [--output path]");
+    throw new ArgumentException("Usage: Groundwork.LooseBodyPrototype [--verify-only] [--diagnostic] [--allocation-diagnostic] [--hold-diagnostic] [--allocation-controls] [--profile [--without-coherent-cache] [--legacy-publication]] [--allocation-no-gc-controls] [--memory-overlap] [--memory-overlap-no-gc-controls] [--runtime-context] [--cache-diagnostic] [--cold-boundary-controls failure|region] [--output path]");
 }
+if(legacyPublication && (!profileOnly || coldBoundary is not null || cacheDiagnostic || captureRuntimeContext ||
+    memoryOverlap || memoryOverlapNoGc || allocationNoGc || allocationControls || holdDiagnostic || verifyOnly || diagnostic || allocationDiagnostic))
+    throw new ArgumentException("Legacy-publication is an allocating A/B control allowed only with profile mode.");
 if(withoutCoherentCache && (!profileOnly || coldBoundary is not null || cacheDiagnostic || captureRuntimeContext ||
     memoryOverlap || memoryOverlapNoGc || allocationNoGc || allocationControls || holdDiagnostic || verifyOnly || diagnostic || allocationDiagnostic))
     throw new ArgumentException("Without-coherent-cache is an A/B diagnostic allowed only with profile mode.");
@@ -98,7 +102,7 @@ foreach(string scenario in (string[])["mixed-lod-plane","mixed-lod-slope-wall"])
     for(int repeat=0;repeat<2;repeat++)
     {
         Console.Error.WriteLine($"Verifying {scenario} repeat={repeat+1}");
-        using var fixture=new FleetHost(scenario,enableCoherentCache:!withoutCoherentCache);
+        using var fixture=new FleetHost(scenario,enableCoherentCache:!withoutCoherentCache,enableValuePublication:!legacyPublication);
         using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         FleetVerificationHash.Begin(hash);
         for(int tick=0;tick<128;tick++)
@@ -112,7 +116,7 @@ foreach(string scenario in (string[])["mixed-lod-plane","mixed-lod-slope-wall"])
         geometry=fixture.GeometryEvidence; contacts=fixture.ContactEvidence;memory=new { admitted=fixture.MemoryEvidence,stable=fixture.ActualMemoryEvidence,validatedSleepingBootstrapTicks=fixture.BootstrapTicks,fixture.QuietSleepersVerified };
     }
     FleetHost.Check(hashes[0]==hashes[1],"Deterministic replay "+scenario);
-    verification.Add(new { scenario,ticks=128,activeEveryTick=128,sleepingEveryTick=1024,minimumSweepsEveryTick=128,
+    verification.Add(new { publicationProfile=legacyPublication?"legacy-immutable-root-control":"core-participant-values-v1",scenario,ticks=128,activeEveryTick=128,sleepingEveryTick=1024,minimumSweepsEveryTick=128,
         hashSchema=FleetVerificationHash.Schema,hash=hashes[0],repeatHash=hashes[1],functionalInvariantStatus="PASSED",totalHeldBodyTicks=verificationHeld,
         contactQualification=verificationHeld==0?"PASSED":"NO-GO",geometry,contacts,memory,coherentCacheMetadata });
     if(verifyOnly) continue;
@@ -124,7 +128,7 @@ foreach(string scenario in (string[])["mixed-lod-plane","mixed-lod-slope-wall"])
     var statuses=new long[6]; var activeStatuses=new long[6];long incrementalCpuWorstCase=0,actualStableIncrementalCpu=0;
     for(int repeat=0;repeat<repetitions;repeat++)
     {
-        using var fixture=new FleetHost(scenario,enableCoherentCache:!withoutCoherentCache);
+        using var fixture=new FleetHost(scenario,enableCoherentCache:!withoutCoherentCache,enableValuePublication:!legacyPublication);
         for(int tick=0;tick<warmupTicks;tick++) fixture.Advance();
         long before=GC.GetAllocatedBytesForCurrentThread();
         for(int tick=0;tick<measuredTicks;tick++)
@@ -157,7 +161,7 @@ foreach(string scenario in (string[])["mixed-lod-plane","mixed-lod-slope-wall"])
     }
     string sha=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
     Array.Sort(samples);Array.Sort(prepare);
-    measurements.Add(new { scenario,repetitions,warmupTicks,measuredTicksPerRepetition=measuredTicks,diagnostic,perRepetition,
+    measurements.Add(new { publicationProfile=legacyPublication?"legacy-immutable-root-control":"core-participant-values-v1",scenario,repetitions,warmupTicks,measuredTicksPerRepetition=measuredTicks,diagnostic,perRepetition,
         activeEveryTick=128,sleepingEveryTick=1024,minimumLogicalSweeps=sweeps.Min(),maximumLogicalSweeps=sweeps.Max(),totalExecutedSweeps=executed.Sum(),totalCachedHolds=cachedHolds.Sum(),
         totalStepNanoseconds=new {p50=Percentile(samples,.5),p95=Percentile(samples,.95),p99=Percentile(samples,.99),max=samples[^1]},
         physicsPrepareNanoseconds=new {p50=Percentile(prepare,.5),p95=Percentile(prepare,.95),p99=Percentile(prepare,.99),max=prepare[^1]},
