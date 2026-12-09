@@ -61,15 +61,17 @@ internal sealed partial class FleetHost
     {
         var caches=(VolumeCollisionCoherentCache[])(typeof(LooseBodyFleet).GetField("_collisionCaches",
             BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(Fleet)!);
-        int target=-1; double largest=-1;
+        int target=-1; double largest=-1; LooseBodyId selected=default;
         foreach(var body in Snapshot)
             if(body.Id.Generation!=0 && !body.State.Sleeping && caches[body.Id.Slot].SpeedCap>largest)
-            { target=body.Id.Slot; largest=caches[target].SpeedCap; }
+            { target=body.Id.Slot; selected=body.Id; largest=caches[target].SpeedCap; }
         Check(target>=0,"Late sweep probe requires an active body");
+        var entryStamp=World.Publication.Committed.Read().Stamp;
         var trace=new LooseBodyHoldTrace { TargetSlot=target, Tick=tick };
         Fleet.HoldTrace=trace;
         try { Advance(); }
         finally { Fleet.HoldTrace=null; }
+        Check(trace.Body==selected && trace.Stamp==entryStamp && trace.SweepCount>0, "Late sweep probe requires actual matching captured data");
         return new { scope="One unmeasured extra ordinary step after all recorded rows; diagnostic only",
             storedSpeedCapBefore=largest, trace.Tick, trace.Body, trace.Input, trace.Settings, trace.Result,
             trace.Overflow, trace.Frozen, trace.CellSizeMeters,
