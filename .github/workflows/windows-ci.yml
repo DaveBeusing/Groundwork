@@ -131,6 +131,7 @@ jobs:
         run: |
           dotnet test tests/Groundwork.Core.Tests -c Release -p:RestoreLockedMode=true
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Verify bounded loose-body fleet and collision equivalence
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-solid-core == 'true'
         run: |
@@ -140,6 +141,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-restore -- --verify-only
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-build --no-restore -- --writer-allocation-controls
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-build --no-restore -- --wake-diagnostic
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload bounded fleet diagnostic evidence
+        if: always() && (github.event_name != 'pull_request' || steps.scope.outputs.validate-solid-core == 'true')
+        uses: actions/upload-artifact@v4
+        with:
+          name: groundwork-fleet-diagnostics
+          path: artifacts/loose-body-prototype/
+          if-no-files-found: warn
 
       - name: Build shipping projects for the versioned package artifact
         if: github.event_name == 'push' || inputs.mode == 'package'

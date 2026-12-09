@@ -269,7 +269,8 @@ internal sealed partial class FleetHost : IDisposable
     {
         frame?.Dispose(); Terrain.Stop();
         var deadline = runtime.StopControl.RequestStop(HostStopReason.ExternalCancellation);
-        clock.Advance(TimeSpan.FromSeconds(2)); _ = deadline.IsExpired(clock); runtime.SettleStop();
+        clock.Advance(TimeSpan.FromSeconds(2)); _ = deadline.IsExpired(clock);
+        Check(runtime.SettleStop()==ShutdownSettlement.Released, "Fleet runtime and Core custody must release");
     }
 
     private static long ArrayBytes(Array array)
