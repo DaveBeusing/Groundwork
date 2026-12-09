@@ -14,6 +14,62 @@ public sealed partial class VolumeCollisionCertificateTests
         Triangle(new(56.00001525878906f, 62, 63), new(57, 63, 63.125f), new(56.00001525878906f, 63, 63)),
         Triangle(new(56, 62, 62.99998474121094f), new(56.00001525878906f, 62, 63), new(56.00001525878906f, 63, 63)),
     ];
+    // Independent remaining late case: body1145, same tick, after the strict-positive
+    // exclusion fix. The second displacement is tangent to the actual edge separation.
+    private static readonly CollisionVector LateTangentStart = new(63.96695307264047, 65.15404538665834, 64.2478545830665);
+    private static readonly CollisionVector LateTangentFirstMotion = new(-3.6335348807798553, -1.0003769934912083, -.4874135014460663);
+    private static readonly CollisionVector LateTangentSecondMotion = new(-3.6338918432224716, -1.0003769934912083, -.4847374903381682);
+    private static readonly CollisionVector LateTangentNormal = new(-.1322223001343454, 0, .9912200882484088);
+    private static VolumeTriangle LateTangentTriangle() =>
+        Triangle(new(64, 65, 63.99998474121094f), new(64.00001525878906f, 65, 64), new(64.00001525878906f, 66, 64));
+
+    [TestMethod]
+    public void RecordedLateTangentKeepsFirstInwardContactAndCertifiesCompleteSecondMotion()
+    {
+        var triangle = LateTangentTriangle();
+        Assert.IsLessThan(0d, CollisionVector.Dot(LateTangentFirstMotion, LateTangentNormal));
+        Assert.IsLessThanOrEqualTo(1e-14, Math.Abs(CollisionVector.Dot(LateTangentSecondMotion, LateTangentNormal)));
+        Assert.IsFalse(ExcludeAt(LateTangentStart, triangle, LateTangentFirstMotion, .25004999999998373, LateTangentNormal));
+        Assert.IsTrue(ExcludeAt(LateTangentStart, triangle, LateTangentSecondMotion, .25004999999998373, LateTangentNormal));
+        using var fixture = new Fixture(triangle);
+        var first = SeparatingSweep(fixture.Generation, LateTangentStart, LateTangentFirstMotion, VolumeQueryLimits.Default);
+        var second = SeparatingSweep(fixture.Generation, LateTangentStart, LateTangentSecondMotion, VolumeQueryLimits.Default);
+        Assert.AreEqual(VolumeQueryStatus.Contact, first.Status); Assert.AreEqual(0d, first.Fraction);
+        Assert.AreEqual(LateTangentNormal.Planet, first.Normal);
+        Assert.AreEqual(VolumeQueryStatus.Clear, second.Status); Assert.AreEqual(1d, second.Fraction); Assert.AreEqual(1, second.TriangleTests);
+        Assert.AreEqual(first, SeparatingSweep(fixture.Generation, LateTangentStart, LateTangentFirstMotion, VolumeQueryLimits.Default, exhaustive: true));
+        Assert.AreEqual(second, SeparatingSweep(fixture.Generation, LateTangentStart, LateTangentSecondMotion, VolumeQueryLimits.Default, exhaustive: true));
+    }
+
+    [TestMethod]
+    public void CertifiedTangentFeatureCannotHideLaterWallOrItsTransitionTie()
+    {
+        var triangle = LateTangentTriangle();
+        var wall = Triangle(new(62, 60, 60), new(62, 70, 60), new(62, 60, 70));
+        using var plain = new Fixture(triangle, wall);
+        using var tied = new Fixture(triangle, wall, wall with { IsTransition = true });
+        var hit = SeparatingSweep(plain.Generation, LateTangentStart, LateTangentSecondMotion, VolumeQueryLimits.Default);
+        var tie = SeparatingSweep(tied.Generation, LateTangentStart, LateTangentSecondMotion, VolumeQueryLimits.Default);
+        Assert.AreEqual(VolumeQueryStatus.Contact, hit.Status);
+        Assert.IsGreaterThan(0d, hit.Fraction); Assert.IsLessThan(1d, hit.Fraction); Assert.IsGreaterThan(.99d, hit.Normal.X);
+        Assert.AreEqual(hit.Status, tie.Status); Assert.AreEqual(hit.Fraction, tie.Fraction); Assert.AreEqual(hit.Normal, tie.Normal);
+        Assert.IsFalse(hit.IsTransition); Assert.IsTrue(tie.IsTransition);
+        Assert.AreEqual(hit, SeparatingSweep(plain.Generation, LateTangentStart, LateTangentSecondMotion, VolumeQueryLimits.Default, exhaustive: true));
+        Assert.AreEqual(tie, SeparatingSweep(tied.Generation, LateTangentStart, LateTangentSecondMotion, VolumeQueryLimits.Default, exhaustive: true));
+    }
+
+    [TestMethod]
+    public void AmbiguousTangentProjectionWithoutFullSupportCannotExcludeTriangle()
+    {
+        var a = new CollisionVector(16, 16, 64 + Radius + Skin / 2); var d = new CollisionVector(.01, 0, 0);
+        double distance = a.Z - 64;
+        Assert.IsTrue(FlatExclusion(a, d, 0, distance), "A real nonzero tangent displacement can satisfy the full support proof.");
+        Assert.IsFalse(VolumeCollision.TryExcludeSeparatingSkinTriangle(a, a, d, d, 0, Radius, Skin,
+            new(0, 0, 64), new(128, 0, 64), new(0, 128, 66), distance, new(0, 0, distance)),
+            "The same ambiguous dot must not authorize skipping a triangle that violates even one support projection.");
+        Assert.IsFalse(FlatExclusion(a, default, 0, distance), "An exact zero step still cannot exclude a resting contact.");
+        Assert.IsTrue(FlatExclusion(a, d, .375, distance), "Nonzero-fraction tangent proof uses the original affine endpoints.");
+    }
 
     [TestMethod]
     public void RecordedLateSlopeKeepsFirstInwardContactAndExcludesSeparatingSecondSliver()
@@ -56,14 +112,15 @@ public sealed partial class VolumeCollisionCertificateTests
     [DataRow(0)]
     [DataRow(1)]
     [DataRow(2)]
-    public void ZeroInwardAndExactlyTangentMotionRetainExistingSliverContact(int variant)
+    public void ZeroAndInwardKeepContactWhileFullyCertifiedTangentMotionClears(int variant)
     {
         var motion = variant switch { 0 => default, 1 => new CollisionVector(-.03, 0, -.01), _ => new CollisionVector(0, .01, 0) };
         var triangle = LateTriangles()[1];
-        Assert.IsFalse(ExcludeRecorded(triangle, motion, .25006892607513664, LateSecondNormal));
+        Assert.AreEqual(variant == 2, ExcludeRecorded(triangle, motion, .25006892607513664, LateSecondNormal));
         using var fixture = new Fixture(triangle);
         var result = SeparatingSweep(fixture.Generation, LateStart, motion, VolumeQueryLimits.Default);
-        Assert.AreEqual(VolumeQueryStatus.Contact, result.Status); Assert.AreEqual(0d, result.Fraction);
+        Assert.AreEqual(variant == 2 ? VolumeQueryStatus.Clear : VolumeQueryStatus.Contact, result.Status);
+        Assert.AreEqual(variant == 2 ? 1d : 0d, result.Fraction);
         Assert.AreEqual(result, SeparatingSweep(fixture.Generation, LateStart, motion, VolumeQueryLimits.Default, exhaustive: true));
     }
 
@@ -236,7 +293,9 @@ public sealed partial class VolumeCollisionCertificateTests
     }
 
     private static bool ExcludeRecorded(VolumeTriangle t, CollisionVector motion, double distance, CollisionVector normal) =>
-        VolumeCollision.TryExcludeSeparatingSkinTriangle(LateStart, LateStart, motion, motion, 0, Radius, Skin,
+        ExcludeAt(LateStart, t, motion, distance, normal);
+    private static bool ExcludeAt(CollisionVector start, VolumeTriangle t, CollisionVector motion, double distance, CollisionVector normal) =>
+        VolumeCollision.TryExcludeSeparatingSkinTriangle(start, start, motion, motion, 0, Radius, Skin,
             new(t.A.Position.X, t.A.Position.Y, t.A.Position.Z), new(t.B.Position.X, t.B.Position.Y, t.B.Position.Z),
             new(t.C.Position.X, t.C.Position.Y, t.C.Position.Z), distance, normal * distance);
     private static VolumeTriangle FlatSeparatingTriangle() => Triangle(new(0, 0, 64), new(128, 0, 64), new(0, 128, 64));

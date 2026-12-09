@@ -3,9 +3,10 @@ namespace Groundwork.Voxels;
 internal static partial class VolumeCollision
 {
     /// <summary>
-    /// Excludes one already touching triangle from a translating point-axis sweep only when a
-    /// strictly separating direction and a lower bound for the complete remaining motion are
-    /// certified. The existing distance/separation calculation proposes a direction, never proof.
+    /// Excludes one already touching triangle from a nonzero translating point-axis sweep only
+    /// when a lower bound for the complete remaining motion is certified. A tangent or uncertain
+    /// direction projection is not itself evidence; the distance calculation only proposes the
+    /// separating direction and all endpoint/vertex bounds must still prove the exclusion.
     /// </summary>
     internal static bool TryExcludeSeparatingSkinTriangle(CollisionVector a, CollisionVector b,
         CollisionVector da, CollisionVector db, double currentFraction, double radius, double skin,
@@ -17,14 +18,20 @@ internal static partial class VolumeCollision
             !double.IsFinite(distance) || distance<radius-skin || distance>radius+skin ||
             !double.IsFinite(radius+skin)) return false;
 
+        var v=FaceIntervalVector.Point(separation);
+        var motion=FaceIntervalVector.Point(da);
+        if(!FaceIntervalVector.Dot(v,v).Sqrt().Positive ||
+            !FaceIntervalVector.Dot(motion,motion).Sqrt().Positive) return false;
+        var projection=FaceIntervalVector.Dot(motion,v);
+        // Preserve certified inward contact. A nonnegative/ambiguous interval merely
+        // permits attempting the full geometric proof; it can never authorize a skip.
+        if(!projection.Finite || projection.High<0) return false;
+
         var ix=FaceIntervalVector.Point(x); var iy=FaceIntervalVector.Point(y); var iz=FaceIntervalVector.Point(z);
         var face=FaceIntervalVector.Cross(iy-ix,iz-ix);
         // A degenerate/uncertain triangle takes the old path. No geometric feature is dropped
         // merely because its floating-point normal or closest-point computation is troublesome.
         if(!FaceIntervalVector.Dot(face,face).Sqrt().Positive) return false;
-        var v=FaceIntervalVector.Point(separation);
-        if(!FaceIntervalVector.Dot(v,v).Sqrt().Positive ||
-            !FaceIntervalVector.Dot(FaceIntervalVector.Point(da),v).Positive) return false;
 
         // Form both endpoints from the ORIGINAL a,da,fraction. Reassociating through the rounded
         // current point would require a different proof. The six endpoint/vertex projections
@@ -36,7 +43,8 @@ internal static partial class VolumeCollision
             FaceInterpolationError(a,da,currentFraction,1);
         if(!threshold.Finite) return false;
         // A strict comparison is intentionally more conservative than >= at the unchanged
-        // radius-skin boundary. Zero/tangent motion and unresolved rounding retain old contact.
+        // radius-skin boundary. Zero motion is refused above; tangent/ambiguous motion
+        // reaches here only to attempt this complete proof, and uncertainty falls back.
         return SkinPrefixSeparated(first,last,x,y,z,separation,threshold.High);
     }
 }

@@ -31,17 +31,20 @@ axis length at most 64 cells. Counts include scanned triangles, even those
 rejected by a separating plane. Quotas are hard work limits, **not** timing claims.
 
 For a coincident-endpoint translating sweep, a triangle already in the contact
-skin band may be excluded only by a shared outward-rounded interval proof of
-strictly separating motion and separation from every triangle vertex over the
-complete remaining segment. The unchanged lower skin boundary is `radius-skin`;
-interpolation and projection uncertainty prevent exclusion. Zero/tangent motion,
-inward contact, initial overlap and uncertain/degenerate geometry retain the
-existing path. Every inspected triangle stays charged and other triangles remain
-eligible, so this is not permission to move unchecked past another obstacle.
-The ordinary and terminal predicates and the exhaustive reference use this same
-rule. It corrects a false zero-time separating contact that discarded remaining
-sphere motion while velocity accumulated. Historical invalid trajectory hashes
-remain historical; this correction is not a relabeling of their timing evidence.
+skin band may be excluded only for certified nonzero motion, with no certified
+inward directional projection, and a shared outward-rounded interval proof of
+separation from every triangle vertex over the complete remaining segment.
+The unchanged lower skin boundary is `radius-skin`, including interpolation
+uncertainty. A tangent or uncertain directional dot product alone supplies no
+authority: all six endpoint/vertex lower bounds must still pass strictly.
+Zero movement retains its resting contact; certified inward motion, invalid or
+degenerate geometry, and uncertain complete separation retain the existing path.
+Every inspected triangle stays charged and other triangles remain eligible, so
+this is not permission to move unchecked past another obstacle. The ordinary and
+terminal predicates and exhaustive reference share this rule. It corrects false
+zero-time contacts that discarded nonzero remaining sphere motion while velocity
+accumulated. Historical invalid trajectory hashes remain historical; this is not
+a relabeling of their timing evidence.
 
 Coincident-endpoint translating sweeps that would otherwise exhaust at least the
 64 default advancement iterations may attempt a bounded terminal certificate.
