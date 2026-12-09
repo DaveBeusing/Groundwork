@@ -106,6 +106,16 @@ internal static partial class VolumeCollision
     internal static VolumeSweepResult Sweep(VolumeGeneration g, VolumeCapsule capsule, PlanetVector displacement,
         VolumeQueryLimits limits, PlanetVector? endA = null, PlanetVector? endB = null, bool requireFine = false, bool exhaustive = false, LooseBodyHoldTrace? trace = null, int traceSweep = 0, bool reuseLeafCache = true, scoped Span<VolumeCollisionCoherentCache> coherentCache = default)
     {
+        var manifold=default(VolumeCollisionContactManifold);
+        return Sweep(g,capsule,displacement,limits,ref manifold,endA,endB,requireFine,exhaustive,trace,traceSweep,reuseLeafCache,coherentCache);
+    }
+
+    internal static VolumeSweepResult Sweep(VolumeGeneration g, VolumeCapsule capsule, PlanetVector displacement,
+        VolumeQueryLimits limits, scoped ref VolumeCollisionContactManifold manifold, PlanetVector? endA = null, PlanetVector? endB = null,
+        bool requireFine = false, bool exhaustive = false, LooseBodyHoldTrace? trace = null, int traceSweep = 0,
+        bool reuseLeafCache = true, scoped Span<VolumeCollisionCoherentCache> coherentCache = default)
+    {
+        manifold.Bind(g.CollisionIdentity,g.Info,capsule,displacement,limits);
         VolumeSweepResult Finish(VolumeSweepResult result, string reason)
         {
             if(trace is not null)
@@ -156,6 +166,7 @@ internal static partial class VolumeCollision
         bool reuseMeshDomains=!exhaustive && g.Artifacts!.Meshes.Length<=meshOffsets.Length;
         for (var iteration = 0; iteration < limits.Iterations; iteration++)
         {
+            manifold.BeginIteration(fraction);
             var currentA = a + da * fraction;
             var currentB = b + db * fraction;
             var queryBounds = VolumeCollisionQueryBounds.Create(currentA,currentB);
@@ -299,6 +310,12 @@ internal static partial class VolumeCollision
                     }
                     var distance = SegmentTriangle(currentA, currentB, x, y, z, out var separation, pointFastPath: !exhaustive);
                     bool initialOverlap = fraction == 0 && distance < r - skin;
+                    if(pointAxis && endA is null && endB is null && manifold.Wants(distance,r,skin,speed,fraction))
+                    {
+                        var proposalNormal=distance>1e-12?separation/distance:CollisionVector.Cross(y-x,z-x);
+                        if(proposalNormal.Length>0) proposalNormal/=proposalNormal.Length;
+                        manifold.Consider(new(proposalNormal,meshIndex,triangleIndex,distance,triangle.IsTransition));
+                    }
                     // This triangle alone is irrelevant only after a proof over the whole remaining
                     // motion. Keep its original logical charge and continue testing every other
                     // triangle, including later obstacles and relevant transition/normal ties.
@@ -340,12 +357,14 @@ internal static partial class VolumeCollision
                 observation.NearestTransition=nearestTransition;
                 observation.ReturnReason="Advance";
             }
-            if (nearest <= r + skin) return Finish(new(VolumeQueryStatus.Contact, fraction, normal.Planet, g.Info, tests, nearestTransition), "ContactDistance");
+            if (nearest <= r + skin)
+            { if(pointAxis && endA is null && endB is null) manifold.Confirm(fraction); return Finish(new(VolumeQueryStatus.Contact, fraction, normal.Planet, g.Info, tests, nearestTransition), "ContactDistance"); }
             if (speed == 0 || double.IsPositiveInfinity(nearest)) return Finish(new(VolumeQueryStatus.Clear, 1, default, g.Info, tests), "ZeroSpeedOrNoCandidate");
             var advance = (nearest - r - skin) / speed;
             if(traceIndex>=0) { trace!.Iterations[traceIndex].Advance=advance; trace.Iterations[traceIndex].NextFraction=fraction+advance; }
             if (fraction + advance > 1) return Finish(new(VolumeQueryStatus.Clear, 1, default, g.Info, tests), "AdvanceBeyondEnd");
-            if (advance <= 1e-12) return Finish(new(VolumeQueryStatus.Contact, fraction, normal.Planet, g.Info, tests, nearestTransition), "AdvanceTolerance");
+            if (advance <= 1e-12)
+            { if(pointAxis && endA is null && endB is null) manifold.Confirm(fraction); return Finish(new(VolumeQueryStatus.Contact, fraction, normal.Planet, g.Info, tests, nearestTransition), "AdvanceTolerance"); }
             fraction += advance;
             finalNearestMesh=nearestMesh; finalNearestTriangle=nearestTriangle;
             // Without a coherent hit, collect query-local classifications only after the
@@ -357,6 +376,7 @@ internal static partial class VolumeCollision
         }
         // Only a previously exhausted point sweep may use this bounded geometric certificate.
         // It cannot change any earlier Clear/Contact result or raise either query ceiling.
+        manifold.Invalidate(); // Terminal candidates use a different fraction and provide no sidecar.
         if (TryFinishFace(g,a,b,da,db,fraction,r,skin,finalNearestMesh,finalNearestTriangle,limits,ref tests,out var certified,exhaustive:exhaustive))
             return Finish(certified,"FaceCertificate");
         if (TryFinishSeparated(g,a,b,da,db,fraction,r,skin,limits,ref tests,out var separated,exhaustive:exhaustive))

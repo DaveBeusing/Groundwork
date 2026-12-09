@@ -9,6 +9,8 @@ internal struct HoldSweepTrace
     public double RemainingSeconds;
     public VolumeSweepResult Result;
     public string? ReturnReason;
+    public int ProposalCount, Dropped;
+    public bool Truncated;
 }
 internal struct HoldIterationTrace
 {

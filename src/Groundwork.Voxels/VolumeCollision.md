@@ -134,3 +134,32 @@ local comparison baseline; the former radial query is not a volumetric solver
 and is not a valid like-for-like baseline. These figures do not qualify 60 Hz
 production capacity or the absent 8-core/32-GiB reference machine. TRX stdout
 from `QuerySmokeReportsLatencyAndManagedAllocations` contains each rerun's values.
+
+## Bounded sphere contact-response proposals
+
+The existing loose-sphere kernel may request eight caller-stack contact proposals
+from its first ordinary query. They contain original normalized feature normals
+and ordinal identities from that query's already charged triangle inspections;
+there is no second scan, extra query or averaged normal. Each advancement resets
+the proposals. Only an ordinary ContactDistance/AdvanceTolerance return marks
+them available at that exact fraction. Terminal certificates and failed scans
+provide no usable sidecar. Collision nonce, complete terrain/view identity, exact
+capsule/radius/displacement bits, limits and fraction bind consumer use to the
+actual query. Public nearest normal, transition tie order and logical test charges
+are unchanged. Existing pruning may omit features: this is not a completeness
+certificate. Approximate duplicate suppression keeps an original normal and is
+solely proposal selection; dropped/capped proposals are visible in diagnostics.
+
+The same impulse/friction equations process the public primary normal first,
+then distinct original proposals in deterministic inspection order, rechecking
+inward velocity after each impulse. Support selection and ground resistance,
+restitution, spin and sleep integration remain in the one existing kernel. No
+proposal grants movement. Its second ordinary sweep must authorize any remaining
+nonzero displacement. A Clear result consumes all remaining time; an exactly
+zero rounded displacement can finish stationary time without another query or an
+epsilon allowance. Two contacts leaving nonzero unverified residual motion now
+return BudgetExceeded and the entire original state instead of committing
+gravity/velocity/orientation while silently dropping time. The two-query cap,
+query budgets, geometry, skin and Core/Fleet publication authority remain unchanged.
+This bug correction changes subsequent physical trajectories; historical reports
+and snapshot hashes remain at their original source identities and are not rewritten.

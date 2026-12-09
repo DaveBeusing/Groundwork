@@ -50,17 +50,31 @@ public static class LooseSpherePhysics
         var supportNormal = default(CollisionVector);
         var status = VolumeQueryStatus.Clear;
         var sweeps = 0;
+        Span<VolumeContactProposal> contactStorage=stackalloc VolumeContactProposal[VolumeCollisionContactManifold.Capacity];
+        var manifold=new VolumeCollisionContactManifold(contactStorage);
         while (sweeps < 2 && remaining > 0)
         {
             var delta = velocity * remaining;
             var body = new VolumeCapsule(position.Planet, position.Planet, settings.Radius);
             if(trace is not null) { trace.SweepCount=sweeps+1; trace.Sweeps[sweeps]=new() { Body=body, Displacement=delta.Planet, RemainingSeconds=remaining }; }
-            var hit = terrain.SweepDiagnostic(body, delta.Planet, queryLimits, trace, sweeps, exhaustive, coherentCache);
-            if(trace is not null) trace.Sweeps[sweeps].Result=hit;
+            var hit = sweeps==0
+                ? terrain.SweepDiagnostic(body,delta.Planet,queryLimits,ref manifold,trace,sweeps,exhaustive,coherentCache)
+                : terrain.SweepDiagnostic(body,delta.Planet,queryLimits,trace,sweeps,exhaustive,coherentCache);
+            if(trace is not null)
+            {
+                trace.Sweeps[sweeps].Result=hit;
+                if(sweeps==0)
+                {
+                    trace.Sweeps[sweeps].ProposalCount=manifold.Available?manifold.Count:0;
+                    trace.Sweeps[sweeps].Dropped=manifold.Dropped;
+                    trace.Sweeps[sweeps].Truncated=manifold.Truncated;
+                }
+            }
             sweeps++;
             if (hit.Status == VolumeQueryStatus.Clear)
             {
                 position += delta;
+                remaining=0; // The ordinary Clear query authorized the entire remaining displacement.
                 break;
             }
             if (hit.Status != VolumeQueryStatus.Contact)
@@ -70,30 +84,24 @@ public static class LooseSpherePhysics
             position += delta * hit.Fraction;
             remaining *= 1 - hit.Fraction;
             var normal = new CollisionVector(hit.Normal);
-            var inward = CollisionVector.Dot(velocity, normal);
-            if (!supported && CollisionVector.Dot(normal, up) >= 0.7 && inward < 0 && -inward <= BounceThreshold)
+            ApplyContactResponse(ref velocity,ref spin,normal,up,settings,ref supported,ref supportNormal);
+            if(sweeps==1 && manifold.Matches(terrain.CollisionIdentity,terrain.Terrain,body,delta.Planet,queryLimits,hit.Fraction))
             {
-                supported = true;
-                supportNormal = normal;
+                for(int i=0;i<manifold.Count;i++)
+                {
+                    var secondary=manifold.Get(i).Normal;
+                    if(VolumeCollisionContactManifold.SameDirection(normal,secondary)) continue;
+                    ApplyContactResponse(ref velocity,ref spin,secondary,up,settings,ref supported,ref supportNormal);
+                }
             }
-            if (inward >= 0)
-                break;
-            var restitution = -inward > BounceThreshold ? settings.Restitution : 0;
-            var normalImpulse = -(1 + restitution) * inward;
-            velocity += normal * normalImpulse;
-
-            // Unit-mass solid sphere, moment of inertia 2r²/5. Limit friction by the normal impulse.
-            var arm = normal * -settings.Radius;
-            var slip = velocity + CollisionVector.Cross(spin, arm);
-            var tangent = slip - normal * CollisionVector.Dot(slip, normal);
-            var slipSpeed = tangent.Length;
-            if (slipSpeed > 0)
-            {
-                var impulse = tangent / slipSpeed * -Math.Min(slipSpeed / 3.5, settings.Friction * normalImpulse);
-                velocity += impulse;
-                spin += CollisionVector.Cross(normal * -1, impulse) * (2.5 / settings.Radius);
-            }
+            // Proposals never authorize motion. Only the next ordinary sweep may do so.
+            // Exactly zero rounded displacement needs no geometry query or epsilon permission.
+            var residual=velocity*remaining;
+            if(residual.X==0 && residual.Y==0 && residual.Z==0) { remaining=0; break; }
         }
+
+        if(!double.IsFinite(velocity.Length) || !double.IsFinite(spin.Length)) return new(state,VolumeQueryStatus.Invalid,sweeps);
+        if(remaining>0) return new(state,VolumeQueryStatus.BudgetExceeded,sweeps);
 
         if (supported)
         {
@@ -123,5 +131,29 @@ public static class LooseSpherePhysics
             spin = default;
         }
         return new(new(position.Planet, orientation, velocity.Planet, spin.Planet, rest), status, sweeps);
+    }
+
+    // The existing unit-mass impulse/friction projector, shared by primary and bounded
+    // original secondary proposals. Each normal rechecks inward velocity after prior impulses.
+    private static void ApplyContactResponse(ref CollisionVector velocity,ref CollisionVector spin,CollisionVector normal,
+        CollisionVector up,LooseSphereSettings settings,ref bool supported,ref CollisionVector supportNormal)
+    {
+        var inward=CollisionVector.Dot(velocity,normal);
+        if(!supported && CollisionVector.Dot(normal,up)>=0.7 && inward<0 && -inward<=BounceThreshold)
+        { supported=true; supportNormal=normal; }
+        if(inward>=0) return;
+        var restitution=-inward>BounceThreshold?settings.Restitution:0;
+        var normalImpulse=-(1+restitution)*inward;
+        velocity+=normal*normalImpulse;
+        var arm=normal*-settings.Radius;
+        var slip=velocity+CollisionVector.Cross(spin,arm);
+        var tangent=slip-normal*CollisionVector.Dot(slip,normal);
+        var slipSpeed=tangent.Length;
+        if(slipSpeed>0)
+        {
+            var impulse=tangent/slipSpeed*-Math.Min(slipSpeed/3.5,settings.Friction*normalImpulse);
+            velocity+=impulse;
+            spin+=CollisionVector.Cross(normal*-1,impulse)*(2.5/settings.Radius);
+        }
     }
 }
