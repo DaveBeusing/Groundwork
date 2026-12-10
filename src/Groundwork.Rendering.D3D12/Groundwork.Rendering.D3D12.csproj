@@ -63,6 +63,7 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainExteriorPbrSky.ps.dxil" LogicalName="Preview.TerrainExteriorPbrSky.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainExteriorPbrShadowSky.ps.dxil" LogicalName="Preview.TerrainExteriorPbrShadowSky.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Sky.vs.dxil" LogicalName="Sky.vs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Optical.ps.dxil" LogicalName="Optical.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Sky.ps.dxil" LogicalName="Sky.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.PbrTerrain.ps.dxil" LogicalName="Preview.PbrTerrain.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.PbrShadowTerrain.ps.dxil" LogicalName="Preview.PbrShadowTerrain.ps.dxil" WithCulture="false" />

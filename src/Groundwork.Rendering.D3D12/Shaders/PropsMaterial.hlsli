@@ -27,7 +27,7 @@ struct PropMaterialRow
     uint EmissiveSlot;
     uint OcclusionSlot;
     float OcclusionStrength;
-    uint Padding;
+    uint AlphaMaskBits;
 };
 cbuffer PropAppearance : register(b1)
 {
@@ -98,8 +98,12 @@ float4 PSPropsMaterial(PropMaterialVertex input) : SV_Target
     float roughness = surface.Roughness;
     float3 emissive = surface.EmissiveOcclusion.rgb;
     float occlusion = surface.EmissiveOcclusion.a;
+    float4 baseSample = 1;
     if (surface.TextureSlots.x < PropTextureCapacity)
-        baseColor *= PropMaps[surface.TextureSlots.x].SampleLevel(PropSampler, input.Uv, 0).rgb;
+        baseSample = PropMaps[surface.TextureSlots.x].SampleLevel(PropSampler, input.Uv, 0);
+    if ((surface.AlphaMaskBits & 0x80000000u) != 0)
+        clip(baseSample.a - asfloat(surface.AlphaMaskBits & 0x7fffffffu));
+    baseColor *= baseSample.rgb;
     if (surface.TextureSlots.w < PropTextureCapacity)
         metallic *= PropMaps[surface.TextureSlots.w].SampleLevel(PropSampler, input.Uv, 0).r;
     if (surface.EmissiveSlot < PropTextureCapacity)

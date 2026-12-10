@@ -228,6 +228,8 @@ internal sealed unsafe partial class GpuDevice
 
 internal sealed class OffscreenFrame(int width, byte[] colors, float[] depths)
 {
+    internal int Width => width;
+    internal int Height => depths.Length / width;
     internal ReadOnlySpan<byte> ColorAt(int x, int y) => colors.AsSpan((y * width + x) * 4, 4);
     internal float DepthAt(int x, int y) => depths[y * width + x];
 }
