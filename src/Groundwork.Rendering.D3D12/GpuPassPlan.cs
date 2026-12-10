@@ -10,7 +10,7 @@ internal readonly record struct GpuPassShape(
     ShadowPassKind Near, ShadowPassKind Far, bool Readback, bool Present, GpuFrameTextureImport Texture = default,
     bool MaterialConstants = false, ImmutableArray<GpuFrameTextureImport> MaterialMaps = default,
     bool TransparentPropsAfterSky = false, bool SkyAfterOpaque = false, bool SkyReplacesColorClear = false,
-    bool PreserveColor = false, bool SkyInitializesColor = false, bool PropMaterialConstants = false);
+    bool PreserveColor = false, bool SkyInitializesColor = false, bool PropMaterialConstants = false, bool Optical = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -25,11 +25,12 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Copy = new(8);
     internal static readonly RenderPassId Present = new(9);
     internal static readonly RenderPassId Readback = new(10);
-    internal const int LastPassId = 11;
-    internal static readonly RenderPassId TransparentProps = new(LastPassId);
+    internal const int LastPassId = 15;
+    internal static readonly RenderPassId TransparentProps = new(11);
     internal static readonly RenderPassId DepthClear = new(12);
     internal static readonly RenderPassId OpaqueWithSky = new(13);
     internal static readonly RenderPassId OpaquePropsWithSky = new(14);
+    internal static readonly RenderPassId OpticalComposite = new(LastPassId);
     private static readonly RenderSubresourceRange Whole = new(0, 1);
     private static readonly RenderResourceId Color = new(1, 1);
     private static readonly RenderResourceId Depth = new(2, 1);
@@ -42,6 +43,7 @@ internal static class GpuPassPlan
     private static readonly RenderResourceId MaterialConstants = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity, 1);
 
     private static readonly RenderResourceId PropMaterialConstants = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 1, 1);
+    private static readonly RenderResourceId OpticalColor = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 2, 1);
 
     internal static bool TryCreate(in GpuPassShape shape, out ValidatedRenderPlan? plan)
     {
@@ -62,11 +64,15 @@ internal static class GpuPassPlan
                 shape.FollowOn || shape.PreserveColor || shape.SkyReplacesColorClear) ||
             shape.PreserveColor && (!shape.Present || !shape.Scene || shape.FollowOn || shape.Props ||
                 shape.Sky && !shape.SkyReplacesColorClear) ||
+            shape.Optical && ((long)shape.Width * shape.Height > GpuDevice.OpticalMaximumPixels ||
+                !shape.Sky || !shape.SkyAfterOpaque || shape.SkyReplacesColorClear ||
+                shape.PreserveColor || shape.SkyInitializesColor || shape.FollowOn || shape.TransparentPropsAfterSky) ||
             !shape.Readback && !shape.Present ||
             shape.Readback && (long)shape.Width * shape.Height * (sizeof(uint) + sizeof(float)) > RenderPlanLimits.BufferBytes)
             return false;
 
-        var resources = ImmutableArray.CreateBuilder<RenderResourceDescriptor>(7);
+        var drawColor = shape.Optical ? OpticalColor : Color;
+        var resources = ImmutableArray.CreateBuilder<RenderResourceDescriptor>(8);
         var passes = ImmutableArray.CreateBuilder<RenderPassDescriptor>(11);
         RenderPassId previous = default;
         var extent = new RenderExtent(RenderExtentClass.FrameTexture, shape.Width, shape.Height);
@@ -75,8 +81,13 @@ internal static class GpuPassPlan
             (shape.Readback ? RenderResourceUsage.CopySource : RenderResourceUsage.None);
         resources.Add(Import(Color, RenderResourceFormat.Rgba8Unorm, extent, colorUsage,
             shape.Present ? RenderResourceState.Present : RenderResourceState.Common, initialized: shape.PreserveColor));
+        if (shape.Optical)
+            resources.Add(Import(OpticalColor, RenderResourceFormat.Rgba32Float, extent,
+                RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead,
+                RenderResourceState.ShaderRead, initialized: false));
         resources.Add(Import(Depth, RenderResourceFormat.Depth32Float, extent,
-            RenderResourceUsage.DepthAttachment | (shape.Readback ? RenderResourceUsage.CopySource : RenderResourceUsage.None),
+            RenderResourceUsage.DepthAttachment | (shape.Optical ? RenderResourceUsage.ShaderRead : RenderResourceUsage.None) |
+                (shape.Readback ? RenderResourceUsage.CopySource : RenderResourceUsage.None),
             RenderResourceState.DepthWrite, initialized: false));
         if (shape.GeometryBytes > 0)
         {
@@ -94,12 +105,12 @@ internal static class GpuPassPlan
             Add(Clear, [], [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Load),
                             Output(Depth, RenderResourceState.DepthWrite, RenderLoadAction.Clear)]);
         else
-            Add(Clear, [], Attachments(RenderLoadAction.Clear));
+            Add(Clear, [], Attachments(RenderLoadAction.Clear, drawColor));
         var near = shape.Near;
         var far = shape.Far;
         Shadow(NearShadow, NearMap, near);
         Shadow(FarShadow, FarMap, far);
-        if (shape.Sky && !shape.SkyAfterOpaque)
+        if (shape.Sky && !shape.SkyAfterOpaque && !shape.Optical)
             Add(Sky, [], [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
         if (shape.Scene)
         {
@@ -161,16 +172,16 @@ internal static class GpuPassPlan
             }
             else
             {
-                Add(Terrain, inputs.ToImmutable(), Attachments(RenderLoadAction.Load));
+                Add(Terrain, inputs.ToImmutable(), Attachments(RenderLoadAction.Load, drawColor));
                 if (shape.Props)
-                    Add(Props, propInputs.ToImmutable(), Attachments(RenderLoadAction.Load));
+                    Add(Props, propInputs.ToImmutable(), Attachments(RenderLoadAction.Load, drawColor));
                 if (shape.FollowOn)
-                    Add(FollowOn, geometry, Attachments(RenderLoadAction.Load));
+                    Add(FollowOn, geometry, Attachments(RenderLoadAction.Load, drawColor));
             }
         }
         // Opaque depth rejects hidden background fragments before atmosphere
         // integration. Sky only reads depth and never changes its coverage.
-        if (shape.Sky && shape.SkyAfterOpaque && !shape.SkyReplacesColorClear)
+        if (shape.Sky && shape.SkyAfterOpaque && !shape.SkyReplacesColorClear && !shape.Optical)
             Add(Sky, [Input(Depth, RenderResourceState.DepthRead)],
                 [Output(Color, RenderResourceState.ColorAttachment,
                     shape.SkyInitializesColor ? RenderLoadAction.Discard : RenderLoadAction.Load,
@@ -178,6 +189,10 @@ internal static class GpuPassPlan
         if (shape.TransparentPropsAfterSky)
             Add(TransparentProps, [Input(Depth, RenderResourceState.DepthRead)],
                 [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
+        if (shape.Optical)
+            Add(OpticalComposite, [Input(OpticalColor, RenderResourceState.ShaderRead),
+                    Input(Depth, RenderResourceState.ShaderRead)],
+                [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Discard, RenderWriteCoverage.Complete)]);
         if (shape.Readback)
         {
             // One logical packed color/depth footprint, excluding the unread native row/plane padding.
@@ -227,6 +242,6 @@ internal static class GpuPassPlan
         RenderWriteCoverage coverage = RenderWriteCoverage.Partial) =>
         new(id, Whole, state, load, RenderStoreAction.Store, coverage);
 
-    private static ImmutableArray<RenderPassOutput> Attachments(RenderLoadAction load) =>
-        [Output(Color, RenderResourceState.ColorAttachment, load), Output(Depth, RenderResourceState.DepthWrite, load)];
+    private static ImmutableArray<RenderPassOutput> Attachments(RenderLoadAction load, RenderResourceId color) =>
+        [Output(color, RenderResourceState.ColorAttachment, load), Output(Depth, RenderResourceState.DepthWrite, load)];
 }

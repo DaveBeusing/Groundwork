@@ -15,6 +15,9 @@ public sealed partial class D3D12Renderer : IRenderer
     private readonly bool _useWarp;
     private readonly D3D12DiagnosticsOptions _diagnosticsOptions;
     private readonly ResourceDiagnostics? _resourceDiagnostics;
+    // Denial only: a caller-declared reference body cannot authorize current-world optical coverage.
+    internal bool RequiresCurrentWorldOpticalCoverage => _volume is not null || _planetTerrain ||
+        _sessionOrbitalMeshes || _admission.MeshRegionReplacement is not null;
     private int _gpuFaultCustody;
     private GpuDevice? _observedGpu;
     private readonly TimeSpan _startupTimeout;

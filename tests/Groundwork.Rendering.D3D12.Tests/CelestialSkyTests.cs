@@ -51,7 +51,7 @@ public sealed partial class PresentationSmokeTests
         var constants = typeof(GpuDevice).GetNestedType("SkyConstants", BindingFlags.NonPublic)!;
         var count = (uint)typeof(GpuDevice).GetField("SkyConstantCount", BindingFlags.Static | BindingFlags.NonPublic)!.GetRawConstantValue()!;
         var stride = (int)typeof(GpuDevice).GetField("FusedSkyConstantStride", BindingFlags.Static | BindingFlags.NonPublic)!.GetRawConstantValue()!;
-        Assert.AreEqual(192, Marshal.SizeOf(constants));
+        Assert.AreEqual(240, Marshal.SizeOf(constants));
         Assert.AreEqual(count * 4, (uint)Marshal.SizeOf(constants));
         Assert.IsLessThanOrEqualTo(64u, count + 2, "The lookup/atlas root adds two one-DWORD descriptor tables.");
         Assert.IsLessThanOrEqualTo(stride, Marshal.SizeOf(constants) + sizeof(uint),
@@ -240,7 +240,7 @@ public sealed partial class PresentationSmokeTests
                     Width = width, Height = height, Preview = preview, Warp = warp,
                     Adapter = gpu.Adapter, Runtime = Environment.Version.ToString(),
                     Scope = "Native sky-only optical preview; fixed opaque aperture, no WYU gameplay or common opaque HDR claim",
-                    RootConstantDwords = 48, NewTrackedNativeResourceBytes = 0,
+                    RootConstantDwords = 60, NewTrackedNativeResourceBytes = 0,
                     Catalogue = RenderCelestialCatalogue.BrightStarsJ2000V1.ToString(),
                     starPixels, backgroundPixels, rotationPixels, OpaquePixels = covered, OpeningPixels = opening,
                     Captures = captures, Timings = timings,

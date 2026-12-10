@@ -119,7 +119,8 @@ public sealed partial class D3D12Renderer
                 retirementHooks: _retirementHooks, region: Interlocked.Exchange(ref _initialGeometry, null),
                 session: _deviceSession, resourceDiagnostics: _resourceDiagnostics, twilightPreview: TwilightPreviewForTests,
                 deferVolumeTerrainPipeline: _volume is not null, sessionOrbitalMeshes: _sessionOrbitalMeshes,
-                orbitalCapture: _diagnosticsOptions.OrbitalCapture);
+                orbitalCapture: _diagnosticsOptions.OrbitalCapture,
+                opticalPreview: RequiresCurrentWorldOpticalCoverage ? false : null);
             if (_diagnosticsOptions.EnablePropMeasurements)
                 gpu.EnablePropMeasurements(_volumeEpoch == 0 ? 1UL : _volumeEpoch);
             Volatile.Write(ref _observedGpu, gpu);
