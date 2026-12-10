@@ -8,6 +8,20 @@ using System.Text.Json;
 using Groundwork.LooseBodyPrototype;
 using Groundwork.Voxels;
 
+if (Array.IndexOf(args, "--sequence-replay") >= 0)
+{
+    if (args is ["--sequence-replay"])
+    {
+        Environment.ExitCode = SequenceReplayQualification.Run("artifacts/loose-body-prototype/sequence-replay/report.json");
+        return;
+    }
+    if (args is ["--sequence-replay", "--output", var sequenceOutput])
+    {
+        Environment.ExitCode = SequenceReplayQualification.Run(sequenceOutput);
+        return;
+    }
+    throw new ArgumentException("Usage: --sequence-replay [--output fresh-report.json]; cannot combine with other modes.");
+}
 if (Array.IndexOf(args, "--hold-diagnostic-long") >= 0)
 {
     if (args is ["--hold-diagnostic-long"])
