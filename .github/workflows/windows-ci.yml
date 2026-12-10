@@ -219,6 +219,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~PropMaterialHandoffTests|FullyQualifiedName~PropVertexAttributeTests|FullyQualifiedName~PropMaterialShaderLayoutTests|FullyQualifiedName~PropMaterialPlanTests|FullyQualifiedName~WarpPropAuthoredUvs|FullyQualifiedName~WarpPropMaterial|FullyQualifiedName~WarpPublicPropMaterialOwner"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify explicit prop alpha masks and fail-closed WARP binding
+        if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
+        run: |
+          dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~PropAlphaMaskTests"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~PropAlphaMask&FullyQualifiedName!~Hardware"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Verify WP17 prototype profiles and measurement bricks
         if: inputs.mode == 'milestone'
         run: |
