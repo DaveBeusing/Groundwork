@@ -46,7 +46,7 @@ internal static partial class VolumeCollision
         long triangles = 0;
         foreach (var mesh in generation.Artifacts!.Meshes) triangles += mesh.Triangles.Length;
         if (triangles > limits.TriangleTests) return false;
-        var margin = new CollisionVector(.5, .5, .5);
+        var margin = new CollisionVector(.125, .125, .125);
         var low = Max(new CollisionVector(0, 0, 0), Min(start, end) - margin);
         var high = Min(new CollisionVector(256, 256, 256), Max(start, end) + margin);
         var cap = Math.Min(1024, Math.Max(.125, speed * 2));
