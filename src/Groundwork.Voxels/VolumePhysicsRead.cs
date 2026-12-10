@@ -21,17 +21,33 @@ public readonly ref partial struct VolumePhysicsRead
     public VolumePublicationInfo Terrain => _generation?.Info ?? default;
 
     internal VolumeSweepResult SweepDiagnostic(VolumeCapsule body, PlanetVector displacement, VolumeQueryLimits limits,
-        LooseBodyHoldTrace? trace, int sweep, bool exhaustive, scoped Span<VolumeCollisionCoherentCache> coherentCache = default) => _generation is { } generation
-        ? VolumeCollision.Sweep(generation, body, displacement, limits, exhaustive: exhaustive, trace: trace, traceSweep: sweep, coherentCache: coherentCache)
+        LooseBodyHoldTrace? trace, int sweep, bool exhaustive, scoped Span<VolumeCollisionCoherentCache> coherentCache = default
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        , VolumeCollisionWorkCounters? work = null
+#endif
+) => _generation is { } generation
+        ? VolumeCollision.Sweep(generation, body, displacement, limits, exhaustive: exhaustive, trace: trace, traceSweep: sweep, coherentCache: coherentCache
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            , work: work
+#endif
+)
         : new(VolumeQueryStatus.Invalid, 0, default, default, 0);
 
     internal VolumeSweepResult SweepDiagnostic(VolumeCapsule body, PlanetVector displacement, VolumeQueryLimits limits,
         scoped ref VolumeCollisionContactManifold manifold, LooseBodyHoldTrace? trace, int sweep, bool exhaustive,
-        scoped Span<VolumeCollisionCoherentCache> coherentCache = default)
+        scoped Span<VolumeCollisionCoherentCache> coherentCache = default
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        , VolumeCollisionWorkCounters? work = null
+#endif
+)
     {
         if(_generation is { } generation)
             return VolumeCollision.Sweep(generation,body,displacement,limits,ref manifold,exhaustive:exhaustive,
-                trace:trace,traceSweep:sweep,coherentCache:coherentCache);
+                trace:trace,traceSweep:sweep,coherentCache:coherentCache
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            , work: work
+#endif
+);
         manifold.Invalidate();
         return new(VolumeQueryStatus.Invalid,0,default,default,0);
     }

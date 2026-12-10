@@ -26,7 +26,11 @@ public static class LooseSpherePhysics
         => Step(terrain, state, settings, limits, null);
 
     internal static LooseSphereStep Step(scoped VolumePhysicsRead terrain, LooseSphereState state,
-        LooseSphereSettings settings, VolumeQueryLimits? limits, LooseBodyHoldTrace? trace, bool exhaustive = false, scoped Span<VolumeCollisionCoherentCache> coherentCache = default)
+        LooseSphereSettings settings, VolumeQueryLimits? limits, LooseBodyHoldTrace? trace, bool exhaustive = false, scoped Span<VolumeCollisionCoherentCache> coherentCache = default
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        , VolumeCollisionWorkCounters? work = null
+#endif
+)
     {
         var queryLimits = limits ?? VolumeQueryLimits.Default;
         var position = new CollisionVector(state.Position);
@@ -57,9 +61,20 @@ public static class LooseSpherePhysics
             var delta = velocity * remaining;
             var body = new VolumeCapsule(position.Planet, position.Planet, settings.Radius);
             if(trace is not null) { trace.SweepCount=sweeps+1; trace.Sweeps[sweeps]=new() { Body=body, Displacement=delta.Planet, RemainingSeconds=remaining }; }
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            if(work is not null) work.Values.SphereSweepCalls++;
+#endif
             var hit = sweeps==0
-                ? terrain.SweepDiagnostic(body,delta.Planet,queryLimits,ref manifold,trace,sweeps,exhaustive,coherentCache)
-                : terrain.SweepDiagnostic(body,delta.Planet,queryLimits,trace,sweeps,exhaustive,coherentCache);
+                ? terrain.SweepDiagnostic(body,delta.Planet,queryLimits,ref manifold,trace,sweeps,exhaustive,coherentCache
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            , work: work
+#endif
+)
+                : terrain.SweepDiagnostic(body,delta.Planet,queryLimits,trace,sweeps,exhaustive,coherentCache
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            , work: work
+#endif
+);
             if(trace is not null)
             {
                 trace.Sweeps[sweeps].Result=hit;

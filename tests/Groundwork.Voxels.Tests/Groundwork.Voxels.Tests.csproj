@@ -10,4 +10,5 @@
     <ProjectReference Include="../../src/Groundwork.Jobs/Groundwork.Jobs.csproj" />
     <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
   </ItemGroup>
+  <Import Project="../../eng/Wp18.CollisionWork.props" Condition="'$(Wp18CollisionWorkDiagnostic)' == 'true'" />
 </Project>

@@ -64,7 +64,15 @@ public sealed partial class LooseBodyFleet
             if (cache.Body != _proposal[slot].Id) cache = new() { Body = _proposal[slot].Id };
             cacheSpan = _proposalCollisionCaches.AsSpan(slot, 1);
         }
-        var result = LooseSpherePhysics.Step(terrain, state, settings, limits, trace, coherentCache: cacheSpan);
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        var work=CollisionWork;
+        work?.ActualBody(_proposal[slot].Id);
+#endif
+        var result = LooseSpherePhysics.Step(terrain, state, settings, limits, trace, coherentCache: cacheSpan
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            , work: work
+#endif
+);
         if(trace is not null)
         {
             trace.Result=result; trace.Frozen=Failed(result.Status);

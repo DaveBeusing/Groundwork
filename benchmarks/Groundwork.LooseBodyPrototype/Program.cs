@@ -8,6 +8,20 @@ using System.Text.Json;
 using Groundwork.LooseBodyPrototype;
 using Groundwork.Voxels;
 
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+if (Array.IndexOf(args, "--collision-work-diagnostic") >= 0)
+{
+    if(args is ["--collision-work-diagnostic"])
+    {
+        Environment.ExitCode=CollisionWorkDiagnostic.Run("artifacts/loose-body-prototype/collision-work-diagnostic/report.json"); return;
+    }
+    if(args is ["--collision-work-diagnostic", "--output", var collisionWorkOutput])
+    {
+        Environment.ExitCode=CollisionWorkDiagnostic.Run(collisionWorkOutput); return;
+    }
+    throw new ArgumentException("Usage: --collision-work-diagnostic [--output fresh-report.json]; cannot combine with other modes.");
+}
+#endif
 if (Array.IndexOf(args, "--sequence-replay") >= 0)
 {
     if (args is ["--sequence-replay"])

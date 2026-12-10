@@ -11,4 +11,5 @@
     <ProjectReference Include="../Groundwork.Core/Groundwork.Core.csproj" />
     <None Update="Transvoxel.LICENSE.txt" Pack="true" PackagePath="licenses/Transvoxel.LICENSE.txt" />
   </ItemGroup>
+  <Import Project="../../eng/Wp18.CollisionWork.props" Condition="'$(Wp18CollisionWorkDiagnostic)' == 'true'" />
 </Project>

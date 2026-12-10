@@ -104,17 +104,32 @@ internal static partial class VolumeCollision
     }
 
     internal static VolumeSweepResult Sweep(VolumeGeneration g, VolumeCapsule capsule, PlanetVector displacement,
-        VolumeQueryLimits limits, PlanetVector? endA = null, PlanetVector? endB = null, bool requireFine = false, bool exhaustive = false, LooseBodyHoldTrace? trace = null, int traceSweep = 0, bool reuseLeafCache = true, scoped Span<VolumeCollisionCoherentCache> coherentCache = default)
+        VolumeQueryLimits limits, PlanetVector? endA = null, PlanetVector? endB = null, bool requireFine = false, bool exhaustive = false, LooseBodyHoldTrace? trace = null, int traceSweep = 0, bool reuseLeafCache = true, scoped Span<VolumeCollisionCoherentCache> coherentCache = default
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        , VolumeCollisionWorkCounters? work = null
+#endif
+)
     {
         var manifold=default(VolumeCollisionContactManifold);
-        return Sweep(g,capsule,displacement,limits,ref manifold,endA,endB,requireFine,exhaustive,trace,traceSweep,reuseLeafCache,coherentCache);
+        return Sweep(g,capsule,displacement,limits,ref manifold,endA,endB,requireFine,exhaustive,trace,traceSweep,reuseLeafCache,coherentCache
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            , work: work
+#endif
+);
     }
 
     internal static VolumeSweepResult Sweep(VolumeGeneration g, VolumeCapsule capsule, PlanetVector displacement,
         VolumeQueryLimits limits, scoped ref VolumeCollisionContactManifold manifold, PlanetVector? endA = null, PlanetVector? endB = null,
         bool requireFine = false, bool exhaustive = false, LooseBodyHoldTrace? trace = null, int traceSweep = 0,
-        bool reuseLeafCache = true, scoped Span<VolumeCollisionCoherentCache> coherentCache = default)
+        bool reuseLeafCache = true, scoped Span<VolumeCollisionCoherentCache> coherentCache = default
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        , VolumeCollisionWorkCounters? work = null
+#endif
+)
     {
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        if(work is not null) work.Values.SweepEntries++;
+#endif
         manifold.Bind(g.CollisionIdentity,g.Info,capsule,displacement,limits);
         VolumeSweepResult Finish(VolumeSweepResult result, string reason)
         {
@@ -157,7 +172,14 @@ internal static partial class VolumeCollision
         bool leafCacheReady=false;
         if (!exhaustive && reuseLeafCache && pointInitialAxis && da == db && coherentCache.Length == 1)
             leafCacheReady = TryCoherentLeafRanges(g, a, lastA, r, skin, speed, limits,
-                ref coherentCache[0], leafCache, out leafCount);
+                ref coherentCache[0], leafCache, out leafCount
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            , work: work
+#endif
+);
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        else if(work is not null) work.Values.CoherentGateNotAttempted++;
+#endif
         // Query-local values only: the borrowed generation and all builder-owned bounds
         // are immutable for this entire sweep. Exhaustive execution retains its old path.
         int scratchMeshCount=!exhaustive && g.Artifacts!.Meshes.Length<=VolumePhysicsRead.MaximumMeshRegions
@@ -168,6 +190,9 @@ internal static partial class VolumeCollision
         bool reuseMeshDomains=!exhaustive && g.Artifacts!.Meshes.Length<=meshOffsets.Length;
         for (var iteration = 0; iteration < limits.Iterations; iteration++)
         {
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            if(work is not null) work.Values.OrdinaryIterations++;
+#endif
             manifold.BeginIteration(fraction);
             var separatingMotion=CreateSeparatingSkinMotion(a,b,da,db,fraction,r,skin);
             var currentA = a + da * fraction;
@@ -191,6 +216,9 @@ internal static partial class VolumeCollision
             int leafCursor=0;
             for (int meshIndex = 0; meshIndex < artifacts.Meshes.Length; meshIndex++)
             {
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+                if(work is not null) work.Values.MeshVisits++;
+#endif
                 var mesh = artifacts.Meshes[meshIndex];
                 CollisionVector meshOffset;
                 if(reuseMeshDomains && (meshBoundsState[meshIndex]&1)!=0) meshOffset=meshOffsets[meshIndex];
@@ -234,6 +262,9 @@ internal static partial class VolumeCollision
                         if(triangleIndex<first)
                         {
                             int gap=first-triangleIndex;
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+                            work?.Skip(VolumeCollisionWorkSkip.Gap,gap,limits.TriangleTests-tests);
+#endif
                             if(gap>limits.TriangleTests-tests)
                                 return Finish(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,limits.TriangleTests),"TriangleBudgetCachedGap");
                             tests+=gap; triangleIndex+=gap-1;
@@ -248,6 +279,9 @@ internal static partial class VolumeCollision
                                 (validatedBounds ? leaf.Bounds.CannotImproveValidated(meshOffset,in queryBounds,Math.Min(nearest,terminalDistance),r-skin) :
                                     leaf.Bounds.CannotImprove(meshOffset,in queryBounds,Math.Min(nearest,terminalDistance),r-skin)))
                             {
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+                            work?.Skip(VolumeCollisionWorkSkip.LeafCombined,leaf.TriangleCount,limits.TriangleTests-tests);
+#endif
                                 if(leaf.TriangleCount>limits.TriangleTests-tests)
                                     return Finish(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,limits.TriangleTests),"TriangleBudgetCachedLeaf");
                                 tests+=leaf.TriangleCount; triangleIndex+=leaf.TriangleCount-1; leafCursor++;
@@ -261,6 +295,9 @@ internal static partial class VolumeCollision
                             uint mask=leafCache[leafCursor].EligibilityMask;
                             int remaining=leafCache[leafCursor].TriangleCount-relativeTriangle;
                             int run=Math.Min(remaining,System.Numerics.BitOperations.TrailingZeroCount(mask>>relativeTriangle));
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+                            work?.Skip(VolumeCollisionWorkSkip.Mask,run,limits.TriangleTests-tests);
+#endif
                             if(run>limits.TriangleTests-tests)
                                 return Finish(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,limits.TriangleTests),"TriangleBudgetCachedMask");
                             tests+=run; triangleIndex+=run-1;
@@ -276,6 +313,9 @@ internal static partial class VolumeCollision
                                 (validatedBounds ? node.Bounds.CannotImproveValidated(meshOffset,in queryBounds,Math.Min(nearest,terminalDistance),r-skin) :
                                     node.Bounds.CannotImprove(meshOffset, in queryBounds, Math.Min(nearest, terminalDistance), r - skin)))
                             {
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+                            work?.Skip(VolumeCollisionWorkSkip.HierarchyCombined,node.TriangleCount,limits.TriangleTests-tests);
+#endif
                                 if (node.TriangleCount > limits.TriangleTests - tests)
                                     return Finish(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, limits.TriangleTests), "TriangleBudgetSkippedNode");
                                 tests += node.TriangleCount;
@@ -292,6 +332,9 @@ internal static partial class VolumeCollision
                         (validatedBounds ? artifacts.CollisionTriangleBounds[meshIndex][triangleIndex].CannotImproveValidated(meshOffset,in queryBounds,Math.Min(nearest,terminalDistance),r-skin) :
                             artifacts.CollisionTriangleBounds[meshIndex][triangleIndex].CannotImprove(meshOffset, in queryBounds, Math.Min(nearest, terminalDistance), r - skin)))
                     {
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+                        work?.Skip(VolumeCollisionWorkSkip.TriangleBound,1,limits.TriangleTests-tests);
+#endif
                         if (++tests > limits.TriangleTests) return Finish(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests - 1), "TriangleBudget");
                         continue;
                     }
@@ -310,10 +353,19 @@ internal static partial class VolumeCollision
                             var toA = CollisionVector.Dot(lastA - x, face);
                             var toB = CollisionVector.Dot(lastB - x, face);
                             // Both ends of the remaining sweep must be on the same side of the plane.
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+                            if (Math.Min(Math.Min(fromA, fromB), Math.Min(toA, toB)) >= frontLimit ||
+                                Math.Max(Math.Max(fromA, fromB), Math.Max(toA, toB)) <= backLimit)
+                            { work?.Skip(VolumeCollisionWorkSkip.Plane,1,1); continue; }
+#else
                             if (Math.Min(Math.Min(fromA, fromB), Math.Min(toA, toB)) >= frontLimit ||
                                 Math.Max(Math.Max(fromA, fromB), Math.Max(toA, toB)) <= backLimit) continue;
+#endif
                         }
                     }
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+                    if(work is not null) work.Values.OrdinarySegmentTriangleCalls++;
+#endif
                     var distance = SegmentTriangle(currentA, currentB, x, y, z, out var separation, pointFastPath: !exhaustive);
                     bool initialOverlap = fraction == 0 && distance < r - skin;
                     if(pointAxis && endA is null && endB is null && manifold.Wants(distance,r,skin,speed,fraction))
@@ -325,10 +377,20 @@ internal static partial class VolumeCollision
                     // This triangle alone is irrelevant only after a proof over the whole remaining
                     // motion. Keep its original logical charge and continue testing every other
                     // triangle, including later obstacles and relevant transition/normal ties.
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+                    if (!initialOverlap && pointAxis &&
+                        (distance < nearest - 1e-10 || (Math.Abs(distance - nearest) <= 1e-10 && triangle.IsTransition)))
+                    {
+                        if(work is not null) work.Values.OrdinarySeparatingProofAttempts++;
+                        if(TryExcludeSeparatingSkinTriangle(in separatingMotion,x,y,z,distance,separation))
+                        { if(work is not null) work.Values.OrdinarySeparatingProofSuccesses++; continue; }
+                    }
+#else
                     if (!initialOverlap && pointAxis &&
                         (distance < nearest - 1e-10 || (Math.Abs(distance - nearest) <= 1e-10 && triangle.IsTransition)) &&
                         TryExcludeSeparatingSkinTriangle(in separatingMotion,
                         x, y, z, distance, separation)) continue;
+#endif
                     // A losing/tied candidate never contributes its normal. Retain the exact
                     // normalization arithmetic only when the original result consumes it.
                     if (initialOverlap || distance < nearest - 1e-10)

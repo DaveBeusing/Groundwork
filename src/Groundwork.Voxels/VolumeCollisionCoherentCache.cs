@@ -24,18 +24,33 @@ internal static partial class VolumeCollision
 {
     internal static bool TryCoherentLeafRanges(VolumeGeneration generation, CollisionVector start,
         CollisionVector end, double radius, double skin, double speed, VolumeQueryLimits limits,
-        ref VolumeCollisionCoherentCache cache, Span<LeafRangeRef> destination, out int count)
+        ref VolumeCollisionCoherentCache cache, Span<LeafRangeRef> destination, out int count
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        , VolumeCollisionWorkCounters? work = null
+#endif
+)
     {
         count = 0;
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        if(work is not null) work.Values.CacheAttempts++;
+#endif
         var identity = generation.CollisionIdentity;
         if (identity == Guid.Empty || !CacheEndpoint(start) || !CacheEndpoint(end) ||
             !double.IsFinite(speed) || speed < 0 || speed > 1024 || destination.Length < 16)
+        {
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            if(work is not null) work.Values.CacheFallbacks++;
+#endif
             return false;
+        }
         if (cache.CollisionIdentity == identity && cache.Count is >= 0 and <= 16 &&
             BitConverter.DoubleToInt64Bits(cache.Radius) == BitConverter.DoubleToInt64Bits(radius) &&
             speed <= cache.SpeedCap && Contains(cache.Minimum, cache.Maximum, start) &&
             Contains(cache.Minimum, cache.Maximum, end))
         {
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            if(work is not null) work.Values.CacheFastHits++;
+#endif
             count = cache.Count;
             for (int i = 0; i < count; i++) destination[i] = cache.Leaves[i];
             return true;
@@ -43,9 +58,18 @@ internal static partial class VolumeCollision
 
         // Avoid collection work for tiny logical budgets. Hits still charge every original
         // ordinal, including omitted gaps, through the unchanged cached-leaf loop.
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        if(work is not null) work.Values.CacheRefreshAttempts++;
+#endif
         long triangles = 0;
         foreach (var mesh in generation.Artifacts!.Meshes) triangles += mesh.Triangles.Length;
-        if (triangles > limits.TriangleTests) return false;
+        if (triangles > limits.TriangleTests)
+        {
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            if(work is not null) work.Values.CacheFallbacks++;
+#endif
+            return false;
+        }
         var margin = new CollisionVector(.5, .5, .5);
         var low = Max(new CollisionVector(0, 0, 0), Min(start, end) - margin);
         var high = Min(new CollisionVector(256, 256, 256), Max(start, end) + margin);
@@ -57,10 +81,19 @@ internal static partial class VolumeCollision
         // predicate. The collector's bounded-coordinate 1e-6 slack dominates affine and
         // distance roundoff. Narrowphase, tie order and exhaustive certificates are untouched.
         if (!TryCollectLeafRanges(generation, low, high, default, default, radius, skin, cap,
-            destination, out count)) return false;
+            destination, out count))
+        {
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            if(work is not null) work.Values.CacheFallbacks++;
+#endif
+            return false;
+        }
         if (!TryBuildCoherentTriangleMasks(generation, low, high, radius, skin, cap, destination, count))
         {
             count = 0;
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            if(work is not null) work.Values.CacheFallbacks++;
+#endif
             return false;
         }
         var next = new VolumeCollisionCoherentCache
@@ -69,6 +102,9 @@ internal static partial class VolumeCollision
             Radius = radius, SpeedCap = cap, Count = count
         };
         for (int i = 0; i < count; i++) next.Leaves[i] = destination[i];
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        if(work is not null) work.Values.CacheRefreshSuccesses++;
+#endif
         cache = next; // Publish only a wholly successful collection into provisional metadata.
         return true;
     }
