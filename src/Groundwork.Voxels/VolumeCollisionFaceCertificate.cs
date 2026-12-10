@@ -112,17 +112,28 @@ internal static partial class VolumeCollision
     /// a vector; correctness does not depend on that routine finding the actual closest pair.</summary>
     internal static bool TryFinishSeparated(VolumeGeneration g, CollisionVector a, CollisionVector b,
         CollisionVector da, CollisionVector db, double currentFraction, double r, double skin,
-        VolumeQueryLimits limits, ref int tests, out VolumeSweepResult result, bool exhaustive = false)
+        VolumeQueryLimits limits, ref int tests, out VolumeSweepResult result, bool exhaustive = false,
+        LooseBodyHoldTrace? rejectionTrace = null, int rejectionSweep = 0)
     {
         result=default;
+        var rejection=default(HoldSeparatedRejection);
+        if(rejectionTrace is not null)
+        {
+            rejection.Sweep=rejectionSweep; rejection.Mesh=rejection.Triangle=-1;
+            rejection.CollisionIdentity=g.CollisionIdentity; rejection.Terrain=g.Info;
+            rejection.Fraction=currentFraction; rejection.Radius=r; rejection.Skin=skin;
+            rejection.OriginalA=a.Planet; rejection.OriginalB=b.Planet;
+            rejection.MotionA=da.Planet; rejection.MotionB=db.Planet;
+        }
         if(limits.Iterations<VolumeQueryLimits.Default.Iterations || !limits.Valid ||
             a!=b || da!=db || !a.Finite || !da.Finite || !double.IsFinite(currentFraction) ||
             currentFraction<0 || currentFraction>1 || !(r>0) || !(skin>0) ||
             !double.IsFinite(r+skin) || tests<0 || tests>limits.TriangleTests)
-            return false;
+            return RejectSeparated(rejectionTrace,rejectionSweep,"Precondition",in rejection,tests,limits.TriangleTests);
         var current=a+da*currentFraction;
         var last=a+da;
-        if(!current.Finite || !last.Finite) return false;
+        if(rejectionTrace is not null) { rejection.HasEndpoints=true; rejection.Current=current.Planet; rejection.Last=last.Planet; }
+        if(!current.Finite || !last.Finite) return RejectSeparated(rejectionTrace,rejectionSweep,"NonfiniteEndpoints",in rejection,tests,limits.TriangleTests);
         var firstInterval=FacePosition(a,da,currentFraction);
         var lastInterval=FacePosition(a,da,1);
         // Endpoint intervals enclose the exact affine endpoints, hence by linearity
@@ -133,7 +144,9 @@ internal static partial class VolumeCollision
         // here, where the endpoint proof already covers the ideal segment.
         var threshold=FaceInterval.Point(r)+FaceInterval.Point(1e-10)+
             FaceInterpolationError(a,da,currentFraction,1);
-        if(!threshold.Finite) return false;
+        if(rejectionTrace is not null) { rejection.HasThreshold=true; rejection.Threshold=threshold.High; }
+        if(!threshold.Finite) return RejectSeparated(rejectionTrace,rejectionSweep,"NonfiniteThreshold",in rejection,tests,limits.TriangleTests);
+        var baseRejection=rejection;
         var queryBounds=VolumeCollisionQueryBounds.Create(current,last);
         var artifacts=g.Artifacts!;
         for(int mi=0;mi<artifacts.Meshes.Length;mi++)
@@ -144,22 +157,30 @@ internal static partial class VolumeCollision
             int nodeIndex=0;
             for(int ti=0;ti<mesh.Triangles.Length;ti++)
             {
+                if(rejectionTrace is not null) { rejection=baseRejection; rejection.Mesh=mi; rejection.Triangle=ti; }
                 if(!exhaustive && artifacts.CollisionMetadata[mi].Valid &&
                     CertificateSkipRange(hierarchy,ref nodeIndex,ref ti,offset,in queryBounds,
                         threshold.High,r,-1,1,limits,ref tests,out bool exhausted))
                 {
-                    if(exhausted) return false;
+                    if(exhausted)
+                    {
+                        if(rejectionTrace is not null) rejection.Triangle=ti;
+                        return RejectSeparated(rejectionTrace,rejectionSweep,"TriangleBudgetSkippedRange",in rejection,tests,limits.TriangleTests);
+                    }
                     continue;
                 }
-                if(tests>=limits.TriangleTests) return false;
+                if(tests>=limits.TriangleTests) return RejectSeparated(rejectionTrace,rejectionSweep,"TriangleBudget",in rejection,tests,limits.TriangleTests);
                 tests++;
                 var triangle=mesh.Triangles[ti];
                 var x=Vertex(offset,triangle.A.Position); var y=Vertex(offset,triangle.B.Position); var z=Vertex(offset,triangle.C.Position);
+                if(rejectionTrace is not null) { rejection.HasTriangle=true; rejection.TriangleA=x.Planet; rejection.TriangleB=y.Planet; rejection.TriangleC=z.Planet; }
                 _=SegmentTriangle(current,last,x,y,z,out var v);
-                if(!v.Finite) return false;
+                if(rejectionTrace is not null) { rejection.HasProposal=true; rejection.Proposal=v.Planet; }
+                if(!v.Finite) return RejectSeparated(rejectionTrace,rejectionSweep,"NonfiniteProposal",in rejection,tests,limits.TriangleTests);
                 var iv=FaceIntervalVector.Point(v);
                 var norm=FaceIntervalVector.Dot(iv,iv).Sqrt();
-                if(!norm.Positive) return false;
+                if(rejectionTrace is not null) { rejection.HasNorm=true; rejection.NormLow=norm.Low; rejection.NormHigh=norm.High; }
+                if(!norm.Positive) return RejectSeparated(rejectionTrace,rejectionSweep,"NonpositiveNorm",in rejection,tests,limits.TriangleTests);
                 var ix=FaceIntervalVector.Point(x); var iy=FaceIntervalVector.Point(y); var iz=FaceIntervalVector.Point(z);
                 var ax=FaceIntervalVector.Dot(firstInterval-ix,iv)/norm;
                 var ay=FaceIntervalVector.Dot(firstInterval-iy,iv)/norm;
@@ -167,16 +188,38 @@ internal static partial class VolumeCollision
                 var bx=FaceIntervalVector.Dot(lastInterval-ix,iv)/norm;
                 var by=FaceIntervalVector.Dot(lastInterval-iy,iv)/norm;
                 var bz=FaceIntervalVector.Dot(lastInterval-iz,iv)/norm;
+                if(rejectionTrace is not null)
+                {
+                    rejection.HasBounds=true;
+                    rejection.FirstA=ax.Low; rejection.FirstB=ay.Low; rejection.FirstC=az.Low;
+                    rejection.LastA=bx.Low; rejection.LastB=by.Low; rejection.LastC=bz.Low;
+                    rejection.FirstAFinite=ax.Finite; rejection.FirstBFinite=ay.Finite; rejection.FirstCFinite=az.Finite;
+                    rejection.LastAFinite=bx.Finite; rejection.LastBFinite=by.Finite; rejection.LastCFinite=bz.Finite;
+                }
                 if(!ax.Finite || !ay.Finite || !az.Finite || !bx.Finite || !by.Finite || !bz.Finite)
-                    return false;
+                    return RejectSeparated(rejectionTrace,rejectionSweep,"NonfiniteSupportBound",in rejection,tests,limits.TriangleTests);
                 double lower=Math.Min(Math.Min(ax.Low,Math.Min(ay.Low,az.Low)),Math.Min(bx.Low,Math.Min(by.Low,bz.Low)));
+                if(rejectionTrace is not null) { rejection.HasMinimum=true; rejection.MinimumLower=lower; }
                 // Dot(p-q,v)/|v| is a lower bound for |p-q| by Cauchy-Schwarz.
                 // Its minimum on segment x triangle occurs at endpoint/vertex pairs.
-                if(lower<=threshold.High) return false;
+                if(lower<=threshold.High) return RejectSeparated(rejectionTrace,rejectionSweep,"SupportLowerNotAboveThreshold",in rejection,tests,limits.TriangleTests);
             }
         }
         result=new(VolumeQueryStatus.Clear,1,default,g.Info,tests);
         return true;
+    }
+
+    private static bool RejectSeparated(LooseBodyHoldTrace? trace, int sweep, string reason,
+        in HoldSeparatedRejection value, int tests, int budget)
+    {
+        if(trace is not null)
+        {
+            var rejection=value;
+            rejection.Captured=true; rejection.Reason=reason;
+            rejection.TriangleTests=tests; rejection.TriangleBudget=budget;
+            trace.RecordSeparatedRejection(sweep,in rejection);
+        }
+        return false;
     }
 
     /// <summary>Resolves a previous iteration failure with the unchanged floating-point

@@ -144,7 +144,7 @@ internal sealed partial class FleetHost
             orientation=new[] { BitConverter.SingleToInt32Bits(t.Input.Orientation.X),BitConverter.SingleToInt32Bits(t.Input.Orientation.Y),
                 BitConverter.SingleToInt32Bits(t.Input.Orientation.Z),BitConverter.SingleToInt32Bits(t.Input.Orientation.W) }
         },
-        t.Overflow,sweeps=t.Sweeps.AsSpan(0,t.SweepCount).ToArray(),iterations=t.Iterations.AsSpan(0,t.IterationCount).ToArray()
+        t.Overflow,separatedRejections=t.SeparatedRejections.AsSpan(0,t.SweepCount).ToArray(),sweeps=t.Sweeps.AsSpan(0,t.SweepCount).ToArray(),iterations=t.Iterations.AsSpan(0,t.IterationCount).ToArray()
     };
     private static long[] Bits(PlanetVector v) => [BitConverter.DoubleToInt64Bits(v.X),BitConverter.DoubleToInt64Bits(v.Y),BitConverter.DoubleToInt64Bits(v.Z)];
 }

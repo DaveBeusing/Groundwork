@@ -379,7 +379,7 @@ internal static partial class VolumeCollision
         manifold.Invalidate(); // Only SkinContact's final scan may create fresh returned-fraction proposals.
         if (TryFinishFace(g,a,b,da,db,fraction,r,skin,finalNearestMesh,finalNearestTriangle,limits,ref tests,out var certified,exhaustive:exhaustive))
             return Finish(certified,"FaceCertificate");
-        if (TryFinishSeparated(g,a,b,da,db,fraction,r,skin,limits,ref tests,out var separated,exhaustive:exhaustive))
+        if (TryFinishSeparated(g,a,b,da,db,fraction,r,skin,limits,ref tests,out var separated,exhaustive:exhaustive,rejectionTrace:trace,rejectionSweep:traceSweep))
             return Finish(separated,"SeparatedCertificate");
         if (TryFinishSkinContact(g,a,b,da,db,fraction,r,skin,finalNearestMesh,finalNearestTriangle,limits,ref tests,ref manifold,out var skinContact,exhaustive:exhaustive))
             return Finish(skinContact,"SkinContactCertificate");
