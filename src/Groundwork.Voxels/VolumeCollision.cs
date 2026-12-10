@@ -194,7 +194,8 @@ internal static partial class VolumeCollision
             if(work is not null) work.Values.OrdinaryIterations++;
 #endif
             manifold.BeginIteration(fraction);
-            var separatingMotion=CreateSeparatingSkinMotion(a,b,da,db,fraction,r,skin);
+            var separatingMotion=default(SeparatingSkinMotion);
+            bool separatingMotionReady=false;
             var currentA = a + da * fraction;
             var currentB = b + db * fraction;
             var queryBounds = VolumeCollisionQueryBounds.Create(currentA,currentB);
@@ -386,35 +387,51 @@ internal static partial class VolumeCollision
 #endif
                     var distance = SegmentTriangle(currentA, currentB, x, y, z, out var separation, pointFastPath: !exhaustive);
                     bool initialOverlap = fraction == 0 && distance < r - skin;
+                    var proposalNormal=default(CollisionVector);
+                    bool proposalNormalReady=false;
                     if(pointAxis && endA is null && endB is null && manifold.Wants(distance,r,skin,speed,fraction))
                     {
-                        var proposalNormal=distance>1e-12?separation/distance:CollisionVector.Cross(y-x,z-x);
+                        proposalNormal=distance>1e-12?separation/distance:CollisionVector.Cross(y-x,z-x);
                         if(proposalNormal.Length>0) proposalNormal/=proposalNormal.Length;
+                        proposalNormalReady=true;
                         manifold.Consider(new(proposalNormal,meshIndex,triangleIndex,distance,triangle.IsTransition));
                     }
                     // This triangle alone is irrelevant only after a proof over the whole remaining
                     // motion. Keep its original logical charge and continue testing every other
                     // triangle, including later obstacles and relevant transition/normal ties.
-#if WP18_COLLISION_WORK_DIAGNOSTIC
                     if (!initialOverlap && pointAxis &&
                         (distance < nearest - 1e-10 || (Math.Abs(distance - nearest) <= 1e-10 && triangle.IsTransition)))
                     {
+                        // Invariants are identical for this iteration; build them only when an
+                        // existing eligible proof actually needs them, including invalid results.
+                        if(!separatingMotionReady)
+                        {
+                            separatingMotion=CreateSeparatingSkinMotion(a,b,da,db,fraction,r,skin);
+                            separatingMotionReady=true;
+                        }
+#if WP18_COLLISION_WORK_DIAGNOSTIC
                         if(work is not null) work.Values.OrdinarySeparatingProofAttempts++;
-                        if(TryExcludeSeparatingSkinTriangle(in separatingMotion,x,y,z,distance,separation))
-                        { if(work is not null) work.Values.OrdinarySeparatingProofSuccesses++; continue; }
-                    }
-#else
-                    if (!initialOverlap && pointAxis &&
-                        (distance < nearest - 1e-10 || (Math.Abs(distance - nearest) <= 1e-10 && triangle.IsTransition)) &&
-                        TryExcludeSeparatingSkinTriangle(in separatingMotion,
-                        x, y, z, distance, separation)) continue;
 #endif
+                        if(TryExcludeSeparatingSkinTriangle(in separatingMotion,x,y,z,distance,separation))
+                        {
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+                            if(work is not null) work.Values.OrdinarySeparatingProofSuccesses++;
+#endif
+                            continue;
+                        }
+                    }
                     // A losing/tied candidate never contributes its normal. Retain the exact
                     // normalization arithmetic only when the original result consumes it.
                     if (initialOverlap || distance < nearest - 1e-10)
                     {
-                        var n = distance > 1e-12 ? separation / distance : CollisionVector.Cross(y - x, z - x);
-                        if (n.Length > 0) n /= n.Length;
+                        // Consider consumed a value copy; reuse its identical normalization
+                        // only for this same triangle and the same distance/separation values.
+                        var n = proposalNormal;
+                        if(!proposalNormalReady)
+                        {
+                            n = distance > 1e-12 ? separation / distance : CollisionVector.Cross(y - x, z - x);
+                            if (n.Length > 0) n /= n.Length;
+                        }
                         if (initialOverlap) return Finish(new(VolumeQueryStatus.InitialOverlap, 0, n.Planet, g.Info, tests), "MeshInitialOverlap");
                         nearest = distance; normal = n; nearestTransition = triangle.IsTransition;
                         nearestMesh=meshIndex; nearestTriangle=triangleIndex;
