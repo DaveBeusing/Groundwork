@@ -160,8 +160,10 @@ internal static partial class VolumeCollision
                 ref coherentCache[0], leafCache, out leafCount);
         // Query-local values only: the borrowed generation and all builder-owned bounds
         // are immutable for this entire sweep. Exhaustive execution retains its old path.
-        Span<CollisionVector> meshOffsets=stackalloc CollisionVector[VolumePhysicsRead.MaximumMeshRegions];
-        Span<byte> meshBoundsState=stackalloc byte[VolumePhysicsRead.MaximumMeshRegions];
+        int scratchMeshCount=!exhaustive && g.Artifacts!.Meshes.Length<=VolumePhysicsRead.MaximumMeshRegions
+            ? g.Artifacts.Meshes.Length : 0;
+        Span<CollisionVector> meshOffsets=stackalloc CollisionVector[scratchMeshCount];
+        Span<byte> meshBoundsState=stackalloc byte[scratchMeshCount];
         meshBoundsState.Clear(); // bit0: offset cached; bit1: domain checked; bit2: valid domain.
         bool reuseMeshDomains=!exhaustive && g.Artifacts!.Meshes.Length<=meshOffsets.Length;
         for (var iteration = 0; iteration < limits.Iterations; iteration++)
