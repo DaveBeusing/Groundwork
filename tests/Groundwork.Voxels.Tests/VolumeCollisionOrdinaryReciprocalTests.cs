@@ -64,7 +64,7 @@ public sealed class VolumeCollisionOrdinaryReciprocalTests
         // A nondegenerate face with both endpoints strictly above it must exercise a true prefix.
         object?[] passing=[point.Invoke(null,[new CollisionVector(0,0,2)]),point.Invoke(null,[new CollisionVector(1,1,2)]),
             new CollisionVector(0,0,0),new CollisionVector(1,0,0),new CollisionVector(0,1,0),new CollisionVector(0,0,1),.25];
-        Assert.AreEqual(true,original.Invoke(null,passing));
-        Assert.AreEqual(true,ordinary.Invoke(null,passing));
+        Assert.IsTrue((bool)original.Invoke(null,passing)!);
+        Assert.IsTrue((bool)ordinary.Invoke(null,passing)!);
     }
 }
