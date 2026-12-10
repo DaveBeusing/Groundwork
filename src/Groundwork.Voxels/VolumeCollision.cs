@@ -220,6 +220,24 @@ internal static partial class VolumeCollision
                 if(work is not null) work.Values.MeshVisits++;
 #endif
                 var mesh = artifacts.Meshes[meshIndex];
+                if(leafCacheReady)
+                {
+                    // A successful immutable leaf collection already excludes this whole mesh.
+                    // Keep the original logical ordinal charges before reading mesh-domain metadata.
+                    while(leafCursor<leafCount && leafCache[leafCursor].MeshIndex<meshIndex) leafCursor++;
+                    if(leafCursor==leafCount || leafCache[leafCursor].MeshIndex!=meshIndex)
+                    {
+                        int gap=mesh.Triangles.Length;
+                        if(gap==0) continue;
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+                        work?.Skip(VolumeCollisionWorkSkip.Gap,gap,limits.TriangleTests-tests);
+#endif
+                        if(gap>limits.TriangleTests-tests)
+                            return Finish(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,limits.TriangleTests),"TriangleBudgetCachedGap");
+                        tests+=gap;
+                        continue;
+                    }
+                }
                 CollisionVector meshOffset;
                 if(reuseMeshDomains && (meshBoundsState[meshIndex]&1)!=0) meshOffset=meshOffsets[meshIndex];
                 else
