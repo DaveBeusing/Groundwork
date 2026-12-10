@@ -52,8 +52,7 @@ internal static partial class VolumeCollision
             double advance=(distance-motion.Radius-motion.Skin)/motion.Speed;
             if(!double.IsFinite(advance) || !(motion.Fraction+advance<=1)) return false;
         }
-        var v=FaceIntervalVector.Point(separation);
-        if(!FaceIntervalVector.Dot(v,v).Sqrt().Positive) return false;
+        // SkinPrefixSeparated validates this same separation norm before any bounds.
         var ix=FaceIntervalVector.Point(x); var iy=FaceIntervalVector.Point(y); var iz=FaceIntervalVector.Point(z);
         var face=FaceIntervalVector.Cross(iy-ix,iz-ix);
         // A degenerate/uncertain triangle takes the old path. No geometric feature is dropped
