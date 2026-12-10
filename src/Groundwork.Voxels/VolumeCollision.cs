@@ -320,7 +320,9 @@ internal static partial class VolumeCollision
                     // This triangle alone is irrelevant only after a proof over the whole remaining
                     // motion. Keep its original logical charge and continue testing every other
                     // triangle, including later obstacles and relevant transition/normal ties.
-                    if (!initialOverlap && pointAxis && TryExcludeSeparatingSkinTriangle(in separatingMotion,
+                    if (!initialOverlap && pointAxis &&
+                        (distance < nearest - 1e-10 || (Math.Abs(distance - nearest) <= 1e-10 && triangle.IsTransition)) &&
+                        TryExcludeSeparatingSkinTriangle(in separatingMotion,
                         x, y, z, distance, separation)) continue;
                     // A losing/tied candidate never contributes its normal. Retain the exact
                     // normalization arithmetic only when the original result consumes it.
