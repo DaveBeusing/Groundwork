@@ -1,0 +1,17 @@
+{
+  "mode": "allocation",
+  "pid": 44184,
+  "utcStarted": "2026-12-09T02:27:38.994+00:00",
+  "utcEnded": "2026-12-09T02:27:56.6126911+00:00",
+  "hardStopUtc": "2026-12-09T02:40:00+00:00",
+  "timeoutSeconds": 100,
+  "timedOut": false,
+  "exitCode": 0,
+  "arguments": [
+    "artifacts/bin/Groundwork.LooseBodyPrototype/release/Groundwork.LooseBodyPrototype.dll",
+    "--allocation-diagnostic",
+    "--output",
+    "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\contact-proof-late-successful-contact\\report.json"
+  ],
+  "output": "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\contact-proof-late-successful-contact"
+}
