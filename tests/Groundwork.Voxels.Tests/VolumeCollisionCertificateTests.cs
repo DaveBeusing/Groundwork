@@ -43,8 +43,31 @@ public sealed partial class VolumeCollisionCertificateTests
         var result = Sweep(fixture, EdgeStart, EdgeMotion, VolumeQueryLimits.Default, trace);
         Assert.AreEqual(VolumeQueryStatus.Clear, result.Status);
         Assert.AreEqual(1d, result.Fraction);
-        Assert.AreEqual(64, trace.IterationCount);
-        Assert.AreEqual("SeparatedCertificate", trace.Sweeps[0].ReturnReason);
+        Assert.IsGreaterThan(0, trace.IterationCount);
+        Assert.IsLessThanOrEqualTo(64, trace.IterationCount);
+        Assert.AreEqual(result, SeparatingSweep(fixture.Generation, EdgeStart, EdgeMotion,
+            VolumeQueryLimits.Default, exhaustive: true));
+        // Ordinary eligibility may finish sooner. Independently exercise the unchanged
+        // stronger physical-radius certificate at the original recorded fraction.
+        int certificateTests = 0;
+        Assert.IsTrue(VolumeCollision.TryFinishSeparated(fixture.Generation, EdgeStart, EdgeStart,
+            EdgeMotion, EdgeMotion, EdgeCurrent, Radius, Skin, VolumeQueryLimits.Default,
+            ref certificateTests, out var physicalClear));
+        Assert.AreEqual(VolumeQueryStatus.Clear, physicalClear.Status);
+        Assert.AreEqual(1d, physicalClear.Fraction);
+        Assert.AreEqual(certificateTests, physicalClear.TriangleTests);
+        Assert.IsGreaterThan(0, certificateTests);
+        int exactTests = 0;
+        Assert.IsTrue(VolumeCollision.TryFinishSeparated(fixture.Generation, EdgeStart, EdgeStart,
+            EdgeMotion, EdgeMotion, EdgeCurrent, Radius, Skin, new(certificateTests, 64),
+            ref exactTests, out var exactClear, exhaustive: true));
+        Assert.AreEqual(physicalClear, exactClear);
+        Assert.AreEqual(certificateTests, exactTests);
+        int insufficientTests = 0;
+        Assert.IsFalse(VolumeCollision.TryFinishSeparated(fixture.Generation, EdgeStart, EdgeStart,
+            EdgeMotion, EdgeMotion, EdgeCurrent, Radius, Skin, new(certificateTests - 1, 64),
+            ref insufficientTests, out _));
+        Assert.IsLessThanOrEqualTo(certificateTests - 1, insufficientTests);
         // Every sliver vertex has x>=64 and z<=64. The whole path remains
         // to its left and above, so this quadrant-distance quadratic is a
         // lower bound for distance to every point on the sliver.

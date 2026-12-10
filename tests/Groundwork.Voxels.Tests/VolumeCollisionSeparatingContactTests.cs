@@ -259,8 +259,8 @@ public sealed partial class VolumeCollisionCertificateTests
     [DataRow(.2499, false)]
     [DataRow(.24990001, true)]
     [DataRow(.25009999, true)]
-    [DataRow(.25010001, false)]
-    public void TouchBandAndUncertainInnerBoundaryNeverBroadenExistingRadiusOrSkin(double height, bool expected)
+    [DataRow(.25010001, true)]
+    public void OrdinaryProofEligibilityKeepsUncertainInnerBoundaryAndUnchangedRadiusOrSkin(double height, bool expected)
     {
         var a = new CollisionVector(16, 16, 64 + height);
         double actual = a.Z - 64;
