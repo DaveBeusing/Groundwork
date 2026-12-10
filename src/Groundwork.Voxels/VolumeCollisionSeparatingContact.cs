@@ -52,15 +52,12 @@ internal static partial class VolumeCollision
             double advance=(distance-motion.Radius-motion.Skin)/motion.Speed;
             if(!double.IsFinite(advance) || !(motion.Fraction+advance<=1)) return false;
         }
-        // SkinPrefixSeparated validates this same separation norm before any bounds.
+        // Both existing predicates remain mandatory. A failed complete prefix avoids
+        // the independent face arithmetic; no bound or rounding expression changes.
+        if(!SkinPrefixSeparated(motion.First,motion.Last,x,y,z,separation,motion.Threshold)) return false;
         var ix=FaceIntervalVector.Point(x); var iy=FaceIntervalVector.Point(y); var iz=FaceIntervalVector.Point(z);
         var face=FaceIntervalVector.Cross(iy-ix,iz-ix);
-        // A degenerate/uncertain triangle takes the old path. No geometric feature is dropped
-        // merely because its floating-point normal or closest-point computation is troublesome.
-        if(!FaceIntervalVector.Dot(face,face).Sqrt().Positive) return false;
-
-        // Same complete six endpoint/vertex bounds, with the original interpolation uncertainty.
-        // Strict inner-skin separation alone authorizes exclusion; all unproved cases fall back.
-        return SkinPrefixSeparated(motion.First,motion.Last,x,y,z,separation,motion.Threshold);
+        // Degenerate/uncertain triangles still take the old path even when every prefix bound passed.
+        return FaceIntervalVector.Dot(face,face).Sqrt().Positive;
     }
 }
