@@ -54,10 +54,35 @@ internal static partial class VolumeCollision
         }
         // Both existing predicates remain mandatory. A failed complete prefix avoids
         // the independent face arithmetic; no bound or rounding expression changes.
-        if(!SkinPrefixSeparated(motion.First,motion.Last,x,y,z,separation,motion.Threshold)) return false;
+        if(!OrdinarySkinPrefixSeparated(motion.First,motion.Last,x,y,z,separation,motion.Threshold)) return false;
         var ix=FaceIntervalVector.Point(x); var iy=FaceIntervalVector.Point(y); var iz=FaceIntervalVector.Point(z);
         var face=FaceIntervalVector.Cross(iy-ix,iz-ix);
         // Degenerate/uncertain triangles still take the old path even when every prefix bound passed.
         return FaceIntervalVector.Dot(face,face).Sqrt().Positive;
+    }
+
+    // Ordinary path only. This is the exact reciprocal expression from interval division,
+    // reused across the six bounds; terminal certificates retain their original helper.
+    private static bool OrdinarySkinPrefixSeparated(FaceIntervalVector first,FaceIntervalVector last,
+        CollisionVector x,CollisionVector y,CollisionVector z,CollisionVector v,double threshold)
+    {
+        if(!v.Finite) return false;
+        var iv=FaceIntervalVector.Point(v);
+        var norm=FaceIntervalVector.Dot(iv,iv).Sqrt();
+        if(!norm.Positive) return false;
+        var reciprocal=new FaceInterval(Math.BitDecrement(1/norm.High),Math.BitIncrement(1/norm.Low));
+        var ix=FaceIntervalVector.Point(x); var iy=FaceIntervalVector.Point(y); var iz=FaceIntervalVector.Point(z);
+        var ax=FaceIntervalVector.Dot(first-ix,iv)*reciprocal;
+        if(!ax.Finite || !(ax.Low>threshold)) return false;
+        var ay=FaceIntervalVector.Dot(first-iy,iv)*reciprocal;
+        if(!ay.Finite || !(ay.Low>threshold)) return false;
+        var az=FaceIntervalVector.Dot(first-iz,iv)*reciprocal;
+        if(!az.Finite || !(az.Low>threshold)) return false;
+        var bx=FaceIntervalVector.Dot(last-ix,iv)*reciprocal;
+        if(!bx.Finite || !(bx.Low>threshold)) return false;
+        var by=FaceIntervalVector.Dot(last-iy,iv)*reciprocal;
+        if(!by.Finite || !(by.Low>threshold)) return false;
+        var bz=FaceIntervalVector.Dot(last-iz,iv)*reciprocal;
+        return bz.Finite && bz.Low>threshold;
     }
 }
