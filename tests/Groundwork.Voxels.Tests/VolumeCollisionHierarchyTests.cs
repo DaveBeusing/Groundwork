@@ -52,10 +52,9 @@ public sealed class VolumeCollisionHierarchyTests
                 }
             }
             Assert.AreEqual(count,leafTriangle);
-            // Four outer array headers, three per-mesh jagged arrays, value storage and references.
-            long backing = 4 * 32L + 3 * 32L + 3 * IntPtr.Size + Unsafe.SizeOf<VolumeCollisionMeshMetadata>() +
+            // Three outer array headers, two per-mesh jagged arrays, value storage and references.
+            long backing = 3 * 32L + 2 * 32L + 2 * IntPtr.Size + Unsafe.SizeOf<VolumeCollisionMeshMetadata>() +
                 blocks[0].LongLength * Unsafe.SizeOf<VolumeCollisionBlock>() +
-                triangles.LongLength * Unsafe.SizeOf<VolumeCollisionTriangleBounds>() +
                 tree.LongLength * Unsafe.SizeOf<VolumeCollisionRange>();
             Assert.IsGreaterThanOrEqualTo(backing,VolumeCollisionMeshMetadata.RequiredBytes(1,(long)count * PlanetVolumeMesher.TrianglePayloadBytes));
         }

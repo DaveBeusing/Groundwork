@@ -61,7 +61,6 @@ internal sealed class VolumeArtifacts : IDisposable
         long collisionBuildStart = GC.GetAllocatedBytesForCurrentThread();
         CollisionMetadata = VolumeCollisionMeshMetadata.Build(meshes);
         CollisionBlocks = VolumeCollisionBlock.Build(meshes);
-        CollisionTriangleBounds = VolumeCollisionTriangleBounds.Build(meshes);
         CollisionHierarchy = VolumeCollisionRange.Build(CollisionBlocks, meshes, plan.Minimum);
         CollisionBuildAllocatedBytes = GC.GetAllocatedBytesForCurrentThread() - collisionBuildStart;
     }
@@ -73,7 +72,6 @@ internal sealed class VolumeArtifacts : IDisposable
     internal long CollisionBuildAllocatedBytes { get; }
     internal VolumeCollisionMeshMetadata[] CollisionMetadata { get; }
     internal VolumeCollisionBlock[][] CollisionBlocks { get; }
-    internal VolumeCollisionTriangleBounds[][] CollisionTriangleBounds { get; }
     internal VolumeCollisionRange[][] CollisionHierarchy { get; }
     public void Dispose()
     {

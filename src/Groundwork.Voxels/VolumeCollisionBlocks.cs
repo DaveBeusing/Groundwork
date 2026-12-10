@@ -113,25 +113,12 @@ internal readonly record struct VolumeCollisionBlock(CollisionVector Minimum, Co
 // Compact local float bounds preserve the exact stored position extrema; conversion to double is exact.
 internal readonly record struct VolumeCollisionTriangleBounds(System.Numerics.Vector3 Minimum, System.Numerics.Vector3 Maximum)
 {
-    internal static VolumeCollisionTriangleBounds[][] Build(PlanetVolumeMesh[] meshes)
-    {
-        var result = new VolumeCollisionTriangleBounds[meshes.Length][];
-        for (int m = 0; m < meshes.Length; m++)
-        {
-            var triangles = meshes[m].Triangles;
-            var bounds = new VolumeCollisionTriangleBounds[triangles.Length];
-            for (int t = 0; t < triangles.Length; t++)
-            {
-                var triangle = triangles[t];
-                bounds[t] = new(System.Numerics.Vector3.Min(triangle.A.Position,
-                    System.Numerics.Vector3.Min(triangle.B.Position, triangle.C.Position)),
-                    System.Numerics.Vector3.Max(triangle.A.Position,
-                    System.Numerics.Vector3.Max(triangle.B.Position, triangle.C.Position)));
-            }
-            result[m] = bounds;
-        }
-        return result;
-    }
+    // Same local float extrema and operand order as the former generation-owned array builder.
+    internal static VolumeCollisionTriangleBounds Create(in VolumeTriangle triangle) => new(
+        System.Numerics.Vector3.Min(triangle.A.Position,
+            System.Numerics.Vector3.Min(triangle.B.Position, triangle.C.Position)),
+        System.Numerics.Vector3.Max(triangle.A.Position,
+            System.Numerics.Vector3.Max(triangle.B.Position, triangle.C.Position)));
     internal bool CannotImprove(CollisionVector offset, CollisionVector a, CollisionVector b, double nearest, double radius) =>
         new VolumeCollisionBlock(new(Minimum.X,Minimum.Y,Minimum.Z),new(Maximum.X,Maximum.Y,Maximum.Z))
             .CannotImprove(offset,a,b,nearest,radius);

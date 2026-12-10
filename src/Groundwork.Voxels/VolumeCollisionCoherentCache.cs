@@ -113,24 +113,20 @@ internal static partial class VolumeCollision
         CollisionVector high, double radius, double skin, double speedCap, Span<LeafRangeRef> leaves, int count)
     {
         var artifacts = generation.Artifacts!;
-        if (artifacts.CollisionTriangleBounds.Length != artifacts.Meshes.Length) return false;
-        for (int mesh = 0; mesh < artifacts.Meshes.Length; mesh++)
-            if (artifacts.CollisionTriangleBounds[mesh] is not { } bounds ||
-                bounds.Length != artifacts.Meshes[mesh].Triangles.Length) return false;
         var envelope = new VolumeCollisionQueryBounds(low, high);
         var threshold = radius + skin + speedCap + 1e-6;
         if (!double.IsFinite(threshold)) return false;
         for (int index = 0; index < count; index++)
         {
             var leaf = leaves[index];
-            var bounds = artifacts.CollisionTriangleBounds[leaf.MeshIndex];
+            var triangles = artifacts.Meshes[leaf.MeshIndex].Triangles;
             if (leaf.TriangleCount is < 1 or > 32 || leaf.FirstTriangle < 0 ||
-                leaf.FirstTriangle > bounds.Length - leaf.TriangleCount) return false;
+                leaf.FirstTriangle > triangles.Length - leaf.TriangleCount) return false;
             var offset = MeshOffset(generation, artifacts.Meshes[leaf.MeshIndex]);
             uint mask = 0;
             for (int triangle = 0; triangle < leaf.TriangleCount; triangle++)
             {
-                var value = bounds[leaf.FirstTriangle + triangle];
+                var value = VolumeCollisionTriangleBounds.Create(triangles[leaf.FirstTriangle + triangle]);
                 var box = new VolumeCollisionBlock(new(value.Minimum.X,value.Minimum.Y,value.Minimum.Z),
                     new(value.Maximum.X,value.Maximum.Y,value.Maximum.Z));
                 if (!box.HasFiniteTranslatedDomain(offset)) return false;

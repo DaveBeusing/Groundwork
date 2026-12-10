@@ -347,8 +347,8 @@ internal static partial class VolumeCollision
                     }
                     if (skipped) continue;
                     if (validMetadata &&
-                        (validatedBounds ? artifacts.CollisionTriangleBounds[meshIndex][triangleIndex].CannotImproveValidated(meshOffset,in queryBounds,Math.Min(nearest,terminalDistance),r-skin) :
-                            artifacts.CollisionTriangleBounds[meshIndex][triangleIndex].CannotImprove(meshOffset, in queryBounds, Math.Min(nearest, terminalDistance), r - skin)))
+                        (validatedBounds ? VolumeCollisionTriangleBounds.Create(mesh.Triangles[triangleIndex]).CannotImproveValidated(meshOffset,in queryBounds,Math.Min(nearest,terminalDistance),r-skin) :
+                            VolumeCollisionTriangleBounds.Create(mesh.Triangles[triangleIndex]).CannotImprove(meshOffset, in queryBounds, Math.Min(nearest, terminalDistance), r - skin)))
                     {
 #if WP18_COLLISION_WORK_DIAGNOSTIC
                         work?.Skip(VolumeCollisionWorkSkip.TriangleBound,1,limits.TriangleTests-tests);

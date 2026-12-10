@@ -37,7 +37,6 @@ public sealed class VolumeCollisionMetadataTests
         const int meshCount=64; const int triangles=100003;
         long bytes=VolumeCollisionMeshMetadata.RequiredBytes(meshCount,(long)triangles*PlanetVolumeMesher.TrianglePayloadBytes);
         long actual=96L+meshCount*(System.Runtime.CompilerServices.Unsafe.SizeOf<VolumeCollisionMeshMetadata>()+2*IntPtr.Size+64)+
-            (long)triangles*System.Runtime.CompilerServices.Unsafe.SizeOf<VolumeCollisionTriangleBounds>()+
             ((triangles+31L)/32+meshCount-1)*System.Runtime.CompilerServices.Unsafe.SizeOf<VolumeCollisionBlock>();
         Assert.IsGreaterThanOrEqualTo(actual,bytes);
         Assert.AreEqual(VolumeQueryStatus.Invalid,default(VolumePhysicsRead).CopyMeshRegions(new VolumePhysicsMeshRegion[64]).Status);

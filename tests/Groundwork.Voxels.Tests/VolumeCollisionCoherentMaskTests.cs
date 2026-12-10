@@ -47,18 +47,14 @@ public sealed partial class VolumeCollisionCertificateTests
     }
 
     [TestMethod]
-    public void UncertainTriangleBoundsRejectMaskPublicationAtomically()
+    public void UncertainTriangleGeometryRejectsMaskPublicationAtomically()
     {
         Span<VolumeCollision.LeafRangeRef> leaves=stackalloc VolumeCollision.LeafRangeRef[16];
-        foreach(int variant in new[]{0,1,2,3,4})
+        foreach(float coordinate in new[]{float.NaN,float.PositiveInfinity,-1025f})
         {
-            using var fixture=new Fixture(Enumerable.Repeat(Slope(),33).ToArray());
-            var bounds=fixture.Generation.Artifacts!.CollisionTriangleBounds;
-            if(variant==0) bounds[0]=bounds[0][..^1];
-            if(variant==1) bounds[0]=null!;
-            if(variant==2) bounds[0][32]=bounds[0][32] with {Minimum=new(float.NaN,0,0)};
-            if(variant==3) bounds[0][32]=bounds[0][32] with {Minimum=new(-1025,0,0)};
-            if(variant==4) bounds[0][32]=bounds[0][32] with {Minimum=new(129,0,0)};
+            var triangles=Enumerable.Repeat(Slope(),33).ToArray();
+            triangles[32]=triangles[32] with { A=triangles[32].A with { Position=new(coordinate,0,0) } };
+            using var fixture=new Fixture(triangles);
             var cache=new VolumeCollisionCoherentCache {Body=new(7,9),CollisionIdentity=Guid.NewGuid(),Count=3};
             var before=cache;
             leaves.Clear();
@@ -66,14 +62,9 @@ public sealed partial class VolumeCollisionCertificateTests
                 FaceStart+FaceMotion,Radius,Skin,FaceMotion.Length,VolumeQueryLimits.Default,
                 ref cache,leaves,out int count));
             Assert.AreEqual(0,count); SameCoherent(before,cache);
-            // The existing scalar query handles uncertain individual finite-length bounds
-            // conservatively. Structural corruption is tested at cache admission only.
-            if(variant>=2)
-            {
-                var caches=new[]{cache};
-                EqualCoherent(fixture,FaceStart,FaceMotion,Radius,VolumeQueryLimits.Default,caches);
-                SameCoherent(before,caches[0]);
-            }
+            var caches=new[]{cache};
+            EqualCoherent(fixture,FaceStart,FaceMotion,Radius,VolumeQueryLimits.Default,caches);
+            SameCoherent(before,caches[0]);
         }
     }
 }
