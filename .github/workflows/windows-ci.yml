@@ -202,6 +202,16 @@ jobs:
           dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~CelestialSkyRejects|FullyQualifiedName~CelestialSkyConstants|FullyQualifiedName~CelestialSkyOrionProjection|FullyQualifiedName~WarpCelestialSky"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Verify finite optical reference and animated aurora on WARP
+        if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
+        run: |
+          dotnet build scripts/AuroraPreview -c Release -p:RestoreLockedMode=true
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~Aurora"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "(FullyQualifiedName~Optical|FullyQualifiedName~WarpAurora)&FullyQualifiedName!~Nvidia"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Verify opt-in prop UV materials and native WARP readbacks
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
         run: |

@@ -288,7 +288,7 @@ internal sealed unsafe partial class GpuDevice
         bool skyAtlasPrefilter = false, bool skyExteriorPrefilter = false, bool skyAdaptiveRate = false,
         bool skyFineTile = false, ID3D12Device2* meshDevice = null, bool skyAdaptiveSingleDraw = false,
         bool fusedSky = false, bool flatFusedSky = false, bool skySunlit = false, bool terrainSingleAxis = false,
-        bool propMaterials = false)
+        bool propMaterials = false, bool opticalComposite = false)
     {
         var preview = TwilightPreviewEnabledForTests;
         var vertexShader = meshDevice != null ? Array.Empty<byte>() : LoadShader(propMaterials ? "PropsMaterial.vs.dxil" : flatFusedSky ? "Preview.TerrainFlatSky.vs.dxil" :
@@ -321,6 +321,7 @@ internal sealed unsafe partial class GpuDevice
             var lighting = shadow ? "Shadow" : "";
             pixelShaderName = $"Preview.Terrain{chart}{material}{lighting}Sky.ps.dxil";
         }
+        if (opticalComposite) pixelShaderName = "Optical.ps.dxil";
         var pixelShader = depthOnly ? [] : LoadShader(pixelShaderName);
         fixed (byte* vs = vertexShader, ps = pixelShader, position = "POSITION\0"u8, color = "COLOR\0"u8,
             normal = "NORMAL\0"u8, texcoord = "TEXCOORD\0"u8, tangent = "TANGENT\0"u8)
@@ -401,7 +402,7 @@ internal sealed unsafe partial class GpuDevice
                 },
                 DepthStencilState = new D3D12_DEPTH_STENCIL_DESC
                 {
-                    DepthEnable = !sky || preview,
+                    DepthEnable = !opticalComposite && (!sky || preview),
                     DepthWriteMask = sky || translucent ? D3D12_DEPTH_WRITE_MASK.D3D12_DEPTH_WRITE_MASK_ZERO : D3D12_DEPTH_WRITE_MASK.D3D12_DEPTH_WRITE_MASK_ALL,
                     DepthFunc = sky && preview ? D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_LESS_EQUAL :
                         D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_LESS,
@@ -434,7 +435,8 @@ internal sealed unsafe partial class GpuDevice
             if (created.Value < 0)
                 Release(pipeline);
             Check(created, "Create graphics pipeline");
-            return pipeline;
+            return !sky && !depthOnly && !fusedSky && !flatFusedSky
+                ? PrepareOpticalPipelinePeer(pipeline, description) : pipeline;
         }
     }
 
@@ -504,7 +506,9 @@ internal sealed unsafe partial class GpuDevice
     private void CreateDepthAttachmentViews()
     {
         var view = _depthHeap->GetCPUDescriptorHandleForHeapStart();
-        _device->CreateDepthStencilView(_depth, null, view);
+        var writable = new D3D12_DEPTH_STENCIL_VIEW_DESC
+        { Format = DXGI_FORMAT.DXGI_FORMAT_D32_FLOAT, ViewDimension = D3D12_DSV_DIMENSION.D3D12_DSV_DIMENSION_TEXTURE2D };
+        _device->CreateDepthStencilView(_depth, &writable, view);
         if (!TwilightPreviewEnabledForTests)
             return;
         view.ptr += _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
@@ -534,9 +538,9 @@ internal sealed unsafe partial class GpuDevice
         _recordedFusedOutputPass = false;
         _recordedAtlasDamage = null;
         shadowTiming?.Stamp(commands, ref timingLayout);
-        var rtv = target.Rtv;
+        var rtv = _recordingOptical ? _opticalRtv->GetCPUDescriptorHandleForHeapStart() : target.Rtv;
         var dsv = _depthHeap->GetCPUDescriptorHandleForHeapStart();
-        var hasTransparentPass = TwilightPreviewEnabledForTests && frame.Sky.HasValue &&
+        var hasTransparentPass = !_recordingOptical && TwilightPreviewEnabledForTests && frame.Sky.HasValue &&
             PropStream is { HasTransparentAssets: true };
         _resourceDiagnostics?.BeginRecording();
         Span<RenderPassId> stages = stackalloc RenderPassId[GpuPassPlan.LastPassId];
@@ -562,7 +566,7 @@ internal sealed unsafe partial class GpuDevice
         }
 
         var hasPropsPass = replacesColorClear && stages[..stageCount].Contains(GpuPassPlan.Props);
-        var canFuseTerrain = _enableFusedTerrainSky && replacesColorClear && frame.Sky.HasValue &&
+        var canFuseTerrain = !_recordingOptical && _enableFusedTerrainSky && replacesColorClear && frame.Sky.HasValue &&
             (terrainAppearance || FindTexture(_frameTexture) is null) &&
             (!_flatFusedSky || !terrainPbr && !terrainAppearance && !shadows.Constants.Enabled && !hasPropsPass) &&
             (!hasPropsPass || CanFuseWithProps(frame.Scene!.Value, target));
@@ -572,11 +576,11 @@ internal sealed unsafe partial class GpuDevice
         var restoreAtlas = false;
         var preserveAtlasTerrainColor = false;
         (ulong Batches, ulong Vertices) skippedEmptyTerrain = default;
-        if (_enableFusedTerrainSky && !_enableSkySplitDraw && (canFuseTerrain || !frame.Sky.HasValue) &&
+        if (!_recordingOptical && _enableFusedTerrainSky && !_enableSkySplitDraw && (canFuseTerrain || !frame.Sky.HasValue) &&
             (readback is null || readback.AllowFlatTerrainClearForTests) && damage is { } flatDamage &&
             ActiveMeshGeometry is { HasPackedNormals: true } meshes)
         {
-            var scene = frame.Scene!.Value;
+            var scene = _recordingOptical ? frame.Scene!.Value with { Fog = null } : frame.Scene!.Value;
             var projection = terrainPreparation.Get(target, scene).WorldViewProjection;
             var hasTerrain = meshes.HasTerrainInDamage(projection, scene, target, flatDamage, out skippedEmptyTerrain);
             if (!_flatFusedSky && frame.Sky is { } atlasSky && CanBindSkyVrs(target))
@@ -615,9 +619,18 @@ internal sealed unsafe partial class GpuDevice
                 }
                 else
                 {
-                    RecordTransition(commands, target.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
-                        D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
-                    var clear = emptyDamage.HasValue && frame.Sky.HasValue ? new Vector4(1, 0, 1, 1) : frame.ClearColor;
+                    if (_recordingOptical)
+                    {
+                        ObserveUse(_opticalColor);
+                        RecordTransition(commands, _opticalColor, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
+                    }
+                    else
+                        RecordTransition(commands, target.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
+                            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
+                    // Optical no-hit pixels use the composed sky, never cleared SceneColor.
+                    var clear = _recordingOptical ? Vector4.Zero :
+                        emptyDamage.HasValue && frame.Sky.HasValue ? new Vector4(1, 0, 1, 1) : frame.ClearColor;
                     ClearFrameColor(commands, rtv, clear, damage);
                     // A color-only handoff mask goes straight to Present. Any
                     // later terrain frame initializes depth on its own.
@@ -712,7 +725,7 @@ internal sealed unsafe partial class GpuDevice
                     RecordTransition(commands, target.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
                         D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
                 }
-                var scene = frame.Scene!.Value;
+                var scene = _recordingOptical ? frame.Scene!.Value with { Fog = null } : frame.Scene!.Value;
                 if (terrainOverBackground is { } terrainRegion)
                 {
                     // This diagnostic route has no later depth consumer. Keep
@@ -726,7 +739,7 @@ internal sealed unsafe partial class GpuDevice
                 }
                 if (canFuseTerrain && !terrainOverBackground.HasValue)
                     BindFrameRaster(commands, target);
-                else if (TwilightPreviewEnabledForTests || !frame.Sky.HasValue)
+                else if (_recordingOptical || TwilightPreviewEnabledForTests || !frame.Sky.HasValue)
                     BindFrameTargets(commands, target, rtv, dsv);
                 _terrainTiming?.BeginTerrain(commands, ref timingLayout);
                 if (terrainOverBackground is { } flatRegion)
@@ -766,7 +779,7 @@ internal sealed unsafe partial class GpuDevice
             }
             else if (pass == GpuPassPlan.Props)
             {
-                deferredProps = DrawProps(commands, target, frame.Scene!.Value, frame.Sequence, hasTransparentPass);
+                deferredProps = DrawProps(commands, target, _recordingOptical ? frame.Scene!.Value with { Fog = null } : frame.Scene!.Value, frame.Sequence, hasTransparentPass);
             }
             else if (pass == GpuPassPlan.TransparentProps && deferredProps is { } transparent)
             {
@@ -785,6 +798,17 @@ internal sealed unsafe partial class GpuDevice
             }
             else if (pass == GpuPassPlan.FollowOn)
                 Draw(commands, target, subsequent!.Value);
+            else if (pass == GpuPassPlan.OpticalComposite)
+            {
+                // Reuse the retired diagnostic query pair; the pass identity remains OpticalComposite.
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.SkyStart = shadowTiming.Stamp(commands, ref timingLayout);
+                BeginSkyRecordMeasurementForTests();
+                DrawOpticalComposite(commands, target, frame, ref skyPreparation);
+                EndSkyRecordMeasurementForTests();
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.SkyEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
             else if (pass == GpuPassPlan.Copy)
             {
                 if (_recordedFusedTerrainSky && atlasSeed is { } readbackSeed)
