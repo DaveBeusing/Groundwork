@@ -288,6 +288,7 @@ internal static partial class VolumeCollision
         {
             double fraction=candidates[ci];
             manifold.BeginIteration(fraction);
+            var separatingMotion=CreateSeparatingSkinMotion(a,b,da,db,fraction,r,skin);
             var candidate=a+da*fraction;
             if(!candidate.Finite) continue;
             var candidateInterval=FacePosition(a,da,fraction);
@@ -345,7 +346,7 @@ internal static partial class VolumeCollision
                         if(proposalNormal.Length>0) proposalNormal/=proposalNormal.Length;
                         manifold.Consider(new(proposalNormal,mi,ti,distance,triangle.IsTransition));
                     }
-                    if(TryExcludeSeparatingSkinTriangle(a,b,da,db,fraction,r,skin,
+                    if(TryExcludeSeparatingSkinTriangle(in separatingMotion,
                         vx,vy,vz,distance,separation)) continue;
                     var n=distance>1e-12?separation/distance:CollisionVector.Cross(vy-vx,vz-vx);
                     if(n.Length>0) n/=n.Length;

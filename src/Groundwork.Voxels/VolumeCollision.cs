@@ -167,6 +167,7 @@ internal static partial class VolumeCollision
         for (var iteration = 0; iteration < limits.Iterations; iteration++)
         {
             manifold.BeginIteration(fraction);
+            var separatingMotion=CreateSeparatingSkinMotion(a,b,da,db,fraction,r,skin);
             var currentA = a + da * fraction;
             var currentB = b + db * fraction;
             var queryBounds = VolumeCollisionQueryBounds.Create(currentA,currentB);
@@ -319,8 +320,8 @@ internal static partial class VolumeCollision
                     // This triangle alone is irrelevant only after a proof over the whole remaining
                     // motion. Keep its original logical charge and continue testing every other
                     // triangle, including later obstacles and relevant transition/normal ties.
-                    if (!initialOverlap && pointAxis && TryExcludeSeparatingSkinTriangle(a, b, da, db,
-                        fraction, r, skin, x, y, z, distance, separation)) continue;
+                    if (!initialOverlap && pointAxis && TryExcludeSeparatingSkinTriangle(in separatingMotion,
+                        x, y, z, distance, separation)) continue;
                     // A losing/tied candidate never contributes its normal. Retain the exact
                     // normalization arithmetic only when the original result consumes it.
                     if (initialOverlap || distance < nearest - 1e-10)

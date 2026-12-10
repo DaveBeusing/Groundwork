@@ -45,6 +45,12 @@ Zero movement retains its resting contact. Motion that crosses the boundary,
 invalid or degenerate geometry, and uncertain complete separation retain the
 existing path. Every inspected triangle stays charged and other triangles remain
 eligible, so this is not permission to move unchecked past another obstacle.
+The original-input motion norm, affine endpoint intervals and interpolation-adjusted
+inner threshold are immutable query-local values, rebuilt for every advancement
+fraction and every terminal candidate scan. Only these invariants are reused across
+triangles; each inspected triangle retains its own finite, nondegeneracy, separation
+norm and six support checks. No value crosses a query or generation boundary, and
+the stronger terminal physical-prefix proof remains independent and mandatory.
 The ordinary and terminal predicates and exhaustive reference share this rule.
 It corrects false zero-time contacts that discarded nonzero remaining sphere
 motion while velocity accumulated. Historical invalid trajectory hashes remain
