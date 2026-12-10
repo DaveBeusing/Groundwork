@@ -3,7 +3,7 @@ namespace Groundwork.Voxels;
 internal static partial class VolumeCollision
 {
     /// <summary>
-    /// Excludes one triangle in the existing contact/AdvanceTolerance decision band only
+    /// Excludes one triangle eligible for an ordinary remaining-path proof only
     /// when a lower bound for the complete remaining motion is certified. Tangent and slightly
     /// inward motion can qualify only through that complete proof, never a direction-sign test.
     /// The distance calculation only proposes the support direction; every bound must succeed.
@@ -22,10 +22,10 @@ internal static partial class VolumeCollision
         if(!double.IsFinite(speed) || !(speed>0)) return false;
         if(distance>radius+skin)
         {
-            // Match the ORIGINAL AdvanceTolerance arithmetic and preceding end check.
+            // Preserve the original conservative advance arithmetic and end check.
             // This only permits attempting the proof; it changes no geometric threshold.
             double advance=(distance-radius-skin)/speed;
-            if(!double.IsFinite(advance) || advance>1e-12 || !(currentFraction+advance<=1)) return false;
+            if(!double.IsFinite(advance) || !(currentFraction+advance<=1)) return false;
         }
         var v=FaceIntervalVector.Point(separation);
         var motion=FaceIntervalVector.Point(da);

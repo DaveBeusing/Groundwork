@@ -1,3 +1,5 @@
+using System.Numerics;
+
 namespace Groundwork.Voxels.Tests;
 
 public sealed partial class VolumeCollisionCertificateTests
@@ -46,7 +48,7 @@ public sealed partial class VolumeCollisionCertificateTests
     }
 
     [TestMethod]
-    public void ExistingAdvanceToleranceBandDoesNotExpandAndKeepsItsEndCheck()
+    public void OrdinaryProofEligibilityExtendsBeyondAdvanceToleranceButKeepsItsEndCheck()
     {
         double distance = Radius + Skin + .00000001;
         double numerator = distance - Radius - Skin;
@@ -58,13 +60,56 @@ public sealed partial class VolumeCollisionCertificateTests
         Assert.IsLessThanOrEqualTo(1e-12, numerator / inside.Length);
         Assert.IsGreaterThan(1e-12, numerator / outside.Length);
         Assert.IsTrue(VolumeCollision.TryExcludeSeparatingSkinTriangle(a, a, inside, inside, 0, Radius, Skin, x, y, z, distance, v));
-        Assert.IsFalse(VolumeCollision.TryExcludeSeparatingSkinTriangle(a, a, outside, outside, 0, Radius, Skin, x, y, z, distance, v));
+        Assert.IsTrue(VolumeCollision.TryExcludeSeparatingSkinTriangle(a, a, outside, outside, 0, Radius, Skin, x, y, z, distance, v), "The complete support proof is independent of the unchanged AdvanceTolerance cutoff.");
         double ulpDistance = Math.BitIncrement(Radius + Skin);
         var ulpStart = new CollisionVector(16, 16, ulpDistance); var d = new CollisionVector(.01, 0, 0);
         var ulpVector = new CollisionVector(0, 0, ulpDistance);
         Assert.IsTrue(VolumeCollision.TryExcludeSeparatingSkinTriangle(ulpStart, ulpStart, d, d, 0, Radius, Skin, x, y, z, ulpDistance, ulpVector));
         Assert.IsFalse(VolumeCollision.TryExcludeSeparatingSkinTriangle(ulpStart, ulpStart, d, d, Math.BitDecrement(1d), Radius, Skin,
-            x, y, z, ulpDistance, ulpVector), "AdvanceBeyondEnd must remain earlier than AdvanceTolerance eligibility.");
+            x, y, z, ulpDistance, ulpVector), "The conservative advance end check still bounds proof eligibility.");
+    }
+
+    [TestMethod]
+    public void RecordedBody1086ThreeFeatureStepProgressesWithBitExactOracleParity()
+    {
+        // Actual mesh2 features 1806, 1808, 1809, in their original order.
+        // This is a focused kernel fixture, not the complete retained 19,224-triangle world.
+        VolumeTriangle[] triangles =
+        [
+            Triangle(new(55,64,62.875f),new(56,64,62.99998474121094f),new(56,65,62.99998474121094f)),
+            Triangle(new(56,64,62.99998474121094f),new(56.00001525878906f,64,63),new(56.00001525878906f,65,63)),
+            Triangle(new(56,64,62.99998474121094f),new(56.00001525878906f,65,63),new(56,65,62.99998474121094f)),
+        ];
+        using var fixture = new Fixture(triangles);
+        var input = new LooseSphereState(new(-8.032037287046041,.11771733678559895,31.248032758515834),
+            new Quaternion(0,0,-.22252682f,.9749266f),
+            new(-2.9587307793244007,.08628196186364219,-.3698469908327412),new(0,0,1));
+        var settings = new LooseSphereSettings(Radius,0,0);
+        var trace = new LooseBodyHoldTrace(false);
+        var result = LooseSpherePhysics.Step(ManifoldRead(fixture.Generation),input,settings,VolumeQueryLimits.Default,trace);
+        Assert.AreEqual(VolumeQueryStatus.Contact,result.Status);
+        Assert.AreEqual(2,result.Sweeps);
+        Assert.AreEqual(0d,trace.Sweeps[0].Result.Fraction);
+        Assert.AreEqual(VolumeQueryStatus.Clear,trace.Sweeps[1].Result.Status);
+        Assert.AreNotEqual(input.Position,result.State.Position);
+        var oracle = LooseSpherePhysics.Step(ManifoldRead(fixture.Generation),input,settings,VolumeQueryLimits.Default,null,exhaustive:true);
+        Assert.AreEqual(oracle,result);
+        Assert.IsTrue(LooseBodyFailedStepKey.SameState(oracle.State,result.State));
+    }
+
+    [TestMethod]
+    public void OrdinaryProofBeyondAdvanceToleranceStillRefusesEndpointBelowInnerSkin()
+    {
+        var a = new CollisionVector(16,16,64.25011);
+        var safe = new CollisionVector(.05,0,-.00015);
+        var crossing = new CollisionVector(.05,0,-.00022);
+        Assert.IsGreaterThan(1e-12,(a.Z-64-Radius-Skin)/safe.Length);
+        Assert.IsTrue(FlatExclusion(a,safe,0,a.Z-64));
+        Assert.IsFalse(FlatExclusion(a,crossing,0,a.Z-64));
+        using var fixture = new Fixture(FlatSeparatingTriangle());
+        var hit = SeparatingSweep(fixture.Generation,a,crossing,VolumeQueryLimits.Default);
+        Assert.AreEqual(VolumeQueryStatus.Contact,hit.Status);
+        Assert.AreEqual(hit,SeparatingSweep(fixture.Generation,a,crossing,VolumeQueryLimits.Default,exhaustive:true));
     }
 
     [TestMethod]

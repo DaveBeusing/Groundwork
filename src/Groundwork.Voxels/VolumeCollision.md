@@ -30,12 +30,13 @@ iterations; maxima are 16,000,000 and 256. Capsule radius is at most 32 cells an
 axis length at most 64 cells. Counts include scanned triangles, even those
 rejected by a separating plane. Quotas are hard work limits, **not** timing claims.
 
-For a coincident-endpoint translating sweep, a triangle already in the contact
-skin band may be excluded only for certified nonzero motion and a shared
+For a coincident-endpoint translating sweep, an eligible triangle may be
+excluded only for certified nonzero motion and a shared
 outward-rounded interval proof of separation from every triangle vertex over the
-complete remaining segment. Eligibility includes the existing `AdvanceTolerance`
-contact path, even when its nearest distance rounds just above `radius+skin`;
-the original advance tolerance is unchanged. The lower skin boundary is `radius-skin`,
+complete remaining segment. For distances above `radius+skin`, proof eligibility
+requires a finite conservative advance within the remaining path, independent of
+the unchanged `AdvanceTolerance` cutoff. This changes only when the complete proof
+may be attempted; the ordinary advance arithmetic and contact cutoff are unchanged. The lower skin boundary is `radius-skin`,
 including interpolation uncertainty. All six endpoint/vertex lower bounds must
 pass strictly; a directional dot product alone neither authorizes nor refuses
 this complete geometric proof. This agrees with the existing face-plane rule:
