@@ -1,0 +1,62 @@
+{
+  "schema": "groundwork.wp16-cold-summary-manifest.v1",
+  "encoding": "UTF-8 without BOM; LF fixed by folder .gitattributes",
+  "sourceHashes": "Captured build-input byte hashes; git may normalize source line endings without changing code",
+  "files": [
+    {
+      "name": "build-after.json",
+      "bytes": 401,
+      "sha256": "D61C16F9456A656D2E063D47296D66AB2F941851A9A14820B7A54DB62FC47D64"
+    },
+    {
+      "name": "build-before.json",
+      "bytes": 397,
+      "sha256": "3AFB1B80B400BE57E17AA1C80E61741DD45982C2E6139FACF008FEEB494421AD"
+    },
+    {
+      "name": "equality-Program.cs",
+      "bytes": 1320,
+      "sha256": "E8A86971CC1D229BE151A43278254BC523C9E83D502263430343D81EEFCAB4C1"
+    },
+    {
+      "name": "equality-results-v1.log",
+      "bytes": 492,
+      "sha256": "86AF4C264D8C4619830A44D784FEE224F862FF3B591137273D139FC4FE06E845"
+    },
+    {
+      "name": "equality-results-v2.log",
+      "bytes": 260,
+      "sha256": "8D7764587C816C06525DB5090F785058124F4520E52A4B3AB2F77E24AD470CE9"
+    },
+    {
+      "name": "fixed-profiled-summary.json",
+      "bytes": 4420,
+      "sha256": "C16127CF7CA059AF50F429BC55C484DFA11BD12A453861BA9E6B06DD669B2587"
+    },
+    {
+      "name": "fixed-unprofiled-summary.json",
+      "bytes": 38570,
+      "sha256": "2D46FAB8F0D5CFD208AFC9B9421ACF42C48A47F5BA55374B01A390F73D43C471"
+    },
+    {
+      "name": "limitations.json",
+      "bytes": 388,
+      "sha256": "CDA5BFA0EF9F8C0A64B5C79F6DEC56A7398B619C13502AF8B189075A69290C4E"
+    },
+    {
+      "name": "profile-before-summary.json",
+      "bytes": 25457,
+      "sha256": "C0C0CE1769004D01BEAD225841E410C4664C65582C188D7E39B094ED0B6D0704"
+    },
+    {
+      "name": "profiled-summary.json",
+      "bytes": 5160,
+      "sha256": "97D51764DFBEAF2055045B4E6CF5FE54F0D8A605D1A3F92CDA4E2D080C1C3722"
+    },
+    {
+      "name": "unprofiled-summary.json",
+      "bytes": 43066,
+      "sha256": "44A3DEB17C4B6956E30C6FC0149D4CD0E958643193437FFFDE6AE471C53A84DB"
+    }
+  ]
+}

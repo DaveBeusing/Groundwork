@@ -1,0 +1,10 @@
+{
+  "historical7856Attributed": false,
+  "r09HistoricalTailsResolved": false,
+  "productionOrGpuRuntimeGo": false,
+  "postFixExactCallbacks": "BLOCKED_MISSING_ALLOC_BIN_COMPLETE",
+  "postFixActualNativeTest": "PASSED",
+  "fullRawEvidenceRetainedLocally": "artifacts/wp16-cold-controls-20261208",
+  "rawTrxNotReplacedBySummary": true,
+  "profiledCounterAndCallbackBytesAreDistinct": true
+}
