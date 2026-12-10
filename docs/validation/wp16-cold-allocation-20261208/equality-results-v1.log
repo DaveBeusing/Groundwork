@@ -1,0 +1,8 @@
+mode=original; runtime=10.0.15; bytes=176; equal=True; pid=52148
+mode=typed; runtime=10.0.15; bytes=0; equal=True; pid=44040
+mode=control; runtime=10.0.15; bytes=0; equal=True; pid=26076
+mode=warm; runtime=10.0.15; bytes=0; equal=True; pid=38544
+mode=warm; runtime=10.0.15; bytes=0; equal=True; pid=35672
+mode=control; runtime=10.0.15; bytes=0; equal=True; pid=37260
+mode=typed; runtime=10.0.15; bytes=0; equal=True; pid=18544
+mode=original; runtime=10.0.15; bytes=176; equal=True; pid=12948
