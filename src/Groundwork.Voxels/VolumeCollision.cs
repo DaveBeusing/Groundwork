@@ -257,10 +257,13 @@ internal static partial class VolumeCollision
                         int relativeTriangle = triangleIndex - first;
                         if (hasLeaf && (leafCache[leafCursor].EligibilityMask & (1u << relativeTriangle)) == 0)
                         {
-                            // Every omitted original ordinal is charged exactly once, in
-                            // original order, before continuing past its geometry work.
-                            if (++tests > limits.TriangleTests)
-                                return Finish(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,tests-1),"TriangleBudgetCachedMask");
+                            // Charge the same consecutive omitted ordinals, bounded by this leaf.
+                            uint mask=leafCache[leafCursor].EligibilityMask;
+                            int remaining=leafCache[leafCursor].TriangleCount-relativeTriangle;
+                            int run=Math.Min(remaining,System.Numerics.BitOperations.TrailingZeroCount(mask>>relativeTriangle));
+                            if(run>limits.TriangleTests-tests)
+                                return Finish(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,limits.TriangleTests),"TriangleBudgetCachedMask");
+                            tests+=run; triangleIndex+=run-1;
                             continue;
                         }
                     }
