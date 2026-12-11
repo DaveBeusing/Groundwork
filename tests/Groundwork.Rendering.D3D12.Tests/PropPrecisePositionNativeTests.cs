@@ -1,0 +1,125 @@
+using System.Numerics;
+using Groundwork.Rendering.Materials;
+using Groundwork.Voxels;
+
+namespace Groundwork.Rendering.D3D12.Tests;
+
+public sealed partial class PresentationSmokeTests
+{
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public Task WarpPrecisePropPositionOrdinaryRealRadiusPreservesLegacyPixels() => VerifyPrecisePropPositionNative(true, false);
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public Task WarpPrecisePropPositionMaterialRealRadiusPreservesLegacyPixels() => VerifyPrecisePropPositionNative(true, true);
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public Task HardwarePrecisePropPositionOrdinaryRealRadiusPreservesLegacyPixels() => VerifyPrecisePropPositionNative(false, false);
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public Task HardwarePrecisePropPositionMaterialRealRadiusPreservesLegacyPixels() => VerifyPrecisePropPositionNative(false, true);
+
+    private static async Task VerifyPrecisePropPositionNative(bool warp, bool material)
+    {
+        // Missing or merely source-declared precision is a failed prerequisite,
+        // never a reason to skip or inject an admission flag into the device.
+        foreach (var variant in new[] { false, true })
+        {
+            using var shader = typeof(GpuDevice).Assembly.GetManifestResourceStream(
+                variant ? "PropsMaterial.vs.dxil" : "Props.vs.dxil");
+            Assert.IsNotNull(shader);
+            var bytes = new byte[checked((int)shader.Length)];
+            shader.ReadExactly(bytes);
+            Assert.IsTrue(GpuPropPositionProfile.Matches(bytes, variant),
+                "Both actual embedded vertex arrays require an admitted independently reviewed compiled profile.");
+        }
+
+        await using var run = await VolumeAuroraNativeRun.Start(warp, dormantGhosts: true, preciseMaterialProps: material);
+        try
+        {
+            var props = run.Props!;
+            var camera = run.Camera();
+            var emptyPixels = (await run.Draw(camera)).Pixels;
+            var center = new PropPoint(camera.Position.X, camera.Position.Y + 3, camera.Position.Z);
+            var eye = new PropPoint(camera.Position.X, camera.Position.Y, camera.Position.Z);
+            Assert.AreEqual(3d, center.RelativeTo(eye).Y);
+            Assert.AreEqual(2f, props.Assets[0].Model.Radius);
+            // Rotate the actual authored XY mesh to face this Y-forward camera.
+            // No camera, world, admission, matrix or radius override is involved.
+            Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(default, 1, out var actor));
+            Assert.AreEqual(PropCellResult.Accepted, props.TryStage(actor, center,
+                [new(0, 0, Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2), 1, uint.MaxValue)]));
+            _ = await run.Draw(camera); // Actual native payload/geometry upload and install.
+            var legacy = await run.Draw(camera);
+            Assert.AreEqual(1, props.ReadStatistics().Draws);
+            Assert.AreEqual(1, props.ReadStatistics().Instances);
+            Assert.AreEqual(0, props.ReadStatistics().UploadBytes);
+            Assert.IsFalse(props.TryGetOpticalOpaqueBoundsDiagnostic(run.Terrain.WorldIdentity, run.Installed,
+                eye, 0, out _, out var broadRefusal));
+            Assert.AreEqual(PropOpticalRefusalReason.CameraBoundsOverlap, broadRefusal,
+                "This actual resident instance must reproduce the unchanged generic old4R refusal.");
+
+            var active = await run.Draw(camera with { Sky = VolumeAuroraNativeRun.Sky() });
+            Assert.AreEqual(D3D12OpticalStatus.ReadyRasterSky, active.Snapshot.OpticalStatus,
+                $"Actual finite compiled-profile actor admission failed: {active.Snapshot.VolumeOpticalReason}.");
+            Assert.AreEqual(D3D12VolumeOpticalAdmissionReason.AdmittedRasterSamples, active.Snapshot.VolumeOpticalReason);
+            Assert.IsTrue(active.Snapshot.TryGetPass(GpuPassPlan.OpticalComposite, out _));
+            var actualActorPixels = 0;
+            var changedSky = 0;
+            for (var y = 0; y < legacy.Pixels.Height; y++)
+            for (var x = 0; x < legacy.Pixels.Width; x++)
+            {
+                var depth = legacy.Pixels.DepthAt(x, y);
+                Assert.AreEqual(depth, active.Pixels.DepthAt(x, y), "Canonical opaque depth must remain bit-identical.");
+                if (depth != emptyPixels.DepthAt(x, y)) actualActorPixels++;
+                if (depth != 1)
+                    Assert.IsTrue(legacy.Pixels.ColorAt(x, y).SequenceEqual(active.Pixels.ColorAt(x, y)),
+                        $"Opaque RGBA8 differs at ({x},{y}); material={material}.");
+                else if (!legacy.Pixels.ColorAt(x, y).SequenceEqual(active.Pixels.ColorAt(x, y))) changedSky++;
+            }
+            Assert.IsGreaterThan(0, actualActorPixels, "The actor must really rasterize, not merely pass CPU admission offscreen.");
+            Assert.IsGreaterThan(0, changedSky, "The optical path must really produce admitted emission.");
+            var dormant = await run.Draw(camera with { Sky = VolumeAuroraNativeRun.Sky(activity: 0) });
+            AssertVolumeAuroraSame(legacy.Pixels, dormant.Pixels);
+            Assert.IsFalse(dormant.Snapshot.TryGetPass(GpuPassPlan.OpticalComposite, out _));
+            Assert.AreEqual(1, run.Executions[active.Sequence]);
+
+            // Real public request invalidates the previously installed empty second cell.
+            Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(new(1, 0, 0), 1, out _));
+            var pendingLegacy = await run.Draw(camera);
+            var pending = await run.Draw(camera with { Sky = VolumeAuroraNativeRun.Sky() });
+            Assert.AreEqual(D3D12VolumeOpticalAdmissionReason.ActorInitialPendingWork, pending.Snapshot.VolumeOpticalReason);
+            Assert.AreEqual(D3D12OpticalStatus.UnsupportedCoverage, pending.Snapshot.OpticalStatus);
+            AssertVolumeAuroraSame(pendingLegacy.Pixels, pending.Pixels);
+            Assert.IsFalse(pending.Snapshot.TryGetPass(GpuPassPlan.OpticalComposite, out _));
+            Assert.AreEqual(1, run.Executions[pending.Sequence]);
+
+            // A real mismatched publication cannot reuse the earlier bound/profile.
+            props.Publish(new(run.Terrain.WorldIdentity, run.Installed.View.RendererEpoch,
+                checked(run.Installed.TerrainRevision + 1), run.Installed.Generation), [default, new(1, 0, 0)]);
+            var mismatchLegacy = await run.Draw(camera);
+            var mismatch = await run.Draw(camera with { Sky = VolumeAuroraNativeRun.Sky() });
+            Assert.AreEqual(D3D12VolumeOpticalAdmissionReason.ActorInitialPublicationMismatch, mismatch.Snapshot.VolumeOpticalReason);
+            Assert.AreEqual(D3D12OpticalStatus.UnsupportedCoverage, mismatch.Snapshot.OpticalStatus);
+            AssertVolumeAuroraSame(mismatchLegacy.Pixels, mismatch.Pixels);
+            Assert.IsFalse(mismatch.Snapshot.TryGetPass(GpuPassPlan.OpticalComposite, out _));
+            Assert.AreEqual(1, run.Executions[mismatch.Sequence]);
+        }
+        catch (Exception primary) { LogVolumeAuroraPrimaryFailure(primary); throw; }
+        // Reused fixture disposes the retained session before the owner report and
+        // asserts Optical Live=Retained=0 plus strict Debug/DRED live-object cleanup.
+    }
+
+    private static D3D12PropAsset CreatePreciseMaterialNativeAsset()
+    {
+        var mesh = RenderMesh.Create([new(-1, -1, 0), new(1, -1, 0), new(1, 1, 0), new(-1, 1, 0)], [0, 1, 2, 0, 2, 3]);
+        var attributes = PropUvAttributes(.25f, 1);
+        return new(new(1, 1, 2, 40, 10, 15), mesh, mesh) { NearAttributes = attributes, FarAttributes = attributes };
+    }
+
+    private static void PublishPrecisePropNativePalette(D3D12TextureHandoff textures, Guid world, VolumePublicationInfo installed)
+    {
+        var view = new D3D12TextureView(world, installed.View, installed.TerrainRevision, installed.Generation);
+        var descriptor = new PbrMaterialDescriptor(new(.7f, .2f, .1f), 0, .8f, 1, new(.05f), 1, new());
+        Assert.IsTrue(textures.PublishMaterials(view, new(1, []), new(1, [new(1, descriptor)]), []));
+    }
+}
