@@ -115,8 +115,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(1, run.Executions[pending.Sequence]);
 
             // A real mismatched publication cannot reuse the earlier bound/profile.
-            props.Publish(new(run.Terrain.WorldIdentity, run.Installed.View.RendererEpoch,
-                checked(run.Installed.TerrainRevision + 1), run.Installed.Generation), [default, new(1, 0, 0)]);
+            _ = AdvancePreciseFixturePublication(props, [default, new(1, 0, 0)]);
             var mismatchLegacy = await run.Draw(camera);
             var mismatch = await run.Draw(camera with { Sky = VolumeAuroraNativeRun.Sky() });
             Assert.AreEqual(D3D12VolumeOpticalAdmissionReason.ActorInitialPublicationMismatch, mismatch.Snapshot.VolumeOpticalReason);
@@ -130,6 +129,53 @@ public sealed partial class PresentationSmokeTests
         // asserts Optical Live=Retained=0 plus strict Debug/DRED live-object cleanup.
     }
 
+    [TestMethod]
+    public void PrecisePropFixturePublicationOrderingPreservesMismatchFallback()
+    {
+        var mesh = RenderMesh.Create([new Vector3(-1, 0, 0), new(1, 0, 0), new(0, 1, 0)], [0u, 1u, 2u]);
+        var props = new D3D12PropCells(new(2, 2, 2, 2, 2), 1, 42, 1,
+            [new(new(1, 1, 2, 40, 10, 15), mesh, mesh)]);
+        var world = new Guid("a894f1ea-ddc4-48b2-bd56-f81c405e25c4");
+        var original = new PropPublication(world, 1, 1, 1);
+        PropCellKey[] coverage = [default, new(1, 0, 0)];
+        props.Publish(original, coverage);
+        Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(new(1, 0, 0), 1, out var pending));
+        lock (props.Gate)
+        {
+            Assert.ThrowsExactly<ArgumentException>(() => props.Publish(
+                original with { TerrainRevision = checked(original.TerrainRevision + 1) }, coverage));
+            Assert.AreEqual(original, props.Publication,
+                "A failed fixture mutation must not change the actual publication cut.");
+        }
+        var next = AdvancePreciseFixturePublication(props, coverage);
+        Assert.AreEqual(original.World, next.World);
+        Assert.AreEqual(original.RendererEpoch, next.RendererEpoch);
+        Assert.AreEqual(checked(original.TerrainRevision + 1), next.TerrainRevision);
+        Assert.AreEqual(checked(original.CoverageGeneration + 1), next.CoverageGeneration);
+        Assert.AreEqual(PropCellResult.Stale, props.TryStage(pending, default, []));
+        var installed = new VolumePublicationInfo(1, 1, new(1, 1, default), default, 2, new string('a', 64));
+        Assert.IsFalse(props.TryGetPreciseOpticalOpaqueBoundsDiagnostic(world, installed, new(152, 0, 0), 0,
+            new PropPrecisePositionContext(default), out _, out var reason));
+        Assert.AreEqual(PropOpticalRefusalReason.PublicationMismatch, reason,
+            "The valid newer actor cut must fail against the unchanged installed terrain cut.");
+    }
+
+    private static PropPublication AdvancePreciseFixturePublication(D3D12PropCells props,
+        ReadOnlySpan<PropCellKey> coverage)
+    {
+        lock (props.Gate)
+        {
+            var current = props.Publication;
+            var next = current with
+            {
+                TerrainRevision = checked(current.TerrainRevision + 1),
+                CoverageGeneration = checked(current.CoverageGeneration + 1),
+            };
+            props.Publish(next, coverage);
+            Assert.AreEqual(next, props.Publication);
+            return next;
+        }
+    }
     private static D3D12PropAsset CreatePreciseMaterialNativeAsset()
     {
         var mesh = RenderMesh.Create([new(-1, -1, 0), new(1, -1, 0), new(1, 1, 0), new(-1, 1, 0)], [0, 1, 2, 0, 2, 3]);
