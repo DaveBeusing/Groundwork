@@ -37,7 +37,12 @@ precise float3 PropPositionLocal(float3 position, float scale, float4 q,
 }
 precise float4 PropPositionClip(float3 position, row_major float4x4 matrix)
 {
-    precise float4 result = mul(float4(position, 1), matrix);
+    precise float4 x = position.x * matrix[0];
+    precise float4 y = position.y * matrix[1];
+    precise float4 z = position.z * matrix[2];
+    precise float4 xy = x + y;
+    precise float4 xyz = xy + z;
+    precise float4 result = xyz + matrix[3];
     return result;
 }
 #endif
