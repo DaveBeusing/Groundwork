@@ -70,7 +70,7 @@ public sealed partial class PropCellAdmission
     {
         var payload = MeasureOwnedArrayBytes();
         long bound = payload.Resident + payload.Pending + payload.Scratch + 512 + 4 * 128 + 3 * 32 + 2 * 128 + 7 * 32;
-        bound += 32; // Fixed optical empty-receipt array header; payload included above.
+        bound += 32 + sizeof(ulong); // Receipt array header plus immutable optical model-classification mask.
         bound += 132L * (_slots.EnsureCapacity(0) + _coverage.EnsureCapacity(0) + _workers.EnsureCapacity(0));
         foreach (var cell in _cells)
         {
@@ -113,6 +113,16 @@ public sealed partial class PropCellAdmission
         _coverage.EnsureCapacity(limits.Cells);
         _selectionOrder = new(this);
         _opticalEmpty = new PropCellKey[limits.Cells];
+    }
+
+    // The native registry derives this mask from the same immutable copied assets and model
+    // indices it draws. Public callers cannot classify their model descriptors as opaque.
+    internal PropCellAdmission(PropCellLimits limits, ulong seed, uint recipe, PropModel[] models,
+        ulong opticalOpaqueModelMask) : this(limits, seed, recipe, models.AsSpan())
+    {
+        if (_models.Length is < 1 or > 48 || (opticalOpaqueModelMask >> _models.Length) != 0)
+            throw new ArgumentOutOfRangeException(nameof(opticalOpaqueModelMask));
+        _opticalOpaqueModelMask = opticalOpaqueModelMask;
     }
 
     /// <summary>Replace the eligible coverage cut. Null invalidation drops older terrain revisions in full.</summary>

@@ -15,7 +15,7 @@ public sealed partial class D3D12PropCells
         lock (Gate)
         {
             snapshot = default;
-            if (!MatchesOpticalPublication(world, installedTerrain) || HasTransparentAssets ||
+            if (!MatchesOpticalPublication(world, installedTerrain) ||
                 !Admission.TryGetOpticalOpaqueBounds(camera, clearanceRadius, out var outerRadius, out var vertexExtent))
                 return false;
             snapshot = new(this, Publication, Admission.OpticalVersion, outerRadius, camera, clearanceRadius, vertexExtent);
@@ -29,7 +29,7 @@ public sealed partial class D3D12PropCells
     {
         lock (Gate)
             return ReferenceEquals(snapshot.Stream, this) && Admission.MatchesOpticalVersion(snapshot.Version) &&
-                snapshot.Publication == Publication && MatchesOpticalPublication(world, installedTerrain) && !HasTransparentAssets;
+                snapshot.Publication == Publication && MatchesOpticalPublication(world, installedTerrain);
     }
 
     private bool MatchesOpticalPublication(Guid world, in VolumePublicationInfo terrain) =>

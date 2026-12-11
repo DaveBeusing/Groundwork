@@ -14,6 +14,65 @@ namespace Groundwork.Rendering.D3D12.Tests;
 public sealed partial class PresentationSmokeTests
 {
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraNaturalFarHorizonWalkingEyeAdmitsDormantConstructionCatalog()
+    {
+        await using var run = await VolumeAuroraNativeRun.Start(true, naturalProfile: true, dormantGhosts: true);
+        try
+        {
+            Assert.IsNotNull(run.Props);
+            Assert.IsTrue(run.Props.HasTransparentAssets);
+            var changed = 0;
+            foreach (var west in new[] { false, true })
+            {
+                var camera = run.NaturalCamera(west);
+                var baseline = west ? (await run.Draw(camera)).Pixels : run.FirstPixels;
+                var actual = await run.Draw(camera with { Sky = run.NaturalSky(west) });
+                Assert.AreEqual(D3D12OpticalStatus.ReadyRasterSky, actual.Snapshot.OpticalStatus,
+                    $"Natural walking-eye profile was denied: {actual.Snapshot.VolumeOpticalReason}.");
+                Assert.AreEqual(D3D12VolumeOpticalAdmissionReason.AdmittedRasterSamples, actual.Snapshot.VolumeOpticalReason);
+                for (var y = 0; y < actual.Pixels.Height; y++)
+                for (var x = 0; x < actual.Pixels.Width; x++)
+                {
+                    Assert.AreEqual(baseline.DepthAt(x, y), actual.Pixels.DepthAt(x, y));
+                    if (!baseline.ColorAt(x, y).SequenceEqual(actual.Pixels.ColorAt(x, y))) changed++;
+                }
+                if (changed > 0) break;
+            }
+            Assert.IsGreaterThan(0, changed, "The genuine natural-world walking view must contain emitted Aurora.");
+        }
+        catch (Exception primary) { LogVolumeAuroraPrimaryFailure(primary); throw; }
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraDormantGhostCatalogRequiresNoPendingOrResidentGhost()
+    {
+        await using var run = await VolumeAuroraNativeRun.Start(true, dormantGhosts: true);
+        try
+        {
+            var props = run.Props!;
+            var ready = await run.Draw(run.Camera() with { Sky = VolumeAuroraNativeRun.Sky() });
+            Assert.AreEqual(D3D12OpticalStatus.ReadyRasterSky, ready.Snapshot.OpticalStatus);
+            var ghost = new PropCellKey(1, 0, 0);
+            Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(ghost, 1, out var request));
+            var pending = await run.Draw(run.Camera() with { Sky = VolumeAuroraNativeRun.Sky() });
+            Assert.AreEqual(D3D12OpticalStatus.UnsupportedCoverage, pending.Snapshot.OpticalStatus);
+            Assert.AreEqual(D3D12VolumeOpticalAdmissionReason.ActorCoverageUnavailable, pending.Snapshot.VolumeOpticalReason);
+            Assert.AreEqual(PropCellResult.Accepted, props.TryStage(request, new(152, 10, 0),
+                [new(0, 1, Vector3.Zero, Quaternion.Identity, 1, 0x66ffffff)]));
+            _ = await run.Draw(run.Camera()); // Actual native upload and commit.
+            var resident = await run.Draw(run.Camera() with { Sky = VolumeAuroraNativeRun.Sky() });
+            Assert.AreEqual(D3D12OpticalStatus.UnsupportedCoverage, resident.Snapshot.OpticalStatus);
+            Assert.AreEqual(D3D12VolumeOpticalAdmissionReason.ActorCoverageUnavailable, resident.Snapshot.VolumeOpticalReason);
+            Assert.IsTrue(props.TryReviseCoverage(new(run.Terrain.WorldIdentity, run.Installed.View.RendererEpoch,
+                run.Installed.TerrainRevision, run.Installed.Generation), [default], [ghost], [], 1));
+            var removed = await run.Draw(run.Camera() with { Sky = VolumeAuroraNativeRun.Sky() });
+            Assert.AreEqual(D3D12OpticalStatus.ReadyRasterSky, removed.Snapshot.OpticalStatus);
+            Assert.AreEqual(1, run.Executions[removed.Sequence]);
+        }
+        catch (Exception primary) { LogVolumeAuroraPrimaryFailure(primary); throw; }
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public Task WarpVolumeAuroraPreservesOpaqueAndUnqualifiedRasterSamples() => VerifyVolumeAuroraNative(true);
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
@@ -198,8 +257,10 @@ public sealed partial class PresentationSmokeTests
 
     private sealed class VolumeAuroraNativeRun : IAsyncDisposable
     {
-        private const long MeshBytes = 16 * 1024 * 1024;
-        private const long NativeBytes = 16 * 1024 * 1024;
+        private readonly long _meshBytes;
+        private readonly bool _naturalProfile;
+        private readonly bool _dormantGhosts;
+        private PlanetVector _naturalEye;
         private const int OverlayRows = 256;
         private readonly CancellationTokenSource _deadline = new(TimeSpan.FromSeconds(60));
         private readonly Stopwatch _phaseClock = Stopwatch.StartNew();
@@ -230,16 +291,25 @@ public sealed partial class PresentationSmokeTests
             set => Volatile.Write(ref _rejectNextRecording, value ? 1 : 0);
         }
 
-        private VolumeAuroraNativeRun(bool warp, bool preNearWall, bool attachProps)
+        private VolumeAuroraNativeRun(bool warp, bool preNearWall, bool attachProps, bool naturalProfile, bool dormantGhosts)
         {
+            _naturalProfile = naturalProfile;
+            _dormantGhosts = dormantGhosts;
+            _meshBytes = (naturalProfile ? 32L : 16L) * 1024 * 1024;
             World = _fixture.OpenWorld();
-            var recipe = new PlanetLandformRecipe(61, 0, 0, new(17, 0), new(11, 0), new(5, 0), 13, 7, 7);
+            var recipe = naturalProfile
+                ? new PlanetLandformRecipe(1024, -24 * 256, 32 * 256,
+                    new(192, 24 * 256), new(96, 12 * 256), new(24, 2 * 256), 48, 1, 2)
+                : new PlanetLandformRecipe(61, 0, 0, new(17, 0), new(11, 0), new(5, 0), 13, 7, 7);
             var descriptor = new PlanetDescriptor(new("00112233-4455-6677-8899-aabbccddeeff"),
-                new("10213243-5465-7687-98a9-bacbdcedfe0f"), 42, 1, 1, 1, recipe.ParameterSha256, 128);
+                naturalProfile ? new("144ad5db-7b9f-48fc-b316-beb39905c48e") : new("10213243-5465-7687-98a9-bacbdcedfe0f"),
+                naturalProfile ? 6847454943382644721UL : 42UL,
+                1, 1, 1, recipe.ParameterSha256, naturalProfile ? 4096 : 128);
             _source = new(descriptor, recipe);
-            _selection = VolumeStreamingSelection.Select(descriptor, new(152, 0, 0), new(1, 0, 0)).WithFineMeshes();
-            _unit = new(VolumeStreamingCoordinator.RequiredCpuBytes(_selection, MeshBytes) + OverlayRows * 64L + 4096,
-                NativeBytes, NativeBytes, NativeBytes, 1, 1, 1, 64, 1);
+            var center = naturalProfile ? new PlanetVector(16, 4096, 16) : new PlanetVector(152, 0, 0);
+            _selection = VolumeStreamingSelection.Select(descriptor, center, new(1, 0, 0), width: naturalProfile ? 8 : 4).WithFineMeshes();
+            _unit = new(VolumeStreamingCoordinator.RequiredCpuBytes(_selection, _meshBytes) + OverlayRows * 64L + 4096 +
+                (naturalProfile ? _meshBytes : 0), _meshBytes, _meshBytes, _meshBytes, 1, 1, 1, _selection.Requests.Length, 1);
             var baseline = _unit.Retained + _unit.Retained;
             baseline = baseline with { LeaseSlots = baseline.LeaseSlots + 8 };
             var limits = new VolumeStreamingLimits(baseline + _unit + _unit + _unit + _unit,
@@ -265,6 +335,11 @@ public sealed partial class PresentationSmokeTests
                 Terrain = new(World, _source, limits, OverlayRows, descriptor, 1, overlay, static material => material == 7);
             }
             else Terrain = new(World, _source, limits, OverlayRows);
+            if (naturalProfile)
+            {
+                Assert.IsTrue(Terrain.View.Frame.TryRebase(center, out var frame));
+                _ = Terrain.ChangeView(frame, 1);
+            }
             var runtime = _fixture.Runtime;
             _window = new(new WindowsHostOptions(Title, 192, 128, 32),
                 runtime.UiWake, runtime.RuntimeOwnership);
@@ -290,17 +365,25 @@ public sealed partial class PresentationSmokeTests
                             typeof(GpuDevice).GetField("_volumeOpticalPreparationFailed", BindingFlags.Instance | BindingFlags.NonPublic)!
                                 .SetValue(Gpu, true);
                     }));
-            if (attachProps)
+            if (attachProps || dormantGhosts)
             {
                 var mesh = RenderMesh.Create([new Vector3(-1, 0, 0), new(1, 0, 0), new(0, 1, 0)], [0u, 1u, 2u]);
-                Props = new(new(2, 2, 2, 2, 2), 1, 42, 1, [new(new(1, 1, 2, 40, 10, 15), mesh, mesh)]);
+                D3D12PropAsset[] assets = dormantGhosts
+                    ? [new(new(1, 1, 2, 40, 10, 15), mesh, mesh),
+                       new(new(2, 2, 2, 40, 10, 15), mesh, mesh) { Transparent = true },
+                       new(new(3, 3, 2, 40, 10, 15), mesh, mesh) { Transparent = true },
+                       new(new(4, 4, 2, 40, 10, 15), mesh, mesh) { Transparent = true },
+                       new(new(5, 5, 2, 40, 10, 15), mesh, mesh) { Transparent = true }]
+                    : [new(new(1, 1, 2, 40, 10, 15), mesh, mesh)];
+                Props = new(new(2, 2, 2, 2, assets.Length * 2), 1, descriptor.Seed, 1, assets);
                 Renderer.AttachPropCells(Props);
             }
         }
 
-        internal static async Task<VolumeAuroraNativeRun> Start(bool warp, bool preNearWall = false, bool attachProps = false)
+        internal static async Task<VolumeAuroraNativeRun> Start(bool warp, bool preNearWall = false, bool attachProps = false,
+            bool naturalProfile = false, bool dormantGhosts = false)
         {
-            var run = new VolumeAuroraNativeRun(warp, preNearWall, attachProps);
+            var run = new VolumeAuroraNativeRun(warp, preNearWall, attachProps, naturalProfile, dormantGhosts);
             try { await run.Initialize(); return run; }
             catch (Exception primary)
             {
@@ -336,7 +419,7 @@ public sealed partial class PresentationSmokeTests
             await AwaitStatus(Renderer, state => state.LastPresentedSequence == 1, Token);
             Phase("mask presented");
             Assert.AreEqual(VolumeAdmission.Accepted, Terrain.TryStage(VolumeWorkClass.Movement, _selection, 0, 1,
-                MeshBytes, _unit, _source, out var work));
+                _meshBytes, _unit, _source, out var work));
             Assert.IsNotNull(work);
             using (work)
             {
@@ -360,12 +443,18 @@ public sealed partial class PresentationSmokeTests
             using var installed = Terrain.TryRead();
             Assert.IsNotNull(installed);
             Installed = installed.Info;
+            if (_naturalProfile) _naturalEye = FindNaturalWalkingEye(installed);
             if (Props is { } props)
             {
                 props.Publish(new(Terrain.WorldIdentity, Installed.View.RendererEpoch, Installed.TerrainRevision, Installed.Generation),
                     [default, new PropCellKey(1, 0, 0)]);
                 Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(default, 1, out var empty));
                 Assert.AreEqual(PropCellResult.Accepted, props.TryStage(empty, default, []));
+                if (_dormantGhosts)
+                {
+                    Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(new(1, 0, 0), 1, out var second));
+                    Assert.AreEqual(PropCellResult.Accepted, props.TryStage(second, default, []));
+                }
             }
             var first = new TaskCompletionSource<OffscreenFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
             Assert.IsTrue(_readbacks.TryAdd(2, first));
@@ -377,9 +466,64 @@ public sealed partial class PresentationSmokeTests
             Phase("first terrain presented");
         }
 
-        internal VolumeCamera Camera() => new(Installed.View, new(152, 0, 0), Vector3.Normalize(new(-.2f, 1, 0)),
+        internal VolumeCamera Camera() => _naturalProfile ? NaturalCamera() : new(Installed.View, new(152, 0, 0), Vector3.Normalize(new(-.2f, 1, 0)),
             Vector3.UnitZ, MathF.PI / 2, .1f, 500, Vector4.One, Vector4.Zero)
         { Sky = Sky() with { Aurora = null, Optical = null } };
+
+        internal VolumeCamera NaturalCamera(bool west = false)
+        {
+            var sky = NaturalSky(west);
+            return new(Installed.View, _naturalEye, sky.Forward, sky.Up, MathF.PI / 3, .08f, 150, Vector4.One, Vector4.Zero)
+                { Sky = sky with { Optical = null, Aurora = null } };
+        }
+
+        internal RenderSky NaturalSky(bool west = false)
+        {
+            var eye = new Vector3((float)_naturalEye.X, (float)_naturalEye.Y, (float)_naturalEye.Z);
+            var radial = Vector3.Normalize(eye);
+            var east = Vector3.Normalize(Vector3.UnitX - radial * Vector3.Dot(Vector3.UnitX, radial));
+            var forward = Vector3.Normalize(radial + (west ? -east : east));
+            var up = Vector3.Normalize(Vector3.Cross(Vector3.Cross(forward, radial), forward));
+            return new(eye, forward, up, MathF.PI / 3, 4096, 4208, 40, 14,
+                new(.0012f, .0026f, .005f), new(.002f), new(.0014f, .003f, .006f), new(.0024f),
+                -Vector3.UnitY, 16, .009f, 42)
+            {
+                Celestial = new(Quaternion.Identity, 0, 0),
+                Aurora = new(Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI * 40 / 180), 0, 42, 1, 128, 96, 4),
+                Optical = new() { VolumeSky = true },
+            };
+        }
+
+        private static PlanetVector FindNaturalWalkingEye(VolumeStreamingLease installed)
+        {
+            Span<VolumeRayHit> hits = stackalloc VolumeRayHit[4];
+            foreach (var (x, z) in new[] { (16, 16), (48, 16), (16, 48), (-16, 16), (16, -16), (-48, 16), (16, -48), (-16, -16) })
+            {
+                var result = installed.Raycast(new(x, 4192, z), new(x, 4000, z), hits);
+                if (result.Status != VolumeQueryStatus.Contact || result.Count != 1 || hits[0].Normal.Y < .94f) continue;
+                var height = hits[0].Position.Y;
+                var level = true;
+                for (var dz = -2; dz <= 2 && level; dz += 2)
+                for (var dx = -2; dx <= 2; dx += 2)
+                {
+                    var footprint = installed.Raycast(new(x + dx, height + 12, z + dz), new(x + dx, height - 2, z + dz), hits);
+                    if (footprint.Status != VolumeQueryStatus.Contact || footprint.Count != 1 ||
+                        hits[0].Normal.Y < .94f || Math.Abs(hits[0].Position.Y - height) > .5) { level = false; break; }
+                }
+                if (!level) continue;
+                var foot = new PlanetVector(x, height + .3, z);
+                Assert.AreEqual(16, x, "Exercise the actual independently confirmed default spawn, not a substitute clearance pose.");
+                Assert.AreEqual(16, z);
+                Assert.AreEqual(4137.044674682617, foot.Y, 1e-7,
+                    "Independent CPU and native fixtures must resolve the same deterministic natural-world foot.");
+                var length = Math.Sqrt(foot.X * foot.X + foot.Y * foot.Y + foot.Z * foot.Z);
+                var eye = new PlanetVector(foot.X + foot.X / length * 1.65,
+                    foot.Y + foot.Y / length * 1.65, foot.Z + foot.Z / length * 1.65);
+                Console.WriteLine($"VOLUME AURORA natural spawn: foot={foot}, eye={eye}, source={installed.Info.PlanIdentity}");
+                return eye;
+            }
+            throw new AssertFailedException("The actual natural mesh did not provide a valid ordinary ReferencePlanet spawn footprint.");
+        }
 
         internal static RenderSky Sky(float activity = 1) => new(new(152, 0, 0), Vector3.Normalize(new(-.2f, 1, 0)),
             Vector3.UnitZ, MathF.PI / 2, 128, 160, 16, 8,

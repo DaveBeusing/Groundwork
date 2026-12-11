@@ -35,7 +35,7 @@ public sealed class PropOpticalSnapshotTests
     }
 
     [TestMethod]
-    public void UnrequestedTransparentOrDifferentInstalledCutNeverGetsSnapshot()
+    public void UnrequestedOrDifferentInstalledCutNeverGetsSnapshotButDormantTransparencyIsAllowed()
     {
         var stream = Create();
         Assert.IsNull(Snapshot(stream, World, Terrain));
@@ -45,7 +45,53 @@ public sealed class PropOpticalSnapshotTests
         Assert.IsNull(Snapshot(stream, Guid.NewGuid(), Terrain));
         var transparent = Create(true);
         CompleteEmpty(transparent);
-        Assert.IsNull(Snapshot(transparent, World, Terrain));
+        Assert.IsNotNull(Snapshot(transparent, World, Terrain));
+    }
+
+    [TestMethod]
+    public void PendingStagedAndOffscreenResidentGhostInvalidateSnapshotUntilActualRemoval()
+    {
+        var mesh = RenderMesh.Create([new Vector3(-1, 0, 0), new(1, 0, 0), new(0, 1, 0)], [0u, 1u, 2u]);
+        var ghost = new PropCellKey(1, 0, 0);
+        var stream = new D3D12PropCells(new(2, 2, 2, 2, 4), 1, 42, 1,
+            [new(new(1, 1, 2, 40, 10, 15), mesh, mesh),
+             new(new(2, 2, 2, 40, 10, 15), mesh, mesh) { Transparent = true }]);
+        stream.Publish(Publication, [Cell, ghost]);
+        CompleteEmpty(stream);
+        CompleteEmpty(stream, ghost);
+        Assert.IsTrue(stream.HasTransparentAssets, "Legacy capability semantics remain unchanged.");
+        var old = Snapshot(stream, World, Terrain);
+        Assert.IsNotNull(old);
+        Assert.AreEqual(PropCellResult.Accepted, stream.TryRequest(ghost, 1, out var request));
+        Assert.IsNull(Snapshot(stream, World, Terrain));
+        Assert.IsFalse(Matches(stream, old, World, Terrain));
+        Assert.AreEqual(PropCellResult.Accepted, stream.TryStage(request, new(1000, 0, 0),
+            [new(0, 1, Vector3.Zero, Quaternion.Identity, 1, uint.MaxValue)]));
+        Assert.IsNull(Snapshot(stream, World, Terrain));
+        InstallForSnapshot(stream, request);
+        Assert.IsNull(Snapshot(stream, World, Terrain), "Range and visibility must never hide a resident transparent actor from this proof.");
+        Assert.IsTrue(stream.TryReviseCoverage(Publication, [Cell], [ghost], [], 1));
+        var removed = Snapshot(stream, World, Terrain);
+        Assert.IsNotNull(removed);
+        Assert.IsFalse(Matches(stream, old, World, Terrain));
+        Assert.IsTrue(Matches(stream, removed, World, Terrain));
+    }
+
+    [TestMethod]
+    public void NativeModelOpacityComesFromTheCopiedAssetRegistry()
+    {
+        var mesh = RenderMesh.Create([new Vector3(-1, 0, 0), new(1, 0, 0), new(0, 1, 0)], [0u, 1u, 2u]);
+        D3D12PropAsset[] callerAssets = [new(new(1, 1, 2, 40, 10, 15), mesh, mesh)];
+        var stream = new D3D12PropCells(new(1, 1, 1, 1, 2), 1, 42, 1, callerAssets);
+        callerAssets[0] = callerAssets[0] with { Transparent = true };
+        stream.Publish(Publication, [Cell]);
+        Assert.AreEqual(PropCellResult.Accepted, stream.TryRequest(Cell, 1, out var request));
+        Assert.AreEqual(PropCellResult.Accepted, stream.TryStage(request, new(100, 0, 0),
+            [new(0, 0, Vector3.Zero, Quaternion.Identity, 1, uint.MaxValue)]));
+        InstallForSnapshot(stream, request);
+        Assert.IsFalse(stream.HasTransparentAssets);
+        Assert.IsFalse(stream.Assets[0].Transparent);
+        Assert.IsNotNull(Snapshot(stream, World, Terrain));
     }
 
     private static D3D12PropCells Create(bool transparent = false)
@@ -56,12 +102,25 @@ public sealed class PropOpticalSnapshotTests
         stream.Publish(Publication, [Cell]);
         return stream;
     }
-    private static void CompleteEmpty(D3D12PropCells stream)
+    private static void CompleteEmpty(D3D12PropCells stream, PropCellKey cell = default)
     {
-        Assert.AreEqual(PropCellResult.Accepted, stream.TryRequest(Cell, 1, out var request));
+        Assert.AreEqual(PropCellResult.Accepted, stream.TryRequest(cell, 1, out var request));
         Assert.AreEqual(PropCellResult.Accepted, stream.TryStage(request, default, []));
-        var admission = (PropCellAdmission)typeof(D3D12PropCells).GetField("Admission", Internal)!.GetValue(stream)!;
-        Assert.AreEqual(PropCellResult.Accepted, admission.TryInstall(request));
+        InstallForSnapshot(stream, request);
+    }
+
+    private static void InstallForSnapshot(D3D12PropCells stream, PropCellRequest request)
+    {
+        lock (stream.Gate)
+        {
+            var ready = Array.FindIndex(stream.Ready, entry => entry.Request == request);
+            Assert.AreNotEqual(-1, ready, "This fixture may install only its exact staged native request.");
+            Assert.AreEqual(PropCellResult.Accepted, stream.Admission.TryInstall(request));
+            // Mirror PublishRecordedProps' installation completion: the CPU-only
+            // snapshot fixture has no GPU upload, but must consume this exact
+            // staging slot after successful installation, preserving other requests.
+            stream.Ready[ready] = default;
+        }
     }
     private static object? Snapshot(D3D12PropCells stream, Guid world, VolumePublicationInfo terrain)
     {

@@ -33,14 +33,14 @@ internal sealed unsafe partial class GpuDevice
         out VolumeOpticalAdmission admission)
     {
         admission = default;
+        _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.UnsupportedProfile;
         if (!frame.IsValid || owner is null || frame.Sky is not { Optical: { VolumeSky: true, ReferenceBody: false, Exposure: 1 } } sky ||
             !sky.IsValid || !sky.Optical.Value.IsValid ||
             sky.Aurora is not { } aurora || frame.Scene is not { PropOrigin: { } origin } scene ||
-            scene.World != Matrix4x4.Identity || !TwilightPreviewEnabledForTests || SkyLookupPrototypeEnabledForTests ||
-            PropStream is { HasTransparentAssets: true } ||
-            !owner.TryReadCurrentOpticalCoverage(frame, out var coverage) || coverage is null)
+            scene.World != Matrix4x4.Identity || !TwilightPreviewEnabledForTests || SkyLookupPrototypeEnabledForTests)
             return false;
-
+        _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.CurrentSourceUnavailable;
+        if (!owner.TryReadCurrentOpticalCoverage(frame, out var coverage) || coverage is null) return false;
         if (sky.PlanetRadiusMeters != coverage.Descriptor.RadiusMeters) return false;
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView,
             (float)target.Width / target.Height, scene.NearPlane, scene.FarPlane);
@@ -65,6 +65,7 @@ internal sealed unsafe partial class GpuDevice
         var vertexMax = new PropPoint(Math.BitIncrement((planMax.X + 8d) * scale),
             Math.BitIncrement((planMax.Y + 8d) * scale), Math.BitIncrement((planMax.Z + 8d) * scale));
         Span<uint> words = stackalloc uint[GpuOpticalRasterCoverage.WordCount];
+        _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.RasterDomainUnsupported;
         // First derive the actual camera. Actor bounds can only enlarge the envelope on the second call.
         if (!GpuOpticalRasterCoverage.TryCreate(scene.View, projection, origin, fineMin, fineMax,
                 coverage.MeshOuterRadiusMeters, target.Width, target.Height, words, out var rays,
@@ -75,6 +76,7 @@ internal sealed unsafe partial class GpuDevice
         OpticalOpaqueSnapshot? props = null;
         if (PropStream is { } stream)
         {
+            _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.ActorCoverageUnavailable;
             if (!stream.TryGetOpticalOpaqueBounds(coverage.Descriptor.WorldId, coverage.Terrain,
                     eye, 0, out var snapshot)) return false;
             props = snapshot;
@@ -94,19 +96,23 @@ internal sealed unsafe partial class GpuDevice
         // precise authority expressions, fit the conservative 256*u*outer ledger.
         // Eight cells is at least 2m in this finite profile; the ledger is <=1m.
         var reserve = Math.Max(8 * scale, Math.BitIncrement(Math.ScaleB(outer, -16)));
+        _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.SourceOverlapsAurora;
         // Both endpoints of any opaque-hit segment are below the source shell. This profile
         // cannot silently drop foreground Aurora for an exterior eye or an outlying actor.
         if (!(rays.EyeRadiusUpperBound < Math.BitDecrement(inner - reserve) &&
               opaqueRadius < Math.BitDecrement(inner - reserve))) return false;
+        _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.RasterDomainUnsupported;
         if (!GpuOpticalRasterCoverage.TryCreate(scene.View, projection, origin, fineMin, fineMax,
                 opaqueRadius, target.Width, target.Height, words, out rays,
                 sky.PlanetRadiusMeters, vertexMin, vertexMax)) return false;
         var clearance = Math.Max(rays.NearClearanceRadiusMeters,
             Math.BitIncrement((double)scene.NearPlane *
                 (Length(rays.Forward) + Length(rays.Right) + Length(rays.Up))));
+        _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.NearClipCoverageUnavailable;
         if (!owner.ProveCurrentOpticalNearClearance(frame, coverage, eye, clearance)) return false;
         if (props is { } initial)
         {
+            _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.ActorCoverageUnavailable;
             if (!initial.Stream.TryGetOpticalOpaqueBounds(coverage.Descriptor.WorldId, coverage.Terrain,
                     eye, clearance, out var final) || final.Version != initial.Version ||
                 final.Publication != initial.Publication) return false;
@@ -114,6 +120,7 @@ internal sealed unsafe partial class GpuDevice
         }
         var any = false;
         foreach (var word in words) any |= word != 0;
+        _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles;
         if (!any) return false;
         admission = new() { Rays = rays, Coverage = coverage, Owner = owner, Props = props };
         admission.SetTileWords(words);
