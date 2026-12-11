@@ -39,7 +39,9 @@ internal sealed unsafe partial class GpuDevice
             sky.Aurora is not { } aurora || frame.Scene is not { PropOrigin: { } origin } scene ||
             scene.World != Matrix4x4.Identity || !TwilightPreviewEnabledForTests || SkyLookupPrototypeEnabledForTests)
             return false;
-        if (!_precisePropPositionVerified) return false;
+        // A terrain-only frame has no prop position arithmetic to authenticate.
+        // Any actual prop stream still requires both exact compiled variants.
+        if (PropStream is not null && !_precisePropPositionVerified) return false;
         var preciseProps = new PropPrecisePositionContext(origin);
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.CurrentSourceUnavailable;
         if (!owner.TryReadCurrentOpticalCoverage(frame, out var coverage) || coverage is null) return false;
