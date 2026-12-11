@@ -90,13 +90,13 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(ghost, 1, out var request));
             var pending = await run.Draw(run.Camera() with { Sky = VolumeAuroraNativeRun.Sky() });
             Assert.AreEqual(D3D12OpticalStatus.UnsupportedCoverage, pending.Snapshot.OpticalStatus);
-            Assert.AreEqual(D3D12VolumeOpticalAdmissionReason.ActorCoverageUnavailable, pending.Snapshot.VolumeOpticalReason);
+            Assert.AreEqual(D3D12VolumeOpticalAdmissionReason.ActorInitialPendingWork, pending.Snapshot.VolumeOpticalReason);
             Assert.AreEqual(PropCellResult.Accepted, props.TryStage(request, new(152, 10, 0),
                 [new(0, 1, Vector3.Zero, Quaternion.Identity, 1, 0x66ffffff)]));
             _ = await run.Draw(run.Camera()); // Actual native upload and commit.
             var resident = await run.Draw(run.Camera() with { Sky = VolumeAuroraNativeRun.Sky() });
             Assert.AreEqual(D3D12OpticalStatus.UnsupportedCoverage, resident.Snapshot.OpticalStatus);
-            Assert.AreEqual(D3D12VolumeOpticalAdmissionReason.ActorCoverageUnavailable, resident.Snapshot.VolumeOpticalReason);
+            Assert.AreEqual(D3D12VolumeOpticalAdmissionReason.ActorInitialUnclassifiedModel, resident.Snapshot.VolumeOpticalReason);
             Assert.IsTrue(props.TryReviseCoverage(new(run.Terrain.WorldIdentity, run.Installed.View.RendererEpoch,
                 run.Installed.TerrainRevision, run.Installed.Generation), [default], [ghost], [], 1));
             var removed = await run.Draw(run.Camera() with { Sky = VolumeAuroraNativeRun.Sky() });

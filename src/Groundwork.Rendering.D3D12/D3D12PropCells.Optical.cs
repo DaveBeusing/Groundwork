@@ -11,12 +11,21 @@ public sealed partial class D3D12PropCells
     // revalidate this version immediately before Execute; ordinary ViewVersion is insufficient.
     internal bool TryGetOpticalOpaqueBounds(Guid world, in VolumePublicationInfo installedTerrain,
         PropPoint camera, double clearanceRadius, out OpticalOpaqueSnapshot snapshot)
+        => TryGetOpticalOpaqueBoundsDiagnostic(world, installedTerrain, camera, clearanceRadius, out snapshot, out _);
+
+    internal bool TryGetOpticalOpaqueBoundsDiagnostic(Guid world, in VolumePublicationInfo installedTerrain,
+        PropPoint camera, double clearanceRadius, out OpticalOpaqueSnapshot snapshot, out PropOpticalRefusalReason refusal)
     {
         lock (Gate)
         {
             snapshot = default;
-            if (!MatchesOpticalPublication(world, installedTerrain) ||
-                !Admission.TryGetOpticalOpaqueBounds(camera, clearanceRadius, out var outerRadius, out var vertexExtent))
+            if (!MatchesOpticalPublication(world, installedTerrain))
+            {
+                refusal = PropOpticalRefusalReason.PublicationMismatch;
+                return false;
+            }
+            if (!Admission.TryGetOpticalOpaqueBoundsDiagnostic(camera, clearanceRadius,
+                    out var outerRadius, out var vertexExtent, out refusal))
                 return false;
             snapshot = new(this, Publication, Admission.OpticalVersion, outerRadius, camera, clearanceRadius, vertexExtent);
             return true;

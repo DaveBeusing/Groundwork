@@ -77,12 +77,20 @@ internal sealed unsafe partial class GpuDevice
         if (PropStream is { } stream)
         {
             _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.ActorCoverageUnavailable;
-            if (!stream.TryGetOpticalOpaqueBounds(coverage.Descriptor.WorldId, coverage.Terrain,
-                    eye, 0, out var snapshot)) return false;
+            if (!stream.TryGetOpticalOpaqueBoundsDiagnostic(coverage.Descriptor.WorldId, coverage.Terrain,
+                    eye, 0, out var snapshot, out var refusal))
+            {
+                _volumeOpticalReason = VolumeActorRefusalReason(refusal, nearClearance: false);
+                return false;
+            }
             props = snapshot;
             opaqueRadius = Math.Max(opaqueRadius, snapshot.OuterRadiusMeters);
             var extent = snapshot.VertexExtentMeters;
-            if (!double.IsFinite(extent) || extent < 0) return false;
+            if (!double.IsFinite(extent) || extent < 0)
+            {
+                _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.ActorInitialInvalidGeometry;
+                return false;
+            }
             vertexMin = new(Math.Min(vertexMin.X, Math.BitDecrement(eye.X - extent)),
                 Math.Min(vertexMin.Y, Math.BitDecrement(eye.Y - extent)),
                 Math.Min(vertexMin.Z, Math.BitDecrement(eye.Z - extent)));
@@ -113,9 +121,17 @@ internal sealed unsafe partial class GpuDevice
         if (props is { } initial)
         {
             _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.ActorCoverageUnavailable;
-            if (!initial.Stream.TryGetOpticalOpaqueBounds(coverage.Descriptor.WorldId, coverage.Terrain,
-                    eye, clearance, out var final) || final.Version != initial.Version ||
-                final.Publication != initial.Publication) return false;
+            if (!initial.Stream.TryGetOpticalOpaqueBoundsDiagnostic(coverage.Descriptor.WorldId, coverage.Terrain,
+                    eye, clearance, out var final, out var refusal))
+            {
+                _volumeOpticalReason = VolumeActorRefusalReason(refusal, nearClearance: true);
+                return false;
+            }
+            if (final.Version != initial.Version || final.Publication != initial.Publication)
+            {
+                _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.ActorPublicationChanged;
+                return false;
+            }
             props = final;
         }
         var any = false;
@@ -129,6 +145,40 @@ internal sealed unsafe partial class GpuDevice
         static double Length(Vector3 v) => Math.BitIncrement(Math.Sqrt(
             Math.BitIncrement((double)v.X * v.X + (double)v.Y * v.Y + (double)v.Z * v.Z)));
     }
+
+    // Only maps the first already-evaluated refusal. It does not evaluate another predicate or scan.
+    internal static D3D12VolumeOpticalAdmissionReason VolumeActorRefusalReason(PropOpticalRefusalReason reason,
+        bool nearClearance) => reason switch
+    {
+        PropOpticalRefusalReason.PublicationMismatch => nearClearance
+            ? D3D12VolumeOpticalAdmissionReason.ActorNearPublicationMismatch
+            : D3D12VolumeOpticalAdmissionReason.ActorInitialPublicationMismatch,
+        PropOpticalRefusalReason.InvalidState => nearClearance
+            ? D3D12VolumeOpticalAdmissionReason.ActorNearStateUnavailable
+            : D3D12VolumeOpticalAdmissionReason.ActorInitialStateUnavailable,
+        PropOpticalRefusalReason.PendingWork => nearClearance
+            ? D3D12VolumeOpticalAdmissionReason.ActorNearPendingWork
+            : D3D12VolumeOpticalAdmissionReason.ActorInitialPendingWork,
+        PropOpticalRefusalReason.IncompleteCoveredCell => nearClearance
+            ? D3D12VolumeOpticalAdmissionReason.ActorNearIncompleteCoveredCell
+            : D3D12VolumeOpticalAdmissionReason.ActorInitialIncompleteCoveredCell,
+        PropOpticalRefusalReason.MissingCoveredDisposition => nearClearance
+            ? D3D12VolumeOpticalAdmissionReason.ActorNearMissingDisposition
+            : D3D12VolumeOpticalAdmissionReason.ActorInitialMissingDisposition,
+        PropOpticalRefusalReason.IncompleteResidentCell => nearClearance
+            ? D3D12VolumeOpticalAdmissionReason.ActorNearIncompleteResidentCell
+            : D3D12VolumeOpticalAdmissionReason.ActorInitialIncompleteResidentCell,
+        PropOpticalRefusalReason.UnclassifiedModel => nearClearance
+            ? D3D12VolumeOpticalAdmissionReason.ActorNearUnclassifiedModel
+            : D3D12VolumeOpticalAdmissionReason.ActorInitialUnclassifiedModel,
+        PropOpticalRefusalReason.InvalidGeometry => nearClearance
+            ? D3D12VolumeOpticalAdmissionReason.ActorNearInvalidGeometry
+            : D3D12VolumeOpticalAdmissionReason.ActorInitialInvalidGeometry,
+        PropOpticalRefusalReason.CameraBoundsOverlap => nearClearance
+            ? D3D12VolumeOpticalAdmissionReason.ActorNearCameraBoundsOverlap
+            : D3D12VolumeOpticalAdmissionReason.ActorInitialCameraBoundsOverlap,
+        _ => D3D12VolumeOpticalAdmissionReason.ActorCoverageUnavailable,
+    };
 
     private bool VolumeOpticalAdmissionIsCurrent()
     {
