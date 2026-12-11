@@ -39,6 +39,8 @@ internal sealed unsafe partial class GpuDevice
             sky.Aurora is not { } aurora || frame.Scene is not { PropOrigin: { } origin } scene ||
             scene.World != Matrix4x4.Identity || !TwilightPreviewEnabledForTests || SkyLookupPrototypeEnabledForTests)
             return false;
+        if (!_precisePropPositionVerified) return false;
+        var preciseProps = new PropPrecisePositionContext(origin);
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.CurrentSourceUnavailable;
         if (!owner.TryReadCurrentOpticalCoverage(frame, out var coverage) || coverage is null) return false;
         if (sky.PlanetRadiusMeters != coverage.Descriptor.RadiusMeters) return false;
@@ -77,8 +79,8 @@ internal sealed unsafe partial class GpuDevice
         if (PropStream is { } stream)
         {
             _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.ActorCoverageUnavailable;
-            if (!stream.TryGetOpticalOpaqueBoundsDiagnostic(coverage.Descriptor.WorldId, coverage.Terrain,
-                    eye, 0, out var snapshot, out var refusal))
+            if (!stream.TryGetPreciseOpticalOpaqueBoundsDiagnostic(coverage.Descriptor.WorldId, coverage.Terrain,
+                    eye, 0, preciseProps, out var snapshot, out var refusal))
             {
                 _volumeOpticalReason = VolumeActorRefusalReason(refusal, nearClearance: false);
                 return false;
@@ -121,8 +123,8 @@ internal sealed unsafe partial class GpuDevice
         if (props is { } initial)
         {
             _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.ActorCoverageUnavailable;
-            if (!initial.Stream.TryGetOpticalOpaqueBoundsDiagnostic(coverage.Descriptor.WorldId, coverage.Terrain,
-                    eye, clearance, out var final, out var refusal))
+            if (!initial.Stream.TryGetPreciseOpticalOpaqueBoundsDiagnostic(coverage.Descriptor.WorldId, coverage.Terrain,
+                    eye, clearance, preciseProps, out var final, out var refusal))
             {
                 _volumeOpticalReason = VolumeActorRefusalReason(refusal, nearClearance: true);
                 return false;

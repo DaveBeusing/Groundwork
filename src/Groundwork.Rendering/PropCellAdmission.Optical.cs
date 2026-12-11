@@ -61,6 +61,10 @@ public sealed partial class PropCellAdmission
 
     internal bool TryGetOpticalOpaqueBoundsDiagnostic(PropPoint camera, double clearanceRadius,
         out double outerRadius, out double vertexExtentMeters, out PropOpticalRefusalReason refusal)
+        => TryGetPreciseOpticalOpaqueBoundsDiagnostic(camera, clearanceRadius, null, out outerRadius, out vertexExtentMeters, out refusal);
+
+    internal bool TryGetPreciseOpticalOpaqueBoundsDiagnostic(PropPoint camera, double clearanceRadius,
+        PropPrecisePositionContext? precise, out double outerRadius, out double vertexExtentMeters, out PropOpticalRefusalReason refusal)
     {
         outerRadius = 0;
         vertexExtentMeters = 0;
@@ -126,7 +130,14 @@ public sealed partial class PropCellAdmission
                     refusal = PropOpticalRefusalReason.InvalidGeometry;
                     return false;
                 }
+                var uninflatedRadius = radius;
                 radius = Math.BitIncrement(4 * radius);
+                var geometricRadius = radius;
+                if (precise is { } context && !context.TryRadius(cell.Origin, camera, t, uninflatedRadius, radius, out geometricRadius))
+                {
+                    refusal = PropOpticalRefusalReason.InvalidGeometry;
+                    return false;
+                }
                 // Fixed FP32 profile guard for cell-offset conversion and local additions.
                 // 2^-16 exceeds accumulated unit-roundoff for the finite arithmetic above;
                 // use the actual camera-relative magnitudes, never a nominal cell radius.
@@ -136,7 +147,7 @@ public sealed partial class PropCellAdmission
                 var y = relative.Y + t.Y;
                 var z = relative.Z + t.Z;
                 var distance = Math.Sqrt(x * x + y * y + z * z);
-                var inflated = Math.BitIncrement(radius + guard);
+                var inflated = Math.BitIncrement(geometricRadius + guard);
                 var extent = Math.BitIncrement(Math.Max(Math.Abs(x), Math.Max(Math.Abs(y), Math.Abs(z))) + inflated);
                 if (!double.IsFinite(extent))
                 {

@@ -167,7 +167,26 @@ try {
         Pop-Location
     }
 
+    . (Join-Path $PSScriptRoot 'Test-PropPositionCompiledProfile.ps1')
+    $positionProfiles = @{}
+    $positionIdentities = [byte[]]::new(64)
+    $positionIndex = 0
+    foreach ($name in @('Props.vs.dxil', 'PropsMaterial.vs.dxil')) {
+        $dxil = Join-Path $first $name
+        $dump = Join-Path $first ($name + '.ll')
+        & $compiler -dumpbin $dxil | Set-Content -LiteralPath $dump -Encoding utf8NoBOM
+        if ($LASTEXITCODE -ne 0) { throw "Could not inspect compiled prop position profile $name." }
+        $proof = Test-PropPositionCompiledProfile $dump $dxil $name
+        $positionProfiles[$name] = $proof
+        if ($proof.admitted) { [Convert]::FromHexString($proof.sha256).CopyTo($positionIdentities, 32 * $positionIndex) }
+        $positionIndex++
+    }
+    # No partial profile: both variants and every optical/legacy peer agree.
+    if (!($positionProfiles['Props.vs.dxil'].admitted -and $positionProfiles['PropsMaterial.vs.dxil'].admitted)) {
+        [Array]::Clear($positionIdentities)
+    }
     $manifest = [ordered]@{
+        propPositionProfiles = $positionProfiles
         packageId = $packageId
         packageVersion = $packageVersion
         packageSha256 = $hash
@@ -193,8 +212,12 @@ try {
     }
 
     [IO.Directory]::CreateDirectory($output) | Out-Null
+    [IO.File]::WriteAllBytes((Join-Path $output 'prop-position-profile.bin'), $positionIdentities)
     foreach ($shader in $shaders) {
         Copy-Item -LiteralPath (Join-Path $first $shader.Output) -Destination (Join-Path $output $shader.Output) -Force
+    }
+    foreach ($name in @('Props.vs.dxil.ll', 'PropsMaterial.vs.dxil.ll')) {
+        Copy-Item -LiteralPath (Join-Path $first $name) -Destination (Join-Path $output $name) -Force
     }
     foreach ($name in $licenses) {
         Copy-Item -LiteralPath (Join-Path $tools $name) -Destination (Join-Path $output "DXC.$name") -Force
