@@ -1,0 +1,40 @@
+using Groundwork.Voxels;
+
+namespace Groundwork.Rendering.D3D12;
+
+public sealed partial class D3D12PropCells
+{
+    internal readonly record struct OpticalOpaqueSnapshot(D3D12PropCells Stream, PropPublication Publication,
+        ulong Version, double OuterRadiusMeters, PropPoint Camera, double ClearanceRadiusMeters, double VertexExtentMeters = 0);
+
+    // Snapshot production is bounded initial admission. Keep Gate held through recording and
+    // revalidate this version immediately before Execute; ordinary ViewVersion is insufficient.
+    internal bool TryGetOpticalOpaqueBounds(Guid world, in VolumePublicationInfo installedTerrain,
+        PropPoint camera, double clearanceRadius, out OpticalOpaqueSnapshot snapshot)
+    {
+        lock (Gate)
+        {
+            snapshot = default;
+            if (!MatchesOpticalPublication(world, installedTerrain) ||
+                !Admission.TryGetOpticalOpaqueBounds(camera, clearanceRadius, out var outerRadius, out var vertexExtent))
+                return false;
+            snapshot = new(this, Publication, Admission.OpticalVersion, outerRadius, camera, clearanceRadius, vertexExtent);
+            return true;
+        }
+    }
+
+    // Called while the existing Gate is held. No rescan, allocation or independent authority.
+    internal bool MatchesOpticalSnapshot(in OpticalOpaqueSnapshot snapshot, Guid world,
+        in VolumePublicationInfo installedTerrain)
+    {
+        lock (Gate)
+            return ReferenceEquals(snapshot.Stream, this) && Admission.MatchesOpticalVersion(snapshot.Version) &&
+                snapshot.Publication == Publication && MatchesOpticalPublication(world, installedTerrain);
+    }
+
+    private bool MatchesOpticalPublication(Guid world, in VolumePublicationInfo terrain) =>
+        !Closed && world != Guid.Empty && Publication.World == world && Publication.RendererEpoch != 0 &&
+        Publication.RendererEpoch == terrain.View.RendererEpoch && Publication.TerrainRevision != 0 &&
+        Publication.TerrainRevision == terrain.TerrainRevision && Publication.CoverageGeneration != 0 &&
+        Publication.CoverageGeneration == terrain.Generation;
+}

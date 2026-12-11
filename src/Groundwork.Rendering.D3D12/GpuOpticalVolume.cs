@@ -1,0 +1,331 @@
+using System.Numerics;
+using TerraFX.Interop.DirectX;
+using static Groundwork.Rendering.D3D12.GpuNative;
+using static TerraFX.Interop.Windows.Windows;
+
+namespace Groundwork.Rendering.D3D12;
+
+internal sealed unsafe partial class GpuDevice
+{
+    // Independent optional profile cap, not a performance or total renderer budget.
+    // Volume owners do not allocate the separate reference HDR target or peers.
+    // This RGBA8 backing is at most 9 MiB. Replacement requires idle, so old/new
+    // backing never overlaps; all constants remain in the existing owner ledger.
+    private const ulong VolumeOpticalMaximumAlignedColorBytes = 9 * 1024 * 1024;
+    private const int VolumeOpticalConstantStride = 512;
+    private readonly bool _volumeOpticalOnly;
+    private ID3D12Resource* _volumeOpticalColor;
+    private ID3D12DescriptorHeap* _volumeOpticalRtv;
+    private ID3D12Resource* _volumeOpticalConstants;
+    private byte* _volumeOpticalMapped;
+    private ID3D12RootSignature* _volumeOpticalRoot;
+    private ID3D12PipelineState* _volumeOpticalPipeline;
+    private int _volumeOpticalWidth, _volumeOpticalHeight;
+    private bool _recordingVolumeOptical;
+    private bool _volumeOpticalPreparationFailed;
+    private VolumeOpticalAdmission _volumeOpticalAdmission;
+    private D3D12VolumeOpticalAdmissionReason _volumeOpticalReason;
+    internal Func<int?>? VolumeOpticalTargetCreationFailureForTests;
+
+    private GpuFrameSubmitResult TryRenderVolumeOptical(GpuTarget target, in RenderFrame frame,
+        RenderScene? subsequent, Readback? readback, D3D12Renderer? owner, bool damageReadbackForTests)
+    {
+        if (frame.Sky is { Aurora: { } dormant } &&
+            (dormant.Activity == 0 || dormant.EmissionRadiance == 0))
+        {
+            PublishVolumeOpticalStatus(D3D12OpticalStatus.Disabled, D3D12VolumeOpticalAdmissionReason.DormantEmission);
+            return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
+        }
+        _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.UnsupportedProfile;
+        if (!_opticalEnabled || !TwilightPreviewEnabledForTests || SkyLookupPrototypeEnabledForTests ||
+            SkySolarTableEnabledForTests || !UsesVolumeLegacySkyProfile(target, frame) ||
+            subsequent.HasValue || damageReadbackForTests ||
+            !TryAdmitVolumeOptical(target, frame, owner, out var admission))
+        {
+            PublishVolumeOpticalStatus(D3D12OpticalStatus.UnsupportedCoverage, _volumeOpticalReason);
+            return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
+        }
+        if (!TryPrepareVolumeOpticalTarget(target.Width, target.Height))
+        {
+            PublishVolumeOpticalStatus(D3D12OpticalStatus.LegacyFallback, D3D12VolumeOpticalAdmissionReason.OptionalResourcesUnavailable);
+            return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
+        }
+        _volumeOpticalAdmission = admission;
+        _recordingVolumeOptical = true;
+        // Broad optical exclusions and capture classification apply, but original
+        // opaque PSOs stay selected; only the reference HDR route selects peers.
+        _recordingOptical = true;
+        PublishVolumeOpticalStatus(D3D12OpticalStatus.ReadyRasterSky, D3D12VolumeOpticalAdmissionReason.AdmittedRasterSamples);
+        _volumeOpticalPreparationFailed = false;
+        GpuFrameSubmitResult result;
+        try
+        {
+            result = TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
+        }
+        finally
+        {
+            _recordingOptical = false;
+            _recordingVolumeOptical = false;
+            _volumeOpticalAdmission = default;
+        }
+        if (_volumeOpticalPreparationFailed)
+        {
+            // Actual opaque bindings could not be completed. No optical list was
+            // submitted; retain the normal renderer's bounded fallback.
+            PublishVolumeOpticalStatus(D3D12OpticalStatus.LegacyFallback, D3D12VolumeOpticalAdmissionReason.OpaqueBindingsUnavailable);
+            return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
+        }
+        return result;
+    }
+
+    private void PublishVolumeOpticalStatus(D3D12OpticalStatus status, D3D12VolumeOpticalAdmissionReason reason)
+    {
+        _lastOpticalStatus = status;
+        _volumeOpticalReason = reason;
+        _resourceDiagnostics?.SetOpticalStatus(status);
+        _resourceDiagnostics?.SetVolumeOpticalReason(reason);
+    }
+
+    private bool UsesVolumeLegacySkyProfile(GpuTarget target, in RenderFrame frame)
+    {
+        if (frame.Sky is not { } sky) return false;
+        // Only the ordinary full-rate legacy shader has a matching linear helper.
+        // Do not silently substitute it for the separate direct-sunlit approximation.
+        PrepareSkyConstants(target, sky with { Optical = null, Aurora = null }, out var legacy);
+        return !IsSunlitSkyCandidate(legacy);
+    }
+
+    private bool PrepareVolumeOpticalDrawPipelines(bool props, RenderScene? scene)
+    {
+        if (!props) return PropStream is null;
+        if (scene is not { PropOrigin: not null } || PropStream is not { } stream || PropTerrain is not { } terrain)
+            return false;
+        lock (stream.Gate)
+        {
+            if (_volumeOpticalAdmission.Props is not { } admitted || !ReferenceEquals(admitted.Stream, stream) ||
+                !stream.MatchesOpticalSnapshot(admitted, _volumeOpticalAdmission.Coverage.Descriptor.WorldId,
+                    _volumeOpticalAdmission.Coverage.Terrain) ||
+                !CanDrawProps(stream, terrain) || !TryInitializeProps(stream) ||
+                _propMeshes is null || _propMeshCursor != _propMeshes.Length ||
+                _propData == null || _propGeometry == null)
+                return false;
+            var materials = _frameTerrainMaterials?.PropMaterials;
+            if (stream.HasMaterialAssets && (FramePropMaterialAddress == 0 || materials is null ||
+                !TryPreparePropMaterialPipeline() || _propAttributeViews is null))
+                return false;
+            for (var asset = 0; asset < stream.Assets.Length; asset++)
+            {
+                var descriptor = stream.Assets[asset];
+                // The exact current snapshot proved that no transparent model has
+                // pending/staged/resident instances. Its dormant mesh may remain registered.
+                if (descriptor.Transparent) continue;
+                if (!PropMaterialBindingMatches(descriptor.Model.Material, descriptor.AlphaMaskRequired))
+                    return false;
+                if (descriptor.AlphaMaskRequired)
+                {
+                    if (materials is null || !materials.HasAlphaMask(descriptor.Model.Material) ||
+                        !materials.TryGetAlphaMaskMap(descriptor.Model.Material, out var map) ||
+                        _frameTerrainMaterials is null ||
+                        map.Identity.RendererEpoch != _frameTerrainMaterials.View.View.RendererEpoch ||
+                        FindTexture(map.Identity) is not { Ready: true } ||
+                        _propAttributeViews![asset * 2].SizeInBytes == 0 ||
+                        _propAttributeViews[asset * 2 + 1].SizeInBytes == 0)
+                        return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    private bool VolumeOpticalOpaqueRecordIsComplete(bool hasProps)
+    {
+        if (hasProps && (!_propReportReady || !_requiredPropDrawIncluded))
+            _volumeOpticalPreparationFailed = true;
+        return !_volumeOpticalPreparationFailed;
+    }
+
+    private bool TryPrepareVolumeOpticalTarget(int width, int height)
+    {
+        if (!_opticalEnabled || width < 1 || height < 1 || (long)width * height > OpticalMaximumPixels)
+            return false;
+        if (_volumeOpticalColor != null && _volumeOpticalWidth == width && _volumeOpticalHeight == height)
+            return true;
+        if (!IsIdle) return false;
+        ReleaseVolumeOpticalTarget();
+        try
+        {
+            Check(VolumeOpticalTargetCreationFailureForTests?.Invoke() ?? 0, "Prepare volume optical target");
+            var description = Texture(width, height, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
+                D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+            var allocation = _device->GetResourceAllocationInfo(1, 1, &description).SizeInBytes;
+            if (allocation == 0 || allocation > VolumeOpticalMaximumAlignedColorBytes) return false;
+            var clear = new D3D12_CLEAR_VALUE { Format = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM };
+            _volumeOpticalColor = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT, description,
+                D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear);
+            ObserveResource(_volumeOpticalColor, D3D12ResourceOwner.Optical, allocation);
+            _volumeOpticalRtv = CreateHeap(_device, D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+            _device->CreateRenderTargetView(_volumeOpticalColor, null, _volumeOpticalRtv->GetCPUDescriptorHandleForHeapStart());
+            EnsureFrameSrv();
+            WriteTextureSrv(_volumeOpticalColor, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, OpticalFirstDescriptor + 2);
+            WriteTextureSrv(_depth, DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT, OpticalFirstDescriptor + 1);
+            if (_volumeOpticalConstants == null)
+            {
+                _volumeOpticalConstants = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
+                    Buffer((ulong)(_frames.Length * VolumeOpticalConstantStride)),
+                    D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
+                ObserveResource(_volumeOpticalConstants, D3D12ResourceOwner.Optical);
+                void* mapped = null;
+                var unread = new D3D12_RANGE();
+                Check(_volumeOpticalConstants->Map(0, &unread, &mapped), "Map volume optical constants");
+                _volumeOpticalMapped = (byte*)mapped;
+            }
+            if (_volumeOpticalRoot == null)
+            {
+                _volumeOpticalRoot = CreateVolumeOpticalRoot();
+                _volumeOpticalPipeline = CreateFramePipeline(_volumeOpticalRoot, sky: true,
+                    opticalComposite: true, volumeOpticalComposite: true);
+            }
+            EnsureSkyPipeline();
+            _volumeOpticalWidth = width;
+            _volumeOpticalHeight = height;
+            return true;
+        }
+        catch (GpuNativeException) when (!IsRemoved)
+        {
+            ReleaseVolumeOpticalTarget();
+            if (_volumeOpticalConstants != null && _volumeOpticalMapped == null)
+            {
+                ReleaseObservedResource(_volumeOpticalConstants);
+                _volumeOpticalConstants = null;
+            }
+            if (_volumeOpticalRoot != null && _volumeOpticalPipeline == null)
+            {
+                Release(_volumeOpticalRoot);
+                _volumeOpticalRoot = null;
+            }
+            return false;
+        }
+    }
+
+    private ID3D12RootSignature* CreateVolumeOpticalRoot()
+    {
+        D3D12_DESCRIPTOR_RANGE* ranges = stackalloc D3D12_DESCRIPTOR_RANGE[2];
+        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[3];
+        parameters[0] = new() { ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_CBV };
+        for (uint index = 0; index < 2; index++)
+        {
+            ranges[index] = new()
+            {
+                RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
+                NumDescriptors = 1, BaseShaderRegister = index,
+            };
+            parameters[index + 1] = new()
+            {
+                ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+                DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &ranges[index] },
+                ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+            };
+        }
+        D3D12_ROOT_SIGNATURE_DESC description = new() { NumParameters = 3, pParameters = parameters };
+        ID3DBlob* blob = null;
+        ID3DBlob* error = null;
+        try
+        {
+            Check(SerializeRootSignature(&description, D3D_ROOT_SIGNATURE_VERSION.D3D_ROOT_SIGNATURE_VERSION_1,
+                &blob, &error), "Serialize volume optical root");
+            ID3D12RootSignature* root = null;
+            var result = _device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
+                __uuidof<ID3D12RootSignature>(), (void**)&root);
+            if (result.Value < 0) Release(root);
+            Check(result, "Create volume optical root");
+            return root;
+        }
+        finally { Release(error); Release(blob); }
+    }
+
+    private void DrawVolumeLegacySky(ID3D12GraphicsCommandList* commands, GpuTarget target,
+        in RenderSky sky, ref FrameSkyPreparation preparation)
+    {
+        ref readonly var constants = ref preparation.Get(target, sky);
+        commands->SetPipelineState(_skyPipeline);
+        commands->SetGraphicsRootSignature(_skyRoot);
+        fixed (SkyConstants* values = &constants)
+            commands->SetGraphicsRoot32BitConstants(0, SkyConstantCount, values, 0);
+        RecordSkyDraw(commands, 1);
+    }
+
+    private void DrawVolumeOpticalComposite(ID3D12GraphicsCommandList* commands, GpuTarget target,
+        in RenderFrame frame, ref FrameSkyPreparation preparation)
+    {
+        ref readonly var sky = ref preparation.Get(target, frame.Sky!.Value);
+        var profile = frame.Sky.Value.Optical!.Value;
+        var rays = _volumeOpticalAdmission.Rays;
+        var radius = frame.Sky.Value.PlanetRadiusMeters;
+        var offset = _nextFrame * VolumeOpticalConstantStride;
+        var constants = _volumeOpticalMapped + offset;
+        new Span<byte>(constants, VolumeOpticalConstantStride).Clear();
+        *(OpticalConstants*)constants = new(sky, new(0, 0, profile.Exposure,
+            profile.Quality == RenderOpticalQuality.FullResolution64 ? 64 : 128));
+        *(Vector4*)(constants + 256) = new(rays.Eye, 1 / radius);
+        *(Vector4*)(constants + 272) = new(rays.Forward, 0);
+        *(Vector4*)(constants + 288) = new(rays.Right, 0);
+        *(Vector4*)(constants + 304) = new(rays.Up, 0);
+        *(Vector4*)(constants + 320) = new(rays.ScreenScale.X, rays.ScreenScale.Y, rays.ScreenBias.X, rays.ScreenBias.Y);
+        ((uint*)(constants + 336))[0] = (uint)target.Width;
+        ((uint*)(constants + 336))[1] = (uint)target.Height;
+        ((uint*)(constants + 336))[2] = GpuOpticalRasterCoverage.Columns;
+        ((uint*)(constants + 336))[3] = GpuOpticalRasterCoverage.Rows;
+        _volumeOpticalAdmission.CopyTileWordsTo(new Span<uint>(constants + 352, GpuOpticalRasterCoverage.WordCount));
+        ObserveUse(_volumeOpticalConstants);
+        ObserveUse(_volumeOpticalColor);
+        ObserveUse(_depth);
+        ObserveUse(target.Buffer);
+        commands->OMSetRenderTargets(0, null, false, null);
+        RecordTransition(commands, _volumeOpticalColor, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
+            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE,
+            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        RecordTransition(commands, target.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
+            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
+        var rtv = target.Rtv;
+        BindFrameRaster(commands, target);
+        commands->OMSetRenderTargets(1, &rtv, false, null);
+        commands->SetPipelineState(_volumeOpticalPipeline);
+        commands->SetGraphicsRootSignature(_volumeOpticalRoot);
+        var heap = _shadowSrv;
+        commands->SetDescriptorHeaps(1, &heap);
+        commands->SetGraphicsRootConstantBufferView(0, _volumeOpticalConstants->GetGPUVirtualAddress() + (uint)offset);
+        var descriptor = heap->GetGPUDescriptorHandleForHeapStart();
+        var increment = _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        descriptor.ptr += (OpticalFirstDescriptor + 2) * increment;
+        commands->SetGraphicsRootDescriptorTable(1, descriptor);
+        descriptor.ptr -= increment;
+        commands->SetGraphicsRootDescriptorTable(2, descriptor);
+        commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        RecordSkyDraw(commands, 1);
+        RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    }
+
+    private void ReleaseVolumeOpticalTarget()
+    {
+        ReleaseObservedResource(_volumeOpticalColor);
+        Release(_volumeOpticalRtv);
+        _volumeOpticalColor = null;
+        _volumeOpticalRtv = null;
+        _volumeOpticalWidth = _volumeOpticalHeight = 0;
+    }
+
+    private void ReleaseVolumeOpticalResources()
+    {
+        ReleaseVolumeOpticalTarget();
+        if (_volumeOpticalMapped != null) _volumeOpticalConstants->Unmap(0, null);
+        _volumeOpticalMapped = null;
+        ReleaseObservedResource(_volumeOpticalConstants);
+        _volumeOpticalConstants = null;
+        Release(_volumeOpticalPipeline);
+        Release(_volumeOpticalRoot);
+        _volumeOpticalPipeline = null;
+        _volumeOpticalRoot = null;
+    }
+}

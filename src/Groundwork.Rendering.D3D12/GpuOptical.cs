@@ -8,7 +8,7 @@ using static TerraFX.Interop.Windows.Windows;
 namespace Groundwork.Rendering.D3D12;
 
 /// <summary>Actual selected output branch. No visibility, content, or fence authority.</summary>
-public enum D3D12OpticalStatus { Disabled, Ready, LegacyFallback, InvalidView, UnsupportedCoverage }
+public enum D3D12OpticalStatus { Disabled, Ready, LegacyFallback, InvalidView, UnsupportedCoverage, ReadyRasterSky }
 
 internal sealed unsafe partial class GpuDevice
 {

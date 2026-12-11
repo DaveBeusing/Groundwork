@@ -8,6 +8,10 @@ public readonly record struct D3D12DiagnosticsOptions(bool EnableDebugLayer = fa
     /// <summary>Publish a bounded per-pass GPU backing and fence snapshot for host observation.</summary>
     public bool EnableResourceSnapshots { get; init; }
 
+    /// <summary>Explicit startup opt-in for authenticated Volume Aurora raster-sky composition.
+    /// This grants no coverage; unsupported frames choose the existing Legacy path.</summary>
+    public bool VolumeAuroraPreview { get; init; }
+
     /// <summary>Collect optional prop CPU and GPU measurements; disabled by default.</summary>
     public bool EnablePropMeasurements { get; init; }
 

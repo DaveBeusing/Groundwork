@@ -16,7 +16,7 @@ public readonly record struct D3D12PropStatistics(int UploadBytes, int PayloadBy
     int Instances, int DeferredCells, long NativeBytes);
 
 /// <summary>Bounded prop input shared by the placement producer and a single D3D12 renderer.</summary>
-public sealed class D3D12PropCells
+public sealed partial class D3D12PropCells
 {
     public const int MaximumUploadBytes = 2 * 1024 * 1024;
     private const int MaximumGpuBytes = 64 * 1024 * 1024;
@@ -59,11 +59,17 @@ public sealed class D3D12PropCells
             (limits.Cells + 1L) * instancesPerCell * PropInstanceData.ByteSize > MaximumGpuBytes)
             throw new ArgumentOutOfRangeException(nameof(limits));
 
+        // All validation, optical classification and later native draws use this
+        // same bounded immutable copy; caller-owned array changes cannot reclassify it.
+        var copiedAssets = assets.ToArray();
+        assets = copiedAssets;
         var models = new PropModel[assets.Length];
+        ulong opticalOpaqueModelMask = 0;
         long meshBytes = 0;
         for (var i = 0; i < assets.Length; i++)
         {
             var asset = assets[i];
+            if (!asset.Transparent) opticalOpaqueModelMask |= 1UL << i;
             if (asset.Near is null || asset.Far is null)
                 throw new ArgumentException("Both prop LOD meshes are required.", nameof(assets));
             var hasAttributes = asset.NearAttributes is not null || asset.FarAttributes is not null;
@@ -97,16 +103,16 @@ public sealed class D3D12PropCells
         // Include the resident payload and visibility records, both reference tables,
         // provisional indices, stable grouping and LOD scratch. Pending records have no visibility tables.
         if (meshBytes + attributeSource + attributeHeaders + 128L * limits.PendingInstances + 224L * limits.ResidentInstances + 768L * limits.Cells +
-            PropCellAdmission.SelectionOrderUpperBoundBytes(limits, assets.Length) > MaximumGpuBytes)
+            PropCellAdmission.SelectionOrderUpperBoundBytes(limits, assets.Length) + 24L * limits.Cells + 40 > MaximumGpuBytes)
             throw new ArgumentOutOfRangeException(nameof(limits));
         var payloadBytes = (limits.Cells + 1L) * instancesPerCell * PropInstanceData.ByteSize;
         if (meshBytes + payloadBytes + 16L * limits.ResidentInstances + 128 * 1024 > MaximumGpuBytes)
             throw new ArgumentOutOfRangeException(nameof(limits));
         GeometryBytes = (int)meshBytes;
-        Admission = new(limits, seed, recipe, models);
+        Admission = new(limits, seed, recipe, models, opticalOpaqueModelMask);
         Limits = limits;
         InstancesPerCell = instancesPerCell;
-        Assets = assets.ToArray();
+        Assets = copiedAssets;
         HasTransparentAssets = Assets.Any(static asset => asset.Transparent);
         HasMaterialAssets = Assets.Any(static asset => asset.NearAttributes is not null);
         Ready = new StagedCell[limits.PendingCells];

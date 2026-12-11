@@ -305,13 +305,18 @@ internal sealed unsafe partial class GpuDevice
                 if (TwilightPreviewEnabledForTests && scene.Sunlight is { } sunlight)
                     tint *= new Vector4(sunlight.Ambient + sunlight.Direct, 1);
                 var constants = new DrawConstants(projection, tint, fogColor, fogDepth, default, default, default);
+                if (_recordingVolumeOptical && constants.WorldViewProjection != _volumeOpticalAdmission.Rays.ClipUniform)
+                {
+                    _volumeOpticalPreparationFailed = true;
+                    return null;
+                }
                 commands->SetPipelineState(_propPipeline);
                 var references = BindPropConstants(commands, constants);
                 _propTiming?.PropEdge(commands, transparent: false, end: false);
                 draws = DrawPropGroups(commands, stream, count, references, transparent: false, constants, scene);
                 _propTiming?.PropEdge(commands, transparent: false, end: true);
                 _propTiming?.TraceAllocationPhase(PropAllocationPhase.OpaqueDrawEnd);
-                if (_transparentPropPipeline != null)
+                if (_transparentPropPipeline != null && !_recordingVolumeOptical)
                 {
                     if (deferTransparent)
                         return new DeferredPropDraw(stream, constants, count, draws);
@@ -442,11 +447,19 @@ internal sealed unsafe partial class GpuDevice
             while (end < count && SameGroup(first, _visibleProps[end]))
                 end++;
             var asset = FindPropAsset(stream, first);
+            if (_recordingVolumeOptical && stream.Assets[asset].Transparent)
+            {
+                // Defence in depth for the actual recorded selection. Never silently
+                // omit a ghost and interpret its missing depth as certified NoHit.
+                _volumeOpticalPreparationFailed = true;
+                return draws;
+            }
             if (stream.Assets[asset].Transparent == transparent)
             {
                 var alphaMaskRequired = stream.Assets[asset].AlphaMaskRequired;
                 if (!PropMaterialBindingMatches(first.Material, alphaMaskRequired))
                 {
+                    if (_recordingVolumeOptical) _volumeOpticalPreparationFailed = true;
                     start = end;
                     continue;
                 }
@@ -458,6 +471,7 @@ internal sealed unsafe partial class GpuDevice
                         _propData->GetGPUVirtualAddress(), referenceAddress);
                 if (alphaMaskRequired && !useMaterial)
                 {
+                    if (_recordingVolumeOptical) _volumeOpticalPreparationFailed = true;
                     start = end;
                     continue;
                 }

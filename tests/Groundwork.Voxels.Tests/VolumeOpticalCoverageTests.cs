@@ -1,0 +1,153 @@
+using System.Buffers.Binary;
+
+namespace Groundwork.Voxels.Tests;
+
+public sealed partial class VolumeEditTests
+{
+    [TestMethod]
+    public async Task OpticalCoverageCachesExactRetainedPublicationAndDoesNotAcquireReaders()
+    {
+        using var run = new EditRun(density: (PlanetDensityField)CoreField(1));
+        await run.BuildInitial();
+        using var lease = run.Coordinator.TryRead();
+        Assert.IsNotNull(lease);
+        var readers = run.Coordinator.Statistics.Readers;
+        Assert.IsTrue(lease.TryGetOpticalCoverage(out var coverage));
+        Assert.IsNotNull(coverage);
+        Assert.AreEqual(lease.Info, coverage.Terrain);
+        Assert.IsTrue(lease.TryGetOpticalCoverage(out var cached));
+        Assert.AreSame(coverage, cached);
+        Assert.AreEqual(readers, run.Coordinator.Statistics.Readers);
+        Assert.IsGreaterThan(coverage.NegativeVertexRadiusMeters, coverage.MeshOuterRadiusMeters);
+        Assert.IsTrue(lease.TryProveOpticalNearClearance(coverage, new(152, 0, 0), 0.05));
+        Assert.IsFalse(lease.TryProveOpticalNearClearance(coverage, new(152, 0, 0), 4));
+        Assert.IsFalse(lease.TryProveOpticalNearClearance(coverage, new(double.NaN, 0, 0), 0));
+        Assert.IsFalse(lease.TryProveOpticalNearClearance(coverage, new(152, 0, 0), double.PositiveInfinity));
+        Assert.IsFalse(lease.TryProveOpticalNearClearance(coverage, new(152, 0, 0), -1));
+        Assert.IsFalse(lease.TryProveOpticalNearClearance(coverage, new(0, 0, 0), 0.05));
+        run.Coordinator.Stop();
+        Assert.IsTrue(lease.TryGetOpticalCoverage(out var stopped)); // Retained cut is not current authority.
+        Assert.AreSame(coverage, stopped);
+        lease.Dispose();
+        Assert.ThrowsExactly<ObjectDisposedException>(() => lease.TryGetOpticalCoverage(out _));
+        Assert.ThrowsExactly<ObjectDisposedException>(() => lease.TryProveOpticalNearClearance(coverage, new(152, 0, 0), 0.05));
+    }
+
+    [TestMethod]
+    public async Task OpticalCacheChargesOnceAndDisposalReleasesOptionalMetadata()
+    {
+        using var run = new EditRun(density: (PlanetDensityField)CoreField(1));
+        await run.BuildInitial();
+        using var lease = run.Coordinator.TryRead();
+        Assert.IsNotNull(lease);
+        var before = run.Coordinator.Statistics.Used.CpuBytes;
+        Assert.IsTrue(lease.TryGetOpticalCoverage(out var coverage));
+        Assert.IsNotNull(coverage);
+        Assert.AreEqual(before + 1024, run.Coordinator.Statistics.Used.CpuBytes);
+        Assert.IsTrue(lease.TryGetOpticalCoverage(out var repeated));
+        Assert.AreSame(coverage, repeated);
+        Assert.AreEqual(before + 1024, run.Coordinator.Statistics.Used.CpuBytes);
+        lease.Dispose();
+        // Reader disposal also releases its pre-existing reader charge. Compare against
+        // a fresh unprepared lease on the same live publication to isolate metadata.
+        using var fresh = run.Coordinator.TryRead();
+        Assert.IsNotNull(fresh);
+        Assert.AreEqual(before, run.Coordinator.Statistics.Used.CpuBytes);
+        Assert.IsTrue(fresh.TryGetOpticalCoverage(out _));
+        Assert.AreEqual(before + 1024, run.Coordinator.Statistics.Used.CpuBytes);
+    }
+    [TestMethod]
+    public async Task OpticalRegistrationRetainsMetadataButViewRevocationStillDeniesCurrentFrame()
+    {
+        using var run = new EditRun(density: (PlanetDensityField)CoreField(1));
+        await run.BuildInitial();
+        using var lease = run.Coordinator.TryRead();
+        Assert.IsNotNull(lease);
+        using var registration = run.Coordinator.TryRegisterFrame(lease.Info.Generation, run.Coordinator.View, 1);
+        Assert.IsNotNull(registration);
+        Assert.IsTrue(registration.TryGetOpticalCoverage(out var coverage));
+        Assert.IsNotNull(coverage);
+        Assert.IsTrue(run.Coordinator.IsCurrentFrame(registration));
+        Assert.IsTrue(registration.TryProveOpticalNearClearance(coverage, new(152, 0, 0), 0.05));
+        run.Hold();
+        Assert.IsFalse(run.Coordinator.IsCurrentFrame(registration));
+        Assert.IsTrue(registration.TryGetOpticalCoverage(out var retained));
+        Assert.AreSame(coverage, retained);
+        registration.Dispose();
+        Assert.ThrowsExactly<ObjectDisposedException>(() => registration.TryGetOpticalCoverage(out _));
+    }
+
+    [TestMethod]
+    public async Task OpticalCoverageRejectsForeignProofEvenWhenDescriptorsAndPublicationsMatch()
+    {
+        var field = (PlanetDensityField)CoreField(1);
+        using var first = new EditRun(density: field);
+        using var second = new EditRun(density: field);
+        await first.BuildInitial();
+        await second.BuildInitial();
+        using var firstLease = first.Coordinator.TryRead();
+        using var secondLease = second.Coordinator.TryRead();
+        Assert.IsNotNull(firstLease);
+        Assert.IsNotNull(secondLease);
+        Assert.IsTrue(firstLease.TryGetOpticalCoverage(out var proof));
+        Assert.IsNotNull(proof);
+        Assert.IsFalse(secondLease.TryProveOpticalNearClearance(proof, new(152, 0, 0), 0.05));
+    }
+
+    [TestMethod]
+    public async Task OpticalCoverageIncludesFloatingEditAndRejectsPreNearWall()
+    {
+        var field = (PlanetDensityField)CoreField(1);
+        using var baseline = new EditRun(density: field);
+        await baseline.BuildInitial();
+        using var beforeLease = baseline.Coordinator.TryRead();
+        Assert.IsNotNull(beforeLease);
+        Assert.IsTrue(beforeLease.TryGetOpticalCoverage(out var before));
+        Assert.IsNotNull(before);
+        // A supported volumetric addition has an interior large enough for the mesher's
+        // gradient stencil. A lone negative vertex can fail existing outward-winding validation.
+        const int edge = 5;
+        var overlay = new byte[8 + 32 * edge * edge * edge];
+        BinaryPrimitives.WriteInt32LittleEndian(overlay, edge * edge * edge);
+        var offset = 8;
+        // Overlay canonical order is X, then Y, then Z; these are all final density writes.
+        for (var x = 150; x <= 154; x++)
+        for (var y = -2; y <= 2; y++)
+        for (var z = -2; z <= 2; z++)
+        {
+            var row = overlay.AsSpan(offset, 32);
+            BinaryPrimitives.WriteInt64LittleEndian(row, x);
+            BinaryPrimitives.WriteInt64LittleEndian(row[8..], y);
+            BinaryPrimitives.WriteInt64LittleEndian(row[16..], z);
+            BinaryPrimitives.WriteInt64LittleEndian(row[24..], -128);
+            offset += 32;
+        }
+        using var edited = new EditRun(density: field, restored: overlay, restoredRevision: 7);
+        await edited.BuildInitial();
+        using var lease = edited.Coordinator.TryRead();
+        Assert.IsNotNull(lease);
+        Assert.IsTrue(lease.TryGetOpticalCoverage(out var after));
+        Assert.IsNotNull(after);
+        Assert.IsGreaterThan(before.NegativeVertexRadiusMeters, after.NegativeVertexRadiusMeters);
+        Assert.AreEqual(7UL, after.Terrain.TerrainRevision);
+        Assert.AreNotEqual(before.OverlaySha256, after.OverlaySha256);
+        Assert.IsFalse(lease.TryProveOpticalNearClearance(after, new(152, 0, 0), 0.05));
+        Assert.IsFalse(lease.TryProveOpticalNearClearance(before, new(152, 0, 0), 0.05));
+    }
+
+    [TestMethod]
+    public async Task OpticalCoverageDoesNotTrustMatchingDescriptorOnUnsupportedSource()
+    {
+        using var custom = new EditRun();
+        await custom.BuildInitial();
+        using var customLease = custom.Coordinator.TryRead();
+        Assert.IsNotNull(customLease);
+        Assert.IsFalse(customLease.TryGetOpticalCoverage(out _));
+        using var geology = CoreRun(CoreField(2));
+        await geology.BuildInitial();
+        using var geologyLease = geology.Coordinator.TryRead();
+        Assert.IsNotNull(geologyLease);
+        Assert.IsFalse(geologyLease.TryGetOpticalCoverage(out _));
+        Assert.IsEmpty(typeof(VolumeOpticalCoverage).GetConstructors());
+    }
+}

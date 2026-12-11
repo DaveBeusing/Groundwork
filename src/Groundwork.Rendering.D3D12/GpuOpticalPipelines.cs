@@ -16,7 +16,7 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12PipelineState* PrepareOpticalPipelinePeer(ID3D12PipelineState* original,
         D3D12_GRAPHICS_PIPELINE_STATE_DESC description)
     {
-        if (!_opticalEnabled || description.NumRenderTargets != 1)
+        if (!_opticalEnabled || _volumeOpticalOnly || description.NumRenderTargets != 1)
             return original;
         if (_opticalPipelinePeers.Count >= OpticalPipelineLimit)
         {
@@ -37,7 +37,7 @@ internal sealed unsafe partial class GpuDevice
         _opticalPipelinePeers.Add((nint)original, (nint)peer);
         _opticalPipelineOriginals.Add((nint)peer, (nint)original);
         // The registry owns both creation references. Owning fields receive a separate reference.
-        var selected = _recordingOptical ? peer : original;
+        var selected = _recordingOptical && !_recordingVolumeOptical ? peer : original;
         selected->AddRef();
         return selected;
     }
