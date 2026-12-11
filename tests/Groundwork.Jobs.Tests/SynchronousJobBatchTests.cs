@@ -314,7 +314,13 @@ public sealed class SynchronousJobBatchTests
             Runtime = RuntimeSafetyAuthority.Create(TimeProvider.System,
                 new RuntimeTimingLimits(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5)), reservation);
             Assert.IsTrue(Runtime.TryAllocateWorldId(out World));
-            Ports = Runtime.OpenWorld(World, quota, new ContinuePolicy(), new Root(World), new ScopePolicy(rejectSecond));
+            // Runtime retains its own emergency summaries; the world receives the same
+            // diagnostic slice used by the existing Core and ordinary Jobs fixtures.
+            var worldQuota = quota with
+            {
+                Diagnostics = quota.Diagnostics with { EmergencyRecords = 9, EmergencyBytes = 28672 },
+            };
+            Ports = Runtime.OpenWorld(World, worldQuota, new ContinuePolicy(), new Root(World), new ScopePolicy(rejectSecond));
             Registration = Ports.Publication.Execution.TryRegisterSynchronousReadBatch(new(101), new(102))!;
             Assert.IsNotNull(Registration);
             if (createScheduler)
