@@ -25,6 +25,21 @@ public sealed class VolumeStreamingSelection
     public int MeshCount => Width * Width * Width / 8;
 
     /// <summary>
+    /// Copies this same bounded window with every mesh request at stride one.
+    /// Camera, support halo and protected-interest semantics are unchanged. This
+    /// does not grant coverage, publication or residency admission: the caller
+    /// must still reserve the actual mesh budget and use normal streaming gates.
+    /// </summary>
+    public VolumeStreamingSelection WithFineMeshes()
+    {
+        var requests = new VolumeMeshRequest[_requests.Length];
+        for (var index = 0; index < requests.Length; index++)
+            requests[index] = new VolumeMeshRequest(_requests[index].Brick, 1);
+        return new VolumeStreamingSelection(Descriptor, Minimum, Width, Camera, SupportCells,
+            requests, RequiresFineCoverage);
+    }
+
+    /// <summary>
     /// Selects a near window with a mandatory support halo. Distance and forward visibility refine
     /// additional bricks. The previous window is retained while its support halo remains covered.
     /// </summary>

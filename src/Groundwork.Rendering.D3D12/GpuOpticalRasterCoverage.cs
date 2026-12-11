@@ -1,0 +1,363 @@
+using System.Numerics;
+
+namespace Groundwork.Rendering.D3D12;
+
+/// <summary>
+/// Draw-derived, unnormalised rays in canonical metres. The shader must compute screen from
+/// integer pixel centres with ScreenScale/ScreenBias, then q = Forward + screen.x * Right +
+/// screen.y * Up. Right/Up already contain the actual projection scales.
+/// </summary>
+internal readonly record struct OpticalRasterRays(
+    Vector3 Eye, Vector3 Forward, Vector3 Right, Vector3 Up,
+    Vector2 ScreenScale, Vector2 ScreenBias)
+{
+    // CPU-only outward bound including the exact inverse eye and rounded shader eye.
+    internal double EyeRadiusUpperBound { get; init; }
+    internal double NearClearanceRadiusMeters { get; init; }
+    internal Matrix4x4 ClipUniform { get; init; }
+}
+
+/// <summary>
+/// Bounded geometric classifier for the existing single-sample, non-jittered canonical raster.
+/// This helper authenticates NO source, publication, actor, residency, empty disposition or
+/// pre-near clearance. The caller must validate those against the actual frame before using
+/// these bits; negative density vertices alone are not a mesh/actor envelope.
+/// </summary>
+/// <remarks>
+/// A bit proves coverage of the entire eye-to-enclosing-source-exit prefix, independently
+/// of depth. It does NOT prove that a nearby continuous ray is empty because a depth sample
+/// is NoHit. In particular it cannot qualify MSAA, VRS, a filtered depth lookup, silhouette
+/// tolerances or a different sky camera. The supported consumer uses the same canonical
+/// raster sample and returns untouched legacy colour for every opaque/uncertified pixel.
+/// </remarks>
+internal static class GpuOpticalRasterCoverage
+{
+    internal const int Columns = 32;
+    internal const int Rows = 18;
+    internal const int WordCount = Columns * Rows / 32;
+
+    // Explicit finite profile, not a roundoff allowance.
+    private const double CoordinateLimit = 32768;
+
+    internal static bool TryCreate(Matrix4x4 view, Matrix4x4 projection,
+        PropPoint sceneOrigin, PropPoint fineMin, PropPoint fineMax, double outerOpaqueRadius,
+        int width, int height, Span<uint> words, out OpticalRasterRays rays, float normalizationRadius = 1,
+        PropPoint? vertexMinimum = null, PropPoint? vertexMaximum = null)
+    {
+        words.Clear();
+        rays = default;
+        if (words.Length < WordCount || width < 1 || height < 1 || width > 16384 || height > 16384 ||
+            !Point(sceneOrigin) || !Point(fineMin) || !Point(fineMax) ||
+            !(normalizationRadius > 0 && normalizationRadius <= CoordinateLimit) ||
+            !float.IsFinite(1f / normalizationRadius) ||
+            !(fineMin.X < fineMax.X && fineMin.Y < fineMax.Y && fineMin.Z < fineMax.Z) ||
+            !(outerOpaqueRadius > 0 && outerOpaqueRadius <= CoordinateLimit) ||
+            !Affine(view) || !Perspective(projection))
+            return false;
+
+        if (vertexMinimum.HasValue != vertexMaximum.HasValue) return false;
+        var vertexMin = vertexMinimum ?? new PropPoint(-outerOpaqueRadius, -outerOpaqueRadius, -outerOpaqueRadius);
+        var vertexMax = vertexMaximum ?? new PropPoint(outerOpaqueRadius, outerOpaqueRadius, outerOpaqueRadius);
+        if (!Point(vertexMin) || !Point(vertexMax) || vertexMin.X > vertexMax.X ||
+            vertexMin.Y > vertexMax.Y || vertexMin.Z > vertexMax.Z) return false;
+        // Invert the actual FLOAT combined uniform, matching the World=Identity
+        // opaque draw expression. Inverting View and Projection separately would
+        // lose the rounding of their product. A maps world to (clipX,clipY,clipW).
+        var combined = Matrix4x4.Identity * view * projection;
+        if (!AllFinite(combined)) return false;
+        I a = (I)combined.M11, b = (I)combined.M12, c = (I)combined.M14;
+        I d = (I)combined.M21, e = (I)combined.M22, f = (I)combined.M24;
+        I g = (I)combined.M31, h = (I)combined.M32, j = (I)combined.M34;
+        var aa = e * j - f * h;
+        var ab = c * h - b * j;
+        var ac = b * f - c * e;
+        var ba = f * g - d * j;
+        var bb = a * j - c * g;
+        var bc = c * d - a * f;
+        var ca = d * h - e * g;
+        var cb = b * g - a * h;
+        var cc = a * e - b * d;
+        var determinant = a * aa + b * ba + c * ca;
+        if (!determinant.Finite || determinant.ContainsZero) return false;
+        var x = new V(aa / determinant, ab / determinant, ac / determinant);
+        var y = new V(ba / determinant, bb / determinant, bc / determinant);
+        var z = new V(ca / determinant, cb / determinant, cc / determinant);
+        var origin = new V(sceneOrigin);
+        // Caller-supplied bounds must enclose ALL actual terrain/actor VS vertices.
+        // They are operands for rounding analysis, never source/residency authority.
+        var vertexLocal = new V(new I(vertexMin.X, vertexMax.X), new I(vertexMin.Y, vertexMax.Y),
+            new I(vertexMin.Z, vertexMax.Z)) - origin;
+        var nearClipError = ClipError(vertexLocal, combined, includeW: false);
+        var farClipError = ClipError(vertexLocal, combined, includeW: true);
+        if (!double.IsFinite(nearClipError) || !double.IsFinite(farClipError)) return false;
+        var eye = origin - (x * (I)combined.M41 + y * (I)combined.M42 + z * (I)combined.M44);
+        var forward = z;
+        var right = x;
+        var up = y;
+        if (!eye.Bounded(CoordinateLimit) || !forward.Bounded(64) ||
+            !right.Bounded(64) || !up.Bounded(64))
+            return false;
+
+        var result = new OpticalRasterRays(eye.Midpoint, forward.Midpoint, right.Midpoint, up.Midpoint,
+            new Vector2(2f / width, -2f / height), new Vector2(-1, 1)) { ClipUniform = combined };
+        // Include canonical inverse-matrix rays AND the concrete shader's rounded constants.
+        // The shader stores canonical F32 metres, multiplies by its rounded F32
+        // reciprocal radius, and integrates in normalised coordinates. Enclose
+        // that concrete conversion, mapped back to exact-radius metres, as well
+        // as the ideal inverse-combined-uniform and unconverted canonical eyes.
+        var normalizedShaderEye = V.FloatMultiply(new V(result.Eye), (I)(1f / normalizationRadius));
+        var effectiveShaderEye = normalizedShaderEye * (I)normalizationRadius;
+        var actualEye = eye.Hull(new V(result.Eye)).Hull(effectiveShaderEye);
+        if (!actualEye.Bounded(CoordinateLimit)) return false;
+        var eyeSquared = actualEye.X * actualEye.X + actualEye.Y * actualEye.Y + actualEye.Z * actualEye.Z;
+        if (!eyeSquared.Finite || eyeSquared.Hi < 0) return false;
+        result = result with { EyeRadiusUpperBound = Math.BitIncrement(Math.Sqrt(eyeSquared.Hi)) };
+        var far = (I)projection.M43 / ((I)1 + (I)projection.M33);
+        var near = (I)projection.M43 / (I)projection.M33;
+        if (!far.Finite || !near.Finite || !(near.Lo > 0 && far.Lo > near.Hi)) return false;
+
+        // Bound the actual combined uniform's near plane, not the requested
+        // NearPlane scalar: translation/product rounding can move that plane.
+        I fullScreen = new(-1, 1);
+        var shaderForward = new V(result.Forward);
+        var shaderRight = new V(result.Right);
+        var shaderUp = new V(result.Up);
+        var shaderFrustum = V.FloatAdd(V.FloatAdd(shaderForward,
+            V.FloatMultiply(shaderRight, fullScreen)), V.FloatMultiply(shaderUp, fullScreen));
+        var wholeFrustum = (forward + right * fullScreen + up * fullScreen).Hull(shaderFrustum);
+        var depthAxis = new Vector3(combined.M13, combined.M23, combined.M33);
+        // Preserve the affine correlations of the ideal rays. Dotting the q AABB
+        // directly would spuriously deny ordinary oblique cameras.
+        var idealDepthDirection = Dot(forward, depthAxis) + fullScreen * Dot(right, depthAxis) +
+            fullScreen * Dot(up, depthAxis);
+        var shaderDepthDirection = Dot(shaderForward, depthAxis) + fullScreen * Dot(shaderRight, depthAxis) +
+            fullScreen * Dot(shaderUp, depthAxis);
+        // Four precise component mul/add operations, including input/output FTZ.
+        // Two adjacent FLOAT spacings per operation dominate the Direct3D 1ULP
+        // fused-expansion allowance as well as ordinary 0.5ULP operations.
+        var error = new V((I)ComponentRoundoff(result.Forward.X, result.Right.X, result.Up.X),
+            (I)ComponentRoundoff(result.Forward.Y, result.Right.Y, result.Up.Y),
+            (I)ComponentRoundoff(result.Forward.Z, result.Right.Z, result.Up.Z));
+        var depthError = Dot(error, Vector3.Abs(depthAxis));
+        shaderDepthDirection += new I(-depthError.Hi, depthError.Hi);
+        var nearDirection = idealDepthDirection.Hull(shaderDepthDirection);
+        var eyeDepth = Dot(actualEye - origin, depthAxis) + (I)combined.M43;
+        if (!nearDirection.Finite || !(nearDirection.Lo > 0) || !eyeDepth.Finite) return false;
+        var nearNumerator = (I)nearClipError - (I)eyeDepth.Lo;
+        var nearTime = (I)Math.Max(0, nearNumerator.Hi) / (I)nearDirection.Lo;
+        if (!nearTime.Finite) return false;
+        var clearance = actualEye + wholeFrustum * new I(0, nearTime.Hi) - new V(result.Eye);
+        var clearanceSquared = clearance.X * clearance.X + clearance.Y * clearance.Y + clearance.Z * clearance.Z;
+        if (!clearanceSquared.Finite || clearanceSquared.Hi < 0) return false;
+        result = result with { NearClearanceRadiusMeters = Math.BitIncrement(Math.Sqrt(clearanceSquared.Hi)) };
+        // Integer support normal avoids a square-root rounding assumption. CeilSqrt
+        // produces an OUTWARD sphere support plane; n need not be exactly radial.
+        long nx = (long)Math.Round(eye.X.Middle * 256);
+        long ny = (long)Math.Round(eye.Y.Middle * 256);
+        long nz = (long)Math.Round(eye.Z.Middle * 256);
+        if (nx == 0 && ny == 0 && nz == 0) return false;
+        var supportLength = CeilingSqrt(nx * nx + ny * ny + nz * nz);
+        var support = (I)outerOpaqueRadius * (I)supportLength;
+        var eyeSupport = Dot(actualEye, nx, ny, nz);
+
+        for (var ty = 0; ty < Rows; ty++)
+        for (var tx = 0; tx < Columns; tx++)
+        {
+            // Exact inverse of tile=floor(pixel*count/extent), including non-divisible
+            // extents. Tiles with no pixels deliberately remain false.
+            int firstX = (tx * width + Columns - 1) / Columns;
+            int lastX = ((tx + 1) * width + Columns - 1) / Columns - 1;
+            int firstY = (ty * height + Rows - 1) / Rows;
+            int lastY = ((ty + 1) * height + Rows - 1) / Rows - 1;
+            if (firstX > lastX || firstY > lastY) continue;
+            var px = new I(firstX + .5, lastX + .5);
+            var py = new I(firstY + .5, lastY + .5);
+            var sx = px * ((I)2 / (I)width) - (I)1;
+            var sy = (I)1 - py * ((I)2 / (I)height);
+            var ideal = forward + right * sx + up * sy;
+            // Each FloatOut enclosure contains both exact and rounded operation results:
+            // this also encloses contraction of adjacent multiply/add instructions.
+            var fsx = I.FloatAdd(I.FloatMultiply(px, (I)result.ScreenScale.X), (I)result.ScreenBias.X);
+            var fsy = I.FloatAdd(I.FloatMultiply(py, (I)result.ScreenScale.Y), (I)result.ScreenBias.Y);
+            var shader = V.FloatAdd(V.FloatAdd(new V(result.Forward),
+                V.FloatMultiply(new V(result.Right), fsx)), V.FloatMultiply(new V(result.Up), fsy));
+            var q = ideal.Hull(shader);
+            var direction = Dot(q, nx, ny, nz);
+            if (!direction.Finite || !(direction.Lo > 0)) continue;
+            var remaining = support - eyeSupport;
+            if (!remaining.Finite) continue;
+            if (remaining.Hi <= 0)
+            {
+                // Already outside a supporting half-space, all rays moving away.
+                // The authenticated global envelope alone excludes future opaque work.
+                Set(words, tx, ty);
+                continue;
+            }
+            var bound = remaining / new I(direction.Lo, direction.Lo);
+            if (!bound.Finite || !(bound.Hi > 0)) continue;
+            var prefix = actualEye + q * new I(0, bound.Hi);
+            if (!prefix.StrictlyInside(fineMin, fineMax)) continue;
+
+            // Evaluate the actual uniform's homogeneous far plane W-Z over the
+            // FULL prefix. Near clipping remains a separate clearance obligation.
+            var local = prefix - origin;
+            var farPlane = local.X * ((I)combined.M14 - (I)combined.M13) +
+                local.Y * ((I)combined.M24 - (I)combined.M23) +
+                local.Z * ((I)combined.M34 - (I)combined.M33) +
+                ((I)combined.M44 - (I)combined.M43);
+            if (!farPlane.Finite || !(farPlane.Lo > farClipError)) continue;
+            Set(words, tx, ty);
+        }
+        rays = result;
+        return true;
+    }
+
+    private static void Set(Span<uint> words, int x, int y)
+    {
+        int bit = y * Columns + x;
+        words[bit >> 5] |= 1u << (bit & 31);
+    }
+
+    private static I Dot(V value, long x, long y, long z) =>
+        value.X * (I)x + value.Y * (I)y + value.Z * (I)z;
+
+    private static I Dot(V value, Vector3 coefficients) => value.X * (I)coefficients.X +
+        value.Y * (I)coefficients.Y + value.Z * (I)coefficients.Z;
+
+    private static double ClipError(V localVertices, Matrix4x4 combined, bool includeW)
+    {
+        // Two four-term dots, including the worst permitted fused expansion.
+        // u=2^-24. 256u deliberately exceeds their normal arithmetic error.
+        I x = (I)Math.Abs((double)combined.M13), y = (I)Math.Abs((double)combined.M23);
+        I z = (I)Math.Abs((double)combined.M33), t = (I)Math.Abs((double)combined.M43);
+        if (includeW)
+        {
+            x += (I)Math.Abs((double)combined.M14);
+            y += (I)Math.Abs((double)combined.M24);
+            z += (I)Math.Abs((double)combined.M34);
+            t += (I)Math.Abs((double)combined.M44);
+        }
+        I ax = MaximumMagnitude(localVertices.X), ay = MaximumMagnitude(localVertices.Y);
+        I az = MaximumMagnitude(localVertices.Z);
+        var sumAbs = ax * x + ay * y + az * z + t;
+        var normalError = sumAbs * (I)(256.0 / 16777216);
+        // FTZ is absolute, not relative: a subnormal input coefficient can be
+        // flushed before multiplication by a normal vertex operand.
+        var ftzError = (I)Math.ScaleB(32, -126) * ((I)1 + ax + ay + az + x + y + z + t);
+        var error = normalError + ftzError;
+        return error.Finite ? error.Hi : double.PositiveInfinity;
+    }
+
+    private static I MaximumMagnitude(I value) => (I)Math.Max(Math.Abs(value.Lo), Math.Abs(value.Hi));
+    private static double ComponentRoundoff(float forward, float right, float up)
+    {
+        double maximum = Math.BitIncrement(Math.Abs((double)forward) + Math.Abs((double)right) + Math.Abs((double)up));
+        float represented = (float)maximum;
+        if (represented < maximum) represented = MathF.BitIncrement(represented);
+        double spacing = (double)MathF.BitIncrement(represented) - represented;
+        const double smallestNormal = 1.17549435082228750796873653722224568e-38;
+        return Math.BitIncrement(8 * spacing + 16 * smallestNormal * Math.Max(1, maximum));
+    }
+    private static long CeilingSqrt(long value)
+    {
+        // Integer binary search, bounded by the validated coordinate profile.
+        long low = 0, high = 1L << 25;
+        while (low + 1 < high)
+        {
+            long middle = (low + high) / 2;
+            if (middle * middle >= value) high = middle;
+            else low = middle;
+        }
+        return high;
+    }
+
+    private static bool Point(PropPoint value) =>
+        double.IsFinite(value.X) && double.IsFinite(value.Y) && double.IsFinite(value.Z) &&
+        Math.Abs(value.X) <= CoordinateLimit && Math.Abs(value.Y) <= CoordinateLimit &&
+        Math.Abs(value.Z) <= CoordinateLimit;
+
+    private static bool Affine(Matrix4x4 m) =>
+        AllFinite(m) && m.M14 == 0 && m.M24 == 0 && m.M34 == 0 && m.M44 == 1 &&
+        Math.Abs(m.M11) <= 4 && Math.Abs(m.M12) <= 4 && Math.Abs(m.M13) <= 4 &&
+        Math.Abs(m.M21) <= 4 && Math.Abs(m.M22) <= 4 && Math.Abs(m.M23) <= 4 &&
+        Math.Abs(m.M31) <= 4 && Math.Abs(m.M32) <= 4 && Math.Abs(m.M33) <= 4 &&
+        Math.Abs(m.M41) <= CoordinateLimit && Math.Abs(m.M42) <= CoordinateLimit &&
+        Math.Abs(m.M43) <= CoordinateLimit;
+
+    private static bool Perspective(Matrix4x4 m) =>
+        AllFinite(m) && m.M11 >= 1f / 64 && m.M11 <= 64 && m.M22 >= 1f / 64 && m.M22 <= 64 &&
+        m.M33 < -1 && m.M34 == -1 && m.M43 < 0 && m.M44 == 0 &&
+        m.M12 == 0 && m.M13 == 0 && m.M14 == 0 && m.M21 == 0 && m.M23 == 0 &&
+        m.M24 == 0 && m.M31 == 0 && m.M32 == 0 && m.M41 == 0 && m.M42 == 0;
+
+    private static bool AllFinite(Matrix4x4 m) =>
+        float.IsFinite(m.M11) && float.IsFinite(m.M12) && float.IsFinite(m.M13) && float.IsFinite(m.M14) &&
+        float.IsFinite(m.M21) && float.IsFinite(m.M22) && float.IsFinite(m.M23) && float.IsFinite(m.M24) &&
+        float.IsFinite(m.M31) && float.IsFinite(m.M32) && float.IsFinite(m.M33) && float.IsFinite(m.M34) &&
+        float.IsFinite(m.M41) && float.IsFinite(m.M42) && float.IsFinite(m.M43) && float.IsFinite(m.M44);
+
+    private readonly record struct V(I X, I Y, I Z)
+    {
+        internal V(PropPoint p) : this((I)p.X, (I)p.Y, (I)p.Z) { }
+        internal V(Vector3 p) : this((I)p.X, (I)p.Y, (I)p.Z) { }
+        internal Vector3 Midpoint => new((float)X.Middle, (float)Y.Middle, (float)Z.Middle);
+        internal bool Bounded(double limit) => X.Bounded(limit) && Y.Bounded(limit) && Z.Bounded(limit);
+        internal bool StrictlyInside(PropPoint lo, PropPoint hi) => X.Finite && Y.Finite && Z.Finite &&
+            X.Lo > lo.X && X.Hi < hi.X && Y.Lo > lo.Y && Y.Hi < hi.Y && Z.Lo > lo.Z && Z.Hi < hi.Z;
+        internal V Hull(V other) => new(X.Hull(other.X), Y.Hull(other.Y), Z.Hull(other.Z));
+        internal static V FloatAdd(V a, V b) => new(I.FloatAdd(a.X, b.X), I.FloatAdd(a.Y, b.Y), I.FloatAdd(a.Z, b.Z));
+        internal static V FloatMultiply(V a, I b) => new(I.FloatMultiply(a.X, b), I.FloatMultiply(a.Y, b), I.FloatMultiply(a.Z, b));
+        public static V operator +(V a, V b) => new(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
+        public static V operator -(V a, V b) => new(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
+        public static V operator -(V a) => new(-a.X, -a.Y, -a.Z);
+        public static V operator *(V a, I b) => new(a.X * b, a.Y * b, a.Z * b);
+        public static V operator /(V a, I b) => new(a.X / b, a.Y / b, a.Z / b);
+    }
+
+    /// <summary>Outward binary64 arithmetic, enclosing exact real operations on finite inputs.</summary>
+    private readonly record struct I(double Lo, double Hi)
+    {
+        internal bool Finite => double.IsFinite(Lo) && double.IsFinite(Hi) && Lo <= Hi;
+        internal bool ContainsZero => Lo <= 0 && Hi >= 0;
+        internal double Middle => Lo + (Hi - Lo) * .5;
+        internal bool Bounded(double limit) => Finite && Lo >= -limit && Hi <= limit;
+        internal I Hull(I other) => new(Math.Min(Lo, other.Lo), Math.Max(Hi, other.Hi));
+        public static explicit operator I(double value) => new(value, value);
+        public static explicit operator I(float value) => new(value, value);
+        public static explicit operator I(int value) => new(value, value);
+        public static explicit operator I(long value) => new(value, value);
+        public static I operator +(I a, I b) => new(Down(a.Lo + b.Lo), Up(a.Hi + b.Hi));
+        public static I operator -(I a, I b) => new(Down(a.Lo - b.Hi), Up(a.Hi - b.Lo));
+        public static I operator -(I a) => new(-a.Hi, -a.Lo);
+        public static I operator *(I a, I b)
+        {
+            double p = a.Lo * b.Lo, q = a.Lo * b.Hi, r = a.Hi * b.Lo, s = a.Hi * b.Hi;
+            return new(Down(Math.Min(Math.Min(p, q), Math.Min(r, s))),
+                Up(Math.Max(Math.Max(p, q), Math.Max(r, s))));
+        }
+        public static I operator /(I a, I b)
+        {
+            if (b.ContainsZero) return new(double.NegativeInfinity, double.PositiveInfinity);
+            return a * new I(Down(1 / b.Hi), Up(1 / b.Lo));
+        }
+        internal static I FloatOut(I value)
+        {
+            // These deliberately include the unrounded real result as well as either
+            // adjacent FLOAT, and so cover fused and unfused multiply/add evaluation.
+            float lo = (float)value.Lo, hi = (float)value.Hi;
+            return FlushSubnormals(new(MathF.BitDecrement(lo), MathF.BitIncrement(hi)));
+        }
+        internal static I FloatAdd(I a, I b) => FloatOut(FlushSubnormals(a) + FlushSubnormals(b));
+        internal static I FloatMultiply(I a, I b) => FloatOut(FlushSubnormals(a) * FlushSubnormals(b));
+        private static I FlushSubnormals(I value)
+        {
+            // Direct3D flushes subnormal mathematical operands AND results to zero.
+            // Keep the original interval as well, so fused evaluations are enclosed.
+            const double smallestNormal = 1.17549435082228750796873653722224568e-38;
+            return value.Lo < smallestNormal && value.Hi > -smallestNormal ?
+                value.Hull(new I(0, 0)) : value;
+        }
+        private static double Down(double value) => Math.BitDecrement(value);
+        private static double Up(double value) => Math.BitIncrement(value);
+    }
+}

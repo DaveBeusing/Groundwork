@@ -22,6 +22,17 @@ cbuffer Atmosphere : register(b0)
     float4 AuroraPhase;
 #ifdef OPTICAL_COMPOSITE
     float4 OpticalParameters;
+#if defined(VOLUME_OPTICAL_SKY)
+    // Separate volume profile: exact raster rays and bounded tile mask follow
+    // the original 256-byte optical constant ABI within its own 512-byte slice.
+    float4 VolumeEye;
+    float4 VolumeForward;
+    float4 VolumeRight;
+    float4 VolumeUp;
+    float4 VolumeScreen;
+    uint4 VolumeRaster;
+    uint4 VolumeTiles[5];
+#endif
 #endif
 };
 
@@ -534,8 +545,12 @@ bool SampleLookup(float2 screen, float geometry, out float3 light, out float3 tr
 }
 #endif
 
+#if defined(VOLUME_OPTICAL_SKY)
+float4 LegacySkyLinear(SkyVertex input)
+#else
 [earlydepthstencil]
 float4 SkyPS(SkyVertex input) : SV_Target
+#endif
 {
     float3 ray = normalize(ForwardTan.xyz + ForwardTan.w *
         (input.Screen.x * RightAspect.w * RightAspect.xyz + input.Screen.y * UpDisk.xyz));
@@ -617,11 +632,19 @@ float4 SkyPS(SkyVertex input) : SV_Target
     // remains opaque; the diagnostic export counts real branch decisions.
     return float4(light / (1 + light), Star.y == 0 ? 1 : (directFallback ? 1 : 0));
 #else
+#if defined(VOLUME_OPTICAL_SKY)
+    return float4(light, 1);
+#else
     return float4(light / (1 + light), 1);
+#endif
 #endif
 }
 #else
+#if defined(VOLUME_OPTICAL_SKY)
+float4 LegacySkyLinear(SkyVertex input)
+#else
 float4 SkyPS(SkyVertex input) : SV_Target
+#endif
 {
     float3 ray = normalize(ForwardTan.xyz + ForwardTan.w *
         (input.Screen.x * RightAspect.w * RightAspect.xyz + input.Screen.y * UpDisk.xyz));
@@ -677,6 +700,10 @@ float4 SkyPS(SkyVertex input) : SV_Target
         light += Transmission(viewDepth) * (disk * SunEnergy.w +
             (CelestialStrength.z != 0 ? celestial * fade : stars * fade * 1.6));
     }
+#if defined(VOLUME_OPTICAL_SKY)
+    return float4(light, 1);
+#else
     return float4(light / (1 + light), 1);
+#endif
 }
 #endif

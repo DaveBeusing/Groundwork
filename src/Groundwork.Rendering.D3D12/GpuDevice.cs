@@ -47,12 +47,14 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         bool? twilightPreview = null, bool deferVolumeTerrainPipeline = false, bool? skySolarTable = null,
         bool replaceSkyColorClear = true, bool? fuseTerrainSky = null, bool? skyAtlasPrefilter = null,
         bool? flatFusedSky = null, bool sessionOrbitalMeshes = false, bool? skyFallbackAtlas = null,
-        bool? parallelSkyChart = null, GpuOrbitalCaptureTrace? orbitalCapture = null, bool? opticalPreview = null)
+        bool? parallelSkyChart = null, GpuOrbitalCaptureTrace? orbitalCapture = null, bool? opticalPreview = null,
+        bool volumeOpticalOnly = false)
     {
         if (meshes is not null && region is not null)
             throw new ArgumentException("Only one initial mesh set may be supplied.", nameof(region));
 
         _opticalEnabled = opticalPreview ?? Environment.GetEnvironmentVariable("GROUNDWORK_OPTICAL_PREVIEW") == "1";
+        _volumeOpticalOnly = volumeOpticalOnly;
         _retirementHooks = retirementHooks;
         _resourceDiagnostics = resourceDiagnostics;
         if (orbitalCapture is not null && (_orbitalCaptureOwner = orbitalCapture.TryAttach()) != 0)
@@ -204,6 +206,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 throw new InvalidOperationException("Cannot replace depth while GPU work is outstanding.");
 
             ReleaseOpticalTarget();
+            ReleaseVolumeOpticalTarget();
             ReleaseObservedResource(_depth);
             _depth = null;
             _depthWidth = 0;
@@ -222,7 +225,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             _depthGeneration = checked(_depthGeneration + 1);
         }
 
-        if (_opticalEnabled)
+        if (_opticalEnabled && !_volumeOpticalOnly)
             TryPrepareOpticalTarget(width, height);
         return new GpuTarget(this, backBuffer, width, height, _depthGeneration, preservesColorOnPresent);
     }
@@ -259,6 +262,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
     private GpuFrameSubmitResult TryRender(GpuTarget target, in RenderFrame frame, RenderScene? subsequent,
         Readback? readback, D3D12Renderer? owner, bool damageReadbackForTests = false)
     {
+        if (frame.Sky is { Optical: { VolumeSky: true } })
+            return TryRenderVolumeOptical(target, frame, subsequent, readback, owner, damageReadbackForTests);
         var optical = frame.Sky is { Optical: not null };
         if (optical && !HasReferenceOpticalCoverage(frame, owner))
         {
@@ -337,7 +342,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 PropStream is { HasTransparentAssets: true }, SkyAfterOpaque: _recordingOptical || TwilightPreviewEnabledForTests,
             SkyReplacesColorClear: !_recordingOptical && _replaceSkyColorClear && frame.Scene.HasValue && frame.Sky.HasValue && !subsequent.HasValue,
             SkyInitializesColor: !_recordingOptical && _skyInitializesColor && frame.Scene is null && frame.Sky.HasValue && subsequent is null,
-            PropMaterialConstants: hasProps && FramePropMaterialAddress != 0, Optical: _recordingOptical);
+            PropMaterialConstants: hasProps && FramePropMaterialAddress != 0, Optical: _recordingOptical,
+            VolumeOptical: _recordingVolumeOptical);
         var reusableColor = _recordingOptical ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
         // contains the exact output of this scene and its old cascades.
@@ -379,7 +385,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             CreatePipeline();
 
         var terrainPbr = !terrainAppearance && TryPrepareTerrainPbr(frame.Scene, shadows.Constants.Enabled);
-        if (_recordingOptical && !PrepareOpticalDrawPipelines(hasProps, frame.Scene))
+        if (_recordingOptical && !_recordingVolumeOptical && !PrepareOpticalDrawPipelines(hasProps, frame.Scene))
         {
             _opticalPreparationFailed = true;
             return GpuFrameSubmitResult.Rejected;
@@ -391,7 +397,12 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             const int maxRecordings = 3;
             for (var attempt = 0; attempt < maxRecordings; attempt++)
             {
-                if (_recordingOptical && !_opticalPipelinesAvailable)
+                if (_recordingVolumeOptical && !PrepareVolumeOpticalDrawPipelines(hasProps, frame.Scene))
+                {
+                    _volumeOpticalPreparationFailed = true;
+                    return GpuFrameSubmitResult.Rejected;
+                }
+                if (_recordingOptical && !_recordingVolumeOptical && !_opticalPipelinesAvailable)
                 {
                     _opticalPreparationFailed = true;
                     return GpuFrameSubmitResult.Rejected;
@@ -434,6 +445,13 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 }
                 EndPropMeasurement(context.Commands);
                 Check(context.Commands->Close(), "Close command list");
+                if (_recordingVolumeOptical && !VolumeOpticalOpaqueRecordIsComplete(hasProps))
+                {
+                    // This command list is never executed. A skipped/aborted opaque
+                    // pass cannot turn its missing depth into optical NoHit coverage.
+                    _volumeOpticalPreparationFailed = true;
+                    return GpuFrameSubmitResult.Rejected;
+                }
                 if (attempt == 0 && _retirementHooks?.RejectRecordedPlan?.Invoke(frame.Sequence) == true)
                     return GpuFrameSubmitResult.Rejected;
 
@@ -442,7 +460,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 // Hold the recorded prop cut through Execute and Signal. Check the
                 // volume authority immediately before the native submission.
                 var reusedProps = reuseColor ? reusableColor?.Props : null;
-                var propGate = reusedProps?.Stream.Gate ?? _propFrameStream?.Gate;
+                var propGate = _recordingVolumeOptical ? _volumeOpticalAdmission.Props?.Stream.Gate :
+                    reusedProps?.Stream.Gate ?? _propFrameStream?.Gate;
                 var textureGate = owner?.RecordedTextureGate;
                 if (propGate is not null) Monitor.Enter(propGate);
                 textureGate?.Enter();
@@ -517,7 +536,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                     if (propGate is not null) Monitor.Exit(propGate);
                 }
 
-                bool PropsMatch() => reusedProps is { } expected ? ReadReusablePropColor() == expected : RecordedPropsAreCurrent();
+                bool PropsMatch() => (!_recordingVolumeOptical || VolumeOpticalAdmissionIsCurrent()) &&
+                    (reusedProps is { } expected ? ReadReusablePropColor() == expected : RecordedPropsAreCurrent());
 
                 // A producer can start work between looking up a preserved
                 // buffer and submitting it. Record the normal prop pass on retry.
@@ -770,6 +790,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         Release(_pipeline);
         Release(_root);
         ReleaseOpticalResources();
+        ReleaseVolumeOpticalResources();
         Release(_fence);
         Release(_queue);
         _depth = _cubeGeometry = null;

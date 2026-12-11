@@ -5,6 +5,28 @@
 Texture2D<float4> OpticalScene : register(t0);
 Texture2D<float> OpticalDepth : register(t1);
 
+bool OpticalSphere(float3 eye, float3 direction, float radius, out float2 roots)
+{
+#if defined(VOLUME_OPTICAL_SKY)
+    // Keep positions on the certified unnormalised raster q. A rounded
+    // normalize(q) would be a different direction and cannot grant coverage.
+    float a = dot(direction, direction);
+    float b = dot(eye, direction);
+    float c = dot(eye, eye) - radius * radius;
+    float3 perpendicular = cross(eye, direction);
+    float discriminant = a * radius * radius - dot(perpendicular, perpendicular);
+    roots = 0;
+    if (a <= 0 || discriminant <= 0) return false;
+    float d = sqrt(discriminant);
+    float q = -b - (b < 0 ? -d : d);
+    float other = c / q;
+    roots = float2(min(q / a, other), max(q / a, other));
+    return true;
+#else
+    return Sphere(eye, direction, radius, roots);
+#endif
+}
+
 // Exact phase mean of ((1 + sin(phase))/2)^8; keep unresolved emission energy, not its peak.
 float AuroraFilteredRayPower(float power, float phaseSpan)
 {
@@ -93,7 +115,7 @@ void AddSphereBoundaries(float3 eye, float3 ray, float radius, float farDistance
     inout float boundaries[8], inout uint count)
 {
     float2 hit;
-    if (Sphere(eye, ray, radius, hit))
+    if (OpticalSphere(eye, ray, radius, hit))
     {
         AddBoundary(hit.x, farDistance, boundaries, count);
         AddBoundary(hit.y, farDistance, boundaries, count);
@@ -110,16 +132,51 @@ float IntervalWeight(float3 position, float distance)
 
 float4 OpticalPS(SkyVertex input) : SV_Target
 {
+#if defined(VOLUME_OPTICAL_SKY)
+    uint2 pixel = (uint2)input.Position.xy;
+    precise float2 screen = (float2(pixel) + 0.5) * VolumeScreen.xy + VolumeScreen.zw;
+    precise float3 ray = (VolumeForward.xyz + screen.x * VolumeRight.xyz) + screen.y * VolumeUp.xyz;
+    float rayLength = sqrt(dot(ray, ray));
+    float3 unitRay = ray / rayLength;
+    // Both helpers contain derivatives. Evaluate them before divergent admission.
+    float3 legacyLinear = LegacySkyLinear(input).rgb;
+#else
     float3 ray = normalize(ForwardTan.xyz + ForwardTan.w *
         (input.Screen.x * RightAspect.w * RightAspect.xyz + input.Screen.y * UpDisk.xyz));
+#endif
     // Uniform profile choice and derivatives precede ray-dependent traversal.
     float3 celestial = 0;
     if (CelestialStrength.z != 0) celestial = CelestialRadiance(ray);
     else celestial = Stars(ray) * 1.6;
+#if defined(VOLUME_OPTICAL_SKY)
+    float rayDiameter = length(fwidth(unitRay));
+#else
     float rayDiameter = length(fwidth(ray));
+#endif
+#if defined(VOLUME_OPTICAL_SKY)
+    float4 fallback = OpticalScene.Load(int3(pixel, 0));
+    float depth = OpticalDepth.Load(int3(pixel, 0));
+    uint2 tile = min(pixel * VolumeRaster.zw / VolumeRaster.xy, VolumeRaster.zw - 1);
+    uint bit = tile.y * VolumeRaster.z + tile.x;
+    uint word = VolumeTiles[bit >> 7][(bit >> 5) & 3];
+    if (depth != 1 || (word & (1u << (bit & 31))) == 0)
+        return fallback;
+#endif
     float diskWidth = max(rayDiameter, 0.00001);
     float3 magneticQ = -AuroraRotation.xyz;
+#if defined(VOLUME_OPTICAL_SKY)
+    float3 magneticRay = unitRay + 2 * cross(magneticQ, cross(magneticQ, unitRay) + AuroraRotation.w * unitRay);
+#else
     float3 magneticRay = ray + 2 * cross(magneticQ, cross(magneticQ, ray) + AuroraRotation.w * ray);
+#endif
+#if defined(VOLUME_OPTICAL_SKY)
+    precise float3 eye = VolumeEye.xyz * VolumeEye.w;
+    bool opaque = false;
+    float opaqueDistance = 1e10;
+    // Actual source coverage authenticates these no-hit rays; a nominal sphere
+    // must not manufacture a terrain occluder or an alternate depth authority.
+    float ground = 1e10;
+#else
     float3 eye = EyeOuter.xyz;
     uint2 pixel = (uint2)input.Position.xy;
     float depth = OpticalDepth.Load(int3(pixel, 0));
@@ -128,12 +185,15 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     // RH perspective depth reconstructs camera-forward metres; divide by oblique-ray cosine.
     float opaqueDistance = opaque ? max(0, forwardDepth / dot(ray, ForwardTan.xyz)) : 1e10;
     float ground = OpticalGround(eye, ray);
+#endif
     float outer = max(EyeOuter.w, AuroraPhase.z != 0 ? 1 + AuroraShell.x + AuroraShell.y : 1);
     float2 outerHit;
-    float farDistance = Sphere(eye, ray, outer, outerHit) ? max(0, outerHit.y) : 0;
+    float farDistance = OpticalSphere(eye, ray, outer, outerHit) ? max(0, outerHit.y) : 0;
     farDistance = min(farDistance, min(ground, opaqueDistance));
     // Reference-scene admission covers the finite domain; never integrate beyond its canonical projection.
+#if !defined(VOLUME_OPTICAL_SKY)
     if (AuroraPhase.w > 0) farDistance = min(farDistance, AuroraPhase.w / dot(ray, ForwardTan.xyz));
+#endif
     float boundaries[8] = { 0, farDistance, 0, 0, 0, 0, 0, 0 };
     uint count = 2;
     AddSphereBoundaries(eye, ray, EyeOuter.w, farDistance, boundaries, count);
@@ -187,6 +247,7 @@ float4 OpticalPS(SkyVertex input) : SV_Target
             float3 extinction = density.x * RayleighLoss.rgb + density.y * AerosolLoss.rgb;
             float3 scattering = 0;
             float2 solar;
+#if !defined(VOLUME_OPTICAL_SKY)
             if (SunEnergy.w > 0 && any(density > 0) && Sphere(position, SunEnergy.xyz, EyeOuter.w, solar) &&
                 OpticalGround(position, SunEnergy.xyz) >= solar.y)
             {
@@ -202,16 +263,30 @@ float4 OpticalPS(SkyVertex input) : SV_Target
                     density.y * AerosolHeight.rgb * phaseM) * SunEnergy.w;
 #endif
             }
+#endif
             // Atmosphere/cloud/fog sigma and local sources enter here once, before integration.
             // The local differential diameter covers the far end of this finite segment.
             // It only filters ray modulation; the narrow curtain and optical domain are unchanged.
+#if defined(VOLUME_OPTICAL_SKY)
+            float physicalStep = stepSize * rayLength;
+            float pixelDiameter = (sampleDistance + stepSize * 0.5) * rayLength * rayDiameter;
+            OpticalSegment step = OpticalHomogeneous(extinction,
+                AuroraSource(position, magneticRay, physicalStep, pixelDiameter), physicalStep);
+#else
             float pixelDiameter = (sampleDistance + stepSize * 0.5) * rayDiameter;
             OpticalSegment step = OpticalHomogeneous(extinction,
                 scattering + AuroraSource(position, magneticRay, stepSize, pixelDiameter), stepSize);
             atmosphericRadiance += result.transmission * OpticalHomogeneous(extinction, scattering, stepSize).radiance;
+#endif
             OpticalAccumulate(result, step);
         }
     }
+#if defined(VOLUME_OPTICAL_SKY)
+    // The existing sky already includes its atmospheric transport. Add only
+    // independently transported Aurora emission; do not attenuate it a second time.
+    if (!any(result.radiance > 0)) return fallback;
+    float3 radiance = legacyLinear + result.radiance;
+#else
     float3 background = OpticalScene.Load(int3(pixel, 0)).rgb;
     if (!opaque)
     {
@@ -226,5 +301,6 @@ float4 OpticalPS(SkyVertex input) : SV_Target
         }
     }
     float3 radiance = (result.radiance + result.transmission * background) * OpticalParameters.z;
+#endif
     return float4(radiance / (1 + radiance), 1);
 }

@@ -10,7 +10,8 @@ internal readonly record struct GpuPassShape(
     ShadowPassKind Near, ShadowPassKind Far, bool Readback, bool Present, GpuFrameTextureImport Texture = default,
     bool MaterialConstants = false, ImmutableArray<GpuFrameTextureImport> MaterialMaps = default,
     bool TransparentPropsAfterSky = false, bool SkyAfterOpaque = false, bool SkyReplacesColorClear = false,
-    bool PreserveColor = false, bool SkyInitializesColor = false, bool PropMaterialConstants = false, bool Optical = false);
+    bool PreserveColor = false, bool SkyInitializesColor = false, bool PropMaterialConstants = false, bool Optical = false,
+    bool VolumeOptical = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -44,6 +45,7 @@ internal static class GpuPassPlan
 
     private static readonly RenderResourceId PropMaterialConstants = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 1, 1);
     private static readonly RenderResourceId OpticalColor = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 2, 1);
+    private static readonly RenderResourceId VolumeLegacyColor = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 3, 1);
 
     internal static bool TryCreate(in GpuPassShape shape, out ValidatedRenderPlan? plan)
     {
@@ -64,6 +66,7 @@ internal static class GpuPassPlan
                 shape.FollowOn || shape.PreserveColor || shape.SkyReplacesColorClear) ||
             shape.PreserveColor && (!shape.Present || !shape.Scene || shape.FollowOn || shape.Props ||
                 shape.Sky && !shape.SkyReplacesColorClear) ||
+            shape.VolumeOptical && (!shape.Optical || !shape.Scene) ||
             shape.Optical && ((long)shape.Width * shape.Height > GpuDevice.OpticalMaximumPixels ||
                 !shape.Sky || !shape.SkyAfterOpaque || shape.SkyReplacesColorClear ||
                 shape.PreserveColor || shape.SkyInitializesColor || shape.FollowOn || shape.TransparentPropsAfterSky) ||
@@ -71,7 +74,7 @@ internal static class GpuPassPlan
             shape.Readback && (long)shape.Width * shape.Height * (sizeof(uint) + sizeof(float)) > RenderPlanLimits.BufferBytes)
             return false;
 
-        var drawColor = shape.Optical ? OpticalColor : Color;
+        var drawColor = shape.VolumeOptical ? VolumeLegacyColor : shape.Optical ? OpticalColor : Color;
         var resources = ImmutableArray.CreateBuilder<RenderResourceDescriptor>(8);
         var passes = ImmutableArray.CreateBuilder<RenderPassDescriptor>(11);
         RenderPassId previous = default;
@@ -81,7 +84,11 @@ internal static class GpuPassPlan
             (shape.Readback ? RenderResourceUsage.CopySource : RenderResourceUsage.None);
         resources.Add(Import(Color, RenderResourceFormat.Rgba8Unorm, extent, colorUsage,
             shape.Present ? RenderResourceState.Present : RenderResourceState.Common, initialized: shape.PreserveColor));
-        if (shape.Optical)
+        if (shape.VolumeOptical)
+            resources.Add(Import(VolumeLegacyColor, RenderResourceFormat.Rgba8Unorm, extent,
+                RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead,
+                RenderResourceState.ShaderRead, initialized: false));
+        else if (shape.Optical)
             resources.Add(Import(OpticalColor, RenderResourceFormat.Rgba32Float, extent,
                 RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead,
                 RenderResourceState.ShaderRead, initialized: false));
@@ -181,16 +188,16 @@ internal static class GpuPassPlan
         }
         // Opaque depth rejects hidden background fragments before atmosphere
         // integration. Sky only reads depth and never changes its coverage.
-        if (shape.Sky && shape.SkyAfterOpaque && !shape.SkyReplacesColorClear && !shape.Optical)
+        if (shape.Sky && shape.SkyAfterOpaque && !shape.SkyReplacesColorClear && (!shape.Optical || shape.VolumeOptical))
             Add(Sky, [Input(Depth, RenderResourceState.DepthRead)],
-                [Output(Color, RenderResourceState.ColorAttachment,
+                [Output(drawColor, RenderResourceState.ColorAttachment,
                     shape.SkyInitializesColor ? RenderLoadAction.Discard : RenderLoadAction.Load,
                     shape.SkyInitializesColor ? RenderWriteCoverage.Complete : RenderWriteCoverage.Partial)]);
         if (shape.TransparentPropsAfterSky)
             Add(TransparentProps, [Input(Depth, RenderResourceState.DepthRead)],
                 [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
         if (shape.Optical)
-            Add(OpticalComposite, [Input(OpticalColor, RenderResourceState.ShaderRead),
+            Add(OpticalComposite, [Input(drawColor, RenderResourceState.ShaderRead),
                     Input(Depth, RenderResourceState.ShaderRead)],
                 [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Discard, RenderWriteCoverage.Complete)]);
         if (shape.Readback)
