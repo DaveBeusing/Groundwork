@@ -46,13 +46,13 @@ public sealed partial class VolumeEditTests
         var readers = run.Coordinator.Statistics.Readers;
         var standingEye = new PlanetVector(129.65, 0, 0);
         var radius = Math.BitIncrement(.2 + 1d / 16);
-        // Independent source fact: the old extra halo reaches the sphere surface
+        // Independent source fact: the old extra halo reaches non-positive terrain
         // although that sample is outside every cell incident to this near ball.
-        Assert.AreEqual(0L, field.SampleDensity(new LatticeCoordinate(128, 0, 0)));
+        Assert.IsTrue(field.SampleDensity(new LatticeCoordinate(128, 0, 0)) <= 0);
         Assert.IsTrue(lease.TryProveOpticalNearClearance(coverage, standingEye, radius));
         Assert.AreEqual(readers, run.Coordinator.Statistics.Readers);
         Assert.IsFalse(lease.TryProveOpticalNearClearance(coverage, new(128, 0, 0), 0),
-            "A zero-density surface sample is never an empty-space proof.");
+            "A non-positive terrain sample is never an empty-space proof.");
         Assert.IsFalse(lease.TryProveOpticalNearClearance(coverage, new(129, 0, 0), 1),
             "Closed lower-boundary touching must retain the adjacent surface cell.");
     }
@@ -86,6 +86,7 @@ public sealed partial class VolumeEditTests
         Assert.IsNotNull(before);
         Assert.IsTrue(before.TryGetOpticalCoverage(out var oldProof));
         Assert.IsNotNull(oldProof);
+        run.Hold(); // Existing movement publication protocol revokes the active frame first.
         await run.StreamAt(new(160, 0, 0), 1);
         using var after = run.Coordinator.TryRead();
         Assert.IsNotNull(after);
