@@ -38,16 +38,37 @@ public sealed partial class PresentationSmokeTests
         {
             var props = run.Props!;
             var camera = run.Camera();
-            var emptyPixels = (await run.Draw(camera)).Pixels;
+            var emptyFrame = await run.Draw(camera);
+            var emptyPixels = emptyFrame.Pixels;
             var center = new PropPoint(camera.Position.X, camera.Position.Y + 3, camera.Position.Z);
             var eye = new PropPoint(camera.Position.X, camera.Position.Y, camera.Position.Z);
-            Assert.AreEqual(3d, center.RelativeTo(eye).Y);
+            Assert.AreEqual(9d, center.RelativeTo(eye).LengthSquared);
             Assert.AreEqual(2f, props.Assets[0].Model.Radius);
+            // Reconstruct the canonical frame from exactly the camera/sequence
+            // just submitted, using the same actual factory as the renderer.
+            Assert.IsTrue(D3D12Renderer.TryCreateVolumeFrame(camera, emptyFrame.Sequence, out var canonicalFrame));
+            Assert.IsNotNull(canonicalFrame.Scene);
+            var scene = canonicalFrame.Scene.Value;
+            Assert.AreEqual(Matrix4x4.Identity, scene.World);
+            Assert.IsNotNull(scene.PropOrigin);
+            var actualSceneOrigin = scene.PropOrigin.Value;
+            Assert.AreEqual(default(PropPoint), actualSceneOrigin);
+            var cellOrigin = default(PropPoint);
+            var translation = new Vector3((float)center.X, (float)center.Y, (float)center.Z);
+            Assert.AreEqual(center, new PropPoint(cellOrigin.X + translation.X,
+                cellOrigin.Y + translation.Y, cellOrigin.Z + translation.Z),
+                "Changing the placement representation must preserve the exact physical actor center.");
+            var actualOriginContext = new PropPrecisePositionContext(actualSceneOrigin);
+            var oldRadius = Math.BitIncrement(4d * props.Assets[0].Model.Radius);
+            Assert.IsFalse(actualOriginContext.TryRadius(center, eye, Vector3.Zero, 2, oldRadius, out _),
+                "The retained failed fixture had D=155 > 4*S~=48; the production refusal was correct.");
+            Assert.IsTrue(actualOriginContext.TryRadius(cellOrigin, eye, translation, 2, oldRadius, out _),
+                "The corrected public placement must satisfy the unchanged domain with the actual frame origin.");
             // Rotate the actual authored XY mesh to face this Y-forward camera.
             // No camera, world, admission, matrix or radius override is involved.
             Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(default, 1, out var actor));
-            Assert.AreEqual(PropCellResult.Accepted, props.TryStage(actor, center,
-                [new(0, 0, Vector3.Zero, Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2), 1, uint.MaxValue)]));
+            Assert.AreEqual(PropCellResult.Accepted, props.TryStage(actor, cellOrigin,
+                [new(0, 0, translation, Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2), 1, uint.MaxValue)]));
             _ = await run.Draw(camera); // Actual native payload/geometry upload and install.
             var legacy = await run.Draw(camera);
             Assert.AreEqual(1, props.ReadStatistics().Draws);
