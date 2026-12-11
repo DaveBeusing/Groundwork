@@ -45,6 +45,8 @@ public struct D3D12ResourceSnapshot
     public ulong FrameSequence { readonly get; internal set; }
     /// <summary>Actual optical branch for this submitted frame; diagnostic only, never terrain/fence authority.</summary>
     public D3D12OpticalStatus OpticalStatus { readonly get; internal set; }
+    /// <summary>Diagnostic only: the bound reason for this frame's Volume optical selection.</summary>
+    public D3D12VolumeOpticalAdmissionReason VolumeOpticalReason { readonly get; internal set; }
     public long DrawTimestamp { readonly get; internal set; }
     public ulong DrawFence { readonly get; internal set; }
     public ulong PresentedSequence { readonly get; internal set; }
@@ -117,7 +119,13 @@ internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint obser
     private const int Capacity = 128;
     private readonly Entry[] _entries = new Entry[Capacity];
     private D3D12OpticalStatus _opticalStatus;
-    internal void SetOpticalStatus(D3D12OpticalStatus status) => _opticalStatus = status;
+    private D3D12VolumeOpticalAdmissionReason _volumeOpticalReason;
+    internal void SetOpticalStatus(D3D12OpticalStatus status)
+    {
+        _opticalStatus = status;
+        _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.Unspecified;
+    }
+    internal void SetVolumeOpticalReason(D3D12VolumeOpticalAdmissionReason reason) => _volumeOpticalReason = reason;
     private D3D12ResourceSnapshot _state;
     private D3D12ResourceSnapshot _published;
     private long _revision;
@@ -324,6 +332,7 @@ internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint obser
         {
             _state.FrameSequence = _state.UnassignedFrameSequence;
             _state.OpticalStatus = _opticalStatus;
+            _state.VolumeOpticalReason = _volumeOpticalReason;
             _state.DrawTimestamp = Stopwatch.GetTimestamp();
             _state.DrawFence = fence;
             _state.Observations = _passes;

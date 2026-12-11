@@ -24,6 +24,7 @@ internal sealed unsafe partial class GpuDevice
     private bool _recordingVolumeOptical;
     private bool _volumeOpticalPreparationFailed;
     private VolumeOpticalAdmission _volumeOpticalAdmission;
+    private D3D12VolumeOpticalAdmissionReason _volumeOpticalReason;
     internal Func<int?>? VolumeOpticalTargetCreationFailureForTests;
 
     private GpuFrameSubmitResult TryRenderVolumeOptical(GpuTarget target, in RenderFrame frame,
@@ -32,23 +33,21 @@ internal sealed unsafe partial class GpuDevice
         if (frame.Sky is { Aurora: { } dormant } &&
             (dormant.Activity == 0 || dormant.EmissionRadiance == 0))
         {
-            _lastOpticalStatus = D3D12OpticalStatus.Disabled;
-            _resourceDiagnostics?.SetOpticalStatus(_lastOpticalStatus);
+            PublishVolumeOpticalStatus(D3D12OpticalStatus.Disabled, D3D12VolumeOpticalAdmissionReason.DormantEmission);
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
         }
+        _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.UnsupportedProfile;
         if (!_opticalEnabled || !TwilightPreviewEnabledForTests || SkyLookupPrototypeEnabledForTests ||
             SkySolarTableEnabledForTests || !UsesVolumeLegacySkyProfile(target, frame) ||
             subsequent.HasValue || damageReadbackForTests ||
             !TryAdmitVolumeOptical(target, frame, owner, out var admission))
         {
-            _lastOpticalStatus = D3D12OpticalStatus.UnsupportedCoverage;
-            _resourceDiagnostics?.SetOpticalStatus(_lastOpticalStatus);
+            PublishVolumeOpticalStatus(D3D12OpticalStatus.UnsupportedCoverage, _volumeOpticalReason);
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
         }
         if (!TryPrepareVolumeOpticalTarget(target.Width, target.Height))
         {
-            _lastOpticalStatus = D3D12OpticalStatus.LegacyFallback;
-            _resourceDiagnostics?.SetOpticalStatus(_lastOpticalStatus);
+            PublishVolumeOpticalStatus(D3D12OpticalStatus.LegacyFallback, D3D12VolumeOpticalAdmissionReason.OptionalResourcesUnavailable);
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
         }
         _volumeOpticalAdmission = admission;
@@ -56,8 +55,7 @@ internal sealed unsafe partial class GpuDevice
         // Broad optical exclusions and capture classification apply, but original
         // opaque PSOs stay selected; only the reference HDR route selects peers.
         _recordingOptical = true;
-        _lastOpticalStatus = D3D12OpticalStatus.ReadyRasterSky;
-        _resourceDiagnostics?.SetOpticalStatus(_lastOpticalStatus);
+        PublishVolumeOpticalStatus(D3D12OpticalStatus.ReadyRasterSky, D3D12VolumeOpticalAdmissionReason.AdmittedRasterSamples);
         _volumeOpticalPreparationFailed = false;
         GpuFrameSubmitResult result;
         try
@@ -74,11 +72,18 @@ internal sealed unsafe partial class GpuDevice
         {
             // Actual opaque bindings could not be completed. No optical list was
             // submitted; retain the normal renderer's bounded fallback.
-            _lastOpticalStatus = D3D12OpticalStatus.LegacyFallback;
-            _resourceDiagnostics?.SetOpticalStatus(_lastOpticalStatus);
+            PublishVolumeOpticalStatus(D3D12OpticalStatus.LegacyFallback, D3D12VolumeOpticalAdmissionReason.OpaqueBindingsUnavailable);
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
         }
         return result;
+    }
+
+    private void PublishVolumeOpticalStatus(D3D12OpticalStatus status, D3D12VolumeOpticalAdmissionReason reason)
+    {
+        _lastOpticalStatus = status;
+        _volumeOpticalReason = reason;
+        _resourceDiagnostics?.SetOpticalStatus(status);
+        _resourceDiagnostics?.SetVolumeOpticalReason(reason);
     }
 
     private bool UsesVolumeLegacySkyProfile(GpuTarget target, in RenderFrame frame)
@@ -97,7 +102,10 @@ internal sealed unsafe partial class GpuDevice
             return false;
         lock (stream.Gate)
         {
-            if (!CanDrawProps(stream, terrain) || !TryInitializeProps(stream) ||
+            if (_volumeOpticalAdmission.Props is not { } admitted || !ReferenceEquals(admitted.Stream, stream) ||
+                !stream.MatchesOpticalSnapshot(admitted, _volumeOpticalAdmission.Coverage.Descriptor.WorldId,
+                    _volumeOpticalAdmission.Coverage.Terrain) ||
+                !CanDrawProps(stream, terrain) || !TryInitializeProps(stream) ||
                 _propMeshes is null || _propMeshCursor != _propMeshes.Length ||
                 _propData == null || _propGeometry == null)
                 return false;
@@ -108,7 +116,10 @@ internal sealed unsafe partial class GpuDevice
             for (var asset = 0; asset < stream.Assets.Length; asset++)
             {
                 var descriptor = stream.Assets[asset];
-                if (descriptor.Transparent || !PropMaterialBindingMatches(descriptor.Model.Material, descriptor.AlphaMaskRequired))
+                // The exact current snapshot proved that no transparent model has
+                // pending/staged/resident instances. Its dormant mesh may remain registered.
+                if (descriptor.Transparent) continue;
+                if (!PropMaterialBindingMatches(descriptor.Model.Material, descriptor.AlphaMaskRequired))
                     return false;
                 if (descriptor.AlphaMaskRequired)
                 {

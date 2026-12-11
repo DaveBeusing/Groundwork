@@ -110,6 +110,69 @@ public sealed class PropCellOpticalAdmissionTests
         Assert.IsGreaterThan(50000.0, VertexExtent(owner, new(0, 0, 40000)));
     }
 
+    [TestMethod]
+    public void DormantTransparentDescriptorAllowsOpaqueResidentsButActualTransparentReplacementDenies()
+    {
+        var owner = Classified([new(1, 1, 2, 40, 10, 15), new(2, 2, 2, 40, 10, 15)], 1);
+        owner.Publish(Publication, [First]);
+        Complete(owner, First, new(50000, 0, 0), [Placement]);
+        Assert.IsTrue(Bounds(owner, default, out _));
+        var version = Version(owner);
+        Assert.AreEqual(PropCellResult.Accepted, owner.TryRequest(First, 1, out var request));
+        Assert.IsGreaterThan(version, Version(owner));
+        Assert.IsFalse(Bounds(owner, default, out _));
+        Assert.AreEqual(PropCellResult.Accepted, owner.TryStage(request, new(50000, 0, 0), [Placement with { ModelIndex = 1 }]));
+        Assert.IsFalse(Bounds(owner, default, out _));
+        Assert.AreEqual(PropCellResult.Accepted, owner.TryInstall(request));
+        Assert.IsFalse(Bounds(owner, default, out _)); // Still denied beyond model range and any view.
+        Complete(owner, First, new(50000, 0, 0), []);
+        Assert.IsTrue(Bounds(owner, default, out _));
+    }
+
+    [TestMethod]
+    public void PublicUnclassifiedRegistryAllowsOnlyAuthoritativelyCompletedEmptyCells()
+    {
+        var owner = new PropCellAdmission(new(2, 2, 2, 2, 2), 42, 1, [new(1, 1, 2, 40, 10, 15)]);
+        owner.Publish(Publication, [First]);
+        Assert.IsFalse(Bounds(owner, default, out _));
+        Complete(owner, First, default, []);
+        Assert.IsTrue(Bounds(owner, default, out var emptyRadius));
+        Assert.AreEqual(0.0, emptyRadius);
+        Complete(owner, First, new(50000, 0, 0), [Placement]);
+        Assert.IsFalse(Bounds(owner, default, out _));
+    }
+
+    [TestMethod]
+    public void FrozenRegistryModelCopyAndValidatedMaskCannotBeChangedByInputArrayMutation()
+    {
+        PropModel[] models = [new(1, 1, 2, 40, 10, 15), new(2, 2, 2, 40, 10, 15)];
+        var owner = Classified(models, 1);
+        models[0] = new(99, 99, 2000, 40, 10, 15);
+        owner.Publish(Publication, [First]);
+        Complete(owner, First, new(1000, 0, 0), [Placement]);
+        Assert.IsTrue(Bounds(owner, default, out var radius));
+        Assert.IsLessThan(1100.0, radius);
+        Complete(owner, First, new(1000, 0, 0), [Placement with { ModelIndex = 1 }]);
+        Assert.IsFalse(Bounds(owner, default, out _));
+        var invalid = Assert.ThrowsExactly<TargetInvocationException>(() => Classified([new(1, 1, 2, 40, 10, 15)], 2));
+        Assert.IsInstanceOfType<ArgumentOutOfRangeException>(invalid.InnerException);
+    }
+    [TestMethod]
+    public void ClassificationUsesValidatedArrayIndexAndNeverSemanticUintModelKeyOrWrappedShift()
+    {
+        var owner = Classified([new(uint.MaxValue, uint.MaxValue, 2, 40, 10, 15), new(3, 4, 2, 40, 10, 15)], 1);
+        owner.Publish(Publication, [First]);
+        Complete(owner, First, new(1000, 0, 0), [Placement]);
+        Assert.IsTrue(Bounds(owner, default, out _)); // Index zero, semantic key uint.MaxValue.
+        Assert.AreEqual(PropCellResult.Accepted, owner.TryRequest(First, 1, out var request));
+        Assert.AreEqual(PropCellResult.Invalid, owner.TryStage(request, new(1000, 0, 0), [Placement with { ModelIndex = 64 }]));
+        Assert.AreEqual(PropCellResult.Invalid, owner.TryStage(request, new(1000, 0, 0), [Placement with { ModelIndex = -1 }]));
+        Assert.IsFalse(Bounds(owner, default, out _));
+        Assert.IsTrue(owner.CompleteWorker(request));
+        Assert.IsTrue(Bounds(owner, default, out _));
+        Complete(owner, First, new(1000, 0, 0), [Placement with { ModelIndex = 1 }]);
+        Assert.IsFalse(Bounds(owner, default, out _)); // Index one remains unclassified regardless of semantic key.
+    }
     private static double VertexExtent(PropCellAdmission owner, PropPoint camera)
     {
         object?[] arguments = [camera, 1d, 0d, 0d];
@@ -118,7 +181,10 @@ public sealed class PropCellOpticalAdmissionTests
         Assert.IsTrue((bool)method.Invoke(owner, arguments)!);
         return (double)arguments[3]!;
     }
-    private static PropCellAdmission Create() => new(new(2, 2, 2, 2, 2), 42, 1, [new(1, 1, 2, 40, 10, 15)]);
+    private static PropCellAdmission Create() => Classified([new(1, 1, 2, 40, 10, 15)], 1);
+    private static PropCellAdmission Classified(PropModel[] models, ulong opaqueMask) =>
+        (PropCellAdmission)Activator.CreateInstance(typeof(PropCellAdmission), Internal, null,
+            [new PropCellLimits(2, 2, 2, 2, 4), 42UL, 1U, models, opaqueMask], null)!;
     private static ulong Version(PropCellAdmission owner) => (ulong)typeof(PropCellAdmission).GetProperty("OpticalVersion", Internal)!.GetValue(owner)!;
     private static bool Bounds(PropCellAdmission owner, PropPoint camera, out double radius, double clearance = 1)
     {

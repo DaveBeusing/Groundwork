@@ -24,9 +24,32 @@ the corresponding proof. No new reader, commit, retirement or fence authority is
 introduced.
 
 Near-clip clearance requires positive canonical density throughout incident
-cells of the near-frustum domain, and exclusion of every registered prop or
-construction bound. Pending, missing or unsupported actor coverage denies the
-profile. All opaque actor bounds contribute to the enclosing opaque envelope.
+cells of the near-frustum domain, and exclusion of every resident prop or
+construction-instance bound. Pending, missing or unsupported actor coverage
+denies the profile. All opaque actor bounds contribute to the enclosing opaque
+envelope, including offscreen and distance-culled residents.
+
+A dormant transparent asset descriptor is not a transparent draw. The native
+owner freezes a bounded internal opacity mask from the same copied asset/model
+registry used for rendering. Bits address validated array indices, never semantic
+model or material keys. Unclassified public construction remains fail-closed.
+The mask costs eight explicitly accounted bytes and grants no independent
+publication or visibility authority.
+
+Every outstanding request, worker or staged result still denies admission; a
+future instance model is unknown until it is installed. Every installed
+transparent or unclassified instance also denies admission, regardless of
+frustum or range. Only authoritative empty receipts and classified opaque
+residents may establish the existing publication/version-bound snapshot. That
+snapshot is checked before recording and again under the existing stream gate
+through Execute/Signal. An actual transparent group encountered during optical
+recording makes the unsubmitted list incomplete and selects Legacy. Ordinary
+transparent rendering outside this profile is unchanged. Current construction
+ghosts use these same versioned cells; an additional or unversioned future draw
+source requires a separate complete binding and otherwise remains unsupported.
+
+The bounded read-only admission reason is diagnostic feedback, not an admission
+receipt, caller override or fence authority.
 
 ## Tile admission
 

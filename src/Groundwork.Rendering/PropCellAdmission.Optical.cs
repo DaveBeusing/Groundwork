@@ -4,6 +4,8 @@ public sealed partial class PropCellAdmission
 {
     // Receipts describe completed placement results, never absent/unrequested cells.
     private readonly PropCellKey[] _opticalEmpty;
+    // Zero is unclassified, not an assertion that the registry is transparent or empty.
+    private readonly ulong _opticalOpaqueModelMask;
     private int _opticalEmptyCount;
     private bool _opticalVersionExhausted;
     internal ulong OpticalVersion { get; private set; }
@@ -83,6 +85,11 @@ public sealed partial class PropCellAdmission
             var relative = cell.Origin.RelativeTo(camera);
             foreach (ref readonly var instance in cell.Instances.AsSpan())
             {
+                // Dormant descriptors are irrelevant; every actual installed model must
+                // have an immutable classification from the renderer registry, even offscreen.
+                if (_models.Length is < 1 or > 48 || (uint)instance.Model >= (uint)_models.Length ||
+                    (_opticalOpaqueModelMask & (1UL << instance.Model)) == 0)
+                    return false;
                 var data = instance.Data;
                 var t = data.Translation;
                 var radius = (double)data.Scale * _models[instance.Model].Radius;

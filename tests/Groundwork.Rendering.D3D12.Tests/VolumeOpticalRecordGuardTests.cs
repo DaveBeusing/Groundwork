@@ -39,6 +39,21 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
+    public unsafe void ActualTransparentGroupCanNeverBeSilentlyOmittedFromVolumeRecording()
+    {
+        var mesh = RenderMesh.Create([new(-1, -1, 0), new(1, -1, 0), new(1, 1, 0), new(-1, 1, 0)], [0, 1, 2, 0, 2, 3]);
+        var stream = new D3D12PropCells(new(1, 1, 1, 1, 2), 1, 42, 1,
+            [new(new(1, 1, 2, 40, 20, 24), mesh, mesh) { Transparent = true }]);
+        var gpu = (GpuDevice)RuntimeHelpers.GetUninitializedObject(typeof(GpuDevice));
+        VolumeGuardField("_visibleProps").SetValue(gpu, new VisibleProp[] { new(default, 1, 1, 0, 0, 0) });
+        VolumeGuardField("_recordingVolumeOptical").SetValue(gpu, true);
+        var draw = typeof(GpuDevice).GetMethod("DrawPropGroups", VolumeGuardFlags)!.CreateDelegate<VolumeGuardDrawGroups>();
+        var constants = default(GpuDevice.DrawConstants);
+        Assert.AreEqual(0, draw(gpu, null, stream, 1, 0, false, constants, null));
+        Assert.IsFalse(VolumeGuardComplete(gpu, hasProps: false));
+    }
+
+    [TestMethod]
     public void AbortedOrIncompletePropPassCannotPassVolumePostrecordGuard()
     {
         foreach (var state in new[] { (Ready: false, Required: false), (Ready: false, Required: true), (Ready: true, Required: false) })
