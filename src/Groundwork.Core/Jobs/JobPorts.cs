@@ -2,6 +2,9 @@ namespace Groundwork.Core;
 
 internal sealed class JobExecutionPort(WorldPublicationAuthority authority) : IJobExecutionAuthority
 {
+    public SynchronousReadBatchRegistration? TryRegisterSynchronousReadBatch(JobHandlerId firstResident, JobHandlerId secondResident)
+        => authority.RegisterBatch(firstResident, secondResident);
+
     public JobAdmissionResult TryAdmit(JobId job, JobSubmission submission, JobDispatchPhase phase)
         => authority.TryAdmit(job, submission, phase);
 

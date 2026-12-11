@@ -294,6 +294,7 @@ public interface IJobPhaseControl
 
 public interface IJobExecutionAuthority
 {
+    SynchronousReadBatchRegistration? TryRegisterSynchronousReadBatch(JobHandlerId firstResident, JobHandlerId secondResident) => null;
     JobAdmissionResult TryAdmit(JobId job, JobSubmission submission, JobDispatchPhase phase);
     JobDispatchResult TryAuthorizeDispatch(JobId job, JobDispatchPhase phase);
     JobCancellationStatus RequestCancellation(JobId job);

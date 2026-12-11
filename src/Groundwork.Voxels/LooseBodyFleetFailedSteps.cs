@@ -26,7 +26,7 @@ public sealed partial class LooseBodyFleet
         _proposalCollisionCaches = new VolumeCollisionCoherentCache[Capacity];
     private readonly bool[] _proposalCollisionCacheTouched = new bool[Capacity];
     private readonly FailedStepMemo[] _failedSteps = new FailedStepMemo[Capacity], _proposalFailedSteps = new FailedStepMemo[Capacity];
-    private struct FailedStepMemo
+    internal struct FailedStepMemo
     {
         public LooseBodyFailedStepKey Key;
         public VolumeQueryStatus Status;
@@ -40,33 +40,52 @@ public sealed partial class LooseBodyFleet
     private LooseSphereStep StepBody(int slot, scoped VolumePhysicsRead terrain, LooseSphereState state,
         LooseSphereSettings settings, VolumeQueryLimits limits, ref int cachedHolds, ref int executedSweeps)
     {
-        var key = new LooseBodyFailedStepKey(terrain.CollisionIdentity, _proposal[slot].Id, state, settings, limits);
-        ref var memo = ref _proposalFailedSteps[slot];
-        if (_enableFailedStepCache && key.CollisionIdentity != Guid.Empty && Failed(memo.Status) && memo.Key.Matches(key))
+        return StepBodyKernel(slot, _proposal[slot].Id, terrain, state, settings, limits,
+            _enableFailedStepCache, _enableCoherentCache, _proposalFailedSteps,
+            _collisionCaches, _proposalCollisionCaches, _proposalCollisionCacheTouched, HoldTrace,
+            ref cachedHolds, ref executedSweeps
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            , CollisionWork
+#endif
+        );
+    }
+
+    private static LooseSphereStep StepBodyKernel(int slot, LooseBodyId body, scoped VolumePhysicsRead terrain,
+        LooseSphereState state, LooseSphereSettings settings, VolumeQueryLimits limits,
+        bool enableFailedStepCache, bool enableCoherentCache, FailedStepMemo[] proposalFailedSteps,
+        VolumeCollisionCoherentCache[] collisionCaches, VolumeCollisionCoherentCache[] proposalCollisionCaches,
+        bool[] proposalCollisionCacheTouched, LooseBodyHoldTrace? holdTrace, ref int cachedHolds, ref int executedSweeps
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        , VolumeCollisionWorkCounters? work
+#endif
+    )
+    {
+        var key = new LooseBodyFailedStepKey(terrain.CollisionIdentity, body, state, settings, limits);
+        ref var memo = ref proposalFailedSteps[slot];
+        if (enableFailedStepCache && key.CollisionIdentity != Guid.Empty && Failed(memo.Status) && memo.Key.Matches(key))
         {
             cachedHolds++;
             return new(state, memo.Status, memo.Sweeps);
         }
-        var trace = HoldTrace is { Frozen: false } candidate &&
-            (candidate.TargetSlot<0 || candidate.TargetSlot==_proposal[slot].Id.Slot) ? candidate : null;
-        trace?.Begin(_proposal[slot].Id, terrain, state, settings, limits);
+        var trace = holdTrace is { Frozen: false } candidate &&
+            (candidate.TargetSlot<0 || candidate.TargetSlot==body.Slot) ? candidate : null;
+        trace?.Begin(body, terrain, state, settings, limits);
         Span<VolumeCollisionCoherentCache> cacheSpan = default;
-        if (_enableCoherentCache)
+        if (enableCoherentCache)
         {
             // Stage only queried slots. A cancelled proposal cannot become the source of
             // another proposal, and a slot queried twice is copied from committed only once.
-            if (!_proposalCollisionCacheTouched[slot])
+            if (!proposalCollisionCacheTouched[slot])
             {
-                _proposalCollisionCaches[slot] = _collisionCaches[slot];
-                _proposalCollisionCacheTouched[slot] = true;
+                proposalCollisionCaches[slot] = collisionCaches[slot];
+                proposalCollisionCacheTouched[slot] = true;
             }
-            ref var cache = ref _proposalCollisionCaches[slot];
-            if (cache.Body != _proposal[slot].Id) cache = new() { Body = _proposal[slot].Id };
-            cacheSpan = _proposalCollisionCaches.AsSpan(slot, 1);
+            ref var cache = ref proposalCollisionCaches[slot];
+            if (cache.Body != body) cache = new() { Body = body };
+            cacheSpan = proposalCollisionCaches.AsSpan(slot, 1);
         }
 #if WP18_COLLISION_WORK_DIAGNOSTIC
-        var work=CollisionWork;
-        work?.ActualBody(_proposal[slot].Id);
+        work?.ActualBody(body);
 #endif
         var result = LooseSpherePhysics.Step(terrain, state, settings, limits, trace, coherentCache: cacheSpan
 #if WP18_COLLISION_WORK_DIAGNOSTIC
@@ -79,17 +98,17 @@ public sealed partial class LooseBodyFleet
             if(trace.Frozen)
             {
                 var accelerated=trace.AcceleratedReplay!;
-                accelerated.Tick=trace.Tick; accelerated.Begin(_proposal[slot].Id, terrain, state, settings, limits);
+                accelerated.Tick=trace.Tick; accelerated.Begin(body, terrain, state, settings, limits);
                 accelerated.Result=LooseSpherePhysics.Step(terrain,state,settings,limits,accelerated);
                 var exhaustive=trace.ExhaustiveReplay!;
-                exhaustive.Tick=trace.Tick; exhaustive.Begin(_proposal[slot].Id, terrain, state, settings, limits);
+                exhaustive.Tick=trace.Tick; exhaustive.Begin(body, terrain, state, settings, limits);
                 exhaustive.Result=LooseSpherePhysics.Step(terrain,state,settings,limits,exhaustive,exhaustive:true);
             }
         }
         executedSweeps += result.Sweeps;
         memo = default;
         // Clear/Contact and partial state changes are never reusable. The entry remains provisional until Core adoption.
-        if (_enableFailedStepCache && key.CollisionIdentity != Guid.Empty && Failed(result.Status) &&
+        if (enableFailedStepCache && key.CollisionIdentity != Guid.Empty && Failed(result.Status) &&
             LooseBodyFailedStepKey.SameState(state, result.State))
             memo = new() { Key = key, Status = result.Status, Sweeps = result.Sweeps };
         return result;

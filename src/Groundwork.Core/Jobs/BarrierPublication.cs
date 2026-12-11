@@ -34,6 +34,7 @@ internal sealed partial class WorldPublicationAuthority
                 if (_borrowed != 0) return ValueTask.FromResult(BorrowDrainStatus.AllocatingFallbackRequired);
                 if (f.Cycle == ulong.MaxValue) { _control.StopWorld(); return ValueTask.FromResult(BorrowDrainStatus.Stopped); }
                 if (!_ownership.TryReservePublication(this, true, out var operation)) return ValueTask.FromResult(BorrowDrainStatus.CapacityExceeded);
+                _compositionClosed = true;
                 f.Cycle++;
                 f.Drain = new() { Request = request, Deadline = deadline, Operation = operation, Cycle = f.Cycle, Result = BorrowDrainStatus.Drained, Flags = 1 };
                 if (request.Kind == BarrierKind.BeginTick) f.Flags |= RegistrationFrozen;
@@ -49,6 +50,7 @@ internal sealed partial class WorldPublicationAuthority
                     var record = new BorrowDrain(request, deadline, ++_legacyDrainCycle);
                     record.Tracked = _ownership.ConvertPublication(reservation, record);
                     if (record.Tracked is null) throw new InvalidOperationException("Publication operation reservation was lost.");
+                    _compositionClosed = true;
                     _drain = record;
                 }
                 catch { _ownership.ReleasePublication(reservation); throw; }

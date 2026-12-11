@@ -79,6 +79,7 @@ internal sealed partial class WorldPublicationAuthority
                 phase is not (TickPhase.Gameplay or TickPhase.Base) || phase <= _lastPhase)
                 return new(JobPhaseOpenStatus.InvalidPhase, null);
 
+            _compositionClosed = true;
             _lastPhase = phase;
             _phase = new JobDispatchPhase(stamp, phase);
             return new(JobPhaseOpenStatus.Opened, _phase);

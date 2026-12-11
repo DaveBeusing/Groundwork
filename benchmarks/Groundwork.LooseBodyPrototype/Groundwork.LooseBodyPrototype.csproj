@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
-  <ItemGroup><ProjectReference Include="../../src/Groundwork.Voxels/Groundwork.Voxels.csproj" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../../src/Groundwork.Voxels/Groundwork.Voxels.csproj" /><ProjectReference Include="../../src/Groundwork.Jobs/Groundwork.Jobs.csproj" /></ItemGroup>
   <Import Project="../../eng/Wp18.CollisionWork.props" Condition="'$(Wp18CollisionWorkDiagnostic)' == 'true'" />
 </Project>

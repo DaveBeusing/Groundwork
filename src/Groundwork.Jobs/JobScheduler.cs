@@ -79,16 +79,21 @@ public sealed partial class JobScheduler : IJobScheduler
 
     public JobAdmissionResult TrySubmit(JobSubmission submission, JobDispatchPhase phase)
     {
+        return TrySubmitCore(submission, phase, false);
+    }
+
+    private JobAdmissionResult TrySubmitCore(JobSubmission submission, JobDispatchPhase phase, bool privateBootstrap)
+    {
         ArgumentNullException.ThrowIfNull(submission);
         ArgumentNullException.ThrowIfNull(phase);
         JobId id;
         bool needsCaptureHeadroom;
         lock (_gate)
         {
-            if (_closed || _lastId == ulong.MaxValue)
+            if (_closed || _lastId == ulong.MaxValue || !privateBootstrap && _synchronousBatch is { AcceptsOrdinary: false })
                 return Reject(JobAdmissionStatus.Closed);
             if (submission.Source.World != World || phase.Stamp.World != World ||
-                !_handlers.ContainsKey(submission.Handler))
+                !_handlers.ContainsKey(submission.Handler) || IsPrivateResident(submission.Handler) && !privateBootstrap)
                 return Reject(JobAdmissionStatus.InvalidDescriptor);
             if (_admitting || _dispatching || _pending.Count >= _limits.QueuedJobs ||
                 !_protectedHandlers.Contains(submission.Handler) && _pending.Count(e => !e.Protected) >= _limits.QueuedJobs - _reservedQueue)
@@ -122,10 +127,10 @@ public sealed partial class JobScheduler : IJobScheduler
             }
 
             var entry = new Entry(handle, submission.Source, submission.ResultKind, submission.InputKind != JobInputKind.None,
-                _handlers[submission.Handler], admittedAt, _protectedHandlers.Contains(submission.Handler));
+                _handlers[submission.Handler], submission.Handler, admittedAt, _protectedHandlers.Contains(submission.Handler));
             lock (_gate)
             {
-                if (!_closed)
+                if (!_closed && (!privateBootstrap || _synchronousBatch is { LocalStopRequested: false }))
                 {
                     _pending.Add(entry);
                     Increment(ref _accepted);
@@ -237,6 +242,7 @@ public sealed partial class JobScheduler : IJobScheduler
 
     private void RequestStop()
     {
+        _synchronousBatch?.RequestStop();
         Entry[] queued;
         lock (_gate)
         {
@@ -249,7 +255,7 @@ public sealed partial class JobScheduler : IJobScheduler
                 _pending.Remove(entry);
             foreach (var work in _running.Values)
                 work.Stop.TrySetResult();
-            _stoppingQueued = queued.Length;
+            _stoppingQueued += queued.Length;
             CheckQuiesced();
         }
 
@@ -361,6 +367,7 @@ public sealed partial class JobScheduler : IJobScheduler
             // An authorized permit needs settlement even if the phase caller cancels now.
             work.Invocation = Task.Run(() => RunAsync(work), CancellationToken.None);
             launched = true;
+            ObserveResidentInvocation(work);
         }
         catch (Exception exception) when (work.Permit is null)
         {
@@ -379,7 +386,8 @@ public sealed partial class JobScheduler : IJobScheduler
         bool finish;
         lock (_gate)
         {
-            finish = _closed || removePending;
+            finish = _closed || removePending || IsPrivateResident(work.Entry.HandlerId) &&
+                _synchronousBatch is { LocalStopRequested: true };
             if (finish)
                 _pending.Remove(work.Entry);
             else
@@ -400,6 +408,8 @@ public sealed partial class JobScheduler : IJobScheduler
                     _running.Remove(work.Entry.Id);
                 CheckQuiesced();
             }
+            if (finish && IsPrivateResident(work.Entry.HandlerId))
+                _synchronousBatch!.InvocationEnded(work.Entry.Id, true);
         }
     }
 

@@ -111,6 +111,14 @@ public sealed partial class LooseBodyFleet
         }
     }
     public bool Prepare(scoped VolumePhysicsRead terrain, out LooseBodyFleetProposal proposal, VolumeQueryLimits? limits = null)
+        => PrepareCore(terrain,out proposal,limits,null,null);
+
+    internal bool PrepareBatch(scoped VolumePhysicsRead terrain, BatchAdapter adapter, ILooseBodyBatchDispatcher dispatcher,
+        out LooseBodyFleetProposal proposal, VolumeQueryLimits? limits = null)
+        => PrepareCore(terrain,out proposal,limits,adapter,dispatcher);
+
+    private bool PrepareCore(scoped VolumePhysicsRead terrain, out LooseBodyFleetProposal proposal, VolumeQueryLimits? limits,
+        BatchAdapter? adapter, ILooseBodyBatchDispatcher? dispatcher)
     {
         lock (_gate)
         {
@@ -118,6 +126,10 @@ public sealed partial class LooseBodyFleet
             var queryLimits = limits ?? VolumeQueryLimits.Default;
             if (!queryLimits.Valid || terrain.Stamp.Kind != BarrierKind.BeginTick || terrain.Terrain.Generation == 0 ||
                 _sequence == ulong.MaxValue || (_publication.Sequence != 0 && terrain.Stamp.Tick <= _publication.Stamp.Tick)) return false;
+            if(adapter is not null && (!adapter.BelongsTo(_proposalFailedSteps,_proposalCollisionCaches) || HoldTrace is not null)) return false;
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            if(adapter is not null && CollisionWork is not null) return false;
+#endif
             _pending = default;
             Array.Copy(_committed, _proposal, Capacity);
             Array.Copy(_failedSteps, _proposalFailedSteps, Capacity);
@@ -132,11 +144,29 @@ public sealed partial class LooseBodyFleet
             StageTerrainChanges(terrain);
             int active = 0, sleeping = 0, sweeps = 0, held = 0, rechecks = 0, cachedHolds = 0, executedSweeps = 0;
             foreach (var e in _proposal) if (e.Used) { if (e.State.Sleeping) sleeping++; else active++; }
+            if(adapter is not null)
+            {
+                if(dispatcher is null || !adapter.Begin(terrain)) return false;
+                for(int slot=0;slot<Capacity;slot++)
+                {
+                    ref var entry=ref _proposal[slot];
+                    if(entry.Used && !entry.State.Sleeping && !adapter.Add(entry.Id,entry.State,entry.Settings,queryLimits,slot)) return false;
+                }
+                if(!dispatcher.Execute(terrain.Stamp,terrain.CollisionIdentity,adapter.Count) || !adapter.Validate()) return false;
+            }
+            int descriptor=0;
             for (int i = 0; i < Capacity; i++)
             {
                 ref var e = ref _proposal[i];
                 if (!e.Used || e.State.Sleeping) continue;
-                var result = StepBody(i, terrain, e.State, e.Settings, queryLimits, ref cachedHolds, ref executedSweeps);
+                LooseSphereStep result;
+                if(adapter is null) result=StepBody(i, terrain, e.State, e.Settings, queryLimits, ref cachedHolds, ref executedSweeps);
+                else
+                {
+                    var output=adapter.Output(descriptor++);
+                    if(output.Id!=e.Id || output.Slot!=i) return false;
+                    result=output.Step; cachedHolds+=output.CachedHolds; executedSweeps+=output.ExecutedSweeps;
+                }
                 sweeps += result.Sweeps;
                 e.Status = result.Status;
                 if (result.Status is VolumeQueryStatus.Clear or VolumeQueryStatus.Contact)

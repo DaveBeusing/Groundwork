@@ -37,8 +37,10 @@ internal sealed partial class FleetHost : IDisposable
     public int NewActiveAdoptions { get; private set; }
     public LooseBodySnapshot[] Snapshot { get; } = new LooseBodySnapshot[LooseBodyFleet.Capacity];
 
-    public FleetHost(string scenario, bool enableCoherentCache = true, bool enableValuePublication = true)
+    public FleetHost(string scenario, bool enableCoherentCache = true, bool enableValuePublication = true, bool enableBatchExperiment = false, bool batchAllocationPositiveControl = false, bool batchTailOnlyPositiveControl = false)
     {
+        if(enableBatchExperiment && (!enableValuePublication || Thread.CurrentThread.IsThreadPoolThread))
+            throw new InvalidOperationException("Batch experiment requires value publication and a non-ThreadPool owner");
         Fleet = new LooseBodyFleet(true, enableCoherentCache);
         valuePublication = enableValuePublication;
         var quota = new ResourceQuota(1,16,new JobQuota(8,4,16,16,4,8,16,65536,65536,65536),
@@ -53,8 +55,13 @@ internal sealed partial class FleetHost : IDisposable
         var reservation=budget.TryReserveRuntime(quota) ?? throw new InvalidOperationException("Runtime reservation");
         runtime=RuntimeSafetyAuthority.Create(clock,new RuntimeTimingLimits(TimeSpan.FromSeconds(2),TimeSpan.FromSeconds(2),TimeSpan.FromSeconds(2)),reservation);
         Check(runtime.TryAllocateWorldId(out var id),"World ID");
-        World=runtime.OpenWorld(id,quota with { OutstandingOperations=8,Diagnostics=quota.Diagnostics with { EmergencyRecords=9,EmergencyBytes=28672 } },
+        World=runtime.OpenWorld(id,quota with { OutstandingOperations=enableBatchExperiment?16:8,Diagnostics=quota.Diagnostics with { EmergencyRecords=9,EmergencyBytes=28672 } },
             new ContinuePolicy(),new ActorRoot(id,default),new ScopePolicy());
+        try
+        {
+        if(enableBatchExperiment)
+            _batchRegistration=World.Publication.Execution.TryRegisterSynchronousReadBatch(new(0xfffffff0),new(0xfffffff1))
+                ?? throw new InvalidOperationException("Core refused opt-in batch composition");
         observerRoot = new ObserverRoot(id);
         var source=new Source(scenario);
         var selection=VolumeStreamingSelection.Select(Descriptor,new(0,0,32),new(-1,0,0));
@@ -149,6 +156,20 @@ internal sealed partial class FleetHost : IDisposable
             // Persistent spin with friction zero keeps every measured body active after landing.
             Check(Fleet.TryQueueAdd(new(new(x,y,34),Quaternion.Identity,default,new(0,0,1)),new(.25,0,0),out _),"Active add");
         }
+        if(enableBatchExperiment) StartBatchExperiment(batchAllocationPositiveControl,batchTailOnlyPositiveControl);
+        }
+        catch(Exception original)
+        {
+            try
+            {
+                StopBatchExperiment(); frame?.Dispose(); Terrain?.Stop();
+                var failedDeadline=runtime.StopControl.RequestStop(HostStopReason.ExternalCancellation);
+                clock.Advance(TimeSpan.FromSeconds(2)); _=failedDeadline.IsExpired(clock);
+                Check(runtime.SettleStop()==ShutdownSettlement.Released,"Failed constructor owner settlement");
+            }
+            catch(Exception cleanup) { throw new AggregateException("Fleet construction failed with unverified cleanup",original,cleanup); }
+            throw;
+        }
     }
     public int BootstrapTicks { get; private set; }
     public bool QuietSleepersVerified { get; }
@@ -158,9 +179,11 @@ internal sealed partial class FleetHost : IDisposable
         Array.Copy(Snapshot,previous,Snapshot.Length);
         var scratch=(Fleet,Proposal:default(LooseBodyFleetProposal));
         long before=GC.GetAllocatedBytesForCurrentThread(); long start=System.Diagnostics.Stopwatch.GetTimestamp();
-        var read=Terrain.ReadPhysicsTick(World.Publication.Committed.Read().Stamp,ref scratch,
-            static(scoped VolumePhysicsRead terrain,ref (LooseBodyFleet Fleet,LooseBodyFleetProposal Proposal) state)=>
-            { Check(state.Fleet.Prepare(terrain,out state.Proposal),"Fleet prepare"); });
+        var read=_batchBridge is null
+            ? Terrain.ReadPhysicsTick(World.Publication.Committed.Read().Stamp,ref scratch,
+                static(scoped VolumePhysicsRead terrain,ref (LooseBodyFleet Fleet,LooseBodyFleetProposal Proposal) state)=>
+                { Check(state.Fleet.Prepare(terrain,out state.Proposal),"Fleet prepare"); })
+            : PrepareBatchTick(ref scratch);
         PrepareNanoseconds=System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalNanoseconds;
         PrepareAllocatedBytes=GC.GetAllocatedBytesForCurrentThread()-before;
         Check(read==VolumePhysicsReadStatus.Completed,"Terrain read");
@@ -271,6 +294,7 @@ internal sealed partial class FleetHost : IDisposable
     internal static void Check(bool success, string message) { if (!success) throw new InvalidOperationException(message); }
     public void Dispose()
     {
+        StopBatchExperiment();
         frame?.Dispose(); Terrain.Stop();
         var deadline = runtime.StopControl.RequestStop(HostStopReason.ExternalCancellation);
         clock.Advance(TimeSpan.FromSeconds(2)); _ = deadline.IsExpired(clock);

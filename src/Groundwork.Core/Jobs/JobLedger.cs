@@ -90,7 +90,7 @@ internal sealed partial class WorldPublicationAuthority
     private JobAdmissionStatus CheckAdmission(JobId id, JobSubmission submission, JobDispatchPhase phase,
         long descriptorBytes, long resultBytes)
     {
-        if (_control.IsTerminal || HasClosedDrain || !ReferenceEquals(_phase, phase) || phase is null)
+        if (PrivateBatchClosed(submission.Handler) || _control.IsTerminal || HasClosedDrain || !ReferenceEquals(_phase, phase) || phase is null)
             return JobAdmissionStatus.Closed;
         if (id.World != _stamp.World || id.Value <= _lastJobId ||
             submission.Source.World != id.World || submission.Source.Tick != phase.Stamp.Tick ||
@@ -197,6 +197,7 @@ internal sealed partial class WorldPublicationAuthority
             return JobDispatchStatus.InvalidBarrier;
         if (!_jobs.TryGetValue(id, out job))
             return JobDispatchStatus.InvalidJob;
+        if (PrivateBatchClosed(job.Submission.Handler)) return JobDispatchStatus.Closed;
         if (job.Submission.Source.Phase != phase.Phase || job.Execution != JobExecutionStatus.Ready ||
             _active.Count >= _quota.Workers)
             return JobDispatchStatus.NotReady;

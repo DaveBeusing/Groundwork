@@ -8,6 +8,13 @@ using System.Text.Json;
 using Groundwork.LooseBodyPrototype;
 using Groundwork.Voxels;
 
+if(args.Length>0 && args[0] is "--batch-proof" or "--batch-control" or "--batch-allocation-positive-control" or "--batch-bootstrap-census" or "--batch-sequence-proof")
+{
+    string batchOutput=args.Length==1?$"artifacts/loose-body-prototype/{args[0][2..]}/report.json":
+        args is [_,"--output",var explicitBatchOutput]?explicitBatchOutput:
+        throw new ArgumentException("Batch experiment modes accept only --output fresh-report.json");
+    Environment.ExitCode=BatchExperiment.Run(args[0],batchOutput); return;
+}
 #if WP18_COLLISION_WORK_DIAGNOSTIC
 if (Array.IndexOf(args, "--collision-work-diagnostic") >= 0)
 {
