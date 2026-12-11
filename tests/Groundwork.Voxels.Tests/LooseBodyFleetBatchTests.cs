@@ -166,13 +166,15 @@ public sealed partial class LooseBodyFleetTests
     }
     private sealed class AdapterDispatcher(LooseBodyFleet.BatchAdapter adapter) : ILooseBodyBatchDispatcher
     {
-        private static readonly Func<bool> AlwaysCancelled=static()=>true,NeverCancelled=static()=>false;
+        internal static readonly InvalidOperationException CallbackFailure=new("Bounded test callback fault");
+        private static readonly Func<bool> AlwaysCancelled=static()=>true,NeverCancelled=static()=>false,
+            FaultingCancellation=static()=>throw CallbackFailure;
         internal int Failure,Executions;
         internal ulong Generation;
         public bool Execute(BarrierStamp stamp,Guid collisionIdentity,int count)
         {
             Executions++; Generation++;
-            var first=adapter.ExecuteLane(Generation,stamp,collisionIdentity,0,0,Math.Min(64,count),static()=>false);
+            var first=adapter.ExecuteLane(Generation,stamp,collisionIdentity,0,0,Math.Min(64,count),Failure==3?FaultingCancellation:NeverCancelled);
             var second=adapter.ExecuteLane(Generation,stamp,Failure==2?Guid.NewGuid():collisionIdentity,1,64,
                 Math.Max(0,count-64),Failure==1?AlwaysCancelled:NeverCancelled);
             return first==LooseBodyBatchLaneOutcome.Succeeded && second==LooseBodyBatchLaneOutcome.Succeeded;

@@ -83,7 +83,7 @@ public sealed class SynchronousJobBatchTests
         using var fixture = new Fixture(new Source());
         fixture.Start();
         fixture.Batch.RequestStop();
-        fixture.Batch.StopAsync(fixture.Deadline).GetAwaiter().GetResult();
+        fixture.Batch.StopAsync(fixture.Deadline).AsTask().GetAwaiter().GetResult();
         Assert.IsTrue(fixture.Batch.ReadLaneObservation(0).TailObserved);
         Assert.IsTrue(fixture.Batch.ReadLaneObservation(1).TailObserved);
         Assert.IsFalse(fixture.Batch.TryEnableAllocationPositiveControl());
@@ -196,7 +196,7 @@ public sealed class SynchronousJobBatchTests
         var accepted = fixture.Scheduler.TrySubmit(submission, phase);
         Assert.AreEqual(JobAdmissionStatus.Accepted, accepted.Status);
         using var handle = (IJobExecutionHandle)accepted.Handle!;
-        fixture.Scheduler.DispatchReadyAsync(phase, CancellationToken.None).GetAwaiter().GetResult();
+        fixture.Scheduler.DispatchReadyAsync(phase, CancellationToken.None).AsTask().GetAwaiter().GetResult();
         Assert.AreEqual(JobExecutionStatus.Succeeded,
             handle.ExecutionCompletion.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult().Status);
         Assert.AreEqual(2, fixture.Scheduler.ReadMetrics().OccupiedWorkerSlots);
@@ -328,7 +328,7 @@ public sealed class SynchronousJobBatchTests
             var publication = Ports.Publication;
             var request = new BarrierRequest(publication.Committed.Read().Stamp, 1, BarrierKind.BeginTick);
             Assert.AreEqual(BorrowDrainStatus.Drained,
-                publication.Borrow.CloseAndDrainAsync(request, Deadline).GetAwaiter().GetResult());
+                publication.Borrow.CloseAndDrainAsync(request, Deadline).AsTask().GetAwaiter().GetResult());
             var candidates = publication.Candidates.SealCandidates(request).Candidates!;
             var prepared = publication.Preparation.TryPrepare(new(candidates, publication.Committed.Read().Root, 0, []));
             Stamp = publication.Finalization.TryFinalize(prepared.Publication!).Stamp!.Value;
@@ -344,7 +344,7 @@ public sealed class SynchronousJobBatchTests
         {
             if (Batch is not null)
             {
-                Batch.StopAsync(Deadline).GetAwaiter().GetResult();
+                Batch.StopAsync(Deadline).AsTask().GetAwaiter().GetResult();
                 var until = Environment.TickCount64 + 5000;
                 while (!Batch.TryDispose() && Environment.TickCount64 < until) Thread.Yield();
                 Assert.IsTrue(Batch.TryDispose());

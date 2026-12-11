@@ -117,7 +117,7 @@ public sealed class SynchronousJobBatch
                     return FailStart(deadline);
                 _lanes[i].Handle = result.Handle;
             }
-            _scheduler.DispatchReadyAsync(phase, CancellationToken.None).GetAwaiter().GetResult();
+            _scheduler.DispatchReadyAsync(phase, CancellationToken.None).AsTask().GetAwaiter().GetResult();
             while (Volatile.Read(ref _lanes[0].Ready) == 0 || Volatile.Read(ref _lanes[1].Ready) == 0)
             {
                 if (IsStopped || deadline.GetRemainingForSettlement(_clock) == TimeSpan.Zero)
@@ -387,7 +387,7 @@ public sealed class SynchronousJobBatch
                     }
                     Work.Reset();
                     if (!_batch.IsStopped && (Volatile.Read(ref Published) == Volatile.Read(ref Completed) ||
-                        Volatile.Read(ref Published) != Volatile.Read(ref Dispatched))) Work.Wait(10);
+                        Volatile.Read(ref Published) != Volatile.Read(ref Dispatched))) Work.Wait(10, CancellationToken.None);
                 }
             }
             finally
