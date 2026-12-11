@@ -46,7 +46,7 @@ internal static class WakeQualification
 #if WP18_COLLISION_WORK_DIAGNOSTIC
             allocationPhaseMarker="WP18_COLLISION_WORK_DIAGNOSTIC/raw-cumulative-first-wake-v1",
             normalTimingAndHeapQualification="NOT QUALIFIED: compile-only phase instrumentation; original raw counters and failures remain authoritative",
-            allocationPhaseRule="Raw cumulative calling-thread allocation scalars only. Presence bit i follows PrepareEntry/BeforeMeshCopy/AfterMeshCopy/BeforeMetadataComparisons/AfterFirstContains/AfterSecondContains/AfterTouchWork/AfterTerrainStage/AfterStepBodies/AfterProposalIndex/PrepareReturn. Missing bits denote early-return phases. No subtraction from original counters. Four preallocated value rows per arm; serialized after measurement.",
+            allocationPhaseRule="Raw cumulative calling-thread allocation scalars only. Presence bit i follows PrepareEntry/BeforeMeshCopy/AfterMeshCopy/BeforeMetadataComparisons/AfterFirstContains/AfterSecondContains/AfterTouchWork/AfterTerrainStage/AfterStepBodies/AfterProposalIndex/PrepareReturn. Missing bits denote early-return phases. Completion flags require actual original end-counter reads; incomplete endpoints remain absent. Attempted ticks include a partial throwing Advance independently of CompletedTicks. No subtraction from original counters. Four preallocated value rows per arm; serialized after measurement.",
 #endif
             focusedDiagnosticStatus=focusedComplete?"PASSED":"BLOCKED_OR_CHANGES_REQUIRED",
             fullWp18Qualification="BLOCKED_INCOMPLETE_WP18_MATRIX",
@@ -164,6 +164,7 @@ internal sealed class WakeCaseReport
     public BarrierStamp EditCommit { get; set; }
 #if WP18_COLLISION_WORK_DIAGNOSTIC
     public LooseBodyWakeAllocationSnapshot[] AllocationPhaseRows { get; set; }=[];
+    public int AllocationPhaseAttemptedTicks { get; set; }
 #endif
     public WakeTickObservation[] Rows { get; set; }=[];
     public LooseBodySnapshot[] InitialAffected { get; set; }=[];

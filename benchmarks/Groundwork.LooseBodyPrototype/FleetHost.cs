@@ -179,6 +179,13 @@ internal sealed partial class FleetHost : IDisposable
         Array.Copy(Snapshot,previous,Snapshot.Length);
         var scratch=(Fleet,Proposal:default(LooseBodyFleetProposal));
         long before=GC.GetAllocatedBytesForCurrentThread(); long start=System.Diagnostics.Stopwatch.GetTimestamp();
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        if (Fleet.WakeAllocationTrace is { } startingWakeAllocationTrace)
+        {
+            startingWakeAllocationTrace.Values.RawPrepareBefore = before;
+            startingWakeAllocationTrace.Values.RawPrepareCounterStarted = true;
+        }
+#endif
         var read=_batchBridge is null
             ? Terrain.ReadPhysicsTick(World.Publication.Committed.Read().Stamp,ref scratch,
                 static(scoped VolumePhysicsRead terrain,ref (LooseBodyFleet Fleet,LooseBodyFleetProposal Proposal) state)=>
@@ -190,8 +197,8 @@ internal sealed partial class FleetHost : IDisposable
         PrepareAllocatedBytes=after-before;
         if (Fleet.WakeAllocationTrace is { } wakeAllocationTrace)
         {
-            wakeAllocationTrace.Values.RawPrepareBefore = before;
             wakeAllocationTrace.Values.RawPrepareAfter = after;
+            wakeAllocationTrace.Values.RawPrepareCounterComplete = true;
         }
 #else
         PrepareAllocatedBytes=GC.GetAllocatedBytesForCurrentThread()-before;

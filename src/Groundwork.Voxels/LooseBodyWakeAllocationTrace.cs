@@ -5,6 +5,7 @@ namespace Groundwork.Voxels;
 internal struct LooseBodyWakeAllocationSnapshot
 {
     public uint Presence;
+    public bool RawPrepareCounterStarted, RawPrepareCounterComplete, AdvanceCounterComplete;
     public long AdvanceBefore, AdvanceAfter, RawPrepareBefore, RawPrepareAfter;
     public long PrepareEntry, BeforeMeshCopy, AfterMeshCopy, BeforeMetadataComparisons, AfterFirstContains, AfterSecondContains, AfterTouchWork, AfterTerrainStage, AfterStepBodies, AfterProposalIndex, PrepareReturn;
 }

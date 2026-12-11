@@ -312,13 +312,30 @@ internal sealed partial class FleetHost
 #endif
             long fullBefore=GC.GetAllocatedBytesForCurrentThread();
             long start=Stopwatch.GetTimestamp();
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            LooseBodyFleetStatistics stats;
+            double fullNs;
+            long fullBytes;
+            try
+            {
+                stats=Advance(enforceWorkload:false);
+                fullNs=Stopwatch.GetElapsedTime(start).TotalNanoseconds;
+                fullBytes=GC.GetAllocatedBytesForCurrentThread()-fullBefore;
+                allocationTrace.Values.AdvanceAfter = fullBefore + fullBytes;
+                allocationTrace.Values.AdvanceCounterComplete = true;
+            }
+            finally
+            {
+                // Preserve reached marks even when Advance throws. No replacement end-counter read:
+                // incomplete raw endpoints stay absent and the original exception propagates unchanged.
+                allocationRows[row] = allocationTrace.Values;
+                allocationRows[row].AdvanceBefore = fullBefore;
+                report.AllocationPhaseAttemptedTicks = row + 1;
+            }
+#else
             var stats=Advance(enforceWorkload:false);
             double fullNs=Stopwatch.GetElapsedTime(start).TotalNanoseconds;
             long fullBytes=GC.GetAllocatedBytesForCurrentThread()-fullBefore;
-#if WP18_COLLISION_WORK_DIAGNOSTIC
-            allocationRows[row] = allocationTrace.Values; // Value copy after all original counters ended.
-            allocationRows[row].AdvanceBefore = fullBefore;
-            allocationRows[row].AdvanceAfter = fullBefore + fullBytes;
 #endif
             c.Rows[row]=new(row+1,attempt,Fleet.Publication.Stamp,terrain,stats,0,0,0,
                 PrepareAllocatedBytes,PrepareNanoseconds,fullNs,fullBytes,c.Source.DensityCalls,c.Source.MaterialCalls,c.AdmittedCount);
@@ -389,6 +406,8 @@ internal sealed partial class FleetHost
 #if WP18_COLLISION_WORK_DIAGNOSTIC
     private static void ValidateWakeAllocationMarks(LooseBodyWakeAllocationSnapshot row, long rawPrepareDelta)
     {
+        Check(row.RawPrepareCounterStarted && row.RawPrepareCounterComplete && row.AdvanceCounterComplete,
+            "Wake successful row requires completed original counters");
         const uint mandatory = (1U << 0) | (1U << 1) | (1U << 2) | (1U << 3) |
             (1U << 7) | (1U << 8) | (1U << 9) | (1U << 10);
         Check((row.Presence & mandatory) == mandatory && (row.Presence >> 11) == 0, "Wake allocation mark presence");
