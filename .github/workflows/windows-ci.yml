@@ -252,7 +252,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~Aurora"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "(FullyQualifiedName~Optical|FullyQualifiedName~WarpAurora|FullyQualifiedName~PropPrecisePositionTests|FullyQualifiedName~PropPositionProfileTests)&FullyQualifiedName!~Nvidia"
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "(FullyQualifiedName~Optical|FullyQualifiedName~WarpAurora|FullyQualifiedName~PropPrecisePositionTests|FullyQualifiedName~PropPositionProfileTests|FullyQualifiedName~PrecisePropFixturePublicationOrderingPreservesMismatchFallback)&FullyQualifiedName!~Nvidia"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify authenticated Volume Aurora coverage and WARP fallback
