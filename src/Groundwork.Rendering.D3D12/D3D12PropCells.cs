@@ -103,7 +103,8 @@ public sealed partial class D3D12PropCells
         // Include the resident payload and visibility records, both reference tables,
         // provisional indices, stable grouping and LOD scratch. Pending records have no visibility tables.
         if (meshBytes + attributeSource + attributeHeaders + 128L * limits.PendingInstances + 224L * limits.ResidentInstances + 768L * limits.Cells +
-            PropCellAdmission.SelectionOrderUpperBoundBytes(limits, assets.Length) + 24L * limits.Cells + 40 > MaximumGpuBytes)
+            PropCellAdmission.SelectionOrderUpperBoundBytes(limits, assets.Length) + 24L * limits.Cells + 40 +
+            GpuPropPositionProfile.FixedCpuUpperBoundBytes > MaximumGpuBytes)
             throw new ArgumentOutOfRangeException(nameof(limits));
         var payloadBytes = (limits.Cells + 1L) * instancesPerCell * PropInstanceData.ByteSize;
         if (meshBytes + payloadBytes + 16L * limits.ResidentInstances + 128 * 1024 > MaximumGpuBytes)

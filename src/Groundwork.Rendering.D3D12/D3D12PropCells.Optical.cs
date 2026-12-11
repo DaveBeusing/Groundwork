@@ -15,6 +15,11 @@ public sealed partial class D3D12PropCells
 
     internal bool TryGetOpticalOpaqueBoundsDiagnostic(Guid world, in VolumePublicationInfo installedTerrain,
         PropPoint camera, double clearanceRadius, out OpticalOpaqueSnapshot snapshot, out PropOpticalRefusalReason refusal)
+        => TryGetPreciseOpticalOpaqueBoundsDiagnostic(world, installedTerrain, camera, clearanceRadius, null, out snapshot, out refusal);
+
+    internal bool TryGetPreciseOpticalOpaqueBoundsDiagnostic(Guid world, in VolumePublicationInfo installedTerrain,
+        PropPoint camera, double clearanceRadius, PropPrecisePositionContext? precise,
+        out OpticalOpaqueSnapshot snapshot, out PropOpticalRefusalReason refusal)
     {
         lock (Gate)
         {
@@ -24,7 +29,7 @@ public sealed partial class D3D12PropCells
                 refusal = PropOpticalRefusalReason.PublicationMismatch;
                 return false;
             }
-            if (!Admission.TryGetOpticalOpaqueBoundsDiagnostic(camera, clearanceRadius,
+            if (!Admission.TryGetPreciseOpticalOpaqueBoundsDiagnostic(camera, clearanceRadius, precise,
                     out var outerRadius, out var vertexExtent, out refusal))
                 return false;
             snapshot = new(this, Publication, Admission.OpticalVersion, outerRadius, camera, clearanceRadius, vertexExtent);

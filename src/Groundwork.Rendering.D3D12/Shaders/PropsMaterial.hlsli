@@ -1,4 +1,5 @@
 #include "DirectBrdf.hlsli"
+#include "PropPosition.hlsli"
 
 cbuffer PropFrame : register(b0)
 {
@@ -75,12 +76,14 @@ PropMaterialVertex VSPropsMaterial(float3 position : POSITION, float4 color : CO
     uint2 rotation = PropPayloads.Load2(offset + 12);
     int4 packedRotation = int4((int)(rotation.x << 16) >> 16, (int)rotation.x >> 16,
         (int)(rotation.y << 16) >> 16, (int)rotation.y >> 16);
-    float4 q = normalize(float4(packedRotation));
+    precise float4 q = PropPositionQuaternion(packedRotation);
     uint rgba = PropPayloads.Load(offset + 24);
     float4 tint = float4(rgba & 255, (rgba >> 8) & 255, (rgba >> 16) & 255, rgba >> 24) / 255;
     PropMaterialVertex output;
-    output.Local = PropRotate(position * asfloat(PropPayloads.Load(offset + 20)), q) + translation + reference.CellOffset;
-    output.Position = mul(float4(output.Local, 1), WorldViewProjection);
+    precise float3 local = PropPositionLocal(position, asfloat(PropPayloads.Load(offset + 20)), q, translation, reference.CellOffset);
+    output.Local = local;
+    precise float4 clip = PropPositionClip(local, WorldViewProjection);
+    output.Position = clip;
     output.ViewDepth = output.Position.w;
     output.Color = color * tint * Tint;
     output.Normal = PropRotate(normal, q);

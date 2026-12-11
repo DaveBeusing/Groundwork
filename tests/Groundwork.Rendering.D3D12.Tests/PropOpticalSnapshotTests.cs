@@ -112,6 +112,48 @@ public sealed class PropOpticalSnapshotTests
         Assert.IsNotNull(Snapshot(stream, World, Terrain));
     }
 
+    [TestMethod]
+    public void InternalFiniteProfileAdmitsRealRadiusClearCameraWhileGenericBoundsStayUnchanged()
+    {
+        var stream = Create();
+        Assert.AreEqual(PropCellResult.Accepted, stream.TryRequest(Cell, 1, out var request));
+        Assert.AreEqual(PropCellResult.Accepted, stream.TryStage(request, default,
+            [new(0, 0, Vector3.Zero, Quaternion.Identity, 1, uint.MaxValue)]));
+        InstallForSnapshot(stream, request);
+        var camera = new PropPoint(3, 0, 0); // descriptor R=2, outside real radius, inside old4R=8.
+        Assert.IsFalse(stream.TryGetOpticalOpaqueBoundsDiagnostic(World, Terrain, camera, 0, out _, out var old));
+        Assert.AreEqual(PropOpticalRefusalReason.CameraBoundsOverlap, old);
+        Assert.IsTrue(stream.TryGetPreciseOpticalOpaqueBoundsDiagnostic(World, Terrain, camera, 0,
+            new PropPrecisePositionContext(default), out var exact, out var refusal));
+        Assert.AreEqual(PropOpticalRefusalReason.None, refusal);
+        Assert.AreEqual(camera, exact.Camera);
+        Assert.IsTrue(stream.MatchesOpticalSnapshot(exact, World, Terrain));
+        Assert.IsFalse(stream.TryGetPreciseOpticalOpaqueBoundsDiagnostic(World, Terrain, camera, 4,
+            new PropPrecisePositionContext(default), out _, out var near));
+        Assert.AreEqual(PropOpticalRefusalReason.CameraBoundsOverlap, near);
+        // A genuine publication mutation invalidates this exact admitted snapshot.
+        stream.Publish(Publication with { CoverageGeneration = 2 }, [Cell]);
+        Assert.IsFalse(stream.MatchesOpticalSnapshot(exact, World, Terrain));
+    }
+
+    [TestMethod]
+    public void FiniteProfileCannotBypassPendingDispositionOrTransparentClassification()
+    {
+        var stream = Create(transparent: true);
+        Assert.IsFalse(stream.TryGetPreciseOpticalOpaqueBoundsDiagnostic(World, Terrain, new(100, 0, 0), 0,
+            new PropPrecisePositionContext(default), out _, out var missing));
+        Assert.AreEqual(PropOpticalRefusalReason.MissingCoveredDisposition, missing);
+        Assert.AreEqual(PropCellResult.Accepted, stream.TryRequest(Cell, 1, out var request));
+        Assert.IsFalse(stream.TryGetPreciseOpticalOpaqueBoundsDiagnostic(World, Terrain, new(100, 0, 0), 0,
+            new PropPrecisePositionContext(default), out _, out var pending));
+        Assert.AreEqual(PropOpticalRefusalReason.PendingWork, pending);
+        Assert.AreEqual(PropCellResult.Accepted, stream.TryStage(request, default,
+            [new(0, 0, Vector3.Zero, Quaternion.Identity, 1, uint.MaxValue)]));
+        InstallForSnapshot(stream, request);
+        Assert.IsFalse(stream.TryGetPreciseOpticalOpaqueBoundsDiagnostic(World, Terrain, new(100, 0, 0), 0,
+            new PropPrecisePositionContext(default), out _, out var transparent));
+        Assert.AreEqual(PropOpticalRefusalReason.UnclassifiedModel, transparent);
+    }
     private static D3D12PropCells Create(bool transparent = false)
     {
         var mesh = RenderMesh.Create([new Vector3(-1, 0, 0), new(1, 0, 0), new(0, 1, 0)], [0u, 1u, 2u]);

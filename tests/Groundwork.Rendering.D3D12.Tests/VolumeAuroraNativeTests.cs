@@ -294,6 +294,7 @@ public sealed partial class PresentationSmokeTests
         private readonly long _meshBytes;
         private readonly bool _naturalProfile;
         private readonly bool _dormantGhosts;
+        private readonly D3D12TextureHandoff? _precisePropTextures;
         private PlanetVector _naturalEye;
         private const int OverlayRows = 256;
         private readonly CancellationTokenSource _deadline = new(TimeSpan.FromSeconds(60));
@@ -326,7 +327,7 @@ public sealed partial class PresentationSmokeTests
         }
 
         private VolumeAuroraNativeRun(bool warp, bool preNearWall, bool attachProps, bool naturalProfile, bool dormantGhosts,
-            int naturalWidth, PlanetVector? naturalSelectionCenter)
+            int naturalWidth, PlanetVector? naturalSelectionCenter, bool preciseMaterialProps)
         {
             _naturalProfile = naturalProfile;
             _dormantGhosts = dormantGhosts;
@@ -403,24 +404,31 @@ public sealed partial class PresentationSmokeTests
             if (attachProps || dormantGhosts)
             {
                 var mesh = RenderMesh.Create([new Vector3(-1, 0, 0), new(1, 0, 0), new(0, 1, 0)], [0u, 1u, 2u]);
+                var firstAsset = preciseMaterialProps ? CreatePreciseMaterialNativeAsset() :
+                    new D3D12PropAsset(new(1, 1, 2, 40, 10, 15), mesh, mesh);
                 D3D12PropAsset[] assets = dormantGhosts
-                    ? [new(new(1, 1, 2, 40, 10, 15), mesh, mesh),
+                    ? [firstAsset,
                        new(new(2, 2, 2, 40, 10, 15), mesh, mesh) { Transparent = true },
                        new(new(3, 3, 2, 40, 10, 15), mesh, mesh) { Transparent = true },
                        new(new(4, 4, 2, 40, 10, 15), mesh, mesh) { Transparent = true },
                        new(new(5, 5, 2, 40, 10, 15), mesh, mesh) { Transparent = true }]
-                    : [new(new(1, 1, 2, 40, 10, 15), mesh, mesh)];
+                    : [firstAsset];
                 Props = new(new(2, 2, 2, 2, assets.Length * 2), 1, descriptor.Seed, 1, assets);
                 Renderer.AttachPropCells(Props);
+                if (preciseMaterialProps)
+                {
+                    _precisePropTextures = new(new(4, 4, 4096, 4096, 4096, 512 * 1024, 1024 * 1024, 4));
+                    Renderer.AttachTextureHandoff(_precisePropTextures);
+                }
             }
         }
 
         internal static async Task<VolumeAuroraNativeRun> Start(bool warp, bool preNearWall = false, bool attachProps = false,
             bool naturalProfile = false, bool dormantGhosts = false, int naturalWidth = 8,
-            PlanetVector? naturalSelectionCenter = null)
+            PlanetVector? naturalSelectionCenter = null, bool preciseMaterialProps = false)
         {
             var run = new VolumeAuroraNativeRun(warp, preNearWall, attachProps, naturalProfile, dormantGhosts,
-                naturalWidth, naturalSelectionCenter);
+                naturalWidth, naturalSelectionCenter, preciseMaterialProps);
             try { await run.Initialize(); return run; }
             catch (Exception primary)
             {
@@ -480,6 +488,8 @@ public sealed partial class PresentationSmokeTests
             using var installed = Terrain.TryRead();
             Assert.IsNotNull(installed);
             Installed = installed.Info;
+            if (_precisePropTextures is { } textures)
+                PublishPrecisePropNativePalette(textures, Terrain.WorldIdentity, Installed);
             if (_naturalProfile) _naturalEye = FindNaturalWalkingEye(installed);
             if (Props is { } props)
             {
@@ -695,6 +705,8 @@ public sealed partial class PresentationSmokeTests
             }
             if (!_initialized) return;
             Assert.IsTrue(hasReleased);
+            if (_precisePropTextures is { } textures)
+                Assert.AreEqual(default(D3D12TextureUsage), textures.ReadUsage());
             Assert.AreEqual(0, released.GetBalance(D3D12ResourceOwner.Optical).Live);
             Assert.AreEqual(0, released.GetBalance(D3D12ResourceOwner.Optical).Retained);
             Assert.IsNotNull(diagnostics);

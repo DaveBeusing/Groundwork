@@ -298,6 +298,7 @@ internal sealed unsafe partial class GpuDevice
             skySolarTable ? "Preview.SkySolarTable.vs.dxil" :
             preview ? "Preview.Sky.vs.dxil" : "Sky.vs.dxil" :
             normals ? "TerrainNormals.vs.dxil" : "Cube.vs.dxil");
+        if (props || propMaterials) VerifyPropPositionProfile(vertexShader, propMaterials);
         var pixelShaderName = propMaterials ? "PropsMaterial.ps.dxil" : sky ? skyLookup ? "SkyLookup.ps.dxil" :
             skyAdaptiveSingleDraw ? skyExteriorPrefilter ? "SkyExteriorSingleDraw.ps.dxil" : "SkyAtlasSingleDraw.ps.dxil" :
             skyAdaptiveRate ? skyExteriorPrefilter ? "SkyExteriorAdaptiveRate.ps.dxil" : "SkyAtlasAdaptiveRate.ps.dxil" :

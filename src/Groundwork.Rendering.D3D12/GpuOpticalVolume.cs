@@ -133,7 +133,7 @@ internal sealed unsafe partial class GpuDevice
                         return false;
                 }
             }
-            return true;
+            return _precisePropPositionVerified;
         }
     }
 

@@ -372,6 +372,7 @@ internal sealed unsafe partial class GpuDevice
             var ownerPayload = timing.Scratch - admission.Scratch;
             timing.RetainedBound = stream.Admission.MeasureRetainedCpuUpperBoundBytes() +
                 ownerPayload + timing.Source + attributeHeaders + (_propAttributeViews is null ? 0 : 32) +
+                GpuPropPositionProfile.FixedCpuUpperBoundBytes +
                 (timing.Resident - admission.Resident) + (timing.Pending - admission.Pending) +
                 stream.Assets.Length * (long)Unsafe.SizeOf<D3D12PropAsset>() +
                 stream.Ready.Length * (long)Unsafe.SizeOf<D3D12PropCells.StagedCell>() +
