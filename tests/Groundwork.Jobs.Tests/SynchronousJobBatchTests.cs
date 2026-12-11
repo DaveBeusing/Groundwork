@@ -53,8 +53,8 @@ public sealed class SynchronousJobBatchTests
         Assert.AreEqual(SynchronousBatchStatus.Succeeded, fixture.Batch.TryExecute(in cut, 128, fixture.Deadline, ref cleanup));
         Assert.AreEqual(SynchronousBatchStatus.Invalid, fixture.Batch.CompleteAfterOuterRead(ref foreign, true));
         Assert.IsTrue(cleanup.IsValid);
-        Assert.IsTrue(fixture.Batch.ReadLaneObservation(0).AllocatedBytes >= 64);
-        Assert.IsTrue(fixture.Batch.ReadLaneObservation(1).AllocatedBytes >= 64);
+        Assert.IsGreaterThanOrEqualTo(64L, fixture.Batch.ReadLaneObservation(0).AllocatedBytes);
+        Assert.IsGreaterThanOrEqualTo(64L, fixture.Batch.ReadLaneObservation(1).AllocatedBytes);
         Assert.AreNotEqual(fixture.Batch.ReadLaneObservation(0).ManagedThreadId,
             fixture.Batch.ReadLaneObservation(1).ManagedThreadId);
         Assert.AreEqual(SynchronousBatchStatus.Succeeded, fixture.Batch.CompleteAfterOuterRead(ref cleanup, true));
@@ -145,7 +145,7 @@ public sealed class SynchronousJobBatchTests
             var cut = new SynchronousBatchCut(fixture.Stamp, Guid.NewGuid());
             SynchronousBatchCompletion cleanup = default;
             Assert.AreEqual(SynchronousBatchStatus.Succeeded, fixture.Batch.TryExecute(in cut, 127, fixture.Deadline, ref cleanup));
-            Assert.IsTrue(cleanup.Generation > previous);
+            Assert.IsGreaterThan(previous, cleanup.Generation);
             previous = cleanup.Generation;
             Assert.AreEqual(SynchronousBatchStatus.Succeeded, fixture.Batch.CompleteAfterOuterRead(ref cleanup, true));
         }
