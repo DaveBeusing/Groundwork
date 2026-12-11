@@ -68,7 +68,7 @@ public sealed class PropOpticalSnapshotTests
         Assert.AreEqual(PropCellResult.Accepted, stream.TryStage(request, new(1000, 0, 0),
             [new(0, 1, Vector3.Zero, Quaternion.Identity, 1, uint.MaxValue)]));
         Assert.IsNull(Snapshot(stream, World, Terrain));
-        Assert.AreEqual(PropCellResult.Accepted, stream.Admission.TryInstall(request));
+        InstallForSnapshot(stream, request);
         Assert.IsNull(Snapshot(stream, World, Terrain), "Range and visibility must never hide a resident transparent actor from this proof.");
         Assert.IsTrue(stream.TryReviseCoverage(Publication, [Cell], [ghost], [], 1));
         var removed = Snapshot(stream, World, Terrain);
@@ -88,7 +88,7 @@ public sealed class PropOpticalSnapshotTests
         Assert.AreEqual(PropCellResult.Accepted, stream.TryRequest(Cell, 1, out var request));
         Assert.AreEqual(PropCellResult.Accepted, stream.TryStage(request, new(100, 0, 0),
             [new(0, 0, Vector3.Zero, Quaternion.Identity, 1, uint.MaxValue)]));
-        Assert.AreEqual(PropCellResult.Accepted, stream.Admission.TryInstall(request));
+        InstallForSnapshot(stream, request);
         Assert.IsFalse(stream.HasTransparentAssets);
         Assert.IsFalse(stream.Assets[0].Transparent);
         Assert.IsNotNull(Snapshot(stream, World, Terrain));
@@ -106,8 +106,21 @@ public sealed class PropOpticalSnapshotTests
     {
         Assert.AreEqual(PropCellResult.Accepted, stream.TryRequest(cell, 1, out var request));
         Assert.AreEqual(PropCellResult.Accepted, stream.TryStage(request, default, []));
-        var admission = (PropCellAdmission)typeof(D3D12PropCells).GetField("Admission", Internal)!.GetValue(stream)!;
-        Assert.AreEqual(PropCellResult.Accepted, admission.TryInstall(request));
+        InstallForSnapshot(stream, request);
+    }
+
+    private static void InstallForSnapshot(D3D12PropCells stream, PropCellRequest request)
+    {
+        lock (stream.Gate)
+        {
+            var ready = Array.FindIndex(stream.Ready, entry => entry.Request == request);
+            Assert.AreNotEqual(-1, ready, "This fixture may install only its exact staged native request.");
+            Assert.AreEqual(PropCellResult.Accepted, stream.Admission.TryInstall(request));
+            // Mirror PublishRecordedProps' installation completion: the CPU-only
+            // snapshot fixture has no GPU upload, but must consume this exact
+            // staging slot after successful installation, preserving other requests.
+            stream.Ready[ready] = default;
+        }
     }
     private static object? Snapshot(D3D12PropCells stream, Guid world, VolumePublicationInfo terrain)
     {
