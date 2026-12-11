@@ -252,7 +252,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~Aurora"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "(FullyQualifiedName~Optical|FullyQualifiedName~WarpAurora)&FullyQualifiedName!~Nvidia"
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "(FullyQualifiedName~Optical|FullyQualifiedName~WarpAurora|FullyQualifiedName~PropPrecisePositionTests|FullyQualifiedName~PropPositionProfileTests)&FullyQualifiedName!~Nvidia"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify authenticated Volume Aurora coverage and WARP fallback
@@ -262,7 +262,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~PropCellOpticalAdmissionTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~WarpVolumeAurora"
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~WarpVolumeAurora|FullyQualifiedName~WarpPrecisePropPosition"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify opt-in prop UV materials and native WARP readbacks
