@@ -14,6 +14,40 @@ namespace Groundwork.Rendering.D3D12.Tests;
 public sealed partial class PresentationSmokeTests
 {
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraCompactFineDomainUsesActualWalkingEyeAndGameSelection()
+    {
+        await using var run = await VolumeAuroraNativeRun.Start(true, naturalProfile: true, dormantGhosts: true,
+            naturalWidth: 4, naturalSelectionCenter: new(16, 4136.744680851064, 16));
+        try
+        {
+            run.ReportPreparedDomain();
+            Assert.IsNotNull(run.Props);
+            Assert.IsTrue(run.Props.HasTransparentAssets);
+            var changed = 0;
+            foreach (var west in new[] { false, true })
+            {
+                var camera = run.NaturalCamera(west);
+                var baseline = west ? (await run.Draw(camera)).Pixels : run.FirstPixels;
+                var actual = await run.Draw(camera with { Sky = run.NaturalSky(west) });
+                Console.WriteLine($"VOLUME AURORA compact frame={actual.Sequence}; status={actual.Snapshot.OpticalStatus}; " +
+                    $"reason={actual.Snapshot.VolumeOpticalReason}; admittedTileCount=UNAVAILABLE (not exposed by the existing snapshot)");
+                Assert.AreEqual(D3D12OpticalStatus.ReadyRasterSky, actual.Snapshot.OpticalStatus,
+                    $"Compact natural walking-eye profile was denied: {actual.Snapshot.VolumeOpticalReason}.");
+                Assert.AreEqual(D3D12VolumeOpticalAdmissionReason.AdmittedRasterSamples, actual.Snapshot.VolumeOpticalReason);
+                for (var y = 0; y < actual.Pixels.Height; y++)
+                for (var x = 0; x < actual.Pixels.Width; x++)
+                {
+                    Assert.AreEqual(baseline.DepthAt(x, y), actual.Pixels.DepthAt(x, y));
+                    if (!baseline.ColorAt(x, y).SequenceEqual(actual.Pixels.ColorAt(x, y))) changed++;
+                }
+                if (changed > 0) break;
+            }
+            Assert.IsGreaterThan(0, changed, "The compact genuine walking view must contain emitted Aurora.");
+        }
+        catch (Exception primary) { LogVolumeAuroraPrimaryFailure(primary); throw; }
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task WarpVolumeAuroraNaturalFarHorizonWalkingEyeAdmitsDormantConstructionCatalog()
     {
         await using var run = await VolumeAuroraNativeRun.Start(true, naturalProfile: true, dormantGhosts: true);
@@ -291,7 +325,8 @@ public sealed partial class PresentationSmokeTests
             set => Volatile.Write(ref _rejectNextRecording, value ? 1 : 0);
         }
 
-        private VolumeAuroraNativeRun(bool warp, bool preNearWall, bool attachProps, bool naturalProfile, bool dormantGhosts)
+        private VolumeAuroraNativeRun(bool warp, bool preNearWall, bool attachProps, bool naturalProfile, bool dormantGhosts,
+            int naturalWidth, PlanetVector? naturalSelectionCenter)
         {
             _naturalProfile = naturalProfile;
             _dormantGhosts = dormantGhosts;
@@ -306,8 +341,8 @@ public sealed partial class PresentationSmokeTests
                 naturalProfile ? 6847454943382644721UL : 42UL,
                 1, 1, 1, recipe.ParameterSha256, naturalProfile ? 4096 : 128);
             _source = new(descriptor, recipe);
-            var center = naturalProfile ? new PlanetVector(16, 4096, 16) : new PlanetVector(152, 0, 0);
-            _selection = VolumeStreamingSelection.Select(descriptor, center, new(1, 0, 0), width: naturalProfile ? 8 : 4).WithFineMeshes();
+            var center = naturalProfile ? naturalSelectionCenter ?? new PlanetVector(16, 4096, 16) : new PlanetVector(152, 0, 0);
+            _selection = VolumeStreamingSelection.Select(descriptor, center, new(1, 0, 0), width: naturalProfile ? naturalWidth : 4).WithFineMeshes();
             _unit = new(VolumeStreamingCoordinator.RequiredCpuBytes(_selection, _meshBytes) + OverlayRows * 64L + 4096 +
                 (naturalProfile ? _meshBytes : 0), _meshBytes, _meshBytes, _meshBytes, 1, 1, 1, _selection.Requests.Length, 1);
             var baseline = _unit.Retained + _unit.Retained;
@@ -381,9 +416,11 @@ public sealed partial class PresentationSmokeTests
         }
 
         internal static async Task<VolumeAuroraNativeRun> Start(bool warp, bool preNearWall = false, bool attachProps = false,
-            bool naturalProfile = false, bool dormantGhosts = false)
+            bool naturalProfile = false, bool dormantGhosts = false, int naturalWidth = 8,
+            PlanetVector? naturalSelectionCenter = null)
         {
-            var run = new VolumeAuroraNativeRun(warp, preNearWall, attachProps, naturalProfile, dormantGhosts);
+            var run = new VolumeAuroraNativeRun(warp, preNearWall, attachProps, naturalProfile, dormantGhosts,
+                naturalWidth, naturalSelectionCenter);
             try { await run.Initialize(); return run; }
             catch (Exception primary)
             {
@@ -497,9 +534,16 @@ public sealed partial class PresentationSmokeTests
         private static PlanetVector FindNaturalWalkingEye(VolumeStreamingLease installed)
         {
             Span<VolumeRayHit> hits = stackalloc VolumeRayHit[4];
+            var minimum = installed.Info.Minimum.Vertex(0, 0, 0);
+            var maximum = new LatticeBrick(installed.Info.Minimum.X + installed.Info.Width,
+                installed.Info.Minimum.Y + installed.Info.Width, installed.Info.Minimum.Z + installed.Info.Width).Vertex(0, 0, 0);
+            // Keep the search on actual prepared cells. These limits leave the
+            // historical 8-cube endpoints unchanged and trim only smaller domains.
+            var upper = Math.Min(4192, maximum.Y - 1);
+            var lower = Math.Max(4000, minimum.Y + 1);
             foreach (var (x, z) in new[] { (16, 16), (48, 16), (16, 48), (-16, 16), (16, -16), (-48, 16), (16, -48), (-16, -16) })
             {
-                var result = installed.Raycast(new(x, 4192, z), new(x, 4000, z), hits);
+                var result = installed.Raycast(new(x, upper, z), new(x, lower, z), hits);
                 if (result.Status != VolumeQueryStatus.Contact || result.Count != 1 || hits[0].Normal.Y < .94f) continue;
                 var height = hits[0].Position.Y;
                 var level = true;
@@ -523,6 +567,21 @@ public sealed partial class PresentationSmokeTests
                 return eye;
             }
             throw new AssertFailedException("The actual natural mesh did not provide a valid ordinary ReferencePlanet spawn footprint.");
+        }
+
+        internal void ReportPreparedDomain()
+        {
+            using var lease = Terrain.TryRead();
+            Assert.IsNotNull(lease);
+            long triangles = 0;
+            foreach (var mesh in lease.Meshes) triangles = checked(triangles + mesh.Triangles.Length);
+            Console.WriteLine($"VOLUME AURORA compact requests={_selection.Requests.Length}; width={_selection.Width}; " +
+                $"origin={lease.Info.Minimum.Vertex(0, 0, 0)}; actualTriangles={triangles}; plan={lease.Info.PlanIdentity}");
+            if (lease.TryGetOpticalCoverage(out var coverage) && coverage is not null)
+                Console.WriteLine($"VOLUME AURORA compact fineMinimum={coverage.FineMinimum}; fineMaximum={coverage.FineMaximum}; " +
+                    $"meshOuter={coverage.MeshOuterRadiusMeters:R}; walkingEye={_naturalEye}");
+            else
+                Console.WriteLine("VOLUME AURORA compact fineMinimum/fineMaximum=UNAVAILABLE (no retained coverage metadata)");
         }
 
         internal static RenderSky Sky(float activity = 1) => new(new(152, 0, 0), Vector3.Normalize(new(-.2f, 1, 0)),
