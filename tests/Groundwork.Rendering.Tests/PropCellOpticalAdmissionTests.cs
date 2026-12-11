@@ -209,14 +209,16 @@ public sealed class PropCellOpticalAdmissionTests
         var beforeVersion = Version(owner);
         var beforeUsage = owner.Usage;
         object?[] arguments = [camera, clearance, 0d, 0d, null];
-        var actual = (bool)typeof(PropCellAdmission).GetMethod("TryGetOpticalOpaqueBoundsDiagnostic", Internal)!
+        var actualDiagnosticDecision = (bool)typeof(PropCellAdmission).GetMethod("TryGetOpticalOpaqueBoundsDiagnostic", Internal)!
             .Invoke(owner, arguments)!;
-        Assert.AreEqual(expected, actual);
+        Assert.AreEqual(expected, actualDiagnosticDecision);
         Assert.AreEqual(reason, arguments[4]!.ToString());
         Assert.AreEqual(beforeVersion, Version(owner), "Observing refusal never mutates admission version.");
         Assert.AreEqual(beforeUsage, owner.Usage, "Observing refusal never changes quotas or disposition.");
-        Assert.AreEqual(actual, Bounds(owner, camera, out var radius, clearance), "Original API retains exactly the same decision.");
-        Assert.AreEqual((double)arguments[2]!, radius);
+        var expectedOriginalDecision = Bounds(owner, camera, out var expectedOriginalRadius, clearance);
+        var actualDiagnosticRadius = (double)arguments[2]!;
+        Assert.AreEqual(expectedOriginalDecision, actualDiagnosticDecision, "Original API retains exactly the same decision.");
+        Assert.AreEqual(expectedOriginalRadius, actualDiagnosticRadius);
     }
 
     private static double VertexExtent(PropCellAdmission owner, PropPoint camera)
