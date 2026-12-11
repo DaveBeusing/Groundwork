@@ -142,8 +142,17 @@ public sealed partial class LooseBodyFleet
     }
     private static bool Contains(VolumePhysicsMeshRegion region, VolumePhysicsMeshRegion[] others, int count)
     {
-        for (int i = 0; i < count; i++) if (others[i] == region) return true;
+        for (int i = 0; i < count; i++) if (RegionValuesEqual(in others[i], in region)) return true;
         return false;
     }
+    // Preserve record value semantics without initializing nested default equality comparers on this hot path.
+    internal static bool RegionValuesEqual(in VolumePhysicsMeshRegion a, in VolumePhysicsMeshRegion b) =>
+        a.Origin.X == b.Origin.X && a.Origin.Y == b.Origin.Y && a.Origin.Z == b.Origin.Z &&
+        a.LodMask == b.LodMask &&
+        a.Minimum.X.Equals(b.Minimum.X) && a.Minimum.Y.Equals(b.Minimum.Y) && a.Minimum.Z.Equals(b.Minimum.Z) &&
+        a.Maximum.X.Equals(b.Maximum.X) && a.Maximum.Y.Equals(b.Maximum.Y) && a.Maximum.Z.Equals(b.Maximum.Z) &&
+        a.TriangleCount == b.TriangleCount &&
+        a.Fingerprint.A == b.Fingerprint.A && a.Fingerprint.B == b.Fingerprint.B &&
+        a.Fingerprint.C == b.Fingerprint.C && a.Fingerprint.D == b.Fingerprint.D;
 }
 
