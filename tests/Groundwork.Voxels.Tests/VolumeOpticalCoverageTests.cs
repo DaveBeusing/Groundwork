@@ -34,6 +34,67 @@ public sealed partial class VolumeEditTests
     }
 
     [TestMethod]
+    public async Task OpticalIncidentCellsAdmitStandingSphereEyeWithoutSamplingUnrelatedHalo()
+    {
+        var field = (PlanetDensityField)CoreField(1);
+        using var run = new EditRun(density: field);
+        await run.BuildInitial();
+        using var lease = run.Coordinator.TryRead();
+        Assert.IsNotNull(lease);
+        Assert.IsTrue(lease.TryGetOpticalCoverage(out var coverage));
+        Assert.IsNotNull(coverage);
+        var readers = run.Coordinator.Statistics.Readers;
+        var standingEye = new PlanetVector(129.65, 0, 0);
+        var radius = Math.BitIncrement(.2 + 1d / 16);
+        // Independent source fact: the old extra halo reaches the sphere surface
+        // although that sample is outside every cell incident to this near ball.
+        Assert.AreEqual(0L, field.SampleDensity(new LatticeCoordinate(128, 0, 0)));
+        Assert.IsTrue(lease.TryProveOpticalNearClearance(coverage, standingEye, radius));
+        Assert.AreEqual(readers, run.Coordinator.Statistics.Readers);
+        Assert.IsFalse(lease.TryProveOpticalNearClearance(coverage, new(128, 0, 0), 0),
+            "A zero-density surface sample is never an empty-space proof.");
+        Assert.IsFalse(lease.TryProveOpticalNearClearance(coverage, new(129, 0, 0), 1),
+            "Closed lower-boundary touching must retain the adjacent surface cell.");
+    }
+
+    [TestMethod]
+    public async Task OpticalIncidentGridRetainsFineBoundaryAnd125SampleCaps()
+    {
+        using var run = new EditRun(density: (PlanetDensityField)CoreField(1));
+        await run.BuildInitial();
+        using var lease = run.Coordinator.TryRead();
+        Assert.IsNotNull(lease);
+        Assert.IsTrue(lease.TryGetOpticalCoverage(out var coverage));
+        Assert.IsNotNull(coverage);
+        Assert.IsTrue(lease.TryProveOpticalNearClearance(coverage, new(152, 0, 0), 1.49),
+            "The positive incident grid has exactly five vertices per axis (125 total).");
+        Assert.IsFalse(lease.TryProveOpticalNearClearance(coverage, new(152.5, .5, .5), 1.5),
+            "Exact closed integer endpoints require six vertices; caps must refuse, never trim the grid.");
+        Assert.IsFalse(lease.TryProveOpticalNearClearance(coverage, new(coverage.FineMinimum.X, 0, 0), 0));
+        Assert.IsFalse(lease.TryProveOpticalNearClearance(coverage, new(coverage.FineMaximum.X, 0, 0), 0));
+        Assert.IsFalse(lease.TryProveOpticalNearClearance(coverage, new(double.MaxValue, 0, 0), .2));
+        Assert.IsFalse(lease.TryProveOpticalNearClearance(coverage, new(152, 0, 0), double.MaxValue));
+        Assert.IsFalse(lease.TryProveOpticalNearClearance(coverage, new(152, 0, 0), double.NaN));
+    }
+
+    [TestMethod]
+    public async Task OpticalIncidentProofCannotCrossGenerationButRetainedCutKeepsItsOwnProof()
+    {
+        using var run = new EditRun(density: (PlanetDensityField)CoreField(1));
+        await run.BuildInitial();
+        using var before = run.Coordinator.TryRead();
+        Assert.IsNotNull(before);
+        Assert.IsTrue(before.TryGetOpticalCoverage(out var oldProof));
+        Assert.IsNotNull(oldProof);
+        await run.StreamAt(new(160, 0, 0), 1);
+        using var after = run.Coordinator.TryRead();
+        Assert.IsNotNull(after);
+        Assert.AreNotEqual(before.Info.Generation, after.Info.Generation);
+        Assert.IsFalse(after.TryProveOpticalNearClearance(oldProof, new(129.65, 0, 0), .2625));
+        Assert.IsTrue(before.TryProveOpticalNearClearance(oldProof, new(129.65, 0, 0), .2625),
+            "Retained immutable geometry is not current-frame authority, but its own proof remains bound to that cut.");
+    }
+    [TestMethod]
     public async Task OpticalCacheChargesOnceAndDisposalReleasesOptionalMetadata()
     {
         using var run = new EditRun(density: (PlanetDensityField)CoreField(1));

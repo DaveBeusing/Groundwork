@@ -132,16 +132,25 @@ public sealed class VolumeOpticalCoverage
     {
         minimum = maximum = 0;
         // Bound conversion precision as well as canonical sampler validity. At this magnitude
-        // the adjacent-double expansion still fits inside the extra incident-cell guard.
+        // adjacent-double expansion encloses division before selecting incident cells.
         if (!double.IsFinite(center) || Math.Abs(center) > (1L << 50))
             return false;
-        var low = Math.Floor(Math.BitDecrement(Math.BitDecrement(center) - radius)) - 1;
-        var high = Math.Ceiling(Math.BitIncrement(Math.BitIncrement(center) + radius)) + 1;
-        if (!double.IsFinite(low) || !double.IsFinite(high) || low < -PlanetDensityField.MaximumCoordinate ||
-            high > PlanetDensityField.MaximumCoordinate || low < fineMin || high > fineMax || high - low > 4)
+        // Enumerate the vertices of every closed unit cell incident to the
+        // outward near-ball AABB. At an integer upper face its successor vertex
+        // is still required; an additional whole-cell halo is not required.
+        var low = Math.Floor(Math.BitDecrement(Math.BitDecrement(center) - radius));
+        var upperFloor = Math.Floor(Math.BitIncrement(Math.BitIncrement(center) + radius));
+        if (!double.IsFinite(low) || !double.IsFinite(upperFloor) ||
+            low < -PlanetDensityField.MaximumCoordinate || low > PlanetDensityField.MaximumCoordinate ||
+            upperFloor < -PlanetDensityField.MaximumCoordinate || upperFloor > PlanetDensityField.MaximumCoordinate)
             return false;
-        minimum = (long)low;
-        maximum = (long)high;
-        return minimum <= maximum;
+        var first = checked((long)low);
+        var last = checked((long)upperFloor + 1);
+        if (last > PlanetDensityField.MaximumCoordinate || first < fineMin || last > fineMax ||
+            first > last || last - first > 4)
+            return false;
+        minimum = first;
+        maximum = last;
+        return true;
     }
 }
