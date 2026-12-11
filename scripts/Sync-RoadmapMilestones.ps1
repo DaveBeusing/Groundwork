@@ -12,20 +12,30 @@ param([switch]$Apply)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
     throw 'Install and authenticate GitHub CLI (gh) before running this script.'
 }
 
 function Invoke-GhJson {
-    param([Parameter(Mandatory)][string[]]$Arguments)
-    $response = & gh @Arguments
+    param([Parameter(Mandatory)][string[]]$Arguments, [hashtable]$Body)
+    if ($null -ne $Body) {
+        # ASCII JSON escapes preserve non-ASCII titles across native argument/code-page boundaries.
+        $json = ConvertTo-Json -InputObject $Body -Compress -EscapeHandling EscapeNonAscii
+        $response = $json | & gh @Arguments --input -
+    } else {
+        $response = & gh @Arguments
+    }
     if ($LASTEXITCODE -ne 0) {
         throw "GitHub CLI failed: gh $($Arguments -join ' ')"
     }
-    return ConvertFrom-Json -InputObject ($response -join [Environment]::NewLine) -NoEnumerate
+    $decoded = ConvertFrom-Json -InputObject ($response -join [Environment]::NewLine) -NoEnumerate
+    return ,$decoded
 }
 
-$roadmap = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../docs/roadmap.md') -Raw
+$roadmap = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../docs/roadmap.md') -Raw -Encoding utf8
 $repos = @('Groundwork', 'wyu')
 $milestones = @(
     foreach ($line in ($roadmap -split '\r?\n')) {
@@ -70,7 +80,13 @@ $plan = @(
         $pages = Invoke-GhJson @('api', '--paginate', '--slurp', "repos/$fullName/milestones?state=all&per_page=100")
         $existing = @(foreach ($page in $pages) { foreach ($item in $page) { $item } })
         foreach ($entry in $milestones) {
-            $matches = @($existing | Where-Object { $_.title -ceq $entry.Title })
+            $prefix = $entry.Title.Substring(0, 3)
+            $sameId = @($existing | Where-Object { $_.title -match ('^' + [regex]::Escape($prefix) + '(?![0-9A-Za-z])') })
+            $matches = @($sameId | Where-Object { $_.title -ceq $entry.Title })
+            if ($sameId.Count -ne $matches.Count) {
+                $conflicts = ($sameId.title -join '; ')
+                throw "Existing milestone ID $prefix has a different title in ${fullName}: $conflicts. Rename the existing milestone to '$($entry.Title)' in GitHub and rerun. No duplicate is created."
+            }
             if ($matches.Count -gt 1) { throw "Duplicate existing milestone: $fullName / $($entry.Title)" }
             $number = $null
             $state = 'missing'
@@ -111,8 +127,10 @@ foreach ($item in $plan) {
     $number = $item.Number
     if ($null -eq $number) {
         $description = "Cross-repository delivery milestone. Central roadmap and acceptance gates: https://github.com/DaveBeusing/Groundwork/blob/master/docs/roadmap.md"
-        $created = Invoke-GhJson @('api', '--method', 'POST', "$base/milestones", '-f', "title=$($item.Title)", '-f', "description=$description")
-        if ($created.title -cne $item.Title -or $created.state -ne 'open') { throw 'Unexpected milestone creation response.' }
+        $created = Invoke-GhJson -Arguments @('api', '--method', 'POST', "$base/milestones") -Body @{ title = $item.Title; description = $description; state = 'open' }
+        if ($created.title -cne $item.Title -or $created.state -ne 'open' -or [int]$created.number -le 0) {
+            throw "Unexpected milestone creation response for $($item.Repo): expected '$($item.Title)', received '$($created.title)', state '$($created.state)', number '$($created.number)'. Inspect the existing milestone before retrying."
+        }
         $number = [int]$created.number
         Write-Host "Created $($item.Repo) milestone $number - $($item.Title)"
     }
@@ -124,7 +142,7 @@ foreach ($item in $plan) {
             if ([int]$issue.milestone.number -eq $number) { continue }
             throw "Concurrent milestone assignment on $($item.Repo)#$issueNumber; resolve explicitly."
         }
-        $updated = Invoke-GhJson @('api', '--method', 'PATCH', "$base/issues/$issueNumber", '-F', "milestone=$number")
+        $updated = Invoke-GhJson -Arguments @('api', '--method', 'PATCH', "$base/issues/$issueNumber") -Body @{ milestone = [int]$number }
         if ($null -eq $updated.milestone -or [int]$updated.milestone.number -ne $number) {
             throw "Assignment not confirmed for $($item.Repo)#$issueNumber."
         }
