@@ -68,7 +68,8 @@ public sealed class VolumeStreamingLimits
     public int JournalRecords { get; }
     public VolumeResources Envelope(VolumeWorkClass kind)
     {
-        if (!Enum.IsDefined(kind))
+        // Validate the fixed contiguous envelope table without GC-sensitive enum metadata.
+        if (unchecked((uint)kind) >= (uint)_envelopes.Length)
             throw new ArgumentOutOfRangeException(nameof(kind));
         return _envelopes[(int)kind];
     }

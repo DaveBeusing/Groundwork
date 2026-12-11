@@ -1,0 +1,24 @@
+{
+  "mode": "full",
+  "pid": 22928,
+  "utcStarted": "2026-12-09T02:21:10.7134884+00:00",
+  "utcEnded": "2026-12-09T02:22:56.6945903+00:00",
+  "hardStopUtc": "2026-12-09T02:40:00+00:00",
+  "timeoutSeconds": 200,
+  "timedOut": false,
+  "exitCode": 0,
+  "arguments": [
+    "test",
+    "tests/Groundwork.Voxels.Tests",
+    "-c",
+    "Release",
+    "-p:RestoreLockedMode=true",
+    "--logger",
+    "trx;LogFileName=contact-proof-complete-voxels.trx",
+    "--results-directory",
+    "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\contact-proof-complete-voxels",
+    "--no-build",
+    "-p:UseSharedCompilation=false"
+  ],
+  "output": "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\contact-proof-complete-voxels"
+}

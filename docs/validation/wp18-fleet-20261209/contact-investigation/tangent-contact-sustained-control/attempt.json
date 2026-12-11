@@ -1,0 +1,17 @@
+{
+  "mode": "sustained",
+  "pid": 9632,
+  "utcStarted": "2026-12-09T02:00:01.4886561+00:00",
+  "utcEnded": "2026-12-09T02:00:20.5607085+00:00",
+  "hardStopUtc": "2026-12-09T02:15:00+00:00",
+  "timeoutSeconds": 100,
+  "timedOut": false,
+  "exitCode": 0,
+  "arguments": [
+    "artifacts/bin/Groundwork.LooseBodyPrototype/release/Groundwork.LooseBodyPrototype.dll",
+    "--sustained-profile",
+    "--output",
+    "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\tangent-contact-sustained-control\\report.json"
+  ],
+  "output": "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\tangent-contact-sustained-control"
+}

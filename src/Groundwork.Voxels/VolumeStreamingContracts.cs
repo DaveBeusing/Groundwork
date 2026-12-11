@@ -51,11 +51,28 @@ public sealed class VolumeWorldRoot : IWorldStateRoot
     }
 }
 
-internal sealed class VolumeArtifacts(PlanetBrickStore store, VolumeMeshPlan plan, PlanetVolumeMesh[] meshes) : IDisposable
+internal sealed class VolumeArtifacts : IDisposable
 {
-    internal PlanetBrickStore Store { get; } = store;
-    public VolumeMeshPlan Plan { get; } = plan;
-    public PlanetVolumeMesh[] Meshes { get; } = meshes;
+    internal VolumeArtifacts(PlanetBrickStore store, VolumeMeshPlan plan, PlanetVolumeMesh[] meshes)
+    {
+        Store = store;
+        Plan = plan;
+        Meshes = meshes;
+        long collisionBuildStart = GC.GetAllocatedBytesForCurrentThread();
+        CollisionMetadata = VolumeCollisionMeshMetadata.Build(meshes);
+        CollisionBlocks = VolumeCollisionBlock.Build(meshes);
+        CollisionHierarchy = VolumeCollisionRange.Build(CollisionBlocks, meshes, plan.Minimum);
+        CollisionBuildAllocatedBytes = GC.GetAllocatedBytesForCurrentThread() - collisionBuildStart;
+    }
+    internal PlanetBrickStore Store { get; }
+    public VolumeMeshPlan Plan { get; }
+    public PlanetVolumeMesh[] Meshes { get; }
+    // Generation construction only: cumulative raw managed allocations, including temporary
+    // builder objects. Diagnostics use this as an upper bound, never as warmed query data.
+    internal long CollisionBuildAllocatedBytes { get; }
+    internal VolumeCollisionMeshMetadata[] CollisionMetadata { get; }
+    internal VolumeCollisionBlock[][] CollisionBlocks { get; }
+    internal VolumeCollisionRange[][] CollisionHierarchy { get; }
     public void Dispose()
     {
         // Eviction revokes new readers while plan leases continue to pin the payload.
@@ -71,6 +88,8 @@ internal sealed class VolumeGeneration(ulong id, VolumeWorkClass kind, VolumeStr
     ulong sourceRevision, ulong targetRevision, VolumeViewIdentity view, long meshLimit, VolumeResources resources,
     IPlanetBrickSource source)
 {
+    // Value-only cache identity; never reused by a recreated coordinator or retained generation.
+    internal Guid CollisionIdentity { get; } = Guid.NewGuid();
     public ulong Id { get; } = id;
     public VolumeWorkClass Kind { get; } = kind;
     public VolumeStreamingSelection Selection { get; } = selection;

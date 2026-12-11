@@ -1,0 +1,164 @@
+  Wiederherzustellende Projekte werden ermittelt...
+  Alle Projekte sind für die Wiederherstellung auf dem neuesten Stand.
+  Groundwork.Core -> D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core\release\Groundwork.Core.dll
+  Groundwork.Core.Tests -> D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll
+Testlauf für "D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" (.NETCoreApp,Version=v10.0)
+Insgesamt 1 Testdateien stimmten mit dem angegebenen Muster überein.
+  Fehler ParticipantCommitIsCoherentAndUnrelatedBeginDoesNotRelabel [10 ms]
+  Fehlermeldung:
+   Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.ParticipantCommitIsCoherentAndUnrelatedBeginDoesNotRelabel“ hat eine Ausnahme ausgelöst: 
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.
+  Stapelverfolgung:
+     at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.ParticipantCommitIsCoherentAndUnrelatedBeginDoesNotRelabel() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 89
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+  Fehler ShortCopyWritesNothingAndOldCopiesRemainUnchanged [< 1 ms]
+  Fehlermeldung:
+   Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.ShortCopyWritesNothingAndOldCopiesRemainUnchanged“ hat eine Ausnahme ausgelöst: 
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.
+  Stapelverfolgung:
+     at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.ShortCopyWritesNothingAndOldCopiesRemainUnchanged() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 110
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+  Fehler ForeignDefaultConsumedAndMixedTicketsFailClosed [< 1 ms]
+  Fehlermeldung:
+   Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.ForeignDefaultConsumedAndMixedTicketsFailClosed“ hat eine Ausnahme ausgelöst: 
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.
+  Stapelverfolgung:
+     at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.ForeignDefaultConsumedAndMixedTicketsFailClosed() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 122
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+  Fehler RevokedParticipantRejectsWholeTransactionAndConsumesSequence [< 1 ms]
+  Fehlermeldung:
+   Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.RevokedParticipantRejectsWholeTransactionAndConsumesSequence“ hat eine Ausnahme ausgelöst: 
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.
+  Stapelverfolgung:
+     at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.RevokedParticipantRejectsWholeTransactionAndConsumesSequence() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 135
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+  Fehler RegistrationFreezesAndPayloadBarrierDuplicateChecksAreAtomic [< 1 ms]
+  Fehlermeldung:
+   Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.RegistrationFreezesAndPayloadBarrierDuplicateChecksAreAtomic“ hat eine Ausnahme ausgelöst: 
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.
+  Stapelverfolgung:
+     at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.RegistrationFreezesAndPayloadBarrierDuplicateChecksAreAtomic() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 149
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+  Fehler OperationSaturationRefusesBeforeClosureAndSameRequestDoesNotDoubleCharge [< 1 ms]
+  Fehlermeldung:
+   Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.OperationSaturationRefusesBeforeClosureAndSameRequestDoesNotDoubleCharge“ hat eine Ausnahme ausgelöst: 
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.
+  Stapelverfolgung:
+     at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.OperationSaturationRefusesBeforeClosureAndSameRequestDoesNotDoubleCharge() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 162
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+  Fehler RootGrantIsRequiredRevocableAndDoesNotMutateRetainedRoots [< 1 ms]
+  Fehlermeldung:
+   Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.RootGrantIsRequiredRevocableAndDoesNotMutateRetainedRoots“ hat eine Ausnahme ausgelöst: 
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.
+  Stapelverfolgung:
+     at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.RootGrantIsRequiredRevocableAndDoesNotMutateRetainedRoots() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 179
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+  Fehler RevokingUnpreparedGrantReleasesItsSlotWithoutRejectingUnchangedRootRetry [< 1 ms]
+  Fehlermeldung:
+   Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.RevokingUnpreparedGrantReleasesItsSlotWithoutRejectingUnchangedRootRetry“ hat eine Ausnahme ausgelöst: 
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.
+  Stapelverfolgung:
+     at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.RevokingUnpreparedGrantReleasesItsSlotWithoutRejectingUnchangedRootRetry() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 191
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+  Fehler ReleasedBackingDetachesAndStaleCapabilitiesCannotReadIt [< 1 ms]
+  Fehlermeldung:
+   Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.ReleasedBackingDetachesAndStaleCapabilitiesCannotReadIt“ hat eine Ausnahme ausgelöst: 
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.
+  Stapelverfolgung:
+     at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.ReleasedBackingDetachesAndStaleCapabilitiesCannotReadIt() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 203
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+  Fehler LayoutRejectsUnrepresentableShapesAndWorldMinimum [< 1 ms]
+  Fehlermeldung:
+   Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.LayoutRejectsUnrepresentableShapesAndWorldMinimum“ hat eine Ausnahme ausgelöst: 
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.
+  Stapelverfolgung:
+     at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.LayoutRejectsUnrepresentableShapesAndWorldMinimum() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 225
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+  Fehler ConfiguredStructuralSetUsesCompleteOrderDeferredSettlementAndCancellationSnapshot [< 1 ms]
+  Fehlermeldung:
+   Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.ConfiguredStructuralSetUsesCompleteOrderDeferredSettlementAndCancellationSnapshot“ hat eine Ausnahme ausgelöst: 
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.
+  Stapelverfolgung:
+     at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.ConfiguredStructuralSetUsesCompleteOrderDeferredSettlementAndCancellationSnapshot() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 231
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+  Fehler OutstandingBorrowRequiresExplicitFallbackBeforeClosingAdmission [< 1 ms]
+  Fehlermeldung:
+   Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.OutstandingBorrowRequiresExplicitFallbackBeforeClosingAdmission“ hat eine Ausnahme ausgelöst: 
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.
+  Stapelverfolgung:
+     at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.OutstandingBorrowRequiresExplicitFallbackBeforeClosingAdmission() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 281
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+  Fehler WarmedFullEmptyWriterHasNoRawHeapAllocations [< 1 ms]
+  Fehlermeldung:
+   Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.WarmedFullEmptyWriterHasNoRawHeapAllocations“ hat eine Ausnahme ausgelöst: 
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.
+  Stapelverfolgung:
+     at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.WarmedFullEmptyWriterHasNoRawHeapAllocations() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 304
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)
+
+Ergebnisdatei: D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\test-results\core-values-corrected-focused\core-values-corrected-focused.trx
+
+Fehler!      : Fehler:    13, erfolgreich:    22, übersprungen:     0, gesamt:    35, Dauer: 129 ms - Groundwork.Core.Tests.dll (net10.0)

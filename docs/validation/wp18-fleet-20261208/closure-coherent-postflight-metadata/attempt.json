@@ -1,0 +1,18 @@
+{
+  "mode": "verify-only",
+  "coldCase": "",
+  "runtimeContext": false,
+  "eventPipe": false,
+  "sampleStacksOnly": false,
+  "withoutCoherentCache": false,
+  "pid": 12912,
+  "utcStarted": "2026-12-08T22:17:48.1408771+00:00",
+  "utcEnded": "2026-12-08T22:17:53.5490293+00:00",
+  "timeoutSeconds": 100,
+  "hardStopUtc": "2026-12-08T22:25:00+00:00",
+  "timedOut": false,
+  "exitCode": 0,
+  "binarySha256": "EBFDA4FBABC4457EB207963A60464F2082202176F16E7E56AB26E6290CBB4CBC",
+  "voxelsSha256": "AF7242474643AA1D6F7E0A3F317CD005B5533AECB98904BF9CD8B796A69E2142",
+  "output": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\loose-body-prototype\\closure-coherent-postflight-metadata\\report.json"
+}

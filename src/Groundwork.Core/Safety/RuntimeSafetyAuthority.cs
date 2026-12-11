@@ -272,6 +272,10 @@ public sealed class RuntimeSafetyAuthority
             throw new ArgumentException("A world requires its own initial root and one world slot.", nameof(initialRoot));
         }
 
+        if (quota.Publication != default && quota.Publication.BackingBytes <
+            PublicationStorageLayout.RequiredBackingBytes(quota.Publication, quota.Jobs))
+            throw new ArgumentException("The world publication backing reservation is insufficient.", nameof(quota));
+
         lock (Gate)
         {
             if (IsPublicationFenced || !_pendingWorlds.Contains(world) || !_worldUsage.TryCharge(quota, includeOperations: false))
@@ -602,14 +606,59 @@ internal sealed class OwnershipScope(RuntimeSafetyAuthority runtime, WorldContro
 {
     private readonly HashSet<WorkLease> _leases = [];
 
-    internal int Count => _leases.Count;
+    private OwnershipPublicationFields _publication;
+    internal int Count => _leases.Count + ((_publication.Flags & 1) != 0 ? 1 : 0) + ((_publication.Flags & 2) != 0 ? 1 : 0);
+
+    internal bool TryReservePublication(object retainedOwner, bool synchronous, out CoreOperationTicket ticket)
+    {
+        lock (runtime.Gate)
+        {
+            ticket = default;
+            uint flag = synchronous ? 1U : 2U;
+            ulong generation = synchronous ? _publication.InlineGeneration : _publication.AdmissionGeneration;
+            if ((_publication.Flags & flag) != 0 || generation == ulong.MaxValue || world is { IsTerminal: true } ||
+                Count >= limit || !runtime.TryTrackOperation()) return false;
+            generation++;
+            if (synchronous) { _publication.InlineGeneration = generation; _publication.RetainedOwner = retainedOwner; }
+            else _publication.AdmissionGeneration = generation;
+            _publication.Flags |= flag;
+            ticket = new CoreOperationTicket(this, generation, synchronous ? (byte)1 : (byte)2);
+            return true;
+        }
+    }
+
+    internal IRuntimeWorkLease? ConvertPublication(CoreOperationTicket ticket, object owner)
+    {
+        lock (runtime.Gate)
+        {
+            if (!ReferenceEquals(ticket.Scope, this) || ticket.Kind != 2 || (_publication.Flags & 2) == 0 ||
+                ticket.Generation != _publication.AdmissionGeneration) return null;
+            var lease = new WorkLease(this, owner);
+            _leases.Add(lease);
+            _publication.Flags &= ~2U;
+            return lease;
+        }
+    }
+
+    internal void ReleasePublication(CoreOperationTicket ticket)
+    {
+        lock (runtime.Gate)
+        {
+            uint flag = ticket.Kind == 1 ? 1U : 2U;
+            ulong generation = ticket.Kind == 1 ? _publication.InlineGeneration : _publication.AdmissionGeneration;
+            if (!ReferenceEquals(ticket.Scope, this) || ticket.Generation != generation || (_publication.Flags & flag) == 0) return;
+            _publication.Flags &= ~flag;
+            if (ticket.Kind == 1) _publication.RetainedOwner = null;
+            runtime.ReleaseOperation(world);
+        }
+    }
 
     public IRuntimeWorkLease? TryTrack(object retainedOwner)
     {
         ArgumentNullException.ThrowIfNull(retainedOwner);
         lock (runtime.Gate)
         {
-            if (world is { IsTerminal: true } || _leases.Count >= limit || !runtime.TryTrackOperation())
+            if (world is { IsTerminal: true } || Count >= limit || !runtime.TryTrackOperation())
             {
                 return null;
             }

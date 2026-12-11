@@ -1,0 +1,6 @@
+  Wiederherzustellende Projekte werden ermittelt...
+  Alle Projekte sind für die Wiederherstellung auf dem neuesten Stand.
+  Groundwork.Core -> D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core\release\Groundwork.Core.dll
+  Groundwork.Jobs -> D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Jobs\release\Groundwork.Jobs.dll
+  Groundwork.Voxels -> D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Voxels\release\Groundwork.Voxels.dll
+D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Voxels.Tests\ManagedSha256Tests.cs(123,9): error MSTEST0037: Verwenden Sie "Assert.IsLessThanOrEqualTo" anstelle von "Assert.IsTrue". (https://learn.microsoft.com/dotnet/core/testing/mstest-analyzers/mstest0037) [D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Voxels.Tests\Groundwork.Voxels.Tests.csproj]

@@ -1,0 +1,19 @@
+{
+  "mode": "benchmark",
+  "pid": 32676,
+  "utcStarted": "2026-12-09T00:09:50.9731413+00:00",
+  "utcEnded": "2026-12-09T00:09:55.760778+00:00",
+  "hardStopUtc": "2026-12-09T00:15:00+00:00",
+  "timeoutSeconds": 60,
+  "timedOut": false,
+  "exitCode": 0,
+  "arguments": [
+    "build",
+    "benchmarks/Groundwork.LooseBodyPrototype",
+    "-c",
+    "Release",
+    "-p:RestoreLockedMode=true",
+    "-p:UseSharedCompilation=false"
+  ],
+  "output": "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\core-values-guarded-benchmark-build"
+}

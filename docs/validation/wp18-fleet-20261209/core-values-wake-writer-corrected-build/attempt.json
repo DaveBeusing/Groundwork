@@ -1,0 +1,19 @@
+{
+  "mode": "benchmark",
+  "pid": 49012,
+  "utcStarted": "2026-12-09T00:28:38.1378852+00:00",
+  "utcEnded": "2026-12-09T00:28:42.2053568+00:00",
+  "hardStopUtc": "2026-12-09T00:45:00+00:00",
+  "timeoutSeconds": 60,
+  "timedOut": false,
+  "exitCode": 0,
+  "arguments": [
+    "build",
+    "benchmarks/Groundwork.LooseBodyPrototype",
+    "-c",
+    "Release",
+    "-p:RestoreLockedMode=true",
+    "-p:UseSharedCompilation=false"
+  ],
+  "output": "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\core-values-wake-writer-corrected-build"
+}

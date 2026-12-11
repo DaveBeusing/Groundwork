@@ -1,0 +1,111 @@
+{
+  "schema": "wp18-loose-body-allocation-diagnostic-v1",
+  "allocationDiagnostic": true,
+  "diagnostic": true,
+  "verifyOnly": false,
+  "environment": {
+    "os": "Microsoft Windows 10.0.26300",
+    "runtime": ".NET 10.0.15",
+    "architecture": "X64",
+    "serverGc": false,
+    "processors": 24,
+    "stopwatchFrequency": 10000000,
+    "binarySha256": "5486edb9bbf0b0d56d8ad04453b7d3aad929fceab2ffbd8cfdbeaf7a34a94f5a",
+    "voxelsBinarySha256": "a7e83367ea00f49b1e0d31eb5a9ac615b057168326eb3d2a209fb54f6d66a0d3",
+    "queryLimits": {
+      "TriangleTests": 2000000,
+      "Iterations": 64
+    },
+    "osThreadIdsAvailable": true
+  },
+  "requestedWarmupTicks": 256,
+  "requestedMeasuredTicks": 10000,
+  "cooperativeDeadlineSeconds": 90,
+  "timedOut": false,
+  "complete": true,
+  "observations": [
+    {
+      "scenario": "mixed-lod-plane",
+      "repetitions": 1,
+      "warmupTicks": 256,
+      "measuredTicksPerRepetition": 10000,
+      "complete": true,
+      "error": null,
+      "diagnostic": true,
+      "physicsPrepareAllocatedBytes": [
+        5760
+      ],
+      "callingThreadAllocatedBytes": [
+        33685848
+      ],
+      "allocationStageBytes": {
+        "beforeRead": 0,
+        "readAdmission": 768,
+        "fleetPrepare": 4992,
+        "readCompletion": 0,
+        "elapsedConversion": 0
+      },
+      "nonzeroAllocationTicks": 3,
+      "positiveAllocationTicks": 3,
+      "negativeAllocationTicks": 0,
+      "nonzeroTicksOverlappingCollectionCounters": 0,
+      "threadChanges": 0,
+      "incompleteBoundaries": 0,
+      "heldBodyTicks": 53891,
+      "totalCachedHolds": 53885,
+      "totalLogicalSweeps": 2506109,
+      "totalExecutedSweeps": 2452224,
+      "BootstrapTicks": 236,
+      "QuietSleepersVerified": true,
+      "raw": {
+        "file": "mixed-lod-plane-allocation-stages.csv.gz",
+        "sha256": "c70d010cc6379eb3d7721c90c41ff02153d0d4789a0a3f8e900f4b9410bb013d",
+        "chronologicalSamples": 10000
+      },
+      "interpretation": "Diagnostic observations only. Correlation with collection counters does not establish allocation or bookkeeping causation; unchanged counters do not exclude an already-running background collection. No subtraction, clamping or filtering of nonzero/negative deltas."
+    },
+    {
+      "scenario": "mixed-lod-slope-wall",
+      "repetitions": 1,
+      "warmupTicks": 256,
+      "measuredTicksPerRepetition": 10000,
+      "complete": true,
+      "error": null,
+      "diagnostic": true,
+      "physicsPrepareAllocatedBytes": [
+        512
+      ],
+      "callingThreadAllocatedBytes": [
+        33680512
+      ],
+      "allocationStageBytes": {
+        "beforeRead": 0,
+        "readAdmission": 512,
+        "fleetPrepare": 0,
+        "readCompletion": 0,
+        "elapsedConversion": 0
+      },
+      "nonzeroAllocationTicks": 2,
+      "positiveAllocationTicks": 2,
+      "negativeAllocationTicks": 0,
+      "nonzeroTicksOverlappingCollectionCounters": 0,
+      "threadChanges": 0,
+      "incompleteBoundaries": 0,
+      "heldBodyTicks": 897034,
+      "totalCachedHolds": 897028,
+      "totalLogicalSweeps": 1902966,
+      "totalExecutedSweeps": 765938,
+      "BootstrapTicks": 236,
+      "QuietSleepersVerified": true,
+      "raw": {
+        "file": "mixed-lod-slope-wall-allocation-stages.csv.gz",
+        "sha256": "c8c49441cb7331522ae70394be5519290fbd875b97449f7d69c0287728c054dc",
+        "chronologicalSamples": 10000
+      },
+      "interpretation": "Diagnostic observations only. Correlation with collection counters does not establish allocation or bookkeeping causation; unchanged counters do not exclude an already-running background collection. No subtraction, clamping or filtering of nonzero/negative deltas."
+    }
+  ],
+  "measurement": "A0 before Stopwatch start; A1 after committed-stamp read immediately before ReadPhysicsTick; A2 callback entry; A3 after Fleet.Prepare; A4 after ReadPhysicsTick; A5 after elapsed conversion. Legacy physicsPrepareAllocatedBytes is exactly A5-A0. GC collection counters, thread IDs and external QPC samples are outside A0..A5. All chronological rows are retained.",
+  "performanceQualification": "NOT APPLICABLE: additional probes perturb execution; this mode cannot establish timing acceptance or replace the original allocation gate.",
+  "limitations": "The 90-second deadline is cooperative between ticks and fixture constructors, not a preemptive process limit. Use an external process deadline. Cached failure outcomes remain held failures, including BudgetExceeded; no successful active-physics qualification is inferred."
+}

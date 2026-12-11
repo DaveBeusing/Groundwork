@@ -1,0 +1,15 @@
+{
+  "mode": "allocation-diagnostic",
+  "runtimeContext": false,
+  "eventPipe": false,
+  "sampleStacksOnly": false,
+  "pid": 30260,
+  "utcStarted": "2026-12-08T19:56:46.859044+00:00",
+  "utcEnded": "2026-12-08T19:57:11.2166512+00:00",
+  "timeoutSeconds": 100,
+  "timedOut": false,
+  "exitCode": 0,
+  "binarySha256": "BFE375E4697EA7CD82007FC7C94DC6063A9A0E7A3A9606182210BFB0D0E60114",
+  "voxelsSha256": "E24A49CE8CBF05CA8243B430E066F6FE98FB90EA49D4E498D3AE0EA590BFB6ED",
+  "output": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\loose-body-prototype\\closure-normal-gc-allocation\\report.json"
+}

@@ -1,0 +1,18 @@
+{
+  "mode": "memory-overlap-no-gc-controls",
+  "coldCase": "",
+  "runtimeContext": false,
+  "eventPipe": false,
+  "sampleStacksOnly": false,
+  "withoutCoherentCache": false,
+  "pid": 46628,
+  "utcStarted": "2026-12-08T22:13:39.9286701+00:00",
+  "utcEnded": "2026-12-08T22:13:42.9824999+00:00",
+  "timeoutSeconds": 100,
+  "hardStopUtc": "2026-12-08T22:25:00+00:00",
+  "timedOut": false,
+  "exitCode": 2,
+  "binarySha256": "4434F61F610CE2C558D0121E1F34F8A79203FA10D0034A5DFDA112BCDA96FD9A",
+  "voxelsSha256": "AF7242474643AA1D6F7E0A3F317CD005B5533AECB98904BF9CD8B796A69E2142",
+  "output": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\loose-body-prototype\\closure-touched-28b4405-six-generation-control"
+}

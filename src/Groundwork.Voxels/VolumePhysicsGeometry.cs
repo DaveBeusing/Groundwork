@@ -17,6 +17,10 @@ public readonly ref partial struct VolumePhysicsRead
     /// No new lease or terrain work is acquired. Results remain provisional until ReadPhysicsTick completes.</summary>
     public VolumePhysicsGeometryResult CopyTriangles(PlanetVector minimum, PlanetVector maximum,
         Span<VolumePhysicsTriangle> destination, int maximumScannedTriangles = MaximumScannedTriangles)
+        => CopyTrianglesCore(minimum, maximum, destination, maximumScannedTriangles, exhaustive: false);
+
+    internal VolumePhysicsGeometryResult CopyTrianglesCore(PlanetVector minimum, PlanetVector maximum,
+        Span<VolumePhysicsTriangle> destination, int maximumScannedTriangles, bool exhaustive)
     {
         if (_generation is not { } generation || !Finite(minimum) || !Finite(maximum) ||
             minimum.X > maximum.X || minimum.Y > maximum.Y || minimum.Z > maximum.Z ||
@@ -30,10 +34,44 @@ public readonly ref partial struct VolumePhysicsRead
 
         int count = 0, scanned = 0;
         double cell = generation.Selection.Descriptor.CellSizeMeters;
-        foreach (var mesh in generation.Artifacts!.Meshes)
+        var artifacts = generation.Artifacts!;
+        for (int meshIndex = 0; meshIndex < artifacts.Meshes.Length; meshIndex++)
         {
-            foreach (var triangle in mesh.Triangles)
+            var mesh = artifacts.Meshes[meshIndex];
+            var metadata = artifacts.CollisionMetadata[meshIndex];
+            if (!exhaustive && metadata.Valid && !IntersectsBounds(minimum, maximum, metadata.Region.Minimum, metadata.Region.Maximum))
             {
+                if (mesh.Triangles.Length > maximumScannedTriangles - scanned)
+                {
+                    destination[..count].Clear();
+                    return new(VolumeQueryStatus.BudgetExceeded, 0, generation.Info, maximumScannedTriangles);
+                }
+                scanned += mesh.Triangles.Length;
+                continue;
+            }
+            for (int triangleIndex = 0; triangleIndex < mesh.Triangles.Length; triangleIndex++)
+            {
+                if (!exhaustive && metadata.Valid && triangleIndex % VolumeCollisionBlock.Length == 0)
+                {
+                    var block = artifacts.CollisionBlocks[meshIndex][triangleIndex / VolumeCollisionBlock.Length];
+                    var blockMinimum = new PlanetVector(mesh.Origin.X * cell + block.Minimum.X * cell,
+                        mesh.Origin.Y * cell + block.Minimum.Y * cell, mesh.Origin.Z * cell + block.Minimum.Z * cell);
+                    var blockMaximum = new PlanetVector(mesh.Origin.X * cell + block.Maximum.X * cell,
+                        mesh.Origin.Y * cell + block.Maximum.Y * cell, mesh.Origin.Z * cell + block.Maximum.Z * cell);
+                    if (!IntersectsBounds(minimum, maximum, blockMinimum, blockMaximum))
+                    {
+                        int charge = Math.Min(VolumeCollisionBlock.Length, mesh.Triangles.Length - triangleIndex);
+                        if (charge > maximumScannedTriangles - scanned)
+                        {
+                            destination[..count].Clear();
+                            return new(VolumeQueryStatus.BudgetExceeded, 0, generation.Info, maximumScannedTriangles);
+                        }
+                        scanned += charge;
+                        triangleIndex += charge - 1;
+                        continue;
+                    }
+                }
+                var triangle = mesh.Triangles[triangleIndex];
                 if (scanned == maximumScannedTriangles)
                 {
                     destination[..count].Clear();
@@ -59,6 +97,9 @@ public readonly ref partial struct VolumePhysicsRead
         }
         return new(VolumeQueryStatus.Clear, count, generation.Info, scanned);
     }
+
+    private static bool IntersectsBounds(PlanetVector a, PlanetVector b, PlanetVector low, PlanetVector high) =>
+        low.X <= b.X && high.X >= a.X && low.Y <= b.Y && high.Y >= a.Y && low.Z <= b.Z && high.Z >= a.Z;
 
     private static PlanetVector Canonical(PlanetVolumeMesh mesh, System.Numerics.Vector3 position, double cell) =>
         new(mesh.Origin.X * cell + position.X * cell, mesh.Origin.Y * cell + position.Y * cell,

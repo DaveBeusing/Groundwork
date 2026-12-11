@@ -95,6 +95,7 @@ public sealed partial class JobScheduler
             {
                 if (release)
                     _running.Remove(work.Entry.Id);
+                if (release) Volatile.Write(ref work.SettlementProved, 1);
                 CountTerminal(status);
                 Add(ref _workerTicks, elapsed);
                 Add(ref _cancellationTicks, cancellationElapsed);
@@ -213,9 +214,9 @@ public sealed partial class JobScheduler
         CancellationTokenSource cancellation, Task invocationEnded)
     {
         var signal = await Task.WhenAny(permit.CancellationRequested, work.Stop.Task, invocationEnded).ConfigureAwait(false);
+        if (CancellationPropagationTestGate is { } testGate) await testGate.ConfigureAwait(false);
         if (ReferenceEquals(signal, invocationEnded))
             return [];
-
         work.CancellationObservedAt = TimeProvider.System.GetTimestamp();
         var failures = ImmutableArray.CreateBuilder<Exception>();
         try
@@ -276,6 +277,7 @@ public sealed partial class JobScheduler
         // The custody object keeps an unfinished async frame reachable even if
         // its handler is waiting on a task without any other external owner.
         internal Task? Invocation { get; set; }
+        internal int SettlementProved;
         internal JobDispatchPermit? Permit { get; set; }
         internal IJobInput? Input { get; set; }
         internal Exception? InitialFailure { get; set; }
@@ -297,7 +299,7 @@ public sealed partial class JobScheduler
     }
 
     private sealed class Entry(IJobHandle handle, SourceKey source, JobResultKind kind, bool needsCapture,
-        JobHandler handler, long admittedAt, bool isProtected)
+        JobHandler handler, JobHandlerId handlerId, long admittedAt, bool isProtected)
         : IJobExecutionHandle
     {
         private readonly object _gate = new();
@@ -312,6 +314,7 @@ public sealed partial class JobScheduler
         internal bool NeedsCapture { get; } = needsCapture;
         internal bool Protected { get; } = isProtected;
         internal JobHandler Handler { get; } = handler;
+        internal JobHandlerId HandlerId { get; } = handlerId;
         internal long AdmittedAt { get; } = admittedAt;
 
         public JobObservation Observe()
