@@ -69,7 +69,14 @@ public sealed class VolumeStreamingFineSelectionTests
             var bytes = VolumeStreamingCoordinator.RequiredCpuBytes(fine, meshBudget);
             Assert.AreEqual(VolumeStreamingCoordinator.RequiredCpuBytes(selection, meshBudget), bytes,
                 "Fine selection must retain all brick and metadata precharge; mesh bytes remain the caller's explicit reservation.");
-            Assert.AreEqual(bytes + meshBudget, VolumeStreamingCoordinator.RequiredCpuBytes(fine, meshBudget * 2));
+            // Fixed per-window storage cancels; added mesh capacity also reserves blocks and two ranges per block.
+            long addedBlocks = meshBudget * 2 / PlanetVolumeMesher.TrianglePayloadBytes / VolumeCollisionBlock.Length -
+                meshBudget / PlanetVolumeMesher.TrianglePayloadBytes / VolumeCollisionBlock.Length;
+            long addedMetadata = addedBlocks * (System.Runtime.CompilerServices.Unsafe.SizeOf<VolumeCollisionBlock>() +
+                2L * System.Runtime.CompilerServices.Unsafe.SizeOf<VolumeCollisionRange>());
+            Assert.IsGreaterThan(0L, addedMetadata);
+            Assert.AreEqual(meshBudget + addedMetadata,
+                VolumeStreamingCoordinator.RequiredCpuBytes(fine, meshBudget * 2) - bytes);
             Assert.IsGreaterThan(previous, bytes);
             Assert.IsGreaterThanOrEqualTo((long)fine.Requests.Length * PlanetBrickStore.BrickPayloadBytes + meshBudget, bytes);
             previous = bytes;
