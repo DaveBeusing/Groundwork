@@ -46,7 +46,9 @@ internal sealed partial class FleetHost
         bridge.PrepareSucceeded=false;
         var state=new BatchOwnerReadState { Fleet=Fleet,Bridge=bridge };
         var status=VolumePhysicsReadStatus.StaleTick;
-        bool outerReadReturned=false;
+        bool outerReadReturned=false,keep=false;
+        var settled=SynchronousBatchStatus.Invalid;
+        Exception? cleanupFailure=null;
         try
         {
             status=ReadOuterBatchWithPrivateProofWrapper(ref state);
@@ -55,25 +57,38 @@ internal sealed partial class FleetHost
         }
         catch(Exception infrastructureFailure)
         {
-            // Acquisition/revalidation/release failure has NO established outer-read release.
-            // Keep the cleanup handle, Core pin and Fleet backing custody; abort is not release.
-            bridge.Batch.RequestAbort(bridge.Cleanup);
+            // No established outer-read release: keep the handle, pin and Fleet backing fence.
+            bridge.Adapter.RetainIncompleteOuterRead();
+            try { bridge.Batch.RequestAbort(bridge.Cleanup); }
+            catch(Exception abortFailure)
+            { throw new AggregateException("OuterReadInfrastructureIncomplete: abort also failed",infrastructureFailure,abortFailure); }
             throw new InvalidOperationException("OuterReadInfrastructureIncomplete: custody retained",infrastructureFailure);
         }
         finally
         {
             if(outerReadReturned)
             {
-                var settled=bridge.Batch.CompleteAfterOuterRead(ref bridge.Cleanup,bridge.PrepareSucceeded);
-                bool keep=bridge.PrepareSucceeded && settled==SynchronousBatchStatus.Succeeded;
-                if(settled!=SynchronousBatchStatus.Incomplete)
+                try
                 {
-                    Check(bridge.Adapter.ReleaseAfterOuterRead(),"Batch adapter producers released");
-                    if(!keep && state.Proposal.IsValid) Fleet.Cancel(state.Proposal);
+                    settled=bridge.Batch.CompleteAfterOuterRead(ref bridge.Cleanup,bridge.PrepareSucceeded);
+                    keep=bridge.PrepareSucceeded && settled==SynchronousBatchStatus.Succeeded;
+                    if(settled!=SynchronousBatchStatus.Incomplete)
+                    {
+                        Check(bridge.Adapter.ReleaseAfterOuterRead(),"Batch adapter producers released");
+                        if(!keep && state.Proposal.IsValid) Fleet.Cancel(state.Proposal);
+                    }
                 }
-                if(!keep) throw new InvalidOperationException($"Batch preparation failed ({settled}); no serial fallback credited",state.Failure ?? bridge.Adapter.Failure);
+                catch(Exception failure) { cleanupFailure=failure; keep=false; }
             }
         }
+        // Report only after the finally; never replace the original preparation cause.
+        if(cleanupFailure is not null)
+        {
+            var original=state.Failure ?? bridge.Adapter.Failure;
+            if(original is not null) throw new AggregateException("Batch preparation and cleanup failed",original,cleanupFailure);
+            throw new InvalidOperationException("Batch cleanup failed: custody not asserted released",cleanupFailure);
+        }
+        if(!keep) throw new InvalidOperationException($"Batch preparation failed ({settled}); no serial fallback credited",state.Failure ?? bridge.Adapter.Failure);
         result.Proposal=state.Proposal;
         return status;
     }
@@ -133,11 +148,12 @@ internal sealed partial class FleetHost
         var stamp=World.Publication.Committed.Read().Stamp;
         var request=new BarrierRequest(stamp,stamp.Tick,BarrierKind.CommitResults);
         var drain=World.Publication.Borrow.CloseAndDrainAsync(request,World.CreateBorrowedDrainDeadline());
-        Check(drain.IsCompletedSuccessfully,"Value drain proof must be synchronous");
+        if(!drain.IsCompletedSuccessfully) throw new InvalidOperationException("Value drain proof must be synchronous");
+        var drainResult=drain.Result;
         if(deliberatePostReturnFault)
         {
             Check(bridge.Cleanup.IsValid && bridge.Adapter.HasCustody,"Unproved outer return must retain pin and Fleet backing");
-            pin=drain.Result==BorrowDrainStatus.AllocatingFallbackRequired;
+            pin=drainResult==BorrowDrainStatus.AllocatingFallbackRequired;
             Check(pin,"Existing Core drain must observe the still-live pin");
             var serial=(Fleet,Prepared:true);
             Check(Terrain.ReadPhysicsTick(stamp,ref serial,
@@ -165,7 +181,7 @@ internal sealed partial class FleetHost
         }
         else
         {
-            cleanupProved=drain.Result==BorrowDrainStatus.Drained && !bridge.Cleanup.IsValid && !bridge.Adapter.HasCustody;
+            cleanupProved=drainResult==BorrowDrainStatus.Drained && !bridge.Cleanup.IsValid && !bridge.Adapter.HasCustody;
         }
         Check(cleanupProved,"Real drain and adapter state must confirm final release");
         return new(deliberatePostReturnFault,fault,deliberatePostReturnFault,pin,serialRefused,
@@ -179,8 +195,8 @@ internal sealed partial class FleetHost
         if(bridge is not null)
         {
             var deadline=World.CreateBorrowedDrainDeadline();
-            bridge.Batch.StopAsync(deadline).GetAwaiter().GetResult();
-            _batchScheduler!.StopAsync(deadline).GetAwaiter().GetResult();
+            bridge.Batch.StopAsync(deadline).AsTask().GetAwaiter().GetResult();
+            _batchScheduler!.StopAsync(deadline).AsTask().GetAwaiter().GetResult();
             while(!bridge.Batch.TryDispose())
             {
                 if(deadline.GetRemainingForSettlement(clock)==TimeSpan.Zero)

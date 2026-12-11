@@ -62,6 +62,9 @@ public sealed partial class LooseBodyFleet
         private long _generation;
         internal int Count { get; private set; }
         internal bool HasCustody => Volatile.Read(ref _frozen)!=0;
+        // Called only by trusted orchestration after an unproved outer C02 failure.
+        // This also fences failures before callback entry; no release is manufactured.
+        internal void RetainIncompleteOuterRead()=>Interlocked.Exchange(ref _frozen,1);
         internal Exception? Failure => _lanes[0].Failure ?? _lanes[1].Failure;
         internal Exception? LaneFailure(int lane)=>_lanes[lane].Failure;
         internal const long ArrayBackingBytes=19_488+17_440;
