@@ -48,7 +48,7 @@ public sealed partial class VolumeEditTests
         var radius = Math.BitIncrement(.2 + 1d / 16);
         // Independent source fact: the old extra halo reaches non-positive terrain
         // although that sample is outside every cell incident to this near ball.
-        Assert.IsTrue(field.SampleDensity(new LatticeCoordinate(128, 0, 0)) <= 0);
+        Assert.IsLessThanOrEqualTo(0L, field.SampleDensity(new LatticeCoordinate(128, 0, 0)));
         Assert.IsTrue(lease.TryProveOpticalNearClearance(coverage, standingEye, radius));
         Assert.AreEqual(readers, run.Coordinator.Statistics.Readers);
         Assert.IsFalse(lease.TryProveOpticalNearClearance(coverage, new(128, 0, 0), 0),
