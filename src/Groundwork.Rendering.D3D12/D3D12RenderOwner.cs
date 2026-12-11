@@ -117,10 +117,13 @@ public sealed partial class D3D12Renderer
 
             gpu = new GpuDevice(_useWarp, _diagnosticsOptions.EnableDebugLayer, _diagnosticsOptions.EnableDred,
                 retirementHooks: _retirementHooks, region: Interlocked.Exchange(ref _initialGeometry, null),
-                session: _deviceSession, resourceDiagnostics: _resourceDiagnostics, twilightPreview: TwilightPreviewForTests,
+                session: _deviceSession, resourceDiagnostics: _resourceDiagnostics,
+                twilightPreview: RequiresCurrentWorldOpticalCoverage && _diagnosticsOptions.VolumeAuroraPreview
+                    ? true : TwilightPreviewForTests,
                 deferVolumeTerrainPipeline: _volume is not null, sessionOrbitalMeshes: _sessionOrbitalMeshes,
                 orbitalCapture: _diagnosticsOptions.OrbitalCapture,
-                opticalPreview: RequiresCurrentWorldOpticalCoverage ? false : null);
+                opticalPreview: RequiresCurrentWorldOpticalCoverage ? _diagnosticsOptions.VolumeAuroraPreview : null,
+                volumeOpticalOnly: RequiresCurrentWorldOpticalCoverage);
             if (_diagnosticsOptions.EnablePropMeasurements)
                 gpu.EnablePropMeasurements(_volumeEpoch == 0 ? 1UL : _volumeEpoch);
             Volatile.Write(ref _observedGpu, gpu);

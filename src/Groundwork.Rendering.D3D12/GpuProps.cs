@@ -305,6 +305,11 @@ internal sealed unsafe partial class GpuDevice
                 if (TwilightPreviewEnabledForTests && scene.Sunlight is { } sunlight)
                     tint *= new Vector4(sunlight.Ambient + sunlight.Direct, 1);
                 var constants = new DrawConstants(projection, tint, fogColor, fogDepth, default, default, default);
+                if (_recordingVolumeOptical && constants.WorldViewProjection != _volumeOpticalAdmission.Rays.ClipUniform)
+                {
+                    _volumeOpticalPreparationFailed = true;
+                    return null;
+                }
                 commands->SetPipelineState(_propPipeline);
                 var references = BindPropConstants(commands, constants);
                 _propTiming?.PropEdge(commands, transparent: false, end: false);
@@ -447,6 +452,7 @@ internal sealed unsafe partial class GpuDevice
                 var alphaMaskRequired = stream.Assets[asset].AlphaMaskRequired;
                 if (!PropMaterialBindingMatches(first.Material, alphaMaskRequired))
                 {
+                    if (_recordingVolumeOptical) _volumeOpticalPreparationFailed = true;
                     start = end;
                     continue;
                 }
@@ -458,6 +464,7 @@ internal sealed unsafe partial class GpuDevice
                         _propData->GetGPUVirtualAddress(), referenceAddress);
                 if (alphaMaskRequired && !useMaterial)
                 {
+                    if (_recordingVolumeOptical) _volumeOpticalPreparationFailed = true;
                     start = end;
                     continue;
                 }

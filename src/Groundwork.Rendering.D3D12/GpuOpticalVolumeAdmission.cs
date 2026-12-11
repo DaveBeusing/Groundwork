@@ -1,0 +1,134 @@
+using System.Numerics;
+using Groundwork.Voxels;
+using OpticalOpaqueSnapshot = Groundwork.Rendering.D3D12.D3D12PropCells.OpticalOpaqueSnapshot;
+
+namespace Groundwork.Rendering.D3D12;
+
+internal unsafe struct VolumeOpticalAdmission
+{
+    internal OpticalRasterRays Rays;
+    internal VolumeOpticalCoverage Coverage;
+    internal D3D12Renderer Owner;
+    internal OpticalOpaqueSnapshot? Props;
+    private fixed uint _words[GpuOpticalRasterCoverage.WordCount];
+
+    internal void SetTileWords(ReadOnlySpan<uint> words)
+    {
+        if (words.Length != GpuOpticalRasterCoverage.WordCount)
+            throw new ArgumentException("The complete fixed tile mask is required.", nameof(words));
+        fixed (uint* destination = _words)
+            words.CopyTo(new Span<uint>(destination, GpuOpticalRasterCoverage.WordCount));
+    }
+
+    internal void CopyTileWordsTo(Span<uint> destination)
+    {
+        fixed (uint* source = _words)
+            new ReadOnlySpan<uint>(source, GpuOpticalRasterCoverage.WordCount).CopyTo(destination);
+    }
+}
+
+internal sealed unsafe partial class GpuDevice
+{
+    private bool TryAdmitVolumeOptical(GpuTarget target, in RenderFrame frame, D3D12Renderer? owner,
+        out VolumeOpticalAdmission admission)
+    {
+        admission = default;
+        if (!frame.IsValid || owner is null || frame.Sky is not { Optical: { VolumeSky: true, ReferenceBody: false, Exposure: 1 } } sky ||
+            !sky.IsValid || !sky.Optical.Value.IsValid ||
+            sky.Aurora is not { } aurora || frame.Scene is not { PropOrigin: { } origin } scene ||
+            scene.World != Matrix4x4.Identity || !TwilightPreviewEnabledForTests || SkyLookupPrototypeEnabledForTests ||
+            PropStream is { HasTransparentAssets: true } ||
+            !owner.TryReadCurrentOpticalCoverage(frame, out var coverage) || coverage is null)
+            return false;
+
+        if (sky.PlanetRadiusMeters != coverage.Descriptor.RadiusMeters) return false;
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView,
+            (float)target.Width / target.Height, scene.NearPlane, scene.FarPlane);
+        var scale = coverage.Descriptor.CellSizeMeters;
+        // Initial finite raster profile: the incident-cell guard exceeds canonical FP32
+        // coordinate rounding throughout the classifier's +/-32768 metre domain.
+        if (scale is < .25 or > 4) return false;
+        var minimum = coverage.FineMinimum;
+        var maximum = coverage.FineMaximum;
+        var fineMin = new PropPoint(Math.BitIncrement(minimum.X * scale), Math.BitIncrement(minimum.Y * scale),
+            Math.BitIncrement(minimum.Z * scale));
+        var fineMax = new PropPoint(Math.BitDecrement(maximum.X * scale), Math.BitDecrement(maximum.Y * scale),
+            Math.BitDecrement(maximum.Z * scale));
+        // The entire authenticated plan, not just a ray prefix, bounds terrain
+        // vertex-shader dot operands. Include the same conservative meshing halo.
+        var planMin = coverage.Terrain.Minimum.Vertex(0, 0, 0);
+        var planMax = new LatticeBrick(coverage.Terrain.Minimum.X + coverage.Terrain.Width,
+            coverage.Terrain.Minimum.Y + coverage.Terrain.Width,
+            coverage.Terrain.Minimum.Z + coverage.Terrain.Width).Vertex(0, 0, 0);
+        var vertexMin = new PropPoint(Math.BitDecrement((planMin.X - 8d) * scale),
+            Math.BitDecrement((planMin.Y - 8d) * scale), Math.BitDecrement((planMin.Z - 8d) * scale));
+        var vertexMax = new PropPoint(Math.BitIncrement((planMax.X + 8d) * scale),
+            Math.BitIncrement((planMax.Y + 8d) * scale), Math.BitIncrement((planMax.Z + 8d) * scale));
+        Span<uint> words = stackalloc uint[GpuOpticalRasterCoverage.WordCount];
+        // First derive the actual camera. Actor bounds can only enlarge the envelope on the second call.
+        if (!GpuOpticalRasterCoverage.TryCreate(scene.View, projection, origin, fineMin, fineMax,
+                coverage.MeshOuterRadiusMeters, target.Width, target.Height, words, out var rays,
+                sky.PlanetRadiusMeters, vertexMin, vertexMax))
+            return false;
+        var eye = new PropPoint(rays.Eye.X, rays.Eye.Y, rays.Eye.Z);
+        var opaqueRadius = coverage.MeshOuterRadiusMeters;
+        OpticalOpaqueSnapshot? props = null;
+        if (PropStream is { } stream)
+        {
+            if (!stream.TryGetOpticalOpaqueBounds(coverage.Descriptor.WorldId, coverage.Terrain,
+                    eye, 0, out var snapshot)) return false;
+            props = snapshot;
+            opaqueRadius = Math.Max(opaqueRadius, snapshot.OuterRadiusMeters);
+            var extent = snapshot.VertexExtentMeters;
+            if (!double.IsFinite(extent) || extent < 0) return false;
+            vertexMin = new(Math.Min(vertexMin.X, Math.BitDecrement(eye.X - extent)),
+                Math.Min(vertexMin.Y, Math.BitDecrement(eye.Y - extent)),
+                Math.Min(vertexMin.Z, Math.BitDecrement(eye.Z - extent)));
+            vertexMax = new(Math.Max(vertexMax.X, Math.BitIncrement(eye.X + extent)),
+                Math.Max(vertexMax.Y, Math.BitIncrement(eye.Y + extent)),
+                Math.Max(vertexMax.Z, Math.BitIncrement(eye.Z + extent)));
+        }
+        var inner = (double)sky.PlanetRadiusMeters + aurora.BaseAltitudeMeters;
+        var outer = inner + aurora.ThicknessMeters;
+        // D3D's <=1 ULP sqrt/reciprocal and <=0.5 ULP basic operations, with
+        // precise authority expressions, fit the conservative 256*u*outer ledger.
+        // Eight cells is at least 2m in this finite profile; the ledger is <=1m.
+        var reserve = Math.Max(8 * scale, Math.BitIncrement(Math.ScaleB(outer, -16)));
+        // Both endpoints of any opaque-hit segment are below the source shell. This profile
+        // cannot silently drop foreground Aurora for an exterior eye or an outlying actor.
+        if (!(rays.EyeRadiusUpperBound < Math.BitDecrement(inner - reserve) &&
+              opaqueRadius < Math.BitDecrement(inner - reserve))) return false;
+        if (!GpuOpticalRasterCoverage.TryCreate(scene.View, projection, origin, fineMin, fineMax,
+                opaqueRadius, target.Width, target.Height, words, out rays,
+                sky.PlanetRadiusMeters, vertexMin, vertexMax)) return false;
+        var clearance = Math.Max(rays.NearClearanceRadiusMeters,
+            Math.BitIncrement((double)scene.NearPlane *
+                (Length(rays.Forward) + Length(rays.Right) + Length(rays.Up))));
+        if (!owner.ProveCurrentOpticalNearClearance(frame, coverage, eye, clearance)) return false;
+        if (props is { } initial)
+        {
+            if (!initial.Stream.TryGetOpticalOpaqueBounds(coverage.Descriptor.WorldId, coverage.Terrain,
+                    eye, clearance, out var final) || final.Version != initial.Version ||
+                final.Publication != initial.Publication) return false;
+            props = final;
+        }
+        var any = false;
+        foreach (var word in words) any |= word != 0;
+        if (!any) return false;
+        admission = new() { Rays = rays, Coverage = coverage, Owner = owner, Props = props };
+        admission.SetTileWords(words);
+        return true;
+
+        static double Length(Vector3 v) => Math.BitIncrement(Math.Sqrt(
+            Math.BitIncrement((double)v.X * v.X + (double)v.Y * v.Y + (double)v.Z * v.Z)));
+    }
+
+    private bool VolumeOpticalAdmissionIsCurrent()
+    {
+        if (!_recordingVolumeOptical) return true;
+        var admitted = _volumeOpticalAdmission;
+        return admitted.Owner.IsCurrentOpticalCoverage(admitted.Coverage) &&
+            (admitted.Props is not { } props || props.Stream.MatchesOpticalSnapshot(props,
+                admitted.Coverage.Descriptor.WorldId, admitted.Coverage.Terrain));
+    }
+}

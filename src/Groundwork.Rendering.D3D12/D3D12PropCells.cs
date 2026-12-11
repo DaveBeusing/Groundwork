@@ -16,7 +16,7 @@ public readonly record struct D3D12PropStatistics(int UploadBytes, int PayloadBy
     int Instances, int DeferredCells, long NativeBytes);
 
 /// <summary>Bounded prop input shared by the placement producer and a single D3D12 renderer.</summary>
-public sealed class D3D12PropCells
+public sealed partial class D3D12PropCells
 {
     public const int MaximumUploadBytes = 2 * 1024 * 1024;
     private const int MaximumGpuBytes = 64 * 1024 * 1024;
@@ -97,7 +97,7 @@ public sealed class D3D12PropCells
         // Include the resident payload and visibility records, both reference tables,
         // provisional indices, stable grouping and LOD scratch. Pending records have no visibility tables.
         if (meshBytes + attributeSource + attributeHeaders + 128L * limits.PendingInstances + 224L * limits.ResidentInstances + 768L * limits.Cells +
-            PropCellAdmission.SelectionOrderUpperBoundBytes(limits, assets.Length) > MaximumGpuBytes)
+            PropCellAdmission.SelectionOrderUpperBoundBytes(limits, assets.Length) + 24L * limits.Cells + 32 > MaximumGpuBytes)
             throw new ArgumentOutOfRangeException(nameof(limits));
         var payloadBytes = (limits.Cells + 1L) * instancesPerCell * PropInstanceData.ByteSize;
         if (meshBytes + payloadBytes + 16L * limits.ResidentInstances + 128 * 1024 > MaximumGpuBytes)

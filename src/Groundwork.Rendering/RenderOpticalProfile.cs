@@ -16,7 +16,12 @@ public readonly record struct RenderOpticalProfile(float Exposure = 1,
     /// Streamed/planet/session-world renderers cannot use this opt-in to authorize optical no-hit coverage.</summary>
     public bool ReferenceBody { get; init; }
 
-    internal bool IsValid => (SceneOrigin is null || SceneOrigin.Value.IsValid) && Exposure is >= 0.01f and <= 16 &&
+    /// <summary>Requests authenticated Volume sky-sample composition. This flag grants no coverage.
+    /// The native owner must prove the current installed raster domain; opaque and unproven
+    /// samples retain legacy output. Unsupported worlds or cameras fall back before recording.</summary>
+    public bool VolumeSky { get; init; }
+
+    internal bool IsValid => !(ReferenceBody && VolumeSky) && (SceneOrigin is null || SceneOrigin.Value.IsValid) && Exposure is >= 0.01f and <= 16 &&
         Quality is RenderOpticalQuality.FullResolution64 or RenderOpticalQuality.FullResolution128;
 }
 

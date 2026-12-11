@@ -56,7 +56,7 @@ public sealed partial class PropCellAdmission
                 pending += (long)staged.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<Instance>() + (cell.StagedNear?.Length ?? 0);
         }
         long scratch = (long)_cells.Length * IntPtr.Size + (long)_models.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<PropModel>() +
-            _selectionOrder.OwnedArrayBytes;
+            _selectionOrder.OwnedArrayBytes + OpticalReceiptPayloadBytes;
         if (_frame is { } frame)
             scratch += frame.Replacements.Length + (long)frame.InstallSlots.Length * sizeof(int) + frame.Near.Length;
         return (resident, pending, scratch);
@@ -70,6 +70,7 @@ public sealed partial class PropCellAdmission
     {
         var payload = MeasureOwnedArrayBytes();
         long bound = payload.Resident + payload.Pending + payload.Scratch + 512 + 4 * 128 + 3 * 32 + 2 * 128 + 7 * 32;
+        bound += 32; // Fixed optical empty-receipt array header; payload included above.
         bound += 132L * (_slots.EnsureCapacity(0) + _coverage.EnsureCapacity(0) + _workers.EnsureCapacity(0));
         foreach (var cell in _cells)
         {
@@ -111,6 +112,7 @@ public sealed partial class PropCellAdmission
         _slots = new(limits.Cells);
         _coverage.EnsureCapacity(limits.Cells);
         _selectionOrder = new(this);
+        _opticalEmpty = new PropCellKey[limits.Cells];
     }
 
     /// <summary>Replace the eligible coverage cut. Null invalidation drops older terrain revisions in full.</summary>
@@ -130,6 +132,8 @@ public sealed partial class PropCellAdmission
             _coverage.Add(key);
         var sameOwner = _publication.World == publication.World && _publication.RendererEpoch == publication.RendererEpoch;
         var sameRevision = _publication.TerrainRevision == publication.TerrainRevision;
+        MarkOpticalMutation();
+        RetainOpticalEmpty(sameOwner, sameRevision, invalidated);
         for (var slot = 0; slot < _cells.Length; slot++)
         {
             if (_cells[slot] is not { } cell)
@@ -148,6 +152,8 @@ public sealed partial class PropCellAdmission
         // A scene change inside this terrain cut leaves unaffected workers and residents charged.
         _coverage.Clear();
         _coverage.UnionWith(coveredCells);
+        MarkOpticalMutation();
+        RetainOpticalEmpty(true, true, invalidated);
         for (var slot = 0; slot < _cells.Length; slot++)
         {
             if (_cells[slot] is not { } cell || coveredCells.Contains(cell.Key) && !invalidated.Contains(cell.Key))
@@ -177,6 +183,8 @@ public sealed partial class PropCellAdmission
             (!exists && Usage.Cells == _limits.Cells))
             return PropCellResult.Quota;
 
+        MarkOpticalMutation();
+        RemoveOpticalEmpty(key);
         var generation = checked(++_generation);
         if (!exists)
         {
@@ -236,6 +244,7 @@ public sealed partial class PropCellAdmission
             instances[i] = new(new(_seed, _recipe, cell.Key, item.Ordinal), item.ModelIndex,
                 PropInstanceData.Pack(item, (uint)slot));
         }
+        MarkOpticalMutation();
         cell.StagedOrigin = origin;
         cell.StagedRadius = radius;
         cell.StagedNear = new bool[instances.Length];
@@ -346,6 +355,7 @@ public sealed partial class PropCellAdmission
 
     private void Install(int slot, Cell cell)
     {
+        MarkOpticalMutation();
         var retained = Usage.ResidentInstances - cell.Instances.Length;
         var instances = cell.Staged!;
         cell.Origin = cell.StagedOrigin;
@@ -356,7 +366,10 @@ public sealed partial class PropCellAdmission
         Usage = Usage with { ResidentInstances = retained + instances.Length };
         Peak = Peak with { ResidentInstances = Math.Max(Peak.ResidentInstances, Usage.ResidentInstances) };
         if (instances.Length == 0)
+        {
+            AddOpticalEmpty(cell.Key);
             Remove(slot, cell);
+        }
     }
 
     // The renderer validates that no producer mutation intervened before calling CommitFrame.
@@ -411,6 +424,7 @@ public sealed partial class PropCellAdmission
     {
         if (!_workers.Remove(request, out var reservation))
             return false;
+        MarkOpticalMutation();
         if (TryMatch(request, out var slot))
         {
             var cell = _cells[slot]!;
@@ -426,6 +440,7 @@ public sealed partial class PropCellAdmission
     {
         if (!TryMatch(request, out var slot))
             return false;
+        MarkOpticalMutation();
         var cell = _cells[slot]!;
         Cancel(cell);
         if (cell.Instances.Length == 0)
@@ -436,7 +451,13 @@ public sealed partial class PropCellAdmission
     public bool TryEvict(PropCellKey key)
     {
         if (!_slots.TryGetValue(key, out var slot))
-            return false;
+        {
+            if (!RemoveOpticalEmpty(key)) return false;
+            MarkOpticalMutation();
+            return true;
+        }
+        MarkOpticalMutation();
+        RemoveOpticalEmpty(key);
         var cell = _cells[slot]!;
         Cancel(cell);
         Remove(slot, cell);
@@ -595,6 +616,8 @@ public sealed partial class PropCellAdmission
 
     internal void Close()
     {
+        MarkOpticalMutation();
+        _opticalEmptyCount = 0;
         _coverage.Clear();
         for (var slot = 0; slot < _cells.Length; slot++)
         {
