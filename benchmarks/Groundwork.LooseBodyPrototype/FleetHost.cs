@@ -185,7 +185,17 @@ internal sealed partial class FleetHost : IDisposable
                 { Check(state.Fleet.Prepare(terrain,out state.Proposal),"Fleet prepare"); })
             : PrepareBatchTick(ref scratch);
         PrepareNanoseconds=System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalNanoseconds;
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        long after = GC.GetAllocatedBytesForCurrentThread();
+        PrepareAllocatedBytes=after-before;
+        if (Fleet.WakeAllocationTrace is { } wakeAllocationTrace)
+        {
+            wakeAllocationTrace.Values.RawPrepareBefore = before;
+            wakeAllocationTrace.Values.RawPrepareAfter = after;
+        }
+#else
         PrepareAllocatedBytes=GC.GetAllocatedBytesForCurrentThread()-before;
+#endif
         Check(read==VolumePhysicsReadStatus.Completed,"Terrain read");
         CommitFleet(scratch.Proposal);
         Check(Fleet.CopySnapshot(Fleet.Publication,Snapshot,out int count),"Snapshot");

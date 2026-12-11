@@ -43,6 +43,11 @@ internal static class WakeQualification
         var report=new
         {
             schema="wp18-published-edit-wake-v1",diagnosticOnly=true,
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            allocationPhaseMarker="WP18_COLLISION_WORK_DIAGNOSTIC/raw-cumulative-first-wake-v1",
+            normalTimingAndHeapQualification="NOT QUALIFIED: compile-only phase instrumentation; original raw counters and failures remain authoritative",
+            allocationPhaseRule="Raw cumulative calling-thread allocation scalars only. Presence bit i follows PrepareEntry/BeforeMeshCopy/AfterMeshCopy/BeforeMetadataComparisons/AfterFirstContains/AfterSecondContains/AfterTouchWork/AfterTerrainStage/AfterStepBodies/AfterProposalIndex/PrepareReturn. Missing bits denote early-return phases. No subtraction from original counters. Four preallocated value rows per arm; serialized after measurement.",
+#endif
             focusedDiagnosticStatus=focusedComplete?"PASSED":"BLOCKED_OR_CHANGES_REQUIRED",
             fullWp18Qualification="BLOCKED_INCOMPLETE_WP18_MATRIX",
             utc=DateTimeOffset.UtcNow,
@@ -157,6 +162,9 @@ internal sealed class WakeCaseReport
     public int EditRequests { get; set; }
     public VolumeBrushIntent Brush { get; set; }
     public BarrierStamp EditCommit { get; set; }
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+    public LooseBodyWakeAllocationSnapshot[] AllocationPhaseRows { get; set; }=[];
+#endif
     public WakeTickObservation[] Rows { get; set; }=[];
     public LooseBodySnapshot[] InitialAffected { get; set; }=[];
     public LooseBodySnapshot[] AffectedAfterEachTick { get; set; }=[];

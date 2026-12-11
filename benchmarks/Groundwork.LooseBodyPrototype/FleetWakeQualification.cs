@@ -290,6 +290,13 @@ internal sealed partial class FleetHost
         long density=c.Source.DensityCalls, material=c.Source.MaterialCalls;
         report.SourceDensityCallsBeforePhysics=density;
         report.SourceMaterialCallsBeforePhysics=material;
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        // Attach after bootstrap/edit, without warming first edited Prepare or record equality.
+        var allocationTrace = new LooseBodyWakeAllocationTrace();
+        var allocationRows = new LooseBodyWakeAllocationSnapshot[4];
+        Fleet.WakeAllocationTrace = allocationTrace;
+        report.AllocationPhaseRows = allocationRows;
+#endif
         int previousActive=0;
         for(int row=0;row<4;row++)
         {
@@ -300,14 +307,25 @@ internal sealed partial class FleetHost
                 "Wake tick must use the exact edited current publication");
             Check(!Terrain.Statistics.MovementHeld && frame is not null && Terrain.IsCurrentFrame(frame),"Wake valid coverage/frame required");
             ulong previousSequence=Fleet.Publication.Sequence;
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            allocationTrace.Reset(); // Outside both original GC/QPC brackets.
+#endif
             long fullBefore=GC.GetAllocatedBytesForCurrentThread();
             long start=Stopwatch.GetTimestamp();
             var stats=Advance(enforceWorkload:false);
             double fullNs=Stopwatch.GetElapsedTime(start).TotalNanoseconds;
             long fullBytes=GC.GetAllocatedBytesForCurrentThread()-fullBefore;
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            allocationRows[row] = allocationTrace.Values; // Value copy after all original counters ended.
+            allocationRows[row].AdvanceBefore = fullBefore;
+            allocationRows[row].AdvanceAfter = fullBefore + fullBytes;
+#endif
             c.Rows[row]=new(row+1,attempt,Fleet.Publication.Stamp,terrain,stats,0,0,0,
                 PrepareAllocatedBytes,PrepareNanoseconds,fullNs,fullBytes,c.Source.DensityCalls,c.Source.MaterialCalls,c.AdmittedCount);
             report.CompletedTicks=row+1; // Preserve this raw row even if a subsequent assertion fails.
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            ValidateWakeAllocationMarks(allocationRows[row], PrepareAllocatedBytes);
+#endif
             int expectedActive=(row+1)*32;
             Check(Fleet.Publication.Sequence==previousSequence+1 && Fleet.Publication.Stamp.Tick==attempt.Tick &&
                 Fleet.Publication.Stamp.Kind==BarrierKind.CommitResults,"Wake accepted Core adoption identity");
@@ -349,6 +367,9 @@ internal sealed partial class FleetHost
             c.Rows[row]=c.Rows[row] with { NewlyActiveAffected=newlyActive,CumulativeActiveAffected=cumulative,DistantUnchanged=distantUnchanged };
             previousActive=stats.Active;
         }
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        Fleet.WakeAllocationTrace = null;
+#endif
         report.InitialAffected=new LooseBodySnapshot[WakeAffectedCount];
         for(int i=0;i<WakeAffectedCount;i++) report.InitialAffected[i]=c.BeforeBySlot[c.Ids[i].Slot];
         VerifyWakeChangedRegionsAfterMeasurement(c,report);
@@ -365,6 +386,33 @@ internal sealed partial class FleetHost
         report.OriginalPrepareCounterStatus=c.Rows.All(r=>r.RawPrepareAllocatedBytes==0)?"PASSED":"CHANGES REQUIRED";
     }
 
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+    private static void ValidateWakeAllocationMarks(LooseBodyWakeAllocationSnapshot row, long rawPrepareDelta)
+    {
+        const uint mandatory = (1U << 0) | (1U << 1) | (1U << 2) | (1U << 3) |
+            (1U << 7) | (1U << 8) | (1U << 9) | (1U << 10);
+        Check((row.Presence & mandatory) == mandatory && (row.Presence >> 11) == 0, "Wake allocation mark presence");
+        uint comparisons = row.Presence & ((1U << 4) | (1U << 5));
+        Check(comparisons == 0 || comparisons == ((1U << 4) | (1U << 5)), "Wake contains mark pair");
+        Check(comparisons == 0 || (row.Presence & (1U << 6)) != 0, "Wake changed-terrain touch mark");
+        Check(row.RawPrepareAfter - row.RawPrepareBefore == rawPrepareDelta, "Wake original Prepare delta preserved");
+        long previous = row.AdvanceBefore;
+        Ordered(row.RawPrepareBefore);
+        Ordered(row.PrepareEntry); Ordered(row.BeforeMeshCopy); Ordered(row.AfterMeshCopy);
+        Ordered(row.BeforeMetadataComparisons);
+        if ((row.Presence & (1U << 4)) != 0) Ordered(row.AfterFirstContains);
+        if ((row.Presence & (1U << 5)) != 0) Ordered(row.AfterSecondContains);
+        if ((row.Presence & (1U << 6)) != 0) Ordered(row.AfterTouchWork);
+        Ordered(row.AfterTerrainStage); Ordered(row.AfterStepBodies); Ordered(row.AfterProposalIndex);
+        Ordered(row.PrepareReturn); Ordered(row.RawPrepareAfter); Ordered(row.AdvanceAfter);
+        void Ordered(long raw)
+        {
+            Check(raw >= previous, "Wake raw allocation counter ordering (no subtraction/correction)");
+            previous = raw;
+        }
+    }
+
+#endif
     private static void VerifyWakeChangedRegionsAfterMeasurement(WakeCapture c,WakeCaseReport report)
     {
         // First record equality on these diagnostic copies occurs here, after the measured first-edit path.

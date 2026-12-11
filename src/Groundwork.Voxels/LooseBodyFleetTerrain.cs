@@ -15,7 +15,14 @@ public sealed partial class LooseBodyFleet
 
     private void StageTerrainChanges(scoped VolumePhysicsRead read)
     {
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        WakeAllocationTrace?.Mark(LooseBodyWakeAllocationMark.BeforeMeshCopy);
+#endif
         var copy = read.CopyMeshRegions(_nextRegions);
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        WakeAllocationTrace?.Mark(LooseBodyWakeAllocationMark.AfterMeshCopy);
+        WakeAllocationTrace?.Mark(LooseBodyWakeAllocationMark.BeforeMetadataComparisons);
+#endif
         _nextRegionCount = copy.Count;
         _nextRegionsComplete = copy.Status == VolumeQueryStatus.Clear && copy.Terrain == read.Terrain;
         for (int i = 0; i < Capacity; i++)
@@ -24,14 +31,23 @@ public sealed partial class LooseBodyFleet
         if (!_regionsComplete || !_nextRegionsComplete)
         {
             for (int i = 0; i < Capacity; i++) Touch(i, read.Terrain.TerrainRevision);
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            WakeAllocationTrace?.Mark(LooseBodyWakeAllocationMark.AfterTouchWork);
+#endif
             return;
         }
         if (_terrain == read.Terrain) return;
         int changed = 0;
         for (int i = 0; i < _regionCount; i++)
             if (!Contains(_regions[i], _nextRegions, _nextRegionCount)) _changed[changed++] = _regions[i];
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        WakeAllocationTrace?.Mark(LooseBodyWakeAllocationMark.AfterFirstContains);
+#endif
         for (int i = 0; i < _nextRegionCount; i++)
             if (!Contains(_nextRegions[i], _regions, _regionCount) && !Contains(_nextRegions[i], _changed, changed)) _changed[changed++] = _nextRegions[i];
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        WakeAllocationTrace?.Mark(LooseBodyWakeAllocationMark.AfterSecondContains);
+#endif
         for (int region = 0; region < changed; region++)
         {
             var r = _changed[region];
@@ -49,6 +65,9 @@ public sealed partial class LooseBodyFleet
                     f.Minimum.Z <= r.Maximum.Z && f.Maximum.Z >= r.Minimum.Z) Touch(f.Slot, read.Terrain.TerrainRevision);
             }
         }
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        WakeAllocationTrace?.Mark(LooseBodyWakeAllocationMark.AfterTouchWork);
+#endif
     }
     private void Touch(int slot, ulong revision)
     {

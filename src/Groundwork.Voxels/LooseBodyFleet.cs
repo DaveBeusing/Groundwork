@@ -125,6 +125,9 @@ public sealed partial class LooseBodyFleet
     {
         lock (_gate)
         {
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            WakeAllocationTrace?.Mark(LooseBodyWakeAllocationMark.PrepareEntry);
+#endif
             proposal = default;
             var queryLimits = limits ?? VolumeQueryLimits.Default;
             if (!queryLimits.Valid || terrain.Stamp.Kind != BarrierKind.BeginTick || terrain.Terrain.Generation == 0 ||
@@ -148,6 +151,9 @@ public sealed partial class LooseBodyFleet
             foreach (var e in _proposal)
                 if (e.Used && e.Settings.Radius > 32 * terrain.CellSizeMeters) return false;
             StageTerrainChanges(terrain);
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            WakeAllocationTrace?.Mark(LooseBodyWakeAllocationMark.AfterTerrainStage);
+#endif
             int active = 0, sleeping = 0, sweeps = 0, held = 0, rechecks = 0, cachedHolds = 0, executedSweeps = 0;
             foreach (var e in _proposal) if (e.Used) { if (e.State.Sleeping) sleeping++; else active++; }
             if(adapter is not null)
@@ -202,12 +208,21 @@ public sealed partial class LooseBodyFleet
                 e.Wake = false;
                 active++; sleeping--;
             }
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            WakeAllocationTrace?.Mark(LooseBodyWakeAllocationMark.AfterStepBodies);
+#endif
             BuildProposalIndex(terrain.CellSizeMeters);
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            WakeAllocationTrace?.Mark(LooseBodyWakeAllocationMark.AfterProposalIndex);
+#endif
             int bodies = 0, debt = 0;
             foreach (var e in _proposal) if (e.Used) { bodies++; if (e.Wake) debt++; }
             _proposalStatistics = new(bodies, active, sleeping, debt, rechecks, sweeps, held)
                 { CachedHolds = cachedHolds, ExecutedSweeps = executedSweeps };
             _pending = proposal = new(this, ++_sequence, terrain.Stamp, terrain.Terrain, terrain.CollisionIdentity);
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            WakeAllocationTrace?.Mark(LooseBodyWakeAllocationMark.PrepareReturn);
+#endif
             return true;
         }
     }
