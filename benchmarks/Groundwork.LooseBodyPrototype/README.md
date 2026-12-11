@@ -38,3 +38,17 @@ process deadline. Normal-GC residuals remain in their original reports; no
 control subtracts, clamps or suppresses positive values. Successful active state
 changes, unchanged successes and new adoptions are reported separately in the
 chronological campaign samples. Held ticks cannot satisfy sustained progress.
+
+## Explicit bounded two-lane experiment
+
+These modes alone opt into the new Core/Jobs batch profile; normal runtime remains serial:
+
+```powershell
+dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release -- --batch-proof --output artifacts/two-lane/proof.json
+```
+
+Other mutually exclusive modes: `--batch-sequence-proof` (10,000 chronological prefixes per original fixture/path), `--batch-allocation-positive-control` (raw owner/worker/completion-tail checks), `--batch-control` (one 10,000-tick serial/parallel control after 256 warmups), and `--batch-bootstrap-census` (initialization observations with explicit missing physical/stack evidence). Use a fresh output and a coordinated external parent deadline.
+
+`complete=true` and exit 0 mean the requested evidence collection completed. They do **not** mean timing, memory or WP18 qualification passed: inspect each `Timing`, the census `UNVERIFIED` status, and top-level `qualification`. The console prints the report path. All original negative values and failed attempts remain in the [11 December checkpoint](../../docs/validation/wp18-two-lane-20261211/CHECKPOINT.md). The measured two-lane control is slower and is not adopted as default.
+
+Composition transfers a fresh Core registration to exactly one successful trusted Jobs factory call. The former caller must not reuse or dispose that registration after transfer; duplicate alias misuse is not an admitted multi-factory profile.
