@@ -155,6 +155,10 @@ jobs:
 
           dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-build --no-restore -- --writer-allocation-controls
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($regionCase in @('equal', 'origin-miss', 'fingerprint-miss')) {
+            dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-build --no-restore -- --region-equality-allocation-controls --case $regionCase
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
           dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-build --no-restore -- --wake-diagnostic
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

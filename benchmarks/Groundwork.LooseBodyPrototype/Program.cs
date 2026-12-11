@@ -102,6 +102,21 @@ if (Array.IndexOf(args, "--writer-allocation-controls") >= 0)
     throw new ArgumentException("Usage: --writer-allocation-controls [--output fresh-report.json]; cannot combine with other modes.");
 }
 
+if (Array.IndexOf(args, "--region-equality-allocation-controls") >= 0)
+{
+    if (args is ["--region-equality-allocation-controls", "--case", var regionCase])
+    {
+        Environment.ExitCode = RegionEqualityAllocationControls.Run(regionCase, $"artifacts/loose-body-prototype/region-equality-allocation-controls/{regionCase}.json");
+        return;
+    }
+    if (args is ["--region-equality-allocation-controls", "--case", var regionOutputCase, "--output", var regionOutput])
+    {
+        Environment.ExitCode = RegionEqualityAllocationControls.Run(regionOutputCase, regionOutput);
+        return;
+    }
+    throw new ArgumentException("Usage: --region-equality-allocation-controls --case equal|origin-miss|fingerprint-miss [--output fresh-report.json]; cannot combine with other modes.");
+}
+
 if (Array.IndexOf(args, "--wake-diagnostic") >= 0)
 {
     if (args is ["--wake-diagnostic"])
