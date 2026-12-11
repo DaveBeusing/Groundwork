@@ -132,7 +132,7 @@ public sealed partial class SynchronousReadBatchTests
         using var f = new Fixture(); var r = f.Registration; var ticket = f.Enter();
         Assert.IsTrue(ticket.IsValid); Assert.AreEqual(1UL, ticket.Generation);
         var request = new BarrierRequest(f.Stamp, 1, BarrierKind.CommitResults);
-        Assert.AreEqual(BorrowDrainStatus.AllocatingFallbackRequired, f.World.Publication.Borrow.CloseAndDrainAsync(request, f.World.CreateBorrowedDrainDeadline()).Result);
+        Assert.AreEqual(BorrowDrainStatus.AllocatingFallbackRequired, f.World.Publication.Borrow.CloseAndDrainAsync(request, f.World.CreateBorrowedDrainDeadline()).AsTask().GetAwaiter().GetResult());
         Assert.AreEqual(SynchronousReadBatchRelease.NotQuiescent, r.Owner.TryRelease(ticket));
         Assert.IsTrue(r.Owner.TryMarkDispatched(ticket, 0)); Assert.IsFalse(r.Owner.TryMarkDispatched(ticket, 0));
         Assert.IsFalse(r.Owner.TryAbandonUndispatched(ticket, 0));
@@ -142,7 +142,7 @@ public sealed partial class SynchronousReadBatchTests
         Assert.IsTrue(r.Owner.TryAbandonUndispatched(ticket, 1));
         Assert.AreEqual(SynchronousReadBatchRelease.ReleasedCurrent, r.Owner.TryRelease(ticket));
         Assert.AreEqual(SynchronousReadBatchRelease.Invalid, r.Owner.TryRelease(ticket));
-        Assert.AreEqual(BorrowDrainStatus.Drained, f.World.Publication.Borrow.CloseAndDrainAsync(request, f.World.CreateBorrowedDrainDeadline()).Result);
+        Assert.AreEqual(BorrowDrainStatus.Drained, f.World.Publication.Borrow.CloseAndDrainAsync(request, f.World.CreateBorrowedDrainDeadline()).AsTask().GetAwaiter().GetResult());
     });
 
     [TestMethod]
@@ -175,7 +175,7 @@ public sealed partial class SynchronousReadBatchTests
         f.Quiesce(first);
         Assert.AreEqual(SynchronousReadBatchRelease.Invalid, Task.Run(() => r.Owner.TryRelease(first)).Result);
         Assert.AreEqual(SynchronousReadBatchRelease.ReleasedCurrent, r.Owner.TryRelease(first));
-        var second = f.Enter(); Assert.IsTrue(second.Generation > first.Generation);
+        var second = f.Enter(); Assert.IsGreaterThan(first.Generation, second.Generation);
         Assert.AreEqual(SynchronousReadBatchRelease.Invalid, r.Owner.TryRelease(first));
         f.Quiesce(second); r.Owner.TryRelease(second);
         other.Quiesce(foreign); other.Registration.Owner.TryRelease(foreign);
@@ -246,7 +246,7 @@ public sealed partial class SynchronousReadBatchTests
         Assert.IsNull(f.World.Publication.Execution.TryRegisterSynchronousReadBatch(new(103), new(104)));
         using var later = new CoreRuntimeFixture(); var laterWorld = later.OpenWorld();
         var request = new BarrierRequest(laterWorld.Publication.Committed.Read().Stamp, 1, BarrierKind.BeginTick);
-        Assert.AreEqual(BorrowDrainStatus.Drained, laterWorld.Publication.Borrow.CloseAndDrainAsync(request, laterWorld.CreateBorrowedDrainDeadline()).Result);
+        Assert.AreEqual(BorrowDrainStatus.Drained, laterWorld.Publication.Borrow.CloseAndDrainAsync(request, laterWorld.CreateBorrowedDrainDeadline()).AsTask().GetAwaiter().GetResult());
         Assert.IsNull(laterWorld.Publication.Execution.TryRegisterSynchronousReadBatch(new(1), new(2)));
     });
 }
