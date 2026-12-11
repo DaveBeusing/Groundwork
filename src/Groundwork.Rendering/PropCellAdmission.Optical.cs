@@ -57,14 +57,25 @@ public sealed partial class PropCellAdmission
         TryGetOpticalOpaqueBounds(camera, clearanceRadius, out outerRadius, out _);
 
     internal bool TryGetOpticalOpaqueBounds(PropPoint camera, double clearanceRadius, out double outerRadius,
-        out double vertexExtentMeters)
+        out double vertexExtentMeters) => TryGetOpticalOpaqueBoundsDiagnostic(camera, clearanceRadius, out outerRadius, out vertexExtentMeters, out _);
+
+    internal bool TryGetOpticalOpaqueBoundsDiagnostic(PropPoint camera, double clearanceRadius,
+        out double outerRadius, out double vertexExtentMeters, out PropOpticalRefusalReason refusal)
     {
         outerRadius = 0;
         vertexExtentMeters = 0;
+        refusal = PropOpticalRefusalReason.None;
         if (_opticalVersionExhausted || !_publication.IsValid || !camera.IsValid ||
-            !double.IsFinite(clearanceRadius) || clearanceRadius < 0 || _limits.Cells > 4096 ||
-            _workers.Count != 0 || Usage.PendingCells != 0 || Usage.PendingInstances != 0)
+            !double.IsFinite(clearanceRadius) || clearanceRadius < 0 || _limits.Cells > 4096)
+        {
+            refusal = PropOpticalRefusalReason.InvalidState;
             return false;
+        }
+        if (_workers.Count != 0 || Usage.PendingCells != 0 || Usage.PendingInstances != 0)
+        {
+            refusal = PropOpticalRefusalReason.PendingWork;
+            return false;
+        }
         foreach (var key in _coverage)
         {
             if (_slots.TryGetValue(key, out var slot))
@@ -72,16 +83,25 @@ public sealed partial class PropCellAdmission
                 var cell = _cells[slot];
                 if (cell is null || cell.Key != key || cell.Request != 0 || cell.Staged is not null ||
                     cell.Instances.Length == 0)
+                {
+                    refusal = PropOpticalRefusalReason.IncompleteCoveredCell;
                     return false;
+                }
             }
             else if (!HasOpticalEmpty(key))
+            {
+                refusal = PropOpticalRefusalReason.MissingCoveredDisposition;
                 return false;
+            }
         }
         foreach (var cell in _cells)
         {
             if (cell is null) continue;
             if (!_coverage.Contains(cell.Key) || cell.Request != 0 || cell.Staged is not null || !cell.Origin.IsValid)
+            {
+                refusal = PropOpticalRefusalReason.IncompleteResidentCell;
                 return false;
+            }
             var relative = cell.Origin.RelativeTo(camera);
             foreach (ref readonly var instance in cell.Instances.AsSpan())
             {
@@ -89,7 +109,10 @@ public sealed partial class PropCellAdmission
                 // have an immutable classification from the renderer registry, even offscreen.
                 if (_models.Length is < 1 or > 48 || (uint)instance.Model >= (uint)_models.Length ||
                     (_opticalOpaqueModelMask & (1UL << instance.Model)) == 0)
+                {
+                    refusal = PropOpticalRefusalReason.UnclassifiedModel;
                     return false;
+                }
                 var data = instance.Data;
                 var t = data.Translation;
                 var radius = (double)data.Scale * _models[instance.Model].Radius;
@@ -99,7 +122,10 @@ public sealed partial class PropCellAdmission
                 // is below 4*||v|| for this profile, leaving ample operation-rounding margin.
                 // Refuse scales that could overflow the shader's intermediate arithmetic.
                 if (!double.IsFinite(radius) || radius < 0 || radius > float.MaxValue / 16d || data.Rotation == 0)
+                {
+                    refusal = PropOpticalRefusalReason.InvalidGeometry;
                     return false;
+                }
                 radius = Math.BitIncrement(4 * radius);
                 // Fixed FP32 profile guard for cell-offset conversion and local additions.
                 // 2^-16 exceeds accumulated unit-roundoff for the finite arithmetic above;
@@ -112,17 +138,30 @@ public sealed partial class PropCellAdmission
                 var distance = Math.Sqrt(x * x + y * y + z * z);
                 var inflated = Math.BitIncrement(radius + guard);
                 var extent = Math.BitIncrement(Math.Max(Math.Abs(x), Math.Max(Math.Abs(y), Math.Abs(z))) + inflated);
-                if (!double.IsFinite(extent)) return false;
+                if (!double.IsFinite(extent))
+                {
+                    refusal = PropOpticalRefusalReason.InvalidGeometry;
+                    return false;
+                }
                 vertexExtentMeters = Math.Max(vertexExtentMeters, extent);
                 if (!double.IsFinite(distance) || distance <= Math.BitIncrement(clearanceRadius + inflated))
+                {
+                    // This is the existing conservative bounding-volume test, not a geometry collision.
+                    refusal = double.IsFinite(distance) ? PropOpticalRefusalReason.CameraBoundsOverlap
+                        : PropOpticalRefusalReason.InvalidGeometry;
                     return false;
+                }
                 var worldX = cell.Origin.X + t.X;
                 var worldY = cell.Origin.Y + t.Y;
                 var worldZ = cell.Origin.Z + t.Z;
                 var worldDistance = Math.Sqrt(worldX * worldX + worldY * worldY + worldZ * worldZ);
                 // Repeated outward steps cover binary64 center additions, squared norm and sqrt.
                 outerRadius = Math.Max(outerRadius, Math.BitIncrement(worldDistance + inflated));
-                if (!double.IsFinite(outerRadius)) return false;
+                if (!double.IsFinite(outerRadius))
+                {
+                    refusal = PropOpticalRefusalReason.InvalidGeometry;
+                    return false;
+                }
             }
         }
         return true;

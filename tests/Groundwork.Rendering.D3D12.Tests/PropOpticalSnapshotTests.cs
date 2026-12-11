@@ -94,6 +94,24 @@ public sealed class PropOpticalSnapshotTests
         Assert.IsNotNull(Snapshot(stream, World, Terrain));
     }
 
+    [TestMethod]
+    public void DiagnosticDistinguishesPublicationAndMissingDispositionWithoutChangingSnapshotDecision()
+    {
+        var stream = Create();
+        Assert.IsFalse(stream.TryGetOpticalOpaqueBoundsDiagnostic(Guid.NewGuid(), Terrain, default, 1,
+            out _, out var mismatch));
+        Assert.AreEqual(PropOpticalRefusalReason.PublicationMismatch, mismatch);
+        Assert.IsFalse(stream.TryGetOpticalOpaqueBoundsDiagnostic(World, Terrain, default, 1,
+            out _, out var missing));
+        Assert.AreEqual(PropOpticalRefusalReason.MissingCoveredDisposition, missing);
+        CompleteEmpty(stream);
+        Assert.IsTrue(stream.TryGetOpticalOpaqueBoundsDiagnostic(World, Terrain, default, 1,
+            out var snapshot, out var completed));
+        Assert.AreEqual(PropOpticalRefusalReason.None, completed);
+        Assert.AreEqual(Publication, snapshot.Publication);
+        Assert.IsNotNull(Snapshot(stream, World, Terrain));
+    }
+
     private static D3D12PropCells Create(bool transparent = false)
     {
         var mesh = RenderMesh.Create([new Vector3(-1, 0, 0), new(1, 0, 0), new(0, 1, 0)], [0u, 1u, 2u]);

@@ -173,6 +173,54 @@ public sealed class PropCellOpticalAdmissionTests
         Complete(owner, First, new(1000, 0, 0), [Placement with { ModelIndex = 1 }]);
         Assert.IsFalse(Bounds(owner, default, out _)); // Index one remains unclassified regardless of semantic key.
     }
+    [TestMethod]
+    public void RefusalDetailFollowsActualDispositionAndClearsAfterCompletedEmpty()
+    {
+        var owner = Create();
+        owner.Publish(Publication, [First]);
+        AssertDiagnostic(owner, default, 1, false, "MissingCoveredDisposition");
+        Assert.AreEqual(PropCellResult.Accepted, owner.TryRequest(First, 1, out var request));
+        AssertDiagnostic(owner, default, 1, false, "PendingWork");
+        Assert.AreEqual(PropCellResult.Accepted, owner.TryStage(request, default, []));
+        AssertDiagnostic(owner, default, 1, false, "PendingWork");
+        Assert.IsTrue(owner.TryCancel(request));
+        AssertDiagnostic(owner, default, 1, false, "MissingCoveredDisposition");
+        Complete(owner, First, default, []);
+        AssertDiagnostic(owner, default, 1, true, "None");
+        AssertDiagnostic(owner, default, double.NaN, false, "InvalidState");
+        AssertDiagnostic(owner, default, 1, true, "None");
+    }
+
+    [TestMethod]
+    public void RefusalDetailSeparatesConservativeCameraBoundsFromUnclassifiedResidents()
+    {
+        var owner = Classified([new(1, 1, 2, 40, 10, 15), new(2, 2, 2, 40, 10, 15)], 1);
+        owner.Publish(Publication, [First]);
+        Complete(owner, First, new(1000, 0, 0), [Placement]);
+        AssertDiagnostic(owner, new(1000, 0, 0), 0, false, "CameraBoundsOverlap");
+        AssertDiagnostic(owner, new(1000, 0, 100), 0, true, "None");
+        Complete(owner, First, new(1000, 0, 0), [Placement with { ModelIndex = 1 }]);
+        AssertDiagnostic(owner, default, 0, false, "UnclassifiedModel");
+    }
+
+    private static void AssertDiagnostic(PropCellAdmission owner, PropPoint camera, double clearance,
+        bool expected, string reason)
+    {
+        var beforeVersion = Version(owner);
+        var beforeUsage = owner.Usage;
+        object?[] arguments = [camera, clearance, 0d, 0d, null];
+        var actualDiagnosticDecision = (bool)typeof(PropCellAdmission).GetMethod("TryGetOpticalOpaqueBoundsDiagnostic", Internal)!
+            .Invoke(owner, arguments)!;
+        Assert.AreEqual(expected, actualDiagnosticDecision);
+        Assert.AreEqual(reason, arguments[4]!.ToString());
+        Assert.AreEqual(beforeVersion, Version(owner), "Observing refusal never mutates admission version.");
+        Assert.AreEqual(beforeUsage, owner.Usage, "Observing refusal never changes quotas or disposition.");
+        var expectedOriginalDecision = Bounds(owner, camera, out var expectedOriginalRadius, clearance);
+        var actualDiagnosticRadius = (double)arguments[2]!;
+        Assert.AreEqual(expectedOriginalDecision, actualDiagnosticDecision, "Original API retains exactly the same decision.");
+        Assert.AreEqual(expectedOriginalRadius, actualDiagnosticRadius);
+    }
+
     private static double VertexExtent(PropCellAdmission owner, PropPoint camera)
     {
         object?[] arguments = [camera, 1d, 0d, 0d];
