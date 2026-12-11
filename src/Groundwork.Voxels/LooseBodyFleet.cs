@@ -43,6 +43,9 @@ public sealed partial class LooseBodyFleet
         2L * System.Runtime.CompilerServices.Unsafe.SizeOf<FailedStepMemo>() + 2L * System.Runtime.CompilerServices.Unsafe.SizeOf<VolumeCollisionCoherentCache>() + sizeof(bool)) +
         4L * VolumePhysicsRead.MaximumMeshRegions * System.Runtime.CompilerServices.Unsafe.SizeOf<VolumePhysicsMeshRegion>();
     private readonly object _gate = new();
+    // One opt-in adapter owns the shared provisional backing until authenticated outer settlement.
+    private BatchAdapter? _batchAdapter;
+    private bool BatchCustodyHeld => _batchAdapter?.HasCustody == true;
     private readonly Entry[] _committed = new Entry[Capacity], _proposal = new Entry[Capacity];
     private readonly Command[] _commands = new Command[Capacity];
     private readonly ulong[] _generations = new ulong[Capacity];
@@ -70,7 +73,7 @@ public sealed partial class LooseBodyFleet
         lock (_gate)
         {
             id = default;
-            if (_pending.IsValid || !Valid(state, settings)) return false;
+            if (BatchCustodyHeld || _pending.IsValid || !Valid(state, settings)) return false;
             int active = 0, sleeping = 0;
             for (int i = 0; i < Capacity; i++)
             {
@@ -93,7 +96,7 @@ public sealed partial class LooseBodyFleet
     {
         lock (_gate)
         {
-            if (_pending.IsValid || !Matches(id, _committed)) return false;
+            if (BatchCustodyHeld || _pending.IsValid || !Matches(id, _committed)) return false;
             _commands[id.Slot] = new() { Kind = 2 };
             return true;
         }
@@ -126,10 +129,13 @@ public sealed partial class LooseBodyFleet
             var queryLimits = limits ?? VolumeQueryLimits.Default;
             if (!queryLimits.Valid || terrain.Stamp.Kind != BarrierKind.BeginTick || terrain.Terrain.Generation == 0 ||
                 _sequence == ulong.MaxValue || (_publication.Sequence != 0 && terrain.Stamp.Tick <= _publication.Stamp.Tick)) return false;
-            if(adapter is not null && (!adapter.BelongsTo(_proposalFailedSteps,_proposalCollisionCaches) || HoldTrace is not null)) return false;
+            // This check precedes EVERY shared-backing copy/clear and pending-token reset.
+            if(BatchCustodyHeld || adapter is not null && (!ReferenceEquals(adapter,_batchAdapter) ||
+                !adapter.BelongsTo(_proposalFailedSteps,_proposalCollisionCaches) || HoldTrace is not null)) return false;
 #if WP18_COLLISION_WORK_DIAGNOSTIC
             if(adapter is not null && CollisionWork is not null) return false;
 #endif
+            if(adapter is not null && !adapter.Begin(terrain)) return false;
             _pending = default;
             Array.Copy(_committed, _proposal, Capacity);
             Array.Copy(_failedSteps, _proposalFailedSteps, Capacity);
@@ -146,7 +152,7 @@ public sealed partial class LooseBodyFleet
             foreach (var e in _proposal) if (e.Used) { if (e.State.Sleeping) sleeping++; else active++; }
             if(adapter is not null)
             {
-                if(dispatcher is null || !adapter.Begin(terrain)) return false;
+                if(dispatcher is null) return false;
                 for(int slot=0;slot<Capacity;slot++)
                 {
                     ref var entry=ref _proposal[slot];
@@ -209,7 +215,7 @@ public sealed partial class LooseBodyFleet
     {
         lock (_gate)
         {
-            if (!proposal.IsValid || proposal != _pending) return false;
+            if (BatchCustodyHeld || !proposal.IsValid || proposal != _pending) return false;
             _pending = default;
             return true;
         }
@@ -219,7 +225,7 @@ public sealed partial class LooseBodyFleet
         ArgumentNullException.ThrowIfNull(coordinator);
         lock (_gate)
         {
-            if (!proposal.IsValid || proposal != _pending || !coordinator.ValidateCommittedLooseBodyFleet(proposal, outcome)) return false;
+            if (BatchCustodyHeld || !proposal.IsValid || proposal != _pending || !coordinator.ValidateCommittedLooseBodyFleet(proposal, outcome)) return false;
             Array.Copy(_proposal, _committed, Capacity);
             Array.Copy(_proposalFailedSteps, _failedSteps, Capacity);
             for (int i = 0; i < Capacity; i++)

@@ -8,7 +8,7 @@ public sealed partial class LooseBodyFleet
     {
         lock (_gate)
         {
-            if (_pending.IsValid || _statistics.Bodies != 0 || snapshot.Length > Capacity) return false;
+            if (BatchCustodyHeld || _pending.IsValid || _statistics.Bodies != 0 || snapshot.Length > Capacity) return false;
             foreach (var command in _commands) if (command.Kind != 0) return false;
             int active = 0, sleeping = 0;
             for (int i = 0; i < snapshot.Length; i++)

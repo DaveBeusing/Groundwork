@@ -24,6 +24,9 @@ public sealed partial class JobScheduler
         if (limits.Workers - (reservation?.Workers ?? 0) < 2 ||
             limits.QueuedJobs - (reservation?.QueueSlots ?? 0) < 2)
             throw new ArgumentException("Resident jobs require two ordinary slots after protected reservations.");
+        if (reservation is not null && (reservation.ProtectedHandlers.IsDefaultOrEmpty ||
+            reservation.ProtectedHandlers.Length > declaredCount))
+            throw new ArgumentException("The opt-in protected profile must be a nonempty bounded public-handler subset.", nameof(reservation));
         var all = new Dictionary<JobHandlerId, JobHandler>(4);
         int actualCount = 0;
         foreach (var entry in handlers)
@@ -36,6 +39,14 @@ public sealed partial class JobScheduler
         }
         if (actualCount != declaredCount)
             throw new ArgumentException("The public handler profile count changed during composition.", nameof(handlers));
+        if (reservation is not null)
+        {
+            var protectedHandlers = reservation.ProtectedHandlers;
+            for (int i = 0; i != protectedHandlers.Length; ++i)
+                if (protectedHandlers[i].Value == 0 || !all.ContainsKey(protectedHandlers[i]) ||
+                    i == 1 && protectedHandlers[0] == protectedHandlers[1])
+                    throw new ArgumentException("Protected handlers must be distinct accepted public handlers.", nameof(reservation));
+        }
         // Construct scheduler before transferring registration custody to the returned bundle.
         SynchronousJobBatch? created = null;
         all.Add(registration.FirstResident, (context, token) => created!.FirstHandler(context, token));

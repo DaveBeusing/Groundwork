@@ -18,7 +18,7 @@ public sealed partial class LooseBodyFleet
         ArgumentNullException.ThrowIfNull(coordinator);
         lock (_gate)
         {
-            if (_participant is not null || _sequence != 0 || _publication.Sequence != 0) return false;
+            if (BatchCustodyHeld || _participant is not null || _sequence != 0 || _publication.Sequence != 0) return false;
             if (!coordinator.TryRegisterFleetParticipant(out var participant, out var preparation, out var reader)) return false;
             _publicationCoordinator = coordinator;
             _valuePreparation = preparation;
@@ -34,7 +34,7 @@ public sealed partial class LooseBodyFleet
         lock (_gate)
         {
             Span<byte> payload = stackalloc byte[PublicationPayloadBytes];
-            return _participant is not null && proposal.IsValid && proposal == _pending &&
+            return !BatchCustodyHeld && _participant is not null && proposal.IsValid && proposal == _pending &&
                 EncodeProposal(proposal, payload) && _valuePreparation!.TryStage(candidates, _participant,
                     proposal.Sequence, proposal.Stamp, payload) == ParticipantStageStatus.Staged;
         }

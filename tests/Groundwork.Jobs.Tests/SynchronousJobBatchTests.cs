@@ -223,6 +223,29 @@ public sealed class SynchronousJobBatchTests
             fixture.Ports.Ownership, fixture.Ports.Reporter, TimeProvider.System, new HandlerMap(3, entries));
     });
 
+    [TestMethod]
+    public void OptInProtectedTransportIsBoundedDistinctAndPublicOnly() => OnOwner(() =>
+    {
+        using var fixture = new Fixture(new Source(), createScheduler: false);
+        var handlers = new Dictionary<JobHandlerId, JobHandler>
+        {
+            [new(5)] = static (_, _) => ValueTask.CompletedTask,
+            [new(6)] = static (_, _) => ValueTask.CompletedTask,
+        };
+        var oversized = ImmutableArray.CreateRange(Enumerable.Repeat(new JobHandlerId(5), 4096));
+        foreach (var protectedHandlers in new ImmutableArray<JobHandlerId>[]
+        {
+            default, [], oversized, [new(5), new(5)], [new(101)], [default], [new(99)],
+        })
+            Assert.ThrowsExactly<ArgumentException>(() => JobScheduler.CreateWithSynchronousBatch(fixture.World,
+                new(8, 4), fixture.Ports.Publication.Execution, new NoInputs(), fixture.Ports.Ownership,
+                fixture.Ports.Reporter, TimeProvider.System, handlers, new(1, 1, protectedHandlers),
+                fixture.Registration, new Source(), out _));
+        // The ordinary scheduler retains its original transport and duplicate-handling semantics.
+        _ = new JobScheduler(fixture.World, new(8, 4), fixture.Ports.Publication.Execution, new NoInputs(),
+            fixture.Ports.Ownership, fixture.Ports.Reporter, TimeProvider.System, handlers, new(1, 1, oversized));
+    });
+
     private sealed class HandlerMap(int count, KeyValuePair<JobHandlerId, JobHandler>[] entries)
         : IReadOnlyDictionary<JobHandlerId, JobHandler>
     {

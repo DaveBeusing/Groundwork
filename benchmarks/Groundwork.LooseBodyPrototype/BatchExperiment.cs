@@ -30,6 +30,15 @@ internal static class BatchExperiment
                         serial.Failure is null && parallel.Failure is null && serial.Prefixes.AsSpan().SequenceEqual(parallel.Prefixes) &&
                         parallel.ActualDispatches==ticks && parallel.ActualTwoLanes;
                 }
+                if(mode=="--batch-proof")
+                {
+                    foreach(bool postReturn in new[]{false,true})
+                    {
+                        using var proofHost=new FleetHost("mixed-lod-plane",enableBatchExperiment:true);
+                        var proof=proofHost.ProveOuterReadFailureGuard(postReturn);
+                        arms.Add(proof); complete &= proof.Passed;
+                    }
+                }
             }
             else
             {
@@ -49,7 +58,7 @@ internal static class BatchExperiment
                 }
             }
         }
-        catch(Exception error) { complete=false; arms.Add(new {failure=error.ToString()}); }
+        catch(Exception error) { complete=false; arms.Add(new {failure=DescribeFailure(error,"experiment-failed")}); }
         JsonSerializer.Serialize(file,new {schema="wp18-explicit-two-lane-experiment-v1",mode,complete,arms,
             defaultSerialUnchanged=true,featureReservedIncrementBytes=372_800,
             qualification="NOT QUALIFIED: isolated opt-in experiment; timing, actual stack/initialization census and physical peak require independent evidence",
@@ -64,7 +73,7 @@ internal static class BatchExperiment
         public int Completed;
         public long ActualDispatches;
         public byte[] Prefixes=new byte[32*ticks];
-        public string? Failure;
+        public FailureRecord? Failure,CleanupFailure;
     }
     private static SequenceArm Sequence(string scenario,bool batch,int ticks)
     {
@@ -83,12 +92,12 @@ internal static class BatchExperiment
             arm.ActualDispatches=host.BatchDispatches;
             arm.ActualTwoLanes=!batch || ValidLanes(host.BatchLaneObservation(0),host.BatchLaneObservation(1));
         }
-        catch(Exception error) { arm.Failure=error.ToString(); }
+        catch(Exception error) { arm.Failure=DescribeFailure(error,"execution-failed"); }
         finally
         {
             if(host is not null)
                 try { host.Dispose(); arm.Released=true; }
-                catch(Exception error) { arm.Failure=(arm.Failure??"")+"\ncleanup: "+error; }
+                catch(Exception error) { arm.CleanupFailure=DescribeFailure(error,"cleanup-incomplete"); }
         }
         return arm;
     }
@@ -110,7 +119,7 @@ internal static class BatchExperiment
         public SynchronousLaneObservation FirstFinal,SecondFinal;
         public double P95Nanoseconds,P99Nanoseconds;
         public string Timing="UNAVAILABLE";
-        public string? Failure;
+        public FailureRecord? Failure,CleanupFailure;
     }
     private static ControlArm Control(string scenario,bool batch,bool positive,int ticks,bool tailOnly=false)
     {
@@ -154,12 +163,12 @@ internal static class BatchExperiment
             arm.P95Nanoseconds=ordered[(int)Math.Ceiling(.95*ticks)-1]; arm.P99Nanoseconds=ordered[(int)Math.Ceiling(.99*ticks)-1];
             arm.Timing=positive?"NOT APPLICABLE: deliberate allocation control":arm.P95Nanoseconds<=1_000_000 && arm.P99Nanoseconds<=2_000_000?"PASSED CONTROL ONLY":"NO-GO";
         }
-        catch(Exception error) { arm.Failure=error.ToString(); }
+        catch(Exception error) { arm.Failure=DescribeFailure(error,"execution-failed"); }
         finally
         {
             if(host is not null)
                 try { host.Dispose(); arm.Released=true; }
-                catch(Exception error) { arm.Failure=(arm.Failure??"")+"\ncleanup: "+error; }
+                catch(Exception error) { arm.CleanupFailure=DescribeFailure(error,"cleanup-incomplete"); }
         }
         return arm;
     }
@@ -167,6 +176,20 @@ internal static class BatchExperiment
         => a.ManagedThreadId>0 && b.ManagedThreadId>0 && a.ManagedThreadId!=b.ManagedThreadId &&
             a.ManagedThreadId!=Environment.CurrentManagedThreadId && b.ManagedThreadId!=Environment.CurrentManagedThreadId &&
             a.OsThreadId!=0 && b.OsThreadId!=0 && a.OsThreadId!=b.OsThreadId;
+
+    // Never serialize exception Message/ToString/Data or attacker-controlled type names.
+    // Original kernel causes remain owned by Jobs fault evidence, not this exported report.
+    private sealed record FailureRecord(string Code,string Category,bool ExceptionDetailsOmitted=true,
+        bool DetailsMissing=true,bool Truncated=false);
+    private static FailureRecord DescribeFailure(Exception error,string code)=>new(code,error switch
+    {
+        OperationCanceledException=>"cancellation",
+        ArgumentException=>"argument",
+        InvalidOperationException=>"invalid-operation",
+        IOException=>"io",
+        AggregateException=>"aggregate",
+        _=>"other",
+    });
 
     private static object Census()
     {

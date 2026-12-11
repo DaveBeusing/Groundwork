@@ -34,10 +34,11 @@ public sealed partial class LooseBodyFleet
         ArgumentNullException.ThrowIfNull(coordinator);
         lock(_gate)
         {
-            if(_pending.IsValid) throw new InvalidOperationException("Batch composition requires an idle Fleet");
+            if(_pending.IsValid || BatchCustodyHeld || _batchAdapter is not null)
+                throw new InvalidOperationException("Only one opt-in adapter may own this Fleet profile");
             if(Unsafe.SizeOf<BatchBodyInput>()!=152 || Unsafe.SizeOf<BatchBodyOutput>()!=136)
                 throw new PlatformNotSupportedException("Frozen batch layouts do not match this runtime");
-            return new(coordinator,_enableFailedStepCache,_enableCoherentCache,_proposalFailedSteps,
+            return _batchAdapter=new(coordinator,_enableFailedStepCache,_enableCoherentCache,_proposalFailedSteps,
                 _collisionCaches,_proposalCollisionCaches,_proposalCollisionCacheTouched);
         }
     }
@@ -60,6 +61,7 @@ public sealed partial class LooseBodyFleet
         private int _frozen;
         private long _generation;
         internal int Count { get; private set; }
+        internal bool HasCustody => Volatile.Read(ref _frozen)!=0;
         internal Exception? Failure => _lanes[0].Failure ?? _lanes[1].Failure;
         internal Exception? LaneFailure(int lane)=>_lanes[lane].Failure;
         internal const long ArrayBackingBytes=19_488+17_440;

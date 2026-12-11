@@ -83,6 +83,75 @@ public sealed partial class LooseBodyFleetTests
         Assert.AreEqual(136,System.Runtime.CompilerServices.Unsafe.SizeOf<LooseBodyFleet.BatchBodyOutput>());
     }
 
+    [TestMethod]
+    public async Task HeldWorkerCustodyRefusesSerialPreparationAndSecondAdapterBeforeBackingReuse()
+    {
+        using var run=new Run(); await run.Publish(); using var frame=await run.Open();
+        var fleet=new LooseBodyFleet(); Assert.IsTrue(fleet.TryQueueAdd(Body(),Settings,out _));
+        var adapter=fleet.CreateBatchAdapter(run.Coordinator);
+        using var entered=new ManualResetEventSlim(); using var release=new ManualResetEventSlim();
+        var dispatcher=new HeldAdapterDispatcher(adapter,entered,release);
+        var state=(Fleet:fleet,Adapter:adapter,Dispatcher:dispatcher,Prepared:false);
+        try
+        {
+            Assert.AreEqual(VolumePhysicsReadStatus.Completed,
+                run.Coordinator.ReadPhysicsTick(run.World.Publication.Committed.Read().Stamp,ref state,
+                    static(scoped VolumePhysicsRead read,ref (LooseBodyFleet Fleet,LooseBodyFleet.BatchAdapter Adapter,
+                        HeldAdapterDispatcher Dispatcher,bool Prepared) local)=>
+                    { local.Prepared=local.Fleet.PrepareBatch(read,local.Adapter,local.Dispatcher,out _); }));
+            Assert.IsFalse(state.Prepared); Assert.IsTrue(adapter.HasCustody);
+            Assert.IsFalse(adapter.ReleaseAfterOuterRead(),"A live producer is not joined evidence");
+            var touched=(bool[])typeof(LooseBodyFleet).GetField("_proposalCollisionCacheTouched",
+                System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.GetValue(fleet)!;
+            touched[^1]=true; // Sentinel: an incorrectly admitted Prepare would clear this before dispatch.
+            var cacheBefore=System.Runtime.InteropServices.MemoryMarshal.AsBytes(Caches(fleet,"_proposalCollisionCaches").AsSpan()).ToArray();
+            var serial=(Fleet:fleet,Prepared:true);
+            Assert.AreEqual(VolumePhysicsReadStatus.Completed,
+                run.Coordinator.ReadPhysicsTick(run.World.Publication.Committed.Read().Stamp,ref serial,
+                    static(scoped VolumePhysicsRead read,ref (LooseBodyFleet Fleet,bool Prepared) local)=>
+                    { local.Prepared=local.Fleet.Prepare(read,out _); }));
+            Assert.IsFalse(serial.Prepared); Assert.IsTrue(touched[^1]);
+            Assert.IsTrue(cacheBefore.AsSpan().SequenceEqual(System.Runtime.InteropServices.MemoryMarshal.AsBytes(
+                Caches(fleet,"_proposalCollisionCaches").AsSpan())));
+            Assert.ThrowsExactly<InvalidOperationException>(()=>fleet.CreateBatchAdapter(run.Coordinator));
+        }
+        finally { release.Set(); }
+        Assert.AreEqual(LooseBodyBatchLaneOutcome.Succeeded,await dispatcher.Worker!);
+        Assert.AreEqual(LooseBodyBatchLaneOutcome.Succeeded,adapter.ExecuteLane(1,dispatcher.Stamp,
+            dispatcher.Nonce,1,64,0,static()=>false));
+        Assert.IsTrue(adapter.ReleaseAfterOuterRead()); Assert.IsFalse(adapter.HasCustody);
+        var next=run.Plan(fleet); Assert.IsTrue(next.IsValid); Assert.IsTrue(fleet.Cancel(next));
+    }
+
+    [TestMethod]
+    public async Task CallbackFaultRetainsOriginalCauseButNormalReadFinallyAllowsJoinedRelease()
+    {
+        using var run=new Run(); await run.Publish(); using var frame=await run.Open();
+        var fleet=new LooseBodyFleet(); Assert.IsTrue(fleet.TryQueueAdd(Body(),Settings,out _));
+        var adapter=fleet.CreateBatchAdapter(run.Coordinator);
+        var dispatcher=new AdapterDispatcher(adapter) { Failure=3 };
+        var proposal=PlanAdapter(run,fleet,adapter,dispatcher,out bool prepared);
+        Assert.IsFalse(prepared); Assert.IsFalse(proposal.IsValid);
+        Assert.AreSame(AdapterDispatcher.CallbackFailure,adapter.LaneFailure(0));
+        Assert.IsFalse(adapter.HasCustody,"Normally returned C02 and joined producers establish release");
+        Assert.IsTrue(fleet.Cancel(run.Plan(fleet)));
+    }
+
+    private sealed class HeldAdapterDispatcher(LooseBodyFleet.BatchAdapter adapter,ManualResetEventSlim entered,
+        ManualResetEventSlim release) : ILooseBodyBatchDispatcher
+    {
+        internal Task<LooseBodyBatchLaneOutcome>? Worker;
+        internal BarrierStamp Stamp;
+        internal Guid Nonce;
+        public bool Execute(BarrierStamp stamp,Guid collisionIdentity,int count)
+        {
+            Stamp=stamp; Nonce=collisionIdentity;
+            Worker=Task.Run(()=>adapter.ExecuteLane(1,stamp,collisionIdentity,0,0,count,
+                ()=> { entered.Set(); release.Wait(); return false; }));
+            if(!entered.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException("Test worker failed to enter scoped read");
+            return false; // Simulates an incomplete dispatcher: no join or release is asserted.
+        }
+    }
     private static LooseBodyFleetProposal PlanAdapter(Run run,LooseBodyFleet fleet,LooseBodyFleet.BatchAdapter adapter,
         AdapterDispatcher dispatcher,out bool prepared)
     {

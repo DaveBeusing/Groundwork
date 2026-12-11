@@ -139,6 +139,10 @@ jobs:
         run: |
           dotnet test tests/Groundwork.Jobs.Tests -c Release -p:RestoreLockedMode=true
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet restore benchmarks/Groundwork.LooseBodyPrototype --locked-mode
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-restore -- --batch-proof
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify bounded loose-body fleet and collision equivalence
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-solid-core == 'true'
         run: |
@@ -148,8 +152,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-restore -- --verify-only
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-build --no-restore -- --batch-proof
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
           dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-build --no-restore -- --writer-allocation-controls
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-build --no-restore -- --wake-diagnostic
