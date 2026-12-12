@@ -1,0 +1,16 @@
+{
+  "mode": "cold-boundary-controls",
+  "coldCase": "region",
+  "runtimeContext": false,
+  "eventPipe": false,
+  "sampleStacksOnly": false,
+  "pid": 32596,
+  "utcStarted": "2026-12-08T21:35:34.4627764+00:00",
+  "utcEnded": "2026-12-08T21:35:36.7070885+00:00",
+  "timeoutSeconds": 90,
+  "timedOut": false,
+  "exitCode": 0,
+  "binarySha256": "20C316B163A3D8F816559379967D45389F4653F099FEEAB716C0AD44BBBCB7C8",
+  "voxelsSha256": "DCDA9A90532004EB43D52830D0D20CB2FA358E3D81935102F9CD5AF8D872EFCA",
+  "output": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\loose-body-prototype\\closure-first-region-control\\report.json"
+}

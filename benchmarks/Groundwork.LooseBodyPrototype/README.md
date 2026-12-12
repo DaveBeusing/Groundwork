@@ -1,0 +1,54 @@
+# WP18 loose-body fleet prototype
+
+Run correctness only (the Windows CI path):
+
+```powershell
+dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release -- --verify-only --output artifacts/loose-body-prototype/verify.json
+```
+
+A quick diagnostic is `--diagnostic` (one 64-tick sample after 32 warmups). The final protocol omits both flags and records 5 repetitions of 10000 ticks after 256 warmups per scenario. Coordinate the exclusive CPU window before final measurements. Diagnostic results never establish that final protocol.
+
+The executable publishes real immutable mixed-LOD plane and slope/wall meshes through Core, and commits/adopts every fleet proposal. Before measuring, requested sleepers undergo bounded wake validation and actual physical settling until all 1024 sleep without wake debt. A following quiet tick must perform zero sweeps or wake rechecks. It retains 128 frictionless spinning active bodies and 1024 explicit sleeping bodies. Nonzero spin keeps actual active stepping alive after translation settles. These are independent spheres; the fleet does not implement sphere/sphere contacts. No tick is relabeled active after it sleeps. Every tick checks active/sleeping counts and 128-256 logical sweeps. Executed sweeps and memoized failed holds are separately recorded; reused failures do not count as successful active simulation. Query failures retain the exact previous body state and remain explicit held-body evidence.
+
+The grid is intentionally retained when default sweep budgets are exhausted at near contacts. Functional verification can pass deterministic replay and fail-closed retention while contact/performance qualification remains NO-GO. No movement, sweep iteration, triangle-budget, sleep threshold or collision arithmetic limit is relaxed by this benchmark.
+
+The plane scenario includes a fixed ray/sphere crossing at the actual(32,0,32) transition. The slope/wall scenario reports a surface probe and finite sweep through the actual x=48 wall; its active grid is not a wall traversal route. Geometry SHA-256, triangle and transition counts, exact probe outcomes, limits and CPU/runtime identity accompany reports.
+
+Chronological gzip CSV reports full serialized host step time, separately observed borrowed physics prepare time, logical/executed sweep, cached-hold and held-body counts and per-repetition quantiles. The full host includes Core publication/adoption, snapshot copying and BeginTick. Calling-thread allocations for that complete host are distinct from the zero-allocation physics prepare gate. Process memory is reported separately from quota-charged terrain reservation; neither is an incremental fleet-memory proof. Full acceptance remains BLOCKED until every independent gate has direct evidence. Required timing gates are p95<=1ms AND p99<=2ms for every repetition.
+
+
+## Focused closure diagnostics
+
+- `--hold-diagnostic`: capture the first actually executed failed cache miss and
+  both sweeps/iterations, with same-read accelerated/exhaustive replay. At most
+  1024 ticks; preallocated trace backing and formatting after read exit.
+- `--profile`: one 1024-tick exploratory sample after 256 warmups per fixture.
+  This is diagnostic, not the five-repetition acceptance protocol.
+- `--allocation-controls`: original raw read brackets around noop, matched spin,
+  retained positive allocation and real Prepare; collection requests are outside
+  brackets and do not imply observed collection overlap.
+- `--allocation-no-gc-controls`: additional allocation-only control of the same
+  diagnostic callback, including first Prepare after completed full GC. The fixed
+  256-MiB process-wide NoGC region must start/end successfully; raw counters and
+  positive controls remain unchanged. This is neither a production setting nor
+  normal-GC, timing, memory or universal zero-allocation qualification.
+
+Modes are mutually exclusive. Use a fresh `--output` path and an external hard
+process deadline. Normal-GC residuals remain in their original reports; no
+control subtracts, clamps or suppresses positive values. Successful active state
+changes, unchanged successes and new adoptions are reported separately in the
+chronological campaign samples. Held ticks cannot satisfy sustained progress.
+
+## Explicit bounded two-lane experiment
+
+These modes alone opt into the new Core/Jobs batch profile; normal runtime remains serial:
+
+```powershell
+dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release -- --batch-proof --output artifacts/two-lane/proof.json
+```
+
+Other mutually exclusive modes: `--batch-sequence-proof` (10,000 chronological prefixes per original fixture/path), `--batch-allocation-positive-control` (raw owner/worker/completion-tail checks), `--batch-control` (one 10,000-tick serial/parallel control after 256 warmups), and `--batch-bootstrap-census` (initialization observations with explicit missing physical/stack evidence). Use a fresh output and a coordinated external parent deadline.
+
+`complete=true` and exit 0 mean the requested evidence collection completed. They do **not** mean timing, memory or WP18 qualification passed: inspect each `Timing`, the census `UNVERIFIED` status, and top-level `qualification`. The console prints the report path. All original negative values and failed attempts remain in the [11 December checkpoint](../../docs/validation/wp18-two-lane-20261211/CHECKPOINT.md). The measured two-lane control is slower and is not adopted as default.
+
+Composition transfers a fresh Core registration to exactly one successful trusted Jobs factory call. The former caller must not reuse or dispose that registration after transfer; duplicate alias misuse is not an admitted multi-factory profile.

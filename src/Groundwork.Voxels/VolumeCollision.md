@@ -30,6 +30,46 @@ iterations; maxima are 16,000,000 and 256. Capsule radius is at most 32 cells an
 axis length at most 64 cells. Counts include scanned triangles, even those
 rejected by a separating plane. Quotas are hard work limits, **not** timing claims.
 
+For a coincident-endpoint translating sweep, an eligible triangle may be
+excluded only for certified nonzero motion and a shared
+outward-rounded interval proof of separation from every triangle vertex over the
+complete remaining segment. For distances above `radius+skin`, proof eligibility
+requires a finite conservative advance within the remaining path, independent of
+the unchanged `AdvanceTolerance` cutoff. This changes only when the complete proof
+may be attempted; the ordinary advance arithmetic and contact cutoff are unchanged. The lower skin boundary is `radius-skin`,
+including interpolation uncertainty. All six endpoint/vertex lower bounds must
+pass strictly; a directional dot product alone neither authorizes nor refuses
+this complete geometric proof. This agrees with the existing face-plane rule:
+a short approach that remains above the lower skin boundary is not a crossing.
+Zero movement retains its resting contact. Motion that crosses the boundary,
+invalid or degenerate geometry, and uncertain complete separation retain the
+existing path. Every inspected triangle stays charged and other triangles remain
+eligible, so this is not permission to move unchecked past another obstacle.
+The original-input motion norm, affine endpoint intervals and interpolation-adjusted
+inner threshold are immutable query-local values, rebuilt for every advancement
+fraction and every terminal candidate scan. Only these invariants are reused across
+triangles; each inspected triangle retains its own finite, nondegeneracy, separation
+norm and six support checks. No value crosses a query or generation boundary, and
+the stronger terminal physical-prefix proof remains independent and mandatory.
+The ordinary and terminal predicates and exhaustive reference share this rule.
+It corrects false zero-time contacts that discarded nonzero remaining sphere
+motion while velocity accumulated. Historical invalid trajectory hashes remain
+historical; this is not a relabeling of their timing evidence.
+
+Coincident-endpoint translating sweeps that would otherwise exhaust at least the
+64 default advancement iterations may attempt a bounded terminal certificate.
+Face and separating-support proofs use outward-rounded interval arithmetic.
+A final fixed set of face/edge/vertex proposals may also resolve a prior failure
+with the original ordered floating-point contact predicate and a separately
+certified nonpenetrating prefix. Such a contact is within the existing query's
+skin semantics; it is not a claim of earliest skin-entry time or an interval
+upper bound for the real-valued contact distance. The terminal fallback itself
+does not replace a successful ordinary-sweep return. Every additional triangle check is charged to the same hard
+triangle ceiling; there are no additional advancement iterations. Ambiguity,
+nonfinite geometry, unavailable proof or work exhaustion still fails closed.
+These paths use stack/value scratch and do not create a second collision surface,
+solver, streaming request or publication authority.
+
 A retained lease may query an older revision for diagnostics. That does not
 admit player movement. Disposal prevents subsequent queries, and a query holds
 the lease lock throughout its read so plan data cannot be released mid-query.
@@ -101,3 +141,36 @@ local comparison baseline; the former radial query is not a volumetric solver
 and is not a valid like-for-like baseline. These figures do not qualify 60 Hz
 production capacity or the absent 8-core/32-GiB reference machine. TRX stdout
 from `QuerySmokeReportsLatencyAndManagedAllocations` contains each rerun's values.
+
+## Bounded sphere contact-response proposals
+
+The existing loose-sphere kernel may request eight caller-stack contact proposals
+from its first ordinary query. They contain original normalized feature normals
+and ordinal identities from that query's already charged triangle inspections;
+there is no second scan, extra query or averaged normal. Each advancement resets
+the proposals. An ordinary ContactDistance/AdvanceTolerance return marks them
+available at that exact fraction. SkinContactCertificate may also collect them
+in its existing final candidate scan, after the unchanged prefix proof and charged
+candidate distance inspection. Each candidate resets the sidecar, and only the
+unchanged successful return confirms the actual returned fraction; no old
+iteration proposals, new scan, query or TOI are used. Face/Separated certificates
+and failed scans provide no usable sidecar. Collision nonce, complete terrain/view identity, exact
+capsule/radius/displacement bits, limits and fraction bind consumer use to the
+actual query. Public nearest normal, transition tie order and logical test charges
+are unchanged. Existing pruning may omit features: this is not a completeness
+certificate. Approximate duplicate suppression keeps an original normal and is
+solely proposal selection; dropped/capped proposals are visible in diagnostics.
+
+The same impulse/friction equations process the public primary normal first,
+then distinct original proposals in deterministic inspection order, rechecking
+inward velocity after each impulse. Support selection and ground resistance,
+restitution, spin and sleep integration remain in the one existing kernel. No
+proposal grants movement. Its second ordinary sweep must authorize any remaining
+nonzero displacement. A Clear result consumes all remaining time; an exactly
+zero rounded displacement can finish stationary time without another query or an
+epsilon allowance. Two contacts leaving nonzero unverified residual motion now
+return BudgetExceeded and the entire original state instead of committing
+gravity/velocity/orientation while silently dropping time. The two-query cap,
+query budgets, geometry, skin and Core/Fleet publication authority remain unchanged.
+This bug correction changes subsequent physical trajectories; historical reports
+and snapshot hashes remain at their original source identities and are not rewritten.

@@ -1,0 +1,23 @@
+{
+  "schema": "wp18-prelaunch-binary-binding-v1",
+  "sourceCommit": "0f8a1191661164352f6a8d571db6452335c704ca",
+  "workingChanges": [],
+  "binaryFiles": [
+    {
+      "name": "Groundwork.LooseBodyPrototype.dll",
+      "bytes": 379392,
+      "sha256": "897E535FBDF644F35955FB837E39BD5076CCF1A75123640CEDD93B20EAA33D54"
+    },
+    {
+      "name": "Groundwork.Voxels.dll",
+      "bytes": 533504,
+      "sha256": "D74B2FC70F82FECF760D3461401BAD1DAE6CA34C8CAF36FB1BA23A212DFA04CF"
+    },
+    {
+      "name": "Groundwork.Core.dll",
+      "bytes": 231424,
+      "sha256": "56A99B800794E60F77EFB0DC6F4B7A6B8754CB1E48DB81CDAB504658DE775245"
+    }
+  ],
+  "utcCaptured": "2026-12-09T02:23:19.5820117+00:00"
+}

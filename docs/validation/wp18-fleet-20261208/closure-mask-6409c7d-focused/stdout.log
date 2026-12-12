@@ -1,0 +1,6 @@
+  Wiederherzustellende Projekte werden ermittelt...
+  Alle Projekte sind für die Wiederherstellung auf dem neuesten Stand.
+  Groundwork.Core -> D:\Codex\worktrees\issue-116-loose-body-fleet\Groundwork\artifacts\bin\Groundwork.Core\release\Groundwork.Core.dll
+  Groundwork.Jobs -> D:\Codex\worktrees\issue-116-loose-body-fleet\Groundwork\artifacts\bin\Groundwork.Jobs\release\Groundwork.Jobs.dll
+  Groundwork.Voxels -> D:\Codex\worktrees\issue-116-loose-body-fleet\Groundwork\artifacts\bin\Groundwork.Voxels\release\Groundwork.Voxels.dll
+D:\Codex\worktrees\issue-116-loose-body-fleet\Groundwork\tests\Groundwork.Voxels.Tests\VolumeCollisionCoherentMaskTests.cs(63,55): error CA2014: Möglicher Stapelüberlauf. Verschieben Sie stackalloc aus der Schleife. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2014) [D:\Codex\worktrees\issue-116-loose-body-fleet\Groundwork\tests\Groundwork.Voxels.Tests\Groundwork.Voxels.Tests.csproj]

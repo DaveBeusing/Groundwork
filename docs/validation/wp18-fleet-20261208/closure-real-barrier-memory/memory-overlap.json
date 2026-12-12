@@ -1,0 +1,722 @@
+{
+  "schema": "loose-body-real-owner-memory-overlap-v1",
+  "utc": "2026-12-08T19:48:30.5064251+00:00",
+  "results": [
+    {
+      "Scenario": "mixed-lod-plane",
+      "Status": "BLOCKED",
+      "Attempts": [
+        {
+          "role": "replacement",
+          "admission": 0
+        },
+        {
+          "role": "Movement",
+          "admission": 0
+        },
+        {
+          "role": "FirstEdit",
+          "admission": 0
+        },
+        {
+          "role": "Recovery",
+          "admission": 0
+        },
+        {
+          "role": "Speculative",
+          "admission": 0
+        }
+      ],
+      "Errors": [],
+      "Generations": [
+        {
+          "Role": "retained-old",
+          "Generation": 1,
+          "ArrayBytes": 458080,
+          "CollisionBuildAllocatedBytes": 460608,
+          "AddedGenerationAndArtifactFieldsBytes": 56,
+          "ArrayTypes": [
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionMeshMetadata[]",
+              "instances": 1,
+              "bytes": 1056
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[]",
+              "instances": 8,
+              "bytes": 22336
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[]",
+              "instances": 8,
+              "bytes": 353536
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[]",
+              "instances": 8,
+              "bytes": 80864
+            }
+          ]
+        },
+        {
+          "Role": "current",
+          "Generation": 2,
+          "ArrayBytes": 458080,
+          "CollisionBuildAllocatedBytes": 460608,
+          "AddedGenerationAndArtifactFieldsBytes": 56,
+          "ArrayTypes": [
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionMeshMetadata[]",
+              "instances": 1,
+              "bytes": 1056
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[]",
+              "instances": 8,
+              "bytes": 22336
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[]",
+              "instances": 8,
+              "bytes": 353536
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[]",
+              "instances": 8,
+              "bytes": 80864
+            }
+          ]
+        },
+        {
+          "Role": "staged-Movement",
+          "Generation": 3,
+          "ArrayBytes": 458080,
+          "CollisionBuildAllocatedBytes": 460608,
+          "AddedGenerationAndArtifactFieldsBytes": 56,
+          "ArrayTypes": [
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionMeshMetadata[]",
+              "instances": 1,
+              "bytes": 1056
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[]",
+              "instances": 8,
+              "bytes": 22336
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[]",
+              "instances": 8,
+              "bytes": 353536
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[]",
+              "instances": 8,
+              "bytes": 80864
+            }
+          ]
+        },
+        {
+          "Role": "staged-FirstEdit",
+          "Generation": 4,
+          "ArrayBytes": 458080,
+          "CollisionBuildAllocatedBytes": 460608,
+          "AddedGenerationAndArtifactFieldsBytes": 56,
+          "ArrayTypes": [
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionMeshMetadata[]",
+              "instances": 1,
+              "bytes": 1056
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[]",
+              "instances": 8,
+              "bytes": 22336
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[]",
+              "instances": 8,
+              "bytes": 353536
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[]",
+              "instances": 8,
+              "bytes": 80864
+            }
+          ]
+        },
+        {
+          "Role": "staged-Recovery",
+          "Generation": 5,
+          "ArrayBytes": 458080,
+          "CollisionBuildAllocatedBytes": 460608,
+          "AddedGenerationAndArtifactFieldsBytes": 56,
+          "ArrayTypes": [
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionMeshMetadata[]",
+              "instances": 1,
+              "bytes": 1056
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[]",
+              "instances": 8,
+              "bytes": 22336
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[]",
+              "instances": 8,
+              "bytes": 353536
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[]",
+              "instances": 8,
+              "bytes": 80864
+            }
+          ]
+        },
+        {
+          "Role": "staged-Speculative",
+          "Generation": 6,
+          "ArrayBytes": 458080,
+          "CollisionBuildAllocatedBytes": 460608,
+          "AddedGenerationAndArtifactFieldsBytes": 56,
+          "ArrayTypes": [
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionMeshMetadata[]",
+              "instances": 1,
+              "bytes": 1056
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[]",
+              "instances": 8,
+              "bytes": 22336
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[]",
+              "instances": 8,
+              "bytes": 353536
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[]",
+              "instances": 8,
+              "bytes": 80864
+            }
+          ]
+        }
+      ],
+      "Events": [
+        {
+          "eventType": "Groundwork.Voxels.VolumeStreamingEvent",
+          "text": "VolumeStreamingEvent { Sequence = 17, Kind = Admitted, Generation = 3, Stamp = BarrierStamp { World = WorldId { Value = 1 }, Tick = 240, Kind = BeginTick, Epoch = 479, Revision = 239 }, View = VolumeViewIdentity { RendererEpoch = 1, View = 2, Frame = PlanetLocalFrame { Origin = PlanetVector { X = 0, Y = 0, Z = 0 }, Revision = 1 } }, TerrainRevision = 3, Frame = 2, Movement = , Edit = , EditStatus = , OreInventoryConflict = , MonotonicTimestamp = 0 }"
+        },
+        {
+          "eventType": "Groundwork.Voxels.VolumeStreamingEvent",
+          "text": "VolumeStreamingEvent { Sequence = 18, Kind = WorkReady, Generation = 3, Stamp = BarrierStamp { World = WorldId { Value = 1 }, Tick = 240, Kind = BeginTick, Epoch = 479, Revision = 239 }, View = VolumeViewIdentity { RendererEpoch = 1, View = 2, Frame = PlanetLocalFrame { Origin = PlanetVector { X = 0, Y = 0, Z = 0 }, Revision = 1 } }, TerrainRevision = 3, Frame = 2, Movement = , Edit = , EditStatus = , OreInventoryConflict = , MonotonicTimestamp = 0 }"
+        },
+        {
+          "eventType": "Groundwork.Voxels.VolumeStreamingEvent",
+          "text": "VolumeStreamingEvent { Sequence = 19, Kind = Admitted, Generation = 4, Stamp = BarrierStamp { World = WorldId { Value = 1 }, Tick = 240, Kind = BeginTick, Epoch = 479, Revision = 239 }, View = VolumeViewIdentity { RendererEpoch = 1, View = 2, Frame = PlanetLocalFrame { Origin = PlanetVector { X = 0, Y = 0, Z = 0 }, Revision = 1 } }, TerrainRevision = 3, Frame = 2, Movement = , Edit = , EditStatus = , OreInventoryConflict = , MonotonicTimestamp = 0 }"
+        },
+        {
+          "eventType": "Groundwork.Voxels.VolumeStreamingEvent",
+          "text": "VolumeStreamingEvent { Sequence = 20, Kind = WorkReady, Generation = 4, Stamp = BarrierStamp { World = WorldId { Value = 1 }, Tick = 240, Kind = BeginTick, Epoch = 479, Revision = 239 }, View = VolumeViewIdentity { RendererEpoch = 1, View = 2, Frame = PlanetLocalFrame { Origin = PlanetVector { X = 0, Y = 0, Z = 0 }, Revision = 1 } }, TerrainRevision = 3, Frame = 2, Movement = , Edit = , EditStatus = , OreInventoryConflict = , MonotonicTimestamp = 0 }"
+        },
+        {
+          "eventType": "Groundwork.Voxels.VolumeStreamingEvent",
+          "text": "VolumeStreamingEvent { Sequence = 21, Kind = Admitted, Generation = 5, Stamp = BarrierStamp { World = WorldId { Value = 1 }, Tick = 240, Kind = BeginTick, Epoch = 479, Revision = 239 }, View = VolumeViewIdentity { RendererEpoch = 1, View = 2, Frame = PlanetLocalFrame { Origin = PlanetVector { X = 0, Y = 0, Z = 0 }, Revision = 1 } }, TerrainRevision = 3, Frame = 2, Movement = , Edit = , EditStatus = , OreInventoryConflict = , MonotonicTimestamp = 0 }"
+        },
+        {
+          "eventType": "Groundwork.Voxels.VolumeStreamingEvent",
+          "text": "VolumeStreamingEvent { Sequence = 22, Kind = WorkReady, Generation = 5, Stamp = BarrierStamp { World = WorldId { Value = 1 }, Tick = 240, Kind = BeginTick, Epoch = 479, Revision = 239 }, View = VolumeViewIdentity { RendererEpoch = 1, View = 2, Frame = PlanetLocalFrame { Origin = PlanetVector { X = 0, Y = 0, Z = 0 }, Revision = 1 } }, TerrainRevision = 3, Frame = 2, Movement = , Edit = , EditStatus = , OreInventoryConflict = , MonotonicTimestamp = 0 }"
+        },
+        {
+          "eventType": "Groundwork.Voxels.VolumeStreamingEvent",
+          "text": "VolumeStreamingEvent { Sequence = 23, Kind = Admitted, Generation = 6, Stamp = BarrierStamp { World = WorldId { Value = 1 }, Tick = 240, Kind = BeginTick, Epoch = 479, Revision = 239 }, View = VolumeViewIdentity { RendererEpoch = 1, View = 2, Frame = PlanetLocalFrame { Origin = PlanetVector { X = 0, Y = 0, Z = 0 }, Revision = 1 } }, TerrainRevision = 3, Frame = 2, Movement = , Edit = , EditStatus = , OreInventoryConflict = , MonotonicTimestamp = 0 }"
+        },
+        {
+          "eventType": "Groundwork.Voxels.VolumeStreamingEvent",
+          "text": "VolumeStreamingEvent { Sequence = 24, Kind = WorkReady, Generation = 6, Stamp = BarrierStamp { World = WorldId { Value = 1 }, Tick = 240, Kind = BeginTick, Epoch = 479, Revision = 239 }, View = VolumeViewIdentity { RendererEpoch = 1, View = 2, Frame = PlanetLocalFrame { Origin = PlanetVector { X = 0, Y = 0, Z = 0 }, Revision = 1 } }, TerrainRevision = 3, Frame = 2, Movement = , Edit = , EditStatus = , OreInventoryConflict = , MonotonicTimestamp = 0 }"
+        }
+      ],
+      "BeforeSummary": {
+        "Generations": 1,
+        "Readers": 1,
+        "usedCpuBytes": 36123832,
+        "peakCpuBytes": 36123832
+      },
+      "OverlapSummary": {
+        "Generations": 6,
+        "Readers": 2,
+        "usedCpuBytes": 216742992,
+        "peakCpuBytes": 216742992
+      },
+      "ReleasedSummary": {
+        "Generations": 0,
+        "Readers": 0,
+        "usedCpuBytes": 0,
+        "peakCpuBytes": 216742992
+      },
+      "DistinctArrayBytes": 2748480,
+      "ManagedConstructionUpperBoundBytes": 4367640,
+      "SixDistinctRealGenerations": true,
+      "ManagedBoundWithinCeiling": true,
+      "ReleaseVerified": true,
+      "BuildThreadAllocatedBytes": 122037384,
+      "ProcessPrivateBefore": 79814656,
+      "ProcessPrivateAfter": 200769536,
+      "ProcessLifetimePeakWorkingSet": 221650944
+    },
+    {
+      "Scenario": "mixed-lod-slope-wall",
+      "Status": "BLOCKED",
+      "Attempts": [
+        {
+          "role": "replacement",
+          "admission": 0
+        },
+        {
+          "role": "Movement",
+          "admission": 0
+        },
+        {
+          "role": "FirstEdit",
+          "admission": 0
+        },
+        {
+          "role": "Recovery",
+          "admission": 0
+        },
+        {
+          "role": "Speculative",
+          "admission": 0
+        }
+      ],
+      "Errors": [],
+      "Generations": [
+        {
+          "Role": "retained-old",
+          "Generation": 1,
+          "ArrayBytes": 598704,
+          "CollisionBuildAllocatedBytes": 601232,
+          "AddedGenerationAndArtifactFieldsBytes": 56,
+          "ArrayTypes": [
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionMeshMetadata[]",
+              "instances": 1,
+              "bytes": 1056
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[]",
+              "instances": 8,
+              "bytes": 29344
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[]",
+              "instances": 8,
+              "bytes": 461632
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[]",
+              "instances": 8,
+              "bytes": 106384
+            }
+          ]
+        },
+        {
+          "Role": "current",
+          "Generation": 2,
+          "ArrayBytes": 598704,
+          "CollisionBuildAllocatedBytes": 601232,
+          "AddedGenerationAndArtifactFieldsBytes": 56,
+          "ArrayTypes": [
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionMeshMetadata[]",
+              "instances": 1,
+              "bytes": 1056
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[]",
+              "instances": 8,
+              "bytes": 29344
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[]",
+              "instances": 8,
+              "bytes": 461632
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[]",
+              "instances": 8,
+              "bytes": 106384
+            }
+          ]
+        },
+        {
+          "Role": "staged-Movement",
+          "Generation": 3,
+          "ArrayBytes": 598704,
+          "CollisionBuildAllocatedBytes": 601232,
+          "AddedGenerationAndArtifactFieldsBytes": 56,
+          "ArrayTypes": [
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionMeshMetadata[]",
+              "instances": 1,
+              "bytes": 1056
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[]",
+              "instances": 8,
+              "bytes": 29344
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[]",
+              "instances": 8,
+              "bytes": 461632
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[]",
+              "instances": 8,
+              "bytes": 106384
+            }
+          ]
+        },
+        {
+          "Role": "staged-FirstEdit",
+          "Generation": 4,
+          "ArrayBytes": 598704,
+          "CollisionBuildAllocatedBytes": 601232,
+          "AddedGenerationAndArtifactFieldsBytes": 56,
+          "ArrayTypes": [
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionMeshMetadata[]",
+              "instances": 1,
+              "bytes": 1056
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[]",
+              "instances": 8,
+              "bytes": 29344
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[]",
+              "instances": 8,
+              "bytes": 461632
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[]",
+              "instances": 8,
+              "bytes": 106384
+            }
+          ]
+        },
+        {
+          "Role": "staged-Recovery",
+          "Generation": 5,
+          "ArrayBytes": 598704,
+          "CollisionBuildAllocatedBytes": 601232,
+          "AddedGenerationAndArtifactFieldsBytes": 56,
+          "ArrayTypes": [
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionMeshMetadata[]",
+              "instances": 1,
+              "bytes": 1056
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[]",
+              "instances": 8,
+              "bytes": 29344
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[]",
+              "instances": 8,
+              "bytes": 461632
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[]",
+              "instances": 8,
+              "bytes": 106384
+            }
+          ]
+        },
+        {
+          "Role": "staged-Speculative",
+          "Generation": 6,
+          "ArrayBytes": 598704,
+          "CollisionBuildAllocatedBytes": 601232,
+          "AddedGenerationAndArtifactFieldsBytes": 56,
+          "ArrayTypes": [
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionMeshMetadata[]",
+              "instances": 1,
+              "bytes": 1056
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionBlock[]",
+              "instances": 8,
+              "bytes": 29344
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionTriangleBounds[]",
+              "instances": 8,
+              "bytes": 461632
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[][]",
+              "instances": 1,
+              "bytes": 96
+            },
+            {
+              "type": "Groundwork.Voxels.VolumeCollisionRange[]",
+              "instances": 8,
+              "bytes": 106384
+            }
+          ]
+        }
+      ],
+      "Events": [
+        {
+          "eventType": "Groundwork.Voxels.VolumeStreamingEvent",
+          "text": "VolumeStreamingEvent { Sequence = 17, Kind = Admitted, Generation = 3, Stamp = BarrierStamp { World = WorldId { Value = 2 }, Tick = 240, Kind = BeginTick, Epoch = 479, Revision = 239 }, View = VolumeViewIdentity { RendererEpoch = 1, View = 2, Frame = PlanetLocalFrame { Origin = PlanetVector { X = 0, Y = 0, Z = 0 }, Revision = 1 } }, TerrainRevision = 3, Frame = 2, Movement = , Edit = , EditStatus = , OreInventoryConflict = , MonotonicTimestamp = 0 }"
+        },
+        {
+          "eventType": "Groundwork.Voxels.VolumeStreamingEvent",
+          "text": "VolumeStreamingEvent { Sequence = 18, Kind = WorkReady, Generation = 3, Stamp = BarrierStamp { World = WorldId { Value = 2 }, Tick = 240, Kind = BeginTick, Epoch = 479, Revision = 239 }, View = VolumeViewIdentity { RendererEpoch = 1, View = 2, Frame = PlanetLocalFrame { Origin = PlanetVector { X = 0, Y = 0, Z = 0 }, Revision = 1 } }, TerrainRevision = 3, Frame = 2, Movement = , Edit = , EditStatus = , OreInventoryConflict = , MonotonicTimestamp = 0 }"
+        },
+        {
+          "eventType": "Groundwork.Voxels.VolumeStreamingEvent",
+          "text": "VolumeStreamingEvent { Sequence = 19, Kind = Admitted, Generation = 4, Stamp = BarrierStamp { World = WorldId { Value = 2 }, Tick = 240, Kind = BeginTick, Epoch = 479, Revision = 239 }, View = VolumeViewIdentity { RendererEpoch = 1, View = 2, Frame = PlanetLocalFrame { Origin = PlanetVector { X = 0, Y = 0, Z = 0 }, Revision = 1 } }, TerrainRevision = 3, Frame = 2, Movement = , Edit = , EditStatus = , OreInventoryConflict = , MonotonicTimestamp = 0 }"
+        },
+        {
+          "eventType": "Groundwork.Voxels.VolumeStreamingEvent",
+          "text": "VolumeStreamingEvent { Sequence = 20, Kind = WorkReady, Generation = 4, Stamp = BarrierStamp { World = WorldId { Value = 2 }, Tick = 240, Kind = BeginTick, Epoch = 479, Revision = 239 }, View = VolumeViewIdentity { RendererEpoch = 1, View = 2, Frame = PlanetLocalFrame { Origin = PlanetVector { X = 0, Y = 0, Z = 0 }, Revision = 1 } }, TerrainRevision = 3, Frame = 2, Movement = , Edit = , EditStatus = , OreInventoryConflict = , MonotonicTimestamp = 0 }"
+        },
+        {
+          "eventType": "Groundwork.Voxels.VolumeStreamingEvent",
+          "text": "VolumeStreamingEvent { Sequence = 21, Kind = Admitted, Generation = 5, Stamp = BarrierStamp { World = WorldId { Value = 2 }, Tick = 240, Kind = BeginTick, Epoch = 479, Revision = 239 }, View = VolumeViewIdentity { RendererEpoch = 1, View = 2, Frame = PlanetLocalFrame { Origin = PlanetVector { X = 0, Y = 0, Z = 0 }, Revision = 1 } }, TerrainRevision = 3, Frame = 2, Movement = , Edit = , EditStatus = , OreInventoryConflict = , MonotonicTimestamp = 0 }"
+        },
+        {
+          "eventType": "Groundwork.Voxels.VolumeStreamingEvent",
+          "text": "VolumeStreamingEvent { Sequence = 22, Kind = WorkReady, Generation = 5, Stamp = BarrierStamp { World = WorldId { Value = 2 }, Tick = 240, Kind = BeginTick, Epoch = 479, Revision = 239 }, View = VolumeViewIdentity { RendererEpoch = 1, View = 2, Frame = PlanetLocalFrame { Origin = PlanetVector { X = 0, Y = 0, Z = 0 }, Revision = 1 } }, TerrainRevision = 3, Frame = 2, Movement = , Edit = , EditStatus = , OreInventoryConflict = , MonotonicTimestamp = 0 }"
+        },
+        {
+          "eventType": "Groundwork.Voxels.VolumeStreamingEvent",
+          "text": "VolumeStreamingEvent { Sequence = 23, Kind = Admitted, Generation = 6, Stamp = BarrierStamp { World = WorldId { Value = 2 }, Tick = 240, Kind = BeginTick, Epoch = 479, Revision = 239 }, View = VolumeViewIdentity { RendererEpoch = 1, View = 2, Frame = PlanetLocalFrame { Origin = PlanetVector { X = 0, Y = 0, Z = 0 }, Revision = 1 } }, TerrainRevision = 3, Frame = 2, Movement = , Edit = , EditStatus = , OreInventoryConflict = , MonotonicTimestamp = 0 }"
+        },
+        {
+          "eventType": "Groundwork.Voxels.VolumeStreamingEvent",
+          "text": "VolumeStreamingEvent { Sequence = 24, Kind = WorkReady, Generation = 6, Stamp = BarrierStamp { World = WorldId { Value = 2 }, Tick = 240, Kind = BeginTick, Epoch = 479, Revision = 239 }, View = VolumeViewIdentity { RendererEpoch = 1, View = 2, Frame = PlanetLocalFrame { Origin = PlanetVector { X = 0, Y = 0, Z = 0 }, Revision = 1 } }, TerrainRevision = 3, Frame = 2, Movement = , Edit = , EditStatus = , OreInventoryConflict = , MonotonicTimestamp = 0 }"
+        }
+      ],
+      "BeforeSummary": {
+        "Generations": 1,
+        "Readers": 1,
+        "usedCpuBytes": 36123832,
+        "peakCpuBytes": 36123832
+      },
+      "OverlapSummary": {
+        "Generations": 6,
+        "Readers": 2,
+        "usedCpuBytes": 216742992,
+        "peakCpuBytes": 216742992
+      },
+      "ReleasedSummary": {
+        "Generations": 0,
+        "Readers": 0,
+        "usedCpuBytes": 0,
+        "peakCpuBytes": 216742992
+      },
+      "DistinctArrayBytes": 3592224,
+      "ManagedConstructionUpperBoundBytes": 5211384,
+      "SixDistinctRealGenerations": true,
+      "ManagedBoundWithinCeiling": true,
+      "ReleaseVerified": true,
+      "BuildThreadAllocatedBytes": 124714832,
+      "ProcessPrivateBefore": 180051968,
+      "ProcessPrivateAfter": 222625792,
+      "ProcessLifetimePeakWorkingSet": 250982400
+    }
+  ],
+  "ceilingBytes": 8388608,
+  "fleetFixedStorageBytes": 1122312,
+  "constructionAndTerminalQueryStackAllowanceBytes": 131072,
+  "stackAllowanceBasis": "Sequential builders: fingerprint stack buffer 2528 bytes \u002B 32-byte digest; balanced hierarchy recursion is logarithmic in admitted triangle count. 128 KiB covers these bounded frames and sequential terminal query value locals; no per-triangle heap scratch is used by terminal traversal.",
+  "interpretation": "Collision arrays are deduplicated by actual object identity across six live owner generations. Cumulative raw thread allocation around collision builders is an upper bound on managed construction payload, not a process/private-memory delta. Reservations include common terrain and remain separate. Build allocation is outside the physics counter. The managed bound takes the greater of cumulative raw construction bytes and the conservative array census per generation, adds56 bytes of new artifact/generation fields, fixed fleet storage, both caller snapshot buffers and declared stack allowance.",
+  "fullIncrementalCpuPeakStatus": "BLOCKED",
+  "remainingPeakGap": "Native IncrementalHash provider context and runtime/JIT/GC memory are not attributed by the managed builder counter. Process memory includes common terrain and diagnostic machinery; its delta is not a physics peak proof. No \u003C=8 MiB total CPU-peak qualification is asserted.",
+  "status": "BLOCKED"
+}

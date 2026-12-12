@@ -1,6 +1,6 @@
 # Shared optical composition (G06)
 
-Refs #189–#192, #111, #112, #210. Portable design and numerical reference; native changes remain with G01 under the [resource/material boundary](shared-resource-material-contract.md). No visible catalogue/aurora/cloud/fog feature, native HDR target or history reconstruction is implemented here.
+Refs #189–#192, #111, #112, #210. Portable design, numerical reference and the separately coordinated opt-in [finite native runtime](finite-optical-runtime.md); shared changes follow the [resource/material boundary](shared-resource-material-contract.md). The legacy catalogue pilot and new finite optical prototype retain separate evidence; cloud/fog providers and history reconstruction remain open.
 
 ## Radiance and transmission
 
@@ -45,3 +45,7 @@ The #189 pilot extends the existing fixed sky pass, not the render graph or opaq
 Prepared catalogue data is compiled into shader constants with a finite angular index; no runtime network, asset allocation, new heap, descriptor, upload, history or retirement authority is introduced. One bounded cell lookup visits at most 23 candidates out of 925 stars. The extended diffuse galactic model is separately authored and has no point stars. These contributions enter `L_atmosphere + T_atmosphere * L_celestial` in linear RGB, respect the existing planet/opaque depth occlusion and receive the existing single sky output transform. Daylight visibility is separate from terrain lighting and scene exposure. The conservative first profile excludes the atlas/fused optimizations whose sparse coverage certificates describe the legacy procedural stars.
 
 Sky constants extend from 40 to 48 DWORDs; matching standalone/atlas shader layouts and the existing 256-byte fused slice are updated together. Lookup/atlas roots remain below the 64-DWORD native limit. This concrete sky input extension is within the user's visible-preview request; it accepts no new HDR/cube texture format or full render graph. Shared opaque-scene HDR, depth/history reconstruction, coextensive cloud/fog and aurora remain unimplemented here. Their existing contracts and feature gates still apply.
+
+## Coordinated finite native prototype
+
+The [finite runtime](finite-optical-runtime.md) implements a bounded full-frame linear scene-colour/canonical-depth/composite branch and a seeded local aurora source. This supersedes implementation-absence wording for that explicit opt-in branch only. Existing sky-only fallback, feature gates, existing owner/fence custody and G01 authority remain unchanged. No general HDR, cloud/fog, history or production qualification follows from the prototype.

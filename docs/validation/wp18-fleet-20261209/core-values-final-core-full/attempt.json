@@ -1,0 +1,24 @@
+{
+  "mode": "full",
+  "pid": 34612,
+  "utcStarted": "2026-12-09T00:25:14.8557922+00:00",
+  "utcEnded": "2026-12-09T00:25:17.8919923+00:00",
+  "hardStopUtc": "2026-12-09T00:45:00+00:00",
+  "timeoutSeconds": 60,
+  "timedOut": false,
+  "exitCode": 0,
+  "arguments": [
+    "test",
+    "tests/Groundwork.Core.Tests",
+    "-c",
+    "Release",
+    "-p:RestoreLockedMode=true",
+    "--logger",
+    "trx;LogFileName=core-values-final-core-full.trx",
+    "--results-directory",
+    "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\core-values-final-core-full",
+    "--no-build",
+    "-p:UseSharedCompilation=false"
+  ],
+  "output": "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\core-values-final-core-full"
+}

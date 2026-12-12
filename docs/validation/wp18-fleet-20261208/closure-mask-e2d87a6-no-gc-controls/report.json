@@ -1,0 +1,304 @@
+{
+  "schema": "wp18-allocation-nogc-control-v1",
+  "diagnostic": true,
+  "complete": true,
+  "allControlsValid": true,
+  "timedOut": false,
+  "cooperativeDeadlineSeconds": 80,
+  "regionBudgetBytes": 268435456,
+  "disallowFullBlockingGcAtRegionStart": true,
+  "processWideBudget": true,
+  "environment": {
+    "runtime": ".NET 10.0.15",
+    "architecture": "X64",
+    "serverGc": false,
+    "stopwatchFrequency": 10000000,
+    "binarySha256": "a08ba90a7307740d9f9a57e22175d45ba2431dcabc13a8c6dc49095a03203e4d",
+    "voxelsBinarySha256": "0717c4ecfe62a708412f02dbe86d2463767669ac738da86aae2960c694c78691"
+  },
+  "reports": [
+    {
+      "scenario": "mixed-lod-plane",
+      "mode": "WarmSteady",
+      "controlValid": true,
+      "warmupTicks": 256,
+      "exactDiagnosticWarmed": true,
+      "positiveRouteWarmed": true,
+      "measuredSamples": 1024,
+      "fullGcCompleted": false,
+      "regionStarted": true,
+      "regionEnded": true,
+      "regionStayedActive": true,
+      "collectionCountsStable": true,
+      "beforeRequest": {
+        "Gen0": 2,
+        "Gen1": 2,
+        "Gen2": 2,
+        "LatencyMode": 1
+      },
+      "afterStart": {
+        "Gen0": 3,
+        "Gen1": 3,
+        "Gen2": 3,
+        "LatencyMode": 4
+      },
+      "beforeEnd": {
+        "Gen0": 3,
+        "Gen1": 3,
+        "Gen2": 3,
+        "LatencyMode": 4
+      },
+      "afterEnd": {
+        "Gen0": 3,
+        "Gen1": 3,
+        "Gen2": 3,
+        "LatencyMode": 1
+      },
+      "positiveControlValid": true,
+      "positiveSamples": [
+        {
+          "rawBytes": 64,
+          "callbackBytes": 64,
+          "fullHostBytes": 64,
+          "complete": true
+        },
+        {
+          "rawBytes": 64,
+          "callbackBytes": 64,
+          "fullHostBytes": 64,
+          "complete": true
+        }
+      ],
+      "rawOriginalReadPrepareBytes": 0,
+      "readAdmissionBytes": 0,
+      "fleetPrepareBytes": 0,
+      "rawFullHostAllocatedBytes": 3448832,
+      "regionCallingThreadAllocatedBytes": 3448960,
+      "nonzeroSamples": 0,
+      "negativeSamples": 0,
+      "incompleteSamples": 0,
+      "threadChanges": 0,
+      "invalidQpc": 0,
+      "failure": "",
+      "endFailure": "",
+      "raw": {
+        "file": "mixed-lod-plane-WarmSteady-nogc-allocation-stages.csv.gz",
+        "bytes": 23644,
+        "sha256": "3cd5ce35046194fe70c47e27aea25b44ce46c021c0b322722ae5cceb7380aaf1"
+      }
+    },
+    {
+      "scenario": "mixed-lod-plane",
+      "mode": "FirstPrepareAfterCompletedFullGC",
+      "controlValid": true,
+      "warmupTicks": 256,
+      "exactDiagnosticWarmed": true,
+      "positiveRouteWarmed": true,
+      "measuredSamples": 1024,
+      "fullGcCompleted": true,
+      "regionStarted": true,
+      "regionEnded": true,
+      "regionStayedActive": true,
+      "collectionCountsStable": true,
+      "beforeRequest": {
+        "Gen0": 6,
+        "Gen1": 6,
+        "Gen2": 5,
+        "LatencyMode": 1
+      },
+      "afterStart": {
+        "Gen0": 7,
+        "Gen1": 7,
+        "Gen2": 6,
+        "LatencyMode": 4
+      },
+      "beforeEnd": {
+        "Gen0": 7,
+        "Gen1": 7,
+        "Gen2": 6,
+        "LatencyMode": 4
+      },
+      "afterEnd": {
+        "Gen0": 7,
+        "Gen1": 7,
+        "Gen2": 6,
+        "LatencyMode": 1
+      },
+      "positiveControlValid": true,
+      "positiveSamples": [
+        {
+          "rawBytes": 64,
+          "callbackBytes": 64,
+          "fullHostBytes": 64,
+          "complete": true
+        },
+        {
+          "rawBytes": 64,
+          "callbackBytes": 64,
+          "fullHostBytes": 64,
+          "complete": true
+        }
+      ],
+      "rawOriginalReadPrepareBytes": 0,
+      "readAdmissionBytes": 0,
+      "fleetPrepareBytes": 0,
+      "rawFullHostAllocatedBytes": 3448832,
+      "regionCallingThreadAllocatedBytes": 3448960,
+      "nonzeroSamples": 0,
+      "negativeSamples": 0,
+      "incompleteSamples": 0,
+      "threadChanges": 0,
+      "invalidQpc": 0,
+      "failure": "",
+      "endFailure": "",
+      "raw": {
+        "file": "mixed-lod-plane-FirstPrepareAfterCompletedFullGC-nogc-allocation-stages.csv.gz",
+        "bytes": 23836,
+        "sha256": "4def3a0dfee083e257d599d5b07032316e066a557e2939387a9dd3105c625db3"
+      }
+    },
+    {
+      "scenario": "mixed-lod-slope-wall",
+      "mode": "WarmSteady",
+      "controlValid": true,
+      "warmupTicks": 256,
+      "exactDiagnosticWarmed": true,
+      "positiveRouteWarmed": true,
+      "measuredSamples": 1024,
+      "fullGcCompleted": false,
+      "regionStarted": true,
+      "regionEnded": true,
+      "regionStayedActive": true,
+      "collectionCountsStable": true,
+      "beforeRequest": {
+        "Gen0": 7,
+        "Gen1": 7,
+        "Gen2": 6,
+        "LatencyMode": 1
+      },
+      "afterStart": {
+        "Gen0": 8,
+        "Gen1": 8,
+        "Gen2": 7,
+        "LatencyMode": 4
+      },
+      "beforeEnd": {
+        "Gen0": 8,
+        "Gen1": 8,
+        "Gen2": 7,
+        "LatencyMode": 4
+      },
+      "afterEnd": {
+        "Gen0": 8,
+        "Gen1": 8,
+        "Gen2": 7,
+        "LatencyMode": 1
+      },
+      "positiveControlValid": true,
+      "positiveSamples": [
+        {
+          "rawBytes": 64,
+          "callbackBytes": 64,
+          "fullHostBytes": 64,
+          "complete": true
+        },
+        {
+          "rawBytes": 64,
+          "callbackBytes": 64,
+          "fullHostBytes": 64,
+          "complete": true
+        }
+      ],
+      "rawOriginalReadPrepareBytes": 0,
+      "readAdmissionBytes": 0,
+      "fleetPrepareBytes": 0,
+      "rawFullHostAllocatedBytes": 3448832,
+      "regionCallingThreadAllocatedBytes": 3448960,
+      "nonzeroSamples": 0,
+      "negativeSamples": 0,
+      "incompleteSamples": 0,
+      "threadChanges": 0,
+      "invalidQpc": 0,
+      "failure": "",
+      "endFailure": "",
+      "raw": {
+        "file": "mixed-lod-slope-wall-WarmSteady-nogc-allocation-stages.csv.gz",
+        "bytes": 24370,
+        "sha256": "41271006ff195494bc9b1cbddee20add77b6a457af2fc252df98399c5222997e"
+      }
+    },
+    {
+      "scenario": "mixed-lod-slope-wall",
+      "mode": "FirstPrepareAfterCompletedFullGC",
+      "controlValid": true,
+      "warmupTicks": 256,
+      "exactDiagnosticWarmed": true,
+      "positiveRouteWarmed": true,
+      "measuredSamples": 1024,
+      "fullGcCompleted": true,
+      "regionStarted": true,
+      "regionEnded": true,
+      "regionStayedActive": true,
+      "collectionCountsStable": true,
+      "beforeRequest": {
+        "Gen0": 11,
+        "Gen1": 10,
+        "Gen2": 9,
+        "LatencyMode": 1
+      },
+      "afterStart": {
+        "Gen0": 12,
+        "Gen1": 11,
+        "Gen2": 10,
+        "LatencyMode": 4
+      },
+      "beforeEnd": {
+        "Gen0": 12,
+        "Gen1": 11,
+        "Gen2": 10,
+        "LatencyMode": 4
+      },
+      "afterEnd": {
+        "Gen0": 12,
+        "Gen1": 11,
+        "Gen2": 10,
+        "LatencyMode": 1
+      },
+      "positiveControlValid": true,
+      "positiveSamples": [
+        {
+          "rawBytes": 64,
+          "callbackBytes": 64,
+          "fullHostBytes": 64,
+          "complete": true
+        },
+        {
+          "rawBytes": 64,
+          "callbackBytes": 64,
+          "fullHostBytes": 64,
+          "complete": true
+        }
+      ],
+      "rawOriginalReadPrepareBytes": 0,
+      "readAdmissionBytes": 0,
+      "fleetPrepareBytes": 0,
+      "rawFullHostAllocatedBytes": 3448832,
+      "regionCallingThreadAllocatedBytes": 3448960,
+      "nonzeroSamples": 0,
+      "negativeSamples": 0,
+      "incompleteSamples": 0,
+      "threadChanges": 0,
+      "invalidQpc": 0,
+      "failure": "",
+      "endFailure": "",
+      "raw": {
+        "file": "mixed-lod-slope-wall-FirstPrepareAfterCompletedFullGC-nogc-allocation-stages.csv.gz",
+        "bytes": 24301,
+        "sha256": "03cc55a95c4763202c2646c8f099f13ffa57f6254c0175558246ed137f17a29f"
+      }
+    }
+  ],
+  "sequence": "Each case:256 ordinary Advance warmups; one exact AdvanceAllocationDiagnostic warmup (excluded from measured samples); one positive-route warmup; PostGC case only: blocking fullGC, pending finalizers, blocking fullGC; region start; measured Sample0; first retained positive probe; Sample1..1023; last retained positive probe; region end in finally. No Prepare between completed fullGC pair and measured Sample0.",
+  "interpretation": "Allocation-only control, no automatic zero-allocation approval. Original AdvanceAllocationDiagnostic A0..A5 and fullHost counters retained without subtraction. Start/end/GC/budget/positive-control failure invalidates control; raw rows remain. Positive byte[40] expected64B only for this x64 fixture, never a universal size claim.",
+  "limitations": "No replacement for normal-GC samples, no performance claim, no production no-GC setting, no exact R=5976 attribution. Fixed256MiB budget is not tuned. Collection requests and pre-region full-GC are outside measured brackets. JSON/CSV/summary allocation occurs after region end attempt. Cooperative80s deadline is not preemptive; use an external deadline. Failed EndNoGCRegion may indicate budget/GC interference and never counts as success."
+}

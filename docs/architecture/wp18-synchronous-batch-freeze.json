@@ -1,0 +1,42 @@
+{
+  "schema": "wp18-synchronous-batch-freeze-v1",
+  "status": "FROZEN_FOR_AUTHORIZED_ISOLATED_EXPERIMENT",
+  "baseline": "3046f9ab72468205da6fbe2298dfdca052519d27",
+  "targetMaster": "d4cf29e51c9831074ad380bbe856213338d85a07",
+  "authorization": "Current user explicitly approved Core/Jobs extension, contract/layout freeze and bounded two-lane experiment; no gate or merge authorization change",
+  "contract": "wp18-synchronous-batch-contract.md",
+  "reviewedCandidateSha256": "6E27EBC661F8A41FB3714DEA44CFE2769611DD1EA14C311DB8F41FB20830B811",
+  "frozenContractSha256": "8B76BC4B90004F6BC7F0A7C0D45E2F935CCF9888A89F59E8F4EDAAC652354107",
+  "freezeDelta": "Only candidate status replaced by frozen status; reversed bytes equal reviewed SHA256",
+  "reviews": [
+    {
+      "assignment": "Independent code/architecture",
+      "status": "PASSED",
+      "scope": "Preimplementation contract and layout reservation; no implementation or empirical qualification"
+    },
+    {
+      "assignment": "Independent security",
+      "status": "PASSED",
+      "scope": "Preimplementation contract and race/authority/custody rules; no implementation or empirical qualification"
+    }
+  ],
+  "memory": {
+    "existingReservationBytes": 6900400,
+    "newReservedBytes": 372800,
+    "totalReservedBytes": 7273200,
+    "ceilingBytes": 8388608,
+    "inputBytes": 19488,
+    "outputBytes": 17440,
+    "trustedAdapterCap": 4096,
+    "coreRegistrationCap": 4096,
+    "jobsBootstrapCap": 32768,
+    "workerStackAllowanceEach": 131072,
+    "additionalOwnerStackAllowance": 32768,
+    "actualPhysicalPeak": "UNVERIFIED; required before memory PASS"
+  },
+  "implementation": "NOT STARTED at freeze",
+  "qualification": "NOT CLAIMED; all original Runtime/qualification gates unchanged",
+  "observedWorkingFileSha256": "9BB2E0515C813B92C6DC33F39939FA453DA92FA2FB196890913C00812425ABBC",
+  "committedGitBlob": "abed674823ae4c2536109d12130e995d9b49a583",
+  "canonicalization": "Only CRLF-to-LF; canonical bytes independently match git hash-object of committed contract blob. Reviewed candidate hash refers to original observed bytes."
+}

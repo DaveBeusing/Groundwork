@@ -201,6 +201,74 @@ public sealed class VolumeMeshPlan : IDisposable
         Identity = ComputeIdentity();
     }
 
+    /// <summary>
+    /// Reads the final, prepared fine-brick rectangle under existing plan custody.
+    /// The one-cell inset excludes fine/coarse boundary displacement and transitions.
+    /// This metadata alone does not attest mesh publication, visibility or empty space.
+    /// </summary>
+    internal bool TryGetOpticalFineCoverage(out VolumeOpticalFineCoverage coverage)
+    {
+        lock (_gate)
+        {
+            coverage = default;
+            if (_disposed || Identity.Length != 64 || TerrainRevision == 0 ||
+                Width is < 1 or > MaximumBricksPerAxis || Height is < 1 or > MaximumBricksPerAxis ||
+                Depth is < 1 or > MaximumBricksPerAxis || _inputs.Length != Width * Height * Depth)
+                return false;
+
+            var lowX = Width;
+            var lowY = Height;
+            var lowZ = Depth;
+            var highX = -1;
+            var highY = -1;
+            var highZ = -1;
+            for (var index = 0; index < _inputs.Length; index++)
+            {
+                var stride = _inputs[index].Stride;
+                if (stride is not (1 or 2))
+                    return false;
+                if (stride != 1)
+                    continue;
+                var x = index % Width;
+                var y = index / Width % Height;
+                var z = index / (Width * Height);
+                lowX = Math.Min(lowX, x);
+                lowY = Math.Min(lowY, y);
+                lowZ = Math.Min(lowZ, z);
+                highX = Math.Max(highX, x);
+                highY = Math.Max(highY, y);
+                highZ = Math.Max(highZ, z);
+            }
+            if (highX < 0)
+                return false;
+
+            // Prepare normally fills this rectangle. Verify rather than assume that invariant.
+            for (var z = lowZ; z <= highZ; z++)
+            for (var y = lowY; y <= highY; y++)
+            for (var x = lowX; x <= highX; x++)
+                if (_inputs[x + Width * (y + Height * z)].Stride != 1)
+                    return false;
+
+            try
+            {
+                var minimum = new LatticeCoordinate(
+                    checked(Minimum.X * PlanetDescriptor.BrickEdge + lowX * PlanetDescriptor.BrickEdge + 1),
+                    checked(Minimum.Y * PlanetDescriptor.BrickEdge + lowY * PlanetDescriptor.BrickEdge + 1),
+                    checked(Minimum.Z * PlanetDescriptor.BrickEdge + lowZ * PlanetDescriptor.BrickEdge + 1));
+                var maximum = new LatticeCoordinate(
+                    checked(Minimum.X * PlanetDescriptor.BrickEdge + (highX + 1) * PlanetDescriptor.BrickEdge - 1),
+                    checked(Minimum.Y * PlanetDescriptor.BrickEdge + (highY + 1) * PlanetDescriptor.BrickEdge - 1),
+                    checked(Minimum.Z * PlanetDescriptor.BrickEdge + (highZ + 1) * PlanetDescriptor.BrickEdge - 1));
+                coverage = new VolumeOpticalFineCoverage(this, minimum, maximum);
+                return true;
+            }
+            catch (OverflowException)
+            {
+                return false;
+            }
+        }
+    }
+
     internal void Enter()
     {
         lock (_gate)

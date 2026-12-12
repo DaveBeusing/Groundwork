@@ -40,6 +40,17 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
+    private bool PropMaterialBindingMatches(uint material, bool alphaMaskRequired)
+    {
+        var materials = _frameTerrainMaterials?.PropMaterials;
+        if (!alphaMaskRequired)
+            return materials is null || !materials.HasAlphaMasks || !materials.HasAlphaMask(material);
+        return FramePropMaterialAddress != 0 && materials is not null &&
+            materials.TryGetAlphaMaskMap(material, out var map) &&
+            map.Identity.RendererEpoch == _frameTerrainMaterials!.View.View.RendererEpoch &&
+            FindTexture(map.Identity) is { Ready: true };
+    }
+
     private bool BindPropMaterialGroup(ID3D12GraphicsCommandList* commands, in RenderScene scene,
         in Matrix4x4 projection, uint material, ulong payload, ulong references)
     {

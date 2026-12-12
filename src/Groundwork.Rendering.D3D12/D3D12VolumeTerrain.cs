@@ -301,6 +301,8 @@ public sealed partial class D3D12Renderer
                 installed.Info.View != camera.View || Read().LastPresentedSequence < installed.Frame || !_volume.IsCurrentFrame(installed) ||
                 !TryCreateVolumeFrame(camera, sequence, out var frame))
                 return RenderSubmissionResult.InvalidFrame;
+            if (camera.Sky is { Optical.VolumeSky: true })
+                PrepareVolumeOpticalCoverage(installed);
             result = _admission.MeshRegionReplacement!.TrySubmitPairedCamera(generation, frame);
         }
 

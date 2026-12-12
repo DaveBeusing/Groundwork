@@ -1,0 +1,329 @@
+{
+  "schema": "wp18-evidence-manifest-v1",
+  "sha256Algorithm": "SHA256",
+  "localOnlyNote": "Raw traces, ETLX caches and decoded outputs remain local; sampled allocation absence is not zero-allocation proof. Source/build files below identify the actual decoder and independent join without rebuilding.",
+  "archived": [
+    {
+      "path": "c28b334-campaign/mixed-lod-plane-samples.csv.gz",
+      "bytes": 394338,
+      "sha256": "79d88f061e3b3848bcfcf80312137a074310c3b40ccc9f54270d192be30e4e66"
+    },
+    {
+      "path": "c28b334-campaign/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 371074,
+      "sha256": "e5fa5e815cc85231ded994835b62c1e7d4ea5a077b0084d03064f5b89cef2974"
+    },
+    {
+      "path": "c28b334-campaign/report.json",
+      "bytes": 22140,
+      "sha256": "52fefc29433d58121b257a5af766187f6d68764c3ce5e3c14465c25b85cc6e8c"
+    },
+    {
+      "path": "6bbb01d-eventpipe/mixed-lod-plane-allocation-stages.csv.gz",
+      "bytes": 232666,
+      "sha256": "8a11adf2b8dbbbff056bbb0a83f76f6ff7244289f0dfe0367087fba3dff3ca94"
+    },
+    {
+      "path": "6bbb01d-eventpipe/mixed-lod-slope-wall-allocation-stages.csv.gz",
+      "bytes": 228757,
+      "sha256": "436f3ce6da963b9b9f5fdc04774eba28ca0048e05e222f3aac4af24966621a71"
+    },
+    {
+      "path": "6bbb01d-eventpipe/report.json",
+      "bytes": 4662,
+      "sha256": "a1bc7dbf6a466bfa8db978be76227569c7de34ba46806e1f1c81524648cd26cb"
+    },
+    {
+      "path": "c28b334-allocation-events/mixed-lod-plane-allocation-stages.csv.gz",
+      "bytes": 232474,
+      "sha256": "41d68d03f579c267a8abe33e85db9a70726224e20ffbf266849655e287239587"
+    },
+    {
+      "path": "c28b334-allocation-events/mixed-lod-slope-wall-allocation-stages.csv.gz",
+      "bytes": 226762,
+      "sha256": "738fecf2cb195523386acea79e96b055f0423b1d896646dab5f85f197edf6ef1"
+    },
+    {
+      "path": "c28b334-allocation-events/report.json",
+      "bytes": 4662,
+      "sha256": "1bf93e57fafa0ae891c3178c5cec6cfc6669c94cbe1bdc5b601bd55cd156990c"
+    },
+    {
+      "path": "allocation-attribution/independent-join/Join.csproj",
+      "bytes": 517,
+      "sha256": "a18d6ff1d7fdbdf69cccd7cca15a56b1ebdced4d0cd08713e7851e6e48dc76fd"
+    },
+    {
+      "path": "allocation-attribution/independent-join/Program.cs",
+      "bytes": 3259,
+      "sha256": "4a9554e19fcb23b6f10d1b8aaeadf6afcd7e5f5cdef3c1dfce2a2a7a3e603269"
+    },
+    {
+      "path": "allocation-attribution/independent-join/result.txt",
+      "bytes": 859,
+      "sha256": "1b9784f824c7ec7a24ef4f4262bc0a54596caf816de68ecdcf6c8dc7dcafe756"
+    },
+    {
+      "path": "allocation-attribution/decoder/Directory.Build.props",
+      "bytes": 110,
+      "sha256": "385cfa1127744a2eafcd045e9566a6afc3e4a698d7b681ba4a23969b9440feff"
+    },
+    {
+      "path": "allocation-attribution/decoder/NuGet.Config",
+      "bytes": 75,
+      "sha256": "d240b9affa63e3d05d49f0463bc05947ed2ff1d6c97159e1a4ce73fec946d5ef"
+    },
+    {
+      "path": "allocation-attribution/decoder/Program.cs",
+      "bytes": 26116,
+      "sha256": "95974be977f089922ff5e3875f1396cb7aa633971b4074138d6aad5147105813"
+    },
+    {
+      "path": "allocation-attribution/decoder/ReadWindows.cs",
+      "bytes": 8499,
+      "sha256": "3cb9a43f30abc1fa4d05874b9ccb9a7240a8cd16cb281f387da4195e43bebecd"
+    },
+    {
+      "path": "allocation-attribution/decoder/WP18AllocationTraceDecoder.csproj",
+      "bytes": 422,
+      "sha256": "ee0437aa9948465616aa1955bf72cfe4d124215ef02ad0d2cb94b01e922ecba7"
+    }
+  ],
+  "localOnly": [
+    {
+      "path": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\loose-body-prototype\\6bbb01d-eventpipe\\decoded.json",
+      "bytes": 3438696,
+      "sha256": "ab8f47e66c93f733f6df2990b947df54be9d75cca24bc4d5c0606478f48e40e4"
+    },
+    {
+      "path": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\loose-body-prototype\\6bbb01d-eventpipe\\pid.txt",
+      "bytes": 5,
+      "sha256": "79b2f3a3811b63088640eb5238f9870898ad972a9c938b8ab528939015f48e39"
+    },
+    {
+      "path": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\loose-body-prototype\\6bbb01d-eventpipe\\profile.40056.nettrace",
+      "bytes": 2806214,
+      "sha256": "33723e3983d43da60e2b8d7a7db732176026ca2d476bd504854a9cc7ab20b4a9"
+    },
+    {
+      "path": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\loose-body-prototype\\c28b334-allocation-events\\decoded-window.json",
+      "bytes": 228165,
+      "sha256": "f9dce425427dc462713daedd9679d09bcea0d557fa85d9e45317bdee9c867034"
+    },
+    {
+      "path": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\loose-body-prototype\\c28b334-allocation-events\\pid.txt",
+      "bytes": 5,
+      "sha256": "a7352491a30013f27964392ce5f567463ff84cc2bf66e0bb2c57c23cec3f3436"
+    },
+    {
+      "path": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\loose-body-prototype\\c28b334-allocation-events\\profile.48088.nettrace",
+      "bytes": 48572430,
+      "sha256": "5bc3ae26f458eb50fc0fa736f728974531bd8b3ca6ca7f7ebb8af133d62c42cd"
+    },
+    {
+      "path": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\loose-body-prototype\\c28b334-allocation-events\\provider.txt",
+      "bytes": 118,
+      "sha256": "4fc03f35e313964abaf56c79e57ce2057c68525dd73674dcf7735ed13719112e"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\Directory.Build.props",
+      "bytes": 110,
+      "sha256": "385cfa1127744a2eafcd045e9566a6afc3e4a698d7b681ba4a23969b9440feff"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\NuGet.Config",
+      "bytes": 75,
+      "sha256": "d240b9affa63e3d05d49f0463bc05947ed2ff1d6c97159e1a4ce73fec946d5ef"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\Program.cs",
+      "bytes": 26116,
+      "sha256": "95974be977f089922ff5e3875f1396cb7aa633971b4074138d6aad5147105813"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\ReadWindows.cs",
+      "bytes": 8499,
+      "sha256": "3cb9a43f30abc1fa4d05874b9ccb9a7240a8cd16cb281f387da4195e43bebecd"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\WP18AllocationTraceDecoder.csproj",
+      "bytes": 422,
+      "sha256": "ee0437aa9948465616aa1955bf72cfe4d124215ef02ad0d2cb94b01e922ecba7"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\bin\\Release\\net10.0\\amd64\\KernelTraceControl.dll",
+      "bytes": 266696,
+      "sha256": "98de2f1de4fb1711688c04e2cb0187bf8c47e627771e8f51329671f296bfc688"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\bin\\Release\\net10.0\\amd64\\msdia140.dll",
+      "bytes": 2255920,
+      "sha256": "7341081feac7a2cebcc796c9c2bc5041a295df0673244f2595294e06a0bd7ee8"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\bin\\Release\\net10.0\\arm64\\KernelTraceControl.dll",
+      "bytes": 258504,
+      "sha256": "45b6d97a6c64229976b71a0fe709617190267fd02147a5c7e1e4fb9b17fa2956"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\bin\\Release\\net10.0\\arm64\\msdia140.dll",
+      "bytes": 5185968,
+      "sha256": "149f8d131a9d664014cafdfc3b77935b13472c250743dd669341ef0d1d4ef0fd"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\bin\\Release\\net10.0\\Dia2Lib.dll",
+      "bytes": 59024,
+      "sha256": "6c4cac68010fe032218efe5e9fcf46eef9f77bfaa5f3bd33f03c5ff77d5a8fac"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\bin\\Release\\net10.0\\Microsoft.Diagnostics.FastSerialization.dll",
+      "bytes": 76600,
+      "sha256": "ad9c4e4001b2aed5e7337188747d0791c2a8d6058fd9a7eb5f12832982f76934"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\bin\\Release\\net10.0\\Microsoft.Diagnostics.NETCore.Client.dll",
+      "bytes": 151064,
+      "sha256": "e2cc9e1f6c97b3c4ee45ebabaa92408eb9b2fc81cb08ceeb342fe48bf79db15f"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\bin\\Release\\net10.0\\Microsoft.Diagnostics.Tracing.TraceEvent.dll",
+      "bytes": 3327800,
+      "sha256": "9e20d3797881c237e891dd97b5137f0d738fd4ecbbda7e64568a6a21171ff4b7"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\bin\\Release\\net10.0\\Microsoft.Extensions.DependencyInjection.Abstractions.dll",
+      "bytes": 63768,
+      "sha256": "67fa4325000db017dc0c35829b416f024f042d24efb868bcf17a895ee6500a93"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\bin\\Release\\net10.0\\Microsoft.Extensions.Logging.Abstractions.dll",
+      "bytes": 65288,
+      "sha256": "bb853130f5afaf335be7858d661f8212ec653835100f5a4e3aa2c66a4d4f685d"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\bin\\Release\\net10.0\\TraceReloggerLib.dll",
+      "bytes": 23216,
+      "sha256": "6830c0f1d3f3c17719181e73dd5cfa8ccbb3f3c575329d2120576545103467b5"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\bin\\Release\\net10.0\\WP18AllocationTraceDecoder.deps.json",
+      "bytes": 4529,
+      "sha256": "f8283e805e8b0dbad2dee238f7e338d05f31d385a1470a1020c4d7a9bcc17e64"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\bin\\Release\\net10.0\\WP18AllocationTraceDecoder.dll",
+      "bytes": 79872,
+      "sha256": "a198c89600a5382dc4b931351361bb2a554f198224644d1bb9d3457af593acfc"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\bin\\Release\\net10.0\\WP18AllocationTraceDecoder.exe",
+      "bytes": 162304,
+      "sha256": "06b631bb783c4c05a17b3a398b85afc14f53632e3f121df92f27c9f9406cde77"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\bin\\Release\\net10.0\\WP18AllocationTraceDecoder.pdb",
+      "bytes": 20096,
+      "sha256": "aeb982b003081ea7205fb7d1fc9edc6089f4d718d94c6e784f596dfa1d222afd"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\bin\\Release\\net10.0\\WP18AllocationTraceDecoder.runtimeconfig.json",
+      "bytes": 342,
+      "sha256": "c230a317a54dd960bcbeb5f347f52e18dc665a26f7efda2159fced9a5ac7e097"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\bin\\Release\\net10.0\\x86\\KernelTraceControl.dll",
+      "bytes": 185800,
+      "sha256": "7a4b8319f36304a7686576ea130a351818f73fabf90c511e243b957fdfa8cbb0"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\decoder\\bin\\Release\\net10.0\\x86\\msdia140.dll",
+      "bytes": 2191912,
+      "sha256": "db546904a0824c78134a75b366a45434ed7745e4a4782628414e37fd0254c30b"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\independent-join\\Join.csproj",
+      "bytes": 517,
+      "sha256": "a18d6ff1d7fdbdf69cccd7cca15a56b1ebdced4d0cd08713e7851e6e48dc76fd"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\independent-join\\Program.cs",
+      "bytes": 3259,
+      "sha256": "4a9554e19fcb23b6f10d1b8aaeadf6afcd7e5f5cdef3c1dfce2a2a7a3e603269"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\independent-join\\result.txt",
+      "bytes": 859,
+      "sha256": "1b9784f824c7ec7a24ef4f4262bc0a54596caf816de68ecdcf6c8dc7dcafe756"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\independent-join\\bin\\Release\\net10.0\\Dia2Lib.dll",
+      "bytes": 59024,
+      "sha256": "6c4cac68010fe032218efe5e9fcf46eef9f77bfaa5f3bd33f03c5ff77d5a8fac"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\independent-join\\bin\\Release\\net10.0\\Join.deps.json",
+      "bytes": 3633,
+      "sha256": "387035220f14de5a75017e2abdeea0fc6def796f9c61b73fd93991c33acdce1a"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\independent-join\\bin\\Release\\net10.0\\Join.dll",
+      "bytes": 16384,
+      "sha256": "b4731902a04263c738bbabf0f42cb9c07294db8768612ce80fceda87e63d3b1b"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\independent-join\\bin\\Release\\net10.0\\Join.exe",
+      "bytes": 162304,
+      "sha256": "c5200920738cf1ddaf2158cfe3dd611619f51ccf58c25026afadf645521dbd99"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\independent-join\\bin\\Release\\net10.0\\Join.pdb",
+      "bytes": 12080,
+      "sha256": "d96e5b0b517f2ca3f30020885d03320e30251b8483d141a864033fb8a31299be"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\independent-join\\bin\\Release\\net10.0\\Join.runtimeconfig.json",
+      "bytes": 342,
+      "sha256": "c230a317a54dd960bcbeb5f347f52e18dc665a26f7efda2159fced9a5ac7e097"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\independent-join\\bin\\Release\\net10.0\\Microsoft.Diagnostics.FastSerialization.dll",
+      "bytes": 76600,
+      "sha256": "ad9c4e4001b2aed5e7337188747d0791c2a8d6058fd9a7eb5f12832982f76934"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\independent-join\\bin\\Release\\net10.0\\Microsoft.Diagnostics.NETCore.Client.dll",
+      "bytes": 151064,
+      "sha256": "e2cc9e1f6c97b3c4ee45ebabaa92408eb9b2fc81cb08ceeb342fe48bf79db15f"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\independent-join\\bin\\Release\\net10.0\\Microsoft.Diagnostics.Tracing.TraceEvent.dll",
+      "bytes": 3327800,
+      "sha256": "9e20d3797881c237e891dd97b5137f0d738fd4ecbbda7e64568a6a21171ff4b7"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\independent-join\\bin\\Release\\net10.0\\Microsoft.Extensions.DependencyInjection.Abstractions.dll",
+      "bytes": 63768,
+      "sha256": "67fa4325000db017dc0c35829b416f024f042d24efb868bcf17a895ee6500a93"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\independent-join\\bin\\Release\\net10.0\\Microsoft.Extensions.Logging.Abstractions.dll",
+      "bytes": 65288,
+      "sha256": "bb853130f5afaf335be7858d661f8212ec653835100f5a4e3aa2c66a4d4f685d"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\independent-join\\bin\\Release\\net10.0\\TraceReloggerLib.dll",
+      "bytes": 23216,
+      "sha256": "6830c0f1d3f3c17719181e73dd5cfa8ccbb3f3c575329d2120576545103467b5"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\independent-join\\bin\\Release\\net10.0\\WP18AllocationTraceDecoder.dll",
+      "bytes": 79872,
+      "sha256": "a198c89600a5382dc4b931351361bb2a554f198224644d1bb9d3457af593acfc"
+    },
+    {
+      "path": "D:\\ChatGPT\\GroundworkEngine\\artifacts\\wp18-allocation-analysis\\independent-join\\bin\\Release\\net10.0\\WP18AllocationTraceDecoder.pdb",
+      "bytes": 20096,
+      "sha256": "aeb982b003081ea7205fb7d1fc9edc6089f4d718d94c6e784f596dfa1d222afd"
+    }
+  ]
+}

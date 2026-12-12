@@ -1,0 +1,11 @@
+  Wiederherzustellende Projekte werden ermittelt...
+  Alle Projekte sind für die Wiederherstellung auf dem neuesten Stand.
+  Groundwork.Core -> D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core\release\Groundwork.Core.dll
+  Groundwork.Jobs -> D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Jobs\release\Groundwork.Jobs.dll
+  Groundwork.Voxels -> D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Voxels\release\Groundwork.Voxels.dll
+  Groundwork.Voxels.Tests -> D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Voxels.Tests\release\Groundwork.Voxels.Tests.dll
+Testlauf für "D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Voxels.Tests\release\Groundwork.Voxels.Tests.dll" (.NETCoreApp,Version=v10.0)
+Insgesamt 1 Testdateien stimmten mit dem angegebenen Muster überein.
+Ergebnisdatei: D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\test-results\contact-proof-focused\contact-proof-focused.trx
+
+Bestanden!   : Fehler:     0, erfolgreich:   143, übersprungen:     0, gesamt:   143, Dauer: 15 s - Groundwork.Voxels.Tests.dll (net10.0)

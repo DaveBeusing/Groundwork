@@ -200,7 +200,7 @@ internal sealed partial class WorldPublicationAuthority
         return false;
     }
 
-    private sealed class BatchRecord(JobDispatchPermit permit, BatchId id, ImmutableArray<JobCommand> commands, bool structural)
+    internal sealed class BatchRecord(JobDispatchPermit permit, BatchId id, ImmutableArray<JobCommand> commands, bool structural)
     {
         internal JobDispatchPermit Permit { get; } = permit;
         internal BatchId Id { get; } = id;

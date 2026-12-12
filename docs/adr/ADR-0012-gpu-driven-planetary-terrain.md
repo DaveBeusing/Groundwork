@@ -13,6 +13,10 @@ The delivery sequence is fixed-resolution grouped terrain and CPU visibility, co
 
 Design the common scene, resource, visibility and geometry contracts for orbital terrain, WP16 props/vegetation, meshlet-compatible geometry and adaptive LOD together, as described in the [consolidated delivery plan](../architecture/performance-first-consolidation.md). Plan shared infrastructure once and pull forward independent design and already-authorized development. The staged runtime start conditions and measured activation decisions remain binding; #226 does not start runtime implementation before its qualified fixed reference. Keep separate terrain/prop gates, CPU oracle/fallback, current-world opacity proof, protected work and all qualification limits. This planning amendment does not qualify or activate any path.
 
+## Isolated experimental admission approved on 12 December 2026
+
+The Owner adopted the [isolated experimental amendment](../architecture/adr-0012-isolated-experiment-amendment.md) and its bounded [E0 qualification profile](../architecture/native-gpu-e0-profile.md). Native #226 tier E implementation may precede fixed-reference qualification solely in the dedicated test target under that profile. This is the exception to the earlier native implementation start wording and the later historical statement that the portable amendment was the sole admission change. Live preview integration, production/default activation and the independent #214 start gate remain unchanged. Actual dispatch requires recorded device/driver and a coordinated hardware window. No existing failed reference evidence or numeric limit is waived.
+
 ## Visibility and submission
 
 Use conservative frustum and planet-horizon predicates in camera-relative coordinates. A horizon occluder is valid only when proven opaque for the current planet revision, including relief and destructive edits. Invalidate stale proofs and fail open on uncertain data, openings, camera cuts or unsafe bounds. Never infer opacity from nominal radius alone. Compare GPU results against a conservative CPU oracle.

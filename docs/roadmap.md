@@ -14,7 +14,89 @@ WYU integrates through exact versions of independently packaged Groundwork
 modules. See [repository boundaries](adr/ADR-0001-repository-boundaries.md)
 and [package provenance](adr/ADR-0006-packaging-release.md).
 
-## Milestones
+## Current cross-repository delivery roadmap (11 December 2026)
+
+This owner-approved planning baseline coordinates the 43 open issues (23 Groundwork, 20 WYU) in eight functional milestones. It supersedes earlier delivery-wave **planning order**, not historical acceptance evidence, technical dependencies, runtime start permissions, release gates or scope. The previous WP milestone and historical triage sections remain below for traceability. The single coordination tracker is [Groundwork #210](https://github.com/DaveBeusing/Groundwork/issues/210). Use the [performance-first contract](architecture/performance-first-consolidation.md) and [development governance](../AGENTS.md). Repository ownership remains unchanged; do not encode roadmap milestone IDs in runtime code.
+
+### Milestones and primary issue assignment
+
+| Milestone | Priority | Groundwork issues | WYU issues | Estimated hours | Illustrative days |
+| --- | --- | --- | --- | ---: | --- |
+| M01 · Stabilization & Qualification | P0 | [#211](https://github.com/DaveBeusing/Groundwork/issues/211), [#212](https://github.com/DaveBeusing/Groundwork/issues/212), [#190](https://github.com/DaveBeusing/Groundwork/issues/190) | [#42](https://github.com/DaveBeusing/wyu/issues/42), [#114](https://github.com/DaveBeusing/wyu/issues/114), [#80](https://github.com/DaveBeusing/wyu/issues/80) | 64 | 1–5 |
+| M02 · GPU-Driven Runtime | P0 | [#226](https://github.com/DaveBeusing/Groundwork/issues/226), [#114](https://github.com/DaveBeusing/Groundwork/issues/114), [#214](https://github.com/DaveBeusing/Groundwork/issues/214) | [#121](https://github.com/DaveBeusing/wyu/issues/121), [#44](https://github.com/DaveBeusing/wyu/issues/44) | 86 | 2–10 |
+| M03 · Planetary Geometry Scalability | P1 | [#227](https://github.com/DaveBeusing/Groundwork/issues/227), [#218](https://github.com/DaveBeusing/Groundwork/issues/218) | [#115](https://github.com/DaveBeusing/wyu/issues/115) | 80 | 9–16 |
+| M04 · Advanced Materials & Lighting | P1 | [#110](https://github.com/DaveBeusing/Groundwork/issues/110), [#111](https://github.com/DaveBeusing/Groundwork/issues/111), [#113](https://github.com/DaveBeusing/Groundwork/issues/113), [#161](https://github.com/DaveBeusing/Groundwork/issues/161), [#162](https://github.com/DaveBeusing/Groundwork/issues/162), [#215](https://github.com/DaveBeusing/Groundwork/issues/215), [#189](https://github.com/DaveBeusing/Groundwork/issues/189) | [#40](https://github.com/DaveBeusing/wyu/issues/40), [#41](https://github.com/DaveBeusing/wyu/issues/41), [#43](https://github.com/DaveBeusing/wyu/issues/43), [#79](https://github.com/DaveBeusing/wyu/issues/79) | 84 | 2–14 |
+| M05 · Unified Volumetric Rendering | P1 | [#191](https://github.com/DaveBeusing/Groundwork/issues/191), [#192](https://github.com/DaveBeusing/Groundwork/issues/192) | [#81](https://github.com/DaveBeusing/wyu/issues/81), [#82](https://github.com/DaveBeusing/wyu/issues/82), [#67](https://github.com/DaveBeusing/wyu/issues/67) | 104 | 4–16 |
+| M06 · Simulation & Physics | P1 | [#115](https://github.com/DaveBeusing/Groundwork/issues/115), [#116](https://github.com/DaveBeusing/Groundwork/issues/116), [#187](https://github.com/DaveBeusing/Groundwork/issues/187), [#216](https://github.com/DaveBeusing/Groundwork/issues/216) | [#45](https://github.com/DaveBeusing/wyu/issues/45), [#46](https://github.com/DaveBeusing/wyu/issues/46) | 56 | 1–7 |
+| M07 · Gameplay Infrastructure | P2 | [#217](https://github.com/DaveBeusing/Groundwork/issues/217) | [#113](https://github.com/DaveBeusing/wyu/issues/113), [#111](https://github.com/DaveBeusing/wyu/issues/111), [#72](https://github.com/DaveBeusing/wyu/issues/72), [#74](https://github.com/DaveBeusing/wyu/issues/74), [#77](https://github.com/DaveBeusing/wyu/issues/77) | 71 | 6–16 |
+| M08 · Integrated Engine & Game Release | P0 | [#210](https://github.com/DaveBeusing/Groundwork/issues/210) | — | 61 | 16–19 |
+| **Total** | | **23** | **20** | **606** | **19** |
+
+Each original open issue has exactly one primary milestone; linked work can contribute to others. WYU #121 is assigned to M02 and its meshlet scope also contributes to M03. M08 is coordinated through Groundwork #210; no duplicate WYU tracking issue is needed. Native GitHub milestones are repository-local; the identical titles in both repositories represent the same cross-repository milestone. Use [the milestone synchronization script](../scripts/Sync-RoadmapMilestones.ps1) to create and assign them (dry run unless `-Apply`); the table is authoritative even when the native metadata has not yet been synchronized.
+
+### Outcomes and acceptance
+
+#### M01 · Stabilization & Qualification
+
+**Scope:** Resolve R09 and fixed-orbit reference gates; deliver playable Aurora. Native experimental start requires explicit ADR-0012 admission.
+
+**Completion:** R09 and fixed-orbit applicable gates pass; visible playable Aurora with actual interaction and current-world coverage; remaining failures explicitly retained.
+
+#### M02 · GPU-Driven Runtime
+
+**Scope:** Shared GPU Scene, compute visibility, indexed indirect submission, prop optimization and qualified path choice. WYU #121 also supports M03.
+
+**Completion:** Separate compute-only and indirect comparisons; existing CPU fallback and custody; existing WP16 limits; documented measured GO/NO-GO. No activation without applicable gates.
+
+#### M03 · Planetary Geometry Scalability
+
+**Scope:** Meshlet evaluation and adaptive cube-sphere LOD, error/coverage/seams/residency.
+
+**Completion:** Predecessor decisions recorded; measured benefit and existing geometry/coverage/quality limits, or documented no-go retaining fastest qualified predecessor.
+
+#### M04 · Advanced Materials & Lighting
+
+**Scope:** Biome and distance-fog/sky integration, PBR and texture residency, shadows, IBL and catalogue sky.
+
+**Completion:** Feature-specific visual, timing and residency gates; IBL retains existing start conditions; exact verified consumer evidence.
+
+#### M05 · Unified Volumetric Rendering
+
+**Scope:** Shared foreground optical runtime, bounded clouds/fog, vegetation and combined art direction.
+
+**Completion:** Playable cloud/fog and combined composition; bounded resources, actual visuals, no extra terrain requests from visual effects, existing feature gates.
+
+#### M06 · Simulation & Physics
+
+**Scope:** Landforms, serial fleet, aggregate/BEPU qualification; retain successful source integration.
+
+**Completion:** WP18 128 active/1024 sleeping, 1/2 ms p95/p99, <=8 MiB peak, zero warmed allocations/extra terrain requests, protected work and exact consumer evidence; other feature gates unchanged.
+
+#### M07 · Gameplay Infrastructure
+
+**Scope:** Spatial audio, world inspector, catalogue, actionable feedback, bounded settings.
+
+**Completion:** Usable audio/tools/UI, bounded failure behavior, applicable functional tests and actual interactions.
+
+#### M08 · Integrated Engine & Game Release
+
+**Scope:** Combined qualification, exact packages/installer, issue disposition and release candidate.
+
+**Completion:** Integrated playable build; relevant regression, performance, pressure, lifecycle and provenance gates; documented dispositions and no unqualified activation.
+
+### Dependencies and parallel delivery
+
+- Critical path: M01 reference qualification → M02 qualified runtime → M03 measured predecessor decisions → M08 integrated acceptance. Isolated native experiments may precede the fixed reference only after explicit adoption of the proposed #303 amendment and an approved exact experiment profile; merging a proposal is not permission. #214 retains its own measured start gate. Meshlets and adaptive LOD retain separate measured-need and GO/NO-GO decisions.
+- M04–M07 independent, already-authorized work may start early. M05 foreground optical changes coordinate shared depth, resource and native owner contracts with M02; no duplicate pipelines. IBL retains its PBR/cooker prerequisites. M08 evidence can be accumulated incrementally.
+- Three parallel workstreams: GPU/reference recovery and geometry; simulation, audio/tools/UI and integration; materials, optical effects and visual delivery. Reassign independent work to idle capacity. Coordinate exclusive native benchmarks, shared renderer files and a single consumer package-pin owner. Four-way operation may split GPU implementation from reference recovery; it is not assumed to remove serial dependencies.
+- Estimates are planning assumptions, not measured durations or delivery commitments: 606 cumulative work hours, 20% reserve (727.2 hours), three concurrent workers, 16 operating hours/day and 80% effective utilization yield 18.94 operating days; four workers at the same assumptions yield 14.20 days. Actual critical-path and hardware/approval waits may extend this. Day ranges overlap and are illustrative, not resource-leveled deadlines. No fixed milestone due dates.
+- Retain ADR-0011, ADR-0012, exact immutable package provenance, all approved numeric limits and known failed evidence. At functional milestones obtain required independent review, relevant full tests and practical playable evidence. Do not close an issue solely because a preview merged; record remaining gates or approved disposition. No speculative new work or mandated optional technology.
+
+### Starting checkpoint
+
+Groundwork #302 and WYU #161 delivered the serial fleet and 32-body preview; full WP18 performance remains open. Groundwork #303 remains proposed. Groundwork #300/#285 remain open; WYU #158 delivered the separate installed reference identity and WYU #160 adds the scoped additive-edit capture. Groundwork #310 and WYU #159 address the still-blocked playable Aurora. These are starting observations, not live status or acceptance; refresh current heads before work.
+
+## Historical WP milestones
 
 Plan new milestones around a usable engine or playable WYU outcome. The [development governance](../AGENTS.md) defines ordinary work and milestone acceptance.
 

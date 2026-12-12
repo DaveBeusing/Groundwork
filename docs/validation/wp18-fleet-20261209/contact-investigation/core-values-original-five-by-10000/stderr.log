@@ -1,0 +1,22 @@
+Verifying mixed-lod-plane repeat=1
+Validated sleeping bootstrap scenario=mixed-lod-plane ticks=236 sleeping=1024 active=0 debt=0
+Verified mixed-lod-plane repeat=1 heldBodyTicksCumulative=0
+Verifying mixed-lod-plane repeat=2
+Validated sleeping bootstrap scenario=mixed-lod-plane ticks=236 sleeping=1024 active=0 debt=0
+Verified mixed-lod-plane repeat=2 heldBodyTicksCumulative=0
+Validated sleeping bootstrap scenario=mixed-lod-plane ticks=236 sleeping=1024 active=0 debt=0
+Validated sleeping bootstrap scenario=mixed-lod-plane ticks=236 sleeping=1024 active=0 debt=0
+Validated sleeping bootstrap scenario=mixed-lod-plane ticks=236 sleeping=1024 active=0 debt=0
+Validated sleeping bootstrap scenario=mixed-lod-plane ticks=236 sleeping=1024 active=0 debt=0
+Validated sleeping bootstrap scenario=mixed-lod-plane ticks=236 sleeping=1024 active=0 debt=0
+Verifying mixed-lod-slope-wall repeat=1
+Validated sleeping bootstrap scenario=mixed-lod-slope-wall ticks=236 sleeping=1024 active=0 debt=0
+Verified mixed-lod-slope-wall repeat=1 heldBodyTicksCumulative=0
+Verifying mixed-lod-slope-wall repeat=2
+Validated sleeping bootstrap scenario=mixed-lod-slope-wall ticks=236 sleeping=1024 active=0 debt=0
+Verified mixed-lod-slope-wall repeat=2 heldBodyTicksCumulative=0
+Validated sleeping bootstrap scenario=mixed-lod-slope-wall ticks=236 sleeping=1024 active=0 debt=0
+Validated sleeping bootstrap scenario=mixed-lod-slope-wall ticks=236 sleeping=1024 active=0 debt=0
+Validated sleeping bootstrap scenario=mixed-lod-slope-wall ticks=236 sleeping=1024 active=0 debt=0
+Validated sleeping bootstrap scenario=mixed-lod-slope-wall ticks=236 sleeping=1024 active=0 debt=0
+Validated sleeping bootstrap scenario=mixed-lod-slope-wall ticks=236 sleeping=1024 active=0 debt=0
