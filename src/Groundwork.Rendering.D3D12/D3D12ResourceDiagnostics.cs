@@ -49,6 +49,8 @@ public struct D3D12ResourceSnapshot
     public D3D12VolumeOpticalAdmissionReason VolumeOpticalReason { readonly get; internal set; }
     /// <summary>Registered model key for the first finite camera-bounds overlap; zero when unavailable. Diagnostic only.</summary>
     public uint VolumeOpticalOverlapModel { readonly get; internal set; }
+    /// <summary>Diagnostic inputs of the first finite overlap for the same actual draw; default when unavailable.</summary>
+    public PropOpticalOverlapObservation VolumeOpticalOverlapObservation { readonly get; internal set; }
     public long DrawTimestamp { readonly get; internal set; }
     public ulong DrawFence { readonly get; internal set; }
     public ulong PresentedSequence { readonly get; internal set; }
@@ -123,18 +125,25 @@ internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint obser
     private D3D12OpticalStatus _opticalStatus;
     private D3D12VolumeOpticalAdmissionReason _volumeOpticalReason;
     private uint _volumeOpticalOverlapModel;
+    private PropOpticalOverlapObservation _volumeOpticalOverlapObservation;
     internal void SetOpticalStatus(D3D12OpticalStatus status)
     {
         _opticalStatus = status;
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.Unspecified;
         _volumeOpticalOverlapModel = 0;
+        _volumeOpticalOverlapObservation = default;
     }
     internal void SetVolumeOpticalReason(D3D12VolumeOpticalAdmissionReason reason) => SetVolumeOpticalReason(reason, 0);
     internal void SetVolumeOpticalReason(D3D12VolumeOpticalAdmissionReason reason, uint overlapModel)
+        => SetVolumeOpticalReason(reason, overlapModel, default);
+    internal void SetVolumeOpticalReason(D3D12VolumeOpticalAdmissionReason reason, uint overlapModel,
+        in PropOpticalOverlapObservation overlapObservation)
     {
         _volumeOpticalReason = reason;
         _volumeOpticalOverlapModel = reason is D3D12VolumeOpticalAdmissionReason.ActorInitialCameraBoundsOverlap
             or D3D12VolumeOpticalAdmissionReason.ActorNearCameraBoundsOverlap ? overlapModel : 0;
+        _volumeOpticalOverlapObservation = _volumeOpticalOverlapModel != 0 && overlapObservation.Model.Model == _volumeOpticalOverlapModel
+            ? overlapObservation : default;
     }
     private D3D12ResourceSnapshot _state;
     private D3D12ResourceSnapshot _published;
@@ -344,6 +353,7 @@ internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint obser
             _state.OpticalStatus = _opticalStatus;
             _state.VolumeOpticalReason = _volumeOpticalReason;
             _state.VolumeOpticalOverlapModel = _volumeOpticalOverlapModel;
+            _state.VolumeOpticalOverlapObservation = _volumeOpticalOverlapObservation;
             _state.DrawTimestamp = Stopwatch.GetTimestamp();
             _state.DrawFence = fence;
             _state.Observations = _passes;
