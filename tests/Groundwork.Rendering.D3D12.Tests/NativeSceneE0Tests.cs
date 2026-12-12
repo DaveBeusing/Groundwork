@@ -36,6 +36,24 @@ public sealed unsafe partial class NativeSceneE0Tests
         Run(warp: true, TestContext.WriteLine, persistent: true);
     }
 
+    [TestMethod]
+    [TestCategory("WindowsDesktopSmoke")]
+    public void HardwareComputeVisibilityMatchesConservativeCpuOracle()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GROUNDWORK_E0_NATIVE_WINDOW")))
+            Assert.Inconclusive("E0 hardware dispatch requires a separately recorded coordinated window.");
+        Run(warp: false, TestContext.WriteLine);
+    }
+
+    [TestMethod]
+    [TestCategory("WindowsDesktopSmoke")]
+    public void HardwarePersistentSceneAppliesOnlyAcknowledgedChangedRanges()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GROUNDWORK_E0_NATIVE_WINDOW")))
+            Assert.Inconclusive("E0 hardware dispatch requires a separately recorded coordinated window.");
+        Run(warp: false, TestContext.WriteLine, persistent: true);
+    }
+
     private sealed class PersistentFixture
     {
         internal const int HeaderBytes = 32;
@@ -260,6 +278,11 @@ public sealed unsafe partial class NativeSceneE0Tests
         {
             Assert.IsTrue(owner.DebugLayerEnabled, "E0 requires an active Debug Layer.");
             Assert.IsTrue(owner.DredEnabled, "E0 requires active DRED.");
+            if (!warp)
+            {
+                Assert.IsFalse(owner.Adapter.IsSoftware, "E0 physical-hardware evidence cannot use a software adapter.");
+                Assert.IsFalse(string.IsNullOrWhiteSpace(owner.Adapter.DriverVersion), "E0 physical-hardware evidence requires an actual driver identity.");
+            }
             writeEvidence($"E0 adapter {owner.Adapter}, DebugLayer={owner.DebugLayerEnabled}, DRED={owner.DredEnabled}, window={Environment.GetEnvironmentVariable("GROUNDWORK_E0_NATIVE_WINDOW")}");
             var device = owner.Device;
             var fixture = persistent ? new PersistentFixture() : null;
