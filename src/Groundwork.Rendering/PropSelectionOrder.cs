@@ -4,6 +4,10 @@ namespace Groundwork.Rendering;
 
 public sealed partial class PropCellAdmission
 {
+    // Same validity window as the selected references: until the next selection.
+    // Counts retain stable model/material/LOD order, including empty groups.
+    internal ReadOnlySpan<int> SelectedGroupCounts => _selectionOrder.Counts;
+
     internal static long SelectionOrderUpperBoundBytes(PropCellLimits limits, int models) =>
         (long)limits.ResidentInstances * (Unsafe.SizeOf<VisibleProp>() + 1) +
         8L * limits.Cells + 20L * models + 7 * 32 + 2 * 128;
@@ -46,6 +50,7 @@ public sealed partial class PropCellAdmission
         internal long OwnedArrayBytes => (long)_scratch.Length * Unsafe.SizeOf<VisibleProp>() + _groups.Length +
             (long)(_slots.Length + _nearOffsets.Length + _modelGroups.Length + _counts.Length + _starts.Length) * sizeof(int);
         internal ReadOnlySpan<int> Slots => _slots.AsSpan(0, _slotCount);
+        internal ReadOnlySpan<int> Counts => _counts;
         internal int NearOffset(int slot) => _nearOffsets[slot];
         internal void Invalidate() => _dirty = true;
 
