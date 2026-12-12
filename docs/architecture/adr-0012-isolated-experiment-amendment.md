@@ -1,8 +1,14 @@
-# Proposed ADR-0012 amendment: isolated native experiments
+# ADR-0012 amendment for isolated native experiments
 
-**Status: PROPOSED, 8 December 2026. No native implementation is authorized.**
+**Status: Owner adopted this amendment and approved E0 experimental implementation on 12 December 2026.**
 Refs #210, #212, #214, #226; WYU #114/#121. This document proposes a narrow
-admission change; merging this proposal does not adopt it or approve an experiment.
+admission change. Adoption is the explicit Owner decision, independent of merge.
+
+## Approved scope on 12 December 2026
+
+The Owner explicitly approved both this amendment and the bounded [E0 profile](native-gpu-e0-profile.md). Reconciliation used Groundwork master 7d4b72bc10f380d04b539b48446f7b6e2b725a49 and WYU master c200eb1aef2ced513af61e458c0faf9514884ab6. Tier E implementation may begin in the dedicated qualification target. Actual dispatch requires recorded device/driver and a coordinated hardware window. Tier P, tier A and the independent #214 start gate remain unchanged.
+
+The original decision basis below is historical. Subsequent WYU #158 established 6,420 installed 1080p Known frames with zero Unknown/mismatch on its exact frozen cohort. WYU #160 adds 1,606 Known C additive-edit frames with zero mismatch and unique native Present joins. These checkpoints do not establish full-phase CPU/GPU timing, physical display, equal-quality pairing, destructive edits or full reference qualification. They do not extend Oracle admission to newer packages. Historical R09 failures remain unresolved.
 
 ## Decision basis and alternatives
 
@@ -137,8 +143,8 @@ A kernel or command experiment does not establish a qualified path break-even.
 
 ## Decisions unchanged
 
-Until explicit adoption/profile approval, native #226/#214 implementation remains
-NO-GO. After E approval, live preview integration and production/default activation
+The explicit adoption/profile approval above admits only native #226 tier E.
+The independent #214 implementation gate remains unchanged. Live preview integration and production/default activation
 still retain their existing prerequisites. Full-phase CPU/GPU, physical display,
 equal-quality PBR/geometry, destructive edits, movement, memory, installed provenance,
 paired A/B/A/C acceptance and historical R09 recovery remain required. No limits are

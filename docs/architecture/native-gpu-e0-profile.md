@@ -1,0 +1,22 @@
+# Native experiment admission decision
+
+Owner explicitly approved the ADR amendment and E0 experimental implementation in this chat on 12 December 2026. Review, required CI and coordinated hardware execution remain separate gates.
+
+The Owner adopted the isolated experimental admission in Groundwork PR #303, original proposal head db6d1d1150f55f2ec999350ff4d6a096ff19c95e, reconciled against master 7d4b72bc10f380d04b539b48446f7b6e2b725a49, and authorized profile E0 below. Review and required CI remain prerequisites to integration. Existing production qualification and the independent #214 start gate remain binding.
+
+## Approved E0 boundary
+
+Groundwork owns this GPU/reference workstream, with Dave Beusing retaining Owner decision authority. The first implementation owns only `tests/Groundwork.Rendering.D3D12.Tests/NativeSceneE0Tests.cs`, including its embedded shader. No production source, project or package-pin change is admitted by this initial slice. Its immutable source-defined fixture is `NativeSceneE0Tests.WarpComputeVisibilityMatchesConservativeCpuOracle`, with 96 sphere bounds tested against six planes of the cube [-10,10] and 32 sentinel output entries. The reviewed source commit binds the precise fixture bytes before execution.
+
+The shared ABI reference is [Shared GPU Scene design revision 1](shared-gpu-scene-contract.md#proposed-gpu-abi-and-geometry-addressing). The initial transient compute probe validates bounds visibility only and does not claim implementation of that persistent ABI. It uses system D3DCompiler47 cs_5_1 and the existing device's shader-model capability check, WARP, Debug Layer, DRED, the existing graphics command queue, SRV input and UAV output with explicit transitions, and fenced readback. Missing capabilities reject the test. The complete persistent-scene and indirect stages require their own exact file/fixture extension and review within E0 before execution.
+
+- Dedicated Groundwork D3D12 qualification host only. Immutable synthetic terrain-compatible geometry and material inputs. No WYU package change or preview/default activation.
+- At most 96 scene entries, geometry references, bounds and transforms, 96 changed intervals and 96 candidate commands. One live world/revision/epoch. ABI version 1. No adaptive hierarchy or meshlets.
+- Existing render owner, graphics queue, resource authority and fence retirement. At most two resource generations, including retiring resources. Reject a third until retirement completes.
+- Reserve actual aligned committed native memory, geometry, staging, readback, outputs and descriptor heaps before allocation. At most 2 MiB metadata per generation, 8 MiB total native memory, 8 MiB total CPU staging/scratch and 64 descriptor slots. Reject workloads that cannot fit. These are proposed experiment quotas, not established product budgets.
+- Compute dispatch uses at most two groups of 64 threads per stage, with checked bounds. Separate CPU visibility/direct, compute visibility diagnostics, CPU-generated arguments/indirect and compute-generated arguments/indirect controls. GPU visibility readback is diagnostic only.
+- Validate geometry ranges, resource states/UAV barriers, command signatures, capability denial, overflow fallback, revisions, replacement, device loss and recovery. At most 96 compatible batches, with guarded saturating counts. Before dispatch initialize a complete GPU-executable fallback for every admitted batch. Select the compacted or complete stream on the GPU in the same frame before ExecuteIndirect. Deny admission if the complete fallback cannot fit. Delayed status readback is diagnostic only. No second submission or fence authority.
+- Maximum 120 admitted frames per control plus 32 fault submissions, at most 512 submissions total. Host deadline 10 minutes within one coordinated hardware window of at most 20 minutes. Raw local disk evidence at most 16 MiB, buffered evidence at most 1 MiB included in CPU quota. Timeout preserves existing retirement and quarantine.
+- First establish native correctness with Debug Layer and DRED using WARP and supported hardware. Record exact device/driver, executable/source identities and exclusive window before dispatch. No performance or reference qualification follows from this smoke profile.
+
+The recorded decision admits the amendment and E0 experimental implementation. Hardware execution still requires the recorded device and coordinated window. A proposal merge alone grants no permission. Full R09, fixed-reference, installed, WP16 and M03 acceptance remain open.
