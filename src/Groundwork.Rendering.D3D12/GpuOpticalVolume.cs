@@ -27,6 +27,7 @@ internal sealed unsafe partial class GpuDevice
     private D3D12VolumeOpticalAdmissionReason _volumeOpticalReason;
     private uint _volumeOpticalOverlapModel;
     private PropOpticalOverlapObservation _volumeOpticalOverlapObservation;
+    private D3D12VolumeOpticalRasterObservation _volumeOpticalRasterObservation;
     internal Func<int?>? VolumeOpticalTargetCreationFailureForTests;
 
     private GpuFrameSubmitResult TryRenderVolumeOptical(GpuTarget target, in RenderFrame frame,
@@ -34,6 +35,7 @@ internal sealed unsafe partial class GpuDevice
     {
         _volumeOpticalOverlapModel = 0;
         _volumeOpticalOverlapObservation = default;
+        _volumeOpticalRasterObservation = default;
         if (frame.Sky is { Aurora: { } dormant } &&
             (dormant.Activity == 0 || dormant.EmissionRadiance == 0))
         {
@@ -92,8 +94,11 @@ internal sealed unsafe partial class GpuDevice
             _volumeOpticalOverlapModel = 0;
             _volumeOpticalOverlapObservation = default;
         }
+        if (reason != D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles)
+            _volumeOpticalRasterObservation = default;
         _resourceDiagnostics?.SetOpticalStatus(status);
-        _resourceDiagnostics?.SetVolumeOpticalReason(reason, _volumeOpticalOverlapModel, _volumeOpticalOverlapObservation);
+        _resourceDiagnostics?.SetVolumeOpticalReason(reason, _volumeOpticalOverlapModel,
+            _volumeOpticalOverlapObservation, _volumeOpticalRasterObservation);
     }
 
     private bool UsesVolumeLegacySkyProfile(GpuTarget target, in RenderFrame frame)
