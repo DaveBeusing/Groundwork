@@ -66,7 +66,7 @@ jobs:
           "validate-aggregate=$($validateAggregate.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           $validateSolver = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|src/Groundwork\.Physics\.Bepu/|tests/Groundwork\.Physics\.Bepu\.Tests/|src/Groundwork\.Voxels/VolumePhysics|tests/Groundwork\.Voxels\.Tests/VolumePhysics|benchmarks/Groundwork\.SolverPrototype/|eng/(Confirm-BepuDependencies|Test-SolverPackageManifest|New-PackageManifest|Stage-VerifiedPackages|Test-IsolatedNuGetConsumer)\.ps1$|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
           "validate-solver=$($validateSolver.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-          $validateOrbit = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|scripts/night-sky/|src/Groundwork\.Rendering(?:\.D3D12)?/|tests/Groundwork\.Rendering(?:\.D3D12)?\.Tests/|src/Groundwork\.Voxels/(PlanetOpticalEnvelope|VolumeOptical|VolumeEditOverlay|VolumeMeshPlan|VolumeStreaming)|tests/Groundwork\.Voxels\.Tests/(PlanetOpticalEnvelope|VolumeOptical|VolumeStreamingFineSelection)|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
+          $validateOrbit = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|docs/architecture/native-gpu-e0-profile\.md$|scripts/night-sky/|src/Groundwork\.Rendering(?:\.D3D12)?/|tests/Groundwork\.Rendering(?:\.D3D12)?\.Tests/|src/Groundwork\.Voxels/(PlanetOpticalEnvelope|VolumeOptical|VolumeEditOverlay|VolumeMeshPlan|VolumeStreaming)|tests/Groundwork\.Voxels\.Tests/(PlanetOpticalEnvelope|VolumeOptical|VolumeStreamingFineSelection)|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
           "validate-orbit=$($validateOrbit.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           $validateSolidCore = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|src/Groundwork\.Voxels/|tests/Groundwork\.Voxels\.Tests/|benchmarks/Groundwork\.LooseBodyPrototype/|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
           "validate-solid-core=$($validateSolidCore.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
@@ -122,6 +122,39 @@ jobs:
         run: |
           dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~WarpNativeOrbitalCapture"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify bounded E0 native compute and persistent metadata on WARP
+        if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
+        timeout-minutes: 3
+        run: |
+          $results = Join-Path $env:RUNNER_TEMP 'groundwork-e0-results'
+          $commit = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot bind E0 source commit.' }
+          $slotStart = [DateTimeOffset]::UtcNow
+          $slotEnd = $slotStart.AddMinutes(3)
+          $env:GROUNDWORK_E0_NATIVE_WINDOW = "ci/$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT/$commit/$($slotStart.ToString('O'))/$($slotEnd.ToString('O'))"
+          Get-FileHash tests/Groundwork.Rendering.D3D12.Tests/NativeSceneE0Tests.cs
+          Get-FileHash artifacts/bin/Groundwork.Rendering.D3D12.Tests/release/Groundwork.Rendering.D3D12.Tests.dll
+          foreach ($fixture in @('WarpComputeVisibilityMatchesConservativeCpuOracle', 'WarpPersistentSceneAppliesOnlyAcknowledgedChangedRanges')) {
+            if ([DateTimeOffset]::UtcNow -ge $slotEnd) { throw 'E0 CI window expired.' }
+            dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName=Groundwork.Rendering.D3D12.Tests.NativeSceneE0Tests.$fixture" --logger "trx;LogFileName=$fixture.trx" --logger 'console;verbosity=detailed' --results-directory $results
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            [xml]$trx = Get-Content -LiteralPath (Join-Path $results "$fixture.trx") -Raw
+            $counts = $trx.TestRun.ResultSummary.Counters
+            if ([int]$counts.total -ne 1 -or [int]$counts.passed -ne 1 -or [int]$counts.notExecuted -ne 0 -or [int]$counts.inconclusive -ne 0) { throw 'E0 fixture must execute and pass without skipping.' }
+            $test = $trx.TestRun.Results.UnitTestResult
+            $output = [string]$test.Output.StdOut
+            if ($test.testName -cne $fixture -or !$output.Contains('E0 adapter ') -or !$output.Contains('DebugLayer=True') -or !$output.Contains('DRED=True') -or !$output.Contains($env:GROUNDWORK_E0_NATIVE_WINDOW)) { throw 'E0 result lacks its exact device, diagnostics or window record.' }
+            if ([DateTimeOffset]::UtcNow -ge $slotEnd) { throw 'E0 fixture exceeded its CI window.' }
+          }
+
+      - name: Upload bounded E0 correctness evidence
+        if: always() && (github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true')
+        uses: actions/upload-artifact@v4
+        with:
+          name: e0-warp-correctness
+          path: ${{ runner.temp }}/groundwork-e0-results/*.trx
+          if-no-files-found: error
 
       - name: Verify revision-bound solid-core certificates and terrain edits
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-solid-core == 'true'
