@@ -75,7 +75,7 @@ public sealed class VolumeOpticalRasterObservationTests
     {
         Assert.AreEqual(default, D3D12VolumeOpticalRasterObservation.Create(default, default, false, 0));
         var accepted = Trace(100);
-        Assert.IsTrue(accepted.Counts.Accepted > 0);
+        Assert.IsGreaterThan(0, accepted.Counts.Accepted);
         Assert.AreEqual(default, D3D12VolumeOpticalRasterObservation.Create(accepted, accepted, false, 0));
         var denied = Trace(.5f);
         Assert.AreEqual(default, D3D12VolumeOpticalRasterObservation.Create(default, denied, false, 0));
