@@ -82,9 +82,10 @@ internal sealed unsafe partial class GpuDevice
         {
             _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.ActorCoverageUnavailable;
             if (!stream.TryGetPreciseOpticalOpaqueBoundsDiagnostic(coverage.Descriptor.WorldId, coverage.Terrain,
-                    eye, 0, preciseProps, out var snapshot, out var refusal))
+                    eye, 0, preciseProps, out var snapshot, out var refusal, out var overlapModel))
             {
                 _volumeOpticalReason = VolumeActorRefusalReason(refusal, nearClearance: false);
+                _volumeOpticalOverlapModel = refusal == PropOpticalRefusalReason.CameraBoundsOverlap ? overlapModel : 0;
                 return false;
             }
             props = snapshot;
@@ -130,9 +131,10 @@ internal sealed unsafe partial class GpuDevice
         {
             _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.ActorCoverageUnavailable;
             if (!initial.Stream.TryGetPreciseOpticalOpaqueBoundsDiagnostic(coverage.Descriptor.WorldId, coverage.Terrain,
-                    eye, clearance, preciseProps, out var final, out var refusal))
+                    eye, clearance, preciseProps, out var final, out var refusal, out var overlapModel))
             {
                 _volumeOpticalReason = VolumeActorRefusalReason(refusal, nearClearance: true);
+                _volumeOpticalOverlapModel = refusal == PropOpticalRefusalReason.CameraBoundsOverlap ? overlapModel : 0;
                 return false;
             }
             if (final.Version != initial.Version || final.Publication != initial.Publication)

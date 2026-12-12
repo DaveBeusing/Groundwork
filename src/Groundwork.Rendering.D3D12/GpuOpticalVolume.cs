@@ -25,11 +25,13 @@ internal sealed unsafe partial class GpuDevice
     private bool _volumeOpticalPreparationFailed;
     private VolumeOpticalAdmission _volumeOpticalAdmission;
     private D3D12VolumeOpticalAdmissionReason _volumeOpticalReason;
+    private uint _volumeOpticalOverlapModel;
     internal Func<int?>? VolumeOpticalTargetCreationFailureForTests;
 
     private GpuFrameSubmitResult TryRenderVolumeOptical(GpuTarget target, in RenderFrame frame,
         RenderScene? subsequent, Readback? readback, D3D12Renderer? owner, bool damageReadbackForTests)
     {
+        _volumeOpticalOverlapModel = 0;
         if (frame.Sky is { Aurora: { } dormant } &&
             (dormant.Activity == 0 || dormant.EmissionRadiance == 0))
         {
@@ -82,8 +84,11 @@ internal sealed unsafe partial class GpuDevice
     {
         _lastOpticalStatus = status;
         _volumeOpticalReason = reason;
+        if (reason is not (D3D12VolumeOpticalAdmissionReason.ActorInitialCameraBoundsOverlap
+            or D3D12VolumeOpticalAdmissionReason.ActorNearCameraBoundsOverlap))
+            _volumeOpticalOverlapModel = 0;
         _resourceDiagnostics?.SetOpticalStatus(status);
-        _resourceDiagnostics?.SetVolumeOpticalReason(reason);
+        _resourceDiagnostics?.SetVolumeOpticalReason(reason, _volumeOpticalOverlapModel);
     }
 
     private bool UsesVolumeLegacySkyProfile(GpuTarget target, in RenderFrame frame)
