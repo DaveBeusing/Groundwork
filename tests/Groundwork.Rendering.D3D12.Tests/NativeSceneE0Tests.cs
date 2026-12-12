@@ -56,6 +56,7 @@ public sealed unsafe partial class NativeSceneE0Tests
 
     private sealed class PersistentFixture
     {
+        private readonly uint _epoch;
         internal const int HeaderBytes = 32;
         internal const int SceneStride = 64;
         internal const int BoundsStride = 32;
@@ -71,10 +72,12 @@ public sealed unsafe partial class NativeSceneE0Tests
         internal readonly (int First, int Count)[] Changed =
             [(0, HeaderBytes + SceneStride), (BoundsOffset, BoundsStride)];
 
-        internal PersistentFixture()
+        internal PersistentFixture(uint epoch = 1)
         {
+            ArgumentOutOfRangeException.ThrowIfZero(epoch);
+            _epoch = epoch;
             Word(Initial, 0, 1); // ABI revision 1.
-            Word(Initial, 4, 1); // Renderer epoch low.
+            Word(Initial, 4, epoch); // Renderer epoch low.
             Word(Initial, 12, 1); // Publication low.
             Word(Initial, 20, Capacity);
             Word(Initial, 24, Capacity);
@@ -155,7 +158,7 @@ public sealed unsafe partial class NativeSceneE0Tests
         internal void ValidatePublication(byte[] bytes, uint acknowledged, uint revision)
         {
             if (bytes.Length != ByteCount || acknowledged == uint.MaxValue || revision == 0 || revision != acknowledged + 1 ||
-                Word(bytes, 0) != 1 || Word(bytes, 4) != 1 || Word(bytes, 8) != 0 ||
+                Word(bytes, 0) != 1 || Word(bytes, 4) != _epoch || Word(bytes, 8) != 0 ||
                 Word(bytes, 12) != revision || Word(bytes, 16) != 0 ||
                 Word(bytes, 20) != Capacity || Word(bytes, 24) != Capacity || Word(bytes, 28) != 0)
                 throw new InvalidOperationException("E0 snapshot does not match the acknowledged ABI/epoch/revision.");
@@ -214,13 +217,14 @@ public sealed unsafe partial class NativeSceneE0Tests
     private static bool _running;
     private static Custody? _quarantine;
 
-    private sealed class Custody(GpuDevice owner, AutoResetEvent? wake, nint[] resources)
+    private sealed class Custody(GpuDevice owner, AutoResetEvent? wake, nint[] resources, Action? releaseTracked = null)
     {
         internal bool CanSettle => owner.IsIdle || owner.IsRemoved;
         internal void Settle()
         {
             if (!CanSettle)
                 throw new InvalidOperationException("E0 custody has not retired.");
+            releaseTracked?.Invoke();
             foreach (var resource in resources)
                 Release((IUnknown*)resource);
             owner.Dispose();
@@ -254,7 +258,7 @@ public sealed unsafe partial class NativeSceneE0Tests
         finally { lock (AdmissionGate) { _running = false; } }
     }
 
-    private static void RunOwned(bool warp, Action<string> writeEvidence, bool persistent)
+    private static void RunOwned(bool warp, Action<string> writeEvidence, bool persistent, uint sceneEpoch = 1)
     {
         var ledger = new ResourceDiagnostics();
         var owner = new GpuDevice(warp, enableDebugLayer: true, enableDred: true, resourceDiagnostics: ledger,
@@ -285,7 +289,7 @@ public sealed unsafe partial class NativeSceneE0Tests
             }
             writeEvidence($"E0 adapter {owner.Adapter}, DebugLayer={owner.DebugLayerEnabled}, DRED={owner.DredEnabled}, window={Environment.GetEnvironmentVariable("GROUNDWORK_E0_NATIVE_WINDOW")}");
             var device = owner.Device;
-            var fixture = persistent ? new PersistentFixture() : null;
+            var fixture = persistent ? new PersistentFixture(sceneEpoch) : null;
             var metadataBytes = persistent ? (ulong)PersistentFixture.ByteCount : 0;
             var geometryBytes = persistent ? (ulong)PersistentFixture.GeometryBackingBytes : 0;
             var seedOffset = persistent ? metadataBytes * 2 + geometryBytes : InputBytes;
@@ -513,7 +517,7 @@ public sealed unsafe partial class NativeSceneE0Tests
             finally { readback->Unmap(0, &noRead); }
             }
             if (persistent)
-                writeEvidence($"E0 persistent ABI=1 slots=96 phases=3 metadataCopies={metadataCopies} cameraOnlyMetadataCopies=0");
+                writeEvidence($"E0 persistent ABI=1 slots=96 phases=3 metadataCopies={metadataCopies} cameraOnlyMetadataCopies=0 epoch={sceneEpoch}");
         }
         finally
         {
