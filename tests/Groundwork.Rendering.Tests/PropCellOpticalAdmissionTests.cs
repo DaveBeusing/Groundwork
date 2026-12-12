@@ -197,20 +197,39 @@ public sealed class PropCellOpticalAdmissionTests
         var owner = Classified([new(1, 1, 2, 40, 10, 15), new(2, 2, 2, 40, 10, 15)], 1);
         owner.Publish(Publication, [First]);
         Complete(owner, First, new(1000, 0, 0), [Placement]);
-        AssertDiagnostic(owner, new(1000, 0, 0), 0, false, "CameraBoundsOverlap");
+        AssertDiagnostic(owner, new(1000, 0, 0), 0, false, "CameraBoundsOverlap", 1);
         AssertDiagnostic(owner, new(1000, 0, 100), 0, true, "None");
         Complete(owner, First, new(1000, 0, 0), [Placement with { ModelIndex = 1 }]);
         AssertDiagnostic(owner, default, 0, false, "UnclassifiedModel");
     }
 
+    [TestMethod]
+    public void OverlapReportsFirstRegisteredModelKeyAndClearsOnOtherOutcomes()
+    {
+        var owner = Classified([new(uint.MaxValue, 1, 2, 40, 10, 15), new(17, 2, 2, 40, 10, 15)], 3);
+        owner.Publish(Publication, [First]);
+        Complete(owner, First, new(1000, 0, 0),
+            [Placement, Placement with { Ordinal = 2, ModelIndex = 1 }]);
+        AssertDiagnostic(owner, new(1000, 0, 0), 0, false, "CameraBoundsOverlap", uint.MaxValue);
+        AssertDiagnostic(owner, default, 0, true, "None");
+        AssertDiagnostic(owner, new(double.NaN, 0, 0), 0, false, "InvalidState");
+        AssertDiagnostic(owner, default, double.PositiveInfinity, false, "InvalidState");
+        Complete(owner, First, default, [Placement with { ModelIndex = 1 }]);
+        AssertDiagnostic(owner, default, 0, false, "CameraBoundsOverlap", 17);
+        Complete(owner, First, default, []);
+        AssertDiagnostic(owner, default, 0, true, "None");
+    }
+
     private static void AssertDiagnostic(PropCellAdmission owner, PropPoint camera, double clearance,
-        bool expected, string reason)
+        bool expected, string reason, uint overlapModel = 0)
     {
         var beforeVersion = Version(owner);
         var beforeUsage = owner.Usage;
-        object?[] arguments = [camera, clearance, 0d, 0d, null];
-        var actualDiagnosticDecision = (bool)typeof(PropCellAdmission).GetMethod("TryGetOpticalOpaqueBoundsDiagnostic", Internal)!
+        object?[] arguments = [camera, clearance, 0d, 0d, null, uint.MaxValue];
+        var actualDiagnosticDecision = (bool)typeof(PropCellAdmission).GetMethods(Internal)
+            .Single(method => method.Name == "TryGetOpticalOpaqueBoundsDiagnostic" && method.GetParameters().Length == 6)
             .Invoke(owner, arguments)!;
+        Assert.AreEqual(overlapModel, (uint)arguments[5]!);
         Assert.AreEqual(expected, actualDiagnosticDecision);
         Assert.AreEqual(reason, arguments[4]!.ToString());
         Assert.AreEqual(beforeVersion, Version(owner), "Observing refusal never mutates admission version.");
@@ -244,7 +263,7 @@ public sealed class PropCellOpticalAdmissionTests
     }
     private static void Complete(PropCellAdmission owner, PropCellKey key, PropPoint origin, PropPlacement[] placements)
     {
-        Assert.AreEqual(PropCellResult.Accepted, owner.TryRequest(key, 1, out var request));
+        Assert.AreEqual(PropCellResult.Accepted, owner.TryRequest(key, Math.Max(1, placements.Length), out var request));
         Assert.AreEqual(PropCellResult.Accepted, owner.TryStage(request, origin, placements));
         Assert.AreEqual(PropCellResult.Accepted, owner.TryInstall(request));
     }
