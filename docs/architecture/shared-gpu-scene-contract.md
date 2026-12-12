@@ -53,6 +53,10 @@ Never silently drop changed ranges. Invalidate affected visibility/opacity/histo
 before edited geometry can be selected. Out-of-order completion cannot resurrect
 an invalidated generation.
 
+## Approved isolated E0 exception on 12 December 2026
+
+The Owner adopted the [ADR-0012 isolated experimental amendment](adr-0012-isolated-experiment-amendment.md) and [E0 profile](native-gpu-e0-profile.md). E0 alone permits bounded native #226 development in the dedicated qualification target before fixed-reference qualification. This supersedes historical native BLOCKED/start wording solely for tier E. The existing permission table continues to govern shipping paths, live preview, #214, meshlets, adaptive LOD and production/default activation. Actual dispatch requires reviewed implementation, recorded device/driver and a coordinated hardware window. The proposed persistent ABI remains subject to experimental validation and does not become an installed ABI through this decision.
+
 ## Proposed GPU ABI and geometry addressing
 
 All fields below are design revision 1, little-endian 32-bit words. GPU layout is
