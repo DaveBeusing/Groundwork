@@ -163,5 +163,3 @@ public sealed class CloudFieldTests
         Assert.AreEqual(0L, allocated);
     }
 }
-
-
