@@ -100,6 +100,135 @@ public sealed class VolumeOpticalReasonTests
     }
 
     [TestMethod]
+    public void PreciseAndGenericObservationsReuseTheActualContextAndClearOnEarlierFailures()
+    {
+        var world = Guid.NewGuid();
+        var publication = new PropPublication(world, 1, 1, 1);
+        var cell = new PropCellKey(0, 0, 0);
+        var owner = new PropCellAdmission(new(1, 1, 1, 1, 2), 42, 1, [new(17, 3, 2, 40, 10, 15)], 1);
+        owner.Publish(publication, [cell]);
+        Assert.IsFalse(owner.TryGetPreciseOpticalOpaqueBoundsDiagnostic(default, 0, new(default),
+            out _, out _, out var missing, out _, out var unavailable));
+        Assert.AreEqual(PropOpticalRefusalReason.MissingCoveredDisposition, missing);
+        Assert.AreEqual(default, unavailable);
+        Assert.AreEqual(PropCellResult.Accepted, owner.TryRequest(cell, 1, out var request));
+        Assert.IsFalse(owner.TryGetPreciseOpticalOpaqueBoundsDiagnostic(default, 0, new(default),
+            out _, out _, out var pending, out _, out unavailable));
+        Assert.AreEqual(PropOpticalRefusalReason.PendingWork, pending);
+        Assert.AreEqual(default, unavailable);
+        Assert.AreEqual(PropCellResult.Accepted, owner.TryStage(request, new(100, 0, 0),
+            [new(7, 0, Vector3.Zero, Quaternion.Identity, 1, 0x12345678)]));
+        Assert.AreEqual(PropCellResult.Accepted, owner.TryInstall(request));
+        var camera = new PropPoint(101, 0, 0);
+        Assert.IsFalse(owner.TryGetOpticalOpaqueBoundsDiagnostic(camera, 0, out var genericOuter, out var genericExtent,
+            out var genericReason, out var genericKey, out var generic));
+        Assert.IsNull(generic.PreciseSceneOrigin);
+        Assert.AreEqual(generic.FourRRadius, generic.GeometricRadius);
+        var preciseOrigin = new PropPoint(90, 0, 0);
+        var context = new PropPrecisePositionContext(preciseOrigin);
+        Assert.IsFalse(owner.TryGetPreciseOpticalOpaqueBoundsDiagnostic(camera, 0, context, out var preciseOuter, out var preciseExtent,
+            out var preciseReason, out var preciseKey, out var precise));
+        Assert.AreEqual(preciseOrigin, precise.PreciseSceneOrigin);
+        Assert.AreEqual(generic.InstanceId, precise.InstanceId);
+        Assert.AreEqual(generic.InstanceData, precise.InstanceData);
+        Assert.AreEqual(generic.Guard, precise.Guard);
+        Assert.IsLessThan(generic.GeometricRadius, precise.GeometricRadius);
+        Assert.AreEqual(Math.BitIncrement((1 + Math.ScaleB(1d, -12)) * 2), precise.GeometricRadius);
+        Assert.IsFalse(owner.TryGetPreciseOpticalOpaqueBoundsDiagnostic(camera, 0, context,
+            out var oldOuter, out var oldExtent, out var oldReason, out var oldKey));
+        Assert.AreEqual(preciseOuter, oldOuter);
+        Assert.AreEqual(preciseExtent, oldExtent);
+        Assert.AreEqual(preciseReason, oldReason);
+        Assert.AreEqual(preciseKey, oldKey);
+        Assert.IsFalse(owner.TryGetOpticalOpaqueBoundsDiagnostic(camera, 0, out oldOuter, out oldExtent, out oldReason, out oldKey));
+        Assert.AreEqual(genericOuter, oldOuter);
+        Assert.AreEqual(genericExtent, oldExtent);
+        Assert.AreEqual(genericReason, oldReason);
+        Assert.AreEqual(genericKey, oldKey);
+        Assert.IsTrue(owner.TryGetPreciseOpticalOpaqueBoundsDiagnostic(new(110, 0, 0), 0, context,
+            out _, out _, out _, out var successKey, out unavailable));
+        Assert.AreEqual(0U, successKey);
+        Assert.AreEqual(default, unavailable);
+        Assert.IsFalse(owner.TryGetPreciseOpticalOpaqueBoundsDiagnostic(camera, 0, new(new(double.NaN, 0, 0)),
+            out _, out _, out var invalid, out var invalidKey, out unavailable));
+        Assert.AreEqual(PropOpticalRefusalReason.InvalidGeometry, invalid);
+        Assert.AreEqual(0U, invalidKey);
+        Assert.AreEqual(default, unavailable);
+    }
+
+    [TestMethod]
+    public void FullObservationStaysPairedWithActualDrawAndLegacySettersNeverFabricateIt()
+    {
+        var observation = new PropOpticalOverlapObservation(new(42, 1, new(2, 3, 4), 7), 1,
+            new(17, 9, 2, 40, 10, 15), new(new(1, 2, 3), 0x123456789abcdef0UL, 2, 0x12345678, 4),
+            new(10, 20, 30), new(11, 22, 33), new(7, 8, 9), new(Guid.NewGuid(), 1, 2, 3),
+            4, 4, 16, 4.1, 0.01, 4.11, 0.25, 0.5);
+        var diagnostics = new ResourceDiagnostics();
+        ulong sequence = 1, fence = 1;
+        foreach (var phase in new[] { D3D12VolumeOpticalAdmissionReason.ActorInitialCameraBoundsOverlap,
+            D3D12VolumeOpticalAdmissionReason.ActorNearCameraBoundsOverlap })
+        {
+            diagnostics.SetOpticalStatus(D3D12OpticalStatus.UnsupportedCoverage);
+            diagnostics.SetVolumeOpticalReason(phase, 17, observation);
+            diagnostics.BeginDraw(sequence, fence);
+            Assert.IsTrue(diagnostics.TryRead(out var before));
+            Assert.AreEqual(sequence - 1, before.FrameSequence);
+            diagnostics.Signal(fence, draw: true);
+            Assert.IsTrue(diagnostics.TryRead(out var actual));
+            Assert.AreEqual(observation, actual.VolumeOpticalOverlapObservation);
+            Assert.AreEqual(phase, actual.VolumeOpticalReason);
+            Assert.AreEqual(17U, actual.VolumeOpticalOverlapModel);
+            Assert.AreEqual(sequence, actual.FrameSequence);
+            Assert.AreEqual(fence, actual.DrawFence);
+            diagnostics.SetOpticalStatus(D3D12OpticalStatus.Disabled);
+            diagnostics.BeginTextureCopy(++fence, 0, 0);
+            diagnostics.SignalTextureCopy(fence);
+            diagnostics.Presented(fence, 123);
+            diagnostics.Complete(fence);
+            diagnostics.Track((nint)123, D3D12ResourceOwner.Props, 64);
+            Assert.IsTrue(diagnostics.TryRead(out var retained));
+            Assert.AreEqual(actual.FrameSequence, retained.FrameSequence);
+            Assert.AreEqual(actual.DrawFence, retained.DrawFence);
+            Assert.AreEqual(actual.VolumeOpticalReason, retained.VolumeOpticalReason);
+            Assert.AreEqual(observation, retained.VolumeOpticalOverlapObservation);
+            sequence++;
+            fence++;
+        }
+        foreach (var reason in Enum.GetValues<D3D12VolumeOpticalAdmissionReason>())
+        {
+            diagnostics.SetVolumeOpticalReason(reason, 17, observation);
+            diagnostics.BeginDraw(sequence++, fence);
+            diagnostics.Signal(fence++, draw: true);
+            Assert.IsTrue(diagnostics.TryRead(out var actual));
+            Assert.AreEqual(reason is D3D12VolumeOpticalAdmissionReason.ActorInitialCameraBoundsOverlap
+                or D3D12VolumeOpticalAdmissionReason.ActorNearCameraBoundsOverlap ? observation : default,
+                actual.VolumeOpticalOverlapObservation);
+        }
+        diagnostics.SetVolumeOpticalReason(D3D12VolumeOpticalAdmissionReason.ActorNearCameraBoundsOverlap, 18, observation);
+        diagnostics.BeginDraw(sequence++, fence);
+        diagnostics.Signal(fence++, draw: true);
+        Assert.IsTrue(diagnostics.TryRead(out var mismatch));
+        Assert.AreEqual(default, mismatch.VolumeOpticalOverlapObservation);
+        diagnostics.SetVolumeOpticalReason(D3D12VolumeOpticalAdmissionReason.ActorNearCameraBoundsOverlap, 17);
+        diagnostics.BeginDraw(sequence++, fence);
+        diagnostics.Signal(fence++, draw: true);
+        Assert.IsTrue(diagnostics.TryRead(out var legacy));
+        Assert.AreEqual(17U, legacy.VolumeOpticalOverlapModel);
+        Assert.AreEqual(default, legacy.VolumeOpticalOverlapObservation);
+        diagnostics.SetVolumeOpticalReason(D3D12VolumeOpticalAdmissionReason.ActorNearCameraBoundsOverlap, 17, observation);
+        diagnostics.SetOpticalStatus(D3D12OpticalStatus.Disabled);
+        diagnostics.BeginDraw(sequence, fence);
+        Assert.IsTrue(diagnostics.TryRead(out var unassigned));
+        Assert.AreEqual(legacy.FrameSequence, unassigned.FrameSequence);
+        Assert.AreEqual(legacy.VolumeOpticalOverlapObservation, unassigned.VolumeOpticalOverlapObservation);
+        diagnostics.Signal(fence, draw: true);
+        Assert.IsTrue(diagnostics.TryRead(out var reset));
+        Assert.AreEqual(D3D12VolumeOpticalAdmissionReason.Unspecified, reset.VolumeOpticalReason);
+        Assert.AreEqual(0U, reset.VolumeOpticalOverlapModel);
+        Assert.AreEqual(default, reset.VolumeOpticalOverlapObservation);
+    }
+
+    [TestMethod]
     public void PublicationMismatchAndMissingDispositionNeverReturnAnOverlapKey()
     {
         var world = Guid.NewGuid();
@@ -109,13 +238,15 @@ public sealed class VolumeOpticalReasonTests
             [new(new(17, 1, 2, 40, 10, 15), mesh, mesh)]);
         stream.Publish(new(world, 1, 1, 1), [new(0, 0, 0)]);
         Assert.IsFalse(stream.TryGetOpticalOpaqueBoundsDiagnostic(Guid.NewGuid(), terrain, default, 0,
-            out _, out var mismatch, out var mismatchModel));
+            out _, out var mismatch, out var mismatchModel, out var mismatchObservation));
         Assert.AreEqual(PropOpticalRefusalReason.PublicationMismatch, mismatch);
         Assert.AreEqual(0U, mismatchModel);
+        Assert.AreEqual(default, mismatchObservation);
         Assert.IsFalse(stream.TryGetPreciseOpticalOpaqueBoundsDiagnostic(world, terrain, default, 0, null,
-            out _, out var missing, out var missingModel));
+            out _, out var missing, out var missingModel, out var missingObservation));
         Assert.AreEqual(PropOpticalRefusalReason.MissingCoveredDisposition, missing);
         Assert.AreEqual(0U, missingModel);
+        Assert.AreEqual(default, missingObservation);
     }
 
 }

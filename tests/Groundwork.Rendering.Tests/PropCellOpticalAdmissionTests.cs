@@ -220,23 +220,89 @@ public sealed class PropCellOpticalAdmissionTests
         AssertDiagnostic(owner, default, 0, true, "None");
     }
 
+    [TestMethod]
+    public void ObservationCopiesFirstActualInstancePackedDataAndExistingBoundOperands()
+    {
+        PropModel[] models = [new(uint.MaxValue, 9, 2, 40, 10, 15), new(17, 7, 3, 40, 10, 15)];
+        var owner = Classified(models, 3);
+        var origin = new PropPoint(1000, 20, 30);
+        var camera = new PropPoint(1003, 23, 30);
+        var first = Placement with { ModelIndex = 1, Translation = new(3, 4, 0), Scale = 2,
+            Orientation = Quaternion.CreateFromYawPitchRoll(0.7f, -0.3f, 0.2f), Tint = 0x12345678 };
+        owner.Publish(Publication, [First]);
+        Assert.AreEqual(PropCellResult.Accepted, owner.TryRequest(First, 2, out var request));
+        Assert.AreEqual(PropCellResult.Accepted, owner.TryStage(request, origin,
+            [first, first with { Ordinal = 2, ModelIndex = 0, Tint = 0x87654321 }]));
+        var packed = new PropInstanceData[2];
+        Assert.AreEqual(PropCellResult.Accepted, owner.CopyStaged(request, packed, out var count, out var stagedOrigin));
+        Assert.AreEqual(2, count);
+        Assert.AreEqual(origin, stagedOrigin);
+        Assert.AreEqual(PropCellResult.Accepted, owner.TryInstall(request));
+        object?[] arguments = [camera, 0.25d, 0d, 0d, null, 0U, default(PropOpticalOverlapObservation)];
+        var version = Version(owner);
+        var usage = owner.Usage;
+        Assert.IsFalse((bool)typeof(PropCellAdmission).GetMethods(Internal)
+            .Single(method => method.Name == "TryGetOpticalOpaqueBoundsDiagnostic" && method.GetParameters().Length == 7)
+            .Invoke(owner, arguments)!);
+        var observation = (PropOpticalOverlapObservation)arguments[6]!;
+        Assert.IsTrue(observation.Available);
+        Assert.AreEqual(new PropInstanceId(42, 1, First, first.Ordinal), observation.InstanceId);
+        Assert.AreEqual(1, observation.ModelIndex);
+        Assert.AreEqual(models[1], observation.Model);
+        Assert.AreEqual(packed[0], observation.InstanceData, "All original packed bits, including quaternion and slot, must be copied.");
+        Assert.AreNotEqual(packed[1], observation.InstanceData);
+        Assert.AreEqual(origin, observation.CellOrigin);
+        Assert.AreEqual(camera, observation.Camera);
+        Assert.IsNull(observation.PreciseSceneOrigin);
+        Assert.AreEqual(Publication, observation.Publication);
+        Assert.AreEqual(version, observation.OpticalVersion);
+        Assert.AreEqual(6d, observation.ScaledModelRadius);
+        Assert.AreEqual(Math.BitIncrement(24d), observation.FourRRadius);
+        Assert.AreEqual(observation.FourRRadius, observation.GeometricRadius);
+        var guard = Math.ScaleB(3d + 3 + 0 + 3 + 4 + 0 + observation.FourRRadius + 1, -16);
+        Assert.AreEqual(guard, observation.Guard);
+        Assert.AreEqual(Math.BitIncrement(observation.GeometricRadius + guard), observation.InflatedRadius);
+        Assert.AreEqual(0.25d, observation.ClearanceRadius);
+        Assert.AreEqual(1d, observation.Distance);
+        Assert.AreEqual(version, Version(owner));
+        Assert.AreEqual(usage, owner.Usage);
+    }
+
     private static void AssertDiagnostic(PropCellAdmission owner, PropPoint camera, double clearance,
         bool expected, string reason, uint overlapModel = 0)
     {
         var beforeVersion = Version(owner);
         var beforeUsage = owner.Usage;
         object?[] arguments = [camera, clearance, 0d, 0d, null, uint.MaxValue];
-        var actualDiagnosticDecision = (bool)typeof(PropCellAdmission).GetMethods(Internal)
+        var legacyDiagnosticDecision = (bool)typeof(PropCellAdmission).GetMethods(Internal)
             .Single(method => method.Name == "TryGetOpticalOpaqueBoundsDiagnostic" && method.GetParameters().Length == 6)
             .Invoke(owner, arguments)!;
         Assert.AreEqual(overlapModel, (uint)arguments[5]!);
-        Assert.AreEqual(expected, actualDiagnosticDecision);
+        object?[] observedArguments = [camera, clearance, 0d, 0d, null, 0U, default(PropOpticalOverlapObservation)];
+        var observedDecision = (bool)typeof(PropCellAdmission).GetMethods(Internal)
+            .Single(method => method.Name == "TryGetOpticalOpaqueBoundsDiagnostic" && method.GetParameters().Length == 7)
+            .Invoke(owner, observedArguments)!;
+        Assert.AreEqual(legacyDiagnosticDecision, observedDecision);
+        Assert.AreEqual(arguments[2], observedArguments[2]);
+        Assert.AreEqual(arguments[3], observedArguments[3]);
+        Assert.AreEqual(arguments[4], observedArguments[4]);
+        Assert.AreEqual(arguments[5], observedArguments[5]);
+        var observation = (PropOpticalOverlapObservation)observedArguments[6]!;
+        Assert.AreEqual(overlapModel != 0, observation.Available);
+        if (overlapModel == 0) Assert.AreEqual(default, observation);
+        object?[] legacyArguments = [camera, clearance, 0d, 0d, null];
+        Assert.AreEqual(legacyDiagnosticDecision, (bool)typeof(PropCellAdmission).GetMethods(Internal)
+            .Single(method => method.Name == "TryGetOpticalOpaqueBoundsDiagnostic" && method.GetParameters().Length == 5)
+            .Invoke(owner, legacyArguments)!);
+        Assert.AreEqual(arguments[2], legacyArguments[2]);
+        Assert.AreEqual(arguments[3], legacyArguments[3]);
+        Assert.AreEqual(expected, legacyDiagnosticDecision);
         Assert.AreEqual(reason, arguments[4]!.ToString());
         Assert.AreEqual(beforeVersion, Version(owner), "Observing refusal never mutates admission version.");
         Assert.AreEqual(beforeUsage, owner.Usage, "Observing refusal never changes quotas or disposition.");
         var expectedOriginalDecision = Bounds(owner, camera, out var expectedOriginalRadius, clearance);
         var actualDiagnosticRadius = (double)arguments[2]!;
-        Assert.AreEqual(expectedOriginalDecision, actualDiagnosticDecision, "Original API retains exactly the same decision.");
+        Assert.AreEqual(expectedOriginalDecision, legacyDiagnosticDecision, "Original API retains exactly the same decision.");
         Assert.AreEqual(expectedOriginalRadius, actualDiagnosticRadius);
     }
 

@@ -65,7 +65,12 @@ public sealed partial class PropCellAdmission
 
     internal bool TryGetOpticalOpaqueBoundsDiagnostic(PropPoint camera, double clearanceRadius,
         out double outerRadius, out double vertexExtentMeters, out PropOpticalRefusalReason refusal, out uint overlapModel)
-        => TryGetPreciseOpticalOpaqueBoundsDiagnostic(camera, clearanceRadius, null, out outerRadius, out vertexExtentMeters, out refusal, out overlapModel);
+        => TryGetOpticalOpaqueBoundsDiagnostic(camera, clearanceRadius, out outerRadius, out vertexExtentMeters, out refusal, out overlapModel, out _);
+
+    internal bool TryGetOpticalOpaqueBoundsDiagnostic(PropPoint camera, double clearanceRadius,
+        out double outerRadius, out double vertexExtentMeters, out PropOpticalRefusalReason refusal, out uint overlapModel,
+        out PropOpticalOverlapObservation overlapObservation)
+        => TryGetPreciseOpticalOpaqueBoundsDiagnostic(camera, clearanceRadius, null, out outerRadius, out vertexExtentMeters, out refusal, out overlapModel, out overlapObservation);
 
     internal bool TryGetPreciseOpticalOpaqueBoundsDiagnostic(PropPoint camera, double clearanceRadius,
         PropPrecisePositionContext? precise, out double outerRadius, out double vertexExtentMeters, out PropOpticalRefusalReason refusal)
@@ -74,7 +79,13 @@ public sealed partial class PropCellAdmission
     internal bool TryGetPreciseOpticalOpaqueBoundsDiagnostic(PropPoint camera, double clearanceRadius,
         PropPrecisePositionContext? precise, out double outerRadius, out double vertexExtentMeters,
         out PropOpticalRefusalReason refusal, out uint overlapModel)
+        => TryGetPreciseOpticalOpaqueBoundsDiagnostic(camera, clearanceRadius, precise, out outerRadius, out vertexExtentMeters, out refusal, out overlapModel, out _);
+
+    internal bool TryGetPreciseOpticalOpaqueBoundsDiagnostic(PropPoint camera, double clearanceRadius,
+        PropPrecisePositionContext? precise, out double outerRadius, out double vertexExtentMeters,
+        out PropOpticalRefusalReason refusal, out uint overlapModel, out PropOpticalOverlapObservation overlapObservation)
     {
+        overlapObservation = default;
         overlapModel = 0;
         outerRadius = 0;
         vertexExtentMeters = 0;
@@ -171,7 +182,12 @@ public sealed partial class PropCellAdmission
                     refusal = double.IsFinite(distance) ? PropOpticalRefusalReason.CameraBoundsOverlap
                         : PropOpticalRefusalReason.InvalidGeometry;
                     if (refusal == PropOpticalRefusalReason.CameraBoundsOverlap)
+                    {
                         overlapModel = _models[instance.Model].Model;
+                        overlapObservation = new(instance.Id, instance.Model, _models[instance.Model], data,
+                            cell.Origin, camera, precise?.SceneOrigin, _publication, OpticalVersion,
+                            uninflatedRadius, radius, geometricRadius, guard, inflated, clearanceRadius, distance);
+                    }
                     return false;
                 }
                 var worldX = cell.Origin.X + t.X;

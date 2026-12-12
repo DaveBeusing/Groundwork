@@ -20,7 +20,12 @@ public sealed partial class D3D12PropCells
     internal bool TryGetOpticalOpaqueBoundsDiagnostic(Guid world, in VolumePublicationInfo installedTerrain,
         PropPoint camera, double clearanceRadius, out OpticalOpaqueSnapshot snapshot, out PropOpticalRefusalReason refusal,
         out uint overlapModel)
-        => TryGetPreciseOpticalOpaqueBoundsDiagnostic(world, installedTerrain, camera, clearanceRadius, null, out snapshot, out refusal, out overlapModel);
+        => TryGetOpticalOpaqueBoundsDiagnostic(world, installedTerrain, camera, clearanceRadius, out snapshot, out refusal, out overlapModel, out _);
+
+    internal bool TryGetOpticalOpaqueBoundsDiagnostic(Guid world, in VolumePublicationInfo installedTerrain,
+        PropPoint camera, double clearanceRadius, out OpticalOpaqueSnapshot snapshot, out PropOpticalRefusalReason refusal,
+        out uint overlapModel, out PropOpticalOverlapObservation overlapObservation)
+        => TryGetPreciseOpticalOpaqueBoundsDiagnostic(world, installedTerrain, camera, clearanceRadius, null, out snapshot, out refusal, out overlapModel, out overlapObservation);
 
     internal bool TryGetPreciseOpticalOpaqueBoundsDiagnostic(Guid world, in VolumePublicationInfo installedTerrain,
         PropPoint camera, double clearanceRadius, PropPrecisePositionContext? precise,
@@ -30,18 +35,25 @@ public sealed partial class D3D12PropCells
     internal bool TryGetPreciseOpticalOpaqueBoundsDiagnostic(Guid world, in VolumePublicationInfo installedTerrain,
         PropPoint camera, double clearanceRadius, PropPrecisePositionContext? precise,
         out OpticalOpaqueSnapshot snapshot, out PropOpticalRefusalReason refusal, out uint overlapModel)
+        => TryGetPreciseOpticalOpaqueBoundsDiagnostic(world, installedTerrain, camera, clearanceRadius, precise, out snapshot, out refusal, out overlapModel, out _);
+
+    internal bool TryGetPreciseOpticalOpaqueBoundsDiagnostic(Guid world, in VolumePublicationInfo installedTerrain,
+        PropPoint camera, double clearanceRadius, PropPrecisePositionContext? precise,
+        out OpticalOpaqueSnapshot snapshot, out PropOpticalRefusalReason refusal, out uint overlapModel,
+        out PropOpticalOverlapObservation overlapObservation)
     {
         lock (Gate)
         {
             snapshot = default;
             overlapModel = 0;
+            overlapObservation = default;
             if (!MatchesOpticalPublication(world, installedTerrain))
             {
                 refusal = PropOpticalRefusalReason.PublicationMismatch;
                 return false;
             }
             if (!Admission.TryGetPreciseOpticalOpaqueBoundsDiagnostic(camera, clearanceRadius, precise,
-                    out var outerRadius, out var vertexExtent, out refusal, out overlapModel))
+                    out var outerRadius, out var vertexExtent, out refusal, out overlapModel, out overlapObservation))
                 return false;
             snapshot = new(this, Publication, Admission.OpticalVersion, outerRadius, camera, clearanceRadius, vertexExtent);
             return true;
