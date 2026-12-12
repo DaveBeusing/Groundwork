@@ -11,6 +11,7 @@ namespace Groundwork.Rendering.D3D12.Tests;
 [TestClass]
 public sealed unsafe partial class NativeSceneE0Tests
 {
+    public TestContext TestContext { get; set; } = null!;
     private const uint Capacity = 96;
     private const uint OutputCount = 128;
     private const uint Sentinel = 0xfeed1234;
@@ -23,7 +24,7 @@ public sealed unsafe partial class NativeSceneE0Tests
     {
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GROUNDWORK_E0_NATIVE_WINDOW")))
             Assert.Inconclusive("E0 requires a recorded exclusive hardware window before native dispatch.");
-        Run(warp: true);
+        Run(warp: true, TestContext.WriteLine);
     }
 
     private static readonly object AdmissionGate = new();
@@ -51,7 +52,7 @@ public sealed unsafe partial class NativeSceneE0Tests
         }
     }
 
-    private static void Run(bool warp)
+    private static void Run(bool warp, Action<string> writeEvidence)
     {
         lock (AdmissionGate)
         {
@@ -66,11 +67,11 @@ public sealed unsafe partial class NativeSceneE0Tests
             }
             _running = true;
         }
-        try { RunOwned(warp); }
+        try { RunOwned(warp, writeEvidence); }
         finally { lock (AdmissionGate) { _running = false; } }
     }
 
-    private static void RunOwned(bool warp)
+    private static void RunOwned(bool warp, Action<string> writeEvidence)
     {
         var ledger = new ResourceDiagnostics();
         var owner = new GpuDevice(warp, enableDebugLayer: true, enableDred: true, resourceDiagnostics: ledger,
@@ -93,7 +94,7 @@ public sealed unsafe partial class NativeSceneE0Tests
         {
             Assert.IsTrue(owner.DebugLayerEnabled, "E0 requires an active Debug Layer.");
             Assert.IsTrue(owner.DredEnabled, "E0 requires active DRED.");
-            Console.WriteLine($"E0 adapter {owner.Adapter}, DebugLayer={owner.DebugLayerEnabled}, DRED={owner.DredEnabled}, window={Environment.GetEnvironmentVariable("GROUNDWORK_E0_NATIVE_WINDOW")}");
+            writeEvidence($"E0 adapter {owner.Adapter}, DebugLayer={owner.DebugLayerEnabled}, DRED={owner.DredEnabled}, window={Environment.GetEnvironmentVariable("GROUNDWORK_E0_NATIVE_WINDOW")}");
             var device = owner.Device;
             var support = new D3D12_FEATURE_DATA_SHADER_MODEL { HighestShaderModel = D3D_SHADER_MODEL.D3D_SHADER_MODEL_6_0 };
             Check(device->CheckFeatureSupport(D3D12_FEATURE.D3D12_FEATURE_SHADER_MODEL, &support,
