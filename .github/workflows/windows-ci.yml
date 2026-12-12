@@ -125,17 +125,17 @@ jobs:
 
       - name: Verify bounded E0 native compute and persistent metadata on WARP
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
-        timeout-minutes: 3
+        timeout-minutes: 5
         run: |
           $results = Join-Path $env:RUNNER_TEMP 'groundwork-e0-results'
           $commit = git rev-parse HEAD
           if ($LASTEXITCODE -ne 0) { throw 'Cannot bind E0 source commit.' }
           $slotStart = [DateTimeOffset]::UtcNow
-          $slotEnd = $slotStart.AddMinutes(3)
+          $slotEnd = $slotStart.AddMinutes(5)
           $env:GROUNDWORK_E0_NATIVE_WINDOW = "ci/$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT/$commit/$($slotStart.ToString('O'))/$($slotEnd.ToString('O'))"
           Get-FileHash tests/Groundwork.Rendering.D3D12.Tests/NativeSceneE0Tests.cs
           Get-FileHash artifacts/bin/Groundwork.Rendering.D3D12.Tests/release/Groundwork.Rendering.D3D12.Tests.dll
-          foreach ($fixture in @('WarpComputeVisibilityMatchesConservativeCpuOracle', 'WarpPersistentSceneAppliesOnlyAcknowledgedChangedRanges')) {
+          foreach ($fixture in @('WarpComputeVisibilityMatchesConservativeCpuOracle', 'WarpPersistentSceneAppliesOnlyAcknowledgedChangedRanges', 'WarpSceneGenerationsRetainCustodyAndRecoverAfterDeviceRemoval')) {
             if ([DateTimeOffset]::UtcNow -ge $slotEnd) { throw 'E0 CI window expired.' }
             dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName=Groundwork.Rendering.D3D12.Tests.NativeSceneE0Tests.$fixture" --logger "trx;LogFileName=$fixture.trx" --logger 'console;verbosity=detailed' --results-directory $results
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
