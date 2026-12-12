@@ -2,6 +2,9 @@ namespace Groundwork.Rendering;
 
 public sealed partial class PropCellAdmission
 {
+    // Fixed work ceiling per query, independent of resident count. Exhaustion
+    // retains the existing refusal, never admission of a partially checked scene.
+    internal const int MaximumBoundsCertificatesPerQuery = 64;
     // Receipts describe completed placement results, never absent/unrequested cells.
     private readonly PropCellKey[] _opticalEmpty;
     // Zero is unclassified, not an assertion that the registry is transparent or empty.
@@ -119,6 +122,7 @@ public sealed partial class PropCellAdmission
                 return false;
             }
         }
+        var boundsCertificates = 0;
         foreach (var cell in _cells)
         {
             if (cell is null) continue;
@@ -176,7 +180,23 @@ public sealed partial class PropCellAdmission
                     return false;
                 }
                 vertexExtentMeters = Math.Max(vertexExtentMeters, extent);
-                if (!double.IsFinite(distance) || distance <= Math.BitIncrement(clearanceRadius + inflated))
+                // Keep the sphere as the first proof. A finite overlap may additionally
+                // be separated only by the authenticated shader graph and actual registry
+                // geometry. Successful separation still reaches the original wide envelopes.
+                var separated = false;
+                if (double.IsFinite(distance) &&
+                    distance <= Math.BitIncrement(clearanceRadius + inflated) &&
+                    precise is { } separationContext &&
+                    (uint)instance.Model < (uint)_opticalModelBounds.Length &&
+                    _opticalModelBounds[instance.Model].Available &&
+                    boundsCertificates < MaximumBoundsCertificatesPerQuery)
+                {
+                    boundsCertificates++;
+                    separated = PropPreciseBoundsSeparation.TrySeparate(in _opticalModelBounds[instance.Model],
+                        in separationContext, cell.Origin, camera, in data, clearanceRadius, guard);
+                }
+                if (!double.IsFinite(distance) ||
+                    distance <= Math.BitIncrement(clearanceRadius + inflated) && !separated)
                 {
                     // This is the existing conservative bounding-volume test, not a geometry collision.
                     refusal = double.IsFinite(distance) ? PropOpticalRefusalReason.CameraBoundsOverlap

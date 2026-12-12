@@ -64,6 +64,7 @@ public sealed partial class D3D12PropCells
         var copiedAssets = assets.ToArray();
         assets = copiedAssets;
         var models = new PropModel[assets.Length];
+        Span<PropOpticalModelBounds> opticalModelBounds = stackalloc PropOpticalModelBounds[assets.Length];
         ulong opticalOpaqueModelMask = 0;
         long meshBytes = 0;
         for (var i = 0; i < assets.Length; i++)
@@ -96,6 +97,9 @@ public sealed partial class D3D12PropCells
                 if (bytes > MaximumUploadBytes - 16L * limits.ResidentInstances)
                     throw new ArgumentException("A prop mesh exceeds the per-frame upload slice.", nameof(assets));
             }
+            // Geometry is immutable RenderMesh-owned data, not caller descriptors.
+            if (!PropOpticalModelBounds.TryCreate(asset.Near, asset.Far, out opticalModelBounds[i]))
+                throw new ArgumentException("Both prop LODs require finite geometry bounds.", nameof(assets));
         }
 
         GpuDevice.MeasurePropAttributeCpuMemory(assets, out var attributeSource, out var attributeHeaders);
@@ -104,13 +108,14 @@ public sealed partial class D3D12PropCells
         // provisional indices, stable grouping and LOD scratch. Pending records have no visibility tables.
         if (meshBytes + attributeSource + attributeHeaders + 128L * limits.PendingInstances + 224L * limits.ResidentInstances + 768L * limits.Cells +
             PropCellAdmission.SelectionOrderUpperBoundBytes(limits, assets.Length) + 24L * limits.Cells + 40 +
-            GpuPropPositionProfile.FixedCpuUpperBoundBytes > MaximumGpuBytes)
+            GpuPropPositionProfile.FixedCpuUpperBoundBytes +
+            PropOpticalModelBounds.RetainedUpperBoundBytes(assets.Length) > MaximumGpuBytes)
             throw new ArgumentOutOfRangeException(nameof(limits));
         var payloadBytes = (limits.Cells + 1L) * instancesPerCell * PropInstanceData.ByteSize;
         if (meshBytes + payloadBytes + 16L * limits.ResidentInstances + 128 * 1024 > MaximumGpuBytes)
             throw new ArgumentOutOfRangeException(nameof(limits));
         GeometryBytes = (int)meshBytes;
-        Admission = new(limits, seed, recipe, models, opticalOpaqueModelMask);
+        Admission = new(limits, seed, recipe, models, opticalOpaqueModelMask, opticalModelBounds);
         Limits = limits;
         InstancesPerCell = instancesPerCell;
         Assets = copiedAssets;
