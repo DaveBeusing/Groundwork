@@ -49,8 +49,8 @@ internal sealed unsafe partial class GpuDevice
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView,
             (float)target.Width / target.Height, scene.NearPlane, scene.FarPlane);
         var scale = coverage.Descriptor.CellSizeMeters;
-        // Initial finite raster profile: the incident-cell guard exceeds canonical FP32
-        // coordinate rounding throughout the classifier's +/-32768 metre domain.
+        // Initial finite raster profile: unchanged +/-32768 metre bounds authenticate
+        // the native-only 1/16m conversion reserve added to near clearance below.
         if (scale is < .25 or > 4) return false;
         var minimum = coverage.FineMinimum;
         var maximum = coverage.FineMaximum;
@@ -120,6 +120,10 @@ internal sealed unsafe partial class GpuDevice
         var clearance = Math.Max(rays.NearClearanceRadiusMeters,
             Math.BitIncrement((double)scene.NearPlane *
                 (Length(rays.Forward) + Length(rays.Right) + Length(rays.Up))));
+        // Existing authenticated +/-32768 world/origin/vertex profile bounds
+        // canonical-to-uploaded terrain displacement below 1/16m. Keep the
+        // complete matrix-derived radius and add this native-only reserve outward.
+        clearance = Math.BitIncrement(clearance + 1d / 16);
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.NearClipCoverageUnavailable;
         if (!owner.ProveCurrentOpticalNearClearance(frame, coverage, eye, clearance)) return false;
         if (props is { } initial)
