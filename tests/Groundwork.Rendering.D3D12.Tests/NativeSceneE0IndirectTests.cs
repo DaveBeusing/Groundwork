@@ -29,6 +29,64 @@ public sealed unsafe partial class NativeSceneE0Tests
     private const int DiagnosticGeometryOffset = DiagnosticStatusOffset + IndirectStatusBytes;
     private const int IndirectDiagnosticBytes = DiagnosticGeometryOffset + IndirectGeometryBytes;
 
+    private sealed record IndirectDebugGroups(bool OwnerIdle, int QueryResult, ulong Stored, ulong Read,
+        ulong ReadFailures, ulong NativeDiscarded, bool EnumerationTruncated, bool QueueChanged,
+        ulong Warnings, (int Id, D3D12_MESSAGE_SEVERITY Severity, ulong Count, D3D12DebugMessage? Detail)[] Groups);
+
+    // Observe the existing queue without clearing/filtering it or retaining a COM reference into settlement.
+    private static IndirectDebugGroups ReadIndirectDebugGroups(GpuDevice owner)
+    {
+        if (!owner.IsIdle) return new(false, 0, 0, 0, 0, 0, false, false, 0, []);
+        ID3D12InfoQueue* queue = null;
+        try
+        {
+            var result = owner.Device->QueryInterface(__uuidof<ID3D12InfoQueue>(), (void**)&queue).Value;
+            if (result < 0 || queue == null) return new(true, result < 0 ? result : unchecked((int)0x80004003), 0, 0, 0, 0, false, false, 0, []);
+            var stored = queue->GetNumStoredMessagesAllowedByRetrievalFilter();
+            var limit = Math.Min(stored, 1024UL);
+            var groups = new Dictionary<(int, D3D12_MESSAGE_SEVERITY), (ulong Count, D3D12DebugMessage? Detail)>();
+            ulong read = 0, failures = 0, warnings = 0;
+            var details = 0;
+            nint* buffer = stackalloc nint[8192 / sizeof(nint)];
+            var message = (D3D12_MESSAGE*)buffer;
+            for (ulong index = 0; index < limit; index++)
+            {
+                nuint size = 8192;
+                if (queue->GetMessage(index, message, &size).Value < 0 || size < (nuint)sizeof(D3D12_MESSAGE) || size > 8192)
+                { failures++; continue; }
+                read++;
+                if (message->Severity == D3D12_MESSAGE_SEVERITY.D3D12_MESSAGE_SEVERITY_WARNING) warnings++;
+                var key = ((int)message->ID, message->Severity);
+                if (groups.TryGetValue(key, out var existing)) groups[key] = (existing.Count + 1, existing.Detail);
+                else
+                {
+                    // At most 64 representatives, each bounded by the existing validated copier.
+                    var detail = details < 64 ? GpuDevice.CopyDebugMessage(message, size) : null;
+                    if (details < 64) details++;
+                    groups.Add(key, (1, detail));
+                }
+            }
+            return new(true, result, stored, read, failures, queue->GetNumMessagesDiscardedByMessageCountLimit(),
+                stored > limit, queue->GetNumStoredMessagesAllowedByRetrievalFilter() != stored, warnings,
+                groups.OrderBy(pair => pair.Key.Item1).ThenBy(pair => pair.Key.Item2)
+                    .Select(pair => (pair.Key.Item1, pair.Key.Item2, pair.Value.Count, pair.Value.Detail)).ToArray());
+        }
+        finally { Release((IUnknown*)queue); }
+    }
+
+    private static void WriteIndirectDebugGroups(IndirectDebugGroups? groups, D3D12DebugMessages? final, Action<string> evidence)
+    {
+        if (groups is null) { evidence("E0 indirect diagnostic classification unavailable: reader did not complete."); return; }
+        evidence($"E0 indirect pre-settle diagnostics ownerIdle={groups.OwnerIdle} queryHr={groups.QueryResult} stored={groups.Stored} read={groups.Read} readFailures={groups.ReadFailures} nativeDiscarded={groups.NativeDiscarded} enumerationTruncated={groups.EnumerationTruncated} queueChanged={groups.QueueChanged} warnings={groups.Warnings} groups={groups.Groups.Length} representatives={groups.Groups.Count(group => group.Detail is not null)}");
+        foreach (var group in groups.Groups)
+        {
+            var detail = group.Detail;
+            evidence($"E0 indirect diagnostic group id={group.Id} name={(D3D12_MESSAGE_ID)group.Id} severity={group.Severity} count={group.Count} representativeAvailable={detail is not null} descriptionUnavailable={detail?.DescriptionUnavailable} descriptionTruncated={detail?.DescriptionTruncated} description={detail?.Description}");
+        }
+        if (final is not null)
+            evidence($"E0 indirect diagnostic comparison preSettleWarnings={groups.Warnings} finalWarnings={final.Warnings} warningCountsEqual={groups.OwnerIdle && groups.QueryResult >= 0 && groups.ReadFailures == 0 && !groups.EnumerationTruncated && !groups.QueueChanged && groups.NativeDiscarded == 0 && groups.Warnings == final.Warnings} finalDetails={final.Details.Count} finalDetailsOmitted={final.DetailsOmitted}; final-only warnings remain unclassified by this pre-settle reader.");
+    }
+
     [TestMethod]
     [TestCategory("WindowsDesktopSmoke")]
     public void WarpIndexedIndirectMatchesCurrentOracleAndSameFrameOverflowFallback()
@@ -295,12 +353,19 @@ public sealed unsafe partial class NativeSceneE0Tests
             Native.Reverse();
             var custody = new Custody(owner, Wake, Native.ToArray());
             if (!custody.CanSettle) { lock (AdmissionGate) { _quarantine = custody; } return; }
-            // Shared E0 settlement asserts errors/corruption/discard/live children after disposal.
-            try { custody.Settle(); }
+            // Diagnostic failures must still pass through the unchanged settlement gate.
+            IndirectDebugGroups? debugGroups = null;
+            try { debugGroups = ReadIndirectDebugGroups(owner); }
             finally
             {
-                if (owner.FinalDebugSummary is { } summary)
-                    evidence($"E0 indirect final warnings={summary.Warnings} errors={summary.Errors} corruption={summary.Corruption} discarded={summary.Discarded} liveChildren={summary.LiveChildObjects} elapsedMs={hostClock.Elapsed.TotalMilliseconds}");
+                // Shared E0 settlement asserts errors/corruption/discard/live children after disposal.
+                try { custody.Settle(); }
+                finally
+                {
+                    if (owner.FinalDebugSummary is { } summary)
+                        evidence($"E0 indirect final warnings={summary.Warnings} errors={summary.Errors} corruption={summary.Corruption} discarded={summary.Discarded} liveChildren={summary.LiveChildObjects} elapsedMs={hostClock.Elapsed.TotalMilliseconds}");
+                    WriteIndirectDebugGroups(debugGroups, owner.FinalDebugSummary, evidence);
+                }
             }
             if (hostClock.Elapsed >= TimeSpan.FromMinutes(10)) throw new InvalidOperationException("E0 indirect host deadline exceeded.");
         }
