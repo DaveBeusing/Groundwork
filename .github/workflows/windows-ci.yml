@@ -302,7 +302,7 @@ jobs:
         run: |
           dotnet test tests/Groundwork.Voxels.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~Optical|FullyQualifiedName~VolumeStreamingFineSelectionTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~PropCellOpticalAdmissionTests"
+          dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~PropCellOpticalAdmissionTests|FullyQualifiedName~PropPreciseBoundsSeparationTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~WarpVolumeAurora|FullyQualifiedName~WarpPrecisePropPosition"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

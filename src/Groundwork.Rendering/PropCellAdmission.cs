@@ -35,6 +35,7 @@ public sealed partial class PropCellAdmission
     private readonly ulong _seed;
     private readonly uint _recipe;
     private readonly PropModel[] _models;
+    private readonly PropOpticalModelBounds[] _opticalModelBounds = [];
     private readonly Cell?[] _cells;
     private readonly Dictionary<PropCellKey, int> _slots;
     private readonly HashSet<PropCellKey> _coverage = [];
@@ -56,7 +57,8 @@ public sealed partial class PropCellAdmission
                 pending += (long)staged.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<Instance>() + (cell.StagedNear?.Length ?? 0);
         }
         long scratch = (long)_cells.Length * IntPtr.Size + (long)_models.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<PropModel>() +
-            _selectionOrder.OwnedArrayBytes + OpticalReceiptPayloadBytes;
+            _selectionOrder.OwnedArrayBytes + OpticalReceiptPayloadBytes +
+            (long)_opticalModelBounds.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<PropOpticalModelBounds>();
         if (_frame is { } frame)
             scratch += frame.Replacements.Length + (long)frame.InstallSlots.Length * sizeof(int) + frame.Near.Length;
         return (resident, pending, scratch);
@@ -70,6 +72,7 @@ public sealed partial class PropCellAdmission
     {
         var payload = MeasureOwnedArrayBytes();
         long bound = payload.Resident + payload.Pending + payload.Scratch + 512 + 4 * 128 + 3 * 32 + 2 * 128 + 7 * 32;
+        if (_opticalModelBounds.Length != 0) bound += 32; // Derived immutable geometry array header.
         bound += 32 + sizeof(ulong); // Receipt array header plus immutable optical model-classification mask.
         bound += 132L * (_slots.EnsureCapacity(0) + _coverage.EnsureCapacity(0) + _workers.EnsureCapacity(0));
         foreach (var cell in _cells)
@@ -123,6 +126,17 @@ public sealed partial class PropCellAdmission
         if (_models.Length is < 1 or > 48 || (opticalOpaqueModelMask >> _models.Length) != 0)
             throw new ArgumentOutOfRangeException(nameof(opticalOpaqueModelMask));
         _opticalOpaqueModelMask = opticalOpaqueModelMask;
+    }
+
+    // Only the renderer registry supplies bounds derived from its actual immutable meshes.
+    // Copy the bounded values; caller-owned temporary storage never becomes authority.
+    internal PropCellAdmission(PropCellLimits limits, ulong seed, uint recipe, PropModel[] models,
+        ulong opticalOpaqueModelMask, ReadOnlySpan<PropOpticalModelBounds> opticalModelBounds)
+        : this(limits, seed, recipe, models, opticalOpaqueModelMask)
+    {
+        if (opticalModelBounds.Length != _models.Length)
+            throw new ArgumentException("Geometry bounds must match the renderer model registry.", nameof(opticalModelBounds));
+        _opticalModelBounds = opticalModelBounds.ToArray();
     }
 
     /// <summary>Replace the eligible coverage cut. Null invalidation drops older terrain revisions in full.</summary>
