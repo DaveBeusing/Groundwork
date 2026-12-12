@@ -28,6 +28,7 @@ public sealed unsafe partial class NativeSceneE0Tests
     private static readonly uint[] InstanceCounts = [1, 24, 48, 96];
     private static readonly int[] InstanceArms = [0, 1, 2, 3];
     private static readonly int[] InstanceKernels = [0, 1];
+    private static readonly string[] InstanceChallenges = ["empty", "all-rejected", "overflow", "saturated", "unsafe-bounds", "revision-mismatch"];
     private static readonly int[][] InstanceOrders = [[0, 1, 3, 2], [1, 2, 0, 3], [3, 0, 2, 1], [2, 3, 1, 0]];
     private static readonly int[][] InstanceKernelOrders = [[0, 1], [1, 0], [1, 0], [0, 1]];
 
@@ -44,6 +45,13 @@ public sealed unsafe partial class NativeSceneE0Tests
                     for (var variant = 0; variant < 2; variant++) yield return (arm, kernel, variant, block, 1);
         foreach (var kernel in InstanceKernels) yield return (0, kernel, 0, 4, 2);
     }
+
+    private static int InstanceChallengePhase(string challenge) => challenge switch
+    {
+        "empty" or "all-rejected" => 5, // Valid ordinary visibility inputs, not injected faults.
+        "overflow" or "saturated" or "unsafe-bounds" or "revision-mismatch" => 3,
+        _ => throw new InvalidOperationException("Unknown instance correctness case."),
+    };
 
     [TestMethod]
     [TestCategory("WindowsDesktopSmoke")]
@@ -67,7 +75,19 @@ public sealed unsafe partial class NativeSceneE0Tests
             foreach (var arm in InstanceArms)
                 foreach (var variant in new[] { 0, 1 })
                     Assert.AreEqual(16, schedule.Count(row => row.Phase == 1 && row.Kernel == kernel && row.Arm == arm && row.Variant == variant));
-        Assert.IsLessThanOrEqualTo(488, schedule.Length + 48 + 10); // All primes and both-kernel faults count.
+        var challenges = InstanceChallenges.SelectMany(challenge => InstanceKernels.SelectMany(kernel =>
+            InstanceArms.Select(arm => (Arm: arm, Kernel: kernel, Phase: InstanceChallengePhase(challenge))))).ToArray();
+        Assert.HasCount(48, challenges);
+        Assert.AreEqual(32, challenges.Count(row => row.Phase == 3));
+        Assert.AreEqual(16, challenges.Count(row => row.Phase == 5));
+        foreach (var arm in InstanceArms)
+        {
+            var ordinary = schedule.Count(row => row.Arm == arm) + challenges.Count(row => row.Arm == arm && row.Phase == 5);
+            Assert.AreEqual(arm == 0 ? 116 : 100, ordinary);
+            Assert.IsLessThanOrEqualTo(120, ordinary);
+        }
+        Assert.IsLessThanOrEqualTo(488, schedule.Length + challenges.Length + 10); // All primes/edge/fault submissions count.
+        Assert.ThrowsExactly<InvalidOperationException>(() => InstanceChallengePhase("not-a-declared-case"));
         Assert.IsLessThan(1024 * 1024, Marshal.SizeOf<InstanceSample>() * 488 + 2 * 64 * 64 * 8 + 65536);
         Assert.IsNull(InstanceGpuDuration(2, 1, 100));
         Assert.IsNull(InstanceGpuDuration(1, 2, 0));
@@ -256,8 +276,8 @@ public sealed unsafe partial class NativeSceneE0Tests
                 }
                 foreach (var item in InstanceSchedule(full)) Sample(item.Arm, item.Kernel, item.Variant, item.Block, item.Phase);
             }
-            // Separate fault rows never enter the ordinary timing population.
-            foreach (var fault in new[] { "empty", "all-rejected", "overflow", "saturated", "unsafe-bounds", "revision-mismatch" })
+            // Both valid edge controls and injected faults are excluded from measured Phase1.
+            foreach (var fault in InstanceChallenges)
             {
                 var fixture = InstanceFixture(fault == "empty" ? 0u : 96u);
                 if (fault == "all-rejected") for (var i = 0; i < 96; i++) fixture.Word(i, 44, 1);
@@ -271,7 +291,7 @@ public sealed unsafe partial class NativeSceneE0Tests
                 foreach (var kernel in InstanceKernels)
                 for (var arm = 0; arm < 4; arm++)
                 {
-                    var row = new InstanceSample { Attempt = rowCount, Arm = arm, Kernel = kernel, Count = (int)fixture.Count, Block = -2, Phase = 3 };
+                    var row = new InstanceSample { Attempt = rowCount, Arm = arm, Kernel = kernel, Count = (int)fixture.Count, Block = -2, Phase = InstanceChallengePhase(fault) };
                     try
                     {
                         var image = context.RecordAndRead(fixture, ref row); CheckIndirectPixels(image, fixture);
@@ -279,7 +299,7 @@ public sealed unsafe partial class NativeSceneE0Tests
                     }
                     finally { rows[rowCount++] = row; }
                 }
-                evidence($"E0 instanced fault={fault} passed controls=A/B/C0/C kernels=scalar/parallel");
+                evidence($"E0 instanced correctnessCase={fault} phase={InstanceChallengePhase(fault)} passed controls=A/B/C0/C kernels=scalar/parallel");
             }
             complete = true;
         }
@@ -291,7 +311,7 @@ public sealed unsafe partial class NativeSceneE0Tests
                 var logStart = Stopwatch.GetTimestamp();
                 evidence($"E0 instanced complete={complete} rows={rowCount} actualSubmissions={context.Submissions} gpuFrequency={context.Frequency} cpuFrequency={Stopwatch.Frequency} fullSchedule={full} rawLimitBytes=16777216 bufferedLimitBytes=1048576");
                 for (var i = 0; i < rowCount; i++) evidence("E0 instanced row=" + JsonSerializer.Serialize(rows[i], InstanceJsonOptions));
-                evidence($"E0 instanced rowSerializationQpc={Stopwatch.GetTimestamp() - logStart}; phases0=warmup,1=measured,2=A-drift,3=fault; CPU timestamps include instrumentation; GPU stages init/compact/select/graphics/readback and enclosing0..4,0..5; do not sum quantiles");
+                evidence($"E0 instanced rowSerializationQpc={Stopwatch.GetTimestamp() - logStart}; phases0=warmup,1=measured,2=A-drift,3=fault,4=scene-prime,5=ordinary-visibility-edge; CPU timestamps include instrumentation; GPU stages init/compact/select/graphics/readback and enclosing0..4,0..5; do not sum quantiles");
             }
         }
     }
