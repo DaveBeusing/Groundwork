@@ -123,6 +123,12 @@ jobs:
           dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~WarpNativeOrbitalCapture"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Verify bounded E0 indexed argument and oracle controls without a GPU
+        if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
+        run: |
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName=Groundwork.Rendering.D3D12.Tests.NativeSceneE0Tests.IndirectE0RejectsUnsafeRangesAndKeepsSignedBaseVertex"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Verify bounded E0 native compute and persistent metadata on WARP
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
         timeout-minutes: 5
@@ -134,8 +140,10 @@ jobs:
           $slotEnd = $slotStart.AddMinutes(5)
           $env:GROUNDWORK_E0_NATIVE_WINDOW = "ci/$env:GITHUB_RUN_ID/$env:GITHUB_RUN_ATTEMPT/$commit/$($slotStart.ToString('O'))/$($slotEnd.ToString('O'))"
           Get-FileHash tests/Groundwork.Rendering.D3D12.Tests/NativeSceneE0Tests.cs
+          Get-FileHash tests/Groundwork.Rendering.D3D12.Tests/NativeSceneE0LifetimeTests.cs
+          Get-FileHash tests/Groundwork.Rendering.D3D12.Tests/NativeSceneE0IndirectTests.cs
           Get-FileHash artifacts/bin/Groundwork.Rendering.D3D12.Tests/release/Groundwork.Rendering.D3D12.Tests.dll
-          foreach ($fixture in @('WarpComputeVisibilityMatchesConservativeCpuOracle', 'WarpPersistentSceneAppliesOnlyAcknowledgedChangedRanges', 'WarpSceneGenerationsRetainCustodyAndRecoverAfterDeviceRemoval')) {
+          foreach ($fixture in @('WarpComputeVisibilityMatchesConservativeCpuOracle', 'WarpPersistentSceneAppliesOnlyAcknowledgedChangedRanges', 'WarpSceneGenerationsRetainCustodyAndRecoverAfterDeviceRemoval', 'WarpIndexedIndirectMatchesCurrentOracleAndSameFrameOverflowFallback')) {
             if ([DateTimeOffset]::UtcNow -ge $slotEnd) { throw 'E0 CI window expired.' }
             dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName=Groundwork.Rendering.D3D12.Tests.NativeSceneE0Tests.$fixture" --logger "trx;LogFileName=$fixture.trx" --logger 'console;verbosity=detailed' --results-directory $results
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
