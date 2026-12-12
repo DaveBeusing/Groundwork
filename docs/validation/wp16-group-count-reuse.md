@@ -1,93 +1,48 @@
-# WP16 selected-group count reuse candidate · 8 December 2026
+# WP16 selected-group count reuse
 
-Refs #114, #214 and [PR #285](https://github.com/DaveBeusing/Groundwork/pull/285).
-Base/default/target: `master`, `c037e10cc7813e9d309573dee4fb0dea8788df93`.
+Refs #114, #214, #210, [PR #300](https://github.com/DaveBeusing/Groundwork/pull/300) and [PR #285](https://github.com/DaveBeusing/Groundwork/pull/285). Updated on 12 December 2026.
 
-## Bounded change
+## Ordinary integration disposition
 
-The existing stable selection already counts every model/material/LOD group.
-Expose those counts as an internal read-only span for the same validity window
-as the selected references, and reuse them when advancing native draw ranges.
-This removes the second scan of the selected `VisibleProp` records in both opaque
-and transparent color recording. Empty groups remain in the count order.
+The independent policy/performance review admits this bounded change for ordinary integration under ADR-0011. Final delivery still requires review of this final text and fresh required CI against the reconciled target. Full WP16 performance, the separate #214 runtime start and production qualification remain **BLOCKED**. No feature threshold or qualification requirement changes.
 
-The current `VisibleProp` representation and Shared-PBR draw body are preserved,
-including full-width material IDs, legacy/material root and PSO changes, slot-1
-attributes, per-draw reference offsets, LOD, uploads and fence-safe retirement.
-There are no new arrays, compact references, bulk-LOD paths or additional CPU
-submission architecture. The frozen #285 branch and its historical data are unchanged.
+The existing selection already counts each model/material/LOD group. Native draw-range advancement reuses those counts through an internal read-only span, valid until the next selection. This structurally removes the second VisibleProp grouping scan in opaque and transparent recording. Empty groups retain their positions. Full-width material IDs, Shared-PBR, alpha-mask/material rejection, Volume optical guards, LOD, reference offsets, uploads and fence retirement remain intact. The patch adds no compact-reference or bulk-selection runtime, new arrays, render owner or fence authority.
 
-## Local verification
+The scoped review found no confirmed blocking regression introduced by this change. Historical broader WP16 findings remain attached to their original workloads and candidates. Their missing production qualification does not itself block this ordinary integration. The known-blocking-performance rule in ADR-0011 remains in force. The earlier blanket merge block in this report is superseded by this scoped disposition.
 
-- **PASSED:** four new count cases compare actual selected records with group ranges,
-  including unsorted/interleaved model/material cells, a full-width material ID,
-  unused groups, both measured/unmeasured selection, LOD hysteresis, staged replacement,
-  abort, commit and a subsequent empty selection.
-- **PASSED:** ten CPU-only cases in `PropSelectedGroupCountTests`,
-  `PropMeasurementSelectionTests` and `PropSelectionPerformanceTests`, including
-  the existing 52,001-instance order and warm allocation controls; zero skips.
-- **PASSED:** 221 portable Rendering tests; zero skips.
-- **PASSED:** 17 targeted WARP/NVIDIA native cases after merging master c037e10;
-  zero skipped. Shared-PBR full-width material keys, UV LOD, rotation/rebase,
-  reference offsets, upload rejection/retry and held-fence/signal-failure lifetime
-  controls passed. TRX SHA-256: 789D0D86CAB4CAF20F1895A65C8A3A3B86F662CBFE2C395F5A42A77BAF68F9B7.
-- **BLOCKED:** current allocation/tail attribution and paired CPU/frame-time effect.
-  Required CI must be renewed for this reconciled head.
+## Source and verification
 
-The new warmed CPU test observes no additional managed allocation or owned-array
-payload while consuming the counts. It is not a native render-path allocation result.
+The runtime/test candidate 18f8ceb2a6fcf0d528d1c99d0483907bb9e7389a was built with SDK 10.0.404. Its paired local native control was exact master 6427a98bcd0adc5663a85a65eac366ea1f86db89. These runs are not a comparison against every subsequent master revision. The later optical diagnostic snapshot adds eight bytes as documented by its own change. No earlier layout or qualification is transferred to that diagnostic revision. The final reconciliation target is c7bcb26b09387df668b7acb07af34e88add785b2. The four task runtime/test file hashes remain unchanged through that reconciliation. Current-target integration is covered by the final required CI, rather than a new local native campaign.
 
-## Outstanding disposition
+- **PASSED** for nine focused CPU cases covering real selection/count coherence and the three Volume optical guard fixtures, with zero skips.
+- **PASSED** for 32 native cases, 16 per control/candidate arm, with zero failures, skipped or inconclusive results. Each arm ran one WARP allocation/pixel/retirement integration case, nine reference/retry/upload/fence/pixel cases and six explicit WARP/hardware UV/material cases.
+- **PASSED** for six owned Windows Jobs. Suspended assignment preceded worker execution. Every Job reported exit zero and verified empty accounting before cleanup credit. The native runs finished at 12:24:20 UTC within the 12:35 cutoff.
+- **PASSED** for independent code/security source reviews. UI/UX is **NOT APPLICABLE** because this optimization changes no interface or gameplay behavior.
+- **PASSED** for required [CI 48973134817](https://github.com/DaveBeusing/Groundwork/actions/runs/48973134817), on actual merge checkout 0f4580e86fe3e883dfaf6b0728dc7cd993abc139. Its parents are master decf747327a157aba9c9553ebe4f65eb0aa36f2e and candidate 18f8ceb2a6fcf0d528d1c99d0483907bb9e7389a. Fresh final CI remains required after the current reconciliation and documentation change.
 
-The historical isolated group-count candidate `7940271` already observed 7,856 bytes
-in both native candidate arms. Later baseline arms also observed that amount.
-Excluding the compact/bulk work from #285 therefore does not remove this blocker;
-counter/callback separation from standalone diagnostics is not native attribution.
+The first current CI attempt, [48971827403](https://github.com/DaveBeusing/Groundwork/actions/runs/48971827403), failed because a reflective optical fixture manually injected VisibleProp rows without preparing the matching selection counts. The correction uses actual bounded Publish/install/BeginFrame/SelectFrame and verifies count, model, full-width material, LOD and group counts. All original guard assertions and null command pointers remain. No runtime fallback scan or weakened assertion was introduced.
 
-No present-day total CPU or GPU improvement is claimed. The historical clean
-1,786.5-microsecond CPU p99 remains above the unchanged 500-microsecond target;
-component quantiles are not additive. This candidate is not technically approved
-or production-qualified. ADR-0011's known-blocking-performance rule remains binding.
+The first native filter selected nine parity cases per arm but omitted six UV/material cases because the source file belongs to partial PresentationSmokeTests. The omission was identified from actual TRX results and closed by two separately reviewed, bounded material Jobs using the actual method names. Earlier results and the filter gap are retained.
 
-Before integration, obtain scoped independent review and required CI plus current
-material/LOD/reference/fence parity and a disposition of native allocation/scalar-tail
-risk. Existing `PropUvMaterialTests`, `PropReferencePersistenceTests` and
-`PropMeasurementNativeTests` provide targeted native controls. Coordinate their
-hardware window rather than starting a parallel campaign. Full WP16 qualification
-and the measured #214 start condition remain open; #214 stays **NO-GO**.
+## Native counter and qualification limits
 
-## Reconciled allocation scope
+Each traced arm retains 30 scopes, 140 checkpoints and a SHA-bound completion receipt with zero export loss, pending records or thread mismatch. Both first-frame raw owner totals are positive at 20,144 bytes. Later observed measured sequences have zero raw totals. The original fixture intentionally leaves sequence 9 unavailable after query-ring saturation, then resumes at sequence 10. Neither initialization nor the unavailable sample is removed or relabelled as zero.
 
-The exported historical allocation total includes DrawProps, DrawDeferredProps
-and the GpuDevice PublishRecordedProps scope before SubmitPropMeasurement. The
-fourth Begin/End scope wraps final AbortRecordedProps after submission; it does not
-alter the already snapshotted accepted measurement and is reset at the next Begin.
-This ordering is present in historical runtime190b812, isolated7940271 and current
-c037e10. DrawProps includes initialization, upload preparation, selection, reference
-writes, draws and memory accounting. Memory accounting is inside the allocation scope but
-outside its recording timer. GpuPassPlan construction and TrySetSurface run outside
-both measured scopes; their Enum validation and G07's separate post-GC controls do
-not establish this observation's cause. A useful next diagnostic must preserve the
-original total while attributing bounded phase counters on the same owner/thread,
-including publication, with exact QPC/GC boundaries and calibrated positive/negative controls. Recording-time metrics also omit publication and memory accounting; they do not establish whole-owner CPU time. A nonrepeat
-leaves attribution open. No new CPU submission architecture or full #285 import is
-justified by this result.
+The existing test joins the original accepted whole counters, including publication before SubmitPropMeasurement. Raw post-submit abort and unavailable work remain separate. This proves bounded phase/pixel/retirement integration for the small fixture. It does not establish zero allocations for every native frame, zero query drops, object-allocation callback attribution, or the cause of the historical 7,856-byte observation. A nonrepeat in this fixture cannot exclude the historical larger-workload or sequence-1536 episode.
 
-## Current reconciliation on 12 December 2026
+The original B3 and other recorded candidate episodes retain their positive 7,856-byte counter observations. Later before-arms in the historical retained-path/rank experiment also recorded that value. These historical reference arms are not the current master/control6427 arm. Their cause and the zero-warm-allocation qualification remain unresolved. The separately corrected cold equality observation from #304 remains distinct. Historical CPU p99 of 1,786.5 microseconds remains above the 500-microsecond WP16 target. Full WP16, installed/frame-time benefit and #214 admission remain unqualified. No threshold, default feature activation or production GO follows from this integration.
 
-The candidate is reconciled without a commit against master 95eb528e66badbc43974ad4410218e1219de20b1. The current explicit PropReference equality implementation, allocation phase attribution, alpha-mask and material binding rejection, and Volume optical guards are preserved. The unchanged historical sections above describe their original snapshots.
+## Observed CPU component data
 
-A separate local CPU harness reuses only the existing PR #285 benchmark source against this candidate. Paired scan/count consumption can measure grouping cost and allocation without importing the compact-reference or bulk-selection runtime. Its results cannot establish native draw, GPU, installed WP16 or #214 acceptance. The coordinated CPU component observation and focused build/test results are recorded below. Native integration readiness is assessed separately.
+The raw-data and functional-parity audit **PASSED**. Timing is exploratory and was not isolated. Rendering confirmed Cloud/host build and preparation activity around 11:27–11:31 UTC, overlapping this observation. Its exact load timeline is unknown. The intended coordinated window did not establish isolation. These observations cannot support a causal total-tail regression, an isolated effect size or an exact speedup claim.
 
-## CPU grouping component observation on 12 December 2026
+Four arms ran scan/counts/counts/scan from 11:27:41.452 to 11:31:02.487 UTC, using SDK 10.0.404, runtime 10.0.15, QuickJitForLoops=false and one binary. The WP16-shaped fixture has 53 cells and 52,001 instances, with 2,000 samples per phase/mode. Argument -1 applies no affinity pin. The Intel Core Ultra 9 285HX reports 24 cores and 24 logical processors. Actual process affinity masks were not sampled. The mixed fixture was not run.
 
-**PASSED for the CPU component only.** Six focused CPU tests passed with zero skips. The isolated harness used the repository SDK policy with SDK 10.0.404, runtime 10.0.15 and QuickJitForLoops=false. Four sequential arms ran scan/counts/counts/scan from 11:27:41.452 to 11:31:02.487 UTC within the coordinated 11:27–11:37 UTC window. The same candidate binary and WP16-shaped 53-cell/52,001-instance fixture were used throughout, with 2,000 samples for each phase and diagnostic-selection mode. The Intel Core Ultra 9 285HX reports 24 cores and 24 logical processors. Argument -1 applies no affinity pin. Actual process affinity masks were not sampled.
+The harness reuses only benchmark source from #285 head e15f3f55bc2b07f33d3be28933f5ec4a9d3f5d66 and the candidate Rendering assembly. Its DLL SHA256 is D04255EF0B02D9932B9966607843C3900DA34114DE12030EAD11E7F6883D3963. The measured source was uncommitted against exact base 95eb528e66badbc43974ad4410218e1219de20b1. This is separate from the later native pair and current target.
 
-The harness reuses only the benchmark source from #285 head e15f3f55bc2b07f33d3be28933f5ec4a9d3f5d66 and references this reconciled candidate's Rendering assembly. Its DLL SHA256 is D04255EF0B02D9932B9966607843C3900DA34114DE12030EAD11E7F6883D3963. No compact-reference or bulk-selection runtime from #285 was imported. Source, binary, runtime-config and test-result hashes are retained in component-snapshot.json. The working engine candidate was uncommitted against the exact merged base 95eb528e66badbc43974ad4410218e1219de20b1.
+The independent audit reconstructed all 24 CSVs and 48,000 sample windows, verified every reported quantile and confirmed matching counts, serialized visible-output hashes and group checksums for all six phase/mode cases. All sampled CPU allocation windows were zero. This scope does not resolve historical native allocation findings.
 
-An independent audit reconstructed all 24 CSVs and 48,000 sample windows, verified every reported quantile, and confirmed matching selected counts, serialized visible-output SHA256 and group checksums across the four arms for all six phase/mode cases. All sample allocation windows were zero. This does not resolve the historical native 7,856-byte observation. The mixed fixture was not run.
-
-Each grouping cell below contains measured p50/p99 microseconds in run order. Diagnostic means the existing measured selection entry point was used before the isolated grouping block.
+The following grouping entries retain observed p50/p99 microseconds in run order. Diagnostic means the existing measured selection entry point ran before the grouping block.
 
 | Phase / diagnostic / selected | Scan 1 | Counts 1 | Counts 2 | Scan 2 |
 | --- | ---: | ---: | ---: | ---: |
@@ -98,9 +53,9 @@ Each grouping cell below contains measured p50/p99 microseconds in run order. Di
 | Rejected / false / 0 | 0.1 / 0.3 | 0.1 / 0.8 | 0.1 / 0.8 | 0.1 / 0.4 |
 | Rejected / true / 0 | 0.1 / 0.3 | 0.1 / 0.4 | 0.1 / 0.8 | 0.1 / 0.3 |
 
-Count reuse substantially reduces this grouping block for populated selections. Empty selections retain equal 0.1-microsecond medians, with count-path p99 up to 0.8 microseconds versus 0.3–0.4 for scans. These observations do not establish native significance at this scale.
+Empty selections retain observed 0.1-microsecond medians, with count-arm p99 up to 0.8 microseconds versus 0.3–0.4 for scans. These descriptive values do not establish native significance or a causal improvement.
 
-The complete CPU harness interval includes selection, reference-origin reading and grouping. Its p95/p99 microseconds are retained below because its tails do not uniformly improve.
+The full CPU harness interval includes selection, reference-origin reading and grouping. Its observed p95/p99 microseconds remain below, including the mixed tails.
 
 | Phase / diagnostic | Scan 1 | Counts 1 | Counts 2 | Scan 2 |
 | --- | ---: | ---: | ---: | ---: |
@@ -111,14 +66,6 @@ The complete CPU harness interval includes selection, reference-origin reading a
 | Rejected / false | 479.9 / 589.3 | 580.0 / 858.4 | 561.5 / 727.0 | 601.1 / 901.2 |
 | Rejected / true | 884.7 / 1169.5 | 800.4 / 843.9 | 916.9 / 1250.0 | 986.0 / 1261.5 |
 
-For example, measured inside-selection p95 is higher in both count arms than in both scan arms, and the second count arm's p99 exceeds both scans. No component quantiles are added or subtracted to infer a total benefit. These CPU intervals exclude D3D12 calls, GPU execution, native owner publication and installed-route acceptance. They must not be compared to the 500-microsecond render-CPU gate as equivalent endpoints.
+Some count-arm total tails exceed scan-arm values. For example, measured inside-selection p95 is higher in both count arms, and the second count arm's p99 exceeds both scans. The overlapping load prevents causal attribution. These observations establish neither a confirmed task regression nor qualified total-render improvement. No component quantiles are added or subtracted. These intervals exclude D3D12 calls, GPU execution, native owner publication and installed acceptance, and cannot substitute for the 500-microsecond render-CPU endpoint.
 
-Retained local evidence under m01-group-count-reuse includes the four stdout JSON reports, 24 raw CSV files, component-run-manifest.json, component-snapshot.json, component-analysis.json and the independent-component-audit.json. All attempts and the unpinned execution setting remain part of the evidence. No additional campaign was run from these observations.
-
-## Remaining integration checks
-
-Native parity and current phase attribution remain BLOCKED pending a coordinated rendering window. Reuse the existing PropUvMaterialTests for full-width material keys, authored UV/LOD, rotation/rebase and held texture retirement. Reuse PropReferencePersistenceTests for stable packed references and rebase, together with the existing rejected-frame/retry, spent-upload-budget and replacement-signal-failure cases in PropTests. Preserve the current alpha-mask/material rejection and Volume optical failure branches. Run the existing measurement pixel/retirement and allocation-trace integration cases without relaxing their strict allocation, loss, completion, debug or live-child guards.
-
-For native benefit and the historical allocation disposition, use the existing measured WP16 fixture and phase attribution against an exact current-base control and this candidate. Retain the original whole allocation counter and accepted retired sample, including pre-submit publication and separate post-submit abort. A positive raw delta remains positive. Require matching scope/QPC/thread identities, a valid completion receipt and zero loss before attribution. A nonrepeat of 7,856 bytes leaves its historical cause open. No new CPU submission architecture, warmup workaround or full installed campaign follows from this component result.
-
-Independent review and required CI must cover the final integrated candidate and target. Native parity, present-day total render benefit, historical allocation attribution and the independent #214 start condition remain open. No WP16, GPU-driven, default or production GO is claimed.
+Retained local evidence under m01-group-count-reuse includes the four component stdout reports and 24 CSVs, source/binary snapshots, independent component audit, failed and successful CI logs, six native TRXs, both Job manifests, copied phase traces/completion receipts. Raw process/world paths stay local. Historical c037e10 verification remains attached to its original records, including the prior 17-case TRX SHA256 789D0D86CAB4CAF20F1895A65C8A3A3B86F662CBFE2C395F5A42A77BAF68F9B7. These earlier records are not relabelled as current-target qualification.
