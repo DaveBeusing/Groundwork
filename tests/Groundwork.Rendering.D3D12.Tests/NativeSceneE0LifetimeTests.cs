@@ -9,6 +9,7 @@ namespace Groundwork.Rendering.D3D12.Tests;
 public sealed unsafe partial class NativeSceneE0Tests
 {
     [TestMethod]
+    [TestCategory("WindowsDesktopSmoke")]
     public void WarpSceneGenerationsRetainCustodyAndRecoverAfterDeviceRemoval()
     {
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GROUNDWORK_E0_NATIVE_WINDOW")))
