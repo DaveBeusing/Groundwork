@@ -27,19 +27,31 @@ public sealed unsafe partial class NativeSceneE0Tests
     private const int InstanceQueries = 6;
     private static readonly uint[] InstanceCounts = [1, 24, 48, 96];
     private static readonly int[] InstanceArms = [0, 1, 2, 3];
+    private static readonly int[] InstanceKernels = [0, 1];
+    private static readonly string[] InstanceChallenges = ["empty", "all-rejected", "overflow", "saturated", "unsafe-bounds", "revision-mismatch"];
     private static readonly int[][] InstanceOrders = [[0, 1, 3, 2], [1, 2, 0, 3], [3, 0, 2, 1], [2, 3, 1, 0]];
+    private static readonly int[][] InstanceKernelOrders = [[0, 1], [1, 0], [1, 0], [0, 1]];
 
-    private static IEnumerable<(int Arm, int Variant, int Block, int Phase)> InstanceSchedule(bool full)
+    private static IEnumerable<(int Arm, int Kernel, int Variant, int Block, int Phase)> InstanceSchedule(bool full)
     {
-        foreach (var arm in InstanceArms)
-            for (var warm = 0; warm < (full ? 8 : 2); warm++) yield return (arm, warm % 2, -1, 0);
+        foreach (var kernel in InstanceKernels)
+            foreach (var arm in InstanceArms)
+                for (var warm = 0; warm < (full ? 4 : 2); warm++) yield return (arm, kernel, warm % 2, -1, 0);
         if (!full) yield break;
-        yield return (0, 0, -1, 2);
+        foreach (var kernel in InstanceKernels) yield return (0, kernel, 0, -1, 2);
         for (var block = 0; block < InstanceOrders.Length; block++)
-            foreach (var arm in InstanceOrders[block])
-                for (var sample = 0; sample < 5; sample++) yield return (arm, sample % 2, block, 1);
-        yield return (0, 0, 4, 2);
+            foreach (var kernel in InstanceKernelOrders[block])
+                foreach (var arm in InstanceOrders[block])
+                    for (var variant = 0; variant < 2; variant++) yield return (arm, kernel, variant, block, 1);
+        foreach (var kernel in InstanceKernels) yield return (0, kernel, 0, 4, 2);
     }
+
+    private static int InstanceChallengePhase(string challenge) => challenge switch
+    {
+        "empty" or "all-rejected" => 5, // Valid ordinary visibility inputs, not injected faults.
+        "overflow" or "saturated" or "unsafe-bounds" or "revision-mismatch" => 3,
+        _ => throw new InvalidOperationException("Unknown instance correctness case."),
+    };
 
     [TestMethod]
     [TestCategory("WindowsDesktopSmoke")]
@@ -56,10 +68,26 @@ public sealed unsafe partial class NativeSceneE0Tests
     {
         Assert.AreEqual(16, Marshal.SizeOf<InstanceReference>());
         var schedule = InstanceCounts.SelectMany(_ => InstanceSchedule(true)).ToArray();
-        Assert.HasCount(456, schedule);
-        Assert.AreEqual(120, schedule.Count(row => row.Arm == 0));
-        foreach (var arm in InstanceArms.Skip(1)) Assert.AreEqual(112, schedule.Count(row => row.Arm == arm));
-        Assert.IsLessThanOrEqualTo(488, schedule.Length + 16 + 8); // All scene primes/fault controls count.
+        Assert.HasCount(400, schedule);
+        Assert.AreEqual(112, schedule.Count(row => row.Arm == 0));
+        foreach (var arm in InstanceArms.Skip(1)) Assert.AreEqual(96, schedule.Count(row => row.Arm == arm));
+        foreach (var kernel in InstanceKernels)
+            foreach (var arm in InstanceArms)
+                foreach (var variant in new[] { 0, 1 })
+                    Assert.AreEqual(16, schedule.Count(row => row.Phase == 1 && row.Kernel == kernel && row.Arm == arm && row.Variant == variant));
+        var challenges = InstanceChallenges.SelectMany(challenge => InstanceKernels.SelectMany(kernel =>
+            InstanceArms.Select(arm => (Arm: arm, Kernel: kernel, Phase: InstanceChallengePhase(challenge))))).ToArray();
+        Assert.HasCount(48, challenges);
+        Assert.AreEqual(32, challenges.Count(row => row.Phase == 3));
+        Assert.AreEqual(16, challenges.Count(row => row.Phase == 5));
+        foreach (var arm in InstanceArms)
+        {
+            var ordinary = schedule.Count(row => row.Arm == arm) + challenges.Count(row => row.Arm == arm && row.Phase == 5);
+            Assert.AreEqual(arm == 0 ? 116 : 100, ordinary);
+            Assert.IsLessThanOrEqualTo(120, ordinary);
+        }
+        Assert.IsLessThanOrEqualTo(488, schedule.Length + challenges.Length + 10); // All primes/edge/fault submissions count.
+        Assert.ThrowsExactly<InvalidOperationException>(() => InstanceChallengePhase("not-a-declared-case"));
         Assert.IsLessThan(1024 * 1024, Marshal.SizeOf<InstanceSample>() * 488 + 2 * 64 * 64 * 8 + 65536);
         Assert.IsNull(InstanceGpuDuration(2, 1, 100));
         Assert.IsNull(InstanceGpuDuration(1, 2, 0));
@@ -90,6 +118,7 @@ public sealed unsafe partial class NativeSceneE0Tests
         var moving = InstanceFixture(96); var before = SelectInstanceReferences(moving, desired); moving.CameraX = .5f;
         Assert.IsLessThan(before, SelectInstanceReferences(moving, desired));
         Assert.ThrowsExactly<InvalidOperationException>(() => SelectInstanceReferences(moving, new InstanceReference[95]));
+        CheckInstanceParallelPrefix();
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -99,7 +128,7 @@ public sealed unsafe partial class NativeSceneE0Tests
     [StructLayout(LayoutKind.Sequential)]
     private struct InstanceSample
     {
-        public int Attempt, Arm, Count, Variant, Block, Phase, SceneCopies, ChangedReferenceBytes;
+        public int Attempt, Arm, Kernel, Count, Variant, Block, Phase, SceneCopies, ChangedReferenceBytes;
         public uint Selected;
         public long CpuStart, Prepared, Recorded, Submitted, Retired, ReadbackComplete, AllocatedBytes;
         public ulong Fence, G0, G1, G2, G3, G4, G5;
@@ -129,6 +158,33 @@ public sealed unsafe partial class NativeSceneE0Tests
         for (var i = 0; i < (int)fixture.Count; i++)
             if (fixture.Visible(i)) references[(int)count++] = new(Vector3.Zero, (uint)i);
         return count;
+    }
+
+    private static void CheckInstanceParallelPrefix()
+    {
+        // Independent expected ranks are the existing scalar CPU visibility/selection oracle.
+        foreach (var active in new uint[] { 0, 1, 24, 48, 96 })
+        foreach (var allVisible in new[] { false, true })
+        {
+            var fixture = InstanceFixture(active); var selected = new InstanceReference[96];
+            if (allVisible) for (var lane = 0; lane < active; lane++) fixture.Float(lane, 16, float.NaN);
+            var total = SelectInstanceReferences(fixture, selected); var prefix = new uint[128]; var previous = new uint[128];
+            for (var lane = 0; lane < 128; lane++) prefix[lane] = lane < active && fixture.Visible(lane) ? 1u : 0u;
+            for (var offset = 1; offset < 128; offset <<= 1)
+            {
+                prefix.CopyTo(previous, 0); // All reads complete before the shader's write phase.
+                for (var lane = 0; lane < 128; lane++) prefix[lane] = previous[lane] + (lane >= offset ? previous[lane - offset] : 0);
+            }
+            Assert.AreEqual(total, prefix[127]);
+            for (var lane = 0; lane < active; lane++)
+                if (fixture.Visible(lane)) Assert.AreEqual((uint)lane, selected[prefix[lane] - 1].Payload);
+            foreach (var capacity in new uint[] { 0, 1, 2, 96 })
+            {
+                var accepted = 0u;
+                for (var lane = 0; lane < active; lane++) if (fixture.Visible(lane) && prefix[lane] - 1 < capacity) accepted++;
+                Assert.AreEqual(Math.Min(total, capacity), accepted);
+            }
+        }
     }
 
     private static int WriteChangedInstanceReferences(Span<InstanceReference> target, ReadOnlySpan<InstanceReference> desired,
@@ -201,14 +257,14 @@ public sealed unsafe partial class NativeSceneE0Tests
             foreach (var count in full ? InstanceCounts : new uint[] { 24 })
             {
                 var fixture = InstanceFixture(count);
-                evidence($"E0 instanced workload count={count} sceneSha256={Convert.ToHexString(SHA256.HashData(fixture.Bytes))} revision={fixture.Revision} cameraBits=0,0x3f000000 order=0,1,3,2/1,2,0,3/3,0,2,1/2,3,1,0");
+                evidence($"E0 instanced workload count={count} sceneSha256={Convert.ToHexString(SHA256.HashData(fixture.Bytes))} revision={fixture.Revision} cameraBits=0,0x3f000000 order=0,1,3,2/1,2,0,3/3,0,2,1/2,3,1,0 kernelVersion=stable-prefix128-v1 kernel0=original-scalar kernel1=parallel128 kernelOrder=0,1/1,0/1,0/0,1 measuredPerVariant={(full ? 4 : 0)}");
                 context.Prime(fixture); // Every real prime is charged against the same submission ceiling.
                 byte[]?[] expected = new byte[2][];
-                void Sample(int arm, int variant, int block, int phase)
+                void Sample(int arm, int kernel, int variant, int block, int phase)
                 {
                     if (rowCount >= rows.Length) throw new InvalidOperationException("E0 sample capacity exhausted.");
                     fixture.CameraX = variant == 0 ? 0 : .5f;
-                    var row = new InstanceSample { Attempt = rowCount, Arm = arm, Count = (int)count, Variant = variant, Block = block, Phase = phase };
+                    var row = new InstanceSample { Attempt = rowCount, Arm = arm, Kernel = kernel, Count = (int)count, Variant = variant, Block = block, Phase = phase };
                     try
                     {
                         var image = context.RecordAndRead(fixture, ref row);
@@ -218,20 +274,24 @@ public sealed unsafe partial class NativeSceneE0Tests
                     }
                     finally { rows[rowCount++] = row; }
                 }
-                foreach (var item in InstanceSchedule(full)) Sample(item.Arm, item.Variant, item.Block, item.Phase);
+                foreach (var item in InstanceSchedule(full)) Sample(item.Arm, item.Kernel, item.Variant, item.Block, item.Phase);
             }
-            // Separate fault rows never enter the ordinary timing population.
-            foreach (var fault in new[] { "empty", "all-rejected", "overflow", "saturated" })
+            // Both valid edge controls and injected faults are excluded from measured Phase1.
+            foreach (var fault in InstanceChallenges)
             {
                 var fixture = InstanceFixture(fault == "empty" ? 0u : 96u);
                 if (fault == "all-rejected") for (var i = 0; i < 96; i++) fixture.Word(i, 44, 1);
                 if (fault == "overflow") fixture.CompactCapacity = 2;
                 fixture.ForceSaturatedCount = fault == "saturated";
+                if (fault == "unsafe-bounds") for (var i = 0; i < 96; i++) fixture.Float(i, 16, float.NaN); // All96 fail open; geometry stays finite.
+                if (fault == "revision-mismatch") fixture.Word(0, 40, fixture.Revision + 1); // Masked rejection must fail open.
+                if (fault is "unsafe-bounds" or "revision-mismatch") Assert.IsTrue(fixture.Visible(0));
                 context.Prime(fixture);
                 byte[]? expected = null;
+                foreach (var kernel in InstanceKernels)
                 for (var arm = 0; arm < 4; arm++)
                 {
-                    var row = new InstanceSample { Attempt = rowCount, Arm = arm, Count = (int)fixture.Count, Block = -2, Phase = 3 };
+                    var row = new InstanceSample { Attempt = rowCount, Arm = arm, Kernel = kernel, Count = (int)fixture.Count, Block = -2, Phase = InstanceChallengePhase(fault) };
                     try
                     {
                         var image = context.RecordAndRead(fixture, ref row); CheckIndirectPixels(image, fixture);
@@ -239,7 +299,7 @@ public sealed unsafe partial class NativeSceneE0Tests
                     }
                     finally { rows[rowCount++] = row; }
                 }
-                evidence($"E0 instanced fault={fault} passed controls=A/B/C0/C");
+                evidence($"E0 instanced correctnessCase={fault} phase={InstanceChallengePhase(fault)} passed controls=A/B/C0/C kernels=scalar/parallel");
             }
             complete = true;
         }
@@ -251,7 +311,7 @@ public sealed unsafe partial class NativeSceneE0Tests
                 var logStart = Stopwatch.GetTimestamp();
                 evidence($"E0 instanced complete={complete} rows={rowCount} actualSubmissions={context.Submissions} gpuFrequency={context.Frequency} cpuFrequency={Stopwatch.Frequency} fullSchedule={full} rawLimitBytes=16777216 bufferedLimitBytes=1048576");
                 for (var i = 0; i < rowCount; i++) evidence("E0 instanced row=" + JsonSerializer.Serialize(rows[i], InstanceJsonOptions));
-                evidence($"E0 instanced rowSerializationQpc={Stopwatch.GetTimestamp() - logStart}; phases0=warmup,1=measured,2=A-drift,3=fault; CPU timestamps include instrumentation; GPU stages init/compact/select/graphics/readback and enclosing0..4,0..5; do not sum quantiles");
+                evidence($"E0 instanced rowSerializationQpc={Stopwatch.GetTimestamp() - logStart}; phases0=warmup,1=measured,2=A-drift,3=fault,4=scene-prime,5=ordinary-visibility-edge; CPU timestamps include instrumentation; GPU stages init/compact/select/graphics/readback and enclosing0..4,0..5; do not sum quantiles");
             }
         }
     }
@@ -270,7 +330,7 @@ public sealed unsafe partial class NativeSceneE0Tests
         private byte* _mapped;
         private ID3D12QueryHeap* _queries;
         private ID3D12RootSignature* _computeRoot, _graphicsRoot;
-        private ID3D12PipelineState* _computePipeline, _graphicsPipeline;
+        private ID3D12PipelineState* _computePipeline, _parallelPipeline, _graphicsPipeline;
         private ID3D12CommandSignature* _signature;
         private ID3D12CommandAllocator* _allocator;
         private ID3D12GraphicsCommandList* _commands;
@@ -367,16 +427,19 @@ public sealed unsafe partial class NativeSceneE0Tests
             ID3D12QueryHeap* query = null; Check(device->CreateQueryHeap(&qdesc, __uuidof<ID3D12QueryHeap>(), (void**)&query), "Instanced query heap"); _queries = query; _native.Add((nint)query);
             _computeRoot = CreateInstancedRoot(device, true); _native.Add((nint)_computeRoot);
             _graphicsRoot = CreateInstancedRoot(device, false); _native.Add((nint)_graphicsRoot);
-            ID3DBlob* cs = null; ID3DBlob* vs = null; ID3DBlob* ps = null;
+            ID3DBlob* cs = null; ID3DBlob* parallel = null; ID3DBlob* vs = null; ID3DBlob* ps = null;
             try
             {
                 cs = CompileIndirect(InstanceComputeSource, "main", "cs_5_1");
+                parallel = CompileIndirect(InstanceParallelComputeSource, "main", "cs_5_1");
                 vs = CompileIndirect(InstanceGraphicsSource, "vsMain", "vs_5_1"); ps = CompileIndirect(InstanceGraphicsSource, "psMain", "ps_5_1");
                 var cdesc = new D3D12_COMPUTE_PIPELINE_STATE_DESC { pRootSignature = _computeRoot, CS = new() { pShaderBytecode = cs->GetBufferPointer(), BytecodeLength = cs->GetBufferSize() } };
                 ID3D12PipelineState* pipeline = null; Check(device->CreateComputePipelineState(&cdesc, __uuidof<ID3D12PipelineState>(), (void**)&pipeline), "Instanced compute pipeline"); _computePipeline = pipeline; _native.Add((nint)pipeline);
+                cdesc.CS = new() { pShaderBytecode = parallel->GetBufferPointer(), BytecodeLength = parallel->GetBufferSize() };
+                pipeline = null; Check(device->CreateComputePipelineState(&cdesc, __uuidof<ID3D12PipelineState>(), (void**)&pipeline), "Instanced parallel compute pipeline"); _parallelPipeline = pipeline; _native.Add((nint)pipeline);
                 _graphicsPipeline = CreateInstancedGraphics(device, _graphicsRoot, vs, ps); _native.Add((nint)_graphicsPipeline);
             }
-            finally { Release(ps); Release(vs); Release(cs); }
+            finally { Release(ps); Release(vs); Release(parallel); Release(cs); }
             D3D12_INDIRECT_ARGUMENT_DESC argument = new() { Type = D3D12_INDIRECT_ARGUMENT_TYPE.D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED };
             var signatureDesc = new D3D12_COMMAND_SIGNATURE_DESC { ByteStride = 20, NumArgumentDescs = 1, pArgumentDescs = &argument };
             ID3D12CommandSignature* signature = null; Check(device->CreateCommandSignature(&signatureDesc, null, __uuidof<ID3D12CommandSignature>(), (void**)&signature), "Instanced signature"); _signature = signature; _native.Add((nint)signature);
@@ -462,17 +525,17 @@ public sealed unsafe partial class NativeSceneE0Tests
             uint* constants = stackalloc uint[7] { fixture.CompactCapacity, fixture.Count, fixture.Revision, 0, BitConverter.SingleToUInt32Bits(fixture.CameraX), row.Selected, fixture.ForceSaturatedCount ? 1u : 0u };
             if (row.Arm is 1 or 3)
             {
-                _commands->SetPipelineState(_computePipeline); _commands->SetComputeRootSignature(_computeRoot);
+                _commands->SetPipelineState(row.Kernel == 0 ? _computePipeline : _parallelPipeline); _commands->SetComputeRootSignature(_computeRoot);
                 _commands->SetComputeRootShaderResourceView(0, _scene->GetGPUVirtualAddress()); _commands->SetComputeRootShaderResourceView(1, _upload->GetGPUVirtualAddress());
                 _commands->SetComputeRootUnorderedAccessView(2, _compact->GetGPUVirtualAddress()); _commands->SetComputeRootUnorderedAccessView(3, _finalReferences->GetGPUVirtualAddress());
                 _commands->SetComputeRootUnorderedAccessView(4, _arguments->GetGPUVirtualAddress()); _commands->SetComputeRootUnorderedAccessView(5, _status->GetGPUVirtualAddress());
-                _commands->SetComputeRoot32BitConstants(6, 7, constants, 0); _commands->Dispatch(2, 1, 1);
+                _commands->SetComputeRoot32BitConstants(6, 7, constants, 0); _commands->Dispatch(row.Kernel == 0 ? 2u : 1u, 1, 1);
                 IndirectUavBarrier(_commands, _compact); IndirectUavBarrier(_commands, _status);
             }
             Stamp(2);
             if (row.Arm is 1 or 3)
             {
-                constants[3] = 1; _commands->SetComputeRoot32BitConstants(6, 7, constants, 0); _commands->Dispatch(2, 1, 1);
+                constants[3] = 1; _commands->SetComputeRoot32BitConstants(6, 7, constants, 0); _commands->Dispatch(row.Kernel == 0 ? 2u : 1u, 1, 1);
                 IndirectUavBarrier(_commands, _finalReferences); IndirectUavBarrier(_commands, _arguments); IndirectUavBarrier(_commands, _status);
                 Change(_finalReferences, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
                 Change(_arguments, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
@@ -663,6 +726,64 @@ public sealed unsafe partial class NativeSceneE0Tests
                 for(uint i=0;i<96;i++) finalReferences.Store4(i*16,full?fallback.Load4(i*16):compact.Load4(i*16));
                 arguments.Store4(0,uint4(3,selected,24,0)); arguments.Store(16,0);
                 status.Store(0,full?1:0); status.Store(8,selected);
+            }
+        }
+        """;
+
+    // CS5.1 stable compaction: one group, all 128 lanes reach every scan barrier.
+    // No wave intrinsics, asynchronous queue, allocator or ABI changes.
+    private const string InstanceParallelComputeSource = """
+        ByteAddressBuffer scene : register(t0);
+        ByteAddressBuffer fallback : register(t1);
+        RWByteAddressBuffer compact : register(u0);
+        RWByteAddressBuffer finalReferences : register(u1);
+        RWByteAddressBuffer arguments : register(u2);
+        RWByteAddressBuffer status : register(u3);
+        cbuffer Limits : register(b0) { uint capacity; uint active; uint revision; uint mode; uint cameraBits; uint cpuCount; uint saturated; };
+        groupshared uint prefix[128];
+        bool visible(uint i) {
+            float4 b=asfloat(scene.Load4(i*48+16)); b.x-=asfloat(cameraBits);
+            uint4 identity=scene.Load4(i*48+32);
+            if(!all(isfinite(b)) || b.w<0 || identity.x!=i+1 || identity.y!=1 || identity.z!=revision) return true;
+            return (identity.w&1)==0 && all(abs(b.xy)<=1+b.w) && b.z>=-b.w && b.z<=1+b.w;
+        }
+        [numthreads(128,1,1)]
+        void main(uint lane : SV_GroupIndex) {
+            // These conditions depend only on uniform root constants, before any barrier.
+            if(active>96 || capacity>96 || cpuCount>96) {
+                if(lane==0) { status.Store(0,1); arguments.Store(4,0); }
+                return;
+            }
+            if(mode==0) {
+                bool keep=false;
+                [branch] if(lane<active) keep=visible(lane);
+                prefix[lane]=keep?1:0;
+                GroupMemoryBarrierWithGroupSync();
+                for(uint offset=1;offset<128;offset<<=1) {
+                    uint sourceIndex=lane>=offset?lane-offset:lane;
+                    uint add=lane>=offset?prefix[sourceIndex]:0; // Every possible load index stays in0..127.
+                    GroupMemoryBarrierWithGroupSync(); // All reads finish before any lane writes.
+                    prefix[lane]+=add;
+                    GroupMemoryBarrierWithGroupSync(); // All writes finish before next-step reads.
+                }
+                if(lane<active) status.Store(16+lane*4,keep?1:0);
+                if(keep) {
+                    uint rank=prefix[lane]-1;
+                    if(rank<capacity) compact.Store4(rank*16,uint4(0,0,0,lane));
+                }
+                if(lane==0) {
+                    uint total=prefix[127];
+                    status.Store(0,total>capacity?1:0);
+                    status.Store(4,saturated!=0?0xffffffff:min(total,capacity));
+                }
+            } else {
+                uint count=status.Load(4); bool full=status.Load(0)!=0 || count>capacity;
+                if(lane<96) finalReferences.Store4(lane*16,full?fallback.Load4(lane*16):compact.Load4(lane*16));
+                if(lane==0) {
+                    uint selected=full?cpuCount:count;
+                    arguments.Store4(0,uint4(3,selected,24,0)); arguments.Store(16,0);
+                    status.Store(0,full?1:0); status.Store(8,selected);
+                }
             }
         }
         """;
