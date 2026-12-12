@@ -49,3 +49,23 @@ Sky constants extend from 40 to 48 DWORDs; matching standalone/atlas shader layo
 ## Coordinated finite native prototype
 
 The [finite runtime](finite-optical-runtime.md) implements a bounded full-frame linear scene-colour/canonical-depth/composite branch and a seeded local aurora source. This supersedes implementation-absence wording for that explicit opt-in branch only. Existing sky-only fallback, feature gates, existing owner/fence custody and G01 authority remain unchanged. No general HDR, cloud/fog, history or production qualification follows from the prototype.
+
+## Portable cloud density provider
+
+`Optics/CloudField` supplies deterministic, allocation-free local coefficients for
+initial Cumulus and Stratus radial profiles. It evaluates exactly two trilinear
+value-noise octaves (16 lattice corners) inside a finite shell. Feature size is
+0.01 to 1e9 metres, the common spatial repeat is 64 feature cells, and each wind
+component is bounded to 1024 m/s. Time is reduced before wind multiplication;
+identical seed, canonical position and simulation time preserve a paused field.
+Unit-density RGB cloud extinction and already evaluated local source are finite,
+nonnegative and capped at 1024 per metre; these authoring caps adopt no GPU budget.
+Density remains in [0,1] with continuous empty shell boundaries. Invalid recipes
+or positions fail with zero output. No terrain query or retained resource exists.
+
+The caller sums these cloud coefficients with atmosphere, fog and Aurora source
+before shared integration. This provider performs no light tracing, interval
+skipping, self-shadowing, exposure or tone mapping. It does not certify opaque
+coverage or authorize general foreground native admission. Cloud lighting,
+additional formations, traversal/reconstruction, native binding, actual WYU
+weather integration and visual/performance qualification remain open under #191.
