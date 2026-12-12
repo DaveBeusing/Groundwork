@@ -1,0 +1,896 @@
+{
+  "schema": "wp18-terminal-functional-archive-v1",
+  "createdUtc": "2026-12-10T11:00:05.8829335+00:00",
+  "scope": "Selected actual terminal/functional/performance failures and scoped successes; not complete WP18 qualification",
+  "productSourceAtLatestNormalControl": "82d62ffb5b2144319f68fc450d7b4d994102e4f7",
+  "rejectedEnvelopeDisposition": "Reverted as c3c4e1c; stable executable/test blobs equal 00a6604",
+  "base": "d4cf29e51c9831074ad380bbe856213338d85a07",
+  "selectedTestLabels": [
+    "bulk-mask-00a-focused-20261210",
+    "bulk-mask-00a-build-20261210",
+    "bulk-mask-00a-control-20261210",
+    "envelope-82d-focused-20261210",
+    "envelope-82d-build-20261210",
+    "envelope-82d-control-20261210"
+  ],
+  "priorEvidenceScope": "All files from the independently retained historical-manifold inventory; original failures remain failures",
+  "excluded": "Derived ETLX/conversion subdirectories; original nettrace and bounded summaries are retained",
+  "fileCount": 97,
+  "originalBytes": 13744009.0,
+  "storedBytes": 5119612.0,
+  "files": [
+    {
+      "path": "raw/historical-manifold/manifest.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifest.json",
+      "originalBytes": 19734,
+      "originalSha256": "B7E3607266B5E632D2531C900CEA9266CA31F9148B34A30A8C4984B9BBD1AF2E",
+      "storedBytes": 3112,
+      "storedSha256": "8FE58CD2E28B4B89C9031C44DCDFAE6CD7C48447CE60642E68B06355A73A51BC"
+    },
+    {
+      "path": "raw/bulk-mask-00a-control-20261210/provenance.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "bulk-mask-00a-control-20261210/provenance.json",
+      "originalBytes": 1091,
+      "originalSha256": "577CDC888D4724DE72CCBB4F282D2347BAAED0EB8B3611164EFCE6CD8D20B5E3",
+      "storedBytes": 646,
+      "storedSha256": "4BCB897F8386119620911121703A60A5C0F4BFC59F29E46C2FB5FD187803EDD5"
+    },
+    {
+      "path": "raw/bulk-mask-00a-control-20261210/mixed-lod-slope-wall-samples.csv.gz",
+      "encoding": "identity-already-gzip",
+      "originalPath": "bulk-mask-00a-control-20261210/mixed-lod-slope-wall-samples.csv.gz",
+      "originalBytes": 86101,
+      "originalSha256": "81B4A421DE9596CC090CC9A6BDE8B0BA25CC10B40DA210486FE2256046F77130",
+      "storedBytes": 86101,
+      "storedSha256": "81B4A421DE9596CC090CC9A6BDE8B0BA25CC10B40DA210486FE2256046F77130"
+    },
+    {
+      "path": "raw/bulk-mask-00a-control-20261210/mixed-lod-plane-samples.csv.gz",
+      "encoding": "identity-already-gzip",
+      "originalPath": "bulk-mask-00a-control-20261210/mixed-lod-plane-samples.csv.gz",
+      "originalBytes": 77431,
+      "originalSha256": "B3CF1D0851ECFBC9B8A7483BEB3CEADA1AD750318DD7F0E99E7A1E78D37E2B38",
+      "storedBytes": 77431,
+      "storedSha256": "B3CF1D0851ECFBC9B8A7483BEB3CEADA1AD750318DD7F0E99E7A1E78D37E2B38"
+    },
+    {
+      "path": "raw/bulk-mask-00a-control-20261210/attempt.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "bulk-mask-00a-control-20261210/attempt.json",
+      "originalBytes": 777,
+      "originalSha256": "924DC6303A1220F87A5FA338B6C268AA4FB0415373A95E834ACB61AB34FC6BE5",
+      "storedBytes": 395,
+      "storedSha256": "DE33E0EDC39C051A3D50CA2FE0C8181E967BEC7EEAFAD3E214D555FE6327B262"
+    },
+    {
+      "path": "raw/bulk-mask-00a-build-20261210/stdout.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "bulk-mask-00a-build-20261210/stdout.log",
+      "originalBytes": 723,
+      "originalSha256": "5241F35F9458AFB58DC4B41951E7C946C76F158322E948445C3654DCD19AB05A",
+      "storedBytes": 319,
+      "storedSha256": "8B44225914B5F325EC33A577A5AE952843D856F358C57A439A32B4B4FE89CEB8"
+    },
+    {
+      "path": "raw/bulk-mask-00a-build-20261210/stderr.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "bulk-mask-00a-build-20261210/stderr.log",
+      "originalBytes": 0,
+      "originalSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+      "storedBytes": 0,
+      "storedSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "path": "raw/bulk-mask-00a-build-20261210/build-binding.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "bulk-mask-00a-build-20261210/build-binding.json",
+      "originalBytes": 807,
+      "originalSha256": "D7B54C2448EF5881F36191B234363DC8CDAC6E8C8E9B4754CE4702790F6D9FE0",
+      "storedBytes": 474,
+      "storedSha256": "A949EFBA681875C168173972B77356B0FE8069E61C75716577D8465FA68A2278"
+    },
+    {
+      "path": "raw/bulk-mask-00a-build-20261210/attempt.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "bulk-mask-00a-build-20261210/attempt.json",
+      "originalBytes": 647,
+      "originalSha256": "E702CE35AA27898B3B2312E346AE489A084DF8DF091D365F88235B4CEFD190CD",
+      "storedBytes": 404,
+      "storedSha256": "2EE7F74D6FF319A5B770C5A50C9146336E88FDB8E43BB49E46A651ABDADA6981"
+    },
+    {
+      "path": "raw/bulk-mask-00a-focused-20261210/stdout.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "bulk-mask-00a-focused-20261210/stdout.log",
+      "originalBytes": 1297,
+      "originalSha256": "9EE5A85E33AB73E6EE03BC452C5CACBEB3FAC8D330F375AC194F3FA15F5B11F7",
+      "storedBytes": 448,
+      "storedSha256": "05B7FEA430AA1C958744D8892BCDF18183B8DA9D5741A3A1C17FED74F73A977B"
+    },
+    {
+      "path": "raw/bulk-mask-00a-control-20261210/report.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "bulk-mask-00a-control-20261210/report.json",
+      "originalBytes": 817968,
+      "originalSha256": "B25E8259FADEB320C67DC264BA7A2D4290E722EA80B734217C688DE9CA21B028",
+      "storedBytes": 74067,
+      "storedSha256": "8A0219BAA4AD1002A1624EA0F377077EA900F1DD133140A116E1CF249A4ABF7C"
+    },
+    {
+      "path": "raw/bulk-mask-00a-focused-20261210/stderr.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "bulk-mask-00a-focused-20261210/stderr.log",
+      "originalBytes": 0,
+      "originalSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+      "storedBytes": 0,
+      "storedSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "path": "raw/bulk-mask-00a-focused-20261210/attempt.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "bulk-mask-00a-focused-20261210/attempt.json",
+      "originalBytes": 967,
+      "originalSha256": "0CBBC908E741580F4FD84DFD9D3E637173958E8D4C7449E477482EB2D0007315",
+      "storedBytes": 464,
+      "storedSha256": "4E34F9C43EC74518C31B13D232B619D2887CC6A32EAA1DEE29DE49A8C9FEA184"
+    },
+    {
+      "path": "raw/historical-manifold/skin-manifold-sustained-control/stdout.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/skin-manifold-sustained-control/stdout.log",
+      "originalBytes": 817997,
+      "originalSha256": "22779DC7D3C5253DD7C5C1AFAD8BC10052FF262478FEC27407002F5E9255FDBE",
+      "storedBytes": 74120,
+      "storedSha256": "B903EEB8F4626112859D5C62BEC86580A6E85A7B0B6361259CBC277D7BF7EC70"
+    },
+    {
+      "path": "raw/historical-manifold/skin-manifold-sustained-control/stderr.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/skin-manifold-sustained-control/stderr.log",
+      "originalBytes": 993,
+      "originalSha256": "4E98C0EAAF8C92C3CAAB812EF061F569C89D00D82F6CB9E64272010AB55C357C",
+      "storedBytes": 196,
+      "storedSha256": "6FC463019A5B297D3ED5C676F34E481EE87E051CF1A7FC601E73A567186C8323"
+    },
+    {
+      "path": "raw/historical-manifold/skin-manifold-sustained-control/report.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/skin-manifold-sustained-control/report.json",
+      "originalBytes": 817995,
+      "originalSha256": "570840320C7F5066BD843EE6F9AAC7B5F7B7EE8A056F524A6F20BE2CDC4EE0E0",
+      "storedBytes": 74120,
+      "storedSha256": "16BA7C036CD252CD98B285019098408FD6C98DABD31276F52CD1399D2CFABE91"
+    },
+    {
+      "path": "raw/historical-manifold/skin-manifold-sustained-control/provenance.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/skin-manifold-sustained-control/provenance.json",
+      "originalBytes": 721,
+      "originalSha256": "4D647C2C3E57C3F1ED7B216444E885D59502527D8E8B1085CC3F3844FF365299",
+      "storedBytes": 422,
+      "storedSha256": "6DCC32808836B19AACE77EC9527D5E2A236D5069A5CDFBB252DAD0116CA6D5BF"
+    },
+    {
+      "path": "raw/historical-manifold/skin-manifold-sustained-control/mixed-lod-slope-wall-samples.csv.gz",
+      "encoding": "identity-already-gzip",
+      "originalPath": "historical-manifold/skin-manifold-sustained-control/mixed-lod-slope-wall-samples.csv.gz",
+      "originalBytes": 85023,
+      "originalSha256": "CC6048F0AA4158AA2CFC2064804CE3910CFD8CBB818B1B825D79421096E1255C",
+      "storedBytes": 85023,
+      "storedSha256": "CC6048F0AA4158AA2CFC2064804CE3910CFD8CBB818B1B825D79421096E1255C"
+    },
+    {
+      "path": "raw/historical-manifold/skin-manifold-sustained-control/mixed-lod-plane-samples.csv.gz",
+      "encoding": "identity-already-gzip",
+      "originalPath": "historical-manifold/skin-manifold-sustained-control/mixed-lod-plane-samples.csv.gz",
+      "originalBytes": 77853,
+      "originalSha256": "C1E9B4E77D52F0EF59511C1F3EFED34F6792C16A96F4417DDCDE06726AA0F296",
+      "storedBytes": 77853,
+      "storedSha256": "C1E9B4E77D52F0EF59511C1F3EFED34F6792C16A96F4417DDCDE06726AA0F296"
+    },
+    {
+      "path": "raw/historical-manifold/skin-manifold-sustained-control/attempt.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/skin-manifold-sustained-control/attempt.json",
+      "originalBytes": 715,
+      "originalSha256": "67FAC35219AD47DFECAACA5CA9A48E733F7437BCD865506B8769D74C3FB2A19F",
+      "storedBytes": 350,
+      "storedSha256": "446B91B431DBAF5315DEF6FFCC3F325E6D487C235F5C307E74C039C51AA158B7"
+    },
+    {
+      "path": "raw/historical-manifold/skin-manifold-focused/stdout.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/skin-manifold-focused/stdout.log",
+      "originalBytes": 1279,
+      "originalSha256": "061F46C7340D5A64FE8580D72B2BCC092FA5278B287FD13B3D633DE8A9449299",
+      "storedBytes": 438,
+      "storedSha256": "628249AC41146F297E5A83F9BAD12303F2DB56E1568C7ECCAD6735B4525E7BE4"
+    },
+    {
+      "path": "raw/bulk-mask-00a-focused-20261210/bulk-mask-00a-focused-20261210.trx.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "bulk-mask-00a-focused-20261210/bulk-mask-00a-focused-20261210.trx",
+      "originalBytes": 239719,
+      "originalSha256": "4D4ABF3E4DB5BB41A2E3FA66E73F82262F009F3ED9C5D822BD2BC9B76156D0C1",
+      "storedBytes": 41390,
+      "storedSha256": "8675FD21FE2FC33D6ADE2AD099CCE3EF3FCAF745521BD57F845CD861307A2C99"
+    },
+    {
+      "path": "raw/bulk-mask-00a-control-20261210/stderr.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "bulk-mask-00a-control-20261210/stderr.log",
+      "originalBytes": 993,
+      "originalSha256": "4E98C0EAAF8C92C3CAAB812EF061F569C89D00D82F6CB9E64272010AB55C357C",
+      "storedBytes": 196,
+      "storedSha256": "6FC463019A5B297D3ED5C676F34E481EE87E051CF1A7FC601E73A567186C8323"
+    },
+    {
+      "path": "raw/bulk-mask-00a-control-20261210/stdout.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "bulk-mask-00a-control-20261210/stdout.log",
+      "originalBytes": 817970,
+      "originalSha256": "E74EFDDD059E2DADF56FA6CEE8FBFA04E17DDE51898C930BC72E570386465717",
+      "storedBytes": 74068,
+      "storedSha256": "F36E5A3C41B5FB9E830250B6CAB372710FF93E570D7E9EB2B00895A6F518179D"
+    },
+    {
+      "path": "raw/envelope-82d-focused-20261210/attempt.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "envelope-82d-focused-20261210/attempt.json",
+      "originalBytes": 966,
+      "originalSha256": "6620F1767E39F8CFD841BD947799818211209ED75D986B9D97D57F2C7AF79777",
+      "storedBytes": 463,
+      "storedSha256": "261B900FA4B7614006936FB12217D9A4D47F99EB171BABF3925999B01A69ECD5"
+    },
+    {
+      "path": "raw/analysis/Invoke-StableFleetQualification.ps1.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "analysis/Invoke-StableFleetQualification.ps1",
+      "originalBytes": 5559,
+      "originalSha256": "168FB88DAEB4A4AA87FCB2D6A853F120A1B9AAC52205B984F18B23BDA28BA010",
+      "storedBytes": 2250,
+      "storedSha256": "FC8A726A8EDBAB58F3F3B35103059D9CF36CD9B2AF374C13B8B3F4629ACCFDE1"
+    },
+    {
+      "path": "raw/analysis/Invoke-StableFleetBuild.ps1.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "analysis/Invoke-StableFleetBuild.ps1",
+      "originalBytes": 3670,
+      "originalSha256": "D0AB2463E3CE4DB1B1906A0E9DF916743917F738285D4FFCC72FAA2E73AA2533",
+      "storedBytes": 1548,
+      "storedSha256": "2DB6093F1790BD0BBD29870EDFA876C3FAF67DB6F0265AC3AFB145A57D8BB505"
+    },
+    {
+      "path": "raw/analysis/cpu-zero-caller/Stacks.csproj.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "analysis/cpu-zero-caller/Stacks.csproj",
+      "originalBytes": 621,
+      "originalSha256": "1C4CE71C2C5B93E9F5FB254551D43A7FBEA56EB7153FFB2F129A6665A73B4EE3",
+      "storedBytes": 297,
+      "storedSha256": "75FABCC47B2A9B07ECC3440A8072751857EAC8BEFC942E1000CDD50C12B1AEE6"
+    },
+    {
+      "path": "raw/analysis/cpu-zero-caller/Program.cs.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "analysis/cpu-zero-caller/Program.cs",
+      "originalBytes": 22790,
+      "originalSha256": "E7192EDD23C481995726BDA4D18BEB83998E3302EA1354894A34CFBAAB1A687F",
+      "storedBytes": 6449,
+      "storedSha256": "9C2BF10D388D181FDDA24E598284C4AEEBDCFB263F37FF12978A6BF5EEA35864"
+    },
+    {
+      "path": "raw/analysis/zero-caller-input-20261210.nettrace.binding.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "analysis/zero-caller-input-20261210.nettrace.binding.json",
+      "originalBytes": 770,
+      "originalSha256": "AE62ADD5F11358F43BA41FF4F497763C6421B4827E3E8E4EC34108526344C085",
+      "storedBytes": 479,
+      "storedSha256": "548903E245EDECB7D7D4BB5B05C3BDAC955D70FEC2BC3460A0B66CB4D85F2FB9"
+    },
+    {
+      "path": "raw/analysis/source-readiness-cd9aef0.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "analysis/source-readiness-cd9aef0.json",
+      "originalBytes": 1986,
+      "originalSha256": "2DECE575F216BA1547AF905CE01C6F0E6780BD707C53912DE36FAE506A8E0CB4",
+      "storedBytes": 1180,
+      "storedSha256": "93CC517503930FFCDE471AE7A113B01BA050580534348B241B1C4DD2EF51A4CD"
+    },
+    {
+      "path": "raw/analysis/scratch-93d-pdb-map.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "analysis/scratch-93d-pdb-map.json",
+      "originalBytes": 1340,
+      "originalSha256": "53B3A090CAACB90843830FE0CEAC6AC280AE19567023CF3655D0B3C0495BB7F5",
+      "storedBytes": 495,
+      "storedSha256": "39C51253E98532954983F499A5F60B79AAF97030B6D5610A9682B668B58E2EF6"
+    },
+    {
+      "path": "raw/envelope-82d-control-20261210/stdout.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "envelope-82d-control-20261210/stdout.log",
+      "originalBytes": 817036,
+      "originalSha256": "C9383FE06E6F42F2668F237DC499FB53C2D48E8407E6C42CBCA3BB65887EEC85",
+      "storedBytes": 73474,
+      "storedSha256": "26BB56A20E23C746687F680D9756AF2285D73674FF441D31CC63609AF4315CBE"
+    },
+    {
+      "path": "raw/envelope-82d-control-20261210/stderr.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "envelope-82d-control-20261210/stderr.log",
+      "originalBytes": 993,
+      "originalSha256": "4E98C0EAAF8C92C3CAAB812EF061F569C89D00D82F6CB9E64272010AB55C357C",
+      "storedBytes": 196,
+      "storedSha256": "6FC463019A5B297D3ED5C676F34E481EE87E051CF1A7FC601E73A567186C8323"
+    },
+    {
+      "path": "raw/envelope-82d-control-20261210/report.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "envelope-82d-control-20261210/report.json",
+      "originalBytes": 817034,
+      "originalSha256": "50FE085D061C87292044F6FE862E8D1E0E3D95D7F239F32E0D54812FB2702E35",
+      "storedBytes": 73471,
+      "storedSha256": "BCD58EBEEC2139409E19FFE206D409AC03CFFDDF58E5CCB332EECB53C12E3D51"
+    },
+    {
+      "path": "raw/envelope-82d-control-20261210/provenance.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "envelope-82d-control-20261210/provenance.json",
+      "originalBytes": 1090,
+      "originalSha256": "D61A395E631425E20F5413BA5F9C25655632F47782557B2B6B02F2E47D7AA1A4",
+      "storedBytes": 644,
+      "storedSha256": "B63D358085A0275E4F1843A6FAA96E8BCEEE40BB5EACF079D7E18AB8DD2B1B13"
+    },
+    {
+      "path": "raw/envelope-82d-control-20261210/mixed-lod-slope-wall-samples.csv.gz",
+      "encoding": "identity-already-gzip",
+      "originalPath": "envelope-82d-control-20261210/mixed-lod-slope-wall-samples.csv.gz",
+      "originalBytes": 87394,
+      "originalSha256": "2A183B4AD023EC82F203FB95659CBF2D957AEDE92786FB3B1FAB864A1EC03968",
+      "storedBytes": 87394,
+      "storedSha256": "2A183B4AD023EC82F203FB95659CBF2D957AEDE92786FB3B1FAB864A1EC03968"
+    },
+    {
+      "path": "raw/envelope-82d-control-20261210/mixed-lod-plane-samples.csv.gz",
+      "encoding": "identity-already-gzip",
+      "originalPath": "envelope-82d-control-20261210/mixed-lod-plane-samples.csv.gz",
+      "originalBytes": 81850,
+      "originalSha256": "90CCB9F1FD2201A3D950BC506CF0ACC4156AE1BB142AB469C3FBD0755328724B",
+      "storedBytes": 81850,
+      "storedSha256": "90CCB9F1FD2201A3D950BC506CF0ACC4156AE1BB142AB469C3FBD0755328724B"
+    },
+    {
+      "path": "raw/envelope-82d-control-20261210/attempt.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "envelope-82d-control-20261210/attempt.json",
+      "originalBytes": 774,
+      "originalSha256": "F54DCB77E949F868280C02571F5FD002CECE0287F87C761F9D8444AB6EC46C06",
+      "storedBytes": 399,
+      "storedSha256": "3CFC72438985FA5760CF3CF2189937F7B5E04CBF6821B24F88377BDDE6F52C51"
+    },
+    {
+      "path": "raw/envelope-82d-build-20261210/stdout.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "envelope-82d-build-20261210/stdout.log",
+      "originalBytes": 723,
+      "originalSha256": "70B0A6D83541FB683E420CFEDBE10465F80D43586CE16151F8EC87293A9CF39E",
+      "storedBytes": 319,
+      "storedSha256": "938809652FB2A9BD332C12B966E720F795BF652D9C203B626C2C1C2369B232AB"
+    },
+    {
+      "path": "raw/envelope-82d-build-20261210/stderr.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "envelope-82d-build-20261210/stderr.log",
+      "originalBytes": 0,
+      "originalSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+      "storedBytes": 0,
+      "storedSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "path": "raw/envelope-82d-build-20261210/build-binding.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "envelope-82d-build-20261210/build-binding.json",
+      "originalBytes": 806,
+      "originalSha256": "AFDF19DE36AF42E6060CFFF217BB42D72094956ABED5974098B0C16391FBD07F",
+      "storedBytes": 473,
+      "storedSha256": "5B720FAC5C1D38899037328ACF2CE51069EFACC9B27693184E3868E89B8A303F"
+    },
+    {
+      "path": "raw/envelope-82d-build-20261210/attempt.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "envelope-82d-build-20261210/attempt.json",
+      "originalBytes": 647,
+      "originalSha256": "6C400ED41574C4CD72D941D70CD168ECDE7847BDC8643C20997CF28C41955845",
+      "storedBytes": 405,
+      "storedSha256": "81192B209C50A6C9E0922122A3C068C9E12F3FA31FE4351E14E9D11D705348E2"
+    },
+    {
+      "path": "raw/envelope-82d-focused-20261210/stdout.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "envelope-82d-focused-20261210/stdout.log",
+      "originalBytes": 1295,
+      "originalSha256": "BFEB3C8B4F8FF5812312BDEC62216BFE19F8D1E80232B0980BD02A888DA981F0",
+      "storedBytes": 447,
+      "storedSha256": "392D0829C01B4FE50FD3CF2D1EDAA8FC35386D7F8BDF927F849114459B56D6C5"
+    },
+    {
+      "path": "raw/envelope-82d-focused-20261210/stderr.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "envelope-82d-focused-20261210/stderr.log",
+      "originalBytes": 0,
+      "originalSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+      "storedBytes": 0,
+      "storedSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "path": "raw/envelope-82d-focused-20261210/envelope-82d-focused-20261210.trx.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "envelope-82d-focused-20261210/envelope-82d-focused-20261210.trx",
+      "originalBytes": 246932,
+      "originalSha256": "67F03278D55E24AAFC619C2A8583B517DA3CE222D02B443AC621A185839FCFF9",
+      "storedBytes": 42701,
+      "storedSha256": "14D4F8672460ED4495E425F6445D82AD02762516EF143D7D42E901FA66AF7C92"
+    },
+    {
+      "path": "raw/historical-manifold/skin-manifold-focused/stderr.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/skin-manifold-focused/stderr.log",
+      "originalBytes": 0,
+      "originalSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+      "storedBytes": 0,
+      "storedSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "path": "raw/analysis/Invoke-ZeroCallerBuild.ps1.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "analysis/Invoke-ZeroCallerBuild.ps1",
+      "originalBytes": 2994,
+      "originalSha256": "3678CF2020CC95FB44E0121AFFBB95EC0964AA664447E25450BF3C8E313385B2",
+      "storedBytes": 1325,
+      "storedSha256": "B92C21A43D4B0F84396B4DFF2AE6EBC5AB09F14FFB849EDBBAC25004E9196C9E"
+    },
+    {
+      "path": "raw/historical-manifold/skin-manifold-focused/skin-manifold-focused.trx.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/skin-manifold-focused/skin-manifold-focused.trx",
+      "originalBytes": 224108,
+      "originalSha256": "F42EABCF27F6EC48796069E1455C6F963219A17716810066CDBD912F7A66AE16",
+      "storedBytes": 39010,
+      "storedSha256": "438A659A04618483EAE0003554E18F94A708E13F4890D3819F166B4A7D1333CB"
+    },
+    {
+      "path": "raw/historical-manifold/skin-manifold-benchmark-build/stdout.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/skin-manifold-benchmark-build/stdout.log",
+      "originalBytes": 723,
+      "originalSha256": "37E70CBA2635B9465BBE52CB362900A7CFF2C5695E7D409F31F06CEEBC808E80",
+      "storedBytes": 318,
+      "storedSha256": "1A7310EBB117764F9529E78E448C1EC60EE7AF5211605608F2335DBD60705A03"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-first-held-step/provenance.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-first-held-step/provenance.json",
+      "originalBytes": 721,
+      "originalSha256": "79BDB5707B0E134E552D3E134336267072C9D5B1C65C248A668E98D4A5FE0588",
+      "storedBytes": 424,
+      "storedSha256": "BE6370B577A0E39157322D4EC123709A13CE9B21668A75B6F2ABA637F3EC31E4"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-first-held-step/attempt.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-first-held-step/attempt.json",
+      "originalBytes": 695,
+      "originalSha256": "F0B85DCE1CE8D8B432B726D2DAA3E980D65DDA4066539C686BF7CEB77BBE8E87",
+      "storedBytes": 347,
+      "storedSha256": "1FC170C491B701502717B331CCFB89FF85340EB49E4DBD7CB5B697AFA9B6B007"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-complete-voxels/stdout.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-complete-voxels/stdout.log",
+      "originalBytes": 557,
+      "originalSha256": "8C0DED7DD520C36BBE10CB8323E564D7C39EBEBFF9D9900AC27A0FE3FE7031D6",
+      "storedBytes": 318,
+      "storedSha256": "0AF83593FF1CA53747E3C0A17626782E852BE73BA24B26ACB07F4CBE5B482907"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-complete-voxels/stderr.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-complete-voxels/stderr.log",
+      "originalBytes": 0,
+      "originalSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+      "storedBytes": 0,
+      "storedSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-complete-voxels/manifold-complete-voxels.trx.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-complete-voxels/manifold-complete-voxels.trx",
+      "originalBytes": 644537,
+      "originalSha256": "144CCA5DB2D418E5CD31F3987EBEA86BDD42988A0127AD813AFC9D83D6C2508E",
+      "storedBytes": 114800,
+      "storedSha256": "45E1E57BE9B8EB3529A5F76FFCD6845E302013D2D5E5F804DF620DF75457A409"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-complete-voxels/attempt.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-complete-voxels/attempt.json",
+      "originalBytes": 812,
+      "originalSha256": "178F0A798778D54A5B18998B9F8080E0DF3491555725ABF5DDD6F3CB309D6E85",
+      "storedBytes": 406,
+      "storedSha256": "48E87CCB673F8B50A314EEB27867E554DB4E2AC41AD4CEC4512A52DFE9DCCA71"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-benchmark-rebuild/stdout.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-benchmark-rebuild/stdout.log",
+      "originalBytes": 723,
+      "originalSha256": "2B4BDD8A297890F9609FA61D55E50DEAC154426AB51A3157C27DA0B74296E01F",
+      "storedBytes": 318,
+      "storedSha256": "9668CC601B872D44A733C73B347FC8017901587D57CEA3DA4511F499951B152B"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-benchmark-rebuild/stderr.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-benchmark-rebuild/stderr.log",
+      "originalBytes": 0,
+      "originalSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+      "storedBytes": 0,
+      "storedSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-benchmark-rebuild/attempt.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-benchmark-rebuild/attempt.json",
+      "originalBytes": 587,
+      "originalSha256": "D193D03DBEE218EBC4611285C7B0028B233AC073A17FFADD6D13C34DE142DBC1",
+      "storedBytes": 361,
+      "storedSha256": "46C36B3E56707C206C7B7653E09A8258124E0B9AED1328994E91EBA19AC73034"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-first-held-step/report.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-first-held-step/report.json",
+      "originalBytes": 264930,
+      "originalSha256": "968FB6312C681410641B55B1D7E435679AF166F9337D9305D0FA27F75D34B5AE",
+      "storedBytes": 23398,
+      "storedSha256": "AC72E641F564D22E1C8B2623DEB1FB38F3588E1767CE29092216D98C95B61CC0"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-benchmark-build/stdout.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-benchmark-build/stdout.log",
+      "originalBytes": 6081,
+      "originalSha256": "99B459017208B00219F19F5C9EBE810043892E44BA5294886D4D0EF49591513F",
+      "storedBytes": 830,
+      "storedSha256": "D85C80E06023BAFADB76DC8EB750AB00D81D4CD251F057E1A430D5B4EECB4BF7"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-benchmark-build/attempt.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-benchmark-build/attempt.json",
+      "originalBytes": 584,
+      "originalSha256": "7EF0D6EA7CA173E2EDBD676897F885A9CC950780764810AB85F875571A4D611A",
+      "storedBytes": 359,
+      "storedSha256": "2A3F3E74EE100E7BD89EE2773E9B763C5D3F23EE0C3FBDC29B02CF29C5BDD9F4"
+    },
+    {
+      "path": "raw/historical-manifold/first-incomplete-contact-export-build/stdout.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/first-incomplete-contact-export-build/stdout.log",
+      "originalBytes": 723,
+      "originalSha256": "F492601BC58B6260125C20344542FBF2D419A173D78DD21B7CEB978CDBDDFFA9",
+      "storedBytes": 319,
+      "storedSha256": "A55852203E61FF71EB1AAF4D4154CE5BCFEA1A327E7C7D52E0F6D9904DC0F461"
+    },
+    {
+      "path": "raw/historical-manifold/first-incomplete-contact-export-build/stderr.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/first-incomplete-contact-export-build/stderr.log",
+      "originalBytes": 0,
+      "originalSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+      "storedBytes": 0,
+      "storedSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "path": "raw/historical-manifold/first-incomplete-contact-export-build/attempt.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/first-incomplete-contact-export-build/attempt.json",
+      "originalBytes": 596,
+      "originalSha256": "C872706A6F4AF5CA07ABF4AF09AE278C2EA6AA571E8E33E063EE6B37CA3B9B6C",
+      "storedBytes": 368,
+      "storedSha256": "8E69AABD52B221AC08F4D41C70A7324DAB6E7F785DF0EE5CC076052F01B2674E"
+    },
+    {
+      "path": "raw/historical-manifold/first-incomplete-contact-capture/stdout.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/first-incomplete-contact-capture/stdout.log",
+      "originalBytes": 0,
+      "originalSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+      "storedBytes": 0,
+      "storedSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "path": "raw/historical-manifold/first-incomplete-contact-capture/stderr.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/first-incomplete-contact-capture/stderr.log",
+      "originalBytes": 31555,
+      "originalSha256": "13BDB438359287350CDADE0EA60472FD92528332E36CC1535ECF8B2E8CE9CD15",
+      "storedBytes": 1020,
+      "storedSha256": "D6E59D76EDBC067CCF491A8C4B63732D005BEA8797BE85C1DE798E0CBA2FD62C"
+    },
+    {
+      "path": "raw/historical-manifold/first-incomplete-contact-capture/report.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/first-incomplete-contact-capture/report.json",
+      "originalBytes": 133105,
+      "originalSha256": "00D72B620DD30163D6A69C924E4C1D34D2078A7DEDBD2DF47CBE951C26D50988",
+      "storedBytes": 8340,
+      "storedSha256": "69C272A0F1635088C3574F5AE9CC43ED221E773D531E2C1E9A527A1488A59074"
+    },
+    {
+      "path": "raw/historical-manifold/first-incomplete-contact-capture/provenance.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/first-incomplete-contact-capture/provenance.json",
+      "originalBytes": 721,
+      "originalSha256": "4A14FFAF22C05ACB869C80A68A78C95F03ABDB1557FACF18D2C896616C636677",
+      "storedBytes": 421,
+      "storedSha256": "57C24EF5A07E31F18BD7E4C241387462AC5987D8FAC3FCEE85A568B2743FE7BF"
+    },
+    {
+      "path": "raw/historical-manifold/first-incomplete-contact-capture/attempt.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/first-incomplete-contact-capture/attempt.json",
+      "originalBytes": 739,
+      "originalSha256": "69ABD2B69F6E18886888B81475D03B538C9A731058D210BC236F09D739DD35E4",
+      "storedBytes": 364,
+      "storedSha256": "14E33B8BDEE56B9A71484E0F096DC99748937FCA4AB21774D24A2EB0B6095CEA"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-benchmark-build/stderr.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-benchmark-build/stderr.log",
+      "originalBytes": 0,
+      "originalSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+      "storedBytes": 0,
+      "storedSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-first-held-step/stderr.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-first-held-step/stderr.log",
+      "originalBytes": 100,
+      "originalSha256": "4F9F9ACF2DA134CD9800F69594E6649247F8182AFDB9D44662F64825A26CC7AF",
+      "storedBytes": 108,
+      "storedSha256": "9A16344DEBF368CDBAAD26A72942BF6879D81818FE53E505A86995F7678E013D"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-first-held-step/stdout.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-first-held-step/stdout.log",
+      "originalBytes": 59,
+      "originalSha256": "F261C45E50949C4000C8E5A46DD97332D9CF9AE77A762B955540D1266695511E",
+      "storedBytes": 79,
+      "storedSha256": "272C0B716537E129835F918612DC1168E77A638936A5800D3F4974215EACC9B6"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-focused/attempt.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-focused/attempt.json",
+      "originalBytes": 927,
+      "originalSha256": "DEDB79E8FB8991472DE192B19B3BAB697C8E12F57630626FC9897DAE2604E47E",
+      "storedBytes": 454,
+      "storedSha256": "D9B07C303E43C8630E259A78FE5A664402168E7FDBC2692B34108327E2FE7CE4"
+    },
+    {
+      "path": "raw/historical-manifold/skin-manifold-benchmark-build/stderr.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/skin-manifold-benchmark-build/stderr.log",
+      "originalBytes": 0,
+      "originalSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+      "storedBytes": 0,
+      "storedSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "path": "raw/historical-manifold/skin-manifold-benchmark-build/attempt.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/skin-manifold-benchmark-build/attempt.json",
+      "originalBytes": 590,
+      "originalSha256": "4FE404C1BE971458273CB70E33E20BB738529B31402367C72348343AE7D815F4",
+      "storedBytes": 360,
+      "storedSha256": "94167B7DA04BE3DBCE08F71DE30A0F729B5D78CEBECE4514E642738261611688"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-sustained-control/stdout.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-sustained-control/stdout.log",
+      "originalBytes": 818094,
+      "originalSha256": "7D8FE7FD9D889BE63B87AC6D4271C9EDE64E14D9E344A8FB55ACB907CC479044",
+      "storedBytes": 74291,
+      "storedSha256": "13FD4EE3CEE7EF3F9A4262659A3EEE7014351AB5A8588B1E2EDB9FC4E5F47127"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-sustained-control/stderr.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-sustained-control/stderr.log",
+      "originalBytes": 998,
+      "originalSha256": "A31E5599AC61E160B37F38B2C68B40AA250B26EC00AA4F85CD1987E29BF4FB4D",
+      "storedBytes": 200,
+      "storedSha256": "DA6BAB9997F9B9678E630FCB28C06A808E6F84151F797ED923B1E74765D2AE36"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-sustained-control/report.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-sustained-control/report.json",
+      "originalBytes": 818092,
+      "originalSha256": "B3C70B33FA0F311E4B53406C3E7AE0CE718D060552EDC3DD1D142070BECDB31E",
+      "storedBytes": 74288,
+      "storedSha256": "A306CD188F7BB15B8BE106020CE7B128296F3339C2DE0BAF035CF07D5263A86E"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-sustained-control/provenance.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-sustained-control/provenance.json",
+      "originalBytes": 721,
+      "originalSha256": "483B0C5C5021EF81D137FB934B4EADE1E3C2288AC3AD6ED91FA777E545D71DCD",
+      "storedBytes": 424,
+      "storedSha256": "DD8C34F76BBE4D6D5C7E5F9F78BC77D2BCE51046F9CE2F30B99BC8B646CBE5C1"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-sustained-control/mixed-lod-slope-wall-samples.csv.gz",
+      "encoding": "identity-already-gzip",
+      "originalPath": "historical-manifold/manifold-sustained-control/mixed-lod-slope-wall-samples.csv.gz",
+      "originalBytes": 84243,
+      "originalSha256": "896B2F107C83D27C0103701676F1CBAA7E5102274A85C6A985595F7AE06ABF96",
+      "storedBytes": 84243,
+      "storedSha256": "896B2F107C83D27C0103701676F1CBAA7E5102274A85C6A985595F7AE06ABF96"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-sustained-control/mixed-lod-plane-samples.csv.gz",
+      "encoding": "identity-already-gzip",
+      "originalPath": "historical-manifold/manifold-sustained-control/mixed-lod-plane-samples.csv.gz",
+      "originalBytes": 75143,
+      "originalSha256": "BA3798E8DD2D67FC7DF96D678BE4D176EE045C18993D152B53502AA9E4FD1437",
+      "storedBytes": 75143,
+      "storedSha256": "BA3798E8DD2D67FC7DF96D678BE4D176EE045C18993D152B53502AA9E4FD1437"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-sustained-control/attempt.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-sustained-control/attempt.json",
+      "originalBytes": 706,
+      "originalSha256": "888126834F0E01CE7F570484CFC0D20FB97E5BCFACA2ACE4D24BBF27B822CFEA",
+      "storedBytes": 349,
+      "storedSha256": "33C7E889A6BA17EA90EA6215AC4CC6A427FDDE2F7E49A9B4F8AD846BD77D5DDB"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-lifecycle-replay/stdout.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-lifecycle-replay/stdout.log",
+      "originalBytes": 126,
+      "originalSha256": "AB9D8C4537D2EABDDDE8264B15E58A285C922FC81E192FC7877637564871E789",
+      "storedBytes": 125,
+      "storedSha256": "FFDE6013FDE84CC4AAADBDB64F26600254C83AD561A16F3AD263F0123AABF9F5"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-lifecycle-replay/stderr.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-lifecycle-replay/stderr.log",
+      "originalBytes": 390,
+      "originalSha256": "38CB02E775C02F0A9DD6438F7162344482C41D7FE4DC60AD509B79746343ABE4",
+      "storedBytes": 119,
+      "storedSha256": "03402F57B5F2569941C29B4E6C7CF7F3275BC31D85825E9C4E19D6704BB51759"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-lifecycle-replay/report.mixed-lod-slope-wall.live-record.states.json.gz",
+      "encoding": "identity-already-gzip",
+      "originalPath": "historical-manifold/manifold-lifecycle-replay/report.mixed-lod-slope-wall.live-record.states.json.gz",
+      "originalBytes": 966922,
+      "originalSha256": "C29F336777F13141A7D751E99024D952550C997BD9B48090BDBCEADA83B44A89",
+      "storedBytes": 966922,
+      "storedSha256": "C29F336777F13141A7D751E99024D952550C997BD9B48090BDBCEADA83B44A89"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-lifecycle-replay/report.mixed-lod-slope-wall.input-playback.states.json.gz",
+      "encoding": "identity-already-gzip",
+      "originalPath": "historical-manifold/manifold-lifecycle-replay/report.mixed-lod-slope-wall.input-playback.states.json.gz",
+      "originalBytes": 966922,
+      "originalSha256": "C29F336777F13141A7D751E99024D952550C997BD9B48090BDBCEADA83B44A89",
+      "storedBytes": 966922,
+      "storedSha256": "C29F336777F13141A7D751E99024D952550C997BD9B48090BDBCEADA83B44A89"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-lifecycle-replay/report.mixed-lod-plane.live-record.states.json.gz",
+      "encoding": "identity-already-gzip",
+      "originalPath": "historical-manifold/manifold-lifecycle-replay/report.mixed-lod-plane.live-record.states.json.gz",
+      "originalBytes": 780542,
+      "originalSha256": "240A42D67A10E6E23AA726514F776072A3019D1E0E16846824630CFF6BC4BC4A",
+      "storedBytes": 780542,
+      "storedSha256": "240A42D67A10E6E23AA726514F776072A3019D1E0E16846824630CFF6BC4BC4A"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-lifecycle-replay/report.mixed-lod-plane.input-playback.states.json.gz",
+      "encoding": "identity-already-gzip",
+      "originalPath": "historical-manifold/manifold-lifecycle-replay/report.mixed-lod-plane.input-playback.states.json.gz",
+      "originalBytes": 780542,
+      "originalSha256": "240A42D67A10E6E23AA726514F776072A3019D1E0E16846824630CFF6BC4BC4A",
+      "storedBytes": 780542,
+      "storedSha256": "240A42D67A10E6E23AA726514F776072A3019D1E0E16846824630CFF6BC4BC4A"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-lifecycle-replay/report.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-lifecycle-replay/report.json",
+      "originalBytes": 942092,
+      "originalSha256": "E4394321FA489D1513E1E78D9CD32C81DF29D730FD384967105A41060C1541CF",
+      "storedBytes": 33185,
+      "storedSha256": "66EAC66049C7F555EB01B3C7C822131EF45B1DA0F3D82F07D290AFDFB46A6DBD"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-lifecycle-replay/provenance.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-lifecycle-replay/provenance.json",
+      "originalBytes": 721,
+      "originalSha256": "781A11AFA4938725405FB79DA340CF497764D954BE5E05CEC07432D27C9C3575",
+      "storedBytes": 424,
+      "storedSha256": "A18280D5FE509DD6E825D53910A44E6F49526F3C4322C3720FCB0B4ECEA17E61"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-lifecycle-replay/attempt.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-lifecycle-replay/attempt.json",
+      "originalBytes": 702,
+      "originalSha256": "2E70D6BBAA6E7CEC75D57425CF64B0067069820846E438491614582DFBAE509D",
+      "storedBytes": 344,
+      "storedSha256": "8AC96B21EAA809993924281DD38663A28C29F9C96264F0A0724EC8A6CD02B698"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-focused/stdout.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-focused/stdout.log",
+      "originalBytes": 1269,
+      "originalSha256": "25131CB3D09D32BBC5D3440EEFD0BF6C437227992F516420383839B5C88E0833",
+      "storedBytes": 435,
+      "storedSha256": "49BEC611D07E94C420CBB7CCE42801919BF2B81CBEE72043B100D6DC32538534"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-focused/stderr.log.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-focused/stderr.log",
+      "originalBytes": 0,
+      "originalSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855",
+      "storedBytes": 0,
+      "storedSha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "path": "raw/historical-manifold/manifold-focused/manifold-focused.trx.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/manifold-focused/manifold-focused.trx",
+      "originalBytes": 221207,
+      "originalSha256": "52429331B2EB19B22A8D416E3B82A5CAF6C8257A9A75EF6FECE3F4AB52AF7A1D",
+      "storedBytes": 38173,
+      "storedSha256": "3416DA666977EC1A3EFA6005A005EB4E50F2A0324DC56570E3AE785B6730DB20"
+    },
+    {
+      "path": "raw/historical-manifold/skin-manifold-focused/attempt.json.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "historical-manifold/skin-manifold-focused/attempt.json",
+      "originalBytes": 942,
+      "originalSha256": "39C2DC3E5DC1F980B86F8D2A14462EAAB913216B0C1B4F51BEA3A02CF855250C",
+      "storedBytes": 458,
+      "storedSha256": "77028DBB828358F94044F23C380906DC1ED1C3DD8199B45369A973DC9B8E4D9B"
+    },
+    {
+      "path": "raw/analysis/Invoke-ZeroCallerDecode.ps1.gz",
+      "encoding": "gzip-of-original-bytes",
+      "originalPath": "analysis/Invoke-ZeroCallerDecode.ps1",
+      "originalBytes": 3391,
+      "originalSha256": "01AF46422543A8462D7CFEE887E947BB25481CFE2C73B90F7E40949658E3ED73",
+      "storedBytes": 1465,
+      "storedSha256": "5AEFB0CB3175D89459C6DDA2AB542BE4396E5954057D0A4B1D0156706D02BEB2"
+    }
+  ]
+}

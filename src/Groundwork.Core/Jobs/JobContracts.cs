@@ -113,7 +113,7 @@ public interface IJobInputSource
     JobInputCapture TryCapture(in JobInputRequest request);
 }
 
-public enum BorrowDrainStatus : byte { Drained = 1, TimedOut, InvalidBarrier, Stopped }
+public enum BorrowDrainStatus : byte { Drained = 1, TimedOut, InvalidBarrier, Stopped, CapacityExceeded = 5, AllocatingFallbackRequired = 6 }
 
 public interface IBorrowBarrierControl
 {
@@ -294,6 +294,7 @@ public interface IJobPhaseControl
 
 public interface IJobExecutionAuthority
 {
+    SynchronousReadBatchRegistration? TryRegisterSynchronousReadBatch(JobHandlerId firstResident, JobHandlerId secondResident) => null;
     JobAdmissionResult TryAdmit(JobId job, JobSubmission submission, JobDispatchPhase phase);
     JobDispatchResult TryAuthorizeDispatch(JobId job, JobDispatchPhase phase);
     JobCancellationStatus RequestCancellation(JobId job);
@@ -472,4 +473,11 @@ public sealed class WorldPublicationPorts
     public IObserverSnapshotSource ObserverSnapshots { get; }
     public ICommittedWorldSource Committed { get; }
     public IBorrowBarrierControl Borrow { get; }
+    public IBorrowDrainEvidenceSource BorrowEvidence => (IBorrowDrainEvidenceSource)Borrow;
+    public IPublicationParticipantRegistry? Participants => _authority.ValueRegistry;
+    public IValueJobPublicationSource? ValueCandidates => _authority.ValueCandidates;
+    public IValueRootChangeAuthority? ValueRootChanges => _authority.ValueRootChanges;
+    public IValueBarrierPreparationSource? ValuePreparation => _authority.ValuePreparation;
+    public IValueBarrierPublicationAuthority? ValueFinalization => _authority.ValueFinalization;
+    public ICommittedParticipantSource? CommittedParticipants => _authority.CommittedParticipants;
 }

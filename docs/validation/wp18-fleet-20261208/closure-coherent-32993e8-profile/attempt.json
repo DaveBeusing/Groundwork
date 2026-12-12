@@ -1,0 +1,18 @@
+{
+  "mode": "profile",
+  "coldCase": "",
+  "runtimeContext": false,
+  "eventPipe": false,
+  "sampleStacksOnly": false,
+  "withoutCoherentCache": false,
+  "pid": 21124,
+  "utcStarted": "2026-12-08T22:04:56.7430376+00:00",
+  "utcEnded": "2026-12-08T22:05:05.2820847+00:00",
+  "timeoutSeconds": 100,
+  "hardStopUtc": "2026-12-08T22:25:00+00:00",
+  "timedOut": false,
+  "exitCode": 0,
+  "binarySha256": "562F6F0446C3A695580C03271507B915630A4A9A0642D616C869FCC8A4910ED7",
+  "voxelsSha256": "76AC2347462BDAEA941C8C81909203500EAB0052FAD93C830C4AEE9DF314AFA3",
+  "output": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\loose-body-prototype\\closure-coherent-32993e8-profile\\report.json"
+}

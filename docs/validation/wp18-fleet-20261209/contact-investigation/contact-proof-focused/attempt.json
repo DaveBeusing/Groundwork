@@ -1,0 +1,25 @@
+{
+  "mode": "focused",
+  "pid": 52612,
+  "utcStarted": "2026-12-09T02:20:30.5862948+00:00",
+  "utcEnded": "2026-12-09T02:20:58.6735728+00:00",
+  "hardStopUtc": "2026-12-09T02:40:00+00:00",
+  "timeoutSeconds": 160,
+  "timedOut": false,
+  "exitCode": 0,
+  "arguments": [
+    "test",
+    "tests/Groundwork.Voxels.Tests",
+    "-c",
+    "Release",
+    "-p:RestoreLockedMode=true",
+    "--logger",
+    "trx;LogFileName=contact-proof-focused.trx",
+    "--results-directory",
+    "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\contact-proof-focused",
+    "--filter",
+    "FullyQualifiedName~LooseBody|FullyQualifiedName~VolumeCollision|FullyQualifiedName~VolumePhysics|FullyQualifiedName~ManagedSha256",
+    "-p:UseSharedCompilation=false"
+  ],
+  "output": "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\contact-proof-focused"
+}

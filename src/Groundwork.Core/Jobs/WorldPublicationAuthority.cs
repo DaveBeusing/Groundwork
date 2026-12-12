@@ -6,7 +6,8 @@ internal sealed partial class WorldPublicationAuthority
     private readonly IJobScopePolicy _policy;
     private readonly JobQuota _quota;
     private readonly TimeProvider _clock;
-    private readonly IRuntimeOwnership _ownership;
+    private readonly OwnershipScope _ownership;
+    private PublicationValueStorage? _values;
     private readonly Dictionary<JobId, JobRecord> _jobs = [];
     private readonly LinkedList<JobRecord> _admissionOrder = [];
     private readonly HashSet<JobId> _active = [];
@@ -33,7 +34,7 @@ internal sealed partial class WorldPublicationAuthority
     private long _resultBytes;
 
     internal WorldPublicationAuthority(WorldControl control, WorldId world, IWorldStateRoot initialRoot,
-        IJobScopePolicy policy, JobQuota quota, TimeProvider clock, IRuntimeOwnership ownership, ulong completedTick)
+        IJobScopePolicy policy, JobQuota quota, TimeProvider clock, OwnershipScope ownership, ulong completedTick, PublicationQuota publicationQuota)
     {
         _control = control;
         _policy = policy;
@@ -42,6 +43,8 @@ internal sealed partial class WorldPublicationAuthority
         _ownership = ownership;
         _root = initialRoot;
         _stamp = new BarrierStamp(world, completedTick, 0, 0, 0);
+        if (publicationQuota != default)
+            _values = new PublicationValueStorage(this, publicationQuota, quota);
         Ports = new WorldPublicationPorts(this);
     }
 
@@ -72,10 +75,11 @@ internal sealed partial class WorldPublicationAuthority
                 return new(JobPhaseOpenStatus.Closed, null);
             if (_phase is not null)
                 return new(JobPhaseOpenStatus.AlreadyOpen, null);
-            if (_drain is not null || stamp != _stamp || stamp.Kind != BarrierKind.BeginTick ||
+            if (HasClosedDrain || stamp != _stamp || stamp.Kind != BarrierKind.BeginTick ||
                 phase is not (TickPhase.Gameplay or TickPhase.Base) || phase <= _lastPhase)
                 return new(JobPhaseOpenStatus.InvalidPhase, null);
 
+            _compositionClosed = true;
             _lastPhase = phase;
             _phase = new JobDispatchPhase(stamp, phase);
             return new(JobPhaseOpenStatus.Opened, _phase);
@@ -108,7 +112,7 @@ internal sealed partial class WorldPublicationAuthority
                 return new(JobCapturePermitStatus.Expired, null);
             }
             if (job.CancellationRequested || job.Execution != JobExecutionStatus.Running ||
-                _drain is not null || _phase?.Phase != permit.DispatchPhase || _stamp != permit.DispatchStamp)
+                HasClosedDrain || _phase?.Phase != permit.DispatchPhase || _stamp != permit.DispatchStamp)
                 return new(JobCapturePermitStatus.Expired, null);
             if (_borrowed >= _quota.BorrowedLeases)
                 return new(JobCapturePermitStatus.CapacityExceeded, null);

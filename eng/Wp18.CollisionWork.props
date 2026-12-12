@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup>
+    <DefineConstants>$(DefineConstants);WP18_COLLISION_WORK_DIAGNOSTIC</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="WP18_COLLISION_WORK_DIAGNOSTIC" Value="true" />
+  </ItemGroup>
+  <Target Name="RejectWp18CollisionWorkDelivery" BeforeTargets="Pack;GenerateNuspec;Publish;ComputeFilesToPublish">
+    <Error Text="WP18 collision-work diagnostic assemblies cannot be packed or published. Build normal assemblies without Wp18CollisionWorkDiagnostic." />
+  </Target>
+</Project>

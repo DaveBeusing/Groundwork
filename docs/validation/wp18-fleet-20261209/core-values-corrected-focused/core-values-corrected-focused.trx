@@ -1,0 +1,411 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TestRun id="9455cb93-681b-421d-9df6-78cea3da1fe4" name="david.beusing@L-KOLDBEUSING 2026-12-09 00:58:01" runUser="ROSSVIDEO\david.beusing" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Times creation="2026-12-09T00:58:01.4185019+01:00" queuing="2026-12-09T00:58:01.4185023+01:00" start="2026-12-09T00:57:59.1225983+01:00" finish="2026-12-09T00:58:01.4635760+01:00" />
+  <TestSettings name="default" id="1bc54a4b-d99f-44e0-8fdf-bbc92cbdebbe">
+    <Deployment runDeploymentRoot="david.beusing_L-KOLDBEUSING_2026-12-09_00_58_01" />
+  </TestSettings>
+  <Results>
+    <UnitTestResult executionId="e658fc31-252a-415b-ab23-5af2e01e4fb2" testId="111d51f5-2c27-858a-b2f5-dc8abf85180b" testName="BackingAtLongLimitCannotWrapOrPartiallyChargeAFailedSibling" computerName="L-KOLDBEUSING" duration="00:00:00.0001709" startTime="2026-12-09T00:58:01.3552937+01:00" endTime="2026-12-09T00:58:01.3554896+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="e658fc31-252a-415b-ab23-5af2e01e4fb2" />
+    <UnitTestResult executionId="8a860a72-460f-4d60-ab6e-3626d4624ac3" testId="127c029e-9edc-86e5-8804-7c802c484ef8" testName="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries (1,0,16,1099511627776)" computerName="L-KOLDBEUSING" duration="00:00:00.0003213" startTime="2026-12-09T00:58:01.3208964+01:00" endTime="2026-12-09T00:58:01.3212648+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="8a860a72-460f-4d60-ab6e-3626d4624ac3" />
+    <UnitTestResult executionId="0f721ea0-04cb-4acc-8315-60290e346825" testId="1322a1f4-fa94-8889-91eb-67958b72f339" testName="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries (0,64,16,1099511627776)" computerName="L-KOLDBEUSING" duration="00:00:00.0015057" startTime="2026-12-09T00:58:01.3177482+01:00" endTime="2026-12-09T00:58:01.3208668+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="0f721ea0-04cb-4acc-8315-60290e346825" />
+    <UnitTestResult executionId="13aa4827-7cdb-47bb-b468-76688c3cc277" testId="1f26c006-82c9-82ea-beed-18084d6f6a8b" testName="SiblingsShareEveryPublicationCapacityAndReleaseRestoresIt (&quot;participants&quot;)" computerName="L-KOLDBEUSING" duration="00:00:00.0003066" startTime="2026-12-09T00:58:01.3523922+01:00" endTime="2026-12-09T00:58:01.3527292+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="13aa4827-7cdb-47bb-b468-76688c3cc277" />
+    <UnitTestResult executionId="86c5a01f-2883-4d89-a4b3-e41b9635ec6a" testId="13cb8c67-bfea-8b21-be4d-fd502d2607e2" testName="BoundCutSurvivesStopAndCustodyUntilAuthorizedRelease" computerName="L-KOLDBEUSING" duration="00:00:00.0455443" startTime="2026-12-09T00:58:01.2475464+01:00" endTime="2026-12-09T00:58:01.3061390+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="86c5a01f-2883-4d89-a4b3-e41b9635ec6a" />
+    <UnitTestResult executionId="2e081626-5ba1-4b7a-b4e5-5b48d4e17aed" testId="17d2507f-b2ed-8343-9485-e34b102e5d15" testName="SiblingsShareEveryPublicationCapacityAndReleaseRestoresIt (&quot;candidates&quot;)" computerName="L-KOLDBEUSING" duration="00:00:00.0001793" startTime="2026-12-09T00:58:01.3528283+01:00" endTime="2026-12-09T00:58:01.3530436+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="2e081626-5ba1-4b7a-b4e5-5b48d4e17aed" />
+    <UnitTestResult executionId="0abcaf5b-addd-4568-92de-9a4ab6e5d33a" testId="116b979d-b0cb-80bc-87e5-1a2a4f533365" testName="RevokingUnpreparedGrantReleasesItsSlotWithoutRejectingUnchangedRootRetry" computerName="L-KOLDBEUSING" duration="00:00:00.0003052" startTime="2026-12-09T00:58:01.3701713+01:00" endTime="2026-12-09T00:58:01.3704997+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="0abcaf5b-addd-4568-92de-9a4ab6e5d33a">
+      <Output>
+        <ErrorInfo>
+          <Message>Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.RevokingUnpreparedGrantReleasesItsSlotWithoutRejectingUnchangedRootRetry“ hat eine Ausnahme ausgelöst: &#xD;
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.</Message>
+          <StackTrace>   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283&#xD;
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.RevokingUnpreparedGrantReleasesItsSlotWithoutRejectingUnchangedRootRetry() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 191&#xD;
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)&#xD;
+</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="80001030-5711-4d4f-be11-9471b45222f3" testId="1b4becad-df4c-8238-a4c4-26d4547f813d" testName="RevokedParticipantRejectsWholeTransactionAndConsumesSequence" computerName="L-KOLDBEUSING" duration="00:00:00.0003293" startTime="2026-12-09T00:58:01.3676952+01:00" endTime="2026-12-09T00:58:01.3680523+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="80001030-5711-4d4f-be11-9471b45222f3">
+      <Output>
+        <ErrorInfo>
+          <Message>Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.RevokedParticipantRejectsWholeTransactionAndConsumesSequence“ hat eine Ausnahme ausgelöst: &#xD;
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.</Message>
+          <StackTrace>   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283&#xD;
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.RevokedParticipantRejectsWholeTransactionAndConsumesSequence() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 135&#xD;
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)&#xD;
+</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="1e638fa0-ef51-4ce6-a1b9-b68737da9cca" testId="1d91f793-3766-8f91-8b01-6ed3ef3f9666" testName="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries (1,64,-1,1099511627776)" computerName="L-KOLDBEUSING" duration="00:00:00.0000197" startTime="2026-12-09T00:58:01.3518481+01:00" endTime="2026-12-09T00:58:01.3518773+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="1e638fa0-ef51-4ce6-a1b9-b68737da9cca" />
+    <UnitTestResult executionId="8cf540d7-865f-4a02-b2e2-8c8eda02f04f" testId="1574e252-74c8-8b94-80be-9f0027f16c28" testName="RegistrationFreezesAndPayloadBarrierDuplicateChecksAreAtomic" computerName="L-KOLDBEUSING" duration="00:00:00.0003396" startTime="2026-12-09T00:58:01.3680658+01:00" endTime="2026-12-09T00:58:01.3684306+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="8cf540d7-865f-4a02-b2e2-8c8eda02f04f">
+      <Output>
+        <ErrorInfo>
+          <Message>Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.RegistrationFreezesAndPayloadBarrierDuplicateChecksAreAtomic“ hat eine Ausnahme ausgelöst: &#xD;
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.</Message>
+          <StackTrace>   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283&#xD;
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.RegistrationFreezesAndPayloadBarrierDuplicateChecksAreAtomic() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 149&#xD;
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)&#xD;
+</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="e7e7b857-088f-4edc-bbad-9751e7948079" testId="1c4e672b-d33b-85dc-9844-03a92bce64bd" testName="SiblingsShareEveryPublicationCapacityAndReleaseRestoresIt (&quot;backing&quot;)" computerName="L-KOLDBEUSING" duration="00:00:00.0000711" startTime="2026-12-09T00:58:01.3548712+01:00" endTime="2026-12-09T00:58:01.3549855+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="e7e7b857-088f-4edc-bbad-9751e7948079" />
+    <UnitTestResult executionId="cfa9700a-77dd-4596-960d-8cb18c1e4437" testId="1c0be17a-ed9e-8d89-91df-d2182eefd0f3" testName="ExplicitReleaseIsIdempotentAndCannotDetachReplacementCut" computerName="L-KOLDBEUSING" duration="00:00:00.0031994" startTime="2026-12-09T00:58:01.3105744+01:00" endTime="2026-12-09T00:58:01.3141271+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="cfa9700a-77dd-4596-960d-8cb18c1e4437" />
+    <UnitTestResult executionId="8a331ddb-dbaa-44fb-a85c-77f74a9254cf" testId="10293877-8742-8881-8931-f086f936f8f3" testName="EnabledParentStillAdmitsExplicitLegacyChild" computerName="L-KOLDBEUSING" duration="00:00:00.0001816" startTime="2026-12-09T00:58:01.3174926+01:00" endTime="2026-12-09T00:58:01.3177134+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="8a331ddb-dbaa-44fb-a85c-77f74a9254cf" />
+    <UnitTestResult executionId="8b0de86a-4289-4f31-84ba-5665bd963483" testId="13ffdd05-935c-8223-9702-db868ebe6e06" testName="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries (1,64,16,0)" computerName="L-KOLDBEUSING" duration="00:00:00.0000568" startTime="2026-12-09T00:58:01.3514997+01:00" endTime="2026-12-09T00:58:01.3516471+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="8b0de86a-4289-4f31-84ba-5665bd963483" />
+    <UnitTestResult executionId="4311f01c-bbb1-4abe-be07-c8d5d940daa6" testId="1af5342b-a20e-885f-bde8-6b2e8b3cf4d4" testName="WarmedFullEmptyWriterHasNoRawHeapAllocations" computerName="L-KOLDBEUSING" duration="00:00:00.0008800" startTime="2026-12-09T00:58:01.3730941+01:00" endTime="2026-12-09T00:58:01.3769313+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="4311f01c-bbb1-4abe-be07-c8d5d940daa6">
+      <Output>
+        <ErrorInfo>
+          <Message>Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.WarmedFullEmptyWriterHasNoRawHeapAllocations“ hat eine Ausnahme ausgelöst: &#xD;
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.</Message>
+          <StackTrace>   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283&#xD;
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.WarmedFullEmptyWriterHasNoRawHeapAllocations() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 304&#xD;
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)&#xD;
+</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="8b0557d8-8ef9-46d9-8f1f-e2be67d16951" testId="1617f0b0-adfe-8b39-987e-1afb8278d3a3" testName="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries (1,64,0,1099511627776)" computerName="L-KOLDBEUSING" duration="00:00:00.0000228" startTime="2026-12-09T00:58:01.3212905+01:00" endTime="2026-12-09T00:58:01.3213448+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="8b0557d8-8ef9-46d9-8f1f-e2be67d16951" />
+    <UnitTestResult executionId="b90c4445-4e75-4832-af17-0f8157ddd1c6" testId="176ce294-a027-805f-9b5e-f321881c8d98" testName="AggregateCapsDoNotRequireCombinedWorldArraysOrNonlinearMapSizing" computerName="L-KOLDBEUSING" duration="00:00:00.0003818" startTime="2026-12-09T00:58:01.3519688+01:00" endTime="2026-12-09T00:58:01.3523734+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="b90c4445-4e75-4832-af17-0f8157ddd1c6" />
+    <UnitTestResult executionId="90a023f1-e471-4806-b88b-dfee3dfbad89" testId="14d6310d-8a82-8f7e-a90e-075c5656bb44" testName="PositionalResourceQuotaRemainsLegacyOnlyAndReleasesExactlyOnce" computerName="L-KOLDBEUSING" duration="00:00:00.0008572" startTime="2026-12-09T00:58:01.3159485+01:00" endTime="2026-12-09T00:58:01.3168935+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="90a023f1-e471-4806-b88b-dfee3dfbad89" />
+    <UnitTestResult executionId="0570fb05-d216-4f33-8d28-40c015985bc8" testId="1900c4fa-88ca-8454-92eb-560ca5b0fd34" testName="OperationSaturationRefusesBeforeClosureAndSameRequestDoesNotDoubleCharge" computerName="L-KOLDBEUSING" duration="00:00:00.0004623" startTime="2026-12-09T00:58:01.3692417+01:00" endTime="2026-12-09T00:58:01.3697311+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="0570fb05-d216-4f33-8d28-40c015985bc8">
+      <Output>
+        <ErrorInfo>
+          <Message>Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.OperationSaturationRefusesBeforeClosureAndSameRequestDoesNotDoubleCharge“ hat eine Ausnahme ausgelöst: &#xD;
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.</Message>
+          <StackTrace>   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283&#xD;
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.OperationSaturationRefusesBeforeClosureAndSameRequestDoesNotDoubleCharge() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 162&#xD;
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)&#xD;
+</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="d4c4f040-4fec-42e3-b3e2-afd9c11de3ee" testId="1a677334-2d63-81a4-b83e-9ced409c55dc" testName="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries (-1,64,16,1099511627776)" computerName="L-KOLDBEUSING" duration="00:00:00.0000304" startTime="2026-12-09T00:58:01.3517352+01:00" endTime="2026-12-09T00:58:01.3517973+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="d4c4f040-4fec-42e3-b3e2-afd9c11de3ee" />
+    <UnitTestResult executionId="af4b512c-7098-46d9-91b0-5fa1d8d9e6fa" testId="1b19649e-2f49-87d9-bd8c-ed54e86fb8ab" testName="ConfiguredStructuralSetUsesCompleteOrderDeferredSettlementAndCancellationSnapshot" computerName="L-KOLDBEUSING" duration="00:00:00.0007715" startTime="2026-12-09T00:58:01.3715549+01:00" endTime="2026-12-09T00:58:01.3723633+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="af4b512c-7098-46d9-91b0-5fa1d8d9e6fa">
+      <Output>
+        <ErrorInfo>
+          <Message>Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.ConfiguredStructuralSetUsesCompleteOrderDeferredSettlementAndCancellationSnapshot“ hat eine Ausnahme ausgelöst: &#xD;
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.</Message>
+          <StackTrace>   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283&#xD;
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.ConfiguredStructuralSetUsesCompleteOrderDeferredSettlementAndCancellationSnapshot() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 231&#xD;
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)&#xD;
+</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="abfebdd2-b50c-4ccc-b69e-cd7fc5e0ca8e" testId="1f0a29f2-be7b-8c51-bbf9-53606b224fe8" testName="ParticipantCommitIsCoherentAndUnrelatedBeginDoesNotRelabel" computerName="L-KOLDBEUSING" duration="00:00:00.0100461" startTime="2026-12-09T00:58:01.3564485+01:00" endTime="2026-12-09T00:58:01.3665918+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="abfebdd2-b50c-4ccc-b69e-cd7fc5e0ca8e">
+      <Output>
+        <ErrorInfo>
+          <Message>Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.ParticipantCommitIsCoherentAndUnrelatedBeginDoesNotRelabel“ hat eine Ausnahme ausgelöst: &#xD;
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.</Message>
+          <StackTrace>   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283&#xD;
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.ParticipantCommitIsCoherentAndUnrelatedBeginDoesNotRelabel() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 89&#xD;
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)&#xD;
+</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="7ea80c63-f174-4064-8b4e-49a525dc50ac" testId="1e5bf17a-95c6-857e-8d3a-36c2d0086acb" testName="ShortCopyWritesNothingAndOldCopiesRemainUnchanged" computerName="L-KOLDBEUSING" duration="00:00:00.0004421" startTime="2026-12-09T00:58:01.3666646+01:00" endTime="2026-12-09T00:58:01.3671460+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="7ea80c63-f174-4064-8b4e-49a525dc50ac">
+      <Output>
+        <ErrorInfo>
+          <Message>Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.ShortCopyWritesNothingAndOldCopiesRemainUnchanged“ hat eine Ausnahme ausgelöst: &#xD;
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.</Message>
+          <StackTrace>   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283&#xD;
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.ShortCopyWritesNothingAndOldCopiesRemainUnchanged() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 110&#xD;
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)&#xD;
+</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="d994ff59-07f1-4ba8-9744-4e80795717ef" testId="1fa89985-a759-815b-8187-941a121b8650" testName="ReleasedBackingDetachesAndStaleCapabilitiesCannotReadIt" computerName="L-KOLDBEUSING" duration="00:00:00.0002585" startTime="2026-12-09T00:58:01.3705146+01:00" endTime="2026-12-09T00:58:01.3707970+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="d994ff59-07f1-4ba8-9744-4e80795717ef">
+      <Output>
+        <ErrorInfo>
+          <Message>Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.ReleasedBackingDetachesAndStaleCapabilitiesCannotReadIt“ hat eine Ausnahme ausgelöst: &#xD;
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.</Message>
+          <StackTrace>   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283&#xD;
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.ReleasedBackingDetachesAndStaleCapabilitiesCannotReadIt() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 203&#xD;
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)&#xD;
+</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="550b879f-8491-4024-9abf-40a663fcc24d" testId="17834fb7-e89f-8758-8ffd-e4780078e66a" testName="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries (1,-1,16,1099511627776)" computerName="L-KOLDBEUSING" duration="00:00:00.0000158" startTime="2026-12-09T00:58:01.3518068+01:00" endTime="2026-12-09T00:58:01.3518438+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="550b879f-8491-4024-9abf-40a663fcc24d" />
+    <UnitTestResult executionId="9fdc9c05-1141-435f-aa06-16627bebba7b" testId="1fe1ca49-029f-85a9-960a-7b3d29a372c7" testName="ForeignDefaultConsumedAndMixedTicketsFailClosed" computerName="L-KOLDBEUSING" duration="00:00:00.0004891" startTime="2026-12-09T00:58:01.3671621+01:00" endTime="2026-12-09T00:58:01.3676793+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="9fdc9c05-1141-435f-aa06-16627bebba7b">
+      <Output>
+        <ErrorInfo>
+          <Message>Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.ForeignDefaultConsumedAndMixedTicketsFailClosed“ hat eine Ausnahme ausgelöst: &#xD;
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.</Message>
+          <StackTrace>   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283&#xD;
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.ForeignDefaultConsumedAndMixedTicketsFailClosed() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 122&#xD;
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)&#xD;
+</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="c90f17e5-240f-4ce8-a434-8b2aca1ef1fb" testId="1393c8cd-fa35-87ca-8920-126d63982901" testName="LayoutRejectsUnrepresentableShapesAndWorldMinimum" computerName="L-KOLDBEUSING" duration="00:00:00.0007016" startTime="2026-12-09T00:58:01.3708106+01:00" endTime="2026-12-09T00:58:01.3715387+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="c90f17e5-240f-4ce8-a434-8b2aca1ef1fb">
+      <Output>
+        <ErrorInfo>
+          <Message>Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.LayoutRejectsUnrepresentableShapesAndWorldMinimum“ hat eine Ausnahme ausgelöst: &#xD;
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.</Message>
+          <StackTrace>   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283&#xD;
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.LayoutRejectsUnrepresentableShapesAndWorldMinimum() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 225&#xD;
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)&#xD;
+</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="97179f56-649a-414d-a3d3-d03f00f9f9a8" testId="103916bf-e1be-87bd-96d8-f50f8403d791" testName="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries (1,257,16,1099511627776)" computerName="L-KOLDBEUSING" duration="00:00:00.0000147" startTime="2026-12-09T00:58:01.3519339+01:00" endTime="2026-12-09T00:58:01.3519636+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="97179f56-649a-414d-a3d3-d03f00f9f9a8" />
+    <UnitTestResult executionId="bc3399d6-c6b3-492d-9a6d-71de4a874780" testId="1c2ee1b2-7ff2-8068-8fe1-50fd30f7ff55" testName="UnboundCutIsDetachedByAuthorizedRelease" computerName="L-KOLDBEUSING" duration="00:00:00.0006947" startTime="2026-12-09T00:58:01.3144656+01:00" endTime="2026-12-09T00:58:01.3159144+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="bc3399d6-c6b3-492d-9a6d-71de4a874780" />
+    <UnitTestResult executionId="a1ce2d56-a59d-47e7-af6c-430db06e3524" testId="1aaf4fc2-fb7d-832b-b5ba-ca6e9b2e8872" testName="PayloadIsAParentShapeBoundAndIsNotSummedAcrossSiblings" computerName="L-KOLDBEUSING" duration="00:00:00.0002406" startTime="2026-12-09T00:58:01.3550092+01:00" endTime="2026-12-09T00:58:01.3552779+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="a1ce2d56-a59d-47e7-af6c-430db06e3524" />
+    <UnitTestResult executionId="ca9f9728-ed59-4eac-968b-22acff35a0e3" testId="1332fa4b-ec8f-8d9d-bdc9-1086ef843d51" testName="RootGrantIsRequiredRevocableAndDoesNotMutateRetainedRoots" computerName="L-KOLDBEUSING" duration="00:00:00.0003795" startTime="2026-12-09T00:58:01.3697467+01:00" endTime="2026-12-09T00:58:01.3701541+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="ca9f9728-ed59-4eac-968b-22acff35a0e3">
+      <Output>
+        <ErrorInfo>
+          <Message>Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.RootGrantIsRequiredRevocableAndDoesNotMutateRetainedRoots“ hat eine Ausnahme ausgelöst: &#xD;
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.</Message>
+          <StackTrace>   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283&#xD;
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.RootGrantIsRequiredRevocableAndDoesNotMutateRetainedRoots() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 179&#xD;
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)&#xD;
+</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="f141d5b6-4725-4d1a-ba91-30ae54d2a30c" testId="1883c593-38db-8a6e-b93e-54295d0fd615" testName="OutstandingBorrowRequiresExplicitFallbackBeforeClosingAdmission" computerName="L-KOLDBEUSING" duration="00:00:00.0006686" startTime="2026-12-09T00:58:01.3723824+01:00" endTime="2026-12-09T00:58:01.3730756+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Failed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="f141d5b6-4725-4d1a-ba91-30ae54d2a30c">
+      <Output>
+        <ErrorInfo>
+          <Message>Die Testmethode „Groundwork.Core.Tests.PublicationValueRuntimeTests.OutstandingBorrowRequiresExplicitFallbackBeforeClosingAdmission“ hat eine Ausnahme ausgelöst: &#xD;
+System.InvalidOperationException: The world is not pending in this authority or its quota is unavailable.</Message>
+          <StackTrace>   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy, UInt64 completedTick) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 283&#xD;
+   at Groundwork.Core.RuntimeSafetyAuthority.OpenWorld(WorldId world, ResourceQuota quota, IBarrierSupervisorPolicy policy, IWorldStateRoot initialRoot, IJobScopePolicy scopePolicy) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\src\Groundwork.Core\Safety\RuntimeSafetyAuthority.cs:line 259&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.Fixture..ctor(Int32 operations) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 27&#xD;
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.OutstandingBorrowRequiresExplicitFallbackBeforeClosingAdmission() in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 281&#xD;
+   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)&#xD;
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)&#xD;
+</StackTrace>
+        </ErrorInfo>
+      </Output>
+    </UnitTestResult>
+    <UnitTestResult executionId="105656ef-a9cd-408f-86c8-bbd15d5ee0b2" testId="1f862028-69b9-8f00-8a70-9699e9a82ed2" testName="NewProfileDoesNotMakeAnyOriginalAggregateDimensionOptional" computerName="L-KOLDBEUSING" duration="00:00:00.0009006" startTime="2026-12-09T00:58:01.3555008+01:00" endTime="2026-12-09T00:58:01.3564290+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="105656ef-a9cd-408f-86c8-bbd15d5ee0b2" />
+    <UnitTestResult executionId="74a08906-e1ac-484b-b8a8-ad105e3adc49" testId="17f2ec7e-c010-8b4a-a1ec-9c8f61833fde" testName="DisabledParentRejectsEnabledChildWithoutSpendingLegacyCapacity" computerName="L-KOLDBEUSING" duration="00:00:00.0005062" startTime="2026-12-09T00:58:01.3169194+01:00" endTime="2026-12-09T00:58:01.3174675+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="74a08906-e1ac-484b-b8a8-ad105e3adc49" />
+    <UnitTestResult executionId="2b957d13-d423-4d88-b99a-1015736c7c90" testId="1303403c-dc00-8fa9-a5ee-d9654899ab74" testName="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries (1,64,16,-1)" computerName="L-KOLDBEUSING" duration="00:00:00.0000166" startTime="2026-12-09T00:58:01.3518813+01:00" endTime="2026-12-09T00:58:01.3519141+01:00" testType="13cdc9d9-ddb5-4fa4-a97d-d965ccfc6d4b" outcome="Passed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" relativeResultsDirectory="2b957d13-d423-4d88-b99a-1015736c7c90" />
+  </Results>
+  <TestDefinitions>
+    <UnitTest name="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries (-1,64,16,1099511627776)" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1a677334-2d63-81a4-b83e-9ced409c55dc">
+      <Execution id="d4c4f040-4fec-42e3-b3e2-afd9c11de3ee" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationQuotaTests" name="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries" />
+    </UnitTest>
+    <UnitTest name="BoundCutSurvivesStopAndCustodyUntilAuthorizedRelease" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="13cb8c67-bfea-8b21-be4d-fd502d2607e2">
+      <Execution id="86c5a01f-2883-4d89-a4b3-e41b9635ec6a" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.CommittedCutLifetimeTests" name="BoundCutSurvivesStopAndCustodyUntilAuthorizedRelease" />
+    </UnitTest>
+    <UnitTest name="ExplicitReleaseIsIdempotentAndCannotDetachReplacementCut" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1c0be17a-ed9e-8d89-91df-d2182eefd0f3">
+      <Execution id="cfa9700a-77dd-4596-960d-8cb18c1e4437" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.CommittedCutLifetimeTests" name="ExplicitReleaseIsIdempotentAndCannotDetachReplacementCut" />
+    </UnitTest>
+    <UnitTest name="RevokingUnpreparedGrantReleasesItsSlotWithoutRejectingUnchangedRootRetry" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="116b979d-b0cb-80bc-87e5-1a2a4f533365">
+      <Execution id="0abcaf5b-addd-4568-92de-9a4ab6e5d33a" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationValueRuntimeTests" name="RevokingUnpreparedGrantReleasesItsSlotWithoutRejectingUnchangedRootRetry" />
+    </UnitTest>
+    <UnitTest name="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries (1,64,-1,1099511627776)" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1d91f793-3766-8f91-8b01-6ed3ef3f9666">
+      <Execution id="1e638fa0-ef51-4ce6-a1b9-b68737da9cca" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationQuotaTests" name="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries" />
+    </UnitTest>
+    <UnitTest name="UnboundCutIsDetachedByAuthorizedRelease" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1c2ee1b2-7ff2-8068-8fe1-50fd30f7ff55">
+      <Execution id="bc3399d6-c6b3-492d-9a6d-71de4a874780" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.CommittedCutLifetimeTests" name="UnboundCutIsDetachedByAuthorizedRelease" />
+    </UnitTest>
+    <UnitTest name="SiblingsShareEveryPublicationCapacityAndReleaseRestoresIt (&quot;candidates&quot;)" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="17d2507f-b2ed-8343-9485-e34b102e5d15">
+      <Execution id="2e081626-5ba1-4b7a-b4e5-5b48d4e17aed" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationQuotaTests" name="SiblingsShareEveryPublicationCapacityAndReleaseRestoresIt" />
+    </UnitTest>
+    <UnitTest name="EnabledParentStillAdmitsExplicitLegacyChild" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="10293877-8742-8881-8931-f086f936f8f3">
+      <Execution id="8a331ddb-dbaa-44fb-a85c-77f74a9254cf" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationQuotaTests" name="EnabledParentStillAdmitsExplicitLegacyChild" />
+    </UnitTest>
+    <UnitTest name="PositionalResourceQuotaRemainsLegacyOnlyAndReleasesExactlyOnce" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="14d6310d-8a82-8f7e-a90e-075c5656bb44">
+      <Execution id="90a023f1-e471-4806-b88b-dfee3dfbad89" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationQuotaTests" name="PositionalResourceQuotaRemainsLegacyOnlyAndReleasesExactlyOnce" />
+    </UnitTest>
+    <UnitTest name="ReleasedBackingDetachesAndStaleCapabilitiesCannotReadIt" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1fa89985-a759-815b-8187-941a121b8650">
+      <Execution id="d994ff59-07f1-4ba8-9744-4e80795717ef" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationValueRuntimeTests" name="ReleasedBackingDetachesAndStaleCapabilitiesCannotReadIt" />
+    </UnitTest>
+    <UnitTest name="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries (1,64,16,-1)" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1303403c-dc00-8fa9-a5ee-d9654899ab74">
+      <Execution id="2b957d13-d423-4d88-b99a-1015736c7c90" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationQuotaTests" name="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries" />
+    </UnitTest>
+    <UnitTest name="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries (1,64,16,0)" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="13ffdd05-935c-8223-9702-db868ebe6e06">
+      <Execution id="8b0de86a-4289-4f31-84ba-5665bd963483" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationQuotaTests" name="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries" />
+    </UnitTest>
+    <UnitTest name="OperationSaturationRefusesBeforeClosureAndSameRequestDoesNotDoubleCharge" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1900c4fa-88ca-8454-92eb-560ca5b0fd34">
+      <Execution id="0570fb05-d216-4f33-8d28-40c015985bc8" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationValueRuntimeTests" name="OperationSaturationRefusesBeforeClosureAndSameRequestDoesNotDoubleCharge" />
+    </UnitTest>
+    <UnitTest name="ParticipantCommitIsCoherentAndUnrelatedBeginDoesNotRelabel" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1f0a29f2-be7b-8c51-bbf9-53606b224fe8">
+      <Execution id="abfebdd2-b50c-4ccc-b69e-cd7fc5e0ca8e" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationValueRuntimeTests" name="ParticipantCommitIsCoherentAndUnrelatedBeginDoesNotRelabel" />
+    </UnitTest>
+    <UnitTest name="OutstandingBorrowRequiresExplicitFallbackBeforeClosingAdmission" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1883c593-38db-8a6e-b93e-54295d0fd615">
+      <Execution id="f141d5b6-4725-4d1a-ba91-30ae54d2a30c" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationValueRuntimeTests" name="OutstandingBorrowRequiresExplicitFallbackBeforeClosingAdmission" />
+    </UnitTest>
+    <UnitTest name="RootGrantIsRequiredRevocableAndDoesNotMutateRetainedRoots" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1332fa4b-ec8f-8d9d-bdc9-1086ef843d51">
+      <Execution id="ca9f9728-ed59-4eac-968b-22acff35a0e3" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationValueRuntimeTests" name="RootGrantIsRequiredRevocableAndDoesNotMutateRetainedRoots" />
+    </UnitTest>
+    <UnitTest name="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries (0,64,16,1099511627776)" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1322a1f4-fa94-8889-91eb-67958b72f339">
+      <Execution id="0f721ea0-04cb-4acc-8315-60290e346825" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationQuotaTests" name="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries" />
+    </UnitTest>
+    <UnitTest name="LayoutRejectsUnrepresentableShapesAndWorldMinimum" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1393c8cd-fa35-87ca-8920-126d63982901">
+      <Execution id="c90f17e5-240f-4ce8-a434-8b2aca1ef1fb" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationValueRuntimeTests" name="LayoutRejectsUnrepresentableShapesAndWorldMinimum" />
+    </UnitTest>
+    <UnitTest name="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries (1,-1,16,1099511627776)" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="17834fb7-e89f-8758-8ffd-e4780078e66a">
+      <Execution id="550b879f-8491-4024-9abf-40a663fcc24d" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationQuotaTests" name="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries" />
+    </UnitTest>
+    <UnitTest name="AggregateCapsDoNotRequireCombinedWorldArraysOrNonlinearMapSizing" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="176ce294-a027-805f-9b5e-f321881c8d98">
+      <Execution id="b90c4445-4e75-4832-af17-0f8157ddd1c6" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationQuotaTests" name="AggregateCapsDoNotRequireCombinedWorldArraysOrNonlinearMapSizing" />
+    </UnitTest>
+    <UnitTest name="SiblingsShareEveryPublicationCapacityAndReleaseRestoresIt (&quot;backing&quot;)" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1c4e672b-d33b-85dc-9844-03a92bce64bd">
+      <Execution id="e7e7b857-088f-4edc-bbad-9751e7948079" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationQuotaTests" name="SiblingsShareEveryPublicationCapacityAndReleaseRestoresIt" />
+    </UnitTest>
+    <UnitTest name="DisabledParentRejectsEnabledChildWithoutSpendingLegacyCapacity" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="17f2ec7e-c010-8b4a-a1ec-9c8f61833fde">
+      <Execution id="74a08906-e1ac-484b-b8a8-ad105e3adc49" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationQuotaTests" name="DisabledParentRejectsEnabledChildWithoutSpendingLegacyCapacity" />
+    </UnitTest>
+    <UnitTest name="SiblingsShareEveryPublicationCapacityAndReleaseRestoresIt (&quot;participants&quot;)" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1f26c006-82c9-82ea-beed-18084d6f6a8b">
+      <Execution id="13aa4827-7cdb-47bb-b468-76688c3cc277" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationQuotaTests" name="SiblingsShareEveryPublicationCapacityAndReleaseRestoresIt" />
+    </UnitTest>
+    <UnitTest name="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries (1,64,0,1099511627776)" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1617f0b0-adfe-8b39-987e-1afb8278d3a3">
+      <Execution id="8b0557d8-8ef9-46d9-8f1f-e2be67d16951" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationQuotaTests" name="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries" />
+    </UnitTest>
+    <UnitTest name="RevokedParticipantRejectsWholeTransactionAndConsumesSequence" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1b4becad-df4c-8238-a4c4-26d4547f813d">
+      <Execution id="80001030-5711-4d4f-be11-9471b45222f3" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationValueRuntimeTests" name="RevokedParticipantRejectsWholeTransactionAndConsumesSequence" />
+    </UnitTest>
+    <UnitTest name="BackingAtLongLimitCannotWrapOrPartiallyChargeAFailedSibling" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="111d51f5-2c27-858a-b2f5-dc8abf85180b">
+      <Execution id="e658fc31-252a-415b-ab23-5af2e01e4fb2" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationQuotaTests" name="BackingAtLongLimitCannotWrapOrPartiallyChargeAFailedSibling" />
+    </UnitTest>
+    <UnitTest name="ConfiguredStructuralSetUsesCompleteOrderDeferredSettlementAndCancellationSnapshot" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1b19649e-2f49-87d9-bd8c-ed54e86fb8ab">
+      <Execution id="af4b512c-7098-46d9-91b0-5fa1d8d9e6fa" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationValueRuntimeTests" name="ConfiguredStructuralSetUsesCompleteOrderDeferredSettlementAndCancellationSnapshot" />
+    </UnitTest>
+    <UnitTest name="WarmedFullEmptyWriterHasNoRawHeapAllocations" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1af5342b-a20e-885f-bde8-6b2e8b3cf4d4">
+      <Execution id="4311f01c-bbb1-4abe-be07-c8d5d940daa6" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationValueRuntimeTests" name="WarmedFullEmptyWriterHasNoRawHeapAllocations" />
+    </UnitTest>
+    <UnitTest name="PayloadIsAParentShapeBoundAndIsNotSummedAcrossSiblings" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1aaf4fc2-fb7d-832b-b5ba-ca6e9b2e8872">
+      <Execution id="a1ce2d56-a59d-47e7-af6c-430db06e3524" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationQuotaTests" name="PayloadIsAParentShapeBoundAndIsNotSummedAcrossSiblings" />
+    </UnitTest>
+    <UnitTest name="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries (1,257,16,1099511627776)" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="103916bf-e1be-87bd-96d8-f50f8403d791">
+      <Execution id="97179f56-649a-414d-a3d3-d03f00f9f9a8" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationQuotaTests" name="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries" />
+    </UnitTest>
+    <UnitTest name="RegistrationFreezesAndPayloadBarrierDuplicateChecksAreAtomic" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1574e252-74c8-8b94-80be-9f0027f16c28">
+      <Execution id="8cf540d7-865f-4a02-b2e2-8c8eda02f04f" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationValueRuntimeTests" name="RegistrationFreezesAndPayloadBarrierDuplicateChecksAreAtomic" />
+    </UnitTest>
+    <UnitTest name="ForeignDefaultConsumedAndMixedTicketsFailClosed" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1fe1ca49-029f-85a9-960a-7b3d29a372c7">
+      <Execution id="9fdc9c05-1141-435f-aa06-16627bebba7b" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationValueRuntimeTests" name="ForeignDefaultConsumedAndMixedTicketsFailClosed" />
+    </UnitTest>
+    <UnitTest name="NewProfileDoesNotMakeAnyOriginalAggregateDimensionOptional" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1f862028-69b9-8f00-8a70-9699e9a82ed2">
+      <Execution id="105656ef-a9cd-408f-86c8-bbd15d5ee0b2" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationQuotaTests" name="NewProfileDoesNotMakeAnyOriginalAggregateDimensionOptional" />
+    </UnitTest>
+    <UnitTest name="ShortCopyWritesNothingAndOldCopiesRemainUnchanged" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="1e5bf17a-95c6-857e-8d3a-36c2d0086acb">
+      <Execution id="7ea80c63-f174-4064-8b4e-49a525dc50ac" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationValueRuntimeTests" name="ShortCopyWritesNothingAndOldCopiesRemainUnchanged" />
+    </UnitTest>
+    <UnitTest name="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries (1,0,16,1099511627776)" storage="d:\codex\worktrees\issue-116-core-publication-values\groundwork\artifacts\bin\groundwork.core.tests\release\groundwork.core.tests.dll" id="127c029e-9edc-86e5-8804-7c802c484ef8">
+      <Execution id="8a860a72-460f-4d60-ab6e-3626d4624ac3" />
+      <TestMethod codeBase="D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" adapterTypeName="executor://mstestadapter/v4" className="Groundwork.Core.Tests.PublicationQuotaTests" name="IncompleteOrUnsupportedProfileFailsAtBothAdmissionBoundaries" />
+    </UnitTest>
+  </TestDefinitions>
+  <TestEntries>
+    <TestEntry testId="111d51f5-2c27-858a-b2f5-dc8abf85180b" executionId="e658fc31-252a-415b-ab23-5af2e01e4fb2" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="127c029e-9edc-86e5-8804-7c802c484ef8" executionId="8a860a72-460f-4d60-ab6e-3626d4624ac3" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1322a1f4-fa94-8889-91eb-67958b72f339" executionId="0f721ea0-04cb-4acc-8315-60290e346825" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1f26c006-82c9-82ea-beed-18084d6f6a8b" executionId="13aa4827-7cdb-47bb-b468-76688c3cc277" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="13cb8c67-bfea-8b21-be4d-fd502d2607e2" executionId="86c5a01f-2883-4d89-a4b3-e41b9635ec6a" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="17d2507f-b2ed-8343-9485-e34b102e5d15" executionId="2e081626-5ba1-4b7a-b4e5-5b48d4e17aed" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="116b979d-b0cb-80bc-87e5-1a2a4f533365" executionId="0abcaf5b-addd-4568-92de-9a4ab6e5d33a" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1b4becad-df4c-8238-a4c4-26d4547f813d" executionId="80001030-5711-4d4f-be11-9471b45222f3" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1d91f793-3766-8f91-8b01-6ed3ef3f9666" executionId="1e638fa0-ef51-4ce6-a1b9-b68737da9cca" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1574e252-74c8-8b94-80be-9f0027f16c28" executionId="8cf540d7-865f-4a02-b2e2-8c8eda02f04f" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1c4e672b-d33b-85dc-9844-03a92bce64bd" executionId="e7e7b857-088f-4edc-bbad-9751e7948079" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1c0be17a-ed9e-8d89-91df-d2182eefd0f3" executionId="cfa9700a-77dd-4596-960d-8cb18c1e4437" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="10293877-8742-8881-8931-f086f936f8f3" executionId="8a331ddb-dbaa-44fb-a85c-77f74a9254cf" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="13ffdd05-935c-8223-9702-db868ebe6e06" executionId="8b0de86a-4289-4f31-84ba-5665bd963483" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1af5342b-a20e-885f-bde8-6b2e8b3cf4d4" executionId="4311f01c-bbb1-4abe-be07-c8d5d940daa6" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1617f0b0-adfe-8b39-987e-1afb8278d3a3" executionId="8b0557d8-8ef9-46d9-8f1f-e2be67d16951" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="176ce294-a027-805f-9b5e-f321881c8d98" executionId="b90c4445-4e75-4832-af17-0f8157ddd1c6" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="14d6310d-8a82-8f7e-a90e-075c5656bb44" executionId="90a023f1-e471-4806-b88b-dfee3dfbad89" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1900c4fa-88ca-8454-92eb-560ca5b0fd34" executionId="0570fb05-d216-4f33-8d28-40c015985bc8" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1a677334-2d63-81a4-b83e-9ced409c55dc" executionId="d4c4f040-4fec-42e3-b3e2-afd9c11de3ee" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1b19649e-2f49-87d9-bd8c-ed54e86fb8ab" executionId="af4b512c-7098-46d9-91b0-5fa1d8d9e6fa" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1f0a29f2-be7b-8c51-bbf9-53606b224fe8" executionId="abfebdd2-b50c-4ccc-b69e-cd7fc5e0ca8e" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1e5bf17a-95c6-857e-8d3a-36c2d0086acb" executionId="7ea80c63-f174-4064-8b4e-49a525dc50ac" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1fa89985-a759-815b-8187-941a121b8650" executionId="d994ff59-07f1-4ba8-9744-4e80795717ef" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="17834fb7-e89f-8758-8ffd-e4780078e66a" executionId="550b879f-8491-4024-9abf-40a663fcc24d" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1fe1ca49-029f-85a9-960a-7b3d29a372c7" executionId="9fdc9c05-1141-435f-aa06-16627bebba7b" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1393c8cd-fa35-87ca-8920-126d63982901" executionId="c90f17e5-240f-4ce8-a434-8b2aca1ef1fb" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="103916bf-e1be-87bd-96d8-f50f8403d791" executionId="97179f56-649a-414d-a3d3-d03f00f9f9a8" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1c2ee1b2-7ff2-8068-8fe1-50fd30f7ff55" executionId="bc3399d6-c6b3-492d-9a6d-71de4a874780" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1aaf4fc2-fb7d-832b-b5ba-ca6e9b2e8872" executionId="a1ce2d56-a59d-47e7-af6c-430db06e3524" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1332fa4b-ec8f-8d9d-bdc9-1086ef843d51" executionId="ca9f9728-ed59-4eac-968b-22acff35a0e3" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1883c593-38db-8a6e-b93e-54295d0fd615" executionId="f141d5b6-4725-4d1a-ba91-30ae54d2a30c" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1f862028-69b9-8f00-8a70-9699e9a82ed2" executionId="105656ef-a9cd-408f-86c8-bbd15d5ee0b2" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="17f2ec7e-c010-8b4a-a1ec-9c8f61833fde" executionId="74a08906-e1ac-484b-b8a8-ad105e3adc49" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestEntry testId="1303403c-dc00-8fa9-a5ee-d9654899ab74" executionId="2b957d13-d423-4d88-b99a-1015736c7c90" testListId="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+  </TestEntries>
+  <TestLists>
+    <TestList name="Ergebnisse nicht in einer Liste" id="8c84fa94-04c1-424b-9868-57a2d4851a1d" />
+    <TestList name="Alle geladenen Ergebnisse" id="19431567-8539-422a-85d7-44ee4e166bda" />
+  </TestLists>
+  <ResultSummary outcome="Failed">
+    <Counters total="35" executed="35" passed="22" failed="13" error="0" timeout="0" aborted="0" inconclusive="0" passedButRunAborted="0" notRunnable="0" notExecuted="0" disconnected="0" warning="0" completed="0" inProgress="0" pending="0" />
+  </ResultSummary>
+</TestRun>

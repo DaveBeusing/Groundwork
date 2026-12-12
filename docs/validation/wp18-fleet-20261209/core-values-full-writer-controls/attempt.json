@@ -1,0 +1,17 @@
+{
+  "mode": "writer",
+  "pid": 52312,
+  "utcStarted": "2026-12-09T00:28:51.8151307+00:00",
+  "utcEnded": "2026-12-09T00:28:56.1253116+00:00",
+  "hardStopUtc": "2026-12-09T00:45:00+00:00",
+  "timeoutSeconds": 100,
+  "timedOut": false,
+  "exitCode": 0,
+  "arguments": [
+    "artifacts/bin/Groundwork.LooseBodyPrototype/release/Groundwork.LooseBodyPrototype.dll",
+    "--writer-allocation-controls",
+    "--output",
+    "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\core-values-full-writer-controls\\report.json"
+  ],
+  "output": "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\core-values-full-writer-controls"
+}

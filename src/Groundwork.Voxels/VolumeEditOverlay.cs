@@ -145,6 +145,16 @@ internal sealed class VolumeEditOverlay : IPlanetBrickSource
 
     internal PlanetDensityField? DensityBaseline => _baseline as PlanetDensityField;
     internal PlanetGeologyField? GeologyBaseline => _baseline as PlanetGeologyField;
+
+    // All final writes, including restored floating additions; removes cannot expand the bound.
+    internal double ExpandNegativeVertexRadiusCells(double radius)
+    {
+        foreach (var row in _density.AsSpan(0, _densityCount))
+            if (row.Value < 0)
+                radius = Math.Max(radius, PlanetOpticalEnvelope.OutwardVertexRadiusCells(row.Key));
+        return radius;
+    }
+
     internal double ConstrainSolidCoreRadiusCells(double radius)
     {
         // Final immutable writes are authoritative; history is irrelevant after refill.

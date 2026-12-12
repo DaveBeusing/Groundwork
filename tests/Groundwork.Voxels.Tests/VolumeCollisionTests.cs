@@ -789,6 +789,173 @@ public sealed class VolumeCollisionTests
         Assert.AreEqual(scratch.State, scratch.Output.State);
     }
 
+    [TestMethod]
+    public async Task MixedLodCollisionDiagnosticBaseline()
+    {
+        using var run = new Run(p => p.Z - 32, P(0, 0, 32), forward: P(-1, 0, 0));
+        await run.Publish(); using var frame = await run.Open();
+        using var lease = run.Coordinator.TryRead(); Assert.IsNotNull(lease);
+        var body = new VolumeCapsule(P(32, 0, 36), P(32, 0, 36), .25);
+        var samples = new double[64]; VolumeSweepResult result = default;
+        for (int i = 0; i < 32; i++) result = lease.Sweep(body, P(0, 0, -8));
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < samples.Length; i++)
+        {
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            result = lease.Sweep(body, P(0, 0, -8));
+            samples[i] = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before; Array.Sort(samples);
+        Console.WriteLine($"COLLISION sweep status={result.Status} fraction={result.Fraction:R} normal={result.Normal} transition={result.IsTransition} logical={result.TriangleTests} p50us={samples[32]:R} p95us={samples[60]:R} p99us={samples[63]:R} alloc={allocated} cpuBytes={run.Coordinator.Statistics.Used.CpuBytes}");
+        Assert.AreEqual(VolumeQueryStatus.Contact, result.Status); Assert.IsTrue(result.IsTransition);
+        var scratch = (Output: new VolumePhysicsTriangle[4096], Result: default(VolumePhysicsGeometryResult));
+        VolumePhysicsReadAction<(VolumePhysicsTriangle[] Output, VolumePhysicsGeometryResult Result)> copy =
+            static (scoped VolumePhysicsRead read, ref (VolumePhysicsTriangle[] Output, VolumePhysicsGeometryResult Result) state) =>
+                state.Result = read.CopyTriangles(P(-2, -2, 31), P(2, 2, 33), state.Output);
+        var stamp = run.World.Publication.Committed.Read().Stamp;
+        for (int i = 0; i < 32; i++) run.Coordinator.ReadPhysicsTick(stamp, ref scratch, copy);
+        before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < samples.Length; i++)
+        {
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            run.Coordinator.ReadPhysicsTick(stamp, ref scratch, copy);
+            samples[i] = System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMicroseconds;
+        }
+        allocated = GC.GetAllocatedBytesForCurrentThread() - before; Array.Sort(samples);
+        Console.WriteLine($"COLLISION copy status={scratch.Result.Status} count={scratch.Result.Count} logical={scratch.Result.ScannedTriangles} p50us={samples[32]:R} p95us={samples[60]:R} p99us={samples[63]:R} alloc={allocated}");
+    }
+
+    [TestMethod]
+    public async Task OrderedCollisionAccelerationExactlyMatchesExhaustiveAcrossLodEditAndBudgets()
+    {
+        using var run = new Run(p => p.Z - 32, P(0,0,32), forward: P(-1,0,0));
+        await run.Publish(); using var frame = await run.Open();
+        for (int revision = 0; revision < 2; revision++)
+        {
+            int unused = 0;
+            Assert.AreEqual(VolumePhysicsReadStatus.Completed, run.Coordinator.ReadPhysicsTick(run.World.Publication.Committed.Read().Stamp,
+                ref unused, static (scoped VolumePhysicsRead read, ref int _) =>
+                {
+                    var regions = new VolumePhysicsMeshRegion[64];
+                    var metadata = read.CopyMeshRegions(regions);
+                    Assert.AreEqual(VolumeQueryStatus.Clear, metadata.Status); Assert.AreEqual(8, metadata.Count);
+                    Assert.AreEqual(VolumeQueryStatus.BudgetExceeded, read.CopyMeshRegions([]).Status);
+                    var output = new VolumePhysicsTriangle[4096]; var oracle = new VolumePhysicsTriangle[4096];
+                    foreach (int budget in (ReadOnlySpan<int>)[1,31,32,33,1024,14719,14720,14721,44159,44160,2000000])
+                    foreach (double x in (ReadOnlySpan<double>)[-32d,0d,31.9999,32d,32.0001])
+                    foreach (double radius in (ReadOnlySpan<double>)[.1,.25,1d])
+                    {
+                        var body = new VolumeCapsule(P(x,0,36),P(x,0,36),radius);
+                        var limits = new VolumeQueryLimits(budget,64);
+                        foreach(var displacement in (ReadOnlySpan<PlanetVector>)[P(0,0,-8),P(0,0,0),P(0,0,8),P(.5,.2,-8)])
+                        {
+                            var actual = read.Sweep(body,displacement,limits);
+                            Assert.AreEqual(read.SweepExhaustive(body,displacement,limits), actual, $"x={x} r={radius} budget={budget} displacement={displacement}");
+                            var embedded=body with { A=P(x,0,31),B=P(x,0,31) };
+                            Assert.AreEqual(read.SweepExhaustive(embedded,displacement,limits),read.Sweep(embedded,displacement,limits));
+                        }
+                        var low=P(x-1,-1,31); var high=P(x+1,1,33);
+                        if (budget<=131072)
+                        {
+                            var copy=read.CopyTriangles(low,high,output,budget);
+                            var exhaustive=read.CopyTrianglesCore(low,high,oracle,budget,true);
+                            Assert.AreEqual(exhaustive,copy);
+                            CollectionAssert.AreEqual(oracle[..exhaustive.Count],output[..copy.Count]);
+                        }
+                    }
+                }));
+            if(revision==0)
+            {
+                run.Coordinator.ChangeView(run.Coordinator.View.Frame,1);
+                Assert.IsTrue(run.Coordinator.ConfirmMask(run.Coordinator.View));
+                await run.Publish(new Source(p=>4*(p.Z-32)-1),1,2);
+                using var updated=await run.Open();
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task ZeroSpeedPruningRetainsExactContactOverlapAndBudgetSemantics()
+    {
+        using var run = new Run(p => p.Z - 32,P(0,0,32),forward:P(-1,0,0));
+        await run.Publish(); using var frame = await run.Open();
+        int unused = 0;
+        Assert.AreEqual(VolumePhysicsReadStatus.Completed,run.Coordinator.ReadPhysicsTick(run.World.Publication.Committed.Read().Stamp,
+            ref unused,static (scoped VolumePhysicsRead read,ref int _) =>
+            {
+                foreach(double x in (ReadOnlySpan<double>)[0,31.9999,32,32.0001])
+                foreach(double radius in (ReadOnlySpan<double>)[.25,1])
+                foreach(double gap in (ReadOnlySpan<double>)[-.00010001,-.0000999,0,.0000999,.0001,.00010001,.0002,2])
+                foreach(int budget in (ReadOnlySpan<int>)[1,31,32,33,1024,14719,14720,14721,2000000])
+                foreach(var displacement in (ReadOnlySpan<PlanetVector>)[default,P(.0001,0,0)])
+                {
+                    var p = P(x,0,32 + radius + gap);
+                    var capsule = new VolumeCapsule(p,p,radius);
+                    var limits = new VolumeQueryLimits(budget,64);
+                    Assert.AreEqual(read.SweepExhaustive(capsule,displacement,limits),read.Sweep(capsule,displacement,limits),
+                        $"x={x} r={radius} gap={gap} budget={budget} displacement={displacement}");
+                }
+            }));
+    }
+
+    [TestMethod]
+    public async Task RemainingReachPruningMatchesExactAdvanceAndChangingEndpointCapsules()
+    {
+        using var run = new Run(p => p.Z - 32,P(0,0,32),forward:P(-1,0,0));
+        await run.Publish(); using var frame = await run.Open();
+        int unused = 0;
+        Assert.AreEqual(VolumePhysicsReadStatus.Completed,run.Coordinator.ReadPhysicsTick(run.World.Publication.Committed.Read().Stamp,
+            ref unused,static (scoped VolumePhysicsRead read,ref int _) =>
+            {
+                foreach(double x in (ReadOnlySpan<double>)[0,32])
+                foreach(double travel in (ReadOnlySpan<double>)[.000001,.0001,.01,1,8])
+                foreach(double boundary in (ReadOnlySpan<double>)[-.0000002,-.00000001,0,.00000001,.0000002])
+                foreach(int iterations in (ReadOnlySpan<int>)[1,2,64])
+                foreach(int budget in (ReadOnlySpan<int>)[31,32,33,14720,2000000])
+                {
+                    var a = P(x,0,32.2501 + travel + boundary);
+                    var b = P(x,.5,a.Z);
+                    var capsule = new VolumeCapsule(a,b,.25);
+                    var limits = new VolumeQueryLimits(budget,iterations);
+                    var d = P(0,0,-travel);
+                    Assert.AreEqual(read.SweepExhaustive(capsule,d,limits),read.Sweep(capsule,d,limits),
+                        $"x={x} travel={travel} boundary={boundary} budget={budget} iterations={iterations}");
+                    var endA = P(a.X+.0001,a.Y-.0001,a.Z-travel);
+                    var endB = P(b.X-.0001,b.Y+.0001,b.Z-travel);
+                    Assert.AreEqual(read.SweepEndpointOracle(capsule,endA,endB,limits,true),
+                        read.SweepEndpointOracle(capsule,endA,endB,limits,false),"Changing endpoint capsule");
+                }
+            }));
+    }
+
+    [TestMethod]
+    public async Task EqualInitialEndpointsReuseSolidProbeWhileUnequalCapsulesRetainMidpointOverlap()
+    {
+        using var run = new Run(p => (p.Z-16)*(p.Z-16)-4,P(0,0,16));
+        await run.Publish(); using var frame = await run.Open();
+        int unused = 0;
+        Assert.AreEqual(VolumePhysicsReadStatus.Completed,run.Coordinator.ReadPhysicsTick(run.World.Publication.Committed.Read().Stamp,
+            ref unused,static (scoped VolumePhysicsRead read,ref int _) =>
+            {
+                foreach(double x in (ReadOnlySpan<double>)[-31.9999,0,31.9999,32,32.0001])
+                foreach(double z in (ReadOnlySpan<double>)[12,14,16,18,20])
+                foreach(double delta in (ReadOnlySpan<double>)[0,.0001])
+                foreach(int budget in (ReadOnlySpan<int>)[1,33,2000000])
+                {
+                    var a = P(x,0,z); var b = P(x+delta,0,z);
+                    var capsule = new VolumeCapsule(a,b,.25);
+                    var limits = new VolumeQueryLimits(budget,64);
+                    foreach(var movement in (ReadOnlySpan<PlanetVector>)[default,P(0,0,-8),P(.0001,0,.001)])
+                        Assert.AreEqual(read.SweepExhaustive(capsule,movement,limits),read.Sweep(capsule,movement,limits));
+                }
+                var top = P(0,0,20); var bottom = P(0,0,12);
+                var spanning = new VolumeCapsule(top,bottom,.25);
+                // Both endpoints are void, but their midpoint is in the solid slab.
+                Assert.AreEqual(VolumeQueryStatus.InitialOverlap,read.Sweep(spanning,default,VolumeQueryLimits.Default).Status);
+                Assert.AreEqual(read.SweepExhaustive(spanning,default,VolumeQueryLimits.Default),read.Sweep(spanning,default,VolumeQueryLimits.Default));
+            }));
+    }
+
     private sealed class Source(Func<LatticeCoordinate, long> density, PlanetDescriptor? descriptor = null) : IPlanetBrickSource
     {
         public PlanetDescriptor Descriptor => descriptor ?? VolumeCollisionTests.Descriptor;

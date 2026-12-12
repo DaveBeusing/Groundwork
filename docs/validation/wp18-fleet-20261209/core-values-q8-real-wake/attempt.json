@@ -1,0 +1,17 @@
+{
+  "mode": "wake",
+  "pid": 37452,
+  "utcStarted": "2026-12-09T00:32:43.1183659+00:00",
+  "utcEnded": "2026-12-09T00:32:47.1904404+00:00",
+  "hardStopUtc": "2026-12-09T00:45:00+00:00",
+  "timeoutSeconds": 100,
+  "timedOut": false,
+  "exitCode": 0,
+  "arguments": [
+    "artifacts/bin/Groundwork.LooseBodyPrototype/release/Groundwork.LooseBodyPrototype.dll",
+    "--wake-diagnostic",
+    "--output",
+    "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\core-values-q8-real-wake\\report.json"
+  ],
+  "output": "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\core-values-q8-real-wake"
+}

@@ -1,0 +1,18 @@
+{
+  "mode": "memory-overlap-no-gc-controls",
+  "coldCase": "",
+  "runtimeContext": false,
+  "eventPipe": false,
+  "sampleStacksOnly": false,
+  "withoutCoherentCache": false,
+  "pid": 32084,
+  "utcStarted": "2026-12-08T22:55:39.8080162+00:00",
+  "utcEnded": "2026-12-08T22:55:43.1336873+00:00",
+  "timeoutSeconds": 100,
+  "hardStopUtc": "2026-12-08T23:00:00+00:00",
+  "timedOut": false,
+  "exitCode": 2,
+  "binarySha256": "A08BA90A7307740D9F9A57E22175D45BA2431DCABC13A8C6DC49095A03203E4D",
+  "voxelsSha256": "0717C4ECFE62A708412F02DBE86D2463767669AC738DA86AAE2960C694C78691",
+  "output": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\loose-body-prototype\\closure-mask-e2d87a6-six-generation-control"
+}

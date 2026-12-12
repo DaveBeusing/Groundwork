@@ -1,0 +1,27 @@
+  Wiederherzustellende Projekte werden ermittelt...
+  Alle Projekte sind für die Wiederherstellung auf dem neuesten Stand.
+  Groundwork.Core -> D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core\release\Groundwork.Core.dll
+  Groundwork.Core.Tests -> D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll
+Testlauf für "D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core.Tests\release\Groundwork.Core.Tests.dll" (.NETCoreApp,Version=v10.0)
+Insgesamt 1 Testdateien stimmten mit dem angegebenen Muster überein.
+  Fehler LegacyDrainWaitersShareOneCreditUntilBorrowAndBarrierQuiesce (False) [23 ms]
+  Fehlermeldung:
+   Fehler bei "Assert.AreEqual". Erwartet:<1>. Tatsächlich:<0>. „expected“ Ausdruck: „baseline“, „actual“ Ausdruck: „OperationCount(world)“.
+  Stapelverfolgung:
+     at Microsoft.VisualStudio.TestTools.UnitTesting.Assert.ThrowAssertAreEqualFailed(Object expected, Object actual, String userMessage) in /_/src/TestFramework/TestFramework/Assertions/Assert.AreEqual.cs:line 665
+   at Microsoft.VisualStudio.TestTools.UnitTesting.Assert.AreEqual[T](T expected, T actual, IEqualityComparer`1 comparer, String message, String expectedExpression, String actualExpression) in /_/src/TestFramework/TestFramework/Assertions/Assert.AreEqual.cs:line 492
+   at Microsoft.VisualStudio.TestTools.UnitTesting.Assert.AreEqual[T](T expected, T actual, String message, String expectedExpression, String actualExpression) in /_/src/TestFramework/TestFramework/Assertions/Assert.AreEqual.cs:line 405
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.LegacyDrainWaitersShareOneCreditUntilBorrowAndBarrierQuiesce(Boolean stopBeforeRelease) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 453
+   at Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestMethodInfo.ExecuteInternalAsync(Object[] arguments, CancellationTokenSource timeoutTokenSource) in /_/src/Adapter/MSTestAdapter.PlatformServices/Execution/TestMethodInfo.cs:line 407
+  Fehler LegacyDrainWaitersShareOneCreditUntilBorrowAndBarrierQuiesce (True) [1 ms]
+  Fehlermeldung:
+   Fehler bei "Assert.AreEqual". Erwartet:<1>. Tatsächlich:<0>. „expected“ Ausdruck: „baseline“, „actual“ Ausdruck: „OperationCount(world)“.
+  Stapelverfolgung:
+     at Microsoft.VisualStudio.TestTools.UnitTesting.Assert.ThrowAssertAreEqualFailed(Object expected, Object actual, String userMessage) in /_/src/TestFramework/TestFramework/Assertions/Assert.AreEqual.cs:line 665
+   at Microsoft.VisualStudio.TestTools.UnitTesting.Assert.AreEqual[T](T expected, T actual, IEqualityComparer`1 comparer, String message, String expectedExpression, String actualExpression) in /_/src/TestFramework/TestFramework/Assertions/Assert.AreEqual.cs:line 492
+   at Microsoft.VisualStudio.TestTools.UnitTesting.Assert.AreEqual[T](T expected, T actual, String message, String expectedExpression, String actualExpression) in /_/src/TestFramework/TestFramework/Assertions/Assert.AreEqual.cs:line 405
+   at Groundwork.Core.Tests.PublicationValueRuntimeTests.LegacyDrainWaitersShareOneCreditUntilBorrowAndBarrierQuiesce(Boolean stopBeforeRelease) in D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\tests\Groundwork.Core.Tests\PublicationValueRuntimeTests.cs:line 453
+   at Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.TestMethodInfo.ExecuteInternalAsync(Object[] arguments, CancellationTokenSource timeoutTokenSource) in /_/src/Adapter/MSTestAdapter.PlatformServices/Execution/TestMethodInfo.cs:line 407
+Ergebnisdatei: D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\test-results\core-values-review-boundaries\core-values-review-boundaries.trx
+
+Fehler!      : Fehler:     2, erfolgreich:    40, übersprungen:     0, gesamt:    42, Dauer: 164 ms - Groundwork.Core.Tests.dll (net10.0)

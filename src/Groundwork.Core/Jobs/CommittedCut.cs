@@ -23,7 +23,7 @@ internal sealed partial class WorldPublicationAuthority
     {
         lock (_control.Gate)
         {
-            if (_control.IsTerminal || _committedCut is not null || _candidates is not null ||
+            if (_control.IsTerminal || _committedCut is not null || _candidates is not null || HasValueCandidates ||
                 _stamp.Kind != BarrierKind.BeginTick || _stamp.Tick != tick)
                 return null;
             return _committedCut = new CommittedCut(this, tick);
@@ -42,9 +42,16 @@ internal sealed partial class WorldPublicationAuthority
         {
             if (_committedCut != cut)
                 return;
-            _committedCut = null;
-            cut.Publication = null;
+            ClearCommittedCut();
         }
+    }
+
+    // Called only under the control gate, including authorized world release.
+    private void ClearCommittedCut()
+    {
+        if (_committedCut is { } cut)
+            cut.Publication = null;
+        _committedCut = null;
     }
 
     private void BindCut(BarrierStamp stamp)

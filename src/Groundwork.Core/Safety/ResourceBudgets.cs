@@ -17,7 +17,10 @@ public readonly record struct JobQuota(
     long DescriptorBytes, long SnapshotBytes, long ResultBytes);
 
 public readonly record struct ResourceQuota(
-    int Worlds, int OutstandingOperations, JobQuota Jobs, DiagnosticQuota Diagnostics);
+    int Worlds, int OutstandingOperations, JobQuota Jobs, DiagnosticQuota Diagnostics)
+{
+    public PublicationQuota Publication { get; init; }
+}
 
 public readonly record struct ProcessResourceLimits(int Runtimes, ResourceQuota Resources);
 
@@ -101,17 +104,20 @@ public sealed class ProcessRuntimeReservation : IDisposable
 
 internal sealed class ResourceQuotaUsage(ResourceQuota quota)
 {
-    private const int QuantityCount = 17;
+    private const int LegacyQuantityCount = 17;
+    private const int QuantityCount = LegacyQuantityCount + 3;
     private readonly long[] _used = new long[QuantityCount];
 
     internal static void Validate(ResourceQuota quota)
     {
         Span<long> quantities = stackalloc long[QuantityCount];
         CopyQuantities(quota, quantities, includeOperations: true);
-        foreach (var quantity in quantities)
+        foreach (var quantity in quantities[..LegacyQuantityCount])
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(quantity, nameof(quota));
         }
+
+        ValidatePublication(quota);
 
         var diagnostic = quota.Diagnostics;
         if (quota.Jobs.Workers > quota.Jobs.Jobs ||
@@ -127,6 +133,27 @@ internal sealed class ResourceQuotaUsage(ResourceQuota quota)
         }
     }
 
+    private static void ValidatePublication(ResourceQuota quota)
+    {
+        var publication = quota.Publication;
+        if (publication == default)
+        {
+            return;
+        }
+
+        if (publication.Participants <= 0 ||
+            publication.MaximumPayloadBytes <= 0 || publication.MaximumPayloadBytes > 256 ||
+            publication.CandidateBatches <= 0 ||
+            publication.BackingBytes <= 0)
+        {
+            throw new ArgumentException("The publication quota must be disabled or a complete bounded profile.", nameof(quota));
+        }
+
+        // Process/runtime quotas are aggregate caps and allocate no combined arrays.
+        // Actual OpenWorld admission separately validates receipt coverage, the frozen
+        // storage layout and minimum BackingBytes before charging or acquiring backing.
+    }
+
     internal static long RequiredEvidenceBytes(int records)
         => (long)Unsafe.SizeOf<RequiredFaultEvidence>() * records;
 
@@ -137,18 +164,21 @@ internal sealed class ResourceQuotaUsage(ResourceQuota quota)
         if (shape.MaxTargetsPerRecord > limits.MaxTargetsPerRecord ||
             shape.MaxTextCharsPerRecord > limits.MaxTextCharsPerRecord ||
             shape.MaxPayloadBytesPerRecord > limits.MaxPayloadBytesPerRecord ||
-            child.OutstandingOperations > quota.OutstandingOperations)
+            child.OutstandingOperations > quota.OutstandingOperations ||
+            child.Publication.MaximumPayloadBytes > quota.Publication.MaximumPayloadBytes)
         {
             return false;
         }
 
+        // An enabled child has a positive payload bound, so the shape comparison
+        // above also rejects it when the parent publication profile is disabled.
         Span<long> capacities = stackalloc long[QuantityCount];
         Span<long> amounts = stackalloc long[QuantityCount];
         CopyQuantities(quota, capacities, includeOperations);
         CopyQuantities(child, amounts, includeOperations);
         for (var i = 0; i < _used.Length; i++)
         {
-            if (amounts[i] > capacities[i] - _used[i])
+            if (amounts[i] > checked(capacities[i] - _used[i]))
             {
                 return false;
             }
@@ -156,7 +186,7 @@ internal sealed class ResourceQuotaUsage(ResourceQuota quota)
 
         for (var i = 0; i < _used.Length; i++)
         {
-            _used[i] += amounts[i];
+            _used[i] = checked(_used[i] + amounts[i]);
         }
 
         return true;
@@ -166,9 +196,18 @@ internal sealed class ResourceQuotaUsage(ResourceQuota quota)
     {
         Span<long> amounts = stackalloc long[QuantityCount];
         CopyQuantities(child, amounts, includeOperations);
+        // Validate every dimension before mutating any of them.
         for (var i = 0; i < _used.Length; i++)
         {
-            _used[i] -= amounts[i];
+            if (amounts[i] > _used[i])
+            {
+                throw new InvalidOperationException("The released quota is not reserved.");
+            }
+        }
+
+        for (var i = 0; i < _used.Length; i++)
+        {
+            _used[i] = checked(_used[i] - amounts[i]);
         }
     }
 
@@ -183,7 +222,9 @@ internal sealed class ResourceQuotaUsage(ResourceQuota quota)
             jobs.BorrowedLeases, jobs.DeferredBatches, jobs.ReceiptRecords,
             jobs.DescriptorBytes, jobs.SnapshotBytes, jobs.ResultBytes,
             diagnostics.NormalRecords, diagnostics.NormalBytes, diagnostics.EmergencyRecords,
-            diagnostics.EmergencyBytes, diagnostics.RequiredEvidenceRecords
+            diagnostics.EmergencyBytes, diagnostics.RequiredEvidenceRecords,
+            quota.Publication.Participants, quota.Publication.CandidateBatches,
+            quota.Publication.BackingBytes
         ];
         quantities.CopyTo(target);
     }

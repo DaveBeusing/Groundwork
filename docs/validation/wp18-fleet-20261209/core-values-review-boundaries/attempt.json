@@ -1,0 +1,25 @@
+{
+  "mode": "focused",
+  "pid": 43836,
+  "utcStarted": "2026-12-09T00:12:05.7531748+00:00",
+  "utcEnded": "2026-12-09T00:12:11.640508+00:00",
+  "hardStopUtc": "2026-12-09T00:15:00+00:00",
+  "timeoutSeconds": 75,
+  "timedOut": false,
+  "exitCode": 1,
+  "arguments": [
+    "test",
+    "tests/Groundwork.Core.Tests",
+    "-c",
+    "Release",
+    "-p:RestoreLockedMode=true",
+    "--logger",
+    "trx;LogFileName=core-values-review-boundaries.trx",
+    "--results-directory",
+    "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\core-values-review-boundaries",
+    "--filter",
+    "FullyQualifiedName~PublicationQuotaTests|FullyQualifiedName~CommittedCutLifetimeTests|FullyQualifiedName~PublicationValue|FullyQualifiedName~ValuePublication",
+    "-p:UseSharedCompilation=false"
+  ],
+  "output": "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\core-values-review-boundaries"
+}

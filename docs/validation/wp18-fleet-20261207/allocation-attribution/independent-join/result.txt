@@ -1,0 +1,4 @@
+{"endpointCheck":[false,true,true,true,false],"wrongThread":false}
+{"endpointCheck":[false,true,true,true,false],"wrongThread":false}
+{"checkedRanges":20000,"endpointFailures":0}
+{"count":1386321,"alloc":1339970,"selected":0,"timeIn":12,"sampleIn":4503,"threads":{"13912":1339937,"38656":30,"44112":3},"kinds":{"GC/SampledObjectAllocation":1338781,"GC/AllocationTick":1189},"nearestBefore":{"q":1313320571525,"ThreadID":13912,"EventName":"GC/SampledObjectAllocation","payload":{"Address":"1792544868536","TypeID":"140713585819448","ObjectCountForTypeSample":"1","TotalSizeForTypeSample":"32","ClrInstanceID":"7"}},"nearestAfter":{"q":1313320584226,"ThreadID":13912,"EventName":"GC/SampledObjectAllocation","payload":{"Address":"1792544866344","TypeID":"140713585838760","ObjectCountForTypeSample":"1","TotalSizeForTypeSample":"184","ClrInstanceID":"7"}}}

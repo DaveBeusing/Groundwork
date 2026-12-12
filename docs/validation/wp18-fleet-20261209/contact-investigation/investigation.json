@@ -1,0 +1,46 @@
+{
+  "schema": "wp18-contact-investigation-v1",
+  "publishedPrHead": "ff2a55f6d5b8b2100c46cb9f7a4fb920a32df3cb",
+  "publishedSourceUnchanged": true,
+  "master": "4580b3dc700a95f2574326a352e9c7f3cd17a8b3",
+  "status": "CHANGES REQUIRED",
+  "originalCampaign": {
+    "source": "ff2a55f",
+    "repetitions": 5,
+    "ticksPerRepetition": 10000,
+    "allFullAndPrepareBytesZero": true,
+    "allHeldBodyTicksZero": true,
+    "planeP95Milliseconds": 0.5537,
+    "planeP99Milliseconds": 0.7416,
+    "slopeP95Milliseconds": 1.6852,
+    "slopeP99Milliseconds": 2.0678
+  },
+  "experiments": [
+    {
+      "source": "3fd94a2",
+      "heldBodyTicks": 14233,
+      "status": "CHANGES REQUIRED"
+    },
+    {
+      "source": "0f8a119",
+      "heldBodyTicks": 307316,
+      "focusedTests": 143,
+      "fullVoxelsTests": 447,
+      "status": "CHANGES REQUIRED"
+    },
+    {
+      "source": "744e8ae3dbe0324732d1dc7b4d7fc9c615abb11a",
+      "heldBodyTicks": 311715,
+      "focusedTests": 145,
+      "planeP95Milliseconds": 0.7655,
+      "planeP99Milliseconds": 0.9994,
+      "slopeP95Milliseconds": 1.2952,
+      "slopeP99Milliseconds": 1.9151,
+      "fullAndPrepareBytesZero": true,
+      "status": "CHANGES REQUIRED"
+    }
+  ],
+  "scope": "Contact experiments remain isolated on local Core branch and are NOT production changes in PR302. Independent source reviews do not establish functional qualification. No full campaign after failed controls.",
+  "runtimeGates": "226/214 NO-GO; unchanged",
+  "nextQuestion": "Observe first successful Contact with unchanged position and increased kinetic energy, then trace explicitly following step; no unchecked movement, extra sweeps or parameter changes."
+}

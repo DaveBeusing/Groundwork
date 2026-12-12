@@ -1,0 +1,33 @@
+{
+  "schema": "wp18-mask-cpu-compact-summary-v1",
+  "sourceSummarySha256": "4a29e7b11cf025c30af446b09faac09d1fa0304f7fe22ccbf50e1672a456636f",
+  "input": {
+    "path": "D:\\Codex\\worktrees\\issue-116-loose-body-fleet\\Groundwork\\artifacts\\loose-body-prototype\\closure-mask-cpu-sample\\runtime-context.18004.nettrace",
+    "bytes": 7644810,
+    "sha256": "1c95d82cafd5dca8eb347ee41ab3abae071564efbbb0f26c25ac00042ddd50c5"
+  },
+  "decoderSha256": "8331a4c7e5572a60fe743e2763cb6746d556893bac9a5913347b7ba926e98717",
+  "traceEventSha256": "9e20d3797881c237e891dd97b5137f0d738fd4ecbbda7e64568a6a21171ff4b7",
+  "traceEventVersion": "4.0.0.0",
+  "status": "DECODED_BOUNDED_SAMPLE_SUMMARY_ONLY",
+  "pid": 18004,
+  "scannedEvents": 37771,
+  "targetEvents": 37771,
+  "samples": 3240,
+  "loss": {
+    "conversionCallbacks": 0,
+    "conversionLost": null,
+    "conversionTruncated": false,
+    "conversionRecords": [],
+    "logLost": 0,
+    "logTruncated": false,
+    "interpretation": "Null is unavailable, not zero. Zero callbacks alone do not establish zero loss."
+  },
+  "allSamplesUnresolvedFrames": 2,
+  "serializerInclusiveSamples": 1130,
+  "advanceAndSweepWithoutConstructorSamples": 723,
+  "advanceAndSweepWithoutConstructorZeroMemoryLeafSamples": 631,
+  "constructorExclusion": "WithoutConstructor means no resolved method containing FleetHost..ctor in the inspected stack. It is an observed-stack filter, not proof of warmed steady state; missing/truncated/unresolved frames can conceal a constructor. Original totals remain unchanged.",
+  "limitations": "Sample counts are observations, not exact CPU time or sampling percentages. Sampling bias, missing/unresolved/native frames, inlining, truncation and unavailable/nonzero loss can affect counts. No timing qualification, causal attribution, performance gate or authority pass. Work directory preserves ETLX conversion evidence.",
+  "causation": "Serializer/ZeroMemory stack observations do not prove GC causation, exact CPU time or allocation attribution. Full trace/groups remain local; no timing qualification."
+}

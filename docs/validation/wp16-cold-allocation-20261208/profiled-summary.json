@@ -1,0 +1,181 @@
+{
+  "schema": "groundwork.wp16-cold-evidence.v1",
+  "arm": "profiled",
+  "diagnosticOnly": true,
+  "planned": 1,
+  "completed": 1,
+  "orchestrationError": null,
+  "allTestsPassed": false,
+  "matrixSha256": "B3F7FD38FD7D3F31B41F47B5CFFA7819FE0F2916DFB043A90D9B8CA792CAE29A",
+  "rows": [
+    {
+      "case": "00-C1",
+      "mode": "C1",
+      "method": "WarpMatchedColdOwnerCounterControl",
+      "testVerification": "CHANGES_REQUIRED_COUNTER",
+      "counters": {
+        "total": "1",
+        "executed": "1",
+        "passed": "0",
+        "failed": "1",
+        "error": "0",
+        "timeout": "0",
+        "aborted": "0",
+        "inconclusive": "0",
+        "passedButRunAborted": "0",
+        "notRunnable": "0",
+        "notExecuted": "0",
+        "disconnected": "0",
+        "warning": "0",
+        "completed": "0",
+        "inProgress": "0",
+        "pending": "0"
+      },
+      "exitCode": 1,
+      "host": [
+        {
+          "pid": 49268,
+          "caseId": "00-C1",
+          "runtime": "10.0.15",
+          "framework": ".NET 10.0.15"
+        }
+      ],
+      "failingSamples": [
+        {
+          "Epoch": 17,
+          "Sequence": 2,
+          "CompletedFence": 2,
+          "TimestampFrequency": 10000000,
+          "Status": 0,
+          "FrameGpuMicroseconds": 33.9,
+          "PropGpuMicroseconds": 22.8,
+          "VisibilityCpuMicroseconds": 1.2,
+          "LodCpuMicroseconds": 0.5,
+          "DrawRecordingCpuMicroseconds": 483.3,
+          "RenderOwnerAllocatedBytes": 88,
+          "SourceCpuBytes": 48,
+          "ResidentCpuBytes": 93,
+          "PendingCpuBytes": 0,
+          "ScratchCpuBytes": 675,
+          "DroppedSamples": 0,
+          "RetainedCpuUpperBoundBytes": 6492,
+          "MeasurementCpuUpperBoundBytes": 18942708,
+          "MeasurementReadbackBytes": 384
+        }
+      ],
+      "controls": [
+        {
+          "index": 0,
+          "expectedBodyBytes": 64,
+          "envelope": {
+            "StartQpc": 2071063128018,
+            "EndQpc": 2071063128026,
+            "StartCounter": 26827752,
+            "EndCounter": 26827816,
+            "StartTid": 24888,
+            "EndTid": 24888,
+            "Positive": true
+          }
+        },
+        {
+          "index": 0,
+          "expectedBodyBytes": 0,
+          "envelope": {
+            "StartQpc": 2071063188630,
+            "EndQpc": 2071063188631,
+            "StartCounter": 26890320,
+            "EndCounter": 26890320,
+            "StartTid": 24888,
+            "EndTid": 24888,
+            "Positive": false
+          }
+        },
+        {
+          "index": 1,
+          "expectedBodyBytes": 64,
+          "envelope": {
+            "StartQpc": 2071063188784,
+            "EndQpc": 2071063188787,
+            "StartCounter": 26891632,
+            "EndCounter": 26891696,
+            "StartTid": 24888,
+            "EndTid": 24888,
+            "Positive": true
+          }
+        },
+        {
+          "index": 1,
+          "expectedBodyBytes": 0,
+          "envelope": {
+            "StartQpc": 2071063188838,
+            "EndQpc": 2071063188838,
+            "StartCounter": 26893008,
+            "EndCounter": 26893008,
+            "StartTid": 24888,
+            "EndTid": 24888,
+            "Positive": false
+          }
+        },
+        {
+          "index": 2,
+          "expectedBodyBytes": 64,
+          "envelope": {
+            "StartQpc": 2071063188920,
+            "EndQpc": 2071063188922,
+            "StartCounter": 26897464,
+            "EndCounter": 26897528,
+            "StartTid": 24888,
+            "EndTid": 24888,
+            "Positive": true
+          }
+        },
+        {
+          "index": 2,
+          "expectedBodyBytes": 0,
+          "envelope": {
+            "StartQpc": 2071063188965,
+            "EndQpc": 2071063188965,
+            "StartCounter": 26898840,
+            "EndCounter": 26898840,
+            "StartTid": 24888,
+            "EndTid": 24888,
+            "Positive": false
+          }
+        },
+        {
+          "index": 3,
+          "expectedBodyBytes": 64,
+          "envelope": {
+            "StartQpc": 2071063189008,
+            "EndQpc": 2071063189009,
+            "StartCounter": 26900152,
+            "EndCounter": 26900216,
+            "StartTid": 24888,
+            "EndTid": 24888,
+            "Positive": true
+          }
+        },
+        {
+          "index": 3,
+          "expectedBodyBytes": 0,
+          "envelope": {
+            "StartQpc": 2071063189050,
+            "EndQpc": 2071063189051,
+            "StartCounter": 26901528,
+            "EndCounter": 26901528,
+            "StartTid": 24888,
+            "EndTid": 24888,
+            "Positive": false
+          }
+        }
+      ],
+      "ownedCleanupPassed": true,
+      "ownedActiveAfter": 0,
+      "infrastructureError": null,
+      "trxSha256": "15C48A3CA641ABD0E69EFA2FDE9EB5CED4AFA7D3FC0759258C7A4179B29DC3E5",
+      "fullReceiptSha256": "A801EF275E46A5D31977BDA83D4B9E8F04C7BE5B2386540A858DF939FDBE3091",
+      "testSha256": "1C7B5DD45729C05612C3F522879381330BCEAC0CB9135D89F32AD47A5BCB9349",
+      "actualRuntimeDllSha256": "52A357C4F8061E4CCDCF55439B6C6660F9150B15FC131B1C7F4F92AB4F48134A"
+    }
+  ]
+}

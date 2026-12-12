@@ -1,0 +1,13 @@
+  Wiederherzustellende Projekte werden ermittelt...
+  Alle Projekte sind für die Wiederherstellung auf dem neuesten Stand.
+  Groundwork.Core -> D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Core\release\Groundwork.Core.dll
+  Groundwork.Voxels -> D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\artifacts\bin\Groundwork.Voxels\release\Groundwork.Voxels.dll
+D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\benchmarks\Groundwork.LooseBodyPrototype\WakeQualification.cs(71,50): error CA1869: Erstellen Sie für Serialisierungsvorgänge nicht jeweils eine neue JsonSerializerOptions-Instanz. Speichern Sie stattdessen Instanzen zwischen, und verwenden Sie sie wieder. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1869) [D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\benchmarks\Groundwork.LooseBodyPrototype\Groundwork.LooseBodyPrototype.csproj]
+
+Fehler beim Buildvorgang.
+
+D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\benchmarks\Groundwork.LooseBodyPrototype\WakeQualification.cs(71,50): error CA1869: Erstellen Sie für Serialisierungsvorgänge nicht jeweils eine neue JsonSerializerOptions-Instanz. Speichern Sie stattdessen Instanzen zwischen, und verwenden Sie sie wieder. (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1869) [D:\Codex\worktrees\issue-116-core-publication-values\Groundwork\benchmarks\Groundwork.LooseBodyPrototype\Groundwork.LooseBodyPrototype.csproj]
+    0 Warnung(en)
+    1 Fehler
+
+Verstrichene Zeit 00:00:03.87

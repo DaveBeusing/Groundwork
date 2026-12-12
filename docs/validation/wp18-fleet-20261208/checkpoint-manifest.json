@@ -1,0 +1,581 @@
+{
+  "schema": "wp18-closure-checkpoint-manifest-v1",
+  "files": [
+    {
+      "path": "CHECKPOINT.md",
+      "bytes": 19737,
+      "sha256": "e53970365ad7d6b469cd791695803734d53c917a2d35430d3224990b94129260"
+    },
+    {
+      "path": "closure-axis-proof-profile/attempt.json",
+      "bytes": 621,
+      "sha256": "84aaf9427055a241c819560219f751069a267e4fbcc02a6aa5d20ac8660d5289"
+    },
+    {
+      "path": "closure-axis-proof-profile/mixed-lod-plane-samples.csv.gz",
+      "bytes": 8558,
+      "sha256": "f73be4da9f6334590c3fcafa64e9c2e0271e375d4948bf50ba0062aada6f5e58"
+    },
+    {
+      "path": "closure-axis-proof-profile/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 8981,
+      "sha256": "3865548ef07939dff56cc7b07fdeeefcc7e13c8445a0af54ed84fca24d64a3e5"
+    },
+    {
+      "path": "closure-axis-proof-profile/report.json",
+      "bytes": 17971,
+      "sha256": "7723d02387cdd521b47d9bf7270a7fae6e4e312396994d80e1654c291e446383"
+    },
+    {
+      "path": "closure-axis-proof.trx",
+      "bytes": 120117,
+      "sha256": "fe08f8a505dc2a5d58f46fd722fc256238ba3b2ef4f22e24bc5546fac2d432f4"
+    },
+    {
+      "path": "closure-cache64-profile/attempt.json",
+      "bytes": 617,
+      "sha256": "88e74ed6f942c1e9b36c88d6063ce77382991159e1450505e9ae00782349a6f9"
+    },
+    {
+      "path": "closure-cache64-profile/mixed-lod-plane-samples.csv.gz",
+      "bytes": 8529,
+      "sha256": "fe08fcf64df31d61adf6a24bf65a9f514f11b9148593e1bb4522185b01f34315"
+    },
+    {
+      "path": "closure-cache64-profile/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 9253,
+      "sha256": "6a6680c948b3e49639b18bc296a978189c620423b115cb7b6c17673435185ca0"
+    },
+    {
+      "path": "closure-cache64-profile/report.json",
+      "bytes": 17973,
+      "sha256": "b42f6c58f697d494aab2baa758f103772c82c58e7532377f1cab805ed2190469"
+    },
+    {
+      "path": "closure-cache64.trx",
+      "bytes": 121519,
+      "sha256": "260035da06c85ba843f74a519b696aea10564cc5579c0c744d65671b5b8dabf5"
+    },
+    {
+      "path": "closure-coherent-32993e8-off-profile/attempt.json",
+      "bytes": 730,
+      "sha256": "9132c005f5a7dc9b6962836aacbb324e7142795325b29013dba1c95e11b3f160"
+    },
+    {
+      "path": "closure-coherent-32993e8-off-profile/mixed-lod-plane-samples.csv.gz",
+      "bytes": 8781,
+      "sha256": "3ec41fad2441f94b7b29d8d63cfdb2dab0cf50d640b374685910d7af412de087"
+    },
+    {
+      "path": "closure-coherent-32993e8-off-profile/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 9082,
+      "sha256": "66b39d3c136609010d3152d730f0f6afb62ffcef39b8fd6b97fb55105e6ab96a"
+    },
+    {
+      "path": "closure-coherent-32993e8-off-profile/report.json",
+      "bytes": 18004,
+      "sha256": "cb9fdcf7807aeed31ef3a23a1a41467ad6d5f3a81bdbf06a2d3065cb6707eca5"
+    },
+    {
+      "path": "closure-coherent-32993e8-profile/attempt.json",
+      "bytes": 728,
+      "sha256": "6cf445454d99410021ad13561e6ac0cb0d1f2473311a7bcc38431a6f3b8e2c20"
+    },
+    {
+      "path": "closure-coherent-32993e8-profile/mixed-lod-plane-samples.csv.gz",
+      "bytes": 8174,
+      "sha256": "61427c04d46cc983dbea9f8d3e838b6315cece30524ab5bab833210948e1e45f"
+    },
+    {
+      "path": "closure-coherent-32993e8-profile/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 8424,
+      "sha256": "ab257ab8a0dbbbbae118f8d13a49ec0b4a99cd6ef62b6b75a5fa13012bb4bb05"
+    },
+    {
+      "path": "closure-coherent-32993e8-profile/report.json",
+      "bytes": 17998,
+      "sha256": "fd6b799d817576935872d894e6f7c68727ae867637e3b5a4e4e6ff18b3cf788a"
+    },
+    {
+      "path": "closure-coherent-assertions-focused/attempt.json",
+      "bytes": 937,
+      "sha256": "c2251935348f3fd552504685ffd24553651433d8ecd1e496e04af1a9c8d4a36f"
+    },
+    {
+      "path": "closure-coherent-assertions-focused/closure-coherent-assertions-focused.trx",
+      "bytes": 128574,
+      "sha256": "34fe100ce1bfbb936828ed82cc978b3a05b5510771cbde4d1cdb66cd8fd3d73a"
+    },
+    {
+      "path": "closure-coherent-assertions-full/attempt.json",
+      "bytes": 822,
+      "sha256": "aa83ac59e33696783aa0da2a2583cd9d9d32540e2b1b318944d519cca93b0ba8"
+    },
+    {
+      "path": "closure-coherent-assertions-full/closure-coherent-assertions-full.trx",
+      "bytes": 547653,
+      "sha256": "8ec895100723da13ded3f9911a143f1c5e77ee97fa4a23a148d2a1ee20443ebd"
+    },
+    {
+      "path": "closure-coherent-postflight-metadata/attempt.json",
+      "bytes": 736,
+      "sha256": "b6e58fc8714c418dfe5d1542bc007cdfc76d44bea1e750c862fcdc74258faf40"
+    },
+    {
+      "path": "closure-coherent-postflight-metadata/report.json",
+      "bytes": 315044,
+      "sha256": "395ea28887aac4d171bc6b819f17d65c729518cc348b5dcf94a56ecdffccf237"
+    },
+    {
+      "path": "closure-coherent-touched-focused/attempt.json",
+      "bytes": 928,
+      "sha256": "16cfe90eb138b722271e562cdb6d05c9c1d79284430190a751ca80f27757a945"
+    },
+    {
+      "path": "closure-coherent-touched-focused/closure-coherent-touched-focused.trx",
+      "bytes": 128573,
+      "sha256": "6e951e8f3976db04ba17f391e20bf4730eea7a3f6e80a3fbf6d94d3e35083e40"
+    },
+    {
+      "path": "closure-current-nogc-controls/attempt.json",
+      "bytes": 639,
+      "sha256": "26263ca8a500f88d8200165018a327437c8b3a18691a966e047e3c13f3dd897c"
+    },
+    {
+      "path": "closure-current-nogc-controls/mixed-lod-plane-FirstPrepareAfterCompletedFullGC-nogc-allocation-stages.csv.gz",
+      "bytes": 23847,
+      "sha256": "a8691d5054ba579fd5557a2a9c89867cd9db96b736210303542d9a470c7c156d"
+    },
+    {
+      "path": "closure-current-nogc-controls/mixed-lod-plane-WarmSteady-nogc-allocation-stages.csv.gz",
+      "bytes": 23747,
+      "sha256": "5a39aa8da196befb3d6788c8a2afc00aa7e63612f22df0c3402536729a1d6f2f"
+    },
+    {
+      "path": "closure-current-nogc-controls/mixed-lod-slope-wall-FirstPrepareAfterCompletedFullGC-nogc-allocation-stages.csv.gz",
+      "bytes": 25036,
+      "sha256": "b1c01e202a201d7717cd6cd2cfd7f7adabdd5a83f5b7bdd0690d849e2be947a6"
+    },
+    {
+      "path": "closure-current-nogc-controls/mixed-lod-slope-wall-WarmSteady-nogc-allocation-stages.csv.gz",
+      "bytes": 25094,
+      "sha256": "7c2b63c067d41508227976b9b474be544383e61c8729ee38046c552eb7560d6a"
+    },
+    {
+      "path": "closure-current-nogc-controls/report.json",
+      "bytes": 9386,
+      "sha256": "29f1909941e6772de9fb68c005d4830753382d1a7a35f243f28d30a115d2f637"
+    },
+    {
+      "path": "closure-d83b177-profile/attempt.json",
+      "bytes": 618,
+      "sha256": "b82b1a866c3c771e15694c9d7aa77a677870454a2359b90c82ac7cceb17823f2"
+    },
+    {
+      "path": "closure-d83b177-profile/mixed-lod-plane-samples.csv.gz",
+      "bytes": 8623,
+      "sha256": "192da143f9ac77a4127514028dd43563a000dd873dddb4cb151cb9fc9ebc5848"
+    },
+    {
+      "path": "closure-d83b177-profile/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 9089,
+      "sha256": "fe0149c44ade681c8c6c1da00994013b378d940870fe8673c9d56e5b01ed5a7d"
+    },
+    {
+      "path": "closure-d83b177-profile/report.json",
+      "bytes": 17973,
+      "sha256": "7c47f1848033987838670ed7bf2793f043f82866371e3623b8bb7e3d6b8e2f1a"
+    },
+    {
+      "path": "closure-d83b177.trx",
+      "bytes": 118736,
+      "sha256": "5a71b68246aec4db679f615b71eabbda8a2fa79be128c99fb1ac87c29adbbe98"
+    },
+    {
+      "path": "closure-e1aa64c-memory/attempt.json",
+      "bytes": 581,
+      "sha256": "54ac685cc6ca3d9d8fe4a976f683142861d488f8b6b1b31894a79d68d728849c"
+    },
+    {
+      "path": "closure-e1aa64c-memory/memory-overlap.json",
+      "bytes": 9820,
+      "sha256": "e6c859c1536192e67c736fb3a2eb7be7de3a10c871c680b98884b9e0184ef743"
+    },
+    {
+      "path": "closure-e1aa64c-memory/memory-overlap.sha256",
+      "bytes": 86,
+      "sha256": "a2aed62496b9fba7ef897a52cdf8eec50c407345119eb7edf3374bee30eeb505"
+    },
+    {
+      "path": "closure-e1aa64c-profile/attempt.json",
+      "bytes": 588,
+      "sha256": "bcf979eb6653800d1261090a7e2b57fd2617468268f1b3e4583eb87b28c0f26c"
+    },
+    {
+      "path": "closure-e1aa64c-profile/mixed-lod-plane-samples.csv.gz",
+      "bytes": 8736,
+      "sha256": "fe4123c7ed915dedbb203ce8c5edc72ee910053ed72a65be2a9d2922ca5ea828"
+    },
+    {
+      "path": "closure-e1aa64c-profile/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 9279,
+      "sha256": "105490e486b485c4250fc1ed70c7aeea7da89392988f58190631b720fd852296"
+    },
+    {
+      "path": "closure-e1aa64c-profile/report.json",
+      "bytes": 17975,
+      "sha256": "7fe77e2719d136989e8432c62a72f6d2e7d7ae9d47741eae1a864a0fd0b06ce8"
+    },
+    {
+      "path": "closure-e1aa64c.trx",
+      "bytes": 114580,
+      "sha256": "1e2aefdf79dd7c6636eafc4df2cdeb00b0c57401e1c94bac19e4337664f4b4a4"
+    },
+    {
+      "path": "closure-first-failure-control/attempt.json",
+      "bytes": 664,
+      "sha256": "72a29ca3e9356b67e773639f4ff6d1eb3f36ae8f953cf244f3ca6b073a401b94"
+    },
+    {
+      "path": "closure-first-failure-control/report.json",
+      "bytes": 9052,
+      "sha256": "f81663de39f26e9c3aea8ad74d785fb2253ca6e06799c042797a4cbaecf675e1"
+    },
+    {
+      "path": "closure-first-failure-control/slot-violation.json",
+      "bytes": 298,
+      "sha256": "e0b26d9f4fe665caa377fa56cc8ec5de4e23942adbfe72c70880dde16313ba71"
+    },
+    {
+      "path": "closure-first-region-control/attempt.json",
+      "bytes": 663,
+      "sha256": "19f9bb33dc8b8817ed8288e6d394d4d7dc4133af466c04798df31883786cb39a"
+    },
+    {
+      "path": "closure-first-region-control/report.json",
+      "bytes": 17407,
+      "sha256": "72b72b4eb9eedc5f6521d3ac4591b93dd1726a152c40bd8ab84c993cd03eb802"
+    },
+    {
+      "path": "closure-first-region-control/slot-violation.json",
+      "bytes": 298,
+      "sha256": "e0b26d9f4fe665caa377fa56cc8ec5de4e23942adbfe72c70880dde16313ba71"
+    },
+    {
+      "path": "closure-full-e1aa64c.trx",
+      "bytes": 533664,
+      "sha256": "e59984d71e2c1173d89bd7986130c972589254dbcff27410fd2d933c6b7bef9d"
+    },
+    {
+      "path": "closure-mask-2d3f281-full/attempt.json",
+      "bytes": 800,
+      "sha256": "9a00d27cf73fb52e0790c3d0cc307a10b56cb15d6ba8d28be1fdd706afea3d72"
+    },
+    {
+      "path": "closure-mask-2d3f281-full/closure-mask-2d3f281-full.trx",
+      "bytes": 550442,
+      "sha256": "a8b2043bada697b107dcde3bec5dd20de3d2021e158836a9b5573ea327bd575e"
+    },
+    {
+      "path": "closure-mask-6409c7d-focused/attempt.json",
+      "bytes": 916,
+      "sha256": "610ddac12cd97aa4d73c801b86a2d80da7f3dab209e81db25693cf3a135579cf"
+    },
+    {
+      "path": "closure-mask-6409c7d-focused/stdout.log",
+      "bytes": 967,
+      "sha256": "410f521264b1a9e15ac27bb52310f0048be6d79ba6a1e84812b5a2c0eb8be9c8"
+    },
+    {
+      "path": "closure-mask-binary-verification-profile/attempt.json",
+      "bytes": 736,
+      "sha256": "effafebfc0a7f8a2ac5a2e0a738a56580793b46a197cc4b9f9a5468ad549cf43"
+    },
+    {
+      "path": "closure-mask-binary-verification-profile/mixed-lod-plane-samples.csv.gz",
+      "bytes": 8385,
+      "sha256": "524c9b3834c660c683f5d591f3215d2b2567e490a5f3b17ee141f48c6aadec41"
+    },
+    {
+      "path": "closure-mask-binary-verification-profile/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 8693,
+      "sha256": "5362b21910899506ae72720b150a61d72b01a828405f649424c135eaac4eaeba"
+    },
+    {
+      "path": "closure-mask-binary-verification-profile/report.json",
+      "bytes": 705862,
+      "sha256": "10885d7c0e28c1971da52669f893f14e92446e6d755cb6a21c7e1260f82a2c15"
+    },
+    {
+      "path": "closure-mask-cpu-sample/attempt.json",
+      "bytes": 717,
+      "sha256": "9fb9fbaa1e4bc3623cb35bfa093870a3aacb0e9cf32c44f79ccb7f46d6ccbdbb"
+    },
+    {
+      "path": "closure-mask-cpu-sample/summary.json",
+      "bytes": 2106,
+      "sha256": "afa6842e0fa18b4c824263c9f77b558c2bbe58f27f90222a18bf6717dbf84c45"
+    },
+    {
+      "path": "closure-mask-e2d87a6-no-gc-controls/attempt.json",
+      "bytes": 749,
+      "sha256": "fc8a9c96959b1b59fe4a6bb391dafe7a0488b7f090d8be469cf13fac27e401c5"
+    },
+    {
+      "path": "closure-mask-e2d87a6-no-gc-controls/mixed-lod-plane-FirstPrepareAfterCompletedFullGC-nogc-allocation-stages.csv.gz",
+      "bytes": 23836,
+      "sha256": "4def3a0dfee083e257d599d5b07032316e066a557e2939387a9dd3105c625db3"
+    },
+    {
+      "path": "closure-mask-e2d87a6-no-gc-controls/mixed-lod-plane-WarmSteady-nogc-allocation-stages.csv.gz",
+      "bytes": 23644,
+      "sha256": "3cd5ce35046194fe70c47e27aea25b44ce46c021c0b322722ae5cceb7380aaf1"
+    },
+    {
+      "path": "closure-mask-e2d87a6-no-gc-controls/mixed-lod-slope-wall-FirstPrepareAfterCompletedFullGC-nogc-allocation-stages.csv.gz",
+      "bytes": 24301,
+      "sha256": "03cc55a95c4763202c2646c8f099f13ffa57f6254c0175558246ed137f17a29f"
+    },
+    {
+      "path": "closure-mask-e2d87a6-no-gc-controls/mixed-lod-slope-wall-WarmSteady-nogc-allocation-stages.csv.gz",
+      "bytes": 24370,
+      "sha256": "41271006ff195494bc9b1cbddee20add77b6a457af2fc252df98399c5222997e"
+    },
+    {
+      "path": "closure-mask-e2d87a6-no-gc-controls/report.json",
+      "bytes": 9386,
+      "sha256": "bf2d886b40acf0eeb9f51a2bf68d7f10d54867b51544b0f80ff80051049c6e9a"
+    },
+    {
+      "path": "closure-mask-e2d87a6-six-generation-control/attempt.json",
+      "bytes": 748,
+      "sha256": "8d9abbf1f0809ae39d780fb263e3ea1144f3de19793b28836198adb32182a03f"
+    },
+    {
+      "path": "closure-mask-e2d87a6-six-generation-control/memory-overlap.json",
+      "bytes": 33854,
+      "sha256": "f20acec2080a552770435fdf3e6beb6e6ad3c817be94ed9b4268f635dbde6891"
+    },
+    {
+      "path": "closure-mask-e2d87a6-six-generation-control/memory-overlap.sha256",
+      "bytes": 86,
+      "sha256": "2fe62428753cae11d5af2151ebcda9867e0bf020fa4022aa539a839e93aee385"
+    },
+    {
+      "path": "closure-mask-profile/attempt.json",
+      "bytes": 716,
+      "sha256": "9053b838bed834570a01bdcc8097f339afde200ae6c3996f7ed8b2c28a1191d9"
+    },
+    {
+      "path": "closure-mask-profile/mixed-lod-plane-samples.csv.gz",
+      "bytes": 7845,
+      "sha256": "7075fc48bc67bd7c492df2c403f1fa5669105bcfe15fa8788ecb14249e0c2984"
+    },
+    {
+      "path": "closure-mask-profile/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 8970,
+      "sha256": "aab78ee397bcb5e81a57fa5e1dd23cf20c1c362ca25fd96fd1518485bdb47442"
+    },
+    {
+      "path": "closure-mask-profile/report.json",
+      "bytes": 705758,
+      "sha256": "ad88dcf16bc9d52ea3b9ca53e990ed873cbb883827222181b4ed5ff15eb64740"
+    },
+    {
+      "path": "closure-mask-stack-focused/attempt.json",
+      "bytes": 909,
+      "sha256": "f33a6dcd211778d0ae00e1e7c44db97a2c11eb65ed03221c80a2dabbc6fb3be2"
+    },
+    {
+      "path": "closure-mask-stack-focused/closure-mask-stack-focused.trx",
+      "bytes": 131360,
+      "sha256": "d7d9ca5bbb1995d33389630c3416ca595c892cc962540b866157db922cde5203"
+    },
+    {
+      "path": "closure-native-context-controls/attempt.json",
+      "bytes": 606,
+      "sha256": "707e2ede4c02737cb09527a5ab92bd42074bcfd095062cc22f7bf308d33aab47"
+    },
+    {
+      "path": "closure-native-context-controls/mixed-lod-plane-controls-allocation-stages.csv.gz",
+      "bytes": 114623,
+      "sha256": "77dbfc7b51f909dd9183b32dd7cf23e3b3d2876120e680764fa5377cf671b370"
+    },
+    {
+      "path": "closure-native-context-controls/mixed-lod-slope-wall-controls-allocation-stages.csv.gz",
+      "bytes": 117057,
+      "sha256": "ecd9d65572e54ae7a11bf45b235040c47eaa75e66f5ee54801ad25c3d73b022c"
+    },
+    {
+      "path": "closure-native-context-controls/report.json",
+      "bytes": 8549,
+      "sha256": "98cb20e89de1de4fd1ef7b20c15e7f38ebde648272abb87e6ede634285b87d03"
+    },
+    {
+      "path": "closure-normal-gc-allocation/attempt.json",
+      "bytes": 637,
+      "sha256": "b582f673abc148d56fb49788be7e33ffef8f02aef4334946345194b12e772124"
+    },
+    {
+      "path": "closure-normal-gc-allocation/mixed-lod-plane-allocation-stages.csv.gz",
+      "bytes": 233816,
+      "sha256": "06889e6369b2dc973d37e855da6fe15c89c32ee8fd5e6b3a1a90780ab6bafe7d"
+    },
+    {
+      "path": "closure-normal-gc-allocation/mixed-lod-slope-wall-allocation-stages.csv.gz",
+      "bytes": 245465,
+      "sha256": "522ea94f88eac4734d8c9049f3cc12ab35eda79b4c6658744f2a3535f39fcd04"
+    },
+    {
+      "path": "closure-normal-gc-allocation/report.json",
+      "bytes": 5118,
+      "sha256": "36fc8499b0ca4e2ac61f4e5d6e7b50de77d857bef0ba7458aa46e94f96abe919"
+    },
+    {
+      "path": "closure-range-ref-profile/attempt.json",
+      "bytes": 620,
+      "sha256": "ef4b3457af5120251701048f57b3e58e20b29f1d8d482d61583bd05b850aedf2"
+    },
+    {
+      "path": "closure-range-ref-profile/mixed-lod-plane-samples.csv.gz",
+      "bytes": 8240,
+      "sha256": "8b05339f7f3c5deb0c4901e0dd7d54e4c70999f7836a16f32844e3d790d5a599"
+    },
+    {
+      "path": "closure-range-ref-profile/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 9024,
+      "sha256": "33a65652755bf3b87e3cc6d43e6a210de977c65d5d80dd6a526cf801f9ce0cd0"
+    },
+    {
+      "path": "closure-range-ref-profile/report.json",
+      "bytes": 17973,
+      "sha256": "ec55cac1e55fed854ef4c5a19ae7d580598490726ee0728322242f3d5afb00c4"
+    },
+    {
+      "path": "closure-range-ref.trx",
+      "bytes": 118734,
+      "sha256": "62d9fe81bbb9c0c6ccb4371d2fb46eb8412724e622c4b5661aeb40a6e80966c0"
+    },
+    {
+      "path": "closure-real-barrier-memory/attempt.json",
+      "bytes": 584,
+      "sha256": "61d9a5b24241020ff50f8b9a7c8515706b266b5b284d24c1e7dbb16e60d1c41c"
+    },
+    {
+      "path": "closure-real-barrier-memory/memory-overlap.json",
+      "bytes": 30343,
+      "sha256": "f379bba4b6d52057c03f6df84237b2b08e6e7e617fd4ddaaefa12a4ec0e78e30"
+    },
+    {
+      "path": "closure-real-barrier-memory/memory-overlap.sha256",
+      "bytes": 86,
+      "sha256": "3dac871c545832c51beeb8e91d7154912c3294904edcc718ef083eb88cb78a80"
+    },
+    {
+      "path": "closure-rotating-cache-fallbacks/attempt.json",
+      "bytes": 656,
+      "sha256": "fa9d300d99a118d7c842c1b6eb5d3705524aaf4fc07879bb032df48cd0a6d15c"
+    },
+    {
+      "path": "closure-rotating-cache-fallbacks/summary.json",
+      "bytes": 1884,
+      "sha256": "7dfa3d780aad92be5c876d155cf839ecf46ee1780653e1a228316aea846950fb"
+    },
+    {
+      "path": "closure-six-generation-nogc-control/attempt.json",
+      "bytes": 640,
+      "sha256": "638b42be4b63a4c00c06d40df9187fd37e5823e928f4b5747f3d15ef7f34df0b"
+    },
+    {
+      "path": "closure-six-generation-nogc-control/memory-overlap.json",
+      "bytes": 33862,
+      "sha256": "00cd4691ec97ce82a8d3c0a4f52c0e9d92b6825f1054f036b77de60b5a33c654"
+    },
+    {
+      "path": "closure-six-generation-nogc-control/memory-overlap.sha256",
+      "bytes": 86,
+      "sha256": "031ee1987beb6d9a9280bf6eef63dc73ac506b2ec1e2ef26e4d23b5c76eaa386"
+    },
+    {
+      "path": "closure-six-generation-valid-region/attempt.json",
+      "bytes": 639,
+      "sha256": "b6ac690e2344853010396eec48e5f50315ba74ac37bfdfc5118790cbc2ef3b68"
+    },
+    {
+      "path": "closure-six-generation-valid-region/memory-overlap.json",
+      "bytes": 33854,
+      "sha256": "97dcc6a23395fe540babcee1553a824151dfe525504cdce89244fdf98fe91080"
+    },
+    {
+      "path": "closure-six-generation-valid-region/memory-overlap.sha256",
+      "bytes": 86,
+      "sha256": "06ad5419218ca6c4a4bcfdbb56c8d7eedcc82131d99b593734b7988554a82211"
+    },
+    {
+      "path": "closure-touched-28b4405-full/attempt.json",
+      "bytes": 810,
+      "sha256": "aacadcabcafe40468a2f7818e4573332ae6865afddc27c766ec3ca13384ad024"
+    },
+    {
+      "path": "closure-touched-28b4405-full/closure-touched-28b4405-full.trx",
+      "bytes": 547653,
+      "sha256": "1ec8053d229fb4cd9c38981948d97a37597e8cafe2b49f62992339abffcec15f"
+    },
+    {
+      "path": "closure-touched-28b4405-normal-allocation/attempt.json",
+      "bytes": 751,
+      "sha256": "4c9740addbb962e5e2e438c031e97a463eab5bd5e6d799f273bc661c0c98c939"
+    },
+    {
+      "path": "closure-touched-28b4405-normal-allocation/mixed-lod-plane-allocation-stages.csv.gz",
+      "bytes": 233389,
+      "sha256": "6c99f9413dbcd6103868a268ce922f142a2a281a7ba566f3cda9eda54745f809"
+    },
+    {
+      "path": "closure-touched-28b4405-normal-allocation/mixed-lod-slope-wall-allocation-stages.csv.gz",
+      "bytes": 240667,
+      "sha256": "36551178e6af2d6abb56be67eb41b0354100fe5d0140ec0ffc8e264ed1a8d205"
+    },
+    {
+      "path": "closure-touched-28b4405-normal-allocation/report.json",
+      "bytes": 5118,
+      "sha256": "b8c2492b82cd3fa17cd0d9ca2f753fc2da5a3c85fc5c440d939b2dbdab02f023"
+    },
+    {
+      "path": "closure-touched-28b4405-profile/attempt.json",
+      "bytes": 727,
+      "sha256": "394f31dc68ff613425125180d48c2572d51e4db728936820b213cdd8092e8a0f"
+    },
+    {
+      "path": "closure-touched-28b4405-profile/mixed-lod-plane-samples.csv.gz",
+      "bytes": 8491,
+      "sha256": "1cf07f08090962d3a1fbf8ebdd952753f3d5fb8fddd5192d2a73fa9ef57bc788"
+    },
+    {
+      "path": "closure-touched-28b4405-profile/mixed-lod-slope-wall-samples.csv.gz",
+      "bytes": 8720,
+      "sha256": "1e2ccc3ac667930c57dfa5164a5ec99014d182f4cd8db8088610028c0f0eb412"
+    },
+    {
+      "path": "closure-touched-28b4405-profile/report.json",
+      "bytes": 17995,
+      "sha256": "6c33892be0ac0b851723adf1e5345ed9f1bf75cf7cdbb79563a9176327d2f77a"
+    },
+    {
+      "path": "closure-touched-28b4405-six-generation-control/attempt.json",
+      "bytes": 751,
+      "sha256": "0eb51f874548f83e89e6410992ca8b6827913d94d927fa27ef9aa5a21006d987"
+    },
+    {
+      "path": "closure-touched-28b4405-six-generation-control/memory-overlap.json",
+      "bytes": 33854,
+      "sha256": "975ca823ac56c044ccf5f5b59402122a50ff1d9ad6937658e120916103464df2"
+    },
+    {
+      "path": "closure-touched-28b4405-six-generation-control/memory-overlap.sha256",
+      "bytes": 86,
+      "sha256": "d96d828728b7ede4b67d021ef9c7559f2bc8a65d713b58d1a199efed27f67427"
+    }
+  ],
+  "limitations": "Checkpoint only. Raw nettraces, full rotating-query report and offline joins remain local; compact summaries bind omitted raw input hashes. Attempt files retain actual binary hashes/UTC, including uncredited late controls. No timing/allocation/memory/installed overall qualification is asserted."
+}

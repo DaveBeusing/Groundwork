@@ -1,7 +1,11 @@
 namespace Groundwork.Rendering.Materials;
 
 /// <summary>Maps an existing canonical prop batch material key (including zero) to its visual descriptor.</summary>
-public readonly record struct PropMaterialPaletteEntry(uint MaterialId, PbrMaterialDescriptor Descriptor);
+public readonly record struct PropMaterialPaletteEntry(uint MaterialId, PbrMaterialDescriptor Descriptor)
+{
+    /// <summary>Optional prop-only alpha threshold. Null preserves opaque rendering. Requires a base-colour texture.</summary>
+    public float? AlphaMaskCutoff { get; init; }
+}
 
 /// <summary>An immutable visual snapshot indexed by canonical prop batch material key.</summary>
 public sealed class PropMaterialPalette : IEquatable<PropMaterialPalette>
@@ -22,6 +26,10 @@ public sealed class PropMaterialPalette : IEquatable<PropMaterialPalette>
                 throw new ArgumentException($"Material ID {entry.MaterialId} appears more than once.", nameof(entries));
             if (entry.Descriptor is null)
                 throw new ArgumentException($"Material ID {entry.MaterialId} requires a descriptor.", nameof(entries));
+
+            if (entry.AlphaMaskCutoff is { } cutoff &&
+                (!float.IsFinite(cutoff) || cutoff is < 0 or > 1 || entry.Descriptor.Textures.BaseColor is null))
+                throw new ArgumentException($"Material ID {entry.MaterialId} requires a finite mask cutoff in [0,1] and a base-colour texture.", nameof(entries));
 
             previousId = entry.MaterialId;
         }

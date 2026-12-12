@@ -590,6 +590,8 @@ struct PropReference
 ByteAddressBuffer PropPayloads : register(t2);
 StructuredBuffer<PropReference> PropReferences : register(t3);
 
+#include "PropPosition.hlsli"
+
 VertexOutput VSProps(float3 position : POSITION, float4 color : COLOR, uint instance : SV_InstanceID)
 {
     PropReference reference = PropReferences[instance];
@@ -598,12 +600,15 @@ VertexOutput VSProps(float3 position : POSITION, float4 color : COLOR, uint inst
     uint2 rotation = PropPayloads.Load2(offset + 12);
     int4 packedRotation = int4((int)(rotation.x << 16) >> 16, (int)rotation.x >> 16,
         (int)(rotation.y << 16) >> 16, (int)rotation.y >> 16);
-    float4 q = normalize(float4(packedRotation));
-    float3 v = position * asfloat(PropPayloads.Load(offset + 20));
-    float3 crossTerm = 2 * cross(q.xyz, v);
+    precise float4 q = PropPositionQuaternion(packedRotation);
+    precise float3 local = PropPositionLocal(position, asfloat(PropPayloads.Load(offset + 20)), q, translation, reference.CellOffset);
     uint rgba = PropPayloads.Load(offset + 24);
     float4 tint = float4(rgba & 255, (rgba >> 8) & 255, (rgba >> 16) & 255, rgba >> 24) / 255;
-    return VSMain(v + q.w * crossTerm + cross(q.xyz, crossTerm) + translation + reference.CellOffset, color * tint);
+    VertexOutput output = VSMain(local, color * tint);
+    precise float4 clip = PropPositionClip(local, WorldViewProjection);
+    output.Position = clip;
+    output.ViewDepth = clip.w;
+    return output;
 }
 
 #endif // PROP_MATERIALS

@@ -1,0 +1,17 @@
+{
+  "mode": "benchmark",
+  "pid": 29152,
+  "utcStarted": "2026-12-09T00:10:37.0410469+00:00",
+  "utcEnded": "2026-12-09T00:10:41.8333328+00:00",
+  "hardStopUtc": "2026-12-09T00:15:00+00:00",
+  "timeoutSeconds": 125,
+  "timedOut": false,
+  "exitCode": 0,
+  "arguments": [
+    "artifacts/bin/Groundwork.LooseBodyPrototype/release/Groundwork.LooseBodyPrototype.dll",
+    "--profile",
+    "--output",
+    "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\core-values-corrected-writer-profile\\report.json"
+  ],
+  "output": "D:\\Codex\\worktrees\\issue-116-core-publication-values\\Groundwork\\artifacts\\test-results\\core-values-corrected-writer-profile"
+}

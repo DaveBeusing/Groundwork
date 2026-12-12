@@ -1,0 +1,48 @@
+{
+  "schema": "wp18-rotating-cache-summary-v1",
+  "derivedFromLocalReport": "artifacts/loose-body-prototype/closure-rotating-cache-fallbacks/report.json",
+  "sourceBytes": 20268193,
+  "sourceSha256": "1be81239b8fd1776e084a2c17a7b0a9cf6ab5ecd47b2f738ff3ab6455ce4ca50",
+  "complete": true,
+  "diagnosticOnly": true,
+  "collectorCapacity": 16,
+  "reports": [
+    {
+      "scenario": "mixed-lod-plane",
+      "warmupTicks": 256,
+      "advancedTicks": 1024,
+      "rows": 2048,
+      "traceSelection": "One selected actual active StepBody per tick, rotating through all128 stable active IDs eight times over1024 ticks; not all bodies within one tick or universal cache statistics.",
+      "errors": [],
+      "runtimeAttemptedReasonCounts": [
+        {
+          "reason": "Success",
+          "count": 4
+        }
+      ],
+      "runtimeCollectorNotAttempted": 2044,
+      "maximumIterations": 4.0,
+      "attemptedLeafMinimum": 1.0,
+      "attemptedLeafMaximum": 2.0
+    },
+    {
+      "scenario": "mixed-lod-slope-wall",
+      "warmupTicks": 256,
+      "advancedTicks": 1024,
+      "rows": 2048,
+      "traceSelection": "One selected actual active StepBody per tick, rotating through all128 stable active IDs eight times over1024 ticks; not all bodies within one tick or universal cache statistics.",
+      "errors": [],
+      "runtimeAttemptedReasonCounts": [
+        {
+          "reason": "Success",
+          "count": 13
+        }
+      ],
+      "runtimeCollectorNotAttempted": 2035,
+      "maximumIterations": 64.0,
+      "attemptedLeafMinimum": 1.0,
+      "attemptedLeafMaximum": 5.0
+    }
+  ],
+  "limitations": "Derived compact summary; full raw query report stays local and is bound by byte count/SHA256. One selected actual body per tick, not all bodies within every tick. No timing qualification or universal fallback claim."
+}

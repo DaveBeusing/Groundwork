@@ -51,11 +51,28 @@ public sealed class VolumeWorldRoot : IWorldStateRoot
     }
 }
 
-internal sealed class VolumeArtifacts(PlanetBrickStore store, VolumeMeshPlan plan, PlanetVolumeMesh[] meshes) : IDisposable
+internal sealed class VolumeArtifacts : IDisposable
 {
-    internal PlanetBrickStore Store { get; } = store;
-    public VolumeMeshPlan Plan { get; } = plan;
-    public PlanetVolumeMesh[] Meshes { get; } = meshes;
+    internal VolumeArtifacts(PlanetBrickStore store, VolumeMeshPlan plan, PlanetVolumeMesh[] meshes)
+    {
+        Store = store;
+        Plan = plan;
+        Meshes = meshes;
+        long collisionBuildStart = GC.GetAllocatedBytesForCurrentThread();
+        CollisionMetadata = VolumeCollisionMeshMetadata.Build(meshes);
+        CollisionBlocks = VolumeCollisionBlock.Build(meshes);
+        CollisionHierarchy = VolumeCollisionRange.Build(CollisionBlocks, meshes, plan.Minimum);
+        CollisionBuildAllocatedBytes = GC.GetAllocatedBytesForCurrentThread() - collisionBuildStart;
+    }
+    internal PlanetBrickStore Store { get; }
+    public VolumeMeshPlan Plan { get; }
+    public PlanetVolumeMesh[] Meshes { get; }
+    // Generation construction only: cumulative raw managed allocations, including temporary
+    // builder objects. Diagnostics use this as an upper bound, never as warmed query data.
+    internal long CollisionBuildAllocatedBytes { get; }
+    internal VolumeCollisionMeshMetadata[] CollisionMetadata { get; }
+    internal VolumeCollisionBlock[][] CollisionBlocks { get; }
+    internal VolumeCollisionRange[][] CollisionHierarchy { get; }
     public void Dispose()
     {
         // Eviction revokes new readers while plan leases continue to pin the payload.
@@ -71,6 +88,8 @@ internal sealed class VolumeGeneration(ulong id, VolumeWorkClass kind, VolumeStr
     ulong sourceRevision, ulong targetRevision, VolumeViewIdentity view, long meshLimit, VolumeResources resources,
     IPlanetBrickSource source)
 {
+    // Value-only cache identity; never reused by a recreated coordinator or retained generation.
+    internal Guid CollisionIdentity { get; } = Guid.NewGuid();
     public ulong Id { get; } = id;
     public VolumeWorkClass Kind { get; } = kind;
     public VolumeStreamingSelection Selection { get; } = selection;
@@ -454,6 +473,9 @@ public sealed class VolumeCheckpointReservation : IDisposable
 }
 public sealed class VolumeStreamingLease : IDisposable
 {
+    private VolumeOpticalCoverage? _opticalCoverage;
+    private bool _opticalCoveragePrepared;
+    private bool _opticalMetadataReserved;
     private readonly object _gate = new();
     private readonly VolumeStreamingCoordinator _owner;
     private VolumeGeneration? _generation;
@@ -468,6 +490,9 @@ public sealed class VolumeStreamingLease : IDisposable
 
     internal void Attach(VolumeGeneration generation)
     {
+        if (_opticalMetadataReserved) throw new InvalidOperationException("Optical metadata still belongs to the attached lease.");
+        _opticalCoverage = null;
+        _opticalCoveragePrepared = false;
         _generation = generation;
         Info = generation.Info;
         if (generation.Permit?.Status == RootChangeStatus.Committed)
@@ -499,6 +524,49 @@ public sealed class VolumeStreamingLease : IDisposable
         {
             ObjectDisposedException.ThrowIf(_generation is null, this);
             return PlanetSolidCoreCertificate.TryCreate(_generation, out certificate);
+        }
+    }
+
+    /// <summary>Explicitly prepares and caches bounded optical metadata outside protected work.</summary>
+    /// <remarks>Retained metadata is not current-frame authority; the renderer must check IsCurrentFrame.</remarks>
+    public bool TryGetOpticalCoverage(out VolumeOpticalCoverage? coverage)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_generation is null, this);
+            if (!_opticalCoveragePrepared)
+            {
+                if (!_owner.TryChargeOpticalMetadata(_generation))
+                {
+                    coverage = null;
+                    return false;
+                }
+                try
+                {
+                    _opticalCoveragePrepared = true;
+                    VolumeOpticalCoverage.TryCreate(_generation, out _opticalCoverage);
+                    _opticalMetadataReserved = _opticalCoverage is not null;
+                }
+                finally
+                {
+                    if (!_opticalMetadataReserved) _owner.ReleaseOpticalMetadata();
+                }
+            }
+            coverage = _opticalCoverage;
+            return coverage is not null && coverage.Matches(_generation);
+        }
+    }
+
+    /// <summary>Checks at most 125 immutable source vertices around a planet-centred near-frustum ball.</summary>
+    /// <remarks>No reader is acquired. Strictly positive incident vertices and actual fine-plan coverage
+    /// are mandatory; props, view admission and material opacity require separate renderer checks.</remarks>
+    public bool TryProveOpticalNearClearance(VolumeOpticalCoverage coverage, PlanetVector camera, double radiusMeters)
+    {
+        ArgumentNullException.ThrowIfNull(coverage);
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_generation is null, this);
+            return coverage.TryProveNearClearance(_generation, camera, radiusMeters);
         }
     }
 
@@ -567,7 +635,19 @@ public sealed class VolumeStreamingLease : IDisposable
                 return null;
             var registration = owner.RegisterRetainedFrame(generation, renderer, frame);
             if (registration is not null)
+            {
+                // Transfer already prepared metadata with the existing charged reader; do not rescan at recording.
+                lock (registration.Lease._gate)
+                {
+                    registration.Lease._opticalCoverage = _opticalCoverage;
+                    registration.Lease._opticalCoveragePrepared = _opticalCoveragePrepared;
+                    registration.Lease._opticalMetadataReserved = _opticalMetadataReserved;
+                }
                 _generation = null; // The registration now owns the existing reader charge.
+                _opticalCoverage = null;
+                _opticalCoveragePrepared = false;
+                _opticalMetadataReserved = false;
+            }
             return registration;
         }
     }
@@ -579,6 +659,13 @@ public sealed class VolumeStreamingLease : IDisposable
             if (_generation is not { } generation)
                 return;
             _generation = null;
+            _opticalCoverage = null;
+            _opticalCoveragePrepared = false;
+            if (_opticalMetadataReserved)
+            {
+                _opticalMetadataReserved = false;
+                _owner.ReleaseOpticalMetadata();
+            }
             _owner.ReleaseReader(generation);
         }
     }
@@ -612,5 +699,15 @@ public sealed class VolumeFrameRegistration : IDisposable
     public ulong Frame { get; }
     public VolumePublicationInfo Info => Lease.Info;
     public ReadOnlySpan<PlanetVolumeMesh> Meshes => Lease.Meshes;
+    /// <summary>Prepares metadata for this exact retained registration, without asserting current authority.</summary>
+    public bool TryGetOpticalCoverage(out VolumeOpticalCoverage? coverage)
+    {
+        var result = Lease.TryGetOpticalCoverage(out coverage);
+        return result && coverage is not null && coverage.Matches(Generation);
+    }
+
+    /// <summary>Bounded near-frustum clearance on this registration's existing retained lease.</summary>
+    public bool TryProveOpticalNearClearance(VolumeOpticalCoverage coverage, PlanetVector camera, double radiusMeters) =>
+        Lease.TryProveOpticalNearClearance(coverage, camera, radiusMeters);
     public void Dispose() => Owner.ReleaseFrame(this);
 }

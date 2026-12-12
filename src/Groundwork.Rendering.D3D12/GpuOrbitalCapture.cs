@@ -130,6 +130,11 @@ internal sealed unsafe partial class GpuDevice
             };
         }
 
+        internal void MarkUnsupportedComposition()
+        {
+            if (Requested) _unsupported = true;
+        }
+
         internal void Abort()
         {
             _mesh = null;
