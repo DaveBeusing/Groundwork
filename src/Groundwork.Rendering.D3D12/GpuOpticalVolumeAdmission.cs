@@ -72,12 +72,13 @@ internal sealed unsafe partial class GpuDevice
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.RasterDomainUnsupported;
         // First derive the actual camera. Actor bounds can only enlarge the envelope on the second call.
         if (!GpuOpticalRasterCoverage.TryCreate(scene.View, projection, origin, fineMin, fineMax,
-                coverage.MeshOuterRadiusMeters, target.Width, target.Height, words, out var rays,
+                coverage.MeshOuterRadiusMeters, target.Width, target.Height, words, out var rays, out var firstRasterTrace,
                 sky.PlanetRadiusMeters, vertexMin, vertexMax))
             return false;
         var eye = new PropPoint(rays.Eye.X, rays.Eye.Y, rays.Eye.Z);
         var opaqueRadius = coverage.MeshOuterRadiusMeters;
         OpticalOpaqueSnapshot? props = null;
+        var propOuterRadius = 0d;
         if (PropStream is { } stream)
         {
             _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.ActorCoverageUnavailable;
@@ -90,6 +91,7 @@ internal sealed unsafe partial class GpuDevice
                 return false;
             }
             props = snapshot;
+            propOuterRadius = snapshot.OuterRadiusMeters;
             opaqueRadius = Math.Max(opaqueRadius, snapshot.OuterRadiusMeters);
             var extent = snapshot.VertexExtentMeters;
             if (!double.IsFinite(extent) || extent < 0)
@@ -117,7 +119,7 @@ internal sealed unsafe partial class GpuDevice
               opaqueRadius < Math.BitDecrement(inner - reserve))) return false;
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.RasterDomainUnsupported;
         if (!GpuOpticalRasterCoverage.TryCreate(scene.View, projection, origin, fineMin, fineMax,
-                opaqueRadius, target.Width, target.Height, words, out rays,
+                opaqueRadius, target.Width, target.Height, words, out rays, out var finalRasterTrace,
                 sky.PlanetRadiusMeters, vertexMin, vertexMax)) return false;
         var clearance = Math.Max(rays.NearClearanceRadiusMeters,
             Math.BitIncrement((double)scene.NearPlane *
@@ -149,7 +151,14 @@ internal sealed unsafe partial class GpuDevice
         var any = false;
         foreach (var word in words) any |= word != 0;
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles;
-        if (!any) return false;
+        if (!any)
+        {
+            // Copy only the two actual classifiers after all existing currentness/near guards.
+            // This observation cannot grant a tile or participate in admission.
+            _volumeOpticalRasterObservation = D3D12VolumeOpticalRasterObservation.Create(
+                firstRasterTrace, finalRasterTrace, props.HasValue, propOuterRadius);
+            return false;
+        }
         admission = new() { Rays = rays, Coverage = coverage, Owner = owner, Props = props };
         admission.SetTileWords(words);
         return true;

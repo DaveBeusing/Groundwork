@@ -43,9 +43,18 @@ internal static class GpuOpticalRasterCoverage
         PropPoint sceneOrigin, PropPoint fineMin, PropPoint fineMax, double outerOpaqueRadius,
         int width, int height, Span<uint> words, out OpticalRasterRays rays, float normalizationRadius = 1,
         PropPoint? vertexMinimum = null, PropPoint? vertexMaximum = null)
+        => TryCreate(view, projection, sceneOrigin, fineMin, fineMax, outerOpaqueRadius,
+            width, height, words, out rays, out _, normalizationRadius, vertexMinimum, vertexMaximum);
+
+    internal static bool TryCreate(Matrix4x4 view, Matrix4x4 projection,
+        PropPoint sceneOrigin, PropPoint fineMin, PropPoint fineMax, double outerOpaqueRadius,
+        int width, int height, Span<uint> words, out OpticalRasterRays rays,
+        out D3D12VolumeOpticalRasterTrace trace, float normalizationRadius = 1,
+        PropPoint? vertexMinimum = null, PropPoint? vertexMaximum = null)
     {
         words.Clear();
         rays = default;
+        trace = default;
         if (words.Length < WordCount || width < 1 || height < 1 || width > 16384 || height > 16384 ||
             !Point(sceneOrigin) || !Point(fineMin) || !Point(fineMax) ||
             !(normalizationRadius > 0 && normalizationRadius <= CoordinateLimit) ||
@@ -160,6 +169,8 @@ internal static class GpuOpticalRasterCoverage
         var support = (I)outerOpaqueRadius * (I)supportLength;
         var eyeSupport = Dot(actualEye, nx, ny, nz);
 
+        int emptyPixelTile = 0, directionRejected = 0, remainingNonfinite = 0, boundRejected = 0,
+            finePrefixRejected = 0, farPrefixRejected = 0, acceptedOutsideSupport = 0, acceptedCoveredPrefix = 0;
         for (var ty = 0; ty < Rows; ty++)
         for (var tx = 0; tx < Columns; tx++)
         {
@@ -169,7 +180,7 @@ internal static class GpuOpticalRasterCoverage
             int lastX = ((tx + 1) * width + Columns - 1) / Columns - 1;
             int firstY = (ty * height + Rows - 1) / Rows;
             int lastY = ((ty + 1) * height + Rows - 1) / Rows - 1;
-            if (firstX > lastX || firstY > lastY) continue;
+            if (firstX > lastX || firstY > lastY) { emptyPixelTile++; continue; }
             var px = new I(firstX + .5, lastX + .5);
             var py = new I(firstY + .5, lastY + .5);
             var sx = px * ((I)2 / (I)width) - (I)1;
@@ -183,20 +194,21 @@ internal static class GpuOpticalRasterCoverage
                 V.FloatMultiply(new V(result.Right), fsx)), V.FloatMultiply(new V(result.Up), fsy));
             var q = ideal.Hull(shader);
             var direction = Dot(q, nx, ny, nz);
-            if (!direction.Finite || !(direction.Lo > 0)) continue;
+            if (!direction.Finite || !(direction.Lo > 0)) { directionRejected++; continue; }
             var remaining = support - eyeSupport;
-            if (!remaining.Finite) continue;
+            if (!remaining.Finite) { remainingNonfinite++; continue; }
             if (remaining.Hi <= 0)
             {
                 // Already outside a supporting half-space, all rays moving away.
                 // The authenticated global envelope alone excludes future opaque work.
+                acceptedOutsideSupport++;
                 Set(words, tx, ty);
                 continue;
             }
             var bound = remaining / new I(direction.Lo, direction.Lo);
-            if (!bound.Finite || !(bound.Hi > 0)) continue;
+            if (!bound.Finite || !(bound.Hi > 0)) { boundRejected++; continue; }
             var prefix = actualEye + q * new I(0, bound.Hi);
-            if (!prefix.StrictlyInside(fineMin, fineMax)) continue;
+            if (!prefix.StrictlyInside(fineMin, fineMax)) { finePrefixRejected++; continue; }
 
             // Evaluate the actual uniform's homogeneous far plane W-Z over the
             // FULL prefix. Near clipping remains a separate clearance obligation.
@@ -205,10 +217,19 @@ internal static class GpuOpticalRasterCoverage
                 local.Y * ((I)combined.M24 - (I)combined.M23) +
                 local.Z * ((I)combined.M34 - (I)combined.M33) +
                 ((I)combined.M44 - (I)combined.M43);
-            if (!farPlane.Finite || !(farPlane.Lo > farClipError)) continue;
+            if (!farPlane.Finite || !(farPlane.Lo > farClipError)) { farPrefixRejected++; continue; }
+            acceptedCoveredPrefix++;
             Set(words, tx, ty);
         }
         rays = result;
+        trace = new(true, new(emptyPixelTile, directionRejected, remainingNonfinite, boundRejected,
+            finePrefixRejected, farPrefixRejected, acceptedOutsideSupport, acceptedCoveredPrefix),
+            view, projection, sceneOrigin, fineMin, fineMax, vertexMin, vertexMax,
+            outerOpaqueRadius, width, height, normalizationRadius, result,
+            new(actualEye.X.Lo, actualEye.Y.Lo, actualEye.Z.Lo),
+            new(actualEye.X.Hi, actualEye.Y.Hi, actualEye.Z.Hi),
+            nx, ny, nz, supportLength, support.Lo, support.Hi, eyeSupport.Lo, eyeSupport.Hi,
+            near.Lo, near.Hi, far.Lo, far.Hi, nearClipError, farClipError);
         return true;
     }
 

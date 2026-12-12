@@ -429,4 +429,166 @@ public sealed class OpticalRasterCoverageTests
         Assert.IsTrue(words.All(word => word == 0));
     }
 
+    [TestMethod]
+    public void TerminalBranchCountsPartitionActualMaskAndRetainReplayOperands()
+    {
+        foreach (var scenario in new[] { "covered", "outside", "fine", "far", "tiny", "direction" })
+        {
+            var view = OutwardView(scenario == "outside" ? 11 : 9);
+            if (scenario == "direction")
+                view = Matrix4x4.CreateLookAt(new Vector3(0, 0, 9), Vector3.Zero, Vector3.UnitY);
+            var projection = Projection(scenario == "far" ? .5f : 100);
+            PropPoint min = new(-64, -64, -64);
+            PropPoint max = new(64, 64, scenario == "fine" ? 10 : 64);
+            int width = scenario == "tiny" ? 1 : 319, height = scenario == "tiny" ? 1 : 179;
+            var words = new uint[18];
+            Assert.IsTrue(GpuOpticalRasterCoverage.TryCreate(view, projection, default, min, max,
+                10, width, height, words, out var rays, out var trace,
+                vertexMinimum: min, vertexMaximum: max), scenario);
+            Assert.IsTrue(trace.Available && trace.Counts.IsComplete, scenario);
+            Assert.AreEqual(words.Sum(word => BitOperations.PopCount(word)), trace.Counts.Accepted, scenario);
+            Assert.AreEqual(view, trace.View);
+            Assert.AreEqual(projection, trace.Projection);
+            Assert.AreEqual(min, trace.VertexMinimum);
+            Assert.AreEqual(max, trace.VertexMaximum);
+            Assert.AreEqual(rays, trace.Rays);
+            Assert.IsTrue(trace.ActualEyeMinimum.Z <= rays.Eye.Z && trace.ActualEyeMaximum.Z >= rays.Eye.Z);
+            switch (scenario)
+            {
+                case "covered": Assert.AreEqual(576, trace.Counts.AcceptedCoveredPrefix); break;
+                case "outside": Assert.AreEqual(576, trace.Counts.AcceptedOutsideSupport); break;
+                case "fine": Assert.AreEqual(576, trace.Counts.FinePrefixRejected); break;
+                case "far": Assert.AreEqual(576, trace.Counts.FarPrefixRejected); break;
+                case "direction": Assert.AreEqual(576, trace.Counts.DirectionRejected); break;
+                case "tiny":
+                    Assert.AreEqual(575, trace.Counts.EmptyPixelTile);
+                    Assert.AreEqual(1, trace.Counts.AcceptedCoveredPrefix);
+                    Assert.AreEqual(1u, words[0]);
+                    break;
+            }
+        }
+    }
+
+    [TestMethod]
+    public void FailedClassifierNeverPublishesPartialTrace()
+    {
+        var words = Enumerable.Repeat(uint.MaxValue, 18).ToArray();
+        Assert.IsFalse(GpuOpticalRasterCoverage.TryCreate(OutwardView(0), Projection(), default,
+            new(-64, -64, -64), new(64, 64, 64), 10, 320, 180, words, out var rays, out var trace));
+        Assert.AreEqual(default, rays);
+        Assert.AreEqual(default, trace);
+        Assert.IsFalse(trace.Available);
+        Assert.IsFalse(trace.Counts.IsComplete);
+        Assert.IsTrue(words.All(word => word == 0));
+    }
+
+    [TestMethod]
+    public void CounterValidationRejectsMissingNegativeAndOverflowingPartitions()
+    {
+        Assert.IsFalse(default(D3D12VolumeOpticalRasterCounts).IsComplete);
+        Assert.IsFalse(new D3D12VolumeOpticalRasterCounts(-1, 577, 0, 0, 0, 0, 0, 0).IsComplete);
+        Assert.IsFalse(new D3D12VolumeOpticalRasterCounts(int.MaxValue, int.MaxValue, 0, 0, 0, 0, 0, 2).IsComplete);
+        Assert.IsTrue(new D3D12VolumeOpticalRasterCounts(0, 0, 0, 0, 0, 576, 0, 0).IsComplete);
+    }
+
+    [TestMethod]
+    public void NoTilesObservationRequiresSuccessfulConsistentPairAndPreservesBothEnvelopes()
+    {
+        var words = new uint[18];
+        Assert.IsTrue(GpuOpticalRasterCoverage.TryCreate(OutwardView(), Projection(.5f), default,
+            new(-64, -64, -64), new(64, 64, 64), 10, 320, 180, words, out _, out var first));
+        Assert.IsTrue(GpuOpticalRasterCoverage.TryCreate(OutwardView(), Projection(.5f), default,
+            new(-64, -64, -64), new(64, 64, 64), 12, 320, 180, words, out _, out var final));
+        var observation = D3D12VolumeOpticalRasterObservation.Create(first, final, true, 12);
+        Assert.IsTrue(observation.Available && observation.IsValidNoTiles);
+        Assert.AreEqual(first.Counts, observation.FirstCounts);
+        Assert.AreEqual(final.Counts, observation.FinalCounts);
+        Assert.AreEqual(10d, observation.TerrainOuterRadius);
+        Assert.AreEqual(12d, observation.PropOuterRadius);
+        Assert.AreEqual(12d, observation.FinalOuterRadius);
+        Assert.AreEqual(first.VertexMinimum, observation.FirstVertexMinimum);
+        Assert.AreEqual(final.VertexMinimum, observation.VertexMinimum);
+        Assert.AreEqual(first.Rays.NearClearanceRadiusMeters, observation.FirstNearClearanceRadiusMeters);
+        Assert.AreEqual(final.Rays.ClipUniform, observation.ClipUniform);
+        Assert.IsFalse(D3D12VolumeOpticalRasterObservation.Create(default, final, true, 12).Available);
+        Assert.IsFalse(D3D12VolumeOpticalRasterObservation.Create(first, final, false, 0).Available);
+        Assert.IsFalse(D3D12VolumeOpticalRasterObservation.Create(first, final, true, double.NaN).Available);
+        var inconsistent = final with { Width = 1 };
+        Assert.IsFalse(D3D12VolumeOpticalRasterObservation.Create(first, inconsistent, true, 12).Available);
+        var accepted = final with { Counts = new(0, 0, 0, 0, 0, 575, 0, 1) };
+        Assert.IsFalse(D3D12VolumeOpticalRasterObservation.Create(first, accepted, true, 12).Available);
+    }
+
+    [TestMethod]
+    public void CompletedEmptyPropEnvelopeRemainsAnAvailableNoTilesObservation()
+    {
+        var words = new uint[18];
+        Assert.IsTrue(GpuOpticalRasterCoverage.TryCreate(OutwardView(), Projection(.5f), default,
+            new(-64, -64, -64), new(64, 64, 64), 10, 320, 180, words, out _, out var trace));
+        var observation = D3D12VolumeOpticalRasterObservation.Create(trace, trace, true, 0);
+        Assert.IsTrue(observation.Available && observation.IsValidNoTiles);
+        Assert.IsTrue(observation.HasPropEnvelope);
+        Assert.AreEqual(0d, observation.PropOuterRadius);
+        Assert.AreEqual(10d, observation.FinalOuterRadius);
+    }
+
+    [TestMethod]
+    public void MalformedTraceNumericsAndShapesNeverBecomeAvailableObservations()
+    {
+        var words = new uint[18];
+        Assert.IsTrue(GpuOpticalRasterCoverage.TryCreate(OutwardView(), Projection(.5f), default,
+            new(-64, -64, -64), new(64, 64, 64), 10, 320, 180, words, out _, out var trace));
+        var invalidMatrix = trace.Rays.ClipUniform;
+        invalidMatrix.M11 = float.NaN;
+        var invalidView = trace.View;
+        invalidView.M14 = 1;
+        var invalidProjection = trace.Projection;
+        invalidProjection.M22 = float.PositiveInfinity;
+        foreach (var malformed in new[]
+        {
+            trace with { NearMinimum = double.NaN },
+            trace with { FarMaximum = double.PositiveInfinity },
+            trace with { Width = 0 }, trace with { Height = 16385 },
+            trace with { NormalizationRadius = float.Epsilon },
+            trace with { OuterOpaqueRadius = 32769 },
+            trace with { SceneOrigin = new(double.NaN, 0, 0) },
+            trace with { FineMinimum = trace.FineMaximum },
+            trace with { VertexMinimum = new(11, 0, 0), VertexMaximum = new(10, 0, 0) },
+            trace with { ActualEyeMinimum = new(0, 0, 10), ActualEyeMaximum = new(0, 0, 9) },
+            trace with { SupportMinimum = trace.SupportMaximum + 1 },
+            trace with { EyeSupportMaximum = double.NegativeInfinity },
+            trace with { NearMaximum = trace.FarMaximum + 1 },
+            trace with { SupportNormalX = long.MinValue },
+            trace with { SupportLength = 0 },
+            trace with { NearClipError = -1 },
+            trace with { FarClipError = double.NaN },
+            trace with { View = invalidView }, trace with { Projection = invalidProjection },
+            trace with { Rays = trace.Rays with { ClipUniform = invalidMatrix } },
+            trace with { Rays = trace.Rays with { Eye = new(float.NaN, 0, 0) } },
+            trace with { Rays = trace.Rays with { Forward = new(0, 0, 65) } },
+            trace with { Rays = trace.Rays with { ScreenScale = new(float.PositiveInfinity, -1) } },
+            trace with { Rays = trace.Rays with { ScreenBias = Vector2.Zero } },
+            trace with { Rays = trace.Rays with { EyeRadiusUpperBound = double.PositiveInfinity } },
+            trace with { Rays = trace.Rays with { NearClearanceRadiusMeters = double.NaN } },
+        })
+        {
+            Assert.IsFalse(malformed.IsValid);
+            Assert.IsFalse(D3D12VolumeOpticalRasterObservation.Create(malformed, trace, false, 0).Available);
+            Assert.IsFalse(D3D12VolumeOpticalRasterObservation.Create(trace, malformed, false, 0).Available);
+            Assert.IsFalse(D3D12VolumeOpticalRasterObservation.Create(malformed, malformed, false, 0).IsValidNoTiles);
+        }
+        foreach (var different in new[]
+        {
+            trace with { Width = 1 }, trace with { Height = 1 },
+            trace with { NormalizationRadius = 2 },
+            trace with { SceneOrigin = new(1, 0, 0) },
+            trace with { FineMinimum = new(-63, -64, -64) },
+            trace with { View = OutwardView(8) }, trace with { Projection = Projection(.6f) },
+        })
+        {
+            Assert.IsTrue(different.IsValid);
+            Assert.IsFalse(D3D12VolumeOpticalRasterObservation.Create(trace, different, false, 0).Available);
+        }
+    }
+
 }
