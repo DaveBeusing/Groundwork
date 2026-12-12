@@ -117,7 +117,7 @@ public sealed partial class PresentationSmokeTests
                     Math.Abs(t.X) + Math.Abs(t.Y) + Math.Abs(t.Z) + oldRadius + 1, -16);
                 var distance = Math.Sqrt(center.RelativeTo(eye).LengthSquared);
                 var inflated = Math.BitIncrement(preciseRadius + guard);
-                Assert.IsTrue(distance <= Math.BitIncrement(inflated),
+                Assert.IsLessThanOrEqualTo(Math.BitIncrement(inflated), distance,
                     "This true variant must fail the existing precise sphere, not merely the old4R sphere.");
                 Assert.IsTrue(PropOpticalModelBounds.TryCreate(props.Assets[0].Near, props.Assets[0].Far, out var bounds));
                 Assert.AreEqual(0f, bounds.Minimum.Z);

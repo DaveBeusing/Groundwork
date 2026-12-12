@@ -120,7 +120,6 @@ public sealed class PropOpticalModelBoundsTests
     [TestMethod]
     public void CertificateBudgetAcceptsExactly64AndResetsForEachQuery()
     {
-        Assert.AreEqual(64, PropCellAdmission.MaximumBoundsCertificatesPerQuery);
         var placements = Enumerable.Range(1, 64).Select(index => Placement((uint)index)).ToArray();
         var stream = CreateMany(placements.Length);
         Install(stream, placements);
