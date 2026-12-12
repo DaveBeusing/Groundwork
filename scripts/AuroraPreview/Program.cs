@@ -53,7 +53,7 @@ internal static class Program
         ConsoleCancelEventHandler cancel = (_, input) => { input.Cancel = true; cancellation.Cancel(); };
         Console.CancelKeyPress += cancel;
         await using var window = new WindowsHostModule(
-            new WindowsHostOptions("Groundwork Aurora Source Preview (Unqualified) — Space pause / F1 surface / F2 orbit", 960, 540, 128),
+            new WindowsHostOptions($"Groundwork Aurora Source Preview (Unqualified) — initial clouds: {CloudName(options.Clouds)} / C cycles / Space pause", 960, 540, 128),
             runtime.UiWake, runtime.RuntimeOwnership);
         // The fixed geometry is created/uploaded once. Camera, activity and time never rebuild it.
         var meshes = BuildReferenceGeometry();
@@ -64,6 +64,7 @@ internal static class Program
         var simulationSeconds = options.Time % AuroraField.AnimationPeriodSeconds;
         var paused = options.Paused;
         var activity = options.Activity;
+        var clouds = options.Clouds;
         var exitCode = 0;
         try
         {
@@ -77,7 +78,7 @@ internal static class Program
             Console.WriteLine("Groundwork source preview — unqualified; independent from WYU and any installed build.");
             PrintHelp();
             Console.WriteLine($"Adapter: {diagnostics.Adapter?.Description}; debug={diagnostics.DebugLayerEnabled}; DRED={diagnostics.DredEnabled}.");
-            Console.WriteLine($"Seed={options.Seed}; initial simulation seconds={options.Time.ToString("R", CultureInfo.InvariantCulture)}; activity={activity}; quality={options.Quality}.");
+            Console.WriteLine($"Seed={options.Seed}; initial simulation seconds={options.Time.ToString("R", CultureInfo.InvariantCulture)}; activity={activity}; quality={options.Quality}; clouds={CloudName(clouds)} (reference supplied local source).");
             var started = Stopwatch.GetTimestamp();
             var previous = started;
             var lastStatus = started;
@@ -105,6 +106,10 @@ internal static class Program
                         case InputControl.Escape: stop = true; break;
                         case InputControl.Space: paused = !paused; break;
                         case InputControl.R: simulationSeconds = options.Time % AuroraField.AnimationPeriodSeconds; break;
+                        case InputControl.C:
+                            clouds = clouds switch { null => CloudShape.Cumulus, CloudShape.Cumulus => CloudShape.Stratus, _ => null };
+                            Console.WriteLine($"Clouds={CloudName(clouds)}; reference supplied local source, no evaluated sunlight or self-shadowing.");
+                            break;
                         case InputControl.F1: camera.Surface(options.Seed, simulationSeconds, activity); break;
                         case InputControl.F2: camera.Orbit(); break;
                         case InputControl.LeftBracket: activity = Math.Clamp(activity - .05f, 0, 1); break;
@@ -141,6 +146,7 @@ internal static class Program
                     {
                         Celestial = new(Quaternion.Identity, 2, .3f),
                         Aurora = new(Quaternion.Identity, simulationSeconds, options.Seed, activity, 64, 96, 4),
+                        Clouds = CreateCloudProfile(clouds, options.Seed, simulationSeconds),
                         Optical = new(1, options.Quality) { ReferenceBody = true, SceneOrigin = new PropPoint(0, 0, 0) },
                     };
                     var result = renderer.TrySubmit(new RenderFrame(++sequence, new(0, 0, 0, 1), scene) { Sky = sky });
@@ -153,7 +159,7 @@ internal static class Program
                     var actual = renderer.TryReadResourceDiagnostics(out var snapshot)
                         ? $"actual={snapshot.OpticalStatus}, submitted frame={snapshot.FrameSequence}, fence={snapshot.DrawFence}"
                         : "actual status not yet published";
-                    Console.WriteLine($"t={simulationSeconds:F3}s paused={paused} view={camera.Mode} altitude={camera.Altitude:F1}m activity={activity:F2}; {actual}; presented={renderer.Read().LastPresentedSequence}; dropped catch-up ticks={droppedCatchupTicks}.");
+                    Console.WriteLine($"t={simulationSeconds:F3}s paused={paused} view={camera.Mode} altitude={camera.Altitude:F1}m activity={activity:F2} clouds={CloudName(clouds)}; {actual}; presented={renderer.Read().LastPresentedSequence}; dropped catch-up ticks={droppedCatchupTicks}.");
                 }
                 if (!await heartbeat.WaitForNextTickAsync(cancellation.Token)) break;
             }
@@ -191,10 +197,26 @@ internal static class Program
 
     private static void PrintHelp()
     {
-        Console.WriteLine("Space pause/resume; F1 surface; F2 orbit; arrows turn; PageUp/PageDown continuous altitude; [/] activity; R reset time; Esc close.");
-        Console.WriteLine("Arguments: --seed <uint> --time <seconds> --activity <0..1> --quality <64|128> --seconds <1..3600> --paused --warp --help.");
-        Console.WriteLine("This is a fixed-geometry Groundwork source diagnostic. No WYU world, hazards, package pin or installed qualification is changed.");
+        Console.WriteLine("Space pause/resume; C cycles clouds off/cumulus/stratus; F1 surface; F2 orbit; arrows turn; PageUp/PageDown continuous altitude; [/] activity; R reset time; Esc close.");
+        Console.WriteLine("Arguments: --seed <uint> --time <seconds> --activity <0..1> --clouds <off|cumulus|stratus> --quality <64|128> --seconds <1..3600> --paused --warp --help.");
+        Console.WriteLine("This is a fixed-geometry Groundwork source diagnostic. Clouds use authored local source, without evaluated sunlight or self-shadowing. No WYU world, hazards, package pin or installed qualification is changed.");
     }
+
+    private static string CloudName(CloudShape? shape) => shape switch
+    {
+        CloudShape.Cumulus => "cumulus",
+        CloudShape.Stratus => "stratus",
+        _ => "off",
+    };
+
+    private static CloudProfile? CreateCloudProfile(CloudShape? shape, uint seed, double simulationSeconds) => shape switch
+    {
+        CloudShape.Cumulus => new CloudProfile(CloudShape.Cumulus, seed, simulationSeconds, 20, 40, 64,
+            new(8, 0, 0), .80f, new(.04f), new(.010f, .012f, .016f)),
+        CloudShape.Stratus => new CloudProfile(CloudShape.Stratus, seed, simulationSeconds, 28, 24, 128,
+            new(8, 0, 0), .85f, new(.035f), new(.010f, .012f, .015f)),
+        _ => null,
+    };
 
     private static RenderMeshPair BuildReferenceGeometry()
     {
@@ -305,7 +327,7 @@ internal static class Program
     }
 
     private sealed record Options(uint Seed, double Time, float Activity, RenderOpticalQuality Quality,
-        double Seconds, bool Paused, bool Warp, bool Help)
+        double Seconds, bool Paused, bool Warp, bool Help, CloudShape? Clouds)
     {
         internal static Options Parse(string[] args)
         {
@@ -317,6 +339,7 @@ internal static class Program
             var warp = false;
             var help = false;
             var hasDuration = false;
+            CloudShape? clouds = null;
             for (var index = 0; index < args.Length; index++)
             {
                 var option = args[index];
@@ -330,6 +353,9 @@ internal static class Program
                     case "--seed": seed = uint.Parse(value, NumberStyles.None, CultureInfo.InvariantCulture); break;
                     case "--time": time = double.Parse(value, CultureInfo.InvariantCulture); break;
                     case "--activity": activity = float.Parse(value, CultureInfo.InvariantCulture); break;
+                    case "--clouds": clouds = value switch
+                        { "off" => null, "cumulus" => CloudShape.Cumulus, "stratus" => CloudShape.Stratus,
+                          _ => throw new ArgumentException("Clouds must be off, cumulus or stratus.") }; break;
                     case "--seconds": seconds = double.Parse(value, CultureInfo.InvariantCulture); hasDuration = true; break;
                     case "--quality": quality = value switch
                         { "64" => RenderOpticalQuality.FullResolution64, "128" => RenderOpticalQuality.FullResolution128,
@@ -340,7 +366,7 @@ internal static class Program
             if (!double.IsFinite(time) || time is < 0 or > 1e12 || activity is not (>= 0 and <= 1) ||
                 !double.IsFinite(seconds) || hasDuration && seconds is not (>= 1 and <= 3600))
                 throw new ArgumentException("Time must be finite in [0,1e12], activity in [0,1], and seconds in [1,3600].");
-            return new(seed, time, activity, quality, seconds, paused, warp, help);
+            return new(seed, time, activity, quality, seconds, paused, warp, help, clouds);
         }
     }
 }

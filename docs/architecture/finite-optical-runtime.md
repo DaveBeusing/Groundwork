@@ -42,3 +42,11 @@ Actual optical frames conservatively mark the existing orbital capture record in
 The optical source cap is 1e30: at maximum exposure16, FP32 transmission flushed below its minimum normal value contributes less than 2e-7 linear radiance per bounded opaque source term. This is a declared numerical bound, not a legacy-material restriction.
 
 The full-frame optical colour target uses canonical zero clear matching its optimized clear value. No-hit pixels obtain their background from the optical sky composite; legacy ClearColor remains unchanged.
+
+## Reference cloud coefficient integration
+
+The optional `RenderSky.Clouds` consumes the bounded portable Cumulus/Stratus `CloudProfile` in the existing standalone `ReferenceBody` optical path. Cloud input without that profile, including `VolumeSky`, is invalid: the authenticated RGBA8 sky-only route cannot supply foreground cloud transmittance. World-owner reference-body denial remains unchanged. The native reference field requires feature size/radius at least 0.0001 to bound normalized FP32 noise coordinates; portable field authoring is unchanged.
+
+The reference-only CBV extends the unchanged 256-byte common prefix by 80 cloud bytes, using three 512-byte aligned ring slices under existing frame fences and actual allocation accounting. Ordinary 240-byte sky root constants and the separate Volume optical ABI are unchanged. Twelve bounded shell endpoints give at most eleven intervals; total 64/128 view and four nested atmosphere-light samples remain fixed. Cloud extinction and supplied local source sum with atmosphere/Aurora before the common homogeneous step and one tone map. The source is caller-evaluated local lighting, not implemented sun/sky lighting or self-shadowing. There is no history, unproved skipping, extra terrain request, texture owner or render pipeline.
+
+Cloud native correctness and visible reference evidence are separate from current-world foreground delivery, WYU integration and feature/performance qualification. No default activation or new approved timing budget is implied.

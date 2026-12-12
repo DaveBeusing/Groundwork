@@ -1,4 +1,5 @@
 using System.Numerics;
+using Groundwork.Rendering.Optics;
 
 namespace Groundwork.Rendering;
 
@@ -14,6 +15,10 @@ public readonly record struct RenderSky(Vector3 EyeMeters, Vector3 Forward, Vect
     /// <summary>Optional finite procedural aurora. Native optical composition must clip to canonical opaque depth.</summary>
     public RenderAurora? Aurora { get; init; }
 
+    /// <summary>Optional bounded cloud coefficients in the standalone reference optical profile only.
+    /// Supplied source is local scene-linear lighting; this does not add a weather or lighting simulation.</summary>
+    public CloudProfile? Clouds { get; init; }
+
     /// <summary>Optional shared finite optical composition; null preserves the existing sky-only output path.</summary>
     public RenderOpticalProfile? Optical { get; init; }
 
@@ -21,7 +26,8 @@ public readonly record struct RenderSky(Vector3 EyeMeters, Vector3 Forward, Vect
     {
         get
         {
-            if (Optical is { IsValid: false } || Aurora.HasValue && !Optical.HasValue || Celestial is { IsValid: false } || Aurora is { } aurora && !aurora.IsValid(PlanetRadiusMeters) || PlanetRadiusMeters is not (>= 1 and <= 1e9f))
+            if (Clouds is { } clouds && (!clouds.IsValid(PlanetRadiusMeters) ||
+                Optical is not { ReferenceBody: true, VolumeSky: false }) || Optical is { IsValid: false } || Aurora.HasValue && !Optical.HasValue || Celestial is { IsValid: false } || Aurora is { } aurora && !aurora.IsValid(PlanetRadiusMeters) || PlanetRadiusMeters is not (>= 1 and <= 1e9f))
                 return false;
             var radius = PlanetRadiusMeters;
             var eye = EyeMeters / radius;
