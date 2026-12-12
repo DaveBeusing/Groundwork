@@ -32,6 +32,13 @@ cbuffer Atmosphere : register(b0)
     float4 VolumeScreen;
     uint4 VolumeRaster;
     uint4 VolumeTiles[5];
+#else
+    // Reference-only extension after the unchanged 256-byte common prefix.
+    float4 CloudShell; // base/radius, thickness/radius, radius/feature, coverage
+    float4 CloudOffset; // bounded wind displacement in feature cells
+    float4 CloudExtinction;
+    float4 CloudSource;
+    uint4 CloudIdentity; // seed, shape, enabled, reserved
 #endif
 #endif
 };

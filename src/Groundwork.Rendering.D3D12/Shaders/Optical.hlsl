@@ -107,12 +107,50 @@ float OpticalGround(float3 eye, float3 direction)
     return Sphere(eye, direction, 1, hit) && hit.x >= 0 ? hit.x : 1e10;
 }
 
-void AddBoundary(float value, float farDistance, inout float boundaries[8], inout uint count)
+#if defined(VOLUME_OPTICAL_SKY)
+#define OPTICAL_BOUNDARY_COUNT 8
+#else
+#define OPTICAL_BOUNDARY_COUNT 12
+
+float CloudValue(int3 cell, uint seed)
 {
-    if (value > 0 && value < farDistance && count < 8) boundaries[count++] = value;
+    uint3 wrapped = uint3(cell) & 63u;
+    uint hash = seed ^ wrapped.x * 0x8da6b343u ^ wrapped.y * 0xd8163841u ^ wrapped.z * 0xcb1ab31fu;
+    hash = (hash ^ (hash >> 16)) * 0x7feb352du;
+    hash = (hash ^ (hash >> 15)) * 0x846ca68bu;
+    return ((hash ^ (hash >> 16)) >> 8) / 16777215.0;
+}
+float CloudNoise(float3 position, uint seed)
+{
+    int3 cell = (int3)floor(position);
+    float3 f = frac(position);
+    f = f * f * (3 - 2 * f);
+    float low = lerp(lerp(CloudValue(cell, seed), CloudValue(cell + int3(1,0,0), seed), f.x),
+        lerp(CloudValue(cell + int3(0,1,0), seed), CloudValue(cell + int3(1,1,0), seed), f.x), f.y);
+    float high = lerp(lerp(CloudValue(cell + int3(0,0,1), seed), CloudValue(cell + int3(1,0,1), seed), f.x),
+        lerp(CloudValue(cell + int3(0,1,1), seed), CloudValue(cell + int3(1,1,1), seed), f.x), f.y);
+    return lerp(low, high, f.z);
+}
+float CloudDensity(float3 position)
+{
+    if (CloudIdentity.z == 0) return 0;
+    float height = (length(position) - 1 - CloudShell.x) / CloudShell.y;
+    if (height <= 0 || height >= 1) return 0;
+    float3 cell = frac((position * CloudShell.z - CloudOffset.xyz) / 64) * 64;
+    float shape = CloudNoise(cell, CloudIdentity.x);
+    float detail = CloudNoise(4 * cell, CloudIdentity.x ^ 0x9e3779b9u);
+    float field = CloudIdentity.y == 1 ? 0.65 + 0.25 * shape + 0.10 * detail : 0.80 * shape + 0.20 * detail;
+    float coverage = saturate((field - (1 - CloudShell.w)) / CloudShell.w);
+    return coverage * smoothstep(0, 0.15, height) * (1 - smoothstep(0.75, 1, height));
+}
+#endif
+
+void AddBoundary(float value, float farDistance, inout float boundaries[OPTICAL_BOUNDARY_COUNT], inout uint count)
+{
+    if (value > 0 && value < farDistance && count < OPTICAL_BOUNDARY_COUNT) boundaries[count++] = value;
 }
 void AddSphereBoundaries(float3 eye, float3 ray, float radius, float farDistance,
-    inout float boundaries[8], inout uint count)
+    inout float boundaries[OPTICAL_BOUNDARY_COUNT], inout uint count)
 {
     float2 hit;
     if (OpticalSphere(eye, ray, radius, hit))
@@ -127,7 +165,12 @@ float IntervalWeight(float3 position, float distance)
     bool atmosphere = radius < EyeOuter.w;
     bool aurora = AuroraPhase.z != 0 && AuroraShell.z > 0 &&
         radius > 1 + AuroraShell.x && radius < 1 + AuroraShell.x + AuroraShell.y;
+#if defined(VOLUME_OPTICAL_SKY)
     return atmosphere || aurora ? distance * (aurora ? 4 : 1) : 0;
+#else
+    bool cloud = CloudIdentity.z != 0 && radius > 1 + CloudShell.x && radius < 1 + CloudShell.x + CloudShell.y;
+    return atmosphere || aurora || cloud ? distance * (aurora ? 4 : cloud ? 2 : 1) : 0;
+#endif
 }
 
 float4 OpticalPS(SkyVertex input) : SV_Target
@@ -187,6 +230,9 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     float ground = OpticalGround(eye, ray);
 #endif
     float outer = max(EyeOuter.w, AuroraPhase.z != 0 ? 1 + AuroraShell.x + AuroraShell.y : 1);
+#if !defined(VOLUME_OPTICAL_SKY)
+    if (CloudIdentity.z != 0) outer = max(outer, 1 + CloudShell.x + CloudShell.y);
+#endif
     float2 outerHit;
     float farDistance = OpticalSphere(eye, ray, outer, outerHit) ? max(0, outerHit.y) : 0;
     farDistance = min(farDistance, min(ground, opaqueDistance));
@@ -194,7 +240,9 @@ float4 OpticalPS(SkyVertex input) : SV_Target
 #if !defined(VOLUME_OPTICAL_SKY)
     if (AuroraPhase.w > 0) farDistance = min(farDistance, AuroraPhase.w / dot(ray, ForwardTan.xyz));
 #endif
-    float boundaries[8] = { 0, farDistance, 0, 0, 0, 0, 0, 0 };
+    float boundaries[OPTICAL_BOUNDARY_COUNT];
+    [unroll] for (uint boundary = 0; boundary < OPTICAL_BOUNDARY_COUNT; boundary++) boundaries[boundary] = 0;
+    boundaries[1] = farDistance;
     uint count = 2;
     AddSphereBoundaries(eye, ray, EyeOuter.w, farDistance, boundaries, count);
     if (AuroraPhase.z != 0)
@@ -202,6 +250,13 @@ float4 OpticalPS(SkyVertex input) : SV_Target
         AddSphereBoundaries(eye, ray, 1 + AuroraShell.x, farDistance, boundaries, count);
         AddSphereBoundaries(eye, ray, 1 + AuroraShell.x + AuroraShell.y, farDistance, boundaries, count);
     }
+#if !defined(VOLUME_OPTICAL_SKY)
+    if (CloudIdentity.z != 0)
+    {
+        AddSphereBoundaries(eye, ray, 1 + CloudShell.x, farDistance, boundaries, count);
+        AddSphereBoundaries(eye, ray, 1 + CloudShell.x + CloudShell.y, farDistance, boundaries, count);
+    }
+#endif
     [loop] for (uint a = 1; a < count; a++)
     {
         float value = boundaries[a];
@@ -273,9 +328,12 @@ float4 OpticalPS(SkyVertex input) : SV_Target
             OpticalSegment step = OpticalHomogeneous(extinction,
                 AuroraSource(position, magneticRay, physicalStep, pixelDiameter), physicalStep);
 #else
+            float cloudDensity = CloudDensity(position);
+            extinction += cloudDensity * CloudExtinction.rgb;
+            float3 cloudSource = cloudDensity * CloudSource.rgb;
             float pixelDiameter = (sampleDistance + stepSize * 0.5) * rayDiameter;
             OpticalSegment step = OpticalHomogeneous(extinction,
-                scattering + AuroraSource(position, magneticRay, stepSize, pixelDiameter), stepSize);
+                scattering + cloudSource + AuroraSource(position, magneticRay, stepSize, pixelDiameter), stepSize);
             atmosphericRadiance += result.transmission * OpticalHomogeneous(extinction, scattering, stepSize).radiance;
 #endif
             OpticalAccumulate(result, step);

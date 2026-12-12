@@ -15,6 +15,7 @@ internal sealed unsafe partial class GpuDevice
     internal const float OpticalMaximumOpaqueEmission = 1e30f;
     internal const float OpticalMaximumNormalStrength = 1_000_000;
     internal const int OpticalMaximumPixels = 1920 * 1080;
+    internal const int OpticalConstantStride = 512;
     private const ulong OpticalMaximumAlignedColorBytes = 36 * 1024 * 1024;
     private readonly bool _opticalEnabled;
     private ID3D12Resource* _opticalColor;
@@ -54,7 +55,7 @@ internal sealed unsafe partial class GpuDevice
             if (_opticalConstants == null)
             {
                 _opticalConstants = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
-                    Buffer((ulong)(_frames.Length * 256)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
+                    Buffer((ulong)(_frames.Length * OpticalConstantStride)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
                 ObserveResource(_opticalConstants, D3D12ResourceOwner.Optical);
                 void* mapped = null;
                 var unread = new D3D12_RANGE();
@@ -125,6 +126,7 @@ internal sealed unsafe partial class GpuDevice
         if (frame.Scene is not { } scene) return true;
         var outer = Math.Max(sky.AtmosphereRadiusMeters, sky.Aurora is { } aurora
             ? (double)sky.PlanetRadiusMeters + aurora.BaseAltitudeMeters + aurora.ThicknessMeters : sky.PlanetRadiusMeters);
+        if (sky.Clouds is { } clouds) outer = Math.Max(outer, (double)sky.PlanetRadiusMeters + clouds.BaseAltitudeMeters + clouds.ThicknessMeters);
         var eyeLength = Math.Sqrt((double)sky.EyeMeters.X * sky.EyeMeters.X +
             (double)sky.EyeMeters.Y * sky.EyeMeters.Y + (double)sky.EyeMeters.Z * sky.EyeMeters.Z);
         return scene.FarPlane >= eyeLength + outer;
@@ -134,11 +136,13 @@ internal sealed unsafe partial class GpuDevice
     {
         if (subsequent.HasValue || owner?.RequiresCurrentWorldOpticalCoverage == true ||
             frame.Sky is not { Optical: { } profile } sky || !profile.IsValid || !profile.ReferenceBody ||
+            sky.Clouds is { } requestedClouds && !CloudNativeProfileIsSupported(requestedClouds, sky.PlanetRadiusMeters) ||
             sky.EyeMeters.LengthSquared() < sky.PlanetRadiusMeters * (double)sky.PlanetRadiusMeters ||
             PropStream is { HasTransparentAssets: true }) return false;
         if (frame.Scene is not { } scene) return true;
         var outer = Math.Max(sky.AtmosphereRadiusMeters, sky.Aurora is { } aurora
             ? (double)sky.PlanetRadiusMeters + aurora.BaseAltitudeMeters + aurora.ThicknessMeters : sky.PlanetRadiusMeters);
+        if (sky.Clouds is { } clouds) outer = Math.Max(outer, (double)sky.PlanetRadiusMeters + clouds.BaseAltitudeMeters + clouds.ThicknessMeters);
         var eyeLength = Math.Sqrt((double)sky.EyeMeters.X * sky.EyeMeters.X +
             (double)sky.EyeMeters.Y * sky.EyeMeters.Y + (double)sky.EyeMeters.Z * sky.EyeMeters.Z);
         if (scene.FarPlane < eyeLength + outer) return false;
@@ -216,10 +220,10 @@ internal sealed unsafe partial class GpuDevice
           AerosolScale = sky.AerosolScale with { W = 1 / sky.AerosolScale.W } } : sky;
         preparedSky = preparedSky with { AuroraPhase = preparedSky.AuroraPhase with
             { W = frame.Scene is { } coveredScene ? coveredScene.FarPlane / frame.Sky.Value.PlanetRadiusMeters : 0 } };
-        var constants = new OpticalConstants(preparedSky, new(lens.M33, lens.M43 / frame.Sky.Value.PlanetRadiusMeters, profile.Exposure,
-            profile.Quality == RenderOpticalQuality.FullResolution64 ? 64 : 128));
-        var offset = _nextFrame * 256;
-        *(OpticalConstants*)(_opticalMapped + offset) = constants;
+        var constants = new ReferenceOpticalConstants(new(preparedSky, new(lens.M33, lens.M43 / frame.Sky.Value.PlanetRadiusMeters, profile.Exposure,
+            profile.Quality == RenderOpticalQuality.FullResolution64 ? 64 : 128)), PrepareCloudConstants(frame.Sky.Value));
+        var offset = _nextFrame * OpticalConstantStride;
+        *(ReferenceOpticalConstants*)(_opticalMapped + offset) = constants;
         ObserveUse(_opticalConstants);
         ObserveUse(_opticalColor);
         ObserveUse(_depth);
@@ -271,6 +275,8 @@ internal sealed unsafe partial class GpuDevice
         _opticalRoot = null;
         ReleaseOpticalPipelinePeers();
     }
+
+    private readonly record struct ReferenceOpticalConstants(OpticalConstants Optical, CloudConstants Clouds);
 
     private readonly record struct OpticalConstants(SkyConstants Sky, Vector4 DepthExposureSamples);
 }
