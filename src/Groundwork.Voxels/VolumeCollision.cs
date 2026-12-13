@@ -139,7 +139,8 @@ internal static partial class VolumeCollision
         scoped Span<WalkingPolicyObservation> walkingObservation,VolumeGeneration g, VolumeCapsule capsule, PlanetVector displacement,
         VolumeQueryLimits limits, scoped ref VolumeCollisionContactManifold manifold, PlanetVector? endA = null, PlanetVector? endB = null,
         bool requireFine = false, bool exhaustive = false, LooseBodyHoldTrace? trace = null, int traceSweep = 0,
-        bool reuseLeafCache = true, scoped Span<VolumeCollisionCoherentCache> coherentCache = default
+        bool reuseLeafCache = true, scoped Span<VolumeCollisionCoherentCache> coherentCache = default,
+        bool observeOne = false, double initialFraction = 0, scoped Span<WalkingScanObservation> scanOutput = default
 #if WP18_COLLISION_WORK_DIAGNOSTIC
         , VolumeCollisionWorkCounters? work = null
 #endif
@@ -149,36 +150,30 @@ internal static partial class VolumeCollision
         if(work is not null) work.Values.SweepEntries++;
 #endif
         manifold.Bind(g.CollisionIdentity,g.Info,capsule,displacement,limits);
-        VolumeSweepResult Finish(VolumeSweepResult result, string reason)
-        {
-            if(trace is not null)
-            {
-                trace.Sweeps[traceSweep].ReturnReason=reason;
-                if(trace.IterationCount>0 && trace.Iterations[trace.IterationCount-1].Sweep==traceSweep)
-                    trace.Iterations[trace.IterationCount-1].ReturnReason=reason;
-            }
-            return result;
-        }
+        var scanState = default(WalkingScanObservation);
+        if(scanOutput.Length==1)scanState=scanState with { Fraction=initialFraction };
         var a = Local(g, capsule.A); var b = Local(g, capsule.B);
         var cell = g.Selection.Descriptor.CellSizeMeters;
         var d = new CollisionVector(displacement) / cell; var r = capsule.Radius / cell;
         var da = endA is { } targetA ? Local(g, targetA) - a : d;
         var db = endB is { } targetB ? Local(g, targetB) - b : d;
         var padding = new CollisionVector(r, r, r);
+        if (observeOne && a==b)
+            return FinishWalkingScan(new(VolumeQueryStatus.Invalid,0,default,g.Info,0),"InvalidInput",trace,traceSweep,scanOutput,in scanState);
         if (!limits.Valid || !a.Finite || !b.Finite || !d.Finite || !double.IsFinite(d.Length) ||
             !da.Finite || !db.Finite || !double.IsFinite(da.Length) || !double.IsFinite(db.Length) || !double.IsFinite(r) || r <= 0 || r > 32 || (b - a).Length > 64)
-            return Finish(new(VolumeQueryStatus.Invalid, 0, default, g.Info, 0), "InvalidInput");
+            return FinishWalkingScan(new(VolumeQueryStatus.Invalid, 0, default, g.Info, 0), "InvalidInput",trace,traceSweep,scanOutput,in scanState);
         var lastA = a + da;
         var lastB = b + db;
         if (!Covers(g, Min(Min(a, b), Min(lastA, lastB)) - padding, Max(Max(a, b), Max(lastA, lastB)) + padding, requireFine))
-            return Finish(new(VolumeQueryStatus.CoverageUnavailable, 0, default, g.Info, 0), "CoverageUnavailable");
+            return FinishWalkingScan(new(VolumeQueryStatus.CoverageUnavailable, 0, default, g.Info, 0), "CoverageUnavailable",trace,traceSweep,scanOutput,in scanState);
         // Covered equal initial endpoints have the same midpoint. Immutable density needs one probe.
         // Keep the exhaustive oracle on the original three-probe path.
         bool pointAxis = a.X == b.X && a.Y == b.Y && a.Z == b.Z && da == db;
         bool pointInitialAxis = !exhaustive && a.X == b.X && a.Y == b.Y && a.Z == b.Z;
         if (Solid(g, a) || !pointInitialAxis && (Solid(g, b) || Solid(g, (a + b) * 0.5)))
-            return Finish(new(VolumeQueryStatus.InitialOverlap, 0, default, g.Info, 0), "DensityInitialOverlap");
-        var speed = Math.Max(da.Length, db.Length); var fraction = 0d; var tests = 0;
+            return FinishWalkingScan(new(VolumeQueryStatus.InitialOverlap, 0, default, g.Info, 0), "DensityInitialOverlap",trace,traceSweep,scanOutput,in scanState);
+        var speed = Math.Max(da.Length, db.Length); var fraction = initialFraction; var tests = 0;
         const double skin = 1e-4;
         var frontLimit = r - skin;
         var backLimit = -r + skin;
@@ -222,6 +217,9 @@ internal static partial class VolumeCollision
             var nearest = double.PositiveInfinity; var normal = default(CollisionVector);
             var nearestTransition = false;
             int traceIndex=-1, nearestMesh=-1, nearestTriangle=-1, tieCount=0, tieMesh=-1, tieTriangle=-1;
+            if(scanOutput.Length==1)scanState=new(WalkingScanOutcome.Unavailable,true,false,null,
+                WalkingScanTerminal.None,fraction,currentA.Planet,currentB.Planet,speed,nearest,default,
+                -1,-1,0,-1,-1,false,tests,double.NaN,double.NaN);
             if(trace is not null)
             {
                 traceIndex=trace.IterationCount;
@@ -251,7 +249,7 @@ internal static partial class VolumeCollision
                         work?.Skip(VolumeCollisionWorkSkip.Gap,gap,limits.TriangleTests-tests);
 #endif
                         if(gap>limits.TriangleTests-tests)
-                            return Finish(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,limits.TriangleTests),"TriangleBudgetCachedGap");
+                            return FinishWalkingScan(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,limits.TriangleTests),"TriangleBudgetCachedGap",trace,traceSweep,scanOutput,in scanState);
                         tests+=gap;
                         continue;
                     }
@@ -302,7 +300,7 @@ internal static partial class VolumeCollision
                             work?.Skip(VolumeCollisionWorkSkip.Gap,gap,limits.TriangleTests-tests);
 #endif
                             if(gap>limits.TriangleTests-tests)
-                                return Finish(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,limits.TriangleTests),"TriangleBudgetCachedGap");
+                                return FinishWalkingScan(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,limits.TriangleTests),"TriangleBudgetCachedGap",trace,traceSweep,scanOutput,in scanState);
                             tests+=gap; triangleIndex+=gap-1;
                             continue;
                         }
@@ -319,7 +317,7 @@ internal static partial class VolumeCollision
                             work?.Skip(VolumeCollisionWorkSkip.LeafCombined,leaf.TriangleCount,limits.TriangleTests-tests);
 #endif
                                 if(leaf.TriangleCount>limits.TriangleTests-tests)
-                                    return Finish(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,limits.TriangleTests),"TriangleBudgetCachedLeaf");
+                                    return FinishWalkingScan(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,limits.TriangleTests),"TriangleBudgetCachedLeaf",trace,traceSweep,scanOutput,in scanState);
                                 tests+=leaf.TriangleCount; triangleIndex+=leaf.TriangleCount-1; leafCursor++;
                                 continue;
                             }
@@ -335,7 +333,7 @@ internal static partial class VolumeCollision
                             work?.Skip(VolumeCollisionWorkSkip.Mask,run,limits.TriangleTests-tests);
 #endif
                             if(run>limits.TriangleTests-tests)
-                                return Finish(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,limits.TriangleTests),"TriangleBudgetCachedMask");
+                                return FinishWalkingScan(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,limits.TriangleTests),"TriangleBudgetCachedMask",trace,traceSweep,scanOutput,in scanState);
                             tests+=run; triangleIndex+=run-1;
                             continue;
                         }
@@ -353,7 +351,7 @@ internal static partial class VolumeCollision
                             work?.Skip(VolumeCollisionWorkSkip.HierarchyCombined,node.TriangleCount,limits.TriangleTests-tests);
 #endif
                                 if (node.TriangleCount > limits.TriangleTests - tests)
-                                    return Finish(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, limits.TriangleTests), "TriangleBudgetSkippedNode");
+                                    return FinishWalkingScan(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, limits.TriangleTests), "TriangleBudgetSkippedNode",trace,traceSweep,scanOutput,in scanState);
                                 tests += node.TriangleCount;
                                 triangleIndex += node.TriangleCount - 1;
                                 nodeIndex = node.Escape;
@@ -371,11 +369,11 @@ internal static partial class VolumeCollision
 #if WP18_COLLISION_WORK_DIAGNOSTIC
                         work?.Skip(VolumeCollisionWorkSkip.TriangleBound,1,limits.TriangleTests-tests);
 #endif
-                        if (++tests > limits.TriangleTests) return Finish(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests - 1), "TriangleBudget");
+                        if (++tests > limits.TriangleTests) return FinishWalkingScan(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests - 1), "TriangleBudget",trace,traceSweep,scanOutput,in scanState);
                         continue;
                     }
                     var triangle = mesh.Triangles[triangleIndex];
-                    if (++tests > limits.TriangleTests) return Finish(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests - 1), "TriangleBudget");
+                    if (++tests > limits.TriangleTests) return FinishWalkingScan(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests - 1), "TriangleBudget",trace,traceSweep,scanOutput,in scanState);
                     var x = Vertex(meshOffset, triangle.A.Position); var y = Vertex(meshOffset, triangle.B.Position); var z = Vertex(meshOffset, triangle.C.Position);
                     if (!sharedPlane)
                     {
@@ -433,18 +431,23 @@ internal static partial class VolumeCollision
                     {
                         var n = distance > 1e-12 ? separation / distance : CollisionVector.Cross(y - x, z - x);
                         if (n.Length > 0) n /= n.Length;
-                        if (initialOverlap) return Finish(new(VolumeQueryStatus.InitialOverlap, 0, n.Planet, g.Info, tests), "MeshInitialOverlap");
+                        if(initialOverlap && scanOutput.Length==1)scanState=scanState with { Nearest=distance, Normal=n.Planet, Mesh=meshIndex, Triangle=triangleIndex, TriangleTests=tests };
+                        if (initialOverlap) return FinishWalkingScan(new(VolumeQueryStatus.InitialOverlap, 0, n.Planet, g.Info, tests), "MeshInitialOverlap",trace,traceSweep,scanOutput,in scanState);
                         nearest = distance; normal = n; nearestTransition = triangle.IsTransition;
                         nearestMesh=meshIndex; nearestTriangle=triangleIndex;
-                        if(trace is not null) { tieCount=0; tieMesh=tieTriangle=-1; }
+                        if(trace is not null || scanOutput.Length==1) { tieCount=0; tieMesh=tieTriangle=-1; }
                     }
                     else if (Math.Abs(distance - nearest) <= 1e-10 && triangle.IsTransition)
                     {
                         nearestTransition = true;
-                        if(trace is not null) { tieCount++; tieMesh=meshIndex; tieTriangle=triangleIndex; }
+                        if(trace is not null || scanOutput.Length==1) { tieCount++; tieMesh=meshIndex; tieTriangle=triangleIndex; }
                     }
+                    if(scanOutput.Length==1)scanState=scanState with { Nearest=nearest,Normal=normal.Planet,
+                        Mesh=nearestMesh,Triangle=nearestTriangle,TieCount=tieCount,TieMesh=tieMesh,
+                        TieTriangle=tieTriangle,IsTransition=nearestTransition,TriangleTests=tests };
                 }
             }
+            if(scanOutput.Length==1)scanState=scanState with { ScanCompleted=true,TriangleTests=tests };
             if(traceIndex>=0)
             {
                 ref var observation=ref trace!.Iterations[traceIndex];
@@ -464,13 +467,19 @@ internal static partial class VolumeCollision
                 observation.ReturnReason="Advance";
             }
             if (nearest <= r + skin)
-            { if(pointAxis && endA is null && endB is null) manifold.Confirm(fraction); return Finish(new(VolumeQueryStatus.Contact, fraction, normal.Planet, g.Info, tests, nearestTransition), "ContactDistance"); }
-            if (speed == 0 || double.IsPositiveInfinity(nearest)) return Finish(new(VolumeQueryStatus.Clear, 1, default, g.Info, tests), "ZeroSpeedOrNoCandidate");
+            { if(pointAxis && endA is null && endB is null) manifold.Confirm(fraction); return FinishWalkingScan(new(VolumeQueryStatus.Contact, fraction, normal.Planet, g.Info, tests, nearestTransition), "ContactDistance",trace,traceSweep,scanOutput,in scanState); }
+            if (speed == 0 || double.IsPositiveInfinity(nearest)) return FinishWalkingScan(new(VolumeQueryStatus.Clear, 1, default, g.Info, tests), "ZeroSpeedOrNoCandidate",trace,traceSweep,scanOutput,in scanState);
             var advance = (nearest - r - skin) / speed;
+            if(scanOutput.Length==1)scanState=scanState with { Advance=advance,NextFraction=fraction+advance };
             if(traceIndex>=0) { trace!.Iterations[traceIndex].Advance=advance; trace.Iterations[traceIndex].NextFraction=fraction+advance; }
-            if (fraction + advance > 1) return Finish(new(VolumeQueryStatus.Clear, 1, default, g.Info, tests), "AdvanceBeyondEnd");
+            if (fraction + advance > 1) return FinishWalkingScan(new(VolumeQueryStatus.Clear, 1, default, g.Info, tests), "AdvanceBeyondEnd",trace,traceSweep,scanOutput,in scanState);
             if (advance <= 1e-12)
-            { if(pointAxis && endA is null && endB is null) manifold.Confirm(fraction); return Finish(new(VolumeQueryStatus.Contact, fraction, normal.Planet, g.Info, tests, nearestTransition), "AdvanceTolerance"); }
+            { if(pointAxis && endA is null && endB is null) manifold.Confirm(fraction); return FinishWalkingScan(new(VolumeQueryStatus.Contact, fraction, normal.Planet, g.Info, tests, nearestTransition), "AdvanceTolerance",trace,traceSweep,scanOutput,in scanState); }
+            if(observeOne)
+            {
+                scanOutput[0]=scanState with { Outcome=WalkingScanOutcome.WouldAdvance };
+                return new(VolumeQueryStatus.Invalid,0,default,g.Info,tests); // Private carrier only; no Sweep result is exposed.
+            }
             if(walkingPolicy==WalkingQueryPolicy.WholeMotionHorizontal &&
                 TryWalkingWholeMotion(walkingPolicy,walkingObservation,g,a,b,da,db,r,limits,
                     exhaustive,pointInitialAxis,iteration,fraction,advance,ref tests,out var walkingNext))
@@ -488,12 +497,12 @@ internal static partial class VolumeCollision
         // It cannot change any earlier Clear/Contact result or raise either query ceiling.
         manifold.Invalidate(); // Only SkinContact's final scan may create fresh returned-fraction proposals.
         if (TryFinishFace(g,a,b,da,db,fraction,r,skin,finalNearestMesh,finalNearestTriangle,limits,ref tests,out var certified,exhaustive:exhaustive))
-            return Finish(certified,"FaceCertificate");
+            return FinishWalkingScan(certified,"FaceCertificate",trace,traceSweep,scanOutput,in scanState);
         if (TryFinishSeparated(g,a,b,da,db,fraction,r,skin,limits,ref tests,out var separated,exhaustive:exhaustive,rejectionTrace:trace,rejectionSweep:traceSweep))
-            return Finish(separated,"SeparatedCertificate");
+            return FinishWalkingScan(separated,"SeparatedCertificate",trace,traceSweep,scanOutput,in scanState);
         if (TryFinishSkinContact(g,a,b,da,db,fraction,r,skin,finalNearestMesh,finalNearestTriangle,limits,ref tests,ref manifold,out var skinContact,exhaustive:exhaustive))
-            return Finish(skinContact,"SkinContactCertificate");
-        return Finish(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests), "IterationBudget");
+            return FinishWalkingScan(skinContact,"SkinContactCertificate",trace,traceSweep,scanOutput,in scanState);
+        return FinishWalkingScan(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests), "IterationBudget",trace,traceSweep,scanOutput,in scanState);
     }
 
     private static bool Solid(VolumeGeneration g, CollisionVector p)

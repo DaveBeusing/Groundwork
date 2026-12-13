@@ -110,3 +110,19 @@ remain separate; a right-only prepared result cannot qualify general walking.
 See the [C02 contract](../../src/Groundwork.Voxels/VolumeCollision.md) for admission,
 query failures and player publication. H1 grants no new collision surface,
 streaming, actor, save, publication or resource-lifetime authority.
+
+## Value-only conformance observations
+
+The internal `StepWithWholeMotionPolicyObserved` entry accepts an empty span or
+six caller-owned value slots: validation, initial support, horizontal motion,
+destination support, fall and clearance. Unreached and unavailable values are
+explicit; recorded terrain work and static combination preserve the existing
+debit rules. Existing Step and Sweep callers retain NONE/empty observations.
+
+`ObserveWalkingNoPolicyIteration` uses the common ordered scanner once with
+original affine inputs and full-motion context. It rejects a local point axis,
+keeps admission/terminal guards, and distinguishes a terminal scan from
+WouldAdvance. It provides no movement permission. Fresh nonpoint fraction-one
+initialization excludes both point leaf-cache paths; mesh offset/domain caches
+only memoize immutable calculations. These observations support compositional
+R1 checks, but do not themselves establish reference conformance or activation.
