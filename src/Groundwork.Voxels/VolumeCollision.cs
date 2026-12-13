@@ -140,7 +140,8 @@ internal static partial class VolumeCollision
         VolumeQueryLimits limits, scoped ref VolumeCollisionContactManifold manifold, PlanetVector? endA = null, PlanetVector? endB = null,
         bool requireFine = false, bool exhaustive = false, LooseBodyHoldTrace? trace = null, int traceSweep = 0,
         bool reuseLeafCache = true, scoped Span<VolumeCollisionCoherentCache> coherentCache = default,
-        bool observeOne = false, double initialFraction = 0, scoped Span<WalkingScanObservation> scanOutput = default
+        bool observeOne = false, double initialFraction = 0, scoped Span<WalkingScanObservation> scanOutput = default,
+        scoped Span<WalkingHorizontalBlockDecision> blockOutput = default
 #if WP18_COLLISION_WORK_DIAGNOSTIC
         , VolumeCollisionWorkCounters? work = null
 #endif
@@ -480,11 +481,23 @@ internal static partial class VolumeCollision
                 scanOutput[0]=scanState with { Outcome=WalkingScanOutcome.WouldAdvance };
                 return new(VolumeQueryStatus.Invalid,0,default,g.Info,tests); // Private carrier only; no Sweep result is exposed.
             }
-            if(walkingPolicy==WalkingQueryPolicy.WholeMotionHorizontal &&
+            double walkingNext = default;
+            var wholeMotionApplied = walkingPolicy is WalkingQueryPolicy.WholeMotionHorizontal or WalkingQueryPolicy.WholeMotionHorizontalBlocked &&
                 TryWalkingWholeMotion(walkingPolicy,walkingObservation,g,a,b,da,db,r,limits,
-                    exhaustive,pointInitialAxis,iteration,fraction,advance,ref tests,out var walkingNext))
-                fraction=walkingNext;
-            else fraction += advance;
+                    exhaustive,pointInitialAxis,iteration,fraction,advance,ref tests,out walkingNext);
+            if(wholeMotionApplied) fraction=walkingNext;
+            else
+            {
+                if(walkingPolicy==WalkingQueryPolicy.WholeMotionHorizontalBlocked && blockOutput.Length==1 && iteration==0)
+                {
+                    var blocked=TryWalkingHorizontalBlock(g,capsule,displacement,endA,endB,a,b,da,db,r,
+                        limits,pointInitialAxis,iteration,fraction,nearestMesh,nearestTriangle,ref tests,out var decision);
+                    blockOutput[0]=decision;
+                    if(blocked)
+                        return new(VolumeQueryStatus.Invalid,0,default,g.Info,tests); // Private blocked-only carrier.
+                }
+                fraction += advance;
+            }
             finalNearestMesh=nearestMesh; finalNearestTriangle=nearestTriangle;
             // Without a coherent hit, collect query-local classifications only after the
             // original first advancement. Collection reads no triangle payload/bounds

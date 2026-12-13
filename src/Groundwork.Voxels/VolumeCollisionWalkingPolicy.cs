@@ -13,7 +13,7 @@ internal readonly record struct WalkingPolicyObservation(bool Requested,bool Att
 
 internal static partial class VolumeCollision
 {
-    private enum WalkingQueryPolicy { None, WholeMotionHorizontal }
+    private enum WalkingQueryPolicy { None, WholeMotionHorizontal, WholeMotionHorizontalBlocked }
 
     // Explicit internal opt-in only. Ordinary Sweep and every exhaustive caller remain None.
     internal static VolumeSweepResult SweepWalkingHorizontal(VolumeGeneration generation,VolumeCapsule body,
@@ -25,6 +25,21 @@ internal static partial class VolumeCollision
         var manifold=default(VolumeCollisionContactManifold);
         return SweepCore(WalkingQueryPolicy.WholeMotionHorizontal,observation,generation,body,displacement,limits,
             ref manifold,endA,endB,false,false,trace,traceSweep);
+    }
+
+    // Separate typed opt-in: no H2 decision is converted to a general Sweep Contact.
+    internal static WalkingHorizontalQueryResult QueryWalkingHorizontalBlock(VolumeGeneration generation,
+        VolumeCapsule body,PlanetVector displacement,VolumeQueryLimits limits,
+        scoped Span<WalkingPolicyObservation> observation=default,PlanetVector? endA=null,PlanetVector? endB=null)
+    {
+        if(!ResetWalkingObservation(observation))
+            return new(new(VolumeQueryStatus.Invalid,0,default,generation.Info,0),default);
+        Span<WalkingHorizontalBlockDecision> blocked=stackalloc WalkingHorizontalBlockDecision[1];
+        blocked[0]=default;
+        var manifold=default(VolumeCollisionContactManifold);
+        var ordinary=SweepCore(WalkingQueryPolicy.WholeMotionHorizontalBlocked,observation,generation,
+            body,displacement,limits,ref manifold,endA,endB,blockOutput:blocked);
+        return new(ordinary,blocked[0]);
     }
 
     private static bool ResetWalkingObservation(scoped Span<WalkingPolicyObservation> observation)
@@ -43,7 +58,7 @@ internal static partial class VolumeCollision
     {
         var originalNext=fraction+advance;
         effectiveNext=originalNext;
-        if(policy!=WalkingQueryPolicy.WholeMotionHorizontal)return false;
+        if(policy is not (WalkingQueryPolicy.WholeMotionHorizontal or WalkingQueryPolicy.WholeMotionHorizontalBlocked))return false;
         var before=tests;var reserve=0;var allowance=0;
         var skip=exhaustive||pointInitialAxis?WalkingPolicySkip.InitialPointAxis:
             iteration!=0?WalkingPolicySkip.NotFirstIteration:
