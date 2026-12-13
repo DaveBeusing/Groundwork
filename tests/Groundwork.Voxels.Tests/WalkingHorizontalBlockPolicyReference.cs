@@ -44,14 +44,14 @@ internal static class WalkingHorizontalBlockPolicyReference
         var selectedMesh=artifacts.Meshes[first.Mesh];
         if(first.Triangle<0||first.Triangle>=selectedMesh.Triangles.Length)return Done(h1.Result,block);
         long n=artifacts.Meshes.Sum(mesh=>(long)mesh.Triangles.Length);
-        if(n<=0||n>int.MaxValue||consumed<0||21+4*n>(long)limits.TriangleTests-consumed)
+        if(n<=0||n>int.MaxValue||consumed<0||21+5*n>(long)limits.TriangleTests-consumed)
             return Done(h1.Result,block with {Reason=WalkingHorizontalBlockReason.NoCredit});
         // Hint expectations come only from the independent R1 raw failure, never production H2 telemetry.
         var hintMesh=h1.Proof?.FirstFailMesh??-1;var hintTriangle=h1.Proof?.FirstFailTriangle??-1;
         var distinct=h1.Policy.Attempted&&!h1.Policy.Applied&&hintMesh>=0&&hintMesh<artifacts.Meshes.Length&&
             hintTriangle>=0&&hintTriangle<artifacts.Meshes[hintMesh].Triangles.Length&&
             (hintMesh!=first.Mesh||hintTriangle!=first.Triangle);
-        var featureCount=distinct&&42+4*n<=(long)limits.TriangleTests-consumed?2:1;
+        var featureCount=distinct&&42+5*n<=(long)limits.TriangleTests-consumed?2:1;
         var count=(int)n;consumed+=21*featureCount;
         var selected=selectedMesh.Triangles[first.Triangle];var offset=Offset(generation,selectedMesh);
         var nearestRoots=Propose(a,da,Vertex(offset,selected.A.Position),Vertex(offset,selected.B.Position),
@@ -71,10 +71,10 @@ internal static class WalkingHorizontalBlockPolicyReference
             {ProposalFeatures=featureCount};
         for(var ci=0;ci<proposals.Count;ci++)
         {
-            if(4L*count>(long)limits.TriangleTests-consumed)
+            if(5L*count>(long)limits.TriangleTests-consumed)
             {block=block with {Reason=WalkingHorizontalBlockReason.NoCredit,ConsumedAfter=consumed};break;}
             var candidate=proposals[ci];var rowBefore=consumed;
-            var prefix=Physical(generation,a,b,da,db,radius,candidate,2*count,out var meshes);
+            var prefix=Physical(generation,a,b,da,db,radius,candidate,3*count,out var meshes);
             consumed=checked(consumed+prefix.Charged);
             block=block with {CandidatesAttempted=ci+1,Prefix=prefix,ConsumedAfter=consumed,
                 Reason=WalkingHorizontalBlockReason.PrefixRefused};
@@ -117,7 +117,7 @@ internal static class WalkingHorizontalBlockPolicyReference
         {
             var mesh=generation.Artifacts.Meshes[index];var offset=Offset(generation,mesh);
             var raw=FrozenCertificate.PhysicalRaw(a,b,da,db,radius,candidate,WalkingPhysicalPrefixMode.ExistingSkinTolerance,
-                mesh.Triangles,offset,budget-charged);
+                mesh.Triangles,offset,budget-charged,prefixEndASupport:true);
             meshes.Add(new(index,offset,raw));charged+=raw.Charged;scans+=raw.Scan;supports+=raw.Support;completed+=raw.Completed;
             threshold=raw.Threshold;
             if(raw.Status!=WalkingPhysicalPrefixStatus.ExistingSkinToleranceCertified)
@@ -126,7 +126,7 @@ internal static class WalkingHorizontalBlockPolicyReference
                 {
                     WalkingPhysicalPrefixStatus.Refused=>WalkingPhysicalPrefixFailure.Support,
                     WalkingPhysicalPrefixStatus.Invalid=>WalkingPhysicalPrefixFailure.InvalidInput,
-                    _=>raw.Scan>raw.Support?WalkingPhysicalPrefixFailure.ProjectionBudget:WalkingPhysicalPrefixFailure.ScanBudget
+                    _=>raw.Scan>raw.Completed?WalkingPhysicalPrefixFailure.ProjectionBudget:WalkingPhysicalPrefixFailure.ScanBudget
                 };
                 return new(raw.Status,WalkingPhysicalPrefixMode.ExistingSkinTolerance,reason,charged,scans,supports,completed,
                     index,raw.FailTriangle,radius,candidate,threshold,null);

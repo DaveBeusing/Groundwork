@@ -42,13 +42,14 @@ public sealed class WalkingContactPrefixTests
         VolumeTriangle[] triangles=[Floor,Triangle(1)];
         foreach(var mode in Enum.GetValues<WalkingPhysicalPrefixMode>())
         {
-            var result=Evaluate(a,triangles,mode,4);
+            var allowance=mode==WalkingPhysicalPrefixMode.ExistingSkinTolerance?5:4;
+            var result=Evaluate(a,triangles,mode,allowance);
             Assert.AreEqual(WalkingPhysicalPrefixStatus.Refused,result.Status);
             Assert.AreEqual(1,result.CompletedTriangles);
             Assert.AreEqual(1,result.FirstFailTriangle);
-            Assert.AreEqual(4,result.Charged);
+            Assert.AreEqual(allowance,result.Charged);
             Assert.IsNull(result.CompleteProjectionLower);
-            Compare(a,triangles,mode,default,4);
+            Compare(a,triangles,mode,default,allowance);
         }
     }
 
@@ -75,10 +76,11 @@ public sealed class WalkingContactPrefixTests
         var deep=new CollisionVector(.25,.25,.2498);
         foreach(var mode in Enum.GetValues<WalkingPhysicalPrefixMode>())
         {
-            var result=Evaluate(deep,triangles,mode);
+            var allowance=mode==WalkingPhysicalPrefixMode.ExistingSkinTolerance?3:2;
+            var result=Evaluate(deep,triangles,mode,allowance);
             Assert.AreEqual(WalkingPhysicalPrefixStatus.Refused,result.Status);
             Assert.IsNull(result.CompleteProjectionLower);
-            Compare(deep,triangles,mode,default,2);
+            Compare(deep,triangles,mode,default,allowance);
         }
         var degenerate=new VolumeTriangle(Floor.A,Floor.A,Floor.A);
         var invalid=Evaluate(new(.25,.25,.5),[degenerate],WalkingPhysicalPrefixMode.StrictRadius);
@@ -137,7 +139,7 @@ public sealed class WalkingContactPrefixTests
     {
         var actual=VolumeCollision.CertifyWalkingPhysicalTriangles(a,a+Axis,Slow,Slow,.25,.09375,mode,triangles,offset,budget);
         var reference=FrozenCertificate.PhysicalRaw(new(a.Planet),new((a+Axis).Planet),new(Slow.Planet),new(Slow.Planet),
-            .25,.09375,mode,triangles,new(offset.Planet),budget);
+            .25,.09375,mode,triangles,new(offset.Planet),budget,prefixEndASupport:true);
         Assert.AreEqual(reference.Status,actual.Status);
         Assert.AreEqual(reference.Charged,actual.Charged);
         Assert.AreEqual(reference.Scan,actual.ScanOrdinals);

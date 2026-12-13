@@ -39,14 +39,14 @@ public sealed class WalkingFirstUncertifiedFeatureTests
     }
 
     [TestMethod]
-    public void ExactProposalCreditBoundariesReserveFourFullScansAndFallbackToOneFeature()
+    public void ExactProposalCreditBoundariesReserveFiveFullScansAndFallbackToOneFeature()
     {
         const int n=7,consumed=13;
-        Assert.AreEqual(0,VolumeCollision.WalkingBlockProposalFeatureCount(n,consumed,consumed+21+4*n-1,true));
-        Assert.AreEqual(1,VolumeCollision.WalkingBlockProposalFeatureCount(n,consumed,consumed+21+4*n,true));
-        Assert.AreEqual(1,VolumeCollision.WalkingBlockProposalFeatureCount(n,consumed,consumed+42+4*n-1,true));
-        Assert.AreEqual(2,VolumeCollision.WalkingBlockProposalFeatureCount(n,consumed,consumed+42+4*n,true));
-        Assert.AreEqual(1,VolumeCollision.WalkingBlockProposalFeatureCount(n,consumed,consumed+42+4*n,false));
+        Assert.AreEqual(0,VolumeCollision.WalkingBlockProposalFeatureCount(n,consumed,consumed+21+5*n-1,true));
+        Assert.AreEqual(1,VolumeCollision.WalkingBlockProposalFeatureCount(n,consumed,consumed+21+5*n,true));
+        Assert.AreEqual(1,VolumeCollision.WalkingBlockProposalFeatureCount(n,consumed,consumed+42+5*n-1,true));
+        Assert.AreEqual(2,VolumeCollision.WalkingBlockProposalFeatureCount(n,consumed,consumed+42+5*n,true));
+        Assert.AreEqual(1,VolumeCollision.WalkingBlockProposalFeatureCount(n,consumed,consumed+42+5*n,false));
         Assert.AreEqual(0,VolumeCollision.WalkingBlockProposalFeatureCount(long.MaxValue,consumed,int.MaxValue,true));
         Assert.AreEqual(0,VolumeCollision.WalkingBlockProposalFeatureCount(0,consumed,int.MaxValue,true));
         Assert.AreEqual(0,VolumeCollision.WalkingBlockProposalFeatureCount(n,-1,int.MaxValue,true));
