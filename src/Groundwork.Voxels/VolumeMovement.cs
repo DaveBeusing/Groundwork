@@ -173,9 +173,23 @@ internal static partial class VolumeWalker
     internal static PlanetWalkResult Step(VolumeGeneration g, PlanetWalkState state, double forward, double right,
         VolumeQueryLimits limits, out VolumeQueryStatus status,
         Func<VolumeCapsule, VolumeCapsule, VolumeSweepResult>? sweepStatic = null)
+        =>StepCore(false,default,g,state,forward,right,limits,out status,sweepStatic);
+
+    internal static PlanetWalkResult StepWithWholeMotionPolicy(VolumeGeneration g,PlanetWalkState state,
+        double forward,double right,VolumeQueryLimits limits,out VolumeQueryStatus status,
+        scoped Span<WalkingPolicyObservation> observation=default,
+        Func<VolumeCapsule,VolumeCapsule,VolumeSweepResult>? sweepStatic=null)
+        =>StepCore(true,observation,g,state,forward,right,limits,out status,sweepStatic);
+
+    private static PlanetWalkResult StepCore(bool wholeMotionPolicy,scoped Span<WalkingPolicyObservation> observation,
+        VolumeGeneration g,PlanetWalkState state,double forward,double right,VolumeQueryLimits limits,
+        out VolumeQueryStatus status,Func<VolumeCapsule,VolumeCapsule,VolumeSweepResult>? sweepStatic)
     {
         var held = new PlanetWalkResult(state, PlanetWalkStatus.Held, false);
         status = VolumeQueryStatus.Invalid;
+        if(observation.Length>1)return held;
+        if(observation.Length==1)observation[0]=new(wholeMotionPolicy,false,false,WalkingPolicySkip.NotReached,
+            0,0,0,0,0,0,0,0,0,null);
         if (!limits.Valid || !Valid(state) || !double.IsFinite(forward) || !double.IsFinite(right) ||
             Math.Abs(forward) > 1 || Math.Abs(right) > 1) return held;
         var up = Up(state.Position); var heading = new CollisionVector(state.Heading);
@@ -189,7 +203,8 @@ internal static partial class VolumeWalker
         status = valid.Status;
         if (status != VolumeQueryStatus.Clear) return held;
         remaining -= valid.TriangleTests;
-        VolumeSweepResult Query(PlanetWalkState pose, PlanetVector delta)
+        VolumeSweepResult Query(PlanetWalkState pose,PlanetVector delta,bool walkingHorizontal=false,
+            scoped Span<WalkingPolicyObservation> horizontalObservation=default)
         {
             if (remaining <= 0) return new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, 0);
             var target = pose with { Position = (new CollisionVector(pose.Position) + new CollisionVector(delta)).Planet };
@@ -197,8 +212,11 @@ internal static partial class VolumeWalker
                 return new(VolumeQueryStatus.Invalid, 0, default, g.Info, 0);
             var targetBody = Body(target);
             var source = Body(pose);
-            var result = VolumeCollision.Sweep(g, source, delta, new VolumeQueryLimits(remaining, limits.Iterations),
-                targetBody.A, targetBody.B);
+            var result = walkingHorizontal
+                ? VolumeCollision.SweepWalkingHorizontal(g,source,delta,new VolumeQueryLimits(remaining,limits.Iterations),
+                    horizontalObservation,targetBody.A,targetBody.B)
+                : VolumeCollision.Sweep(g,source,delta,new VolumeQueryLimits(remaining,limits.Iterations),
+                    targetBody.A,targetBody.B);
             remaining -= result.TriangleTests;
             return sweepStatic is null ? result : CombineStatic(result, source, targetBody, sweepStatic);
         }
@@ -223,7 +241,7 @@ internal static partial class VolumeWalker
             var capShift = CollisionVector.Dot((destinationUp - up) * Radius, normal);
             travel += up * Math.Max(0, -capShift / CollisionVector.Dot(up, normal));
         }
-        var horizontal = Query(state, travel.Planet);
+        var horizontal = Query(state,travel.Planet,wholeMotionPolicy,observation);
         status = horizontal.Status;
         if (status is not (VolumeQueryStatus.Clear or VolumeQueryStatus.Contact)) return held;
         // Walls stop this action. No accumulated displacement, hidden snap or penetration recovery.
