@@ -186,7 +186,7 @@ public sealed class WalkingHorizontalBlockTests
         for(var i=0;i<64;i++)sum+=Batch(fixture.Generation,body);
         var allocated=GC.GetAllocatedBytesForCurrentThread()-before;
         Assert.IsGreaterThan(0,sum);Assert.AreEqual(0L,allocated);
-        Console.WriteLine($"BlockDecision={Unsafe.SizeOf<WalkingHorizontalBlockDecision>()} QueryResult={Unsafe.SizeOf<WalkingHorizontalQueryResult>()} proposalScratch=160B callerBlockScratch={Unsafe.SizeOf<WalkingHorizontalBlockDecision>()}B warmBytes={allocated}");
+        Console.WriteLine($"BlockDecision={Unsafe.SizeOf<WalkingHorizontalBlockDecision>()} QueryResult={Unsafe.SizeOf<WalkingHorizontalQueryResult>()} proposalScratch=320B(max;nearest160+hint160) callerBlockScratch={Unsafe.SizeOf<WalkingHorizontalBlockDecision>()}B warmBytes={allocated}");
     }
     private static int Batch(VolumeGeneration generation,VolumeCapsule body)=>
         VolumeCollision.QueryWalkingHorizontalBlock(generation,body,Motion,VolumeQueryLimits.Default).Ordinary.TriangleTests+

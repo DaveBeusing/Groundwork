@@ -13,6 +13,9 @@ internal readonly record struct WalkingPolicyObservation(bool Requested,bool Att
 
 internal static partial class VolumeCollision
 {
+    // Query-local hint: produced and consumed under the same borrowed immutable generation.
+    private readonly record struct WalkingFirstUncertifiedFeature(bool Available,int Mesh,int Triangle);
+
     private enum WalkingQueryPolicy { None, WholeMotionHorizontal, WholeMotionHorizontalBlocked }
 
     // Explicit internal opt-in only. Ordinary Sweep and every exhaustive caller remain None.
@@ -54,8 +57,9 @@ internal static partial class VolumeCollision
         scoped Span<WalkingPolicyObservation> observation,VolumeGeneration generation,
         CollisionVector a,CollisionVector b,CollisionVector da,CollisionVector db,double radius,
         VolumeQueryLimits limits,bool exhaustive,bool pointInitialAxis,int iteration,double fraction,
-        double advance,ref int tests,out double effectiveNext)
+        double advance,ref int tests,out double effectiveNext,out WalkingFirstUncertifiedFeature firstUncertified)
     {
+        firstUncertified=default; // Explicitly unavailable for every skipped/successful proof.
         var originalNext=fraction+advance;
         effectiveNext=originalNext;
         if(policy is not (WalkingQueryPolicy.WholeMotionHorizontal or WalkingQueryPolicy.WholeMotionHorizontalBlocked))return false;
@@ -99,6 +103,8 @@ internal static partial class VolumeCollision
         tests=checked(tests+certificate.Charged); // Every refusal/unsupported/budget charge is retained.
         var applied=certificate.Status==WalkingCertificateStatus.Proven;
         if(applied)effectiveNext=1;
+        else if(certificate.FirstFailMesh>=0&&certificate.FirstFailTriangle>=0)
+            firstUncertified=new(true,certificate.FirstFailMesh,certificate.FirstFailTriangle);
         if(observation.Length==1)observation[0]=new(true,true,applied,WalkingPolicySkip.Attempted,
             fraction,advance,originalNext,before,reserve,allowance,certificate.Charged,tests,effectiveNext,certificate);
         return applied;
