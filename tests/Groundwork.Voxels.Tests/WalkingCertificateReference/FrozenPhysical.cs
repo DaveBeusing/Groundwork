@@ -11,7 +11,7 @@ internal static partial class FrozenCertificate
 {
     internal static ReferencePhysicalPrefixResult PhysicalRaw(ReferenceVector a,ReferenceVector b,
         ReferenceVector da,ReferenceVector db,double radius,double candidate,WalkingPhysicalPrefixMode mode,
-        ReadOnlySpan<VolumeTriangle> triangles,ReferenceVector offset,int budget)
+        ReadOnlySpan<VolumeTriangle> triangles,ReferenceVector offset,int budget,bool prefixEndASupport=false)
     {
         if(budget is <0 or >2_000_000 || mode is not (WalkingPhysicalPrefixMode.StrictRadius or WalkingPhysicalPrefixMode.ExistingSkinTolerance) ||
             !offset.Finite || !HullFiniteInput(a,b,da,db,radius) || radius>32 || (b-a).Length>64 ||
@@ -34,8 +34,19 @@ internal static partial class FrozenCertificate
             var triangle=triangles[index];
             var x=Vertex(offset,triangle.A.Position);var y=Vertex(offset,triangle.B.Position);var z=Vertex(offset,triangle.C.Position);
             var distance=SegmentTriangle(a,b,x,y,z,out var axis,pointFastPath:false);
-            if(!double.IsFinite(distance)||!axis.Finite || !HullTriangleProjection(in hull,x,y,z,axis,out var lower,out _))
-                return new(WalkingPhysicalPrefixStatus.Refused,charged,scans,supports,completed,index,threshold.High,null);
+            double lower=default;
+            if(!double.IsFinite(distance)||!axis.Finite || !HullTriangleProjection(in hull,x,y,z,axis,out lower,out _))
+            {
+                // Optional current scheduler only; default retains legacy and StrictRadius never opts in.
+                if(!prefixEndASupport||mode!=WalkingPhysicalPrefixMode.ExistingSkinTolerance)
+                    return new(WalkingPhysicalPrefixStatus.Refused,charged,scans,supports,completed,index,threshold.High,null);
+                if(charged==budget)return new(WalkingPhysicalPrefixStatus.BudgetExhausted,charged,scans,supports,completed,index,threshold.High,null);
+                charged++;supports++;
+                var finalA=a+da*candidate;
+                axis=finalA-Closest(finalA,x,y,z);
+                if(!finalA.Finite||!axis.Finite||!HullTriangleProjection(in hull,x,y,z,axis,out lower,out _))
+                    return new(WalkingPhysicalPrefixStatus.Refused,charged,scans,supports,completed,index,threshold.High,null);
+            }
             completed++;minimum=Math.Min(minimum,lower);
         }
         return new(mode==WalkingPhysicalPrefixMode.StrictRadius?WalkingPhysicalPrefixStatus.StrictRadiusCertified:

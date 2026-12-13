@@ -42,7 +42,7 @@ internal static partial class VolumeCollision
         if (nearestTriangle < 0 || nearestTriangle >= mesh.Triangles.Length) return false;
         long triangleCount = 0;
         foreach (var item in generation.Artifacts.Meshes) triangleCount += item.Triangles.Length;
-        // Complete prefix (two units/triangle), complete candidate scan, and one ordinary
+        // Complete prefix (up to three units/triangle), complete candidate scan, and one ordinary
         // continuation scan must fit BEFORE any proposal work. Declines retain every charge.
         var distinctHint=WalkingBlockDistinctFeature(generation,nearestMesh,nearestTriangle,
             firstUncertified.Available,firstUncertified.Mesh,firstUncertified.Triangle);
@@ -77,14 +77,14 @@ internal static partial class VolumeCollision
         for (var index = 0; index < candidateCount; index++)
         {
             // Reserve subsequent actual scan AND one ordinary continuation on every attempt.
-            if (4L * count > (long)limits.TriangleTests - tests)
+            if (5L * count > (long)limits.TriangleTests - tests)
             {
                 decision = decision with { Reason = WalkingHorizontalBlockReason.NoCredit, ConsumedAfter = tests };
                 return false;
             }
             var candidate = candidates[index];
             var prefix = CertifyWalkingPhysicalPrefix(generation, a, b, da, db, radius, candidate,
-                WalkingPhysicalPrefixMode.ExistingSkinTolerance, 2 * count);
+                WalkingPhysicalPrefixMode.ExistingSkinTolerance, 3 * count);
             tests = checked(tests + prefix.Charged);
             decision = decision with { CandidatesAttempted = index + 1, Prefix = prefix,
                 ConsumedAfter = tests, Reason = WalkingHorizontalBlockReason.PrefixRefused };
@@ -122,8 +122,8 @@ internal static partial class VolumeCollision
     internal static int WalkingBlockProposalFeatureCount(long triangles,int consumed,int ceiling,bool distinctHint)
     {
         if(triangles<=0 || triangles>int.MaxValue || consumed<0 ||
-            WalkingBlockProposalCharge+4*triangles>(long)ceiling-consumed)return 0;
-        return distinctHint && 2*WalkingBlockProposalCharge+4*triangles<=(long)ceiling-consumed?2:1;
+            WalkingBlockProposalCharge+5*triangles>(long)ceiling-consumed)return 0;
+        return distinctHint && 2*WalkingBlockProposalCharge+5*triangles<=(long)ceiling-consumed?2:1;
     }
 
     // Unlike the existing point SkinInsert, a full pool evicts its largest value when

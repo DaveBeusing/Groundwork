@@ -34,7 +34,7 @@ internal static partial class VolumeCollision
             for (var index = 0; index < mesh.Triangles.Length; index++)
             {
                 ref readonly var triangle = ref mesh.Triangles[index];
-                var failure = InspectWalkingPhysicalTriangle(a, b, in hull, in triangle, offset, budget, ref work);
+                var failure = InspectWalkingPhysicalTriangle(a, b, da, candidate, mode, in hull, in triangle, offset, budget, ref work);
                 if (failure != WalkingPhysicalPrefixFailure.None)
                     return PhysicalResult(PhysicalFailureStatus(failure), mode, failure, work,
                         meshIndex, index, radius, candidate, hull.Threshold);
@@ -55,7 +55,7 @@ internal static partial class VolumeCollision
         for (var index = 0; index < triangles.Length; index++)
         {
             ref readonly var triangle = ref triangles[index];
-            var failure = InspectWalkingPhysicalTriangle(a, b, in hull, in triangle, offset, budget, ref work);
+            var failure = InspectWalkingPhysicalTriangle(a, b, da, candidate, mode, in hull, in triangle, offset, budget, ref work);
             if (failure != WalkingPhysicalPrefixFailure.None)
                 return PhysicalResult(PhysicalFailureStatus(failure), mode, failure, work, 0, index,
                     radius, candidate, hull.Threshold);
@@ -85,7 +85,8 @@ internal static partial class VolumeCollision
     }
 
     private static WalkingPhysicalPrefixFailure InspectWalkingPhysicalTriangle(CollisionVector a,
-        CollisionVector b, in WalkingCertificateHull hull, in VolumeTriangle triangle,
+        CollisionVector b, CollisionVector da, double candidate, WalkingPhysicalPrefixMode mode,
+        in WalkingCertificateHull hull, in VolumeTriangle triangle,
         CollisionVector offset, int budget, ref WalkingPhysicalPrefixWork work)
     {
         if (work.Total >= budget) return WalkingPhysicalPrefixFailure.ScanBudget;
@@ -97,9 +98,19 @@ internal static partial class VolumeCollision
         var z = Vertex(offset, triangle.C.Position);
         // Proposal only; all twelve outward interval inequalities provide the certificate.
         var distance = SegmentTriangle(a, b, x, y, z, out var axis, pointFastPath: false);
+        double lower=default;
         if (!double.IsFinite(distance) || !axis.Finite ||
-            !WalkingHullProjection(in hull, x, y, z, axis, out var lower))
-            return WalkingPhysicalPrefixFailure.Support;
+            !WalkingHullProjection(in hull, x, y, z, axis, out lower))
+        {
+            // Strict radius keeps its original proposal, work and refusal behavior.
+            if(mode!=WalkingPhysicalPrefixMode.ExistingSkinTolerance)return WalkingPhysicalPrefixFailure.Support;
+            if(work.Total>=budget)return WalkingPhysicalPrefixFailure.ProjectionBudget;
+            work.Total++;work.Support++; // BEFORE truncated-endpoint/Closest/axis work; no refund.
+            var prefixEndA=a+da*candidate;
+            axis=prefixEndA-Closest(prefixEndA,x,y,z);
+            if(!prefixEndA.Finite||!axis.Finite||!WalkingHullProjection(in hull,x,y,z,axis,out lower))
+                return WalkingPhysicalPrefixFailure.Support;
+        }
         work.Completed++;
         work.Minimum = work.Completed == 1 ? lower : Math.Min(work.Minimum, lower);
         return WalkingPhysicalPrefixFailure.None;
