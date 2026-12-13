@@ -109,7 +109,8 @@ public sealed class WalkingWholeMotionCertificateTests
         var result=Evaluate(Origin,Origin+Axis,across,across,[ground,wall],1608);
         Assert.AreEqual(WalkingCertificateStatus.Refused,result.Status);
         Assert.AreEqual(1,result.FirstFailTriangle);
-        Assert.AreEqual(808,result.Charged);
+        Assert.AreEqual(809,result.Charged);
+        Assert.AreEqual(3,result.SupportInspections);
         Assert.AreEqual(1,result.ComputedCertified);
         Assert.AreEqual(32,result.PiecesCompleted);
         Accounting(result);

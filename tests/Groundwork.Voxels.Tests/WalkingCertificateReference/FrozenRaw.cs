@@ -16,7 +16,7 @@ internal static partial class FrozenCertificate
     private static string InspectTemporalBoundTriangle(ReferenceVector a,ReferenceVector b,ReferenceVector da,
         ReferenceVector db,double radius,double candidate,in AffinePolicyMotion motion,ReferenceVector x,ReferenceVector y,ReferenceVector z,
         in VolumeTriangle rawTriangle,ReferenceVector offset,bool? validMetadata,bool exhaustive,
-        bool? perTriangle,int budget,ref TemporalBoundCounts counts,out string reason,out WalkingDefaultCheckedBoundProbe? bound,
+        bool? perTriangle,int budget,bool finalLowerASupport,ref TemporalBoundCounts counts,out string reason,out WalkingDefaultCheckedBoundProbe? bound,
         out WalkingAffinePolicyPlaneBounds? plane,out WalkingHullProjectionWitness? outer,
         out WalkingTemporalComputedNoContactResult? numeric)
     {
@@ -31,9 +31,24 @@ internal static partial class FrozenCertificate
         if(acceptedA){counts.Plane++;reason="ExistingPerTrianglePlaneForWholePrefix";return "Certified";}
         reason="ProofBBudget";if(!TemporalCharge(ref counts,budget,2))return "BudgetExceeded";
         var distance=SegmentTriangle(a,b,x,y,z,out var axis,pointFastPath:false);
-        if(!double.IsFinite(distance) || !axis.Finite){reason="NonfiniteOuterProposal";return "Rejected";}
+        if((!double.IsFinite(distance)||!axis.Finite)&&!finalLowerASupport)
+        {reason="NonfiniteOuterProposal";return "Rejected";}
         var diagnostic=new WalkingHullProjectionDiagnostic();var outerMotion=motion.Outer;
-        var acceptedB=HullTriangleProjection(in outerMotion,x,y,z,axis,out var lower,out reason,diagnostic);
+        double lower=double.NaN;
+        var acceptedB=false;
+        if(double.IsFinite(distance)&&axis.Finite)
+            acceptedB=HullTriangleProjection(in outerMotion,x,y,z,axis,out lower,out reason,diagnostic);
+        else reason="NonfiniteOuterProposal";
+        if(!acceptedB&&finalLowerASupport)
+        {
+            reason="ProofBBudget";
+            if(!TemporalCharge(ref counts,budget,2))return "BudgetExceeded";
+            var lastA=a+da;
+            axis=lastA-Closest(lastA,x,y,z);
+            diagnostic=new WalkingHullProjectionDiagnostic();
+            if(!lastA.Finite||!axis.Finite){reason="NonfiniteOuterProposal";return "Rejected";}
+            acceptedB=HullTriangleProjection(in outerMotion,x,y,z,axis,out lower,out reason,diagnostic);
+        }
         outer=new(true,acceptedB,reason,double.IsFinite(lower)?lower:null,diagnostic.Threshold,
             diagnostic.NormLow,diagnostic.NormHigh,acceptedB?null:diagnostic.Corner,acceptedB?null:diagnostic.Vertex,
             diagnostic.ProjectionLow,diagnostic.ProjectionHigh,diagnostic.CornerLow,diagnostic.CornerHigh,diagnostic.VertexLocal);
@@ -66,9 +81,11 @@ internal static partial class FrozenCertificate
             mesh,triangle,reason,bound,plane,outer,numeric,
             "Pure DEFAULT original-order temporal prefix research: original checked bound A0 OR unchanged A OR (unchanged complete global B AND all32 contiguous C25 interval proofs). Not endpoint sampling, partial-prefix grant, exhaustive/default equivalence, movement/publication permission, global advance, shipping integration, scheduler/tie/normal equivalence or production qualification. Original local-double geometry and inherited guards only.");
 
+    // Additive current-model proposal option; false preserves the historical frozen scheduler.
+    // Projection/normalization and the complete 32-piece C25 remain the unchanged frozen operations.
     internal static WalkingTemporalBoundPrefixResult EvaluateRaw(ReferenceVector a,ReferenceVector b,
         ReferenceVector da,ReferenceVector db,double radius,ReadOnlySpan<VolumeTriangle> triangles,
-        ReferenceVector offset,bool? metadata,bool? perTriangle,int budget)
+        ReferenceVector offset,bool? metadata,bool? perTriangle,int budget,bool finalLowerASupport=false)
     {
         if(budget is <0 or >16_000_000||!offset.Finite||!HullFiniteInput(a,b,da,db,radius))
             return TemporalBoundResult("Invalid",default,-1,-1,"InvalidRawInput");
@@ -83,7 +100,7 @@ internal static partial class FrozenCertificate
             var x=Vertex(offset,triangle.A.Position);var y=Vertex(offset,triangle.B.Position);
             var z=Vertex(offset,triangle.C.Position);
             var status=InspectTemporalBoundTriangle(a,b,da,db,radius,1,in motion,x,y,z,in triangle,offset,
-                metadata,false,perTriangle,budget,ref counts,out var reason,out var bound,out var plane,
+                metadata,false,perTriangle,budget,finalLowerASupport,ref counts,out var reason,out var bound,out var plane,
                 out var outer,out var numeric);
             if(status!="Certified")return TemporalBoundResult(status,counts,0,index,reason,bound,plane,outer,numeric);
         }
