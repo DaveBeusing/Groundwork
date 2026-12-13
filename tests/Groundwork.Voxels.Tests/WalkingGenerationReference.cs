@@ -44,7 +44,7 @@ internal static class WalkingGenerationReference
     {
         // Evaluate empty raw input first to retain the frozen input/motion gate even
         // for an empty committed mesh inventory. This has no ordinal/proof charge.
-        var prelude=FrozenCertificate.EvaluateRaw(a,b,da,db,radius,[],default,null,null,budget);
+        var prelude=FrozenCertificate.EvaluateRaw(a,b,da,db,radius,[],default,null,null,budget,finalLowerASupport:true);
         var rows=new List<MeshEvaluation>();
         var artifacts=generation.Artifacts;
         if(artifacts is null)return new("Invalid","InvalidArtifacts",-1,-1,prelude,rows);
@@ -68,7 +68,7 @@ internal static class WalkingGenerationReference
                 perTriangle=!shared;
             }
             var raw=FrozenCertificate.EvaluateRaw(a,b,da,db,radius,mesh.Triangles,offset,
-                metadata,perTriangle,budget-charged);
+                metadata,perTriangle,budget-charged,finalLowerASupport:true);
             rows.Add(new(index,offset,metadata,perTriangle,raw));
             charged=checked(charged+raw.AdditionalTriangleInspections);
             if(!Proven(raw.Status))return new(raw.Status,raw.Reason,index,raw.FirstFailTriangle,prelude,rows);

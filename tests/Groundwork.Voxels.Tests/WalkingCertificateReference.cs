@@ -13,7 +13,7 @@ internal static class WalkingCertificateReference
         CollisionVector da,CollisionVector db,double radius,ReadOnlySpan<VolumeTriangle> triangles,
         CollisionVector offset,bool? metadata,bool? perTriangle,int budget)=>
         FrozenCertificate.EvaluateRaw(Convert(a),Convert(b),Convert(da),Convert(db),radius,triangles,
-            Convert(offset),metadata,perTriangle,budget);
+            Convert(offset),metadata,perTriangle,budget,finalLowerASupport:true);
 
     internal static WalkingEndpointComputedNoContactResult Numeric(CollisionVector a,CollisionVector b,
         CollisionVector da,CollisionVector db,double radius,in VolumeTriangle triangle,bool splitTemporal)=>

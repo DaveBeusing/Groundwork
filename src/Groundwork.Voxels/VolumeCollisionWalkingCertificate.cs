@@ -125,8 +125,17 @@ internal static partial class VolumeCollision
         failure=WalkingCertificateFailure.SupportBudget;
         if(!WalkingCharge(ref work,budget,2))return WalkingCertificateStatus.BudgetExhausted;
         var distance=SegmentTriangle(a,b,x,y,z,out var axis,pointFastPath:false);
-        if(!double.IsFinite(distance)||!axis.Finite||!WalkingHullProjection(motion.Outer,x,y,z,axis,out var lower))
-        {failure=WalkingCertificateFailure.Support;return WalkingCertificateStatus.Refused;}
+        double lower=default;
+        if(!double.IsFinite(distance)||!axis.Finite||!WalkingHullProjection(motion.Outer,x,y,z,axis,out lower))
+        {
+            // One alternative proposal only. Charge BEFORE the endpoint/Closest/axis work;
+            // the unchanged full-hull interval projection still decides support authority.
+            if(!WalkingCharge(ref work,budget,2))return WalkingCertificateStatus.BudgetExhausted;
+            var finalA=a+da;
+            axis=finalA-Closest(finalA,x,y,z);
+            if(!finalA.Finite||!axis.Finite||!WalkingHullProjection(motion.Outer,x,y,z,axis,out lower))
+            {failure=WalkingCertificateFailure.Support;return WalkingCertificateStatus.Refused;}
+        }
         failure=WalkingCertificateFailure.NumericBudget;
         // Reserve all32*25 units BEFORE constructing even the partition. No refunds.
         if(budget-work.Total<800)return WalkingCertificateStatus.BudgetExhausted;
