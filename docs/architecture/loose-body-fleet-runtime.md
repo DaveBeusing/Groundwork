@@ -26,6 +26,11 @@ remain unchanged. The bounded terminal point-sweep certificates in
 convergence on the committed geometry, including the mesher's symbolic-offset
 features. They cannot change an earlier successful return or bypass a query cap.
 
+The proposed [horizontal walking policy H1](horizontal-walking-policy.md) is not
+active and is outside this fleet's sphere-query policy. It does not change the
+ordinary Sweep/exhaustive contract, point-terminal rules, fleet work accounting
+or publication/adoption authority.
+
 ## Repeated deterministic holds
 
 A fixed value-only cache may reuse a failed sphere step only for the bit-identical actual kernel input, settings, effective query limits, stable body identity and immutable collision-generation nonce. Clear/contact results are never cached. The nonce changes for every generation, including recreated coordinators, and carries no geometry reference. Both cache arrays are counted in fixed storage. New entries remain provisional and are promoted only by the same successful Core adoption; cancelled, incomplete or rejected reads cannot populate the committed cache.

@@ -70,6 +70,12 @@ nonfinite geometry, unavailable proof or work exhaustion still fails closed.
 These paths use stack/value scratch and do not create a second collision surface,
 solver, streaming request or publication authority.
 
+The separately specified [horizontal walking policy H1](../../docs/architecture/horizontal-walking-policy.md)
+is proposed and not active. It defines DEFAULT-only whole-motion scheduling for
+an internal horizontal walker query; it does not change ordinary Sweep, its
+exhaustive oracle or the point-terminal rules above. Activation requires its
+explicit reference, resource and movement-regression gates.
+
 A retained lease may query an older revision for diagnostics. That does not
 admit player movement. Disposal prevents subsequent queries, and a query holds
 the lease lock throughout its read so plan data cannot be released mid-query.
