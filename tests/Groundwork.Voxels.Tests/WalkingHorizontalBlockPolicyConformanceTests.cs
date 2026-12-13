@@ -24,7 +24,7 @@ public sealed class WalkingHorizontalBlockPolicyConformanceTests
             new(32,20,20),new(32,44,20),new(32,32,48),.25,0);
         Assert.AreEqual(proposals.Length,count);
         for(var i=0;i<count;i++)Bits(proposals[i],actual[i]);
-        Assert.AreEqual(expected.Block.ConsumedBefore+21+expected.Candidates.Sum(row=>row.After-row.Before),
+        Assert.AreEqual(expected.Block.ConsumedBefore+21*expected.Block.ProposalFeatures+expected.Candidates.Sum(row=>row.After-row.Before),
             expected.Block.ConsumedAfter);
         Assert.HasCount(expected.Block.CandidatesAttempted,expected.Candidates);
     }

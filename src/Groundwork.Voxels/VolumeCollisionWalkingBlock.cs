@@ -16,6 +16,7 @@ internal readonly record struct WalkingHorizontalBlockDecision(bool Attempted, b
     internal int PrefixRefusals { get; init; }
     internal int CandidateRefusals { get; init; }
     internal int DeepContactRefusals { get; init; }
+    internal int ProposalFeatures { get; init; }
 }
 internal readonly record struct WalkingHorizontalQueryResult(VolumeSweepResult Ordinary,
     WalkingHorizontalBlockDecision Block);
@@ -28,7 +29,8 @@ internal static partial class VolumeCollision
         PlanetVector displacement, PlanetVector? endA, PlanetVector? endB,
         CollisionVector a, CollisionVector b, CollisionVector da, CollisionVector db, double radius,
         VolumeQueryLimits limits, bool pointInitialAxis, int iteration, double currentFraction,
-        int nearestMesh, int nearestTriangle, ref int tests, out WalkingHorizontalBlockDecision decision)
+        int nearestMesh, int nearestTriangle, WalkingFirstUncertifiedFeature firstUncertified,
+        ref int tests, out WalkingHorizontalBlockDecision decision)
     {
         var before = tests;
         decision = new(false, false, WalkingHorizontalBlockReason.Ineligible, before, tests, 0, 0, 0, null, null);
@@ -42,14 +44,16 @@ internal static partial class VolumeCollision
         foreach (var item in generation.Artifacts.Meshes) triangleCount += item.Triangles.Length;
         // Complete prefix (two units/triangle), complete candidate scan, and one ordinary
         // continuation scan must fit BEFORE any proposal work. Declines retain every charge.
-        if (triangleCount <= 0 || triangleCount > int.MaxValue || tests < 0 ||
-            WalkingBlockProposalCharge + 4 * triangleCount > (long)limits.TriangleTests - tests)
+        var distinctHint=WalkingBlockDistinctFeature(generation,nearestMesh,nearestTriangle,
+            firstUncertified.Available,firstUncertified.Mesh,firstUncertified.Triangle);
+        var featureCount=WalkingBlockProposalFeatureCount(triangleCount,tests,limits.TriangleTests,distinctHint);
+        if (featureCount==0)
         {
             decision = decision with { Reason = WalkingHorizontalBlockReason.NoCredit };
             return false;
         }
         var count = (int)triangleCount;
-        tests += WalkingBlockProposalCharge;
+        tests += WalkingBlockProposalCharge*featureCount; // Both features charged before either triangle payload/root.
         ref readonly var selected = ref mesh.Triangles[nearestTriangle];
         var offset = MeshOffset(generation, mesh);
         var x = Vertex(offset, selected.A.Position);
@@ -57,8 +61,19 @@ internal static partial class VolumeCollision
         var z = Vertex(offset, selected.C.Position);
         Span<double> candidates = stackalloc double[20];
         var candidateCount = WalkingBlockCandidates(candidates, a, da, x, y, z, radius, currentFraction);
+        if(featureCount==2)
+        {
+            var hintMesh=generation.Artifacts.Meshes[firstUncertified.Mesh];
+            ref readonly var hint=ref hintMesh.Triangles[firstUncertified.Triangle];
+            var hintOffset=MeshOffset(generation,hintMesh);
+            Span<double> hintCandidates=stackalloc double[20];
+            var hintCount=WalkingBlockCandidates(hintCandidates,a,da,Vertex(hintOffset,hint.A.Position),
+                Vertex(hintOffset,hint.B.Position),Vertex(hintOffset,hint.C.Position),radius,currentFraction);
+            candidateCount=MergeWalkingBlockCandidates(candidates,candidateCount,hintCandidates[..hintCount],currentFraction);
+        }
+        // Both admitted feature lists are complete before the first candidate proof/scan.
         decision = new(true, false, WalkingHorizontalBlockReason.NoCandidate, before, tests,
-            count, candidateCount, 0, null, null);
+            count, candidateCount, 0, null, null) {ProposalFeatures=featureCount};
         for (var index = 0; index < candidateCount; index++)
         {
             // Reserve subsequent actual scan AND one ordinary continuation on every attempt.
@@ -95,6 +110,38 @@ internal static partial class VolumeCollision
                     (scan.TerminalStatus == VolumeQueryStatus.Contact && double.IsFinite(scan.Nearest) && scan.Nearest < radius ? 1 : 0) };
         }
         return false;
+    }
+
+    // Metadata-only eligibility. The private hint is obtained from H1 in this same SweepCore call.
+    internal static bool WalkingBlockDistinctFeature(VolumeGeneration generation,int nearestMesh,int nearestTriangle,
+        bool available,int hintMesh,int hintTriangle)=>available && generation.Artifacts is {} artifacts &&
+        hintMesh>=0 && hintMesh<artifacts.Meshes.Length && hintTriangle>=0 &&
+        hintTriangle<artifacts.Meshes[hintMesh].Triangles.Length &&
+        (hintMesh!=nearestMesh || hintTriangle!=nearestTriangle);
+
+    internal static int WalkingBlockProposalFeatureCount(long triangles,int consumed,int ceiling,bool distinctHint)
+    {
+        if(triangles<=0 || triangles>int.MaxValue || consumed<0 ||
+            WalkingBlockProposalCharge+4*triangles>(long)ceiling-consumed)return 0;
+        return distinctHint && 2*WalkingBlockProposalCharge+4*triangles<=(long)ceiling-consumed?2:1;
+    }
+
+    // Unlike the existing point SkinInsert, a full pool evicts its largest value when
+    // a smaller new root arrives. At most20 incoming slots; each insertion is bounded20.
+    internal static int MergeWalkingBlockCandidates(Span<double> candidates,int count,ReadOnlySpan<double> incoming,double current)
+    {
+        if(candidates.Length!=20 || count is <0 or >20 || incoming.Length>20 ||
+            !double.IsFinite(current) || current<0 || current>=1)return 0;
+        foreach(var value in incoming)
+        {
+            if(!double.IsFinite(value) || value<=current || value>1)continue;
+            var slot=0;while(slot<count && candidates[slot]<value)slot++;
+            if(slot<count && candidates[slot]==value || slot>=20)continue;
+            var last=count<20?count:19;
+            for(var i=last;i>slot;i--)candidates[i]=candidates[i-1];
+            candidates[slot]=value;if(count<20)count++;
+        }
+        return count;
     }
 
     // Lower-A roots only propose; the full-axis prefix and original scan decide authority.

@@ -23,7 +23,12 @@ public sealed partial class VolumeStreamingCoordinator
     /// </summary>
     public VolumeMovementDraft? TryPlanMovement(PlanetWalkState state, double forward, double right,
         out VolumeQueryStatus status, VolumeQueryLimits? limits = null) =>
-        PlanMovement(state, forward, right, null, null, out status, limits);
+        TryPlanMovement(state, forward, right, VolumeWalkingPolicy.None, out status, limits);
+
+    /// <summary>Plans one step with an explicitly selected walking policy; no policy is enabled by default.</summary>
+    public VolumeMovementDraft? TryPlanMovement(PlanetWalkState state, double forward, double right,
+        VolumeWalkingPolicy policy, out VolumeQueryStatus status, VolumeQueryLimits? limits = null) =>
+        PlanMovement(state, forward, right, null, null, policy, out status, limits);
 
     /// <summary>Combines the pinned terrain queries with an immutable host-owned static obstacle snapshot.</summary>
     /// <remarks>The callback takes the start and end capsules, including radial changes to their axes.
@@ -34,19 +39,33 @@ public sealed partial class VolumeStreamingCoordinator
         VolumeQueryLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(sweepStatic);
-        return PlanMovement(state, forward, right, null, sweepStatic, out status, limits);
+        return TryPlanMovementWithStaticObstacles(state, forward, right, sweepStatic, VolumeWalkingPolicy.None, out status, limits);
+    }
+
+    /// <summary>Combines pinned terrain and the static snapshot with an explicitly selected walking policy.</summary>
+    /// <remarks>The callback has the same synchronous, bounded and non-reentrant contract as the legacy overload.</remarks>
+    public VolumeMovementDraft? TryPlanMovementWithStaticObstacles(PlanetWalkState state, double forward, double right,
+        Func<VolumeCapsule, VolumeCapsule, VolumeSweepResult> sweepStatic, VolumeWalkingPolicy policy,
+        out VolumeQueryStatus status, VolumeQueryLimits? limits = null)
+    {
+        status = VolumeQueryStatus.Invalid;
+        if (policy is not (VolumeWalkingPolicy.None or VolumeWalkingPolicy.CertifiedHorizontalBlock)) return null;
+        ArgumentNullException.ThrowIfNull(sweepStatic);
+        return PlanMovement(state, forward, right, null, sweepStatic, policy, out status, limits);
     }
 
     /// <summary>Plans one collision-checked tick on a host-defined V2 climbing route.</summary>
     /// <remarks>The host owns attachment to the route and must leave it at a supported position.</remarks>
     public VolumeMovementDraft? TryPlanCaveClimb(PlanetWalkState state, PlanetVector displacement,
         out VolumeQueryStatus status, VolumeQueryLimits? limits = null) =>
-        PlanMovement(state, 0, 0, displacement, null, out status, limits);
+        PlanMovement(state, 0, 0, displacement, null, VolumeWalkingPolicy.None, out status, limits);
 
     private VolumeMovementDraft? PlanMovement(PlanetWalkState state, double forward, double right,
         PlanetVector? climb, Func<VolumeCapsule, VolumeCapsule, VolumeSweepResult>? sweepStatic,
-        out VolumeQueryStatus status, VolumeQueryLimits? limits)
+        VolumeWalkingPolicy policy, out VolumeQueryStatus status, VolumeQueryLimits? limits)
     {
+        status = VolumeQueryStatus.Invalid;
+        if (policy is not (VolumeWalkingPolicy.None or VolumeWalkingPolicy.CertifiedHorizontalBlock)) return null;
         lock (_gate)
         {
             Refresh();
@@ -61,10 +80,23 @@ public sealed partial class VolumeStreamingCoordinator
             var queryLimits = limits ?? VolumeQueryLimits.Default;
             var result = climb is { } displacement
                 ? VolumeWalker.Climb(active, state, displacement, queryLimits, out status)
-                : VolumeWalker.Step(active, state, forward, right, queryLimits, out status, sweepStatic);
-            return status == VolumeQueryStatus.Clear || climb is null && status == VolumeQueryStatus.Contact
+                : policy == VolumeWalkingPolicy.CertifiedHorizontalBlock
+                    ? PlanHorizontalBlockStep(active, state, forward, right, queryLimits, out status, sweepStatic)
+                    : VolumeWalker.Step(active, state, forward, right, queryLimits, out status, sweepStatic);
+            return status == VolumeQueryStatus.Clear || climb is null && policy == VolumeWalkingPolicy.None && status == VolumeQueryStatus.Contact
                 ? new VolumeMovementDraft(root, committed.Stamp, new VolumeMovementEvidence(committed.Stamp, state, forward, right, result) { ClimbDisplacement = climb }) : null;
         }
+    }
+
+    // Keep the opt-in decision storage out of the legacy and climb stack frames, including after JIT optimization.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static PlanetWalkResult PlanHorizontalBlockStep(VolumeGeneration generation, PlanetWalkState state,
+        double forward, double right, VolumeQueryLimits limits, out VolumeQueryStatus status,
+        Func<VolumeCapsule, VolumeCapsule, VolumeSweepResult>? sweepStatic)
+    {
+        Span<WalkingHorizontalBlockDecision> block = stackalloc WalkingHorizontalBlockDecision[1];
+        return VolumeWalker.StepWithHorizontalBlockPolicy(generation, state, forward, right, limits,
+            out status, block, sweepStatic: sweepStatic);
     }
 
     /// <summary>

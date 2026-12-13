@@ -10,16 +10,17 @@ internal static class WalkingHorizontalBlockPolicyReference
     internal sealed record PrefixMesh(int Mesh,ReferenceVector Offset,ReferencePhysicalPrefixResult Raw);
     internal sealed record CandidateRow(int Index,double Fraction,int Before,int After,
         WalkingPhysicalPrefixResult Prefix,IReadOnlyList<PrefixMesh> Meshes,WalkingScanObservation? Scan,bool Accepted);
+    internal sealed record FeatureRow(string Source,int Mesh,int Triangle,IReadOnlyList<double> Proposals);
     internal sealed record Evaluation(VolumeSweepResult Result,WalkingPolicyObservation Policy,
         WalkingHorizontalBlockDecision Block,WalkingWholeMotionPolicyReference.Evaluation H1,
-        IReadOnlyList<double> Proposals,IReadOnlyList<CandidateRow> Candidates);
+        IReadOnlyList<double> Proposals,IReadOnlyList<CandidateRow> Candidates,IReadOnlyList<FeatureRow> Features);
 
     internal static Evaluation Evaluate(VolumeGeneration generation,VolumeCapsule body,PlanetVector displacement,
         VolumeQueryLimits limits,PlanetVector? endA=null,PlanetVector? endB=null)
     {
         var h1=WalkingWholeMotionPolicyReference.Evaluate(generation,body,displacement,limits,endA,endB);
-        var proposals=new List<double>();var rows=new List<CandidateRow>();
-        Evaluation Done(VolumeSweepResult result,WalkingHorizontalBlockDecision block)=>new(result,h1.Policy,block,h1,proposals,rows);
+        var proposals=new List<double>();var rows=new List<CandidateRow>();var features=new List<FeatureRow>();
+        Evaluation Done(VolumeSweepResult result,WalkingHorizontalBlockDecision block)=>new(result,h1.Policy,block,h1,proposals,rows,features);
         if(h1.Policy.Applied)return Done(h1.Result,default);
         if(h1.First.Outcome!=WalkingScanOutcome.WouldAdvance)
         {
@@ -45,11 +46,29 @@ internal static class WalkingHorizontalBlockPolicyReference
         long n=artifacts.Meshes.Sum(mesh=>(long)mesh.Triangles.Length);
         if(n<=0||n>int.MaxValue||consumed<0||21+4*n>(long)limits.TriangleTests-consumed)
             return Done(h1.Result,block with {Reason=WalkingHorizontalBlockReason.NoCredit});
-        var count=(int)n;consumed+=21;
+        // Hint expectations come only from the independent R1 raw failure, never production H2 telemetry.
+        var hintMesh=h1.Proof?.FirstFailMesh??-1;var hintTriangle=h1.Proof?.FirstFailTriangle??-1;
+        var distinct=h1.Policy.Attempted&&!h1.Policy.Applied&&hintMesh>=0&&hintMesh<artifacts.Meshes.Length&&
+            hintTriangle>=0&&hintTriangle<artifacts.Meshes[hintMesh].Triangles.Length&&
+            (hintMesh!=first.Mesh||hintTriangle!=first.Triangle);
+        var featureCount=distinct&&42+4*n<=(long)limits.TriangleTests-consumed?2:1;
+        var count=(int)n;consumed+=21*featureCount;
         var selected=selectedMesh.Triangles[first.Triangle];var offset=Offset(generation,selectedMesh);
-        proposals.AddRange(Propose(a,da,Vertex(offset,selected.A.Position),Vertex(offset,selected.B.Position),
-            Vertex(offset,selected.C.Position),radius,first.Fraction));
-        block=new(true,false,WalkingHorizontalBlockReason.NoCandidate,before,consumed,count,proposals.Count,0,null,null);
+        var nearestRoots=Propose(a,da,Vertex(offset,selected.A.Position),Vertex(offset,selected.B.Position),
+            Vertex(offset,selected.C.Position),radius,first.Fraction);
+        features.Add(new("ActualFirstScanNearest",first.Mesh,first.Triangle,nearestRoots));
+        proposals.AddRange(nearestRoots);
+        if(featureCount==2)
+        {
+            var mesh=artifacts.Meshes[hintMesh];var triangle=mesh.Triangles[hintTriangle];var hintOffset=Offset(generation,mesh);
+            var hintRoots=Propose(a,da,Vertex(hintOffset,triangle.A.Position),Vertex(hintOffset,triangle.B.Position),
+                Vertex(hintOffset,triangle.C.Position),radius,first.Fraction);
+            features.Add(new("IndependentR1FirstUncertified",hintMesh,hintTriangle,hintRoots));
+            // Allocating reference union deliberately differs from the production in-place insertion.
+            proposals=proposals.Concat(hintRoots).Distinct().OrderBy(value=>value).Take(20).ToList();
+        }
+        block=new(true,false,WalkingHorizontalBlockReason.NoCandidate,before,consumed,count,proposals.Count,0,null,null)
+            {ProposalFeatures=featureCount};
         for(var ci=0;ci<proposals.Count;ci++)
         {
             if(4L*count>(long)limits.TriangleTests-consumed)
