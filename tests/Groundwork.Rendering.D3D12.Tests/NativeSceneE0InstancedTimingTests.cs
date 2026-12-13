@@ -31,6 +31,8 @@ public sealed unsafe partial class NativeSceneE0Tests
     private static readonly string[] InstanceChallenges = ["empty", "all-rejected", "overflow", "saturated", "unsafe-bounds", "revision-mismatch"];
     private static readonly int[][] InstanceOrders = [[0, 1, 3, 2], [1, 2, 0, 3], [3, 0, 2, 1], [2, 3, 1, 0]];
     private static readonly int[][] InstanceKernelOrders = [[0, 1], [1, 0], [1, 0], [0, 1]];
+    private static readonly int[] InstanceFusedKernels = [1, 2];
+    private static readonly int[][] InstanceFusedKernelOrders = [[1, 2], [2, 1], [2, 1], [1, 2]];
 
     private static IEnumerable<(int Arm, int Kernel, int Variant, int Block, int Phase)> InstanceSchedule(bool full)
     {
@@ -53,6 +55,20 @@ public sealed unsafe partial class NativeSceneE0Tests
         _ => throw new InvalidOperationException("Unknown instance correctness case."),
     };
 
+    private static IEnumerable<(int Arm, int Kernel, int Variant, int Block, int Phase)> InstanceFusedSchedule(bool full)
+    {
+        foreach (var kernel in InstanceFusedKernels)
+            foreach (var arm in InstanceArms)
+                for (var warm = 0; warm < (full ? 4 : 2); warm++) yield return (arm, kernel, warm % 2, -1, 0);
+        if (!full) yield break;
+        foreach (var kernel in InstanceFusedKernels) yield return (0, kernel, 0, -1, 2);
+        for (var block = 0; block < InstanceOrders.Length; block++)
+            foreach (var kernel in InstanceFusedKernelOrders[block])
+                foreach (var arm in InstanceOrders[block])
+                    for (var variant = 0; variant < 2; variant++) yield return (arm, kernel, variant, block, 1);
+        foreach (var kernel in InstanceFusedKernels) yield return (0, kernel, 0, 4, 2);
+    }
+
     [TestMethod]
     [TestCategory("WindowsDesktopSmoke")]
     public void WarpInstancedSelectionTimestampsAndFallbackAreValid()
@@ -62,6 +78,40 @@ public sealed unsafe partial class NativeSceneE0Tests
     [TestCategory("WindowsDesktopSmoke")]
     public void HardwareInstancedSelectionExploratoryTimings()
         => RunInstancedExperiment(warp: false, full: true, TestContext.WriteLine);
+
+    [TestMethod]
+    [TestCategory("WindowsDesktopSmoke")]
+    public void WarpFusedInstancedSelectionTimestampsAndFallbackAreValid()
+        => RunInstancedExperiment(warp: true, full: false, TestContext.WriteLine, fusedComparison: true);
+
+    [TestMethod]
+    [TestCategory("WindowsDesktopSmoke")]
+    public void HardwareFusedInstancedSelectionExploratoryTimings()
+        => RunInstancedExperiment(warp: false, full: true, TestContext.WriteLine, fusedComparison: true);
+
+    [TestMethod]
+    public void FusedInstancedTimingContractsBoundWorkAndSelection()
+    {
+        var schedule = InstanceCounts.SelectMany(_ => InstanceFusedSchedule(true)).ToArray();
+        Assert.HasCount(400, schedule);
+        Assert.IsFalse(schedule.Any(row => row.Kernel == 0));
+        foreach (var kernel in InstanceFusedKernels)
+        foreach (var arm in InstanceArms)
+        foreach (var variant in new[] { 0, 1 })
+            Assert.AreEqual(16, schedule.Count(row => row.Phase == 1 && row.Kernel == kernel && row.Arm == arm && row.Variant == variant));
+        foreach (var order in InstanceFusedKernelOrders) CollectionAssert.AreEquivalent(InstanceFusedKernels, order);
+        var challenges = InstanceChallenges.SelectMany(challenge => InstanceFusedKernels.SelectMany(kernel =>
+            InstanceArms.Select(arm => (Arm: arm, Kernel: kernel, Phase: InstanceChallengePhase(challenge))))).ToArray();
+        Assert.HasCount(48, challenges);
+        Assert.AreEqual(32, challenges.Count(row => row.Phase == 3));
+        Assert.AreEqual(16, challenges.Count(row => row.Phase == 5));
+        foreach (var arm in InstanceArms)
+            Assert.AreEqual(arm == 0 ? 116 : 100, schedule.Count(row => row.Arm == arm) + challenges.Count(row => row.Arm == arm && row.Phase == 5));
+        Assert.IsLessThanOrEqualTo(488, schedule.Length + challenges.Length + 10);
+        Assert.AreEqual(16, InstanceFusedSchedule(false).Count());
+        Assert.IsLessThanOrEqualTo(71, InstanceFusedSchedule(false).Count() + challenges.Length + 7);
+        CheckInstanceFusedSelection();
+    }
 
     [TestMethod]
     public void InstancedTimingContractsBoundSamplesReferencesAndQueries()
@@ -187,6 +237,48 @@ public sealed unsafe partial class NativeSceneE0Tests
         }
     }
 
+    private static void CheckInstanceFusedSelection()
+    {
+        // CPU contract model, not shader execution: compare rank writes and complete fallback to the scalar oracle.
+        foreach (var active in new uint[] { 0, 1, 24, 48, 96 })
+        foreach (var allVisible in new[] { false, true })
+        foreach (var capacity in new uint[] { 0, 1, 2, 96 })
+        foreach (var saturated in new[] { false, true })
+        {
+            var fixture = InstanceFixture(active);
+            if (allVisible) for (var lane = 0; lane < active; lane++) fixture.Float(lane, 16, float.NaN);
+            var fallback = new InstanceReference[96];
+            Array.Fill(fallback, new InstanceReference(Vector3.Zero, uint.MaxValue));
+            var total = SelectInstanceReferences(fixture, fallback);
+            var compact = new InstanceReference[96]; var final = new InstanceReference[96];
+            Array.Fill(compact, new InstanceReference(Vector3.Zero, uint.MaxValue));
+            Array.Fill(final, new InstanceReference(Vector3.Zero, uint.MaxValue));
+            var prefix = new uint[128]; var previous = new uint[128];
+            for (var lane = 0; lane < 128; lane++) prefix[lane] = lane < active && fixture.Visible(lane) ? 1u : 0u;
+            for (var offset = 1; offset < 128; offset <<= 1)
+            {
+                prefix.CopyTo(previous, 0);
+                for (var lane = 0; lane < 128; lane++) prefix[lane] = previous[lane] + (lane >= offset ? previous[lane - offset] : 0);
+            }
+            Assert.AreEqual(total, prefix[127]);
+            var full = prefix[127] > capacity || saturated;
+            for (var lane = 0; lane < 128; lane++)
+            {
+                if (lane < active && fixture.Visible(lane))
+                {
+                    var rank = prefix[lane] - 1;
+                    if (rank < capacity) compact[rank] = new(Vector3.Zero, (uint)lane);
+                    if (!full) final[rank] = new(Vector3.Zero, (uint)lane);
+                }
+                if (full && lane < 96) final[lane] = fallback[lane];
+            }
+            CollectionAssert.AreEqual(fallback, final);
+            for (var i = 0; i < Math.Min(total, capacity); i++) Assert.AreEqual(fallback[i], compact[i]);
+            for (var i = Math.Min(total, capacity); i < 96; i++) Assert.AreEqual(uint.MaxValue, compact[i].Payload);
+            Assert.AreEqual(total > capacity || saturated, full);
+        }
+    }
+
     private static int WriteChangedInstanceReferences(Span<InstanceReference> target, ReadOnlySpan<InstanceReference> desired,
         Span<InstanceReference> written, int selected, ref int writtenCount)
     {
@@ -206,7 +298,7 @@ public sealed unsafe partial class NativeSceneE0Tests
         return Convert.ToHexString(SHA256.HashData(stream));
     }
 
-    private static void RunInstancedExperiment(bool warp, bool full, Action<string> evidence)
+    private static void RunInstancedExperiment(bool warp, bool full, Action<string> evidence, bool fusedComparison = false)
     {
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GROUNDWORK_E0_NATIVE_WINDOW")))
             Assert.Inconclusive("Instanced E0 requires its reviewed coordinated native window.");
@@ -220,12 +312,18 @@ public sealed unsafe partial class NativeSceneE0Tests
             }
             _running = true;
         }
-        try { RunInstancedOwned(warp, full, evidence); }
+        try { RunInstancedOwned(warp, full, evidence, fusedComparison); }
         finally { lock (AdmissionGate) { _running = false; } }
     }
 
-    private static void RunInstancedOwned(bool warp, bool full, Action<string> evidence)
+    private static void RunInstancedOwned(bool warp, bool full, Action<string> evidence, bool fusedComparison = false)
     {
+        if (fusedComparison)
+        {
+            var originalEvidence = evidence;
+            evidence = line => originalEvidence(line.Replace("E0 instanced ", "E0 fused ", StringComparison.Ordinal));
+            evidence("E0 fused schema=instanced-fused-paired-v1 kernels=1:parallel128-two-dispatch,2:fused128-one-dispatch; distinct paired dataset");
+        }
         var hostClock = Stopwatch.StartNew();
         var triangle = RenderMesh.Create([new(-.04f, -.04f, 0), new(.04f, -.04f, 0), new(0, .04f, 0)], [0, 1, 2]);
         var ledger = new ResourceDiagnostics();
@@ -233,7 +331,7 @@ public sealed unsafe partial class NativeSceneE0Tests
             region: new RenderMeshRegion([new(triangle, Vector3.Zero)]), resourceDiagnostics: ledger,
             skyLookupPrototype: false, skyLookupResourceReuse: false, twilightPreview: false, skySolarTable: false,
             fuseTerrainSky: false, skyAtlasPrefilter: false, flatFusedSky: false, skyFallbackAtlas: false, parallelSkyChart: false, opticalPreview: false);
-        var context = new InstancedContext(owner, triangle, hostClock, evidence);
+        var context = new InstancedContext(owner, triangle, hostClock, evidence, fusedComparison);
         var rows = new InstanceSample[488];
         var rowCount = 0;
         var complete = false;
@@ -242,7 +340,7 @@ public sealed unsafe partial class NativeSceneE0Tests
             Assert.IsTrue(owner.DebugLayerEnabled && owner.DredEnabled);
             Assert.AreEqual(warp, owner.Adapter.IsSoftware);
             if (!warp) Assert.IsFalse(string.IsNullOrWhiteSpace(owner.Adapter.DriverVersion));
-            evidence($"E0 adapter {owner.Adapter}, DebugLayer={owner.DebugLayerEnabled}, DRED={owner.DredEnabled}, window={Environment.GetEnvironmentVariable("GROUNDWORK_E0_NATIVE_WINDOW")}, experiment=instanced-selection-timing, hostedPerformanceConclusion=False");
+            evidence($"E0 adapter {owner.Adapter}, DebugLayer={owner.DebugLayerEnabled}, DRED={owner.DredEnabled}, window={Environment.GetEnvironmentVariable("GROUNDWORK_E0_NATIVE_WINDOW")}, experiment={(fusedComparison ? "instanced-fused-paired-v1" : "instanced-selection-timing")}, hostedPerformanceConclusion=False");
             using (var process = Process.GetCurrentProcess())
             {
                 evidence($"E0 instanced host pid={Environment.ProcessId} runtime={RuntimeInformation.FrameworkDescription} os={RuntimeInformation.OSDescription} cpuCount={Environment.ProcessorCount} affinity={process.ProcessorAffinity} priority={process.PriorityClass} cpuFrequency={Stopwatch.Frequency} background={Environment.GetEnvironmentVariable("GROUNDWORK_E0_CPU_BACKGROUND") ?? "not supplied; CPU background not excluded"}");
@@ -257,7 +355,10 @@ public sealed unsafe partial class NativeSceneE0Tests
             foreach (var count in full ? InstanceCounts : new uint[] { 24 })
             {
                 var fixture = InstanceFixture(count);
-                evidence($"E0 instanced workload count={count} sceneSha256={Convert.ToHexString(SHA256.HashData(fixture.Bytes))} revision={fixture.Revision} cameraBits=0,0x3f000000 order=0,1,3,2/1,2,0,3/3,0,2,1/2,3,1,0 kernelVersion=stable-prefix128-v1 kernel0=original-scalar kernel1=parallel128 kernelOrder=0,1/1,0/1,0/0,1 measuredPerVariant={(full ? 4 : 0)}");
+                var kernelDescription = fusedComparison
+                    ? "kernelVersion=stable-prefix128-fused-v1 kernel1=parallel128-two-dispatch kernel2=fused128-one-dispatch kernelOrder=1,2/2,1/2,1/1,2"
+                    : "kernelVersion=stable-prefix128-v1 kernel0=original-scalar kernel1=parallel128 kernelOrder=0,1/1,0/1,0/0,1";
+                evidence($"E0 instanced workload count={count} sceneSha256={Convert.ToHexString(SHA256.HashData(fixture.Bytes))} revision={fixture.Revision} cameraBits=0,0x3f000000 order=0,1,3,2/1,2,0,3/3,0,2,1/2,3,1,0 {kernelDescription} measuredPerVariant={(full ? 4 : 0)}");
                 context.Prime(fixture); // Every real prime is charged against the same submission ceiling.
                 byte[]?[] expected = new byte[2][];
                 void Sample(int arm, int kernel, int variant, int block, int phase)
@@ -274,7 +375,7 @@ public sealed unsafe partial class NativeSceneE0Tests
                     }
                     finally { rows[rowCount++] = row; }
                 }
-                foreach (var item in InstanceSchedule(full)) Sample(item.Arm, item.Kernel, item.Variant, item.Block, item.Phase);
+                foreach (var item in fusedComparison ? InstanceFusedSchedule(full) : InstanceSchedule(full)) Sample(item.Arm, item.Kernel, item.Variant, item.Block, item.Phase);
             }
             // Both valid edge controls and injected faults are excluded from measured Phase1.
             foreach (var fault in InstanceChallenges)
@@ -288,7 +389,7 @@ public sealed unsafe partial class NativeSceneE0Tests
                 if (fault is "unsafe-bounds" or "revision-mismatch") Assert.IsTrue(fixture.Visible(0));
                 context.Prime(fixture);
                 byte[]? expected = null;
-                foreach (var kernel in InstanceKernels)
+                foreach (var kernel in fusedComparison ? InstanceFusedKernels : InstanceKernels)
                 for (var arm = 0; arm < 4; arm++)
                 {
                     var row = new InstanceSample { Attempt = rowCount, Arm = arm, Kernel = kernel, Count = (int)fixture.Count, Block = -2, Phase = InstanceChallengePhase(fault) };
@@ -299,7 +400,7 @@ public sealed unsafe partial class NativeSceneE0Tests
                     }
                     finally { rows[rowCount++] = row; }
                 }
-                evidence($"E0 instanced correctnessCase={fault} phase={InstanceChallengePhase(fault)} passed controls=A/B/C0/C kernels=scalar/parallel");
+                evidence($"E0 instanced correctnessCase={fault} phase={InstanceChallengePhase(fault)} passed controls=A/B/C0/C kernels={(fusedComparison ? "parallel/fused" : "scalar/parallel")}");
             }
             complete = true;
         }
@@ -311,14 +412,17 @@ public sealed unsafe partial class NativeSceneE0Tests
                 var logStart = Stopwatch.GetTimestamp();
                 evidence($"E0 instanced complete={complete} rows={rowCount} actualSubmissions={context.Submissions} gpuFrequency={context.Frequency} cpuFrequency={Stopwatch.Frequency} fullSchedule={full} rawLimitBytes=16777216 bufferedLimitBytes=1048576");
                 for (var i = 0; i < rowCount; i++) evidence("E0 instanced row=" + JsonSerializer.Serialize(rows[i], InstanceJsonOptions));
-                evidence($"E0 instanced rowSerializationQpc={Stopwatch.GetTimestamp() - logStart}; phases0=warmup,1=measured,2=A-drift,3=fault,4=scene-prime,5=ordinary-visibility-edge; CPU timestamps include instrumentation; GPU stages init/compact/select/graphics/readback and enclosing0..4,0..5; do not sum quantiles");
+                var stages = fusedComparison
+                    ? "kernel1 G1..2=compact+ordering,G2..3=selector+ordering; kernel2 G1..2=cull+prefix+selection+args,G2..3=postdispatch-barriers-only; no separate fused selector timing; both G0..1=init,G3..4=graphics,G4..5=readback and directly enclosing0..4,0..5"
+                    : "GPU stages init/compact/select/graphics/readback and enclosing0..4,0..5";
+                evidence($"E0 instanced rowSerializationQpc={Stopwatch.GetTimestamp() - logStart}; phases0=warmup,1=measured,2=A-drift,3=fault,4=scene-prime,5=ordinary-visibility-edge; CPU timestamps include instrumentation; {stages}; do not sum quantiles");
             }
         }
     }
 
     private static readonly JsonSerializerOptions InstanceJsonOptions = new() { IncludeFields = true };
 
-    private sealed class InstancedContext(GpuDevice owner, RenderMesh triangle, Stopwatch hostClock, Action<string> evidence) : IDisposable
+    private sealed class InstancedContext(GpuDevice owner, RenderMesh triangle, Stopwatch hostClock, Action<string> evidence, bool fusedComparison = false) : IDisposable
     {
         private readonly List<nint> _native = [];
         private readonly Dictionary<nint, D3D12_RESOURCE_STATES> _states = [];
@@ -330,7 +434,7 @@ public sealed unsafe partial class NativeSceneE0Tests
         private byte* _mapped;
         private ID3D12QueryHeap* _queries;
         private ID3D12RootSignature* _computeRoot, _graphicsRoot;
-        private ID3D12PipelineState* _computePipeline, _parallelPipeline, _graphicsPipeline;
+        private ID3D12PipelineState* _computePipeline, _parallelPipeline, _fusedPipeline, _graphicsPipeline;
         private ID3D12CommandSignature* _signature;
         private ID3D12CommandAllocator* _allocator;
         private ID3D12GraphicsCommandList* _commands;
@@ -427,19 +531,26 @@ public sealed unsafe partial class NativeSceneE0Tests
             ID3D12QueryHeap* query = null; Check(device->CreateQueryHeap(&qdesc, __uuidof<ID3D12QueryHeap>(), (void**)&query), "Instanced query heap"); _queries = query; _native.Add((nint)query);
             _computeRoot = CreateInstancedRoot(device, true); _native.Add((nint)_computeRoot);
             _graphicsRoot = CreateInstancedRoot(device, false); _native.Add((nint)_graphicsRoot);
-            ID3DBlob* cs = null; ID3DBlob* parallel = null; ID3DBlob* vs = null; ID3DBlob* ps = null;
+            ID3DBlob* cs = null; ID3DBlob* parallel = null; ID3DBlob* fused = null; ID3DBlob* vs = null; ID3DBlob* ps = null;
             try
             {
                 cs = CompileIndirect(InstanceComputeSource, "main", "cs_5_1");
                 parallel = CompileIndirect(InstanceParallelComputeSource, "main", "cs_5_1");
+                if (fusedComparison) fused = CompileIndirect(InstanceFusedComputeSource, "main", "cs_5_1");
                 vs = CompileIndirect(InstanceGraphicsSource, "vsMain", "vs_5_1"); ps = CompileIndirect(InstanceGraphicsSource, "psMain", "ps_5_1");
                 var cdesc = new D3D12_COMPUTE_PIPELINE_STATE_DESC { pRootSignature = _computeRoot, CS = new() { pShaderBytecode = cs->GetBufferPointer(), BytecodeLength = cs->GetBufferSize() } };
                 ID3D12PipelineState* pipeline = null; Check(device->CreateComputePipelineState(&cdesc, __uuidof<ID3D12PipelineState>(), (void**)&pipeline), "Instanced compute pipeline"); _computePipeline = pipeline; _native.Add((nint)pipeline);
                 cdesc.CS = new() { pShaderBytecode = parallel->GetBufferPointer(), BytecodeLength = parallel->GetBufferSize() };
                 pipeline = null; Check(device->CreateComputePipelineState(&cdesc, __uuidof<ID3D12PipelineState>(), (void**)&pipeline), "Instanced parallel compute pipeline"); _parallelPipeline = pipeline; _native.Add((nint)pipeline);
+                if (fusedComparison)
+                {
+                    cdesc.CS = new() { pShaderBytecode = fused->GetBufferPointer(), BytecodeLength = fused->GetBufferSize() };
+                    pipeline = null; Check(device->CreateComputePipelineState(&cdesc, __uuidof<ID3D12PipelineState>(), (void**)&pipeline), "Instanced fused compute pipeline"); _fusedPipeline = pipeline; _native.Add((nint)pipeline);
+                    evidence("E0 instanced fusedPsoCount=1 retainedBy=existing-custody setupOutsideSamples=True committedResourceLedgerUnchanged=True driverPrivateAllocationBytes=unknown");
+                }
                 _graphicsPipeline = CreateInstancedGraphics(device, _graphicsRoot, vs, ps); _native.Add((nint)_graphicsPipeline);
             }
-            finally { Release(ps); Release(vs); Release(parallel); Release(cs); }
+            finally { Release(ps); Release(vs); Release(fused); Release(parallel); Release(cs); }
             D3D12_INDIRECT_ARGUMENT_DESC argument = new() { Type = D3D12_INDIRECT_ARGUMENT_TYPE.D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED };
             var signatureDesc = new D3D12_COMMAND_SIGNATURE_DESC { ByteStride = 20, NumArgumentDescs = 1, pArgumentDescs = &argument };
             ID3D12CommandSignature* signature = null; Check(device->CreateCommandSignature(&signatureDesc, null, __uuidof<ID3D12CommandSignature>(), (void**)&signature), "Instanced signature"); _signature = signature; _native.Add((nint)signature);
@@ -505,6 +616,8 @@ public sealed unsafe partial class NativeSceneE0Tests
 
         internal byte[] RecordAndRead(IndirectFixture fixture, ref InstanceSample row)
         {
+            if (fusedComparison ? row.Kernel is not (1 or 2) : row.Kernel is not (0 or 1))
+                throw new InvalidOperationException("Kernel is outside this experiment's reviewed pair.");
             row.SignalResult = int.MinValue;
             row.CpuStart = Stopwatch.GetTimestamp(); var allocated = GC.GetAllocatedBytesForCurrentThread();
             Budget(); Assert.IsTrue(owner.IsIdle);
@@ -525,17 +638,21 @@ public sealed unsafe partial class NativeSceneE0Tests
             uint* constants = stackalloc uint[7] { fixture.CompactCapacity, fixture.Count, fixture.Revision, 0, BitConverter.SingleToUInt32Bits(fixture.CameraX), row.Selected, fixture.ForceSaturatedCount ? 1u : 0u };
             if (row.Arm is 1 or 3)
             {
-                _commands->SetPipelineState(row.Kernel == 0 ? _computePipeline : _parallelPipeline); _commands->SetComputeRootSignature(_computeRoot);
+                _commands->SetPipelineState(row.Kernel == 0 ? _computePipeline : row.Kernel == 1 ? _parallelPipeline : _fusedPipeline); _commands->SetComputeRootSignature(_computeRoot);
                 _commands->SetComputeRootShaderResourceView(0, _scene->GetGPUVirtualAddress()); _commands->SetComputeRootShaderResourceView(1, _upload->GetGPUVirtualAddress());
                 _commands->SetComputeRootUnorderedAccessView(2, _compact->GetGPUVirtualAddress()); _commands->SetComputeRootUnorderedAccessView(3, _finalReferences->GetGPUVirtualAddress());
                 _commands->SetComputeRootUnorderedAccessView(4, _arguments->GetGPUVirtualAddress()); _commands->SetComputeRootUnorderedAccessView(5, _status->GetGPUVirtualAddress());
                 _commands->SetComputeRoot32BitConstants(6, 7, constants, 0); _commands->Dispatch(row.Kernel == 0 ? 2u : 1u, 1, 1);
-                IndirectUavBarrier(_commands, _compact); IndirectUavBarrier(_commands, _status);
+                if (row.Kernel != 2) { IndirectUavBarrier(_commands, _compact); IndirectUavBarrier(_commands, _status); }
             }
             Stamp(2);
             if (row.Arm is 1 or 3)
             {
-                constants[3] = 1; _commands->SetComputeRoot32BitConstants(6, 7, constants, 0); _commands->Dispatch(row.Kernel == 0 ? 2u : 1u, 1, 1);
+                if (row.Kernel != 2)
+                {
+                    constants[3] = 1; _commands->SetComputeRoot32BitConstants(6, 7, constants, 0); _commands->Dispatch(row.Kernel == 0 ? 2u : 1u, 1, 1);
+                }
+                else IndirectUavBarrier(_commands, _compact);
                 IndirectUavBarrier(_commands, _finalReferences); IndirectUavBarrier(_commands, _arguments); IndirectUavBarrier(_commands, _status);
                 Change(_finalReferences, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
                 Change(_arguments, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
@@ -726,6 +843,62 @@ public sealed unsafe partial class NativeSceneE0Tests
                 for(uint i=0;i<96;i++) finalReferences.Store4(i*16,full?fallback.Load4(i*16):compact.Load4(i*16));
                 arguments.Store4(0,uint4(3,selected,24,0)); arguments.Store(16,0);
                 status.Store(0,full?1:0); status.Store(8,selected);
+            }
+        }
+        """;
+
+    // CS5.1 fused cull/prefix/selection/args: no UAV reads or cross-group synchronization.
+    // All lanes take the uniform guard together and otherwise reach every scan barrier.
+    private const string InstanceFusedComputeSource = """
+        ByteAddressBuffer scene : register(t0);
+        ByteAddressBuffer fallback : register(t1);
+        RWByteAddressBuffer compact : register(u0);
+        RWByteAddressBuffer finalReferences : register(u1);
+        RWByteAddressBuffer arguments : register(u2);
+        RWByteAddressBuffer status : register(u3);
+        cbuffer Limits : register(b0) { uint capacity; uint active; uint revision; uint mode; uint cameraBits; uint cpuCount; uint saturated; };
+        groupshared uint prefix[128];
+        bool visible(uint i) {
+            float4 b=asfloat(scene.Load4(i*48+16)); b.x-=asfloat(cameraBits);
+            uint4 identity=scene.Load4(i*48+32);
+            if(!all(isfinite(b)) || b.w<0 || identity.x!=i+1 || identity.y!=1 || identity.z!=revision) return true;
+            return (identity.w&1)==0 && all(abs(b.xy)<=1+b.w) && b.z>=-b.w && b.z<=1+b.w;
+        }
+        [numthreads(128,1,1)]
+        void main(uint lane : SV_GroupIndex) {
+            if(active>96 || capacity>96 || cpuCount>96 || mode!=0) {
+                if(lane==0) { status.Store(0,1); arguments.Store(4,0); }
+                return;
+            }
+            bool keep=false;
+            [branch] if(lane<active) keep=visible(lane);
+            prefix[lane]=keep?1:0;
+            GroupMemoryBarrierWithGroupSync();
+            for(uint offset=1;offset<128;offset<<=1) {
+                uint sourceIndex=lane>=offset?lane-offset:lane;
+                uint add=lane>=offset?prefix[sourceIndex]:0;
+                GroupMemoryBarrierWithGroupSync();
+                prefix[lane]+=add;
+                GroupMemoryBarrierWithGroupSync();
+            }
+            uint total=prefix[127];
+            bool full=total>capacity || saturated!=0;
+            if(lane<active) status.Store(16+lane*4,keep?1:0);
+            if(keep) {
+                uint rank=prefix[lane]-1;
+                uint4 reference=uint4(0,0,0,lane);
+                if(rank<capacity) compact.Store4(rank*16,reference);
+                if(!full) finalReferences.Store4(rank*16,reference);
+            }
+            // The complete initialized CPU stream and its count are selected in this same dispatch.
+            // Neither the rank path nor fallback path reads compact/status UAV data.
+            if(full && lane<96) finalReferences.Store4(lane*16,fallback.Load4(lane*16));
+            if(lane==0) {
+                uint selected=full?cpuCount:total;
+                status.Store(0,full?1:0);
+                status.Store(4,saturated!=0?0xffffffff:min(total,capacity));
+                status.Store(8,selected);
+                arguments.Store4(0,uint4(3,selected,24,0)); arguments.Store(16,0);
             }
         }
         """;
