@@ -2,7 +2,7 @@ using Groundwork.Voxels.Tests.WalkingCertificateReferenceFrozen;
 
 namespace Groundwork.Voxels.Tests;
 
-// Fixed six-role composition checks for static-null H1 tests/replays. This does not
+// Fixed six-role composition checks for static-null H1/H2 tests/replays. This does not
 // implement collision traversal or a second movement engine; real query records are
 // checked against independent pose equations and trusted ordinary scan primitives.
 internal static class WalkingStepConformance
@@ -10,6 +10,31 @@ internal static class WalkingStepConformance
     internal static void Verify(VolumeGeneration generation,PlanetWalkState initial,double forward,double right,
         VolumeQueryLimits limits,ReadOnlySpan<WalkingStageObservation> stages,WalkingPolicyObservation policy,
         PlanetWalkResult actual,VolumeQueryStatus status)
+        =>VerifyCore(generation,initial,forward,right,limits,stages,policy,actual,status,null);
+
+    internal static void VerifyHorizontalBlock(VolumeGeneration generation,PlanetWalkState initial,double forward,double right,
+        VolumeQueryLimits limits,ReadOnlySpan<WalkingStageObservation> stages,WalkingPolicyObservation policy,
+        WalkingHorizontalBlockDecision block,PlanetWalkResult actual,VolumeQueryStatus status)
+    {
+        var expectedBlock=default(WalkingHorizontalBlockDecision);
+        HorizontalResult Model(VolumeGeneration g,VolumeCapsule body,PlanetVector delta,VolumeQueryLimits queryLimits,
+            PlanetVector endA,PlanetVector endB)
+        {
+            var evaluation=WalkingHorizontalBlockPolicyReference.Evaluate(g,body,delta,queryLimits,endA,endB);
+            expectedBlock=evaluation.Block;
+            return new(evaluation.Result,evaluation.Policy,evaluation.Block.Blocked);
+        }
+        VerifyCore(generation,initial,forward,right,limits,stages,policy,actual,status,Model);
+        WalkingHorizontalBlockPolicyReference.CompareBlock(expectedBlock,block);
+    }
+
+    private readonly record struct HorizontalResult(VolumeSweepResult Result,WalkingPolicyObservation Policy,bool Blocked);
+    private delegate HorizontalResult HorizontalModel(VolumeGeneration generation,VolumeCapsule body,
+        PlanetVector delta,VolumeQueryLimits limits,PlanetVector endA,PlanetVector endB);
+
+    private static void VerifyCore(VolumeGeneration generation,PlanetWalkState initial,double forward,double right,
+        VolumeQueryLimits limits,ReadOnlySpan<WalkingStageObservation> stages,WalkingPolicyObservation policy,
+        PlanetWalkResult actual,VolumeQueryStatus status,HorizontalModel? model)
     {
         Assert.AreEqual(6,stages.Length);
         var held=new PlanetWalkResult(initial,PlanetWalkStatus.Held,false);
@@ -29,13 +54,13 @@ internal static class WalkingStepConformance
         }
         heading/=heading.Length;
         var valid=Check(generation,stages[cursor++],WalkingStageRole.Validation,initial,default,
-            limits,remaining,false,out var validationPolicy);
+            limits,remaining,false,out var validationPolicy,out _);
         Assert.IsNull(validationPolicy);
         if(valid.Status!=VolumeQueryStatus.Clear)
         {Failure(stages,cursor,held,actual,status,valid.Status,expectedPolicy,policy);return;}
         remaining-=valid.TriangleTests;
         var support=Check(generation,stages[cursor++],WalkingStageRole.InitialSupport,initial,(up*-.02).Planet,
-            limits,remaining,false,out _);
+            limits,remaining,false,out _,out _);
         remaining-=support.TriangleTests;
         if(!Continues(support.Status))
         {Failure(stages,cursor,held,actual,status,support.Status,expectedPolicy,policy);return;}
@@ -52,14 +77,14 @@ internal static class WalkingStepConformance
             travel+=up*Math.Max(0,-capShift/ReferenceVector.Dot(up,normal));
         }
         var horizontal=Check(generation,stages[cursor++],WalkingStageRole.Horizontal,initial,travel.Planet,
-            limits,remaining,true,out var horizontalPolicy);
+            limits,remaining,true,out var horizontalPolicy,out var horizontalBlocked,model);
         expectedPolicy=horizontalPolicy??expectedPolicy;remaining-=horizontal.TriangleTests;
-        if(!Continues(horizontal.Status))
+        if(!horizontalBlocked&&!Continues(horizontal.Status))
         {Failure(stages,cursor,held,actual,status,horizontal.Status,expectedPolicy,policy);return;}
-        if(horizontal.Status==VolumeQueryStatus.Contact){travel=default;tangent=default;}
+        if(horizontalBlocked||horizontal.Status==VolumeQueryStatus.Contact){travel=default;tangent=default;}
         var next=initial with { Position=(new ReferenceVector(initial.Position)+travel).Planet };
         support=Check(generation,stages[cursor++],WalkingStageRole.DestinationSupport,next,(up*-.02).Planet,
-            limits,remaining,false,out _);
+            limits,remaining,false,out _,out _);
         remaining-=support.TriangleTests;
         if(!Continues(support.Status))
         {Failure(stages,cursor,held,actual,status,support.Status,expectedPolicy,policy);return;}
@@ -67,7 +92,7 @@ internal static class WalkingStepConformance
         var radial=ReferenceVector.Dot(new(initial.Velocity),up);
         var vertical=grounded&&radial<=0?0:radial-9.81*(1d/60);
         var fall=Check(generation,stages[cursor++],WalkingStageRole.Fall,next,(up*(vertical*(1d/60))).Planet,
-            limits,remaining,false,out _);
+            limits,remaining,false,out _,out _);
         remaining-=fall.TriangleTests;
         if(!Continues(fall.Status))
         {Failure(stages,cursor,held,actual,status,fall.Status,expectedPolicy,policy);return;}
@@ -76,7 +101,7 @@ internal static class WalkingStepConformance
         if(fall.Status==VolumeQueryStatus.Contact)
         {grounded=vertical<0&&ReferenceVector.Dot(new(fall.Normal),up)>=.7071067811865476;vertical=0;}
         var clearance=Check(generation,stages[cursor++],WalkingStageRole.Clearance,next,default,
-            limits,remaining,false,out _);
+            limits,remaining,false,out _,out _);
         if(clearance.Status!=VolumeQueryStatus.Clear)
         {Failure(stages,cursor,held,actual,status,clearance.Status,expectedPolicy,policy);return;}
         var nextUp=Up(next.Position);heading-=nextUp*ReferenceVector.Dot(heading,nextUp);
@@ -89,9 +114,9 @@ internal static class WalkingStepConformance
 
     private static WalkingStageResult Check(VolumeGeneration generation,WalkingStageObservation stage,WalkingStageRole role,
         PlanetWalkState pose,PlanetVector delta,VolumeQueryLimits original,int before,bool policy,
-        out WalkingPolicyObservation? decision)
+        out WalkingPolicyObservation? decision,out bool blocked,HorizontalModel? model=null)
     {
-        decision=null;Assert.AreEqual(role,stage.Role);Assert.IsTrue(stage.Reached);Assert.IsFalse(stage.StaticInvoked);
+        decision=null;blocked=false;Assert.AreEqual(role,stage.Role);Assert.IsTrue(stage.Reached);Assert.IsFalse(stage.StaticInvoked);
         Assert.AreEqual(before,stage.RemainingBefore);WalkingWholeMotionPolicyReference.CompareStage(stage.Terrain,stage.Combined);
         VectorBits(delta,stage.Displacement);
         var validation=role==WalkingStageRole.Validation;
@@ -112,8 +137,16 @@ internal static class WalkingStepConformance
         VolumeSweepResult result;
         if(policy)
         {
-            var expected=WalkingWholeMotionPolicyReference.Evaluate(generation,body,delta,queryLimits,destination.A,destination.B);
-            decision=expected.Policy;result=expected.Result;
+            if(model is not null)
+            {
+                var expected=model(generation,body,delta,queryLimits,destination.A,destination.B);
+                decision=expected.Policy;result=expected.Result;blocked=expected.Blocked;
+            }
+            else
+            {
+                var expected=WalkingWholeMotionPolicyReference.Evaluate(generation,body,delta,queryLimits,destination.A,destination.B);
+                decision=expected.Policy;result=expected.Result;
+            }
         }
         else result=VolumeCollision.Sweep(generation,body,delta,queryLimits,
             validation?null:destination.A,validation?null:destination.B);
