@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Groundwork.Audio/Groundwork.Audio.csproj" />
     <Project Path="src/Groundwork.Core/Groundwork.Core.csproj" />
     <Project Path="src/Groundwork.Platform.Windows/Groundwork.Platform.Windows.csproj" />
     <Project Path="src/Groundwork.Simulation/Groundwork.Simulation.csproj" />
@@ -13,6 +14,7 @@
     <Project Path="src/Groundwork.Physics.Bepu/Groundwork.Physics.Bepu.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Groundwork.Audio.Tests/Groundwork.Audio.Tests.csproj" />
     <Project Path="tests/Groundwork.Core.Tests/Groundwork.Core.Tests.csproj" />
     <Project Path="tests/Groundwork.Diagnostics.Tests/Groundwork.Diagnostics.Tests.csproj" />
     <Project Path="tests/Groundwork.Ecs.Tests/Groundwork.Ecs.Tests.csproj" />

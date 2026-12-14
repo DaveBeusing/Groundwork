@@ -66,6 +66,7 @@ try {
  $voxelsReference = ''
  $persistenceReference = ''
  $solverReference = ''
+ $audioReference = ''
  $providerArchitecture = ''
  if (Test-Path -LiteralPath (Join-Path $feed 'groundwork.rendering')) {
    $renderingReference = "<PackageReference Include=`"Groundwork.Rendering`" Version=`"[$Version]`" />"
@@ -95,6 +96,11 @@ try {
    $probe = 'public static class SolverPackageProbe { public static System.Type Adapter => typeof(Groundwork.Physics.Bepu.SolverAdapter); }'
    [System.IO.File]::WriteAllText((Join-Path $source 'SolverPackageProbe.cs'),$probe)
  }
+ if (Test-Path -LiteralPath (Join-Path $feed 'groundwork.audio')) {
+   $audioReference = "<PackageReference Include=`"Groundwork.Audio`" Version=`"[$Version]`" />"
+   $probe = 'public static class AudioPackageProbe { public static System.Type Mixer => typeof(Groundwork.Audio.SpatialAudioMixer); }'
+   [System.IO.File]::WriteAllText((Join-Path $source 'AudioPackageProbe.cs'),$probe)
+ }
  $projectText = @"
 <Project Sdk="Microsoft.NET.Sdk">
  <PropertyGroup>
@@ -109,6 +115,7 @@ try {
   $voxelsReference
   $persistenceReference
   $solverReference
+  $audioReference
  </ItemGroup>
 </Project>
 "@
