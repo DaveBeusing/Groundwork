@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="docs/assets/groundwork-logo-original.svg" alt="Groundwork Engine" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/groundwork-logo-transparent.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/groundwork-logo-transparent-light.png">
+    <img src="docs/assets/groundwork-logo-transparent-light.png" alt="Groundwork Engine" width="100%">
+  </picture>
 </p>
 
 # Groundwork Engine
@@ -133,5 +137,5 @@ Target `master` through focused pull requests. Preserve module boundaries, data 
 Groundwork is licensed under the [Apache License 2.0](LICENSE).
 
 <p align="center">
-  <img src="docs/assets/groundwork-g-original.svg" alt="Groundwork Engine emblem" width="120">
+  <img src="docs/assets/groundwork-g-transparent.png" alt="Groundwork Engine emblem" width="120">
 </p>
