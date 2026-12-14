@@ -69,3 +69,26 @@ The full CPU harness interval includes selection, reference-origin reading and g
 Some count-arm total tails exceed scan-arm values. For example, measured inside-selection p95 is higher in both count arms, and the second count arm's p99 exceeds both scans. The overlapping load prevents causal attribution. These observations establish neither a confirmed task regression nor qualified total-render improvement. No component quantiles are added or subtracted. These intervals exclude D3D12 calls, GPU execution, native owner publication and installed acceptance, and cannot substitute for the 500-microsecond render-CPU endpoint.
 
 Retained local evidence under m01-group-count-reuse includes the four component stdout reports and 24 CSVs, source/binary snapshots, independent component audit, failed and successful CI logs, six native TRXs, both Job manifests, copied phase traces/completion receipts. Raw process/world paths stay local. Historical c037e10 verification remains attached to its original records, including the prior 17-case TRX SHA256 789D0D86CAB4CAF20F1895A65C8A3A3B86F662CBFE2C395F5A42A77BAF68F9B7. These earlier records are not relabelled as current-target qualification.
+
+## Remaining #285 disposition — 15 December 2026
+
+Source/evidence inspection against master
+`5bf6d0795bbfc5663992118036b1995e9ed1c6da` retains the #300 group-count reuse
+(`bd3f12ae`) and #304 cold equality/phase correction (`4580b3dc`) as delivered.
+Do not regenerate either optimization. The draft #285 head
+`e15f3f55bc2b07f33d3be28933f5ec4a9d3f5d66` remains historical; it conflicts with
+current master and its older CI does not qualify an integration with this target.
+
+| Remaining part | Disposition |
+| --- | --- |
+| Compact references | Retain as a bounded extraction candidate if current fallback memory/preparation remains a measured bottleneck. The old 20-byte versus 72-byte native-selection payload saves 2,704,052 bytes at 52,001 slots, but its coupled old evidence does not establish an isolated current-runtime speedup. No extraction is implemented here. |
+| Whole-cell runs | Defer the coupled proof/run implementation. Old native pair improvements coexist with a mixed scalar regression; transplanting that CPU architecture is not justified while structural GPU scaling is being evaluated. Preserve the frozen implementation and adverse evidence. |
+| Scalar hot loop | Keep current master. Old `NoInlining` isolates the bulk-only `RecordCell` introduced by #285; copying the attribute alone is not a master optimization. Any future extraction must independently verify affected scalar tails. |
+| Historical 7,856 bytes | Unresolved; retain positive observations and zero-warm-allocation qualification gap. Standalone counter/callback separation and #304's distinct cold 88-byte correction do not attribute or eliminate the native historical event. No subtraction, filter or waiver. |
+
+The final old clean pair CPU p99 is 1.7865 ms versus 2.0091 ms, still above the
+unchanged 0.50 ms gate. GPU p95/p99 <=2/3 ms, relative GPU, uploads, memory, draw,
+lifetime and installed/protected-work requirements remain binding. WP16 remains
+unqualified and #214 retains its independent start conditions. No new CPU
+architecture, native campaign, profiler, default activation or issue closure is
+implied by this disposition. See the separately proposed [E1 experiment](../architecture/native-gpu-e1-profile.md).

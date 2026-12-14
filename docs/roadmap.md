@@ -113,6 +113,20 @@ Screening goals are hypotheses, not new release gates: #338 >=20% fewer relevant
 
 Groundwork #302 and WYU #161 delivered the serial fleet and 32-body preview; full WP18 performance remains open. Groundwork #303 remains proposed. Groundwork #300/#285 remain open; WYU #158 delivered the separate installed reference identity and WYU #160 adds the scoped additive-edit capture. Groundwork #310 and WYU #159 address the still-blocked playable Aurora. These are starting observations, not live status or acceptance; refresh current heads before work.
 
+
+### GPU scalability checkpoint — 15 December 2026
+
+The integrated E0 capability is retained with [no observed sampled total
+break-even through 96 slots](architecture/native-gpu-e0-profile.md#e0-disposition--15-december-2026).
+The [E1 proposal](architecture/native-gpu-e1-profile.md) defines matched 96/1,536/24,576-slot
+experiments, finite resources/work/time and existing owner/fence custody. It is
+pending explicit Owner approval before implementation; it grants no live-path or
+WP16/#214 admission. [Remaining #285 parts are disposed separately](validation/wp16-group-count-reuse.md#remaining-285-disposition--15-december-2026);
+#300/#304 are already integrated, and historical allocation/performance gaps remain.
+M01/full fixed-reference qualification is still open; M03 retains its qualified
+predecessor/measured-need gates. A documented meshlet NO-GO alone need not block
+adaptive LOD when the remaining prerequisites pass.
+
 ## Historical WP milestones
 
 Plan new milestones around a usable engine or playable WYU outcome. The [development governance](../AGENTS.md) defines ordinary work and milestone acceptance.
