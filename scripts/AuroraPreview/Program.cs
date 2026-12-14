@@ -78,7 +78,7 @@ internal static class Program
             Console.WriteLine("Groundwork source preview — unqualified; independent from WYU and any installed build.");
             PrintHelp();
             Console.WriteLine($"Adapter: {diagnostics.Adapter?.Description}; debug={diagnostics.DebugLayerEnabled}; DRED={diagnostics.DredEnabled}.");
-            Console.WriteLine($"Seed={options.Seed}; initial simulation seconds={options.Time.ToString("R", CultureInfo.InvariantCulture)}; activity={activity}; quality={options.Quality}; clouds={CloudName(clouds)} (reference supplied local source).");
+            Console.WriteLine($"Seed={options.Seed}; initial simulation seconds={options.Time.ToString("R", CultureInfo.InvariantCulture)}; activity={activity}; quality={options.Quality}; clouds={CloudName(clouds)}; lighting={options.Lighting}.");
             var started = Stopwatch.GetTimestamp();
             var previous = started;
             var lastStatus = started;
@@ -107,8 +107,9 @@ internal static class Program
                         case InputControl.Space: paused = !paused; break;
                         case InputControl.R: simulationSeconds = options.Time % AuroraField.AnimationPeriodSeconds; break;
                         case InputControl.C:
-                            clouds = clouds switch { null => CloudShape.Cumulus, CloudShape.Cumulus => CloudShape.Stratus, _ => null };
-                            Console.WriteLine($"Clouds={CloudName(clouds)}; reference supplied local source, no evaluated sunlight or self-shadowing.");
+                            clouds = clouds switch { null => CloudShape.Cumulus, CloudShape.Cumulus => CloudShape.Stratus,
+                                CloudShape.Stratus => CloudShape.Cirrus, CloudShape.Cirrus => CloudShape.Cumulonimbus, _ => null };
+                            Console.WriteLine($"Clouds={CloudName(clouds)}; lighting={options.Lighting}.");
                             break;
                         case InputControl.F1: camera.Surface(options.Seed, simulationSeconds, activity); break;
                         case InputControl.F2: camera.Orbit(); break;
@@ -139,14 +140,25 @@ internal static class Program
                     camera.GetView(out var eye, out var forward, out var up, out var fieldOfView);
                     var scene = new RenderScene(Matrix4x4.Identity, Vector4.One,
                         Matrix4x4.CreateLookTo(eye, forward, up), fieldOfView, .5f, PlanetRadius * 32);
+                    var sunDirection = options.Lighting switch
+                    {
+                        "day" => Vector3.Normalize(eye + Vector3.UnitZ * PlanetRadius),
+                        "twilight" => Vector3.UnitZ,
+                        _ => -Vector3.Normalize(eye),
+                    };
+                    var daylight = options.Lighting == "day" ? 8f : options.Lighting == "twilight" ? 3f : 0f;
                     var sky = new RenderSky(eye, forward, up, fieldOfView, PlanetRadius, PlanetRadius + 344,
                         64, 32, Vector3.Zero, Vector3.Zero,
                         new Vector3(.00025f, .0005f, .001f), new Vector3(.0001f),
-                        Vector3.UnitX, 0, .01f, options.Seed)
+                        sunDirection, daylight, .01f, options.Seed)
                     {
                         Celestial = new(Quaternion.Identity, 2, .3f),
                         Aurora = new(Quaternion.Identity, simulationSeconds, options.Seed, activity, 64, 96, 4),
-                        Clouds = CreateCloudProfile(clouds, options.Seed, simulationSeconds),
+                        Clouds = CreateCloudProfile(clouds, options.Seed, simulationSeconds) is { } cloud ? cloud with
+                            { SourceRadiancePerMeter = options.Lighting == "authored" ? cloud.SourceRadiancePerMeter : Vector3.Zero } : null,
+                        CloudLighting = clouds is null || options.Lighting == "authored" ? null : new CloudIllumination(
+                            sunDirection, new(daylight, daylight * .95f, daylight * .85f),
+                            options.Lighting == "night" ? new(.002f, .003f, .006f) : new(.5f, .7f, 1), .9f, 800, 4),
                         Optical = new(1, options.Quality) { ReferenceBody = true, SceneOrigin = new PropPoint(0, 0, 0) },
                     };
                     var result = renderer.TrySubmit(new RenderFrame(++sequence, new(0, 0, 0, 1), scene) { Sky = sky });
@@ -197,24 +209,30 @@ internal static class Program
 
     private static void PrintHelp()
     {
-        Console.WriteLine("Space pause/resume; C cycles clouds off/cumulus/stratus; F1 surface; F2 orbit; arrows turn; PageUp/PageDown continuous altitude; [/] activity; R reset time; Esc close.");
-        Console.WriteLine("Arguments: --seed <uint> --time <seconds> --activity <0..1> --clouds <off|cumulus|stratus> --quality <64|128> --seconds <1..3600> --paused --warp --help.");
-        Console.WriteLine("This is a fixed-geometry Groundwork source diagnostic. Clouds use authored local source, without evaluated sunlight or self-shadowing. No WYU world, hazards, package pin or installed qualification is changed.");
+        Console.WriteLine("Space pause/resume; C cycles clouds off/cumulus/stratus/cirrus/cumulonimbus; F1 surface; F2 orbit; arrows turn; PageUp/PageDown continuous altitude; [/] activity; R reset time; Esc close.");
+        Console.WriteLine("Arguments: --seed <uint> --time <seconds> --activity <0..1> --clouds <off|cumulus|stratus|cirrus|cumulonimbus> --lighting <day|twilight|night|authored> --quality <64|128> --seconds <1..3600> --paused --warp --help.");
+        Console.WriteLine("This is a fixed-geometry Groundwork source diagnostic. Clouds optionally use bounded sun/sky single scattering and finite self-shadowing. No WYU world, hazards, package pin or installed qualification is changed.");
     }
 
     private static string CloudName(CloudShape? shape) => shape switch
     {
         CloudShape.Cumulus => "cumulus",
         CloudShape.Stratus => "stratus",
+        CloudShape.Cirrus => "cirrus",
+        CloudShape.Cumulonimbus => "cumulonimbus",
         _ => "off",
     };
 
     private static CloudProfile? CreateCloudProfile(CloudShape? shape, uint seed, double simulationSeconds) => shape switch
     {
         CloudShape.Cumulus => new CloudProfile(CloudShape.Cumulus, seed, simulationSeconds, 20, 40, 64,
-            new(8, 0, 0), .80f, new(.04f), new(.010f, .012f, .016f)),
+            new(8, 0, 0), .55f, new(.04f), new(.010f, .012f, .016f)),
         CloudShape.Stratus => new CloudProfile(CloudShape.Stratus, seed, simulationSeconds, 28, 24, 128,
             new(8, 0, 0), .85f, new(.035f), new(.010f, .012f, .015f)),
+        CloudShape.Cirrus => new CloudProfile(CloudShape.Cirrus, seed, simulationSeconds, 160, 24, 96,
+            new(12, 0, 0), .55f, new(.012f), Vector3.Zero),
+        CloudShape.Cumulonimbus => new CloudProfile(CloudShape.Cumulonimbus, seed, simulationSeconds, 20, 200, 80,
+            new(8, 0, 0), .6f, new(.04f), Vector3.Zero),
         _ => null,
     };
 
@@ -327,7 +345,7 @@ internal static class Program
     }
 
     private sealed record Options(uint Seed, double Time, float Activity, RenderOpticalQuality Quality,
-        double Seconds, bool Paused, bool Warp, bool Help, CloudShape? Clouds)
+        double Seconds, bool Paused, bool Warp, bool Help, CloudShape? Clouds, string Lighting)
     {
         internal static Options Parse(string[] args)
         {
@@ -340,6 +358,7 @@ internal static class Program
             var help = false;
             var hasDuration = false;
             CloudShape? clouds = null;
+            var lighting = "night";
             for (var index = 0; index < args.Length; index++)
             {
                 var option = args[index];
@@ -354,8 +373,10 @@ internal static class Program
                     case "--time": time = double.Parse(value, CultureInfo.InvariantCulture); break;
                     case "--activity": activity = float.Parse(value, CultureInfo.InvariantCulture); break;
                     case "--clouds": clouds = value switch
-                        { "off" => null, "cumulus" => CloudShape.Cumulus, "stratus" => CloudShape.Stratus,
-                          _ => throw new ArgumentException("Clouds must be off, cumulus or stratus.") }; break;
+                        { "off" => null, "cumulus" => CloudShape.Cumulus, "stratus" => CloudShape.Stratus, "cirrus" => CloudShape.Cirrus, "cumulonimbus" => CloudShape.Cumulonimbus,
+                          _ => throw new ArgumentException("Unknown cloud profile.") }; break;
+                    case "--lighting": lighting = value is "day" or "twilight" or "night" or "authored" ? value :
+                        throw new ArgumentException("Lighting must be day, twilight, night or authored."); break;
                     case "--seconds": seconds = double.Parse(value, CultureInfo.InvariantCulture); hasDuration = true; break;
                     case "--quality": quality = value switch
                         { "64" => RenderOpticalQuality.FullResolution64, "128" => RenderOpticalQuality.FullResolution128,
@@ -366,7 +387,7 @@ internal static class Program
             if (!double.IsFinite(time) || time is < 0 or > 1e12 || activity is not (>= 0 and <= 1) ||
                 !double.IsFinite(seconds) || hasDuration && seconds is not (>= 1 and <= 3600))
                 throw new ArgumentException("Time must be finite in [0,1e12], activity in [0,1], and seconds in [1,3600].");
-            return new(seed, time, activity, quality, seconds, paused, warp, help, clouds);
+            return new(seed, time, activity, quality, seconds, paused, warp, help, clouds, lighting);
         }
     }
 }
