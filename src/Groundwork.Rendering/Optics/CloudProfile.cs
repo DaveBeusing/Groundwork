@@ -2,11 +2,13 @@ using System.Numerics;
 
 namespace Groundwork.Rendering.Optics;
 
-/// <summary>Initial radial cloud shape profiles. Recipes and weather scheduling remain caller-owned.</summary>
+/// <summary>Radial cloud shape profiles. Recipes and weather scheduling remain caller-owned.</summary>
 public enum CloudShape
 {
     Cumulus,
-    Stratus
+    Stratus,
+    Cirrus,
+    Cumulonimbus
 }
 
 /// <summary>Immutable local density inputs in canonical planet metres. Wind translates the periodic 3D field;
@@ -21,7 +23,7 @@ public readonly record struct CloudProfile(CloudShape Shape, uint Seed, double S
     public const float MaximumWindMetersPerSecond = 1024;
 
     public bool IsValid(float planetRadiusMeters) => planetRadiusMeters is >= 1 and <= 1e9f &&
-        Shape is CloudShape.Cumulus or CloudShape.Stratus &&
+        Shape is CloudShape.Cumulus or CloudShape.Stratus or CloudShape.Cirrus or CloudShape.Cumulonimbus &&
         double.IsFinite(SimulationTimeSeconds) && SimulationTimeSeconds >= 0 &&
         BaseAltitudeMeters is >= 0 && BaseAltitudeMeters <= planetRadiusMeters &&
         ThicknessMeters / planetRadiusMeters is >= 0.0001f and <= 1 &&

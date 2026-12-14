@@ -38,6 +38,12 @@ public sealed class CloudFieldTests
         Assert.IsTrue(CloudField.TryDensity(Profile, Radius, Point, out var initial));
         Assert.IsTrue(CloudField.TryDensity(Profile with { SimulationTimeSeconds = period }, Radius, Point, out var repeated));
         Assert.AreEqual(initial, repeated);
+        foreach (var shape in Enum.GetValues<CloudShape>())
+        {
+            Assert.IsTrue(CloudField.TryDensity(Profile with { Shape = shape, SimulationTimeSeconds = period - 0.0001 }, Radius, Point, out var a));
+            Assert.IsTrue(CloudField.TryDensity(Profile with { Shape = shape, SimulationTimeSeconds = 0.0001 }, Radius, Point, out var b));
+            Assert.AreEqual(a, b, 0.0001f, $"{shape} wind wrap must be continuous.");
+        }
         Assert.IsTrue(CloudField.TryDensity(Profile with { SimulationTimeSeconds = period - 0.0001 }, Radius, Point, out var before));
         Assert.IsTrue(CloudField.TryDensity(Profile with { SimulationTimeSeconds = 0.0001 }, Radius, Point, out var after));
         Assert.AreEqual(before, after, 0.0001f);
@@ -49,7 +55,7 @@ public sealed class CloudFieldTests
     [TestMethod]
     public void RadialLayerAndCoverageEndpointsAreEmptyAndContinuous()
     {
-        foreach (var shape in new[] { CloudShape.Cumulus, CloudShape.Stratus })
+        foreach (var shape in Enum.GetValues<CloudShape>())
         foreach (var height in new[] { -1f, 0f, 1f, 2f })
         {
             var point = Vector3.UnitX * (Radius + Profile.BaseAltitudeMeters + Profile.ThicknessMeters * height);
@@ -71,7 +77,7 @@ public sealed class CloudFieldTests
     [TestMethod]
     public void DensityAndCoefficientsStayWithinDeclaredBounds()
     {
-        foreach (var shape in new[] { CloudShape.Cumulus, CloudShape.Stratus })
+        foreach (var shape in Enum.GetValues<CloudShape>())
         for (var angle = 0f; angle < MathF.Tau; angle += 0.2f)
         for (var height = 0.1f; height < 1; height += 0.1f)
         {
@@ -90,7 +96,7 @@ public sealed class CloudFieldTests
     [TestMethod]
     public void InvalidRecipesAndCoordinatesFailEvenWhenCoverageIsZero()
     {
-        CloudProfile[] invalid = [Profile with { Shape = (CloudShape)2 },
+        CloudProfile[] invalid = [Profile with { Shape = (CloudShape)4 },
             Profile with { SimulationTimeSeconds = -1 }, Profile with { SimulationTimeSeconds = double.NaN },
             Profile with { SimulationTimeSeconds = double.PositiveInfinity },
             Profile with { BaseAltitudeMeters = -1 }, Profile with { BaseAltitudeMeters = float.NaN },
@@ -148,6 +154,26 @@ public sealed class CloudFieldTests
         Assert.AreEqual(summed, combined);
         Assert.IsTrue(combined.IsValid);
         Assert.IsLessThan(1f, combined.Transmittance.X);
+    }
+
+    [TestMethod]
+    public void CirrusAndDeepConvectionHaveDistinctBoundedVerticalProfiles()
+    {
+        var profile = Profile with { Coverage = 1, WindMetersPerSecond = Vector3.Zero };
+        Assert.IsTrue(CloudField.TryDensity(profile, Radius, Point, out var cumulus));
+        Assert.IsTrue(CloudField.TryDensity(profile with { Shape = CloudShape.Cirrus }, Radius, Point, out var cirrus));
+        Assert.IsTrue(CloudField.TryDensity(profile with { Shape = CloudShape.Cumulonimbus }, Radius, Point, out var deep));
+        Assert.AreNotEqual(cumulus, cirrus);
+        Assert.AreNotEqual(cumulus, deep);
+        Assert.IsGreaterThan(0f, cirrus);
+        Assert.IsGreaterThan(0f, deep);
+        foreach (var shape in new[] { CloudShape.Cirrus, CloudShape.Cumulonimbus })
+        {
+            var sample = profile with { Shape = shape, SimulationTimeSeconds = double.MaxValue,
+                WindMetersPerSecond = new(1024, -1024, float.Epsilon) };
+            Assert.IsTrue(CloudField.TryDensity(sample, Radius, Point, out var density));
+            Assert.IsTrue(density is >= 0 and <= 1);
+        }
     }
 
     [TestMethod]
