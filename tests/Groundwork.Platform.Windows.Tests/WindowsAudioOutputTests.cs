@@ -33,17 +33,25 @@ public sealed class WindowsAudioOutputTests
         Assert.IsTrue(mixer.TrySetMuted(true));
         Assert.IsFalse(mixer.TrySetMuted(false));
         var device = new FakeDevice();
+        using var reopen = new ManualResetEventSlim(false);
         int opens = 0;
         using var output = new WindowsAudioOutput(mixer, () =>
         {
             if (Interlocked.Increment(ref opens) == 1) throw new IOException("Owned absent-device fixture");
+            if (!reopen.Wait(TimeSpan.FromSeconds(5))) throw new IOException("Reopen gate fixture timed out.");
             return device;
         });
-        Assert.IsTrue(SpinWait.SpinUntil(() => output.State == WindowsAudioOutputState.Unavailable, 5000));
-        Assert.IsTrue(SpinWait.SpinUntil(() => mixer.TrySetMuted(false), 5000));
-        Assert.IsTrue(device.Started.Wait(TimeSpan.FromSeconds(5)));
-        Assert.IsGreaterThanOrEqualTo(2, opens);
-        Assert.AreNotEqual(0, output.LastError);
+        try
+        {
+            Assert.IsTrue(SpinWait.SpinUntil(() => mixer.TrySetMuted(false), 5000));
+            // Reopen cannot prefill until this assertion has established fallback drain.
+            Assert.IsFalse(device.Started.IsSet);
+            reopen.Set();
+            Assert.IsTrue(device.Started.Wait(TimeSpan.FromSeconds(5)));
+            Assert.IsGreaterThanOrEqualTo(2, opens);
+            Assert.AreNotEqual(0, output.LastError);
+        }
+        finally { reopen.Set(); }
     }
 
     [TestMethod]
