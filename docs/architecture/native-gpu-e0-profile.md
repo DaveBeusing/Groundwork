@@ -144,7 +144,8 @@ preclude causal CPU, p95/p99, whole-game, display or production claims. Fused
 G2..G3 is postdispatch ordering, not a selector kernel. E0 disposition is retain
 the experimental correctness capability; no performance-based activation.
 
-The next structural hypothesis is the separately proposed
-[E1 profile](native-gpu-e1-profile.md). E1 implementation requires explicit Owner
-approval; neither this disposition nor merging the proposal extends E0 admission.
+The next structural hypothesis is the [E1 profile](native-gpu-e1-profile.md).
+The Owner explicitly approved its isolated implementation on 15 December 2026
+after proposal review and CI. E0 ceilings stay unchanged; E1 execution retains
+its separate reviewed-source, required-CI and coordinated-window gates.
 M01/M02, independent #214 and conditional M03 gates remain unchanged.

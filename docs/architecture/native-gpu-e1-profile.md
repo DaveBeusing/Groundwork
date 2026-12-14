@@ -1,15 +1,15 @@
 # E1 scalable GPU experiment proposal
 
-**PROPOSED — Owner approval required before implementation.**
+**Owner approved isolated implementation on 15 December 2026.**
 Refs [#226](https://github.com/DaveBeusing/Groundwork/issues/226),
 [#210](https://github.com/DaveBeusing/Groundwork/issues/210) and
 [WYU #121](https://github.com/DaveBeusing/wyu/issues/121).
 Prepared against Groundwork `5bf6d0795bbfc5663992118036b1995e9ed1c6da`
 and WYU `df73fdca00d403178ee90dd609c31884f7ccd5b3` (both default/target `master`).
 
-## Decision requested
+## Recorded admission decision
 
-Extend only the isolated Tier E admission in
+The Owner explicitly approved extending only the isolated Tier E admission in
 [ADR-0012](../adr/ADR-0012-gpu-driven-planetary-terrain.md) from E0's 96 slots
 to the following bounded E1 profile. Approval permits test-only implementation;
 execution additionally requires reviewed exact source, required CI, recorded
@@ -78,13 +78,13 @@ separate correctness strata; their extra draw work cannot support a speedup.
 
 ## Finite admission and custody
 
-These are proposed experimental ceilings, not shipping budgets. Admission uses
+These are approved experimental ceilings, not shipping budgets. Admission uses
 checked arithmetic and actual D3D12 allocation information, including alignment,
 all current/old/retiring allocations and descriptor heaps; logical payload sizes
 alone never admit a workload. Retain the existing two-generation limit, deny a
 third until retirement, and retain all children on unknown execution/failed signal.
 
-| Item | Proposed E1 ceiling (E0 baseline where changed) |
+| Item | Approved E1 ceiling (E0 baseline where changed) |
 | --- | --- |
 | Live slots / geometry references / transforms | 24,576 each (96); one world/epoch/publication at a time |
 | Coarse hierarchy | 96 nodes, each covering up to 256 contiguous leaves; fixed conservative hierarchy, no adaptive selection |
@@ -169,9 +169,11 @@ ADR-0011/0012 installed five-pair 2,000-frame protocol and all existing gates.
 
 ## Delivery and remaining milestones
 
-This proposal is V2 contract/admission review; native implementation is blocked
-pending explicit Owner approval. It changes no current permission or numerical
-product limit. E1 result disposition may be GO, NO-GO or inconclusive; default
+The Owner approved this exact bounded profile after its independent contract/code
+and security reviews and required CI on proposal snapshot 96b79db. V2 isolated
+implementation is admitted; native execution still needs reviewed implementation,
+successful required CI and a coordinated window. Live-path admission and numerical
+product limits remain unchanged. E1 result disposition may be GO, NO-GO or inconclusive; default
 selection always retains the fastest qualified predecessor.
 
 M01 still needs causal R09 recovery/full-phase timing and the existing physical
