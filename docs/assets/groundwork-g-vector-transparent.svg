@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="20 10 480 500" role="img"><title>Groundwork Engine</title><desc>Editable vector interpretation of the original G, transparent background.</desc><defs>
+<linearGradient id="top" x1="0" y1="0" x2="0.85" y2="1"><stop stop-color="#e1faff"/><stop offset=".24" stop-color="#32b5e8"/><stop offset=".64" stop-color="#134a6c"/><stop offset="1" stop-color="#09263c"/></linearGradient>
+<linearGradient id="side" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#496f83"/><stop offset=".37" stop-color="#16283a"/><stop offset=".67" stop-color="#713511"/><stop offset="1" stop-color="#ff9b20"/></linearGradient>
+<linearGradient id="metal" x1="0" y1="0" x2=".25" y2="1"><stop stop-color="#f5fdff"/><stop offset=".28" stop-color="#a3c6d9"/><stop offset=".56" stop-color="#536c80"/><stop offset=".81" stop-color="#e4c4a5"/><stop offset="1" stop-color="#fff1c8"/></linearGradient>
+<linearGradient id="edge" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#a9efff"/><stop offset=".45" stop-color="#e6f8ff"/><stop offset="1" stop-color="#ffb84d"/></linearGradient>
+<linearGradient id="horizon" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#24658c"/><stop offset=".32" stop-color="#122c45"/><stop offset="1" stop-color="#000000" stop-opacity="0"/></linearGradient>
+<radialGradient id="sun"><stop stop-color="#fff9d6"/><stop offset=".2" stop-color="#ffc04c" stop-opacity=".9"/><stop offset="1" stop-color="#ff8614" stop-opacity="0"/></radialGradient>
+<linearGradient id="word" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#b9c9d4"/></linearGradient>
+<clipPath id="topclip"><path d="M37 150 267 26 479 135 398 174 320 131 153 220Z"/></clipPath>
+<clipPath id="sideclip"><path d="M37 150 153 220 153 366 320 469 267 492 37 370Z"/></clipPath>
+</defs><g stroke-linejoin="round">
+<path d="M37 150 267 26 479 135 398 174 320 131 153 220Z" fill="url(#top)" stroke="#77dbff" stroke-width="2.5"/>
+<g clip-path="url(#topclip)"><path d="M35 157 93 126 116 130 153 104 177 112 202 86 220 95 252 73 283 91 303 88 340 112 370 113 425 149 479 160 398 174 320 131 153 220Z" fill="#123d58" opacity=".8"/><path d="M47 151 110 126 116 130 153 104 177 112 202 86 220 95 252 73 283 91 303 88 340 112 370 113 425 149" fill="none" stroke="#d7f6ff" stroke-width="2" opacity=".7"/><path d="M87 169 145 144 162 150 204 120 227 131 255 111 282 124 308 120 346 145" fill="none" stroke="#80c8e7" stroke-width="1.3" opacity=".6"/></g>
+<path d="M37 150 153 220 153 366 320 469 267 492 37 370Z" fill="url(#side)" stroke="url(#edge)" stroke-width="2.5"/>
+<g clip-path="url(#sideclip)"><path d="M37 370 37 322 66 302 78 258 94 287 105 232 117 310 133 294 153 366 195 384 220 421 247 416 320 469 267 492Z" fill="#a84e15" opacity=".75"/><path d="M37 370 66 302 78 258 94 287 105 232 117 310 133 294 153 366 195 384 220 421 247 416 320 469" stroke="#ffb44d" stroke-width="2" fill="none"/><path d="M46 370 75 330 90 343 109 303 132 358 166 383 180 414 205 406 257 453" fill="none" stroke="#ffcf80" stroke-width="1.2" opacity=".65"/></g>
+<path d="M153 220 320 131 398 174 251 250 Q224 265 224 292 L224 405 153 366Z" fill="url(#metal)" stroke="url(#edge)" stroke-width="2.5"/>
+<path d="M267 429 409 352 409 313 294 313 482 215 482 380 320 469Z" fill="url(#metal)" stroke="url(#edge)" stroke-width="2.5"/>
+<path d="M224 405 267 429 320 469" fill="none" stroke="#ffe0ac" stroke-width="2"/>
+</g></svg>
