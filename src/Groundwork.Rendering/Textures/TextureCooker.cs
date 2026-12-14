@@ -10,6 +10,9 @@ public static class TextureCooker
     public const int ManifestVersion = 1;
     public const int ImporterVersion = 1;
     public const int RecipeVersion = 1;
+    public const int AlphaCoverageRecipeVersion = 2;
+    /// <summary>Smallest positive normal F32 cutoff, avoiding shader-dependent denormal flushing.</summary>
+    public const float MinimumPositiveAlphaMaskCutoff = 1.17549435e-38f;
     public const string ImporterName = "Groundwork.TextureCooker";
 
     private const int TgaHeaderLength = 18;
@@ -42,7 +45,8 @@ public static class TextureCooker
         var error = ValidateRecipe(recipe);
         if (error != TextureCookError.None)
             return error;
-        error = CalculateLayout(format, width, height, recipe.MipCount, limits, layout, out int payloadLength);
+        error = CalculateLayout(format, width, height, recipe.MipCount, limits, layout, out int payloadLength,
+            recipe.AlphaMaskCutoff.HasValue ? sizeof(int) : 0);
         if (error != TextureCookError.None)
             return error;
         if (source.Length - TgaHeaderLength != layout[0].ByteLength)
@@ -55,7 +59,11 @@ public static class TextureCooker
         var payload = encoded.AsSpan(payloadOffset);
         CopyBgraToRgba(source[TgaHeaderLength..], payload[..layout[0].ByteLength]);
         for (int level = 1; level < layout.Length; level++)
+        {
             TextureMipFilter.Generate(payload, layout[level - 1], layout[level], recipe);
+            if (recipe.AlphaMaskCutoff is { } cutoff)
+                TextureAlphaCoverage.Preserve(payload, layout[0], layout[level], cutoff);
+        }
 
         texture = MakeTexture(encoded, payloadOffset, layout, sourceFormat, format, recipe, ComputeAssetId(encoded));
         return TextureCookError.None;
@@ -69,6 +77,8 @@ public static class TextureCooker
         texture = null;
         if (source.Length > limits.MaxSourceBytes)
             return TextureCookError.SourceLimit;
+
+        if (recipe.AlphaMaskCutoff.HasValue) return TextureCookError.InvalidMetadata;
 
         const TextureFormat format = TextureFormat.Bc1;
         const TextureSourceFormat sourceFormat = TextureSourceFormat.Bc1Blocks;
@@ -161,8 +171,11 @@ public static class TextureCooker
         if (ReadInt(encoded, ref offset) != SHA256.HashSizeInBytes)
             return TextureCookError.InvalidLayout;
         offset += SHA256.HashSizeInBytes;
-        if (ReadInt(encoded, ref offset) != RecipeVersion)
+        int recipeVersion = ReadInt(encoded, ref offset);
+        if (recipeVersion is not (RecipeVersion or AlphaCoverageRecipeVersion))
             return TextureCookError.UnsupportedCookedVersion;
+        int recipeBytes = recipeVersion == AlphaCoverageRecipeVersion ? sizeof(int) : 0;
+        if (encoded.Length < FixedLength + recipeBytes) return TextureCookError.InvalidLayout;
 
         var format = (TextureFormat)ReadInt(encoded, ref offset);
         var colorSpace = (TextureColorSpace)ReadInt(encoded, ref offset);
@@ -178,16 +191,20 @@ public static class TextureCooker
              (TextureSourceFormat.PackedNormalRoughness, TextureFormat.Rgba8, TextureColorSpace.Linear, TextureSemantic.Normal)))
             return TextureCookError.InvalidMetadata;
 
-        var recipe = new TextureCookRecipe(colorSpace, semantic, mipCount);
+        float? cutoff = recipeVersion == AlphaCoverageRecipeVersion
+            ? BitConverter.Int32BitsToSingle(ReadInt(encoded, ref offset)) : null;
+        if (cutoff.HasValue && (sourceFormat != TextureSourceFormat.Tga32 || format != TextureFormat.Rgba8))
+            return TextureCookError.InvalidMetadata;
+        var recipe = new TextureCookRecipe(colorSpace, semantic, mipCount) { AlphaMaskCutoff = cutoff };
         var error = ValidateRecipe(recipe);
         if (error != TextureCookError.None)
             return error;
         Span<TextureMip> layout = stackalloc TextureMip[MaximumMipCount];
-        error = CalculateLayout(format, width, height, mipCount, limits, layout, out int payloadLength);
+        error = CalculateLayout(format, width, height, mipCount, limits, layout, out int payloadLength, recipeBytes);
         if (error != TextureCookError.None)
             return error;
         if (layoutLength != mipCount * MipRecordLength ||
-            encoded.Length != FixedLength + layoutLength + payloadLength)
+            encoded.Length != FixedLength + recipeBytes + layoutLength + payloadLength)
             return TextureCookError.InvalidLayout;
 
         layout = layout[..mipCount];
@@ -219,14 +236,17 @@ public static class TextureCooker
     {
         if (recipe.ColorSpace is not (TextureColorSpace.Linear or TextureColorSpace.Srgb) ||
             recipe.Semantic is not (TextureSemantic.Color or TextureSemantic.Data or TextureSemantic.Normal) ||
-            (recipe.ColorSpace == TextureColorSpace.Srgb && recipe.Semantic != TextureSemantic.Color))
+            (recipe.ColorSpace == TextureColorSpace.Srgb && recipe.Semantic != TextureSemantic.Color) ||
+            recipe.AlphaMaskCutoff is { } cutoff &&
+                (cutoff is not (>= 0 and <= 1) || recipe.Semantic != TextureSemantic.Color ||
+                 cutoff > 0 && cutoff < MinimumPositiveAlphaMaskCutoff))
             return TextureCookError.InvalidMetadata;
 
         return TextureCookError.None;
     }
 
     private static TextureCookError CalculateLayout(TextureFormat format, int width, int height, int mipCount,
-        TextureLimits limits, Span<TextureMip> layout, out int payloadLength)
+        TextureLimits limits, Span<TextureMip> layout, out int payloadLength, int recipeBytes = 0)
     {
         payloadLength = 0;
         int maxDimension = format == TextureFormat.Rgba8 ? Math.Min(ushort.MaxValue, limits.MaxDimension) : limits.MaxDimension;
@@ -236,7 +256,7 @@ public static class TextureCooker
         if (mipCount <= 0 || mipCount > limits.MaxMipCount || mipCount > fullMipCount)
             return TextureCookError.MipLimit;
 
-        int payloadOffset = FixedLength + mipCount * MipRecordLength;
+        int payloadOffset = FixedLength + recipeBytes + mipCount * MipRecordLength;
         int budget = Math.Min(limits.MaxCookedBytes, Array.MaxLength) - payloadOffset;
         for (int level = 0; level < mipCount; level++)
         {
@@ -275,7 +295,7 @@ public static class TextureCooker
         TextureCookRecipe recipe, ReadOnlySpan<TextureMip> layout, int payloadLength, out int payloadOffset)
     {
         int layoutLength = layout.Length * MipRecordLength;
-        byte[] encoded = new byte[FixedLength + layoutLength + payloadLength];
+        byte[] encoded = new byte[FixedLength + (recipe.AlphaMaskCutoff.HasValue ? sizeof(int) : 0) + layoutLength + payloadLength];
         Magic.CopyTo(encoded);
         int offset = Magic.Length;
         WriteInt(encoded, ref offset, ManifestVersion);
@@ -287,7 +307,7 @@ public static class TextureCooker
         WriteInt(encoded, ref offset, SHA256.HashSizeInBytes);
         SHA256.HashData(source, encoded.AsSpan(offset, SHA256.HashSizeInBytes));
         offset += SHA256.HashSizeInBytes;
-        WriteInt(encoded, ref offset, RecipeVersion);
+        WriteInt(encoded, ref offset, recipe.AlphaMaskCutoff.HasValue ? AlphaCoverageRecipeVersion : RecipeVersion);
         WriteInt(encoded, ref offset, (int)format);
         WriteInt(encoded, ref offset, (int)recipe.ColorSpace);
         WriteInt(encoded, ref offset, (int)recipe.Semantic);
@@ -296,6 +316,8 @@ public static class TextureCooker
         WriteInt(encoded, ref offset, 1);
         WriteInt(encoded, ref offset, layout.Length);
         WriteInt(encoded, ref offset, layoutLength);
+        if (recipe.AlphaMaskCutoff is { } cutoff)
+            WriteInt(encoded, ref offset, BitConverter.SingleToInt32Bits(cutoff));
         foreach (var mip in layout)
         {
             WriteInt(encoded, ref offset, mip.Width);
@@ -315,7 +337,7 @@ public static class TextureCooker
         int digestOffset = Magic.Length + 5 * sizeof(int) + ImporterNameBytes.Length;
         string sourceDigest = DigestPrefix + Convert.ToHexStringLower(encoded.AsSpan(digestOffset, SHA256.HashSizeInBytes));
         return new CookedTexture(encoded, payloadOffset, layout.ToArray(), sourceFormat, format, recipe.ColorSpace,
-            recipe.Semantic, sourceDigest, assetId);
+            recipe.Semantic, sourceDigest, assetId, recipe.AlphaMaskCutoff);
     }
 
     private static string ComputeAssetId(ReadOnlySpan<byte> encoded)
