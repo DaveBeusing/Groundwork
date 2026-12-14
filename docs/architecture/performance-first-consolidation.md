@@ -53,3 +53,7 @@ This is the GPU architecture lane's design milestone; production scene/pass API,
 compute/indirect, meshlet and adaptive implementation retain existing gates.
 B package availability is cleared as recorded in #226, while installed reference
 qualification remains blocked. G04–G06 shared requirements align with counterpart PR #290; concrete native schemas remain open and shared-file ownership is unchanged. Preserve both PR milestone sections when integrating the parallel plan additions.
+
+## Lean execution
+
+Use [RBLD](../../AGENTS.md) to select scoped validation for each lane. Coordinate one evidence owner per shared check; reuse compatible findings and group related candidate changes. Avoid repeating full R09, installed, visual or reference campaigns for ordinary integration or isolated experiments. The explicit prerequisites, existing failures and activation gates in this plan remain binding.
