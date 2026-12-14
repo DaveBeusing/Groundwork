@@ -137,11 +137,51 @@ float CloudDensity(float3 position)
     float height = (length(position) - 1 - CloudShell.x) / CloudShell.y;
     if (height <= 0 || height >= 1) return 0;
     float3 cell = frac((position * CloudShell.z - CloudOffset.xyz) / 64) * 64;
+    if (CloudIdentity.y == 2) cell *= float3(1, 2, 3);
     float shape = CloudNoise(cell, CloudIdentity.x);
     float detail = CloudNoise(4 * cell, CloudIdentity.x ^ 0x9e3779b9u);
     float field = CloudIdentity.y == 1 ? 0.65 + 0.25 * shape + 0.10 * detail : 0.80 * shape + 0.20 * detail;
     float coverage = saturate((field - (1 - CloudShell.w)) / CloudShell.w);
-    return coverage * smoothstep(0, 0.15, height) * (1 - smoothstep(0.75, 1, height));
+    float envelope = smoothstep(0, 0.15, height) * (1 - smoothstep(0.75, 1, height));
+    if (CloudIdentity.y == 2)
+    {
+        field = 0.70 * shape + 0.30 * detail;
+        float vertical = sin(3.14159265359 * height);
+        envelope = smoothstep(0, 0.08, height) * (1 - smoothstep(0.88, 1, height)) * vertical * vertical;
+    }
+    else if (CloudIdentity.y == 3)
+    {
+        field = saturate(field + 0.18 * smoothstep(0.45, 0.80, height));
+        envelope = smoothstep(0, 0.08, height) * (1 - smoothstep(0.85, 1, height)) *
+            (0.65 + 0.35 * smoothstep(0, 0.60, height));
+    }
+    coverage = saturate((field - (1 - CloudShell.w)) / CloudShell.w);
+    return coverage * envelope;
+}
+// A finite cloud-only light estimate; opaque planet shadow is checked separately.
+// This is bounded midpoint quadrature, not an empty-space certificate or complete terrain shadow.
+float3 CloudLightTransmission(float3 position)
+{
+    float2 hit;
+    if (!Sphere(position, SunEnergy.xyz, 1 + CloudShell.x + CloudShell.y, hit)) return 1;
+    float distance = min(max(0, hit.y), CloudSky.w);
+    uint count = min(CloudIdentity.w, 8u);
+    float stepSize = distance / max(count, 1u);
+    float column = 0;
+    [loop] for (uint sample = 0; sample < count; sample++)
+        column += CloudDensity(position + SunEnergy.xyz * ((sample + 0.5) * stepSize)) * stepSize;
+    return exp(-CloudExtinction.rgb * column);
+}
+float3 CloudLitSource(float3 position, float cloudDensity, float mu, float3 sunlight)
+{
+    float3 source = cloudDensity * CloudSource.rgb;
+    if (cloudDensity <= 0 || CloudIdentity.w == 0) return source;
+    float denominator = max(1.4225 - 1.3 * mu, 0.1225);
+    float phase = 0.5775 / (12.56637061436 * denominator * sqrt(denominator));
+    float3 sun = 0;
+    if (any(sunlight > 0) && any(CloudSun.rgb > 0))
+        sun = CloudSun.rgb * sunlight * CloudLightTransmission(position) * phase;
+    return source + cloudDensity * CloudExtinction.rgb * CloudSun.w * (sun + CloudSky.rgb / 12.56637061436);
 }
 #endif
 
@@ -301,9 +341,15 @@ float4 OpticalPS(SkyVertex input) : SV_Target
             float2 density = OpticalDensity(position);
             float3 extinction = density.x * RayleighLoss.rgb + density.y * AerosolLoss.rgb;
             float3 scattering = 0;
+#if !defined(VOLUME_OPTICAL_SKY)
+            float cloudDensity = CloudDensity(position);
+#endif
             float2 solar;
 #if !defined(VOLUME_OPTICAL_SKY)
-            if (SunEnergy.w > 0 && any(density > 0) && Sphere(position, SunEnergy.xyz, EyeOuter.w, solar) &&
+            float3 sunlight = 0;
+            if (((SunEnergy.w > 0 && any(density > 0)) || (cloudDensity > 0 && CloudIdentity.w > 0 && any(CloudSun.rgb > 0))) &&
+                Sphere(position, SunEnergy.xyz, CloudIdentity.w > 0 && cloudDensity > 0 ?
+                    max(EyeOuter.w, 1 + CloudShell.x + CloudShell.y) : EyeOuter.w, solar) &&
                 OpticalGround(position, SunEnergy.xyz) >= solar.y)
             {
                 float2 solarDepth = 0;
@@ -311,10 +357,12 @@ float4 OpticalPS(SkyVertex input) : SV_Target
                 [unroll] for (uint lightSample = 0; lightSample < 4; lightSample++)
                     solarDepth += OpticalDensity(position + SunEnergy.xyz * ((lightSample + 0.5) * sunStep)) * sunStep;
 #ifdef TWILIGHT_PREVIEW
-                scattering = Transmission(solarDepth) * (density.x * RayleighInverseHeight.rgb * phaseR +
+                sunlight = Transmission(solarDepth);
+                scattering = sunlight * (density.x * RayleighInverseHeight.rgb * phaseR +
                     density.y * AerosolInverseHeight.rgb * phaseM) * SunEnergy.w;
 #else
-                scattering = Transmission(solarDepth) * (density.x * RayleighHeight.rgb * phaseR +
+                sunlight = Transmission(solarDepth);
+                scattering = sunlight * (density.x * RayleighHeight.rgb * phaseR +
                     density.y * AerosolHeight.rgb * phaseM) * SunEnergy.w;
 #endif
             }
@@ -328,9 +376,8 @@ float4 OpticalPS(SkyVertex input) : SV_Target
             OpticalSegment step = OpticalHomogeneous(extinction,
                 AuroraSource(position, magneticRay, physicalStep, pixelDiameter), physicalStep);
 #else
-            float cloudDensity = CloudDensity(position);
             extinction += cloudDensity * CloudExtinction.rgb;
-            float3 cloudSource = cloudDensity * CloudSource.rgb;
+            float3 cloudSource = CloudLitSource(position, cloudDensity, mu, sunlight);
             float pixelDiameter = (sampleDistance + stepSize * 0.5) * rayDiameter;
             OpticalSegment step = OpticalHomogeneous(extinction,
                 scattering + cloudSource + AuroraSource(position, magneticRay, stepSize, pixelDiameter), stepSize);
