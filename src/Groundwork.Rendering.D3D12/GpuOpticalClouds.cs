@@ -7,7 +7,9 @@ internal sealed unsafe partial class GpuDevice
 {
     // Initial normalized-FP32 reference profile; not a sample/timing/residency budget.
     internal static bool CloudNativeProfileIsSupported(in CloudProfile cloud, float radius) =>
-        cloud.IsValid(radius) && (double)cloud.FeatureSizeMeters / radius >= 0.0001;
+        cloud.IsValid(radius) &&
+        // DXIL may flush subnormal divisors. Do not admit a coverage that can become 0/0.
+        (cloud.Coverage == 0 || cloud.Coverage >= 1.17549435e-38f) && (double)cloud.FeatureSizeMeters / radius >= 0.0001;
 
     private static CloudConstants PrepareCloudConstants(in RenderSky sky)
     {
@@ -20,7 +22,9 @@ internal sealed unsafe partial class GpuDevice
             new(CloudWindOffset(cloud, cloud.WindMetersPerSecond.X),
                 CloudWindOffset(cloud, cloud.WindMetersPerSecond.Y), CloudWindOffset(cloud, cloud.WindMetersPerSecond.Z), 0),
             new(cloud.ExtinctionPerMeter * radius, 0), new(cloud.SourceRadiancePerMeter * radius, 0),
-            cloud.Seed, (uint)cloud.Shape, 1, 0);
+            cloud.Seed, (uint)cloud.Shape, 1, sky.CloudLighting is { } light ? (uint)light.LightSampleCount : 0,
+            sky.CloudLighting is { } sun ? new(sun.SunRadiance, sun.SingleScatteringAlbedo) : default,
+            sky.CloudLighting is { } ambient ? new(ambient.SkyRadiance, ambient.LightDistanceMeters / radius) : default);
     }
 
     private static float CloudWindOffset(in CloudProfile cloud, float velocity)
@@ -33,5 +37,5 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private readonly record struct CloudConstants(Vector4 Shell, Vector4 Offset, Vector4 Extinction, Vector4 Source,
-        uint Seed, uint Shape, uint Enabled, uint Reserved);
+        uint Seed, uint Shape, uint Enabled, uint LightSamples, Vector4 Sun, Vector4 Sky);
 }

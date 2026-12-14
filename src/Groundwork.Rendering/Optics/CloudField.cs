@@ -33,6 +33,13 @@ public static class CloudField
         x = AdvectedCell(x, profile.WindMetersPerSecond.X, profile);
         y = AdvectedCell(y, profile.WindMetersPerSecond.Y, profile);
         z = AdvectedCell(z, profile.WindMetersPerSecond.Z, profile);
+        // The cirrus chart stretches the existing bounded field into thin wind-advected wisps.
+        // Both octaves share this chart, so no extra noise evaluations or temporal state are needed.
+        if (profile.Shape == CloudShape.Cirrus)
+        {
+            y *= 2;
+            z *= 3;
+        }
         var shape = Noise(x, y, z, profile.Seed);
         var detail = Noise(4 * x, 4 * y, 4 * z, profile.Seed ^ 0x9e3779b9u);
         var envelope = SmoothStep(height / 0.15) * SmoothStep((1 - height) / 0.25);
@@ -40,6 +47,19 @@ public static class CloudField
         var field = profile.Shape == CloudShape.Stratus
             ? 0.65 + 0.25 * shape + 0.10 * detail
             : 0.80 * shape + 0.20 * detail;
+        if (profile.Shape == CloudShape.Cirrus)
+        {
+            field = 0.70 * shape + 0.30 * detail;
+            var thin = Math.Sin(Math.PI * height);
+            envelope = SmoothStep(height / 0.08) * SmoothStep((1 - height) / 0.12) * thin * thin;
+        }
+        else if (profile.Shape == CloudShape.Cumulonimbus)
+        {
+            // A broad upper anvil and narrower lower body, within the caller's radial shell.
+            field = Math.Clamp(field + 0.18 * SmoothStep((height - 0.45) / 0.35), 0, 1);
+            envelope = SmoothStep(height / 0.08) * SmoothStep((1 - height) / 0.15) *
+                (0.65 + 0.35 * SmoothStep(height / 0.6));
+        }
         var coverage = Math.Clamp((field - (1 - profile.Coverage)) / profile.Coverage, 0, 1);
         density = (float)(coverage * envelope);
         return true;
