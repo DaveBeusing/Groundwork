@@ -75,7 +75,7 @@ jobs:
           }
           $validateCore = -not ($editorialOnly -or $e0Only)
           "validate-core=$($validateCore.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-          $validateAudio = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|src/Groundwork\.Audio/|tests/Groundwork\.Audio\.Tests/|Groundwork\.slnx$|Directory\.Build\..+|global\.json$|NuGet\.Config$)')
+          $validateAudio = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|src/Groundwork\.(Audio|Platform\.Windows)/|tests/Groundwork\.(Audio|Platform\.Windows)\.Tests/|Groundwork\.slnx$|Directory\.Build\..+|global\.json$|NuGet\.Config$)')
           "validate-audio=$($validateAudio.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           $validateCooker = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|eng/(StaticGlbCooker/|(Test-StaticGlbCooker|Test-StaticGlbFixtures)\.py$|fixtures/static-glb/)|src/Groundwork\.(Core|Rendering)/|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
           "validate-cooker=$($validateCooker.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
@@ -115,6 +115,8 @@ jobs:
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-audio == 'true'
         run: |
           dotnet test tests/Groundwork.Audio.Tests -c Release -p:RestoreLockedMode=true
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/Groundwork.Platform.Windows.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~WindowsAudioOutputTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify portable optical composition and material basis
