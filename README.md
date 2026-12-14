@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/groundwork-logo-original.svg" alt="Groundwork Engine" width="100%">
+</p>
+
 # Groundwork Engine
 
 **A modular C# 3D game engine for procedural, editable planetary worlds.**
@@ -127,3 +131,7 @@ Target `master` through focused pull requests. Preserve module boundaries, data 
 ## License
 
 Groundwork is licensed under the [Apache License 2.0](LICENSE).
+
+<p align="center">
+  <img src="docs/assets/groundwork-g-original.svg" alt="Groundwork Engine emblem" width="120">
+</p>
