@@ -126,3 +126,7 @@ WouldAdvance. It provides no movement permission. Fresh nonpoint fraction-one
 initialization excludes both point leaf-cache paths; mesh offset/domain caches
 only memoize immutable calculations. These observations support compositional
 R1 checks, but do not themselves establish reference conformance or activation.
+
+## Lean validation scope
+
+Apply [RBLD](../../AGENTS.md) at V2 for changes to this mathematical contract. Reuse unaffected proof obligations and scoped reference results; independent mathematical/code/security review may be coordinated as one focused review of the changed guarantees, but required expertise, soundness checks and actual-world/default activation gates remain binding. Do not repeat unrelated complete campaigns.

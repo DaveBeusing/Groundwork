@@ -26,3 +26,7 @@ The explicit coordinator path creates a movement draft only after complete Clear
 
 
 ExistingSkinTolerance prefix certification keeps the original initial full-axis proposal. After failure only, one additional support unit is charged before computing the lower-A endpoint at the original affine candidate fraction and its Closest direction. The unchanged outward interval full-hull projection, errors and threshold decide certification. StrictRadius does not attempt this proposal or pay its charge. Every triangle remains checked, with no bound/plane exemptions. Prefix worst work is3N; candidate scan and next ordinary scan each reserveN, totaling5N. Caller caps, candidate Contact band/deep-contact/static guards and root cap remain unchanged. The independent FrozenPhysical option defaults to legacy false, while the current R2 wrapper opts in using its own unchanged operations; historical packets are untouched. Full retained-world preservation of the current32Clear results remains a separate gate.
+
+## Lean validation scope
+
+Apply [RBLD](../../AGENTS.md) at V2 for changed mathematical, safety or publication guarantees. Focus the required review and regression tests on changed guarantees and dependent behavior. Preserve exact retained-world comparison, reference independence, required CI and separate activation requirements wherever specified; use prior evidence only within its original scope.

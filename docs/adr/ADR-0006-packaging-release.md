@@ -24,3 +24,7 @@ Rejected: floating engine versions, direct project references, per-commit SemVer
 ## Verification / implementation gate
 
 B00 writes root settings and IDs; L4 builds producer manifest, verified staging/CI tests and retention evidence; WYU L6 writes exact package refs, lockfiles and isolated consumer tests. Negative cases: altered hash, wrong ID/version, no manifest, cached-package source bypass, expired pinned package, stale lock, duplicate coordinate with differing bytes. The ADR specifies requirements **not executable automation**.
+
+## Lean package handoff
+
+Apply [RBLD](../../AGENTS.md): batch coherent compatible engine changes and consumer pins where practical. Do not produce or qualify a fresh consumer package for every internal iteration. Reuse the exact immutable verified package when inputs are unchanged. Required manifests, locked restore, negative provenance checks, source binding and durable archive obligations remain unchanged; a new package coordinate never inherits exact-binary qualification.

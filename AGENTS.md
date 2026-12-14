@@ -6,21 +6,31 @@ Each work package has a concrete objective and acceptance criteria tied to a usa
 
 Worlds Yet Unseen (WYU) is Groundwork's primary practical reference. Groundwork remains independently buildable and reusable and owns shared engine capabilities. WYU owns game rules, content, controls and UI and consumes exact verified engine packages. Independent engine work needs demonstrable value. Coordinate coupled work across repositories and reuse validation.
 
-## Ordinary work
+## Risk-based lean development
 
-- Work autonomously within scope until the next functional milestone. Escalate fundamental architectural decisions and actual blockers. Reuse existing findings, change approach after repeated failure, and use additional agents only when they add demonstrable value.
-- Build affected projects and run the necessary targeted tests. Reuse applicable results and avoid equivalent local and CI runs or reruns without relevant changes. Reserve complete suites and routine comprehensive integration, regression and performance validation for milestones.
-- Self-review the diff and record the outcome and minimum validation briefly in the PR. Update relevant existing docs. Use compact plans, ADRs for fundamental decisions and contracts for essential interfaces. Formal progress and acceptance reports belong at milestones.
-- Resolve P0 immediately and relevant blocking P1 before completion. Backlog P2 unless directly required. Address P3 when it provides concrete value.
-- Target `master` through a PR, honor configured checks and repository permissions, and remove the temporary branch after integration. Keep PRs concise and preserve existing versioning. Omit AI and agent attribution from commits and PRs.
+Use the smallest sufficient validation for the change. Integration, an explicitly unqualified opt-in preview, and production/default activation are separate decisions. Select the level from the affected behavior and transitive dependencies; V1 is the default. Increase scope when impact is uncertain, an invariant changes, a regression is suspected, or an applicable contract requires it.
 
-A work package is done when its functionality is usable, affected builds and targeted tests pass, P0 and relevant blocking P1 issues are resolved, relevant docs are current, and the PR is merged. Visible or playable changes include a directly executable application or playable build.
+| Level | Scope | Minimum evidence |
+| --- | --- | --- |
+| V0 — minimal | Editorial-only changes, without changes to executable inputs or technical requirements | Self-review and applicable lightweight checks; no runtime build/test. |
+| V1 — standard | Ordinary features, fixes and refactors | Affected build, relevant targeted tests or smoke, self-review and required PR checks. |
+| V2 — critical | Collision/math, persistence/data safety, concurrency, resource lifetime, native GPU, public contracts, provenance or other material risk | Affected and dependent tests, relevant negative/regression cases and targeted hardware checks where needed. Independent specialist review only for changed guarantees or applicable explicit gates; combine review perspectives when practical. |
+| V3 — qualification | Functional milestone, release or production/default activation | Applicable full suites, integration, regression, visual/gameplay and performance/installed checks, independent review and compact acceptance record. |
 
-## Functional milestones
+- Keep all existing tests; select execution by impact, not work-package size. For an ordinary change, run the smallest local check needed for iteration; accept equivalent successful required CI instead of rerunning locally. Expand tests for shared dependencies, uncertain scope, and failures. Do not waive configured checks or change numeric limits, test assertions, safety invariants, package identity or activation criteria to obtain a pass.
+- Build/restore once per configuration where inputs are unchanged. Reuse built binaries and scoped evidence only when relevant source, transitive dependencies, fixtures, protocol and environment are compatible. Record tested SHA/package and scope; reuse does not transfer exact-candidate qualification to another binary. Never repeat a successful check without a relevant input change or a stated decision need.
+- One author self-review is sufficient for ordinary work. For V2, commission only the specialist review needed for the changed guarantee; re-review the changed portion, not the entire unchanged history. Preserve explicitly required mathematical, security, independent and execution-admission reviews until the owning contract is explicitly amended. V3 retains independent review.
+- Read only the current issue, affected files, relevant contracts and applicable evidence. Do not reload entire histories, full successful logs or unrelated documents. Summarize successful checks as command/scope/result; keep detailed diagnostics in artifacts and inspect only failures or required evidence. Do not create per-iteration acceptance reports or duplicate evidence documents.
+- Work autonomously until a usable outcome; batch coherent changes and compatible engine handoffs. Do not start duplicate work or extra reviewers for routine tasks. After a repeat failure, change the diagnostic approach; after two unsuccessful attempts without new evidence, record the blocker and next hypothesis instead of repeating the same work.
+- Resolve P0 and relevant blocking P1 before merge; backlog unrelated P2/P3. Target `master` through a PR, honor configured checks and repository permissions, and remove temporary branches after integration. Preserve versioning and omit AI and agent attribution from commits and PRs.
 
-A milestone demonstrates a usable capability or playable experience. At milestone acceptance, run complete relevant builds and applicable suites, integration and regression checks, pertinent performance measurements, and practical visual or gameplay validation. Obtain independent review and keep a compact acceptance report. Reserve comprehensive cross-project validation for milestones. Product-specific release and default-activation criteria continue to govern qualification.
+Ordinary work is done when the outcome is usable, affected validation and required checks pass, relevant blocking defects are resolved, docs are current and the PR is merged. Visible/playable changes include a directly executable application or playable build. Record the validation level, affected scope, evidence (PASSED/FAILED/NOT RUN), and any residual risk briefly in the PR. Unqualified previews remain opt-in wherever required.
 
-This policy supersedes earlier procedural work-package gates. Retain functional and technical criteria, completed work and valid evidence. Stop redundant checks where safe. As a rough guide, allocate 80% to implementation, 10% to validation, 5% to architecture and planning, and 5% to documentation and administration.
+## Functional milestones and qualification
+
+Run full relevant builds, suites, integration/regression, visual/gameplay and reference performance or installed verification at functional milestones and applicable release/default-activation gates. Reuse still-applicable evidence; retain exact-candidate binding, technical thresholds, failed history and product-specific requirements. A failed or missing release gate remains blocked. Never represent a diagnostic result or skipped test as qualification.
+
+This policy supersedes earlier routine procedural work-package gates, not technical contracts or explicit safety, native execution, production or release prerequisites. Historical evidence and decisions remain attached to their original scope; do not repeat or rewrite them just to adopt this policy. Escalate actual conflicts with a binding technical gate instead of bypassing it. Use 85% implementation, 10% validation/review, 3% architecture/planning and 2% documentation/administration as rough ordinary-work planning targets, not quality quotas. Measure lead time, repeat checks, CI duration, regressions and token use where available; do not assert savings without measurements.
 
 ## Repository conventions
 

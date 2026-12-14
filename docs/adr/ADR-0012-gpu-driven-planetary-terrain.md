@@ -67,3 +67,7 @@ validation entry point remains legacy-only; explicit portable capabilities admit
 the new declarations without native execution. This supersedes only earlier
 portable-API deferral wording. All native/runtime, meshlet/adaptive, R09, custody
 and installed/default qualification gates are unchanged.
+
+## Risk-based development and qualification
+
+Apply [RBLD](../../AGENTS.md) and ADR-0011 to implementation and review. Use bounded portable or authorized isolated experiments for individual hypotheses, integrate only within the existing admission conditions and defer complete reference campaigns to the applicable milestone or activation decision. Reuse still-valid independent results; do not repeat unrelated checks. This does not amend the explicit runtime start dependencies, E0 admission conditions, protected work, numeric limits, or release/default activation gates.

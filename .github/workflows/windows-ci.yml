@@ -27,6 +27,11 @@ on:
 permissions:
   contents: read
 
+# Cancel stale PR iterations, never an immutable package or qualification run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   windows:
     name: Build, package and integrity checks
@@ -60,6 +65,16 @@ jobs:
               }
             }
           })
+          # Only explicitly editorial or isolated E0 fixture changes may take a narrower path.
+          # Mixed/unknown changes retain the existing checks.
+          $editorialOnly = $paths.Count -gt 0 -and @($paths | Where-Object { $_ -notmatch '^(AGENTS\.md|README\.md)$' }).Count -eq 0
+          $e0Pattern = '^(tests/Groundwork\.Rendering\.D3D12\.Tests/NativeSceneE0[^/]*\.cs|docs/architecture/native-gpu-e0-profile\.md)$'
+          $e0Only = $paths.Count -gt 0 -and [bool]($paths -match $e0Pattern) -and @($paths | Where-Object { $_ -notmatch $e0Pattern -and $_ -notmatch '^(AGENTS\.md|README\.md)$' }).Count -eq 0
+          if ($e0Only) {
+            $projects = @($projects + @(Get-Item -LiteralPath 'tests/Groundwork.Rendering.D3D12.Tests/Groundwork.Rendering.D3D12.Tests.csproj') | Sort-Object FullName -Unique)
+          }
+          $validateCore = -not ($editorialOnly -or $e0Only)
+          "validate-core=$($validateCore.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           $validateCooker = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|eng/(StaticGlbCooker/|(Test-StaticGlbCooker|Test-StaticGlbFixtures)\.py$|fixtures/static-glb/)|src/Groundwork\.(Core|Rendering)/|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
           "validate-cooker=$($validateCooker.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           $validateAggregate = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|src/Groundwork\.Voxels/Aggregate[^/]*\.cs$|tests/Groundwork\.Voxels\.Tests/Aggregate[^/]*\.cs$|benchmarks/Groundwork\.AggregatePrototype/|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
@@ -67,6 +82,9 @@ jobs:
           $validateSolver = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|src/Groundwork\.Physics\.Bepu/|tests/Groundwork\.Physics\.Bepu\.Tests/|src/Groundwork\.Voxels/VolumePhysics|tests/Groundwork\.Voxels\.Tests/VolumePhysics|benchmarks/Groundwork\.SolverPrototype/|eng/(Confirm-BepuDependencies|Test-SolverPackageManifest|New-PackageManifest|Stage-VerifiedPackages|Test-IsolatedNuGetConsumer)\.ps1$|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
           "validate-solver=$($validateSolver.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           $validateOrbit = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|docs/architecture/native-gpu-e0-profile\.md$|scripts/night-sky/|src/Groundwork\.Rendering(?:\.D3D12)?/|tests/Groundwork\.Rendering(?:\.D3D12)?\.Tests/|src/Groundwork\.Voxels/(PlanetOpticalEnvelope|VolumeOptical|VolumeEditOverlay|VolumeMeshPlan|VolumeStreaming)|tests/Groundwork\.Voxels\.Tests/(PlanetOpticalEnvelope|VolumeOptical|VolumeStreamingFineSelection)|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
+          $validateE0 = $validateOrbit -or $e0Only
+          if ($e0Only) { $validateOrbit = $false }
+          "validate-e0=$($validateE0.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           "validate-orbit=$($validateOrbit.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           $validateSolidCore = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|src/Groundwork\.Voxels/|tests/Groundwork\.Voxels\.Tests/|benchmarks/Groundwork\.LooseBodyPrototype/|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
           "validate-solid-core=$($validateSolidCore.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
@@ -76,7 +94,7 @@ jobs:
           "projects=$($names -join '|')" >> $env:GITHUB_OUTPUT
 
       - name: Set up .NET SDK
-        if: github.event_name != 'pull_request' || steps.scope.outputs.projects != '' || steps.scope.outputs.validate-cooker == 'true' || steps.scope.outputs.validate-aggregate == 'true' || steps.scope.outputs.validate-solver == 'true'
+        if: github.event_name != 'pull_request' || steps.scope.outputs.projects != '' || steps.scope.outputs.validate-cooker == 'true' || steps.scope.outputs.validate-aggregate == 'true' || steps.scope.outputs.validate-solver == 'true' || steps.scope.outputs.validate-core == 'true' || steps.scope.outputs.validate-orbit == 'true' || steps.scope.outputs.validate-e0 == 'true' || steps.scope.outputs.validate-solid-core == 'true' || steps.scope.outputs.validate-synchronous-batch == 'true'
         uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -100,13 +118,13 @@ jobs:
       - name: Verify portable render-pass declarations and hazards
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
         run: |
-          dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~Groundwork.Rendering.Tests.Passes"
+          dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~Groundwork.Rendering.Tests.Passes"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify fixed-orbit CPU reference and conservative visibility
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
         run: |
-          dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~FixedOrbitalRegionTests|FullyQualifiedName~OrbitalHorizonTests|FullyQualifiedName~OrbitalRadiusReductionTests|FullyQualifiedName~HorizonConeComparisonTests|FullyQualifiedName~OrbitalCaptureIdentityTests"
+          dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~FixedOrbitalRegionTests|FullyQualifiedName~OrbitalHorizonTests|FullyQualifiedName~OrbitalRadiusReductionTests|FullyQualifiedName~HorizonConeComparisonTests|FullyQualifiedName~OrbitalCaptureIdentityTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~FixedOrbitalVisibilityPolicyTests|FullyQualifiedName~FrustumSupportSelectionTests|FullyQualifiedName~GpuVolumeUploadTraceTests|FullyQualifiedName~GpuOrbitalCaptureTraceTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -124,13 +142,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify bounded E0 indexed argument and oracle controls without a GPU
-        if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
+        if: github.event_name != 'pull_request' || steps.scope.outputs.validate-e0 == 'true'
         run: |
           dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName=Groundwork.Rendering.D3D12.Tests.NativeSceneE0Tests.IndirectE0RejectsUnsafeRangesAndKeepsSignedBaseVertex|FullyQualifiedName=Groundwork.Rendering.D3D12.Tests.NativeSceneE0Tests.InstancedTimingContractsBoundSamplesReferencesAndQueries|FullyQualifiedName=Groundwork.Rendering.D3D12.Tests.NativeSceneE0Tests.FusedInstancedTimingContractsBoundWorkAndSelection"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify bounded E0 native compute and persistent metadata on WARP
-        if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
+        if: github.event_name != 'pull_request' || steps.scope.outputs.validate-e0 == 'true'
         timeout-minutes: 5
         run: |
           $results = Join-Path $env:RUNNER_TEMP 'groundwork-e0-results'
@@ -158,7 +176,7 @@ jobs:
           }
 
       - name: Upload bounded E0 correctness evidence
-        if: always() && (github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true')
+        if: always() && (github.event_name != 'pull_request' || steps.scope.outputs.validate-e0 == 'true')
         uses: actions/upload-artifact@v4
         with:
           name: e0-warp-correctness
@@ -172,6 +190,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify Core publication quotas, values and terminal custody
+        if: github.event_name != 'pull_request' || steps.scope.outputs.validate-core == 'true'
         run: |
           dotnet test tests/Groundwork.Core.Tests -c Release -p:RestoreLockedMode=true
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -188,7 +207,7 @@ jobs:
       - name: Verify bounded loose-body fleet and collision equivalence
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-solid-core == 'true'
         run: |
-          dotnet test tests/Groundwork.Voxels.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~LooseBody|FullyQualifiedName~VolumeCollision|FullyQualifiedName~VolumePhysics|FullyQualifiedName~ManagedSha256|FullyQualifiedName~Walking"
+          dotnet test tests/Groundwork.Voxels.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~LooseBody|FullyQualifiedName~VolumeCollision|FullyQualifiedName~VolumePhysics|FullyQualifiedName~ManagedSha256|FullyQualifiedName~Walking"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet restore benchmarks/Groundwork.LooseBodyPrototype --locked-mode
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -271,8 +290,15 @@ jobs:
 
       - name: Verify cooked material and vertex inputs
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-cooker == 'true' || steps.scope.outputs.validate-orbit == 'true'
+        env:
+          ORBIT_VALIDATED: ${{ github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true' }}
         run: |
-          dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~CookedMaterialTests|FullyQualifiedName~CookedVertexAttributesTests|FullyQualifiedName~PbrMaterialDescriptorTests|FullyQualifiedName~MaterialTangentBasisTests"
+          $filter = "FullyQualifiedName~CookedMaterialTests|FullyQualifiedName~CookedVertexAttributesTests|FullyQualifiedName~PbrMaterialDescriptorTests"
+          if ($env:ORBIT_VALIDATED -eq 'true') {
+            dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter $filter
+          } else {
+            dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "$filter|FullyQualifiedName~MaterialTangentBasisTests"
+          }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify bounded catalogue sky and native WARP preview
@@ -282,9 +308,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git diff --exit-code -- scripts/night-sky/manifest.json src/Groundwork.Rendering.D3D12/Shaders/CelestialCatalogue.generated.hlsli
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~Celestial"
+          dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~Celestial"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~CelestialSkyRejects|FullyQualifiedName~CelestialSkyConstants|FullyQualifiedName~CelestialSkyOrionProjection|FullyQualifiedName~WarpCelestialSky"
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~CelestialSkyRejects|FullyQualifiedName~CelestialSkyConstants|FullyQualifiedName~CelestialSkyOrionProjection|FullyQualifiedName~WarpCelestialSky"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify finite optical reference and animated aurora on WARP
@@ -292,9 +318,9 @@ jobs:
         run: |
           dotnet build scripts/AuroraPreview -c Release -p:RestoreLockedMode=true
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~Aurora"
+          dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~Aurora"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "(FullyQualifiedName~Optical|FullyQualifiedName~WarpAurora|FullyQualifiedName~PropPrecisePositionTests|FullyQualifiedName~PropPositionProfileTests|FullyQualifiedName~PrecisePropFixturePublicationOrderingPreservesMismatchFallback)&FullyQualifiedName!~Nvidia"
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "(FullyQualifiedName~Optical|FullyQualifiedName~WarpAurora|FullyQualifiedName~PropPrecisePositionTests|FullyQualifiedName~PropPositionProfileTests|FullyQualifiedName~PrecisePropFixturePublicationOrderingPreservesMismatchFallback)&FullyQualifiedName!~Nvidia"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify authenticated Volume Aurora coverage and WARP fallback
@@ -310,16 +336,16 @@ jobs:
       - name: Verify opt-in prop UV materials and native WARP readbacks
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
         run: |
-          dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~PropMaterialPaletteTests"
+          dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~PropMaterialPaletteTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~PropMaterialHandoffTests|FullyQualifiedName~PropVertexAttributeTests|FullyQualifiedName~PropMaterialShaderLayoutTests|FullyQualifiedName~PropMaterialPlanTests|FullyQualifiedName~WarpPropAuthoredUvs|FullyQualifiedName~WarpPropMaterial|FullyQualifiedName~WarpPublicPropMaterialOwner"
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~PropMaterialHandoffTests|FullyQualifiedName~PropVertexAttributeTests|FullyQualifiedName~PropMaterialShaderLayoutTests|FullyQualifiedName~PropMaterialPlanTests|FullyQualifiedName~WarpPropAuthoredUvs|FullyQualifiedName~WarpPropMaterial|FullyQualifiedName~WarpPublicPropMaterialOwner"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify explicit prop alpha masks and fail-closed WARP binding
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
         run: |
-          dotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~PropAlphaMaskTests"
+          dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~PropAlphaMaskTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~PropAlphaMask&FullyQualifiedName!~Hardware"
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~PropAlphaMask&FullyQualifiedName!~Hardware"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify WP17 prototype profiles and measurement bricks
