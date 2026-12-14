@@ -269,7 +269,7 @@ public sealed unsafe partial class NativeSceneE0Tests
         Assert.AreEqual(1u, unsafeProof.Counts[0], "An unsafe child invalidates parent rejection, even when the parent is offscreen.");
         E1Fixture.W(unsafeProof.Initial, unsafeProof.Bounds, unsafeProof.InitialXBits); E1Fixture.W(unsafeProof.Initial, 80, 2);
         unsafeProof.Select(unsafeProof.Oracle); Assert.AreEqual(1u, unsafeProof.Counts[0], "Stale child metadata also invalidates parent rejection.");
-        Assert.IsLessThan(1024 * 1024, Marshal.SizeOf<E1Sample>() * 328 + E1Size * E1Size * 8 + 65536);
+        Assert.IsLessThan(1024 * 1024, Marshal.SizeOf<E1Sample>() * 328 + E1Size * E1Size * 8 + 65536 + 384 * 1024);
         var maximum = new E1Fixture(E1Maximum, 64);
         Assert.AreEqual(5134368, maximum.Bytes); Assert.AreEqual(5724384, E1UploadReservation(maximum.Bytes, maximum.Count, maximum.Batches));
         Assert.AreEqual(21236000UL, E1CpuReservation(maximum.Bytes, maximum.Count, maximum.Batches));
@@ -352,7 +352,7 @@ public sealed unsafe partial class NativeSceneE0Tests
         evidence = line =>
         {
             evidenceBytes = checked(evidenceBytes + Encoding.UTF8.GetByteCount(line) + 2);
-            if (evidenceBytes > 384 * 1024) throw new InvalidOperationException("E1 raw evidence stopped before its precharged buffer limit.");
+            if (evidenceBytes > 192 * 1024) throw new InvalidOperationException("E1 raw evidence stopped before its precharged buffer limit.");
             originalEvidence(line);
         };
         var clock = Stopwatch.StartNew(); var mesh = E1Mesh(kind == "patch");
@@ -420,7 +420,7 @@ public sealed unsafe partial class NativeSceneE0Tests
             try { context.Dispose(); }
             finally
             {
-                evidence($"E1 complete={complete} samples={rowCount} actualSubmissions={context.Submissions} gpuFrequency={context.Frequency} cpuFrequency={Stopwatch.Frequency}; G0..1=initialization/transitions,G1..2=hierarchy+ordering,G2..3=local-scan+ordering,G3..4=group-prefix+ordering,G4..5=scatter+ordering,G5..6=separate-args-or-postfused-transitions,G6..7=draw,G7..8=readback; directly enclosing0..7 excludes readback; evidenceBufferedLimit=1048576 rawWriterLimit=393216 rawHostLimit=16777216; instrumentation retained; no summed quantiles or p99 qualification");
+                evidence($"E1 complete={complete} samples={rowCount} actualSubmissions={context.Submissions} gpuFrequency={context.Frequency} cpuFrequency={Stopwatch.Frequency}; G0..1=initialization/transitions,G1..2=hierarchy+ordering,G2..3=local-scan+ordering,G3..4=group-prefix+ordering,G4..5=scatter+ordering,G5..6=separate-args-or-postfused-transitions,G6..7=draw,G7..8=readback; directly enclosing0..7 excludes readback; evidenceBufferedLimit=1048576 rawWriterLimit=196608 rawHostLimit=16777216; instrumentation retained; no summed quantiles or p99 qualification");
                 for (var i = 0; i < rowCount; i++) evidence("E1 row=" + JsonSerializer.Serialize(rows[i], InstanceJsonOptions));
             }
         }
@@ -782,7 +782,7 @@ public sealed unsafe partial class NativeSceneE0Tests
             try
             {
                 var values = new ReadOnlySpan<ulong>(data, E1Queries);
-                for (var at = 1; at < values.Length; at++) Assert.IsTrue(values[at] >= values[at - 1], "E1 backward GPU timestamps cannot be timing evidence.");
+                for (var at = 1; at < values.Length; at++) Assert.IsGreaterThanOrEqualTo(values[at - 1], values[at], "E1 backward GPU timestamps cannot be timing evidence.");
                 row.G0 = values[0]; row.G1 = values[1]; row.G2 = values[2]; row.G3 = values[3]; row.G4 = values[4]; row.G5 = values[5]; row.G6 = values[6]; row.G7 = values[7]; row.G8 = values[8];
             }
             finally { var empty = new D3D12_RANGE(); _queryResults->Unmap(0, &empty); }
