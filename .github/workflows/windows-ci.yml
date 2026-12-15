@@ -252,12 +252,29 @@ jobs:
           dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-build --no-restore -- --wake-diagnostic
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Verify isolated diagnostic collision stage ledger
+        if: github.event_name != 'pull_request' || steps.scope.outputs.validate-solid-core == 'true'
+        run: |
+          # Global MSBuild property propagates to every project reference. Marked
+          # DLLs must never overwrite normal artifacts later packed with --no-build.
+          $diagnosticArtifacts = Join-Path $env:RUNNER_TEMP 'groundwork-wp18-stage-ledger-artifacts'
+          $results = Join-Path $env:RUNNER_TEMP 'groundwork-wp18-stage-ledger-results'
+          if ((Test-Path -LiteralPath $diagnosticArtifacts) -or (Test-Path -LiteralPath $results)) { throw 'Fresh diagnostic output paths required.' }
+          dotnet test tests/Groundwork.Voxels.Tests -c Release -p:RestoreLockedMode=true -p:Wp18CollisionWorkDiagnostic=true "-p:ArtifactsPath=$diagnosticArtifacts" --filter "FullyQualifiedName~StageLedger|FullyQualifiedName~VolumeCollisionCertificateTests" --logger 'trx;LogFileName=stage-ledger.trx' --results-directory $results
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          [xml]$trx = Get-Content -LiteralPath (Join-Path $results 'stage-ledger.trx') -Raw
+          $counts = $trx.TestRun.ResultSummary.Counters
+          $ledger = @($trx.TestRun.Results.UnitTestResult | Where-Object { $_.testName -cmatch '^StageLedger' })
+          if ([int]$counts.total -ne 90 -or [int]$counts.passed -ne 90 -or [int]$counts.notExecuted -ne 0 -or [int]$counts.inconclusive -ne 0 -or $ledger.Count -ne 7) { throw 'All seven marked ledger and 83 collision certificate cases must execute and pass without skipping.' }
+
       - name: Upload bounded fleet diagnostic evidence
         if: always() && (github.event_name != 'pull_request' || steps.scope.outputs.validate-solid-core == 'true')
         uses: actions/upload-artifact@v4
         with:
           name: groundwork-fleet-diagnostics
-          path: artifacts/loose-body-prototype/
+          path: |
+            artifacts/loose-body-prototype/
+            ${{ runner.temp }}/groundwork-wp18-stage-ledger-results/*.trx
           if-no-files-found: warn
 
       - name: Build shipping projects for the versioned package artifact

@@ -24,11 +24,15 @@ internal sealed class VolumeCollisionWorkCounters
     private int _depth;
     private long _lastTimestamp;
     internal bool SampleCurrentBody { get; private set; }
-    internal void Reset(int ordinal = 0)
+    internal void Reset()
     {
         Values = default;
-        Values.Stages.SelectedSlot = 1024 + (ordinal & 127);
         _stage = default; _depth = 0; _lastTimestamp = 0; SampleCurrentBody = false;
+    }
+    internal void Reset(int ordinal)
+    {
+        Reset();
+        Values.Stages.SelectedSlot = 1024 + (ordinal & 127);
         // Raw empty timestamp bracket, outside Advance and allocation brackets. Never subtracted.
         long before = System.Diagnostics.Stopwatch.GetTimestamp();
         Values.Stages.EmptyBracketQpc = System.Diagnostics.Stopwatch.GetTimestamp() - before;

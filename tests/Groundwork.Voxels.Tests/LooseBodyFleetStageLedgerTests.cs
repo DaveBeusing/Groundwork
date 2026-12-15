@@ -88,7 +88,7 @@ public sealed partial class LooseBodyFleetTests
     public async Task StageLedgerPreservesActualSphereResultIncludingRefusals(double z, double x, int tests, int iterations)
     {
         using var run = new Run(); await run.Publish(); using var frame = await run.Open();
-        var work = new VolumeCollisionWorkCounters(); work.Reset();
+        var work = new VolumeCollisionWorkCounters(); work.Reset(0);
         var state = (Body: Body(x: x, z: z), Limits: new VolumeQueryLimits(tests, iterations), Work: work,
             Ordinary: default(LooseSphereStep), Observed: default(LooseSphereStep));
         Assert.AreEqual(VolumePhysicsReadStatus.Completed,
