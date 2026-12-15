@@ -1,0 +1,155 @@
+namespace Groundwork.Voxels;
+
+// Request geometry only. No caller-supplied coverage flag or height is accepted.
+internal readonly record struct NorthGroundFogFootprint(double MinimumU, double MaximumU,
+    double MinimumV, double MaximumV, double MinimumRadiusMeters);
+
+/// <summary>Engine-issued sparse upper terrain bounds, never current-frame authority.</summary>
+internal sealed class VolumeGroundFogCoverage
+{
+    internal const int Edge = 16, MaximumTriangles = 65536, MaximumVisits = 1048576;
+    private readonly WeakReference<VolumeGeneration> _generation;
+    private readonly VolumeOpticalCoverage _optical;
+    private readonly double[] _heights = new double[Edge * Edge];
+    private readonly uint[] _valid = new uint[8];
+    internal NorthGroundFogFootprint Footprint { get; }
+    private VolumeGroundFogCoverage(VolumeGeneration generation, VolumeOpticalCoverage optical,
+        NorthGroundFogFootprint footprint)
+    {
+        _generation = new(generation); _optical = optical; Footprint = footprint;
+        Array.Fill(_heights, double.NegativeInfinity);
+    }
+    internal bool Matches(VolumeGeneration generation) => _generation.TryGetTarget(out var bound) &&
+        ReferenceEquals(bound, generation) && _optical.Matches(generation);
+
+    internal bool TryGetUpperAltitude(VolumeGeneration generation, int x, int y, out double altitude)
+    {
+        altitude = 0;
+        if (!Matches(generation) || (uint)x >= Edge || (uint)y >= Edge) return false;
+        int index = y * Edge + x;
+        if ((_valid[index >> 5] & (1u << (index & 31))) == 0) return false;
+        altitude = _heights[index]; return true;
+    }
+
+    internal static bool TryCreate(VolumeGeneration generation, VolumeOpticalCoverage optical,
+        NorthGroundFogFootprint footprint, out VolumeGroundFogCoverage? result)
+    {
+        result = null;
+        if (!optical.Matches(generation) || !Valid(footprint) || generation.Artifacts is not { } artifacts)
+            return false;
+        long count = 0;
+        foreach (var mesh in artifacts.Meshes)
+        {
+            if (Math.Abs((double)mesh.Origin.X) > (1L << 40) || Math.Abs((double)mesh.Origin.Y) > (1L << 40) ||
+                Math.Abs((double)mesh.Origin.Z) > (1L << 40)) return false;
+            count += mesh.Triangles.Length;
+            if (count > MaximumTriangles) return false;
+        }
+        // All arithmetic below is interval-enclosed, including canonical origin addition.
+        var built = new VolumeGroundFogCoverage(generation, optical, footprint);
+        int visits = 0;
+        foreach (var mesh in artifacts.Meshes)
+        foreach (var triangle in mesh.Triangles)
+        {
+            var a = Point(mesh, triangle.A.Position); var b = Point(mesh, triangle.B.Position);
+            var c = Point(mesh, triangle.C.Position);
+            if (!a.Valid || !b.Valid || !c.Valid || a.Y.Low <= 0 || b.Y.Low <= 0 || c.Y.Low <= 0)
+                return false;
+            var ax = a.X / a.Y; var az = a.Z / a.Y;
+            var bx = b.X / b.Y; var bz = b.Z / b.Y;
+            var cx = c.X / c.Y; var cz = c.Z / c.Y;
+            var radius = Interval.Max(a.Radius, Interval.Max(b.Radius, c.Radius)) * new Interval(optical.Descriptor.CellSizeMeters);
+            if (!radius.Valid) return false;
+            var altitude = Math.BitIncrement(radius.High - optical.Descriptor.RadiusMeters);
+            for (int y = 0; y < Edge; y++)
+            for (int x = 0; x < Edge; x++)
+            {
+                var u0 = Boundary(footprint.MinimumU, footprint.MaximumU, x);
+                var u1 = Boundary(footprint.MinimumU, footprint.MaximumU, x + 1);
+                var v0 = Boundary(footprint.MinimumV, footprint.MaximumV, y);
+                var v1 = Boundary(footprint.MinimumV, footprint.MaximumV, y + 1);
+                if (Math.Max(ax.High, Math.Max(bx.High, cx.High)) < u0.Low ||
+                    Math.Min(ax.Low, Math.Min(bx.Low, cx.Low)) > u1.High ||
+                    Math.Max(az.High, Math.Max(bz.High, cz.High)) < v0.Low ||
+                    Math.Min(az.Low, Math.Min(bz.Low, cz.Low)) > v1.High) continue;
+                if (++visits > MaximumVisits) return false;
+                int index = y * Edge + x;
+                built._heights[index] = Math.Max(built._heights[index], altitude);
+                // A full-cell projected triangle is a witness on every ray. Requiring
+                // minimum Y > rLow is stronger than the necessary plane-distance test.
+                if ((new Interval(Math.Min(a.Y.Low, Math.Min(b.Y.Low, c.Y.Low))) * new Interval(optical.Descriptor.CellSizeMeters)).Low <= footprint.MinimumRadiusMeters ||
+                    !ConeInside(optical, footprint.MinimumRadiusMeters, u0, u1, v0, v1)) continue;
+                int orientation = Sign(Cross(bx - ax, bz - az, cx - ax, cz - az));
+                if (orientation == 0) continue;
+                bool inside = true;
+                for (int corner = 0; corner < 4 && inside; corner++)
+                {
+                    var u = (corner & 1) == 0 ? u0 : u1; var v = (corner & 2) == 0 ? v0 : v1;
+                    inside = Sign(Cross(bx - ax, bz - az, u - ax, v - az)) == orientation &&
+                        Sign(Cross(cx - bx, cz - bz, u - bx, v - bz)) == orientation &&
+                        Sign(Cross(ax - cx, az - cz, u - cx, v - cz)) == orientation;
+                }
+                if (inside) built._valid[index >> 5] |= 1u << (index & 31);
+            }
+        }
+        if (!built._valid.Any(static word => word != 0)) return false;
+        result = built; return true;
+    }
+
+    private static bool Valid(NorthGroundFogFootprint f) => double.IsFinite(f.MinimumU) && double.IsFinite(f.MaximumU) &&
+        double.IsFinite(f.MinimumV) && double.IsFinite(f.MaximumV) &&
+        Math.Abs(f.MinimumU) <= 1 && Math.Abs(f.MaximumU) <= 1 && Math.Abs(f.MinimumV) <= 1 && Math.Abs(f.MaximumV) <= 1 &&
+        f.MinimumU < f.MaximumU && f.MinimumV < f.MaximumV && double.IsFinite(f.MinimumRadiusMeters) && f.MinimumRadiusMeters > 0;
+
+    private static Interval Boundary(double low, double high, int n) =>
+        new Interval(low) + (new Interval(high) - new Interval(low)) * new Interval(n / 16d);
+    private static Interval Cross(Interval ax, Interval ay, Interval bx, Interval by) => ax * by - ay * bx;
+    private static int Sign(Interval value) => !value.Valid ? 0 : value.Low > 0 ? 1 : value.High < 0 ? -1 : 0;
+    private readonly record struct Position(Interval X, Interval Y, Interval Z)
+    {
+        internal bool Valid => X.Valid && Y.Valid && Z.Valid;
+        internal Interval Radius => Interval.Sqrt(Interval.Square(X) + Interval.Square(Y) + Interval.Square(Z));
+    }
+    private static Position Point(PlanetVolumeMesh mesh, System.Numerics.Vector3 point) => new(
+        new Interval(mesh.Origin.X) + new Interval(point.X), new Interval(mesh.Origin.Y) + new Interval(point.Y),
+        new Interval(mesh.Origin.Z) + new Interval(point.Z));
+
+    private static bool ConeInside(VolumeOpticalCoverage coverage, double lowRadius,
+        Interval u0, Interval u1, Interval v0, Interval v1)
+    {
+        if (lowRadius >= coverage.MeshOuterRadiusMeters) return false;
+        var u = new Interval(u0.Low, u1.High); var v = new Interval(v0.Low, v1.High);
+        var norm = Interval.Sqrt(new Interval(1) + Interval.Square(u) + Interval.Square(v));
+        var radial = new Interval(lowRadius, coverage.MeshOuterRadiusMeters) / new Interval(coverage.Descriptor.CellSizeMeters);
+        var x = radial * (u / norm); var y = radial / norm; var z = radial * (v / norm);
+        return x.Valid && y.Valid && z.Valid &&
+            x.Low >= coverage.FineMinimum.X && x.High <= coverage.FineMaximum.X &&
+            y.Low >= coverage.FineMinimum.Y && y.High <= coverage.FineMaximum.Y &&
+            z.Low >= coverage.FineMinimum.Z && z.High <= coverage.FineMaximum.Z;
+    }
+
+    // Every primitive encloses the exact real result. Strict predicates reject
+    // uncertain signs; no epsilon grants coverage. Invalid infinities reject.
+    private readonly record struct Interval(double Low, double High)
+    {
+        internal Interval(double value) : this(value, value) { }
+        internal bool Valid => double.IsFinite(Low) && double.IsFinite(High) && Low <= High;
+        private static Interval Widen(double low, double high) => double.IsFinite(low) && double.IsFinite(high) && low <= high
+            ? new(Math.BitDecrement(low), Math.BitIncrement(high)) : new(double.NaN);
+        public static Interval operator +(Interval a, Interval b) => !a.Valid || !b.Valid ? new(double.NaN) : Widen(a.Low + b.Low, a.High + b.High);
+        public static Interval operator -(Interval a, Interval b) => !a.Valid || !b.Valid ? new(double.NaN) : Widen(a.Low - b.High, a.High - b.Low);
+        public static Interval operator *(Interval a, Interval b)
+        {
+            if (!a.Valid || !b.Valid) return new(double.NaN);
+            double p = a.Low * b.Low, q = a.Low * b.High, r = a.High * b.Low, s = a.High * b.High;
+            return Widen(Math.Min(Math.Min(p, q), Math.Min(r, s)), Math.Max(Math.Max(p, q), Math.Max(r, s)));
+        }
+        public static Interval operator /(Interval a, Interval b) => !a.Valid || !b.Valid || b.Low <= 0 && b.High >= 0
+            ? new(double.NaN) : a * Widen(1 / b.High, 1 / b.Low);
+        internal static Interval Square(Interval a) => !a.Valid ? new(double.NaN) : a.Low <= 0 && a.High >= 0
+            ? new(0, Math.BitIncrement(Math.Max(a.Low * a.Low, a.High * a.High)))
+            : Widen(Math.Min(a.Low * a.Low, a.High * a.High), Math.Max(a.Low * a.Low, a.High * a.High));
+        internal static Interval Sqrt(Interval a) => !a.Valid || a.High < 0 ? new(double.NaN) : Widen(Math.Sqrt(Math.Max(0, a.Low)), Math.Sqrt(a.High));
+        internal static Interval Max(Interval a, Interval b) => !a.Valid || !b.Valid ? new(double.NaN) : new(Math.Max(a.Low, b.Low), Math.Max(a.High, b.High));
+    }
+}
