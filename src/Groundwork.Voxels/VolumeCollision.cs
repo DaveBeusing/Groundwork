@@ -3,6 +3,10 @@ namespace Groundwork.Voxels;
 public enum VolumeQueryStatus { Clear, Contact, InitialOverlap, CoverageUnavailable, BudgetExceeded, Invalid }
 public readonly record struct VolumeRayHit(double Distance, PlanetVector Position, PlanetVector Normal, ushort Material, bool IsTransition = false);
 public readonly record struct VolumeRayResult(VolumeQueryStatus Status, int Count, VolumePublicationInfo Terrain, int TriangleTests);
+/// <summary>Representative triangle indices into the same retained lease's Meshes and Triangles.</summary>
+/// <remarks>Only the returned Count prefix is valid. Match result.Terrain to lease.Info; keep that lease alive.
+/// Coincident hits retain the first triangle, while IsTransition can include other contributors.</remarks>
+public readonly record struct VolumeRayTriangleRef(int MeshIndex, int TriangleIndex);
 /// <summary>Axis segment endpoints and radius in planet-centered metres. Equal endpoints form a sphere.</summary>
 public readonly record struct VolumeCapsule(PlanetVector A, PlanetVector B, double Radius);
 public readonly record struct VolumeSweepResult(VolumeQueryStatus Status, double Fraction,
@@ -71,16 +75,32 @@ internal static partial class VolumeCollision
     private static CollisionVector Max(CollisionVector a, CollisionVector b) => new(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y), Math.Max(a.Z, b.Z));
 
     internal static VolumeRayResult Ray(VolumeGeneration g, PlanetVector start, PlanetVector end,
-        Span<VolumeRayHit> hits, VolumeQueryLimits limits)
+        Span<VolumeRayHit> hits, VolumeQueryLimits limits) => RayCore(g, start, end, hits, default, limits);
+
+    internal static VolumeRayResult RayWithTriangleRefs(VolumeGeneration g, PlanetVector start, PlanetVector end,
+        Span<VolumeRayHit> hits, Span<VolumeRayTriangleRef> triangles, VolumeQueryLimits limits)
+    {
+        if (triangles.Length < hits.Length ||
+            System.Runtime.InteropServices.MemoryMarshal.AsBytes(hits).Overlaps(System.Runtime.InteropServices.MemoryMarshal.AsBytes(triangles)))
+            return new(VolumeQueryStatus.Invalid, 0, g.Info, 0);
+        return RayCore(g, start, end, hits, triangles, limits);
+    }
+
+    private static VolumeRayResult RayCore(VolumeGeneration g, PlanetVector start, PlanetVector end,
+        Span<VolumeRayHit> hits, Span<VolumeRayTriangleRef> triangles, VolumeQueryLimits limits)
     {
         var a = Local(g, start); var b = Local(g, end); var delta = b - a; var length = delta.Length;
         if (!limits.Valid || hits.Length > 256 || !a.Finite || !b.Finite || !double.IsFinite(length) || length <= 0)
             return new(VolumeQueryStatus.Invalid, 0, g.Info, 0);
         if (!Covers(g, Min(a, b), Max(a, b))) return new(VolumeQueryStatus.CoverageUnavailable, 0, g.Info, 0);
-        var count = 0; var tests = 0;
-        foreach (var mesh in g.Artifacts!.Meshes)
-            foreach (var t in mesh.Triangles)
+        var count = 0; var tests = 0; var captureTriangles = !triangles.IsEmpty;
+        var meshes = g.Artifacts!.Meshes;
+        for (var meshIndex = 0; meshIndex < meshes.Length; meshIndex++)
+        {
+            var mesh = meshes[meshIndex];
+            for (var triangleIndex = 0; triangleIndex < mesh.Triangles.Length; triangleIndex++)
             {
+                var t = mesh.Triangles[triangleIndex];
                 if (++tests > limits.TriangleTests) return new(VolumeQueryStatus.BudgetExceeded, 0, g.Info, tests - 1);
                 var x = Vertex(g, mesh, t.A.Position); var y = Vertex(g, mesh, t.B.Position); var z = Vertex(g, mesh, t.C.Position);
                 if (!Intersect(a, delta, x, y, z, out var fraction)) continue;
@@ -97,9 +117,16 @@ internal static partial class VolumeCollision
                 var point = new CollisionVector(start) + (new CollisionVector(end) - new CollisionVector(start)) * fraction;
                 var hit = new VolumeRayHit(distance, point.Planet, n.Planet, t.A.Material, t.IsTransition);
                 var slot = count++;
-                while (slot > 0 && hits[slot - 1].Distance > distance) { hits[slot] = hits[slot - 1]; slot--; }
+                while (slot > 0 && hits[slot - 1].Distance > distance)
+                {
+                    hits[slot] = hits[slot - 1];
+                    if (captureTriangles) triangles[slot] = triangles[slot - 1];
+                    slot--;
+                }
                 hits[slot] = hit;
+                if (captureTriangles) triangles[slot] = new(meshIndex, triangleIndex);
             }
+        }
         return new(count == 0 ? VolumeQueryStatus.Clear : VolumeQueryStatus.Contact, count, g.Info, tests);
     }
 

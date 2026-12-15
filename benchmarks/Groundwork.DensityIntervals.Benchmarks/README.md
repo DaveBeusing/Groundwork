@@ -16,7 +16,23 @@ cell/subdivision/triangle work, resource counters, and depth/normal/material
 differences. Plane agreement is checked against the existing mesher quantization;
 other representation differences and uncertainty are retained. The public mesh
 query currently enumerates triangles; it is **not** a fastest qualified renderer
-or GPU baseline. These single diagnostic query timings establish neither tail
+or GPU baseline. New output uses schema `portable-ray-mesh-v2`; historical v1
+results remain unchanged. `RaycastWithTriangleRefs` returns caller-owned parallel
+mesh/triangle indices for the first representative of each collision hit. Their
+valid prefix is `Count`, under the same retained lease and publication identity;
+coincident transition contributors can set IsTransition without changing that
+representative. The diagnostic indexes that triangle directly, without another
+raycast or triangle scan. `CollisionMaterialEqual` compares vertex-A material.
+`RepresentativeTexturedMajorityMaterialEqual` predicts the current textured
+renderer's majority-ID/minimum-ID tie policy on that representative triangle.
+The raster-selected triangle may differ at coincident/shared-edge ties.
+
+The raw published vertex normal is barycentrically interpolated using the
+largest-area projection only when plane residual <=1e-8*max(1,edgeLength) local
+cell units and negative barycentric-weight residual <=1e-8. Residuals are reported;
+nonfinite/degenerate/out-of-bound cases retain null/unresolved normals. This
+comparison excludes normal packing, raster interpolation, normal maps and shading,
+and does not establish rendered-normal/material or image equivalence. These single diagnostic query timings establish neither tail
 percentiles nor a speedup. Adoption remains NO-GO pending the missing comparison
 and quality gates. No native
 execution, image-quality acceptance or production activation follows.
