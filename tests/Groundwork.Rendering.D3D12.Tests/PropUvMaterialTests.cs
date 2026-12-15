@@ -242,7 +242,7 @@ public sealed partial class PresentationSmokeTests
         private readonly D3D12TextureView _view;
         private readonly uint _key;
         private ulong _revision, _sequence;
-        internal PropUvFixture(bool warp, uint key = 65_537, Quaternion? rotation = null, float handedness = 1, bool alphaMaskRequired = false, bool varyingMaskUvs = false, bool followingOpaque = false, bool includeLeadingMask = true)
+        internal PropUvFixture(bool warp, uint key = 65_537, Quaternion? rotation = null, float handedness = 1, bool alphaMaskRequired = false, bool varyingMaskUvs = false, bool followingOpaque = false, bool includeLeadingMask = true, bool foregroundReference = false, bool transparent = false, GpuRetirementTestHooks? hooks = null)
         {
             _key = key;
             _view = new(Guid.NewGuid(), _identity, 1, 1);
@@ -251,6 +251,7 @@ public sealed partial class PresentationSmokeTests
             var firstAsset = new D3D12PropAsset(new(1, key, 2, 40, 20, 24), mesh, mesh)
             {
                 AlphaMaskRequired = alphaMaskRequired,
+                Transparent = transparent,
                 NearAttributes = varyingMaskUvs ? PropMaskAttributes(false) : PropUvAttributes(.25f, handedness),
                 FarAttributes = varyingMaskUvs ? PropMaskAttributes(true) : PropUvAttributes(.75f, -handedness),
             };
@@ -270,10 +271,12 @@ public sealed partial class PresentationSmokeTests
                        new(1, 1, new(1.5f, 0, 0), Quaternion.Identity, 1, uint.MaxValue)]
                     : [new(1, 1, new(1.5f, 0, 0), Quaternion.Identity, 1, uint.MaxValue)]
                 : [new(0, 0, Vector3.Zero, rotation ?? Quaternion.Identity, 1, uint.MaxValue)];
-            Assert.AreEqual(PropCellResult.Accepted, Props.TryStage(request, new(0, 0, -5), placements));
+            Assert.AreEqual(PropCellResult.Accepted, Props.TryStage(request, new(0, foregroundReference ? 4396 : 0, -5), placements));
             Gpu = new(warp, enableDebugLayer: true, enableDred: true,
+                twilightPreview: foregroundReference ? true : null, opticalPreview: foregroundReference ? true : null,
+                skySolarTable: foregroundReference ? false : null, fuseTerrainSky: foregroundReference ? false : null,
                 region: new([new(RenderMesh.Create([], []), Vector3.Zero)]),
-                retirementHooks: new(SignalFailure: (device, _) => { var pending = DuringSignal; DuringSignal = null; pending?.Invoke(device); return null; }));
+                retirementHooks: hooks ?? new(SignalFailure: (device, _) => { var pending = DuringSignal; DuringSignal = null; pending?.Invoke(device); return null; }));
             AssertPlanetAdapter(Gpu.Adapter, warp);
             Assert.IsTrue(Gpu.DredEnabled);
             Gpu.PropStream = Props;
@@ -312,6 +315,20 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(expectedInstances, Props.ReadStatistics().Instances);
             return image;
         }
+        internal RenderFrame CreateForegroundReferenceFrame(RenderSky sky)
+        {
+            var identity = new VolumeViewIdentity(1, ++_sequence, PlanetLocalFrame.Create(new(0, 4396, 0)));
+            Gpu.PropTerrain = new(1, 1, identity, default, 1, "props");
+            var scene = new RenderScene(Matrix4x4.Identity, new(1, 1, 1, .37f), Matrix4x4.Identity,
+                sky.VerticalFieldOfView, .1f, 20000)
+            {
+                PropOrigin = new(0, 4396, 0), PropEye = new(0, 4396, 0),
+                Fog = new(new(.2f, .3f, .4f), 0, 10, .6f)
+            };
+            return new RenderFrame(_sequence, Vector4.UnitW, scene) { Sky = sky };
+        }
+        internal void InvalidateForegroundPropView() => Props.Publish(new(_view.World, 1, 1, 2), [default]);
+
         internal D3D12TextureTicket Upload(D3D12TextureTarget target, CookedTexture texture)
         {
             Assert.IsTrue(Gpu.TryGetTextureRequirements(texture, out var requirements));
