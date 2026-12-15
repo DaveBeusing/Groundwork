@@ -1,0 +1,351 @@
+{
+  "scope": "Bounded exploratory reference-sky mode comparison; not release, 1080p, frame-time or default qualification",
+  "sourceCommit": "9ba637e0991baab3f182b7bb2d6aaaf7ae80addb",
+  "baseCommit": "47f5a668df8dc03775bc1b71fdbbd36144f87780",
+  "settings": {
+    "width": 256,
+    "height": 144,
+    "viewSamples": 128,
+    "lightSamples": 4,
+    "alternatingPairsPerProfile": 4,
+    "meanDisplayByteScreen": 2,
+    "maxDisplayByteScreen": 16
+  },
+  "windowStart": "2026-12-15T09:31:00.0000000+00:00",
+  "windowEnd": "2026-12-15T09:36:00.0000000+00:00",
+  "drivers": [
+    {
+      "Name": "NVIDIA RTX PRO 5000 Blackwell Generation Laptop GPU",
+      "DriverVersion": "32.0.15.9653"
+    },
+    {
+      "Name": "Intel(R) Graphics",
+      "DriverVersion": "32.0.101.8724"
+    }
+  ],
+  "attempts": [
+    {
+      "Fixture": "WarpCloudOpticalLightDensityQualityRetainsViewAndBounds",
+      "Pid": 50952,
+      "Start": "2026-12-15T09:32:24.4089938+00:00",
+      "End": "2026-12-15T09:32:48.7788846+00:00",
+      "TimedOut": false,
+      "ExitCode": 0
+    },
+    {
+      "Fixture": "NvidiaCloudOpticalLightDensityQualityRetainsViewAndBounds",
+      "Pid": 32152,
+      "Start": "2026-12-15T09:32:49.2998660+00:00",
+      "End": "2026-12-15T09:32:58.6009835+00:00",
+      "TimedOut": false,
+      "ExitCode": 0
+    }
+  ],
+  "hashes": [
+    {
+      "file": "src/Groundwork.Rendering.D3D12/Shaders/Optical.hlsl",
+      "sha256": "FC5AA7FB9D834DF2C4B10C9A8B907EB329C45C4BE05B21BC5D131F018C55D23B"
+    },
+    {
+      "file": "src/Groundwork.Rendering/Optics/CloudField.cs",
+      "sha256": "F0853CD176715402979AAFC7DD06286C1498AEC8235E6FBFB72B0AAFFF29FC83"
+    },
+    {
+      "file": "src/Groundwork.Rendering/Optics/CloudLighting.cs",
+      "sha256": "E220544B2E7AF4E1614B8E34FC1CAC6A27A85D18B147125D1D7EAD626ED60CEF"
+    },
+    {
+      "file": "tests/Groundwork.Rendering.D3D12.Tests/CloudLightDensityOpticalTests.cs",
+      "sha256": "B08DAC598CE2F8ADBEA7AC4715A48E3A04CC12086BADA134C8A1EF27641A622A"
+    },
+    {
+      "file": "artifacts/bin/Groundwork.Rendering.D3D12.Tests/release/Groundwork.Rendering.D3D12.Tests.dll",
+      "sha256": "9A8CE703CC38F61FE0C29894DA74CE52B84A72DFB026496F6B5F4F5415CB5327"
+    },
+    {
+      "file": "artifacts/bin/Groundwork.Rendering.D3D12/release/Groundwork.Rendering.D3D12.dll",
+      "sha256": "53838F0771D0731A37870F44199634B7FFC89EC4789F64412083D6C6DDEC38B8"
+    }
+  ],
+  "hardware": {
+    "Width": 256,
+    "Height": 144,
+    "Adapter": {
+      "Description": "NVIDIA RTX PRO 5000 Blackwell Generation Laptop GPU",
+      "VendorId": 4318,
+      "DeviceId": 11320,
+      "IsSoftware": false,
+      "DriverVersion": "32.0.15.9653"
+    },
+    "Errors": [
+      {
+        "Shape": 0,
+        "MeanDisplayByteError": 1.4231409143518519,
+        "MaximumDisplayByteError": 6
+      },
+      {
+        "Shape": 1,
+        "MeanDisplayByteError": 0.3969093605324074,
+        "MaximumDisplayByteError": 2
+      },
+      {
+        "Shape": 2,
+        "MeanDisplayByteError": 0.6188422309027778,
+        "MaximumDisplayByteError": 5
+      },
+      {
+        "Shape": 3,
+        "MeanDisplayByteError": 0.9708116319444444,
+        "MaximumDisplayByteError": 4
+      }
+    ],
+    "Observations": [
+      {
+        "Sequence": 7,
+        "Shape": 0,
+        "Quality": 0,
+        "Pair": 0,
+        "OpticalMicroseconds": 5381.728
+      },
+      {
+        "Sequence": 8,
+        "Shape": 0,
+        "Quality": 1,
+        "Pair": 0,
+        "OpticalMicroseconds": 4618.24
+      },
+      {
+        "Sequence": 9,
+        "Shape": 0,
+        "Quality": 1,
+        "Pair": 1,
+        "OpticalMicroseconds": 4712.064
+      },
+      {
+        "Sequence": 10,
+        "Shape": 0,
+        "Quality": 0,
+        "Pair": 1,
+        "OpticalMicroseconds": 5527.104
+      },
+      {
+        "Sequence": 11,
+        "Shape": 0,
+        "Quality": 0,
+        "Pair": 2,
+        "OpticalMicroseconds": 5512
+      },
+      {
+        "Sequence": 12,
+        "Shape": 0,
+        "Quality": 1,
+        "Pair": 2,
+        "OpticalMicroseconds": 4608.768
+      },
+      {
+        "Sequence": 13,
+        "Shape": 0,
+        "Quality": 1,
+        "Pair": 3,
+        "OpticalMicroseconds": 4614.496
+      },
+      {
+        "Sequence": 14,
+        "Shape": 0,
+        "Quality": 0,
+        "Pair": 3,
+        "OpticalMicroseconds": 5375.2
+      },
+      {
+        "Sequence": 21,
+        "Shape": 1,
+        "Quality": 0,
+        "Pair": 0,
+        "OpticalMicroseconds": 5578.176
+      },
+      {
+        "Sequence": 22,
+        "Shape": 1,
+        "Quality": 1,
+        "Pair": 0,
+        "OpticalMicroseconds": 4743.04
+      },
+      {
+        "Sequence": 23,
+        "Shape": 1,
+        "Quality": 1,
+        "Pair": 1,
+        "OpticalMicroseconds": 4741.504
+      },
+      {
+        "Sequence": 24,
+        "Shape": 1,
+        "Quality": 0,
+        "Pair": 1,
+        "OpticalMicroseconds": 5551.744
+      },
+      {
+        "Sequence": 25,
+        "Shape": 1,
+        "Quality": 0,
+        "Pair": 2,
+        "OpticalMicroseconds": 5549.888
+      },
+      {
+        "Sequence": 26,
+        "Shape": 1,
+        "Quality": 1,
+        "Pair": 2,
+        "OpticalMicroseconds": 4737.216
+      },
+      {
+        "Sequence": 27,
+        "Shape": 1,
+        "Quality": 1,
+        "Pair": 3,
+        "OpticalMicroseconds": 4737.088
+      },
+      {
+        "Sequence": 28,
+        "Shape": 1,
+        "Quality": 0,
+        "Pair": 3,
+        "OpticalMicroseconds": 5597.376
+      },
+      {
+        "Sequence": 35,
+        "Shape": 2,
+        "Quality": 0,
+        "Pair": 0,
+        "OpticalMicroseconds": 5150.4
+      },
+      {
+        "Sequence": 36,
+        "Shape": 2,
+        "Quality": 1,
+        "Pair": 0,
+        "OpticalMicroseconds": 4465.056
+      },
+      {
+        "Sequence": 37,
+        "Shape": 2,
+        "Quality": 1,
+        "Pair": 1,
+        "OpticalMicroseconds": 4459.712
+      },
+      {
+        "Sequence": 38,
+        "Shape": 2,
+        "Quality": 0,
+        "Pair": 1,
+        "OpticalMicroseconds": 5140.864
+      },
+      {
+        "Sequence": 39,
+        "Shape": 2,
+        "Quality": 0,
+        "Pair": 2,
+        "OpticalMicroseconds": 5231.84
+      },
+      {
+        "Sequence": 40,
+        "Shape": 2,
+        "Quality": 1,
+        "Pair": 2,
+        "OpticalMicroseconds": 4516.576
+      },
+      {
+        "Sequence": 41,
+        "Shape": 2,
+        "Quality": 1,
+        "Pair": 3,
+        "OpticalMicroseconds": 4626.72
+      },
+      {
+        "Sequence": 42,
+        "Shape": 2,
+        "Quality": 0,
+        "Pair": 3,
+        "OpticalMicroseconds": 5143.072
+      },
+      {
+        "Sequence": 49,
+        "Shape": 3,
+        "Quality": 0,
+        "Pair": 0,
+        "OpticalMicroseconds": 5649.344
+      },
+      {
+        "Sequence": 50,
+        "Shape": 3,
+        "Quality": 1,
+        "Pair": 0,
+        "OpticalMicroseconds": 4846.784
+      },
+      {
+        "Sequence": 51,
+        "Shape": 3,
+        "Quality": 1,
+        "Pair": 1,
+        "OpticalMicroseconds": 4859.68
+      },
+      {
+        "Sequence": 52,
+        "Shape": 3,
+        "Quality": 0,
+        "Pair": 1,
+        "OpticalMicroseconds": 5730.816
+      },
+      {
+        "Sequence": 53,
+        "Shape": 3,
+        "Quality": 0,
+        "Pair": 2,
+        "OpticalMicroseconds": 5649.344
+      },
+      {
+        "Sequence": 54,
+        "Shape": 3,
+        "Quality": 1,
+        "Pair": 2,
+        "OpticalMicroseconds": 4838.24
+      },
+      {
+        "Sequence": 55,
+        "Shape": 3,
+        "Quality": 1,
+        "Pair": 3,
+        "OpticalMicroseconds": 4839.392
+      },
+      {
+        "Sequence": 56,
+        "Shape": 3,
+        "Quality": 0,
+        "Pair": 3,
+        "OpticalMicroseconds": 5654.4
+      }
+    ]
+  },
+  "warpCorrectnessErrors": [
+    {
+      "Shape": 0,
+      "MeanDisplayByteError": 1.4223271122685186,
+      "MaximumDisplayByteError": 6
+    },
+    {
+      "Shape": 1,
+      "MeanDisplayByteError": 0.3959327980324074,
+      "MaximumDisplayByteError": 2
+    },
+    {
+      "Shape": 2,
+      "MeanDisplayByteError": 0.6195836950231481,
+      "MaximumDisplayByteError": 5
+    },
+    {
+      "Shape": 3,
+      "MeanDisplayByteError": 0.9712727864583334,
+      "MaximumDisplayByteError": 4
+    }
+  ]
+}

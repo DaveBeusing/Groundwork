@@ -32,15 +32,17 @@ cbuffer Atmosphere : register(b0)
     float4 VolumeScreen;
     uint4 VolumeRaster;
     uint4 VolumeTiles[5];
-#else
-    // Reference-only extension after the unchanged 256-byte common prefix.
+#endif
+#if !defined(VOLUME_OPTICAL_SKY) || defined(VOLUME_CLOUD_OPTICS)
+    // Reference extension at256; authenticated Volume cloud extension after padded raster constants at432.
     float4 CloudShell; // base/radius, thickness/radius, radius/feature, coverage
     float4 CloudOffset; // bounded wind displacement in feature cells
     float4 CloudExtinction;
     float4 CloudSource;
-    uint4 CloudIdentity; // seed, shape, enabled, bounded light samples (zero disables lighting)
+    uint4 CloudIdentity; // seed, shape, enabled, low8 bits light samples, bit8 shape-only light density (zero disables lighting)
     float4 CloudSun; // scene-linear incoming sun RGB, single scattering albedo
     float4 CloudSky; // incoming isotropic sky RGB, maximum light distance/radius
+    float4 CloudBlendWeights; // normalised formation weights when identity.shape==4
 #endif
 #endif
 };

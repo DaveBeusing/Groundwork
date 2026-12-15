@@ -15,7 +15,7 @@ public sealed partial class PresentationSmokeTests
         var flags = BindingFlags.NonPublic;
         Assert.AreEqual(256, Marshal.SizeOf(typeof(GpuDevice).GetNestedType("OpticalConstants", flags)!));
         var referenceSize = Marshal.SizeOf(typeof(GpuDevice).GetNestedType("ReferenceOpticalConstants", flags)!);
-        Assert.AreEqual(368, referenceSize);
+        Assert.AreEqual(384, referenceSize);
         var stride = (int)typeof(GpuDevice).GetField("OpticalConstantStride", BindingFlags.NonPublic | BindingFlags.Static)!.GetRawConstantValue()!;
         Assert.AreEqual((referenceSize + 255) & ~255, stride);
         var sky = AuroraOpticalSky() with { Clouds = OpticalCloud() };
@@ -26,7 +26,8 @@ public sealed partial class PresentationSmokeTests
         Assert.IsFalse(new RenderFrame(1, Vector4.Zero) { Sky = sky with { CloudLighting = illumination with { SunDirection = -sky.SunDirection } } }.IsValid);
         Assert.IsTrue(new RenderFrame(1, Vector4.Zero) { Sky = sky }.IsValid);
         Assert.IsFalse(new RenderFrame(1, Vector4.Zero) { Sky = sky with { Optical = null } }.IsValid);
-        Assert.IsFalse(new RenderFrame(1, Vector4.Zero) { Sky = sky with { Optical = new(1) { VolumeSky = true } } }.IsValid);
+        Assert.IsTrue(new RenderFrame(1, Vector4.Zero) { Sky = sky with { Optical = new(1) { VolumeSky = true } } }.IsValid,
+            "Authoring validity grants no current-world coverage; native source admission remains required.");
         Assert.IsFalse(new RenderFrame(1, Vector4.Zero) { Sky = sky with { Clouds = OpticalCloud() with { SimulationTimeSeconds = double.NaN } } }.IsValid);
         Assert.IsTrue(GpuDevice.CloudNativeProfileIsSupported(OpticalCloud(), sky.PlanetRadiusMeters));
         Assert.IsFalse(GpuDevice.CloudNativeProfileIsSupported(OpticalCloud() with
@@ -43,12 +44,16 @@ public sealed partial class PresentationSmokeTests
         var sky = AuroraOpticalSky() with { Clouds = cloud };
         var constants = method.Invoke(null, [sky])!;
         var type = constants.GetType();
-        Assert.AreEqual(112, Marshal.SizeOf(type));
+        Assert.AreEqual(128, Marshal.SizeOf(type));
         Assert.AreEqual(uint.MaxValue, (uint)type.GetProperty("Seed")!.GetValue(constants)!);
         var offset = (Vector4)type.GetProperty("Offset")!.GetValue(constants)!;
         Assert.IsTrue(offset.X is >= 0 and <= 64 && offset.Y is >= 0 and <= 64 && offset.Z is >= 0 and <= 64);
         var empty = method.Invoke(null, [sky with { Clouds = cloud with { Coverage = 0 } }])!;
         Assert.AreEqual(0u, (uint)type.GetProperty("Enabled")!.GetValue(empty)!);
+        var shapeConstants = method.Invoke(null, [sky with { CloudLighting = new CloudIllumination(
+            sky.SunDirection, Vector3.One, Vector3.Zero, .9f, 100, 8)
+            { LightDensityQuality = CloudLightDensityQuality.ShapeOnly } }])!;
+        Assert.AreEqual(264u, (uint)type.GetProperty("LightSamples")!.GetValue(shapeConstants)!);
         var paused = method.Invoke(null, [sky])!;
         Assert.AreEqual(constants, paused);
     }

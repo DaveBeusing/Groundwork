@@ -15,7 +15,17 @@ public static class CloudField
     /// Radial altitude is not terrain-relative height. Valid points outside the finite shell return zero.
     /// The caller must bound ray traversal; this function certifies no empty-space interval or opaque depth.</summary>
     public static bool TryDensity(in CloudProfile profile, float planetRadiusMeters, Vector3 planetPositionMeters,
-        out float density)
+        out float density) => TryDensityCore(profile, planetRadiusMeters, planetPositionMeters, false, out density);
+
+    // Light-only approximation: retain the seeded shape/envelope, replace detail by its mean.
+    // This grants no empty-space or remaining-source bound and never changes view density.
+    internal static bool TryLightDensity(in CloudProfile profile, float planetRadiusMeters,
+        Vector3 planetPositionMeters, CloudLightDensityQuality quality, out float density) =>
+        TryDensityCore(profile, planetRadiusMeters, planetPositionMeters,
+            quality == CloudLightDensityQuality.ShapeOnly, out density);
+
+    private static bool TryDensityCore(in CloudProfile profile, float planetRadiusMeters,
+        Vector3 planetPositionMeters, bool shapeOnly, out float density)
     {
         density = 0;
         if (!profile.IsValid(planetRadiusMeters) || !Finite(planetPositionMeters))
@@ -30,39 +40,60 @@ public static class CloudField
         if (height <= 0 || height >= 1)
             return true;
 
-        x = AdvectedCell(x, profile.WindMetersPerSecond.X, profile);
-        y = AdvectedCell(y, profile.WindMetersPerSecond.Y, profile);
-        z = AdvectedCell(z, profile.WindMetersPerSecond.Z, profile);
-        // The cirrus chart stretches the existing bounded field into thin wind-advected wisps.
-        // Both octaves share this chart, so no extra noise evaluations or temporal state are needed.
-        if (profile.Shape == CloudShape.Cirrus)
+        var blend = profile.FormationWeights;
+        Vector4 weights = default;
+        if (blend is { } rawWeights)
         {
-            y *= 2;
-            z *= 3;
+            weights = rawWeights / (rawWeights.X + rawWeights.Y + rawWeights.Z + rawWeights.W);
+            // Apply the anisotropic scale to feature metres BEFORE periodic wrapping. Scaling a
+            // wrapped coordinate by a noninteger blend weight would create animation discontinuities.
+            x = AdvectedCell(x, profile.WindMetersPerSecond.X, profile, profile.FeatureSizeMeters, profile.AdvectionOffsetCells?.X);
+            y = AdvectedCell(y, profile.WindMetersPerSecond.Y, profile, profile.FeatureSizeMeters / (double)(1 + weights.Z), profile.AdvectionOffsetCells?.Y);
+            z = AdvectedCell(z, profile.WindMetersPerSecond.Z, profile, profile.FeatureSizeMeters / (double)(1 + 2 * weights.Z), profile.AdvectionOffsetCells?.Z);
+        }
+        else
+        {
+            x = AdvectedCell(x, profile.WindMetersPerSecond.X, profile, profile.FeatureSizeMeters);
+            y = AdvectedCell(y, profile.WindMetersPerSecond.Y, profile, profile.FeatureSizeMeters);
+            z = AdvectedCell(z, profile.WindMetersPerSecond.Z, profile, profile.FeatureSizeMeters);
+            if (profile.Shape == CloudShape.Cirrus) { y *= 2; z *= 3; }
         }
         var shape = Noise(x, y, z, profile.Seed);
-        var detail = Noise(4 * x, 4 * y, 4 * z, profile.Seed ^ 0x9e3779b9u);
+        var detail = shapeOnly ? 0.5 : Noise(4 * x, 4 * y, 4 * z, profile.Seed ^ 0x9e3779b9u);
+        if (blend.HasValue)
+        {
+            density = (float)Math.Clamp(
+                weights.X * FormationDensity(CloudShape.Cumulus, profile.Coverage, height, shape, detail) +
+                weights.Y * FormationDensity(CloudShape.Stratus, profile.Coverage, height, shape, detail) +
+                weights.Z * FormationDensity(CloudShape.Cirrus, profile.Coverage, height, shape, detail) +
+                weights.W * FormationDensity(CloudShape.Cumulonimbus, profile.Coverage, height, shape, detail), 0, 1);
+        }
+        else density = (float)FormationDensity(profile.Shape, profile.Coverage, height, shape, detail);
+        return true;
+    }
+
+    private static double FormationDensity(CloudShape formation, float coverageAmount, double height, double shape, double detail)
+    {
         var envelope = SmoothStep(height / 0.15) * SmoothStep((1 - height) / 0.25);
         // Stratus retains a broad connected layer; cumulus uses stronger shape contrast and eroded detail.
-        var field = profile.Shape == CloudShape.Stratus
+        var field = formation == CloudShape.Stratus
             ? 0.65 + 0.25 * shape + 0.10 * detail
             : 0.80 * shape + 0.20 * detail;
-        if (profile.Shape == CloudShape.Cirrus)
+        if (formation == CloudShape.Cirrus)
         {
             field = 0.70 * shape + 0.30 * detail;
             var thin = Math.Sin(Math.PI * height);
             envelope = SmoothStep(height / 0.08) * SmoothStep((1 - height) / 0.12) * thin * thin;
         }
-        else if (profile.Shape == CloudShape.Cumulonimbus)
+        else if (formation == CloudShape.Cumulonimbus)
         {
             // A broad upper anvil and narrower lower body, within the caller's radial shell.
             field = Math.Clamp(field + 0.18 * SmoothStep((height - 0.45) / 0.35), 0, 1);
             envelope = SmoothStep(height / 0.08) * SmoothStep((1 - height) / 0.15) *
                 (0.65 + 0.35 * SmoothStep(height / 0.6));
         }
-        var coverage = Math.Clamp((field - (1 - profile.Coverage)) / profile.Coverage, 0, 1);
-        density = (float)(coverage * envelope);
-        return true;
+        var coverage = Math.Clamp((field - (1 - coverageAmount)) / coverageAmount, 0, 1);
+        return coverage * envelope;
     }
 
     /// <summary>Scale unit-density cloud coefficients. Add other media locally before shared integration.
@@ -77,13 +108,18 @@ public static class CloudField
         return true;
     }
 
-    private static double AdvectedCell(double position, float velocity, in CloudProfile profile)
+    private static double AdvectedCell(double position, float velocity, in CloudProfile profile, double featureSizeMeters, float? offsetCells = null)
     {
-        var periodMeters = (double)profile.FeatureSizeMeters * PeriodCells;
+        var periodMeters = featureSizeMeters * PeriodCells;
+        if (offsetCells is { } offset)
+        {
+            var coordinate = position % periodMeters / featureSizeMeters - offset;
+            return (coordinate % PeriodCells + PeriodCells) % PeriodCells;
+        }
         // Reduce time before multiplication; even double.MaxValue time cannot overflow or erase the spatial term.
         var displacement = velocity == 0 ? 0 :
             (profile.SimulationTimeSeconds % (periodMeters / Math.Abs((double)velocity))) * velocity;
-        var cell = (position % periodMeters - displacement) / profile.FeatureSizeMeters;
+        var cell = (position % periodMeters - displacement) / featureSizeMeters;
         return (cell % PeriodCells + PeriodCells) % PeriodCells;
     }
 

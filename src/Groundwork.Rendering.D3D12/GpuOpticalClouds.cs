@@ -13,29 +13,41 @@ internal sealed unsafe partial class GpuDevice
 
     private static CloudConstants PrepareCloudConstants(in RenderSky sky)
     {
-        if (sky.Clouds is not { } cloud || cloud.Coverage == 0 ||
-            cloud.ExtinctionPerMeter == Vector3.Zero && cloud.SourceRadiancePerMeter == Vector3.Zero)
+        if (sky.Clouds is not { } cloud) return default;
+        // A requested world-cloud shell retains its boundaries and sample apportionment even
+        // at zero coverage/source. Weather must not switch the atmosphere quadrature at zero.
+        if (sky.Optical is not { VolumeSky: true } && (cloud.Coverage == 0 ||
+            cloud.ExtinctionPerMeter == Vector3.Zero && cloud.SourceRadiancePerMeter == Vector3.Zero))
             return default;
         var radius = sky.PlanetRadiusMeters;
+        var weights = cloud.FormationWeights is { } raw
+            ? raw / (raw.X + raw.Y + raw.Z + raw.W) : Vector4.Zero;
+        var chartScale = cloud.FormationWeights.HasValue
+            ? new Vector3(1, 1 + weights.Z, 1 + 2 * weights.Z) : Vector3.One;
+        var offset = cloud.AdvectionOffsetCells ?? new Vector3(
+            CloudWindOffset(cloud, cloud.WindMetersPerSecond.X, chartScale.X),
+            CloudWindOffset(cloud, cloud.WindMetersPerSecond.Y, chartScale.Y),
+            CloudWindOffset(cloud, cloud.WindMetersPerSecond.Z, chartScale.Z));
         return new(new(cloud.BaseAltitudeMeters / radius, cloud.ThicknessMeters / radius,
                 radius / cloud.FeatureSizeMeters, cloud.Coverage),
-            new(CloudWindOffset(cloud, cloud.WindMetersPerSecond.X),
-                CloudWindOffset(cloud, cloud.WindMetersPerSecond.Y), CloudWindOffset(cloud, cloud.WindMetersPerSecond.Z), 0),
+            new(offset, 0),
             new(cloud.ExtinctionPerMeter * radius, 0), new(cloud.SourceRadiancePerMeter * radius, 0),
-            cloud.Seed, (uint)cloud.Shape, 1, sky.CloudLighting is { } light ? (uint)light.LightSampleCount : 0,
+            cloud.Seed, cloud.FormationWeights.HasValue ? 4u : (uint)cloud.Shape, 1, sky.CloudLighting is { } light ? (uint)light.LightSampleCount |
+                (light.LightDensityQuality == CloudLightDensityQuality.ShapeOnly ? 256u : 0u) : 0,
             sky.CloudLighting is { } sun ? new(sun.SunRadiance, sun.SingleScatteringAlbedo) : default,
-            sky.CloudLighting is { } ambient ? new(ambient.SkyRadiance, ambient.LightDistanceMeters / radius) : default);
+            sky.CloudLighting is { } ambient ? new(ambient.SkyRadiance, ambient.LightDistanceMeters / radius) : default, weights);
     }
 
-    private static float CloudWindOffset(in CloudProfile cloud, float velocity)
+    private static float CloudWindOffset(in CloudProfile cloud, float velocity, float chartScale = 1)
     {
         if (velocity == 0) return 0;
-        var periodMeters = (double)cloud.FeatureSizeMeters * CloudField.PeriodCells;
+        var effectiveFeature = (double)cloud.FeatureSizeMeters / chartScale;
+        var periodMeters = effectiveFeature * CloudField.PeriodCells;
         var displacement = (cloud.SimulationTimeSeconds % (periodMeters / Math.Abs((double)velocity))) * velocity;
-        var cells = displacement / cloud.FeatureSizeMeters;
+        var cells = displacement / effectiveFeature;
         return (float)((cells % CloudField.PeriodCells + CloudField.PeriodCells) % CloudField.PeriodCells);
     }
 
     private readonly record struct CloudConstants(Vector4 Shell, Vector4 Offset, Vector4 Extinction, Vector4 Source,
-        uint Seed, uint Shape, uint Enabled, uint LightSamples, Vector4 Sun, Vector4 Sky);
+        uint Seed, uint Shape, uint Enabled, uint LightSamples, Vector4 Sun, Vector4 Sky, Vector4 BlendWeights);
 }

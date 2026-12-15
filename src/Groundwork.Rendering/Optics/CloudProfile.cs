@@ -18,6 +18,13 @@ public readonly record struct CloudProfile(CloudShape Shape, uint Seed, double S
     float BaseAltitudeMeters, float ThicknessMeters, float FeatureSizeMeters, Vector3 WindMetersPerSecond,
     float Coverage, Vector3 ExtinctionPerMeter, Vector3 SourceRadiancePerMeter)
 {
+    /// <summary>Optional Cumulus/Stratus/Cirrus/Cumulonimbus weights on one shared noise chart.
+    /// Finite components in [0,1] must sum to one within 0.0001; evaluation normalizes them.</summary>
+    public Vector4? FormationWeights { get; init; }
+    /// <summary>Optional bounded chart-cell displacement for blended formations only. Overrides wind/time
+    /// displacement, allowing a caller-owned continuous phase without large-clock morphology jumps.</summary>
+    public Vector3? AdvectionOffsetCells { get; init; }
+
     /// <summary>Finite authoring caps, not approved renderer sample, timing or residency budgets.</summary>
     public const float MaximumCoefficient = 1024;
     public const float MaximumWindMetersPerSecond = 1024;
@@ -29,7 +36,17 @@ public readonly record struct CloudProfile(CloudShape Shape, uint Seed, double S
         ThicknessMeters / planetRadiusMeters is >= 0.0001f and <= 1 &&
         (double)BaseAltitudeMeters + ThicknessMeters <= planetRadiusMeters &&
         FeatureSizeMeters is >= 0.01f and <= 1e9f && Coverage is >= 0 and <= 1 &&
+        (!FormationWeights.HasValue || ValidWeights(FormationWeights.Value)) &&
+        (!AdvectionOffsetCells.HasValue || FormationWeights.HasValue && ValidOffset(AdvectionOffsetCells.Value)) &&
         ValidWind(WindMetersPerSecond) && ValidCoefficient(ExtinctionPerMeter) && ValidCoefficient(SourceRadiancePerMeter);
+
+    private static bool ValidOffset(Vector3 value) => value.X is >= 0 and <= 64 &&
+        value.Y is >= 0 and <= 64 && value.Z is >= 0 and <= 64;
+
+    private static bool ValidWeights(Vector4 value) =>
+        value.X is >= 0 and <= 1 && value.Y is >= 0 and <= 1 &&
+        value.Z is >= 0 and <= 1 && value.W is >= 0 and <= 1 &&
+        MathF.Abs(value.X + value.Y + value.Z + value.W - 1) <= 0.0001f;
 
     private static bool ValidWind(Vector3 value) =>
         MathF.Abs(value.X) <= MaximumWindMetersPerSecond && MathF.Abs(value.Y) <= MaximumWindMetersPerSecond &&
