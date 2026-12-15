@@ -270,6 +270,7 @@ jobs:
           dotnet build benchmarks/Groundwork.LooseBodyPrototype -c Release -p:RestoreLockedMode=true -p:Wp18CollisionWorkDiagnostic=true "-p:ArtifactsPath=$diagnosticArtifacts"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $start = [Diagnostics.ProcessStartInfo]::new('dotnet')
+          $start.WorkingDirectory = $env:GITHUB_WORKSPACE
           $start.UseShellExecute = $false
           $start.RedirectStandardOutput = $true
           $start.RedirectStandardError = $true

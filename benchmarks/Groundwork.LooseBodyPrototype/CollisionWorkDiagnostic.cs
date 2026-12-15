@@ -2,7 +2,6 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -132,7 +131,11 @@ internal static class CollisionWorkDiagnostic
             provenance.Add(new { kind="assembly",path=value.Location,sha256=Hash(value.Location),
                 informationalVersion=value.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
                 diagnosticMarker=value.GetCustomAttributes<AssemblyMetadataAttribute>().Where(x=>x.Key=="WP18_COLLISION_WORK_DIAGNOSTIC").Select(x=>x.Value).ToArray() });
-        string root=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(SourcePath())!,"../.."));
+        // Compiler CallerFilePath may be deterministic /_/...; it is not a physical source path.
+        // Both explicit local runners and CI admit the actual checkout root as process cwd.
+        string root=Path.GetFullPath(Environment.CurrentDirectory);
+        if(!File.Exists(Path.Combine(root,"Groundwork.slnx")) || !File.Exists(Path.Combine(root,"Directory.Build.props")))
+            throw new InvalidOperationException("Collision diagnostics require the physical source checkout root as working directory.");
         foreach(string relative in new[]{"src/Groundwork.Voxels/VolumeCollisionWorkCounters.cs","src/Groundwork.Voxels/LooseBodyFleet.cs","src/Groundwork.Voxels/LooseBodyFleetFailedSteps.cs",
             "src/Groundwork.Voxels/LooseSpherePhysics.cs","src/Groundwork.Voxels/VolumePhysicsRead.cs","src/Groundwork.Voxels/VolumeCollision.cs",
             "src/Groundwork.Voxels/VolumeCollisionCoherentCache.cs","benchmarks/Groundwork.LooseBodyPrototype/FleetHost.cs",
@@ -260,7 +263,6 @@ internal static class CollisionWorkDiagnostic
         }
         catch(Exception failure) { arm.ArtifactFailure=failure.ToString(); }
     }
-    private static string SourcePath([CallerFilePath] string path="") => path;
     private static void RequireFresh(string path) { if(File.Exists(path)||Directory.Exists(path)) throw new IOException("Fresh output required: "+path); }
     private static string Hash(string path) { using var file=File.OpenRead(path); return Convert.ToHexStringLower(SHA256.HashData(file)); }
     private readonly record struct Artifact(string File,long Bytes,string Sha256,int Rows);

@@ -101,3 +101,11 @@ its caller must enforce a 220-second process/cleanup bound. Rows, partial failur
 prefixes and source/assembly hashes are retained. The isolated required CI step
 runs this proof from its marked RUNNER_TEMP closure without touching normal
 packaging outputs. No long diagnostic protocol or qualification gate changes.
+
+
+Source provenance is read from the explicit physical checkout working directory,
+which must contain `Groundwork.slnx`, `Directory.Build.props` and every required
+source file. CI sets the proof process working directory to `GITHUB_WORKSPACE`.
+Deterministically mapped compiler paths such as `/_/...` are not filesystem roots;
+missing physical sources still fail the proof. Source hashes remain observations,
+separately bound to assembly hashes and reviewed commits by the owning runner.
