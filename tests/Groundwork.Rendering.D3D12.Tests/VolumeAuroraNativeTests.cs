@@ -399,9 +399,17 @@ public sealed partial class PresentationSmokeTests
             typeof(D3D12Renderer).GetField("_retirementHooks", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(Renderer, new GpuRetirementTestHooks(
                     BeforeExecute: ObserveExecution,
+                    RejectRecordedPlan: _ =>
+                    {
+                        if (Gpu.OpticalStatusForTests != D3D12OpticalStatus.ReadyRasterForeground ||
+                            Interlocked.Exchange(ref _rejectNextRecording, 0) == 0) return false;
+                        typeof(GpuDevice).GetField("_volumeOpticalPreparationFailed", BindingFlags.Instance | BindingFlags.NonPublic)!
+                            .SetValue(Gpu, true);
+                        return true;
+                    },
                     BeforeSkyRecord: () =>
                     {
-                        if (Gpu.OpticalStatusForTests is D3D12OpticalStatus.ReadyRasterSky or D3D12OpticalStatus.ReadyRasterForeground &&
+                        if (Gpu.OpticalStatusForTests == D3D12OpticalStatus.ReadyRasterSky &&
                             Interlocked.Exchange(ref _rejectNextRecording, 0) != 0)
                             typeof(GpuDevice).GetField("_volumeOpticalPreparationFailed", BindingFlags.Instance | BindingFlags.NonPublic)!
                                 .SetValue(Gpu, true);

@@ -29,7 +29,8 @@ public sealed partial class PresentationSmokeTests
         sky = sky with { Forward = forward, Up = up };
         var camera = run.NaturalCamera() with { Forward = forward, Up = up };
         var clear = await run.Draw(camera with { Sky = sky });
-        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, clear.Snapshot.OpticalStatus);
+        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, clear.Snapshot.OpticalStatus,
+            $"North terrain foreground refused: {clear.Snapshot.VolumeOpticalReason}.");
         // Inspect the actual installed registration after its presentation completed.
         // Preparing its public geometry request creates metadata through the engine;
         // neither the fixture nor the request fabricates a validity mask.
@@ -82,7 +83,7 @@ public sealed partial class PresentationSmokeTests
         await using var run = await VolumeAuroraNativeRun.Start(true, naturalProfile: true, foregroundPreview: true,
             naturalWidth: 4, naturalSelectionCenter: new(16, 4136.744680851064, 16));
         run.CaptureOpticalTiles = true;
-        var sky = run.NaturalSky() with { Aurora = null };
+        var sky = run.NaturalSky() with { Aurora = null, Clouds = VolumeCloudSky().Clouds };
         var radial = Vector3.Normalize(sky.EyeMeters);
         var east = Vector3.Normalize(Vector3.UnitX - radial * Vector3.Dot(Vector3.UnitX, radial));
         var forward = Vector3.Normalize(east - radial);
@@ -91,10 +92,11 @@ public sealed partial class PresentationSmokeTests
         // short actual far plane produces genuine clear D32, not a forged depth.
         var camera = run.NaturalCamera() with { Forward = forward, Up = up, FarPlane = .2f };
         sky = sky with { Forward = forward, Up = up };
-        var legacy = await run.Draw(camera with { Sky = sky with { Optical = null } });
+        var legacy = await run.Draw(camera with { Sky = sky with { Optical = null, Clouds = null } });
         var actual = await run.Draw(camera with { Sky = sky with {
             Optical = sky.Optical!.Value with { VolumeForeground = true } } });
-        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, actual.Snapshot.OpticalStatus);
+        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, actual.Snapshot.OpticalStatus,
+            $"Far-clipped foreground refused: {actual.Snapshot.VolumeOpticalReason}.");
         Assert.IsTrue(run.OpticalTileWords.TryGetValue(actual.Sequence, out var words));
         Assert.IsNotNull(words);
         Assert.IsTrue(words.All(word => word == 0));
