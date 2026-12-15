@@ -105,6 +105,7 @@ public sealed partial class PresentationSmokeTests
                 if (sky.Clouds is not null)
                     Assert.IsGreaterThan(0, fractionalChanged, "The cloud transition band must not collapse entirely to legacy.");
                 Assert.IsGreaterThan(0, interiorChanged);
+                SaveVolumeSeamEvidence(baseline.Pixels, actual.Pixels, sky.Clouds is null ? "aurora" : "clouds");
                 var paused = await run.Draw(run.Camera() with { Sky = sky });
                 AssertVolumeAuroraSame(actual.Pixels, paused.Pixels);
                 CollectionAssert.AreEqual(words, run.OpticalTileWords[paused.Sequence]);
@@ -115,6 +116,37 @@ public sealed partial class PresentationSmokeTests
         catch (Exception primary) { LogVolumeAuroraPrimaryFailure(primary); throw; }
     }
 
+    // These are actual GPU readbacks, never screen captures or synthetic expected images.
+    // CI opts into four fixed-size BMP files for independent visual inspection.
+    private static void SaveVolumeSeamEvidence(OffscreenFrame legacy, OffscreenFrame actual, string profile)
+    {
+        var root = Environment.GetEnvironmentVariable("GROUNDWORK_OPTICAL_SEAM_EVIDENCE");
+        if (string.IsNullOrEmpty(root)) return;
+        if (!Path.IsPathFullyQualified(root) || actual.Width is < 1 or > 960 || actual.Height is < 1 or > 540)
+            throw new InvalidOperationException("Invalid bounded seam evidence output.");
+        Directory.CreateDirectory(root);
+        Save(legacy, Path.Combine(root, profile + "-legacy.bmp"));
+        Save(actual, Path.Combine(root, profile + "-transition.bmp"));
+
+        static void Save(OffscreenFrame frame, string path)
+        {
+            using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+            using var writer = new BinaryWriter(stream);
+            int payloadBytes = checked(frame.Width * frame.Height * 4);
+            writer.Write((ushort)0x4d42); writer.Write(checked(54 + payloadBytes));
+            writer.Write(0); writer.Write(54); writer.Write(40);
+            writer.Write(frame.Width); writer.Write(-frame.Height);
+            writer.Write((ushort)1); writer.Write((ushort)32);
+            writer.Write(0); writer.Write(payloadBytes);
+            writer.Write(0); writer.Write(0); writer.Write(0); writer.Write(0);
+            for (int y = 0; y < frame.Height; y++)
+            for (int x = 0; x < frame.Width; x++)
+            {
+                var rgba = frame.ColorAt(x, y);
+                writer.Write(rgba[2]); writer.Write(rgba[1]); writer.Write(rgba[0]); writer.Write(rgba[3]);
+            }
+        }
+    }
     private static uint[] SeamMask(Func<int, int, bool> certified)
     {
         var words = new uint[18];
