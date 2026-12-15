@@ -5,7 +5,7 @@ namespace Groundwork.Platform.Windows;
 
 // Narrow WASAPI shared/event adapter. All COM pointers and the endpoint buffer are
 // owned and released on the output STA. No RCWs or per-buffer managed objects.
-internal sealed unsafe partial class WindowsAudioDevice : IWindowsAudioDevice
+internal sealed unsafe partial class WindowsAudioDevice : IWindowsAudioDevice, IWindowsAudioBuffer
 {
     private readonly EventWaitHandle ready = new(false, EventResetMode.AutoReset);
     private nint enumerator, endpoint, client, renderer;
@@ -62,35 +62,31 @@ internal sealed unsafe partial class WindowsAudioDevice : IWindowsAudioDevice
         started = true;
     }
 
-    public void Fill(SpatialAudioMixer mixer)
+    public int Fill(SpatialAudioMixer mixer)
     {
-        uint padding = 0;
-        Check(((delegate* unmanaged[Stdcall]<nint, uint*, int>)Table(client)[6])(client, &padding));
-        if (padding > frames) throw new IOException("Audio endpoint reported invalid padding.");
-        uint available = frames - padding;
-        if (available == 0) return;
-        float* output = null;
-        Check(((delegate* unmanaged[Stdcall]<nint, uint, float**, int>)Table(renderer)[3])(renderer, available, &output));
-        uint releaseFlags = 2; // If filling fails, release this packet as silence.
-        try
-        {
-            if (output == null) throw new IOException("Audio endpoint returned an empty packet.");
-            var stereo = new Span<float>(output, checked((int)available * 2));
-            int maximum = mixer.Options.MaximumBlockFrames * 2;
-            while (!stereo.IsEmpty)
-            {
-                int count = Math.Min(stereo.Length, maximum);
-                mixer.Render(stereo[..count]);
-                stereo = stereo[count..];
-            }
-            releaseFlags = 0;
-        }
-        finally
-        {
-            Check(((delegate* unmanaged[Stdcall]<nint, uint, uint, int>)Table(renderer)[4])(renderer, available, releaseFlags));
-            GC.KeepAlive(ready);
-        }
+        int status = WindowsAudioBufferFill.Fill(mixer, this, frames);
+        GC.KeepAlive(ready);
+        return status;
     }
+
+    public int GetPadding(out uint padding)
+    {
+        uint value = 0;
+        int status = ((delegate* unmanaged[Stdcall]<nint, uint*, int>)Table(client)[6])(client, &value);
+        padding = value;
+        return status;
+    }
+
+    public int GetBuffer(uint count, out nint data)
+    {
+        nint value = 0;
+        int status = ((delegate* unmanaged[Stdcall]<nint, uint, nint*, int>)Table(renderer)[3])(renderer, count, &value);
+        data = value;
+        return status;
+    }
+
+    public int ReleaseBuffer(uint count, uint flags) =>
+        ((delegate* unmanaged[Stdcall]<nint, uint, uint, int>)Table(renderer)[4])(renderer, count, flags);
 
     public void Dispose()
     {

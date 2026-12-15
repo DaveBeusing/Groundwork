@@ -68,6 +68,7 @@ public sealed class WindowsAudioOutputTests
             first.Signal();
             Assert.IsTrue(second.Started.Wait(TimeSpan.FromSeconds(5)));
             Assert.IsTrue(first.Disposed);
+            Assert.AreEqual(FakeDevice.DeviceLost, output.LastError);
             Assert.AreEqual(first.OwnerThread, first.DisposalThread);
         }
         finally { output.Dispose(); }
@@ -116,11 +117,13 @@ public sealed class WindowsAudioOutputTests
         public WaitHandle Ready => ready;
         public void Start() { OwnerThread = Environment.CurrentManagedThreadId; Started.Set(); }
         public void Signal() => ready.Set();
-        public void Fill(SpatialAudioMixer mixer)
+        internal const int DeviceLost = unchecked((int)0x88890004);
+        public int Fill(SpatialAudioMixer mixer)
         {
-            if (DisconnectAfterPrefill && Fills > 0) throw new IOException("Owned disconnect fixture");
+            if (DisconnectAfterPrefill && Fills > 0) return DeviceLost;
             mixer.Render(scratch);
             Interlocked.Increment(ref Fills);
+            return 0;
         }
         public void Dispose()
         {

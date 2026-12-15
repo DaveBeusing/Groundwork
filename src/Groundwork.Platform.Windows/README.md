@@ -60,3 +60,8 @@ and [render buffer protocol](https://learn.microsoft.com/windows/win32/coreaudio
 Fake-device lifecycle tests cover unavailable output, disconnect/reopen, producer
 queue recovery and owner-thread shutdown. Actual device behavior, callback latency
 and playable WYU integration remain unqualified until native acceptance is available.
+
+Packet fault fixtures measure zero warmed managed allocations and balanced release
+for device HRESULT failures, invalid padding and null packets. These errors return
+raw status values; device setup/recovery happens outside the periodic packet path.
+Actual driver and OS behavior still requires native acceptance.

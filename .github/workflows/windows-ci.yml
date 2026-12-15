@@ -116,7 +116,7 @@ jobs:
         run: |
           dotnet test tests/Groundwork.Audio.Tests -c Release -p:RestoreLockedMode=true
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Groundwork.Platform.Windows.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~WindowsAudioOutputTests"
+          dotnet test tests/Groundwork.Platform.Windows.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~WindowsAudio"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify portable optical composition and material basis

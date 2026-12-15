@@ -55,21 +55,23 @@ public sealed class WindowsAudioOutput : IDisposable
                     using var device = open();
                     if (stopping.WaitOne(0)) return;
                     WaitHandle[] events = [stopping, device.Ready];
-                    device.Fill(mixer);
-                    device.Start();
-                    Volatile.Write(ref state, (int)WindowsAudioOutputState.Running);
-                    int timeouts = 0;
-                    while (true)
+                    if (TryFill(device))
                     {
-                        int signal = WaitHandle.WaitAny(events, 1000);
-                        if (signal == 0) return;
-                        if (signal == WaitHandle.WaitTimeout)
+                        device.Start();
+                        Volatile.Write(ref state, (int)WindowsAudioOutputState.Running);
+                        int timeouts = 0;
+                        while (true)
                         {
-                            if (++timeouts >= 3) throw new IOException("Audio endpoint stopped signaling.");
-                            continue;
+                            int signal = WaitHandle.WaitAny(events, 1000);
+                            if (signal == 0) return;
+                            if (signal == WaitHandle.WaitTimeout)
+                            {
+                                if (++timeouts >= 3) throw new IOException("Audio endpoint stopped signaling.");
+                                continue;
+                            }
+                            timeouts = 0;
+                            if (!TryFill(device)) break;
                         }
-                        timeouts = 0;
-                        device.Fill(mixer);
                     }
                 }
                 catch (Exception error) when (error is IOException or System.Runtime.InteropServices.COMException or
@@ -98,6 +100,15 @@ public sealed class WindowsAudioOutput : IDisposable
         finally { Volatile.Write(ref state, (int)WindowsAudioOutputState.Stopped); }
     }
 
+    private bool TryFill(IWindowsAudioDevice device)
+    {
+        int status = device.Fill(mixer);
+        if (status >= 0) return true;
+        Volatile.Write(ref lastError, status);
+        Volatile.Write(ref state, (int)WindowsAudioOutputState.Unavailable);
+        return false;
+    }
+
     public void Dispose()
     {
         // Host-shutdown serialization only; never acquired by the audio consumer.
@@ -118,5 +129,5 @@ internal interface IWindowsAudioDevice : IDisposable
 {
     WaitHandle Ready { get; }
     void Start();
-    void Fill(SpatialAudioMixer mixer);
+    int Fill(SpatialAudioMixer mixer);
 }
