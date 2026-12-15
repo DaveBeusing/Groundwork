@@ -64,3 +64,23 @@ Only actual clear-depth pixels in certified raster tiles receive the shared atmo
 Optional normalized four-formation weights morph one bounded noise chart, with the anisotropic scale applied before periodic wrapping. Optional bounded chart-cell advection overrides absolute-time wind displacement; game-owned exact tick reduction can therefore preserve phase at large clocks while weather weights change. Both extensions are nullable and preserve legacy single-formation inputs. They add no terrain queries, cache, history or resource owner.
 
 The extra shader pipeline is prepared lazily. Preparation failure selects the existing legacy submission; an existing in-flight target/root remains owned and usable for retry. The color backing retains its9MiB aligned cap and constants retain their existing frame-fence ownership. These implementation boundaries alone do not establish native, desktop, installed-package or performance acceptance; evidence must cover the final candidate.
+
+### Inward certified-sky transition
+
+The Volume sky composite blends toward the saved legacy RGBA8 colour only inside
+already-certified, exact clear-depth pixels. Opaque and uncertified pixels retain
+their original early return. The weight uses the L-infinity distance to the nearest
+in-frame uncertified tile rectangle, with exact integer partition boundaries. It
+is zero on the first adjoining pixel and reaches one within a band capped at16px
+and half the minimum tile extent minus its boundary pixel. A fixed3x3 mask-bit
+neighbourhood suffices for that cap. Certified-to-certified boundaries and viewport
+edges do not fade. Resolutions whose minimum tile extent is below3px preserve the
+previous composite because no nonzero inward band fits.
+
+This is a spatial presentation transition between two already-tone-mapped outputs,
+not an extra medium, physical extinction, reconstructed HDR or a second tone map.
+The exact legacy and optical endpoints are retained at weights zero and one. No
+neighbour colour/depth lookup, wider coverage, changed terrain request, extra
+constant/resource/owner or retained history is introduced. Full-frame admission
+loss and temporal changes of the certified domain still select the existing
+fallback; this transition does not solve those separate cases.

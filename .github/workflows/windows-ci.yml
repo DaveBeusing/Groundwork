@@ -399,21 +399,42 @@ jobs:
 
       - name: Verify authenticated Volume Aurora coverage and WARP fallback
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
+        env:
+          GROUNDWORK_OPTICAL_SEAM_EVIDENCE: ${{ runner.temp }}/optical-seam-evidence
         run: |
           dotnet test tests/Groundwork.Voxels.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~Optical|FullyQualifiedName~VolumeStreamingFineSelectionTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~PropCellOpticalAdmissionTests|FullyQualifiedName~PropPreciseBoundsSeparationTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~WarpVolumeAurora|FullyQualifiedName~WarpPrecisePropPosition"
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~WarpVolumeAurora|FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Retain actual optical seam readback images
+        if: always() && (github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true')
+        uses: actions/upload-artifact@v4
+        with:
+          name: optical-seam-readbacks
+          path: ${{ runner.temp }}/optical-seam-evidence/*.bmp
+          if-no-files-found: warn
+          retention-days: 7
       - name: Verify opt-in prop UV materials and native WARP readbacks
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
+        env:
+          GROUNDWORK_PROP_MIP_EVIDENCE_DIRECTORY: ${{ runner.temp }}/prop-mip-evidence
         run: |
           dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~PropMaterialPaletteTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~PropMaterialHandoffTests|FullyQualifiedName~PropVertexAttributeTests|FullyQualifiedName~PropMaterialShaderLayoutTests|FullyQualifiedName~PropMaterialPlanTests|FullyQualifiedName~WarpPropAuthoredUvs|FullyQualifiedName~WarpPropMaterial|FullyQualifiedName~WarpPublicPropMaterialOwner"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Retain actual prop mip readback images
+        if: always() && (github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true')
+        uses: actions/upload-artifact@v4
+        with:
+          name: prop-mip-readbacks
+          path: ${{ runner.temp }}/prop-mip-evidence/*.bmp
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Verify explicit prop alpha masks and fail-closed WARP binding
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
         run: |
