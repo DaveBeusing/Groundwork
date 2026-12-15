@@ -36,9 +36,13 @@ internal sealed unsafe partial class GpuDevice
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.UnsupportedProfile;
         if (!frame.IsValid || owner is null || frame.Sky is not { Optical: { VolumeSky: true, ReferenceBody: false, Exposure: 1 } } sky ||
             !sky.IsValid || !sky.Optical.Value.IsValid ||
-            sky.Aurora is not { } aurora || frame.Scene is not { PropOrigin: { } origin } scene ||
+            (sky.Aurora is null && sky.Clouds is null) || frame.Scene is not { PropOrigin: { } origin } scene ||
             scene.World != Matrix4x4.Identity || !TwilightPreviewEnabledForTests || SkyLookupPrototypeEnabledForTests)
             return false;
+        if (sky.Clouds is { } requestedCloud && !CloudNativeProfileIsSupported(requestedCloud, sky.PlanetRadiusMeters))
+            return false;
+        if (sky.Clouds.HasValue && scene.Sunlight is { } sunlight &&
+            Vector3.DistanceSquared(Vector3.Normalize(sunlight.Direction), sky.SunDirection) > .000001f) return false;
         // A terrain-only frame has no prop position arithmetic to authenticate.
         // Any actual prop stream still requires both exact compiled variants.
         if (PropStream is not null && !_precisePropPositionVerified) return false;
@@ -106,13 +110,29 @@ internal sealed unsafe partial class GpuDevice
                 Math.Max(vertexMax.Y, Math.BitIncrement(eye.Y + extent)),
                 Math.Max(vertexMax.Z, Math.BitIncrement(eye.Z + extent)));
         }
-        var inner = (double)sky.PlanetRadiusMeters + aurora.BaseAltitudeMeters;
-        var outer = inner + aurora.ThicknessMeters;
+        var inner = double.PositiveInfinity;
+        var outer = (double)sky.PlanetRadiusMeters;
+        if (sky.Aurora is { } aurora)
+        {
+            outer = (double)sky.PlanetRadiusMeters + aurora.BaseAltitudeMeters + aurora.ThicknessMeters;
+            if (aurora.Activity > 0 && aurora.EmissionRadiance > 0)
+                inner = (double)sky.PlanetRadiusMeters + aurora.BaseAltitudeMeters;
+        }
+        if (sky.Clouds is { } cloud)
+        {
+            // Even a zero-coverage cloud request keeps this same transport branch and domain,
+            // avoiding weather-driven switches between distinct atmosphere approximations.
+            inner = Math.Min(inner, (double)sky.PlanetRadiusMeters + cloud.BaseAltitudeMeters);
+            outer = Math.Max(Math.Max(outer, sky.AtmosphereRadiusMeters),
+                (double)sky.PlanetRadiusMeters + cloud.BaseAltitudeMeters + cloud.ThicknessMeters);
+        }
         // D3D's <=1 ULP sqrt/reciprocal and <=0.5 ULP basic operations, with
         // precise authority expressions, fit the conservative 256*u*outer ledger.
         // Eight cells is at least 2m in this finite profile; the ledger is <=1m.
         var reserve = Math.Max(8 * scale, Math.BitIncrement(Math.ScaleB(outer, -16)));
-        _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.SourceOverlapsAurora;
+        _volumeOpticalReason = sky.Clouds.HasValue
+            ? D3D12VolumeOpticalAdmissionReason.CloudSourceOverlapsGeometry
+            : D3D12VolumeOpticalAdmissionReason.SourceOverlapsAurora;
         // Both endpoints of any opaque-hit segment are below the source shell. This profile
         // cannot silently drop foreground Aurora for an exterior eye or an outlying actor.
         if (!(rays.EyeRadiusUpperBound < Math.BitDecrement(inner - reserve) &&

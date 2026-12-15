@@ -107,7 +107,7 @@ float OpticalGround(float3 eye, float3 direction)
     return Sphere(eye, direction, 1, hit) && hit.x >= 0 ? hit.x : 1e10;
 }
 
-#if defined(VOLUME_OPTICAL_SKY)
+#if defined(VOLUME_OPTICAL_SKY) && !defined(VOLUME_CLOUD_OPTICS)
 #define OPTICAL_BOUNDARY_COUNT 8
 #else
 #define OPTICAL_BOUNDARY_COUNT 12
@@ -131,28 +131,18 @@ float CloudNoise(float3 position, uint seed)
         lerp(CloudValue(cell + int3(0,1,1), seed), CloudValue(cell + int3(1,1,1), seed), f.x), f.y);
     return lerp(low, high, f.z);
 }
-float CloudDensity(float3 position, bool lightSample)
+float CloudFormationDensity(uint formation, float height, float shape, float detail)
 {
-    if (CloudIdentity.z == 0) return 0;
-    float height = (length(position) - 1 - CloudShell.x) / CloudShell.y;
-    if (height <= 0 || height >= 1) return 0;
-    float3 cell = frac((position * CloudShell.z - CloudOffset.xyz) / 64) * 64;
-    if (CloudIdentity.y == 2) cell *= float3(1, 2, 3);
-    float shape = CloudNoise(cell, CloudIdentity.x);
-    float detail = 0.5;
-    // Explicit light-only noise LOD. View extinction/source always retain both octaves.
-    [branch] if (!lightSample || (CloudIdentity.w & 256u) == 0)
-        detail = CloudNoise(4 * cell, CloudIdentity.x ^ 0x9e3779b9u);
-    float field = CloudIdentity.y == 1 ? 0.65 + 0.25 * shape + 0.10 * detail : 0.80 * shape + 0.20 * detail;
+    float field = formation == 1 ? 0.65 + 0.25 * shape + 0.10 * detail : 0.80 * shape + 0.20 * detail;
     float coverage = saturate((field - (1 - CloudShell.w)) / CloudShell.w);
     float envelope = smoothstep(0, 0.15, height) * (1 - smoothstep(0.75, 1, height));
-    if (CloudIdentity.y == 2)
+    if (formation == 2)
     {
         field = 0.70 * shape + 0.30 * detail;
         float vertical = sin(3.14159265359 * height);
         envelope = smoothstep(0, 0.08, height) * (1 - smoothstep(0.88, 1, height)) * vertical * vertical;
     }
-    else if (CloudIdentity.y == 3)
+    else if (formation == 3)
     {
         field = saturate(field + 0.18 * smoothstep(0.45, 0.80, height));
         envelope = smoothstep(0, 0.08, height) * (1 - smoothstep(0.85, 1, height)) *
@@ -160,6 +150,25 @@ float CloudDensity(float3 position, bool lightSample)
     }
     coverage = saturate((field - (1 - CloudShell.w)) / CloudShell.w);
     return coverage * envelope;
+}
+float CloudDensity(float3 position, bool lightSample)
+{
+    if (CloudIdentity.z == 0 || CloudShell.w == 0) return 0;
+    float height = (length(position) - 1 - CloudShell.x) / CloudShell.y;
+    if (height <= 0 || height >= 1) return 0;
+    float3 chart = position * CloudShell.z;
+    if (CloudIdentity.y == 4) chart *= float3(1, 1 + CloudBlendWeights.z, 1 + 2 * CloudBlendWeights.z);
+    float3 cell = frac((chart - CloudOffset.xyz) / 64) * 64;
+    if (CloudIdentity.y == 2) cell *= float3(1, 2, 3);
+    float shape = CloudNoise(cell, CloudIdentity.x);
+    float detail = 0.5;
+    [branch] if (!lightSample || (CloudIdentity.w & 256u) == 0)
+        detail = CloudNoise(4 * cell, CloudIdentity.x ^ 0x9e3779b9u);
+    if (CloudIdentity.y != 4) return CloudFormationDensity(CloudIdentity.y, height, shape, detail);
+    float4 density = float4(CloudFormationDensity(0, height, shape, detail),
+        CloudFormationDensity(1, height, shape, detail), CloudFormationDensity(2, height, shape, detail),
+        CloudFormationDensity(3, height, shape, detail));
+    return saturate(dot(CloudBlendWeights, density));
 }
 // A finite cloud-only light estimate; opaque planet shadow is checked separately.
 // This is bounded midpoint quadrature, not an empty-space certificate or complete terrain shadow.
@@ -208,7 +217,7 @@ float IntervalWeight(float3 position, float distance)
     bool atmosphere = radius < EyeOuter.w;
     bool aurora = AuroraPhase.z != 0 && AuroraShell.z > 0 &&
         radius > 1 + AuroraShell.x && radius < 1 + AuroraShell.x + AuroraShell.y;
-#if defined(VOLUME_OPTICAL_SKY)
+#if defined(VOLUME_OPTICAL_SKY) && !defined(VOLUME_CLOUD_OPTICS)
     return atmosphere || aurora ? distance * (aurora ? 4 : 1) : 0;
 #else
     bool cloud = CloudIdentity.z != 0 && radius > 1 + CloudShell.x && radius < 1 + CloudShell.x + CloudShell.y;
@@ -225,15 +234,23 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     float rayLength = sqrt(dot(ray, ray));
     float3 unitRay = ray / rayLength;
     // Both helpers contain derivatives. Evaluate them before divergent admission.
+#if !defined(VOLUME_CLOUD_OPTICS)
     float3 legacyLinear = LegacySkyLinear(input).rgb;
+#endif
 #else
     float3 ray = normalize(ForwardTan.xyz + ForwardTan.w *
         (input.Screen.x * RightAspect.w * RightAspect.xyz + input.Screen.y * UpDisk.xyz));
 #endif
+    // Unit direction is for lighting only; exact unnormalised q retains raster authority.
+#if defined(VOLUME_OPTICAL_SKY)
+    float3 sourceRay = unitRay;
+#else
+    float3 sourceRay = ray;
+#endif
     // Uniform profile choice and derivatives precede ray-dependent traversal.
     float3 celestial = 0;
-    if (CelestialStrength.z != 0) celestial = CelestialRadiance(ray);
-    else celestial = Stars(ray) * 1.6;
+    if (CelestialStrength.z != 0) celestial = CelestialRadiance(sourceRay);
+    else celestial = Stars(sourceRay) * 1.6;
 #if defined(VOLUME_OPTICAL_SKY)
     float rayDiameter = length(fwidth(unitRay));
 #else
@@ -273,7 +290,7 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     float ground = OpticalGround(eye, ray);
 #endif
     float outer = max(EyeOuter.w, AuroraPhase.z != 0 ? 1 + AuroraShell.x + AuroraShell.y : 1);
-#if !defined(VOLUME_OPTICAL_SKY)
+#if !defined(VOLUME_OPTICAL_SKY) || defined(VOLUME_CLOUD_OPTICS)
     if (CloudIdentity.z != 0) outer = max(outer, 1 + CloudShell.x + CloudShell.y);
 #endif
     float2 outerHit;
@@ -293,7 +310,7 @@ float4 OpticalPS(SkyVertex input) : SV_Target
         AddSphereBoundaries(eye, ray, 1 + AuroraShell.x, farDistance, boundaries, count);
         AddSphereBoundaries(eye, ray, 1 + AuroraShell.x + AuroraShell.y, farDistance, boundaries, count);
     }
-#if !defined(VOLUME_OPTICAL_SKY)
+#if !defined(VOLUME_OPTICAL_SKY) || defined(VOLUME_CLOUD_OPTICS)
     if (CloudIdentity.z != 0)
     {
         AddSphereBoundaries(eye, ray, 1 + CloudShell.x, farDistance, boundaries, count);
@@ -324,7 +341,7 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     uint activeLeft = active;
     OpticalSegment result = OpticalIdentity();
     float3 atmosphericRadiance = 0;
-    float mu = dot(ray, SunEnergy.xyz);
+    float mu = dot(sourceRay, SunEnergy.xyz);
     float phaseR = 0.0596831 * (1 + mu * mu);
     float phaseM = 0.0286479 * pow(max(1.64 - 1.6 * mu, 0.04), -1.5);
     [loop] for (uint interval = 0; interval + 1 < count; interval++)
@@ -344,11 +361,11 @@ float4 OpticalPS(SkyVertex input) : SV_Target
             float2 density = OpticalDensity(position);
             float3 extinction = density.x * RayleighLoss.rgb + density.y * AerosolLoss.rgb;
             float3 scattering = 0;
-#if !defined(VOLUME_OPTICAL_SKY)
+#if !defined(VOLUME_OPTICAL_SKY) || defined(VOLUME_CLOUD_OPTICS)
             float cloudDensity = CloudDensity(position, false);
 #endif
             float2 solar;
-#if !defined(VOLUME_OPTICAL_SKY)
+#if !defined(VOLUME_OPTICAL_SKY) || defined(VOLUME_CLOUD_OPTICS)
             float3 sunlight = 0;
             if (((SunEnergy.w > 0 && any(density > 0)) || (cloudDensity > 0 && CloudIdentity.w > 0 && any(CloudSun.rgb > 0))) &&
                 Sphere(position, SunEnergy.xyz, CloudIdentity.w > 0 && cloudDensity > 0 ?
@@ -373,7 +390,7 @@ float4 OpticalPS(SkyVertex input) : SV_Target
             // Atmosphere/cloud/fog sigma and local sources enter here once, before integration.
             // The local differential diameter covers the far end of this finite segment.
             // It only filters ray modulation; the narrow curtain and optical domain are unchanged.
-#if defined(VOLUME_OPTICAL_SKY)
+#if defined(VOLUME_OPTICAL_SKY) && !defined(VOLUME_CLOUD_OPTICS)
             float physicalStep = stepSize * rayLength;
             float pixelDiameter = (sampleDistance + stepSize * 0.5) * rayLength * rayDiameter;
             OpticalSegment step = OpticalHomogeneous(extinction,
@@ -381,15 +398,21 @@ float4 OpticalPS(SkyVertex input) : SV_Target
 #else
             extinction += cloudDensity * CloudExtinction.rgb;
             float3 cloudSource = CloudLitSource(position, cloudDensity, mu, sunlight);
+#if defined(VOLUME_OPTICAL_SKY)
+            float physicalStep = stepSize * rayLength;
+            float pixelDiameter = (sampleDistance + stepSize * 0.5) * rayLength * rayDiameter;
+#else
+            float physicalStep = stepSize;
             float pixelDiameter = (sampleDistance + stepSize * 0.5) * rayDiameter;
+#endif
             OpticalSegment step = OpticalHomogeneous(extinction,
-                scattering + cloudSource + AuroraSource(position, magneticRay, stepSize, pixelDiameter), stepSize);
-            atmosphericRadiance += result.transmission * OpticalHomogeneous(extinction, scattering, stepSize).radiance;
+                scattering + cloudSource + AuroraSource(position, magneticRay, physicalStep, pixelDiameter), physicalStep);
+            atmosphericRadiance += result.transmission * OpticalHomogeneous(extinction, scattering, physicalStep).radiance;
 #endif
             OpticalAccumulate(result, step);
         }
     }
-#if defined(VOLUME_OPTICAL_SKY)
+#if defined(VOLUME_OPTICAL_SKY) && !defined(VOLUME_CLOUD_OPTICS)
     // The existing sky already includes its atmospheric transport. Add only
     // independently transported Aurora emission; do not attenuate it a second time.
     if (!any(result.radiance > 0)) return fallback;
@@ -402,7 +425,7 @@ float4 OpticalPS(SkyVertex input) : SV_Target
         if (ground > 1e9)
         {
             float fade = exp(-8 * dot(atmosphericRadiance, float3(0.2126, 0.7152, 0.0722)));
-            float sine = length(cross(ray, SunEnergy.xyz));
+            float sine = length(cross(sourceRay, SunEnergy.xyz));
             float aa = diskWidth;
             float disk = mu > 0 ? 1 - smoothstep(max(0, UpDisk.w - aa), UpDisk.w + aa, sine) : 0;
             background = celestial * fade + disk * SunEnergy.w;

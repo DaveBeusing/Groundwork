@@ -310,6 +310,8 @@ public sealed partial class PresentationSmokeTests
         private int _rejectNextRecording;
         private bool _initialized;
         internal readonly ConcurrentDictionary<ulong, int> Executions = new();
+        internal readonly ConcurrentDictionary<ulong, uint[]> OpticalTileWords = new();
+        internal volatile bool CaptureOpticalTiles;
         internal WorldSafetyPorts World { get; }
         internal VolumeStreamingCoordinator Terrain { get; }
         internal D3D12Renderer Renderer { get; }
@@ -393,7 +395,7 @@ public sealed partial class PresentationSmokeTests
             // set before initialization while using the actual public session factory.
             typeof(D3D12Renderer).GetField("_retirementHooks", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(Renderer, new GpuRetirementTestHooks(
-                    BeforeExecute: sequence => Executions.AddOrUpdate(sequence, 1, static (_, count) => count + 1),
+                    BeforeExecute: ObserveExecution,
                     BeforeSkyRecord: () =>
                     {
                         if (Gpu.OpticalStatusForTests == D3D12OpticalStatus.ReadyRasterSky &&
@@ -423,6 +425,19 @@ public sealed partial class PresentationSmokeTests
             }
         }
 
+        // Observe the actual frame-latched admission immediately before execution. This copies
+        // existing classifier output only; it never creates coverage or modifies owner state.
+        private void ObserveExecution(ulong sequence)
+        {
+            Executions.AddOrUpdate(sequence, 1, static (_, count) => count + 1);
+            if (!CaptureOpticalTiles) return;
+            var admitted = (VolumeOpticalAdmission)typeof(GpuDevice)
+                .GetField("_volumeOpticalAdmission", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Gpu)!;
+            if (admitted.Owner is null) return;
+            var words = new uint[GpuOpticalRasterCoverage.WordCount];
+            admitted.CopyTileWordsTo(words);
+            OpticalTileWords[sequence] = words;
+        }
         internal static async Task<VolumeAuroraNativeRun> Start(bool warp, bool preNearWall = false, bool attachProps = false,
             bool naturalProfile = false, bool dormantGhosts = false, int naturalWidth = 8,
             PlanetVector? naturalSelectionCenter = null, bool preciseMaterialProps = false)
