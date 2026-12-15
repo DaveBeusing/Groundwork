@@ -17,6 +17,8 @@ internal static class DensityIntervalBenchmark
 
     internal static int Run(string[] args)
     {
+        if (args is ["--ray-verify"]) return DensityRayOracleProof.Verify();
+        if (args is ["--ray-mesh-verify"]) return DensityRayMeshComparison.Run();
         if (args.Length > 0 && args[0] is "--hierarchy-verify" or "--hierarchy-benchmark")
             return DensityHierarchyBenchmark.Run(args);
         if (args is ["--help"])

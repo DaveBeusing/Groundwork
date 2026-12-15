@@ -7,12 +7,12 @@ using Groundwork.Voxels;
 
 internal static class DensityHierarchyBenchmark
 {
-    private readonly record struct Bound(long Min, long Max)
+    internal readonly record struct Bound(long Min, long Max)
     {
         internal bool Uniform => Max < 0 || Min >= 0;
     }
     // Derived bounds only: no retained density/material payload and no world authority.
-    private sealed class Bounds
+    internal sealed class Bounds
     {
         internal readonly Bound[] Nodes;
         internal readonly string Identity;

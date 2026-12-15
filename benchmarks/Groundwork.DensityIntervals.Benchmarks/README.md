@@ -1,5 +1,65 @@
 # Portable cold-brick interval investigation
 
+## Separate portable ray oracle (#340)
+
+`--ray-mesh-verify` adds a separately bounded comparison against the public
+`VolumeStreamingLease.Raycast` path. Its normal Core host publishes the minimum
+4³-brick (64-brick) window, with explicit CPU credits and cleanup; the oracle
+borrows only brick (0,0,0). Both read the same immutable source instance. Four
+fixtures cover a plane, cavity, overhang and enlarged carved cavity, with mixed
+materials and eight identical local rays apiece. The edited fixture is explicitly
+an immutable synthetic replacement, not a gameplay edit or VolumeEditOverlay.
+Old identity/new revision negative controls remain required.
+
+Raw stdout records source/publication identities, setup costs, query ticks,
+cell/subdivision/triangle work, resource counters, and depth/normal/material
+differences. Plane agreement is checked against the existing mesher quantization;
+other representation differences and uncertainty are retained. The public mesh
+query currently enumerates triangles; it is **not** a fastest qualified renderer
+or GPU baseline. These single diagnostic query timings establish neither tail
+percentiles nor a speedup. Adoption remains NO-GO pending the missing comparison
+and quality gates. No native
+execution, image-quality acceptance or production activation follows.
+
+The radius-seven edited-cavity fixture was rejected by the existing mesh plan:
+`The field cannot produce outward triangles at this resolution.` Retain that
+adverse observation. Only this exact immutable fixture/message, with successful
+host cleanup, receives an explicit MeshRepresentationRejected/NotCompared
+disposition followed by all eight oracle-only rays. Other exceptions still fail.
+Thus a completed diagnostic proof does not mean a complete equivalent-mesh
+comparison. No mesher check, fixture geometry or quality threshold is relaxed.
+
+`--ray-verify` selects correctness controls only. It starts no renderer or native
+GPU work and produces no speedup or fastest-mesh comparison. The first slice
+borrows a single immutable 32³-cell lease and the existing derived 8-cell bounds;
+no density/material payload copy or second world authority is introduced. Identity,
+epoch, revision and density reader binding must match. A disposed lease is checked
+even when metadata would otherwise skip the complete segment.
+
+Local segment coordinates are finite binary64 values within [0,32]³, converted
+exactly to rational numbers. Grid event fractions implement bounded DDA with exact
+simultaneous ties and adjacent closed-cell treatment for rays on faces/edges.
+Out-of-coverage segments return Missing. Zero-length/nonfinite inputs are Invalid.
+Only strictly positive or strictly negative node intervals skip the zero-locus
+test; #338's nonnegative sign-homogeneous skip is insufficient for tangencies.
+
+The exact trilinear polynomial restricted to each ray interval is cubic. Rational
+Bernstein subdivision certifies empty intervals and isolates the first root,
+including same-sign-endpoint/thin-feature cases. It stops at 512 cell tests,
+8192 subdivision nodes and depth48. Unresolved multiple/degenerate roots,
+coincident zero faces and zero gradients return Uncertain; exhausted work returns
+BudgetExceeded. Neither status is a miss. An initially negative sample is recorded;
+if no exit occurs within coverage the result remains Inside.
+
+Returned distance/position are in local cell units. ErrorBound covers the isolated
+depth bracket with a conservative output-conversion allowance. Normals use the
+analytic trilinear gradient at the reported point, with deterministic one-sided
+cell selection at shared faces. Material is the intersected cell's canonical
+material. These policies differ from the mesher's quantized edge positions,
+interpolated finite-difference normals and negative-edge-endpoint material rule.
+No mesh/image equality follows; an equivalent mesh comparison remains future work.
+The exact-rational CPU implementation is a reference, not a proposed GPU kernel.
+
 ## Separate derived hierarchy experiment (#338)
 
 The original invocation and evidence remain unchanged. Two additional modes are:
