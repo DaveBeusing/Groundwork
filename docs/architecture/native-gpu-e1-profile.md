@@ -19,7 +19,7 @@ proposal does not approve it. E0 remains unchanged and usable.
 The hypothesis is that persistent grouped scene metadata and multi-group stable
 compaction can amortize dispatch/submission costs at larger matched workloads.
 E0 found no total GPU crossover through 96 slots; another small-fixture campaign
-is not justified. No E1 result, speedup or capacity admission is claimed here.
+is not justified. The execution checkpoint below applies only to its frozen synthetic strata; no shipping capacity or activation follows.
 
 Proposed implementation ownership is limited to
 `tests/Groundwork.Rendering.D3D12.Tests/NativeSceneE1Tests.cs` (including embedded
@@ -185,3 +185,105 @@ M03 #227/#218 remains conditional on its qualified fixed reference, predecessor
 decisions and measured need. A future documented meshlet NO-GO does not block
 adaptive work when the other prerequisites pass. This isolated E1 proposal does
 not start meshoptimizer, mesh-shader or adaptive runtime implementation.
+
+
+## First execution checkpoint — 15 December 2026
+
+**PASSED, isolated experimental scope.** Runtime/test snapshot
+`819ddc007f60c4324ad77bf9e75edfdb2738ee67`, tree
+`c3551c649d77b8c0ea722511bdeacaa69572ea29`, includes target master `36aea305`.
+E1 source SHA256 `74A909F0B4969D7F6A06D93687CB9C24BF1E04FE686F16147FF55B912823D6EF`;
+test DLL `6BB4CECE42AA5C89CB70E3B335B96E72CD919041420A92234F07CB164F5C0452`.
+The immutable local handoff binds three sources and four original/retained DLLs:
+SHA256 `59B165802F85815223A592795F63DD660283E43581FAE6CAA95AE81761DAD5D7`.
+Raw receipts remain private in `artifacts/instanced-e1-native-819ddc0` in the
+workspace; hashes identify retained evidence, not publicly downloadable assets.
+
+Separate independent code and security/custody reviews passed the implementation
+and its reconciled target. Release build passed with zero warnings/errors; the
+CPU contract, including all embedded shader compilations, passed 1/1 without
+skips. The earlier build's one MSTest assertion-analyzer failure is retained;
+the corrected assertion keeps its original monotonicity check. Required
+[CI 49423339372](https://github.com/DaveBeusing/Groundwork/actions/runs/49423339372)
+passed actual merge `ecb4977ea5e03313d2d3acac913132a114cb6a75`, whose tree equals
+the measured head. No E1 native dispatch ran inside that first CI.
+
+Both peer workstreams confirmed the exclusive 23:55–00:05 UTC window spanning
+14/15 December (00:55–01:05 Berlin on 15 December). Actual owned receipts:
+WARP 23:58:26–23:58:38 UTC, physical 96 23:59:52–00:00:07, physical 24,576
+00:00:34–00:00:48. All three completed with exit zero, one exact passed method,
+no skips, verified owned-Job cleanup and empty accounting. WARP has 32 rows/37
+submissions; each physical run has 304 rows/309 submissions, including all
+warmups, drift brackets, adverse/empty/replacement controls and five publication/
+proof submissions. The window was released early at 00:01 UTC. Individual native
+testhost PID attribution remains unobserved by the outer receipt; Job settlement
+covers descendants without asserting that missing attribution.
+
+Hardware was NVIDIA RTX PRO 5000 Blackwell Generation Laptop GPU, driver
+`32.0.15.9653`; WARP `10.0.26100.9711`. Host reports .NET 10.0.15, Windows
+`10.0.26300`, 24 logical CPUs, affinity mask 16777215 and Normal priority.
+The peers excluded their GPU/intensive-build work; global CPU/background load
+was not established or excluded. No reference-system or causal timing claim.
+
+Each stratum uses the same shared patch (16 vertices/54 indices), 16 material
+batches, half-visible camera and 256x256 RGBA8/D32 target across A/B/C/D. Exact
+reference/count, color/depth hash, visible material-interior, complete fallback,
+nonfinite/stale proof, empty and revision-range controls pass. Do not pool these
+results with E0's different geometry, batch count or timestamp envelope.
+
+Measured medians in microseconds, **64 samples/arm, eight blocks of eight**:
+
+| Slots | Arm | CPU preparation | CPU recording | CPU preparation-to-submit | GPU G0..G7 | GPU draw G6..G7 |
+| ---: | :---: | ---: | ---: | ---: | ---: | ---: |
+| 96 | A | 3.90 | 324.40 | 491.35 | 37.136 | 31.136 |
+| 96 | B | 3.60 | 450.55 | 628.80 | 149.344 | 47.648 |
+| 96 | C | 1.10 | 461.70 | 644.70 | 152.960 | 51.200 |
+| 96 | D | 1.00 | 449.65 | 638.05 | 142.672 | 49.136 |
+| 24,576 | A | 517.10 | 318.15 | 1,000.45 | 185.904 | 179.840 |
+| 24,576 | B | 461.25 | 446.80 | 1,087.95 | 435.408 | 191.648 |
+| 24,576 | C | 1.70 | 493.20 | 691.70 | 440.640 | 196.800 |
+| 24,576 | D | 1.70 | 504.70 | 716.90 | 431.120 | 197.056 |
+
+Enclosing endpoints are directly measured; **do not sum table quantiles**. C/D
+retain the independent CPU oracle outside their preparation interval, and all
+arms retain instrumentation/retirement/readback. These are not whole-frame or
+ordinary throughput measurements. At 24,576, C/D GPU initialization medians are
+155.488/155.712 us (A 0.800), including diagnostic stream initialization. C/D
+hierarchy/local-scan/prefix/scatter spans are respectively
+14.400/26.960/18.128/14.448 and 14.400/27.056/18.208/15.904 us, each including
+ordering. C's argument dispatch plus ordering is 14.560 us; D's 2.592 us interval
+contains only postfused transitions. Those last intervals are unlike work, not
+an isolated kernel saving or separately measured barrier cost.
+
+All eight paired CPU block differences favor A at 96 and C/D at 24,576. The
+first large CPU block is heavily disturbed: A drift bracket 9,931.5 us and
+measured maxima A 10,341.8/B 24,818.7 us. **All samples remain included.** Paired
+C/D CPU differences versus A span -8,373.95..-154.05 / -8,009.95..-249.70 us;
+all enclosing-GPU block differences are slower than A. An independent raw-data
+audit recomputed all endpoints/block differences and verified every row plus
+all 297 receipt-listed files per run, with zero missing/hash-mismatched files.
+
+**Disposition:** observed CPU endpoint direction changes between the two tested
+counts; no exact crossover threshold is located. **No sampled enclosing-GPU
+break-even or overall/runtime winner is demonstrated.** The 1,536 stratum,
+other batch counts, all/strong views, triangle control and prop-shaped workload
+were not run. No extra campaign follows without a concrete decision hypothesis.
+The scalable correctness capability is retained; live/default selection remains
+**BLOCKED** by existing gates. M01, WP16/#214 and M03 admission are unchanged.
+
+Maximum measured precharge was 23,461,888 native bytes and 21,199,136 CPU bytes
+(including 5,712,096 mapped-upload bytes), below approved ceilings. This is
+aligned allocation/staging accounting, not driver-private physical residency.
+Each run retained 99 warnings: seven id1328 (buffer initial state ignored) and
+92 id1418 (zero-instance draws in adverse controls). The bounded pre-settle
+reader enumerated 99/99 with no truncation/read failure/queue change; final
+detail storage has 64 entries and 35 explicitly omitted, with matching totals.
+Errors, corruption, discarded native messages and live children were zero.
+No warning suppression, counter subtraction or qualification waiver was used.
+
+Physical TRX SHA256: 96
+`91872156473DA14435AEB84F6C1EE2D60EC8017D883A7F3258BE98EB7D4C55B8`;
+24,576 `E5B39D063C36DB931F5F6F8ABE4F18051B50A178F20937AAC0D62B02989CBE89`.
+Native evidence remains bound to 819ddc0, not a newer package/binary. Subsequent
+documentation/target reconciliations require relevant applicability/CI checks,
+not an automatic replay of unchanged experimental guarantees.
