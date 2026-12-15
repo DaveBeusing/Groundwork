@@ -32,7 +32,7 @@ public sealed partial class VolumeEditTests
         try
         {
             while (run.Coordinator.TryRead() is { } lease) leases.Add(lease);
-            Assert.IsTrue(leases.Count > 0);
+            Assert.IsNotEmpty(leases);
             Assert.AreEqual(VolumeAdmission.Accepted, run.Stage(brush, out var work));
             Assert.IsNotNull(work);
             using (work)
