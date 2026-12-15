@@ -18,7 +18,8 @@ if ($packages.Count -ge 7) { $ids += 'Groundwork.Rendering' }
 if ($packages.Count -ge 8) { $ids += 'Groundwork.Rendering.D3D12' }
 if ($packages.Count -ge 9) { $ids += 'Groundwork.Voxels' }
 if ($packages.Count -ge 10) { $ids += 'Groundwork.Persistence' }
-if ($packages.Count -eq 11) { $ids += 'Groundwork.Physics.Bepu' }
+if ($packages.Count -ge 11) { $ids += 'Groundwork.Physics.Bepu' }
+if ($packages.Count -eq 12) { $ids += 'Groundwork.Audio' }
 if ($packages.Count -ne $ids.Count) { throw 'Unexpected package count.' }
 $sourceDir = (Resolve-Path -LiteralPath $PackageDirectory).Path
 $feedDir = (Resolve-Path -LiteralPath $FeedDirectory).Path

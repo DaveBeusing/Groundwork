@@ -75,6 +75,8 @@ jobs:
           }
           $validateCore = -not ($editorialOnly -or $e0Only)
           "validate-core=$($validateCore.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          $validateAudio = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|src/Groundwork\.(Audio|Platform\.Windows)/|tests/Groundwork\.(Audio|Platform\.Windows)\.Tests/|Groundwork\.slnx$|Directory\.Build\..+|global\.json$|NuGet\.Config$)')
+          "validate-audio=$($validateAudio.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           $validateCooker = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|eng/(StaticGlbCooker/|(Test-StaticGlbCooker|Test-StaticGlbFixtures)\.py$|fixtures/static-glb/)|src/Groundwork\.(Core|Rendering)/|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
           "validate-cooker=$($validateCooker.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           $validateAggregate = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|src/Groundwork\.Voxels/Aggregate[^/]*\.cs$|tests/Groundwork\.Voxels\.Tests/Aggregate[^/]*\.cs$|benchmarks/Groundwork\.AggregatePrototype/|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
@@ -108,6 +110,14 @@ jobs:
             dotnet build $project -c Release -p:RestoreLockedMode=true
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+
+      - name: Verify bounded offline spatial audio
+        if: github.event_name != 'pull_request' || steps.scope.outputs.validate-audio == 'true'
+        run: |
+          dotnet test tests/Groundwork.Audio.Tests -c Release -p:RestoreLockedMode=true
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet test tests/Groundwork.Platform.Windows.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~WindowsAudio"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify portable density hierarchy against canonical sampled cells
         if: github.event_name != 'pull_request' || contains(steps.scope.outputs.projects, 'Groundwork.DensityIntervals.Benchmarks') || steps.scope.outputs.validate-synchronous-batch == 'true'
@@ -410,7 +420,7 @@ jobs:
           $buildId = "$env:GITHUB_RUN_ID.$env:GITHUB_RUN_ATTEMPT"
           $packageDir = 'artifacts/packages'
           New-Item -ItemType Directory -Path $packageDir -Force | Out-Null
-          foreach ($module in @('Core','Platform.Windows','Simulation','Ecs','Jobs','Diagnostics','Rendering','Rendering.D3D12','Voxels','Persistence','Physics.Bepu')) {
+          foreach ($module in @('Core','Platform.Windows','Simulation','Ecs','Jobs','Diagnostics','Rendering','Rendering.D3D12','Voxels','Persistence','Physics.Bepu','Audio')) {
             & dotnet pack "src/Groundwork.$module/Groundwork.$module.csproj" -c Release --no-build --no-restore "-p:PackageVersion=$version" -o $packageDir
             if ($LASTEXITCODE -ne 0) { throw "Package build failed: $module" }
           }

@@ -37,3 +37,31 @@ dotnet restore $project --configfile NuGet.Config --locked-mode
 dotnet test $project -c Release --no-restore --filter 'TestCategory!=WindowsDesktopSmoke'
 dotnet test $project -c Release --no-build --no-restore --filter 'TestCategory=WindowsDesktopSmoke'
 ```
+
+## Windows audio output
+
+`WindowsAudioOutput` owns one background STA and the sole `SpatialAudioMixer.Render`
+consumer. Construct it during host startup and dispose it during shutdown, outside
+simulation callbacks. The game remains the single command producer. Output failures
+are exposed by `State` and `LastError`; they never wait for the world loop. While an
+endpoint is unavailable, the output owner advances a preallocated discard buffer so
+old one-shot events do not accumulate for reconnect.
+
+The narrow backend uses WASAPI shared/event mode with stereo float client samples
+and engine format conversion. Endpoint buffer size and padding control writes;
+256-frame offline blocks do not prescribe device latency. Oversized endpoint buffers
+(above 16,384 frames) are refused. Endpoint COM interfaces, packets and event handles
+stay on their owning thread through disconnect/reopen and shutdown. Mute is a queued
+mixer command and does not change Windows volume.
+
+WASAPI was selected for the Windows-only scope without an additional native library
+or resource-manager/job layer. See Microsoft's [shared-mode initialization](https://learn.microsoft.com/windows/win32/api/audioclient/nf-audioclient-iaudioclient-initialize)
+and [render buffer protocol](https://learn.microsoft.com/windows/win32/coreaudio/rendering-a-stream).
+Fake-device lifecycle tests cover unavailable output, disconnect/reopen, producer
+queue recovery and owner-thread shutdown. Actual device behavior, callback latency
+and playable WYU integration remain unqualified until native acceptance is available.
+
+Packet fault fixtures measure zero warmed managed allocations and balanced release
+for device HRESULT failures, invalid padding and null packets. These errors return
+raw status values; device setup/recovery happens outside the periodic packet path.
+Actual driver and OS behavior still requires native acceptance.

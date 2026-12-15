@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PackageId>Groundwork.Audio</PackageId>
+    <IsPackable>true</IsPackable>
+    <Description>Bounded deterministic PCM spatial mixing without device or gameplay dependencies.</Description>
+  </PropertyGroup>
+</Project>

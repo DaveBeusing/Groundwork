@@ -12,5 +12,6 @@
     <AssemblyMetadata Include="WorkPackage" Value="WP01-L1" />
     <InternalsVisibleTo Include="Groundwork.Platform.Windows.Tests" />
     <ProjectReference Include="../Groundwork.Core/Groundwork.Core.csproj" />
+    <ProjectReference Include="../Groundwork.Audio/Groundwork.Audio.csproj" />
   </ItemGroup>
 </Project>

@@ -7,7 +7,7 @@ $temporaryRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $fixture = Join-Path $temporaryRoot ('groundwork-solver-packages-' + [guid]::NewGuid().ToString('N'))
 $packages = Join-Path $fixture 'packages'
 New-Item -ItemType Directory -Path $packages -Force | Out-Null
-$ids = @('Groundwork.Core','Groundwork.Platform.Windows','Groundwork.Simulation','Groundwork.Ecs','Groundwork.Jobs','Groundwork.Diagnostics','Groundwork.Rendering','Groundwork.Rendering.D3D12','Groundwork.Voxels','Groundwork.Persistence','Groundwork.Physics.Bepu')
+$ids = @('Groundwork.Core','Groundwork.Platform.Windows','Groundwork.Simulation','Groundwork.Ecs','Groundwork.Jobs','Groundwork.Diagnostics','Groundwork.Rendering','Groundwork.Rendering.D3D12','Groundwork.Voxels','Groundwork.Persistence','Groundwork.Physics.Bepu','Groundwork.Audio')
 $version = '0.1.0-dev.solver-fixture.1'
 $commit = 'a' * 40
 $producer = Join-Path $PSScriptRoot 'New-PackageManifest.ps1'
@@ -52,20 +52,33 @@ try {
     $feed = Join-Path $fixture 'feed'
     New-Item -ItemType Directory -Path $feed | Out-Null
     & $stage -ManifestPath $manifestPath -PackageDirectory $packages -FeedDirectory $feed -ExpectedManifestSha256 $digest -ExpectedSourceCommit $commit
-    if (@(Get-ChildItem -LiteralPath $feed -Filter '*.nupkg' -Recurse -File).Count -ne 11) { throw 'Solver staging omitted a package.' }
+    if (@(Get-ChildItem -LiteralPath $feed -Filter '*.nupkg' -Recurse -File).Count -ne 12) { throw 'Solver staging omitted a package.' }
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
     $unknown = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
     $unknown.packages[-1].packageId = 'Groundwork.Unknown'
-    Reject-Manifest 'unknown-eleventh-package' $unknown $packages
+    Reject-Manifest 'unknown-final-package' $unknown $packages
     $duplicate = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
     $duplicate.packages[-1].packageId = 'Groundwork.Core'
-    Reject-Manifest 'duplicate-eleventh-package' $duplicate $packages
+    Reject-Manifest 'duplicate-final-package' $duplicate $packages
+
+    # Historical eleven-package archives retain their solver identity, without Audio.
+    $previous = Join-Path $fixture 'previous-packages'
+    New-Item -ItemType Directory -Path $previous | Out-Null
+    foreach ($id in $ids[0..10]) { Copy-Item -LiteralPath (Join-Path $packages "$id.$version.nupkg") -Destination $previous }
+    $previousManifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $previousManifest.packages = @($previousManifest.packages | Where-Object packageId -CNE 'Groundwork.Audio')
+    $previousPath = Join-Path $fixture 'previous.json'
+    $previousDigest = Save-Manifest $previousManifest $previousPath
+    $previousFeed = Join-Path $fixture 'previous-feed'
+    New-Item -ItemType Directory -Path $previousFeed | Out-Null
+    & $stage -ManifestPath $previousPath -PackageDirectory $previous -FeedDirectory $previousFeed -ExpectedManifestSha256 $previousDigest -ExpectedSourceCommit $commit
+    Reject-Manifest 'unmanifested-extra-audio' $previousManifest $packages
 
     # Historical ten-package archives remain verifiable with their original authenticated manifest.
     $historical = Join-Path $fixture 'historical-packages'
     New-Item -ItemType Directory -Path $historical | Out-Null
     foreach ($id in $ids[0..9]) { Copy-Item -LiteralPath (Join-Path $packages "$id.$version.nupkg") -Destination $historical }
-    $manifest.packages = @($manifest.packages | Where-Object packageId -CNE 'Groundwork.Physics.Bepu')
+    $manifest.packages = @($manifest.packages | Where-Object { $_.packageId -cin $ids[0..9] })
     $historicalManifest = Join-Path $fixture 'historical.json'
     $historicalDigest = Save-Manifest $manifest $historicalManifest
     $historicalFeed = Join-Path $fixture 'historical-feed'
@@ -80,7 +93,7 @@ try {
     try { & $producer -PackageDirectory $packages -Version $version -SourceCommit $commit -BuildId 'solver-fixture.2' -OutputManifest (Join-Path $fixture 'missing-license.json') }
     catch { $rejected = $true }
     if (-not $rejected) { throw 'Solver archive without provenance accepted.' }
-    Write-Host 'PASS: solver metadata, 11-package graph, historical graph and negative cases.'
+    Write-Host 'PASS: solver metadata, 12-package graph, historical graph and negative cases.'
 } finally {
     # Resolve and check the exact disposable directory before recursive removal.
     $resolved = [IO.Path]::GetFullPath($fixture)
