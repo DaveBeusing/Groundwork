@@ -147,6 +147,14 @@ jobs:
           dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName=Groundwork.Rendering.D3D12.Tests.NativeSceneE0Tests.IndirectE0RejectsUnsafeRangesAndKeepsSignedBaseVertex|FullyQualifiedName=Groundwork.Rendering.D3D12.Tests.NativeSceneE0Tests.InstancedTimingContractsBoundSamplesReferencesAndQueries|FullyQualifiedName=Groundwork.Rendering.D3D12.Tests.NativeSceneE0Tests.FusedInstancedTimingContractsBoundWorkAndSelection"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # E1 implementation is Owner-admitted. Native E1 requires a separately
+      # reviewed exact snapshot, successful required CI and coordinated window.
+      - name: Verify bounded E1 admission and scalable scan contracts without a GPU
+        if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
+        run: |
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName=Groundwork.Rendering.D3D12.Tests.NativeSceneE0Tests.E1ContractsBoundAdmissionScanAndPersistentRanges"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Verify bounded E0 native compute and persistent metadata on WARP
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-e0 == 'true'
         timeout-minutes: 5
