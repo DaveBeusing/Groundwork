@@ -10,7 +10,9 @@ public sealed partial class PresentationSmokeTests
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task WarpVolumeAuroraWorldForegroundUsesActualNorthTerrainFog()
     {
-        await using var run = await VolumeAuroraNativeRun.Start(true, naturalProfile: true, foregroundPreview: true);
+        var footprint = new NorthGroundFogFootprint(3d / 1024, 5d / 1024, 3d / 1024, 5d / 1024, 4096);
+        await using var run = await VolumeAuroraNativeRun.Start(true, naturalProfile: true, foregroundPreview: true,
+            preparedGroundFog: footprint);
         run.CaptureOpticalTiles = true;
         var sky = run.NaturalSky() with { Aurora = null };
         sky = sky with {
@@ -38,8 +40,6 @@ public sealed partial class PresentationSmokeTests
             var installed = (VolumeFrameRegistration)typeof(D3D12Renderer).GetField("_volumeInstalled",
                 BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(run.Renderer)!;
             Assert.IsTrue(run.Terrain.IsCurrentFrame(installed));
-            var footprint = new NorthGroundFogFootprint(3d / 1024, 5d / 1024, 3d / 1024, 5d / 1024, 4096);
-            Assert.IsTrue(installed.TryPrepareGroundFogCoverage(footprint), "Real north mesh metadata preparation failed.");
             var heights = new float[16];
             Assert.IsTrue(installed.TryCopyPreparedGroundFogCoverage(heights, out var actualFootprint, out mask));
             Assert.AreEqual(footprint, actualFootprint);

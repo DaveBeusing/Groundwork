@@ -608,6 +608,12 @@ public sealed class VolumeStreamingLease : IDisposable
     }
 
     // Explicit preparation may scan metadata; reads below only copy its immutable 16-value result.
+    internal bool TryPrepareGroundFogCoverage(NorthGroundFogFootprint request)
+    {
+        lock (_gate)
+            return _generation is { } generation && TryPrepareGroundFogCoverage(generation, request);
+    }
+
     internal bool TryPrepareGroundFogCoverage(VolumeGeneration expected, NorthGroundFogFootprint request,
         VolumeFrameRegistration? registration = null)
     {

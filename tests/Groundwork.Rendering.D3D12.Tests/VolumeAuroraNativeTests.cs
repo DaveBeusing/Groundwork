@@ -293,6 +293,7 @@ public sealed partial class PresentationSmokeTests
     {
         private readonly long _meshBytes;
         private readonly bool _naturalProfile;
+        private readonly NorthGroundFogFootprint? _preparedGroundFog;
         private readonly bool _dormantGhosts;
         private readonly D3D12TextureHandoff? _precisePropTextures;
         private PlanetVector _naturalEye;
@@ -329,8 +330,10 @@ public sealed partial class PresentationSmokeTests
         }
 
         private VolumeAuroraNativeRun(bool warp, bool preNearWall, bool attachProps, bool naturalProfile, bool dormantGhosts,
-            int naturalWidth, PlanetVector? naturalSelectionCenter, bool preciseMaterialProps, bool foregroundPreview)
+            int naturalWidth, PlanetVector? naturalSelectionCenter, bool preciseMaterialProps, bool foregroundPreview,
+            NorthGroundFogFootprint? preparedGroundFog)
         {
+            _preparedGroundFog = preparedGroundFog;
             _naturalProfile = naturalProfile;
             _dormantGhosts = dormantGhosts;
             _meshBytes = (naturalProfile ? 32L : 16L) * 1024 * 1024;
@@ -440,10 +443,11 @@ public sealed partial class PresentationSmokeTests
         }
         internal static async Task<VolumeAuroraNativeRun> Start(bool warp, bool preNearWall = false, bool attachProps = false,
             bool naturalProfile = false, bool dormantGhosts = false, int naturalWidth = 8,
-            PlanetVector? naturalSelectionCenter = null, bool preciseMaterialProps = false, bool foregroundPreview = false)
+            PlanetVector? naturalSelectionCenter = null, bool preciseMaterialProps = false, bool foregroundPreview = false,
+            NorthGroundFogFootprint? preparedGroundFog = null)
         {
             var run = new VolumeAuroraNativeRun(warp, preNearWall, attachProps, naturalProfile, dormantGhosts,
-                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview);
+                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview, preparedGroundFog);
             try { await run.Initialize(); return run; }
             catch (Exception primary)
             {
@@ -488,7 +492,9 @@ public sealed partial class PresentationSmokeTests
                 Phase("CPU geometry ready");
                 await CoreRuntimeFixture.AdvanceEmptyBarrierAsync(World, 1, BarrierKind.BeginTick);
                 var candidates = await CoreRuntimeFixture.SealAsync(World, 1, BarrierKind.CommitResults);
-                Assert.AreEqual(MeshReplacementSubmissionResult.Accepted, Renderer.TryStageVolumeTerrain(work.Generation));
+                Assert.AreEqual(MeshReplacementSubmissionResult.Accepted, _preparedGroundFog is { } fog
+                    ? Renderer.TryStageVolumeTerrain(work.Generation, fog)
+                    : Renderer.TryStageVolumeTerrain(work.Generation));
                 Phase("native terrain staged");
                 await AwaitStatus(Renderer, _ => Renderer.IsVolumeTerrainReady(work.Generation), Token);
                 Phase("native terrain ready");
