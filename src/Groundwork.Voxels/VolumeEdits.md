@@ -48,3 +48,20 @@ rows. Each row has signed Int64 X, Y, Z and value fields in lexicographic XYZ
 order. The payload digest contributes to mesh-plan identity. A checkpoint
 consumer uses EditLineage and Info.TerrainRevision from the same lease.
 Private renderer leases cannot export edit rows.
+
+
+## Portable local-edit reuse screening
+
+`VolumeLocalEditReuseTests` compares the existing optional private-donor path with
+complete rebuilds through actual Core publication. It covers attached add/remove/add
+sequences, density/material/normal boundary cases, V2/V3 cave geology, and reopening
+a captured baseline overlay as explicit checkpoint reversion. Opposite brush stamps
+are not general undo: a zero-density surface is conservatively stamped to either side.
+
+Reuse still requires identical source and base-overlay lineage, an eligible retained
+donor, unchanged payload dependencies, identical prepared region/neighbor LODs and
+window clamping. Missing or stale donors retain the full rebuild path. This screening
+adds no published-edit reuse, resource credit change, reduced halo or native uploader.
+Reported rebuilt triangle bytes are a payload proxy, not measured GPU upload bytes.
+Donor preparation is reported separately; warm donor execution alone cannot establish
+an end-to-end CPU benefit. Numeric screening hypotheses do not change existing gates.
