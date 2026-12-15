@@ -15,7 +15,7 @@ public readonly record struct RenderSky(Vector3 EyeMeters, Vector3 Forward, Vect
     /// <summary>Optional finite procedural aurora. Native optical composition must clip to canonical opaque depth.</summary>
     public RenderAurora? Aurora { get; init; }
 
-    /// <summary>Optional bounded cloud coefficients in the standalone reference optical profile only.
+    /// <summary>Optional bounded cloud coefficients in the reference or authenticated below-layer Volume sky profile.
     /// Supplied source is local scene-linear lighting; this does not add a weather or lighting simulation.</summary>
     public CloudProfile? Clouds { get; init; }
 
@@ -32,7 +32,8 @@ public readonly record struct RenderSky(Vector3 EyeMeters, Vector3 Forward, Vect
         {
             if (CloudLighting is { } lighting && (!lighting.IsValid || Clouds is null ||
                 Vector3.DistanceSquared(lighting.SunDirection, SunDirection) > 0.000001f) || Clouds is { } clouds && (!clouds.IsValid(PlanetRadiusMeters) ||
-                Optical is not { ReferenceBody: true, VolumeSky: false }) || Optical is { IsValid: false } || Aurora.HasValue && !Optical.HasValue || Celestial is { IsValid: false } || Aurora is { } aurora && !aurora.IsValid(PlanetRadiusMeters) || PlanetRadiusMeters is not (>= 1 and <= 1e9f))
+                (Optical is not { ReferenceBody: true, VolumeSky: false } &&
+                 Optical is not { ReferenceBody: false, VolumeSky: true })) || Optical is { IsValid: false } || Aurora.HasValue && !Optical.HasValue || Celestial is { IsValid: false } || Aurora is { } aurora && !aurora.IsValid(PlanetRadiusMeters) || PlanetRadiusMeters is not (>= 1 and <= 1e9f))
                 return false;
             var radius = PlanetRadiusMeters;
             var eye = EyeMeters / radius;
