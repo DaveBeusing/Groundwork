@@ -109,3 +109,11 @@ source file. CI sets the proof process working directory to `GITHUB_WORKSPACE`.
 Deterministically mapped compiler paths such as `/_/...` are not filesystem roots;
 missing physical sources still fail the proof. Source hashes remain observations,
 separately bound to assembly hashes and reviewed commits by the owning runner.
+
+
+`FinalSnapshotJsonHash` is a separate SHA-256 of JSON snapshot bytes using exactly
+`IncludeFields=true` and otherwise default System.Text.Json options, matching
+normal Program's `finalSnapshotHashes`. It is computed after every Advance bracket
+has ended and is required alongside the retained canonical binary
+`FinalExposedStateHash`. The proof compares both formats separately; a JSON hash
+must never be compared directly to a canonical tick/statistics hash.

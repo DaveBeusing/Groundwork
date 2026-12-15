@@ -15,6 +15,7 @@ internal static class CollisionWorkDiagnostic
 {
     private const int WarmupTicks=256, MeasuredTicks=10000, TotalTicks=WarmupTicks+MeasuredTicks;
     private static readonly string[] ProofScenarios=["mixed-lod-plane","mixed-lod-slope-wall"];
+    private static readonly JsonSerializerOptions SnapshotHashOptions=new() { IncludeFields=true };
     private static readonly JsonSerializerOptions Options=new() { IncludeFields=true, WriteIndented=true,
         NumberHandling=System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
 
@@ -57,7 +58,7 @@ internal static class CollisionWorkDiagnostic
             fixtureSlotRule="Both fixed original fixtures use generation1 active slots1024..1151. Two scalar64-bit masks, ActualStepBodies==128, no duplicate/other/missing slots and actual SphereSweepCalls==published ExecutedSweeps are required per measured tick. This is diagnostic validation of this fixture, not a general Fleet authority.",
             boundedMemory="Two fixed10256-row arrays plus one caller-owned scalar counter per arm. Diagnostic retention/report I/O is outside production8MiB qualification. Each row is serialized only after actual owner cleanup to a fresh gzip JSON sidecar; failed/partial rows retain errors and raw counters.",
             deadline="180-second cooperative deadline across constructor/steps and reporting, parent must enforce220-second hard timeout including cleanup. No EventPipe, NoGC, forced collection or profiler. Partial/no-completion/timeout cannot pass.",
-            finalHashRule="Existing FleetVerificationHash canonical exposed body values and published statistics, one final state only after the actual Advance brackets. Not a10000-prefix determinism claim or internal-cache/Core-state hash.",
+            finalHashRule="FinalExposedStateHash is the unchanged FleetVerificationHash canonical exposed body/statistics hash. FinalSnapshotJsonHash is separate SHA256(JSON snapshot, IncludeFields=true, otherwise default options), matching normal Program finalSnapshotHashes. Both run after Advance; never compare hashes across these formats. Not a10000-prefix determinism claim or internal-cache/Core-state hash.",
             provenanceRule="Source-at-observation hashes and assembly SHA/informational versions are separate raw facts. Parent must bind their frozen snapshot; this collector does not infer a source/binary match from paths.",
             notCovered="No real WYU/frame/edit/installed qualification, protected CPU-frame timing, normal timing/heap, production8MiB or overall qualification. Runtime and qualification gates remain unchanged.",
             arms
@@ -108,6 +109,7 @@ internal static class CollisionWorkDiagnostic
             diagnosticOnly=true,performanceQualification=false,utc=DateTimeOffset.UtcNow,
             processId=Environment.ProcessId,runtime=RuntimeInformation.FrameworkDescription,stopwatchFrequency=Stopwatch.Frequency,
             warmupTicks=WarmupTicks,observedTicks=observed,provenance,provenanceFailure,
+            snapshotJsonHashSchema="sha256-System.Text.Json-snapshot-IncludeFields-default-options-v1",
             control="Two sequential hosts per original fixture execute the identical ordinary Advance, query, commit and adoption path in the same marked binary. Counter-only ordinary control disables stage scopes, not work counters. This is NOT an unmarked-binary equivalence or performance control.",
             parity="All128 canonical cumulative exposed-state/statistics prefixes, every non-timing work field, active/all status histograms and tick/sequence/revision progression must match. Independent owners/collision identities are required valid within each arm and are never compared as if identical authority.",
             witness="Each observed row requires128 actual active state changes,1024 sleeping, zero holds/debt/cache holds, unchanged logical/physical sweep limits, exact active slot masks and one ledger sample. Across128 observed ticks every active slot is selected once, with positive actual stage partitions and balanced residuals.",
@@ -183,6 +185,8 @@ internal static class CollisionWorkDiagnostic
             using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             FleetVerificationHash.Begin(hash); FleetVerificationHash.AppendTick(hash,arm.ObservedTicks-1,host.Fleet.Statistics,host.Snapshot);
             arm.FinalExposedStateHash=Convert.ToHexStringLower(hash.GetHashAndReset());
+            // Exactly the normal Program snapshot serializer, outside every Advance bracket.
+            arm.FinalSnapshotJsonHash=Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(host.Snapshot,SnapshotHashOptions)));
         }
         catch(Exception failure) { arm.Failure=failure.ToString(); }
         finally
@@ -296,10 +300,10 @@ internal static class CollisionWorkDiagnostic
         public WorldId World; public BarrierStamp InitialPublication;
         public VolumePublicationInfo Terrain; public Guid CollisionIdentity;
         public object? Geometry,Contact;
-        public string? Failure,ReleaseFailure,ArtifactFailure,FinalExposedStateHash,CpuObservationFailure;
+        public string? Failure,ReleaseFailure,ArtifactFailure,FinalExposedStateHash,FinalSnapshotJsonHash,CpuObservationFailure;
         public Artifact? RowArtifact; public TerrainRelease? FinalTerrain;
         public bool Complete=>HostConstructed && QuietSleepersVerified && CompletedTicks==Rows.Length && WorkloadViolations==0 &&
-            CpuObservationFailure is null && FinalExposedStateHash is not null && OwnerReleased && RowArtifact is not null && Failure is null && ArtifactFailure is null;
+            CpuObservationFailure is null && FinalExposedStateHash is not null && FinalSnapshotJsonHash is not null && OwnerReleased && RowArtifact is not null && Failure is null && ArtifactFailure is null;
     }
     private readonly record struct StatusVector(int Clear,int Contact,int InitialOverlap,int CoverageUnavailable,int BudgetExceeded,int Invalid)
     {
@@ -343,7 +347,7 @@ internal static class CollisionWorkDiagnostic
         public bool Complete=>Control.Complete && Ledger.Complete && ComparedPrefixes==128 && MismatchedPrefixes==0 &&
             WorkMismatches==0 && StatusMismatches==0 && ProgressMismatches==0 && ControlTimingViolations==0 && PositiveStages &&
             SelectedSlotsLow==ulong.MaxValue && SelectedSlotsHigh==ulong.MaxValue &&
-            Control.FinalExposedStateHash==Ledger.FinalExposedStateHash;
+            Control.FinalExposedStateHash==Ledger.FinalExposedStateHash && Control.FinalSnapshotJsonHash==Ledger.FinalSnapshotJsonHash;
     }
     private readonly record struct TerrainRelease(int Generations,int Readers,bool Stopped,long CpuBytes,long NativeBytes,long UploadBytes,
         long RetirementBytes,int DensityJobs,int MeshJobs,int QueueSlots,int LeaseSlots,int RetirementSlots)
