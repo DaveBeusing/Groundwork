@@ -65,8 +65,32 @@ public sealed partial class PresentationSmokeTests
     [TestMethod]
     public void WarpPropMaterialMipTailCoarseTierAccountsAllLevelsAndRetainsPredecessorOnQuotaRefusal()
     {
-        using var f = new PropUvFixture(true, propMipTailPreview: true);
         var texture = PropMipTailTexture(false);
+        OffscreenFrame singleTierPixels;
+        // The shifted bands put both bilinear neighbours at UV .25 in the
+        // same sourceMip2 colour. Higher levels average to a different colour,
+        // so an erroneous absolute source-index LOD cannot pass this comparison.
+        using (var singleTier = new PropUvFixture(true))
+        {
+            var singleTarget = singleTier.Publish(new(Vector3.One, 0, .8f, 1, Vector3.Zero, 1,
+                new(baseColor: new(MaterialTextureSemantic.BaseColor, texture.AssetId))))[0];
+            singleTier.Upload(singleTarget, texture, sourceMip: 2);
+            Assert.AreEqual(1, singleTier.Textures.Values.Single().Import.MipLevels);
+            var image = singleTier.Draw(singleTier.Capture());
+            // Carry only copied managed values beyond the device's full disposal.
+            var colors = new byte[image.Width * image.Height * 4];
+            var depths = new float[image.Width * image.Height];
+            for (int y = 0; y < image.Height; y++)
+            for (int x = 0; x < image.Width; x++)
+            {
+                image.ColorAt(x, y).CopyTo(colors.AsSpan((y * image.Width + x) * 4, 4));
+                depths[y * image.Width + x] = image.DepthAt(x, y);
+            }
+            singleTierPixels = new(image.Width, colors, depths);
+        }
+        // A D3D12 device is a singleton per adapter. Complete the first fixture's
+        // clean live-object report before opening the second WARP wrapper.
+        using var f = new PropUvFixture(true, propMipTailPreview: true);
         Assert.IsTrue(f.Gpu.TryGetTextureRequirements(texture, 2, out var single));
         Assert.AreEqual(1, single.MipCount, "The legacy terrain/default requirements stay one mip.");
         var credit = new D3D12TextureReservation(16384, 16384, 16384, 2 * 1024 * 1024, 4 * 1024 * 1024);
@@ -85,17 +109,7 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual(texture.Mips[2].Width, map.Import.Width);
         Assert.AreEqual(tail.MipCount, map.Import.MipLevels);
         var before = f.Draw(cut);
-        // The shifted bands put both bilinear neighbours at UV .25 in the
-        // same sourceMip2 colour. Higher levels average to a different colour,
-        // so an erroneous absolute source-index LOD cannot pass this comparison.
-        using (var singleTier = new PropUvFixture(true))
-        {
-            var singleTarget = singleTier.Publish(new(Vector3.One, 0, .8f, 1, Vector3.Zero, 1,
-                new(baseColor: new(MaterialTextureSemantic.BaseColor, texture.AssetId))))[0];
-            singleTier.Upload(singleTarget, texture, sourceMip: 2);
-            Assert.AreEqual(1, singleTier.Textures.Values.Single().Import.MipLevels);
-            AssertPropUvSamePixels(before, singleTier.Draw(singleTier.Capture()));
-        }
+        AssertPropUvSamePixels(singleTierPixels, before);
         var statistics = f.Gpu.TextureStatistics;
         Assert.IsFalse(f.Gpu.TryGetTextureTierRequirements(texture, 2, credit with { PayloadBytes = 1 }, out _, mipTail: true));
         Assert.IsFalse(f.Gpu.TryGetTextureTierRequirements(texture, 2, credit with { StagingBytes = 1 }, out _, mipTail: true));
