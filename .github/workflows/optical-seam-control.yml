@@ -11,14 +11,9 @@ permissions:
 jobs:
   control:
     if: github.event.pull_request.number == 363 && github.head_ref == 'tasks/issue-191-optical-transitions' && github.event.pull_request.head.repo.full_name == 'DaveBeusing/Groundwork'
-    name: Optical shader control (${{ matrix.arm }})
+    name: Optical shader control (same host baseline then candidate)
     runs-on: windows-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        arm: [baseline, candidate]
+    timeout-minutes: 30
     defaults:
       run:
         shell: pwsh
@@ -35,16 +30,36 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-dotnet@v4
+        id: sdk
         with:
           global-json-file: subject/global.json
-      - name: Build and execute only the three isolated WARP cases
+      # Separate steps retain the runner's process-tree timeout cleanup. A failed
+      # baseline cannot suppress the candidate arm; both share the same VM/SDK.
+      - name: Baseline - three isolated WARP cases
+        id: baseline
+        continue-on-error: true
         timeout-minutes: 10
-        run: ./harness/eng/Invoke-OpticalSeamControl.ps1 -Arm '${{ matrix.arm }}' -SubjectRoot '${{ github.workspace }}/subject' -EvidenceRoot '${{ runner.temp }}/optical-control'
+        run: ./harness/eng/Invoke-OpticalSeamControl.ps1 -Arm baseline -SubjectRoot '${{ github.workspace }}/subject' -EvidenceRoot '${{ runner.temp }}/optical-control/baseline'
+      - name: Candidate - same three isolated WARP cases
+        id: candidate
+        if: always() && steps.sdk.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: ./harness/eng/Invoke-OpticalSeamControl.ps1 -Arm candidate -SubjectRoot '${{ github.workspace }}/subject' -EvidenceRoot '${{ runner.temp }}/optical-control/candidate'
+      - name: Require both controls to pass
+        if: always() && steps.sdk.outcome == 'success'
+        env:
+          BASELINE_OUTCOME: ${{ steps.baseline.outcome }}
+          CANDIDATE_OUTCOME: ${{ steps.candidate.outcome }}
+        run: |
+          $result = @{ baseline=$env:BASELINE_OUTCOME; candidate=$env:CANDIDATE_OUTCOME; image=$env:ImageVersion; host=$env:COMPUTERNAME }
+          $result | ConvertTo-Json | Set-Content '${{ runner.temp }}/optical-control/aggregate.json'
+          if ($env:BASELINE_OUTCOME -ne 'success' -or $env:CANDIDATE_OUTCOME -ne 'success') { throw 'One or both same-host controls failed; retain both arms for diagnosis.' }
       - name: Retain both successful and failed controls
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: optical-control-${{ matrix.arm }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: optical-control-same-host-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/optical-control/
           if-no-files-found: error
           retention-days: 7

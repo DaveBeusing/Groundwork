@@ -57,11 +57,11 @@ try {
     if ($LASTEXITCODE -ne 0 -or $productDelta.Count -ne 1 -or $productDelta[0] -cne $shader) { throw 'Control requires identical product source except Optical.hlsl.' }
     $fixtureDelta = @(git diff --name-only $baseline $candidate -- $fixture 'tests/Groundwork.Rendering.D3D12.Tests/VolumeAuroraNativeTests.cs')
     if ($LASTEXITCODE -ne 0 -or $fixtureDelta.Count -ne 0) { throw 'Native fixture changed between controls.' }
-    if ($Arm -eq 'baseline') {
-        git restore --source=$baseline --worktree -- $shader
-        if ($LASTEXITCODE -ne 0) { throw 'Cannot restore pinned baseline shader.' }
-    }
     $shaderSource = if ($Arm -eq 'baseline') { $baseline } else { $candidate }
+    # The second arm deliberately shares the checkout and host. Restore explicitly
+    # for BOTH arms, never assuming that checkout contents remain at HEAD.
+    git restore --source=$shaderSource --worktree -- $shader
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot restore pinned arm shader.' }
     $expectedBlob = (git rev-parse "${shaderSource}:$shader").Trim()
     $actualBlob = (git hash-object --path=$shader $shader).Trim()
     if ($LASTEXITCODE -ne 0 -or $actualBlob -cne $expectedBlob) { throw 'Shader blob binding failed.' }
@@ -71,13 +71,27 @@ try {
     $receipt.fixtureSha256 = (Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash
     $receipt.harnessSha256 = (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash
     $receipt.runnerImage = $env:ImageVersion
+    $receipt.hostIdentity = $env:COMPUTERNAME
+    $receipt.osDescription = [Runtime.InteropServices.RuntimeInformation]::OSDescription
+    $receipt.osVersion = [Environment]::OSVersion.VersionString
+    $receipt.job = $env:GITHUB_JOB
+    $receipt.runnerArchitecture = $env:RUNNER_ARCH
     dotnet --info | Out-File (Join-Path $EvidenceRoot 'dotnet-info.txt')
-    dotnet build $project -c Release -p:RestoreLockedMode=true *> (Join-Path $EvidenceRoot 'build.log')
+    dotnet build $project -c Release -t:Rebuild -p:RestoreLockedMode=true *> (Join-Path $EvidenceRoot 'build.log')
     if ($LASTEXITCODE -ne 0) { throw 'Control build failed; see retained build.log.' }
     $artifacts = Join-Path $SubjectRoot 'artifacts'
     $receipt.binaries = @(Get-ChildItem (Join-Path $artifacts 'bin') -Filter '*.dll' -Recurse -File |
         Where-Object { $_.Name -in @('Groundwork.Rendering.D3D12.dll','Groundwork.Rendering.D3D12.Tests.dll') } |
         ForEach-Object { @{ path=$_.FullName; sha256=(Get-FileHash -LiteralPath $_.FullName).Hash } })
+    $primaryEngine = Join-Path $artifacts 'bin/Groundwork.Rendering.D3D12/release/Groundwork.Rendering.D3D12.dll'
+    $testEngine = Join-Path $artifacts 'bin/Groundwork.Rendering.D3D12.Tests/release/Groundwork.Rendering.D3D12.dll'
+    $primaryHash = (Get-FileHash -LiteralPath $primaryEngine -Algorithm SHA256).Hash
+    $testHash = (Get-FileHash -LiteralPath $testEngine -Algorithm SHA256).Hash
+    if ($primaryHash -cne $testHash) { throw 'Actual test-output engine differs from the primary engine build.' }
+    $receipt.testOutputEngine = @{ primary=$primaryEngine; testOutput=$testEngine; sha256=$testHash }
+    $runtimeConfig = Join-Path $artifacts 'bin/Groundwork.Rendering.D3D12.Tests/release/Groundwork.Rendering.D3D12.Tests.runtimeconfig.json'
+    Copy-Item -LiteralPath $runtimeConfig -Destination (Join-Path $EvidenceRoot 'test.runtimeconfig.json')
+    $receipt.testRuntimeConfigSha256 = (Get-FileHash -LiteralPath $runtimeConfig -Algorithm SHA256).Hash
     $shaderDirectory = Join-Path $artifacts 'obj/Groundwork.Rendering.D3D12/release/shaders'
     $receipt.shaderProvenance = Get-OpticalControlProvenance -ShaderDirectory $shaderDirectory -SourcePath $shader
     Copy-Item -LiteralPath (Join-Path $shaderDirectory 'shader-provenance.json') -Destination (Join-Path $EvidenceRoot 'shader-provenance.json')
