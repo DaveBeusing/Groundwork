@@ -213,7 +213,7 @@ internal static partial class VolumeCollision
         for (var iteration = 0; iteration < limits.Iterations; iteration++)
         {
 #if WP18_COLLISION_WORK_DIAGNOSTIC
-            if(work is not null) work.Values.OrdinaryIterations++;
+            work?.Iteration(iteration);
 #endif
             manifold.BeginIteration(fraction);
             var separatingMotion=CreateSeparatingSkinMotion(a,b,da,db,fraction,r,skin);
@@ -255,7 +255,7 @@ internal static partial class VolumeCollision
                         int gap=mesh.Triangles.Length;
                         if(gap==0) continue;
 #if WP18_COLLISION_WORK_DIAGNOSTIC
-                        work?.Skip(VolumeCollisionWorkSkip.Gap,gap,limits.TriangleTests-tests);
+                        work?.Skip(VolumeCollisionWorkSkip.WholeMeshGap,gap,limits.TriangleTests-tests);
 #endif
                         if(gap>limits.TriangleTests-tests)
                             return FinishWalkingScan(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,limits.TriangleTests),"TriangleBudgetCachedGap",trace,traceSweep,scanOutput,in scanState);
@@ -306,7 +306,7 @@ internal static partial class VolumeCollision
                         {
                             int gap=first-triangleIndex;
 #if WP18_COLLISION_WORK_DIAGNOSTIC
-                            work?.Skip(VolumeCollisionWorkSkip.Gap,gap,limits.TriangleTests-tests);
+                            work?.Skip(VolumeCollisionWorkSkip.IntraMeshGap,gap,limits.TriangleTests-tests);
 #endif
                             if(gap>limits.TriangleTests-tests)
                                 return FinishWalkingScan(new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,limits.TriangleTests),"TriangleBudgetCachedGap",trace,traceSweep,scanOutput,in scanState);

@@ -40,7 +40,7 @@ internal static class CollisionWorkDiagnostic
         catch(Exception failure) { provenanceFailure=failure.ToString(); }
         bool casesComplete=provenanceFailure is null && arms.All(a=>a.Complete);
         using var writer=new Utf8JsonWriter(reportFile,new JsonWriterOptions { Indented=true });
-        writer.WriteStartObject(); writer.WriteString("schema","wp18-actual-collision-work-v2");
+        writer.WriteStartObject(); writer.WriteString("schema","wp18-actual-collision-work-v3");
         writer.WritePropertyName("evidence");
         JsonSerializer.Serialize(writer,new
         {
@@ -54,6 +54,8 @@ internal static class CollisionWorkDiagnostic
             stageRule="Exclusive raw QPC wall-time partitions under one outer Advance scope, including clock/observer overhead; never subtracted or treated as CPU time. SphereResponse excludes nested queries; BodyLoopOther includes memo/cache setup and body adoption. QueryUnsplit covers 127 bodies; only slot1024+(ordinal&127), generation1, samples query setup, certificates, scan residual and exact-candidate blocks. Candidate blocks include plane checks/proofs/nearest aggregation. Scan residual includes traversal, advancement and other query work; it is not pure broadphase. OuterResidualQpc retains outer-bracket work outside the root ledger. All refusal/exception paths dispose value scopes. Residual/balance failures fail diagnostic completeness.",
             overheadRule="One raw empty timestamp pair per reset outside measured brackets; StageEntries reports nesting overhead opportunities. No overhead subtraction or normal timing claim. Compare with a separately built ordinary control in a coordinated window before interpreting costs. Chunk process CPU and elapsed deltas flag possible descheduling but cannot attribute individual ticks or exclude competing processes.",
             skipRule="Gap/leaf/mask/hierarchy/triangle-bounds ordinals are capped to the remaining unchanged logical budget. Per-triangle plane rejects already consumed one ordinal. Leaf/hierarchy combined OR predicates are deliberately not split into plane versus bounds causes. Skip totals are not total TriangleTests or all physical geometry work.",
+            gapPartitionRule="WholeMeshGap counts the cached-leaf branch that omits an entire nonempty mesh. IntraMeshGap counts triangle-index gaps before/between/after retained leaves inside a participating mesh. Both are actual events, including refusal attempts; admitted ordinal sums are capped exactly like the retained Gap totals. Their event/ordinal sums must equal GapEvents/GapOrdinals in every row. Mask and combined-leaf skips remain separate.",
+            iterationRule="SampleFirstIterations counts entered iteration0 for the selected body across its actual sweeps; SampleSubsequentIterations counts its entered later iterations. Invalid/coverage/density returns before the loop contribute neither. These scalar counters are independent of stage timing; all other work counters remain whole-tick. No new timestamps or per-body extrapolation.",
             cacheRule="CacheAttempts enters TryCoherentLeafRanges; fast hits are the actual identity/radius/speed/envelope hit branch. RefreshAttempts counts misses reaching collection admission, including low-budget rejection; RefreshSuccesses counts atomic cache publication; Fallbacks counts false returns. CoherentGateNotAttempted counts queries reaching the cache gate whose original eligibility predicate is false; earlier invalid/coverage/density returns are excluded.",
             fixtureSlotRule="Both fixed original fixtures use generation1 active slots1024..1151. Two scalar64-bit masks, ActualStepBodies==128, no duplicate/other/missing slots and actual SphereSweepCalls==published ExecutedSweeps are required per measured tick. This is diagnostic validation of this fixture, not a general Fleet authority.",
             boundedMemory="Two fixed10256-row arrays plus one caller-owned scalar counter per arm. Diagnostic retention/report I/O is outside production8MiB qualification. Each row is serialized only after actual owner cleanup to a fresh gzip JSON sidecar; failed/partial rows retain errors and raw counters.",
@@ -102,7 +104,7 @@ internal static class CollisionWorkDiagnostic
         try { ObserveProvenance(provenance); }
         catch(Exception failure) { provenanceFailure=failure.ToString(); }
         using var writer=new Utf8JsonWriter(reportFile,new JsonWriterOptions { Indented=true });
-        writer.WriteStartObject(); writer.WriteString("schema","wp18-stage-ledger-proof-v1");
+        writer.WriteStartObject(); writer.WriteString("schema","wp18-stage-ledger-proof-v2");
         writer.WritePropertyName("evidence");
         JsonSerializer.Serialize(writer,new
         {
@@ -252,6 +254,9 @@ internal static class CollisionWorkDiagnostic
             w.ActiveSlotsLow==ulong.MaxValue && w.ActiveSlotsHigh==ulong.MaxValue &&
             w.SphereSweepCalls==s.ExecutedSweeps && w.SweepEntries==w.SphereSweepCalls &&
             w.CacheAttempts==w.CacheFastHits+w.CacheRefreshSuccesses+w.CacheFallbacks &&
+            w.WholeMeshGapEvents+w.IntraMeshGapEvents==w.GapEvents &&
+            w.WholeMeshGapOrdinals+w.IntraMeshGapOrdinals==w.GapOrdinals &&
+            w.SampleFirstIterations+w.SampleSubsequentIterations<=w.OrdinaryIterations &&
             (row.Warmup || row.SuccessfulActiveStateChanges==128 && row.SuccessfulActiveUnchanged==0 && row.NewActiveAdoptions==0);
         if(!row.WorkloadValid) { arm.WorkloadViolations++; arm.FirstViolationOrdinal??=ordinal; }
     }
