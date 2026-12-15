@@ -38,7 +38,7 @@ cbuffer Atmosphere : register(b0)
     float4 CloudOffset; // bounded wind displacement in feature cells
     float4 CloudExtinction;
     float4 CloudSource;
-    uint4 CloudIdentity; // seed, shape, enabled, bounded light samples (zero disables lighting)
+    uint4 CloudIdentity; // seed, shape, enabled, low8 bits light samples, bit8 shape-only light density (zero disables lighting)
     float4 CloudSun; // scene-linear incoming sun RGB, single scattering albedo
     float4 CloudSky; // incoming isotropic sky RGB, maximum light distance/radius
 #endif

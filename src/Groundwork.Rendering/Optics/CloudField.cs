@@ -15,7 +15,17 @@ public static class CloudField
     /// Radial altitude is not terrain-relative height. Valid points outside the finite shell return zero.
     /// The caller must bound ray traversal; this function certifies no empty-space interval or opaque depth.</summary>
     public static bool TryDensity(in CloudProfile profile, float planetRadiusMeters, Vector3 planetPositionMeters,
-        out float density)
+        out float density) => TryDensityCore(profile, planetRadiusMeters, planetPositionMeters, false, out density);
+
+    // Light-only approximation: retain the seeded shape/envelope, replace detail by its mean.
+    // This grants no empty-space or remaining-source bound and never changes view density.
+    internal static bool TryLightDensity(in CloudProfile profile, float planetRadiusMeters,
+        Vector3 planetPositionMeters, CloudLightDensityQuality quality, out float density) =>
+        TryDensityCore(profile, planetRadiusMeters, planetPositionMeters,
+            quality == CloudLightDensityQuality.ShapeOnly, out density);
+
+    private static bool TryDensityCore(in CloudProfile profile, float planetRadiusMeters,
+        Vector3 planetPositionMeters, bool shapeOnly, out float density)
     {
         density = 0;
         if (!profile.IsValid(planetRadiusMeters) || !Finite(planetPositionMeters))
@@ -41,7 +51,7 @@ public static class CloudField
             z *= 3;
         }
         var shape = Noise(x, y, z, profile.Seed);
-        var detail = Noise(4 * x, 4 * y, 4 * z, profile.Seed ^ 0x9e3779b9u);
+        var detail = shapeOnly ? 0.5 : Noise(4 * x, 4 * y, 4 * z, profile.Seed ^ 0x9e3779b9u);
         var envelope = SmoothStep(height / 0.15) * SmoothStep((1 - height) / 0.25);
         // Stratus retains a broad connected layer; cumulus uses stronger shape contrast and eroded detail.
         var field = profile.Shape == CloudShape.Stratus
