@@ -228,9 +228,10 @@ internal static partial class VolumeCollision
         var front = (radius - 1e-4 - distance) / slope;
         var back = (-radius + 1e-4 - distance) / slope;
         var planeEvent = double.PositiveInfinity;
-        if (double.IsFinite(front) && front > current && front <= 1) planeEvent = front;
-        if (double.IsFinite(back) && back > current && back <= 1) planeEvent = Math.Min(planeEvent, back);
+        if (double.IsFinite(front) && front > current) planeEvent = front;
+        if (double.IsFinite(back) && back > current) planeEvent = Math.Min(planeEvent, back);
         if (!double.IsFinite(planeEvent)) return count;
+        planeEvent = Math.Min(planeEvent, 1); // The original query end also bounds an entered skin interval.
         var rootsCount = WalkingBlockRoots(scratch, a, da, x, y, z, radius + 1e-4, current);
         for (var i = 0; i < rootsCount && count < 20; i++)
         {
