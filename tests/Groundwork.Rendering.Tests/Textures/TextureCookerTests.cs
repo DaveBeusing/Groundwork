@@ -289,7 +289,7 @@ public sealed class TextureCookerTests
     [DataRow(36, 2, TextureCookError.UnsupportedCookedVersion)]
     [DataRow(40, 2, TextureCookError.InvalidMetadata)]
     [DataRow(44, 31, TextureCookError.InvalidLayout)]
-    [DataRow(80, 2, TextureCookError.UnsupportedCookedVersion)]
+    [DataRow(80, 3, TextureCookError.UnsupportedCookedVersion)]
     [DataRow(84, 3, TextureCookError.InvalidMetadata)]
     [DataRow(88, 0, TextureCookError.InvalidMetadata)]
     [DataRow(92, 3, TextureCookError.InvalidMetadata)]
