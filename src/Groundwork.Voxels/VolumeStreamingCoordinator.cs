@@ -285,6 +285,39 @@ public sealed partial class VolumeStreamingCoordinator : IDisposable
         }
     }
 
+    // Opt-in edit reuse is separate from movement/private published-reuse authority.
+    internal VolumeStreamingLease? TryBorrowCommittedEditBase(VolumeGeneration target, out VolumeArtifacts? artifacts)
+    {
+        lock (_gate)
+        {
+            Refresh();
+            artifacts = null;
+            var head = FindEditHead();
+            if (_stopped || !PresentationEpochOpen || _movementOpen || target.IsPrivate ||
+                target.Kind != VolumeWorkClass.FirstEdit || target.AheadBaseRevision is not null ||
+                !target.Outstanding || target.Cancelled || target.Released || target.Retired ||
+                target.View != _view || Array.IndexOf(_entries, target) < 0 ||
+                target.Edit is not { } edit || _edits is null || head < 0 ||
+                _edits[head].Intent != edit || _edits[head].Status != VolumeEditStatus.Building ||
+                _active is not { Outstanding: false, Cancelled: false, Released: false, Retired: false,
+                    Artifacts: { } sourceArtifacts } active || !IsCurrentRoot(active) ||
+                active.Id != _editSourceGeneration || active.View == target.View ||
+                active.TargetRevision != CurrentRevision() || target.SourceRevision != active.TargetRevision ||
+                edit.ExpectedRevision != target.SourceRevision || target.SourceRevision == ulong.MaxValue ||
+                target.TargetRevision != target.SourceRevision + 1 ||
+                !ReferenceEquals(target.Source, active.Source) || !ReferenceEquals(target.Source, _editBaseline) ||
+                !ReferenceEquals(target.Overlay, active.Overlay))
+                return null;
+
+            // Acquire charges a baseline reader; the committed generation retains its
+            // original artifact credits until this build releases the lease.
+            var lease = Acquire(active);
+            if (lease is not null)
+                artifacts = sourceArtifacts;
+            return lease;
+        }
+    }
+
     internal VolumeStreamingLease? TryBorrowPublished(VolumeGeneration target, bool movementRebase, out VolumeArtifacts? result,
         out VolumeStreamingSelection? selection)
     {
