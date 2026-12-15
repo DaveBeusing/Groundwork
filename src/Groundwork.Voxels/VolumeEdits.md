@@ -27,7 +27,7 @@ work outside the authority lock. RejectEdit settles an abandoned head before
 Core preparation. Recovery can stage in its own envelope and publish once the
 edit is rejected, even while canceled work and private readers retain credits.
 Failure leaves the previous root in place. Compute the dirty
-dependency box with TryGetEditDependencies. Editable builds conservatively
+dependency box with TryGetEditDependencies. Default editable builds conservatively
 regenerate the whole selected window and refine bricks around edited samples,
 including material, normal and transition dependencies. This accounts for LOD
 plan changes that can extend beyond the brush. Rebuilding a different window
@@ -68,3 +68,40 @@ adds no published-edit reuse, resource credit change, reduced halo or native upl
 Reported rebuilt triangle bytes are a payload proxy, not measured GPU upload bytes.
 Donor preparation is reported separately; warm donor execution alone cannot establish
 an end-to-end CPU benefit. Numeric screening hypotheses do not change existing gates.
+
+## Opt-in committed edit-base reuse
+
+`ExecuteReusingCommittedEditBase` can borrow the exact committed pre-edit generation
+instead of building a separate private donor. The ordinary `Execute` path remains
+the default. The opt-in path requires the current held FirstEdit/head, committed
+source generation and revision, identical immutable source and base overlay, and a
+charged baseline reader retained through execution. Missing reader capacity or an
+incompatible base uses the full rebuild; stopped or superseded work still refuses
+publication. Existing import, edit dependency/halo, region/neighbor LOD and window
+layout checks remain unchanged. Mesh plans and collision metadata are rebuilt;
+publication and next-frame movement admission retain their existing gates.
+
+A portable CPU screen on 2026-12-15 measured source
+`cabbd66086ccc64a97a34743c06a3993cca2383e`: one unmeasured warmup pair followed
+by four alternating A/B, B/A, A/B, B/A pairs on the existing planar EditRun
+Add/Remove/Add fixture. Both arms include lease lifetime, meshing, collision metadata,
+real Core publication, fake frame acknowledgement, next BeginTick and cleanup.
+Initial baseline preparation is also reported separately and in inclusive totals.
+Heavy geometry/overlay/hit parity witnesses run only in the unmeasured warmup pair.
+
+| Median cost for a three-edit arm | Full rebuild | Committed base |
+| --- | ---: | ---: |
+| Process CPU including cleanup | 460.94 ms | 210.94 ms |
+| Process CPU including initial baseline | 664.06 ms | 382.81 ms |
+| Wall time including cleanup | 392.18 ms | 181.08 ms |
+| Wall time including initial baseline | 495.01 ms | 310.09 ms |
+| Process-wide allocated bytes including cleanup | 72,140,828 | 2,492,408 |
+
+These are four-pair screening bookends, with no observer-overhead subtraction,
+p95/p99 estimate or production qualification. Baseline-inclusive CPU reductions
+varied from 24.24% to 51.28% per pair. Native GPU upload remains UNKNOWN and the
+uploader still rebuilds the whole window; this does not meet the combined CPU and
+upload acceptance criterion for #339. Runtime/game activation and package pins do
+not change. Raw evidence is retained under
+`artifacts/committed-edit-base-339-20261215/pilot/pilot-report/` in the coordinating
+workspace, with the frozen source, binary/input hashes and owned-run receipt.
