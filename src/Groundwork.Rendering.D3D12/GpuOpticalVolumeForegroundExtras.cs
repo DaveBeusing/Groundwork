@@ -36,7 +36,7 @@ internal sealed unsafe partial class GpuDevice
             // not an empty-space proof or authority to expand optical coverage.
             Span<float> heights = stackalloc float[16];
             if (owner.TryReadCurrentGroundFogField(frame, coverage, heights,
-                    out var footprint, out var mask))
+                    out var footprint, out var mask) && mask != 0)
             {
                 reason = D3D12VolumeOpticalAdmissionReason.UnsupportedProfile;
                 if (!GroundFogNativeConstants.TryCreate(requested, sky.PlanetRadiusMeters,
