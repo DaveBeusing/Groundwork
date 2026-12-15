@@ -111,6 +111,16 @@ bool TryForegroundOpaqueDistance(float depth, float3 eye, float3 ray, out float 
         ForegroundMultiply(delta, VolumeDepthOrigin.zw));
     float2 denominator = ForegroundSubtract(ForegroundMultiply(delta, VolumeDepthDirection.zw),
         VolumeDepthDirection.xy);
+    if (!ForegroundFinite(denominator) || denominator.y >= 0 ||
+        !ForegroundPoint(VolumeDepthProjection.w) || VolumeDepthProjection.w < 0 ||
+        !ForegroundPoint(VolumeFineMinimum.w) || VolumeFineMinimum.w < 0) return false;
+    // Protect the final rounded F32 sample position, not merely its parameter.
+    // CPU derives these clip-space errors from the authenticated fine domain,
+    // rounded eye/ray and native arithmetic; no guessed world-space gap is used.
+    float2 magnitudeD = float2(max(0, min(abs(delta.x), abs(delta.y))), max(abs(delta.x), abs(delta.y)));
+    float2 sampleError = ForegroundAdd(VolumeDepthProjection.ww,
+        ForegroundMultiply(magnitudeD, VolumeFineMinimum.ww));
+    numerator = ForegroundAdd(numerator, sampleError.yy);
     float2 parameter = ForegroundDivide(numerator, denominator);
     float2 normalized = ForegroundDivide(parameter, VolumeDepthProjection.yy);
     if (!ForegroundFinite(normalized) || normalized.x <= 0) return false;
