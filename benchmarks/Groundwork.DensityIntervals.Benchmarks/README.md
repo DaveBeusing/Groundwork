@@ -54,9 +54,18 @@ if no exit occurs within coverage the result remains Inside.
 Returned distance/position are in local cell units. ErrorBound covers the isolated
 depth bracket with a conservative output-conversion allowance. Normals use the
 analytic trilinear gradient at the reported point, with deterministic one-sided
-cell selection at shared faces. Material is the intersected cell's canonical
-material. These policies differ from the mesher's quantized edge positions,
-interpolated finite-difference normals and negative-edge-endpoint material rule.
+cell selection at shared faces. Material uses the reported rational point's
+half-open containing cell (floor per axis, clamped to 0..31 at snapshot boundaries),
+independently of the closed cell selected for geometry/gradient. This identifies
+the material of the reported point; a depth bracket crossing a material boundary
+does not certify the exact root's material. These policies differ from the mesher's
+quantized edge positions, interpolated finite-difference normals and
+negative-edge-endpoint material rule. The collision ray reports triangle vertex A's
+material; the textured renderer instead selects the triangle's majority material
+(with a minimum-ID tie break). Thus collision material equality is not rendered
+material equivalence. Mixed-material face/edge/corner and reversed-ray controls
+cover ownership, and analytic overhang controls retain the trilinear depths at
+z=24 and z=8 rather than forcing agreement with a mesh triangle chord.
 No mesh/image equality follows; an equivalent mesh comparison remains future work.
 The exact-rational CPU implementation is a reference, not a proposed GPU kernel.
 
