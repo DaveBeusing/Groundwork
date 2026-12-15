@@ -45,8 +45,7 @@ cbuffer Atmosphere : register(b0)
     float4 CloudBlendWeights; // normalised formation weights when identity.shape==4
 #endif
 #if defined(VOLUME_FOREGROUND_OPTICS)
-    // Fixed 128-byte fog reservation at560. Nonempty fog remains unsupported in
-    // the first depth-only foreground variant and must preserve legacy output.
+    // Fixed 128-byte local fog field at560, bound to prepared current terrain.
     float4 GroundFogRadial;
     float4 GroundFogExtinction;
     float4 GroundFogSource;

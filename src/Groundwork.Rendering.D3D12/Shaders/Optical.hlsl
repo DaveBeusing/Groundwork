@@ -3,6 +3,7 @@
 #include "OpticalComposition.hlsli"
 #if defined(VOLUME_FOREGROUND_OPTICS)
 #include "VolumeForeground.hlsli"
+#include "GroundFog.hlsli"
 #endif
 
 Texture2D<float4> OpticalScene : register(t0);
@@ -224,6 +225,11 @@ float IntervalWeight(float3 position, float distance)
     return atmosphere || aurora ? distance * (aurora ? 4 : 1) : 0;
 #else
     bool cloud = CloudIdentity.z != 0 && radius > 1 + CloudShell.x && radius < 1 + CloudShell.x + CloudShell.y;
+#if defined(VOLUME_FOREGROUND_OPTICS)
+    // Fog-only intervals must receive quadrature even outside atmosphere/cloud
+    // shells. This redistributes the same total64/128 samples, without another loop.
+    if (GroundFogRadial.w > 0) return distance * (aurora ? 4 : cloud ? 2 : 1);
+#endif
     return atmosphere || aurora || cloud ? distance * (aurora ? 4 : cloud ? 2 : 1) : 0;
 #endif
 }
@@ -318,9 +324,7 @@ float4 OpticalPS(SkyVertex input) : SV_Target
 #if defined(VOLUME_FOREGROUND_OPTICS)
     // No RGBA fallback texture is sampled: discard preserves the actual original
     // legacy backbuffer, including exact display endpoints and unsupported pixels.
-    // A nonempty terrain medium is explicitly unsupported by this first variant.
-    if (!VolumeTileCertified(tile) || transition <= 0 || GroundFogRadial.w != 0 ||
-        any(GroundFogExtinction.rgb != 0) || any(GroundFogSource.rgb != 0)) discard;
+    if (!VolumeTileCertified(tile) || transition <= 0) discard;
 #else
     if (depth != 1 || !VolumeTileCertified(tile))
         return fallback;
@@ -370,6 +374,9 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     float outer = max(EyeOuter.w, AuroraPhase.z != 0 ? 1 + AuroraShell.x + AuroraShell.y : 1);
 #if !defined(VOLUME_OPTICAL_SKY) || defined(VOLUME_CLOUD_OPTICS)
     if (CloudIdentity.z != 0) outer = max(outer, 1 + CloudShell.x + CloudShell.y);
+#endif
+#if defined(VOLUME_FOREGROUND_OPTICS)
+    if (GroundFogRadial.w > 0) outer = max(outer, 1 + GroundFogRadial.y);
 #endif
     float2 outerHit;
 #if defined(VOLUME_FOREGROUND_OPTICS)
@@ -486,6 +493,11 @@ float4 OpticalPS(SkyVertex input) : SV_Target
 #else
             extinction += cloudDensity * CloudExtinction.rgb;
             float3 cloudSource = CloudLitSource(position, cloudDensity, mu, sunlight);
+#if defined(VOLUME_FOREGROUND_OPTICS)
+            float fogDensity = GroundFogDensity(position);
+            extinction += fogDensity * GroundFogExtinction.rgb;
+            cloudSource += fogDensity * GroundFogSource.rgb;
+#endif
 #if defined(VOLUME_OPTICAL_SKY)
             float physicalStep = stepSize * rayLength;
             float pixelDiameter = (sampleDistance + stepSize * 0.5) * rayLength * rayDiameter;

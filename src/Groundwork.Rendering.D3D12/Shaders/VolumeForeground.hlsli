@@ -20,7 +20,13 @@ float ForegroundUp(float value)
 }
 float2 ForegroundInvalid() { return asfloat(uint2(0x7fc00000u, 0x7fc00000u)); }
 bool ForegroundFinite(float2 value) { return all(isfinite(value)) && value.x <= value.y; }
-bool ForegroundPoint(float value) { return isfinite(value) && (value == 0 || abs(value) >= ForegroundMinimumNormal); }
+bool ForegroundPoint(float value)
+{
+    // Classification itself must not perform an FP operation which could FTZ
+    // the raw input before testing it (notably a stored subnormal D32 sample).
+    uint magnitude = asuint(value) & 0x7fffffffu;
+    return magnitude == 0 || (magnitude >= 0x00800000u && magnitude < 0x7f800000u);
+}
 bool ForegroundPoint3(float3 value) { return ForegroundPoint(value.x) && ForegroundPoint(value.y) && ForegroundPoint(value.z); }
 float2 ForegroundAdd(float2 a, float2 b)
 {
