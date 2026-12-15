@@ -95,6 +95,27 @@ public sealed class GroundFogNativeConstantsTests
     }
 
     [TestMethod]
+    public void NormalizedRadialSupportNeverExpandsAuthoredBounds()
+    {
+        Span<float> heights = stackalloc float[16];
+        heights.Clear();
+        foreach (float radius in new[] { 100f, 4093f, 8191f })
+        foreach (float minimum in new[] { -1.1f, 0f, .1f })
+        {
+            var profile = Profile with { MinimumRadialAltitudeMeters = minimum,
+                MaximumRadialAltitudeMeters = 16.3f, MaximumHeightAboveTerrainMeters = 8.7f };
+            Assert.IsTrue(GroundFogNativeConstants.TryCreate(profile, radius, Footprint,
+                heights, ushort.MaxValue, out var c));
+            Assert.IsTrue((double)c.Radial.X * radius >= minimum,
+                "Rounded radial minimum expanded fog below its authored support.");
+            Assert.IsTrue((double)c.Radial.Y * radius <= profile.MaximumRadialAltitudeMeters,
+                "Rounded radial maximum expanded fog above its authored support.");
+            Assert.IsTrue((double)c.Radial.Z * radius <= profile.MaximumHeightAboveTerrainMeters,
+                "Rounded terrain-relative height expanded fog above its authored support.");
+        }
+    }
+
+    [TestMethod]
     public void CodecAllocatesNoRetainedHeightStorage()
     {
         Span<float> heights = stackalloc float[16];

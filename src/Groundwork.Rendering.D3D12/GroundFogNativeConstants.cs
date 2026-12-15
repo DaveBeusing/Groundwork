@@ -39,8 +39,9 @@ internal readonly struct GroundFogNativeConstants
             !(u0 < u1 && v0 < v1)) return false;
         float uStep = (u1 - u0) * .25f, vStep = (v1 - v0) * .25f;
         if (!float.IsNormal(uStep) || !float.IsNormal(vStep)) return false;
-        var radial = new Vector4(profile.MinimumRadialAltitudeMeters / radius,
-            profile.MaximumRadialAltitudeMeters / radius, profile.MaximumHeightAboveTerrainMeters / radius, profile.Density);
+        var radial = new Vector4(DirectedRatio(profile.MinimumRadialAltitudeMeters, radius, upper: true),
+            DirectedRatio(profile.MaximumRadialAltitudeMeters, radius, upper: false),
+            DirectedRatio(profile.MaximumHeightAboveTerrainMeters, radius, upper: false), profile.Density);
         if (!NormalOrZero(radial.X) || !NormalOrZero(radial.Y) || !float.IsNormal(radial.Z) ||
             !(radial.X < radial.Y) || !float.IsNormal(radial.Y - radial.X)) return false;
         var extinction = profile.ExtinctionPerMeter * radius;
@@ -77,6 +78,16 @@ internal readonly struct GroundFogNativeConstants
     {
         converted = (float)value;
         return value is >= -1 and <= 1 && (double)converted == value && NormalOrZero(converted);
+    }
+    // Both factors in the comparison are F32, so their F64 product is exact
+    // (at most 48 significant bits). Compare the rounded ratio against the
+    // original numerator rather than assuming the intermediate division exact.
+    private static float DirectedRatio(float numerator, float denominator, bool upper)
+    {
+        float result = (float)((double)numerator / denominator);
+        double product = (double)result * denominator;
+        return upper && product < numerator ? MathF.BitIncrement(result) :
+            !upper && product > numerator ? MathF.BitDecrement(result) : result;
     }
     private static bool NormalOrZero(float value) => value == 0 || float.IsNormal(value);
     private static bool ScaledCoefficients(Vector3 original, Vector3 scaled) =>

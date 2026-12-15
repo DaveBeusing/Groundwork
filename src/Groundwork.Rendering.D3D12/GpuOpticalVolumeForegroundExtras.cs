@@ -11,11 +11,7 @@ internal sealed unsafe partial class GpuDevice
         reason = D3D12VolumeOpticalAdmissionReason.UnsupportedProfile;
         if (frame.Sky is not { } sky || frame.Scene is not { PropOrigin: { } origin } scene)
             return false;
-        // The first native foreground slice provides depth-clipped cloud/atmosphere
-        // transport. A nonempty local medium stays unsupported until its shader
-        // lookup and integration are implemented; never silently drop requested fog.
-        if (sky.GroundFog is { } requested && !GroundFogNativeConstants.IsEmpty(requested))
-            return false;
+        GroundFogNativeConstants fog = default;
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView,
             (float)target.Width / target.Height, scene.NearPlane, scene.FarPlane);
         var coverage = admission.Coverage;
@@ -33,10 +29,25 @@ internal sealed unsafe partial class GpuDevice
         reason = D3D12VolumeOpticalAdmissionReason.CurrentSourceUnavailable;
         if (!owner.TryReadCurrentOpticalCoverage(frame, out var actual) ||
             !ReferenceEquals(actual, coverage)) return false;
+        if (sky.GroundFog is { } requested && !GroundFogNativeConstants.IsEmpty(requested))
+        {
+            // Metadata only: preparation/triangle scans are never performed here.
+            // Missing prepared terrain is the shared provider's zero local medium,
+            // not an empty-space proof or authority to expand optical coverage.
+            Span<float> heights = stackalloc float[16];
+            if (owner.TryReadCurrentGroundFogField(frame, coverage, heights,
+                    out var footprint, out var mask))
+            {
+                reason = D3D12VolumeOpticalAdmissionReason.UnsupportedProfile;
+                if (!GroundFogNativeConstants.TryCreate(requested, sky.PlanetRadiusMeters,
+                        footprint, heights, mask, out fog)) return false;
+            }
+        }
         reason = D3D12VolumeOpticalAdmissionReason.OptionalResourcesUnavailable;
         if (_volumeOpticalMapped == null) return false;
         var extras = _volumeOpticalMapped + _nextFrame * VolumeOpticalConstantStride + 560;
         new Span<byte>(extras, 208).Clear();
+        *(GroundFogNativeConstants*)extras = fog;
         *(VolumeForegroundDepthConstants*)(extras + 128) = depth;
         reason = D3D12VolumeOpticalAdmissionReason.AdmittedRasterSamples;
         return true;
