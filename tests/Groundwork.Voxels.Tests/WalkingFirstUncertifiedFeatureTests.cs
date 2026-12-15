@@ -68,7 +68,7 @@ public sealed class WalkingFirstUncertifiedFeatureTests
         Assert.AreEqual(2,expected.Block.ProposalFeatures,$"first={expected.H1.First} H1fail={expected.H1.Proof?.FirstFailTriangle}");Assert.HasCount(2,expected.Features);
         Assert.AreNotEqual(expected.Features[0].Triangle,expected.Features[1].Triangle);
         Assert.AreEqual(expected.H1.Proof!.FirstFailTriangle,expected.Features[1].Triangle);
-        Assert.AreEqual(expected.Block.ConsumedBefore+42+expected.Candidates.Sum(row=>row.After-row.Before),expected.Block.ConsumedAfter);
+        Assert.AreEqual(expected.Block.ConsumedBefore+42+43*expected.Block.BoundaryProposalFeatures+expected.Candidates.Sum(row=>row.After-row.Before),expected.Block.ConsumedAfter);
         var fallback=0;var two=0;
         for(var budget=20;budget<=100;budget++)
         {
@@ -97,7 +97,7 @@ public sealed class WalkingFirstUncertifiedFeatureTests
         WalkingHorizontalBlockPolicyReference.Compare(expected,actual,observed[0]);
         Assert.AreEqual(WalkingHorizontalBlockReason.NoCandidate,expected.Block.Reason);
         Assert.HasCount(0,expected.Proposals);Assert.AreEqual(1,expected.Block.ProposalFeatures);
-        Assert.AreEqual(expected.Block.ConsumedBefore+21,expected.Block.ConsumedAfter);
+        Assert.AreEqual(expected.Block.ConsumedBefore+21+43*expected.Block.BoundaryProposalFeatures,expected.Block.ConsumedAfter);
     }
 
     [TestMethod]

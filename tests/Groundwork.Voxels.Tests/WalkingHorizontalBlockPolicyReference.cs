@@ -69,36 +69,52 @@ internal static class WalkingHorizontalBlockPolicyReference
         }
         block=new(true,false,WalkingHorizontalBlockReason.NoCandidate,before,consumed,count,proposals.Count,0,null,null)
             {ProposalFeatures=featureCount};
-        for(var ci=0;ci<proposals.Count;ci++)
+        var originalCount=proposals.Count;
+        for(var pass=0;pass<2;pass++)
         {
-            if(5L*count>(long)limits.TriangleTests-consumed)
-            {block=block with {Reason=WalkingHorizontalBlockReason.NoCredit,ConsumedAfter=consumed};break;}
-            var candidate=proposals[ci];var rowBefore=consumed;
-            var prefix=Physical(generation,a,b,da,db,radius,candidate,3*count,out var meshes);
-            consumed=checked(consumed+prefix.Charged);
-            block=block with {CandidatesAttempted=ci+1,Prefix=prefix,ConsumedAfter=consumed,
-                Reason=WalkingHorizontalBlockReason.PrefixRefused};
-            if(prefix.Status!=WalkingPhysicalPrefixStatus.ExistingSkinToleranceCertified)
+            if(pass==1)
             {
-                block=block with {PrefixRefusals=block.PrefixRefusals+1};
-                rows.Add(new(ci,candidate,rowBefore,consumed,prefix,meshes,null,false));continue;
+                if(proposals.Count>=20||43L*featureCount+5L*count>(long)limits.TriangleTests-consumed)break;
+                consumed+=43*featureCount;
+                AppendBoundary(proposals,a,da,Vertex(offset,selected.A.Position),Vertex(offset,selected.B.Position),Vertex(offset,selected.C.Position),radius,first.Fraction);
+                if(featureCount==2)
+                {
+                    var mesh=artifacts.Meshes[hintMesh];var triangle=mesh.Triangles[hintTriangle];var hintOffset=Offset(generation,mesh);
+                    AppendBoundary(proposals,a,da,Vertex(hintOffset,triangle.A.Position),Vertex(hintOffset,triangle.B.Position),Vertex(hintOffset,triangle.C.Position),radius,first.Fraction);
+                }
+                block=block with {CandidateCount=proposals.Count,ConsumedAfter=consumed,BoundaryProposalFeatures=featureCount};
             }
-            var scan=VolumeCollision.ObserveWalkingNoPolicyIteration(generation,body,displacement,
-                new(count,limits.Iterations),candidate,endA,endB);
-            consumed=checked(consumed+scan.TriangleTests);
-            var normal=new ReferenceVector(scan.Normal);
-            var accepted=scan.ScanOccurred&&scan.ScanCompleted&&scan.Outcome==WalkingScanOutcome.Terminal&&
-                scan.TerminalStatus==VolumeQueryStatus.Contact&&
-                scan.Terminal is WalkingScanTerminal.ContactDistance or WalkingScanTerminal.AdvanceTolerance&&
-                double.IsFinite(scan.Nearest)&&scan.Nearest>=radius&&scan.Nearest<=radius+1e-4&&
-                normal.Finite&&double.IsFinite(normal.Length)&&normal.Length>0&&scan.Fraction==candidate;
-            block=block with {CandidateScan=scan,ConsumedAfter=consumed,Blocked=accepted,
-                Reason=accepted?WalkingHorizontalBlockReason.Blocked:WalkingHorizontalBlockReason.CandidateRefused};
-            rows.Add(new(ci,candidate,rowBefore,consumed,prefix,meshes,scan,accepted));
-            if(accepted)return Done(new(VolumeQueryStatus.Invalid,0,default,generation.Info,consumed),block);
-            block=block with {CandidateRefusals=block.CandidateRefusals+1,
-                DeepContactRefusals=block.DeepContactRefusals+
-                    (scan.TerminalStatus==VolumeQueryStatus.Contact&&double.IsFinite(scan.Nearest)&&scan.Nearest<radius?1:0)};
+            for(var ci=pass==0?0:originalCount;ci<proposals.Count;ci++)
+            {
+                if(5L*count>(long)limits.TriangleTests-consumed)
+                {block=block with {Reason=WalkingHorizontalBlockReason.NoCredit,ConsumedAfter=consumed};break;}
+                var candidate=proposals[ci];var rowBefore=consumed;
+                var prefix=Physical(generation,a,b,da,db,radius,candidate,3*count,out var meshes);
+                consumed=checked(consumed+prefix.Charged);
+                block=block with {CandidatesAttempted=ci+1,Prefix=prefix,ConsumedAfter=consumed,
+                    Reason=WalkingHorizontalBlockReason.PrefixRefused};
+                if(prefix.Status!=WalkingPhysicalPrefixStatus.ExistingSkinToleranceCertified)
+                {
+                    block=block with {PrefixRefusals=block.PrefixRefusals+1};
+                    rows.Add(new(ci,candidate,rowBefore,consumed,prefix,meshes,null,false));continue;
+                }
+                var scan=VolumeCollision.ObserveWalkingNoPolicyIteration(generation,body,displacement,
+                    new(count,limits.Iterations),candidate,endA,endB);
+                consumed=checked(consumed+scan.TriangleTests);
+                var normal=new ReferenceVector(scan.Normal);
+                var accepted=scan.ScanOccurred&&scan.ScanCompleted&&scan.Outcome==WalkingScanOutcome.Terminal&&
+                    scan.TerminalStatus==VolumeQueryStatus.Contact&&
+                    scan.Terminal is WalkingScanTerminal.ContactDistance or WalkingScanTerminal.AdvanceTolerance&&
+                    double.IsFinite(scan.Nearest)&&scan.Nearest>=radius&&scan.Nearest<=radius+1e-4&&
+                    normal.Finite&&double.IsFinite(normal.Length)&&normal.Length>0&&scan.Fraction==candidate;
+                block=block with {CandidateScan=scan,ConsumedAfter=consumed,Blocked=accepted,
+                    Reason=accepted?WalkingHorizontalBlockReason.Blocked:WalkingHorizontalBlockReason.CandidateRefused};
+                rows.Add(new(ci,candidate,rowBefore,consumed,prefix,meshes,scan,accepted));
+                if(accepted)return Done(new(VolumeQueryStatus.Invalid,0,default,generation.Info,consumed),block);
+                block=block with {CandidateRefusals=block.CandidateRefusals+1,
+                    DeepContactRefusals=block.DeepContactRefusals+
+                        (scan.TerminalStatus==VolumeQueryStatus.Contact&&double.IsFinite(scan.Nearest)&&scan.Nearest<radius?1:0)};
+            }
         }
         // H1+H2 work is removed before the trusted NONE run and restored only in totals.
         // Admission retained an entire next scan, hence the re-run's first scan cannot
@@ -150,10 +166,13 @@ internal static class WalkingHorizontalBlockPolicyReference
     internal static double[] Propose(ReferenceVector a,ReferenceVector d,ReferenceVector x,ReferenceVector y,
         ReferenceVector z,double radius,double current)
     {
-        var values=new double[20];var count=0;
         if(!a.Finite||!d.Finite||!x.Finite||!y.Finite||!z.Finite||!double.IsFinite(radius)||radius<=1e-4||
             !double.IsFinite(current)||current<0||current>=1)return [];
-        var target=radius+1e-4*.5;var face=ReferenceVector.Cross(y-x,z-x);var length=face.Length;
+        return ProposeAtRadius(a,d,x,y,z,radius+1e-4*.5,current);
+    }
+    private static double[] ProposeAtRadius(ReferenceVector a,ReferenceVector d,ReferenceVector x,ReferenceVector y,ReferenceVector z,double target,double current)
+    {
+        var values=new double[20];var count=0;var face=ReferenceVector.Cross(y-x,z-x);var length=face.Length;
         if(double.IsFinite(length)&&length>0)
         {
             var unit=face/length;var distance=ReferenceVector.Dot(a-x,unit);var slope=ReferenceVector.Dot(d,unit);
@@ -164,6 +183,24 @@ internal static class WalkingHorizontalBlockPolicyReference
         Edge(values,ref count,a,d,z,x,target,current);Point(values,ref count,a,d,x,target,current);
         Point(values,ref count,a,d,y,target,current);Point(values,ref count,a,d,z,target,current);
         return values[..count];
+    }
+    private static void AppendBoundary(List<double> values,ReferenceVector a,ReferenceVector d,
+        ReferenceVector x,ReferenceVector y,ReferenceVector z,double radius,double current)
+    {
+        if(values.Count==20)return;
+        var face=ReferenceVector.Cross(y-x,z-x);var length=face.Length;
+        if(!double.IsFinite(length)||!(length>0))return;
+        var unit=face/length;var distance=ReferenceVector.Dot(a-x,unit);var slope=ReferenceVector.Dot(d,unit);
+        if(!double.IsFinite(distance)||!double.IsFinite(slope)||slope==0)return;
+        var events=new[]{(radius-1e-4-distance)/slope,(-radius+1e-4-distance)/slope}
+            .Where(value=>double.IsFinite(value)&&value>current&&value<=1).OrderBy(value=>value).ToArray();
+        if(events.Length==0)return;
+        foreach(var entry in ProposeAtRadius(a,d,x,y,z,radius+1e-4,current))
+        {
+            var candidate=entry+(events[0]-entry)*.5;
+            if(!double.IsFinite(candidate)||!(entry<candidate&&candidate<events[0])||values.Contains(candidate))continue;
+            values.Add(candidate);if(values.Count==20)break;
+        }
     }
     private static void Edge(double[] values,ref int count,ReferenceVector a,ReferenceVector d,
         ReferenceVector x,ReferenceVector y,double radius,double current)
