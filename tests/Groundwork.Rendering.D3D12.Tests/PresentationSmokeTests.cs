@@ -256,6 +256,15 @@ public sealed partial class PresentationSmokeTests
     {
         Console.WriteLine($"Debug layer enabled {diagnostics.DebugLayerEnabled}, DRED enabled {diagnostics.DredEnabled}.");
         Assert.AreEqual(diagnosticsRequested, diagnostics.DredEnabled);
+        if (diagnostics.DeviceRemoval is not null)
+        {
+            // Preserve bounded DRED and debug details before the assertion stops
+            // cleanup verification; a readback HRESULT alone hides the GPU cause.
+            Console.WriteLine("DEVICE REMOVAL DETAILS: " + System.Text.Json.JsonSerializer.Serialize(diagnostics.DeviceRemoval));
+            if (diagnostics.DebugMessages is { } failedMessages)
+                foreach (var detail in failedMessages.Details)
+                    Console.WriteLine($"DEVICE DEBUG {detail.Id} {detail.Severity}: {detail.Description}");
+        }
         Assert.IsNull(diagnostics.DeviceRemoval);
         if (!diagnosticsRequested)
             Assert.IsFalse(diagnostics.DebugLayerEnabled);
