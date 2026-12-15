@@ -202,13 +202,13 @@ public sealed class OpticalForegroundDepthBoundsTests
     public void FinalRoundedPositionErrorsBoundThinTerminalSamplesAtLargeRadius()
     {
         bool observedCrossing = false;
+        Span<uint> words = stackalloc uint[GpuOpticalRasterCoverage.WordCount];
         foreach (float radius in new[] { 16384f, 32768f })
         {
             PropPoint origin = new(0, 0, radius - 8);
             var projection = Matrix4x4.CreatePerspectiveFieldOfView(1, 1, .0001f, 100);
             var view = Matrix4x4.CreateLookAt(Vector3.Zero, Vector3.UnitZ, Vector3.UnitY);
             PropPoint minimum = new(-32, -32, radius - 12), maximum = new(32, 32, radius);
-            Span<uint> words = stackalloc uint[GpuOpticalRasterCoverage.WordCount];
             Assert.IsTrue(GpuOpticalRasterCoverage.TryCreate(view, projection, origin, minimum, maximum,
                 radius, 319, 179, words, out var rays, radius));
             Assert.IsTrue(GpuOpticalRasterCoverage.TryCreateForegroundDepthBounds(rays, origin, projection,
@@ -245,7 +245,7 @@ public sealed class OpticalForegroundDepthBoundsTests
                 if (idealN <= 0 && roundedN > 0)
                 {
                     observedCrossing = true;
-                    Assert.IsTrue(idealN > -errorBound,
+                    Assert.IsGreaterThan(-errorBound, idealN,
                         "The corrected endpoint must clip or reject a sample in this rounding band.");
                 }
             }
