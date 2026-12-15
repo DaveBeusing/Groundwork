@@ -15,6 +15,8 @@ internal readonly record struct OpticalRasterRays(
     internal double EyeRadiusUpperBound { get; init; }
     internal double NearClearanceRadiusMeters { get; init; }
     internal Matrix4x4 ClipUniform { get; init; }
+    // Same outward source-vertex far-clip ledger used by the sky classifier.
+    internal double FarClipError { get; init; }
 }
 
 /// <summary>
@@ -108,7 +110,8 @@ internal static class GpuOpticalRasterCoverage
             return false;
 
         var result = new OpticalRasterRays(eye.Midpoint, forward.Midpoint, right.Midpoint, up.Midpoint,
-            new Vector2(2f / width, -2f / height), new Vector2(-1, 1)) { ClipUniform = combined };
+            new Vector2(2f / width, -2f / height), new Vector2(-1, 1))
+            { ClipUniform = combined, FarClipError = farClipError };
         // Include canonical inverse-matrix rays AND the concrete shader's rounded constants.
         // The shader stores canonical F32 metres, multiplies by its rounded F32
         // reciprocal radius, and integrates in normalised coordinates. Enclose
@@ -247,6 +250,7 @@ internal static class GpuOpticalRasterCoverage
             !Point(origin) || !Point(fineMin) || !Point(fineMax) ||
             !(radius > 0 && radius <= CoordinateLimit) || !float.IsFinite(1f / radius) ||
             !Perspective(projection) || !AllFinite(rays.ClipUniform) ||
+            !double.IsFinite(rays.FarClipError) || rays.FarClipError < 0 ||
             rays.ScreenScale != new Vector2(2f / width, -2f / height) ||
             rays.ScreenBias != new Vector2(-1, 1)) return false;
 
@@ -320,7 +324,9 @@ internal static class GpuOpticalRasterCoverage
         var packedOrigin = new Vector4(PackDown(re.Lo), PackUp(re.Hi), PackDown(we.Lo), PackUp(we.Hi));
         var packedDirection = new Vector4(PackDown(rq.Lo), PackUp(rq.Hi), PackDown(wq.Lo), PackUp(wq.Hi));
         if (!Finite(packedOrigin) || !Finite(packedDirection)) return false;
-        result = new(packedOrigin, packedDirection, new(asymptoticDepth, radius, 1, 0), new(lo, 0), new(hi, 0));
+        float farError = PackUp(rays.FarClipError);
+        if (!float.IsFinite(farError) || farError < 0) return false;
+        result = new(packedOrigin, packedDirection, new(asymptoticDepth, radius, 1, 0), new(lo, 0), new(hi, farError));
         return true;
 
         I AffineDirection(V axis)

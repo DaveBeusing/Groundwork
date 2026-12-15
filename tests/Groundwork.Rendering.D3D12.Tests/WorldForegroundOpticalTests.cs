@@ -12,7 +12,7 @@ public sealed partial class PresentationSmokeTests
     {
         var footprint = new NorthGroundFogFootprint(3d / 1024, 5d / 1024, 3d / 1024, 5d / 1024, 4096);
         await using var run = await VolumeAuroraNativeRun.Start(true, naturalProfile: true, foregroundPreview: true,
-            preparedGroundFog: footprint);
+            naturalWidth: 4, naturalSelectionCenter: new(16, 4136.744680851064, 16), preparedGroundFog: footprint);
         run.CaptureOpticalTiles = true;
         var sky = run.NaturalSky() with { Aurora = null };
         sky = sky with {
@@ -52,6 +52,7 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, fog.Snapshot.OpticalStatus);
         Assert.IsTrue(run.OpticalTileWords.TryGetValue(fog.Sequence, out var words));
         Assert.IsNotNull(words);
+        Assert.IsTrue(words.All(word => word == 0), "The downward foreground must use its independent depth proof, not a sky tile.");
         int changedOpaqueRgb = 0;
         for (int y = 0; y < clear.Pixels.Height; y++)
         for (int x = 0; x < clear.Pixels.Width; x++)
@@ -60,7 +61,7 @@ public sealed partial class PresentationSmokeTests
             int bit = y * GpuOpticalRasterCoverage.Rows / clear.Pixels.Height * GpuOpticalRasterCoverage.Columns +
                 x * GpuOpticalRasterCoverage.Columns / clear.Pixels.Width;
             bool certified = (words[bit >> 5] & (1u << (bit & 31))) != 0;
-            if (!certified)
+            if (!certified && clear.Pixels.DepthAt(x, y) == 1)
                 Assert.IsTrue(clear.Pixels.ColorAt(x, y).SequenceEqual(fog.Pixels.ColorAt(x, y)), "Fog changed an unproved pixel.");
             else if (clear.Pixels.DepthAt(x, y) < 1 &&
                 !clear.Pixels.ColorAt(x, y)[..3].SequenceEqual(fog.Pixels.ColorAt(x, y)[..3])) changedOpaqueRgb++;
@@ -72,6 +73,37 @@ public sealed partial class PresentationSmokeTests
     {
         var sky = VolumeCloudSky();
         return sky with { Optical = sky.Optical!.Value with { VolumeForeground = true } };
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraWorldForegroundClearDepthCannotBorrowOpaqueAuthority()
+    {
+        await using var run = await VolumeAuroraNativeRun.Start(true, naturalProfile: true, foregroundPreview: true,
+            naturalWidth: 4, naturalSelectionCenter: new(16, 4136.744680851064, 16));
+        run.CaptureOpticalTiles = true;
+        var sky = run.NaturalSky() with { Aurora = null };
+        var radial = Vector3.Normalize(sky.EyeMeters);
+        var east = Vector3.Normalize(Vector3.UnitX - radial * Vector3.Dot(Vector3.UnitX, radial));
+        var forward = Vector3.Normalize(east - radial);
+        var up = Vector3.Normalize(Vector3.Cross(Vector3.Cross(forward, radial), forward));
+        // The real ground is roughly two metres away. Its exclusion by a very
+        // short actual far plane produces genuine clear D32, not a forged depth.
+        var camera = run.NaturalCamera() with { Forward = forward, Up = up, FarPlane = .2f };
+        sky = sky with { Forward = forward, Up = up };
+        var legacy = await run.Draw(camera with { Sky = sky with { Optical = null } });
+        var actual = await run.Draw(camera with { Sky = sky with {
+            Optical = sky.Optical!.Value with { VolumeForeground = true } } });
+        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, actual.Snapshot.OpticalStatus);
+        Assert.IsTrue(run.OpticalTileWords.TryGetValue(actual.Sequence, out var words));
+        Assert.IsNotNull(words);
+        Assert.IsTrue(words.All(word => word == 0));
+        for (int y = 0; y < actual.Pixels.Height; y++)
+        for (int x = 0; x < actual.Pixels.Width; x++)
+        {
+            Assert.AreEqual(1f, actual.Pixels.DepthAt(x, y), "The far-clipped fixture must genuinely have no raster hit.");
+            Assert.IsTrue(legacy.Pixels.ColorAt(x, y).SequenceEqual(actual.Pixels.ColorAt(x, y)),
+                "A clear pixel with no sky proof borrowed the opaque fine-prefix authority.");
+        }
     }
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
@@ -97,7 +129,7 @@ public sealed partial class PresentationSmokeTests
                 x * GpuOpticalRasterCoverage.Columns / baseline.Width;
             bool certified = (words[bit >> 5] & (1u << (bit & 31))) != 0;
             bool rgbChanged = !baseline.ColorAt(x, y)[..3].SequenceEqual(actual.Pixels.ColorAt(x, y)[..3]);
-            if (!certified)
+            if (!certified && baseline.DepthAt(x, y) == 1)
             {
                 unproved++;
                 Assert.IsTrue(baseline.ColorAt(x, y).SequenceEqual(actual.Pixels.ColorAt(x, y)),

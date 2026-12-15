@@ -40,6 +40,9 @@ public sealed class OpticalForegroundDepthBoundsTests
         // M34=-1 means the asymptotic ratio is positive -M33.
         Assert.AreEqual(-projection.M33, result.Projection.X);
         Assert.AreEqual(1f, result.Projection.Z);
+        Assert.IsGreaterThanOrEqualTo(rays.FarClipError, (double)result.FineMaximum.W);
+        Assert.IsFalse(Bounds(rays with { FarClipError = double.NaN }, projection, out _));
+        Assert.IsFalse(Bounds(rays with { FarClipError = -1 }, projection, out _));
         Assert.IsGreaterThanOrEqualTo(Minimum.X / 10, (double)result.FineMinimum.X);
         Assert.IsLessThanOrEqualTo(Maximum.X / 10, (double)result.FineMaximum.X);
         Assert.IsFalse(Bounds(rays, projection, out result, radius: 0));
@@ -166,6 +169,33 @@ public sealed class OpticalForegroundDepthBoundsTests
         Assert.IsGreaterThan(.1, broadHalfWidth);
         Assert.IsLessThan(.00001f, result.Direction.Y - result.Direction.X,
             "Residual direction must retain the positive -M33 cancellation.");
+    }
+
+    [TestMethod]
+    public void StoredDepthBelowOneCanStillLieInsideTheFarClipRoundingLedger()
+    {
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(1, 1.7f, .08f, 100);
+        var rays = Rays(Matrix4x4.CreateLookAt(new(0, 0, 9), new(0, 0, 10), Vector3.UnitY),
+            projection, default, 319, 179, 10);
+        Assert.IsTrue(Bounds(rays, projection, out var c));
+        float stored = MathF.BitDecrement(1f);
+        var hit = Solve(rays.ClipUniform, 0, 0, stored, eye: false, hit: true);
+        var m = rays.ClipUniform;
+        double actualFar = hit.X * ((double)m.M14 - m.M13) +
+            hit.Y * ((double)m.M24 - m.M23) + hit.Z * ((double)m.M34 - m.M33) +
+            ((double)m.M44 - m.M43);
+        Assert.IsGreaterThan(0.0, actualFar, "This is a represented hit inside the far plane, not depth one.");
+        Assert.IsLessThan((double)c.FineMaximum.W, actualFar,
+            "Positive W-Z alone must not replace the source vertex rounding ledger.");
+        var parameter = Reconstruct(c, stored);
+        var oneMinusK = Range.Add(new(1, 1), new(-c.Projection.X, -c.Projection.X));
+        var farOrigin = Range.Add(Range.Multiply(oneMinusK, new(c.Origin.Z, c.Origin.W)),
+            Range.Negate(new(c.Origin.X, c.Origin.Y)));
+        var farDirection = Range.Add(Range.Multiply(oneMinusK, new(c.Direction.Z, c.Direction.W)),
+            Range.Negate(new(c.Direction.X, c.Direction.Y)));
+        var prefixFar = Range.Add(farOrigin, Range.Multiply(new(0, parameter.Hi), farDirection));
+        Assert.IsLessThanOrEqualTo((double)c.FineMaximum.W, prefixFar.Lo,
+            "An uncertain far-prefix endpoint must fail the strict ledger comparison.");
     }
 
     [TestMethod]
