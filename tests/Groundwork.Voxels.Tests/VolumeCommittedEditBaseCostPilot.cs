@@ -129,8 +129,8 @@ public sealed partial class VolumeEditTests
 
     private static void SameCostWitnesses(CostArmResult full, CostArmResult reuse)
     {
-        Assert.AreEqual(3, full.Witnesses.Length);
-        Assert.AreEqual(3, reuse.Witnesses.Length);
+        Assert.HasCount(3, full.Witnesses);
+        Assert.HasCount(3, reuse.Witnesses);
         CollectionAssert.AreEqual(full.Witnesses, reuse.Witnesses);
     }
     private static CostDelta CostDifference(CostStamp before, CostStamp after) =>
