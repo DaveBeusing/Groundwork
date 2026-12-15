@@ -70,7 +70,7 @@ internal static class GpuPassPlan
             shape.PreserveColor && (!shape.Present || !shape.Scene || shape.FollowOn || shape.Props ||
                 shape.Sky && !shape.SkyReplacesColorClear) ||
             shape.VolumeOptical && (!shape.Optical || !shape.Scene) ||
-            shape.ForegroundReplay && (!shape.Optical || shape.VolumeOptical || !shape.Scene || shape.Props ||
+            shape.ForegroundReplay && (!shape.Optical || shape.VolumeOptical || !shape.Scene ||
                 shape.Near != ShadowPassKind.Disabled || shape.Far != ShadowPassKind.Disabled) ||
             shape.Optical && ((long)shape.Width * shape.Height > GpuDevice.OpticalMaximumPixels ||
                 !shape.Sky || !shape.SkyAfterOpaque || shape.SkyReplacesColorClear ||
@@ -188,7 +188,9 @@ internal static class GpuPassPlan
             {
                 if (shape.ForegroundReplay)
                 {
-                    Add(ForegroundLegacyTerrain, inputs.ToImmutable(), Attachments(RenderLoadAction.Load, Color));
+                    // One legacy opaque pass declares both terrain and prepared prop reads.
+                    var legacyInputs = inputs.ToImmutable().AddRange(propInputs.Where(input => !inputs.Contains(input)));
+                    Add(ForegroundLegacyTerrain, legacyInputs, Attachments(RenderLoadAction.Load, Color));
                     Add(ForegroundLegacySky, [Input(Depth, RenderResourceState.DepthRead)],
                         [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
                     // Clear/rebuild depth with the same LESS draws, rather than replaying EQUAL.

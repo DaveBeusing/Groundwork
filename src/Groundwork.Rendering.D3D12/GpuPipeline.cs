@@ -538,6 +538,7 @@ internal sealed unsafe partial class GpuDevice
             return;
         }
         DeferredPropDraw? deferredProps = null;
+        DeferredPropDraw? preparedForegroundProps = null;
         ID3D12GraphicsCommandList4* fusedOutput = null;
         using var outputScope = new FusedTerrainOutputScope(ref fusedOutput);
         var shadowTiming = _terrainTiming is { MeasuresShadows: true } timing ? timing : null;
@@ -737,6 +738,12 @@ internal sealed unsafe partial class GpuDevice
                 BindFrameTargets(commands, target, target.Rtv, dsv);
                 RecordTerrain(commands, target, frame.Scene!.Value, shadows.Constants, terrainPbr, terrainAppearance,
                     null, ref legacyPreparation);
+                if (PropStream is not null)
+                {
+                    preparedForegroundProps = DrawProps(commands, target, frame.Scene.Value, frame.Sequence,
+                        deferTransparent: false, prepareForegroundReplay: true);
+                    if (!preparedForegroundProps.HasValue) _opticalPreparationFailed = true;
+                }
             }
             else if (pass == GpuPassPlan.ForegroundLegacySky)
             {
@@ -832,6 +839,13 @@ internal sealed unsafe partial class GpuDevice
             }
             else if (pass == GpuPassPlan.Props)
             {
+                if (_recordingForegroundReplay)
+                {
+                    if (preparedForegroundProps is { } prepared)
+                        DrawPreparedForegroundProps(commands, target, prepared);
+                    else _opticalPreparationFailed = true;
+                }
+                else
                 deferredProps = DrawProps(commands, target, _recordingOptical && !_recordingVolumeOptical ? frame.Scene!.Value with { Fog = null } : frame.Scene!.Value, frame.Sequence, hasTransparentPass);
             }
             else if (pass == GpuPassPlan.TransparentProps && deferredProps is { } transparent)
