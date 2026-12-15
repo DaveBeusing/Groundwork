@@ -122,3 +122,30 @@ The IA identity mapping follows [DrawIndexedInstanced's StartInstanceLocation de
 ## Lean experimental execution
 
 Use [RBLD](../../AGENTS.md) for ordinary preparation and review. Reuse unaffected controls and reviewed evidence as scoped background; run a bounded hypothesis-specific comparison when it can inform a decision. Exact-source/binary review, required CI, native execution admission, hardware window, correctness controls and profile caps remain mandatory for the applicable dispatch. No prior data qualifies a new exact candidate.
+
+## E0 disposition — 15 December 2026
+
+Retain the integrated correctness/overflow/fence/epoch/metadata and recovery
+implementations; no full E0 replay is needed without a concrete new hypothesis.
+[PR #328](https://github.com/DaveBeusing/Groundwork/pull/328), merge
+`57cb5f4377134e8275e2784552dc4b9ac5769aa9`, delivered tree
+`7f4507a2f1413b24d153f99e24cca96206374d53`, retains required
+[CI 49103072678](https://github.com/DaveBeusing/Groundwork/actions/runs/49103072678)
+and the separately reviewed WARP/physical-device evidence. Reuse applies to its
+unchanged scope, not a larger profile or a different installed binary.
+
+At 96 active/48 visible entries, camera 0, the directly measured instrumented
+G0..G4 medians are CPU/direct A **30.816 us**, parallel C **78.048 us** and fused C
+**67.440 us** (n=4 each). Fused is descriptively 13.6% below parallel and 2.19x A.
+Both cameras at sampled counts 1/24/48/96 retain higher fused C GPU medians than
+their own A. **No total break-even was observed in the sampled 1–96 envelope.**
+Unknown background load, small strata and retained CPU fallback preparation
+preclude causal CPU, p95/p99, whole-game, display or production claims. Fused
+G2..G3 is postdispatch ordering, not a selector kernel. E0 disposition is retain
+the experimental correctness capability; no performance-based activation.
+
+The next structural hypothesis is the [E1 profile](native-gpu-e1-profile.md).
+The Owner explicitly approved its isolated implementation on 15 December 2026
+after proposal review and CI. E0 ceilings stay unchanged; E1 execution retains
+its separate reviewed-source, required-CI and coordinated-window gates.
+M01/M02, independent #214 and conditional M03 gates remain unchanged.
