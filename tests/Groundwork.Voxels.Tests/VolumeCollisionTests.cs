@@ -76,7 +76,7 @@ public sealed class VolumeCollisionTests
         var invalid = VolumeCollision.RayWithTriangleRefs(fixture.Generation, start, end, hits, refs.AsSpan(0, 4), VolumeQueryLimits.Default);
         Assert.AreEqual(new VolumeRayResult(VolumeQueryStatus.Invalid, 0, fixture.Generation.Info, 0), invalid);
         Assert.IsTrue(hits.All(x => x == sentinel)); Assert.IsTrue(refs.All(x => x == new VolumeRayTriangleRef(-7, -8)));
-        var aliased = System.Runtime.InteropServices.MemoryMarshal.Cast<VolumeRayHit, VolumeRayTriangleRef>(hits);
+        var aliased = System.Runtime.InteropServices.MemoryMarshal.Cast<VolumeRayHit, VolumeRayTriangleRef>(hits.AsSpan());
         Assert.AreEqual(invalid, VolumeCollision.RayWithTriangleRefs(fixture.Generation, start, end, hits, aliased, VolumeQueryLimits.Default));
         Assert.IsTrue(hits.All(x => x == sentinel), "Aliased output storage must be rejected before writes.");
         foreach (var budget in new[] { 1, 2, 3, 4 })
