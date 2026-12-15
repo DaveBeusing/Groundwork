@@ -231,6 +231,11 @@ internal sealed unsafe partial class GpuDevice
         samplers[1].ShaderRegister = 1;
         samplers[1].AddressU = samplers[1].AddressV = D3D12_TEXTURE_ADDRESS_MODE.D3D12_TEXTURE_ADDRESS_MODE_WRAP;
         samplers[1].MaxLOD = 0;
+        if (propMaterials && PropMipTailPreview)
+        {
+            samplers[1].Filter = D3D12_FILTER.D3D12_FILTER_MIN_MAG_MIP_LINEAR;
+            samplers[1].MaxLOD = float.MaxValue;
+        }
         var atlasRange = range with { NumDescriptors = AtlasResourceCount + 1, RegisterSpace = 1 };
         if (fusedSky)
         {
@@ -299,7 +304,7 @@ internal sealed unsafe partial class GpuDevice
             preview ? "Preview.Sky.vs.dxil" : "Sky.vs.dxil" :
             normals ? "TerrainNormals.vs.dxil" : "Cube.vs.dxil");
         if (props || propMaterials) VerifyPropPositionProfile(vertexShader, propMaterials);
-        var pixelShaderName = propMaterials ? "PropsMaterial.ps.dxil" : sky ? skyLookup ? "SkyLookup.ps.dxil" :
+        var pixelShaderName = propMaterials ? (PropMipTailPreview ? "PropsMaterialMipTail.ps.dxil" : "PropsMaterial.ps.dxil") : sky ? skyLookup ? "SkyLookup.ps.dxil" :
             skyAdaptiveSingleDraw ? skyExteriorPrefilter ? "SkyExteriorSingleDraw.ps.dxil" : "SkyAtlasSingleDraw.ps.dxil" :
             skyAdaptiveRate ? skyExteriorPrefilter ? "SkyExteriorAdaptiveRate.ps.dxil" : "SkyAtlasAdaptiveRate.ps.dxil" :
             skyFineTile ? (skyExteriorPrefilter ? "SkySparseExterior.ps.dxil" : "SkySparseInterior.ps.dxil") :

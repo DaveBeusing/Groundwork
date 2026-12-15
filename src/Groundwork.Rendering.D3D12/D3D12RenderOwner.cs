@@ -123,7 +123,8 @@ public sealed partial class D3D12Renderer
                 deferVolumeTerrainPipeline: _volume is not null, sessionOrbitalMeshes: _sessionOrbitalMeshes,
                 orbitalCapture: _diagnosticsOptions.OrbitalCapture,
                 opticalPreview: RequiresCurrentWorldOpticalCoverage ? _diagnosticsOptions.VolumeAuroraPreview : null,
-                volumeOpticalOnly: RequiresCurrentWorldOpticalCoverage);
+                volumeOpticalOnly: RequiresCurrentWorldOpticalCoverage,
+                propMipTailPreview: _diagnosticsOptions.PropMipTailPreview);
             if (_diagnosticsOptions.EnablePropMeasurements)
                 gpu.EnablePropMeasurements(_volumeEpoch == 0 ? 1UL : _volumeEpoch);
             Volatile.Write(ref _observedGpu, gpu);

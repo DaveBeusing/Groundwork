@@ -147,3 +147,64 @@ float4 PSPropsMaterial(PropMaterialVertex input) : SV_Target
     }
     return float4(color, input.Color.a);
 }
+
+// Separate opt-in entry keeps the legacy pixel shader body and sampler unchanged.
+float4 PSPropsMaterialMipTail(PropMaterialVertex input) : SV_Target
+{
+    // Derivatives must be evaluated before any material branch or alpha discard.
+    float2 uvDx = ddx(input.Uv);
+    float2 uvDy = ddy(input.Uv);
+    PropMaterialRow surface = MissingPropMaterial;
+    if (MaterialRow < min(PropMaterialCount, PropMaterialCapacity))
+        surface = PropMaterials[MaterialRow];
+    float3 baseColor = surface.BaseColorMetallic.rgb;
+    float metallic = surface.BaseColorMetallic.a;
+    float roughness = surface.Roughness;
+    float3 emissive = surface.EmissiveOcclusion.rgb;
+    float occlusion = surface.EmissiveOcclusion.a;
+    float4 baseSample = 1;
+    if (surface.TextureSlots.x < PropTextureCapacity)
+        baseSample = PropMaps[surface.TextureSlots.x].SampleGrad(PropSampler, input.Uv, uvDx, uvDy);
+    if ((surface.AlphaMaskBits & 0x80000000u) != 0)
+        clip(baseSample.a - asfloat(surface.AlphaMaskBits & 0x7fffffffu));
+    baseColor *= baseSample.rgb;
+    if (surface.TextureSlots.w < PropTextureCapacity)
+        metallic *= PropMaps[surface.TextureSlots.w].SampleGrad(PropSampler, input.Uv, uvDx, uvDy).r;
+    if (surface.EmissiveSlot < PropTextureCapacity)
+        emissive *= PropMaps[surface.EmissiveSlot].SampleGrad(PropSampler, input.Uv, uvDx, uvDy).rgb;
+    if (surface.OcclusionSlot < PropTextureCapacity)
+        occlusion *= lerp(1, PropMaps[surface.OcclusionSlot].SampleGrad(PropSampler, input.Uv, uvDx, uvDy).r,
+            surface.OcclusionStrength);
+    float3 normal = PropUnit(input.Normal);
+    float3 geometricNormal = normal;
+    if (surface.TextureSlots.y < PropTextureCapacity)
+    {
+        float4 mapped = PropMaps[surface.TextureSlots.y].SampleGrad(PropSampler, input.Uv, uvDx, uvDy);
+        if (surface.RoughnessInNormalAlpha != 0)
+            roughness *= mapped.a;
+        if (surface.NormalStrength > 0)
+        {
+            float3 tangent = PropUnit(input.Tangent.xyz - normal * dot(normal, input.Tangent.xyz));
+            float3 bitangent = input.Tangent.w * cross(normal, tangent);
+            float3 tangentNormal = PropUnit(float3((mapped.xy * 2 - 1) * surface.NormalStrength, mapped.z * 2 - 1));
+            normal = PropUnit(tangentNormal.x * tangent + tangentNormal.y * bitangent + tangentNormal.z * normal);
+        }
+    }
+    if (surface.RoughnessInNormalAlpha == 0 && surface.TextureSlots.z < PropTextureCapacity)
+        roughness *= PropMaps[surface.TextureSlots.z].SampleGrad(PropSampler, input.Uv, uvDx, uvDy).r;
+    baseColor *= input.Color.rgb;
+    float3 color = baseColor * (1 - metallic) * occlusion * SunAmbient.rgb + emissive;
+    float3 view = PropUnit(HalfEye - 0.5 * input.Local);
+    float normalLight = saturate(dot(normal, SunDirection.xyz));
+    float normalView = saturate(dot(normal, view));
+    if (normalLight > 0 && normalView > 0 && dot(geometricNormal, SunDirection.xyz) > 0 && dot(geometricNormal, view) > 0)
+        color += EvaluateDirectBrdf(normal, view, normalLight, normalView, baseColor, metallic, roughness,
+            SunDirection.xyz) * SunDirect.rgb * normalLight;
+    if (FogColorOpacity.a > 0)
+    {
+        float amount = FogColorOpacity.a * saturate((input.ViewDepth * FogDepth.z - FogDepth.x) * FogDepth.y);
+        precise float3 blended = color * (1 - amount) + FogColorOpacity.rgb * amount;
+        color = blended;
+    }
+    return float4(color, input.Color.a);
+}

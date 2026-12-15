@@ -141,7 +141,7 @@ public sealed partial class PresentationSmokeTests
         SavePropUvArtifact(actual, "warp-alpha-mask-skipped-before-opaque");
     }
 
-    private static CookedVertexAttributes PropMaskAttributes(bool mirrored)
+    private static CookedVertexAttributes PropMaskAttributes(bool mirrored, float uvScale = 1)
     {
         var bytes = new byte[16 + 4 * 36];
         "GWVA"u8.CopyTo(bytes);
@@ -154,6 +154,7 @@ public sealed partial class PresentationSmokeTests
             MemoryMarshal.Write(bytes.AsSpan(16 + i * 12), Vector3.UnitZ);
             var uv = uvs[i];
             if (mirrored) uv.X = 1 - uv.X;
+            uv *= uvScale;
             MemoryMarshal.Write(bytes.AsSpan(16 + 48 + i * 8), uv);
             MemoryMarshal.Write(bytes.AsSpan(16 + 48 + 32 + i * 16), new Vector4(mirrored ? -1 : 1, 0, 0, mirrored ? -1 : 1));
         }

@@ -4,7 +4,7 @@ using Groundwork.Rendering.Passes;
 namespace Groundwork.Rendering.D3D12.Tests;
 
 [TestClass]
-public sealed class PropMaterialPlanTests
+public sealed partial class PropMaterialPlanTests
 {
     [TestMethod]
     public void PropOnlyMaterialsDeclareTheirConstantsAndMapsOnThePropPass()
