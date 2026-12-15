@@ -95,18 +95,33 @@ public sealed partial class VolumeEditTests
             Assert.IsTrue(work.Execute());
             using var donor = run.Coordinator.TryAcquirePreparedGeometry(authority,work.Generation,out _,out _);
             Assert.IsNotNull(donor);
+            var generation=FogGeneration(donor);
+            var request=RegistrationFogFootprint(donor.Meshes);
+            var unprepared=run.Coordinator.Statistics.Used;
+            Assert.IsFalse(VolumeOpticalCoverage.TryCreate(generation,out _));
+            Assert.IsFalse(donor.TryGetOpticalCoverage(out _));
+            Assert.IsTrue(donor.TryPrepareGroundFogCoverage(request));
+            Assert.AreEqual(unprepared.CpuBytes+1024+4096,run.Coordinator.Statistics.Used.CpuBytes);
+            Assert.IsFalse(donor.TryGetOpticalCoverage(out _),"Prepared geometry must not expose uncommitted optical coverage.");
+            Assert.IsNull(run.Coordinator.TryRegisterPreparedFrame(authority,donor,2));
+            var expected=new float[16];
+            Assert.IsTrue(donor.TryCopyPreparedGroundFogCoverage(generation,expected,out _,out var expectedMask));
+            Assert.AreEqual(ushort.MaxValue,expectedMask);
             Assert.IsTrue(run.Coordinator.ConfirmPreparedGeometry(authority,donor.Info));
             await run.Begin();
             var tick=run.World.Publication.Committed.Read().Stamp.Tick;
             var candidates=await CoreRuntimeFixture.SealAsync(run.World,tick,BarrierKind.CommitResults);
             var prepared=run.Coordinator.TryPreparePublication(work.Generation,candidates,[],null,authority);
             Assert.IsNotNull(prepared); run.FinalizeTerrain(prepared,work.Generation);
-            var generation=FogGeneration(donor);
-            var request=RegistrationFogFootprint(donor.Meshes);
-            Assert.IsTrue(donor.TryPrepareGroundFogCoverage(generation,request));
-            var expected=new float[16];
-            Assert.IsTrue(donor.TryCopyPreparedGroundFogCoverage(generation,expected,out _,out var expectedMask));
             var before=run.Coordinator.Statistics.Used;
+            Assert.IsTrue(donor.TryGetOpticalCoverage(out var committedCoverage));
+            Assert.IsNotNull(committedCoverage);
+            Assert.IsTrue(donor.TryPrepareGroundFogCoverage(request));
+            var committedHeights=new float[16];
+            Assert.IsTrue(donor.TryCopyPreparedGroundFogCoverage(generation,committedHeights,out _,out var committedMask));
+            CollectionAssert.AreEqual(expected,committedHeights);
+            Assert.AreEqual(expectedMask,committedMask);
+            Assert.AreEqual(before,run.Coordinator.Statistics.Used,"Commit and repeat preparation must reuse the charged immutable cache.");
             int readers=run.Coordinator.Statistics.Readers;
             using var registration=run.Coordinator.TryRegisterPreparedFrame(authority,donor,2);
             Assert.IsNotNull(registration);
@@ -128,6 +143,44 @@ public sealed partial class VolumeEditTests
         }
         run.Coordinator.Stop();
         Assert.AreEqual(default,run.Coordinator.Statistics.Used);
+    }
+
+    [TestMethod]
+    public void OpticalGroundFogUncommittedCandidateStopRetainsNoAuthorityAndReleasesAllCharges()
+    {
+        var density=(PlanetDensityField)CoreField(1);
+        using var run=new EditRun(density:density);
+        var view=run.Coordinator.View;
+        var authority=run.Coordinator.TryBindRenderer(view.RendererEpoch); Assert.IsNotNull(authority);
+        Assert.IsTrue(run.Coordinator.ConfirmMask(view,authority,1));
+        var selection=VolumeStreamingSelection.Select(density.Descriptor,new(0,128,0),new(-1,0,0));
+        const long meshBytes=8_000_000;
+        var resources=new VolumeResources(VolumeStreamingCoordinator.RequiredCpuBytes(selection,meshBytes)+256*64L+4096,
+            0,0,0,1,1,1,64,1);
+        Assert.AreEqual(VolumeAdmission.Accepted,run.Coordinator.TryStage(VolumeWorkClass.Movement,selection,
+            0,1,meshBytes,resources,density,out var work)); Assert.IsNotNull(work);
+        using (work)
+        {
+            Assert.IsTrue(work.Execute());
+            using var donor=run.Coordinator.TryAcquirePreparedGeometry(authority,work.Generation,out _,out _);
+            Assert.IsNotNull(donor);
+            var generation=FogGeneration(donor);
+            var request=RegistrationFogFootprint(donor.Meshes);
+            var before=run.Coordinator.Statistics.Used;
+            Assert.IsTrue(donor.TryPrepareGroundFogCoverage(request));
+            Assert.AreEqual(before.CpuBytes+1024+4096,run.Coordinator.Statistics.Used.CpuBytes,
+                "Only retained metadata remains charged after scratch preparation finishes.");
+            Assert.IsFalse(donor.TryGetOpticalCoverage(out _));
+            Assert.IsFalse(VolumeOpticalCoverage.TryCreate(generation,out _));
+            Assert.IsNull(run.Coordinator.TryRegisterPreparedFrame(authority,donor,2));
+            run.Coordinator.Stop();
+            Assert.IsFalse(donor.TryGetOpticalCoverage(out _));
+            Assert.IsNull(run.Coordinator.TryRegisterPreparedFrame(authority,donor,2));
+            donor.Dispose();
+            Assert.IsFalse(donor.TryPrepareGroundFogCoverage(request));
+            Assert.AreEqual(0,run.Coordinator.Statistics.Readers);
+            Assert.AreEqual(default,run.Coordinator.Statistics.Used,"Aborted candidate plus final lease disposal retires every charge.");
+        }
     }
 
     private static NorthGroundFogFootprint RegistrationFogFootprint(ReadOnlySpan<PlanetVolumeMesh> meshes)
