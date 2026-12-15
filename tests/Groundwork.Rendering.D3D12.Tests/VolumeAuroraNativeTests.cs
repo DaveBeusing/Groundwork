@@ -329,7 +329,7 @@ public sealed partial class PresentationSmokeTests
         }
 
         private VolumeAuroraNativeRun(bool warp, bool preNearWall, bool attachProps, bool naturalProfile, bool dormantGhosts,
-            int naturalWidth, PlanetVector? naturalSelectionCenter, bool preciseMaterialProps)
+            int naturalWidth, PlanetVector? naturalSelectionCenter, bool preciseMaterialProps, bool foregroundPreview)
         {
             _naturalProfile = naturalProfile;
             _dormantGhosts = dormantGhosts;
@@ -381,7 +381,7 @@ public sealed partial class PresentationSmokeTests
             var runtime = _fixture.Runtime;
             _window = new(new WindowsHostOptions(Title, 192, 128, 32),
                 runtime.UiWake, runtime.RuntimeOwnership);
-            var diagnostics = QualificationDiagnostics with { EnableResourceSnapshots = true, VolumeAuroraPreview = true };
+            var diagnostics = QualificationDiagnostics with { EnableResourceSnapshots = true, VolumeAuroraPreview = true, VolumeForegroundOpticalPreview = foregroundPreview };
             _session = new(diagnostics, warp);
             Renderer = D3D12Renderer.CreateWithSessionVolumeTerrain(_window, runtime.RuntimeOwnership,
                 Terrain, 1, _session, startupTimeout: TimeSpan.FromSeconds(15), operationTimeout: TimeSpan.FromSeconds(10));
@@ -398,7 +398,7 @@ public sealed partial class PresentationSmokeTests
                     BeforeExecute: ObserveExecution,
                     BeforeSkyRecord: () =>
                     {
-                        if (Gpu.OpticalStatusForTests == D3D12OpticalStatus.ReadyRasterSky &&
+                        if (Gpu.OpticalStatusForTests is D3D12OpticalStatus.ReadyRasterSky or D3D12OpticalStatus.ReadyRasterForeground &&
                             Interlocked.Exchange(ref _rejectNextRecording, 0) != 0)
                             typeof(GpuDevice).GetField("_volumeOpticalPreparationFailed", BindingFlags.Instance | BindingFlags.NonPublic)!
                                 .SetValue(Gpu, true);
@@ -440,10 +440,10 @@ public sealed partial class PresentationSmokeTests
         }
         internal static async Task<VolumeAuroraNativeRun> Start(bool warp, bool preNearWall = false, bool attachProps = false,
             bool naturalProfile = false, bool dormantGhosts = false, int naturalWidth = 8,
-            PlanetVector? naturalSelectionCenter = null, bool preciseMaterialProps = false)
+            PlanetVector? naturalSelectionCenter = null, bool preciseMaterialProps = false, bool foregroundPreview = false)
         {
             var run = new VolumeAuroraNativeRun(warp, preNearWall, attachProps, naturalProfile, dormantGhosts,
-                naturalWidth, naturalSelectionCenter, preciseMaterialProps);
+                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview);
             try { await run.Initialize(); return run; }
             catch (Exception primary)
             {
