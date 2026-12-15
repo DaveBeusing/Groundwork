@@ -84,3 +84,54 @@ neighbour colour/depth lookup, wider coverage, changed terrain request, extra
 constant/resource/owner or retained history is introduced. Full-frame admission
 loss and temporal changes of the certified domain still select the existing
 fallback; this transition does not solve those separate cases.
+
+
+### Internal opaque replay foundation
+
+The offscreen-only opaque replay fixture retains legacy RGBA8 output, clears and
+rebuilds the existing depth for HDR opaque replay, and discards unsupported
+composite pixels. Opaque and alpha-cutout props reuse one prepared selection,
+payload/reference write and immutable material cut in both draws; only inline
+fog constants differ. Missing bindings or a stale cut reject the optional command
+list before execution, followed by the existing bounded legacy fallback. No new
+instancing storage or pass identifier is introduced. Transparent props, follow-on
+scenes, shadows and current-world owners remain unsupported; terrain-aware fog
+and foreground world authentication remain separate work.
+
+Its three named legacy preparation passes extend fixed inline diagnostics from
+15 to 18 observations. Each `D3D12PassObservation` is 8 managed bytes: this adds 24
+bytes to each snapshot and 72 retained bytes across `ResourceDiagnostics._state`,
+`_published` and `_passes`. The existing raster-observation accounting remains four
+observation values (device pending, diagnostics pending, state and published).
+The layout guard retains the historical 1032-byte snapshot baseline at 81839c7,
+adds the existing raster observation and the explicit 24-byte pass-table delta,
+and preserves the zero-allocation assertion for warmed raster capture/publication.
+These are reference-free inline values; no heap allocation after warmup, GPU
+backing, resource limit or residency budget increase is authorized by this change.
+
+### Engine-issued terrain-height metadata
+
+One optional 4096-byte lease reservation retains a sparse 16 by 16 North-chart
+upper-height field derived from the installed immutable meshes. A cell needs the
+unchanged radial fine-domain cone proof and projected surface coverage. Besides
+the original single-triangle witness, a bounded triangle-union proof accepts a
+strict interior witness only when no possible union boundary touches the cell.
+Only exactly shared canonical edges with two robustly opposite-side triangles
+cancel; uncertain, unmatched, folded or nonmanifold edges remain boundaries.
+Upper heights still include every overlapping triangle, independently of witness
+eligibility. There is no density sampling, terrain request or retained mesh copy.
+
+The union reserves its temporary edge array from existing baseline CPU credits
+before allocation: at most 196608 entries of 56 bytes plus a 4096-byte allowance,
+11014144 bytes total. Scratch retires in `finally`; denial or allocation failure
+preserves the original sparse results. The existing 1048576 overlapping-candidate
+visit cap includes the original height scan and remaining union checks. Sorting,
+edge traversal and rejected AABB comparisons have separate finite bounds from
+65536 triangles and 256 cells; the visit count is not total operations.
+
+The allocation-free coarse export requires all sixteen children of each 4 by 4
+cell, takes their maximum and rounds the result upward to F32. It preserves the
+original double footprint and an explicit validity mask. This is a geometric
+upper envelope, not exact terrain height or a conservative fog-density bound.
+Generation matching alone supplies neither lease liveness nor current-frame
+authority. Native lookup and the authenticated foreground handoff remain separate.

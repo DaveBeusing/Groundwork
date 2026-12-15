@@ -12,6 +12,9 @@ public enum D3D12OpticalStatus { Disabled, Ready, LegacyFallback, InvalidView, U
 
 internal sealed unsafe partial class GpuDevice
 {
+    // Internal offscreen-only prerequisite fixture. This is not current-world admission.
+    internal bool ForegroundOpticalReplayForTests { get; set; }
+    private bool _recordingForegroundReplay;
     internal const float OpticalMaximumOpaqueEmission = 1e30f;
     internal const float OpticalMaximumNormalStrength = 1_000_000;
     internal const int OpticalMaximumPixels = 1920 * 1080;
@@ -220,7 +223,8 @@ internal sealed unsafe partial class GpuDevice
           AerosolScale = sky.AerosolScale with { W = 1 / sky.AerosolScale.W } } : sky;
         preparedSky = preparedSky with { AuroraPhase = preparedSky.AuroraPhase with
             { W = frame.Scene is { } coveredScene ? coveredScene.FarPlane / frame.Sky.Value.PlanetRadiusMeters : 0 } };
-        var constants = new ReferenceOpticalConstants(new(preparedSky, new(lens.M33, lens.M43 / frame.Sky.Value.PlanetRadiusMeters, profile.Exposure,
+        var constants = new ReferenceOpticalConstants(new(preparedSky, new(lens.M33, lens.M43 / frame.Sky.Value.PlanetRadiusMeters,
+            _recordingForegroundReplay ? -profile.Exposure : profile.Exposure,
             profile.Quality == RenderOpticalQuality.FullResolution64 ? 64 : 128)), PrepareCloudConstants(frame.Sky.Value));
         var offset = _nextFrame * OpticalConstantStride;
         *(ReferenceOpticalConstants*)(_opticalMapped + offset) = constants;
@@ -233,8 +237,9 @@ internal sealed unsafe partial class GpuDevice
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-        RecordTransition(commands, target.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
-            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
+        if (!_recordingForegroundReplay)
+            RecordTransition(commands, target.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
+                D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
         var rtv = target.Rtv;
         BindFrameRaster(commands, target);
         commands->OMSetRenderTargets(1, &rtv, false, null);

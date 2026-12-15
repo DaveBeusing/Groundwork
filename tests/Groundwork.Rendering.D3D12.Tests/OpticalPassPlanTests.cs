@@ -54,7 +54,7 @@ public sealed class OpticalPassPlanTests
         Assert.AreEqual(3, plan.Resources.Count(resource => resource.Extent.Class == RenderExtentClass.FrameTexture));
         Assert.IsTrue(plan.Resources.Where(resource => resource.Extent.Class == RenderExtentClass.FrameTexture)
             .All(resource => resource.Extent == hdr.Extent));
-        Assert.AreEqual((uint)GpuPassPlan.LastPassId, plan.Passes.Max(pass => pass.Id.Value));
+        Assert.AreEqual(GpuPassPlan.OpticalComposite.Value, plan.Passes.Max(pass => pass.Id.Value));
         Assert.AreEqual(new RenderPassId(11), GpuPassPlan.TransparentProps);
     }
 

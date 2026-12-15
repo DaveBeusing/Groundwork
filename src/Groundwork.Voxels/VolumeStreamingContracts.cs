@@ -486,6 +486,9 @@ public sealed class VolumeCheckpointReservation : IDisposable
 }
 public sealed class VolumeStreamingLease : IDisposable
 {
+    private VolumeGroundFogCoverage? _groundFogCoverage;
+    private NorthGroundFogFootprint? _groundFogFootprint;
+    private bool _groundFogMetadataReserved;
     private VolumeOpticalCoverage? _opticalCoverage;
     private bool _opticalCoveragePrepared;
     private bool _opticalMetadataReserved;
@@ -503,6 +506,9 @@ public sealed class VolumeStreamingLease : IDisposable
 
     internal void Attach(VolumeGeneration generation)
     {
+        if (_groundFogMetadataReserved) throw new InvalidOperationException("Ground fog metadata still belongs to the attached lease.");
+        _groundFogCoverage = null;
+        _groundFogFootprint = null;
         if (_opticalMetadataReserved) throw new InvalidOperationException("Optical metadata still belongs to the attached lease.");
         _opticalCoverage = null;
         _opticalCoveragePrepared = false;
@@ -566,6 +572,37 @@ public sealed class VolumeStreamingLease : IDisposable
                 }
             }
             coverage = _opticalCoverage;
+            return coverage is not null && coverage.Matches(_generation);
+        }
+    }
+
+    // Explicit preparation only. A request reserves at most one footprint per lease.
+    // The returned proof remains internal until a native consumer independently authenticates it.
+    internal bool TryGetGroundFogCoverage(NorthGroundFogFootprint footprint, out VolumeGroundFogCoverage? coverage)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_generation is null, this);
+            coverage = null;
+            if (_groundFogFootprint is { } previous)
+            {
+                if (previous != footprint) return false;
+                coverage = _groundFogCoverage;
+                return coverage is not null && coverage.Matches(_generation);
+            }
+            if (!TryGetOpticalCoverage(out var optical) || optical is null ||
+                !_owner.TryChargeGroundFogMetadata(_generation)) return false;
+            _groundFogFootprint = footprint;
+            try
+            {
+                VolumeGroundFogCoverage.TryCreate(_generation, optical, footprint, out _groundFogCoverage, _owner);
+                _groundFogMetadataReserved = _groundFogCoverage is not null;
+            }
+            finally
+            {
+                if (!_groundFogMetadataReserved) _owner.ReleaseGroundFogMetadata();
+            }
+            coverage = _groundFogCoverage;
             return coverage is not null && coverage.Matches(_generation);
         }
     }
@@ -667,10 +704,16 @@ public sealed class VolumeStreamingLease : IDisposable
                 // Transfer already prepared metadata with the existing charged reader; do not rescan at recording.
                 lock (registration.Lease._gate)
                 {
+                    registration.Lease._groundFogCoverage = _groundFogCoverage;
+                    registration.Lease._groundFogFootprint = _groundFogFootprint;
+                    registration.Lease._groundFogMetadataReserved = _groundFogMetadataReserved;
                     registration.Lease._opticalCoverage = _opticalCoverage;
                     registration.Lease._opticalCoveragePrepared = _opticalCoveragePrepared;
                     registration.Lease._opticalMetadataReserved = _opticalMetadataReserved;
                 }
+                _groundFogCoverage = null;
+                _groundFogFootprint = null;
+                _groundFogMetadataReserved = false;
                 _generation = null; // The registration now owns the existing reader charge.
                 _opticalCoverage = null;
                 _opticalCoveragePrepared = false;
@@ -687,6 +730,13 @@ public sealed class VolumeStreamingLease : IDisposable
             if (_generation is not { } generation)
                 return;
             _generation = null;
+            _groundFogCoverage = null;
+            _groundFogFootprint = null;
+            if (_groundFogMetadataReserved)
+            {
+                _groundFogMetadataReserved = false;
+                _owner.ReleaseGroundFogMetadata();
+            }
             _opticalCoverage = null;
             _opticalCoveragePrepared = false;
             if (_opticalMetadataReserved)
