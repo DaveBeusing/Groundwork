@@ -1,0 +1,25 @@
+{
+  "RecordedUtc": "2026-12-15T10:29:59.8070416+00:00",
+  "SourceBase": "3b4112fe39411b921e4e98b253f8a816e0e16ac6",
+  "SourceHashes": [
+    {
+      "Path": "benchmarks/Groundwork.DensityIntervals.Benchmarks/DensityRayOracle.cs",
+      "SHA256": "D5A46E90E534A31125E8077EB2197AFD14A29F4D0564985FF55F752B1527480D"
+    },
+    {
+      "Path": "benchmarks/Groundwork.DensityIntervals.Benchmarks/DensityRayOracleProof.cs",
+      "SHA256": "1C1DAE6FB77B7621CED0FAAF49AB4ED6A1E8FF8148EBC38857CA0E58C04B1359"
+    },
+    {
+      "Path": "benchmarks/Groundwork.DensityIntervals.Benchmarks/DensityRayMeshComparison.cs",
+      "SHA256": "56B1C913AFF0DAE310000FB3EBD18730C0E8E692E4EF88F9F4C911F2610C2B15"
+    }
+  ],
+  "BinarySHA256": "A913BE50153BD487A0DAD2782E55AB77CC3FEEE283E018F7A88D0B29A3CD58D9",
+  "Build": "PASSED Release zero warnings/errors",
+  "OracleProof": "PASSED after numeric correction; unchanged by comparison",
+  "Comparison": "PASSED bounded proof with1expected representation rejection; equivalent mesh comparison INCOMPLETE; adoption NO-GO",
+  "Native": "NOT PERFORMED; separately approved profile required",
+  "ResultUnits": "local cell units equal metres for fixtureCellSize1",
+  "Runtime": ".NET 10.0.14"
+}

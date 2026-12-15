@@ -115,6 +115,10 @@ jobs:
         run: |
           dotnet run --project benchmarks/Groundwork.DensityIntervals.Benchmarks -c Release -p:RestoreLockedMode=true -- --hierarchy-verify
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project benchmarks/Groundwork.DensityIntervals.Benchmarks -c Release --no-build --no-restore -- --ray-verify
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project benchmarks/Groundwork.DensityIntervals.Benchmarks -c Release --no-build --no-restore -- --ray-mesh-verify
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify portable optical composition and material basis
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
