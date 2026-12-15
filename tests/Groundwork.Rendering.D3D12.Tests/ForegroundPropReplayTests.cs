@@ -120,8 +120,9 @@ public sealed partial class PresentationSmokeTests
             hooks: new(BeforeExecute: _ => executions.Add(device!.OpticalStatusForTests),
                 BeforeValidateRecordedBindings: (_, _) =>
                 {
-                    if (!invalidate || device!.OpticalStatusForTests != D3D12OpticalStatus.Ready) return;
+                    if (device!.OpticalStatusForTests != D3D12OpticalStatus.Ready) return;
                     rejectedOpticalRecordings++;
+                    if (!invalidate) return;
                     fixture!.InvalidateForegroundPropView();
                     invalidate = false;
                 }));
