@@ -123,6 +123,13 @@ public sealed partial class PresentationSmokeTests
     public void WarpPropMaterialMipTailMinifiedCutoutUsesCookedTailAndDefaultRemainsSingleMip()
     {
         var texture = PropMipTailTexture(true);
+        var evidenceDirectory = Environment.GetEnvironmentVariable("GROUNDWORK_PROP_MIP_EVIDENCE_DIRECTORY");
+        if (!string.IsNullOrEmpty(evidenceDirectory))
+        {
+            if (!Path.IsPathFullyQualified(evidenceDirectory) || Directory.Exists(evidenceDirectory) || File.Exists(evidenceDirectory))
+                throw new InvalidOperationException("Mip evidence requires a fresh absolute CI output directory.");
+            Directory.CreateDirectory(evidenceDirectory);
+        }
         OffscreenFrame? legacy = null;
         foreach (bool preview in new[] { false, true })
         {
@@ -136,6 +143,13 @@ public sealed partial class PresentationSmokeTests
             var image = f.Draw(cut, eyeZ: 22);
             var paused = f.Draw(cut, eyeZ: 22);
             AssertPropUvSamePixels(image, paused);
+            if (!string.IsNullOrEmpty(evidenceDirectory))
+            {
+                Assert.AreEqual(64, image.Width);
+                Assert.AreEqual(64, image.Height);
+                WriteSkyDepthBitmap(Path.Combine(evidenceDirectory,
+                    preview ? "mip-cutout-tail.bmp" : "mip-cutout-legacy.bmp"), 64, 64, image);
+            }
             int visible = 0, lit = 0, changed = 0;
             for (int y = 0; y < 64; y++)
             for (int x = 0; x < 64; x++)
