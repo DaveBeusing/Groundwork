@@ -102,7 +102,7 @@ public sealed class SpatialAudioMixer
 
     /// <summary>
     /// Producer-owned output gate independent of queue admission. A nonempty render block
-    /// snapshots this value after its command prefix; queued controls cannot override it.
+    /// snapshots this value before its command prefix; queued controls cannot override it.
     /// Voices and queued commands continue advancing while silenced. Releasing this gate
     /// preserves queued mute/gain settings. Samples already submitted to a device are unaffected.
     /// </summary>
@@ -115,6 +115,9 @@ public sealed class SpatialAudioMixer
             throw new ArgumentException("Output must be bounded interleaved stereo.", nameof(stereo));
         if (stereo.IsEmpty) return;
         stereo.Clear();
+        // Read the gate before the queue prefix: observing a producer's release
+        // also acquires its preceding Stop/settings admissions before this prefix.
+        bool silence = Volatile.Read(ref outputSilenced) != 0;
         // Snapshot once: a live producer cannot extend this callback's work.
         long end = Volatile.Read(ref written);
         long cursor = consumed;
@@ -124,7 +127,6 @@ public sealed class SpatialAudioMixer
             cursor++;
         }
         Volatile.Write(ref consumed, cursor);
-        bool silence = Volatile.Read(ref outputSilenced) != 0;
         for (int index = 0; index < voices.Length; index++)
         {
             ref Voice voice = ref voices[index];

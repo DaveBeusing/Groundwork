@@ -109,6 +109,24 @@ public sealed class SpatialAudioMixerTests
     }
 
     [TestMethod]
+    public void ReleasingSilenceAppliesPrecedingStopBeforeReplacementOnset()
+    {
+        var mixer = Mixer(queue: 2);
+        float[] output = new float[2];
+        Assert.IsTrue(mixer.TryPlay(0, Vector3.Zero, 1, 1, 0, 0, true, out var previous));
+        mixer.Render(output);
+        mixer.SetOutputSilenced(true);
+        Assert.IsTrue(mixer.TryStop(previous));
+        Assert.IsTrue(mixer.TryPlay(0, Vector3.Zero, 1, 1, 0, 0, true, out var replacement));
+        mixer.SetOutputSilenced(false);
+        mixer.Render(output);
+        Assert.IsFalse(mixer.IsActive(previous));
+        Assert.IsTrue(mixer.IsActive(replacement));
+        Assert.AreEqual(1, mixer.GetStatistics().ActiveVoices);
+        Assert.AreEqual(2L, mixer.GetStatistics().StartedVoices);
+    }
+
+    [TestMethod]
     public void ReleasingOutputSilencePreservesQueuedUserMuteAndGain()
     {
         var mixer = new SpatialAudioMixer(new(), [new PcmClip(new float[] { 0.4f })]);

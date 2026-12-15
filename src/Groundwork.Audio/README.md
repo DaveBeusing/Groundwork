@@ -22,7 +22,8 @@ previous value within the mixer. Stale stop/position commands do nothing.
 
 `SetOutputSilenced` is a persistent output gate owned by the same command
 producer, independent of FIFO admission. Each nonempty `Render` snapshots it
-once after consuming the frozen command prefix. A full queue and queued
+once before snapshotting the frozen command prefix. Observing a gate release
+also acquires the producer's preceding queued Stop/settings admissions. A full queue and queued
 unmute/play/gain commands cannot defeat the gate. Voices and sample clocks
 still advance; releasing the gate preserves user mute and gain controls.
 A change concurrent with a render snapshot takes effect by the next render
