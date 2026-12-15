@@ -26,10 +26,11 @@ public sealed class WalkingBoundaryProposalTests
         var body=fixture.Body(A,B);var endA=fixture.Position(A+DA);var endB=fixture.Position(B+DB);
         var motion=new PlanetVector(.05691401632409019,.000013504164252352489,.03471437487365007);
         Span<double> candidates=stackalloc double[20];
+        Span<double> scratch=stackalloc double[20];
         var oldCount=VolumeCollision.WalkingBlockCandidates(candidates,A,DA,X,Y,Z,.25,0);
         Assert.AreEqual(2,oldCount);
         var old=candidates[..oldCount].ToArray();
-        var count=VolumeCollision.AppendWalkingBoundaryCandidates(candidates,oldCount,A,DA,X,Y,Z,.25,0);
+        var count=VolumeCollision.AppendWalkingBoundaryCandidates(candidates,oldCount,scratch,A,DA,X,Y,Z,.25,0);
         Assert.IsGreaterThan(oldCount,count);
         for(var i=0;i<oldCount;i++)Bits(old[i],candidates[i]);
         var proposed=candidates[oldCount];
@@ -63,14 +64,18 @@ public sealed class WalkingBoundaryProposalTests
         Assert.IsFalse(VolumeCollision.WalkingBoundaryCredit(n,-1,int.MaxValue,2,2));
         Assert.IsFalse(VolumeCollision.WalkingBoundaryCredit(int.MaxValue,spent,int.MaxValue,2,2));
         Assert.IsFalse(VolumeCollision.WalkingBoundaryCredit(n,spent,int.MaxValue,3,2));
+        Span<double> scratch=stackalloc double[20];
         Span<double> full=stackalloc double[20];for(var i=0;i<20;i++)full[i]=i/20d;
         var old=full.ToArray();
-        Assert.AreEqual(20,VolumeCollision.AppendWalkingBoundaryCandidates(full,20,A,DA,X,Y,Z,.25,0));
+        Assert.AreEqual(20,VolumeCollision.AppendWalkingBoundaryCandidates(full,20,scratch,A,DA,X,Y,Z,.25,0));
         CollectionAssert.AreEqual(old,full.ToArray());
-        Assert.AreEqual(0,VolumeCollision.AppendWalkingBoundaryCandidates(full[..19],0,A,DA,X,Y,Z,.25,0));
-        Assert.AreEqual(0,VolumeCollision.AppendWalkingBoundaryCandidates(full,0,A,DA,X,X,X,.25,0));
-        Assert.AreEqual(0,VolumeCollision.AppendWalkingBoundaryCandidates(full,0,A,DA,X,Y,Z,double.NaN,0));
-        Assert.AreEqual(0,VolumeCollision.AppendWalkingBoundaryCandidates(full,0,A,DA,X,Y,Z,.25,1));
+        Assert.AreEqual(0,VolumeCollision.AppendWalkingBoundaryCandidates(full,0,scratch[..19],A,DA,X,Y,Z,.25,0));
+        Assert.AreEqual(19,VolumeCollision.AppendWalkingBoundaryCandidates(full,19,full,A,DA,X,Y,Z,.25,0));
+        CollectionAssert.AreEqual(old,full.ToArray());
+        Assert.AreEqual(0,VolumeCollision.AppendWalkingBoundaryCandidates(full[..19],0,scratch,A,DA,X,Y,Z,.25,0));
+        Assert.AreEqual(0,VolumeCollision.AppendWalkingBoundaryCandidates(full,0,scratch,A,DA,X,X,X,.25,0));
+        Assert.AreEqual(0,VolumeCollision.AppendWalkingBoundaryCandidates(full,0,scratch,A,DA,X,Y,Z,double.NaN,0));
+        Assert.AreEqual(0,VolumeCollision.AppendWalkingBoundaryCandidates(full,0,scratch,A,DA,X,Y,Z,.25,1));
     }
 
     [TestMethod]
@@ -87,9 +92,10 @@ public sealed class WalkingBoundaryProposalTests
     public void BoundarySuggestionsKeepZeroWarmManagedAllocationAndValueOnlyState()
     {
         Span<double> values=stackalloc double[20];
-        for(var i=0;i<32;i++)_ = VolumeCollision.AppendWalkingBoundaryCandidates(values,0,A,DA,X,Y,Z,.25,0);
+        Span<double> scratch=stackalloc double[20];
+        for(var i=0;i<32;i++)_ = VolumeCollision.AppendWalkingBoundaryCandidates(values,0,scratch,A,DA,X,Y,Z,.25,0);
         var before=GC.GetAllocatedBytesForCurrentThread();var count=0;
-        for(var i=0;i<64;i++)count+=VolumeCollision.AppendWalkingBoundaryCandidates(values,0,A,DA,X,Y,Z,.25,0);
+        for(var i=0;i<64;i++)count+=VolumeCollision.AppendWalkingBoundaryCandidates(values,0,scratch,A,DA,X,Y,Z,.25,0);
         Assert.AreEqual(0L,GC.GetAllocatedBytesForCurrentThread()-before);
         Assert.IsGreaterThan(0,count);Assert.IsFalse(RuntimeHelpers.IsReferenceOrContainsReferences<WalkingHorizontalBlockDecision>());
     }

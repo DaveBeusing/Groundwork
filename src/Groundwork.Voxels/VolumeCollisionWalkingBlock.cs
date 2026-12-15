@@ -62,16 +62,16 @@ internal static partial class VolumeCollision
         var y = Vertex(offset, selected.B.Position);
         var z = Vertex(offset, selected.C.Position);
         Span<double> candidates = stackalloc double[20];
+        Span<double> proposalScratch = stackalloc double[20];
         var candidateCount = WalkingBlockCandidates(candidates, a, da, x, y, z, radius, currentFraction);
         if(featureCount==2)
         {
             var hintMesh=generation.Artifacts.Meshes[firstUncertified.Mesh];
             ref readonly var hint=ref hintMesh.Triangles[firstUncertified.Triangle];
             var hintOffset=MeshOffset(generation,hintMesh);
-            Span<double> hintCandidates=stackalloc double[20];
-            var hintCount=WalkingBlockCandidates(hintCandidates,a,da,Vertex(hintOffset,hint.A.Position),
+            var hintCount=WalkingBlockCandidates(proposalScratch,a,da,Vertex(hintOffset,hint.A.Position),
                 Vertex(hintOffset,hint.B.Position),Vertex(hintOffset,hint.C.Position),radius,currentFraction);
-            candidateCount=MergeWalkingBlockCandidates(candidates,candidateCount,hintCandidates[..hintCount],currentFraction);
+            candidateCount=MergeWalkingBlockCandidates(candidates,candidateCount,proposalScratch[..hintCount],currentFraction);
         }
         // Both admitted feature lists are complete before the first candidate proof/scan.
         decision = new(true, false, WalkingHorizontalBlockReason.NoCandidate, before, tests,
@@ -84,13 +84,13 @@ internal static partial class VolumeCollision
                 // Preserve every old attempt and old success before spending any new proposal work.
                 if (!WalkingBoundaryCredit(count, tests, limits.TriangleTests, featureCount, candidateCount)) break;
                 tests = checked(tests + WalkingBoundaryProposalCharge * featureCount);
-                candidateCount = AppendWalkingBoundaryCandidates(candidates, candidateCount, a, da, x, y, z, radius, currentFraction);
+                candidateCount = AppendWalkingBoundaryCandidates(candidates, candidateCount, proposalScratch, a, da, x, y, z, radius, currentFraction);
                 if (featureCount == 2)
                 {
                     var hintMesh = generation.Artifacts.Meshes[firstUncertified.Mesh];
                     ref readonly var hint = ref hintMesh.Triangles[firstUncertified.Triangle];
                     var hintOffset = MeshOffset(generation, hintMesh);
-                    candidateCount = AppendWalkingBoundaryCandidates(candidates, candidateCount, a, da,
+                    candidateCount = AppendWalkingBoundaryCandidates(candidates, candidateCount, proposalScratch, a, da,
                         Vertex(hintOffset, hint.A.Position), Vertex(hintOffset, hint.B.Position),
                         Vertex(hintOffset, hint.C.Position), radius, currentFraction);
                 }
@@ -210,11 +210,12 @@ internal static partial class VolumeCollision
 
     // Branch-event estimates suggest only. The unchanged full prefix and ordered Contact scan decide.
     // Old roots remain in their original order; new suggestions occupy only unused slots.
-    internal static int AppendWalkingBoundaryCandidates(Span<double> candidates, int count,
+    internal static int AppendWalkingBoundaryCandidates(Span<double> candidates, int count, Span<double> scratch,
         CollisionVector a, CollisionVector da, CollisionVector x, CollisionVector y, CollisionVector z,
         double radius, double current)
     {
-        if (candidates.Length != 20 || count is < 0 or > 20) return 0;
+        if (candidates.Length != 20 || scratch.Length != 20 || count is < 0 or > 20) return 0;
+        if (candidates.Overlaps(scratch)) return count;
         if (count == 20 || !a.Finite || !da.Finite || !x.Finite || !y.Finite || !z.Finite ||
             !double.IsFinite(radius) || radius <= 1e-4 || !double.IsFinite(current) || current < 0 || current >= 1) return count;
         var face = CollisionVector.Cross(y - x, z - x);
@@ -230,11 +231,10 @@ internal static partial class VolumeCollision
         if (double.IsFinite(front) && front > current && front <= 1) planeEvent = front;
         if (double.IsFinite(back) && back > current && back <= 1) planeEvent = Math.Min(planeEvent, back);
         if (!double.IsFinite(planeEvent)) return count;
-        Span<double> roots = stackalloc double[20];
-        var rootsCount = WalkingBlockRoots(roots, a, da, x, y, z, radius + 1e-4, current);
+        var rootsCount = WalkingBlockRoots(scratch, a, da, x, y, z, radius + 1e-4, current);
         for (var i = 0; i < rootsCount && count < 20; i++)
         {
-            var entry = roots[i];
+            var entry = scratch[i];
             var interior = entry + (planeEvent - entry) * .5;
             if (!double.IsFinite(interior) || !(entry < interior && interior < planeEvent)) continue;
             var duplicate = false;
