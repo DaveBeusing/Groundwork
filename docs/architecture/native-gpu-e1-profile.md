@@ -308,8 +308,7 @@ The original schedule, workload candidates, same-frame fallback and sole owner
 remain. Raw rows record actual initialized output bytes; measured rows require
 zero and all independent GPU controls require positive poisoning bytes. The
 dataset is explicitly `output-reuse-v2`, not pooled with the original fixture.
-Actual measured results are pending reviewed exact source, required CI and a new
-coordinated window. The existing E1 profile is the admission boundary; no live
+The completed bounded comparison is recorded below. The existing E1 profile is the admission boundary; no live
 renderer, WP16/#214 or production/default permission follows.
 
 ### Output-reuse-v2 bounded result
