@@ -88,10 +88,15 @@ fallback; this transition does not solve those separate cases.
 
 ### Internal opaque replay foundation
 
-The offscreen-only terrain replay fixture retains legacy RGBA8 output, clears and
+The offscreen-only opaque replay fixture retains legacy RGBA8 output, clears and
 rebuilds the existing depth for HDR opaque replay, and discards unsupported
-composite pixels. It accepts no props, follow-on scenes, shadows or current-world
-owner; terrain-aware fog and foreground world authentication remain separate work.
+composite pixels. Opaque and alpha-cutout props reuse one prepared selection,
+payload/reference write and immutable material cut in both draws; only inline
+fog constants differ. Missing bindings or a stale cut reject the optional command
+list before execution, followed by the existing bounded legacy fallback. No new
+instancing storage or pass identifier is introduced. Transparent props, follow-on
+scenes, shadows and current-world owners remain unsupported; terrain-aware fog
+and foreground world authentication remain separate work.
 
 Its three named legacy preparation passes extend fixed inline diagnostics from
 15 to 18 observations. Each `D3D12PassObservation` is 8 managed bytes: this adds 24
