@@ -346,8 +346,9 @@ public sealed unsafe partial class NativeSceneE0Tests
     }
 
     private static void RunE1Owned(bool warp, bool full, int count, int batches, string kind, string visibility,
-        DateTimeOffset deadline, Action<string> evidence)
+        DateTimeOffset deadline, Action<string> evidence, bool e2 = false)
     {
+        if (e2) evidence = E2Evidence(evidence);
         var originalEvidence = evidence; var evidenceBytes = 0;
         evidence = line =>
         {
@@ -361,7 +362,7 @@ public sealed unsafe partial class NativeSceneE0Tests
             region: new RenderMeshRegion([new(mesh, Vector3.Zero)]), resourceDiagnostics: ledger,
             skyLookupPrototype: false, skyLookupResourceReuse: false, twilightPreview: false, skySolarTable: false,
             fuseTerrainSky: false, skyAtlasPrefilter: false, flatFusedSky: false, skyFallbackAtlas: false, parallelSkyChart: false, opticalPreview: false);
-        var context = new E1Context(owner, fixture, mesh, clock, deadline, evidence);
+        var context = new E1Context(owner, fixture, mesh, clock, deadline, evidence, e2);
             evidence("E1 experiment=output-reuse-v2; output poisoning retained in setup, warmup and adverse/replacement controls; measured/drift rows reuse initialized storage; do not pool with the original per-frame-poisoned dataset");
         var rows = new E1Sample[328]; var rowCount = 0; var complete = false;
         try
@@ -369,14 +370,17 @@ public sealed unsafe partial class NativeSceneE0Tests
             evidence("E1 experiment=output-reuse-v2; output poisoning retained in setup, warmup and adverse/replacement controls; measured/drift rows reuse initialized storage; do not pool with the original per-frame-poisoned dataset");
             Assert.IsTrue(owner.DebugLayerEnabled && owner.DredEnabled); Assert.AreEqual(warp, owner.Adapter.IsSoftware);
             if (!warp) Assert.IsFalse(string.IsNullOrWhiteSpace(owner.Adapter.DriverVersion));
-            evidence($"E1 adapter={owner.Adapter} window={Environment.GetEnvironmentVariable("GROUNDWORK_E1_NATIVE_WINDOW")} deadline={deadline:O} source={typeof(NativeSceneE0Tests).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion} binarySha256={InstanceHash(typeof(NativeSceneE0Tests).Assembly.Location)}");
+            evidence($"E1 adapter={owner.Adapter} window={Environment.GetEnvironmentVariable(e2 ? "GROUNDWORK_E2_NATIVE_WINDOW" : "GROUNDWORK_E1_NATIVE_WINDOW")} deadline={deadline:O} source={typeof(NativeSceneE0Tests).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion} binarySha256={InstanceHash(typeof(NativeSceneE0Tests).Assembly.Location)}");
             using (var process = Process.GetCurrentProcess())
                 evidence($"E1 host pid={Environment.ProcessId} runtime={RuntimeInformation.FrameworkDescription} os={RuntimeInformation.OSDescription} cpuCount={Environment.ProcessorCount} affinity={process.ProcessorAffinity} priority={process.PriorityClass} cpuBackground=not-established engineBinarySha256={InstanceHash(typeof(GpuDevice).Assembly.Location)}");
             evidence($"E1 count={count} batches={batches} groups={fixture.Groups} geometry={kind} vertices={mesh.Positions.Length} indices={mesh.Indices.Length} positionsSha256={Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(mesh.Positions)))} indicesSha256={Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(mesh.Indices)))} sceneSha256={Convert.ToHexString(SHA256.HashData(fixture.Initial))} target=256x256-RGBA8-D32 visibility={visibility} cameraBits={BitConverter.SingleToUInt32Bits(fixture.Camera)} horizon=disabled-no-opaque-proof; ordinaryThroughput=False qualification=BLOCKED");
-            context.Initialize(ledger); context.Prime(revised: false);
+            context.Initialize(ledger);
+            if (e2) E2RequireReserve(deadline);
+            context.Prime(revised: false);
             byte[]? expected = null; // Only the 32-byte baseline hash is retained; one current image is CPU scratch/evidence.
             void Sample(int arm, int phase, int block)
             {
+                if (e2) arm = E2Arm(arm);
                 if (rowCount == rows.Length) throw new InvalidOperationException("E1 buffered evidence capacity exhausted.");
                 // Freeze the independent oracle before the measured interval; C/D never select on CPU inside it.
                 var validation = Stopwatch.GetTimestamp(); fixture.Select(fixture.Oracle);
@@ -417,6 +421,11 @@ public sealed unsafe partial class NativeSceneE0Tests
             fixture.Camera = camera;
             context.Prime(revised: true); expected = null;
             for (var arm = 0; arm < 4; arm++) Sample(arm, 4, -3);
+            if (e2)
+            {
+                Assert.AreEqual(full ? 304 : 32, rowCount, "E2 preserves the exact four-arm row schedule.");
+                Assert.AreEqual(full ? 309 : 37, context.Submissions, "E2 preserves all five publication/proof-control submissions.");
+            }
             complete = true;
         }
         finally
@@ -424,6 +433,8 @@ public sealed unsafe partial class NativeSceneE0Tests
             try { context.Dispose(); }
             finally
             {
+                if (e2) evidence($"E2 complete={complete} samples={rowCount} actualSubmissions={context.Submissions} gpuFrequency={context.Frequency} cpuFrequency={Stopwatch.Frequency}; experiment=e2-bin-local-v1; arms=A,C,D,E; E:G0..1=output-init,G1..2=bin-local+ordering,G2..3=finalize+ordering,G3..5=empty-marker-intervals,G5..6=SRV/indirect-transitions,G6..7=draw,G7..8=readback; C/D retain E1 stage definitions; directly enclosing0..7 excludes readback; stage work differs, no fake equivalence or summed quantiles; qualification=BLOCKED");
+                else
                 evidence($"E1 complete={complete} samples={rowCount} actualSubmissions={context.Submissions} gpuFrequency={context.Frequency} cpuFrequency={Stopwatch.Frequency}; experiment=output-reuse-v2; G0..1=transitions-only-for-measured-rows-or-poison+transitions-for-controls,G1..2=hierarchy+ordering,G2..3=local-scan+ordering,G3..4=group-prefix+ordering,G4..5=scatter+ordering,G5..6=separate-args-or-postfused-transitions,G6..7=draw,G7..8=readback; directly enclosing0..7 excludes readback; evidenceBufferedLimit=1048576 rawWriterLimit=196608 rawHostLimit=16777216; instrumentation retained; no summed quantiles or p99 qualification");
                 for (var i = 0; i < rowCount; i++) evidence("E1 row=" + JsonSerializer.Serialize(rows[i], InstanceJsonOptions));
             }
@@ -452,12 +463,12 @@ public sealed unsafe partial class NativeSceneE0Tests
         }
     }
 
-    private sealed class E1Context(GpuDevice owner, E1Fixture fixture, RenderMesh mesh, Stopwatch clock,
-        DateTimeOffset deadline, Action<string> evidence) : IDisposable
+    private sealed partial class E1Context(GpuDevice owner, E1Fixture fixture, RenderMesh mesh, Stopwatch clock,
+        DateTimeOffset deadline, Action<string> evidence, bool e2 = false) : IDisposable
     {
         private readonly List<nint> _native = new(32);
         private readonly Dictionary<nint, D3D12_RESOURCE_STATES> _states = new(24);
-        private readonly nint[] _pipelines = new nint[5];
+        private readonly nint[] _pipelines = new nint[e2 ? 7 : 5];
         private readonly byte[] _image = new byte[E1Size * E1Size * 8];
         private AutoResetEvent? _wake;
         private ID3D12Resource* _upload, _scene0, _scene1, _scene, _fallback, _references, _scratch, _arguments, _status, _color, _depth, _pixels, _diagnostics, _queryResults;
@@ -481,7 +492,7 @@ public sealed unsafe partial class NativeSceneE0Tests
 
         private void Budget()
         {
-            if (clock.Elapsed >= TimeSpan.FromMinutes(9) || DateTimeOffset.UtcNow >= deadline.AddSeconds(-60) || Submissions >= 512)
+            if (clock.Elapsed >= (e2 ? TimeSpan.FromSeconds(210) : TimeSpan.FromMinutes(9)) || DateTimeOffset.UtcNow >= deadline.AddSeconds(e2 ? -15 : -60) || Submissions >= 512)
                 throw new InvalidOperationException("E1 admission closed at work/submission cutoff; cleanup reserve retained.");
         }
 
@@ -499,6 +510,7 @@ public sealed unsafe partial class NativeSceneE0Tests
         internal void Initialize(ResourceDiagnostics ledger)
         {
             Budget(); var device = owner.Device;
+            if (e2) E1AdmitCpu(E2CpuCharge(fixture));
             var model = new D3D12_FEATURE_DATA_SHADER_MODEL { HighestShaderModel = D3D_SHADER_MODEL.D3D_SHADER_MODEL_6_0 };
             Check(device->CheckFeatureSupport(D3D12_FEATURE.D3D12_FEATURE_SHADER_MODEL, &model, (uint)sizeof(D3D12_FEATURE_DATA_SHADER_MODEL)), "E1 shader capability");
             if (model.HighestShaderModel < D3D_SHADER_MODEL.D3D_SHADER_MODEL_6_0) throw new PlatformNotSupportedException("E1 retains existing shader-model baseline.");
@@ -573,6 +585,7 @@ public sealed unsafe partial class NativeSceneE0Tests
                 }
                 finally { Release(shader); }
             }
+            if (e2) InitializeE2Pipelines(owner, fixture, evidence);
             ID3DBlob* vs = null; ID3DBlob* ps = null;
             try { vs = CompileIndirect(E1Graphics, "vsMain", "vs_5_1"); ps = CompileIndirect(E1Graphics, "psMain", "ps_5_1"); _graphics = CreateInstancedGraphics(device, _graphicsRoot, vs, ps); _native.Add((nint)_graphics); }
             finally { Release(ps); Release(vs); }
@@ -682,13 +695,22 @@ public sealed unsafe partial class NativeSceneE0Tests
                 _commands->SetComputeRoot32BitConstants(6, 14, constants, 0);
             }
             Stamp(1);
+            if (e2 && row.Arm == 4)
+            {
+                Dispatch(5, (uint)fixture.Batches); Stamp(2);
+                Dispatch(6, (uint)fixture.Batches); Stamp(3);
+                Stamp(4); Stamp(5);
+            }
+            else
+            {
             if (gpu) Dispatch(0, 1); Stamp(2);
             if (gpu) Dispatch(1, (uint)fixture.Groups); Stamp(3);
             if (gpu) Dispatch(2, 1); Stamp(4);
             if (gpu) Dispatch(3, (uint)fixture.Groups); Stamp(5);
+            if (gpu && row.Arm != 3) Dispatch(4, 1);
+            }
             if (gpu)
             {
-                if (row.Arm != 3) Dispatch(4, 1);
                 Change(_references, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
                 Change(_arguments, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT); Change(_status, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
             }
@@ -707,7 +729,7 @@ public sealed unsafe partial class NativeSceneE0Tests
             Stamp(8); _commands->ResolveQueryData(_queries, D3D12_QUERY_TYPE.D3D12_QUERY_TYPE_TIMESTAMP, 0, E1Queries, _queryResults, 0);
             Check(_commands->Close(), "E1 record close"); row.Recorded = Stopwatch.GetTimestamp();
             Submit(ref row);
-            if (gpu) ValidateReadback(); ReadQueries(ref row);
+            if (gpu) ValidateReadback(e2 && row.Arm == 4, row.InitializedOutputBytes > 0); ReadQueries(ref row);
             var image = _image; void* mapped = null; var range = new D3D12_RANGE { End = (nuint)_pixelBytes };
             Check(_pixels->Map(0, &range, &mapped), "E1 retired pixels");
             try
@@ -774,7 +796,7 @@ public sealed unsafe partial class NativeSceneE0Tests
             }
         }
 
-        private void ValidateReadback()
+        private void ValidateReadback(bool binLocal = false, bool poisoned = false)
         {
             void* mapped = null; var range = new D3D12_RANGE { End = (nuint)(_referenceBytes + _argumentBytes + _statusBytes + _scratchBytes) };
             Check(_diagnostics->Map(0, &range, &mapped), "E1 retired reference/argument/count proof");
@@ -785,6 +807,7 @@ public sealed unsafe partial class NativeSceneE0Tests
                     (_referenceBytes + _argumentBytes + fixture.Batches * 16, _referenceBytes + _argumentBytes + _statusBytes),
                     (_referenceBytes + _argumentBytes + _statusBytes + _scratchBytes - 64, bytes.Length) })
                     for (var at = guard.Item1; at < guard.Item2; at += 4) Assert.AreEqual(Sentinel, IndirectWord(bytes, at));
+                if (binLocal) ValidateE2Scratch(bytes, fixture.Count, fixture.Batches, poisoned);
                 for (var batch = 0; batch < fixture.Batches; batch++)
                 {
                     var at = _referenceBytes + _argumentBytes + batch * 16;
