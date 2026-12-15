@@ -404,7 +404,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~PropCellOpticalAdmissionTests|FullyQualifiedName~PropPreciseBoundsSeparationTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~WarpVolumeAurora|FullyQualifiedName~WarpPrecisePropPosition"
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~WarpVolumeAurora|FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify opt-in prop UV materials and native WARP readbacks
