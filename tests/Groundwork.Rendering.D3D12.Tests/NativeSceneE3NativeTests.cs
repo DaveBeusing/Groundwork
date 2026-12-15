@@ -167,7 +167,7 @@ public sealed unsafe partial class NativeSceneE0Tests
                 if (poisoned)
                 {
                     var selected = IndirectWord(bytes, _referenceBytes + _argumentBytes + bin * 16 + 8);
-                    for (var rank = (int)selected; rank < fixture.PerBatch; rank++) Assert.AreEqual(E3PoisonReference,
+                    for (var rank = (int)selected; rank < fixture.PerBatch; rank++) Assert.AreEqual(((ulong)Sentinel << 32) | Sentinel,
                         BinaryPrimitives.ReadUInt64LittleEndian(bytes.Slice((bin * fixture.PerBatch + rank) * 8, 8)), "F unused refs changed.");
                 }
             }
