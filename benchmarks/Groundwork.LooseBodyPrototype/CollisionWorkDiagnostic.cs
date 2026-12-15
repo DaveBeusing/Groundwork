@@ -43,7 +43,7 @@ internal static class CollisionWorkDiagnostic
                     informationalVersion=value.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
                     diagnosticMarker=value.GetCustomAttributes<AssemblyMetadataAttribute>().Where(x=>x.Key=="WP18_COLLISION_WORK_DIAGNOSTIC").Select(x=>x.Value).ToArray() });
             string root=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(SourcePath())!,"../.."));
-            foreach(string relative in new[]{"src/Groundwork.Voxels/VolumeCollisionWorkCounters.cs","src/Groundwork.Voxels/LooseBodyFleetFailedSteps.cs",
+            foreach(string relative in new[]{"src/Groundwork.Voxels/VolumeCollisionWorkCounters.cs","src/Groundwork.Voxels/LooseBodyFleet.cs","src/Groundwork.Voxels/LooseBodyFleetFailedSteps.cs",
                 "src/Groundwork.Voxels/LooseSpherePhysics.cs","src/Groundwork.Voxels/VolumePhysicsRead.cs","src/Groundwork.Voxels/VolumeCollision.cs",
                 "src/Groundwork.Voxels/VolumeCollisionCoherentCache.cs","benchmarks/Groundwork.LooseBodyPrototype/FleetHost.cs",
                 "benchmarks/Groundwork.LooseBodyPrototype/CollisionWorkDiagnostic.cs","eng/Wp18.CollisionWork.props"})
@@ -52,7 +52,7 @@ internal static class CollisionWorkDiagnostic
         catch(Exception failure) { provenanceFailure=failure.ToString(); }
         bool casesComplete=provenanceFailure is null && arms.All(a=>a.Complete);
         using var writer=new Utf8JsonWriter(reportFile,new JsonWriterOptions { Indented=true });
-        writer.WriteStartObject(); writer.WriteString("schema","wp18-actual-collision-work-v1");
+        writer.WriteStartObject(); writer.WriteString("schema","wp18-actual-collision-work-v2");
         writer.WritePropertyName("evidence");
         JsonSerializer.Serialize(writer,new
         {
@@ -63,6 +63,8 @@ internal static class CollisionWorkDiagnostic
             inputRule="Each row declares one constant original ordinary Step before execution. Both original FleetHost constructors, geometry, settings, Core adoption and original Advance are unchanged. No outputs are fed back, no secondary simulation or replay is invoked by this collector.",
             counterBoundary="Caller-owned scalar counters reset before outer QPC/GC bracket. Exactly one Advance is bracketed. Snapshot/validation/reporting occur afterwards. Original Prepare counters are retained without normalization, including nonzero or negative values; this instrumented run qualifies neither timing nor heap.",
             scope="Actual StepBody after failed-step memo shortcut; actual sphere sweeps; ordinary Sweep advancement iterations/mesh visits/SegmentTriangle calls/separating-proof attempts and successes; real coherent-cache branches; admitted logical skip ordinals. Certificate-internal geometry operations, Ray, HoldTrace diagnostic replays and constructor/bootstrap work are NOT counted.",
+            stageRule="Exclusive raw QPC wall-time partitions under one outer Advance scope, including clock/observer overhead; never subtracted or treated as CPU time. SphereResponse excludes nested queries; BodyLoopOther includes memo/cache setup and body adoption. QueryUnsplit covers 127 bodies; only slot1024+(ordinal&127), generation1, samples query setup, certificates, scan residual and exact-candidate blocks. Candidate blocks include plane checks/proofs/nearest aggregation. Scan residual includes traversal, advancement and other query work; it is not pure broadphase. OuterResidualQpc retains outer-bracket work outside the root ledger. All refusal/exception paths dispose value scopes. Residual/balance failures fail diagnostic completeness.",
+            overheadRule="One raw empty timestamp pair per reset outside measured brackets; StageEntries reports nesting overhead opportunities. No overhead subtraction or normal timing claim. Compare with a separately built ordinary control in a coordinated window before interpreting costs. Chunk process CPU and elapsed deltas flag possible descheduling but cannot attribute individual ticks or exclude competing processes.",
             skipRule="Gap/leaf/mask/hierarchy/triangle-bounds ordinals are capped to the remaining unchanged logical budget. Per-triangle plane rejects already consumed one ordinal. Leaf/hierarchy combined OR predicates are deliberately not split into plane versus bounds causes. Skip totals are not total TriangleTests or all physical geometry work.",
             cacheRule="CacheAttempts enters TryCoherentLeafRanges; fast hits are the actual identity/radius/speed/envelope hit branch. RefreshAttempts counts misses reaching collection admission, including low-budget rejection; RefreshSuccesses counts atomic cache publication; Fallbacks counts false returns. CoherentGateNotAttempted counts queries reaching the cache gate whose original eligibility predicate is false; earlier invalid/coverage/density returns are excluded.",
             fixtureSlotRule="Both fixed original fixtures use generation1 active slots1024..1151. Two scalar64-bit masks, ActualStepBodies==128, no duplicate/other/missing slots and actual SphereSweepCalls==published ExecutedSweeps are required per measured tick. This is diagnostic validation of this fixture, not a general Fleet authority.",
@@ -89,6 +91,7 @@ internal static class CollisionWorkDiagnostic
     {
         FleetHost? host=null;
         var counters=new VolumeCollisionWorkCounters();
+        using var process=Process.GetCurrentProcess();
         try
         {
             token.ThrowIfCancellationRequested(); arm.ConstructorAttempted=true;
@@ -100,6 +103,8 @@ internal static class CollisionWorkDiagnostic
             arm.BootstrapTicks=host.BootstrapTicks; arm.QuietSleepersVerified=host.QuietSleepersVerified;
             arm.Geometry=host.GeometryEvidence; arm.Contact=host.ContactEvidence;
             FleetHost.Check(arm.World.Value!=0 && arm.CollisionIdentity!=Guid.Empty && arm.QuietSleepersVerified,"Actual original owner/terrain/bootstrap");
+            arm.ChunkCpuBeforeTicks=process.TotalProcessorTime.Ticks;
+            arm.ChunkQpcBefore=Stopwatch.GetTimestamp();
             for(int ordinal=0;ordinal<TotalTicks;ordinal++)
             {
                 token.ThrowIfCancellationRequested();
@@ -107,13 +112,18 @@ internal static class CollisionWorkDiagnostic
                 row.Ordinal=ordinal; row.Warmup=ordinal<WarmupTicks; row.Input="ordinary-step";
                 row.Before=host.World.Publication.Committed.Read().Stamp;
                 ulong previousSequence=host.Fleet.Publication.Sequence;
-                counters.Reset(); // Outside both the original Prepare and outer Advance brackets.
+                counters.Reset(ordinal); // Outside both the original Prepare and outer Advance brackets.
                 long before=GC.GetAllocatedBytesForCurrentThread(); row.QpcBefore=Stopwatch.GetTimestamp();
-                try { row.Statistics=host.Advance(); row.Completed=true; arm.CompletedTicks++; }
+                try
+                {
+                    using (counters.Enter(VolumeCollisionStage.Advance)) row.Statistics=host.Advance();
+                    row.Completed=true; arm.CompletedTicks++;
+                }
                 finally
                 {
                     row.QpcAfter=Stopwatch.GetTimestamp(); row.RawFullBytes=GC.GetAllocatedBytesForCurrentThread()-before;
                     row.CounterComplete=true; row.Work=counters.Values;
+                    row.OuterResidualQpc=row.QpcAfter-row.QpcBefore-row.Work.Stages.RootQpc;
                 }
                 row.RawPrepareBytes=host.PrepareAllocatedBytes; row.RawPrepareNanoseconds=host.PrepareNanoseconds;
                 row.Publication=host.Fleet.Publication.Stamp; row.After=host.World.Publication.Committed.Read().Stamp;
@@ -125,7 +135,9 @@ internal static class CollisionWorkDiagnostic
                     row.Publication.Tick==row.Before.Tick && row.PublicationSequence==previousSequence+1 && row.After.Tick==row.Before.Tick+1 &&
                     root.Terrain==arm.Terrain && root.Generation.CollisionIdentity==arm.CollisionIdentity,"Actual owner and publication progression");
                 var s=row.Statistics; var w=row.Work;
-                row.WorkloadValid=s.Bodies==1152 && s.Active==128 && s.Sleeping==1024 && s.HeldBodies==0 && s.CachedHolds==0 &&
+                row.StageLedgerValid=row.OuterResidualQpc>=0 && w.Stages.Balanced && w.Stages.RootScopes==1 && w.Stages.SampleBodyCalls==1 &&
+                    w.Stages.SelectedSlot==1024+(ordinal&127);
+                row.WorkloadValid=row.StageLedgerValid && s.Bodies==1152 && s.Active==128 && s.Sleeping==1024 && s.HeldBodies==0 && s.CachedHolds==0 &&
                     s.WakeDebt==0 && s.WakeRechecks==0 && s.ExecutedSweeps is >=128 and <=256 &&
                     s.Sweeps==s.ExecutedSweeps && w.ActualStepBodies==128 && w.OtherBodyCalls==0 && w.DuplicateBodyCalls==0 &&
                     w.ActiveSlotsLow==ulong.MaxValue && w.ActiveSlotsHigh==ulong.MaxValue &&
@@ -142,6 +154,12 @@ internal static class CollisionWorkDiagnostic
         catch(Exception failure) { arm.Failure=failure.ToString(); }
         finally
         {
+            if(arm.ChunkQpcBefore!=0)
+            {
+                arm.ChunkQpcAfter=Stopwatch.GetTimestamp();
+                try { arm.ChunkCpuAfterTicks=process.TotalProcessorTime.Ticks; }
+                catch(Exception observation) { arm.CpuObservationFailure=observation.ToString(); }
+            }
             if(host is not null)
             {
                 host.Fleet.CollisionWork=null;
@@ -175,9 +193,9 @@ internal static class CollisionWorkDiagnostic
     private readonly record struct Artifact(string File,long Bytes,string Sha256,int Rows);
     private struct WorkRow
     {
-        public int Ordinal; public bool Warmup,Completed,CounterComplete,WorkloadValid;
+        public int Ordinal; public bool Warmup,Completed,CounterComplete,WorkloadValid,StageLedgerValid;
         public string? Input;
-        public long QpcBefore,QpcAfter,RawFullBytes;
+        public long QpcBefore,QpcAfter,RawFullBytes,OuterResidualQpc;
         public long? RawPrepareBytes; public double? RawPrepareNanoseconds;
         public BarrierStamp Before,Publication,After; public ulong PublicationSequence;
         public LooseBodyFleetStatistics Statistics;
@@ -191,14 +209,15 @@ internal static class CollisionWorkDiagnostic
         public string Scenario { get; }=scenario;
         public bool ConstructorAttempted,HostConstructed,QuietSleepersVerified,CoreRuntimeReleased,TerrainReleased,OwnerReleased;
         public int BootstrapTicks,AttemptedTicks,CompletedTicks,WorkloadViolations;
+        public long ChunkQpcBefore,ChunkQpcAfter,ChunkCpuBeforeTicks,ChunkCpuAfterTicks;
         public int? FirstViolationOrdinal;
         public WorldId World; public BarrierStamp InitialPublication;
         public VolumePublicationInfo Terrain; public Guid CollisionIdentity;
         public object? Geometry,Contact;
-        public string? Failure,ReleaseFailure,ArtifactFailure,FinalExposedStateHash;
+        public string? Failure,ReleaseFailure,ArtifactFailure,FinalExposedStateHash,CpuObservationFailure;
         public Artifact? RowArtifact; public TerrainRelease? FinalTerrain;
         public bool Complete=>HostConstructed && QuietSleepersVerified && CompletedTicks==TotalTicks && WorkloadViolations==0 &&
-            FinalExposedStateHash is not null && OwnerReleased && RowArtifact is not null && Failure is null && ArtifactFailure is null;
+            CpuObservationFailure is null && FinalExposedStateHash is not null && OwnerReleased && RowArtifact is not null && Failure is null && ArtifactFailure is null;
     }
     private readonly record struct TerrainRelease(int Generations,int Readers,bool Stopped,long CpuBytes,long NativeBytes,long UploadBytes,
         long RetirementBytes,int DensityJobs,int MeshJobs,int QueueSlots,int LeaseSlots,int RetirementSlots)
