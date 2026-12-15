@@ -104,7 +104,7 @@ internal static class DensityHierarchyBenchmark
             BenchmarkSource = typeof(DensityHierarchyBenchmark).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
             BenchmarkSha256 = FileHash(typeof(DensityHierarchyBenchmark).Assembly.Location), EngineSha256 = FileHash(typeof(PlanetBrickStore).Assembly.Location),
             Fixtures = fixtures.Select(f => new { f.Name, f.Source.Descriptor, f.Minimum }),
-            Protocol = "8 paired alternating observations per level; common existing root proof untimed; cold=node build+walk+common generation; p95=p99=max at n8; 3-minute admission",
+            Protocol = "8 paired alternating cold observations per level; separate warm pair alternates opposite cold order; each warm arm receives one immediately preceding untimed prime; common existing root proof untimed; cold=node build+walk+common generation; p95=p99=max at n8; 3-minute admission",
             RevisionSemantics = "Derived snapshot publication token only; edited immutable fixture uses token2, original token1; not a world-authoritative revision API",
             Scope = "Derived sampled bounds and regular cells only; no accelerated mesher/transition/collision/adaptive/GPU qualification", Gate = "20% fewer visits AND paired net cold/warm/update benefit; not established" }));
         using var rows = new StreamWriter(Path.Combine(output, "hierarchy.jsonl"));
@@ -142,23 +142,43 @@ internal static class DensityHierarchyBenchmark
                     var bounds = level == 32 ? root : new Bounds(lease.ReadDensity, level, identity, revision); var built = Stopwatch.GetTimestamp();
                     var buildAllocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
                     var cold = Traverse(lease.ReadDensity, lease.ReadMaterial, bounds, identity, revision); var traversed = Stopwatch.GetTimestamp();
-                    var warm = Traverse(lease.ReadDensity, lease.ReadMaterial, bounds, identity, revision); var warmed = Stopwatch.GetTimestamp();
-                    buildTimes[iteration] = built - start; coldTimes[iteration] = generated - generation + traversed - start; warmTimes[iteration] = warmed - traversed;
-                    var bytes = GC.GetAllocatedBytesForCurrentThread() - allocated; Equal(oracle, cold); Equal(oracle, warm);
+                    var bytes = GC.GetAllocatedBytesForCurrentThread() - allocated; Equal(oracle, cold);
                     if (iteration % 2 != 0) Baseline();
                     if (baseline is null) throw new InvalidOperationException("Missing paired baseline."); Equal(oracle, baseline);
+                    // Finish the cold pair before either warm arm is primed. Warm order is
+                    // independent of cold order, with exactly one immediate prime per arm.
+                    var warmBaselineFirst = iteration % 2 != 0;
+                    (Walk Result, long Ticks, long PrimeTicks, long Allocated) Warm(Bounds selected)
+                    {
+                        var primeBegin = Stopwatch.GetTimestamp();
+                        var prime = Traverse(lease.ReadDensity, lease.ReadMaterial, selected, identity, revision);
+                        var primeEnd = Stopwatch.GetTimestamp();
+                        var before = GC.GetAllocatedBytesForCurrentThread(); var begin = Stopwatch.GetTimestamp();
+                        var result = Traverse(lease.ReadDensity, lease.ReadMaterial, selected, identity, revision);
+                        var ticks = Stopwatch.GetTimestamp() - begin; var allocation = GC.GetAllocatedBytesForCurrentThread() - before;
+                        Equal(oracle, prime); Equal(oracle, result);
+                        return (result, ticks, primeEnd - primeBegin, allocation);
+                    }
+                    var warmBaseline = default((Walk Result, long Ticks, long PrimeTicks, long Allocated));
+                    if (warmBaselineFirst) warmBaseline = Warm(root);
+                    var warm = Warm(bounds);
+                    if (!warmBaselineFirst) warmBaseline = Warm(root);
+                    bytes += warm.Allocated;
+                    buildTimes[iteration] = built - start; coldTimes[iteration] = generated - generation + traversed - start; warmTimes[iteration] = warm.Ticks;
                     var reduction = baseline.Visits == 0 ? 0 : 1 - (double)cold.Visits / baseline.Visits;
                     if (reduction >= .2 && traversed - start < baselineTicks) coldPassed++;
-                    if (reduction >= .2 && warmed - traversed < baselineTicks) warmPassed++;
+                    if (reduction >= .2 && warm.Ticks < warmBaseline.Ticks) warmPassed++;
                     rows.WriteLine(JsonSerializer.Serialize(new { fixture.Name, level, iteration, BaselineFirst = iteration % 2 == 0, IdentitySha256 = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity))),
                         Revision = revision, GenerationTicks = generated - generation, BuildTicks = built - start, ColdTraversalTicks = traversed - built,
-                        ColdTotalTicks = generated - generation + traversed - start, WarmTraversalTicks = warmed - traversed,
+                        ColdTotalTicks = generated - generation + traversed - start, WarmTraversalTicks = warm.Ticks,
+                        WarmBaselineTicks = warmBaseline.Ticks, WarmBaselineFirst = warmBaselineFirst,
+                        WarmCandidatePrimeTicks = warm.PrimeTicks, WarmBaselinePrimeTicks = warmBaseline.PrimeTicks,
                         cold.Visits, cold.Loads, BuildLoads = level == 32 ? 0 : bounds.Loads, BaselineVisits = baseline.Visits,
                         VisitReduction = reduction, BaselineTraversalTicks = baselineTicks, BaselineColdTotalTicks = generated - generation + baselineTicks,
                         MetadataPayloadBytes = bounds.Nodes.Length * 16, BuildAllocatedBytes = buildAllocated, AllocatedBytes = bytes,
                         CanonicalChargedBytes = store.ChargedPayloadBytes, OldPlusNewMetadataPayloadBytes = bounds.Nodes.Length * 32,
                         OutputSha256 = Hash(cold.Cells), RowColdGate = reduction >= .2 && traversed - start < baselineTicks,
-                        RowWarmGate = reduction >= .2 && warmed - traversed < baselineTicks,
+                        RowWarmGate = reduction >= .2 && warm.Ticks < warmBaseline.Ticks,
                         UpdateScope = fixture.Name.Contains("edited", StringComparison.Ordinal) ? "full derived rebuild plus traversal of newly generated canonical edited payload; no incremental claim" : "not an update fixture",
                         Disposition = "DIAGNOSTIC ONLY: require consistent paired visit AND net cold/warm/update benefit; no production activation" }));
                     rows.Flush();
