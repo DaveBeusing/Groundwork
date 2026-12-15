@@ -243,7 +243,10 @@ internal static partial class VolumeCollision
             work?.Iteration(iteration);
 #endif
             manifold.BeginIteration(fraction);
-            var separatingMotion=CreateSeparatingSkinMotion(a,b,da,db,fraction,r,skin);
+            // Construct only when an eligible triangle consumes the proof. Readiness is
+            // independent of Valid so an uncertain result is still computed at most once.
+            var separatingMotion=default(SeparatingSkinMotion);
+            bool separatingMotionReady=false;
             var currentA = a + da * fraction;
             var currentB = b + db * fraction;
             var queryBounds = VolumeCollisionQueryBounds.Create(currentA,currentB);
@@ -457,14 +460,26 @@ internal static partial class VolumeCollision
                         (distance < nearest - 1e-10 || (Math.Abs(distance - nearest) <= 1e-10 && triangle.IsTransition)))
                     {
                         if(work is not null) work.Values.OrdinarySeparatingProofAttempts++;
+                        if(!separatingMotionReady)
+                        {
+                            separatingMotion=CreateSeparatingSkinMotion(a,b,da,db,fraction,r,skin);
+                            separatingMotionReady=true;
+                        }
                         if(TryExcludeSeparatingSkinTriangle(in separatingMotion,x,y,z,distance,separation))
                         { if(work is not null) work.Values.OrdinarySeparatingProofSuccesses++; continue; }
                     }
 #else
                     if (!initialOverlap && pointAxis &&
-                        (distance < nearest - 1e-10 || (Math.Abs(distance - nearest) <= 1e-10 && triangle.IsTransition)) &&
-                        TryExcludeSeparatingSkinTriangle(in separatingMotion,
-                        x, y, z, distance, separation)) continue;
+                        (distance < nearest - 1e-10 || (Math.Abs(distance - nearest) <= 1e-10 && triangle.IsTransition)))
+                    {
+                        if(!separatingMotionReady)
+                        {
+                            separatingMotion=CreateSeparatingSkinMotion(a,b,da,db,fraction,r,skin);
+                            separatingMotionReady=true;
+                        }
+                        if(TryExcludeSeparatingSkinTriangle(in separatingMotion,
+                            x, y, z, distance, separation)) continue;
+                    }
 #endif
                     // A losing/tied candidate never contributes its normal. Retain the exact
                     // normalization arithmetic only when the original result consumes it.
