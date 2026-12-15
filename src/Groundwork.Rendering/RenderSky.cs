@@ -19,6 +19,10 @@ public readonly record struct RenderSky(Vector3 EyeMeters, Vector3 Forward, Vect
     /// Supplied source is local scene-linear lighting; this does not add a weather or lighting simulation.</summary>
     public CloudProfile? Clouds { get; init; }
 
+    /// <summary>Optional terrain-relative fog. Only explicit current-world foreground
+    /// optical composition may consume it; the coefficients grant no coverage.</summary>
+    public GroundFogProfile? GroundFog { get; init; }
+
     /// <summary>Optional local cloud sun/sky illumination. The sun direction must match the canonical sky.
     /// Null preserves authored cloud source without extra lighting work. No opaque light coverage is implied.</summary>
     public CloudIllumination? CloudLighting { get; init; }
@@ -30,6 +34,8 @@ public readonly record struct RenderSky(Vector3 EyeMeters, Vector3 Forward, Vect
     {
         get
         {
+            if (GroundFog is { } fog && (!fog.IsValid(PlanetRadiusMeters) ||
+                Optical is not { VolumeForeground: true, VolumeSky: true, ReferenceBody: false })) return false;
             if (CloudLighting is { } lighting && (!lighting.IsValid || Clouds is null ||
                 Vector3.DistanceSquared(lighting.SunDirection, SunDirection) > 0.000001f) || Clouds is { } clouds && (!clouds.IsValid(PlanetRadiusMeters) ||
                 (Optical is not { ReferenceBody: true, VolumeSky: false } &&

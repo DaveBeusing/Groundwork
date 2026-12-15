@@ -14,6 +14,9 @@ public readonly record struct D3D12DiagnosticsOptions(bool EnableDebugLayer = fa
     /// This grants no coverage; unsupported frames choose the existing Legacy path.</summary>
     public bool VolumeAuroraPreview { get; init; }
 
+    /// <summary>Default-off authenticated current-world foreground optical preview.</summary>
+    public bool VolumeForegroundOpticalPreview { get; init; }
+
     /// <summary>Collect optional prop CPU and GPU measurements; disabled by default.</summary>
     public bool EnablePropMeasurements { get; init; }
 

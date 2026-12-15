@@ -553,27 +553,35 @@ public sealed class VolumeStreamingLease : IDisposable
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_generation is null, this);
-            if (!_opticalCoveragePrepared)
+            if (_generation.Permit?.Status != RootChangeStatus.Committed)
             {
-                if (!_owner.TryChargeOpticalMetadata(_generation))
-                {
-                    coverage = null;
-                    return false;
-                }
-                try
-                {
-                    _opticalCoveragePrepared = true;
-                    VolumeOpticalCoverage.TryCreate(_generation, out _opticalCoverage);
-                    _opticalMetadataReserved = _opticalCoverage is not null;
-                }
-                finally
-                {
-                    if (!_opticalMetadataReserved) _owner.ReleaseOpticalMetadata();
-                }
+                coverage = null;
+                return false;
             }
-            coverage = _opticalCoverage;
-            return coverage is not null && coverage.Matches(_generation);
+            return TryGetOpticalGeometryMetadata(out coverage);
         }
+    }
+
+    // Called only under this live lease's gate. Geometry may be precomputed on
+    // a private candidate; the public accessor above checks commit on every read.
+    private bool TryGetOpticalGeometryMetadata(out VolumeOpticalCoverage? coverage)
+    {
+        if (!_opticalCoveragePrepared)
+        {
+            if (!_owner.TryChargeOpticalMetadata(_generation!)) { coverage = null; return false; }
+            try
+            {
+                _opticalCoveragePrepared = true;
+                VolumeOpticalCoverage.TryCreateGeometryMetadata(_generation!, out _opticalCoverage);
+                _opticalMetadataReserved = _opticalCoverage is not null;
+            }
+            finally
+            {
+                if (!_opticalMetadataReserved) _owner.ReleaseOpticalMetadata();
+            }
+        }
+        coverage = _opticalCoverage;
+        return coverage is not null && coverage.Matches(_generation!);
     }
 
     // Explicit preparation only. A request reserves at most one footprint per lease.
@@ -590,7 +598,7 @@ public sealed class VolumeStreamingLease : IDisposable
                 coverage = _groundFogCoverage;
                 return coverage is not null && coverage.Matches(_generation);
             }
-            if (!TryGetOpticalCoverage(out var optical) || optical is null ||
+            if (!TryGetOpticalGeometryMetadata(out var optical) || optical is null ||
                 !_owner.TryChargeGroundFogMetadata(_generation)) return false;
             _groundFogFootprint = footprint;
             try
@@ -606,6 +614,52 @@ public sealed class VolumeStreamingLease : IDisposable
             return coverage is not null && coverage.Matches(_generation);
         }
     }
+
+    // Explicit preparation may scan metadata; reads below only copy its immutable 16-value result.
+    /// <summary>Explicitly prepares bounded optional heights on this retained lease before staging.</summary>
+    /// <remarks>Call outside protected frame work. This uses existing metadata/scratch credits,
+    /// requests no terrain and grants no current-frame or empty-space authority.</remarks>
+    public bool TryPrepareGroundFogCoverage(NorthGroundFogFootprint request)
+    {
+        lock (_gate)
+            return _generation is { } generation && TryPrepareGroundFogCoverage(generation, request);
+    }
+
+    internal bool TryPrepareGroundFogCoverage(VolumeGeneration expected, NorthGroundFogFootprint request,
+        VolumeFrameRegistration? registration = null)
+    {
+        lock (_gate)
+        {
+            if (!GroundFogLeaseMatches(expected, registration)) return false;
+            return TryGetGroundFogCoverage(request, out var coverage) && coverage is not null &&
+                coverage.TryPrepareCoarse(expected) && GroundFogLeaseMatches(expected, registration);
+        }
+    }
+
+    internal bool TryCopyPreparedGroundFogCoverage(VolumeGeneration expected, Span<float> upperAltitudes,
+        out NorthGroundFogFootprint footprint, out ushort validMask, VolumeFrameRegistration? registration = null)
+    {
+        lock (_gate)
+        {
+            footprint = default;
+            validMask = 0;
+            if (upperAltitudes.Length < VolumeGroundFogCoverage.CoarseCount ||
+                !GroundFogLeaseMatches(expected, registration) || _groundFogCoverage is not { } coverage ||
+                !coverage.TryCopyPreparedCoarse(expected, upperAltitudes, out footprint, out validMask)) return false;
+            if (!GroundFogLeaseMatches(expected, registration))
+            {
+                footprint = default;
+                validMask = 0;
+                return false;
+            }
+            return true;
+        }
+    }
+
+    private bool GroundFogLeaseMatches(VolumeGeneration expected, VolumeFrameRegistration? registration) =>
+        ReferenceEquals(_generation, expected) && !expected.Released &&
+        (registration is null || !registration.Disposed && ReferenceEquals(registration.Lease, this) &&
+            ReferenceEquals(registration.Generation, expected));
 
     /// <summary>Checks at most 125 immutable source vertices around a planet-centred near-frustum ball.</summary>
     /// <remarks>No reader is acquired. Strictly positive incident vertices and actual fine-plan coverage
@@ -773,7 +827,8 @@ public sealed class VolumeFrameRegistration : IDisposable
     internal bool Acknowledged { get; set; }
     internal ulong AcknowledgedTick { get; set; }
     internal ulong LastCameraFrame { get; set; }
-    internal bool Disposed { get; set; }
+    private bool _disposed;
+    internal bool Disposed { get => Volatile.Read(ref _disposed); set => Volatile.Write(ref _disposed, value); }
     public ulong Frame { get; }
     public VolumePublicationInfo Info => Lease.Info;
     public ReadOnlySpan<PlanetVolumeMesh> Meshes => Lease.Meshes;
@@ -783,6 +838,20 @@ public sealed class VolumeFrameRegistration : IDisposable
         var result = Lease.TryGetOpticalCoverage(out coverage);
         return result && coverage is not null && coverage.Matches(Generation);
     }
+
+    /// <summary>Explicitly prepares one bounded north-chart request on this retained registration.</summary>
+    /// <remarks>Call outside command recording. No terrain requests are issued; missing coverage remains missing.
+    /// Retained heights do not assert current frame, origin, depth or optical admission.</remarks>
+    public bool TryPrepareGroundFogCoverage(NorthGroundFogFootprint request) =>
+        Lease.TryPrepareGroundFogCoverage(Generation, request, this);
+
+    /// <summary>Copies 16 engine-prepared upper altitudes in row-major 4x4 order without preparation or allocation.</summary>
+    /// <remarks>False means unavailable or expired lease, wrong generation or a destination shorter than 16.
+    /// A true result with zero mask is prepared but has no supported cells. Unset cells contain NaN.
+    /// These retained metadata are never current-frame, depth, origin or fog-admission authority.</remarks>
+    public bool TryCopyPreparedGroundFogCoverage(Span<float> upperAltitudes,
+        out NorthGroundFogFootprint footprint, out ushort validMask) =>
+        Lease.TryCopyPreparedGroundFogCoverage(Generation, upperAltitudes, out footprint, out validMask, this);
 
     /// <summary>Bounded near-frustum clearance on this registration's existing retained lease.</summary>
     public bool TryProveOpticalNearClearance(VolumeOpticalCoverage coverage, PlanetVector camera, double radiusMeters) =>

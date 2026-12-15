@@ -293,6 +293,7 @@ public sealed partial class PresentationSmokeTests
     {
         private readonly long _meshBytes;
         private readonly bool _naturalProfile;
+        private readonly NorthGroundFogFootprint? _preparedGroundFog;
         private readonly bool _dormantGhosts;
         private readonly D3D12TextureHandoff? _precisePropTextures;
         private PlanetVector _naturalEye;
@@ -329,8 +330,10 @@ public sealed partial class PresentationSmokeTests
         }
 
         private VolumeAuroraNativeRun(bool warp, bool preNearWall, bool attachProps, bool naturalProfile, bool dormantGhosts,
-            int naturalWidth, PlanetVector? naturalSelectionCenter, bool preciseMaterialProps)
+            int naturalWidth, PlanetVector? naturalSelectionCenter, bool preciseMaterialProps, bool foregroundPreview,
+            NorthGroundFogFootprint? preparedGroundFog)
         {
+            _preparedGroundFog = preparedGroundFog;
             _naturalProfile = naturalProfile;
             _dormantGhosts = dormantGhosts;
             _meshBytes = (naturalProfile ? 32L : 16L) * 1024 * 1024;
@@ -381,7 +384,7 @@ public sealed partial class PresentationSmokeTests
             var runtime = _fixture.Runtime;
             _window = new(new WindowsHostOptions(Title, 192, 128, 32),
                 runtime.UiWake, runtime.RuntimeOwnership);
-            var diagnostics = QualificationDiagnostics with { EnableResourceSnapshots = true, VolumeAuroraPreview = true };
+            var diagnostics = QualificationDiagnostics with { EnableResourceSnapshots = true, VolumeAuroraPreview = true, VolumeForegroundOpticalPreview = foregroundPreview };
             _session = new(diagnostics, warp);
             Renderer = D3D12Renderer.CreateWithSessionVolumeTerrain(_window, runtime.RuntimeOwnership,
                 Terrain, 1, _session, startupTimeout: TimeSpan.FromSeconds(15), operationTimeout: TimeSpan.FromSeconds(10));
@@ -396,6 +399,14 @@ public sealed partial class PresentationSmokeTests
             typeof(D3D12Renderer).GetField("_retirementHooks", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(Renderer, new GpuRetirementTestHooks(
                     BeforeExecute: ObserveExecution,
+                    RejectRecordedPlan: _ =>
+                    {
+                        if (Gpu.OpticalStatusForTests != D3D12OpticalStatus.ReadyRasterForeground ||
+                            Interlocked.Exchange(ref _rejectNextRecording, 0) == 0) return false;
+                        typeof(GpuDevice).GetField("_volumeOpticalPreparationFailed", BindingFlags.Instance | BindingFlags.NonPublic)!
+                            .SetValue(Gpu, true);
+                        return true;
+                    },
                     BeforeSkyRecord: () =>
                     {
                         if (Gpu.OpticalStatusForTests == D3D12OpticalStatus.ReadyRasterSky &&
@@ -440,10 +451,11 @@ public sealed partial class PresentationSmokeTests
         }
         internal static async Task<VolumeAuroraNativeRun> Start(bool warp, bool preNearWall = false, bool attachProps = false,
             bool naturalProfile = false, bool dormantGhosts = false, int naturalWidth = 8,
-            PlanetVector? naturalSelectionCenter = null, bool preciseMaterialProps = false)
+            PlanetVector? naturalSelectionCenter = null, bool preciseMaterialProps = false, bool foregroundPreview = false,
+            NorthGroundFogFootprint? preparedGroundFog = null)
         {
             var run = new VolumeAuroraNativeRun(warp, preNearWall, attachProps, naturalProfile, dormantGhosts,
-                naturalWidth, naturalSelectionCenter, preciseMaterialProps);
+                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview, preparedGroundFog);
             try { await run.Initialize(); return run; }
             catch (Exception primary)
             {
@@ -488,7 +500,9 @@ public sealed partial class PresentationSmokeTests
                 Phase("CPU geometry ready");
                 await CoreRuntimeFixture.AdvanceEmptyBarrierAsync(World, 1, BarrierKind.BeginTick);
                 var candidates = await CoreRuntimeFixture.SealAsync(World, 1, BarrierKind.CommitResults);
-                Assert.AreEqual(MeshReplacementSubmissionResult.Accepted, Renderer.TryStageVolumeTerrain(work.Generation));
+                Assert.AreEqual(MeshReplacementSubmissionResult.Accepted, _preparedGroundFog is { } fog
+                    ? Renderer.TryStageVolumeTerrain(work.Generation, fog)
+                    : Renderer.TryStageVolumeTerrain(work.Generation));
                 Phase("native terrain staged");
                 await AwaitStatus(Renderer, _ => Renderer.IsVolumeTerrainReady(work.Generation), Token);
                 Phase("native terrain ready");

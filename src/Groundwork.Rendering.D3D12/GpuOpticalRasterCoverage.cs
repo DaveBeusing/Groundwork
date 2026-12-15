@@ -15,6 +15,8 @@ internal readonly record struct OpticalRasterRays(
     internal double EyeRadiusUpperBound { get; init; }
     internal double NearClearanceRadiusMeters { get; init; }
     internal Matrix4x4 ClipUniform { get; init; }
+    // Same outward source-vertex far-clip ledger used by the sky classifier.
+    internal double FarClipError { get; init; }
 }
 
 /// <summary>
@@ -108,7 +110,8 @@ internal static class GpuOpticalRasterCoverage
             return false;
 
         var result = new OpticalRasterRays(eye.Midpoint, forward.Midpoint, right.Midpoint, up.Midpoint,
-            new Vector2(2f / width, -2f / height), new Vector2(-1, 1)) { ClipUniform = combined };
+            new Vector2(2f / width, -2f / height), new Vector2(-1, 1))
+            { ClipUniform = combined, FarClipError = farClipError };
         // Include canonical inverse-matrix rays AND the concrete shader's rounded constants.
         // The shader stores canonical F32 metres, multiplies by its rounded F32
         // reciprocal radius, and integrates in normalised coordinates. Enclose
@@ -232,6 +235,162 @@ internal static class GpuOpticalRasterCoverage
             near.Lo, near.Hi, far.Lo, far.Hi, nearClipError, farClipError);
         return true;
     }
+
+    /// <summary>
+    /// Bounds the intersection of an authenticated unnormalised raster ray with an exact
+    /// stored D32 value under the actual combined uniform. This does not bound the original
+    /// unsnapped triangle or authenticate opaque, source, frame or prefix coverage.
+    /// </summary>
+    internal static bool TryCreateForegroundDepthBounds(in OpticalRasterRays rays,
+        PropPoint origin, in Matrix4x4 projection, float radius, PropPoint fineMin,
+        PropPoint fineMax, int width, int height, out VolumeForegroundDepthConstants result)
+    {
+        result = default;
+        if (width < 1 || height < 1 || width > 16384 || height > 16384 ||
+            !Point(origin) || !Point(fineMin) || !Point(fineMax) ||
+            !(radius > 0 && radius <= CoordinateLimit) || !float.IsFinite(1f / radius) ||
+            !Perspective(projection) || !AllFinite(rays.ClipUniform) ||
+            !double.IsFinite(rays.FarClipError) || rays.FarClipError < 0 ||
+            rays.ScreenScale != new Vector2(2f / width, -2f / height) ||
+            rays.ScreenBias != new Vector2(-1, 1)) return false;
+
+        // Same cofactor operation graph as TryCreate; no repeated tile classification.
+        var m = rays.ClipUniform;
+        I a = (I)m.M11, b = (I)m.M12, c = (I)m.M14;
+        I d = (I)m.M21, e = (I)m.M22, f = (I)m.M24;
+        I g = (I)m.M31, h = (I)m.M32, j = (I)m.M34;
+        var aa = e * j - f * h;
+        var ab = c * h - b * j;
+        var ac = b * f - c * e;
+        var ba = f * g - d * j;
+        var bb = a * j - c * g;
+        var bc = c * d - a * f;
+        var ca = d * h - e * g;
+        var cb = b * g - a * h;
+        var cc = a * e - b * d;
+        var determinant = a * aa + b * ba + c * ca;
+        if (!determinant.Finite || determinant.ContainsZero) return false;
+        var right = new V(aa / determinant, ab / determinant, ac / determinant);
+        var up = new V(ba / determinant, bb / determinant, bc / determinant);
+        var forward = new V(ca / determinant, cb / determinant, cc / determinant);
+        var canonicalOrigin = new V(origin);
+        var eye = canonicalOrigin - (right * (I)m.M41 + up * (I)m.M42 + forward * (I)m.M44);
+        var shaderEye = new V(rays.Eye);
+        var shaderForward = new V(rays.Forward);
+        var shaderRight = new V(rays.Right);
+        var shaderUp = new V(rays.Up);
+        if (!eye.Bounded(CoordinateLimit) || !shaderEye.Bounded(CoordinateLimit) ||
+            !right.Bounded(64) || !up.Bounded(64) || !forward.Bounded(64) ||
+            !shaderForward.Bounded(64) || !shaderRight.Bounded(64) || !shaderUp.Bounded(64)) return false;
+        var actualEye = eye.Hull(shaderEye).Hull(
+            V.FloatMultiply(shaderEye, (I)(1f / radius)) * (I)radius);
+        if (!actualEye.Bounded(CoordinateLimit)) return false;
+
+        // Integer centres and the actual F32 screen constants. Verify the [-1,1]
+        // precondition of ComponentRoundoff rather than assuming it at large extents.
+        var px = new I(.5, width - .5);
+        var py = new I(.5, height - .5);
+        var sx = px * ((I)2 / (I)width) - (I)1;
+        var sy = (I)1 - py * ((I)2 / (I)height);
+        var fsx = I.FloatAdd(I.FloatMultiply(px, (I)rays.ScreenScale.X), (I)rays.ScreenBias.X);
+        var fsy = I.FloatAdd(I.FloatMultiply(py, (I)rays.ScreenScale.Y), (I)rays.ScreenBias.Y);
+        if (!sx.Bounded(1) || !sy.Bounded(1) || !fsx.Bounded(1) || !fsy.Bounded(1)) return false;
+        var error = new V((I)ComponentRoundoff(rays.Forward.X, rays.Right.X, rays.Up.X),
+            (I)ComponentRoundoff(rays.Forward.Y, rays.Right.Y, rays.Up.Y),
+            (I)ComponentRoundoff(rays.Forward.Z, rays.Right.Z, rays.Up.Z));
+
+        // Form residual columns before dotting: Ze and We must not be independently
+        // widened and then subtracted for every d. With the checked M34=-1,
+        // the asymptotic ClipZ/ClipW ratio is -M33, not M33.
+        float asymptoticDepth = -projection.M33;
+        I k = (I)asymptoticDepth;
+        var wAxis = new V((I)m.M14, (I)m.M24, (I)m.M34);
+        var residualAxis = new V((I)m.M13, (I)m.M23, (I)m.M33) - wAxis * k;
+        var residualTranslation = (I)m.M43 - k * (I)m.M44;
+        var localEye = actualEye - canonicalOrigin;
+        var re = Dot(localEye, residualAxis) + residualTranslation;
+        var we = Dot(localEye, wAxis) + (I)m.M44;
+        var rq = AffineDirection(residualAxis);
+        var wq = AffineDirection(wAxis);
+        if (!re.Finite || !we.Finite || !rq.Finite || !wq.Finite || !(wq.Lo > 0)) return false;
+
+        var minimum = new V(fineMin) / (I)radius;
+        var maximum = new V(fineMax) / (I)radius;
+        var lo = new Vector3(InwardLow(minimum.X), InwardLow(minimum.Y), InwardLow(minimum.Z));
+        var hi = new Vector3(InwardHigh(maximum.X), InwardHigh(maximum.Y), InwardHigh(maximum.Z));
+        if (!float.IsFinite(lo.X) || !float.IsFinite(lo.Y) || !float.IsFinite(lo.Z) ||
+            !float.IsFinite(hi.X) || !float.IsFinite(hi.Y) || !float.IsFinite(hi.Z) ||
+            !(lo.X < hi.X && lo.Y < hi.Y && lo.Z < hi.Z)) return false;
+        var packedOrigin = new Vector4(PackDown(re.Lo), PackUp(re.Hi), PackDown(we.Lo), PackUp(we.Hi));
+        var packedDirection = new Vector4(PackDown(rq.Lo), PackUp(rq.Hi), PackDown(wq.Lo), PackUp(wq.Hi));
+        if (!Finite(packedOrigin) || !Finite(packedDirection)) return false;
+        float farError = PackUp(rays.FarClipError);
+        if (!float.IsFinite(farError) || farError < 0) return false;
+        // The shader finally rounds eye + q*t in normalized planet coordinates.
+        // Fine-prefix admission bounds its exact position and its eye, hence the
+        // product magnitude. Include both arithmetic rounding and operand/result
+        // FTZ, including a subnormal t multiplied by a bounded ray component.
+        var normalizedEye = actualEye / (I)radius;
+        var qMagnitude = new V(
+            MaximumMagnitude(shaderForward.X) + MaximumMagnitude(shaderRight.X) + MaximumMagnitude(shaderUp.X) + error.X,
+            MaximumMagnitude(shaderForward.Y) + MaximumMagnitude(shaderRight.Y) + MaximumMagnitude(shaderUp.Y) + error.Y,
+            MaximumMagnitude(shaderForward.Z) + MaximumMagnitude(shaderRight.Z) + MaximumMagnitude(shaderUp.Z) + error.Z);
+        var positionError = new V(PositionError(minimum.X, maximum.X, normalizedEye.X, qMagnitude.X),
+            PositionError(minimum.Y, maximum.Y, normalizedEye.Y, qMagnitude.Y),
+            PositionError(minimum.Z, maximum.Z, normalizedEye.Z, qMagnitude.Z)) * (I)radius;
+        var residualError = Dot(positionError, new V(MaximumMagnitude(residualAxis.X),
+            MaximumMagnitude(residualAxis.Y), MaximumMagnitude(residualAxis.Z)));
+        var wError = Dot(positionError, new V(MaximumMagnitude(wAxis.X),
+            MaximumMagnitude(wAxis.Y), MaximumMagnitude(wAxis.Z)));
+        float packedResidualError = PackUp(residualError.Hi), packedWError = PackUp(wError.Hi);
+        if (!residualError.Finite || !wError.Finite || !float.IsFinite(packedResidualError) ||
+            !float.IsFinite(packedWError) || packedResidualError < 0 || packedWError < 0) return false;
+        result = new(packedOrigin, packedDirection, new(asymptoticDepth, radius, 1, packedResidualError),
+            new(lo, packedWError), new(hi, farError));
+        return true;
+
+        static I PositionError(I lower, I upper, I eye, I ray)
+        {
+            I fine = (I)Math.Max(MaximumMagnitude(lower).Hi, MaximumMagnitude(upper).Hi);
+            return (I)Math.ScaleB(8, -24) * (fine + (I)2 * MaximumMagnitude(eye)) +
+                (I)Math.ScaleB(16, -126) * ((I)1 + ray);
+        }
+
+        I AffineDirection(V axis)
+        {
+            // Preserve a single screen coordinate in every component of each dot.
+            // A dot of the full vector-AABB spuriously denies oblique views.
+            var ideal = Dot(forward, axis) + sx * Dot(right, axis) + sy * Dot(up, axis);
+            var concrete = Dot(shaderForward, axis) + fsx * Dot(shaderRight, axis) + fsy * Dot(shaderUp, axis);
+            var absoluteAxis = new V(MaximumMagnitude(axis.X), MaximumMagnitude(axis.Y), MaximumMagnitude(axis.Z));
+            var roundoff = Dot(error, absoluteAxis);
+            return ideal.Hull(concrete + new I(-roundoff.Hi, roundoff.Hi));
+        }
+    }
+
+    private static I Dot(V value, V coefficients) =>
+        value.X * coefficients.X + value.Y * coefficients.Y + value.Z * coefficients.Z;
+
+    private const float SmallestNormal = 1.17549435082228750796873653722224568e-38f;
+    private static float PackDown(double value)
+    {
+        float result = (float)value;
+        if (result > value) result = MathF.BitDecrement(result);
+        // F32 endpoints themselves must survive native input FTZ outwardly.
+        return result < 0 && result > -SmallestNormal ? -SmallestNormal :
+            result > 0 && result < SmallestNormal ? 0 : result;
+    }
+    private static float PackUp(double value)
+    {
+        float result = (float)value;
+        if (result < value) result = MathF.BitIncrement(result);
+        return result > 0 && result < SmallestNormal ? SmallestNormal :
+            result < 0 && result > -SmallestNormal ? 0 : result;
+    }
+    private static float InwardLow(I value) => value.Finite ? PackUp(value.Hi) : float.NaN;
+    private static float InwardHigh(I value) => value.Finite ? PackDown(value.Lo) : float.NaN;
+    private static bool Finite(Vector4 v) =>
+        float.IsFinite(v.X) && float.IsFinite(v.Y) && float.IsFinite(v.Z) && float.IsFinite(v.W);
 
     private static void Set(Span<uint> words, int x, int y)
     {

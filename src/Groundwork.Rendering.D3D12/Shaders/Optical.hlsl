@@ -1,6 +1,10 @@
 #define OPTICAL_COMPOSITE 1
 #include "Sky.hlsl"
 #include "OpticalComposition.hlsli"
+#if defined(VOLUME_FOREGROUND_OPTICS)
+#include "VolumeForeground.hlsli"
+#include "GroundFog.hlsli"
+#endif
 
 Texture2D<float4> OpticalScene : register(t0);
 Texture2D<float> OpticalDepth : register(t1);
@@ -221,6 +225,11 @@ float IntervalWeight(float3 position, float distance)
     return atmosphere || aurora ? distance * (aurora ? 4 : 1) : 0;
 #else
     bool cloud = CloudIdentity.z != 0 && radius > 1 + CloudShell.x && radius < 1 + CloudShell.x + CloudShell.y;
+#if defined(VOLUME_FOREGROUND_OPTICS)
+    // Fog-only intervals must receive quadrature even outside atmosphere/cloud
+    // shells. This redistributes the same total64/128 samples, without another loop.
+    if (GroundFogRadial.w > 0) return distance * (aurora ? 4 : cloud ? 2 : 1);
+#endif
     return atmosphere || aurora || cloud ? distance * (aurora ? 4 : cloud ? 2 : 1) : 0;
 #endif
 }
@@ -303,15 +312,25 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     float rayDiameter = length(fwidth(ray));
 #endif
 #if defined(VOLUME_OPTICAL_SKY)
+#if !defined(VOLUME_FOREGROUND_OPTICS)
     float4 fallback = OpticalScene.Load(int3(pixel, 0));
+#endif
     float depth = OpticalDepth.Load(int3(pixel, 0));
     uint2 tile = min(pixel * VolumeRaster.zw / VolumeRaster.xy, VolumeRaster.zw - 1);
     // Evaluate the bounded mask neighbourhood before divergent opaque admission.
     // Keep the existing integration lane mask unchanged; edge presentation does
     // not introduce another early return into the volume traversal.
     float transition = VolumeSkyTransitionWeight(pixel, tile);
+#if defined(VOLUME_FOREGROUND_OPTICS)
+    // No RGBA fallback texture is sampled: discard preserves the actual original
+    // legacy backbuffer, including exact display endpoints and unsupported pixels.
+    // Sky bits authorize clear-depth samples only. Opaque samples must earn the
+    // independent exact-D32/full-fine-prefix proof below, including its own fade.
+    if (depth == 1 && (!VolumeTileCertified(tile) || transition <= 0)) discard;
+#else
     if (depth != 1 || !VolumeTileCertified(tile))
         return fallback;
+#endif
 #endif
 #if !defined(VOLUME_OPTICAL_SKY)
     // Negative exposure is emitted solely by the internal offscreen replay fixture.
@@ -333,8 +352,16 @@ float4 OpticalPS(SkyVertex input) : SV_Target
 #endif
 #if defined(VOLUME_OPTICAL_SKY)
     precise float3 eye = VolumeEye.xyz * VolumeEye.w;
+#if defined(VOLUME_FOREGROUND_OPTICS)
+    bool opaque = depth < 1;
+    float opaqueDistance;
+    float foregroundWeight;
+    if (!TryForegroundOpaqueDistance(depth, eye, ray, opaqueDistance, foregroundWeight)) discard;
+    if (opaque) transition = foregroundWeight;
+#else
     bool opaque = false;
     float opaqueDistance = 1e10;
+#endif
     // Actual source coverage authenticates these no-hit rays; a nominal sphere
     // must not manufacture a terrain occluder or an alternate depth authority.
     float ground = 1e10;
@@ -352,8 +379,16 @@ float4 OpticalPS(SkyVertex input) : SV_Target
 #if !defined(VOLUME_OPTICAL_SKY) || defined(VOLUME_CLOUD_OPTICS)
     if (CloudIdentity.z != 0) outer = max(outer, 1 + CloudShell.x + CloudShell.y);
 #endif
+#if defined(VOLUME_FOREGROUND_OPTICS)
+    if (GroundFogRadial.w > 0) outer = max(outer, 1 + GroundFogRadial.y);
+#endif
     float2 outerHit;
+#if defined(VOLUME_FOREGROUND_OPTICS)
+    float farDistance;
+    if (!TryForegroundSphereExit(eye, ray, outer, farDistance)) discard;
+#else
     float farDistance = OpticalSphere(eye, ray, outer, outerHit) ? max(0, outerHit.y) : 0;
+#endif
     farDistance = min(farDistance, min(ground, opaqueDistance));
     // Reference-scene admission covers the finite domain; never integrate beyond its canonical projection.
 #if !defined(VOLUME_OPTICAL_SKY)
@@ -415,8 +450,13 @@ float4 OpticalPS(SkyVertex input) : SV_Target
         float stepSize = distance / steps;
         [loop] for (uint sample = 0; sample < steps; sample++)
         {
+#if defined(VOLUME_FOREGROUND_OPTICS)
+            precise float sampleDistance = clamp(start + (sample + 0.5) * stepSize, 0, farDistance);
+            precise float3 position = eye + ray * sampleDistance;
+#else
             float sampleDistance = start + (sample + 0.5) * stepSize;
             float3 position = eye + ray * sampleDistance;
+#endif
             float2 density = OpticalDensity(position);
             float3 extinction = density.x * RayleighLoss.rgb + density.y * AerosolLoss.rgb;
             float3 scattering = 0;
@@ -457,6 +497,11 @@ float4 OpticalPS(SkyVertex input) : SV_Target
 #else
             extinction += cloudDensity * CloudExtinction.rgb;
             float3 cloudSource = CloudLitSource(position, cloudDensity, mu, sunlight);
+#if defined(VOLUME_FOREGROUND_OPTICS)
+            float fogDensity = GroundFogDensity(position);
+            extinction += fogDensity * GroundFogExtinction.rgb;
+            cloudSource += fogDensity * GroundFogSource.rgb;
+#endif
 #if defined(VOLUME_OPTICAL_SKY)
             float physicalStep = stepSize * rayLength;
             float pixelDiameter = (sampleDistance + stepSize * 0.5) * rayLength * rayDiameter;
@@ -490,14 +535,26 @@ float4 OpticalPS(SkyVertex input) : SV_Target
             background = celestial * fade + disk * SunEnergy.w;
         }
     }
+#if defined(VOLUME_OPTICAL_SKY)
+    // Authenticated volume admission requires positive exposure. Keep its old
+    // compiled transport unchanged by the reference-only negative replay seam.
+    float3 radiance = (result.radiance + result.transmission * background) * OpticalParameters.z;
+#else
     float3 radiance = (result.radiance + result.transmission * background) * abs(OpticalParameters.z);
+#endif
 #endif
     float4 display = float4(radiance / (1 + radiance), 1);
 #if defined(VOLUME_OPTICAL_SKY)
+#if defined(VOLUME_FOREGROUND_OPTICS)
+    if (!all(isfinite(radiance)) || any(radiance < 0)) discard;
+    // Presentation-space boundary only; this is not physical HDR blending.
+    return float4(display.rgb * transition, transition);
+#else
     // Preserve the exact old optical endpoint in the interior, and the saved
     // RGBA8 endpoint at zero weight. No inverse or second tone map is performed.
     if (transition == 0) return fallback;
     if (transition < 1) return lerp(fallback, display, transition);
+#endif
 #endif
     return display;
 }
