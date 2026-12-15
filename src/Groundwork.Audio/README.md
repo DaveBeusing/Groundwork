@@ -20,6 +20,17 @@ not necessarily admitted. Lower-priority newcomers are refused when full;
 otherwise the lowest-priority, oldest voice is evicted. IDs never reuse a
 previous value within the mixer. Stale stop/position commands do nothing.
 
+`SetOutputSilenced` is a persistent output gate owned by the same command
+producer, independent of FIFO admission. Each nonempty `Render` snapshots it
+once before snapshotting the frozen command prefix. Observing a gate release
+also acquires the producer's preceding queued Stop/settings admissions. A full queue and queued
+unmute/play/gain commands cannot defeat the gate. Voices and sample clocks
+still advance; releasing the gate preserves user mute and gain controls.
+A change concurrent with a render snapshot takes effect by the next render
+block. Already submitted device audio is unaffected; this is not an endpoint
+flush or an instantaneous physical-speaker silence guarantee. The gate belongs
+to the mixer and remains set across device loss and reopen.
+
 Caller coordinates must share one frame. Listener right is normalized at
 ingress. Point emitters use linear radius falloff and equal-power stereo pan;
 there is no occlusion, HRTF or Doppler. Gain controls are 0..1. Independent
