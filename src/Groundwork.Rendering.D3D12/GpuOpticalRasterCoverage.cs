@@ -326,8 +326,35 @@ internal static class GpuOpticalRasterCoverage
         if (!Finite(packedOrigin) || !Finite(packedDirection)) return false;
         float farError = PackUp(rays.FarClipError);
         if (!float.IsFinite(farError) || farError < 0) return false;
-        result = new(packedOrigin, packedDirection, new(asymptoticDepth, radius, 1, 0), new(lo, 0), new(hi, farError));
+        // The shader finally rounds eye + q*t in normalized planet coordinates.
+        // Fine-prefix admission bounds its exact position and its eye, hence the
+        // product magnitude. Include both arithmetic rounding and operand/result
+        // FTZ, including a subnormal t multiplied by a bounded ray component.
+        var normalizedEye = actualEye / (I)radius;
+        var qMagnitude = new V(
+            MaximumMagnitude(shaderForward.X) + MaximumMagnitude(shaderRight.X) + MaximumMagnitude(shaderUp.X) + error.X,
+            MaximumMagnitude(shaderForward.Y) + MaximumMagnitude(shaderRight.Y) + MaximumMagnitude(shaderUp.Y) + error.Y,
+            MaximumMagnitude(shaderForward.Z) + MaximumMagnitude(shaderRight.Z) + MaximumMagnitude(shaderUp.Z) + error.Z);
+        var positionError = new V(PositionError(minimum.X, maximum.X, normalizedEye.X, qMagnitude.X),
+            PositionError(minimum.Y, maximum.Y, normalizedEye.Y, qMagnitude.Y),
+            PositionError(minimum.Z, maximum.Z, normalizedEye.Z, qMagnitude.Z)) * (I)radius;
+        var residualError = Dot(positionError, new V(MaximumMagnitude(residualAxis.X),
+            MaximumMagnitude(residualAxis.Y), MaximumMagnitude(residualAxis.Z)));
+        var wError = Dot(positionError, new V(MaximumMagnitude(wAxis.X),
+            MaximumMagnitude(wAxis.Y), MaximumMagnitude(wAxis.Z)));
+        float packedResidualError = PackUp(residualError.Hi), packedWError = PackUp(wError.Hi);
+        if (!residualError.Finite || !wError.Finite || !float.IsFinite(packedResidualError) ||
+            !float.IsFinite(packedWError) || packedResidualError < 0 || packedWError < 0) return false;
+        result = new(packedOrigin, packedDirection, new(asymptoticDepth, radius, 1, packedResidualError),
+            new(lo, packedWError), new(hi, farError));
         return true;
+
+        static I PositionError(I lower, I upper, I eye, I ray)
+        {
+            I fine = (I)Math.Max(MaximumMagnitude(lower).Hi, MaximumMagnitude(upper).Hi);
+            return (I)Math.ScaleB(8, -24) * (fine + (I)2 * MaximumMagnitude(eye)) +
+                (I)Math.ScaleB(16, -126) * ((I)1 + ray);
+        }
 
         I AffineDirection(V axis)
         {

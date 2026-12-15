@@ -10,7 +10,7 @@ internal readonly struct VolumeForegroundDepthConstants(
 {
     internal readonly Vector4 Origin = origin;
     internal readonly Vector4 Direction = direction;
-    internal readonly Vector4 Projection = projection;
-    internal readonly Vector4 FineMinimum = fineMinimum;
+    internal readonly Vector4 Projection = projection; // k, radius, marker, final-position residual error
+    internal readonly Vector4 FineMinimum = fineMinimum; // inward XYZ, final-position W error
     internal readonly Vector4 FineMaximum = fineMaximum;
 }

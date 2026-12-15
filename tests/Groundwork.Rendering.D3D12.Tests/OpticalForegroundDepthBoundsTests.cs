@@ -199,6 +199,61 @@ public sealed class OpticalForegroundDepthBoundsTests
     }
 
     [TestMethod]
+    public void FinalRoundedPositionErrorsBoundThinTerminalSamplesAtLargeRadius()
+    {
+        bool observedCrossing = false;
+        foreach (float radius in new[] { 16384f, 32768f })
+        {
+            PropPoint origin = new(0, 0, radius - 8);
+            var projection = Matrix4x4.CreatePerspectiveFieldOfView(1, 1, .0001f, 100);
+            var view = Matrix4x4.CreateLookAt(Vector3.Zero, Vector3.UnitZ, Vector3.UnitY);
+            PropPoint minimum = new(-32, -32, radius - 12), maximum = new(32, 32, radius);
+            Span<uint> words = stackalloc uint[GpuOpticalRasterCoverage.WordCount];
+            Assert.IsTrue(GpuOpticalRasterCoverage.TryCreate(view, projection, origin, minimum, maximum,
+                radius, 319, 179, words, out var rays, radius));
+            Assert.IsTrue(GpuOpticalRasterCoverage.TryCreateForegroundDepthBounds(rays, origin, projection,
+                radius, minimum, maximum, 319, 179, out var c));
+            var eye = rays.Eye * (1f / radius);
+            var q = rays.Forward;
+            var m = rays.ClipUniform;
+            foreach (float metres in new[] { .0001f, .001f, .002f, .003f, .01f, .08f })
+            {
+                float t = metres / radius;
+                float product = q.Z * t;
+                float rounded = eye.Z + product;
+                double ideal = (double)eye.Z + (double)q.Z * t;
+                double localIdeal = ideal * radius - origin.Z;
+                double localRounded = (double)rounded * radius - origin.Z;
+                double we = localIdeal * m.M34 + m.M44;
+                double ze = localIdeal * m.M33 + m.M43;
+                if (!(we > 0)) continue;
+                float stored = MathF.BitIncrement((float)(ze / we));
+                if (!(stored >= 0 && stored < 1)) continue;
+                double d = (double)stored - c.Projection.X;
+                double residualAxis = (double)m.M33 - (double)c.Projection.X * m.M34;
+                double displacement = localRounded - localIdeal;
+                double errorR = displacement * residualAxis;
+                double errorW = displacement * m.M34;
+                Assert.IsLessThanOrEqualTo((double)c.Projection.W, Math.Abs(errorR));
+                Assert.IsLessThanOrEqualTo((double)c.FineMinimum.W, Math.Abs(errorW));
+                double idealN = ze - stored * we;
+                double roundedN = localRounded * ((double)m.M33 - stored * m.M34) + m.M43 - stored * m.M44;
+                double errorBound = c.Projection.W + Math.Abs(d) * c.FineMinimum.W;
+                Assert.IsLessThanOrEqualTo(errorBound, Math.Abs(roundedN - idealN));
+                // A terminal interval can be arbitrarily thin: its midpoint may
+                // be this sample although the exact sample is before D32.
+                if (idealN <= 0 && roundedN > 0)
+                {
+                    observedCrossing = true;
+                    Assert.IsTrue(idealN > -errorBound,
+                        "The corrected endpoint must clip or reject a sample in this rounding band.");
+                }
+            }
+        }
+        Assert.IsTrue(observedCrossing, "Exercise a genuine final-position crossing, not merely a positive error budget.");
+    }
+
+    [TestMethod]
     public void InvalidProfilesAndCollapsedInwardBoxesFailClosed()
     {
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(1, 1.7f, .08f, 100);
