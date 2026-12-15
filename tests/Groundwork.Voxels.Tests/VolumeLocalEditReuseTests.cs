@@ -82,6 +82,22 @@ public sealed partial class VolumeEditTests
         }
     }
 
+    [TestMethod]
+    public async Task LocalEditReuseHasNonemptyLodAndTransitionWitness()
+    {
+        var reused=await LocalEditSequence(31,true);
+        Assert.IsTrue(reused.Any(sample=>sample.MixedLod && sample.Transitions),
+            "The boundary fixture must actually retain mixed LODs and nonempty Transvoxel geometry.");
+    }
+
+    private static bool HasTransitions(VolumeStreamingLease lease)
+    {
+        foreach(var mesh in lease.Meshes)
+            foreach(var triangle in mesh.Triangles)
+                if(triangle.IsTransition)return true;
+        return false;
+    }
+
     private static async Task<LocalEditSample[]> LocalEditSequence(int x, bool reuse, PlanetGeologyField? geology=null)
     {
         using var run = new EditRun(geology:geology);
@@ -141,7 +157,9 @@ public sealed partial class VolumeEditTests
                             "No published hit with edited material and a position in the brush dependency neighborhood.");
                     }
                     samples[step]=new(profile,lease.Info.PlanIdentity,Overlay(lease),ray.Status,hits[..ray.Count],
-                        profile.Meshes.ToArray().Where(m=>!m.Reused).Sum(m=>(long)m.TriangleCount*PlanetVolumeMesher.TrianglePayloadBytes),ticks,donorTicks,bytes);
+                        profile.Meshes.ToArray().Where(m=>!m.Reused).Sum(m=>(long)m.TriangleCount*PlanetVolumeMesher.TrianglePayloadBytes),ticks,donorTicks,bytes,
+                        lease.Meshes.ToArray().Any(mesh=>mesh.LodMask!=0) && lease.Meshes.ToArray().Any(mesh=>mesh.LodMask!=255),
+                        HasTransitions(lease));
                 }
             }
             finally { donor?.Dispose(); }
@@ -150,5 +168,5 @@ public sealed partial class VolumeEditTests
     }
 
     private sealed record LocalEditSample(VolumeStreamingWorkDetailedProfile Profile,string Identity,byte[] Overlay,
-        VolumeQueryStatus RayStatus,VolumeRayHit[] Hits,long RebuiltTriangleBytes,long Ticks,long DonorTicks,long ThreadBytes);
+        VolumeQueryStatus RayStatus,VolumeRayHit[] Hits,long RebuiltTriangleBytes,long Ticks,long DonorTicks,long ThreadBytes,bool MixedLod,bool Transitions);
 }

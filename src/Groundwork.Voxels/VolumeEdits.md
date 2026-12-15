@@ -55,7 +55,10 @@ Private renderer leases cannot export edit rows.
 `VolumeLocalEditReuseTests` compares the existing optional private-donor path with
 complete rebuilds through actual Core publication. It covers attached add/remove/add
 sequences, density/material/normal boundary cases, V2/V3 cave geology, and reopening
-a captured baseline overlay as explicit checkpoint reversion. Opposite brush stamps
+a captured baseline overlay as explicit checkpoint reversion. Add-phase rays require
+published contacts with the edited material in the brush neighborhood. The x=31
+boundary witness requires both mixed LODs and nonempty Transvoxel geometry.
+Opposite brush stamps
 are not general undo: a zero-density surface is conservatively stamped to either side.
 
 Reuse still requires identical source and base-overlay lineage, an eligible retained
