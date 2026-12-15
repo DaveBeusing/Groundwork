@@ -100,5 +100,48 @@ public sealed class WalkingBoundaryProposalTests
         Assert.IsGreaterThan(0,count);Assert.IsFalse(RuntimeHelpers.IsReferenceOrContainsReferences<WalkingHorizontalBlockDecision>());
     }
 
+    [TestMethod]
+    public void QueryEndBoundsTheSkinIntervalWhenTheForwardPlaneEventOccursLater()
+    {
+        var a=new CollisionVector(85.96382509221073,40.505267176704365,80.79501819381468);
+        var b=new CollisionVector(85.97024632702714,41.70523995080475,80.79992830191816);
+        var da=new CollisionVector(.022531089102272972,.002723239684200962,-.06263556773131995);
+        var db=new CollisionVector(.0225376721267736,.0027232792408540263,-.06265388263913962);
+        var x=new CollisionVector(87,40.298797607421875,80);var y=new CollisionVector(86,40.28572082519531,80);var z=new CollisionVector(86,40.24800109863281,81);
+        var triangle=WalkingNoPolicyIterationTests.Triangle(new(87,40.298798f,80),new(86,40.28572f,80),new(86,40.248f,81));
+        using var fixture=new WalkingNoPolicyIterationTests.Fixture(triangle);
+        Span<double> candidates=stackalloc double[20];Span<double> scratch=stackalloc double[20];
+        var oldCount=VolumeCollision.WalkingBlockCandidates(candidates,a,da,x,y,z,.25,0);
+        Assert.AreEqual(0,oldCount);
+        var count=VolumeCollision.AppendWalkingBoundaryCandidates(candidates,oldCount,scratch,a,da,x,y,z,.25,0);
+        Assert.AreEqual(1,count);Bits(.9941735757565197,candidates[0]);
+        var prefix=VolumeCollision.CertifyWalkingPhysicalPrefix(fixture.Generation,a,b,da,db,.25,candidates[0],WalkingPhysicalPrefixMode.ExistingSkinTolerance,3);
+        Assert.AreEqual(WalkingPhysicalPrefixStatus.ExistingSkinToleranceCertified,prefix.Status);
+        var body=fixture.Body(a,b);var endA=fixture.Position(a+da);var endB=fixture.Position(b+db);
+        var motion=new PlanetVector(.02252971763883743,.002723231442437151,-.06263175212552333);
+        var scan=VolumeCollision.ObserveWalkingNoPolicyIteration(fixture.Generation,body,motion,new(1,64),candidates[0],endA,endB);
+        Assert.AreEqual(VolumeQueryStatus.Contact,scan.TerminalStatus);Assert.AreEqual(WalkingScanTerminal.ContactDistance,scan.Terminal);
+        Assert.IsTrue(scan.Nearest>=.25&&scan.Nearest<=.2501);
+        var expected=WalkingHorizontalBlockPolicyReference.Evaluate(fixture.Generation,body,motion,VolumeQueryLimits.Default,endA,endB);
+        Span<WalkingPolicyObservation> observed=stackalloc WalkingPolicyObservation[1];
+        var actual=VolumeCollision.QueryWalkingHorizontalBlock(fixture.Generation,body,motion,VolumeQueryLimits.Default,observed,endA,endB);
+        WalkingHorizontalBlockPolicyReference.Compare(expected,actual,observed[0]);
+        Assert.IsTrue(actual.Block.Blocked);Assert.AreEqual(1,actual.Block.CandidateCount);
+        Assert.AreEqual(1,actual.Block.BoundaryProposalFeatures);Bits(candidates[0],actual.Block.CandidateScan!.Value.Fraction);
+    }
+
+    [TestMethod]
+    public void ClippedIntervalStillRequiresFiniteForwardPlaneAndAnEntryInsideTheQuery()
+    {
+        var a=new CollisionVector(85.96382509221073,40.505267176704365,80.79501819381468);
+        var da=new CollisionVector(.022531089102272972,.002723239684200962,-.06263556773131995);
+        var x=new CollisionVector(87,40.298797607421875,80);var y=new CollisionVector(86,40.28572082519531,80);var z=new CollisionVector(86,40.24800109863281,81);
+        Span<double> candidates=stackalloc double[20];Span<double> scratch=stackalloc double[20];
+        Assert.AreEqual(0,VolumeCollision.AppendWalkingBoundaryCandidates(candidates,0,scratch,a,default,x,y,z,.25,0));
+        Assert.AreEqual(0,VolumeCollision.AppendWalkingBoundaryCandidates(candidates,0,scratch,a,new(double.PositiveInfinity,0,0),x,y,z,.25,0));
+        Assert.AreEqual(0,VolumeCollision.AppendWalkingBoundaryCandidates(candidates,0,scratch,a,da*.5,x,y,z,.25,0),"An outer entry after1 must not create an unconditional endpoint candidate.");
+        var face=CollisionVector.Cross(y-x,z-x);face/=face.Length;
+        Assert.AreEqual(0,VolumeCollision.AppendWalkingBoundaryCandidates(candidates,0,scratch,x+face,face,x,y,z,.25,0),"No finite forward plane event.");
+    }
     private static void Bits(double expected,double actual)=>Assert.AreEqual(BitConverter.DoubleToInt64Bits(expected),BitConverter.DoubleToInt64Bits(actual));
 }
