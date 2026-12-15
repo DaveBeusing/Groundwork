@@ -225,6 +225,52 @@ float IntervalWeight(float3 position, float distance)
 #endif
 }
 
+#if defined(VOLUME_OPTICAL_SKY)
+bool VolumeTileCertified(uint2 tile)
+{
+    uint bit = tile.y * VolumeRaster.z + tile.x;
+    // Keep root-CBV accesses at fixed offsets; select the certified word locally.
+    uint group = bit >> 7;
+    uint4 words = group == 0 ? VolumeTiles[0] : group == 1 ? VolumeTiles[1] :
+        group == 2 ? VolumeTiles[2] : group == 3 ? VolumeTiles[3] : VolumeTiles[4];
+    uint component = (bit >> 5) & 3;
+    uint word = component == 0 ? words.x : component == 1 ? words.y : component == 2 ? words.z : words.w;
+    return (word & (1u << (bit & 31))) != 0;
+}
+
+// Presentation fallback only: do not expand the certified domain, filter depth,
+// or sample another pixel's colour. Both endpoints already include their tone map.
+float VolumeSkyTransitionWeight(uint2 pixel, uint2 tile)
+{
+    uint2 extent = VolumeRaster.xy;
+    uint2 grid = VolumeRaster.zw;
+    uint minimumTileExtent = min(extent.x / grid.x, extent.y / grid.y);
+    // At tiny resolutions no nonzero inward band fits. Preserve the old composite.
+    if (minimumTileExtent < 3) return 1;
+    float radius = (float)min(16u, (minimumTileExtent - 1u) / 2u);
+    // Exact half-open integer partition used by floor(pixel * grid / extent).
+    uint2 low = (tile * extent + grid - 1u) / grid;
+    uint2 high = ((tile + 1u) * extent + grid - 1u) / grid;
+    float2 fromLow = (float2(pixel) + 0.5) - float2(low);
+    float2 fromHigh = float2(high) - (float2(pixel) + 0.5);
+    float distance = radius + 0.5;
+    // Every more distant rectangle is at least one minimum tile extent away.
+    // Out-of-frame tiles are not holes: the viewport must not acquire a vignette.
+    [unroll] for (int dy = -1; dy <= 1; dy++)
+    [unroll] for (int dx = -1; dx <= 1; dx++)
+    {
+        int2 neighbour = int2(tile) + int2(dx, dy);
+        if (any(neighbour < 0) || any(neighbour >= int2(grid))) continue;
+        if (VolumeTileCertified(uint2(neighbour))) continue;
+        float2 separation = float2(dx < 0 ? fromLow.x : dx > 0 ? fromHigh.x : 0,
+            dy < 0 ? fromLow.y : dy > 0 ? fromHigh.y : 0);
+        // L-infinity distance also gives exact legacy at a diagonally touching pixel.
+        distance = min(distance, max(separation.x, separation.y));
+    }
+    return smoothstep(0, radius, max(0, distance - 0.5));
+}
+#endif
+
 float4 OpticalPS(SkyVertex input) : SV_Target
 {
 #if defined(VOLUME_OPTICAL_SKY)
@@ -260,9 +306,11 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     float4 fallback = OpticalScene.Load(int3(pixel, 0));
     float depth = OpticalDepth.Load(int3(pixel, 0));
     uint2 tile = min(pixel * VolumeRaster.zw / VolumeRaster.xy, VolumeRaster.zw - 1);
-    uint bit = tile.y * VolumeRaster.z + tile.x;
-    uint word = VolumeTiles[bit >> 7][(bit >> 5) & 3];
-    if (depth != 1 || (word & (1u << (bit & 31))) == 0)
+    // Evaluate the bounded mask neighbourhood before divergent opaque admission.
+    // Keep the existing integration lane mask unchanged; edge presentation does
+    // not introduce another early return into the volume traversal.
+    float transition = VolumeSkyTransitionWeight(pixel, tile);
+    if (depth != 1 || !VolumeTileCertified(tile))
         return fallback;
 #endif
     float diskWidth = max(rayDiameter, 0.00001);
@@ -433,5 +481,12 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     }
     float3 radiance = (result.radiance + result.transmission * background) * OpticalParameters.z;
 #endif
-    return float4(radiance / (1 + radiance), 1);
+    float4 display = float4(radiance / (1 + radiance), 1);
+#if defined(VOLUME_OPTICAL_SKY)
+    // Preserve the exact old optical endpoint in the interior, and the saved
+    // RGBA8 endpoint at zero weight. No inverse or second tone map is performed.
+    if (transition == 0) return fallback;
+    if (transition < 1) return lerp(fallback, display, transition);
+#endif
+    return display;
 }
