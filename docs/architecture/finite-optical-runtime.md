@@ -108,3 +108,30 @@ adds the existing raster observation and the explicit 24-byte pass-table delta,
 and preserves the zero-allocation assertion for warmed raster capture/publication.
 These are reference-free inline values; no heap allocation after warmup, GPU
 backing, resource limit or residency budget increase is authorized by this change.
+
+### Engine-issued terrain-height metadata
+
+One optional 4096-byte lease reservation retains a sparse 16 by 16 North-chart
+upper-height field derived from the installed immutable meshes. A cell needs the
+unchanged radial fine-domain cone proof and projected surface coverage. Besides
+the original single-triangle witness, a bounded triangle-union proof accepts a
+strict interior witness only when no possible union boundary touches the cell.
+Only exactly shared canonical edges with two robustly opposite-side triangles
+cancel; uncertain, unmatched, folded or nonmanifold edges remain boundaries.
+Upper heights still include every overlapping triangle, independently of witness
+eligibility. There is no density sampling, terrain request or retained mesh copy.
+
+The union reserves its temporary edge array from existing baseline CPU credits
+before allocation: at most 196608 entries of 56 bytes plus a 4096-byte allowance,
+11014144 bytes total. Scratch retires in `finally`; denial or allocation failure
+preserves the original sparse results. The existing 1048576 overlapping-candidate
+visit cap includes the original height scan and remaining union checks. Sorting,
+edge traversal and rejected AABB comparisons have separate finite bounds from
+65536 triangles and 256 cells; the visit count is not total operations.
+
+The allocation-free coarse export requires all sixteen children of each 4 by 4
+cell, takes their maximum and rounds the result upward to F32. It preserves the
+original double footprint and an explicit validity mask. This is a geometric
+upper envelope, not exact terrain height or a conservative fog-density bound.
+Generation matching alone supplies neither lease liveness nor current-frame
+authority. Native lookup and the authenticated foreground handoff remain separate.
