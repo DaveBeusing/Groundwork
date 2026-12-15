@@ -108,7 +108,9 @@ public sealed partial class PresentationSmokeTests
             Assert.IsTrue(cleared.ColorAt(width / 2, height / 2).SequenceEqual(rgba),
                 "The helper must preserve all RGBA clear bytes with matching optimized metadata.");
         }
+        var removal = gpu.CaptureDred();
         gpu.Dispose();
-        AssertCleanDiagnostics(new(gpu.Adapter, gpu.DebugLayerEnabled, gpu.DredEnabled, gpu.FinalDebugSummary, null), true);
+        // The helper asserts no removal using the actual pre-disposal DRED observation.
+        AssertCleanDiagnostics(new(gpu.Adapter, gpu.DebugLayerEnabled, gpu.DredEnabled, gpu.FinalDebugSummary, removal), true);
     }
 }
