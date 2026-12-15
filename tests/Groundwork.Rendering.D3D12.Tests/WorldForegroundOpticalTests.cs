@@ -17,7 +17,15 @@ public sealed partial class PresentationSmokeTests
             Optical = sky.Optical!.Value with { VolumeForeground = true },
             Clouds = VolumeCloudSky().Clouds,
         };
-        var camera = run.NaturalCamera();
+        // The reused sky fixture looks above the horizon. This foreground case
+        // looks down onto the same authoritative spawn terrain, with the sky
+        // basis changed coherently; it must exercise actual opaque pixels.
+        var radial = Vector3.Normalize(sky.EyeMeters);
+        var east = Vector3.Normalize(Vector3.UnitX - radial * Vector3.Dot(Vector3.UnitX, radial));
+        var forward = Vector3.Normalize(east - radial);
+        var up = Vector3.Normalize(Vector3.Cross(Vector3.Cross(forward, radial), forward));
+        sky = sky with { Forward = forward, Up = up };
+        var camera = run.NaturalCamera() with { Forward = forward, Up = up };
         var clear = await run.Draw(camera with { Sky = sky });
         Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, clear.Snapshot.OpticalStatus);
         // Inspect the actual installed registration after its presentation completed.
@@ -35,7 +43,7 @@ public sealed partial class PresentationSmokeTests
             var heights = new float[16];
             Assert.IsTrue(installed.TryCopyPreparedGroundFogCoverage(heights, out var actualFootprint, out mask));
             Assert.AreEqual(footprint, actualFootprint);
-            Console.WriteLine($"NATIVE FOG actual mask={mask:X4}; heights={string.Join(',', heights)}; generation={installed.Generation}");
+            Console.WriteLine($"NATIVE FOG actual mask={mask:X4}; heights={string.Join(',', heights)}; generation={run.Installed.Generation}");
             Assert.AreNotEqual((ushort)0, mask, "No real terrain-height cell was admitted; foreground fog acceptance remains missing.");
         }
         var fogSky = sky with { GroundFog = new(GroundFogShape.ValleyMist, 0, 128, 16, .8f,
