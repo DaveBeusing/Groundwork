@@ -301,10 +301,12 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     float4 fallback = OpticalScene.Load(int3(pixel, 0));
     float depth = OpticalDepth.Load(int3(pixel, 0));
     uint2 tile = min(pixel * VolumeRaster.zw / VolumeRaster.xy, VolumeRaster.zw - 1);
+    // Evaluate the bounded mask neighbourhood before divergent opaque admission.
+    // Keep the existing integration lane mask unchanged; edge presentation does
+    // not introduce another early return into the volume traversal.
+    float transition = VolumeSkyTransitionWeight(pixel, tile);
     if (depth != 1 || !VolumeTileCertified(tile))
         return fallback;
-    float transition = VolumeSkyTransitionWeight(pixel, tile);
-    if (transition == 0) return fallback;
 #endif
     float diskWidth = max(rayDiameter, 0.00001);
     float3 magneticQ = -AuroraRotation.xyz;
@@ -478,6 +480,7 @@ float4 OpticalPS(SkyVertex input) : SV_Target
 #if defined(VOLUME_OPTICAL_SKY)
     // Preserve the exact old optical endpoint in the interior, and the saved
     // RGBA8 endpoint at zero weight. No inverse or second tone map is performed.
+    if (transition == 0) return fallback;
     if (transition < 1) return lerp(fallback, display, transition);
 #endif
     return display;
