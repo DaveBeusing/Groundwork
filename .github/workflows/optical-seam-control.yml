@@ -1,0 +1,50 @@
+name: Temporary optical seam shader control
+# Diagnostic only for PR363. Remove this workflow and its script before merge.
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - '.github/workflows/optical-seam-control.yml'
+      - 'eng/Invoke-OpticalSeamControl.ps1'
+permissions:
+  contents: read
+jobs:
+  control:
+    if: github.event.pull_request.number == 363 && github.head_ref == 'tasks/issue-191-optical-transitions' && github.event.pull_request.head.repo.full_name == 'DaveBeusing/Groundwork'
+    name: Optical shader control (${{ matrix.arm }})
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        arm: [baseline, candidate]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: harness
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 07c6ebb170de13d019530259a7003fa7f243afff
+          path: subject
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: subject/global.json
+      - name: Build and execute only the three isolated WARP cases
+        timeout-minutes: 10
+        run: ./harness/eng/Invoke-OpticalSeamControl.ps1 -Arm '${{ matrix.arm }}' -SubjectRoot '${{ github.workspace }}/subject' -EvidenceRoot '${{ runner.temp }}/optical-control'
+      - name: Retain both successful and failed controls
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: optical-control-${{ matrix.arm }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/optical-control/
+          if-no-files-found: error
+          retention-days: 7
