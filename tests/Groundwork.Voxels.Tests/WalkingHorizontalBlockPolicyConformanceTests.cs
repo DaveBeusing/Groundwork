@@ -63,7 +63,12 @@ public sealed class WalkingHorizontalBlockPolicyConformanceTests
         Assert.IsFalse(expected.Block.Blocked);Assert.IsGreaterThan(0,expected.Block.DeepContactRefusals);
         Assert.IsTrue(expected.Candidates.Any(row=>row.Scan is {Nearest:<.25,TerminalStatus:VolumeQueryStatus.Contact}));
         Assert.IsTrue(expected.Candidates.Any(row=>row.Prefix.Status==WalkingPhysicalPrefixStatus.Refused));
-        Assert.AreNotEqual(expected.Block.Prefix!.Value.Candidate,expected.Block.CandidateScan!.Value.Fraction);
+        var originalCount=expected.Features.SelectMany(feature=>feature.Proposals).Distinct().OrderBy(value=>value).Take(20).Count();
+        var originalRows=expected.Candidates.Where(row=>row.Index<originalCount).ToArray();
+        Assert.IsTrue(originalRows.Any(deep=>deep.Scan is {Nearest:<.25,TerminalStatus:VolumeQueryStatus.Contact}&&
+            originalRows.Any(later=>later.Index>deep.Index&&later.Prefix.Status==WalkingPhysicalPrefixStatus.Refused)));
+        Assert.AreEqual(expected.Candidates[^1].Prefix,expected.Block.Prefix!.Value);
+        Assert.AreEqual(expected.Candidates.Last(row=>row.Scan.HasValue).Scan!.Value,expected.Block.CandidateScan!.Value);
         foreach(var row in expected.Candidates)
         {
             Assert.IsGreaterThan(row.Before,row.After);
