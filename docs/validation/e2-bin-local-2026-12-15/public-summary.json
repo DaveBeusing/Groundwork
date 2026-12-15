@@ -670,5 +670,7 @@
     "manifest.json": "543035C33AE2E8E6BF3D0C32A21E7567E9B8E963AF73F9EB3D96095BE52D55CD"
   },
   "rawAvailability": "LOCAL_ONLY_NOT_PUBLISHED_WITH_THIS_SUMMARY",
-  "publicDerivativeReview": "PENDING_INDEPENDENT_REVIEW"
+  "publicDerivativeReview": "PASSED_SCOPED",
+  "publicDerivativeReviewedCommit": "09b77f270352eb245b51de936583ae7c0c7ee214",
+  "publicDerivativeReviewScope": "Independent numerical/data and separate privacy/reachable-object inspection passed for these aggregates and relative-duration CSVs. Targeted review, not comprehensive secret absence; subsequent changes record review status only."
 }
