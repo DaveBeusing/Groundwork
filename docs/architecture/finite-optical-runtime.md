@@ -84,3 +84,22 @@ neighbour colour/depth lookup, wider coverage, changed terrain request, extra
 constant/resource/owner or retained history is introduced. Full-frame admission
 loss and temporal changes of the certified domain still select the existing
 fallback; this transition does not solve those separate cases.
+
+
+### Internal opaque replay foundation
+
+The offscreen-only terrain replay fixture retains legacy RGBA8 output, clears and
+rebuilds the existing depth for HDR opaque replay, and discards unsupported
+composite pixels. It accepts no props, follow-on scenes, shadows or current-world
+owner; terrain-aware fog and foreground world authentication remain separate work.
+
+Its three named legacy preparation passes extend fixed inline diagnostics from
+15 to 18 observations. Each `D3D12PassObservation` is 8 managed bytes: this adds 24
+bytes to each snapshot and 72 retained bytes across `ResourceDiagnostics._state`,
+`_published` and `_passes`. The existing raster-observation accounting remains four
+observation values (device pending, diagnostics pending, state and published).
+The layout guard retains the historical 1032-byte snapshot baseline at 81839c7,
+adds the existing raster observation and the explicit 24-byte pass-table delta,
+and preserves the zero-allocation assertion for warmed raster capture/publication.
+These are reference-free inline values; no heap allocation after warmup, GPU
+backing, resource limit or residency budget increase is authorized by this change.
