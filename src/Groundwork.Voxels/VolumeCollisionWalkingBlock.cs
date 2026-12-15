@@ -17,12 +17,14 @@ internal readonly record struct WalkingHorizontalBlockDecision(bool Attempted, b
     internal int CandidateRefusals { get; init; }
     internal int DeepContactRefusals { get; init; }
     internal int ProposalFeatures { get; init; }
+    internal int BoundaryProposalFeatures { get; init; }
 }
 internal readonly record struct WalkingHorizontalQueryResult(VolumeSweepResult Ordinary,
     WalkingHorizontalBlockDecision Block);
 
 internal static partial class VolumeCollision
 {
+    internal const int WalkingBoundaryProposalCharge = 43; // Outer feature/20 roots, two plane events, 20 interior slots.
     private const int WalkingBlockProposalCharge = 21; // Selected feature plus all twenty bounded proposal slots.
 
     private static bool TryWalkingHorizontalBlock(VolumeGeneration generation, VolumeCapsule body,
@@ -60,54 +62,76 @@ internal static partial class VolumeCollision
         var y = Vertex(offset, selected.B.Position);
         var z = Vertex(offset, selected.C.Position);
         Span<double> candidates = stackalloc double[20];
+        Span<double> proposalScratch = stackalloc double[20];
         var candidateCount = WalkingBlockCandidates(candidates, a, da, x, y, z, radius, currentFraction);
         if(featureCount==2)
         {
             var hintMesh=generation.Artifacts.Meshes[firstUncertified.Mesh];
             ref readonly var hint=ref hintMesh.Triangles[firstUncertified.Triangle];
             var hintOffset=MeshOffset(generation,hintMesh);
-            Span<double> hintCandidates=stackalloc double[20];
-            var hintCount=WalkingBlockCandidates(hintCandidates,a,da,Vertex(hintOffset,hint.A.Position),
+            var hintCount=WalkingBlockCandidates(proposalScratch,a,da,Vertex(hintOffset,hint.A.Position),
                 Vertex(hintOffset,hint.B.Position),Vertex(hintOffset,hint.C.Position),radius,currentFraction);
-            candidateCount=MergeWalkingBlockCandidates(candidates,candidateCount,hintCandidates[..hintCount],currentFraction);
+            candidateCount=MergeWalkingBlockCandidates(candidates,candidateCount,proposalScratch[..hintCount],currentFraction);
         }
         // Both admitted feature lists are complete before the first candidate proof/scan.
         decision = new(true, false, WalkingHorizontalBlockReason.NoCandidate, before, tests,
             count, candidateCount, 0, null, null) {ProposalFeatures=featureCount};
-        for (var index = 0; index < candidateCount; index++)
+        var originalCount = candidateCount;
+        for (var pass = 0; pass < 2; pass++)
         {
-            // Reserve subsequent actual scan AND one ordinary continuation on every attempt.
-            if (5L * count > (long)limits.TriangleTests - tests)
+            if (pass == 1)
             {
-                decision = decision with { Reason = WalkingHorizontalBlockReason.NoCredit, ConsumedAfter = tests };
-                return false;
+                // Preserve every old attempt and old success before spending any new proposal work.
+                if (!WalkingBoundaryCredit(count, tests, limits.TriangleTests, featureCount, candidateCount)) break;
+                tests = checked(tests + WalkingBoundaryProposalCharge * featureCount);
+                candidateCount = AppendWalkingBoundaryCandidates(candidates, candidateCount, proposalScratch, a, da, x, y, z, radius, currentFraction);
+                if (featureCount == 2)
+                {
+                    var hintMesh = generation.Artifacts.Meshes[firstUncertified.Mesh];
+                    ref readonly var hint = ref hintMesh.Triangles[firstUncertified.Triangle];
+                    var hintOffset = MeshOffset(generation, hintMesh);
+                    candidateCount = AppendWalkingBoundaryCandidates(candidates, candidateCount, proposalScratch, a, da,
+                        Vertex(hintOffset, hint.A.Position), Vertex(hintOffset, hint.B.Position),
+                        Vertex(hintOffset, hint.C.Position), radius, currentFraction);
+                }
+                decision = decision with { CandidateCount = candidateCount, ConsumedAfter = tests,
+                    BoundaryProposalFeatures = featureCount };
             }
-            var candidate = candidates[index];
-            var prefix = CertifyWalkingPhysicalPrefix(generation, a, b, da, db, radius, candidate,
-                WalkingPhysicalPrefixMode.ExistingSkinTolerance, 3 * count);
-            tests = checked(tests + prefix.Charged);
-            decision = decision with { CandidatesAttempted = index + 1, Prefix = prefix,
-                ConsumedAfter = tests, Reason = WalkingHorizontalBlockReason.PrefixRefused };
-            if (prefix.Status != WalkingPhysicalPrefixStatus.ExistingSkinToleranceCertified)
+            for (var index = pass == 0 ? 0 : originalCount; index < candidateCount; index++)
             {
-                decision = decision with { PrefixRefusals = decision.PrefixRefusals + 1 };
-                continue;
+                // Reserve subsequent actual scan AND one ordinary continuation on every attempt.
+                if (5L * count > (long)limits.TriangleTests - tests)
+                {
+                    decision = decision with { Reason = WalkingHorizontalBlockReason.NoCredit, ConsumedAfter = tests };
+                    return false;
+                }
+                var candidate = candidates[index];
+                var prefix = CertifyWalkingPhysicalPrefix(generation, a, b, da, db, radius, candidate,
+                    WalkingPhysicalPrefixMode.ExistingSkinTolerance, 3 * count);
+                tests = checked(tests + prefix.Charged);
+                decision = decision with { CandidatesAttempted = index + 1, Prefix = prefix,
+                    ConsumedAfter = tests, Reason = WalkingHorizontalBlockReason.PrefixRefused };
+                if (prefix.Status != WalkingPhysicalPrefixStatus.ExistingSkinToleranceCertified)
+                {
+                    decision = decision with { PrefixRefusals = decision.PrefixRefusals + 1 };
+                    continue;
+                }
+                var scan = ObserveWalkingNoPolicyIteration(generation, body, displacement,
+                    new(count, limits.Iterations), candidate, endA, endB);
+                tests = checked(tests + scan.TriangleTests);
+                var normal = new CollisionVector(scan.Normal);
+                var accepted = scan.ScanOccurred && scan.ScanCompleted && scan.Outcome == WalkingScanOutcome.Terminal &&
+                    scan.TerminalStatus == VolumeQueryStatus.Contact &&
+                    scan.Terminal is WalkingScanTerminal.ContactDistance or WalkingScanTerminal.AdvanceTolerance &&
+                    double.IsFinite(scan.Nearest) && scan.Nearest >= radius && scan.Nearest <= radius + 1e-4 &&
+                    normal.Finite && double.IsFinite(normal.Length) && normal.Length > 0 && scan.Fraction == candidate;
+                decision = decision with { CandidateScan = scan, ConsumedAfter = tests, Blocked = accepted,
+                    Reason = accepted ? WalkingHorizontalBlockReason.Blocked : WalkingHorizontalBlockReason.CandidateRefused };
+                if (accepted) return true;
+                decision = decision with { CandidateRefusals = decision.CandidateRefusals + 1,
+                    DeepContactRefusals = decision.DeepContactRefusals +
+                        (scan.TerminalStatus == VolumeQueryStatus.Contact && double.IsFinite(scan.Nearest) && scan.Nearest < radius ? 1 : 0) };
             }
-            var scan = ObserveWalkingNoPolicyIteration(generation, body, displacement,
-                new(count, limits.Iterations), candidate, endA, endB);
-            tests = checked(tests + scan.TriangleTests);
-            var normal = new CollisionVector(scan.Normal);
-            var accepted = scan.ScanOccurred && scan.ScanCompleted && scan.Outcome == WalkingScanOutcome.Terminal &&
-                scan.TerminalStatus == VolumeQueryStatus.Contact &&
-                scan.Terminal is WalkingScanTerminal.ContactDistance or WalkingScanTerminal.AdvanceTolerance &&
-                double.IsFinite(scan.Nearest) && scan.Nearest >= radius && scan.Nearest <= radius + 1e-4 &&
-                normal.Finite && double.IsFinite(normal.Length) && normal.Length > 0 && scan.Fraction == candidate;
-            decision = decision with { CandidateScan = scan, ConsumedAfter = tests, Blocked = accepted,
-                Reason = accepted ? WalkingHorizontalBlockReason.Blocked : WalkingHorizontalBlockReason.CandidateRefused };
-            if (accepted) return true;
-            decision = decision with { CandidateRefusals = decision.CandidateRefusals + 1,
-                DeepContactRefusals = decision.DeepContactRefusals +
-                    (scan.TerminalStatus == VolumeQueryStatus.Contact && double.IsFinite(scan.Nearest) && scan.Nearest < radius ? 1 : 0) };
         }
         return false;
     }
@@ -151,8 +175,13 @@ internal static partial class VolumeCollision
         if (candidates.Length != 20 || !a.Finite || !da.Finite || !x.Finite || !y.Finite || !z.Finite ||
             !double.IsFinite(radius) || radius <= 1e-4 || !double.IsFinite(currentFraction) ||
             currentFraction < 0 || currentFraction >= 1) return 0;
+        return WalkingBlockRoots(candidates, a, da, x, y, z, radius + 1e-4 * .5, currentFraction);
+    }
+
+    private static int WalkingBlockRoots(Span<double> candidates, CollisionVector a, CollisionVector da,
+        CollisionVector x, CollisionVector y, CollisionVector z, double proposalRadius, double currentFraction)
+    {
         int count = 0;
-        double proposalRadius = radius + 1e-4 * .5;
         var face = CollisionVector.Cross(y - x, z - x);
         var faceLength = face.Length;
         if (double.IsFinite(faceLength) && faceLength > 0)
@@ -172,6 +201,46 @@ internal static partial class VolumeCollision
         SkinVertexCandidates(candidates, ref count, a, da, x, proposalRadius, currentFraction);
         SkinVertexCandidates(candidates, ref count, a, da, y, proposalRadius, currentFraction);
         SkinVertexCandidates(candidates, ref count, a, da, z, proposalRadius, currentFraction);
+        return count;
+    }
+
+    internal static bool WalkingBoundaryCredit(int triangles, int consumed, int ceiling, int features, int candidates) =>
+        triangles > 0 && consumed >= 0 && features is 1 or 2 && candidates is >= 0 and < 20 &&
+        WalkingBoundaryProposalCharge * (long)features + 5L * triangles <= (long)ceiling - consumed;
+
+    // Branch-event estimates suggest only. The unchanged full prefix and ordered Contact scan decide.
+    // Old roots remain in their original order; new suggestions occupy only unused slots.
+    internal static int AppendWalkingBoundaryCandidates(Span<double> candidates, int count, Span<double> scratch,
+        CollisionVector a, CollisionVector da, CollisionVector x, CollisionVector y, CollisionVector z,
+        double radius, double current)
+    {
+        if (candidates.Length != 20 || scratch.Length != 20 || count is < 0 or > 20) return 0;
+        if (candidates.Overlaps(scratch)) return count;
+        if (count == 20 || !a.Finite || !da.Finite || !x.Finite || !y.Finite || !z.Finite ||
+            !double.IsFinite(radius) || radius <= 1e-4 || !double.IsFinite(current) || current < 0 || current >= 1) return count;
+        var face = CollisionVector.Cross(y - x, z - x);
+        var length = face.Length;
+        if (!double.IsFinite(length) || !(length > 0)) return count;
+        var unit = face / length;
+        var distance = CollisionVector.Dot(a - x, unit);
+        var slope = CollisionVector.Dot(da, unit);
+        if (!double.IsFinite(distance) || !double.IsFinite(slope) || slope == 0) return count;
+        var front = (radius - 1e-4 - distance) / slope;
+        var back = (-radius + 1e-4 - distance) / slope;
+        var planeEvent = double.PositiveInfinity;
+        if (double.IsFinite(front) && front > current && front <= 1) planeEvent = front;
+        if (double.IsFinite(back) && back > current && back <= 1) planeEvent = Math.Min(planeEvent, back);
+        if (!double.IsFinite(planeEvent)) return count;
+        var rootsCount = WalkingBlockRoots(scratch, a, da, x, y, z, radius + 1e-4, current);
+        for (var i = 0; i < rootsCount && count < 20; i++)
+        {
+            var entry = scratch[i];
+            var interior = entry + (planeEvent - entry) * .5;
+            if (!double.IsFinite(interior) || !(entry < interior && interior < planeEvent)) continue;
+            var duplicate = false;
+            for (var j = 0; j < count; j++) if (candidates[j] == interior) { duplicate = true; break; }
+            if (!duplicate) candidates[count++] = interior;
+        }
         return count;
     }
 }
