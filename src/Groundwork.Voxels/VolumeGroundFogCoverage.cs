@@ -90,7 +90,8 @@ internal sealed class VolumeGroundFogCoverage
     }
 
     internal static bool TryCreate(VolumeGeneration generation, VolumeOpticalCoverage optical,
-        NorthGroundFogFootprint footprint, out VolumeGroundFogCoverage? result)
+        NorthGroundFogFootprint footprint, out VolumeGroundFogCoverage? result,
+        VolumeStreamingCoordinator? scratchOwner = null)
     {
         result = null;
         if (!optical.Matches(generation) || !Valid(footprint) || generation.Artifacts is not { } artifacts)
@@ -150,8 +151,46 @@ internal sealed class VolumeGroundFogCoverage
                 if (inside) built._valid[index >> 5] |= 1u << (index & 31);
             }
         }
+        if (scratchOwner is not null && count > 0)
+            built.TryEnhanceUnion(generation, optical, artifacts.Meshes, (int)count, visits, scratchOwner);
         if (!built._valid.Any(static word => word != 0)) return false;
         result = built; return true;
+    }
+
+    private void TryEnhanceUnion(VolumeGeneration generation, VolumeOpticalCoverage optical,
+        ReadOnlySpan<PlanetVolumeMesh> meshes, int triangles, int priorVisits, VolumeStreamingCoordinator owner)
+    {
+        // This optional scratch is independent of the retained 4096-byte proof.
+        // Tight credits preserve the existing single-triangle results unchanged.
+        int remaining = MaximumVisits - priorVisits;
+        long bytes = GroundFogTriangleUnion.ScratchBytes(triangles);
+        if (remaining <= 0 || bytes < 0 || !owner.TryChargeGroundFogScratch(generation, bytes)) return;
+        try
+        {
+            var scratch = new GroundFogTriangleUnion.BoundaryEdge[checked(triangles * 3)];
+            Span<uint> union = stackalloc uint[8];
+            if (!GroundFogTriangleUnion.TryCover(meshes, Footprint, optical.Descriptor.CellSizeMeters,
+                    union, scratch, remaining, out _) || !Matches(generation)) return;
+            for (int y = 0; y < Edge; y++)
+            for (int x = 0; x < Edge; x++)
+            {
+                int index = y * Edge + x;
+                if ((union[index >> 5] & (1u << (index & 31))) == 0) continue;
+                var u0 = Boundary(Footprint.MinimumU, Footprint.MaximumU, x);
+                var u1 = Boundary(Footprint.MinimumU, Footprint.MaximumU, x + 1);
+                var v0 = Boundary(Footprint.MinimumV, Footprint.MaximumV, y);
+                var v1 = Boundary(Footprint.MinimumV, Footprint.MaximumV, y + 1);
+                // Union coverage replaces only the geometric witness. The same
+                // radial fine-domain proof and all-triangle upper heights remain.
+                if (ConeInside(optical, Footprint.MinimumRadiusMeters, u0, u1, v0, v1))
+                    _valid[index >> 5] |= 1u << (index & 31);
+            }
+        }
+        catch (OutOfMemoryException)
+        {
+            // Optional visual preparation cannot invalidate existing sparse data.
+        }
+        finally { owner.ReleaseGroundFogScratch(bytes); }
     }
 
     private static bool Valid(NorthGroundFogFootprint f) => double.IsFinite(f.MinimumU) && double.IsFinite(f.MaximumU) &&

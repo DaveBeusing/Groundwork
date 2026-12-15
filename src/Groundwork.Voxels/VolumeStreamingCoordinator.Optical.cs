@@ -25,6 +25,24 @@ public sealed partial class VolumeStreamingCoordinator
         lock (_gate) _used[(int)VolumeWorkClass.Baseline] -= GroundFogMetadataCharge;
     }
 
+    internal bool TryChargeGroundFogScratch(VolumeGeneration generation, long bytes)
+    {
+        if (bytes < 4096 || bytes > GroundFogTriangleUnion.ScratchBytes(VolumeGroundFogCoverage.MaximumTriangles)) return false;
+        var charge = new VolumeResources(bytes, 0, 0, 0, 0, 0, 0, 0, 0);
+        lock (_gate)
+        {
+            if (_stopped || generation.Released || generation.Readers <= 0 ||
+                !charge.Fits(_limits.Envelope(VolumeWorkClass.Baseline) - _used[(int)VolumeWorkClass.Baseline])) return false;
+            _used[(int)VolumeWorkClass.Baseline] += charge;
+            UpdatePeak(); return true;
+        }
+    }
+
+    internal void ReleaseGroundFogScratch(long bytes)
+    {
+        lock (_gate) _used[(int)VolumeWorkClass.Baseline] -= new VolumeResources(bytes, 0, 0, 0, 0, 0, 0, 0, 0);
+    }
+
     internal bool TryChargeOpticalMetadata(VolumeGeneration generation)
     {
         lock (_gate)

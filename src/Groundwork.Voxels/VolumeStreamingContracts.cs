@@ -595,7 +595,7 @@ public sealed class VolumeStreamingLease : IDisposable
             _groundFogFootprint = footprint;
             try
             {
-                VolumeGroundFogCoverage.TryCreate(_generation, optical, footprint, out _groundFogCoverage);
+                VolumeGroundFogCoverage.TryCreate(_generation, optical, footprint, out _groundFogCoverage, _owner);
                 _groundFogMetadataReserved = _groundFogCoverage is not null;
             }
             finally
