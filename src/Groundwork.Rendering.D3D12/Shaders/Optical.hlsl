@@ -531,7 +531,13 @@ float4 OpticalPS(SkyVertex input) : SV_Target
             background = celestial * fade + disk * SunEnergy.w;
         }
     }
+#if defined(VOLUME_OPTICAL_SKY)
+    // Authenticated volume admission requires positive exposure. Keep its old
+    // compiled transport unchanged by the reference-only negative replay seam.
+    float3 radiance = (result.radiance + result.transmission * background) * OpticalParameters.z;
+#else
     float3 radiance = (result.radiance + result.transmission * background) * abs(OpticalParameters.z);
+#endif
 #endif
     float4 display = float4(radiance / (1 + radiance), 1);
 #if defined(VOLUME_OPTICAL_SKY)
