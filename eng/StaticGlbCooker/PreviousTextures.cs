@@ -72,6 +72,9 @@ internal sealed class PreviousTextures(string directory)
                 candidate is not null && candidate.SourceFormat == TextureSourceFormat.Tga32 &&
                 candidate.Format == TextureFormat.Rgba8 && candidate.Width == width && candidate.Height == height &&
                 candidate.ColorSpace == recipe.ColorSpace && candidate.Semantic == recipe.Semantic &&
+                candidate.AlphaMaskCutoff.HasValue == recipe.AlphaMaskCutoff.HasValue &&
+                BitConverter.SingleToInt32Bits(candidate.AlphaMaskCutoff.GetValueOrDefault()) ==
+                    BitConverter.SingleToInt32Bits(recipe.AlphaMaskCutoff.GetValueOrDefault()) &&
                 candidate.Mips.Length == recipe.MipCount && candidate.SourceDigest == "sha256:" + AssetBundle.Hash(decodedSource))
             {
                 ReusedTextures++;

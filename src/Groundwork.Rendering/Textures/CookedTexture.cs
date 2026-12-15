@@ -67,7 +67,12 @@ public sealed class TextureLimits
     public int MaxMipCount { get; }
 }
 
-public readonly record struct TextureCookRecipe(TextureColorSpace ColorSpace, TextureSemantic Semantic, int MipCount);
+public readonly record struct TextureCookRecipe(TextureColorSpace ColorSpace, TextureSemantic Semantic, int MipCount)
+{
+    /// <summary>Optional RGBA8 colour alpha-test coverage preservation at zero or a normal finite cutoff in [0,1].
+    /// Null preserves the original recipe and byte-identical envelope. Runtime material policy is separate.</summary>
+    public float? AlphaMaskCutoff { get; init; }
+}
 
 /// <summary>A tightly packed mip. Offset is relative to the payload and row bytes count bytes per texel or block row.</summary>
 public readonly record struct TextureMip(int Width, int Height, int Offset, int RowBytes, int ByteLength);
@@ -81,7 +86,7 @@ public sealed class CookedTexture
 
     internal CookedTexture(byte[] canonicalBytes, int payloadOffset, TextureMip[] mips,
         TextureSourceFormat sourceFormat, TextureFormat format, TextureColorSpace colorSpace,
-        TextureSemantic semantic, string sourceDigest, string assetId)
+        TextureSemantic semantic, string sourceDigest, string assetId, float? alphaMaskCutoff)
     {
         _canonicalBytes = canonicalBytes;
         _payloadOffset = payloadOffset;
@@ -92,8 +97,10 @@ public sealed class CookedTexture
         Semantic = semantic;
         SourceDigest = sourceDigest;
         AssetId = assetId;
+        AlphaMaskCutoff = alphaMaskCutoff;
     }
 
+    public float? AlphaMaskCutoff { get; }
     public string AssetId { get; }
     public string SourceDigest { get; }
     public TextureSourceFormat SourceFormat { get; }

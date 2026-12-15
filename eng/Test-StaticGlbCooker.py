@@ -241,6 +241,51 @@ def run(executable, root, second_executable=None):
         fallback = cook(root / (case + "-result"), source, previous=cache, texture_reuse=0)
         assert snapshot(fallback) == snapshot(first)
 
+    # A supported texture envelope can still belong to a different cook recipe. These are
+    # hash-consistent cache bundles with unchanged decoded source and identical opaque texels.
+    # The current embedded importer requests null, so v2(+0/-0/.5) must miss while AO still reuses.
+    def replace_asset(value, old_sha, new_sha, suffix, byte_count):
+        if isinstance(value, dict):
+            previous_sha = value.get("sha256")
+            result = {key: replace_asset(item, old_sha, new_sha, suffix, byte_count)
+                      for key, item in value.items()}
+            if previous_sha == old_sha and "bytes" in result:
+                result["bytes"] = byte_count
+            return result
+        if isinstance(value, list):
+            return [replace_asset(item, old_sha, new_sha, suffix, byte_count) for item in value]
+        if isinstance(value, str):
+            return {old_sha: new_sha, old_sha + suffix: new_sha + suffix,
+                    "sha256:" + old_sha: "sha256:" + new_sha}.get(value, value)
+        return value
+
+    for label, cutoff_bits in (("positive-zero", 0), ("negative-zero", 0x80000000), ("half", 0x3f000000)):
+        cache = root / ("cache-alpha-" + label)
+        cache.mkdir()
+        for name, content in snapshot(first).items():
+            (cache / name).write_bytes(content)
+        cached_manifest = checked_manifest(cache)
+        descriptor = cached_manifest["materials"][0]
+        cached_material = json.loads((cache / descriptor["file"]).read_bytes())
+        base = cached_material["textures"]["baseColor"]["asset"]
+        original = (cache / base["file"]).read_bytes()
+        assert struct.unpack_from("<I", original, 80)[0] == 1
+        masked = bytearray(original[:116] + struct.pack("<I", cutoff_bits) + original[116:])
+        struct.pack_into("<I", masked, 80, 2)
+        masked_sha = hashlib.sha256(masked).hexdigest()
+        (cache / (masked_sha + ".gwtx")).write_bytes(masked)
+        cached_material = replace_asset(cached_material, base["sha256"], masked_sha, ".gwtx", len(masked))
+        material_bytes = json.dumps(cached_material, separators=(",", ":")).encode("utf-8")
+        material_sha = hashlib.sha256(material_bytes).hexdigest()
+        (cache / (material_sha + ".gwmat")).write_bytes(material_bytes)
+        cached_manifest = replace_asset(cached_manifest, base["sha256"], masked_sha, ".gwtx", len(masked))
+        cached_manifest = replace_asset(cached_manifest, descriptor["sha256"], material_sha, ".gwmat", len(material_bytes))
+        (cache / "manifest.json").write_text(json.dumps(cached_manifest), encoding="utf-8")
+        checked_manifest(cache)
+        fallback = cook(root / ("cache-alpha-result-" + label), source, previous=cache,
+                        expected_reuse=(1, 1), texture_reuse=1)
+        assert snapshot(fallback) == snapshot(first)
+
     # A valid digest over a different mesh is not sufficient to trust the former output.
     untrusted = root / "tampered-bundle"
     untrusted.mkdir()
