@@ -137,7 +137,10 @@ internal static class DensityRayOracle
                     // Positions stay in [0,32], segment length <=sqrt(3)*32, so the 1e-12
                     // allowance exceeds conversion/endpoint arithmetic error in local cell units.
                     return new(Status.Hit, fraction.Double * distance, new(point[0].Double, point[1].Double, point[2].Double),
-                        new(normal.X / length, normal.Y / length, normal.Z / length), snapshot.Material(hitCell![0], hitCell[1], hitCell[2]),
+                        new(normal.X / length, normal.Y / length, normal.Z / length),
+                        // Geometry uses adjacent closed cells; material belongs to the reported point's
+                        // half-open containing cell, with the snapshot's upper boundary clamped inward.
+                        snapshot.Material(Math.Clamp(point[0].Floor, 0, 31), Math.Clamp(point[1].Floor, 0, 31), Math.Clamp(point[2].Floor, 0, 31)),
                         (hi - lo).Double * (found.High - found.Low).Double * distance + 1e-12, inside, cells, work);
                 }
             }
