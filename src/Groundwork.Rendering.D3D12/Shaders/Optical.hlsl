@@ -313,6 +313,17 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     if (depth != 1 || !VolumeTileCertified(tile))
         return fallback;
 #endif
+#if !defined(VOLUME_OPTICAL_SKY)
+    // Negative exposure is emitted solely by the internal offscreen replay fixture.
+    // Run only after uniform celestial helpers and ray-footprint derivatives.
+    // Unsupported pixels preserve the original UNORM RGBA by issuing no write.
+    if (OpticalParameters.z < 0)
+    {
+        uint replayWidth, replayHeight;
+        OpticalScene.GetDimensions(replayWidth, replayHeight);
+        if (input.Position.x < replayWidth / 2) discard;
+    }
+#endif
     float diskWidth = max(rayDiameter, 0.00001);
     float3 magneticQ = -AuroraRotation.xyz;
 #if defined(VOLUME_OPTICAL_SKY)
@@ -479,7 +490,7 @@ float4 OpticalPS(SkyVertex input) : SV_Target
             background = celestial * fade + disk * SunEnergy.w;
         }
     }
-    float3 radiance = (result.radiance + result.transmission * background) * OpticalParameters.z;
+    float3 radiance = (result.radiance + result.transmission * background) * abs(OpticalParameters.z);
 #endif
     float4 display = float4(radiance / (1 + radiance), 1);
 #if defined(VOLUME_OPTICAL_SKY)

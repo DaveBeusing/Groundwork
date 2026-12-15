@@ -543,6 +543,7 @@ internal sealed unsafe partial class GpuDevice
             return;
         }
         DeferredPropDraw? deferredProps = null;
+        DeferredPropDraw? preparedForegroundProps = null;
         ID3D12GraphicsCommandList4* fusedOutput = null;
         using var outputScope = new FusedTerrainOutputScope(ref fusedOutput);
         var shadowTiming = _terrainTiming is { MeasuresShadows: true } timing ? timing : null;
@@ -725,6 +726,46 @@ internal sealed unsafe partial class GpuDevice
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.SkyEnd = shadowTiming.Stamp(commands, ref timingLayout);
             }
+            else if (pass == GpuPassPlan.ForegroundLegacyClear)
+            {
+                SetOpticalPipelineMode(false);
+                ObserveUse(target.Buffer);
+                ObserveUse(_depth);
+                RecordTransition(commands, target.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
+                    D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
+                ClearFrameColor(commands, target.Rtv, frame.ClearColor, null);
+                ClearFrameDepth(commands, dsv);
+            }
+            else if (pass == GpuPassPlan.ForegroundLegacyTerrain)
+            {
+                // A separate local cache preserves original fog constants; no mapped CBV is overwritten.
+                var legacyPreparation = new FrameTerrainPreparation(null, primary: false);
+                BindFrameTargets(commands, target, target.Rtv, dsv);
+                RecordTerrain(commands, target, frame.Scene!.Value, shadows.Constants, terrainPbr, terrainAppearance,
+                    null, ref legacyPreparation);
+                if (PropStream is not null)
+                {
+                    preparedForegroundProps = DrawProps(commands, target, frame.Scene.Value, frame.Sequence,
+                        deferTransparent: false, prepareForegroundReplay: true);
+                    if (!preparedForegroundProps.HasValue) _opticalPreparationFailed = true;
+                }
+            }
+            else if (pass == GpuPassPlan.ForegroundLegacySky)
+            {
+                var skyDsv = dsv;
+                if (TwilightPreviewEnabledForTests)
+                {
+                    RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE,
+                        D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_READ);
+                    skyDsv.ptr += _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
+                }
+                BindFrameTargets(commands, target, target.Rtv, skyDsv);
+                var legacySkyPreparation = new FrameSkyPreparation(this);
+                DrawSky(commands, target, frame.Sky!.Value with { Optical = null, Aurora = null },
+                    ref legacySkyPreparation, ref timingLayout);
+                if (TwilightPreviewEnabledForTests) RestoreWritableDepth(commands);
+                SetOpticalPipelineMode(true);
+            }
             else if (pass == GpuPassPlan.Terrain)
             {
                 if (emptyDamage is { } emptyRegion)
@@ -803,6 +844,13 @@ internal sealed unsafe partial class GpuDevice
             }
             else if (pass == GpuPassPlan.Props)
             {
+                if (_recordingForegroundReplay)
+                {
+                    if (preparedForegroundProps is { } prepared)
+                        DrawPreparedForegroundProps(commands, target, prepared);
+                    else _opticalPreparationFailed = true;
+                }
+                else
                 deferredProps = DrawProps(commands, target, _recordingOptical && !_recordingVolumeOptical ? frame.Scene!.Value with { Fog = null } : frame.Scene!.Value, frame.Sequence, hasTransparentPass);
             }
             else if (pass == GpuPassPlan.TransparentProps && deferredProps is { } transparent)

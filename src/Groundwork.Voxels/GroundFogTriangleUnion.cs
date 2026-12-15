@@ -1,0 +1,193 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+
+namespace Groundwork.Voxels;
+
+/// <summary>Projected mesh-union geometry only. This grants no source, height,
+/// near-clearance, opacity, lease or current-frame authority.</summary>
+internal static class GroundFogTriangleUnion
+{
+    private const int Edge = VolumeGroundFogCoverage.Edge;
+
+    // The caller must reserve this storage before allocating it. The helper owns
+    // no array/cache and sorts the supplied scratch in place.
+    internal static long ScratchBytes(int triangles) => triangles is >= 0 and <= VolumeGroundFogCoverage.MaximumTriangles
+        ? checked(3L * triangles * Unsafe.SizeOf<BoundaryEdge>() + 4096) : -1;
+
+    internal static bool TryCover(ReadOnlySpan<PlanetVolumeMesh> meshes, NorthGroundFogFootprint footprint,
+        double scale, Span<uint> words, Span<BoundaryEdge> scratch, int maximumVisits, out int visits)
+    {
+        visits = 0;
+        words.Clear();
+        if (words.Length != 8 || maximumVisits is < 0 or > VolumeGroundFogCoverage.MaximumVisits || !double.IsFinite(scale) || scale <= 0 ||
+            !double.IsFinite(footprint.MinimumRadiusMeters) || footprint.MinimumRadiusMeters <= 0 ||
+            !double.IsFinite(footprint.MinimumU) || !double.IsFinite(footprint.MaximumU) ||
+            !double.IsFinite(footprint.MinimumV) || !double.IsFinite(footprint.MaximumV) ||
+            footprint.MinimumU < -1 || footprint.MaximumU > 1 || footprint.MinimumV < -1 || footprint.MaximumV > 1 ||
+            !(footprint.MinimumU < footprint.MaximumU && footprint.MinimumV < footprint.MaximumV)) return false;
+        int triangles = 0;
+        foreach (var mesh in meshes)
+        {
+            if (mesh is null || mesh.Triangles.Length > VolumeGroundFogCoverage.MaximumTriangles - triangles) return false;
+            triangles += mesh.Triangles.Length;
+        }
+        if (scratch.Length < triangles * 3) return false;
+        var uRange = new I(footprint.MaximumU) - new I(footprint.MinimumU);
+        var vRange = new I(footprint.MaximumV) - new I(footprint.MinimumV);
+        if (!uRange.Valid || !vRange.Valid || !double.IsNormal(uRange.Lo) || !double.IsNormal(vRange.Lo) ||
+            uRange.Lo <= 0 || vRange.Lo <= 0) return false;
+        Span<I> u = stackalloc I[Edge + 1], v = stackalloc I[Edge + 1];
+        Span<I> pointU = stackalloc I[Edge], pointV = stackalloc I[Edge];
+        for (int n = 0; n <= Edge; n++)
+        {
+            u[n] = new I(footprint.MinimumU) + uRange * new I(n / (double)Edge);
+            v[n] = new I(footprint.MinimumV) + vRange * new I(n / (double)Edge);
+            if (n == Edge) continue;
+            // A fixed asymmetric point avoids the common square-mesh diagonal.
+            pointU[n] = new I(footprint.MinimumU) + uRange * new I((n + .375) / Edge);
+            pointV[n] = new I(footprint.MinimumV) + vRange * new I((n + .625) / Edge);
+            if (pointU[n].Lo <= u[n].Hi || pointV[n].Lo <= v[n].Hi) return false;
+        }
+        for (int n = 0; n < Edge; n++)
+            if (pointU[n].Hi >= u[n + 1].Lo || pointV[n].Hi >= v[n + 1].Lo) return false;
+
+        Span<uint> witnessed = stackalloc uint[8], boundary = stackalloc uint[8];
+        witnessed.Clear(); boundary.Clear();
+        int edges = 0;
+        foreach (var mesh in meshes)
+        foreach (var triangle in mesh.Triangles)
+        {
+            if (!Vertex.TryCreate(mesh.Origin, triangle.A.Position, out var a) ||
+                !Vertex.TryCreate(mesh.Origin, triangle.B.Position, out var b) ||
+                !Vertex.TryCreate(mesh.Origin, triangle.C.Position, out var c)) return false;
+            if (a.Y <= 0 || b.Y <= 0 || c.Y <= 0) return false;
+            if ((new I(Math.Min(a.Y, Math.Min(b.Y, c.Y))) * new I(scale)).Lo <= footprint.MinimumRadiusMeters)
+                continue;
+            var pa = a.Project(); var pb = b.Project(); var pc = c.Project();
+            if (!pa.Valid || !pb.Valid || !pc.Valid) return false;
+            int orientation = Sign(Cross(pb.U - pa.U, pb.V - pa.V, pc.U - pa.U, pc.V - pa.V));
+            if (orientation == 0) continue; // Cannot supply either a witness or a cancelling edge.
+            scratch[edges++] = new(a, b, orientation);
+            scratch[edges++] = new(b, c, orientation);
+            scratch[edges++] = new(c, a, orientation);
+            var box = Bounds.Of(pa, pb, pc);
+            for (int y = 0; y < Edge; y++)
+            for (int x = 0; x < Edge; x++)
+            {
+                if (!box.Overlaps(u[x], u[x + 1], v[y], v[y + 1])) continue;
+                if (++visits > maximumVisits) return false;
+                int index = y * Edge + x;
+                if ((witnessed[index >> 5] & (1u << (index & 31))) != 0) continue;
+                var pu = pointU[x]; var pv = pointV[y];
+                if (Sign(Cross(pb.U - pa.U, pb.V - pa.V, pu - pa.U, pv - pa.V)) == orientation &&
+                    Sign(Cross(pc.U - pb.U, pc.V - pb.V, pu - pb.U, pv - pb.V)) == orientation &&
+                    Sign(Cross(pa.U - pc.U, pa.V - pc.V, pu - pc.U, pv - pc.V)) == orientation)
+                    witnessed[index >> 5] |= 1u << (index & 31);
+            }
+        }
+        var grouped = scratch[..edges];
+        grouped.Sort();
+        for (int start = 0; start < edges;)
+        {
+            int end = start + 1;
+            while (end < edges && grouped[start].CompareTo(grouped[end]) == 0) end++;
+            if (end - start != 2 || grouped[start].Side != -grouped[start + 1].Side)
+            {
+                // Every uncertain, unmatched or nonmanifold edge stays a boundary
+                // candidate. A closed AABB intentionally overrejects crossings.
+                var box = Bounds.Of(grouped[start].A.Project(), grouped[start].B.Project());
+                for (int y = 0; y < Edge; y++)
+                for (int x = 0; x < Edge; x++)
+                {
+                    if (!box.Overlaps(u[x], u[x + 1], v[y], v[y + 1])) continue;
+                    if (++visits > maximumVisits) return false;
+                    int index = y * Edge + x;
+                    boundary[index >> 5] |= 1u << (index & 31);
+                }
+            }
+            start = end;
+        }
+        // Publish only after all grouping and boundary checks completed. The
+        // caller must still intersect this result with its independent cone proof.
+        for (int n = 0; n < words.Length; n++) words[n] = witnessed[n] & ~boundary[n];
+        return true;
+    }
+
+    internal readonly struct BoundaryEdge : IComparable<BoundaryEdge>
+    {
+        internal readonly Vertex A, B;
+        internal readonly int Side;
+        internal BoundaryEdge(Vertex a, Vertex b, int side)
+        {
+            if (a.CompareTo(b) < 0) (A, B, Side) = (a, b, side);
+            else (A, B, Side) = (b, a, -side);
+        }
+        public int CompareTo(BoundaryEdge other)
+        {
+            int first = A.CompareTo(other.A);
+            return first != 0 ? first : B.CompareTo(other.B);
+        }
+    }
+
+    internal readonly record struct Vertex(double X, double Y, double Z) : IComparable<Vertex>
+    {
+        internal static bool TryCreate(LatticeCoordinate origin, Vector3 local, out Vertex vertex)
+        {
+            vertex = default;
+            if (Math.Abs((double)origin.X) > (1L << 40) || Math.Abs((double)origin.Y) > (1L << 40) ||
+                Math.Abs((double)origin.Z) > (1L << 40) || !ExactAdd(origin.X, local.X, out var x) ||
+                !ExactAdd(origin.Y, local.Y, out var y) || !ExactAdd(origin.Z, local.Z, out var z)) return false;
+            vertex = new(x, y, z); return true;
+        }
+        private static bool ExactAdd(double a, double b, out double result)
+        {
+            result = a + b;
+            if (!double.IsFinite(a) || !double.IsFinite(b) || !double.IsFinite(result)) return false;
+            // Knuth TwoSum: only an exactly represented canonical endpoint may
+            // participate in structural edge matching. No approximate welding.
+            double bVirtual = result - a;
+            double aVirtual = result - bVirtual;
+            double bRoundoff = b - bVirtual;
+            double aRoundoff = a - aVirtual;
+            if (aRoundoff + bRoundoff != 0) return false;
+            if (result == 0) result = 0; // Canonical positive zero.
+            return true;
+        }
+        public int CompareTo(Vertex other)
+        {
+            int x = X.CompareTo(other.X); if (x != 0) return x;
+            int y = Y.CompareTo(other.Y); return y != 0 ? y : Z.CompareTo(other.Z);
+        }
+        internal Projected Project() => new(new I(X) / new I(Y), new I(Z) / new I(Y));
+    }
+
+    internal readonly record struct Projected(I U, I V)
+    { internal bool Valid => U.Valid && V.Valid; }
+    private readonly record struct Bounds(double MinU, double MaxU, double MinV, double MaxV)
+    {
+        internal static Bounds Of(Projected a, Projected b) => new(Math.Min(a.U.Lo, b.U.Lo),
+            Math.Max(a.U.Hi, b.U.Hi), Math.Min(a.V.Lo, b.V.Lo), Math.Max(a.V.Hi, b.V.Hi));
+        internal static Bounds Of(Projected a, Projected b, Projected c) => new(Math.Min(a.U.Lo, Math.Min(b.U.Lo, c.U.Lo)),
+            Math.Max(a.U.Hi, Math.Max(b.U.Hi, c.U.Hi)), Math.Min(a.V.Lo, Math.Min(b.V.Lo, c.V.Lo)), Math.Max(a.V.Hi, Math.Max(b.V.Hi, c.V.Hi)));
+        internal bool Overlaps(I u0, I u1, I v0, I v1) => !(MaxU < u0.Lo || MinU > u1.Hi || MaxV < v0.Lo || MinV > v1.Hi);
+    }
+    private static I Cross(I ax, I ay, I bx, I by) => ax * by - ay * bx;
+    private static int Sign(I value) => !value.Valid ? 0 : value.Lo > 0 ? 1 : value.Hi < 0 ? -1 : 0;
+    internal readonly record struct I(double Lo, double Hi)
+    {
+        internal I(double value) : this(value, value) { }
+        internal bool Valid => double.IsFinite(Lo) && double.IsFinite(Hi) && Lo <= Hi;
+        private static I Widen(double lo, double hi) => double.IsFinite(lo) && double.IsFinite(hi) && lo <= hi
+            ? new(Math.BitDecrement(lo), Math.BitIncrement(hi)) : new(double.NaN);
+        public static I operator +(I a, I b) => !a.Valid || !b.Valid ? new(double.NaN) : Widen(a.Lo + b.Lo, a.Hi + b.Hi);
+        public static I operator -(I a, I b) => !a.Valid || !b.Valid ? new(double.NaN) : Widen(a.Lo - b.Hi, a.Hi - b.Lo);
+        public static I operator *(I a, I b)
+        {
+            if (!a.Valid || !b.Valid) return new(double.NaN);
+            double p = a.Lo * b.Lo, q = a.Lo * b.Hi, r = a.Hi * b.Lo, s = a.Hi * b.Hi;
+            return Widen(Math.Min(Math.Min(p, q), Math.Min(r, s)), Math.Max(Math.Max(p, q), Math.Max(r, s)));
+        }
+        public static I operator /(I a, I b) => !a.Valid || !b.Valid || b.Lo <= 0 && b.Hi >= 0
+            ? new(double.NaN) : a * Widen(1 / b.Hi, 1 / b.Lo);
+    }
+}

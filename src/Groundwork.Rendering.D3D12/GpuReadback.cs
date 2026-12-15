@@ -28,9 +28,16 @@ internal sealed unsafe partial class GpuDevice
         Readback? readback = null;
         try
         {
+            // This helper owns its test target; match its optimized clear metadata to
+            // the actual legacy clear, without suppressing Debug Layer diagnostics.
+            var optimizedClear = new D3D12_CLEAR_VALUE { Format = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM };
+            optimizedClear.Color[0] = frame.ClearColor.X;
+            optimizedClear.Color[1] = frame.ClearColor.Y;
+            optimizedClear.Color[2] = frame.ClearColor.Z;
+            optimizedClear.Color[3] = frame.ClearColor.W;
             color = CreateResource(gpu._device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT,
                 Texture(width, height, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET),
-                D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON);
+                D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON, &optimizedClear);
             target = gpu.Attach(color, width, height);
             color = null;
             readback = new Readback(gpu, target);

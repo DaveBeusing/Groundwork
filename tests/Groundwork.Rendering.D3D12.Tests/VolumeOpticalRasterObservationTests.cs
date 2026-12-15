@@ -103,14 +103,27 @@ public sealed class VolumeOpticalRasterObservationTests
         var observationBytes = Unsafe.SizeOf<D3D12VolumeOpticalRasterObservation>();
         var snapshotBytes = Unsafe.SizeOf<D3D12ResourceSnapshot>();
         const int baselineSnapshotBytes = 1032; // Verified base 81839c7 managed value layout.
-        Assert.AreEqual(baselineSnapshotBytes + observationBytes, snapshotBytes);
+        const int baselinePassSlots = 15;
+        const int foregroundReplayPassSlots = 3;
+        var passObservationBytes = Unsafe.SizeOf<D3D12PassObservation>();
+        Assert.AreEqual(8, passObservationBytes);
+        var actualPassSlots = Unsafe.SizeOf<D3D12ResourceSnapshot.PassObservations>() / passObservationBytes;
+        Assert.AreEqual(18, actualPassSlots);
+        Assert.AreEqual(D3D12ResourceSnapshot.PassObservations.Length, actualPassSlots);
+        Assert.AreEqual(baselinePassSlots + foregroundReplayPassSlots, actualPassSlots);
+        var foregroundReplaySnapshotBytes = foregroundReplayPassSlots * passObservationBytes;
+        Assert.AreEqual(24, foregroundReplaySnapshotBytes);
+        Assert.AreEqual(baselineSnapshotBytes + observationBytes + foregroundReplaySnapshotBytes, snapshotBytes);
         Assert.AreEqual(typeof(D3D12VolumeOpticalRasterObservation),
             typeof(GpuDevice).GetField("_volumeOpticalRasterObservation", BindingFlags.Instance | BindingFlags.NonPublic)!.FieldType);
         Assert.AreEqual(typeof(D3D12VolumeOpticalRasterObservation),
             typeof(ResourceDiagnostics).GetField("_volumeOpticalRasterObservation", BindingFlags.Instance | BindingFlags.NonPublic)!.FieldType);
         Console.WriteLine($"Raster observation managed value={observationBytes}B; snapshot={snapshotBytes}B; " +
-            $"baseline snapshot={baselineSnapshotBytes}B; retained fixed payload delta={4 * observationBytes}B " +
-            "(device pending + diagnostics pending + state + published). Excludes caller value copies, object headers and containing-object padding.");
+            $"baseline snapshot={baselineSnapshotBytes}B; retained raster fixed payload delta={4 * observationBytes}B " +
+            "(device pending + diagnostics pending + state + published); " +
+            $"foreground replay={foregroundReplayPassSlots} extra inline pass slots * {passObservationBytes}B " +
+            $"= {foregroundReplaySnapshotBytes}B per snapshot, {3 * foregroundReplaySnapshotBytes}B retained across " +
+            "ResourceDiagnostics state/published/passes. Excludes caller value copies, object headers and containing-object padding.");
 
         var diagnostics = new ResourceDiagnostics();
         for (ulong i = 1; i <= 32; i++) CaptureAndPublish(diagnostics, i);

@@ -161,13 +161,13 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private DeferredPropDraw? DrawProps(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderScene scene,
-        ulong sequence, bool deferTransparent)
+        ulong sequence, bool deferTransparent, bool prepareForegroundReplay = false)
     {
-        if (_propTiming is null) return DrawPropsCore(commands, target, scene, sequence, deferTransparent);
+        if (_propTiming is null) return DrawPropsCore(commands, target, scene, sequence, deferTransparent, prepareForegroundReplay);
         var allocated = BeginPropCpuScope(PropAllocationScopeKind.Opaque);
         var start = Stopwatch.GetTimestamp();
         var before = _propTiming.Visibility + _propTiming.Lod;
-        try { return DrawPropsCore(commands, target, scene, sequence, deferTransparent); }
+        try { return DrawPropsCore(commands, target, scene, sequence, deferTransparent, prepareForegroundReplay); }
         finally
         {
             _propTiming.Recording += (Stopwatch.GetTimestamp() - start) * 1_000_000d / Stopwatch.Frequency -
@@ -180,7 +180,7 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private DeferredPropDraw? DrawPropsCore(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderScene scene,
-        ulong sequence, bool deferTransparent)
+        ulong sequence, bool deferTransparent, bool prepareForegroundReplay = false)
     {
         if (PropStream is not { } stream || PropTerrain is not { } terrain || scene.PropOrigin is not { } origin)
             return null;
@@ -291,6 +291,12 @@ internal sealed unsafe partial class GpuDevice
                 return null;
             }
 
+            if (prepareForegroundReplay && (stream.HasTransparentAssets || !RecordedPropsAreCurrent()))
+            {
+                _opticalPreparationFailed = true;
+                return null;
+            }
+            DrawConstants replayConstants = default;
             var draws = 0;
             if (count != 0)
             {
@@ -305,6 +311,7 @@ internal sealed unsafe partial class GpuDevice
                 if (TwilightPreviewEnabledForTests && scene.Sunlight is { } sunlight)
                     tint *= new Vector4(sunlight.Ambient + sunlight.Direct, 1);
                 var constants = new DrawConstants(projection, tint, fogColor, fogDepth, default, default, default);
+                replayConstants = constants;
                 if (_recordingVolumeOptical && constants.WorldViewProjection != _volumeOpticalAdmission.Rays.ClipUniform)
                 {
                     _volumeOpticalPreparationFailed = true;
@@ -316,7 +323,7 @@ internal sealed unsafe partial class GpuDevice
                 draws = DrawPropGroups(commands, stream, count, references, transparent: false, constants, scene);
                 _propTiming?.PropEdge(commands, transparent: false, end: true);
                 _propTiming?.TraceAllocationPhase(PropAllocationPhase.OpaqueDrawEnd);
-                if (_transparentPropPipeline != null && !_recordingVolumeOptical)
+                if (_transparentPropPipeline != null && !_recordingVolumeOptical && !prepareForegroundReplay)
                 {
                     if (deferTransparent)
                         return new DeferredPropDraw(stream, constants, count, draws);
@@ -328,7 +335,8 @@ internal sealed unsafe partial class GpuDevice
                 }
             }
             RecordPropStatistics(draws, count);
-            return null;
+            return prepareForegroundReplay && !_opticalPreparationFailed
+                ? new DeferredPropDraw(stream, replayConstants, count, draws, scene, stream.ViewVersion) : null;
         }
     }
 
@@ -382,7 +390,48 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
-    private readonly record struct DeferredPropDraw(D3D12PropCells Stream, DrawConstants Constants, int Count, int OpaqueDraws);
+    private readonly record struct DeferredPropDraw(D3D12PropCells Stream, DrawConstants Constants, int Count, int OpaqueDraws,
+        RenderScene? ReplayScene = null, ulong ViewVersion = 0);
+
+    private void DrawPreparedForegroundProps(ID3D12GraphicsCommandList* commands, GpuTarget target,
+        in DeferredPropDraw pending)
+    {
+        if (_propTiming is null) { DrawPreparedForegroundPropsCore(commands, target, pending); return; }
+        var allocated = BeginPropCpuScope(PropAllocationScopeKind.Deferred);
+        var started = Stopwatch.GetTimestamp();
+        try { DrawPreparedForegroundPropsCore(commands, target, pending); }
+        finally
+        {
+            _propTiming.Recording += (Stopwatch.GetTimestamp() - started) * 1_000_000d / Stopwatch.Frequency;
+            EndPropCpuScope(allocated);
+        }
+    }
+
+    private void DrawPreparedForegroundPropsCore(ID3D12GraphicsCommandList* commands, GpuTarget target,
+        in DeferredPropDraw pending)
+    {
+        lock (pending.Stream.Gate)
+        {
+            if (pending.ReplayScene is not { } legacy || pending.Stream.ViewVersion != pending.ViewVersion ||
+                !RecordedPropsAreCurrent() || !_propAdmissionPrepared || !_propReportReady ||
+                pending.Stream.HasTransparentAssets)
+            {
+                _opticalPreparationFailed = true;
+                return;
+            }
+            // Value-only scene/constant snapshot; material rows and frame references stay immutable.
+            var scene = legacy with { Fog = null };
+            var constants = pending.Constants with { FogColorOpacity = Vector4.Zero, FogDepth = Vector4.Zero };
+            if (pending.Count != 0)
+            {
+                ObserveUse(target.Buffer); ObserveUse(_depth); ObserveUse(_propData); ObserveUse(_propGeometry);
+                commands->SetPipelineState(_propPipeline);
+                var references = BindPropConstants(commands, constants);
+                int draws = DrawPropGroups(commands, pending.Stream, pending.Count, references, false, constants, scene);
+                RecordPropStatistics(pending.OpaqueDraws + draws, pending.Count);
+            }
+        }
+    }
 
     private void DrawDeferredProps(ID3D12GraphicsCommandList* commands, GpuTarget target, in DeferredPropDraw pending)
     {
@@ -448,11 +497,12 @@ internal sealed unsafe partial class GpuDevice
             var first = _visibleProps![start];
             var end = start + groupCount;
             var asset = FindPropAsset(stream, first);
-            if (_recordingVolumeOptical && stream.Assets[asset].Transparent)
+            if ((_recordingVolumeOptical || _recordingForegroundReplay) && stream.Assets[asset].Transparent)
             {
                 // Defence in depth for the actual recorded selection. Never silently
                 // omit a ghost and interpret its missing depth as certified NoHit.
-                _volumeOpticalPreparationFailed = true;
+                if (_recordingVolumeOptical) _volumeOpticalPreparationFailed = true;
+                if (_recordingForegroundReplay) _opticalPreparationFailed = true;
                 return draws;
             }
             if (stream.Assets[asset].Transparent == transparent)
@@ -461,6 +511,7 @@ internal sealed unsafe partial class GpuDevice
                 if (!PropMaterialBindingMatches(first.Material, alphaMaskRequired))
                 {
                     if (_recordingVolumeOptical) _volumeOpticalPreparationFailed = true;
+                    if (_recordingForegroundReplay) _opticalPreparationFailed = true;
                     start = end;
                     continue;
                 }
@@ -470,9 +521,12 @@ internal sealed unsafe partial class GpuDevice
                     _propAttributeViews is { } materialViews && materialViews[asset * 2 + first.Lod].SizeInBytes != 0 &&
                     BindPropMaterialGroup(commands, litScene, constants.WorldViewProjection, first.Material,
                         _propData->GetGPUVirtualAddress(), referenceAddress);
-                if (alphaMaskRequired && !useMaterial)
+                var materialRequired = alphaMaskRequired || _recordingForegroundReplay &&
+                    (first.Lod == 0 ? stream.Assets[asset].NearAttributes : stream.Assets[asset].FarAttributes) is not null;
+                if (materialRequired && !useMaterial)
                 {
                     if (_recordingVolumeOptical) _volumeOpticalPreparationFailed = true;
+                    if (_recordingForegroundReplay) _opticalPreparationFailed = true;
                     start = end;
                     continue;
                 }
