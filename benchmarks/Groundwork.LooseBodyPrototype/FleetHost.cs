@@ -204,7 +204,13 @@ internal sealed partial class FleetHost : IDisposable
         PrepareAllocatedBytes=GC.GetAllocatedBytesForCurrentThread()-before;
 #endif
         Check(read==VolumePhysicsReadStatus.Completed,"Terrain read");
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        using (Fleet.CollisionWork?.Enter(VolumeCollisionStage.Commit) ?? default)
+#endif
         CommitFleet(scratch.Proposal);
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        using var stageVerification = Fleet.CollisionWork?.Enter(VolumeCollisionStage.HostVerification) ?? default;
+#endif
         Check(Fleet.CopySnapshot(Fleet.Publication,Snapshot,out int count),"Snapshot");
         var stats=Fleet.Statistics;
         if(enforceWorkload) Check(count==1152&&stats.Active==128&&stats.Sleeping==1024&&stats.Sweeps is >=128 and <=256,"Sustained active/query workload");

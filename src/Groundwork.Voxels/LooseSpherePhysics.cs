@@ -32,6 +32,9 @@ public static class LooseSpherePhysics
 #endif
 )
     {
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        using var stageResponse = work?.Enter(VolumeCollisionStage.SphereResponse) ?? default;
+#endif
         var queryLimits = limits ?? VolumeQueryLimits.Default;
         var position = new CollisionVector(state.Position);
         var velocity = new CollisionVector(state.Velocity);

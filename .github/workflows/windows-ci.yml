@@ -252,12 +252,57 @@ jobs:
           dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-build --no-restore -- --wake-diagnostic
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Verify isolated diagnostic collision stage ledger
+        timeout-minutes: 5
+        if: github.event_name != 'pull_request' || steps.scope.outputs.validate-solid-core == 'true'
+        run: |
+          # Global MSBuild property propagates to every project reference. Marked
+          # DLLs must never overwrite normal artifacts later packed with --no-build.
+          $diagnosticArtifacts = Join-Path $env:RUNNER_TEMP 'groundwork-wp18-stage-ledger-artifacts'
+          $results = Join-Path $env:RUNNER_TEMP 'groundwork-wp18-stage-ledger-results'
+          if ((Test-Path -LiteralPath $diagnosticArtifacts) -or (Test-Path -LiteralPath $results)) { throw 'Fresh diagnostic output paths required.' }
+          dotnet test tests/Groundwork.Voxels.Tests -c Release -p:RestoreLockedMode=true -p:Wp18CollisionWorkDiagnostic=true "-p:ArtifactsPath=$diagnosticArtifacts" --filter "FullyQualifiedName~StageLedger|FullyQualifiedName~VolumeCollisionCertificateTests" --logger 'trx;LogFileName=stage-ledger.trx' --results-directory $results
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          [xml]$trx = Get-Content -LiteralPath (Join-Path $results 'stage-ledger.trx') -Raw
+          $counts = $trx.TestRun.ResultSummary.Counters
+          $ledger = @($trx.TestRun.Results.UnitTestResult | Where-Object { $_.testName -cmatch '^StageLedger' })
+          if ([int]$counts.total -ne 90 -or [int]$counts.passed -ne 90 -or [int]$counts.notExecuted -ne 0 -or [int]$counts.inconclusive -ne 0 -or $ledger.Count -ne 7) { throw 'All seven marked ledger and 83 collision certificate cases must execute and pass without skipping.' }
+          dotnet build benchmarks/Groundwork.LooseBodyPrototype -c Release -p:RestoreLockedMode=true -p:Wp18CollisionWorkDiagnostic=true "-p:ArtifactsPath=$diagnosticArtifacts"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $start = [Diagnostics.ProcessStartInfo]::new('dotnet')
+          $start.WorkingDirectory = $env:GITHUB_WORKSPACE
+          $start.UseShellExecute = $false
+          $start.RedirectStandardOutput = $true
+          $start.RedirectStandardError = $true
+          foreach ($argument in @((Join-Path $diagnosticArtifacts 'bin/Groundwork.LooseBodyPrototype/release/Groundwork.LooseBodyPrototype.dll'),'--stage-ledger-proof','--output',(Join-Path $results 'stage-proof.json'))) { $start.ArgumentList.Add($argument) }
+          $child = [Diagnostics.Process]::Start($start)
+          if ($null -eq $child) { throw 'Owned stage proof failed to start.' }
+          try {
+            $stdout = $child.StandardOutput.ReadToEndAsync(); $stderr = $child.StandardError.ReadToEndAsync()
+            # Existing collector180s cooperative limit, parent220s including kill/drain reserve.
+            $end = [DateTimeOffset]::UtcNow.AddSeconds(215)
+            while (!$child.HasExited -and [DateTimeOffset]::UtcNow -lt $end) { [void]$child.WaitForExit(1000) }
+            if (!$child.HasExited) { throw 'Owned stage proof exceeded its parent deadline.' }
+            if (![Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($stdout,$stderr),1000)) { throw 'Owned proof output drain did not settle.' }
+            [IO.File]::WriteAllText((Join-Path $results 'stage-proof.stdout.log'),$stdout.GetAwaiter().GetResult())
+            [IO.File]::WriteAllText((Join-Path $results 'stage-proof.stderr.log'),$stderr.GetAwaiter().GetResult())
+            if ($child.ExitCode -ne 0) { throw 'Actual fleet stage ledger proof failed; inspect retained report/rows.' }
+          } finally {
+            try {
+              if (!$child.HasExited) { $child.Kill(); if (!$child.WaitForExit(4000)) { throw 'Owned proof process did not settle after termination.' } }
+            } finally { $child.Dispose() }
+          }
+          $proof = Get-Content -LiteralPath (Join-Path $results 'stage-proof.json') -Raw | ConvertFrom-Json
+          if ($proof.status -cne 'PASSED_FUNCTIONAL_PROOF_ONLY' -or @($proof.evidence.pairs).Count -ne 2 -or @($proof.evidence.pairs | Where-Object { !$_.Complete }).Count -ne 0) { throw 'Missing complete two-fixture actual fleet witness.' }
+
       - name: Upload bounded fleet diagnostic evidence
         if: always() && (github.event_name != 'pull_request' || steps.scope.outputs.validate-solid-core == 'true')
         uses: actions/upload-artifact@v4
         with:
           name: groundwork-fleet-diagnostics
-          path: artifacts/loose-body-prototype/
+          path: |
+            artifacts/loose-body-prototype/
+            ${{ runner.temp }}/groundwork-wp18-stage-ledger-results/
           if-no-files-found: warn
 
       - name: Build shipping projects for the versioned package artifact
