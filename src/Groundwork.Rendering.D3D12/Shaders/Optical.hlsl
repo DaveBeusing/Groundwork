@@ -131,7 +131,7 @@ float CloudNoise(float3 position, uint seed)
         lerp(CloudValue(cell + int3(0,1,1), seed), CloudValue(cell + int3(1,1,1), seed), f.x), f.y);
     return lerp(low, high, f.z);
 }
-float CloudDensity(float3 position)
+float CloudDensity(float3 position, bool lightSample)
 {
     if (CloudIdentity.z == 0) return 0;
     float height = (length(position) - 1 - CloudShell.x) / CloudShell.y;
@@ -139,7 +139,10 @@ float CloudDensity(float3 position)
     float3 cell = frac((position * CloudShell.z - CloudOffset.xyz) / 64) * 64;
     if (CloudIdentity.y == 2) cell *= float3(1, 2, 3);
     float shape = CloudNoise(cell, CloudIdentity.x);
-    float detail = CloudNoise(4 * cell, CloudIdentity.x ^ 0x9e3779b9u);
+    float detail = 0.5;
+    // Explicit light-only noise LOD. View extinction/source always retain both octaves.
+    [branch] if (!lightSample || (CloudIdentity.w & 256u) == 0)
+        detail = CloudNoise(4 * cell, CloudIdentity.x ^ 0x9e3779b9u);
     float field = CloudIdentity.y == 1 ? 0.65 + 0.25 * shape + 0.10 * detail : 0.80 * shape + 0.20 * detail;
     float coverage = saturate((field - (1 - CloudShell.w)) / CloudShell.w);
     float envelope = smoothstep(0, 0.15, height) * (1 - smoothstep(0.75, 1, height));
@@ -165,11 +168,11 @@ float3 CloudLightTransmission(float3 position)
     float2 hit;
     if (!Sphere(position, SunEnergy.xyz, 1 + CloudShell.x + CloudShell.y, hit)) return 1;
     float distance = min(max(0, hit.y), CloudSky.w);
-    uint count = min(CloudIdentity.w, 8u);
+    uint count = min(CloudIdentity.w & 255u, 8u);
     float stepSize = distance / max(count, 1u);
     float column = 0;
     [loop] for (uint sample = 0; sample < count; sample++)
-        column += CloudDensity(position + SunEnergy.xyz * ((sample + 0.5) * stepSize)) * stepSize;
+        column += CloudDensity(position + SunEnergy.xyz * ((sample + 0.5) * stepSize), true) * stepSize;
     return exp(-CloudExtinction.rgb * column);
 }
 float3 CloudLitSource(float3 position, float cloudDensity, float mu, float3 sunlight)
@@ -342,7 +345,7 @@ float4 OpticalPS(SkyVertex input) : SV_Target
             float3 extinction = density.x * RayleighLoss.rgb + density.y * AerosolLoss.rgb;
             float3 scattering = 0;
 #if !defined(VOLUME_OPTICAL_SKY)
-            float cloudDensity = CloudDensity(position);
+            float cloudDensity = CloudDensity(position, false);
 #endif
             float2 solar;
 #if !defined(VOLUME_OPTICAL_SKY)
