@@ -421,7 +421,9 @@ public sealed partial class D3D12Renderer
 
             if (!chain!.CanBeginFrame())
             {
-                WaitForFrame(ProgressPollMilliseconds, gpu.TwilightPreviewEnabledForTests ? chain : null);
+                // The existing slot signal can become ready before the progress poll.
+                // Owner work still wins and the normal loop revalidates the target.
+                WaitForFrame(ProgressPollMilliseconds, chain);
                 continue;
             }
 
@@ -760,7 +762,7 @@ public sealed partial class D3D12Renderer
         var snapshot = operation.Snapshot;
         if (chain is null)
             chain = new WindowsSwapChain(gpu, operation, snapshot.ClientWidth, snapshot.ClientHeight,
-                gpu.TwilightPreviewEnabledForTests ? _wake : null, _diagnosticsOptions.NativePresentTrace);
+                _wake, _diagnosticsOptions.NativePresentTrace);
         else if (!Matches(snapshot, chain))
         {
             if (_resize is { } resize)
