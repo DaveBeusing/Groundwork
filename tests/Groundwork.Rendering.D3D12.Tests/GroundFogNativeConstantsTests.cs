@@ -106,11 +106,11 @@ public sealed class GroundFogNativeConstantsTests
                 MaximumRadialAltitudeMeters = 16.3f, MaximumHeightAboveTerrainMeters = 8.7f };
             Assert.IsTrue(GroundFogNativeConstants.TryCreate(profile, radius, Footprint,
                 heights, ushort.MaxValue, out var c));
-            Assert.IsTrue((double)c.Radial.X * radius >= minimum,
+            Assert.IsGreaterThanOrEqualTo((double)minimum, (double)c.Radial.X * radius,
                 "Rounded radial minimum expanded fog below its authored support.");
-            Assert.IsTrue((double)c.Radial.Y * radius <= profile.MaximumRadialAltitudeMeters,
+            Assert.IsLessThanOrEqualTo((double)profile.MaximumRadialAltitudeMeters, (double)c.Radial.Y * radius,
                 "Rounded radial maximum expanded fog above its authored support.");
-            Assert.IsTrue((double)c.Radial.Z * radius <= profile.MaximumHeightAboveTerrainMeters,
+            Assert.IsLessThanOrEqualTo((double)profile.MaximumHeightAboveTerrainMeters, (double)c.Radial.Z * radius,
                 "Rounded terrain-relative height expanded fog above its authored support.");
         }
     }
