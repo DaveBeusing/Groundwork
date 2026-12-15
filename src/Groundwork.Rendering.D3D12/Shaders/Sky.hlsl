@@ -44,6 +44,24 @@ cbuffer Atmosphere : register(b0)
     float4 CloudSky; // incoming isotropic sky RGB, maximum light distance/radius
     float4 CloudBlendWeights; // normalised formation weights when identity.shape==4
 #endif
+#if defined(VOLUME_FOREGROUND_OPTICS)
+    // Fixed 128-byte fog reservation at560. Nonempty fog remains unsupported in
+    // the first depth-only foreground variant and must preserve legacy output.
+    float4 GroundFogRadial;
+    float4 GroundFogExtinction;
+    float4 GroundFogSource;
+    float4 GroundFogChart;
+    float4 GroundFogHeights0;
+    float4 GroundFogHeights1;
+    float4 GroundFogHeights2;
+    float4 GroundFogHeights3;
+    // Directed depth residuals48 + inward fine bounds32 at688, ending at768.
+    float4 VolumeDepthOrigin;
+    float4 VolumeDepthDirection;
+    float4 VolumeDepthProjection;
+    float4 VolumeFineMinimum;
+    float4 VolumeFineMaximum;
+#endif
 #endif
 };
 
