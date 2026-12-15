@@ -16,6 +16,14 @@ if(args.Length>0 && args[0] is "--batch-proof" or "--batch-control" or "--batch-
     Environment.ExitCode=BatchExperiment.Run(args[0],batchOutput); return;
 }
 #if WP18_COLLISION_WORK_DIAGNOSTIC
+if (Array.IndexOf(args, "--stage-ledger-proof") >= 0)
+{
+    string stageProofOutput=args is ["--stage-ledger-proof"]
+        ? "artifacts/loose-body-prototype/stage-ledger-proof/report.json"
+        : args is ["--stage-ledger-proof","--output",var explicitStageProofOutput] ? explicitStageProofOutput
+        : throw new ArgumentException("Usage: --stage-ledger-proof [--output fresh-report.json]; cannot combine modes.");
+    Environment.ExitCode=CollisionWorkDiagnostic.RunProof(stageProofOutput); return;
+}
 if (Array.IndexOf(args, "--collision-work-diagnostic") >= 0)
 {
     if(args is ["--collision-work-diagnostic"])

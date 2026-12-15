@@ -82,3 +82,22 @@ canonical prefix/state/status/work/budget results with an ordinary uninstrumente
 control. Record binary/source hashes, window/competing work and raw allocations.
 No profiling result closes 1/2 ms, 8 MiB, request, protected-work, installed or full
 WP18 gates. Do not run during another owner's measurement reservation.
+
+
+`--stage-ledger-proof [--output fresh-report.json]` is a separate compile-gated
+functional witness. It reuses the actual collector row capture and the ordinary
+FleetHost path. For each original mixed-LOD plane/slope fixture, two sequential
+hosts run 256 warmups and 128 observed ticks: counter-only ordinary control with
+stage scopes disabled, then the ledger enabled. Both retain work counters. This
+is not an unmarked-binary equivalence test or a performance comparison.
+
+Every canonical cumulative state/statistics prefix, non-timing work field, status
+histogram and tick/sequence/revision progression must agree. Each observed tick
+requires 128 actual active changes and zero holds; all 128 selected slots and
+positive real stage partitions must be witnessed. Owner/revision authority is
+validated independently within each arm, without treating fresh identities as
+shared authority. The proof reuses the 180-second cooperative collector limit;
+its caller must enforce a 220-second process/cleanup bound. Rows, partial failures,
+prefixes and source/assembly hashes are retained. The isolated required CI step
+runs this proof from its marked RUNNER_TEMP closure without touching normal
+packaging outputs. No long diagnostic protocol or qualification gate changes.

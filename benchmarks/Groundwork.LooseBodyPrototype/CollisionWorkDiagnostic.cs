@@ -34,21 +34,8 @@ internal static class CollisionWorkDiagnostic
             // No simultaneous independent process budgets and no second host after failed settlement.
             if(!arm.OwnerReleased || deadline.IsCancellationRequested) break;
         }
-        var assembly=Assembly.GetExecutingAssembly();
         var provenance=new List<object>(); string? provenanceFailure=null;
-        try
-        {
-            foreach(var value in new[]{assembly,typeof(LooseBodyFleet).Assembly,typeof(WorldId).Assembly})
-                provenance.Add(new { kind="assembly",path=value.Location,sha256=Hash(value.Location),
-                    informationalVersion=value.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
-                    diagnosticMarker=value.GetCustomAttributes<AssemblyMetadataAttribute>().Where(x=>x.Key=="WP18_COLLISION_WORK_DIAGNOSTIC").Select(x=>x.Value).ToArray() });
-            string root=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(SourcePath())!,"../.."));
-            foreach(string relative in new[]{"src/Groundwork.Voxels/VolumeCollisionWorkCounters.cs","src/Groundwork.Voxels/LooseBodyFleet.cs","src/Groundwork.Voxels/LooseBodyFleetFailedSteps.cs",
-                "src/Groundwork.Voxels/LooseSpherePhysics.cs","src/Groundwork.Voxels/VolumePhysicsRead.cs","src/Groundwork.Voxels/VolumeCollision.cs",
-                "src/Groundwork.Voxels/VolumeCollisionCoherentCache.cs","benchmarks/Groundwork.LooseBodyPrototype/FleetHost.cs",
-                "benchmarks/Groundwork.LooseBodyPrototype/CollisionWorkDiagnostic.cs","eng/Wp18.CollisionWork.props"})
-            { string source=Path.Combine(root,relative); provenance.Add(new { kind="source-at-observation",path=source,sha256=Hash(source) }); }
-        }
+        try { ObserveProvenance(provenance); }
         catch(Exception failure) { provenanceFailure=failure.ToString(); }
         bool casesComplete=provenanceFailure is null && arms.All(a=>a.Complete);
         using var writer=new Utf8JsonWriter(reportFile,new JsonWriterOptions { Indented=true });
@@ -87,11 +74,81 @@ internal static class CollisionWorkDiagnostic
         return complete && !deadline.IsCancellationRequested?0:2;
     }
 
+    internal static int RunProof(string output)
+    {
+        const int observed=128;
+        string path=Path.GetFullPath(output),directory=Path.GetDirectoryName(path)!,stem=Path.GetFileNameWithoutExtension(path);
+        Directory.CreateDirectory(directory);
+        var pairs=new[]{"mixed-lod-plane","mixed-lod-slope-wall"}.Select(s=>new ProofPair(
+            new WorkArm(s,Path.Combine(directory,stem+"."+s+".control.rows.json.gz"),observed,false,true),
+            new WorkArm(s,Path.Combine(directory,stem+"."+s+".ledger.rows.json.gz"),observed,true,true))).ToArray();
+        RequireFresh(path);
+        foreach(var pair in pairs) { RequireFresh(pair.Control.RowPath); RequireFresh(pair.Ledger.RowPath); }
+        using var reportFile=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+        using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(180));
+        bool mayContinue=true;
+        foreach(var pair in pairs)
+        {
+            foreach(var arm in new[]{pair.Control,pair.Ledger})
+            {
+                if(!mayContinue) break;
+                Execute(arm,deadline.Token); PreserveRows(arm);
+                mayContinue=arm.OwnerReleased && !deadline.IsCancellationRequested;
+            }
+            pair.Compare();
+        }
+        var provenance=new List<object>(); string? provenanceFailure=null;
+        try { ObserveProvenance(provenance); }
+        catch(Exception failure) { provenanceFailure=failure.ToString(); }
+        using var writer=new Utf8JsonWriter(reportFile,new JsonWriterOptions { Indented=true });
+        writer.WriteStartObject(); writer.WriteString("schema","wp18-stage-ledger-proof-v1");
+        writer.WritePropertyName("evidence");
+        JsonSerializer.Serialize(writer,new
+        {
+            diagnosticOnly=true,performanceQualification=false,utc=DateTimeOffset.UtcNow,
+            processId=Environment.ProcessId,runtime=RuntimeInformation.FrameworkDescription,stopwatchFrequency=Stopwatch.Frequency,
+            warmupTicks=WarmupTicks,observedTicks=observed,provenance,provenanceFailure,
+            control="Two sequential hosts per original fixture execute the identical ordinary Advance, query, commit and adoption path in the same marked binary. Counter-only ordinary control disables stage scopes, not work counters. This is NOT an unmarked-binary equivalence or performance control.",
+            parity="All128 canonical cumulative exposed-state/statistics prefixes, every non-timing work field, active/all status histograms and tick/sequence/revision progression must match. Independent owners/collision identities are required valid within each arm and are never compared as if identical authority.",
+            witness="Each observed row requires128 actual active state changes,1024 sleeping, zero holds/debt/cache holds, unchanged logical/physical sweep limits, exact active slot masks and one ledger sample. Across128 observed ticks every active slot is selected once, with positive actual stage partitions and balanced residuals.",
+            observation="Prefix hashing and comparison/report allocations occur outside Advance brackets; subsequent runtime conditions are affected. Raw time/GC values are retained without filtering/subtraction and establish no timing, heap or peak qualification.",
+            deadline="Existing180-second cooperative collector deadline; parent must enforce220-second hard timeout including cleanup. No next host after failed owner settlement. Partial/missing prefixes, stale revisions, no-op/held rows and timeouts cannot pass.",
+            notCovered="No benchmark campaign, normal/unmarked performance, GPU, WYU/installed, protected-work, physical peak or fullWP18 qualification.",
+            pairs
+        },Options);
+        writer.Flush();
+        bool timedOut=deadline.IsCancellationRequested;
+        bool passed=provenanceFailure is null && pairs.All(p=>p.Complete) && !timedOut;
+        writer.WriteBoolean("timedOut",timedOut);
+        writer.WriteString("status",passed?"PASSED_FUNCTIONAL_PROOF_ONLY":"BLOCKED_OR_CHANGES_REQUIRED");
+        writer.WriteEndObject(); writer.Flush();
+        Console.WriteLine(path); return passed && !deadline.IsCancellationRequested?0:2;
+    }
+
+    private static void ObserveProvenance(List<object> provenance)
+    {
+        foreach(var value in new[]{Assembly.GetExecutingAssembly(),typeof(LooseBodyFleet).Assembly,typeof(WorldId).Assembly})
+            provenance.Add(new { kind="assembly",path=value.Location,sha256=Hash(value.Location),
+                informationalVersion=value.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
+                diagnosticMarker=value.GetCustomAttributes<AssemblyMetadataAttribute>().Where(x=>x.Key=="WP18_COLLISION_WORK_DIAGNOSTIC").Select(x=>x.Value).ToArray() });
+        string root=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(SourcePath())!,"../.."));
+        foreach(string relative in new[]{"src/Groundwork.Voxels/VolumeCollisionWorkCounters.cs","src/Groundwork.Voxels/LooseBodyFleet.cs","src/Groundwork.Voxels/LooseBodyFleetFailedSteps.cs",
+            "src/Groundwork.Voxels/LooseSpherePhysics.cs","src/Groundwork.Voxels/VolumePhysicsRead.cs","src/Groundwork.Voxels/VolumeCollision.cs",
+            "src/Groundwork.Voxels/VolumeCollisionCoherentCache.cs","benchmarks/Groundwork.LooseBodyPrototype/FleetHost.cs",
+            "benchmarks/Groundwork.LooseBodyPrototype/CollisionWorkDiagnostic.cs","benchmarks/Groundwork.LooseBodyPrototype/Program.cs",
+            "benchmarks/Groundwork.LooseBodyPrototype/FleetVerificationHash.cs","eng/Wp18.CollisionWork.props"})
+        { string source=Path.Combine(root,relative); provenance.Add(new { kind="source-at-observation",path=source,sha256=Hash(source) }); }
+    }
+
     private static void Execute(WorkArm arm,CancellationToken token)
     {
         FleetHost? host=null;
         var counters=new VolumeCollisionWorkCounters();
         using var process=Process.GetCurrentProcess();
+        using var prefixHash=arm.CapturePrefixes?IncrementalHash.CreateHash(HashAlgorithmName.SHA256):null;
+        if(prefixHash is not null) FleetVerificationHash.Begin(prefixHash);
+        bool previousStageTiming=counters.StageTimingEnabled;
+        counters.StageTimingEnabled=arm.StageTimingEnabled;
         try
         {
             token.ThrowIfCancellationRequested(); arm.ConstructorAttempted=true;
@@ -105,55 +162,28 @@ internal static class CollisionWorkDiagnostic
             FleetHost.Check(arm.World.Value!=0 && arm.CollisionIdentity!=Guid.Empty && arm.QuietSleepersVerified,"Actual original owner/terrain/bootstrap");
             arm.ChunkCpuBeforeTicks=process.TotalProcessorTime.Ticks;
             arm.ChunkQpcBefore=Stopwatch.GetTimestamp();
-            for(int ordinal=0;ordinal<TotalTicks;ordinal++)
+            for(int ordinal=0;ordinal<arm.Rows.Length;ordinal++)
             {
                 token.ThrowIfCancellationRequested();
                 ref var row=ref arm.Rows[arm.AttemptedTicks++];
-                row.Ordinal=ordinal; row.Warmup=ordinal<WarmupTicks; row.Input="ordinary-step";
-                row.Before=host.World.Publication.Committed.Read().Stamp;
-                ulong previousSequence=host.Fleet.Publication.Sequence;
-                counters.Reset(ordinal); // Outside both the original Prepare and outer Advance brackets.
-                long before=GC.GetAllocatedBytesForCurrentThread(); row.QpcBefore=Stopwatch.GetTimestamp();
-                try
+                CaptureAdvance(arm,host,counters,ordinal,ref row);
+                if(prefixHash is not null && !row.Warmup)
                 {
-                    using (counters.Enter(VolumeCollisionStage.Advance)) row.Statistics=host.Advance();
-                    row.Completed=true; arm.CompletedTicks++;
+                    int observed=ordinal-WarmupTicks;
+                    FleetVerificationHash.AppendTick(prefixHash,observed,row.Statistics,host.Snapshot);
+                    FleetHost.Check(prefixHash.GetCurrentHash(arm.Prefixes.AsSpan(observed*32,32))==32,"Complete actual fleet prefix");
+                    arm.CompletedPrefixes++;
                 }
-                finally
-                {
-                    row.QpcAfter=Stopwatch.GetTimestamp(); row.RawFullBytes=GC.GetAllocatedBytesForCurrentThread()-before;
-                    row.CounterComplete=true; row.Work=counters.Values;
-                    row.OuterResidualQpc=row.QpcAfter-row.QpcBefore-row.Work.Stages.RootQpc;
-                }
-                row.RawPrepareBytes=host.PrepareAllocatedBytes; row.RawPrepareNanoseconds=host.PrepareNanoseconds;
-                row.Publication=host.Fleet.Publication.Stamp; row.After=host.World.Publication.Committed.Read().Stamp;
-                row.PublicationSequence=host.Fleet.Publication.Sequence;
-                row.SuccessfulActiveStateChanges=host.SuccessfulActiveStateChanges;
-                row.SuccessfulActiveUnchanged=host.SuccessfulActiveUnchanged; row.NewActiveAdoptions=host.NewActiveAdoptions;
-                var root=(VolumeWorldRoot)host.World.Publication.Committed.Read().Root;
-                FleetHost.Check(row.Before.World==arm.World && row.Publication.World==arm.World && row.After.World==arm.World &&
-                    row.Publication.Tick==row.Before.Tick && row.PublicationSequence==previousSequence+1 && row.After.Tick==row.Before.Tick+1 &&
-                    root.Terrain==arm.Terrain && root.Generation.CollisionIdentity==arm.CollisionIdentity,"Actual owner and publication progression");
-                var s=row.Statistics; var w=row.Work;
-                row.StageLedgerValid=row.OuterResidualQpc>=0 && w.Stages.Balanced && w.Stages.RootScopes==1 && w.Stages.SampleBodyCalls==1 &&
-                    w.Stages.SelectedSlot==1024+(ordinal&127);
-                row.WorkloadValid=row.StageLedgerValid && s.Bodies==1152 && s.Active==128 && s.Sleeping==1024 && s.HeldBodies==0 && s.CachedHolds==0 &&
-                    s.WakeDebt==0 && s.WakeRechecks==0 && s.ExecutedSweeps is >=128 and <=256 &&
-                    s.Sweeps==s.ExecutedSweeps && w.ActualStepBodies==128 && w.OtherBodyCalls==0 && w.DuplicateBodyCalls==0 &&
-                    w.ActiveSlotsLow==ulong.MaxValue && w.ActiveSlotsHigh==ulong.MaxValue &&
-                    w.SphereSweepCalls==s.ExecutedSweeps && w.SweepEntries==w.SphereSweepCalls &&
-                    w.CacheAttempts==w.CacheFastHits+w.CacheRefreshSuccesses+w.CacheFallbacks &&
-                    (row.Warmup || row.SuccessfulActiveStateChanges==128 && row.SuccessfulActiveUnchanged==0 && row.NewActiveAdoptions==0);
-                if(!row.WorkloadValid) { arm.WorkloadViolations++; arm.FirstViolationOrdinal??=ordinal; }
             }
             token.ThrowIfCancellationRequested();
             using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            FleetVerificationHash.Begin(hash); FleetVerificationHash.AppendTick(hash,MeasuredTicks-1,host.Fleet.Statistics,host.Snapshot);
+            FleetVerificationHash.Begin(hash); FleetVerificationHash.AppendTick(hash,arm.ObservedTicks-1,host.Fleet.Statistics,host.Snapshot);
             arm.FinalExposedStateHash=Convert.ToHexStringLower(hash.GetHashAndReset());
         }
         catch(Exception failure) { arm.Failure=failure.ToString(); }
         finally
         {
+            counters.StageTimingEnabled=previousStageTiming;
             if(arm.ChunkQpcBefore!=0)
             {
                 arm.ChunkQpcAfter=Stopwatch.GetTimestamp();
@@ -174,6 +204,48 @@ internal static class CollisionWorkDiagnostic
                 arm.OwnerReleased=arm.CoreRuntimeReleased && arm.TerrainReleased && arm.ReleaseFailure is null;
             }
         }
+    }
+
+    private static void CaptureAdvance(WorkArm arm,FleetHost host,VolumeCollisionWorkCounters counters,int ordinal,ref WorkRow row)
+    {
+        row.Ordinal=ordinal; row.Warmup=ordinal<WarmupTicks; row.Input="ordinary-step";
+        row.Before=host.World.Publication.Committed.Read().Stamp;
+        ulong previousSequence=host.Fleet.Publication.Sequence;
+        counters.Reset(ordinal); // Outside both the original Prepare and outer Advance brackets.
+        long before=GC.GetAllocatedBytesForCurrentThread(); row.QpcBefore=Stopwatch.GetTimestamp();
+        try
+        {
+            using (counters.Enter(VolumeCollisionStage.Advance)) row.Statistics=host.Advance();
+            row.Completed=true; arm.CompletedTicks++;
+        }
+        finally
+        {
+            row.QpcAfter=Stopwatch.GetTimestamp(); row.RawFullBytes=GC.GetAllocatedBytesForCurrentThread()-before;
+            row.CounterComplete=true; row.Work=counters.Values;
+            row.OuterResidualQpc=row.QpcAfter-row.QpcBefore-row.Work.Stages.RootQpc;
+        }
+        row.RawPrepareBytes=host.PrepareAllocatedBytes; row.RawPrepareNanoseconds=host.PrepareNanoseconds;
+        row.Publication=host.Fleet.Publication.Stamp; row.After=host.World.Publication.Committed.Read().Stamp;
+        row.PublicationSequence=host.Fleet.Publication.Sequence;
+        row.SuccessfulActiveStateChanges=host.SuccessfulActiveStateChanges;
+        row.SuccessfulActiveUnchanged=host.SuccessfulActiveUnchanged; row.NewActiveAdoptions=host.NewActiveAdoptions;
+        row.Statuses=StatusVector.From(host.StatusCounts);
+        row.ActiveStatuses=StatusVector.From(host.ActiveStatusCounts);
+        var root=(VolumeWorldRoot)host.World.Publication.Committed.Read().Root;
+        FleetHost.Check(row.Before.World==arm.World && row.Publication.World==arm.World && row.After.World==arm.World &&
+            row.Publication.Tick==row.Before.Tick && row.PublicationSequence==previousSequence+1 && row.After.Tick==row.Before.Tick+1 &&
+            root.Terrain==arm.Terrain && root.Generation.CollisionIdentity==arm.CollisionIdentity,"Actual owner and publication progression");
+        var s=row.Statistics; var w=row.Work;
+        row.StageLedgerValid=row.OuterResidualQpc>=0 && w.Stages.Balanced && w.Stages.RootScopes==1 && w.Stages.SampleBodyCalls==1 &&
+            w.Stages.SelectedSlot==1024+(ordinal&127);
+        row.WorkloadValid=(!arm.StageTimingEnabled || row.StageLedgerValid) && s.Bodies==1152 && s.Active==128 && s.Sleeping==1024 && s.HeldBodies==0 && s.CachedHolds==0 &&
+            s.WakeDebt==0 && s.WakeRechecks==0 && s.ExecutedSweeps is >=128 and <=256 &&
+            s.Sweeps==s.ExecutedSweeps && w.ActualStepBodies==128 && w.OtherBodyCalls==0 && w.DuplicateBodyCalls==0 &&
+            w.ActiveSlotsLow==ulong.MaxValue && w.ActiveSlotsHigh==ulong.MaxValue &&
+            w.SphereSweepCalls==s.ExecutedSweeps && w.SweepEntries==w.SphereSweepCalls &&
+            w.CacheAttempts==w.CacheFastHits+w.CacheRefreshSuccesses+w.CacheFallbacks &&
+            (row.Warmup || row.SuccessfulActiveStateChanges==128 && row.SuccessfulActiveUnchanged==0 && row.NewActiveAdoptions==0);
+        if(!row.WorkloadValid) { arm.WorkloadViolations++; arm.FirstViolationOrdinal??=ordinal; }
     }
 
     private static void PreserveRows(WorkArm arm)
@@ -200,11 +272,18 @@ internal static class CollisionWorkDiagnostic
         public BarrierStamp Before,Publication,After; public ulong PublicationSequence;
         public LooseBodyFleetStatistics Statistics;
         public VolumeCollisionWorkSnapshot Work;
+        public StatusVector Statuses,ActiveStatuses;
         public int SuccessfulActiveStateChanges,SuccessfulActiveUnchanged,NewActiveAdoptions;
     }
-    private sealed class WorkArm(string scenario,string rowPath)
+    private sealed class WorkArm(string scenario,string rowPath,int observedTicks=MeasuredTicks,bool stageTimingEnabled=true,bool capturePrefixes=false)
     {
-        internal readonly WorkRow[] Rows=new WorkRow[TotalTicks];
+        internal readonly WorkRow[] Rows=new WorkRow[observedTicks==MeasuredTicks?TotalTicks:WarmupTicks+observedTicks];
+        public int ObservedTicks { get; }=observedTicks;
+        public bool StageTimingEnabled { get; }=stageTimingEnabled;
+        internal bool CapturePrefixes { get; }=capturePrefixes;
+        public string Role => StageTimingEnabled?"ledger":"counter-only-ordinary-control";
+        public byte[] Prefixes { get; }=capturePrefixes?new byte[observedTicks*32]:[];
+        public int CompletedPrefixes;
         internal string RowPath { get; }=rowPath;
         public string Scenario { get; }=scenario;
         public bool ConstructorAttempted,HostConstructed,QuietSleepersVerified,CoreRuntimeReleased,TerrainReleased,OwnerReleased;
@@ -216,8 +295,52 @@ internal static class CollisionWorkDiagnostic
         public object? Geometry,Contact;
         public string? Failure,ReleaseFailure,ArtifactFailure,FinalExposedStateHash,CpuObservationFailure;
         public Artifact? RowArtifact; public TerrainRelease? FinalTerrain;
-        public bool Complete=>HostConstructed && QuietSleepersVerified && CompletedTicks==TotalTicks && WorkloadViolations==0 &&
+        public bool Complete=>HostConstructed && QuietSleepersVerified && CompletedTicks==Rows.Length && WorkloadViolations==0 &&
             CpuObservationFailure is null && FinalExposedStateHash is not null && OwnerReleased && RowArtifact is not null && Failure is null && ArtifactFailure is null;
+    }
+    private readonly record struct StatusVector(int Clear,int Contact,int InitialOverlap,int CoverageUnavailable,int BudgetExceeded,int Invalid)
+    {
+        internal static StatusVector From(int[] counts)=>new(counts[0],counts[1],counts[2],counts[3],counts[4],counts[5]);
+    }
+    private sealed class ProofPair(WorkArm control,WorkArm ledger)
+    {
+        public WorkArm Control { get; }=control;
+        public WorkArm Ledger { get; }=ledger;
+        public int ComparedPrefixes,MismatchedPrefixes,WorkMismatches,StatusMismatches,ProgressMismatches,ControlTimingViolations;
+        public ulong SelectedSlotsLow,SelectedSlotsHigh;
+        public bool PositiveStages;
+        internal void Compare()
+        {
+            if(!Control.Complete || !Ledger.Complete || Control.CompletedPrefixes!=128 || Ledger.CompletedPrefixes!=128) return;
+            long setup=0,terrain=0,bodyLoop=0,response=0,query=0,index=0,aggregation=0,commit=0,verification=0,geometry=0,scan=0,sampleSetup=0,certificate=0;
+            for(int i=0;i<128;i++)
+            {
+                ComparedPrefixes++;
+                if(!Control.Prefixes.AsSpan(i*32,32).SequenceEqual(Ledger.Prefixes.AsSpan(i*32,32))) MismatchedPrefixes++;
+                ref var a=ref Control.Rows[WarmupTicks+i]; ref var b=ref Ledger.Rows[WarmupTicks+i];
+                var expected=a.Work; var actual=b.Work; expected.Stages=default; actual.Stages=default;
+                if(!expected.Equals(actual)) WorkMismatches++;
+                if(a.Statuses!=b.Statuses || a.ActiveStatuses!=b.ActiveStatuses) StatusMismatches++;
+                if(a.Before.Tick!=b.Before.Tick || a.Before.Kind!=b.Before.Kind || a.After.Tick!=b.After.Tick ||
+                    a.After.Kind!=b.After.Kind || a.Publication.Tick!=b.Publication.Tick || a.Publication.Kind!=b.Publication.Kind ||
+                    a.PublicationSequence!=b.PublicationSequence || Control.Terrain!=Ledger.Terrain) ProgressMismatches++;
+                if(a.Work.Stages.StageEntries!=0 || a.Work.Stages.RootQpc!=0 || a.Work.Stages.OpenScopes!=0) ControlTimingViolations++;
+                var stage=b.Work.Stages;
+                int slot=stage.SelectedSlot-1024;
+                if((uint)slot<64) SelectedSlotsLow|=1UL<<slot;
+                else if((uint)slot<128) SelectedSlotsHigh|=1UL<<(slot-64);
+                setup+=stage.FleetSetupQpc; terrain+=stage.TerrainStageQpc; bodyLoop+=stage.BodyLoopOtherQpc; response+=stage.SphereResponseQpc;
+                sampleSetup+=stage.SampleQuerySetupQpc; certificate+=stage.SampleCertificateQpc;
+                query+=stage.QueryUnsplitQpc+stage.SampleQuerySetupQpc+stage.SampleCertificateQpc+stage.SampleScanOtherQpc+stage.SampleGeometryQpc;
+                index+=stage.FleetIndexQpc; aggregation+=stage.FleetAggregationQpc; commit+=stage.CommitQpc;
+                verification+=stage.HostVerificationQpc; geometry+=stage.SampleGeometryQpc; scan+=stage.SampleScanOtherQpc;
+            }
+            PositiveStages=setup>0 && terrain>0 && bodyLoop>0 && sampleSetup>0 && certificate>0 && response>0 && query>0 && index>0 && aggregation>0 && commit>0 && verification>0 && geometry>0 && scan>0;
+        }
+        public bool Complete=>Control.Complete && Ledger.Complete && ComparedPrefixes==128 && MismatchedPrefixes==0 &&
+            WorkMismatches==0 && StatusMismatches==0 && ProgressMismatches==0 && ControlTimingViolations==0 && PositiveStages &&
+            SelectedSlotsLow==ulong.MaxValue && SelectedSlotsHigh==ulong.MaxValue &&
+            Control.FinalExposedStateHash==Ledger.FinalExposedStateHash;
     }
     private readonly record struct TerrainRelease(int Generations,int Readers,bool Stopped,long CpuBytes,long NativeBytes,long UploadBytes,
         long RetirementBytes,int DensityJobs,int MeshJobs,int QueueSlots,int LeaseSlots,int RetirementSlots)
