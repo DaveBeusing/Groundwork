@@ -15,6 +15,7 @@ namespace Groundwork.LooseBodyPrototype;
 internal static class CollisionWorkDiagnostic
 {
     private const int WarmupTicks=256, MeasuredTicks=10000, TotalTicks=WarmupTicks+MeasuredTicks;
+    private static readonly string[] ProofScenarios=["mixed-lod-plane","mixed-lod-slope-wall"];
     private static readonly JsonSerializerOptions Options=new() { IncludeFields=true, WriteIndented=true,
         NumberHandling=System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
 
@@ -79,7 +80,7 @@ internal static class CollisionWorkDiagnostic
         const int observed=128;
         string path=Path.GetFullPath(output),directory=Path.GetDirectoryName(path)!,stem=Path.GetFileNameWithoutExtension(path);
         Directory.CreateDirectory(directory);
-        var pairs=new[]{"mixed-lod-plane","mixed-lod-slope-wall"}.Select(s=>new ProofPair(
+        var pairs=ProofScenarios.Select(s=>new ProofPair(
             new WorkArm(s,Path.Combine(directory,stem+"."+s+".control.rows.json.gz"),observed,false,true),
             new WorkArm(s,Path.Combine(directory,stem+"."+s+".ledger.rows.json.gz"),observed,true,true))).ToArray();
         RequireFresh(path);
