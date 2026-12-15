@@ -52,3 +52,68 @@ Other mutually exclusive modes: `--batch-sequence-proof` (10,000 chronological p
 `complete=true` and exit 0 mean the requested evidence collection completed. They do **not** mean timing, memory or WP18 qualification passed: inspect each `Timing`, the census `UNVERIFIED` status, and top-level `qualification`. The console prints the report path. All original negative values and failed attempts remain in the [11 December checkpoint](../../docs/validation/wp18-two-lane-20261211/CHECKPOINT.md). The measured two-lane control is slower and is not adopted as default.
 
 Composition transfers a fresh Core registration to exactly one successful trusted Jobs factory call. The former caller must not reuse or dispose that registration after transfer; duplicate alias misuse is not an admitted multi-factory profile.
+
+
+## Diagnostic stage ledger (not WP18 qualification)
+
+The existing `--collision-work-diagnostic` mode, built explicitly with
+`-p:Wp18CollisionWorkDiagnostic=true`, writes schema `wp18-actual-collision-work-v2`.
+Value scopes partition raw QPC wall time exclusively: fleet setup/terrain staging,
+body-loop bookkeeping, sphere response/integration, terrain queries, sleeper index,
+statistics aggregation, commit/adoption and host verification. One body slot rotates
+through the fixture's actual 128 active slots each tick. Only that body's query
+candidates acquire detailed timestamps. The sampled candidate block includes
+per-triangle plane checks, exact geometry, separating proofs and nearest-result
+aggregation. Its complementary scan interval includes traversal and advancement;
+neither interval is a pure broadphase/narrowphase measurement. Certificates are
+reported separately, including terminal/refusal paths. QueryUnsplit covers other
+bodies. Sampled proportions cannot be extrapolated without inspecting slot coverage.
+
+Each row retains exclusive sums, raw root-minus-sum residual, scope balance,
+empty timestamp bracket and entry count. No overhead is subtracted. Chunk process
+CPU and QPC deltas only indicate possible descheduling; they do not prove an
+exclusive CPU window or assign cost per stage. Fixed diagnostic row storage and
+report I/O remain outside production memory qualification. Normal builds have no
+ledger code; marked diagnostic assemblies remain prohibited from Pack/Publish.
+
+Before interpreting a short coordinated run, build normal and marked configurations,
+run focused `StageLedger` tests and actual fleet regression tests, then compare
+canonical prefix/state/status/work/budget results with an ordinary uninstrumented
+control. Record binary/source hashes, window/competing work and raw allocations.
+No profiling result closes 1/2 ms, 8 MiB, request, protected-work, installed or full
+WP18 gates. Do not run during another owner's measurement reservation.
+
+
+`--stage-ledger-proof [--output fresh-report.json]` is a separate compile-gated
+functional witness. It reuses the actual collector row capture and the ordinary
+FleetHost path. For each original mixed-LOD plane/slope fixture, two sequential
+hosts run 256 warmups and 128 observed ticks: counter-only ordinary control with
+stage scopes disabled, then the ledger enabled. Both retain work counters. This
+is not an unmarked-binary equivalence test or a performance comparison.
+
+Every canonical cumulative state/statistics prefix, non-timing work field, status
+histogram and tick/sequence/revision progression must agree. Each observed tick
+requires 128 actual active changes and zero holds; all 128 selected slots and
+positive real stage partitions must be witnessed. Owner/revision authority is
+validated independently within each arm, without treating fresh identities as
+shared authority. The proof reuses the 180-second cooperative collector limit;
+its caller must enforce a 220-second process/cleanup bound. Rows, partial failures,
+prefixes and source/assembly hashes are retained. The isolated required CI step
+runs this proof from its marked RUNNER_TEMP closure without touching normal
+packaging outputs. No long diagnostic protocol or qualification gate changes.
+
+
+Source provenance is read from the explicit physical checkout working directory,
+which must contain `Groundwork.slnx`, `Directory.Build.props` and every required
+source file. CI sets the proof process working directory to `GITHUB_WORKSPACE`.
+Deterministically mapped compiler paths such as `/_/...` are not filesystem roots;
+missing physical sources still fail the proof. Source hashes remain observations,
+separately bound to assembly hashes and reviewed commits by the owning runner.
+
+
+`FinalSnapshotJsonHash` is a separate SHA-256 of JSON snapshot bytes using exactly
+`IncludeFields=true` and otherwise default System.Text.Json options, matching
+normal Program's `finalSnapshotHashes`. It is computed after every Advance bracket
+has ended and is required alongside the retained canonical binary
+`FinalExposedStateHash`. The proof compares both formats separately; a JSON hash
+must never be compared directly to a canonical tick/statistics hash.

@@ -148,6 +148,8 @@ internal static partial class VolumeCollision
 )
     {
 #if WP18_COLLISION_WORK_DIAGNOSTIC
+        using var stageQuery = work?.Enter(work.SampleCurrentBody
+            ? VolumeCollisionStage.SampleQuerySetup : VolumeCollisionStage.QueryUnsplit) ?? default;
         if(work is not null) work.Values.SweepEntries++;
 #endif
         manifold.Bind(g.CollisionIdentity,g.Info,capsule,displacement,limits);
@@ -184,6 +186,10 @@ internal static partial class VolumeCollision
         Span<LeafRangeRef> leafCache = stackalloc LeafRangeRef[16];
         int leafCount=0;
         bool leafCacheReady=false;
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        using (work?.EnterSampled(VolumeCollisionStage.SampleCertificate) ?? default)
+        {
+#endif
         if (!exhaustive && reuseLeafCache && pointInitialAxis && da == db && coherentCache.Length == 1)
             leafCacheReady = TryCoherentLeafRanges(g, a, lastA, r, skin, speed, limits,
                 ref coherentCache[0], leafCache, out leafCount
@@ -193,6 +199,8 @@ internal static partial class VolumeCollision
 );
 #if WP18_COLLISION_WORK_DIAGNOSTIC
         else if(work is not null) work.Values.CoherentGateNotAttempted++;
+        }
+        using var stageScan = work?.EnterSampled(VolumeCollisionStage.SampleScanOther) ?? default;
 #endif
         // Query-local values only: the borrowed generation and all builder-owned bounds
         // are immutable for this entire sweep. Exhaustive execution retains its old path.
@@ -375,6 +383,11 @@ internal static partial class VolumeCollision
                     }
                     var triangle = mesh.Triangles[triangleIndex];
                     if (++tests > limits.TriangleTests) return FinishWalkingScan(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests - 1), "TriangleBudget",trace,traceSweep,scanOutput,in scanState);
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+                    // Only the selected body's candidates acquire timestamps. Includes plane checks,
+                    // exact geometry/proofs and nearest-result aggregation; not a pure narrowphase metric.
+                    using var stageGeometry = work?.EnterSampled(VolumeCollisionStage.SampleGeometry) ?? default;
+#endif
                     var x = Vertex(meshOffset, triangle.A.Position); var y = Vertex(meshOffset, triangle.B.Position); var z = Vertex(meshOffset, triangle.C.Position);
                     if (!sharedPlane)
                     {
@@ -505,11 +518,17 @@ internal static partial class VolumeCollision
             // and never changes logical test charges.
             if(iteration==0 && !leafCacheReady && reuseLeafCache && !exhaustive && limits.Iterations>1 &&
                 pointInitialAxis && da.X==db.X && da.Y==db.Y && da.Z==db.Z)
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+                using (work?.EnterSampled(VolumeCollisionStage.SampleCertificate) ?? default)
+#endif
                 leafCacheReady=TryCollectLeafRanges(g,a,b,da,db,r,skin,speed,leafCache,out leafCount);
         }
         // Only a previously exhausted point sweep may use this bounded geometric certificate.
         // It cannot change any earlier Clear/Contact result or raise either query ceiling.
         manifold.Invalidate(); // Only SkinContact's final scan may create fresh returned-fraction proposals.
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        using var stageTerminalCertificates = work?.EnterSampled(VolumeCollisionStage.SampleCertificate) ?? default;
+#endif
         if (TryFinishFace(g,a,b,da,db,fraction,r,skin,finalNearestMesh,finalNearestTriangle,limits,ref tests,out var certified,exhaustive:exhaustive))
             return FinishWalkingScan(certified,"FaceCertificate",trace,traceSweep,scanOutput,in scanState);
         if (TryFinishSeparated(g,a,b,da,db,fraction,r,skin,limits,ref tests,out var separated,exhaustive:exhaustive,rejectionTrace:trace,rejectionSweep:traceSweep))

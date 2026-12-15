@@ -94,7 +94,8 @@ public sealed partial class VolumeCollisionCertificateTests
         var work=new VolumeCollisionWorkCounters();
         var counted=VolumeCollision.Sweep(fixture.Generation,new(position,position,Radius),FaceMotion.Planet,
             new(2,64),coherentCache:cache,work:work);
-        Assert.AreEqual(actual,counted); Assert.AreEqual(0L,work.Values.GapEvents);
+        var expected=actual; // Ordinary baseline; keep expected/observed intent explicit for the analyzer.
+        Assert.AreEqual(expected,counted); Assert.AreEqual(0L,work.Values.GapEvents);
         Assert.AreEqual(0L,work.Values.GapOrdinals); Assert.AreEqual(5L,work.Values.MeshVisits);
 #endif
     }

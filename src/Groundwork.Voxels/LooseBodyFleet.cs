@@ -127,6 +127,7 @@ public sealed partial class LooseBodyFleet
         {
 #if WP18_COLLISION_WORK_DIAGNOSTIC
             WakeAllocationTrace?.Mark(LooseBodyWakeAllocationMark.PrepareEntry);
+            using var stageSetup = CollisionWork?.Enter(VolumeCollisionStage.FleetSetup) ?? default;
 #endif
             proposal = default;
             var queryLimits = limits ?? VolumeQueryLimits.Default;
@@ -150,6 +151,9 @@ public sealed partial class LooseBodyFleet
             }
             foreach (var e in _proposal)
                 if (e.Used && e.Settings.Radius > 32 * terrain.CellSizeMeters) return false;
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            using (CollisionWork?.Enter(VolumeCollisionStage.TerrainStage) ?? default)
+#endif
             StageTerrainChanges(terrain);
 #if WP18_COLLISION_WORK_DIAGNOSTIC
             WakeAllocationTrace?.Mark(LooseBodyWakeAllocationMark.AfterTerrainStage);
@@ -166,6 +170,10 @@ public sealed partial class LooseBodyFleet
                 }
                 if(!dispatcher.Execute(terrain.Stamp,terrain.CollisionIdentity,adapter.Count) || !adapter.Validate()) return false;
             }
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            using (CollisionWork?.Enter(VolumeCollisionStage.BodyLoop) ?? default)
+            {
+#endif
             int descriptor=0;
             for (int i = 0; i < Capacity; i++)
             {
@@ -210,10 +218,13 @@ public sealed partial class LooseBodyFleet
             }
 #if WP18_COLLISION_WORK_DIAGNOSTIC
             WakeAllocationTrace?.Mark(LooseBodyWakeAllocationMark.AfterStepBodies);
+            }
+            using (CollisionWork?.Enter(VolumeCollisionStage.FleetIndex) ?? default)
 #endif
             BuildProposalIndex(terrain.CellSizeMeters);
 #if WP18_COLLISION_WORK_DIAGNOSTIC
             WakeAllocationTrace?.Mark(LooseBodyWakeAllocationMark.AfterProposalIndex);
+            using var stageAggregation = CollisionWork?.Enter(VolumeCollisionStage.FleetAggregation) ?? default;
 #endif
             int bodies = 0, debt = 0;
             foreach (var e in _proposal) if (e.Used) { bodies++; if (e.Wake) debt++; }
