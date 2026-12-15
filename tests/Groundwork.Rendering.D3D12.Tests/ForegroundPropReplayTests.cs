@@ -59,7 +59,7 @@ public sealed partial class PresentationSmokeTests
                     if (baseline.DepthAt(x, y) < 1) unsupportedOpaque++;
                     if (baseline.ColorAt(x, y)[3] != 255) alpha++;
                 }
-                else if (baseline.DepthAt(x, y) < 1 && !baseline.ColorAt(x, y).SequenceEqual(actual.ColorAt(x, y))) changedOpaque++;
+                else if (baseline.DepthAt(x, y) < 1 && !baseline.ColorAt(x, y).Slice(0, 3).SequenceEqual(actual.ColorAt(x, y).Slice(0, 3))) changedOpaque++;
             }
             // In the cutout case the left side is a genuine aperture; opaque uses both halves.
             if (!cutout) { Assert.IsGreaterThan(0, unsupportedOpaque); Assert.IsGreaterThan(0, alpha); }

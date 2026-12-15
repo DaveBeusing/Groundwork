@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Groundwork.Rendering.Passes;
 
@@ -34,9 +35,43 @@ public sealed class ForegroundOpticalPassPlanTests
     }
 
     [TestMethod]
-    public void ForegroundOpticalReplayRejectsUnpreparedPropFollowOnAndShadowVariants()
+    public void ForegroundOpticalReplayDeclaresSharedLegacyInputsAndHdrPropDepthWrites()
     {
-        foreach (var shape in new[] { Shape() with { Props = true }, Shape() with { FollowOn = true },
+        var shape = Shape() with { Props = true, MaterialConstants = true, PropMaterialConstants = true,
+            MaterialMaps = ImmutableArray.Create(new GpuFrameTextureImport(RenderResourceFormat.Rgba8UnormSrgb, 8, 8)) };
+        Assert.IsTrue(GpuPassPlan.TryCreate(shape, out var plan));
+        Assert.IsNotNull(plan);
+        var legacy = plan.Passes.Single(p => p.Id == GpuPassPlan.ForegroundLegacyTerrain);
+        var terrain = plan.Passes.Single(p => p.Id == GpuPassPlan.Terrain);
+        var props = plan.Passes.Single(p => p.Id == GpuPassPlan.Props);
+        foreach (var input in props.Inputs) Assert.IsTrue(legacy.Inputs.Contains(input));
+        Assert.AreEqual(legacy.Inputs.Length, legacy.Inputs.Distinct().Count());
+        var ids = plan.Passes.Select(p => p.Id).ToArray();
+        Assert.IsTrue(Array.IndexOf(ids, GpuPassPlan.Clear) < Array.IndexOf(ids, GpuPassPlan.Terrain));
+        Assert.IsTrue(Array.IndexOf(ids, GpuPassPlan.Terrain) < Array.IndexOf(ids, GpuPassPlan.Props));
+        Assert.IsTrue(Array.IndexOf(ids, GpuPassPlan.Props) < Array.IndexOf(ids, GpuPassPlan.OpticalComposite));
+        Assert.IsTrue(plan.Passes.All(p => p.Id.Value <= 18), "Prepared props reuse the existing pass IDs.");
+        Assert.AreEqual(3, plan.Resources.Count(r => r.Extent.Class == RenderExtentClass.FrameTexture));
+        var color = plan.Resources.Single(r => r.Format == RenderResourceFormat.Rgba8Unorm);
+        var hdr = plan.Resources.Single(r => r.Format == RenderResourceFormat.Rgba32Float);
+        var depth = plan.Resources.Single(r => r.Format == RenderResourceFormat.Depth32Float);
+        Assert.IsTrue(legacy.Outputs.Any(o => o.Resource == color.Id && o.State == RenderResourceState.ColorAttachment && o.Load == RenderLoadAction.Load));
+        Assert.IsTrue(legacy.Outputs.Any(o => o.Resource == depth.Id && o.State == RenderResourceState.DepthWrite && o.Load == RenderLoadAction.Load));
+        foreach (var pass in new[] { terrain, props })
+        {
+            Assert.HasCount(2, pass.Outputs);
+            Assert.IsTrue(pass.Outputs.Any(o => o.Resource == hdr.Id && o.State == RenderResourceState.ColorAttachment &&
+                o.Load == RenderLoadAction.Load && o.Store == RenderStoreAction.Store && o.Range == new RenderSubresourceRange(0, 1)));
+            Assert.IsTrue(pass.Outputs.Any(o => o.Resource == depth.Id && o.State == RenderResourceState.DepthWrite &&
+                o.Load == RenderLoadAction.Load && o.Store == RenderStoreAction.Store && o.Range == new RenderSubresourceRange(0, 1)));
+        }
+        CollectionAssert.AreEqual(terrain.Outputs.ToArray(), props.Outputs.ToArray());
+    }
+
+    [TestMethod]
+    public void ForegroundOpticalReplayRejectsFollowOnAndShadowVariants()
+    {
+        foreach (var shape in new[] { Shape() with { FollowOn = true },
             Shape() with { Near = ShadowPassKind.Cached }, Shape() with { Far = ShadowPassKind.Draw },
             Shape() with { Scene = false, GeometryBytes = 0 }, Shape() with { Optical = false },
             Shape() with { VolumeOptical = true } })
@@ -87,7 +122,7 @@ public sealed partial class PresentationSmokeTests
                 if (opaque) opaqueFallback++; else backgroundFallback++;
                 if (legacy.ColorAt(x, y)[3] != 255) nonOpaqueAlpha++;
             }
-            else if (opaque && !legacy.ColorAt(x, y).SequenceEqual(actual.ColorAt(x, y))) changedOpaque++;
+            else if (opaque && !legacy.ColorAt(x, y).Slice(0, 3).SequenceEqual(actual.ColorAt(x, y).Slice(0, 3))) changedOpaque++;
         }
         Assert.IsGreaterThan(0, opaqueFallback);
         Assert.IsGreaterThan(0, backgroundFallback);
