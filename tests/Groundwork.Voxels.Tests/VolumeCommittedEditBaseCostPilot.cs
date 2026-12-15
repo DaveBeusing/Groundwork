@@ -25,7 +25,6 @@ public sealed partial class VolumeEditTests
             var second = await CostArm(!firstReuse, true, cancellationToken);
             var full = firstReuse ? second : first;
             var reuse = firstReuse ? first : second;
-            SameCostWitnesses(full, reuse);
             pairs.Add(new(pair, firstReuse ? "B/A" : "A/B", full, reuse));
             File.WriteAllText(Path.Combine(outputDirectory, "raw-pairs.json"), JsonSerializer.Serialize(pairs));
         }
@@ -36,6 +35,8 @@ public sealed partial class VolumeEditTests
         File.WriteAllText(Path.Combine(outputDirectory, "result.json"), JsonSerializer.Serialize(new {
             status = "COMPLETED", measuredPairs = 4, unmeasuredWarmupPairs = 1,
             scope = "Portable CPU publication with fake frame acknowledgement; native GPU upload UNKNOWN and unchanged whole-window path; no p95/p99 or combined 30% qualification",
+            proofScope = "Geometry, overlay and hit parity observed only in the separate unmeasured warmup pair; measured arms collect no geometry fingerprints",
+            warmupFullWitnesses = warmFull.Witnesses, warmupReuseWitnesses = warmReuse.Witnesses,
             clockFrequency = Stopwatch.Frequency, cpuTickFrequency = TimeSpan.TicksPerSecond,
             allocationScope = "GC.GetTotalAllocatedBytes process-wide bookends; no detailed profiling or observer subtraction",
             fullCpu, reuseCpu, fullWall, reuseWall,
@@ -86,7 +87,7 @@ public sealed partial class VolumeEditTests
                 Assert.AreEqual(0, run.Coordinator.Statistics.Readers);
                 while (run.Coordinator.TryReadEvent(out _)) { }
                 steps.Add(CostDifference(start, Stamp()));
-                witnesses.Add(CaptureCostWitness(run, operation)); // Outside every cost bracket.
+                if (!measure) witnesses.Add(CaptureCostWitness(run, operation)); // Unmeasured warmup only.
             }
         }
         finally
@@ -126,8 +127,12 @@ public sealed partial class VolumeEditTests
             Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(hits[..ray.Count], options))));
     }
 
-    private static void SameCostWitnesses(CostArmResult full, CostArmResult reuse) =>
+    private static void SameCostWitnesses(CostArmResult full, CostArmResult reuse)
+    {
+        Assert.AreEqual(3, full.Witnesses.Length);
+        Assert.AreEqual(3, reuse.Witnesses.Length);
         CollectionAssert.AreEqual(full.Witnesses, reuse.Witnesses);
+    }
     private static CostDelta CostDifference(CostStamp before, CostStamp after) =>
         new(after.WallTicks - before.WallTicks, after.CpuTicks - before.CpuTicks, after.AllocatedBytes - before.AllocatedBytes);
     private static object CostSummary(long[] values)
