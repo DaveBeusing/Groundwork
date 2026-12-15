@@ -49,6 +49,10 @@ public sealed partial class PresentationSmokeTests
         Assert.IsTrue(offset.X is >= 0 and <= 64 && offset.Y is >= 0 and <= 64 && offset.Z is >= 0 and <= 64);
         var empty = method.Invoke(null, [sky with { Clouds = cloud with { Coverage = 0 } }])!;
         Assert.AreEqual(0u, (uint)type.GetProperty("Enabled")!.GetValue(empty)!);
+        var shapeConstants = method.Invoke(null, [sky with { CloudLighting = new CloudIllumination(
+            sky.SunDirection, Vector3.One, Vector3.Zero, .9f, 100, 8)
+            { LightDensityQuality = CloudLightDensityQuality.ShapeOnly } }])!;
+        Assert.AreEqual(264u, (uint)type.GetProperty("LightSamples")!.GetValue(shapeConstants)!);
         var paused = method.Invoke(null, [sky])!;
         Assert.AreEqual(constants, paused);
     }
