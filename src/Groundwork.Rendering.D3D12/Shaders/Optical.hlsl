@@ -229,7 +229,12 @@ float IntervalWeight(float3 position, float distance)
 bool VolumeTileCertified(uint2 tile)
 {
     uint bit = tile.y * VolumeRaster.z + tile.x;
-    uint word = VolumeTiles[bit >> 7][(bit >> 5) & 3];
+    // Keep root-CBV accesses at fixed offsets; select the certified word locally.
+    uint group = bit >> 7;
+    uint4 words = group == 0 ? VolumeTiles[0] : group == 1 ? VolumeTiles[1] :
+        group == 2 ? VolumeTiles[2] : group == 3 ? VolumeTiles[3] : VolumeTiles[4];
+    uint component = (bit >> 5) & 3;
+    uint word = component == 0 ? words.x : component == 1 ? words.y : component == 2 ? words.z : words.w;
     return (word & (1u << (bit & 31))) != 0;
 }
 
