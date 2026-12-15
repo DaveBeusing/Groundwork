@@ -67,6 +67,7 @@ public sealed partial class PresentationSmokeTests
                 !clear.Pixels.ColorAt(x, y)[..3].SequenceEqual(fog.Pixels.ColorAt(x, y)[..3])) changedOpaqueRgb++;
         }
         Assert.IsGreaterThan(0, changedOpaqueRgb, "Actual bounded north metadata must produce visible foreground RGB fog.");
+        SaveVolumeSeamEvidence(clear.Pixels, fog.Pixels, "ground-fog");
     }
 
     private static RenderSky WorldForegroundSky()
@@ -144,6 +145,7 @@ public sealed partial class PresentationSmokeTests
         Assert.IsGreaterThan(0, unproved);
         Assert.IsGreaterThan(0, changedOpaqueRgb, "Require actual foreground RGB transport, not sky-only or alpha-only success.");
         Assert.IsGreaterThan(0, changedSkyRgb);
+        SaveVolumeSeamEvidence(baseline, actual.Pixels, "world-foreground");
         var paused = await run.Draw(camera with { Sky = sky });
         AssertVolumeAuroraSame(actual.Pixels, paused.Pixels);
         Assert.AreEqual(1, run.Executions[actual.Sequence]);

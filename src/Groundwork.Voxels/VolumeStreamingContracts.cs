@@ -608,7 +608,10 @@ public sealed class VolumeStreamingLease : IDisposable
     }
 
     // Explicit preparation may scan metadata; reads below only copy its immutable 16-value result.
-    internal bool TryPrepareGroundFogCoverage(NorthGroundFogFootprint request)
+    /// <summary>Explicitly prepares bounded optional heights on this retained lease before staging.</summary>
+    /// <remarks>Call outside protected frame work. This uses existing metadata/scratch credits,
+    /// requests no terrain and grants no current-frame or empty-space authority.</remarks>
+    public bool TryPrepareGroundFogCoverage(NorthGroundFogFootprint request)
     {
         lock (_gate)
             return _generation is { } generation && TryPrepareGroundFogCoverage(generation, request);
