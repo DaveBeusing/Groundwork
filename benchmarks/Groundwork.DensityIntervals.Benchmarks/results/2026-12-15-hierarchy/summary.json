@@ -1,0 +1,12 @@
+{
+  "rows": 648,
+  "fixtures": 27,
+  "decisions": 81,
+  "candidates": 32,
+  "raw_sha256": {
+    "decisions.jsonl": "51764e0be3a55416724253927bedb4ec0f31b558d86895171ecc8075733651ff",
+    "environment.json": "aafbbffa751bd1ac50dc6889b3fe8bc74decf380046d75eb17070fcfe4b9d9d7",
+    "hierarchy.jsonl": "10dee60c18ecede88a7229f54c9228603a6939d1d837b8d9140a9ac0c309f99c"
+  },
+  "scope": "Portable n8 regular-cell screening only. No accelerated mesh, runtime p99, GPU or production qualification."
+}
