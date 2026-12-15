@@ -553,27 +553,35 @@ public sealed class VolumeStreamingLease : IDisposable
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_generation is null, this);
-            if (!_opticalCoveragePrepared)
+            if (_generation.Permit?.Status != RootChangeStatus.Committed)
             {
-                if (!_owner.TryChargeOpticalMetadata(_generation))
-                {
-                    coverage = null;
-                    return false;
-                }
-                try
-                {
-                    _opticalCoveragePrepared = true;
-                    VolumeOpticalCoverage.TryCreate(_generation, out _opticalCoverage);
-                    _opticalMetadataReserved = _opticalCoverage is not null;
-                }
-                finally
-                {
-                    if (!_opticalMetadataReserved) _owner.ReleaseOpticalMetadata();
-                }
+                coverage = null;
+                return false;
             }
-            coverage = _opticalCoverage;
-            return coverage is not null && coverage.Matches(_generation);
+            return TryGetOpticalGeometryMetadata(out coverage);
         }
+    }
+
+    // Called only under this live lease's gate. Geometry may be precomputed on
+    // a private candidate; the public accessor above checks commit on every read.
+    private bool TryGetOpticalGeometryMetadata(out VolumeOpticalCoverage? coverage)
+    {
+        if (!_opticalCoveragePrepared)
+        {
+            if (!_owner.TryChargeOpticalMetadata(_generation!)) { coverage = null; return false; }
+            try
+            {
+                _opticalCoveragePrepared = true;
+                VolumeOpticalCoverage.TryCreateGeometryMetadata(_generation!, out _opticalCoverage);
+                _opticalMetadataReserved = _opticalCoverage is not null;
+            }
+            finally
+            {
+                if (!_opticalMetadataReserved) _owner.ReleaseOpticalMetadata();
+            }
+        }
+        coverage = _opticalCoverage;
+        return coverage is not null && coverage.Matches(_generation!);
     }
 
     // Explicit preparation only. A request reserves at most one footprint per lease.
@@ -590,7 +598,7 @@ public sealed class VolumeStreamingLease : IDisposable
                 coverage = _groundFogCoverage;
                 return coverage is not null && coverage.Matches(_generation);
             }
-            if (!TryGetOpticalCoverage(out var optical) || optical is null ||
+            if (!TryGetOpticalGeometryMetadata(out var optical) || optical is null ||
                 !_owner.TryChargeGroundFogMetadata(_generation)) return false;
             _groundFogFootprint = footprint;
             try
