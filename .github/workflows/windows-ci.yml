@@ -205,7 +205,7 @@ jobs:
       - name: Verify revision-bound solid-core certificates and terrain edits
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-solid-core == 'true'
         run: |
-          dotnet test tests/Groundwork.Voxels.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~SolidCore|FullyQualifiedName~PlanetDensityInterval|FullyQualifiedName~PlanetConnectedField|FullyQualifiedName~VolumeEditTests"
+          dotnet test tests/Groundwork.Voxels.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~SolidCore|FullyQualifiedName~PlanetDensityInterval|FullyQualifiedName~PlanetConnectedField|FullyQualifiedName~VolumeEditTests|FullyQualifiedName~PlanetConnectedTransect"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify Core publication quotas, values and terminal custody
