@@ -58,6 +58,9 @@ public sealed partial class LooseBodyFleetTests
                     counters.Reset(ordinal);
                     using var outer = counters.Enter(VolumeCollisionStage.Advance);
                     counters.ActualBody(new(1024 + (ordinal & 127), 1));
+                    counters.Iteration(0); counters.Iteration(1);
+                    counters.Skip(VolumeCollisionWorkSkip.WholeMeshGap,3,2);
+                    counters.Skip(VolumeCollisionWorkSkip.IntraMeshGap,4,1);
                     using var sample = counters.EnterSampled(VolumeCollisionStage.SampleGeometry);
                 }
                 for (int i = 0; i < 1024; i++) Step(i);
