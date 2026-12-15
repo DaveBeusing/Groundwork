@@ -33,6 +33,9 @@ public sealed partial class PresentationSmokeTests
             var baseline = GpuDevice.RenderOffscreen(f.Gpu, 64, 64, f.CreateForegroundReferenceFrame(legacySky));
             var resident = f.Props.ReadStatistics();
             Assert.AreEqual(1, resident.Draws);
+            Assert.IsGreaterThan(0, resident.PayloadBytes, "The cold frame must perform a genuine prop payload upload.");
+            Assert.IsGreaterThan(0, resident.MetadataBytes, "The cold frame must write genuine prop references.");
+            Assert.IsGreaterThan(0, resident.UploadBytes);
             var uploaded = f.Gpu.TextureStatistics.UploadedBytes;
             executions.Clear();
             f.Gpu.ForegroundOpticalReplayForTests = true;
@@ -44,8 +47,8 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(2, replay.Draws, "Legacy and HDR each record a real opaque prop draw.");
             Assert.AreEqual(1, replay.Instances, "One visible instance in the shared prepared cut; draw cost includes both passes.");
             Assert.AreEqual(0, replay.UploadBytes, "The warmed immutable payload/reference cut needs no second upload.");
-            Assert.AreEqual(resident.PayloadBytes, replay.PayloadBytes);
-            Assert.AreEqual(resident.MetadataBytes, replay.MetadataBytes);
+            Assert.AreEqual(0, replay.PayloadBytes, "PayloadBytes measures writes in this frame, not resident storage.");
+            Assert.AreEqual(0, replay.MetadataBytes, "A warmed replay must not rewrite the prepared references.");
             Assert.AreEqual(resident.NativeBytes, replay.NativeBytes);
             Assert.AreEqual(uploaded, f.Gpu.TextureStatistics.UploadedBytes);
             int unsupportedOpaque = 0, changedOpaque = 0, alpha = 0;
@@ -127,8 +130,13 @@ public sealed partial class PresentationSmokeTests
                     invalidate = false;
                 }));
         fixture = f; device = f.Gpu;
+        // PBR-attributed props require a genuine published material row before
+        // the optical list can reach the post-record validation hook.
+        f.Publish(new(Vector3.One, 0, .8f, 1, Vector3.Zero, 1));
+        f.Gpu.SelectTerrainMaterials(f.Capture(), f.Stream);
         var sky = ForegroundPropSky();
         GpuDevice.RenderOffscreen(f.Gpu, 64, 64, f.CreateForegroundReferenceFrame(sky with { Optical = null, Aurora = null }));
+        Assert.AreEqual(1, f.Props.ReadStatistics().Draws, "The scalar palette must bind the actual baseline prop.");
         executions.Clear();
         f.Gpu.ForegroundOpticalReplayForTests = true;
         invalidate = true;

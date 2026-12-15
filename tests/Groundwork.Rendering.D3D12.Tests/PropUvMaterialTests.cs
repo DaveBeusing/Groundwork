@@ -252,8 +252,8 @@ public sealed partial class PresentationSmokeTests
             {
                 AlphaMaskRequired = alphaMaskRequired,
                 Transparent = transparent,
-                NearAttributes = varyingMaskUvs ? PropMaskAttributes(false, mipUvScale) : PropUvAttributes(.25f, handedness),
-                FarAttributes = varyingMaskUvs ? PropMaskAttributes(true, mipUvScale) : PropUvAttributes(.75f, -handedness),
+                NearAttributes = transparent ? null : varyingMaskUvs ? PropMaskAttributes(false, mipUvScale) : PropUvAttributes(.25f, handedness),
+                FarAttributes = transparent ? null : varyingMaskUvs ? PropMaskAttributes(true, mipUvScale) : PropUvAttributes(.75f, -handedness),
             };
             if (followingOpaque)
             {
