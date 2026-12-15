@@ -193,12 +193,13 @@ internal static class WalkingHorizontalBlockPolicyReference
         var unit=face/length;var distance=ReferenceVector.Dot(a-x,unit);var slope=ReferenceVector.Dot(d,unit);
         if(!double.IsFinite(distance)||!double.IsFinite(slope)||slope==0)return;
         var events=new[]{(radius-1e-4-distance)/slope,(-radius+1e-4-distance)/slope}
-            .Where(value=>double.IsFinite(value)&&value>current&&value<=1).OrderBy(value=>value).ToArray();
+            .Where(value=>double.IsFinite(value)&&value>current).OrderBy(value=>value).ToArray();
         if(events.Length==0)return;
+        var end=Math.Min(events[0],1);
         foreach(var entry in ProposeAtRadius(a,d,x,y,z,radius+1e-4,current))
         {
-            var candidate=entry+(events[0]-entry)*.5;
-            if(!double.IsFinite(candidate)||!(entry<candidate&&candidate<events[0])||values.Contains(candidate))continue;
+            var candidate=entry+(end-entry)*.5;
+            if(!double.IsFinite(candidate)||!(entry<candidate&&candidate<end)||values.Contains(candidate))continue;
             values.Add(candidate);if(values.Count==20)break;
         }
     }
