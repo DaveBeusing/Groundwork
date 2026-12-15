@@ -291,7 +291,7 @@ internal sealed unsafe partial class GpuDevice
                 return null;
             }
 
-            if (prepareForegroundReplay && (stream.HasTransparentAssets || !RecordedPropsAreCurrent()))
+            if (prepareForegroundReplay && (stream.HasTransparentAssets && !_recordingVolumeForeground || !RecordedPropsAreCurrent()))
             {
                 _opticalPreparationFailed = true;
                 return null;
@@ -414,7 +414,7 @@ internal sealed unsafe partial class GpuDevice
         {
             if (pending.ReplayScene is not { } legacy || pending.Stream.ViewVersion != pending.ViewVersion ||
                 !RecordedPropsAreCurrent() || !_propAdmissionPrepared || !_propReportReady ||
-                pending.Stream.HasTransparentAssets)
+                pending.Stream.HasTransparentAssets && !_recordingVolumeForeground)
             {
                 _opticalPreparationFailed = true;
                 return;

@@ -37,7 +37,7 @@ internal sealed unsafe partial class GpuDevice
         _opticalPipelinePeers.Add((nint)original, (nint)peer);
         _opticalPipelineOriginals.Add((nint)peer, (nint)original);
         // The registry owns both creation references. Owning fields receive a separate reference.
-        var selected = _recordingOptical && !_recordingVolumeOptical ? peer : original;
+        var selected = _recordingOptical && (!_recordingVolumeOptical || _recordingVolumeForeground) ? peer : original;
         selected->AddRef();
         return selected;
     }

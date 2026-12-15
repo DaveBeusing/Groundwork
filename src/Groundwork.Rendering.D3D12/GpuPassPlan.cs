@@ -11,7 +11,7 @@ internal readonly record struct GpuPassShape(
     bool MaterialConstants = false, ImmutableArray<GpuFrameTextureImport> MaterialMaps = default,
     bool TransparentPropsAfterSky = false, bool SkyAfterOpaque = false, bool SkyReplacesColorClear = false,
     bool PreserveColor = false, bool SkyInitializesColor = false, bool PropMaterialConstants = false, bool Optical = false,
-    bool VolumeOptical = false, bool ForegroundReplay = false);
+    bool VolumeOptical = false, bool ForegroundReplay = false, bool ForegroundWorld = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -70,8 +70,9 @@ internal static class GpuPassPlan
             shape.PreserveColor && (!shape.Present || !shape.Scene || shape.FollowOn || shape.Props ||
                 shape.Sky && !shape.SkyReplacesColorClear) ||
             shape.VolumeOptical && (!shape.Optical || !shape.Scene) ||
+            shape.ForegroundWorld && (!shape.ForegroundReplay || shape.VolumeOptical) ||
             shape.ForegroundReplay && (!shape.Optical || shape.VolumeOptical || !shape.Scene ||
-                shape.Near != ShadowPassKind.Disabled || shape.Far != ShadowPassKind.Disabled) ||
+                !shape.ForegroundWorld && (shape.Near != ShadowPassKind.Disabled || shape.Far != ShadowPassKind.Disabled)) ||
             shape.Optical && ((long)shape.Width * shape.Height > GpuDevice.OpticalMaximumPixels ||
                 !shape.Sky || !shape.SkyAfterOpaque || shape.SkyReplacesColorClear ||
                 shape.PreserveColor || shape.SkyInitializesColor || shape.FollowOn || shape.TransparentPropsAfterSky) ||
@@ -150,6 +151,11 @@ internal static class GpuPassPlan
                 inputs.Add(Input(MaterialConstants, RenderResourceState.ShaderRead));
             }
             var propInputs = ImmutableArray.CreateBuilder<RenderPassInput>();
+            if (shape.ForegroundWorld)
+            {
+                if (near != ShadowPassKind.Disabled) propInputs.Add(Input(NearMap, RenderResourceState.ShaderRead));
+                if (far != ShadowPassKind.Disabled) propInputs.Add(Input(FarMap, RenderResourceState.ShaderRead));
+            }
             if (shape.PropMaterialConstants)
             {
                 resources.Add(Import(PropMaterialConstants, RenderResourceFormat.Buffer,

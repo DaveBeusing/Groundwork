@@ -30,13 +30,15 @@ internal unsafe struct VolumeOpticalAdmission
 internal sealed unsafe partial class GpuDevice
 {
     private bool TryAdmitVolumeOptical(GpuTarget target, in RenderFrame frame, D3D12Renderer? owner,
-        out VolumeOpticalAdmission admission)
+        out VolumeOpticalAdmission admission, bool foreground = false)
     {
         admission = default;
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.UnsupportedProfile;
         if (!frame.IsValid || owner is null || frame.Sky is not { Optical: { VolumeSky: true, ReferenceBody: false, Exposure: 1 } } sky ||
             !sky.IsValid || !sky.Optical.Value.IsValid ||
-            (sky.Aurora is null && sky.Clouds is null) || frame.Scene is not { PropOrigin: { } origin } scene ||
+            (sky.Aurora is null && sky.Clouds is null && (!foreground || sky.GroundFog is null)) ||
+            foreground && (!_volumeForegroundOpticalPreview || !sky.Optical.Value.VolumeForeground) ||
+            frame.Scene is not { PropOrigin: { } origin } scene ||
             scene.World != Matrix4x4.Identity || !TwilightPreviewEnabledForTests || SkyLookupPrototypeEnabledForTests)
             return false;
         if (sky.Clouds is { } requestedCloud && !CloudNativeProfileIsSupported(requestedCloud, sky.PlanetRadiusMeters))
@@ -135,7 +137,7 @@ internal sealed unsafe partial class GpuDevice
             : D3D12VolumeOpticalAdmissionReason.SourceOverlapsAurora;
         // Both endpoints of any opaque-hit segment are below the source shell. This profile
         // cannot silently drop foreground Aurora for an exterior eye or an outlying actor.
-        if (!(rays.EyeRadiusUpperBound < Math.BitDecrement(inner - reserve) &&
+        if (!foreground && !(rays.EyeRadiusUpperBound < Math.BitDecrement(inner - reserve) &&
               opaqueRadius < Math.BitDecrement(inner - reserve))) return false;
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.RasterDomainUnsupported;
         if (!GpuOpticalRasterCoverage.TryCreate(scene.View, projection, origin, fineMin, fineMax,
