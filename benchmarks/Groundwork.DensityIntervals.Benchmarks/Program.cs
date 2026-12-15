@@ -17,6 +17,10 @@ internal static class DensityIntervalBenchmark
 
     internal static int Run(string[] args)
     {
+        if (args is ["--ray-verify"]) return DensityRayOracleProof.Verify();
+        if (args is ["--ray-mesh-verify"]) return DensityRayMeshComparison.Run();
+        if (args.Length > 0 && args[0] is "--hierarchy-verify" or "--hierarchy-benchmark")
+            return DensityHierarchyBenchmark.Run(args);
         if (args is ["--help"])
         {
             Console.WriteLine("Usage: [--iterations N] [--warmup N] [--label TEXT] [--output DIRECTORY]");
@@ -186,7 +190,7 @@ internal static class DensityIntervalBenchmark
         hash.AppendData(bytes);
     }
 
-    private static Fixture[] Fixtures()
+    internal static Fixture[] Fixtures()
     {
         var result = new List<Fixture>();
         foreach (var seed in new ulong[] { 0, 42, ulong.MaxValue })
@@ -216,7 +220,7 @@ internal static class DensityIntervalBenchmark
     }
     private static double Milliseconds(long ticks) => ticks * 1000d / Stopwatch.Frequency;
     private static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
-    private sealed record Fixture(string Name, IPlanetBrickSource Source, LatticeBrick Minimum);
+    internal sealed record Fixture(string Name, IPlanetBrickSource Source, LatticeBrick Minimum);
     private sealed record Sample(string Label, int Iteration, string Fixture, ulong Seed, uint Generator,
         double TotalMs, double ProcessCpuMs, double BrickMs, double PlanMs, double MeshMs,
         int Skipped, long Charged, long PlanBytes, long MeshBytes, long Allocated, long WorkingSet, long PrivateBytes, string Hash)

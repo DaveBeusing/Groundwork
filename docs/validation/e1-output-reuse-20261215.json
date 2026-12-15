@@ -1,0 +1,131 @@
+{
+  "scope": "Instrumented synthetic exploratory endpoints only; no p99, display, installed or production qualification.",
+  "commit": "e163b1dc8ee547686c62806f65121c09b3bb2683",
+  "trxSha256": "F8A0DACF977AB535903CB47DB26FA9C01CE57674701E730CC07C2567E4A096F4",
+  "sampleRows": 304,
+  "actualSubmissions": 309,
+  "arms": {
+    "A": {
+      "cpuPreparationUs": 383.45000000000005,
+      "cpuRecordingUs": 250.85,
+      "cpuSubmitUs": 130.45,
+      "cpuPreparationToSubmitUs": 765.1,
+      "gpuInitializationUs": 2.88,
+      "gpuHierarchyAndOrderingUs": 2.368,
+      "gpuLocalScanAndOrderingUs": 0.8,
+      "gpuGroupPrefixAndOrderingUs": 0.64,
+      "gpuScatterAndOrderingUs": 0.64,
+      "gpuArgumentsOrPostfusedTransitionsUs": 0.64,
+      "gpuDrawUs": 327.104,
+      "gpuEnclosingUs": 334.15999999999997
+    },
+    "B": {
+      "cpuPreparationUs": 374.25,
+      "cpuRecordingUs": 337.15,
+      "cpuSubmitUs": 141.15,
+      "cpuPreparationToSubmitUs": 872.0,
+      "gpuInitializationUs": 4.8,
+      "gpuHierarchyAndOrderingUs": 17.568,
+      "gpuLocalScanAndOrderingUs": 27.808,
+      "gpuGroupPrefixAndOrderingUs": 18.272,
+      "gpuScatterAndOrderingUs": 14.976,
+      "gpuArgumentsOrPostfusedTransitionsUs": 14.336,
+      "gpuDrawUs": 341.28,
+      "gpuEnclosingUs": 438.624
+    },
+    "C": {
+      "cpuPreparationUs": 1.0,
+      "cpuRecordingUs": 302.35,
+      "cpuSubmitUs": 132.75,
+      "cpuPreparationToSubmitUs": 437.55,
+      "gpuInitializationUs": 4.768,
+      "gpuHierarchyAndOrderingUs": 17.552,
+      "gpuLocalScanAndOrderingUs": 26.976,
+      "gpuGroupPrefixAndOrderingUs": 18.24,
+      "gpuScatterAndOrderingUs": 14.976,
+      "gpuArgumentsOrPostfusedTransitionsUs": 14.304,
+      "gpuDrawUs": 346.624,
+      "gpuEnclosingUs": 443.424
+    },
+    "D": {
+      "cpuPreparationUs": 1.0,
+      "cpuRecordingUs": 314.79999999999995,
+      "cpuSubmitUs": 146.39999999999998,
+      "cpuPreparationToSubmitUs": 460.70000000000005,
+      "gpuInitializationUs": 4.768,
+      "gpuHierarchyAndOrderingUs": 17.536,
+      "gpuLocalScanAndOrderingUs": 27.119999999999997,
+      "gpuGroupPrefixAndOrderingUs": 18.24,
+      "gpuScatterAndOrderingUs": 16.384,
+      "gpuArgumentsOrPostfusedTransitionsUs": 2.56,
+      "gpuDrawUs": 346.27200000000005,
+      "gpuEnclosingUs": 433.472
+    }
+  },
+  "pairedBlockMedianDifferencesVsAUs": {
+    "cpuPreparationToSubmitUs": {
+      "B": [
+        204.1999999999989,
+        4021.6499999999996,
+        45.299999999999955,
+        163.54999999999995,
+        84.44999999999993,
+        123.0,
+        75.95000000000005,
+        115.05000000000007
+      ],
+      "C": [
+        -12259.500000000002,
+        -389.25,
+        -335.9,
+        -323.29999999999995,
+        -400.35,
+        -235.85000000000014,
+        -323.19999999999993,
+        -231.44999999999993
+      ],
+      "D": [
+        -12205.350000000002,
+        -288.25,
+        -263.70000000000005,
+        -234.39999999999998,
+        -376.85,
+        -240.35000000000014,
+        -342.75,
+        -247.0999999999999
+      ]
+    },
+    "gpuEnclosingUs": {
+      "B": [
+        108.89600000000002,
+        107.96799999999996,
+        108.832,
+        103.67999999999995,
+        103.04000000000002,
+        103.904,
+        107.08799999999997,
+        102.4799999999999
+      ],
+      "C": [
+        114.86399999999998,
+        109.87200000000001,
+        114.28800000000001,
+        109.32799999999997,
+        108.27199999999999,
+        109.12,
+        110.30399999999997,
+        107.42399999999998
+      ],
+      "D": [
+        99.77600000000001,
+        100.19200000000001,
+        100.832,
+        102.73599999999999,
+        98.49600000000004,
+        98.32,
+        100.76800000000003,
+        100.12799999999993
+      ]
+    }
+  }
+}

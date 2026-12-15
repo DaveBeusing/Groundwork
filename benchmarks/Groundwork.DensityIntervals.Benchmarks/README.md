@@ -1,5 +1,125 @@
 # Portable cold-brick interval investigation
 
+## Separate portable ray oracle (#340)
+
+`--ray-mesh-verify` adds a separately bounded comparison against the public
+`VolumeStreamingLease.Raycast` path. Its normal Core host publishes the minimum
+4³-brick (64-brick) window, with explicit CPU credits and cleanup; the oracle
+borrows only brick (0,0,0). Both read the same immutable source instance. Four
+fixtures cover a plane, cavity, overhang and enlarged carved cavity, with mixed
+materials and eight identical local rays apiece. The edited fixture is explicitly
+an immutable synthetic replacement, not a gameplay edit or VolumeEditOverlay.
+Old identity/new revision negative controls remain required.
+
+Raw stdout records source/publication identities, setup costs, query ticks,
+cell/subdivision/triangle work, resource counters, and depth/normal/material
+differences. Plane agreement is checked against the existing mesher quantization;
+other representation differences and uncertainty are retained. The public mesh
+query currently enumerates triangles; it is **not** a fastest qualified renderer
+or GPU baseline. These single diagnostic query timings establish neither tail
+percentiles nor a speedup. Adoption remains NO-GO pending the missing comparison
+and quality gates. No native
+execution, image-quality acceptance or production activation follows.
+
+The radius-seven edited-cavity fixture was rejected by the existing mesh plan:
+`The field cannot produce outward triangles at this resolution.` Retain that
+adverse observation. Only this exact immutable fixture/message, with successful
+host cleanup, receives an explicit MeshRepresentationRejected/NotCompared
+disposition followed by all eight oracle-only rays. Other exceptions still fail.
+Thus a completed diagnostic proof does not mean a complete equivalent-mesh
+comparison. No mesher check, fixture geometry or quality threshold is relaxed.
+
+`--ray-verify` selects correctness controls only. It starts no renderer or native
+GPU work and produces no speedup or fastest-mesh comparison. The first slice
+borrows a single immutable 32³-cell lease and the existing derived 8-cell bounds;
+no density/material payload copy or second world authority is introduced. Identity,
+epoch, revision and density reader binding must match. A disposed lease is checked
+even when metadata would otherwise skip the complete segment.
+
+Local segment coordinates are finite binary64 values within [0,32]³, converted
+exactly to rational numbers. Grid event fractions implement bounded DDA with exact
+simultaneous ties and adjacent closed-cell treatment for rays on faces/edges.
+Out-of-coverage segments return Missing. Zero-length/nonfinite inputs are Invalid.
+Only strictly positive or strictly negative node intervals skip the zero-locus
+test; #338's nonnegative sign-homogeneous skip is insufficient for tangencies.
+
+The exact trilinear polynomial restricted to each ray interval is cubic. Rational
+Bernstein subdivision certifies empty intervals and isolates the first root,
+including same-sign-endpoint/thin-feature cases. It stops at 512 cell tests,
+8192 subdivision nodes and depth48. Unresolved multiple/degenerate roots,
+coincident zero faces and zero gradients return Uncertain; exhausted work returns
+BudgetExceeded. Neither status is a miss. An initially negative sample is recorded;
+if no exit occurs within coverage the result remains Inside.
+
+Returned distance/position are in local cell units. ErrorBound covers the isolated
+depth bracket with a conservative output-conversion allowance. Normals use the
+analytic trilinear gradient at the reported point, with deterministic one-sided
+cell selection at shared faces. Material is the intersected cell's canonical
+material. These policies differ from the mesher's quantized edge positions,
+interpolated finite-difference normals and negative-edge-endpoint material rule.
+No mesh/image equality follows; an equivalent mesh comparison remains future work.
+The exact-rational CPU implementation is a reference, not a proposed GPU kernel.
+
+## Separate derived hierarchy experiment (#338)
+
+The original invocation and evidence remain unchanged. Two additional modes are:
+
+```powershell
+dotnet run --project benchmarks/Groundwork.DensityIntervals.Benchmarks -c Release -- --hierarchy-verify
+dotnet run --project benchmarks/Groundwork.DensityIntervals.Benchmarks -c Release -- --hierarchy-benchmark --output artifacts/fresh-hierarchy-run
+```
+
+The benchmark compares the existing whole-brick skip against 9-node 32/16 and
+73-node 32/16/8 derived bounds. Every bound scans its **closed final sampled box**;
+zero is outside. No density/material copy or second voxel authority is retained.
+Identity/revision mismatch, absent bounds and invalid ranges fail open. There is
+also an exact density-reader target/method binding: another lease or read target
+cannot reuse old bounds merely by repeating the descriptor/name/token. Tokens
+are local derived snapshot identifiers (original 1, immutable edited fixture 2),
+not an authoritative world revision API. Children scan closed 17³ or 9³ boxes;
+parents reduce exact child extrema. This costs 39,304 density loads for level16
+and 46,656 for level8, without redundant parent rescans. There is
+no asynchronous publication or production mesher integration. Changed payloads
+receive a complete derived rebuild, including ancestors and both sides of closed
+boundaries; no incremental-edit optimization is claimed. The existing overlay's
+±4 refinement closure remains intact, including all eight neighboring bricks in
+the boundary edit fixture. This does not implement #339.
+
+All arms traverse z/y/x and share the same rolling four-value face cache and
+material reads. Only emitted nontrivial regular-cell sign codes, coordinates and
+materials are hashed; candidate output is compared with an independent unskipped
+scalar traversal. Skipped runs invalidate face reuse. Reported visits count cell
+classification, not outer-loop iterations; loads count actual density accessor
+calls, including duplicate closed-box samples during node construction. The
+public store API does not expose its existing whole-brick uniform flag, so a
+common untimed exact root scan supplies identical already-existing baseline
+information. Homogeneous whole bricks cannot count as new hierarchy savings.
+
+Eight paired observations per fixture/level alternate baseline-first order.
+Nearest-rank p50/p95/p99 are reported for build, cold total, warm traversal and
+edited rebuild total; at eight samples p95 and p99 both select the maximum.
+They are descriptive tails, not percentile qualification. Environment, immutable
+fixture descriptors, protocol and actual binary hashes are written before work,
+so interrupted runs retain their provenance and already-flushed adverse rows.
+Raw ticks retain generation, node build, cold total, warm traversal and allocated
+bytes, exact identities and ordered-output hashes. Cold here means new derived
+metadata over an already leased canonical brick; generation is common and its
+separate measured cost is included in cold totals. Edited fixtures include full
+canonical generation and derived rebuild, not an incremental update claim.
+Logical metadata, observed managed allocations and old/new metadata overlap are
+distinct quantities; these are not physical peak memory measurements.
+
+Synthetic controls include hidden negative interior samples, zero, homogeneous
+signs, cave/overhang shapes, shared upper faces and missing/stale/foreign bounds.
+Verification also exercises V1/V2/V3, edited payloads, and unchanged mixed-LOD
+plans/meshes. This validates regular-cell inputs; it does not qualify accelerated
+Transvoxel transitions, collision changes or renderer behavior. Benchmark rows
+are diagnostic: require at least 20% fewer classified cells **and** consistent
+paired net benefit for each claimed cold, warm and rebuild case. A failed gate
+is NO-GO; isolated fast rows do not establish adoption. Preserve adverse rows.
+Work admission stops after three minutes; source/binary identity, exact host and
+an exclusive CPU measurement window must accompany any performance conclusion.
+
 This fixed cohort measures Issue #211 against the unchanged integration baseline.
 It uses public APIs present on master so the same harness can reference either
 source tree. It does not replace the installed WYU R09 movement, first-edit and
