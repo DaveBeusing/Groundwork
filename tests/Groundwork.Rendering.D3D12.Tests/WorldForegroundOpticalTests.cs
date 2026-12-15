@@ -78,14 +78,16 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
-    public async Task WarpVolumeAuroraWorldForegroundRejectsUnimplementedNonemptyFog()
+    public async Task WarpVolumeAuroraWorldForegroundMissingHeightAddsNoInventedFog()
     {
         await using var run = await VolumeAuroraNativeRun.Start(true, foregroundPreview: true);
+        var noFog = await run.Draw(run.Camera() with { Sky = WorldForegroundSky() });
+        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, noFog.Snapshot.OpticalStatus);
         var sky = WorldForegroundSky() with {
             GroundFog = new(GroundFogShape.ValleyMist, -8, 32, 16, .5f, new Vector3(.01f), new Vector3(.02f))
         };
         var actual = await run.Draw(run.Camera() with { Sky = sky });
-        Assert.AreNotEqual(D3D12OpticalStatus.ReadyRasterForeground, actual.Snapshot.OpticalStatus);
-        AssertVolumeAuroraSame(run.FirstPixels, actual.Pixels);
+        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, actual.Snapshot.OpticalStatus);
+        AssertVolumeAuroraSame(noFog.Pixels, actual.Pixels);
     }
 }
