@@ -1,0 +1,696 @@
+{
+  "schema": "groundwork.e3-public-summary.v1",
+  "sourceCommit": "0607a19c5c0eacd1a3b571d1042fc7eed3adcc89",
+  "sourceTree": "0ebbca454f6be734ac52c0f400f47094099d68a8",
+  "base": "b769f1c2e13de5c7cbac5ea09e6d7bbb58f6370a",
+  "profileSha256": "97A9BCC563F290DFB4C2090DD25892A211B627738E474BBE719C337B367F48AE",
+  "implementationPR": 359,
+  "contractPR": 357,
+  "requiredCi": {
+    "run": "49563055362",
+    "result": "PASSED",
+    "testedCommit": "00ed1037455e7445f91ebe94f9cf9bc75a0f039e",
+    "testedTree": "0ebbca454f6be734ac52c0f400f47094099d68a8",
+    "requiredCheck": "Build, package and integrity checks"
+  },
+  "cpuContracts": {
+    "passed": 6,
+    "failed": 0,
+    "skipped": 0
+  },
+  "syntheticRunnerControls": {
+    "positive": 7,
+    "expectedRejection": 34,
+    "nativeExecution": false
+  },
+  "independentNumericAudit": {
+    "rows": 340,
+    "metricSummaries": 60,
+    "pairedComparisons": 120,
+    "discrepancies": 0
+  },
+  "scope": "Instrumented isolated synthetic E3 comparison only; no p99, display, installed or production/default qualification",
+  "nativeCorrectness": "PASSED_FOR_CAPTURED_PROFILE",
+  "gpuHypothesis": "DESCRIPTIVE_LOWER_DIRECT_WORK_VS_E_ALL_8_BLOCKS",
+  "sameRunFVersusEHypothesisEvidence": {
+    "comparison": "F versus E control captured in this same hardware invocation",
+    "metric": "direct G1..G6",
+    "fMedianUs": 90.672,
+    "eMedianUs": 170.816,
+    "medianDifferenceUs": -80.144,
+    "directWorkPairedBlockDirections": {
+      "lower": 8
+    },
+    "enclosingPairedBlockDirections": {
+      "lower": 8
+    },
+    "interpretation": "Descriptive hypothesis evidence, not causality or production/default qualification; independent of the F-versus-A baseline screen"
+  },
+  "gpuBaselineScreen": "NO-GO",
+  "productionSelection": "NO-GO",
+  "runs": {
+    "WarpE3ChunkStagingSelectionAndFallbackAreValid": {
+      "samples": 34,
+      "submissions": 39,
+      "phaseCounts": {
+        "0": 8,
+        "3": 16,
+        "7": 2,
+        "6": 4,
+        "4": 4
+      },
+      "cleanupVerified": true,
+      "warnings": 53,
+      "nativeErrors": 0,
+      "corruption": 0,
+      "discarded": 0,
+      "liveChildren": 0,
+      "alignedCallerNativePrecharge": 23461888,
+      "baseCpuStagingPrecharge": 21199136,
+      "extraCpuAllowance": 8388608,
+      "totalCpuStagingPrecharge": 29587744,
+      "psoBlobs": [
+        {
+          "component": "E2",
+          "entry": "binLocal",
+          "shaderBytes": 38120,
+          "cachedPsoBytes": 7426
+        },
+        {
+          "component": "E2",
+          "entry": "finalizeBins",
+          "shaderBytes": 22588,
+          "cachedPsoBytes": 3618
+        },
+        {
+          "component": "E3",
+          "entry": "stageChunks",
+          "shaderBytes": 40488,
+          "cachedPsoBytes": 7218
+        },
+        {
+          "component": "E3",
+          "entry": "finalizeChunks",
+          "shaderBytes": 33264,
+          "cachedPsoBytes": 5938
+        }
+      ],
+      "compilerDriverPrivate": "UNMEASURED_NOT_PHYSICAL_CAP",
+      "measuredArmMetrics": {},
+      "warningGroups": [
+        {
+          "id": 1328,
+          "count": 7
+        },
+        {
+          "id": 1418,
+          "count": 46
+        }
+      ],
+      "warningRetentionScope": "Native pre-settle reader reports all stored messages enumerated; raw text retains group counts plus two representative descriptions, not individual message descriptions.",
+      "nativeResult": "PASSED_FOR_CAPTURED_PROFILE",
+      "exitCode": 0,
+      "timeoutOrQuarantine": false
+    },
+    "HardwareE3ChunkStagingExploratoryTimings": {
+      "samples": 306,
+      "submissions": 311,
+      "phaseCounts": {
+        "0": 16,
+        "2": 8,
+        "1": 256,
+        "3": 16,
+        "7": 2,
+        "6": 4,
+        "4": 4
+      },
+      "cleanupVerified": true,
+      "warnings": 53,
+      "nativeErrors": 0,
+      "corruption": 0,
+      "discarded": 0,
+      "liveChildren": 0,
+      "alignedCallerNativePrecharge": 23461888,
+      "baseCpuStagingPrecharge": 21199136,
+      "extraCpuAllowance": 8388608,
+      "totalCpuStagingPrecharge": 29587744,
+      "psoBlobs": [
+        {
+          "component": "E2",
+          "entry": "binLocal",
+          "shaderBytes": 38120,
+          "cachedPsoBytes": 16278
+        },
+        {
+          "component": "E2",
+          "entry": "finalizeBins",
+          "shaderBytes": 22588,
+          "cachedPsoBytes": 6070
+        },
+        {
+          "component": "E3",
+          "entry": "stageChunks",
+          "shaderBytes": 40488,
+          "cachedPsoBytes": 12358
+        },
+        {
+          "component": "E3",
+          "entry": "finalizeChunks",
+          "shaderBytes": 33264,
+          "cachedPsoBytes": 9238
+        }
+      ],
+      "compilerDriverPrivate": "UNMEASURED_NOT_PHYSICAL_CAP",
+      "measuredArmMetrics": {
+        "A": {
+          "cpu_preparation_to_submission_us": {
+            "n": 64,
+            "minimum": 358.7,
+            "median": 514.4,
+            "maximum": 12700.8
+          },
+          "cpu_preparation_us": {
+            "n": 64,
+            "minimum": 214.4,
+            "median": 303.1,
+            "maximum": 11671.3
+          },
+          "cpu_recording_us": {
+            "n": 64,
+            "minimum": 90.1,
+            "median": 150.85,
+            "maximum": 722.1
+          },
+          "cpu_submit_us": {
+            "n": 64,
+            "minimum": 43.4,
+            "median": 77.35,
+            "maximum": 307.4
+          },
+          "cpu_retirement_wait_us": {
+            "n": 64,
+            "minimum": 847.6,
+            "median": 1240.8,
+            "maximum": 6176.7
+          },
+          "gpu_enclosing_us": {
+            "n": 64,
+            "minimum": 329.152,
+            "median": 332.304,
+            "maximum": 350.784
+          },
+          "gpu_work_g1_g6_us": {
+            "n": 64,
+            "minimum": 4.96,
+            "median": 5.056,
+            "maximum": 5.28
+          },
+          "gpu_init_us": {
+            "n": 64,
+            "minimum": 0.768,
+            "median": 2.864,
+            "maximum": 4.16
+          },
+          "gpu_draw_us": {
+            "n": 64,
+            "minimum": 323.328,
+            "median": 324.272,
+            "maximum": 342.72
+          },
+          "gpu_readback_us": {
+            "n": 64,
+            "minimum": 302.496,
+            "median": 305.136,
+            "maximum": 1974.784
+          },
+          "gpu_g1_g2_us": {
+            "n": 64,
+            "minimum": 2.272,
+            "median": 2.336,
+            "maximum": 2.432
+          },
+          "gpu_g2_g3_us": {
+            "n": 64,
+            "minimum": 0.768,
+            "median": 0.8,
+            "maximum": 0.864
+          },
+          "gpu_g3_g4_us": {
+            "n": 64,
+            "minimum": 0.576,
+            "median": 0.64,
+            "maximum": 0.672
+          },
+          "gpu_g4_g5_us": {
+            "n": 64,
+            "minimum": 0.608,
+            "median": 0.64,
+            "maximum": 0.896
+          },
+          "gpu_g5_g6_us": {
+            "n": 64,
+            "minimum": 0.576,
+            "median": 0.64,
+            "maximum": 0.672
+          }
+        },
+        "D": {
+          "cpu_preparation_to_submission_us": {
+            "n": 64,
+            "minimum": 193.3,
+            "median": 330.8,
+            "maximum": 1408.1
+          },
+          "cpu_preparation_us": {
+            "n": 64,
+            "minimum": 0.3,
+            "median": 0.9,
+            "maximum": 14.9
+          },
+          "cpu_recording_us": {
+            "n": 64,
+            "minimum": 138.0,
+            "median": 232.65,
+            "maximum": 1013.6
+          },
+          "cpu_submit_us": {
+            "n": 64,
+            "minimum": 52.8,
+            "median": 89.3,
+            "maximum": 383.4
+          },
+          "cpu_retirement_wait_us": {
+            "n": 64,
+            "minimum": 1113.0,
+            "median": 1496.0,
+            "maximum": 4716.3
+          },
+          "gpu_enclosing_us": {
+            "n": 64,
+            "minimum": 428.544,
+            "median": 433.136,
+            "maximum": 1955.776
+          },
+          "gpu_work_g1_g6_us": {
+            "n": 64,
+            "minimum": 79.488,
+            "median": 82.016,
+            "maximum": 208.384
+          },
+          "gpu_init_us": {
+            "n": 64,
+            "minimum": 1.376,
+            "median": 4.72,
+            "maximum": 10.944
+          },
+          "gpu_draw_us": {
+            "n": 64,
+            "minimum": 342.816,
+            "median": 346.336,
+            "maximum": 1866.752
+          },
+          "gpu_readback_us": {
+            "n": 64,
+            "minimum": 490.048,
+            "median": 491.68,
+            "maximum": 511.2
+          },
+          "gpu_g1_g2_us": {
+            "n": 64,
+            "minimum": 15.04,
+            "median": 17.52,
+            "maximum": 30.304
+          },
+          "gpu_g2_g3_us": {
+            "n": 64,
+            "minimum": 26.24,
+            "median": 27.136,
+            "maximum": 130.304
+          },
+          "gpu_g3_g4_us": {
+            "n": 64,
+            "minimum": 17.952,
+            "median": 18.24,
+            "maximum": 23.36
+          },
+          "gpu_g4_g5_us": {
+            "n": 64,
+            "minimum": 16.352,
+            "median": 16.448,
+            "maximum": 34.016
+          },
+          "gpu_g5_g6_us": {
+            "n": 64,
+            "minimum": 1.408,
+            "median": 2.624,
+            "maximum": 2.656
+          }
+        },
+        "E": {
+          "cpu_preparation_to_submission_us": {
+            "n": 64,
+            "minimum": 188.4,
+            "median": 279.3,
+            "maximum": 558.9
+          },
+          "cpu_preparation_us": {
+            "n": 64,
+            "minimum": 0.3,
+            "median": 0.8,
+            "maximum": 3.1
+          },
+          "cpu_recording_us": {
+            "n": 64,
+            "minimum": 132.9,
+            "median": 194.5,
+            "maximum": 402.6
+          },
+          "cpu_submit_us": {
+            "n": 64,
+            "minimum": 55.1,
+            "median": 82.95,
+            "maximum": 182.8
+          },
+          "cpu_retirement_wait_us": {
+            "n": 64,
+            "minimum": 1221.6,
+            "median": 1566.55,
+            "maximum": 7476.8
+          },
+          "gpu_enclosing_us": {
+            "n": 64,
+            "minimum": 514.368,
+            "median": 521.696,
+            "maximum": 2300.992
+          },
+          "gpu_work_g1_g6_us": {
+            "n": 64,
+            "minimum": 166.848,
+            "median": 170.816,
+            "maximum": 196.416
+          },
+          "gpu_init_us": {
+            "n": 64,
+            "minimum": 3.936,
+            "median": 4.672,
+            "maximum": 6.272
+          },
+          "gpu_draw_us": {
+            "n": 64,
+            "minimum": 342.688,
+            "median": 346.48,
+            "maximum": 2123.456
+          },
+          "gpu_readback_us": {
+            "n": 64,
+            "minimum": 489.632,
+            "median": 491.68,
+            "maximum": 526.048
+          },
+          "gpu_g1_g2_us": {
+            "n": 64,
+            "minimum": 151.456,
+            "median": 155.456,
+            "maximum": 181.056
+          },
+          "gpu_g2_g3_us": {
+            "n": 64,
+            "minimum": 12.96,
+            "median": 13.056,
+            "maximum": 18.272
+          },
+          "gpu_g3_g4_us": {
+            "n": 64,
+            "minimum": 0.224,
+            "median": 0.256,
+            "maximum": 0.256
+          },
+          "gpu_g4_g5_us": {
+            "n": 64,
+            "minimum": 0.224,
+            "median": 0.256,
+            "maximum": 0.256
+          },
+          "gpu_g5_g6_us": {
+            "n": 64,
+            "minimum": 1.76,
+            "median": 1.76,
+            "maximum": 1.792
+          }
+        },
+        "F": {
+          "cpu_preparation_to_submission_us": {
+            "n": 64,
+            "minimum": 169.8,
+            "median": 322.35,
+            "maximum": 855.4
+          },
+          "cpu_preparation_us": {
+            "n": 64,
+            "minimum": 0.4,
+            "median": 1.0,
+            "maximum": 6.4
+          },
+          "cpu_recording_us": {
+            "n": 64,
+            "minimum": 119.3,
+            "median": 220.75,
+            "maximum": 625.9
+          },
+          "cpu_submit_us": {
+            "n": 64,
+            "minimum": 47.5,
+            "median": 103.8,
+            "maximum": 250.9
+          },
+          "cpu_retirement_wait_us": {
+            "n": 64,
+            "minimum": 1127.4,
+            "median": 1553.0,
+            "maximum": 6826.5
+          },
+          "gpu_enclosing_us": {
+            "n": 64,
+            "minimum": 437.504,
+            "median": 442.208,
+            "maximum": 2684.192
+          },
+          "gpu_work_g1_g6_us": {
+            "n": 64,
+            "minimum": 85.12,
+            "median": 90.672,
+            "maximum": 159.648
+          },
+          "gpu_init_us": {
+            "n": 64,
+            "minimum": 3.84,
+            "median": 4.688,
+            "maximum": 7.328
+          },
+          "gpu_draw_us": {
+            "n": 64,
+            "minimum": 341.824,
+            "median": 346.864,
+            "maximum": 2587.296
+          },
+          "gpu_readback_us": {
+            "n": 64,
+            "minimum": 490.176,
+            "median": 491.776,
+            "maximum": 504.736
+          },
+          "gpu_g1_g2_us": {
+            "n": 64,
+            "minimum": 35.968,
+            "median": 41.504,
+            "maximum": 77.792
+          },
+          "gpu_g2_g3_us": {
+            "n": 64,
+            "minimum": 46.816,
+            "median": 46.912,
+            "maximum": 79.584
+          },
+          "gpu_g3_g4_us": {
+            "n": 64,
+            "minimum": 0.224,
+            "median": 0.256,
+            "maximum": 0.256
+          },
+          "gpu_g4_g5_us": {
+            "n": 64,
+            "minimum": 0.224,
+            "median": 0.256,
+            "maximum": 0.256
+          },
+          "gpu_g5_g6_us": {
+            "n": 64,
+            "minimum": 1.76,
+            "median": 1.792,
+            "maximum": 1.792
+          }
+        }
+      },
+      "warningGroups": [
+        {
+          "id": 1328,
+          "count": 7
+        },
+        {
+          "id": 1418,
+          "count": 46
+        }
+      ],
+      "warningRetentionScope": "Native pre-settle reader reports all stored messages enumerated; raw text retains group counts plus two representative descriptions, not individual message descriptions.",
+      "nativeResult": "PASSED_FOR_CAPTURED_PROFILE",
+      "exitCode": 0,
+      "timeoutOrQuarantine": false
+    }
+  },
+  "stageDefinitions": {
+    "A": "G1..G6 marker/control interval; no selection dispatch",
+    "D": "G1..2 hierarchy; G2..3 local scan; G3..4 group prefix; G4..5 scatter; G5..6 post-fused transitions",
+    "E": "G1..2 bin-local; G2..3 finalize; G3..5 marker-only; G5..6 SRV/indirect transitions",
+    "F": "G1..2 chunk stage; G2..3 chunk finalize; malformed-only G2..3 also includes owned injection; G3..5 marker-only; G5..6 SRV/indirect transitions"
+  },
+  "directEndpointRule": "Integer endpoint differences divided by the matching clock frequency; G1..G6 measured directly, never summed stage quantiles. CPU/GPU clocks separate.",
+  "descriptiveStatistics": "Measured hardware phase1 only,64 samples/arm; min/median/max retained. No p99 or percentile qualification; all340 relative-duration sample rows retained in durations.csv; raw timestamp rows remain local.",
+  "pairedBlockDirections": [
+    {
+      "candidate": "D",
+      "baseline": "A",
+      "metric": "cpu_preparation_to_submission_us",
+      "direction": "lower",
+      "blocks": 8
+    },
+    {
+      "candidate": "D",
+      "baseline": "A",
+      "metric": "gpu_enclosing_us",
+      "direction": "higher",
+      "blocks": 8
+    },
+    {
+      "candidate": "D",
+      "baseline": "A",
+      "metric": "gpu_work_g1_g6_us",
+      "direction": "higher",
+      "blocks": 8
+    },
+    {
+      "candidate": "E",
+      "baseline": "A",
+      "metric": "cpu_preparation_to_submission_us",
+      "direction": "lower",
+      "blocks": 8
+    },
+    {
+      "candidate": "E",
+      "baseline": "A",
+      "metric": "gpu_enclosing_us",
+      "direction": "higher",
+      "blocks": 8
+    },
+    {
+      "candidate": "E",
+      "baseline": "A",
+      "metric": "gpu_work_g1_g6_us",
+      "direction": "higher",
+      "blocks": 8
+    },
+    {
+      "candidate": "F",
+      "baseline": "A",
+      "metric": "cpu_preparation_to_submission_us",
+      "direction": "lower",
+      "blocks": 8
+    },
+    {
+      "candidate": "F",
+      "baseline": "A",
+      "metric": "gpu_enclosing_us",
+      "direction": "higher",
+      "blocks": 8
+    },
+    {
+      "candidate": "F",
+      "baseline": "A",
+      "metric": "gpu_work_g1_g6_us",
+      "direction": "higher",
+      "blocks": 8
+    },
+    {
+      "candidate": "F",
+      "baseline": "D",
+      "metric": "cpu_preparation_to_submission_us",
+      "direction": "higher",
+      "blocks": 3
+    },
+    {
+      "candidate": "F",
+      "baseline": "D",
+      "metric": "cpu_preparation_to_submission_us",
+      "direction": "lower",
+      "blocks": 5
+    },
+    {
+      "candidate": "F",
+      "baseline": "D",
+      "metric": "gpu_enclosing_us",
+      "direction": "higher",
+      "blocks": 8
+    },
+    {
+      "candidate": "F",
+      "baseline": "D",
+      "metric": "gpu_work_g1_g6_us",
+      "direction": "higher",
+      "blocks": 8
+    },
+    {
+      "candidate": "F",
+      "baseline": "E",
+      "metric": "cpu_preparation_to_submission_us",
+      "direction": "higher",
+      "blocks": 5
+    },
+    {
+      "candidate": "F",
+      "baseline": "E",
+      "metric": "cpu_preparation_to_submission_us",
+      "direction": "lower",
+      "blocks": 3
+    },
+    {
+      "candidate": "F",
+      "baseline": "E",
+      "metric": "gpu_enclosing_us",
+      "direction": "lower",
+      "blocks": 8
+    },
+    {
+      "candidate": "F",
+      "baseline": "E",
+      "metric": "gpu_work_g1_g6_us",
+      "direction": "lower",
+      "blocks": 8
+    }
+  ],
+  "resourceCeilings": {
+    "alignedCallerNativeBytes": 67108864,
+    "cpuStagingScratchBytes": 33554432,
+    "totalExtraBlobAllowanceBytes": 8388608,
+    "physicalOrProcessMemoryCap": false
+  },
+  "malformedControlsPerInvocation": 2,
+  "preflightCorrection": "Native unused-reference expectation was corrected to its actual repeated Sentinel producer before any GPU execution; CPU-model A5 constant and guards unchanged.",
+  "rawEvidence": "Retained locally; these are reviewed allowlisted derivatives, not a public raw archive.",
+  "limitations": [
+    "No pooling with historical E1/E2 runs; E is the control captured in this same F profile",
+    "Peer silence does not exclude global background activity",
+    "Driver/compiler transient and physical memory remain unmeasured",
+    "Native testhost PID is test-context reported; wrapper explicitly does not independently observe that descendant PID",
+    "R09 remains unqualified; the unchanged limit is 50 ms.",
+    "No activation threshold, default, renderer path, package pin or production gate changed."
+  ]
+}
