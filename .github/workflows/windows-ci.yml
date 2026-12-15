@@ -303,7 +303,7 @@ jobs:
         env:
           ORBIT_VALIDATED: ${{ github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true' }}
         run: |
-          $filter = "FullyQualifiedName~CookedMaterialTests|FullyQualifiedName~CookedVertexAttributesTests|FullyQualifiedName~PbrMaterialDescriptorTests"
+          $filter = "FullyQualifiedName~CookedMaterialTests|FullyQualifiedName~CookedVertexAttributesTests|FullyQualifiedName~PbrMaterialDescriptorTests|FullyQualifiedName~Groundwork.Rendering.Tests.Textures"
           if ($env:ORBIT_VALIDATED -eq 'true') {
             dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter $filter
           } else {
