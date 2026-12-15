@@ -19,7 +19,7 @@ public sealed unsafe partial class NativeSceneE0Tests
     [TestMethod]
     public void E3ChunkStagingContractsPreserveE1OrderAndFallback()
     {
-        foreach (var count in new[] { 1, 95, 96, 127, 128, 129, 1536, E1Maximum })
+        foreach (var count in new[] { 1, 95, 96, 127, 128, 129, 193, 385, 1536, 193 * 16, 385 * 16, 193 * 64, E1Maximum })
         foreach (var bins in new[] { 1, 16, 64 })
         {
             if (count % bins != 0) continue;
