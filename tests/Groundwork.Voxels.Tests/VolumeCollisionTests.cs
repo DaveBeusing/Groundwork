@@ -33,6 +33,138 @@ public sealed class VolumeCollisionTests
     }
 
     [TestMethod]
+    public void RayTriangleReferencesPreserveSortingCoincidentPayloadAndZeroAllocation()
+    {
+        using var fixture = new RayReferenceFixture();
+        var hits = new VolumeRayHit[5]; var original = new VolumeRayHit[5];
+        var refs = new VolumeRayTriangleRef[6]; Array.Fill(refs, new(-7, -8));
+        var start = fixture.Point(2, 2, 0); var end = fixture.Point(2, 2, 30);
+        var expected = VolumeCollision.Ray(fixture.Generation, start, end, original, VolumeQueryLimits.Default);
+        var actual = VolumeCollision.RayWithTriangleRefs(fixture.Generation, start, end, hits, refs, VolumeQueryLimits.Default);
+        Assert.AreEqual(expected, actual); Assert.AreEqual(3, actual.Count); Assert.AreEqual(4, actual.TriangleTests);
+        CollectionAssert.AreEqual(original, hits);
+        Assert.AreEqual(new VolumeRayTriangleRef(1, 1), refs[0]);
+        Assert.AreEqual(new VolumeRayTriangleRef(0, 1), refs[1]);
+        Assert.AreEqual(new VolumeRayTriangleRef(0, 0), refs[2]);
+        Assert.AreEqual(new VolumeRayTriangleRef(-7, -8), refs[3]); Assert.AreEqual(new VolumeRayTriangleRef(-7, -8), refs[5]);
+        Assert.AreEqual((ushort)2, hits[1].Material); Assert.IsTrue(hits[1].IsTransition);
+        Assert.AreEqual(P(0, 0, 1), hits[1].Normal, "Coincident reversed transition must not replace the first face normal/material/reference.");
+        for (var i = 0; i < actual.Count; i++)
+        {
+            var triangle = fixture.Generation.Artifacts!.Meshes[refs[i].MeshIndex].Triangles[refs[i].TriangleIndex];
+            Assert.AreEqual(triangle.A.Material, hits[i].Material);
+        }
+        for (var i = 0; i < 32; i++) _ = VolumeCollision.RayWithTriangleRefs(fixture.Generation, start, end, hits, refs, VolumeQueryLimits.Default);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 32; i++) actual = VolumeCollision.RayWithTriangleRefs(fixture.Generation, start, end, hits, refs, VolumeQueryLimits.Default);
+        Assert.AreEqual(0L, GC.GetAllocatedBytesForCurrentThread() - before, "Caller-owned reference output must not allocate.");
+        Assert.AreEqual(expected, actual);
+        actual = VolumeCollision.RayWithTriangleRefs(fixture.Generation, end, start, hits, refs, VolumeQueryLimits.Default);
+        Assert.AreEqual(VolumeCollision.Ray(fixture.Generation, end, start, original, VolumeQueryLimits.Default), actual);
+        CollectionAssert.AreEqual(original, hits);
+        Assert.AreEqual(new VolumeRayTriangleRef(0, 0), refs[0]); Assert.AreEqual(new VolumeRayTriangleRef(1, 1), refs[2]);
+    }
+
+    [TestMethod]
+    public void RayTriangleReferencesKeepFailureBudgetsAndBufferBoundaries()
+    {
+        using var fixture = new RayReferenceFixture();
+        var sentinel = new VolumeRayHit(-1, P(-1, -2, -3), default, 99);
+        var hits = new VolumeRayHit[5]; var refs = new VolumeRayTriangleRef[5];
+        Array.Fill(hits, sentinel); Array.Fill(refs, new(-7, -8));
+        var start = fixture.Point(2, 2, 0); var end = fixture.Point(2, 2, 30);
+        var invalid = VolumeCollision.RayWithTriangleRefs(fixture.Generation, start, end, hits, refs.AsSpan(0, 4), VolumeQueryLimits.Default);
+        Assert.AreEqual(new VolumeRayResult(VolumeQueryStatus.Invalid, 0, fixture.Generation.Info, 0), invalid);
+        Assert.IsTrue(hits.All(x => x == sentinel)); Assert.IsTrue(refs.All(x => x == new VolumeRayTriangleRef(-7, -8)));
+        var aliased = System.Runtime.InteropServices.MemoryMarshal.Cast<VolumeRayHit, VolumeRayTriangleRef>(hits.AsSpan());
+        Assert.AreEqual(invalid, VolumeCollision.RayWithTriangleRefs(fixture.Generation, start, end, hits, aliased, VolumeQueryLimits.Default));
+        Assert.IsTrue(hits.All(x => x == sentinel), "Aliased output storage must be rejected before writes.");
+        foreach (var budget in new[] { 1, 2, 3, 4 })
+        foreach (var capacity in new[] { 0, 1, 2, 3, 5 })
+        {
+            var original = Enumerable.Repeat(sentinel, 5).ToArray(); Array.Fill(hits, sentinel); Array.Fill(refs, new(-7, -8));
+            var limits = new VolumeQueryLimits(budget, 64);
+            var expected = VolumeCollision.Ray(fixture.Generation, start, end, original.AsSpan(0, capacity), limits);
+            var actual = VolumeCollision.RayWithTriangleRefs(fixture.Generation, start, end, hits.AsSpan(0, capacity), refs.AsSpan(0, capacity), limits);
+            Assert.AreEqual(expected, actual); CollectionAssert.AreEqual(original, hits);
+            for (var i = capacity; i < refs.Length; i++) Assert.AreEqual(new VolumeRayTriangleRef(-7, -8), refs[i]);
+        }
+        foreach (var (a, b) in new[] { (start, start), (P(double.NaN, 0, 0), end), (fixture.Point(-1, 2, 0), end) })
+            Assert.AreEqual(VolumeCollision.Ray(fixture.Generation, a, b, hits, VolumeQueryLimits.Default),
+                VolumeCollision.RayWithTriangleRefs(fixture.Generation, a, b, hits, refs, VolumeQueryLimits.Default));
+    }
+
+    [TestMethod]
+    public async Task RayTriangleReferencesRemainBoundToRetainedPublication()
+    {
+        using var run = new Run(p => p.Z - 16); await run.Publish();
+        using var retained = run.Coordinator.TryRead(); Assert.IsNotNull(retained);
+        var hits = new VolumeRayHit[8]; var refs = new VolumeRayTriangleRef[8]; var original = new VolumeRayHit[8];
+        var a = P(0, 0, 0); var b = P(0, 0, 32);
+        var old = retained.RaycastWithTriangleRefs(a, b, hits, refs);
+        Assert.AreEqual(retained.Raycast(a, b, original), old); CollectionAssert.AreEqual(original, hits);
+        Assert.AreEqual(retained.Info, old.Terrain); Assert.IsGreaterThan(0, old.Count);
+        var selected = retained.Meshes[refs[0].MeshIndex].Triangles[refs[0].TriangleIndex];
+        run.Coordinator.ChangeView(run.Coordinator.View.Frame, 1); Assert.IsTrue(run.Coordinator.ConfirmMask(run.Coordinator.View));
+        await run.Publish(new Source(p => 4 * (p.Z - 16) - 1), 1, 2);
+        using var current = run.Coordinator.TryRead(); Assert.IsNotNull(current);
+        Assert.AreNotEqual(current.Info, old.Terrain);
+        Assert.AreEqual(old, retained.RaycastWithTriangleRefs(a, b, hits, refs));
+        Assert.AreEqual(selected, retained.Meshes[refs[0].MeshIndex].Triangles[refs[0].TriangleIndex]);
+        var changed = current.RaycastWithTriangleRefs(a, b, hits, refs);
+        Assert.AreEqual(current.Info, changed.Terrain); Assert.AreEqual(2UL, changed.Terrain.TerrainRevision);
+        retained.Dispose();
+        Assert.ThrowsExactly<ObjectDisposedException>(() => retained.RaycastWithTriangleRefs(a, b, hits, refs));
+    }
+
+    // Same established immutable-generation fixture shape as the collision certificate controls.
+    private sealed class RayReferenceFixture : IDisposable
+    {
+        private readonly VolumeArtifacts _artifacts;
+        internal VolumeGeneration Generation { get; }
+        internal RayReferenceFixture()
+        {
+            var source = new Source(_ => 1);
+            var selection = VolumeStreamingSelection.Select(source.Descriptor, P(-1000, -1000, 32), P(-1, 0, 0));
+            var store = new PlanetBrickStore(source, (long)selection.Requests.Length * PlanetBrickStore.BrickPayloadBytes, selection.Requests.Length);
+            VolumeMeshPlan? plan = null;
+            try
+            {
+                foreach (var request in selection.Requests) Assert.IsTrue(store.TryGenerate(request.Brick));
+                plan = VolumeMeshPlan.TryCreate(store, selection.Requests, 1, long.MaxValue); Assert.IsNotNull(plan);
+                var origin = selection.Minimum.Vertex(0, 0, 0);
+                var transition = Triangle(10, 9) with { IsTransition = true };
+                transition = transition with { A = transition.C, C = transition.A };
+                var meshes = new[]
+                {
+                    new PlanetVolumeMesh(source.Descriptor, origin, 1, 0, plan.Identity, [Triangle(20, 1), Triangle(10, 2)]),
+                    new PlanetVolumeMesh(source.Descriptor, new(origin.X + 32, origin.Y, origin.Z), 1, 0, plan.Identity,
+                        [Rebase(transition), Rebase(Triangle(5, 3))])
+                };
+                _artifacts = new(store, plan, meshes);
+                Generation = new(1, VolumeWorkClass.Movement, selection, 0, 1, default, 100000, default, source) { Artifacts = _artifacts };
+            }
+            catch
+            {
+                plan?.Dispose(); foreach (var request in selection.Requests) store.Evict(request.Brick); throw;
+            }
+        }
+        private static VolumeTriangle Triangle(float z, ushort material) => new(
+            new(new(0, 0, z), System.Numerics.Vector3.UnitZ, material),
+            new(new(20, 0, z), System.Numerics.Vector3.UnitZ, material),
+            new(new(0, 20, z), System.Numerics.Vector3.UnitZ, material));
+        private static VolumeTriangle Rebase(VolumeTriangle t) => new(
+            t.A with { Position = t.A.Position - new System.Numerics.Vector3(32, 0, 0) },
+            t.B with { Position = t.B.Position - new System.Numerics.Vector3(32, 0, 0) },
+            t.C with { Position = t.C.Position - new System.Numerics.Vector3(32, 0, 0) }) { IsTransition = t.IsTransition };
+        internal PlanetVector Point(double x, double y, double z)
+        {
+            var origin = Generation.Selection.Minimum.Vertex(0, 0, 0); return P(origin.X + x, origin.Y + y, origin.Z + z);
+        }
+        public void Dispose() => _artifacts.Dispose();
+    }
+
+    [TestMethod]
     public async Task SweptCapsuleCannotTunnelThroughWallOrCeilingAndHandlesTangency()
     {
         using var run = new Run(p => Math.Min(4 - p.X, 4 - p.Z)); await run.Publish();

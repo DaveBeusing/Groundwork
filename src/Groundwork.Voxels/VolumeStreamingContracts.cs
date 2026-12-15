@@ -691,6 +691,21 @@ public sealed class VolumeStreamingLease : IDisposable
         }
     }
 
+    /// <summary>Diagnostic ray query with representative triangle indices alongside each hit.</summary>
+    /// <remarks>The reference span must cover the hit span and output storage must not overlap; either violation returns Invalid without writes.
+    /// Only the returned Count prefix is valid, under this retained lease and result.Terrain == Info.
+    /// Coincident hits keep the first triangle's payload/reference; IsTransition aggregates contributors.
+    /// References add no retention or current-frame authority. Entries outside Count are unspecified.</remarks>
+    public VolumeRayResult RaycastWithTriangleRefs(PlanetVector start, PlanetVector end, Span<VolumeRayHit> hits,
+        Span<VolumeRayTriangleRef> triangles, VolumeQueryLimits? limits = null)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_generation is null, this);
+            return VolumeCollision.RayWithTriangleRefs(_generation, start, end, hits, triangles, limits ?? VolumeQueryLimits.Default);
+        }
+    }
+
     public VolumeSweepResult Sweep(VolumeCapsule capsule, PlanetVector displacement, VolumeQueryLimits? limits = null)
     {
         lock (_gate)

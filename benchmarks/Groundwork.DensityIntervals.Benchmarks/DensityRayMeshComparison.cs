@@ -23,14 +23,15 @@ internal static class DensityRayMeshComparison
     internal static int Run()
     {
         var clock = Stopwatch.StartNew(); string? oldIdentity = null; var rejectedRepresentations = 0;
-        Console.WriteLine(JsonSerializer.Serialize(new { Schema = "portable-ray-mesh-v1", Scope = "Correctness/diagnostic CPU only; not fastest mesh/GPU/render qualification",
+        Console.WriteLine(JsonSerializer.Serialize(new { Schema = "portable-ray-mesh-v2", Scope = "Correctness/diagnostic CPU only; not fastest mesh/GPU/render qualification",
             Stopwatch.Frequency, Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
             Source = typeof(DensityRayMeshComparison).Assembly.GetName().Version?.ToString(),
             Fixtures, Rays = Rays.Length,
             WindowBricks = 64, OracleBricks = 1, TriangleBudget = 2_000_000, MeshBudget,
             RayUnits = "Local cell units = metres because CellSizeMeters=1; common brick key0,0,0",
             EditSemantics = "Immutable fixture-specific carved replacement, not VolumeEditOverlay or gameplay edit propagation",
-            Quality = "Analytic trilinear gradient/cell material versus published MC/Transvoxel face normal/negative-edge material; differences retained" }));
+            Quality = "Oracle reported-point material/gradient versus collision vertex-A material/face normal and representative textured-majority prediction/raw published interpolated normal; not raster/packed/normal-map/shading equivalence" }));
+        VerifyAppearancePrediction();
         VerifyStoreFailureCleanup();
         VerifyFailurePreservation();
         foreach (var name in Fixtures)
@@ -60,16 +61,27 @@ internal static class DensityRayMeshComparison
                     Check(Trace(snapshot, token with { Identity = oldIdentity }, Rays[0].A, Rays[0].B).Status == Status.Stale, "old fixture identity rejected");
                 Check(Trace(snapshot, token with { Revision = token.Revision + 1 }, Rays[0].A, Rays[0].B).Status == Status.Stale, "new revision must invalidate old proof");
                 oldIdentity = identity;
-                var hits = new VolumeRayHit[8];
+                var hits = new VolumeRayHit[8]; var triangleRefs = new VolumeRayTriangleRef[8];
                 for (var ray = 0; ray < Rays.Length; ray++)
                 {
                     var a = Rays[ray].A; var b = Rays[ray].B;
                     var oracleBegin = Stopwatch.GetTimestamp(); var oracle = Trace(snapshot, token, a, b); var oracleEnd = Stopwatch.GetTimestamp();
                     var meshBegin = Stopwatch.GetTimestamp();
-                    var mesh = terrain.Raycast(new(a.X, a.Y, a.Z), new(b.X, b.Y, b.Z), hits, new VolumeQueryLimits(2_000_000, 128));
+                    var mesh = terrain.RaycastWithTriangleRefs(new(a.X, a.Y, a.Z), new(b.X, b.Y, b.Z), hits, triangleRefs, new VolumeQueryLimits(2_000_000, 128));
                     var meshEnd = Stopwatch.GetTimestamp();
                     Check(mesh.Status is not (VolumeQueryStatus.Invalid or VolumeQueryStatus.CoverageUnavailable or VolumeQueryStatus.BudgetExceeded), "public mesh query coverage/budget");
+                    Check(mesh.Terrain == terrain.Info, "triangle references require the same retained publication");
+                    RepresentativeAppearance? appearance = null;
+                    if (mesh.Count > 0)
+                    {
+                        var reference = triangleRefs[0];
+                        var selectedMesh = terrain.Meshes[reference.MeshIndex];
+                        var triangle = selectedMesh.Triangles[reference.TriangleIndex]; // Direct indexing; no second search.
+                        appearance = PredictAppearance(triangle, selectedMesh.Origin, selectedMesh.Descriptor.CellSizeMeters, hits[0].Position);
+                    }
                     var both = oracle.Status == Status.Hit && mesh.Count > 0;
+                    double? publishedNormalDot = both && appearance?.InterpolatedPublishedNormal is { } n
+                        ? oracle.Normal.X * n.X + oracle.Normal.Y * n.Y + oracle.Normal.Z * n.Z : null;
                     double? distanceError = both ? Math.Abs(oracle.Distance - hits[0].Distance) : null;
                     double? normalDot = both ? oracle.Normal.X * hits[0].Normal.X + oracle.Normal.Y * hits[0].Normal.Y + oracle.Normal.Z * hits[0].Normal.Z : null;
                     if (name == "plane" && ray < 4)
@@ -77,7 +89,10 @@ internal static class DensityRayMeshComparison
                     Console.WriteLine(JsonSerializer.Serialize(new { Fixture = name, Ray = ray, a, b, Snapshot = token, Publication = terrain.Info,
                         Oracle = oracle, OracleStatus = oracle.Status.ToString(), MeshStatus = mesh.Status.ToString(), MeshCount = mesh.Count, mesh.TriangleTests,
                         MeshHit = mesh.Count > 0 ? (VolumeRayHit?)hits[0] : null, DistanceError = distanceError, NormalDot = normalDot,
-                        MaterialEqual = both ? (bool?)(oracle.Material == hits[0].Material) : null,
+                        CollisionMaterialEqual = both ? (bool?)(oracle.Material == hits[0].Material) : null,
+                        RepresentativeTriangle = mesh.Count > 0 ? (VolumeRayTriangleRef?)triangleRefs[0] : null,
+                        RepresentativeAppearance = appearance, PublishedInterpolatedNormalDot = publishedNormalDot,
+                        RepresentativeTexturedMajorityMaterialEqual = both ? (bool?)(oracle.Material == appearance!.TexturedMajorityMaterialPrediction) : null,
                         OracleTicks = oracleEnd - oracleBegin, MeshTicks = meshEnd - meshBegin,
                         Disposition = "NO-GO for adoption: representation differences and correctness/CPU costs only" }));
                 }
@@ -129,6 +144,70 @@ internal static class DensityRayMeshComparison
         });
         return identity;
     }
+    private sealed record RepresentativeAppearance(ushort TexturedMajorityMaterialPrediction,
+        Point? InterpolatedPublishedNormal, double? PlaneResidualCellUnits, double? SimplexResidual,
+        string NormalDisposition);
+
+    private static RepresentativeAppearance PredictAppearance(VolumeTriangle triangle, LatticeCoordinate origin,
+        double cellSize, PlanetVector hit)
+    {
+        var ma = triangle.A.Material; var mb = triangle.B.Material; var mc = triangle.C.Material;
+        var material = ma == mb || ma == mc ? ma : mb == mc ? mb : Math.Min(ma, Math.Min(mb, mc));
+        static Point Sub(Point a, Point b) => new(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
+        static double Length(Point p) => Math.Sqrt(p.X * p.X + p.Y * p.Y + p.Z * p.Z);
+        static Point From(System.Numerics.Vector3 p) => new(p.X, p.Y, p.Z);
+        var a = From(triangle.A.Position); var b = From(triangle.B.Position); var c = From(triangle.C.Position);
+        var p = new Point(hit.X / cellSize - origin.X, hit.Y / cellSize - origin.Y, hit.Z / cellSize - origin.Z);
+        var e = Sub(b, a); var f = Sub(c, a); var q = Sub(p, a);
+        var face = new Point(e.Y * f.Z - e.Z * f.Y, e.Z * f.X - e.X * f.Z, e.X * f.Y - e.Y * f.X);
+        var axis = Math.Abs(face.X) >= Math.Abs(face.Y) && Math.Abs(face.X) >= Math.Abs(face.Z) ? 0
+            : Math.Abs(face.Y) >= Math.Abs(face.Z) ? 1 : 2;
+        // Largest-area projection avoids dividing by a near-edge-on projected triangle.
+        static (double U, double V) Project(Point v, int axis) => axis switch { 0 => (v.Y, v.Z), 1 => (v.X, v.Z), _ => (v.X, v.Y) };
+        static double Cross((double U, double V) a, (double U, double V) b) => a.U * b.V - a.V * b.U;
+        var ep = Project(e, axis); var fp = Project(f, axis); var qp = Project(q, axis);
+        var determinant = Cross(ep, fp);
+        if (!double.IsFinite(determinant) || determinant == 0)
+            return new(material, null, null, null, "Unresolved: degenerate/nonfinite projection");
+        var v = Cross(qp, fp) / determinant; var w = Cross(ep, qp) / determinant; var u = 1 - v - w;
+        var reconstructed = new Point(a.X + v * e.X + w * f.X, a.Y + v * e.Y + w * f.Y, a.Z + v * e.Z + w * f.Z);
+        var residual = Length(Sub(p, reconstructed));
+        var simplex = Math.Max(0, Math.Max(-u, Math.Max(-v, -w)));
+        if (!double.IsFinite(residual) || !double.IsFinite(simplex))
+            return new(material, null, null, null, "Unresolved: nonfinite barycentrics/residual");
+        if (residual > 1e-8 * Math.Max(1, Math.Max(Length(e), Length(f))) || simplex > 1e-8)
+            return new(material, null, residual, simplex, "Unresolved: plane/simplex residual exceeds declared bounds");
+        var na = triangle.A.Normal; var nb = triangle.B.Normal; var nc = triangle.C.Normal;
+        var normal = new Point(u * na.X + v * nb.X + w * nc.X, u * na.Y + v * nb.Y + w * nc.Y, u * na.Z + v * nb.Z + w * nc.Z);
+        var length = Length(normal);
+        return !double.IsFinite(length) || length == 0
+            ? new(material, null, residual, simplex, "Unresolved: zero/nonfinite interpolated normal")
+            : new(material, new(normal.X / length, normal.Y / length, normal.Z / length), residual, simplex,
+                "Resolved within plane <=1e-8*max(1,edgeLength) cell units and simplex <=1e-8; raw published vertices only");
+    }
+
+    private static void VerifyAppearancePrediction()
+    {
+        for (var axis = 0; axis < 3; axis++)
+        {
+            System.Numerics.Vector3 Position(float u, float v) => axis switch { 0 => new(0, u, v), 1 => new(u, 0, v), _ => new(u, v, 0) };
+            var triangle = new VolumeTriangle(new(Position(0, 0), System.Numerics.Vector3.UnitX, 9),
+                new(Position(2, 0), System.Numerics.Vector3.UnitY, 2), new(Position(0, 2), System.Numerics.Vector3.UnitZ, 2));
+            var point = Position(.5f, .5f);
+            var prediction = PredictAppearance(triangle, new(-32, 0, 0), 2, new(2 * (point.X - 32), 2 * point.Y, 2 * point.Z));
+            Check(prediction.TexturedMajorityMaterialPrediction == 2 && prediction.InterpolatedPublishedNormal is { } n &&
+                Math.Abs(n.X - 2 / Math.Sqrt(6)) < 1e-12 && Math.Abs(n.Y - 1 / Math.Sqrt(6)) < 1e-12 &&
+                prediction.PlaneResidualCellUnits == 0 && prediction.SimplexResidual == 0, "representative prediction projection/scale/rebase control");
+        }
+        var flat = new VolumeTriangle(new(new(0, 0, 0), System.Numerics.Vector3.UnitZ, 9),
+            new(new(2, 0, 0), System.Numerics.Vector3.UnitZ, 5), new(new(0, 2, 0), System.Numerics.Vector3.UnitZ, 2));
+        Check(PredictAppearance(flat, default, 1, new(.5, .5, 0)).TexturedMajorityMaterialPrediction == 2, "three-way material tie uses minimum ID");
+        Check(PredictAppearance(flat, default, 1, new(.5, .5, .001)).InterpolatedPublishedNormal is null, "off-plane normal must remain unresolved");
+        Check(PredictAppearance(flat, default, 1, new(3, 3, 0)).InterpolatedPublishedNormal is null, "outside-simplex normal must remain unresolved");
+        Check(PredictAppearance(flat with { C = flat.B }, default, 1, default).InterpolatedPublishedNormal is null, "degenerate triangle normal must remain unresolved");
+        Console.WriteLine("PASSED: representative material and barycentric residual controls; no raster-normal equivalence.");
+    }
+
     private static void CleanupPreserving(Exception? primary, Action cleanup, string context)
     {
         try { cleanup(); }
