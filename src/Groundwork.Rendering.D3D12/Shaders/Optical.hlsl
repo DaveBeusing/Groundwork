@@ -324,7 +324,9 @@ float4 OpticalPS(SkyVertex input) : SV_Target
 #if defined(VOLUME_FOREGROUND_OPTICS)
     // No RGBA fallback texture is sampled: discard preserves the actual original
     // legacy backbuffer, including exact display endpoints and unsupported pixels.
-    if (!VolumeTileCertified(tile) || transition <= 0) discard;
+    // Sky bits authorize clear-depth samples only. Opaque samples must earn the
+    // independent exact-D32/full-fine-prefix proof below, including its own fade.
+    if (depth == 1 && (!VolumeTileCertified(tile) || transition <= 0)) discard;
 #else
     if (depth != 1 || !VolumeTileCertified(tile))
         return fallback;
@@ -353,7 +355,9 @@ float4 OpticalPS(SkyVertex input) : SV_Target
 #if defined(VOLUME_FOREGROUND_OPTICS)
     bool opaque = depth < 1;
     float opaqueDistance;
-    if (!TryForegroundOpaqueDistance(depth, eye, ray, opaqueDistance)) discard;
+    float foregroundWeight;
+    if (!TryForegroundOpaqueDistance(depth, eye, ray, opaqueDistance, foregroundWeight)) discard;
+    if (opaque) transition = foregroundWeight;
 #else
     bool opaque = false;
     float opaqueDistance = 1e10;

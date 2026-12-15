@@ -173,7 +173,7 @@ internal sealed unsafe partial class GpuDevice
         var any = false;
         foreach (var word in words) any |= word != 0;
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles;
-        if (!any)
+        if (!any && !foreground)
         {
             // Copy only the two actual classifiers after all existing currentness/near guards.
             // This observation cannot grant a tile or participate in admission.

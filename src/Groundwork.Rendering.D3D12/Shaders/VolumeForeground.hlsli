@@ -95,9 +95,10 @@ bool TryForegroundSphereExit(float3 eye, float3 ray, float radius, out float dis
     return true;
 }
 
-bool TryForegroundOpaqueDistance(float depth, float3 eye, float3 ray, out float distance)
+bool TryForegroundOpaqueDistance(float depth, float3 eye, float3 ray, out float distance, out float supportWeight)
 {
     distance = 1e10;
+    supportWeight = 1;
     if (VolumeDepthProjection.z != 1 || !ForegroundPoint(depth) || depth < 0 || depth > 1 ||
         !ForegroundPoint3(eye) || !ForegroundPoint3(ray) ||
         !ForegroundPoint(VolumeDepthProjection.x) || !ForegroundPoint(VolumeDepthProjection.y) ||
@@ -116,6 +117,14 @@ bool TryForegroundOpaqueDistance(float depth, float3 eye, float3 ray, out float 
     float2 homogeneousW = ForegroundAdd(VolumeDepthOrigin.zw,
         ForegroundMultiply(parameter, VolumeDepthDirection.zw));
     if (!ForegroundFinite(homogeneousW) || homogeneousW.x <= 0) return false;
+    // The full represented prefix must remain strictly behind the homogeneous
+    // far plane too. Depth<1 alone is not an interval proof under cancellation.
+    float2 oneMinusK = ForegroundSubtract(float2(1,1), VolumeDepthProjection.xx);
+    float2 farOrigin = ForegroundSubtract(ForegroundMultiply(oneMinusK, VolumeDepthOrigin.zw), VolumeDepthOrigin.xy);
+    float2 farDirection = ForegroundSubtract(ForegroundMultiply(oneMinusK, VolumeDepthDirection.zw), VolumeDepthDirection.xy);
+    float2 farPrefix = ForegroundAdd(farOrigin, ForegroundMultiply(float2(0, parameter.y), farDirection));
+    if (!ForegroundFinite(farPrefix) || !ForegroundPoint(VolumeFineMaximum.w) ||
+        VolumeFineMaximum.w < 0 || farPrefix.x <= VolumeFineMaximum.w) return false;
     // Opaque foreground requires its entire eye-to-endpoint prefix inside fine
     // support, including the shader's rounded canonical eye and q arithmetic.
     // The existing no-hit outside-envelope tile proof cannot grant this prefix.
@@ -127,6 +136,18 @@ bool TryForegroundOpaqueDistance(float depth, float3 eye, float3 ray, out float 
         x.x <= VolumeFineMinimum.x || x.y >= VolumeFineMaximum.x ||
         y.x <= VolumeFineMinimum.y || y.y >= VolumeFineMaximum.y ||
         z.x <= VolumeFineMinimum.z || z.y >= VolumeFineMaximum.z) return false;
+    // Presentation-only inward fade. This never expands the independently
+    // proved opaque prefix and never borrows authority from the sky tile mask.
+    float clearance = min(min(ForegroundSubtract(x.xx, VolumeFineMinimum.xx).x,
+        ForegroundSubtract(VolumeFineMaximum.xx, x.yy).x),
+        min(min(ForegroundSubtract(y.xx, VolumeFineMinimum.yy).x,
+            ForegroundSubtract(VolumeFineMaximum.yy, y.yy).x),
+            min(ForegroundSubtract(z.xx, VolumeFineMinimum.zz).x,
+                ForegroundSubtract(VolumeFineMaximum.zz, z.yy).x)));
+    float2 fadeWidth = ForegroundDivide(float2(.5,.5), VolumeDepthProjection.yy);
+    if (!ForegroundFinite(fadeWidth) || fadeWidth.y <= 0 || !isfinite(clearance) || clearance <= 0) return false;
+    supportWeight = smoothstep(0, fadeWidth.y, clearance);
+    if (!(supportWeight > 0)) return false;
     distance = normalized.x;
     return true;
 }
