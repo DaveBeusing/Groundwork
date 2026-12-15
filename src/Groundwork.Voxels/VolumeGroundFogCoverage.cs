@@ -31,6 +31,64 @@ internal sealed class VolumeGroundFogCoverage
         altitude = _heights[index]; return true;
     }
 
+    internal const int CoarseEdge = 4, CoarseCount = CoarseEdge * CoarseEdge;
+
+    /// <summary>Copies generation-bound geometric heights, not lease/frame authority or a conservative fog-density bound.</summary>
+    /// <remarks>
+    /// The caller owns both spans. The original double north-chart footprint is preserved: U=X/Y,
+    /// V=Z/Y with Y strictly positive. Coarse boundaries are fine boundaries at indices 4*k.
+    /// Rounding this footprint to F32 does not authorize neighbouring cells; native chart lookup
+    /// requires a separate interval/membership proof. Unknown/unrepresentable cells have NaN values
+    /// and a clear bit. The explicit mask is metadata, not a caller-supplied coverage assertion.
+    /// Generation matching does not replace the lease/registration owner's live-frame checks.
+    /// </remarks>
+    internal bool TryExportCoarse(VolumeGeneration generation, Span<double> rawUpperAltitudes,
+        Span<float> roundedUpperAltitudes, out NorthGroundFogFootprint footprint, out ushort validMask)
+    {
+        footprint = default; validMask = 0;
+        if (rawUpperAltitudes.Length < CoarseCount || roundedUpperAltitudes.Length < CoarseCount ||
+            System.Runtime.InteropServices.MemoryMarshal.AsBytes(rawUpperAltitudes[..CoarseCount]).Overlaps(
+                System.Runtime.InteropServices.MemoryMarshal.AsBytes(roundedUpperAltitudes[..CoarseCount]))) return false;
+        var raw = rawUpperAltitudes[..CoarseCount]; var rounded = roundedUpperAltitudes[..CoarseCount];
+        raw.Fill(double.NaN); rounded.Fill(float.NaN);
+        if (!Matches(generation)) return false;
+        ushort mask = 0;
+        for (int y = 0; y < CoarseEdge; y++)
+        for (int x = 0; x < CoarseEdge; x++)
+        {
+            double upper = double.NegativeInfinity;
+            bool known = true;
+            for (int childY = 0; childY < 4 && known; childY++)
+            for (int childX = 0; childX < 4; childX++)
+            {
+                int index = (y * 4 + childY) * Edge + x * 4 + childX;
+                if ((_valid[index >> 5] & (1u << (index & 31))) == 0 || !double.IsFinite(_heights[index]))
+                { known = false; break; }
+                upper = Math.Max(upper, _heights[index]);
+            }
+            if (!known || !TryRoundUpperAltitude(upper, out var value)) continue;
+            int coarse = y * CoarseEdge + x;
+            raw[coarse] = upper; rounded[coarse] = value;
+            mask |= (ushort)(1 << coarse);
+        }
+        if (!Matches(generation))
+        { raw.Fill(double.NaN); rounded.Fill(float.NaN); return false; }
+        footprint = Footprint; validMask = mask;
+        return true;
+    }
+
+    // Numeric conversion only; this helper grants no coverage or lifetime authority.
+    internal static bool TryRoundUpperAltitude(double upper, out float rounded)
+    {
+        rounded = float.NaN;
+        if (!double.IsFinite(upper)) return false;
+        float value = (float)upper;
+        if (!float.IsFinite(value)) return false;
+        if ((double)value < upper) value = MathF.BitIncrement(value);
+        if (!float.IsFinite(value)) return false;
+        rounded = value; return true;
+    }
+
     internal static bool TryCreate(VolumeGeneration generation, VolumeOpticalCoverage optical,
         NorthGroundFogFootprint footprint, out VolumeGroundFogCoverage? result)
     {
