@@ -1,7 +1,10 @@
+using System.Runtime.CompilerServices;
+
 namespace Groundwork.Voxels;
 
-// Request geometry only. No caller-supplied coverage flag or height is accepted.
-internal readonly record struct NorthGroundFogFootprint(double MinimumU, double MaximumU,
+/// <summary>Requested north-chart geometry (u=X/Y, v=Z/Y), not terrain heights or coverage authority.</summary>
+/// <remarks>Only explicit engine preparation can issue bounds; a request never proves current-frame validity.</remarks>
+public readonly record struct NorthGroundFogFootprint(double MinimumU, double MaximumU,
     double MinimumV, double MaximumV, double MinimumRadiusMeters);
 
 /// <summary>Engine-issued sparse upper terrain bounds, never current-frame authority.</summary>
@@ -12,6 +15,38 @@ internal sealed class VolumeGroundFogCoverage
     private readonly VolumeOpticalCoverage _optical;
     private readonly double[] _heights = new double[Edge * Edge];
     private readonly uint[] _valid = new uint[8];
+    // Optional optical proof only: 64-byte heights plus mask/prepared flag (72 bytes with alignment),
+    // covered by the existing 4096-byte reservation; ordinary leases have no added storage.
+    [InlineArray(CoarseCount)]
+    private struct CoarseHeights { private float _element0; }
+    private CoarseHeights _coarseHeights;
+    private ushort _coarseMask;
+    private bool _coarsePrepared;
+
+    // Called only under the owning live lease gate. Transfer carries this same proof object.
+    internal bool TryPrepareCoarse(VolumeGeneration generation)
+    {
+        if (!Matches(generation)) return false;
+        if (_coarsePrepared) return true;
+        Span<double> raw = stackalloc double[CoarseCount];
+        if (!TryExportCoarse(generation, raw, _coarseHeights, out _, out var mask)) return false;
+        _coarseMask = mask;
+        _coarsePrepared = true; // mask 0 is a prepared result too.
+        return true;
+    }
+
+    internal bool TryCopyPreparedCoarse(VolumeGeneration generation, Span<float> upperAltitudes,
+        out NorthGroundFogFootprint footprint, out ushort validMask)
+    {
+        footprint = default;
+        validMask = 0;
+        if (upperAltitudes.Length < CoarseCount || !_coarsePrepared || !Matches(generation)) return false;
+        ((ReadOnlySpan<float>)_coarseHeights).CopyTo(upperAltitudes);
+        footprint = Footprint;
+        validMask = _coarseMask;
+        return true;
+    }
+
     internal NorthGroundFogFootprint Footprint { get; }
     private VolumeGroundFogCoverage(VolumeGeneration generation, VolumeOpticalCoverage optical,
         NorthGroundFogFootprint footprint)

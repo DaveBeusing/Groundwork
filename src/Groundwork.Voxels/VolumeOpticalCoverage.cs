@@ -46,7 +46,16 @@ public sealed class VolumeOpticalCoverage
     internal static bool TryCreate(VolumeGeneration generation, out VolumeOpticalCoverage? coverage)
     {
         coverage = null;
-        if (generation.Released || generation.Permit?.Status != RootChangeStatus.Committed ||
+        return generation.Permit?.Status == RootChangeStatus.Committed &&
+            TryCreateGeometryMetadata(generation, out coverage);
+    }
+
+    // Private-candidate data only. Callers must never substitute these retained
+    // geometry bounds for committed publication/current-frame authority.
+    internal static bool TryCreateGeometryMetadata(VolumeGeneration generation, out VolumeOpticalCoverage? coverage)
+    {
+        coverage = null;
+        if (generation.Released ||
             generation.Info.Generation != generation.Id || generation.Info.TerrainRevision != generation.TargetRevision ||
             generation.Info.View != generation.View || generation.View.RendererEpoch == 0 ||
             generation.Artifacts is not { } artifacts || generation.Source is not PlanetDensityField)

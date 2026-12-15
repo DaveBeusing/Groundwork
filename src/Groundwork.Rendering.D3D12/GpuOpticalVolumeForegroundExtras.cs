@@ -1,0 +1,55 @@
+using System.Numerics;
+
+namespace Groundwork.Rendering.D3D12;
+
+internal sealed unsafe partial class GpuDevice
+{
+    private bool TryPrepareVolumeForegroundExtras(GpuTarget target, in RenderFrame frame,
+        D3D12Renderer owner, in VolumeOpticalAdmission admission,
+        out D3D12VolumeOpticalAdmissionReason reason)
+    {
+        reason = D3D12VolumeOpticalAdmissionReason.UnsupportedProfile;
+        if (frame.Sky is not { } sky || frame.Scene is not { PropOrigin: { } origin } scene)
+            return false;
+        GroundFogNativeConstants fog = default;
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView,
+            (float)target.Width / target.Height, scene.NearPlane, scene.FarPlane);
+        var coverage = admission.Coverage;
+        var scale = coverage.Descriptor.CellSizeMeters;
+        var minimum = coverage.FineMinimum;
+        var maximum = coverage.FineMaximum;
+        var fineMin = new PropPoint(Math.BitIncrement(minimum.X * scale),
+            Math.BitIncrement(minimum.Y * scale), Math.BitIncrement(minimum.Z * scale));
+        var fineMax = new PropPoint(Math.BitDecrement(maximum.X * scale),
+            Math.BitDecrement(maximum.Y * scale), Math.BitDecrement(maximum.Z * scale));
+        reason = D3D12VolumeOpticalAdmissionReason.RasterDomainUnsupported;
+        if (!GpuOpticalRasterCoverage.TryCreateForegroundDepthBounds(admission.Rays, origin,
+                projection, sky.PlanetRadiusMeters, fineMin, fineMax, target.Width, target.Height,
+                out var depth)) return false;
+        reason = D3D12VolumeOpticalAdmissionReason.CurrentSourceUnavailable;
+        if (!owner.TryReadCurrentOpticalCoverage(frame, out var actual) ||
+            !ReferenceEquals(actual, coverage)) return false;
+        if (sky.GroundFog is { } requested && !GroundFogNativeConstants.IsEmpty(requested))
+        {
+            // Metadata only: preparation/triangle scans are never performed here.
+            // Missing prepared terrain is the shared provider's zero local medium,
+            // not an empty-space proof or authority to expand optical coverage.
+            Span<float> heights = stackalloc float[16];
+            if (owner.TryReadCurrentGroundFogField(frame, coverage, heights,
+                    out var footprint, out var mask) && mask != 0)
+            {
+                reason = D3D12VolumeOpticalAdmissionReason.UnsupportedProfile;
+                if (!GroundFogNativeConstants.TryCreate(requested, sky.PlanetRadiusMeters,
+                        footprint, heights, mask, out fog)) return false;
+            }
+        }
+        reason = D3D12VolumeOpticalAdmissionReason.OptionalResourcesUnavailable;
+        if (_volumeOpticalMapped == null) return false;
+        var extras = _volumeOpticalMapped + _nextFrame * VolumeOpticalConstantStride + 560;
+        new Span<byte>(extras, 208).Clear();
+        *(GroundFogNativeConstants*)extras = fog;
+        *(VolumeForegroundDepthConstants*)(extras + 128) = depth;
+        reason = D3D12VolumeOpticalAdmissionReason.AdmittedRasterSamples;
+        return true;
+    }
+}

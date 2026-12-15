@@ -8,7 +8,7 @@ using static TerraFX.Interop.Windows.Windows;
 namespace Groundwork.Rendering.D3D12;
 
 /// <summary>Actual selected output branch. No visibility, content, or fence authority.</summary>
-public enum D3D12OpticalStatus { Disabled, Ready, LegacyFallback, InvalidView, UnsupportedCoverage, ReadyRasterSky }
+public enum D3D12OpticalStatus { Disabled, Ready, LegacyFallback, InvalidView, UnsupportedCoverage, ReadyRasterSky, ReadyRasterForeground }
 
 internal sealed unsafe partial class GpuDevice
 {
@@ -34,7 +34,7 @@ internal sealed unsafe partial class GpuDevice
     private uint OpticalFirstDescriptor => FirstTextureDescriptor + MaxTextureSlots +
         (_enableFusedTerrainSky ? AtlasResourceCount + 1u : 0u);
 
-    private bool TryPrepareOpticalTarget(int width, int height)
+    private bool TryPrepareOpticalTarget(int width, int height, bool referenceBindings = true)
     {
         if ((long)width * height > OpticalMaximumPixels) return false;
         if (_opticalColor != null && _opticalWidth == width && _opticalHeight == height) return true;
@@ -55,7 +55,7 @@ internal sealed unsafe partial class GpuDevice
             EnsureFrameSrv();
             WriteTextureSrv(_opticalColor, DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT, OpticalFirstDescriptor);
             WriteTextureSrv(_depth, DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT, OpticalFirstDescriptor + 1);
-            if (_opticalConstants == null)
+            if (referenceBindings && _opticalConstants == null)
             {
                 _opticalConstants = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
                     Buffer((ulong)(_frames.Length * OpticalConstantStride)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
@@ -65,7 +65,7 @@ internal sealed unsafe partial class GpuDevice
                 Check(_opticalConstants->Map(0, &unread, &mapped), "Map optical frame constants");
                 _opticalMapped = (byte*)mapped;
             }
-            if (_opticalRoot == null)
+            if (referenceBindings && _opticalRoot == null)
             {
                 _opticalRoot = CreateOpticalRoot();
                 _opticalPipeline = CreateFramePipeline(_opticalRoot, sky: true, opticalComposite: true);

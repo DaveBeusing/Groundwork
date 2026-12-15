@@ -54,7 +54,8 @@ internal sealed unsafe partial class GpuDevice
             PublishVolumeOpticalStatus(D3D12OpticalStatus.UnsupportedCoverage, _volumeOpticalReason);
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
         }
-        if (!TryPrepareVolumeOpticalTarget(target.Width, target.Height, frame.Sky!.Value.Clouds.HasValue))
+        if (!TryReleaseForegroundColor() ||
+            !TryPrepareVolumeOpticalTarget(target.Width, target.Height, frame.Sky!.Value.Clouds.HasValue))
         {
             PublishVolumeOpticalStatus(D3D12OpticalStatus.LegacyFallback, D3D12VolumeOpticalAdmissionReason.OptionalResourcesUnavailable);
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
@@ -109,7 +110,7 @@ internal sealed unsafe partial class GpuDevice
         if (frame.Sky is not { } sky) return false;
         // Only the ordinary full-rate legacy shader has a matching linear helper.
         // Do not silently substitute it for the separate direct-sunlit approximation.
-        PrepareSkyConstants(target, sky with { Optical = null, Aurora = null }, out var legacy);
+        PrepareSkyConstants(target, sky with { Optical = null, Aurora = null, GroundFog = null }, out var legacy);
         return !IsSunlitSkyCandidate(legacy);
     }
 
@@ -186,23 +187,7 @@ internal sealed unsafe partial class GpuDevice
             EnsureFrameSrv();
             WriteTextureSrv(_volumeOpticalColor, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, OpticalFirstDescriptor + 2);
             WriteTextureSrv(_depth, DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT, OpticalFirstDescriptor + 1);
-            if (_volumeOpticalConstants == null)
-            {
-                _volumeOpticalConstants = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
-                    Buffer((ulong)(_frames.Length * VolumeOpticalConstantStride)),
-                    D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
-                ObserveResource(_volumeOpticalConstants, D3D12ResourceOwner.Optical);
-                void* mapped = null;
-                var unread = new D3D12_RANGE();
-                Check(_volumeOpticalConstants->Map(0, &unread, &mapped), "Map volume optical constants");
-                _volumeOpticalMapped = (byte*)mapped;
-            }
-            if (_volumeOpticalRoot == null)
-            {
-                _volumeOpticalRoot = CreateVolumeOpticalRoot();
-                _volumeOpticalPipeline = CreateFramePipeline(_volumeOpticalRoot, sky: true,
-                    opticalComposite: true, volumeOpticalComposite: true);
-            }
+            if (!TryPrepareVolumeOpticalBindings()) return false;
             if (clouds && !TryPrepareVolumeCloudOpticalPipeline()) return false;
             EnsureSkyPipeline();
             _volumeOpticalWidth = width;
@@ -224,6 +209,29 @@ internal sealed unsafe partial class GpuDevice
             }
             return false;
         }
+    }
+
+    private bool TryPrepareVolumeOpticalBindings()
+    {
+        if (_volumeOpticalConstants == null)
+        {
+            _volumeOpticalConstants = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
+                Buffer((ulong)(_frames.Length * VolumeOpticalConstantStride)),
+                D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
+            ObserveResource(_volumeOpticalConstants, D3D12ResourceOwner.Optical);
+        }
+        if (_volumeOpticalMapped == null)
+        {
+            void* mapped = null;
+            var unread = new D3D12_RANGE();
+            Check(_volumeOpticalConstants->Map(0, &unread, &mapped), "Map volume optical constants");
+            _volumeOpticalMapped = (byte*)mapped;
+        }
+        if (_volumeOpticalRoot == null) _volumeOpticalRoot = CreateVolumeOpticalRoot();
+        if (_volumeOpticalPipeline == null)
+            _volumeOpticalPipeline = CreateFramePipeline(_volumeOpticalRoot, sky: true,
+                opticalComposite: true, volumeOpticalComposite: true);
+        return _volumeOpticalMapped != null && _volumeOpticalRoot != null && _volumeOpticalPipeline != null;
     }
 
     private bool TryPrepareVolumeCloudOpticalPipeline()
@@ -299,7 +307,7 @@ internal sealed unsafe partial class GpuDevice
         var radius = frame.Sky.Value.PlanetRadiusMeters;
         var offset = _nextFrame * VolumeOpticalConstantStride;
         var constants = _volumeOpticalMapped + offset;
-        new Span<byte>(constants, VolumeOpticalConstantStride).Clear();
+        new Span<byte>(constants, _recordingVolumeForeground ? 560 : VolumeOpticalConstantStride).Clear();
         *(OpticalConstants*)constants = new(sky, new(0, 0, profile.Exposure,
             profile.Quality == RenderOpticalQuality.FullResolution64 ? 64 : 128));
         *(Vector4*)(constants + 256) = new(rays.Eye, 1 / radius);
@@ -314,29 +322,31 @@ internal sealed unsafe partial class GpuDevice
         _volumeOpticalAdmission.CopyTileWordsTo(new Span<uint>(constants + 352, GpuOpticalRasterCoverage.WordCount));
         if (frame.Sky.Value.Clouds.HasValue) *(CloudConstants*)(constants + VolumeCloudConstantOffset) = PrepareCloudConstants(frame.Sky.Value);
         ObserveUse(_volumeOpticalConstants);
-        ObserveUse(_volumeOpticalColor);
+        var source = _recordingVolumeForeground ? _opticalColor : _volumeOpticalColor;
+        ObserveUse(source);
         ObserveUse(_depth);
         ObserveUse(target.Buffer);
         commands->OMSetRenderTargets(0, null, false, null);
-        RecordTransition(commands, _volumeOpticalColor, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
+        RecordTransition(commands, source, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-        RecordTransition(commands, target.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
+        if (!_recordingVolumeForeground) RecordTransition(commands, target.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
         var rtv = target.Rtv;
         BindFrameRaster(commands, target);
         commands->OMSetRenderTargets(1, &rtv, false, null);
-        commands->SetPipelineState(frame.Sky.Value.Clouds.HasValue ? _volumeCloudOpticalPipeline : _volumeOpticalPipeline);
+        commands->SetPipelineState(_recordingVolumeForeground ? _volumeForegroundOpticalPipeline :
+            frame.Sky.Value.Clouds.HasValue ? _volumeCloudOpticalPipeline : _volumeOpticalPipeline);
         commands->SetGraphicsRootSignature(_volumeOpticalRoot);
         var heap = _shadowSrv;
         commands->SetDescriptorHeaps(1, &heap);
         commands->SetGraphicsRootConstantBufferView(0, _volumeOpticalConstants->GetGPUVirtualAddress() + (uint)offset);
         var descriptor = heap->GetGPUDescriptorHandleForHeapStart();
         var increment = _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        descriptor.ptr += (OpticalFirstDescriptor + 2) * increment;
+        descriptor.ptr += (OpticalFirstDescriptor + (_recordingVolumeForeground ? 0u : 2u)) * increment;
         commands->SetGraphicsRootDescriptorTable(1, descriptor);
-        descriptor.ptr -= increment;
+        descriptor.ptr = heap->GetGPUDescriptorHandleForHeapStart().ptr + (OpticalFirstDescriptor + 1) * increment;
         commands->SetGraphicsRootDescriptorTable(2, descriptor);
         commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         RecordSkyDraw(commands, 1);
@@ -362,9 +372,11 @@ internal sealed unsafe partial class GpuDevice
         _volumeOpticalConstants = null;
         Release(_volumeOpticalPipeline);
         Release(_volumeCloudOpticalPipeline);
+        Release(_volumeForegroundOpticalPipeline);
         Release(_volumeOpticalRoot);
         _volumeOpticalPipeline = null;
         _volumeCloudOpticalPipeline = null;
+        _volumeForegroundOpticalPipeline = null;
         _volumeOpticalRoot = null;
     }
 }

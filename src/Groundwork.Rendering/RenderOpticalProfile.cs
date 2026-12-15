@@ -21,7 +21,11 @@ public readonly record struct RenderOpticalProfile(float Exposure = 1,
     /// samples retain legacy output. Unsupported worlds or cameras fall back before recording.</summary>
     public bool VolumeSky { get; init; }
 
-    internal bool IsValid => !(ReferenceBody && VolumeSky) && (SceneOrigin is null || SceneOrigin.Value.IsValid) && Exposure is >= 0.01f and <= 16 &&
+    /// <summary>Requests authenticated current-world foreground optical composition.
+    /// Requires VolumeSky; it grants no raster or terrain coverage authority.</summary>
+    public bool VolumeForeground { get; init; }
+
+    internal bool IsValid => !(ReferenceBody && VolumeSky) && (!VolumeForeground || VolumeSky && !ReferenceBody) && (SceneOrigin is null || SceneOrigin.Value.IsValid) && Exposure is >= 0.01f and <= 16 &&
         Quality is RenderOpticalQuality.FullResolution64 or RenderOpticalQuality.FullResolution128;
 }
 

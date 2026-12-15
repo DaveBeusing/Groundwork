@@ -118,13 +118,14 @@ public sealed partial class D3D12Renderer
             gpu = new GpuDevice(_useWarp, _diagnosticsOptions.EnableDebugLayer, _diagnosticsOptions.EnableDred,
                 retirementHooks: _retirementHooks, region: Interlocked.Exchange(ref _initialGeometry, null),
                 session: _deviceSession, resourceDiagnostics: _resourceDiagnostics,
-                twilightPreview: RequiresCurrentWorldOpticalCoverage && _diagnosticsOptions.VolumeAuroraPreview
+                twilightPreview: RequiresCurrentWorldOpticalCoverage && (_diagnosticsOptions.VolumeAuroraPreview || _diagnosticsOptions.VolumeForegroundOpticalPreview)
                     ? true : TwilightPreviewForTests,
                 deferVolumeTerrainPipeline: _volume is not null, sessionOrbitalMeshes: _sessionOrbitalMeshes,
                 orbitalCapture: _diagnosticsOptions.OrbitalCapture,
-                opticalPreview: RequiresCurrentWorldOpticalCoverage ? _diagnosticsOptions.VolumeAuroraPreview : null,
-                volumeOpticalOnly: RequiresCurrentWorldOpticalCoverage,
-                propMipTailPreview: _diagnosticsOptions.PropMipTailPreview);
+                opticalPreview: RequiresCurrentWorldOpticalCoverage ? (_diagnosticsOptions.VolumeAuroraPreview || _diagnosticsOptions.VolumeForegroundOpticalPreview) : null,
+                volumeOpticalOnly: RequiresCurrentWorldOpticalCoverage && !_diagnosticsOptions.VolumeForegroundOpticalPreview,
+                propMipTailPreview: _diagnosticsOptions.PropMipTailPreview,
+                volumeForegroundOpticalPreview: RequiresCurrentWorldOpticalCoverage && _diagnosticsOptions.VolumeForegroundOpticalPreview);
             if (_diagnosticsOptions.EnablePropMeasurements)
                 gpu.EnablePropMeasurements(_volumeEpoch == 0 ? 1UL : _volumeEpoch);
             Volatile.Write(ref _observedGpu, gpu);

@@ -1,0 +1,92 @@
+using TerraFX.Interop.DirectX;
+using static Groundwork.Rendering.D3D12.GpuNative;
+
+namespace Groundwork.Rendering.D3D12;
+
+internal sealed unsafe partial class GpuDevice
+{
+    private readonly bool _volumeForegroundOpticalPreview;
+    private bool _recordingVolumeForeground;
+    private ID3D12PipelineState* _volumeForegroundOpticalPipeline;
+
+    private bool TryReleaseForegroundColor()
+    {
+        if (_opticalColor == null) return true;
+        if (!IsIdle) return false;
+        ReleaseOpticalTarget();
+        return true;
+    }
+
+    private bool TryPrepareVolumeForegroundTarget(GpuTarget target)
+    {
+        if (typeof(GpuDevice).Assembly.GetManifestResourceInfo("VolumeForegroundOptical.ps.dxil") is null)
+            return false;
+        // The two optional color profiles never coexist. Release only after retirement.
+        if (_volumeOpticalColor != null)
+        {
+            if (!IsIdle) return false;
+            ReleaseVolumeOpticalTarget();
+        }
+        if (!TryPrepareOpticalTarget(target.Width, target.Height, referenceBindings: false)) return false;
+        try
+        {
+            if (!TryPrepareVolumeOpticalBindings()) return false;
+            if (_volumeForegroundOpticalPipeline == null)
+                _volumeForegroundOpticalPipeline = CreateFramePipeline(_volumeOpticalRoot, sky: true,
+                    opticalComposite: true, volumeOpticalComposite: true, volumeForegroundOpticalComposite: true);
+            EnsureSkyPipeline();
+            return _volumeOpticalMapped != null && _opticalPipelinesAvailable;
+        }
+        catch (GpuNativeException) when (!IsRemoved)
+        {
+            return false;
+        }
+    }
+
+    private GpuFrameSubmitResult TryRenderVolumeForeground(GpuTarget target, in RenderFrame frame,
+        RenderScene? subsequent, Readback? readback, D3D12Renderer? owner, bool damageReadbackForTests)
+    {
+        _volumeOpticalOverlapModel = 0;
+        _volumeOpticalOverlapObservation = default;
+        _volumeOpticalRasterObservation = default;
+        _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.UnsupportedProfile;
+        if (!_volumeForegroundOpticalPreview || !_opticalEnabled || !TwilightPreviewEnabledForTests ||
+            SkyLookupPrototypeEnabledForTests || SkySolarTableEnabledForTests || subsequent.HasValue ||
+            damageReadbackForTests || !UsesVolumeLegacySkyProfile(target, frame) ||
+            !TryAdmitVolumeOptical(target, frame, owner, out var admission, foreground: true))
+        {
+            PublishVolumeOpticalStatus(D3D12OpticalStatus.UnsupportedCoverage, _volumeOpticalReason);
+            return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
+        }
+        if (!TryPrepareVolumeForegroundTarget(target))
+        {
+            PublishVolumeOpticalStatus(D3D12OpticalStatus.LegacyFallback,
+                D3D12VolumeOpticalAdmissionReason.OptionalResourcesUnavailable);
+            return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
+        }
+        _volumeOpticalAdmission = admission;
+        _recordingVolumeOptical = true;
+        _recordingVolumeForeground = true;
+        _recordingForegroundReplay = true;
+        SetOpticalPipelineMode(true);
+        _volumeOpticalPreparationFailed = false;
+        _opticalPreparationFailed = false;
+        PublishVolumeOpticalStatus(D3D12OpticalStatus.ReadyRasterForeground,
+            D3D12VolumeOpticalAdmissionReason.AdmittedRasterSamples);
+        GpuFrameSubmitResult result;
+        try { result = TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests); }
+        finally
+        {
+            SetOpticalPipelineMode(false);
+            _recordingForegroundReplay = false;
+            _recordingVolumeForeground = false;
+            _recordingVolumeOptical = false;
+            _volumeOpticalAdmission = default;
+        }
+        if (!_volumeOpticalPreparationFailed && !_opticalPreparationFailed) return result;
+        // Rejected paired lists were never executed. Fallback rebuilds the complete legacy frame.
+        PublishVolumeOpticalStatus(D3D12OpticalStatus.LegacyFallback,
+            D3D12VolumeOpticalAdmissionReason.OpaqueBindingsUnavailable);
+        return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
+    }
+}

@@ -149,7 +149,16 @@ public sealed partial class D3D12Renderer
     }
 
     /// <summary>Reserves and packs one private candidate, then schedules its native preparation.</summary>
-    public MeshReplacementSubmissionResult TryStageVolumeTerrain(ulong generation)
+    public MeshReplacementSubmissionResult TryStageVolumeTerrain(ulong generation) =>
+        TryStageVolumeTerrainCore(generation, null);
+
+    /// <summary>Optionally prepares bounded terrain-height metadata on the private candidate before packing.</summary>
+    /// <remarks>No owner/frame-recording gate is held during preparation. Missing data or credits leave
+    /// fog unavailable and do not prevent ordinary terrain staging.</remarks>
+    public MeshReplacementSubmissionResult TryStageVolumeTerrain(ulong generation, NorthGroundFogFootprint groundFog) =>
+        TryStageVolumeTerrainCore(generation, groundFog);
+
+    private MeshReplacementSubmissionResult TryStageVolumeTerrainCore(ulong generation, NorthGroundFogFootprint? groundFog)
     {
         VolumeStreamingLease? lease;
         VolumeResources credits;
@@ -173,6 +182,7 @@ public sealed partial class D3D12Renderer
             if (lease.Info.View.RendererEpoch != _volumeEpoch)
                 return MeshReplacementSubmissionResult.StaleGeneration;
 
+            if (groundFog is { } request) _ = lease.TryPrepareGroundFogCoverage(request);
             var nativeLimit = NativeLimit(credits);
             var region = PackVolumeTerrain(lease.Meshes, lease.Info.View.Frame, nativeLimit, packingBytes, _volumeColors,
                 out var colorRejected, _volumeAppearanceGeometry);
