@@ -260,7 +260,7 @@ first large CPU block is heavily disturbed: A drift bracket 9,931.5 us and
 measured maxima A 10,341.8/B 24,818.7 us. **All samples remain included.** Paired
 C/D CPU differences versus A span -8,373.95..-154.05 / -8,009.95..-249.70 us;
 all enclosing-GPU block differences are slower than A. An independent raw-data
-audit recomputed all endpoints/block differences and verified every row plus
+audit recomputed both enclosing endpoints and their block differences, and verified every row plus
 all 297 receipt-listed files per run, with zero missing/hash-mismatched files.
 
 **Disposition:** observed CPU endpoint direction changes between the two tested
@@ -268,7 +268,7 @@ counts; no exact crossover threshold is located. **No sampled enclosing-GPU
 break-even or overall/runtime winner is demonstrated.** The 1,536 stratum,
 other batch counts, all/strong views, triangle control and prop-shaped workload
 were not run. No extra campaign follows without a concrete decision hypothesis.
-The scalable correctness capability is retained; live/default selection remains
+The scalable correctness capability is retained; p99/installed qualification and live/default selection remain
 **BLOCKED** by existing gates. M01, WP16/#214 and M03 admission are unchanged.
 
 Maximum measured precharge was 23,461,888 native bytes and 21,199,136 CPU bytes
