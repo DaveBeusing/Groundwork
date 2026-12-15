@@ -8,13 +8,15 @@ internal struct VolumeCollisionWorkSnapshot
     public long ActualStepBodies, DuplicateBodyCalls, OtherBodyCalls;
     public ulong ActiveSlotsLow, ActiveSlotsHigh;
     public long SphereSweepCalls, SweepEntries, OrdinaryIterations, CoherentGateNotAttempted;
+    public long SampleFirstIterations, SampleSubsequentIterations;
     public long CacheAttempts, CacheFastHits, CacheRefreshAttempts, CacheRefreshSuccesses, CacheFallbacks;
     public long MeshVisits, OrdinarySegmentTriangleCalls, OrdinarySeparatingProofAttempts, OrdinarySeparatingProofSuccesses;
     public long GapEvents, GapOrdinals, LeafCombinedEvents, LeafCombinedOrdinals, MaskEvents, MaskOrdinals;
+    public long WholeMeshGapEvents, WholeMeshGapOrdinals, IntraMeshGapEvents, IntraMeshGapOrdinals;
     public long HierarchyCombinedEvents, HierarchyCombinedOrdinals, TriangleBoundEvents, TriangleBoundOrdinals, PlaneEvents, PlaneOrdinals;
 }
 
-internal enum VolumeCollisionWorkSkip { Gap, LeafCombined, Mask, HierarchyCombined, TriangleBound, Plane }
+internal enum VolumeCollisionWorkSkip { WholeMeshGap, IntraMeshGap, LeafCombined, Mask, HierarchyCombined, TriangleBound, Plane }
 
 internal sealed class VolumeCollisionWorkCounters
 {
@@ -94,13 +96,25 @@ internal sealed class VolumeCollisionWorkCounters
         if((mask&bit)!=0) Values.DuplicateBodyCalls++;
         mask|=bit;
     }
+    internal void Iteration(int iteration)
+    {
+        Values.OrdinaryIterations++;
+        if (!SampleCurrentBody) return;
+        if (iteration == 0) Values.SampleFirstIterations++;
+        else Values.SampleSubsequentIterations++;
+    }
     internal void Skip(VolumeCollisionWorkSkip kind,int requested,int remaining)
     {
         // Logical ordinals actually admitted by the unchanged per-query budget, not physical calls.
         long charged=Math.Min(requested,Math.Max(0,remaining));
         switch(kind)
         {
-            case VolumeCollisionWorkSkip.Gap: Values.GapEvents++; Values.GapOrdinals+=charged; break;
+            case VolumeCollisionWorkSkip.WholeMeshGap:
+                Values.GapEvents++; Values.GapOrdinals+=charged;
+                Values.WholeMeshGapEvents++; Values.WholeMeshGapOrdinals+=charged; break;
+            case VolumeCollisionWorkSkip.IntraMeshGap:
+                Values.GapEvents++; Values.GapOrdinals+=charged;
+                Values.IntraMeshGapEvents++; Values.IntraMeshGapOrdinals+=charged; break;
             case VolumeCollisionWorkSkip.LeafCombined: Values.LeafCombinedEvents++; Values.LeafCombinedOrdinals+=charged; break;
             case VolumeCollisionWorkSkip.Mask: Values.MaskEvents++; Values.MaskOrdinals+=charged; break;
             case VolumeCollisionWorkSkip.HierarchyCombined: Values.HierarchyCombinedEvents++; Values.HierarchyCombinedOrdinals+=charged; break;

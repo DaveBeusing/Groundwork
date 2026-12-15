@@ -57,7 +57,7 @@ Composition transfers a fresh Core registration to exactly one successful truste
 ## Diagnostic stage ledger (not WP18 qualification)
 
 The existing `--collision-work-diagnostic` mode, built explicitly with
-`-p:Wp18CollisionWorkDiagnostic=true`, writes schema `wp18-actual-collision-work-v2`.
+`-p:Wp18CollisionWorkDiagnostic=true`, writes schema `wp18-actual-collision-work-v3`.
 Value scopes partition raw QPC wall time exclusively: fleet setup/terrain staging,
 body-loop bookkeeping, sphere response/integration, terrain queries, sleeper index,
 statistics aggregation, commit/adoption and host verification. One body slot rotates
@@ -68,6 +68,22 @@ aggregation. Its complementary scan interval includes traversal and advancement;
 neither interval is a pure broadphase/narrowphase measurement. Certificates are
 reported separately, including terminal/refusal paths. QueryUnsplit covers other
 bodies. Sampled proportions cannot be extrapolated without inspecting slot coverage.
+
+Schema v3 adds `WholeMeshGapEvents/Ordinals` and `IntraMeshGapEvents/Ordinals`:
+the former omits a whole nonempty mesh at the cached-leaf gate; the latter omits
+local triangle-index gaps inside a participating mesh. Their sums must equal the
+unchanged `GapEvents/Ordinals`, including budget-capped refusal attempts. Mask
+and combined-leaf skips remain separate. `SampleFirstIterations` and
+`SampleSubsequentIterations` count entered iteration0/later iterations only for
+the rotating selected body, across both of its actual sweeps. Earlier query
+refusals contribute neither. Other work counters remain whole-tick. These are
+scalar observations with no additional timestamps, geometry or traversal changes.
+The functional proof schema is `wp18-stage-ledger-proof-v2`; its comparison includes
+all new non-timing counters. Normal FleetHost CSV schemas are unchanged.
+The six added Int64 fields add48 bytes per diagnostic row (984,576 bytes across
+the two fixed10,256-row long-collector arrays), plus48 bytes per counter instance.
+No arrays or per-query heap objects are added; this diagnostic retention remains
+outside the existing production8MiB qualification scope.
 
 Each row retains exclusive sums, raw root-minus-sum residual, scope balance,
 empty timestamp bracket and entry count. No overhead is subtracted. Chunk process

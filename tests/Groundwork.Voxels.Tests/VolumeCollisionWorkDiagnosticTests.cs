@@ -90,6 +90,59 @@ public sealed partial class VolumeCollisionCertificateTests
         work.Reset(); Assert.AreEqual(default(VolumeCollisionWorkSnapshot),work.Values);
     }
 
+    [TestMethod]
+    public void CollisionWorkWholeMeshGapPartitionRetainsPartialRefusalOrdinals()
+    {
+        using var fixture=new Fixture(new[]{Enumerable.Repeat(ZeroRunFarTriangle(),3).ToArray(),
+            Enumerable.Repeat(ZeroRunFarTriangle(),4).ToArray()});
+        var nullCache=PrimeZeroRunCache(fixture); var countedCache=new[]{nullCache[0]};
+        var work=new VolumeCollisionWorkCounters(); work.Reset(0); work.ActualBody(new(1024,1));
+        var result=WorkParity(fixture,FaceStart,default,new(5,64),nullCache,countedCache,work);
+        Assert.AreEqual(VolumeQueryStatus.BudgetExceeded,result.Status);
+        Assert.AreEqual(5,result.TriangleTests);
+        Assert.AreEqual(2L,work.Values.GapEvents); Assert.AreEqual(5L,work.Values.GapOrdinals);
+        Assert.AreEqual(work.Values.GapEvents,work.Values.WholeMeshGapEvents);
+        Assert.AreEqual(work.Values.GapOrdinals,work.Values.WholeMeshGapOrdinals);
+        Assert.AreEqual(0L,work.Values.IntraMeshGapEvents); Assert.AreEqual(0L,work.Values.IntraMeshGapOrdinals);
+        Assert.AreEqual(1L,work.Values.SampleFirstIterations); Assert.AreEqual(0L,work.Values.SampleSubsequentIterations);
+    }
+
+    [TestMethod]
+    public void CollisionWorkIntraMeshGapPartitionRetainsPartialRefusalOrdinals()
+    {
+        using var fixture=new Fixture(Enumerable.Repeat(ZeroRunFarTriangle(),32).Concat(new[]{Slope()}).ToArray());
+        var nullCache=PrimeZeroRunCache(fixture); var countedCache=new[]{nullCache[0]};
+        Assert.AreEqual(1,nullCache[0].Count);
+        Assert.AreEqual(32,nullCache[0].Leaves[0].FirstTriangle);
+        var work=new VolumeCollisionWorkCounters();
+        var result=WorkParity(fixture,FaceStart,default,new(20,64),nullCache,countedCache,work);
+        Assert.AreEqual(VolumeQueryStatus.BudgetExceeded,result.Status);
+        Assert.AreEqual(20,result.TriangleTests);
+        Assert.AreEqual(1L,work.Values.GapEvents); Assert.AreEqual(20L,work.Values.GapOrdinals);
+        Assert.AreEqual(work.Values.GapEvents,work.Values.IntraMeshGapEvents);
+        Assert.AreEqual(work.Values.GapOrdinals,work.Values.IntraMeshGapOrdinals);
+        Assert.AreEqual(0L,work.Values.WholeMeshGapEvents); Assert.AreEqual(0L,work.Values.WholeMeshGapOrdinals);
+        Assert.AreEqual(0L,work.Values.SampleFirstIterations); Assert.AreEqual(0L,work.Values.SampleSubsequentIterations);
+    }
+
+    [TestMethod]
+    public void CollisionWorkSelectedIterationsRemainIndependentOfTimingAndReset()
+    {
+        var work=new VolumeCollisionWorkCounters { StageTimingEnabled=false };
+        work.Reset(1); work.ActualBody(new(1025,1));
+        work.Iteration(0); work.Iteration(1); work.Iteration(2);
+        work.ActualBody(new(1024,1)); work.Iteration(0);
+        Assert.AreEqual(4L,work.Values.OrdinaryIterations);
+        Assert.AreEqual(1L,work.Values.SampleFirstIterations); Assert.AreEqual(2L,work.Values.SampleSubsequentIterations);
+        Assert.AreEqual(0L,work.Values.Stages.StageEntries);
+        work.Skip(VolumeCollisionWorkSkip.WholeMeshGap,3,1);
+        work.Skip(VolumeCollisionWorkSkip.IntraMeshGap,4,0);
+        Assert.AreEqual(2L,work.Values.GapEvents); Assert.AreEqual(1L,work.Values.GapOrdinals);
+        Assert.AreEqual(work.Values.GapEvents,work.Values.WholeMeshGapEvents+work.Values.IntraMeshGapEvents);
+        Assert.AreEqual(work.Values.GapOrdinals,work.Values.WholeMeshGapOrdinals+work.Values.IntraMeshGapOrdinals);
+        work.Reset(); Assert.AreEqual(default(VolumeCollisionWorkSnapshot),work.Values);
+    }
+
     private static VolumeSweepResult WorkParity(Fixture fixture,CollisionVector start,CollisionVector motion,VolumeQueryLimits limits,
         VolumeCollisionCoherentCache[] nullCache,VolumeCollisionCoherentCache[] countedCache,VolumeCollisionWorkCounters work)
     {
