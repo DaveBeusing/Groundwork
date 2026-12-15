@@ -8,7 +8,7 @@ namespace Groundwork.Rendering.D3D12.Tests;
 public sealed partial class PresentationSmokeTests
 {
     [TestMethod]
-    public void VolumeCloudConstantsPreserveRasterPrefixAndPackBlendedPhase()
+    public void VolumeCloudOpticalConstantsPreserveRasterPrefixAndPackBlendedPhase()
     {
         const BindingFlags flags = BindingFlags.NonPublic;
         var cloudType = typeof(GpuDevice).GetNestedType("CloudConstants", flags)!;
