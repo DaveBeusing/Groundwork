@@ -268,6 +268,16 @@ float VolumeSkyTransitionWeight(uint2 pixel, uint2 tile)
 
 float4 OpticalPS(SkyVertex input) : SV_Target
 {
+#if !defined(VOLUME_OPTICAL_SKY)
+    // Negative exposure is emitted solely by the internal offscreen replay fixture.
+    // Its unsupported left half preserves the original UNORM RGBA by issuing no write.
+    if (OpticalParameters.z < 0)
+    {
+        uint replayWidth, replayHeight;
+        OpticalScene.GetDimensions(replayWidth, replayHeight);
+        if (input.Position.x < replayWidth / 2) discard;
+    }
+#endif
 #if defined(VOLUME_OPTICAL_SKY)
     uint2 pixel = (uint2)input.Position.xy;
     precise float2 screen = (float2(pixel) + 0.5) * VolumeScreen.xy + VolumeScreen.zw;
@@ -472,7 +482,7 @@ float4 OpticalPS(SkyVertex input) : SV_Target
             background = celestial * fade + disk * SunEnergy.w;
         }
     }
-    float3 radiance = (result.radiance + result.transmission * background) * OpticalParameters.z;
+    float3 radiance = (result.radiance + result.transmission * background) * abs(OpticalParameters.z);
 #endif
     float4 display = float4(radiance / (1 + radiance), 1);
 #if defined(VOLUME_OPTICAL_SKY)

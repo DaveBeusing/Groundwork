@@ -271,7 +271,9 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             _resourceDiagnostics?.SetOpticalStatus(_lastOpticalStatus);
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
         }
-        if (optical && !ValidOpticalView(frame, subsequent, owner))
+        if (optical && (!ValidOpticalView(frame, subsequent, owner) ||
+            ForegroundOpticalReplayForTests && (owner is not null || frame.Scene is null ||
+                PropStream is not null || subsequent.HasValue || frame.Scene.Value.ShadowOrigin.HasValue)))
         {
             _lastOpticalStatus = D3D12OpticalStatus.InvalidView;
             _resourceDiagnostics?.SetOpticalStatus(_lastOpticalStatus);
@@ -287,6 +289,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         }
         _lastOpticalStatus = optical ? D3D12OpticalStatus.Ready : D3D12OpticalStatus.Disabled;
         _resourceDiagnostics?.SetOpticalStatus(_lastOpticalStatus);
+        _recordingForegroundReplay = optical && ForegroundOpticalReplayForTests;
         SetOpticalPipelineMode(optical);
         _opticalPreparationFailed = false;
         GpuFrameSubmitResult result;
@@ -294,7 +297,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         {
             result = TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
         }
-        finally { SetOpticalPipelineMode(false); }
+        finally { SetOpticalPipelineMode(false); _recordingForegroundReplay = false; }
         if (optical && _opticalPreparationFailed)
         {
             // Exactly one bounded retry, before any optical command list was recorded or submitted.
@@ -343,7 +346,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             SkyReplacesColorClear: !_recordingOptical && _replaceSkyColorClear && frame.Scene.HasValue && frame.Sky.HasValue && !subsequent.HasValue,
             SkyInitializesColor: !_recordingOptical && _skyInitializesColor && frame.Scene is null && frame.Sky.HasValue && subsequent is null,
             PropMaterialConstants: hasProps && FramePropMaterialAddress != 0, Optical: _recordingOptical,
-            VolumeOptical: _recordingVolumeOptical);
+            VolumeOptical: _recordingVolumeOptical, ForegroundReplay: _recordingForegroundReplay);
         var reusableColor = _recordingOptical ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
         // contains the exact output of this scene and its old cascades.
