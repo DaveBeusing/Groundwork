@@ -394,7 +394,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~Aurora"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "(FullyQualifiedName~Optical|FullyQualifiedName~WarpAurora|FullyQualifiedName~PropPrecisePositionTests|FullyQualifiedName~PropPositionProfileTests|FullyQualifiedName~PrecisePropFixturePublicationOrderingPreservesMismatchFallback)&FullyQualifiedName!~Nvidia"
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "(FullyQualifiedName~Optical|FullyQualifiedName~GroundFog|FullyQualifiedName~VolumeForegroundPassPlanTests|FullyQualifiedName~WarpAurora|FullyQualifiedName~PropPrecisePositionTests|FullyQualifiedName~PropPositionProfileTests|FullyQualifiedName~PrecisePropFixturePublicationOrderingPreservesMismatchFallback)&FullyQualifiedName!~Nvidia"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify authenticated Volume Aurora coverage and WARP fallback
@@ -402,7 +402,7 @@ jobs:
         env:
           GROUNDWORK_OPTICAL_SEAM_EVIDENCE: ${{ runner.temp }}/optical-seam-evidence
         run: |
-          dotnet test tests/Groundwork.Voxels.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~Optical|FullyQualifiedName~VolumeStreamingFineSelectionTests|FullyQualifiedName~GroundFogTriangleUnionTests"
+          dotnet test tests/Groundwork.Voxels.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~Optical|FullyQualifiedName~VolumeStreamingFineSelectionTests|FullyQualifiedName~GroundFog"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~PropCellOpticalAdmissionTests|FullyQualifiedName~PropPreciseBoundsSeparationTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
