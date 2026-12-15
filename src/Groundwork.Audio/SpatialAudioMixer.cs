@@ -29,6 +29,7 @@ public sealed class SpatialAudioMixer
     private Vector3 right = Vector3.UnitX;
     private float masterGain = 1;
     private bool muted;
+    private int outputSilenced;
 
     public SpatialAudioMixer(AudioMixerOptions options, ReadOnlySpan<PcmClip> clips)
     {
@@ -99,6 +100,14 @@ public sealed class SpatialAudioMixer
     public bool TrySetMasterGain(float gain) => Gain(gain) && Enqueue(new Command { Kind = Kind.MasterGain, Gain = gain });
     public bool TrySetMuted(bool value) => Enqueue(new Command { Kind = Kind.Mute, Loop = value });
 
+    /// <summary>
+    /// Producer-owned output gate independent of queue admission. A nonempty render block
+    /// snapshots this value after its command prefix; queued controls cannot override it.
+    /// Voices and queued commands continue advancing while silenced. Releasing this gate
+    /// preserves queued mute/gain settings. Samples already submitted to a device are unaffected.
+    /// </summary>
+    public void SetOutputSilenced(bool value) => Volatile.Write(ref outputSilenced, value ? 1 : 0);
+
     /// <summary>Interleaved stereo. Zero frames are valid; no commands are consumed in that case.</summary>
     public void Render(Span<float> stereo)
     {
@@ -115,11 +124,12 @@ public sealed class SpatialAudioMixer
             cursor++;
         }
         Volatile.Write(ref consumed, cursor);
+        bool silence = Volatile.Read(ref outputSilenced) != 0;
         for (int index = 0; index < voices.Length; index++)
         {
             ref Voice voice = ref voices[index];
             if (voice.Id.Value == 0) continue;
-            SpatialGains(in voice, out float left, out float rightGain);
+            SpatialGains(in voice, silence, out float left, out float rightGain);
             ReadOnlySpan<float> samples = clips[voice.Clip].Samples;
             for (int frame = 0; frame < stereo.Length / 2; frame++)
             {
@@ -209,14 +219,14 @@ public sealed class SpatialAudioMixer
         started++;
     }
 
-    private void SpatialGains(in Voice voice, out float left, out float rightGain)
+    private void SpatialGains(in Voice voice, bool silence, out float left, out float rightGain)
     {
         double dx = (double)voice.Position.X - listener.X;
         double dy = (double)voice.Position.Y - listener.Y;
         double dz = (double)voice.Position.Z - listener.Z;
         double distance = Math.Sqrt(dx * dx + dy * dy + dz * dz);
         double pan = distance > 0 ? Math.Clamp((dx * right.X + dy * right.Y + dz * right.Z) / distance, -1, 1) : 0;
-        double gain = muted ? 0 : voice.Gain * buses[voice.Bus] * masterGain * Math.Max(0, 1 - distance / voice.Radius);
+        double gain = muted || silence ? 0 : voice.Gain * buses[voice.Bus] * masterGain * Math.Max(0, 1 - distance / voice.Radius);
         left = (float)(gain * Math.Sqrt((1 - pan) * 0.5));
         rightGain = (float)(gain * Math.Sqrt((1 + pan) * 0.5));
     }

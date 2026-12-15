@@ -76,6 +76,63 @@ public sealed class SpatialAudioMixerTests
     }
 
     [TestMethod]
+    public void OutputSilenceBypassesFullQueueAndKeepsAdvancingVoiceTimelines()
+    {
+        var mixer = new SpatialAudioMixer(new(CommandCapacity: 4),
+            [new PcmClip(new float[] { 0.2f, 0.4f, 0.6f, 0.8f })]);
+        float[] output = new float[2];
+        Assert.IsTrue(mixer.TryPlay(0, Vector3.Zero, 1, 1, 0, 0, true, out var loop));
+        mixer.Render(output);
+        Assert.IsGreaterThan(0f, output[0]);
+        Assert.IsTrue(mixer.TrySetMasterGain(1));
+        Assert.IsTrue(mixer.TrySetBusGain(0, 1));
+        Assert.IsTrue(mixer.TrySetMuted(false));
+        Assert.IsTrue(mixer.TryPlay(0, Vector3.Zero, 1, 1, 0, 0, false, out var transient));
+        Assert.IsFalse(mixer.TryStop(loop));
+        long refusals = mixer.QueueRefusals;
+        mixer.SetOutputSilenced(true);
+        // No subsequent producer call or queue retry is needed for silence.
+        for (int i = 0; i < 4; i++)
+        {
+            mixer.Render(output);
+            Assert.AreEqual(0f, output[0]);
+            Assert.AreEqual(0f, output[1]);
+        }
+        Assert.AreEqual(refusals, mixer.QueueRefusals);
+        Assert.IsTrue(mixer.IsActive(loop));
+        Assert.IsFalse(mixer.IsActive(transient));
+        Assert.AreEqual(2L, mixer.GetStatistics().StartedVoices);
+        mixer.SetOutputSilenced(false);
+        mixer.Render(output);
+        Assert.AreEqual(0.4f * MathF.Sqrt(0.5f), output[0], 0.000001f);
+        Assert.AreEqual(output[0], output[1]);
+    }
+
+    [TestMethod]
+    public void ReleasingOutputSilencePreservesQueuedUserMuteAndGain()
+    {
+        var mixer = new SpatialAudioMixer(new(), [new PcmClip(new float[] { 0.4f })]);
+        float[] output = new float[2];
+        Assert.IsTrue(mixer.TryPlay(0, Vector3.Zero, 1, 1, 0, 0, true, out _));
+        Assert.IsTrue(mixer.TrySetMuted(true));
+        mixer.SetOutputSilenced(true);
+        mixer.Render(output);
+        mixer.SetOutputSilenced(false);
+        mixer.Render(output);
+        Assert.AreEqual(0f, output[0]);
+        Assert.IsTrue(mixer.TrySetMuted(false));
+        Assert.IsTrue(mixer.TrySetMasterGain(0));
+        mixer.SetOutputSilenced(true);
+        mixer.Render(output);
+        mixer.SetOutputSilenced(false);
+        mixer.Render(output);
+        Assert.AreEqual(0f, output[0]);
+        Assert.IsTrue(mixer.TrySetMasterGain(0.5f));
+        mixer.Render(output);
+        Assert.AreEqual(0.2f * MathF.Sqrt(0.5f), output[0], 0.000001f);
+    }
+
+    [TestMethod]
     public void AdmissionUsesLowestPriorityThenOldestAndStaleIdsCannotStopReplacement()
     {
         var mixer = Mixer(2);
@@ -216,10 +273,11 @@ public sealed class SpatialAudioMixerTests
         var mixer = Mixer();
         float[] output = new float[512];
         for (int i = 0; i < 32; i++) mixer.TryPlay(0, Vector3.Zero, 1, 1, 0, 0, true, out _);
-        for (int i = 0; i < 512; i++) { mixer.TrySetMuted(false); mixer.Render(output); }
+        for (int i = 0; i < 512; i++) { mixer.SetOutputSilenced((i & 1) == 0); mixer.TrySetMuted(false); mixer.Render(output); }
         long start = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 10_000; i++)
         {
+            mixer.SetOutputSilenced((i & 1) == 0);
             mixer.TrySetListener(Vector3.Zero, Vector3.UnitX);
             mixer.TrySetBusGain(0, 0.5f);
             mixer.TryPlay(0, Vector3.Zero, 1, 1, 0, 0, true, out _);
@@ -241,11 +299,14 @@ public sealed class SpatialAudioMixerTests
             try
             {
                 for (int i = 0; i < 10_000; i++)
+                {
+                    mixer.SetOutputSilenced((i & 1) == 0);
                     while (!mixer.TryPlay(0, Vector3.Zero, 1, 1, 0, 0, true, out _))
                     {
                         cancellation.Token.ThrowIfCancellationRequested();
                         Thread.Yield();
                     }
+                }
             }
             finally { Volatile.Write(ref finished, 1); }
         }, cancellation.Token);
