@@ -294,7 +294,7 @@ public sealed unsafe partial class NativeSceneE0Tests
     [StructLayout(LayoutKind.Sequential)]
     private struct E1Sample
     {
-        public int Attempt, Arm, Phase, Block, SignalResult;
+        public int Attempt, Arm, Phase, Block, SignalResult, InitializedOutputBytes;
         public bool Executed;
         public long Begin, Prepared, Recorded, Submitted, Retired, Readback;
         public ulong Fence, G0, G1, G2, G3, G4, G5, G6, G7, G8;
@@ -362,9 +362,11 @@ public sealed unsafe partial class NativeSceneE0Tests
             skyLookupPrototype: false, skyLookupResourceReuse: false, twilightPreview: false, skySolarTable: false,
             fuseTerrainSky: false, skyAtlasPrefilter: false, flatFusedSky: false, skyFallbackAtlas: false, parallelSkyChart: false, opticalPreview: false);
         var context = new E1Context(owner, fixture, mesh, clock, deadline, evidence);
+            evidence("E1 experiment=output-reuse-v2; output poisoning retained in setup, warmup and adverse/replacement controls; measured/drift rows reuse initialized storage; do not pool with the original per-frame-poisoned dataset");
         var rows = new E1Sample[328]; var rowCount = 0; var complete = false;
         try
         {
+            evidence("E1 experiment=output-reuse-v2; output poisoning retained in setup, warmup and adverse/replacement controls; measured/drift rows reuse initialized storage; do not pool with the original per-frame-poisoned dataset");
             Assert.IsTrue(owner.DebugLayerEnabled && owner.DredEnabled); Assert.AreEqual(warp, owner.Adapter.IsSoftware);
             if (!warp) Assert.IsFalse(string.IsNullOrWhiteSpace(owner.Adapter.DriverVersion));
             evidence($"E1 adapter={owner.Adapter} window={Environment.GetEnvironmentVariable("GROUNDWORK_E1_NATIVE_WINDOW")} deadline={deadline:O} source={typeof(NativeSceneE0Tests).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion} binarySha256={InstanceHash(typeof(NativeSceneE0Tests).Assembly.Location)}");
@@ -382,6 +384,8 @@ public sealed unsafe partial class NativeSceneE0Tests
                 try
                 {
                     var image = context.Record(ref row);
+                    if (row.Phase is 1 or 2) Assert.AreEqual(0, row.InitializedOutputBytes, "Measured E1 work must reuse preinitialized output storage.");
+                    else if (row.Arm != 0) Assert.IsGreaterThan(0, row.InitializedOutputBytes, "Standalone correctness controls must poison every GPU output before dispatch.");
                     E1CheckImage(image, fixture, mesh.Indices.Length != 3);
                     var imageHash = SHA256.HashData(image);
                     if (expected is null) { Assert.AreEqual(0, arm); expected = imageHash; }
@@ -420,7 +424,7 @@ public sealed unsafe partial class NativeSceneE0Tests
             try { context.Dispose(); }
             finally
             {
-                evidence($"E1 complete={complete} samples={rowCount} actualSubmissions={context.Submissions} gpuFrequency={context.Frequency} cpuFrequency={Stopwatch.Frequency}; G0..1=initialization/transitions,G1..2=hierarchy+ordering,G2..3=local-scan+ordering,G3..4=group-prefix+ordering,G4..5=scatter+ordering,G5..6=separate-args-or-postfused-transitions,G6..7=draw,G7..8=readback; directly enclosing0..7 excludes readback; evidenceBufferedLimit=1048576 rawWriterLimit=196608 rawHostLimit=16777216; instrumentation retained; no summed quantiles or p99 qualification");
+                evidence($"E1 complete={complete} samples={rowCount} actualSubmissions={context.Submissions} gpuFrequency={context.Frequency} cpuFrequency={Stopwatch.Frequency}; experiment=output-reuse-v2; G0..1=transitions-only-for-measured-rows-or-poison+transitions-for-controls,G1..2=hierarchy+ordering,G2..3=local-scan+ordering,G3..4=group-prefix+ordering,G4..5=scatter+ordering,G5..6=separate-args-or-postfused-transitions,G6..7=draw,G7..8=readback; directly enclosing0..7 excludes readback; evidenceBufferedLimit=1048576 rawWriterLimit=196608 rawHostLimit=16777216; instrumentation retained; no summed quantiles or p99 qualification");
                 for (var i = 0; i < rowCount; i++) evidence("E1 row=" + JsonSerializer.Serialize(rows[i], InstanceJsonOptions));
             }
         }
@@ -471,7 +475,7 @@ public sealed unsafe partial class NativeSceneE0Tests
             _statusBytes = checked(fixture.Batches * 16 + 64), _scratchBytes = checked(fixture.Count * 4 + 192 * 8 + 96 * 4 + 64);
         private int _cpuRefs, _fallbackUpload, _seed, _uploadBytes, _readbackBytes;
         private uint _publication;
-        private bool _disposed;
+        private bool _disposed, _outputsInitialized;
         internal int Submissions { get; private set; }
         internal ulong Frequency { get; private set; }
 
@@ -603,7 +607,13 @@ public sealed unsafe partial class NativeSceneE0Tests
             if (_publication != (revised ? 1u : 0u)) throw new InvalidOperationException("E1 publication is not the next acknowledged generation.");
             fixture.ValidatePublication(revised ? fixture.Revised : fixture.Initial, revised ? 2u : 1u);
             if (revised) E1Fixture.ValidateDelta(fixture.Initial, fixture.Revised, fixture.Changed, _publication, 2);
-            Reset(); var bytes = revised ? fixture.Revised : fixture.Initial; bytes.CopyTo(new Span<byte>(_mapped, fixture.Bytes));
+            Reset();
+            if (!revised)
+            {
+                var initialized = PrepareOutputs(poison: true);
+                evidence($"E1 initialOutputBytes={initialized}; guards and payload initialized in the existing publication submission before any sample");
+            }
+            var bytes = revised ? fixture.Revised : fixture.Initial; bytes.CopyTo(new Span<byte>(_mapped, fixture.Bytes));
             var target = revised ? _scene1 : _scene0; Change(target, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST);
             var changedBytes = fixture.Bytes;
             if (revised)
@@ -659,11 +669,10 @@ public sealed unsafe partial class NativeSceneE0Tests
             row.Prepared = Stopwatch.GetTimestamp(); Reset(); Stamp(0); var gpu = row.Arm != 0;
             if (gpu)
             {
-                foreach (var pair in new[] { ((nint)_references, _referenceBytes), ((nint)_arguments, _argumentBytes), ((nint)_status, _statusBytes), ((nint)_scratch, _scratchBytes) })
-                {
-                    var resource = (ID3D12Resource*)pair.Item1; Change(resource, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST);
-                    _commands->CopyBufferRegion(resource, 0, _upload, (ulong)_seed, (ulong)pair.Item2); Change(resource, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-                }
+                // Each kernel must independently survive poisoned outputs in all unmeasured
+                // correctness/warmup controls. Ordinary samples reuse only initialized storage;
+                // every consumed rank, argument and count is rewritten by the same shaders.
+                row.InitializedOutputBytes = PrepareOutputs(poison: row.Phase is not (1 or 2));
                 _commands->SetComputeRootSignature(_computeRoot); _commands->SetComputeRootShaderResourceView(0, _scene->GetGPUVirtualAddress());
                 _commands->SetComputeRootShaderResourceView(1, _fallback->GetGPUVirtualAddress()); _commands->SetComputeRootUnorderedAccessView(2, _scratch->GetGPUVirtualAddress());
                 _commands->SetComputeRootUnorderedAccessView(3, _references->GetGPUVirtualAddress()); _commands->SetComputeRootUnorderedAccessView(4, _arguments->GetGPUVirtualAddress()); _commands->SetComputeRootUnorderedAccessView(5, _status->GetGPUVirtualAddress());
@@ -712,6 +721,28 @@ public sealed unsafe partial class NativeSceneE0Tests
             }
             finally { var empty = new D3D12_RANGE(); _pixels->Unmap(0, &empty); }
             row.Readback = Stopwatch.GetTimestamp(); return image;
+        }
+
+        private int PrepareOutputs(bool poison)
+        {
+            if (!poison && !_outputsInitialized)
+                throw new InvalidOperationException("E1 cannot reuse uninitialized output resources.");
+            var bytes = 0;
+            Prepare(_references, _referenceBytes); Prepare(_arguments, _argumentBytes);
+            Prepare(_status, _statusBytes); Prepare(_scratch, _scratchBytes);
+            _outputsInitialized = true;
+            return bytes;
+
+            void Prepare(ID3D12Resource* resource, int length)
+            {
+                if (poison)
+                {
+                    Change(resource, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST);
+                    _commands->CopyBufferRegion(resource, 0, _upload, (ulong)_seed, (ulong)length);
+                    bytes = checked(bytes + length);
+                }
+                Change(resource, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            }
         }
 
         private void Dispatch(int pipeline, uint groups)

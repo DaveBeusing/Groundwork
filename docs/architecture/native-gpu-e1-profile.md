@@ -287,3 +287,27 @@ Physical TRX SHA256: 96
 Native evidence remains bound to 819ddc0, not a newer package/binary. Subsequent
 documentation/target reconciliations require relevant applicability/CI checks,
 not an automatic replay of unchanged experimental guarantees.
+
+
+## Output resource reuse hypothesis — 15 December 2026
+
+The first 24,576-slot run measured 155.488/155.712 us of C/D GPU initialization,
+including full diagnostic poisoning copies on every sample. The next bounded
+E1 hypothesis reuses those same output allocations: poison once during the
+existing initial publication and independently before each GPU warmup, adverse,
+empty and replacement control. Measured/drift rows perform only the existing
+required state transitions. Guards remain initialized and are read back on every
+GPU row; all consumed references, arguments, counts and scratch are still written
+by the unchanged shaders. Missing initialization rejects reuse. This removes no
+oracle, image/material proof, overflow control, fence or debug assertion. All
+inter-dispatch UAV ordering and transitions required by actual uses remain; only
+transitions associated with omitted diagnostic copies are eliminated.
+
+No additional resource, descriptor, submission or thread budget is admitted.
+The original schedule, workload candidates, same-frame fallback and sole owner
+remain. Raw rows record actual initialized output bytes; measured rows require
+zero and all independent GPU controls require positive poisoning bytes. The
+dataset is explicitly `output-reuse-v2`, not pooled with the original fixture.
+Actual measured results are pending reviewed exact source, required CI and a new
+coordinated window. The existing E1 profile is the admission boundary; no live
+renderer, WP16/#214 or production/default permission follows.
