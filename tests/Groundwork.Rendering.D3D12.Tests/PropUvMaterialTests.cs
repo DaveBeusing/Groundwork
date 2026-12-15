@@ -242,7 +242,7 @@ public sealed partial class PresentationSmokeTests
         private readonly D3D12TextureView _view;
         private readonly uint _key;
         private ulong _revision, _sequence;
-        internal PropUvFixture(bool warp, uint key = 65_537, Quaternion? rotation = null, float handedness = 1, bool alphaMaskRequired = false, bool varyingMaskUvs = false, bool followingOpaque = false, bool includeLeadingMask = true, bool foregroundReference = false, bool transparent = false, GpuRetirementTestHooks? hooks = null)
+        internal PropUvFixture(bool warp, uint key = 65_537, Quaternion? rotation = null, float handedness = 1, bool alphaMaskRequired = false, bool varyingMaskUvs = false, bool followingOpaque = false, bool includeLeadingMask = true, bool propMipTailPreview = false, float mipUvScale = 1, bool foregroundReference = false, bool transparent = false, GpuRetirementTestHooks? hooks = null)
         {
             _key = key;
             _view = new(Guid.NewGuid(), _identity, 1, 1);
@@ -252,8 +252,8 @@ public sealed partial class PresentationSmokeTests
             {
                 AlphaMaskRequired = alphaMaskRequired,
                 Transparent = transparent,
-                NearAttributes = varyingMaskUvs ? PropMaskAttributes(false) : PropUvAttributes(.25f, handedness),
-                FarAttributes = varyingMaskUvs ? PropMaskAttributes(true) : PropUvAttributes(.75f, -handedness),
+                NearAttributes = varyingMaskUvs ? PropMaskAttributes(false, mipUvScale) : PropUvAttributes(.25f, handedness),
+                FarAttributes = varyingMaskUvs ? PropMaskAttributes(true, mipUvScale) : PropUvAttributes(.75f, -handedness),
             };
             if (followingOpaque)
             {
@@ -276,7 +276,8 @@ public sealed partial class PresentationSmokeTests
                 twilightPreview: foregroundReference ? true : null, opticalPreview: foregroundReference ? true : null,
                 skySolarTable: foregroundReference ? false : null, fuseTerrainSky: foregroundReference ? false : null,
                 region: new([new(RenderMesh.Create([], []), Vector3.Zero)]),
-                retirementHooks: hooks ?? new(SignalFailure: (device, _) => { var pending = DuringSignal; DuringSignal = null; pending?.Invoke(device); return null; }));
+                retirementHooks: hooks ?? new(SignalFailure: (device, _) => { var pending = DuringSignal; DuringSignal = null; pending?.Invoke(device); return null; }),
+                propMipTailPreview: propMipTailPreview);
             AssertPlanetAdapter(Gpu.Adapter, warp);
             Assert.IsTrue(Gpu.DredEnabled);
             Gpu.PropStream = Props;
@@ -301,12 +302,12 @@ public sealed partial class PresentationSmokeTests
                 if (binding.Resident is { } ticket) maps.Add(Textures[ticket]);
             return new(_view, terrain!, bindings.AsSpan(0, count), maps.ToArray(), props);
         }
-        internal OffscreenFrame Draw(GpuTerrainMaterialSet? cut, long originX = 0, double eyeZ = 0, int expectedDraws = 1, int expectedInstances = 1)
+        internal OffscreenFrame Draw(GpuTerrainMaterialSet? cut, long originX = 0, double eyeZ = 0, int expectedDraws = 1, int expectedInstances = 1, float? fieldOfView = null)
         {
             var identity = new VolumeViewIdentity(1, ++_sequence, PlanetLocalFrame.Create(new(originX, 0, 0)));
             Gpu.PropTerrain = new(1, 1, identity, default, 1, "props");
             var camera = new VolumeCamera(identity, new(0, 0, eyeZ), -Vector3.UnitZ, Vector3.UnitY,
-                MathF.PI / 4, .1f, 100, Vector4.One, Vector4.Zero)
+                fieldOfView ?? MathF.PI / 4, .1f, 100, Vector4.One, Vector4.Zero)
                 { Sunlight = new(Vector3.Normalize(new(0, 1, 1)), new(1.5f), new(.15f)) };
             Assert.IsTrue(D3D12Renderer.TryCreateVolumeFrame(camera, _sequence, out var frame));
             Gpu.SelectTerrainMaterials(cut, Stream);
@@ -329,17 +330,21 @@ public sealed partial class PresentationSmokeTests
         }
         internal void InvalidateForegroundPropView() => Props.Publish(new(_view.World, 1, 1, 2), [default]);
 
-        internal D3D12TextureTicket Upload(D3D12TextureTarget target, CookedTexture texture)
+        internal D3D12TextureTicket Upload(D3D12TextureTarget target, CookedTexture texture, int sourceMip = 0, bool mipTail = false)
         {
-            Assert.IsTrue(Gpu.TryGetTextureRequirements(texture, out var requirements));
-            var reservation = new D3D12TextureReservation(512, 512, texture.CanonicalBytes.Length,
+            int sourceBytes = Math.Max(512, texture.CanonicalBytes.Length);
+            int scratchBytes = Math.Max(512, texture.Payload.Length);
+            Assert.IsTrue(Gpu.TryGetTextureTierRequirements(texture, sourceMip,
+                new(sourceBytes, scratchBytes, texture.CanonicalBytes.Length, 2 * 1024 * 1024, 4 * 1024 * 1024),
+                out var requirements, mipTail: mipTail));
+            var reservation = new D3D12TextureReservation(sourceBytes, scratchBytes, texture.CanonicalBytes.Length,
                 requirements.StagingAllocationBytes, requirements.TextureAllocationBytes);
             Assert.AreEqual(D3D12TextureResult.Accepted, Stream.TryRequest(_view, target, reservation, out var ticket));
             Assert.AreEqual(D3D12TextureResult.Accepted, Stream.TryComplete(ticket, texture));
             Assert.IsTrue(Stream.TryTake(_view, out var transfer));
             Assert.AreEqual(ticket, transfer.Ticket);
             Assert.IsTrue(Gpu.TrySubmitTexture(transfer.Texture, _identity.RendererEpoch, requirements, out var native));
-            Assert.IsTrue(Stream.MarkCopySubmitted(ticket));
+            Assert.IsTrue(Stream.MarkCopySubmitted(ticket, requirements));
             var started = Stopwatch.GetTimestamp();
             while (!Gpu.TryRetireTextureCopy(out var retired) || retired != native)
             {

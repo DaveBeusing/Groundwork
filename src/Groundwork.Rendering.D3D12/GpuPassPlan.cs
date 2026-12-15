@@ -163,14 +163,15 @@ internal static class GpuPassPlan
                 for (var mapIndex = 0; mapIndex < shape.MaterialMaps.Length; mapIndex++)
                 {
                     var map = shape.MaterialMaps[mapIndex];
-                    if (!IsMaterialTextureFormat(map.Format))
+                    if (!IsMaterialTextureFormat(map.Format) || map.MipLevels < 1 ||
+                        map.MipLevels > System.Numerics.BitOperations.Log2((uint)Math.Max(map.Width, map.Height)) + 1)
                         return false;
                     var id = new RenderResourceId((uint)(FirstMaterialMap + mapIndex), 1);
                     resources.Add(Import(id, map.Format, new(RenderExtentClass.FixedTexture, map.Width, map.Height),
-                        RenderResourceUsage.ShaderRead, RenderResourceState.ShaderRead, initialized: true)
+                        RenderResourceUsage.ShaderRead, RenderResourceState.ShaderRead, initialized: true, map.MipLevels)
                         with { Admission = RenderResourceAdmission.OptionalVisual });
-                    if (shape.MaterialConstants) inputs.Add(Input(id, RenderResourceState.ShaderRead));
-                    if (shape.PropMaterialConstants) propInputs.Add(Input(id, RenderResourceState.ShaderRead));
+                    if (shape.MaterialConstants) inputs.Add(new(id, new(0, map.MipLevels), RenderResourceState.ShaderRead));
+                    if (shape.PropMaterialConstants) propInputs.Add(new(id, new(0, map.MipLevels), RenderResourceState.ShaderRead));
                 }
             }
             // Prop storage is prepared and validated by its bounded native arena under the stream gate.
@@ -258,9 +259,9 @@ internal static class GpuPassPlan
         RenderResourceFormat.Rgba8UnormSrgb or RenderResourceFormat.Bc1Unorm or RenderResourceFormat.Bc1UnormSrgb;
 
     private static RenderResourceDescriptor Import(RenderResourceId id, RenderResourceFormat format, RenderExtent extent,
-        RenderResourceUsage usage, RenderResourceState state, bool initialized) =>
-        new(id, new(id.Slot), RenderResourceOrigin.Imported, format, extent, 1, 1, usage, RenderResourceAdmission.Required,
-            [new(Whole, state, initialized)]);
+        RenderResourceUsage usage, RenderResourceState state, bool initialized, int mipLevels = 1) =>
+        new(id, new(id.Slot), RenderResourceOrigin.Imported, format, extent, mipLevels, 1, usage, RenderResourceAdmission.Required,
+            [new(new(0, mipLevels), state, initialized)]);
 
     private static RenderPassInput Input(RenderResourceId id, RenderResourceState state) => new(id, Whole, state);
 

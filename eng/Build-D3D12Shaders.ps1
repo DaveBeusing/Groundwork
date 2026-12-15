@@ -26,6 +26,7 @@ $shaders = @(
     @{ EntryPoint = 'OpticalPS'; Profile = 'ps_6_0'; Output = 'VolumeCloudOptical.ps.dxil'; Source = 'Optical.hlsl'; Defines = @('-D', 'VOLUME_OPTICAL_SKY=1', '-D', 'VOLUME_CLOUD_OPTICS=1', '-D', 'TWILIGHT_PREVIEW=1') },
     @{ EntryPoint = 'VSPropsMaterial'; Profile = 'vs_6_0'; Output = 'PropsMaterial.vs.dxil'; Source = 'Cube.hlsl'; Defines = @('-D', 'PROP_MATERIALS=1') },
     @{ EntryPoint = 'PSPropsMaterial'; Profile = 'ps_6_0'; Output = 'PropsMaterial.ps.dxil'; Source = 'Cube.hlsl'; Defines = @('-D', 'PROP_MATERIALS=1') },
+    @{ EntryPoint = 'PSPropsMaterialMipTail'; Profile = 'ps_6_0'; Output = 'PropsMaterialMipTail.ps.dxil'; Source = 'Cube.hlsl'; Defines = @('-D', 'PROP_MATERIALS=1') },
     @{ EntryPoint = 'VSProps'; Profile = 'vs_6_0'; Output = 'Props.vs.dxil'; Source = 'Cube.hlsl' },
     @{ EntryPoint = 'VSMain'; Profile = 'vs_6_0'; Output = 'Cube.vs.dxil'; Source = 'Cube.hlsl' },
     @{ EntryPoint = 'VSNormals'; Profile = 'vs_6_0'; Output = 'TerrainNormals.vs.dxil'; Source = 'Cube.hlsl' },

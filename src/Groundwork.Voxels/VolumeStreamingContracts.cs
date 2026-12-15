@@ -185,7 +185,18 @@ public sealed class VolumeStreamingWork : IDisposable
     public bool ExecuteReusingPublishedAtRebase(CancellationToken cancellationToken = default) =>
         ExecuteCore(false, false, null, out _, cancellationToken, PublishedReuse.Rebase);
 
-    private enum PublishedReuse { None, Bricks, Terrain, Rebase }
+    /// <summary>Opt-in local edit build using the exact committed pre-edit base when available.</summary>
+    /// <remarks>All existing edit dependency and layout checks apply. Missing authority or reader credits
+    /// falls back to the full build. This does not reduce native upload work or activate edit reuse by default.</remarks>
+    public bool ExecuteReusingCommittedEditBase(CancellationToken cancellationToken = default) =>
+        ExecuteCore(false, false, null, out _, cancellationToken, PublishedReuse.CommittedEditBase);
+
+    /// <summary>Profiles the opt-in committed edit-base build, including lease acquisition and rebuild fallback.</summary>
+    public bool ExecuteDetailedProfiledReusingCommittedEditBase(out VolumeStreamingWorkDetailedProfile profile,
+        CancellationToken cancellationToken = default) =>
+        ExecuteCore(true, true, null, out profile, cancellationToken, PublishedReuse.CommittedEditBase);
+
+    private enum PublishedReuse { None, Bricks, Terrain, Rebase, CommittedEditBase }
 
     private bool ExecuteCore(bool measure, bool captureDetails, VolumeStreamingWork? privateWork,
         out VolumeStreamingWorkDetailedProfile profile,
@@ -202,8 +213,10 @@ public sealed class VolumeStreamingWork : IDisposable
             VolumeArtifacts? donor = null;
             VolumeArtifacts? published = null;
             VolumeStreamingSelection? publishedSelection = null;
-            using var borrow = publishedReuse != PublishedReuse.None
-                ? _owner.TryBorrowPublished(_generation, publishedReuse == PublishedReuse.Rebase, out published, out publishedSelection)
+            using var borrow = publishedReuse == PublishedReuse.CommittedEditBase
+                ? _owner.TryBorrowCommittedEditBase(_generation, out donor)
+                : publishedReuse != PublishedReuse.None
+                    ? _owner.TryBorrowPublished(_generation, publishedReuse == PublishedReuse.Rebase, out published, out publishedSelection)
                 : privateWork is not null && ReferenceEquals(_owner, privateWork._owner)
                     ? _owner.TryBorrowPrivate(_generation, privateWork._generation, out donor)
                     : null;

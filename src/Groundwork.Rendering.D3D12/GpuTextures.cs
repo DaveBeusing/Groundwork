@@ -7,11 +7,11 @@ using static TerraFX.Interop.Windows.Windows;
 namespace Groundwork.Rendering.D3D12;
 
 internal readonly record struct GpuTextureRequirements(int PayloadBytes, int StagingBytes,
-    long TextureAllocationBytes, long StagingAllocationBytes, int SourceMip);
+    long TextureAllocationBytes, long StagingAllocationBytes, int SourceMip, int MipCount = 1);
 
 internal readonly record struct GpuTextureIdentity(long Device, ulong RendererEpoch, int Slot, ulong Generation);
 
-internal readonly record struct GpuFrameTextureImport(RenderResourceFormat Format, int Width, int Height);
+internal readonly record struct GpuFrameTextureImport(RenderResourceFormat Format, int Width, int Height, int MipLevels = 1);
 
 internal readonly record struct GpuTextureStatistics(long NativeBytes, long StagingBytes, long NativePeakBytes,
     ulong UploadedBytes);
@@ -55,13 +55,15 @@ internal sealed unsafe partial class GpuDevice
         TryDescribeTexture(texture, sourceMip, out requirements, out _, out _, out _, out _);
 
     internal bool TryGetTextureTierRequirements(CookedTexture texture, int requestedMip,
-        in D3D12TextureReservation reservation, out GpuTextureRequirements requirements)
+        in D3D12TextureReservation reservation, out GpuTextureRequirements requirements, bool mipTail = false)
     {
+        if (mipTail && !PropMipTailPreview) { requirements = default; return false; }
         // A smaller cooked BC1 mip can be illegal as a native resource's top level.
         // Search toward finer tiers and accept only one that fits the issued credit.
         for (var mip = Math.Min(requestedMip, texture.Mips.Length - 1); mip >= 0; mip--)
         {
-            if (TryGetTextureRequirements(texture, mip, out requirements) &&
+            if (TryDescribeTexture(texture, mip, out requirements, out _, out _, out _, out _,
+                    mipTail ? texture.Mips.Length - mip : 1) &&
                 requirements.PayloadBytes <= reservation.PayloadBytes &&
                 requirements.StagingAllocationBytes <= reservation.StagingBytes &&
                 requirements.TextureAllocationBytes <= reservation.NativeBytes)
@@ -74,8 +76,10 @@ internal sealed unsafe partial class GpuDevice
 
     private bool TryDescribeTexture(CookedTexture texture, int sourceMip, out GpuTextureRequirements requirements,
         out D3D12_RESOURCE_DESC description, out D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint,
-        out uint rows, out GpuFrameTextureImport import)
+        out uint rows, out GpuFrameTextureImport import, int mipCount = 1)
     {
+        if (mipCount != 1) return TryDescribeTextureTail(texture, sourceMip, mipCount, out requirements,
+            out description, out footprint, out rows, out import);
         ArgumentNullException.ThrowIfNull(texture);
         requirements = default;
         description = default;
@@ -140,6 +144,88 @@ internal sealed unsafe partial class GpuDevice
         return true;
     }
 
+    private bool TryDescribeTextureTail(CookedTexture texture, int sourceMip, int mipCount,
+        out GpuTextureRequirements requirements, out D3D12_RESOURCE_DESC description,
+        out D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint, out uint rows, out GpuFrameTextureImport import)
+    {
+        requirements = default; description = default; footprint = default; rows = 0; import = default;
+        if (texture is null || mipCount is < 2 or > 31 || (uint)sourceMip >= (uint)texture.Mips.Length ||
+            mipCount != texture.Mips.Length - sourceMip || !PropMipTailPreview ||
+            !TryDescribeTexture(texture, sourceMip, out var first, out var desc, out _, out _, out var firstImport))
+            return false;
+        if (mipCount > System.Numerics.BitOperations.Log2((uint)Math.Max(desc.Width, desc.Height)) + 1) return false;
+        desc.MipLevels = (ushort)mipCount;
+        Span<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> layouts = stackalloc D3D12_PLACED_SUBRESOURCE_FOOTPRINT[31];
+        Span<uint> counts = stackalloc uint[31];
+        Span<ulong> rowBytes = stackalloc ulong[31];
+        ulong stagingBytes = 0;
+        fixed (D3D12_PLACED_SUBRESOURCE_FOOTPRINT* l = layouts)
+        fixed (uint* c = counts)
+        fixed (ulong* b = rowBytes)
+            _device->GetCopyableFootprints(&desc, 0, (uint)mipCount, 0, l, c, b, &stagingBytes);
+        if (stagingBytes is 0 or > MaxTextureCopyBytes) return false;
+        long payload = 0; ulong precedingEnd = 0;
+        bool blocks = texture.Format == TextureFormat.Bc1;
+        for (int level = 0; level < mipCount; level++)
+        {
+            var mip = texture.Mips[sourceMip + level]; var layout = layouts[level];
+            int expectedWidth = Math.Max(1, texture.Mips[sourceMip].Width >> level);
+            int expectedHeight = Math.Max(1, texture.Mips[sourceMip].Height >> level);
+            int expectedRows = blocks ? (mip.Height + 3) / 4 : mip.Height;
+            int expectedBytes = blocks ? ((mip.Width + 3) / 4) * 8 : mip.Width * 4;
+            if (mip.Width != expectedWidth || mip.Height != expectedHeight || mip.Offset < 0 ||
+                mip.RowBytes != expectedBytes || mip.ByteLength != (long)expectedRows * expectedBytes ||
+                mip.Offset > texture.Payload.Length || mip.ByteLength > texture.Payload.Length - mip.Offset ||
+                counts[level] != expectedRows || rowBytes[level] != (ulong)expectedBytes ||
+                layout.Offset < precedingEnd || layout.Offset > stagingBytes || layout.Offset % 512 != 0 ||
+                layout.Footprint.Width != (uint)(blocks ? (mip.Width + 3) & ~3 : mip.Width) ||
+                layout.Footprint.Height != (uint)(blocks ? (mip.Height + 3) & ~3 : mip.Height) ||
+                layout.Footprint.Depth != 1 || layout.Footprint.Format != desc.Format ||
+                layout.Footprint.RowPitch < expectedBytes || layout.Footprint.RowPitch > MaxTextureCopyBytes ||
+                layout.Footprint.RowPitch % 256 != 0)
+                return false;
+            ulong end = layout.Offset + (counts[level] - 1UL) * layout.Footprint.RowPitch + rowBytes[level];
+            if (end > stagingBytes) return false;
+            precedingEnd = end; payload += mip.ByteLength;
+            if (payload > MaxTextureCopyBytes) return false;
+        }
+        var staging = Buffer(stagingBytes);
+        ulong nativeBytes = _device->GetResourceAllocationInfo(1, 1, &desc).SizeInBytes;
+        ulong uploadBytes = _device->GetResourceAllocationInfo(1, 1, &staging).SizeInBytes;
+        if (nativeBytes is 0 or > long.MaxValue || uploadBytes is 0 or > long.MaxValue) return false;
+        requirements = first with { PayloadBytes = (int)payload, StagingBytes = (int)stagingBytes,
+            TextureAllocationBytes = (long)nativeBytes, StagingAllocationBytes = (long)uploadBytes, MipCount = mipCount };
+        description = desc; footprint = layouts[0]; rows = counts[0];
+        import = firstImport with { MipLevels = mipCount };
+        return true;
+    }
+
+    private void FillTextureTailUpload(ID3D12Resource* staging, CookedTexture texture,
+        GpuTextureRequirements requirements, D3D12_RESOURCE_DESC description)
+    {
+        Span<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> layouts = stackalloc D3D12_PLACED_SUBRESOURCE_FOOTPRINT[31];
+        fixed (D3D12_PLACED_SUBRESOURCE_FOOTPRINT* pointer = layouts)
+            _device->GetCopyableFootprints(&description, 0, (uint)requirements.MipCount, 0, pointer, null, null, null);
+        void* mapped = null; var unread = default(D3D12_RANGE);
+        Check(staging->Map(0, &unread, &mapped), "Map mip-tail upload");
+        try
+        {
+            for (int level = 0; level < requirements.MipCount; level++)
+            {
+                var mip = texture.Mips[requirements.SourceMip + level]; var layout = layouts[level];
+                int count = mip.ByteLength / mip.RowBytes;
+                for (int row = 0; row < count; row++)
+                    texture.Payload.Slice(mip.Offset + row * mip.RowBytes, mip.RowBytes).CopyTo(
+                        new Span<byte>((byte*)mapped + layout.Offset + (ulong)row * layout.Footprint.RowPitch, mip.RowBytes));
+            }
+        }
+        finally
+        {
+            var written = new D3D12_RANGE { End = (nuint)requirements.StagingBytes };
+            staging->Unmap(0, &written);
+        }
+    }
+
     private bool SupportsUnalignedBlockTexture()
     {
         if (DisableUnalignedBlockTexturesForTests)
@@ -158,9 +244,9 @@ internal sealed unsafe partial class GpuDevice
         D3D12TextureCopyQualification.Hold? qualification = null, bool qualificationRequired = false)
     {
         identity = default;
-        if (rendererEpoch == 0 || HasTextureCopy || !IsIdle ||
+        if (rendererEpoch == 0 || HasTextureCopy || !IsIdle || reserved.MipCount > 1 && !PropMipTailPreview ||
             !TryDescribeTexture(texture, reserved.SourceMip, out var actual, out var description, out var footprint,
-                out var rows, out var import) ||
+                out var rows, out var import, reserved.MipCount) ||
             reserved != actual)
             return false;
 
@@ -191,7 +277,9 @@ internal sealed unsafe partial class GpuDevice
                     D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST);
                 ObserveResource(destination, D3D12ResourceOwner.Texture, (ulong)actual.TextureAllocationBytes);
                 ObserveTextureAllocationPeak(actual.StagingAllocationBytes + actual.TextureAllocationBytes);
-                FillTextureUpload(staging, texture, actual.SourceMip, footprint.Footprint.RowPitch, rows);
+                if (actual.MipCount == 1)
+                    FillTextureUpload(staging, texture, actual.SourceMip, footprint.Footprint.RowPitch, rows);
+                else FillTextureTailUpload(staging, texture, actual, description);
             }
             catch (GpuNativeException error) when (error.HResult is (TextureOutOfMemory or TextureUnsupported) &&
                 !IsRemoved && IsIdle)
@@ -199,11 +287,11 @@ internal sealed unsafe partial class GpuDevice
                 // Allocation and feature exhaustion here affect only the optional ticket.
                 return false;
             }
-            WriteTextureSrv(destination, description.Format, (uint)slot + FirstTextureDescriptor);
+            WriteTextureSrv(destination, description.Format, (uint)slot + FirstTextureDescriptor, actual.MipCount);
             descriptorWritten = true;
             var entry = new TextureEntry(candidate, destination, import, actual.TextureAllocationBytes);
 
-            if (!TryRecordTextureCopy(context, staging, destination, footprint) || authorize?.Invoke() == false)
+            if (!TryRecordTextureCopy(context, staging, destination, footprint, description, actual.MipCount) || authorize?.Invoke() == false)
                 return false;
 
             if (qualification?.TryEnqueue(this) == true)
@@ -238,7 +326,7 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private bool TryRecordTextureCopy(Frame context, ID3D12Resource* staging, ID3D12Resource* destination,
-        D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint)
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint, D3D12_RESOURCE_DESC description, int mipCount)
     {
         try
         {
@@ -255,7 +343,15 @@ internal sealed unsafe partial class GpuDevice
                 pResource = destination,
                 Type = D3D12_TEXTURE_COPY_TYPE.D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX
             };
-            context.Commands->CopyTextureRegion(&target, 0, 0, 0, &source, null);
+            Span<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> layouts = stackalloc D3D12_PLACED_SUBRESOURCE_FOOTPRINT[31];
+            fixed (D3D12_PLACED_SUBRESOURCE_FOOTPRINT* pointer = layouts)
+                _device->GetCopyableFootprints(&description, 0, (uint)mipCount, 0, pointer, null, null, null);
+            for (int level = 0; level < mipCount; level++)
+            {
+                source.PlacedFootprint = layouts[level];
+                target.SubresourceIndex = (uint)level;
+                context.Commands->CopyTextureRegion(&target, 0, 0, 0, &source, null);
+            }
             Transition(context.Commands, destination, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST,
                 D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
             var failure = TexturePreparationFailureForTests?.Invoke(GpuTexturePreparationStep.Close);
@@ -410,7 +506,7 @@ internal sealed unsafe partial class GpuDevice
             WriteTextureSrv(null, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, i);
     }
 
-    private void WriteTextureSrv(ID3D12Resource* texture, DXGI_FORMAT format, uint index)
+    private void WriteTextureSrv(ID3D12Resource* texture, DXGI_FORMAT format, uint index, int mipCount = 1)
     {
         var view = new D3D12_SHADER_RESOURCE_VIEW_DESC
         {
@@ -418,7 +514,7 @@ internal sealed unsafe partial class GpuDevice
             ViewDimension = D3D12_SRV_DIMENSION.D3D12_SRV_DIMENSION_TEXTURE2D,
             Shader4ComponentMapping = 5768, // Identity component mapping.
         };
-        view.Texture2D.MipLevels = 1;
+        view.Texture2D.MipLevels = (uint)mipCount;
         var handle = _shadowSrv->GetCPUDescriptorHandleForHeapStart();
         handle.ptr += index * _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         _device->CreateShaderResourceView(texture, &view, handle);
