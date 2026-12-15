@@ -40,8 +40,8 @@ public sealed class OpticalForegroundDepthBoundsTests
         // M34=-1 means the asymptotic ratio is positive -M33.
         Assert.AreEqual(-projection.M33, result.Projection.X);
         Assert.AreEqual(1f, result.Projection.Z);
-        Assert.IsTrue(result.FineMinimum.X >= Minimum.X / 10);
-        Assert.IsTrue(result.FineMaximum.X <= Maximum.X / 10);
+        Assert.IsGreaterThanOrEqualTo(Minimum.X / 10, (double)result.FineMinimum.X);
+        Assert.IsLessThanOrEqualTo(Maximum.X / 10, (double)result.FineMaximum.X);
         Assert.IsFalse(Bounds(rays, projection, out result, radius: 0));
         Assert.AreEqual(default, result);
     }
@@ -80,7 +80,7 @@ public sealed class OpticalForegroundDepthBoundsTests
                 var interval = Reconstruct(constants, stored);
                 Assert.IsTrue(interval.Lo <= expected && expected <= interval.Hi,
                     $"Stored {stored}, pixel {x},{y}: {expected:R} outside {interval}");
-                Assert.IsTrue(we + expected * wq > 0);
+                Assert.IsGreaterThan(0.0, we + expected * wq);
             }
         }
     }
@@ -163,8 +163,8 @@ public sealed class OpticalForegroundDepthBoundsTests
         double broadHalfWidth = Math.Abs(m.M14) * (Math.Abs(rays.Right.X) + Math.Abs(rays.Up.X)) +
             Math.Abs(m.M24) * (Math.Abs(rays.Right.Y) + Math.Abs(rays.Up.Y)) +
             Math.Abs(m.M34) * (Math.Abs(rays.Right.Z) + Math.Abs(rays.Up.Z));
-        Assert.IsTrue(broadHalfWidth > .1);
-        Assert.IsTrue(result.Direction.Y - result.Direction.X < .00001f,
+        Assert.IsGreaterThan(.1, broadHalfWidth);
+        Assert.IsLessThan(.00001f, result.Direction.Y - result.Direction.X,
             "Residual direction must retain the positive -M33 cancellation.");
     }
 
