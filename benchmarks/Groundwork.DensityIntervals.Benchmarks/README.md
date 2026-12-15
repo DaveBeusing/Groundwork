@@ -1,5 +1,65 @@
 # Portable cold-brick interval investigation
 
+## Separate derived hierarchy experiment (#338)
+
+The original invocation and evidence remain unchanged. Two additional modes are:
+
+```powershell
+dotnet run --project benchmarks/Groundwork.DensityIntervals.Benchmarks -c Release -- --hierarchy-verify
+dotnet run --project benchmarks/Groundwork.DensityIntervals.Benchmarks -c Release -- --hierarchy-benchmark --output artifacts/fresh-hierarchy-run
+```
+
+The benchmark compares the existing whole-brick skip against 9-node 32/16 and
+73-node 32/16/8 derived bounds. Every bound scans its **closed final sampled box**;
+zero is outside. No density/material copy or second voxel authority is retained.
+Identity/revision mismatch, absent bounds and invalid ranges fail open. There is
+also an exact density-reader target/method binding: another lease or read target
+cannot reuse old bounds merely by repeating the descriptor/name/token. Tokens
+are local derived snapshot identifiers (original 1, immutable edited fixture 2),
+not an authoritative world revision API. Children scan closed 17³ or 9³ boxes;
+parents reduce exact child extrema. This costs 39,304 density loads for level16
+and 46,656 for level8, without redundant parent rescans. There is
+no asynchronous publication or production mesher integration. Changed payloads
+receive a complete derived rebuild, including ancestors and both sides of closed
+boundaries; no incremental-edit optimization is claimed. The existing overlay's
+±4 refinement closure remains intact, including all eight neighboring bricks in
+the boundary edit fixture. This does not implement #339.
+
+All arms traverse z/y/x and share the same rolling four-value face cache and
+material reads. Only emitted nontrivial regular-cell sign codes, coordinates and
+materials are hashed; candidate output is compared with an independent unskipped
+scalar traversal. Skipped runs invalidate face reuse. Reported visits count cell
+classification, not outer-loop iterations; loads count actual density accessor
+calls, including duplicate closed-box samples during node construction. The
+public store API does not expose its existing whole-brick uniform flag, so a
+common untimed exact root scan supplies identical already-existing baseline
+information. Homogeneous whole bricks cannot count as new hierarchy savings.
+
+Eight paired observations per fixture/level alternate baseline-first order.
+Nearest-rank p50/p95/p99 are reported for build, cold total, warm traversal and
+edited rebuild total; at eight samples p95 and p99 both select the maximum.
+They are descriptive tails, not percentile qualification. Environment, immutable
+fixture descriptors, protocol and actual binary hashes are written before work,
+so interrupted runs retain their provenance and already-flushed adverse rows.
+Raw ticks retain generation, node build, cold total, warm traversal and allocated
+bytes, exact identities and ordered-output hashes. Cold here means new derived
+metadata over an already leased canonical brick; generation is common and its
+separate measured cost is included in cold totals. Edited fixtures include full
+canonical generation and derived rebuild, not an incremental update claim.
+Logical metadata, observed managed allocations and old/new metadata overlap are
+distinct quantities; these are not physical peak memory measurements.
+
+Synthetic controls include hidden negative interior samples, zero, homogeneous
+signs, cave/overhang shapes, shared upper faces and missing/stale/foreign bounds.
+Verification also exercises V1/V2/V3, edited payloads, and unchanged mixed-LOD
+plans/meshes. This validates regular-cell inputs; it does not qualify accelerated
+Transvoxel transitions, collision changes or renderer behavior. Benchmark rows
+are diagnostic: require at least 20% fewer classified cells **and** consistent
+paired net benefit for each claimed cold, warm and rebuild case. A failed gate
+is NO-GO; isolated fast rows do not establish adoption. Preserve adverse rows.
+Work admission stops after three minutes; source/binary identity, exact host and
+an exclusive CPU measurement window must accompany any performance conclusion.
+
 This fixed cohort measures Issue #211 against the unchanged integration baseline.
 It uses public APIs present on master so the same harness can reference either
 source tree. It does not replace the installed WYU R09 movement, first-edit and
