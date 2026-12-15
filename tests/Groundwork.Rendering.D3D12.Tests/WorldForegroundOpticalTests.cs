@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Reflection;
 using Groundwork.Rendering.Optics;
 using Groundwork.Voxels;
 
@@ -6,6 +7,59 @@ namespace Groundwork.Rendering.D3D12.Tests;
 
 public sealed partial class PresentationSmokeTests
 {
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraWorldForegroundUsesActualNorthTerrainFog()
+    {
+        await using var run = await VolumeAuroraNativeRun.Start(true, naturalProfile: true, foregroundPreview: true);
+        run.CaptureOpticalTiles = true;
+        var sky = run.NaturalSky() with { Aurora = null };
+        sky = sky with {
+            Optical = sky.Optical!.Value with { VolumeForeground = true },
+            Clouds = VolumeCloudSky().Clouds,
+        };
+        var camera = run.NaturalCamera();
+        var clear = await run.Draw(camera with { Sky = sky });
+        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, clear.Snapshot.OpticalStatus);
+        // Inspect the actual installed registration after its presentation completed.
+        // Preparing its public geometry request creates metadata through the engine;
+        // neither the fixture nor the request fabricates a validity mask.
+        var gate = typeof(D3D12Renderer).GetField("_volumeGate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(run.Renderer)!;
+        ushort mask;
+        lock (gate)
+        {
+            var installed = (VolumeFrameRegistration)typeof(D3D12Renderer).GetField("_volumeInstalled",
+                BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(run.Renderer)!;
+            Assert.IsTrue(run.Terrain.IsCurrentFrame(installed));
+            var footprint = new NorthGroundFogFootprint(3d / 1024, 5d / 1024, 3d / 1024, 5d / 1024, 4096);
+            Assert.IsTrue(installed.TryPrepareGroundFogCoverage(footprint), "Real north mesh metadata preparation failed.");
+            var heights = new float[16];
+            Assert.IsTrue(installed.TryCopyPreparedGroundFogCoverage(heights, out var actualFootprint, out mask));
+            Assert.AreEqual(footprint, actualFootprint);
+            Console.WriteLine($"NATIVE FOG actual mask={mask:X4}; heights={string.Join(',', heights)}; generation={installed.Generation}");
+            Assert.AreNotEqual((ushort)0, mask, "No real terrain-height cell was admitted; foreground fog acceptance remains missing.");
+        }
+        var fogSky = sky with { GroundFog = new(GroundFogShape.ValleyMist, 0, 128, 16, .8f,
+            new Vector3(.02f), new Vector3(.1f, .15f, .2f)) };
+        var fog = await run.Draw(camera with { Sky = fogSky });
+        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, fog.Snapshot.OpticalStatus);
+        Assert.IsTrue(run.OpticalTileWords.TryGetValue(fog.Sequence, out var words));
+        Assert.IsNotNull(words);
+        int changedOpaqueRgb = 0;
+        for (int y = 0; y < clear.Pixels.Height; y++)
+        for (int x = 0; x < clear.Pixels.Width; x++)
+        {
+            Assert.AreEqual(clear.Pixels.DepthAt(x, y), fog.Pixels.DepthAt(x, y));
+            int bit = y * GpuOpticalRasterCoverage.Rows / clear.Pixels.Height * GpuOpticalRasterCoverage.Columns +
+                x * GpuOpticalRasterCoverage.Columns / clear.Pixels.Width;
+            bool certified = (words[bit >> 5] & (1u << (bit & 31))) != 0;
+            if (!certified)
+                Assert.IsTrue(clear.Pixels.ColorAt(x, y).SequenceEqual(fog.Pixels.ColorAt(x, y)), "Fog changed an unproved pixel.");
+            else if (clear.Pixels.DepthAt(x, y) < 1 &&
+                !clear.Pixels.ColorAt(x, y)[..3].SequenceEqual(fog.Pixels.ColorAt(x, y)[..3])) changedOpaqueRgb++;
+        }
+        Assert.IsGreaterThan(0, changedOpaqueRgb, "Actual bounded north metadata must produce visible foreground RGB fog.");
+    }
+
     private static RenderSky WorldForegroundSky()
     {
         var sky = VolumeCloudSky();
