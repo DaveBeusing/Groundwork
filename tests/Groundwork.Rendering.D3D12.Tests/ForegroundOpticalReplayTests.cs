@@ -44,12 +44,12 @@ public sealed class ForegroundOpticalPassPlanTests
         var legacy = plan.Passes.Single(p => p.Id == GpuPassPlan.ForegroundLegacyTerrain);
         var terrain = plan.Passes.Single(p => p.Id == GpuPassPlan.Terrain);
         var props = plan.Passes.Single(p => p.Id == GpuPassPlan.Props);
-        foreach (var input in props.Inputs) Assert.IsTrue(legacy.Inputs.Contains(input));
+        foreach (var input in props.Inputs) Assert.Contains(input, legacy.Inputs);
         Assert.AreEqual(legacy.Inputs.Length, legacy.Inputs.Distinct().Count());
         var ids = plan.Passes.Select(p => p.Id).ToArray();
-        Assert.IsTrue(Array.IndexOf(ids, GpuPassPlan.Clear) < Array.IndexOf(ids, GpuPassPlan.Terrain));
-        Assert.IsTrue(Array.IndexOf(ids, GpuPassPlan.Terrain) < Array.IndexOf(ids, GpuPassPlan.Props));
-        Assert.IsTrue(Array.IndexOf(ids, GpuPassPlan.Props) < Array.IndexOf(ids, GpuPassPlan.OpticalComposite));
+        Assert.IsLessThan(Array.IndexOf(ids, GpuPassPlan.Terrain), Array.IndexOf(ids, GpuPassPlan.Clear));
+        Assert.IsLessThan(Array.IndexOf(ids, GpuPassPlan.Props), Array.IndexOf(ids, GpuPassPlan.Terrain));
+        Assert.IsLessThan(Array.IndexOf(ids, GpuPassPlan.OpticalComposite), Array.IndexOf(ids, GpuPassPlan.Props));
         Assert.IsTrue(plan.Passes.All(p => p.Id.Value <= 18), "Prepared props reuse the existing pass IDs.");
         Assert.AreEqual(3, plan.Resources.Count(r => r.Extent.Class == RenderExtentClass.FrameTexture));
         var color = plan.Resources.Single(r => r.Format == RenderResourceFormat.Rgba8Unorm);
