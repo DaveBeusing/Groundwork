@@ -36,4 +36,5 @@ public enum D3D12VolumeOpticalAdmissionReason
     ActorNearInvalidGeometry,
     ActorNearCameraBoundsOverlap,
     ActorPublicationChanged,
+    CloudSourceOverlapsGeometry,
 }

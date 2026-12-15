@@ -12,7 +12,8 @@ internal sealed unsafe partial class GpuDevice
     // This RGBA8 backing is at most 9 MiB. Replacement requires idle, so old/new
     // backing never overlaps; all constants remain in the existing owner ledger.
     private const ulong VolumeOpticalMaximumAlignedColorBytes = 9 * 1024 * 1024;
-    private const int VolumeOpticalConstantStride = 512;
+    private const int VolumeOpticalConstantStride = 768;
+    private const int VolumeCloudConstantOffset = 432;
     private readonly bool _volumeOpticalOnly;
     private ID3D12Resource* _volumeOpticalColor;
     private ID3D12DescriptorHeap* _volumeOpticalRtv;
@@ -20,6 +21,7 @@ internal sealed unsafe partial class GpuDevice
     private byte* _volumeOpticalMapped;
     private ID3D12RootSignature* _volumeOpticalRoot;
     private ID3D12PipelineState* _volumeOpticalPipeline;
+    private ID3D12PipelineState* _volumeCloudOpticalPipeline;
     private int _volumeOpticalWidth, _volumeOpticalHeight;
     private bool _recordingVolumeOptical;
     private bool _volumeOpticalPreparationFailed;
@@ -29,6 +31,7 @@ internal sealed unsafe partial class GpuDevice
     private PropOpticalOverlapObservation _volumeOpticalOverlapObservation;
     private D3D12VolumeOpticalRasterObservation _volumeOpticalRasterObservation;
     internal Func<int?>? VolumeOpticalTargetCreationFailureForTests;
+    internal Func<int?>? VolumeCloudOpticalPipelineFailureForTests;
 
     private GpuFrameSubmitResult TryRenderVolumeOptical(GpuTarget target, in RenderFrame frame,
         RenderScene? subsequent, Readback? readback, D3D12Renderer? owner, bool damageReadbackForTests)
@@ -37,7 +40,7 @@ internal sealed unsafe partial class GpuDevice
         _volumeOpticalOverlapObservation = default;
         _volumeOpticalRasterObservation = default;
         if (frame.Sky is { Aurora: { } dormant } &&
-            (dormant.Activity == 0 || dormant.EmissionRadiance == 0))
+            (dormant.Activity == 0 || dormant.EmissionRadiance == 0) && frame.Sky.Value.Clouds is null)
         {
             PublishVolumeOpticalStatus(D3D12OpticalStatus.Disabled, D3D12VolumeOpticalAdmissionReason.DormantEmission);
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
@@ -51,7 +54,7 @@ internal sealed unsafe partial class GpuDevice
             PublishVolumeOpticalStatus(D3D12OpticalStatus.UnsupportedCoverage, _volumeOpticalReason);
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
         }
-        if (!TryPrepareVolumeOpticalTarget(target.Width, target.Height))
+        if (!TryPrepareVolumeOpticalTarget(target.Width, target.Height, frame.Sky!.Value.Clouds.HasValue))
         {
             PublishVolumeOpticalStatus(D3D12OpticalStatus.LegacyFallback, D3D12VolumeOpticalAdmissionReason.OptionalResourcesUnavailable);
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
@@ -159,12 +162,12 @@ internal sealed unsafe partial class GpuDevice
         return !_volumeOpticalPreparationFailed;
     }
 
-    private bool TryPrepareVolumeOpticalTarget(int width, int height)
+    private bool TryPrepareVolumeOpticalTarget(int width, int height, bool clouds)
     {
         if (!_opticalEnabled || width < 1 || height < 1 || (long)width * height > OpticalMaximumPixels)
             return false;
         if (_volumeOpticalColor != null && _volumeOpticalWidth == width && _volumeOpticalHeight == height)
-            return true;
+            return !clouds || TryPrepareVolumeCloudOpticalPipeline();
         if (!IsIdle) return false;
         ReleaseVolumeOpticalTarget();
         try
@@ -200,6 +203,7 @@ internal sealed unsafe partial class GpuDevice
                 _volumeOpticalPipeline = CreateFramePipeline(_volumeOpticalRoot, sky: true,
                     opticalComposite: true, volumeOpticalComposite: true);
             }
+            if (clouds && !TryPrepareVolumeCloudOpticalPipeline()) return false;
             EnsureSkyPipeline();
             _volumeOpticalWidth = width;
             _volumeOpticalHeight = height;
@@ -218,6 +222,23 @@ internal sealed unsafe partial class GpuDevice
                 Release(_volumeOpticalRoot);
                 _volumeOpticalRoot = null;
             }
+            return false;
+        }
+    }
+
+    private bool TryPrepareVolumeCloudOpticalPipeline()
+    {
+        if (_volumeCloudOpticalPipeline != null) return true;
+        try
+        {
+            Check(VolumeCloudOpticalPipelineFailureForTests?.Invoke() ?? 0, "Prepare volume cloud optical pipeline");
+            _volumeCloudOpticalPipeline = CreateFramePipeline(_volumeOpticalRoot, sky: true,
+                opticalComposite: true, volumeOpticalComposite: true, volumeCloudOpticalComposite: true);
+            return true;
+        }
+        catch (GpuNativeException) when (!IsRemoved)
+        {
+            // Keep the existing bounded target/root usable; never release an in-flight predecessor.
             return false;
         }
     }
@@ -291,6 +312,7 @@ internal sealed unsafe partial class GpuDevice
         ((uint*)(constants + 336))[2] = GpuOpticalRasterCoverage.Columns;
         ((uint*)(constants + 336))[3] = GpuOpticalRasterCoverage.Rows;
         _volumeOpticalAdmission.CopyTileWordsTo(new Span<uint>(constants + 352, GpuOpticalRasterCoverage.WordCount));
+        if (frame.Sky.Value.Clouds.HasValue) *(CloudConstants*)(constants + VolumeCloudConstantOffset) = PrepareCloudConstants(frame.Sky.Value);
         ObserveUse(_volumeOpticalConstants);
         ObserveUse(_volumeOpticalColor);
         ObserveUse(_depth);
@@ -305,7 +327,7 @@ internal sealed unsafe partial class GpuDevice
         var rtv = target.Rtv;
         BindFrameRaster(commands, target);
         commands->OMSetRenderTargets(1, &rtv, false, null);
-        commands->SetPipelineState(_volumeOpticalPipeline);
+        commands->SetPipelineState(frame.Sky.Value.Clouds.HasValue ? _volumeCloudOpticalPipeline : _volumeOpticalPipeline);
         commands->SetGraphicsRootSignature(_volumeOpticalRoot);
         var heap = _shadowSrv;
         commands->SetDescriptorHeaps(1, &heap);
@@ -339,8 +361,10 @@ internal sealed unsafe partial class GpuDevice
         ReleaseObservedResource(_volumeOpticalConstants);
         _volumeOpticalConstants = null;
         Release(_volumeOpticalPipeline);
+        Release(_volumeCloudOpticalPipeline);
         Release(_volumeOpticalRoot);
         _volumeOpticalPipeline = null;
+        _volumeCloudOpticalPipeline = null;
         _volumeOpticalRoot = null;
     }
 }
