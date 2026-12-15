@@ -2,14 +2,25 @@ using System.Numerics;
 
 namespace Groundwork.Rendering.Optics;
 
+/// <summary>Density quality for cloud light rays only; ShapeOnly substitutes mean detail without a visibility proof.</summary>
+public enum CloudLightDensityQuality
+{
+    Full = 0,
+    ShapeOnly = 1
+}
+
 /// <summary>Local linear sun/sky lighting. The direction points from a sample towards the sun.
 /// Distance and samples bound only cloud light marching; opaque occlusion remains caller-owned.</summary>
 public readonly record struct CloudIllumination(Vector3 SunDirection, Vector3 SunRadiance, Vector3 SkyRadiance,
     float SingleScatteringAlbedo, float LightDistanceMeters, int LightSampleCount)
 {
+    /// <summary>Full density by default. ShapeOnly uses eight rather than sixteen lattice corners per light-density sample.</summary>
+    public CloudLightDensityQuality LightDensityQuality { get; init; }
+
     public bool IsValid => Unit(SunDirection) && Radiance(SunRadiance) && Radiance(SkyRadiance) &&
         SingleScatteringAlbedo is >= 0 and <= 1 && LightDistanceMeters is >= 0 and <= 1e9f &&
-        LightSampleCount is >= 1 and <= CloudLighting.MaximumLightSamples;
+        LightSampleCount is >= 1 and <= CloudLighting.MaximumLightSamples &&
+        LightDensityQuality is CloudLightDensityQuality.Full or CloudLightDensityQuality.ShapeOnly;
 
     internal static bool Unit(Vector3 value) => value.LengthSquared() is >= 0.9999f and <= 1.0001f;
     private static bool Radiance(Vector3 value) => value.X is >= 0 and <= 1024 &&
@@ -29,7 +40,7 @@ public static class CloudLighting
         Vector3 planetPositionMeters, in CloudIllumination illumination, out Vector3 transmission)
     {
         transmission = default;
-        if (!illumination.IsValid || !CloudField.TryDensity(profile, planetRadiusMeters, planetPositionMeters, out _))
+        if (!illumination.IsValid || !CloudField.TryLightDensity(profile, planetRadiusMeters, planetPositionMeters, illumination.LightDensityQuality, out _))
             return false;
         double integratedDensity = 0;
         var step = (double)illumination.LightDistanceMeters / illumination.LightSampleCount;
@@ -40,7 +51,7 @@ public static class CloudLighting
                 (float)(planetPositionMeters.X + illumination.SunDirection.X * distance),
                 (float)(planetPositionMeters.Y + illumination.SunDirection.Y * distance),
                 (float)(planetPositionMeters.Z + illumination.SunDirection.Z * distance));
-            if (!CloudField.TryDensity(profile, planetRadiusMeters, point, out var density))
+            if (!CloudField.TryLightDensity(profile, planetRadiusMeters, point, illumination.LightDensityQuality, out var density))
                 return false;
             integratedDensity += density * step;
         }
