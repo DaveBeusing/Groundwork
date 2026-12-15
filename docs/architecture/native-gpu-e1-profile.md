@@ -287,3 +287,42 @@ Physical TRX SHA256: 96
 Native evidence remains bound to 819ddc0, not a newer package/binary. Subsequent
 documentation/target reconciliations require relevant applicability/CI checks,
 not an automatic replay of unchanged experimental guarantees.
+
+
+## Output resource reuse hypothesis — 15 December 2026
+
+The first 24,576-slot run measured 155.488/155.712 us of C/D GPU initialization,
+including full diagnostic poisoning copies on every sample. The next bounded
+E1 hypothesis reuses those same output allocations: poison once during the
+existing initial publication and independently before each GPU warmup, adverse,
+empty and replacement control. Measured/drift rows perform only the existing
+required state transitions. Guards remain initialized and are read back on every
+GPU row; all consumed references, arguments, counts and scratch are still written
+by the unchanged shaders. Missing initialization rejects reuse. This removes no
+oracle, image/material proof, overflow control, fence or debug assertion. All
+inter-dispatch UAV ordering and transitions required by actual uses remain; only
+transitions associated with omitted diagnostic copies are eliminated.
+
+No additional resource, descriptor, submission or thread budget is admitted.
+The original schedule, workload candidates, same-frame fallback and sole owner
+remain. Raw rows record actual initialized output bytes; measured rows require
+zero and all independent GPU controls require positive poisoning bytes. The
+dataset is explicitly `output-reuse-v2`, not pooled with the original fixture.
+The completed bounded comparison is recorded below. The existing E1 profile is the admission boundary; no live
+renderer, WP16/#214 or production/default permission follows.
+
+### Output-reuse-v2 bounded result
+
+**PASSED** for isolated correctness. **NO-GO** for an enclosing-GPU winner or production selection. The unchanged native profile admitted exactly one WARP and one hardware24,576-slot/16-batch/patch/all invocation on reviewed source `e163b1dc8ee547686c62806f65121c09b3bb2683`, base `47f5a668df8dc03775bc1b71fdbbd36144f87780`. Required CI [49511522296](https://github.com/DaveBeusing/Groundwork/actions/runs/49511522296) passed tested merge `c0d58320790a5b82f1afb0f2a0f7c28296a39462`. Code/security source reviews and an independent raw-evidence audit passed. Both peer teams confirmed10:10–10:20UTC on15December; both jobs settled by10:12:04, exit0, no timeout, cleanup and empty job verified. No further GPU runs followed.
+
+WARP retained32rows/37submissions; hardware304rows/309submissions,64 measured rows per arm and eight per paired block. Every measured GPU row initialized zero output bytes; all independent GPU controls retained297,664-byte poison copies. This removes57,151,488 bytes of measured diagnostic copies across192GPU rows. All reference/argument/count/guard/image/material, fault, empty and replacement controls passed. Native/CPU precharge remained23,461,888/21,199,136 bytes. Each log retained99warnings (1328×7,1418×92), fully enumerated with zero errors, corruption, discards or live children.
+
+| Direct instrumented median, µs | A CPU/indexed | C persistent | D fused |
+|---|---:|---:|---:|
+|CPU preparation→submission|765.10|437.55|460.70|
+|GPU enclosing G0→G7|334.160|443.424|433.472|
+|GPU initialization G0→G1|2.880|4.768|4.768|
+
+All eight paired C/D CPU block differences favor those arms, while every enclosing-GPU block remains slower than A. Disturbed first-block CPU samples are included: measured maxima A13,945.3/B14,213.9/C1,016.9/D1,119.1µs. Historical C/D initialization155.488/155.712µs is descriptive only: draw intervals and other endpoints changed between runs, so no total GPU improvement is attributed across datasets. No p99, display, installed or runtime/default qualification follows. Global background activity was not excluded; peers avoided intensive builds/benchmarks, with unchanged observed Balanced power scheme.
+
+[Summary](../validation/e1-output-reuse-20261215.json) and [complete raw receipts/TRX/runner/handoff archive](../validation/e1-output-reuse-20261215.zip) retain the separate `output-reuse-v2` dataset. Hardware TRX SHA256 `F8A0DACF977AB535903CB47DB26FA9C01CE57674701E730CC07C2567E4A096F4`; handoff `59305FA492F39D8F4D5FCDEB2F1206BAE3B887D430922FE9EA687DDC9C23BEFA`; runner `F014A31310D66FBBCB08994395E1DFD5EB3C249D10667963C9B67CC4E7DC1696`. Native evidence remains bound to e163b1d and its original binaries. Subsequent cloud-master reconciliation is a source/CI integration check, not a relabelling or replay of that native evidence. Live activation and #214/#226 qualification remain unchanged.
