@@ -286,13 +286,14 @@ public sealed partial class D3D12Renderer
                 return false;
             }
             if (qualificationRequired && qualification is null ||
-                !gpu.TryGetTextureTierRequirements(transfer.Texture, transfer.RequestedMip, transfer.Reservation, out var requirements))
+                !gpu.TryGetTextureTierRequirements(transfer.Texture, transfer.RequestedMip, transfer.Reservation, out var requirements,
+                    gpu.PropMipTailPreview && transfer.Target.Slot.IsProp))
             {
                 stream.RejectUnsubmitted(ticket);
                 return false;
             }
 
-            if (stream.TryKeepResident(ticket, view, requirements.SourceMip))
+            if (stream.TryKeepResident(ticket, view, requirements.SourceMip, requirements.MipCount))
                 return false;
 
             eligible = true;

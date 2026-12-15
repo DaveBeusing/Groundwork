@@ -102,6 +102,7 @@ public sealed class D3D12TextureHandoff
         internal CookedTexture? Texture;
         internal int RequestedMip;
         internal int SourceMip;
+        internal int MipCount;
     }
 
     private struct Demand
@@ -676,7 +677,7 @@ public sealed class D3D12TextureHandoff
         }
     }
 
-    internal bool TryKeepResident(D3D12TextureTicket ticket, D3D12TextureView view, int sourceMip)
+    internal bool TryKeepResident(D3D12TextureTicket ticket, D3D12TextureView view, int sourceMip, int mipCount = 1)
     {
         lock (Gate)
         {
@@ -686,7 +687,7 @@ public sealed class D3D12TextureHandoff
             if (entry.State != State.Taken || !MatchesCurrent(in entry, view))
                 return false;
             var resident = FindResident(view, entry.Target.Slot);
-            if (resident < 0 || _entries[resident].SourceMip != sourceMip)
+            if (resident < 0 || _entries[resident].SourceMip != sourceMip || _entries[resident].MipCount != mipCount)
                 return false;
             _entries[resident].RequestedMip = entry.RequestedMip;
             entry = default;
@@ -715,6 +716,7 @@ public sealed class D3D12TextureHandoff
 
             ref var entry = ref _entries[ticket.Index];
             entry.SourceMip = requirements?.SourceMip ?? entry.RequestedMip;
+            entry.MipCount = requirements?.MipCount ?? 1;
             if (requirements is { } actual)
             {
                 if (actual.StagingAllocationBytes <= 0 || actual.StagingAllocationBytes > entry.Reservation.StagingBytes ||

@@ -5,6 +5,8 @@ namespace Groundwork.Rendering.D3D12;
 /// Request them before creating any Direct3D 12 device, including devices outside this provider.</remarks>
 public readonly record struct D3D12DiagnosticsOptions(bool EnableDebugLayer = false, bool EnableDred = false)
 {
+    /// <summary>Opt-in prop-only complete resident mip tails and gradient sampling; unqualified preview.</summary>
+    public bool PropMipTailPreview { get; init; }
     /// <summary>Publish a bounded per-pass GPU backing and fence snapshot for host observation.</summary>
     public bool EnableResourceSnapshots { get; init; }
 

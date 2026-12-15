@@ -39,6 +39,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
     private volatile bool _observedFenceSentinel;
     private D3D12DeviceSession? _session;
 
+    internal bool PropMipTailPreview { get; }
+
     internal bool UseNeutralAtlasReturnMask => _enableFusedTerrainSky && _enableSkyAtlasPrefilter && !_flatFusedSky;
 
     internal GpuDevice(bool warp, bool enableDebugLayer = false, bool enableDred = false, RenderMeshPair? meshes = null,
@@ -48,13 +50,14 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         bool replaceSkyColorClear = true, bool? fuseTerrainSky = null, bool? skyAtlasPrefilter = null,
         bool? flatFusedSky = null, bool sessionOrbitalMeshes = false, bool? skyFallbackAtlas = null,
         bool? parallelSkyChart = null, GpuOrbitalCaptureTrace? orbitalCapture = null, bool? opticalPreview = null,
-        bool volumeOpticalOnly = false)
+        bool volumeOpticalOnly = false, bool propMipTailPreview = false)
     {
         if (meshes is not null && region is not null)
             throw new ArgumentException("Only one initial mesh set may be supplied.", nameof(region));
 
         _opticalEnabled = opticalPreview ?? Environment.GetEnvironmentVariable("GROUNDWORK_OPTICAL_PREVIEW") == "1";
         _volumeOpticalOnly = volumeOpticalOnly;
+        PropMipTailPreview = propMipTailPreview;
         _retirementHooks = retirementHooks;
         _resourceDiagnostics = resourceDiagnostics;
         if (orbitalCapture is not null && (_orbitalCaptureOwner = orbitalCapture.TryAttach()) != 0)
