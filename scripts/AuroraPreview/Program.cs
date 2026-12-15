@@ -78,7 +78,7 @@ internal static class Program
             Console.WriteLine("Groundwork source preview — unqualified; independent from WYU and any installed build.");
             PrintHelp();
             Console.WriteLine($"Adapter: {diagnostics.Adapter?.Description}; debug={diagnostics.DebugLayerEnabled}; DRED={diagnostics.DredEnabled}.");
-            Console.WriteLine($"Seed={options.Seed}; initial simulation seconds={options.Time.ToString("R", CultureInfo.InvariantCulture)}; activity={activity}; quality={options.Quality}; clouds={CloudName(clouds)}; lighting={options.Lighting}.");
+            Console.WriteLine($"Seed={options.Seed}; initial simulation seconds={options.Time.ToString("R", CultureInfo.InvariantCulture)}; activity={activity}; quality={options.Quality}; light={options.LightSamples}/{options.LightDensityQuality}; clouds={CloudName(clouds)}; lighting={options.Lighting}.");
             var started = Stopwatch.GetTimestamp();
             var previous = started;
             var lastStatus = started;
@@ -158,7 +158,7 @@ internal static class Program
                             { SourceRadiancePerMeter = options.Lighting == "authored" ? cloud.SourceRadiancePerMeter : Vector3.Zero } : null,
                         CloudLighting = clouds is null || options.Lighting == "authored" ? null : new CloudIllumination(
                             sunDirection, new(daylight, daylight * .95f, daylight * .85f),
-                            options.Lighting == "night" ? new(.002f, .003f, .006f) : new(.5f, .7f, 1), .9f, 800, 4),
+                            options.Lighting == "night" ? new(.002f, .003f, .006f) : new(.5f, .7f, 1), .9f, 800, options.LightSamples) { LightDensityQuality = options.LightDensityQuality },
                         Optical = new(1, options.Quality) { ReferenceBody = true, SceneOrigin = new PropPoint(0, 0, 0) },
                     };
                     var result = renderer.TrySubmit(new RenderFrame(++sequence, new(0, 0, 0, 1), scene) { Sky = sky });
@@ -210,7 +210,7 @@ internal static class Program
     private static void PrintHelp()
     {
         Console.WriteLine("Space pause/resume; C cycles clouds off/cumulus/stratus/cirrus/cumulonimbus; F1 surface; F2 orbit; arrows turn; PageUp/PageDown continuous altitude; [/] activity; R reset time; Esc close.");
-        Console.WriteLine("Arguments: --seed <uint> --time <seconds> --activity <0..1> --clouds <off|cumulus|stratus|cirrus|cumulonimbus> --lighting <day|twilight|night|authored> --quality <64|128> --seconds <1..3600> --paused --warp --help.");
+        Console.WriteLine("Arguments: --seed <uint> --time <seconds> --activity <0..1> --clouds <off|cumulus|stratus|cirrus|cumulonimbus> --lighting <day|twilight|night|authored> --quality <64|128> --light-samples <1..8> --light-density <full|shape> --seconds <1..3600> --paused --warp --help.");
         Console.WriteLine("This is a fixed-geometry Groundwork source diagnostic. Clouds optionally use bounded sun/sky single scattering and finite self-shadowing. No WYU world, hazards, package pin or installed qualification is changed.");
     }
 
@@ -345,7 +345,7 @@ internal static class Program
     }
 
     private sealed record Options(uint Seed, double Time, float Activity, RenderOpticalQuality Quality,
-        double Seconds, bool Paused, bool Warp, bool Help, CloudShape? Clouds, string Lighting)
+        double Seconds, bool Paused, bool Warp, bool Help, CloudShape? Clouds, string Lighting, int LightSamples, CloudLightDensityQuality LightDensityQuality)
     {
         internal static Options Parse(string[] args)
         {
@@ -359,6 +359,8 @@ internal static class Program
             var hasDuration = false;
             CloudShape? clouds = null;
             var lighting = "night";
+            var lightSamples = 4;
+            var lightDensity = CloudLightDensityQuality.Full;
             for (var index = 0; index < args.Length; index++)
             {
                 var option = args[index];
@@ -377,6 +379,10 @@ internal static class Program
                           _ => throw new ArgumentException("Unknown cloud profile.") }; break;
                     case "--lighting": lighting = value is "day" or "twilight" or "night" or "authored" ? value :
                         throw new ArgumentException("Lighting must be day, twilight, night or authored."); break;
+                    case "--light-samples": lightSamples = int.Parse(value, NumberStyles.None, CultureInfo.InvariantCulture); break;
+                    case "--light-density": lightDensity = value switch
+                        { "full" => CloudLightDensityQuality.Full, "shape" => CloudLightDensityQuality.ShapeOnly,
+                          _ => throw new ArgumentException("Light density must be full or shape.") }; break;
                     case "--seconds": seconds = double.Parse(value, CultureInfo.InvariantCulture); hasDuration = true; break;
                     case "--quality": quality = value switch
                         { "64" => RenderOpticalQuality.FullResolution64, "128" => RenderOpticalQuality.FullResolution128,
@@ -384,10 +390,10 @@ internal static class Program
                     default: throw new ArgumentException($"Unknown argument {option}.");
                 }
             }
-            if (!double.IsFinite(time) || time is < 0 or > 1e12 || activity is not (>= 0 and <= 1) ||
+            if (lightSamples is < 1 or > 8 || !double.IsFinite(time) || time is < 0 or > 1e12 || activity is not (>= 0 and <= 1) ||
                 !double.IsFinite(seconds) || hasDuration && seconds is not (>= 1 and <= 3600))
-                throw new ArgumentException("Time must be finite in [0,1e12], activity in [0,1], and seconds in [1,3600].");
-            return new(seed, time, activity, quality, seconds, paused, warp, help, clouds, lighting);
+                throw new ArgumentException("Light samples must be in [1,8], time finite in [0,1e12], activity in [0,1], and seconds in [1,3600].");
+            return new(seed, time, activity, quality, seconds, paused, warp, help, clouds, lighting, lightSamples, lightDensity);
         }
     }
 }

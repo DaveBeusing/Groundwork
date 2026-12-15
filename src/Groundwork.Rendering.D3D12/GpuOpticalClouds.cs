@@ -22,7 +22,8 @@ internal sealed unsafe partial class GpuDevice
             new(CloudWindOffset(cloud, cloud.WindMetersPerSecond.X),
                 CloudWindOffset(cloud, cloud.WindMetersPerSecond.Y), CloudWindOffset(cloud, cloud.WindMetersPerSecond.Z), 0),
             new(cloud.ExtinctionPerMeter * radius, 0), new(cloud.SourceRadiancePerMeter * radius, 0),
-            cloud.Seed, (uint)cloud.Shape, 1, sky.CloudLighting is { } light ? (uint)light.LightSampleCount : 0,
+            cloud.Seed, (uint)cloud.Shape, 1, sky.CloudLighting is { } light ? (uint)light.LightSampleCount |
+                (light.LightDensityQuality == CloudLightDensityQuality.ShapeOnly ? 256u : 0u) : 0,
             sky.CloudLighting is { } sun ? new(sun.SunRadiance, sun.SingleScatteringAlbedo) : default,
             sky.CloudLighting is { } ambient ? new(ambient.SkyRadiance, ambient.LightDistanceMeters / radius) : default);
     }
