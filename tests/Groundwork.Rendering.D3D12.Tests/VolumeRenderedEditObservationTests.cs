@@ -16,8 +16,9 @@ public sealed partial class PresentationSmokeTests
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task WarpVolumeAuroraCommittedEditRecordsRealOwnerPreparation()
     {
+        var trace = new GpuVolumeUploadTrace();
         await using var run = await VolumeAuroraNativeRun.Start(true, naturalProfile: true,
-            naturalWidth: 4, naturalSelectionCenter: new(16, 4136.744680851064, 16));
+            naturalWidth: 4, naturalSelectionCenter: new(16, 4136.744680851064, 16), volumeUploadTrace: trace);
         var terrain = run.Terrain;
         var renderer = run.Renderer;
         var selection = ObserveField<VolumeStreamingSelection>(run, "_selection");
@@ -25,11 +26,12 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual(64, selection.Requests.Length);
         Assert.IsTrue(selection.Requests.ToArray().All(request => request.Stride == 1));
         Assert.AreEqual(32L * 1024 * 1024, ObserveField<long>(run, "_meshBytes"));
-        var trace = new GpuVolumeUploadTrace();
-        var hooksField = typeof(D3D12Renderer).GetField("_retirementHooks", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var hooks = (GpuRetirementTestHooks)hooksField.GetValue(renderer)!;
-        // Observe through the existing optional native preparation hook. Do not replace owner callbacks.
-        hooksField.SetValue(renderer, hooks with { VolumeUploadTrace = trace });
+        Assert.IsTrue(trace.TryRead(out var initialUpload));
+        Assert.IsTrue(initialUpload.Valid && initialUpload.Complete && initialUpload.Ready);
+        Assert.AreEqual(run.Installed.Generation, initialUpload.Generation);
+        Assert.AreEqual(run.Installed.View.RendererEpoch, initialUpload.RendererEpoch);
+        Assert.IsTrue(trace.TryReadPreparation(out var initialPreparation));
+        Assert.IsTrue(initialPreparation.Valid && initialPreparation.Complete && !initialPreparation.Empty);
         terrain.EnableEventTiming();
         while (terrain.TryReadEvent(out _)) { }
         var events = new List<VolumeStreamingEvent>();
@@ -117,10 +119,10 @@ public sealed partial class PresentationSmokeTests
             {
                 schema = "volume-rendered-edit-observation-v1", adapter = "WARP", oldInfo, published,
                 qpcFrequency = Stopwatch.Frequency, executeStart, executeEnd, packStart, packEnd,
-                upload, preparation, initialPackedBytes, initialAlignedBytes, privateAlignedBytes,
+                initialUpload, initialPreparation, upload, preparation, initialPackedBytes, initialAlignedBytes, privateAlignedBytes,
                 finalPackedBytes = run.Gpu.ActiveMeshGeometry!.PackedBytes, finalAlignedBytes = run.Gpu.LiveMeshBytes,
                 reusedTriangles, rebuiltTriangles, events, initialResources, finalResources,
-                scope = "One real owner edit. Host QPC and mapped-resource bytes only; no GPU timestamps, bandwidth, savings or qualification. Initial preparation trace unavailable; baseline was already presented by the existing fixture."
+                scope = "One real owner edit. Host QPC and mapped-resource bytes only; no GPU timestamps, bandwidth, savings or qualification. Initial and edit preparation observed through the pre-initialization test hook."
             }, RenderedEditJsonOptions));
         }
         // Existing fixture disposal asserts owner/native release and closes only its own window.

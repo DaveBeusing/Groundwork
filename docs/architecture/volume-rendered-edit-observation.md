@@ -12,8 +12,8 @@ Stage packing, existing native preparation/readiness stages, packed versus
 aligned native bytes, resource snapshots, retained event timing, and source
 triangle counts classified by identical live read-only backing spans.
 The diagnostic old-generation lease is released before native installation.
-The existing fixture has already presented the initial generation before trace
-attachment, so initial preparation timestamps are explicitly unavailable.
+The optional trace is installed by the existing test-helper constructor before
+initialization, preserving all callbacks. Initial and edit traces are retained.
 
 The test is selected by the existing `FullyQualifiedName~WarpVolumeAurora`
 required CI step. Existing fixture activity timeout is 60 seconds with a separate
