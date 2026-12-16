@@ -77,7 +77,9 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(BarrierStatus.Unchanged, unchanged.Status);
             CoreRuntimeFixture.PublishObserver(run.World, unchanged.Stamp!.Value, 2);
             var next = await CoreRuntimeFixture.AdvanceEmptyBarrierAsync(run.World, 3, BarrierKind.BeginTick);
-            Assert.IsTrue(terrain.BeginTick(next));
+            // A valid Core barrier does not open movement while only the mask is presented.
+            Assert.IsFalse(terrain.BeginTick(next));
+            Assert.IsTrue(terrain.Statistics.MovementHeld);
             var candidates = await CoreRuntimeFixture.SealAsync(run.World, 3, BarrierKind.CommitResults);
             var prepared = renderer.TryPrepareVolumePublication(work.Generation, candidates, [], out var admission);
             Assert.AreEqual(MeshReplacementSubmissionResult.Accepted, admission);
