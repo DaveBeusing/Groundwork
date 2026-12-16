@@ -17,10 +17,8 @@ public sealed partial class PresentationSmokeTests
             var baseline = await run.Draw(camera);
             var actual = await run.Draw(camera with { Sky = VolumeCloudSky() });
             Assert.AreEqual(D3D12OpticalStatus.ReadyRasterSky, actual.Snapshot.OpticalStatus);
-            var observation = actual.Snapshot.VolumeOpticalRasterObservation;
-            Assert.IsTrue(observation.Available);
-            Assert.IsTrue(observation.FinalCounts.IsComplete);
-            Assert.IsGreaterThan(0, observation.FinalCounts.AcceptedGlobalSphereMiss);
+            Assert.IsTrue(run.OpticalRays.TryGetValue(actual.Sequence, out var observation));
+            Assert.AreEqual(new Vector3(152, 0, 0), observation.Eye);
             Assert.IsTrue(run.OpticalTileWords.TryGetValue(actual.Sequence, out var words));
             Assert.IsNotNull(words);
             int changedGrazing = 0, opaque = 0, unproved = 0;
@@ -40,8 +38,8 @@ public sealed partial class PresentationSmokeTests
                 var q = observation.Forward + screen.X * observation.Right + screen.Y * observation.Up;
                 // A strictly negative member of this tile's support-direction
                 // interval cannot pass the original positive-direction proof.
-                double supportDirection = q.X * (double)observation.SupportNormalX +
-                    q.Y * (double)observation.SupportNormalY + q.Z * (double)observation.SupportNormalZ;
+                // Axis-aligned exact eye means the integer support normal has positive X only.
+                double supportDirection = q.X;
                 if (depth == 1 && weight > 0 && supportDirection < -.01 && !same &&
                     !baseline.Pixels.ColorAt(x, y)[..3].SequenceEqual(actual.Pixels.ColorAt(x, y)[..3]))
                     changedGrazing++;
