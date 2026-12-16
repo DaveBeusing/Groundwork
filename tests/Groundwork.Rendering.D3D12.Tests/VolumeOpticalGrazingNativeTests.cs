@@ -18,7 +18,11 @@ public sealed partial class PresentationSmokeTests
             var actual = await run.Draw(camera with { Sky = VolumeCloudSky() });
             Assert.AreEqual(D3D12OpticalStatus.ReadyRasterSky, actual.Snapshot.OpticalStatus);
             Assert.IsTrue(run.OpticalRays.TryGetValue(actual.Sequence, out var observation));
-            Assert.AreEqual(new Vector3(152, 0, 0), observation.Eye);
+            // Inverting the actual float view can leave a transverse residual.
+            // Assert the classifier's integer support-normal premise, not exact inversion.
+            Assert.AreEqual(38912d, Math.Round((double)observation.Eye.X * 256));
+            Assert.AreEqual(0d, Math.Round((double)observation.Eye.Y * 256));
+            Assert.AreEqual(0d, Math.Round((double)observation.Eye.Z * 256));
             Assert.IsTrue(run.OpticalTileWords.TryGetValue(actual.Sequence, out var words));
             Assert.IsNotNull(words);
             int changedGrazing = 0, opaque = 0, unproved = 0;
@@ -38,7 +42,7 @@ public sealed partial class PresentationSmokeTests
                 var q = observation.Forward + screen.X * observation.Right + screen.Y * observation.Up;
                 // A strictly negative member of this tile's support-direction
                 // interval cannot pass the original positive-direction proof.
-                // Axis-aligned exact eye means the integer support normal has positive X only.
+                // The checked quantized support normal has positive X only.
                 double supportDirection = q.X;
                 if (depth == 1 && weight > 0 && supportDirection < -.01 && !same &&
                     !baseline.Pixels.ColorAt(x, y)[..3].SequenceEqual(actual.Pixels.ColorAt(x, y)[..3]))
