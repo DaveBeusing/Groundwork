@@ -455,7 +455,12 @@ float4 OpticalPS(SkyVertex input) : SV_Target
             precise float3 position = eye + ray * sampleDistance;
 #else
             float sampleDistance = start + (sample + 0.5) * stepSize;
+#if defined(VOLUME_OPTICAL_SKY)
+            // Coverage bounds require one multiply/add transport, without reassociation.
+            precise float3 position = eye + ray * sampleDistance;
+#else
             float3 position = eye + ray * sampleDistance;
+#endif
 #endif
             float2 density = OpticalDensity(position);
             float3 extinction = density.x * RayleighLoss.rgb + density.y * AerosolLoss.rgb;
