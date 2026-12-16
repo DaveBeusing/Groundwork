@@ -32,7 +32,6 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual(run.Installed.View.RendererEpoch, initialUpload.RendererEpoch);
         Assert.IsTrue(trace.TryReadPreparation(out var initialPreparation));
         Assert.IsTrue(initialPreparation.Valid && initialPreparation.Complete && !initialPreparation.Empty);
-        terrain.EnableEventTiming();
         while (terrain.TryReadEvent(out _)) { }
         var events = new List<VolumeStreamingEvent>();
         using var old = terrain.TryRead();

@@ -377,6 +377,8 @@ public sealed partial class PresentationSmokeTests
                 Terrain = new(World, _source, limits, OverlayRows, descriptor, 1, overlay, static material => material == 7);
             }
             else Terrain = new(World, _source, limits, OverlayRows);
+            // Diagnostic observations must be enabled before ChangeView emits the first event.
+            if (volumeUploadTrace is not null) Terrain.EnableEventTiming();
             if (naturalProfile)
             {
                 Assert.IsTrue(Terrain.View.Frame.TryRebase(center, out var frame));
