@@ -22,6 +22,106 @@ public sealed class OpticalRasterCoverageTests
             vertexMaximum: max ?? new PropPoint(64, 64, 64));
 
     [TestMethod]
+    public void ElevatedInwardGrazingTilesRequireGlobalSphereMissRatherThanNominalBodyMiss()
+    {
+        var view = Matrix4x4.CreateLookAt(new(0, 0, 20), new(1, 0, 19.9f), Vector3.UnitY);
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(.1f, 1, .08f, 100);
+        var words = new uint[18];
+        bool Run(double radius, out D3D12VolumeOpticalRasterTrace trace) =>
+            GpuOpticalRasterCoverage.TryCreate(view, projection, default, new(-1,-1,-1), new(1,1,1),
+                radius, 319, 179, words, out _, out trace);
+        Assert.IsTrue(Run(10, out var miss));
+        Assert.AreEqual(576, miss.Counts.AcceptedGlobalSphereMiss);
+        Assert.IsTrue(miss.Counts.IsComplete);
+        Assert.IsTrue(words.All(word => word == uint.MaxValue));
+        Assert.AreEqual(0, miss.Counts.AcceptedOutsideSupport);
+        foreach (double actualEnvelope in new[] { 19.99, 20.0, 20.1 })
+        {
+            Assert.IsTrue(Run(actualEnvelope, out var hit));
+            Assert.AreEqual(0, hit.Counts.AcceptedGlobalSphereMiss,
+                "An enlarged terrain/actor envelope must replace the nominal-body miss.");
+            Assert.IsTrue(words.All(word => word == 0));
+            Assert.IsTrue(hit.Counts.IsComplete);
+        }
+        // A short far plane cannot hide a future global sphere intersection.
+        projection = Matrix4x4.CreatePerspectiveFieldOfView(.1f, 1, .08f, .2f);
+        Assert.IsTrue(Run(19.99, out var beyondFar));
+        Assert.AreEqual(0, beyondFar.Counts.Accepted);
+    }
+
+    [TestMethod]
+    public void GlobalSphereMissUsesWorldEyeAcrossSceneOriginRebases()
+    {
+        var words = new uint[18];
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(.1f, 1, .08f, 100);
+        foreach (var origin in new[] { Vector3.Zero, new Vector3(30, -27, 11), new Vector3(-128, 64, -256) })
+        {
+            var eye = new Vector3(0, 0, 20) - origin;
+            var view = Matrix4x4.CreateLookAt(eye, eye + new Vector3(1, 0, -.1f), Vector3.UnitY);
+            Assert.IsTrue(GpuOpticalRasterCoverage.TryCreate(view, projection,
+                new(origin.X, origin.Y, origin.Z), new(-1,-1,-1), new(1,1,1),
+                10, 319, 179, words, out _, out var trace));
+            Assert.AreEqual(576, trace.Counts.AcceptedGlobalSphereMiss);
+            Assert.IsTrue(trace.Counts.IsComplete);
+            Assert.IsTrue(words.All(word => word == uint.MaxValue));
+        }
+    }
+
+    [TestMethod]
+    public void GrazingTangencyFailsClosedAndEveryAcceptedPixelMissesActualEnvelope()
+    {
+        var eye = new Vector3(0, 0, 20);
+        var projection = Projection(100, 1);
+        var tangent = Matrix4x4.CreateLookAt(eye, eye + new Vector3(.5f, 0, -MathF.Sqrt(.75f)), Vector3.UnitY);
+        var words = new uint[18];
+        Assert.IsTrue(GpuOpticalRasterCoverage.TryCreate(tangent, projection, default, new(-1,-1,-1),
+            new(1,1,1), 10, 1, 1, words, out _, out var tangentTrace));
+        Assert.AreEqual(0, tangentTrace.Counts.AcceptedGlobalSphereMiss);
+        Assert.AreEqual(575, tangentTrace.Counts.EmptyPixelTile);
+        var view = Matrix4x4.CreateLookAt(eye, eye + new Vector3(1, 0, -1), Vector3.UnitY);
+        foreach (float normalization in new[] { 1f, 10f, 4096f })
+        {
+            Assert.IsTrue(GpuOpticalRasterCoverage.TryCreate(view, projection, default, new(-1,-1,-1),
+                new(1,1,1), 10, 319, 179, words, out var rays, out var trace, normalization));
+            Assert.IsTrue(trace.Counts.IsComplete);
+            Assert.IsGreaterThan(0, trace.Counts.AcceptedGlobalSphereMiss);
+            Assert.IsGreaterThan(0, trace.Counts.DirectionRejected);
+            for (int y = 0; y < 179; y++)
+            for (int x = 0; x < 319; x++)
+            {
+                int bit = y * 18 / 179 * 32 + x * 32 / 319;
+                if ((words[bit >> 5] & (1u << (bit & 31))) == 0) continue;
+                float sx = (x + .5f) * rays.ScreenScale.X + rays.ScreenBias.X;
+                float sy = (y + .5f) * rays.ScreenScale.Y + rays.ScreenBias.Y;
+                var q = (rays.Forward + sx * rays.Right) + sy * rays.Up;
+                double a = (double)q.X*q.X + (double)q.Y*q.Y + (double)q.Z*q.Z;
+                double b = (double)rays.Eye.X*q.X + (double)rays.Eye.Y*q.Y + (double)rays.Eye.Z*q.Z;
+                double c = (double)rays.Eye.X*rays.Eye.X + (double)rays.Eye.Y*rays.Eye.Y + (double)rays.Eye.Z*rays.Eye.Z - 100;
+                Assert.IsTrue(b >= 0 || b*b-a*c < 0, "A granted pixel has a future opaque-envelope intersection.");
+                foreach (float distance in new[] { 0f, .0001f, .01f, 1f, 7f, 30f, 100f, 10000f })
+                {
+                    var product = q * (distance / normalization);
+                    var point = rays.Eye * (1f / normalization) + product;
+                    double px = (double)point.X*normalization, py = (double)point.Y*normalization, pz = (double)point.Z*normalization;
+                    Assert.IsGreaterThan(100.0, px*px+py*py+pz*pz, "Rounded transport sample entered the authenticated sphere.");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void GlobalSphereCounterPreservesPositionalShapeAndCompletePartition()
+    {
+        var counts = new D3D12VolumeOpticalRasterCounts(0,0,0,0,0,0,0,0)
+            { AcceptedGlobalSphereMiss = 576 };
+        Assert.IsTrue(counts.IsComplete);
+        Assert.AreEqual(576, counts.Accepted);
+        Assert.IsFalse((counts with { AcceptedGlobalSphereMiss = -1 }).IsComplete);
+        Assert.IsFalse((counts with { AcceptedGlobalSphereMiss = 577 }).IsComplete);
+        Assert.IsFalse((counts with { DirectionRejected = 1 }).IsComplete);
+    }
+
+    [TestMethod]
     public void CompleteOutwardPrefixCoversEveryNonemptyTile()
     {
         var words = new uint[18];
