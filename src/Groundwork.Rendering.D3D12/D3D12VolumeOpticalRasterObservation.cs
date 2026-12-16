@@ -6,7 +6,8 @@ namespace Groundwork.Rendering.D3D12;
 public readonly record struct D3D12VolumeOpticalRasterCounts(
     int EmptyPixelTile, int DirectionRejected, int RemainingNonfinite, int BoundRejected, int FinePrefixRejected, int FarPrefixRejected, int AcceptedOutsideSupport, int AcceptedCoveredPrefix)
 {
-    public int Accepted => AcceptedOutsideSupport + AcceptedCoveredPrefix;
+    public int AcceptedGlobalSphereMiss { get; init; }
+    public int Accepted => AcceptedOutsideSupport + AcceptedCoveredPrefix + AcceptedGlobalSphereMiss;
     public bool IsComplete =>
         EmptyPixelTile is >= 0 and <= 576 &&
         DirectionRejected is >= 0 and <= 576 &&
@@ -16,7 +17,8 @@ public readonly record struct D3D12VolumeOpticalRasterCounts(
         FarPrefixRejected is >= 0 and <= 576 &&
         AcceptedOutsideSupport is >= 0 and <= 576 &&
         AcceptedCoveredPrefix is >= 0 and <= 576 &&
-        EmptyPixelTile + DirectionRejected + RemainingNonfinite + BoundRejected + FinePrefixRejected + FarPrefixRejected + AcceptedOutsideSupport + AcceptedCoveredPrefix == 576;
+        AcceptedGlobalSphereMiss is >= 0 and <= 576 &&
+        EmptyPixelTile + DirectionRejected + RemainingNonfinite + BoundRejected + FinePrefixRejected + FarPrefixRejected + AcceptedOutsideSupport + AcceptedCoveredPrefix + AcceptedGlobalSphereMiss == 576;
 }
 
 internal readonly record struct D3D12VolumeOpticalRasterTrace(

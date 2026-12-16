@@ -173,7 +173,8 @@ internal static class GpuOpticalRasterCoverage
         var eyeSupport = Dot(actualEye, nx, ny, nz);
 
         int emptyPixelTile = 0, directionRejected = 0, remainingNonfinite = 0, boundRejected = 0,
-            finePrefixRejected = 0, farPrefixRejected = 0, acceptedOutsideSupport = 0, acceptedCoveredPrefix = 0;
+            finePrefixRejected = 0, farPrefixRejected = 0, acceptedOutsideSupport = 0, acceptedCoveredPrefix = 0,
+            acceptedGlobalSphereMiss = 0;
         for (var ty = 0; ty < Rows; ty++)
         for (var tx = 0; tx < Columns; tx++)
         {
@@ -197,7 +198,16 @@ internal static class GpuOpticalRasterCoverage
                 V.FloatMultiply(new V(result.Right), fsx)), V.FloatMultiply(new V(result.Up), fsy));
             var q = ideal.Hull(shader);
             var direction = Dot(q, nx, ny, nz);
-            if (!direction.Finite || !(direction.Lo > 0)) { directionRejected++; continue; }
+            if (!direction.Finite || !(direction.Lo > 0))
+            {
+                if (TryProveGlobalSphereMiss(actualEye, q, outerOpaqueRadius, normalizationRadius))
+                {
+                    acceptedGlobalSphereMiss++;
+                    Set(words, tx, ty);
+                }
+                else directionRejected++;
+                continue;
+            }
             var remaining = support - eyeSupport;
             if (!remaining.Finite) { remainingNonfinite++; continue; }
             if (remaining.Hi <= 0)
@@ -226,7 +236,8 @@ internal static class GpuOpticalRasterCoverage
         }
         rays = result;
         trace = new(true, new(emptyPixelTile, directionRejected, remainingNonfinite, boundRejected,
-            finePrefixRejected, farPrefixRejected, acceptedOutsideSupport, acceptedCoveredPrefix),
+            finePrefixRejected, farPrefixRejected, acceptedOutsideSupport, acceptedCoveredPrefix)
+                { AcceptedGlobalSphereMiss = acceptedGlobalSphereMiss },
             view, projection, sceneOrigin, fineMin, fineMax, vertexMin, vertexMax,
             outerOpaqueRadius, width, height, normalizationRadius, result,
             new(actualEye.X.Lo, actualEye.Y.Lo, actualEye.Z.Lo),
@@ -234,6 +245,33 @@ internal static class GpuOpticalRasterCoverage
             nx, ny, nz, supportLength, support.Lo, support.Hi, eyeSupport.Lo, eyeSupport.Hi,
             near.Lo, near.Hi, far.Lo, far.Hi, nearClipError, farClipError);
         return true;
+    }
+
+    private static bool TryProveGlobalSphereMiss(V eye, V q, double radius, float normalizationRadius)
+    {
+        // Protect actual F32 transport samples, not only the mathematical ray.
+        // Requires the shader position graph to retain E + q*t (one multiply
+        // and add, optionally contracted); recursive position stepping is not
+        // covered. q itself is already enclosed by the tile's rounded-ray hull.
+        // If a rounded sample is inside R, its exact counterpart differs per
+        // component by e <= g*(R/r + 2*|E/r| + e) + f, g=8u.
+        // Solve this self-consistent inequality outward and enlarge R by the
+        // L1 error (which bounds Euclidean displacement). The FTZ term covers
+        // subnormal t operands multiplied by the entire bounded q interval.
+        I r = (I)normalizationRadius, g = (I)Math.ScaleB(8, -24);
+        I Error(I e, I direction) =>
+            (g * ((I)radius / r + (I)2 * MaximumMagnitude(e) / r) +
+             (I)Math.ScaleB(16, -126) * ((I)1 + MaximumMagnitude(direction))) / ((I)1 - g);
+        var inflation = (Error(eye.X, q.X) + Error(eye.Y, q.Y) + Error(eye.Z, q.Z)) * r;
+        var expanded = (I)radius + inflation;
+        var c = eye.X * eye.X + eye.Y * eye.Y + eye.Z * eye.Z - expanded * expanded;
+        var a = q.X * q.X + q.Y * q.Y + q.Z * q.Z;
+        var b = eye.X * q.X + eye.Y * q.Y + eye.Z * q.Z;
+        if (!inflation.Finite || inflation.Lo < 0 || !expanded.Finite || !c.Finite || c.Lo <= 0 ||
+            !a.Finite || a.Lo <= 0 || !b.Finite) return false;
+        if (b.Lo >= 0) return true;
+        var discriminant = b * b - a * c;
+        return discriminant.Finite && discriminant.Hi < 0;
     }
 
     /// <summary>
