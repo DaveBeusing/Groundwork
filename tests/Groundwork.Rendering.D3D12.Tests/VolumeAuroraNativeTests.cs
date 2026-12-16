@@ -332,7 +332,7 @@ public sealed partial class PresentationSmokeTests
 
         private VolumeAuroraNativeRun(bool warp, bool preNearWall, bool attachProps, bool naturalProfile, bool dormantGhosts,
             int naturalWidth, PlanetVector? naturalSelectionCenter, bool preciseMaterialProps, bool foregroundPreview,
-            NorthGroundFogFootprint? preparedGroundFog)
+            NorthGroundFogFootprint? preparedGroundFog, GpuVolumeUploadTrace? volumeUploadTrace)
         {
             _preparedGroundFog = preparedGroundFog;
             _naturalProfile = naturalProfile;
@@ -377,6 +377,8 @@ public sealed partial class PresentationSmokeTests
                 Terrain = new(World, _source, limits, OverlayRows, descriptor, 1, overlay, static material => material == 7);
             }
             else Terrain = new(World, _source, limits, OverlayRows);
+            // Diagnostic observations must be enabled before ChangeView emits the first event.
+            if (volumeUploadTrace is not null) Terrain.EnableEventTiming();
             if (naturalProfile)
             {
                 Assert.IsTrue(Terrain.View.Frame.TryRebase(center, out var frame));
@@ -414,7 +416,7 @@ public sealed partial class PresentationSmokeTests
                             Interlocked.Exchange(ref _rejectNextRecording, 0) != 0)
                             typeof(GpuDevice).GetField("_volumeOpticalPreparationFailed", BindingFlags.Instance | BindingFlags.NonPublic)!
                                 .SetValue(Gpu, true);
-                    }));
+                    }) { VolumeUploadTrace = volumeUploadTrace });
             if (attachProps || dormantGhosts)
             {
                 var mesh = RenderMesh.Create([new Vector3(-1, 0, 0), new(1, 0, 0), new(0, 1, 0)], [0u, 1u, 2u]);
@@ -454,10 +456,10 @@ public sealed partial class PresentationSmokeTests
         internal static async Task<VolumeAuroraNativeRun> Start(bool warp, bool preNearWall = false, bool attachProps = false,
             bool naturalProfile = false, bool dormantGhosts = false, int naturalWidth = 8,
             PlanetVector? naturalSelectionCenter = null, bool preciseMaterialProps = false, bool foregroundPreview = false,
-            NorthGroundFogFootprint? preparedGroundFog = null)
+            NorthGroundFogFootprint? preparedGroundFog = null, GpuVolumeUploadTrace? volumeUploadTrace = null)
         {
             var run = new VolumeAuroraNativeRun(warp, preNearWall, attachProps, naturalProfile, dormantGhosts,
-                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview, preparedGroundFog);
+                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview, preparedGroundFog, volumeUploadTrace);
             try { await run.Initialize(); return run; }
             catch (Exception primary)
             {
