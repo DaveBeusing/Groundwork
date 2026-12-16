@@ -4,6 +4,12 @@ namespace Groundwork.Rendering.D3D12.Tests;
 
 public sealed partial class PresentationSmokeTests
 {
+    private static void AssertQuantizedGrazingSupport(float component, double expected)
+    {
+        Assert.AreEqual(expected, Math.Round((double)MathF.BitDecrement(component) * 256));
+        Assert.AreEqual(expected, Math.Round((double)MathF.BitIncrement(component) * 256));
+    }
+
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task WarpVolumeOpticalGrazingSphereMissAddsSkyWithoutChangingOpaqueOrUnprovedPixels()
     {
@@ -18,11 +24,11 @@ public sealed partial class PresentationSmokeTests
             var actual = await run.Draw(camera with { Sky = VolumeCloudSky() });
             Assert.AreEqual(D3D12OpticalStatus.ReadyRasterSky, actual.Snapshot.OpticalStatus);
             Assert.IsTrue(run.OpticalRays.TryGetValue(actual.Sequence, out var observation));
-            // Inverting the actual float view can leave a transverse residual.
-            // Assert the classifier's integer support-normal premise, not exact inversion.
-            Assert.AreEqual(38912d, Math.Round((double)observation.Eye.X * 256));
-            Assert.AreEqual(0d, Math.Round((double)observation.Eye.Y * 256));
-            Assert.AreEqual(0d, Math.Round((double)observation.Eye.Z * 256));
+            // Bracket the pre-conversion binary64 inverse-eye midpoint with adjacent
+            // floats. Both bounds must produce the same integer support normal.
+            AssertQuantizedGrazingSupport(observation.Eye.X, 38912d);
+            AssertQuantizedGrazingSupport(observation.Eye.Y, 0d);
+            AssertQuantizedGrazingSupport(observation.Eye.Z, 0d);
             Assert.IsTrue(run.OpticalTileWords.TryGetValue(actual.Sequence, out var words));
             Assert.IsNotNull(words);
             int changedGrazing = 0, opaque = 0, unproved = 0;
