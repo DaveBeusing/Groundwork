@@ -1,5 +1,22 @@
 # Groundwork and Worlds Yet Unseen roadmap
 
+## Master checkpoint · 17 December 2026
+
+Source baseline: [`9802cec`](https://github.com/DaveBeusing/Groundwork/commit/9802cecf2521d2472bbb9851c2c8a55a0a1cb7b0), verified through the repository API. `master` exists and is both the default and integration target for `origin` (`DaveBeusing/Groundwork`). This checkpoint updates implementation status; the eight-milestone plan, original estimates, dependencies and historical evidence below remain attached to their dated scope. It grants no new activation or qualification.
+
+| Track | Integrated on master | Next decision or remaining acceptance |
+| --- | --- | --- |
+| M01 · Reference recovery and walking | Charged walking recovery and the query-end contact fix ([#373](https://github.com/DaveBeusing/Groundwork/pull/373)) | [#211](https://github.com/DaveBeusing/Groundwork/issues/211), [#212](https://github.com/DaveBeusing/Groundwork/issues/212) and [#329](https://github.com/DaveBeusing/Groundwork/issues/329) remain open. Preview integration does not satisfy full installed walking, R09 or fixed-reference gates. |
+| M02 · GPU-driven experiments | Isolated E0–E3 implementation and bounded native evidence | [E2](validation/e2-bin-local-2026-12-15/Report.md) and [E3](validation/e3-chunk-staging-2026-12-15/Report.md) retain production **NO-GO**. E3 improves over E2 but is GPU-slower than direct/output-reuse controls in all eight paired blocks. Preserve the CPU reference/fallback and [#226](https://github.com/DaveBeusing/Groundwork/issues/226) qualification gates. |
+| M03 · Editable terrain scalability | Opt-in [committed-base reuse](../src/Groundwork.Voxels/VolumeEdits.md), portable density/ray work and [one rendered edit observation](architecture/volume-rendered-edit-observation.md) | [#339](https://github.com/DaveBeusing/Groundwork/issues/339) is closed, but the portable CPU screen and one WARP observation do not establish its combined CPU/upload target: uploads remain whole-window. [#338](https://github.com/DaveBeusing/Groundwork/issues/338) and [#340](https://github.com/DaveBeusing/Groundwork/issues/340) remain open; the portable oracle grants no native-ray permission. [#341](https://github.com/DaveBeusing/Groundwork/issues/341) stays conditional. |
+| M05 · Foreground optical composition | Authenticated foreground transport, prepared terrain-relative fog ([#372](https://github.com/DaveBeusing/Groundwork/pull/372)) and grazing-coverage safeguards ([#374](https://github.com/DaveBeusing/Groundwork/pull/374)) | [#191](https://github.com/DaveBeusing/Groundwork/issues/191) remains open. [#192](https://github.com/DaveBeusing/Groundwork/issues/192) is closed; source integration alone does not establish combined playable, reference or default acceptance. |
+| M07 · Audio | Twelfth module `Groundwork.Audio`, bounded spatial mixer, Windows WASAPI output lifecycle and persistent output-silence gate | [#217](https://github.com/DaveBeusing/Groundwork/issues/217) remains open. Actual device behavior, callback latency and exact-package playable acceptance remain separate from offline/fake-device checks. |
+| Governance | Existing master policy remains applicable | [PR #368](https://github.com/DaveBeusing/Groundwork/pull/368) is open and overlaps this roadmap's delivery-policy section. Its RBLD 2.0 amendments and CI reuse are pending integration; [#335](https://github.com/DaveBeusing/Groundwork/issues/335) retains measurement obligations. |
+
+The engine API returned one open PR (#368) and 25 open issues (first page, limit 100; no truncation). This is an engine inventory, not a refreshed WYU acceptance audit. Closed issue state alone supplies no missing qualification: [#90](https://github.com/DaveBeusing/Groundwork/issues/90) still records reconciliation between its closed state and the published G00 handover. Retain the accepted Q01/Q02 scopes and the limits of their evidence.
+
+Immediate priorities remain M01 reference/playable acceptance, the recorded GPU GO/NO-GO dispositions, and scoped consumer/feature qualification. Meshlets and adaptive LOD keep their predecessor and measured-need gates. No new performance target, delivery date or estimate follows from this checkpoint.
+
 WP01 through WP10 established the Windows single-player alpha. WYU's
 long-term goal is first-person survival and exploration on procedural,
 destructible planets, with modular construction and travel from the
@@ -14,7 +31,7 @@ WYU integrates through exact versions of independently packaged Groundwork
 modules. See [repository boundaries](adr/ADR-0001-repository-boundaries.md)
 and [package provenance](adr/ADR-0006-packaging-release.md).
 
-## Current cross-repository delivery roadmap (11 December 2026)
+## Cross-repository delivery planning baseline (11 December 2026)
 
 This owner-approved planning baseline coordinates the 43 open issues (23 Groundwork, 20 WYU) in eight functional milestones. It supersedes earlier delivery-wave **planning order**, not historical acceptance evidence, technical dependencies, runtime start permissions, release gates or scope. The previous WP milestone and historical triage sections remain below for traceability. The single coordination tracker is [Groundwork #210](https://github.com/DaveBeusing/Groundwork/issues/210). Use the [performance-first contract](architecture/performance-first-consolidation.md) and [development governance](../AGENTS.md). Repository ownership remains unchanged; do not encode roadmap milestone IDs in runtime code.
 
@@ -109,7 +126,7 @@ Screening goals are hypotheses, not new release gates: #338 >=20% fewer relevant
 - Estimates are planning assumptions, not measured durations or delivery commitments: 606 cumulative work hours, 20% reserve (727.2 hours), three concurrent workers, 16 operating hours/day and 80% effective utilization yield 18.94 operating days; four workers at the same assumptions yield 14.20 days. Actual critical-path and hardware/approval waits may extend this. Day ranges overlap and are illustrative, not resource-leveled deadlines. No fixed milestone due dates.
 - Retain ADR-0011, ADR-0012, exact immutable package provenance, all approved numeric limits and known failed evidence. At functional milestones obtain required independent review, relevant full tests and practical playable evidence. Do not close an issue solely because a preview merged; record remaining gates or approved disposition. No speculative new work or mandated optional technology.
 
-### Starting checkpoint
+### Historical starting checkpoint · 11 December 2026
 
 Groundwork #302 and WYU #161 delivered the serial fleet and 32-body preview; full WP18 performance remains open. Groundwork #303 remains proposed. Groundwork #300/#285 remain open; WYU #158 delivered the separate installed reference identity and WYU #160 adds the scoped additive-edit capture. Groundwork #310 and WYU #159 address the still-blocked playable Aurora. These are starting observations, not live status or acceptance; refresh current heads before work.
 
