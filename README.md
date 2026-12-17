@@ -38,12 +38,13 @@ Groundwork combines a fixed-step simulation runtime, entity-component storage, b
 | Assets | Cooked material and vertex inputs, shared texture ownership and opaque prop UV material bindings |
 | Physics | Planetary gravity and movement, terrain collision, loose-sphere and aggregate physics foundations, optional bounded Bepu solver |
 | Persistence | Versioned world checkpoints, terrain edit persistence and interrupted-save recovery |
+| Audio | Bounded offline spatial mixing and a Windows WASAPI output lifecycle; native and playable acceptance remain separate |
 
 Some paths are opt-in or have outstanding qualification requirements. This table describes integrated scope, not release readiness or measured performance.
 
 ## Architecture
 
-The [solution](Groundwork.slnx) contains eleven engine modules and eleven corresponding test projects. All module names use the `Groundwork.` prefix.
+The [solution](Groundwork.slnx) contains twelve engine modules and twelve corresponding test projects. All module names use the `Groundwork.` prefix.
 
 | Module | Responsibility |
 | --- | --- |
@@ -58,6 +59,7 @@ The [solution](Groundwork.slnx) contains eleven engine modules and eleven corres
 | Voxels | Planet generation, meshing, streaming, edits and terrain physics |
 | Persistence | Versioned checkpoints and recovery |
 | Physics.Bepu | Optional bounded local rigid-body solver adapter |
+| Audio | Bounded PCM clips, spatial voices, buses and deterministic offline mixing; Windows output lives in Platform.Windows |
 
 Simulation and terrain workers produce results that cross explicit publication boundaries. Rendering and collision consume published data; the renderer owns native GPU resource lifetimes and fence-safe retirement.
 
@@ -99,10 +101,13 @@ See the [build and verification guide](docs/build-bootstrap.md), [D3D12 backend 
 | Physics and storage | [Bounded solver contract](docs/architecture/bounded-solver-adapter-contract.md) · [Volume checkpoints](docs/architecture/wp11-volume-checkpoints.md) |
 | GPU architecture | [GPU-driven terrain decision](docs/adr/ADR-0012-gpu-driven-planetary-terrain.md) · [Shared GPU scene contract](docs/architecture/shared-gpu-scene-contract.md) · [Readiness audit](docs/architecture/gpu-driven-terrain-readiness.md) |
 | Validation | [Qualification policy](docs/adr/ADR-0011-reference-measurement-policy.md) · [Validation records](docs/validation) |
+| Audio | [Mixer contract and offline checks](src/Groundwork.Audio/README.md) · [Windows output lifecycle](src/Groundwork.Platform.Windows/README.md#windows-audio-output) |
 
 Contracts describe intended boundaries and acceptance requirements; consult implementation and handover records for delivered behavior.
 
 ## Development status
+
+Reviewed against `master` at [`9802cec`](https://github.com/DaveBeusing/Groundwork/commit/9802cecf2521d2472bbb9851c2c8a55a0a1cb7b0) on 17 December 2026. Recorded acceptance applies to its original candidate and scope, not automatically to this head.
 
 | Scope | Recorded status |
 | --- | --- |
@@ -113,10 +118,15 @@ Contracts describe intended boundaries and acceptance requirements; consult impl
 | Sunlight and shadows | Opt-in integration verified; default activation remains gated ([WP15](docs/wp15-opt-in-handover.md)) |
 | Props and vegetation | Bounded instancing integrated; stress and reference qualification open ([WP16](docs/wp16-handover.md)) |
 | Connected relief | Workstation route verified; additional qualification open ([WP17](docs/wp17-handover.md)) |
+| Clouds and ground fog | Bounded foreground transport, prepared terrain fog and grazing-coverage safeguards integrated; combined playable/reference qualification remains separate ([optical runtime](docs/architecture/finite-optical-runtime.md)) |
+| Local terrain edits | Opt-in committed-base reuse with full-rebuild fallback; whole-window uploads remain and combined savings are unproved ([edit contract](src/Groundwork.Voxels/VolumeEdits.md), [rendered observation](docs/architecture/volume-rendered-edit-observation.md)) |
+| Spatial audio | Offline mixer and Windows output integrated; actual-device, latency and playable acceptance remain separate ([#217](https://github.com/DaveBeusing/Groundwork/issues/217)) |
 
 ### GPU-driven rendering direction
 
-The current renderer includes a fixed grouped orbital preview, conservative visibility and current-world opacity proof foundations, as well as portable compute, indirect and UAV hazard validation. These foundations do not establish an operational shared GPU Scene or a qualified GPU-driven terrain submission path.
+The current renderer includes a fixed grouped orbital preview, conservative visibility and current-world opacity proof foundations, as well as portable compute, indirect and UAV hazard validation. Isolated native E0–E3 tests exercise compute/indirect submission and resource custody; they do not establish a qualified production GPU-driven terrain path.
+
+The [E2 bin-local comparison](docs/validation/e2-bin-local-2026-12-15/Report.md) and [E3 chunk-staging comparison](docs/validation/e3-chunk-staging-2026-12-15/Report.md) retain production **NO-GO** decisions. E3 improves over its E2 control but remains GPU-slower than the direct and output-reuse controls in all eight paired blocks. These synthetic offscreen results do not qualify installed rendering, R09 recovery or default activation.
 
 The approved direction consolidates shared scene identity, visibility, geometry, material and residency contracts before further runtime expansion. Compute visibility, indexed indirect submission, optional meshlets and adaptive LOD remain subject to staged implementation and measured qualification. The CPU/indexed path remains the reference and fallback.
 
