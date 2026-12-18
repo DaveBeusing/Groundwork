@@ -57,6 +57,7 @@ public sealed class PropReferencePersistenceTests
             region: new([new(mesh, new(0, 0, -10))]));
         using (gpu)
         {
+            Assert.IsTrue(gpu.DebugLayerEnabled && gpu.DredEnabled);
             gpu.PropStream = props;
             var baseline = Draw(1, 0);
             Assert.AreEqual(16, props.ReadStatistics().MetadataBytes);
@@ -78,11 +79,14 @@ public sealed class PropReferencePersistenceTests
         }
         Assert.IsNotNull(gpu.FinalDebugSummary);
         Console.WriteLine($"PROP NATIVE: warp={warp}; {gpu.FinalDebugSummary}");
-        // RenderOffscreen creates four targets without an optimized clear value.
-        // Its known ID820 diagnostics are separate from GPU-upload state ID1328.
+        // Offscreen targets now carry matching optimized clear metadata.
+        // Retain diagnostics and reject every warning, including historical ID820.
         foreach (var detail in gpu.FinalDebugSummary.Details) Console.WriteLine($"PROP WARNING: {detail.Id} {detail.Name}: {detail.Description}");
-        Assert.AreEqual(4UL, gpu.FinalDebugSummary.Warnings);
-        Assert.IsTrue(gpu.FinalDebugSummary.Details.Where(d => d.Severity == D3D12DebugMessageSeverity.Warning).All(d => d.Id == 820));
+        Assert.AreEqual(0UL, gpu.FinalDebugSummary.Warnings);
+        Assert.AreEqual(0UL, gpu.FinalDebugSummary.Discarded);
+        Assert.AreEqual(0UL, gpu.FinalDebugSummary.DetailsOmitted);
+        Assert.IsEmpty(gpu.FinalDebugSummary.Details);
+        Assert.AreEqual(0, gpu.FinalDebugSummary.LiveObjectReportResult);
         Assert.AreEqual(0UL, gpu.FinalDebugSummary.Errors);
         Assert.AreEqual(0UL, gpu.FinalDebugSummary.Corruption);
         Assert.AreEqual(0, gpu.FinalDebugSummary.LiveChildObjects);
