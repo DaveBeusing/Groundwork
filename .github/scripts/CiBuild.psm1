@@ -59,10 +59,11 @@ function Get-CiContext {
     $sdk = & $script:DotnetCommand --version
     if ($LASTEXITCODE -ne 0) { Write-Host 'CI build receipt disabled: SDK identity unavailable'; return }
     # Include environment-derived MSBuild properties, without persisting their values.
-    # Ignore GitHub control files and the three workflow-only orchestration variables.
+    # Ignore GitHub step/artifact controls and verified workflow-only orchestration variables.
     # Unknown environment changes remain build inputs and invalidate receipts.
     $stepKeys = @('GITHUB_ENV','GITHUB_OUTPUT','GITHUB_PATH','GITHUB_STATE','GITHUB_STEP_SUMMARY',
         'GITHUB_ACTION','GITHUB_ACTION_REF','GITHUB_ACTION_REPOSITORY','_',
+        'GITHUB_ARTIFACTS','GITHUB_ARTIFACTS_LIST',
         'PROJECTS','BATCH_PROOF_OUTCOME','ORBIT_VALIDATED')
     $entries = @(Get-ChildItem Env: | Where-Object Name -NotIn $stepKeys | Sort-Object Name)
     Write-CiEnvironmentChanges $root $entries

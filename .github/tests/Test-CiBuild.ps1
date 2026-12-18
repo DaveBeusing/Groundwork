@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $module = Import-Module (Join-Path $PSScriptRoot '../scripts/CiBuild.psm1') -Force -PassThru
 function Assert-Ci([bool]$Condition, [string]$Message) { if (!$Condition) { throw $Message } }
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('groundwork-ci-test-' + [guid]::NewGuid().ToString('N'))
-$keys = @('RUNNER_TEMP','NUGET_PACKAGES','GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT','GITHUB_JOB','CI_FAKE_ROOT','CI_FAKE_FAIL_BUILD','CI_FAKE_FAIL_TEST','Wp18CollisionWorkDiagnostic','PROJECTS','BATCH_PROOF_OUTCOME','ORBIT_VALIDATED','CI_UNKNOWN_BUILD_INPUT')
+$keys = @('RUNNER_TEMP','NUGET_PACKAGES','GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT','GITHUB_JOB','CI_FAKE_ROOT','CI_FAKE_FAIL_BUILD','CI_FAKE_FAIL_TEST','Wp18CollisionWorkDiagnostic','PROJECTS','BATCH_PROOF_OUTCOME','ORBIT_VALIDATED','GITHUB_ARTIFACTS','GITHUB_ARTIFACTS_LIST','CI_UNKNOWN_BUILD_INPUT')
 $old = @{}; foreach ($key in $keys) { $old[$key] = [Environment]::GetEnvironmentVariable($key) }
 New-Item -ItemType Directory -Path $fixture | Out-Null
 try {
@@ -105,6 +105,11 @@ try {
         $env:PROJECTS='workflow-selection-only'; $env:BATCH_PROOF_OUTCOME='success'; $env:ORBIT_VALIDATED='true'
         Invoke-CiDotnet build C.csproj -c Release
         Assert-Ci ((Builds) -eq $prior) 'Workflow-only orchestration changes must reuse receipts'
+        $env:GITHUB_ARTIFACTS='runner-step-one'; $env:GITHUB_ARTIFACTS_LIST='runner-list-one'
+        Invoke-CiDotnet build C.csproj -c Release
+        $env:GITHUB_ARTIFACTS='runner-step-two'; $env:GITHUB_ARTIFACTS_LIST='runner-list-two'
+        Invoke-CiDotnet build C.csproj -c Release
+        Assert-Ci ((Builds) -eq $prior) 'Observed per-step artifact controls must not invalidate builds'
         $privateValue='private-environment-value-for-ci-test'
         $env:CI_UNKNOWN_BUILD_INPUT=$privateValue
         $diagnosticOutput=@(& { Invoke-CiDotnet build C.csproj -c Release } 6>&1) -join "`n"
