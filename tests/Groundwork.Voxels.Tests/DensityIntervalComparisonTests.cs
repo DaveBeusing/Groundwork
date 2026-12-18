@@ -122,6 +122,8 @@ public sealed class DensityIntervalComparisonTests
         var control = await Publish(DensityIntervalMode.FullSignScan);
         Assert.IsGreaterThan(0, candidate.Profile.BrickTiming.IntervalProvenBricks);
         Assert.AreEqual(0, control.Profile.BrickTiming.IntervalProvenBricks);
+        Assert.AreEqual(candidate.Profile.BrickTiming.IntervalProvenBricks, candidate.Profile.BrickTiming.DeferredPayloadBricks);
+        Assert.AreEqual(0, control.Profile.BrickTiming.DeferredPayloadBricks);
         Assert.AreEqual(64, control.Profile.BrickTiming.FullSignScanBricks);
         Assert.AreEqual(64, candidate.Profile.BrickTiming.IntervalProvenBricks + candidate.Profile.BrickTiming.FullSignScanBricks);
         Assert.AreEqual(candidate.Profile.BrickTiming.SurfaceFreeBricks, control.Profile.BrickTiming.SurfaceFreeBricks);

@@ -19,6 +19,9 @@ public readonly record struct VolumeBrickGenerationTiming(long ReservationTicks,
     /// <summary>New bricks classified surface-free by analytic or final-sample sign analysis.</summary>
     public int SurfaceFreeBricks { get; init; }
 
+    /// <summary>New bricks published from an analytic proof before sampling; their payload is sampled on first read.</summary>
+    public int DeferredPayloadBricks { get; init; }
+
     public static VolumeBrickGenerationTiming operator +(VolumeBrickGenerationTiming left, VolumeBrickGenerationTiming right) =>
         checked(new(left.ReservationTicks + right.ReservationTicks, left.AllocationTicks + right.AllocationTicks,
             left.DensityTicks + right.DensityTicks, left.MaterialTicks + right.MaterialTicks,
@@ -26,6 +29,7 @@ public readonly record struct VolumeBrickGenerationTiming(long ReservationTicks,
         {
             IntervalProvenBricks = left.IntervalProvenBricks + right.IntervalProvenBricks,
             FullSignScanBricks = left.FullSignScanBricks + right.FullSignScanBricks,
-            SurfaceFreeBricks = left.SurfaceFreeBricks + right.SurfaceFreeBricks
+            SurfaceFreeBricks = left.SurfaceFreeBricks + right.SurfaceFreeBricks,
+            DeferredPayloadBricks = left.DeferredPayloadBricks + right.DeferredPayloadBricks
         });
 }
