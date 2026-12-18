@@ -118,7 +118,7 @@ public sealed class VolumeCollisionPlaneTests
     [TestMethod]
     public void PlanOriginMismatchFallsBackToTheActualContactPlane()
     {
-        var source = new VoidSource();
+        var source = new UniformCollisionTestSource();
         var originalSelection = VolumeStreamingSelection.Select(source.Descriptor, new(0, 0, 16), new(1, 0, 0));
         var movedSelection = VolumeStreamingSelection.Select(source.Descriptor, new(0, 0, 48), new(1, 0, 0));
         if (movedSelection.Minimum == originalSelection.Minimum)
@@ -161,13 +161,7 @@ public sealed class VolumeCollisionPlaneTests
         }
     }
 
-    private sealed class VoidSource : IPlanetBrickSource
-    {
-        public PlanetDescriptor Descriptor { get; } = new(new Guid("00112233-4455-6677-8899-aabbccddeeff"),
-            new Guid("10213243-5465-7687-98a9-bacbdcedfe0f"), 42, 1, 1, 1, new string('a', 64), 128);
-        public long SampleDensity(LatticeCoordinate p) => 1;
-        public ushort SampleMaterial(LatticeCoordinate p) => 1;
-    }
+
 
     private static VolumeTriangle Triangle(byte axis, int sign, float coordinate)
     {

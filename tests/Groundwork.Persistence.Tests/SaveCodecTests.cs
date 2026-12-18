@@ -384,17 +384,3 @@ public sealed class SaveCodecTests
         "01000000010000000100000010000000FFFFFFFF0000000000000000010000003F040000" +
         "00AEFFFF00100000001E000000000000" + ReferenceChecksum);
 }
-
-internal sealed class FloorGenerator : ISaveTerrainGenerator
-{
-    internal static FloorGenerator Instance { get; } = new();
-
-    public void Generate(SaveWorldRecipe recipe, ChunkCoordinate coordinate, Span<byte> cells)
-    {
-        const int rowSize = ChunkSnapshot.Size;
-        const int sliceSize = rowSize * rowSize;
-        cells.Clear();
-        for (var z = 0; z < rowSize; z++)
-            cells.Slice(z * sliceSize, 4 * rowSize).Fill(1);
-    }
-}

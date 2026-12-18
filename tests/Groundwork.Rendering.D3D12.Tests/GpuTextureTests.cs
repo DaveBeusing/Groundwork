@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Diagnostics;
 using System.Numerics;
 using Groundwork.Rendering.Materials;
 using Groundwork.Rendering.Passes;
@@ -82,7 +81,7 @@ public sealed unsafe class GpuTextureTests
 
         if (!watchdog)
             Assert.IsGreaterThanOrEqualTo(submitted.SubmittedAt, hold.Release());
-        Assert.AreEqual(uploaded, AwaitTexture(gpu));
+        Assert.AreEqual(uploaded, GpuTestWait.AwaitTexture(gpu));
         if (watchdog)
             Assert.ThrowsExactly<InvalidOperationException>(() => hold.Release());
         Assert.IsTrue(gpu.TryReleaseTexture(uploaded));
@@ -149,7 +148,7 @@ public sealed unsafe class GpuTextureTests
             gpu.WakeOnQueueRetirement(copyWake);
             Assert.IsTrue(copyWake.WaitOne(TimeSpan.FromSeconds(3)), "The texture copy fence did not wake the owner.");
             Assert.AreEqual(fine.TextureAllocationBytes + coarse.TextureAllocationBytes, gpu.TextureStatistics.NativeBytes);
-            Assert.AreEqual(replacement, AwaitTexture(gpu));
+            Assert.AreEqual(replacement, GpuTestWait.AwaitTexture(gpu));
             Assert.IsTrue(gpu.SetFrameTexture(replacement, 1));
             Assert.IsTrue(gpu.TryReleaseTexture(predecessor));
             Assert.AreEqual(coarse.TextureAllocationBytes, gpu.TextureStatistics.NativeBytes);
@@ -191,7 +190,7 @@ public sealed unsafe class GpuTextureTests
             Assert.IsTrue(heldPredecessor);
             Assert.IsTrue(gpu.TrySubmitTexture(bc1, 1, selected, out var bc1Binding));
             Assert.AreNotEqual(bc1Predecessor.Slot, bc1Binding.Slot);
-            Assert.AreEqual(bc1Binding, AwaitTexture(gpu));
+            Assert.AreEqual(bc1Binding, GpuTestWait.AwaitTexture(gpu));
             Assert.IsTrue(gpu.TryReleaseTexture(bc1Predecessor));
             Assert.IsTrue(gpu.SetFrameTexture(bc1Binding, 1));
             AssertCenter(gpu, 4, 0, 255, 0);
@@ -317,7 +316,7 @@ public sealed unsafe class GpuTextureTests
         Assert.AreEqual(requirements.StagingAllocationBytes, gpu.TextureStatistics.StagingBytes);
         sentinel = false;
         hold = false;
-        Assert.AreEqual(submitted, AwaitTexture(gpu));
+        Assert.AreEqual(submitted, GpuTestWait.AwaitTexture(gpu));
         Assert.AreEqual(0L, gpu.TextureStatistics.StagingBytes);
         Assert.IsTrue(diagnostics.TryRead(out var retired));
         Assert.AreEqual(retired.SubmittedFence, retired.CompletedFence);
@@ -554,21 +553,11 @@ public sealed unsafe class GpuTextureTests
         Assert.IsTrue(gpu.TryGetTextureRequirements(texture, out var requirements));
         Assert.IsTrue(gpu.TrySubmitTexture(texture, 1, requirements, out var submitted));
         Assert.IsFalse(gpu.SetFrameTexture(submitted, 1));
-        Assert.AreEqual(submitted, AwaitTexture(gpu));
+        Assert.AreEqual(submitted, GpuTestWait.AwaitTexture(gpu));
         return submitted;
     }
 
-    private static GpuTextureIdentity AwaitTexture(GpuDevice gpu)
-    {
-        var started = Stopwatch.GetTimestamp();
-        GpuTextureIdentity identity;
-        while (!gpu.TryRetireTextureCopy(out identity))
-        {
-            Assert.IsLessThan(TimeSpan.FromSeconds(10), Stopwatch.GetElapsedTime(started));
-            Thread.Sleep(1);
-        }
-        return identity;
-    }
+
 
     private static void AssertCenter(GpuDevice gpu, ulong sequence, int red, int green, int blue)
     {
