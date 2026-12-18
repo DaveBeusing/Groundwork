@@ -15,7 +15,7 @@ The session admits one renderer owner at a time. Both Direct shader variants are
 | Ordinary Direct | `_skyRoot`, `_skyPipeline` | `DirectRoot`, `DirectDraw` |
 | Fully sunlit Direct | `AtlasPipelineSet.DirectSunlit` | root at slot 0, graphics PSO at slot 1 |
 
-`GpuSky.EnsureSkyPipeline` creates/acquires ordinary Direct; `TryPrepareSunlitSkyPipeline` creates/acquires the specialized pair. The existing specialization was introduced in `5c6f552` and documented in [the Package G handover](../package-g-handover.md#direct-fully-sunlit-visibility). Both use the same `CreateFrameRoot(SkyConstantCount)` description. A native device can return the same root identity for both roles. Such aliasing must be measured from native identities, never assumed from a role count.
+`GpuSky.EnsureSkyPipeline` creates/acquires ordinary Direct; `TryPrepareSunlitSkyPipeline` creates/acquires the specialized pair. The existing specialization was introduced in `5c6f552` and documented in [the Package G handover](../handovers/package-g-handover.md#direct-fully-sunlit-visibility). Both use the same `CreateFrameRoot(SkyConstantCount)` description. A native device can return the same root identity for both roles. Such aliasing must be measured from native identities, never assumed from a role count.
 
 The retained inventory is the **set union of actual native root/PSO identities**, not a number of cache slots:
 

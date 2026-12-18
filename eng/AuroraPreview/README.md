@@ -5,7 +5,7 @@ This standalone Windows x64 diagnostic uses the Groundwork projects in this chec
 From the repository root with .NET 10 SDK:
 
 ```powershell
-dotnet run --project scripts/AuroraPreview -c Release -- --seed 7 --time 0 --activity 1 --quality 128
+dotnet run --project eng/AuroraPreview -c Release -- --seed 7 --time 0 --activity 1 --quality 128
 ```
 
 After building, the directly executable apphost is `artifacts/bin/AuroraPreview/release/Groundwork.AuroraPreview.exe` (confirm the path in the build output). The executable accepts the same arguments. `--seconds 30` requests an automatic bounded exit; `--paused` starts with simulation time held, and `--warp` selects the software correctness route. `--help` prints arguments without opening a native window.
@@ -14,9 +14,9 @@ Add `--clouds cumulus`, `stratus`, `cirrus` or `cumulonimbus` for the existing r
 
 ```powershell
 # Clouds alone; the same camera and opaque reference column remain active.
-dotnet run --project scripts/AuroraPreview -c Release -- --clouds cumulus --activity 0 --quality 128
+dotnet run --project eng/AuroraPreview -c Release -- --clouds cumulus --activity 0 --quality 128
 # Combined cloud extinction/source and Aurora emission.
-dotnet run --project scripts/AuroraPreview -c Release -- --clouds stratus --activity 1 --quality 128
+dotnet run --project eng/AuroraPreview -c Release -- --clouds stratus --activity 1 --quality 128
 ```
 
 `--lighting day|twilight|night` selects explicit canonical sun/sky inputs with bounded single scattering and four finite cloud-light samples by default; `--lighting authored` retains the earlier authored-source-only comparison. Night is the default. For example, `--clouds cumulonimbus --lighting day --activity 0` shows the vertically developed profile, and `--clouds cirrus --lighting twilight` selects the higher wispy layer. Dense profiles use the existing two noise octaves, not new textures. Light distance is capped at 800m and the outer cloud shell; this is approximate self-shadowing, without projected terrain cloud shadows or multiple scattering. `--light-samples 1..8` fixes the light-march cap. `--light-density full` preserves the reference field; `--light-density shape` evaluates the seeded shape octave and replaces light-ray detail noise by its mean. View density, depth clipping and shared composition keep full detail. This is a light-transmission approximation, not an empty-space proof. No current-world foreground coverage is established.

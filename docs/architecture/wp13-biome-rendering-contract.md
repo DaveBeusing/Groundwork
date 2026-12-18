@@ -2,7 +2,7 @@
 
 WP13 defines the implementation and acceptance contract for Package B in the [roadmap](../roadmap.md). Groundwork supplies optional near-terrain vertex color evaluation. WYU ships three recognizable landscape zones on its reference planet, with continuous transitions and consistent placement from walking altitude through ascent, orbit and landing. [Groundwork #110](https://github.com/DaveBeusing/Groundwork/issues/110), [WYU #40](https://github.com/DaveBeusing/wyu/issues/40)
 
-Use WP11 terrain, streaming and flight as the implementation baseline. The [WP12 handover](../wp12-handover.md) adds a regression route for V2 rock and ore, underground checkpoint restore and supported return to the surface. WP12 production qualification and feature-specific WP11 pressure work are separate gates. Groundwork #89 records the accepted WP11 baseline. Vegetation and instancing are WP16. Weather, fauna, ecosystem simulation, biome-dependent resources and fog are outside this contract.
+Use WP11 terrain, streaming and flight as the implementation baseline. The [WP12 handover](../handovers/wp12-handover.md) adds a regression route for V2 rock and ore, underground checkpoint restore and supported return to the surface. WP12 production qualification and feature-specific WP11 pressure work are separate gates. Groundwork #89 records the accepted WP11 baseline. Vegetation and instancing are WP16. Weather, fauna, ecosystem simulation, biome-dependent resources and fog are outside this contract.
 
 ## Groundwork · Optional color evaluation
 

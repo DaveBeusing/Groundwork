@@ -5,7 +5,7 @@ on:
     branches: [master]
     paths:
       - docs/architecture/shared-gpu-scene-contract.md
-      - docs/architecture/tests/test_shared_gpu_contract.py
+      - eng/tests/test_shared_gpu_contract.py
       - .github/workflows/shared-gpu-contract.yml
   workflow_dispatch:
 
@@ -22,4 +22,4 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -B docs/architecture/tests/test_shared_gpu_contract.py
+      - run: python -B eng/tests/test_shared_gpu_contract.py

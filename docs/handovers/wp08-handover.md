@@ -1,11 +1,11 @@
 # WP08 spherical planet handover
 
-The [spherical planet contract](architecture/wp08-spherical-planet-contract.md)
+The [spherical planet contract](../architecture/wp08-spherical-planet-contract.md)
 defines the 64 m reference planet and equatorial walking route. Groundwork
 provides cube charts, stitched terrain, radial movement, bounded terrain
 publication and D3D12 resource retirement. WYU supplies the terrain recipe,
 route and controls. Owner acceptance follows
-[ADR-0007](adr/ADR-0007-solo-review-governance.md).
+[ADR-0007](../adr/ADR-0007-solo-review-governance.md).
 
 ## Verified baselines
 

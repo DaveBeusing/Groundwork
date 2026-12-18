@@ -2,7 +2,7 @@
 
 WP08 qualifies a walkable route on one small, fixed spherical planet. It
 uses the Windows host and verified package workflow from the
-[WP07 handover](../wp07-handover.md). Groundwork owns reusable addressing,
+[WP07 handover](../handovers/wp07-handover.md). Groundwork owns reusable addressing,
 sampling, coverage, collision, mesh publication and diagnostics. WYU owns
 the reference terrain recipe, waypoints, controls and route presentation.
 Planetary edits and persistence, vehicles and flight have later contracts.

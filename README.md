@@ -93,7 +93,7 @@ See the [build and verification guide](docs/build-bootstrap.md), [D3D12 backend 
 
 | Topic | Resources |
 | --- | --- |
-| Runtime and architecture | [Architecture](docs/architecture) · [Verified runtime foundation](docs/wp01-handover.md) · [Architecture decisions](docs/adr) |
+| Runtime and architecture | [Architecture](docs/architecture) · [Verified runtime foundation](docs/handovers/wp01-handover.md) · [Architecture decisions](docs/adr) |
 | Volumetric worlds | [Planet contract](docs/architecture/wp11-procedural-planet-contract.md) · [Streaming](src/Groundwork.Voxels/VolumeStreaming.md) · [Collision](src/Groundwork.Voxels/VolumeCollision.md) · [Edits](src/Groundwork.Voxels/VolumeEdits.md) |
 | World detail | [Geology](docs/architecture/wp12-underground-geology-contract.md) · [Biomes](docs/architecture/wp13-biome-rendering-contract.md) · [Landforms](docs/architecture/wp17-landform-contract.md) |
 | Rendering | [D3D12 contract](docs/architecture/wp02-d3d12-renderer-contract.md) · [Atmosphere](docs/architecture/package-g-atmosphere-contract.md) · [Sunlight and shadows](docs/architecture/wp15-sunlight-shadow-contract.md) · [Instancing](docs/architecture/wp16-instancing-streaming-contract.md) |
@@ -111,13 +111,13 @@ Reviewed against `master` at [`9802cec`](https://github.com/DaveBeusing/Groundwo
 
 | Scope | Recorded status |
 | --- | --- |
-| Runtime through Windows alpha | Accepted milestone ([WP10](docs/wp10-handover.md)) |
-| Volumetric planetary terrain | Workstation integration verified ([WP11](docs/wp11-handover.md)) |
-| Underground geology | Installed cave route verified ([WP12](docs/wp12-handover.md)) |
-| Biomes, fog and atmosphere | Workstation integration verified ([WP13](docs/wp13-handover.md), [fog](docs/package-e-handover.md), [atmosphere](docs/package-g-handover.md)) |
-| Sunlight and shadows | Opt-in integration verified; default activation remains gated ([WP15](docs/wp15-opt-in-handover.md)) |
-| Props and vegetation | Bounded instancing integrated; stress and reference qualification open ([WP16](docs/wp16-handover.md)) |
-| Connected relief | Workstation route verified; additional qualification open ([WP17](docs/wp17-handover.md)) |
+| Runtime through Windows alpha | Accepted milestone ([WP10](docs/handovers/wp10-handover.md)) |
+| Volumetric planetary terrain | Workstation integration verified ([WP11](docs/handovers/wp11-handover.md)) |
+| Underground geology | Installed cave route verified ([WP12](docs/handovers/wp12-handover.md)) |
+| Biomes, fog and atmosphere | Workstation integration verified ([WP13](docs/handovers/wp13-handover.md), [fog](docs/handovers/package-e-handover.md), [atmosphere](docs/handovers/package-g-handover.md)) |
+| Sunlight and shadows | Opt-in integration verified; default activation remains gated ([WP15](docs/handovers/wp15-opt-in-handover.md)) |
+| Props and vegetation | Bounded instancing integrated; stress and reference qualification open ([WP16](docs/handovers/wp16-handover.md)) |
+| Connected relief | Workstation route verified; additional qualification open ([WP17](docs/handovers/wp17-handover.md)) |
 | Clouds and ground fog | Bounded foreground transport, prepared terrain fog and grazing-coverage safeguards integrated; combined playable/reference qualification remains separate ([optical runtime](docs/architecture/finite-optical-runtime.md)) |
 | Local terrain edits | Opt-in committed-base reuse with full-rebuild fallback; whole-window uploads remain and combined savings are unproved ([edit contract](src/Groundwork.Voxels/VolumeEdits.md), [rendered observation](docs/architecture/volume-rendered-edit-observation.md)) |
 | Spatial audio | Offline mixer and Windows output integrated; actual-device, latency and playable acceptance remain separate ([#217](https://github.com/DaveBeusing/Groundwork/issues/217)) |

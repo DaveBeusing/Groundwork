@@ -3,7 +3,7 @@
 On 2026-11-06, Groundwork and Worlds Yet Unseen (WYU) passed the Windows
 integration gates from separate clean `master` clones. Both checkouts stayed
 clean through verification. Owner acceptance follows
-[ADR-0007](adr/ADR-0007-solo-review-governance.md).
+[ADR-0007](../adr/ADR-0007-solo-review-governance.md).
 
 ## Baselines
 
@@ -128,7 +128,7 @@ separate visual check, use `--terrain`, press **T** twice and close the window.
 
 ## Integrated changes
 
-The [WP04 contract](architecture/wp04-mesh-replacement-contract.md) landed in
+The [WP04 contract](../architecture/wp04-mesh-replacement-contract.md) landed in
 [Groundwork #41](https://github.com/DaveBeusing/Groundwork/pull/41).
 [Groundwork #42](https://github.com/DaveBeusing/Groundwork/pull/42) added
 portable admission and seam tests, and

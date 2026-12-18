@@ -1,6 +1,6 @@
 # WP15 · Sunlight and near-terrain shadow contract
 
-WP15 adds optional directional sunlight and two near-terrain shadow cascades to Groundwork D3D12. WYU supplies the light from the same accepted simulation time and canonical sun as the [Package G sky](../package-g-handover.md). Package B supplies the biome and material colors. [Package E](../package-e-handover.md) supplies the local distance fog and establishes the frame, publication and handoff behavior. [Groundwork #113](https://github.com/DaveBeusing/Groundwork/issues/113) · [WYU #43](https://github.com/DaveBeusing/wyu/issues/43)
+WP15 adds optional directional sunlight and two near-terrain shadow cascades to Groundwork D3D12. WYU supplies the light from the same accepted simulation time and canonical sun as the [Package G sky](../handovers/package-g-handover.md). Package B supplies the biome and material colors. [Package E](../handovers/package-e-handover.md) supplies the local distance fog and establishes the frame, publication and handoff behavior. [Groundwork #113](https://github.com/DaveBeusing/Groundwork/issues/113) · [WYU #43](https://github.com/DaveBeusing/wyu/issues/43)
 
 ## Frame and mesh boundary
 

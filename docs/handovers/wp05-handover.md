@@ -3,7 +3,7 @@
 On 2026-11-06, Groundwork and Worlds Yet Unseen (WYU) passed the WP05 Windows
 integration checks from separate clean `master` clones with fresh package
 caches and locked restores. Owner acceptance follows
-[ADR-0007](adr/ADR-0007-solo-review-governance.md).
+[ADR-0007](../adr/ADR-0007-solo-review-governance.md).
 
 ## Baselines and package provenance
 
@@ -151,7 +151,7 @@ Only the Groundwork handover and test instructions were edited for review.
 ## Integrated changes
 
 [Groundwork #47](https://github.com/DaveBeusing/Groundwork/pull/47) established
-the [WP05 contract](architecture/wp05-walkable-region-contract.md).
+the [WP05 contract](../architecture/wp05-walkable-region-contract.md).
 [Groundwork #48](https://github.com/DaveBeusing/Groundwork/pull/48) implemented
 portable loading, meshing, unloading and collision.
 [Groundwork #50](https://github.com/DaveBeusing/Groundwork/pull/50) integrated

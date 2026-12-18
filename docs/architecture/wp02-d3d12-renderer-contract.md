@@ -3,7 +3,7 @@
 **Status** Proposed for review. The package graph, public surface and initial
 limits below require owner acceptance before implementation.
 
-**Baseline** The [WP01 handover](../wp01-handover.md) records the clean Windows
+**Baseline** The [WP01 handover](../handovers/wp01-handover.md) records the clean Windows
 matrix, the accepted runtime contracts and WYU's immutable engine pin
 `0.1.0-dev.42137008200.1`. Preserve the verified no-renderer startup and shutdown
 path while introducing an opt-in renderer.

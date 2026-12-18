@@ -1,6 +1,6 @@
 # WP11 implementation issue map
 
-**Status: workstation integration verified.** The contract and C00 are complete. Groundwork A01–A03, B01, C01–C03 and D01–D02 and WYU W01–W05 are merged. The [workstation handover](wp11-handover.md) records the exact inputs and tests. Q01, Q02 and G00 remain open through reference qualification and owner acceptance.
+**Status: workstation integration verified.** The contract and C00 are complete. Groundwork A01–A03, B01, C01–C03 and D01–D02 and WYU W01–W05 are merged. The [workstation handover](handovers/wp11-handover.md) records the exact inputs and tests. Q01, Q02 and G00 remain open through reference qualification and owner acceptance.
 
 **Breaking-change decision:** Old radial-only code APIs, 64 m prototype, incompatible checkpoint formats and obsolete tests **may be replaced rather than adapted**. New tests must cover the relevant correctness and safety invariants. Old unsupported saves are explicitly identified and preserved, with no silent overwrite or automatic migration.
 

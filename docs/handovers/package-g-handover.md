@@ -744,7 +744,7 @@ Certified rays use a dedicated fully lit loop in a separate `Preview.SkySunlit.p
 
 The additional root/PSO pair is created only on first selected use and retained through the existing device-session immutable pipeline cache with independent owner/session COM references. Recoverable OOM/unsupported creation releases the partial pair and falls back to original Direct without retrying every frame. All other failures clean up before propagation. Each recording resets the diagnostic choice, including sky-off and Atlas paths. There are no new draws, textures, dispatches or public switches. One additional root/PSO may remain cached; driver backing and cold preparation/handoff costs are not qualified by the warm GPU measurements.
 
-The [Direct sky session-retention contract](architecture/package-g-direct-sky-retention-contract.md) specifies complete variant roles, native identity aliasing, diagnostic naming and final release. Mixed Direct variants must not be evaluated using a one-variant object count.
+The [Direct sky session-retention contract](../architecture/package-g-direct-sky-retention-contract.md) specifies complete variant roles, native identity aliasing, diagnostic naming and final release. Mixed Direct variants must not be evaluated using a one-variant object count.
 
 [Bruneton's solar transmittance](https://ebruneton.github.io/precomputed_atmospheric_scattering/atmosphere/functions.glsl.html) includes a finite-disk smoothstep across the horizon. [Hillaire's Unreal reference](https://raw.githubusercontent.com/sebh/UnrealEngineSkyAtmosphere/master/Resources/RenderSkyCommon.hlsl) selects solar work using directional coverage and ground visibility. Groundwork preserves its existing finite-disk approximation and uses only a sufficient saturation certificate; it does not substitute either reference's lighting formula. Unlike the Atlas offset guard, this Direct test runs before the loop and removes repeated horizon work on certified rays.
 
@@ -832,7 +832,7 @@ Both adapters pass 21 fixed RGBA/depth poses, including min/max solar radius, fr
 
 Local raw runs, TRX, captures and measured old/new renderer binaries are preserved in `artifacts/direct-solar-coverage/evidence.zip`, SHA-256 `E6AD5645B0EC8CC0A944BE6EC1EB360181D3EE26AD09F6A0F50FF5698C9C09CF`. Measured renderer SHA-256: baseline `578ACA565A9BA8AB67A3C71D3D625C102E9AB5B10D8BF91F5E2D4E0681BC306B`, candidate `A74D9D06E5D333E4E201CAB5AA661E431DC83FAC6AD5EF2F1631CE93EA368C9C`. Build metadata changes after integration; shader identity, rather than a new timing claim, links the measured code to the delivered shader.
 
-The workstation replay covers both Far Horizon seeds from surface twilight through ascent, orbit, descent and Continue. The [Package G contract](architecture/package-g-atmosphere-contract.md) defines the renderer and acceptance limits. Package G consumes the shared clock, canonical camera and local terrain fog from the [Package E handover](package-e-handover.md).
+The workstation replay covers both Far Horizon seeds from surface twilight through ascent, orbit, descent and Continue. The [Package G contract](../architecture/package-g-atmosphere-contract.md) defines the renderer and acceptance limits. Package G consumes the shared clock, canonical camera and local terrain fog from the [Package E handover](package-e-handover.md).
 
 | Input | Tested identity |
 | --- | --- |

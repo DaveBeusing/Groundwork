@@ -83,7 +83,7 @@ jobs:
           "validate-aggregate=$($validateAggregate.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
           $validateSolver = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|src/Groundwork\.Physics\.Bepu/|tests/Groundwork\.Physics\.Bepu\.Tests/|src/Groundwork\.Voxels/VolumePhysics|tests/Groundwork\.Voxels\.Tests/VolumePhysics|benchmarks/Groundwork\.SolverPrototype/|eng/(Confirm-BepuDependencies|Test-SolverPackageManifest|New-PackageManifest|Stage-VerifiedPackages|Test-IsolatedNuGetConsumer)\.ps1$|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
           "validate-solver=$($validateSolver.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-          $validateOrbit = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|docs/architecture/native-gpu-e0-profile\.md$|scripts/night-sky/|src/Groundwork\.Rendering(?:\.D3D12)?/|tests/Groundwork\.Rendering(?:\.D3D12)?\.Tests/|src/Groundwork\.Voxels/(PlanetOpticalEnvelope|VolumeOptical|VolumeEditOverlay|VolumeMeshPlan|VolumeStreaming)|tests/Groundwork\.Voxels\.Tests/(PlanetOpticalEnvelope|VolumeOptical|VolumeStreamingFineSelection)|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
+          $validateOrbit = [bool]($paths -match '^(\.github/workflows/windows-ci\.yml$|docs/architecture/native-gpu-e0-profile\.md$|eng/(night-sky|AuroraPreview)/|src/Groundwork\.Rendering(?:\.D3D12)?/|tests/Groundwork\.Rendering(?:\.D3D12)?\.Tests/|src/Groundwork\.Voxels/(PlanetOpticalEnvelope|VolumeOptical|VolumeEditOverlay|VolumeMeshPlan|VolumeStreaming)|tests/Groundwork\.Voxels\.Tests/(PlanetOpticalEnvelope|VolumeOptical|VolumeStreamingFineSelection)|Directory\.Build\..+|Directory\.Packages\.props$|global\.json$|NuGet\.Config$)')
           $validateE0 = $validateOrbit -or $e0Only
           if ($e0Only) { $validateOrbit = $false }
           "validate-e0=$($validateE0.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
@@ -378,9 +378,9 @@ jobs:
       - name: Verify bounded catalogue sky and native WARP preview
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
         run: |
-          python scripts/night-sky/cook_catalogue.py --check
+          python eng/night-sky/cook_catalogue.py --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          git diff --exit-code -- scripts/night-sky/manifest.json src/Groundwork.Rendering.D3D12/Shaders/CelestialCatalogue.generated.hlsli
+          git diff --exit-code -- eng/night-sky/manifest.json src/Groundwork.Rendering.D3D12/Shaders/CelestialCatalogue.generated.hlsli
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~Celestial"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -390,7 +390,7 @@ jobs:
       - name: Verify finite optical reference and animated aurora on WARP
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
         run: |
-          dotnet build scripts/AuroraPreview -c Release -p:RestoreLockedMode=true
+          dotnet build eng/AuroraPreview -c Release -p:RestoreLockedMode=true
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~Aurora"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -1,6 +1,6 @@
 # Package E · Distance fog and day/night
 
-Package E adds optional distance fog to the existing Groundwork D3D12 terrain pass. WYU owns the reference planet's clock, daylight, regional weather and save compatibility. The starting point is the [WP13 Windows handover](../wp13-handover.md), including the shared biome recipe, seeds 42 and 20261111, existing renderer handoffs and the exact Groundwork package baseline. [Groundwork #111](https://github.com/DaveBeusing/Groundwork/issues/111) · [WYU #41](https://github.com/DaveBeusing/wyu/issues/41)
+Package E adds optional distance fog to the existing Groundwork D3D12 terrain pass. WYU owns the reference planet's clock, daylight, regional weather and save compatibility. The starting point is the [WP13 Windows handover](../handovers/wp13-handover.md), including the shared biome recipe, seeds 42 and 20261111, existing renderer handoffs and the exact Groundwork package baseline. [Groundwork #111](https://github.com/DaveBeusing/Groundwork/issues/111) · [WYU #41](https://github.com/DaveBeusing/wyu/issues/41)
 
 This slice uses the existing terrain draws and the existing sky clear color. Atmospheric scattering, sky geometry, a rendered sun, dynamic shadows, precipitation, temperature and wind are separate packages. Ember Caves retains its existing palette, timing and save format.
 

@@ -3,7 +3,7 @@
 Groundwork and Worlds Yet Unseen (WYU) were verified on Windows from separate
 clean `master` clones on Windows 11 Enterprise x64 build `10.0.26300`.
 Owner acceptance follows
-[ADR-0007](adr/ADR-0007-solo-review-governance.md).
+[ADR-0007](../adr/ADR-0007-solo-review-governance.md).
 
 ## Tested baselines
 
@@ -96,7 +96,7 @@ passed without changes to either checkout.
 The qualified storage backend is local Windows NTFS. The child-process
 results establish recovery from process interruption. Machine power-loss
 durability and other filesystems remain outside the
-[WP06 contract](architecture/wp06-save-recovery-contract.md).
+[WP06 contract](../architecture/wp06-save-recovery-contract.md).
 
 ## Reproduce
 

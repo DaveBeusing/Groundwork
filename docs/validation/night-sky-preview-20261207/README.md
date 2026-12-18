@@ -22,4 +22,4 @@ These are single diagnostic capture samples on RTX PRO 5000 Blackwell / driver 3
 ![Night](midnight.png)
 ![Opaque aperture](cave-aperture.png)
 
-The PNGs preserve native RGB bytes losslessly; no gamma/exposure correction was applied. Catalogue-derived image content adapts HYG v4.1 by David Nash / Astronexus and contributors under CC BY-SA 4.0; see [attribution](../../../scripts/night-sky/NOTICE.md) and [full licence](../../../scripts/night-sky/LICENSE-CC-BY-SA-4.0.txt). The unresolved galactic model is separately authored.
+The PNGs preserve native RGB bytes losslessly; no gamma/exposure correction was applied. Catalogue-derived image content adapts HYG v4.1 by David Nash / Astronexus and contributors under CC BY-SA 4.0; see [attribution](../../../eng/night-sky/NOTICE.md) and [full licence](../../../eng/night-sky/LICENSE-CC-BY-SA-4.0.txt). The unresolved galactic model is separately authored.

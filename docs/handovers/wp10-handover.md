@@ -2,7 +2,7 @@
 
 **Status: WP10 accepted by the owner on the evidence below.**
 
-The [WP10 acceptance contract](architecture/wp10-windows-alpha-contract.md)
+The [WP10 acceptance contract](../architecture/wp10-windows-alpha-contract.md)
 defines the offline Windows alpha. This record captures a local
 rehearsal from the approved source and separates it from clean-system
 release evidence.

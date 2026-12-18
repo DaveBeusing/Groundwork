@@ -1,6 +1,6 @@
 # WP09 Windows flight integration handover
 
-The [surface-to-orbit contract](architecture/wp09-surface-to-orbit-contract.md)
+The [surface-to-orbit contract](../architecture/wp09-surface-to-orbit-contract.md)
 defines the reference flight from the edited landing site to orbit and
 back to the same site. This handover records the clean Windows
 qualification of the flight, renderer transitions and checkpoint recovery.

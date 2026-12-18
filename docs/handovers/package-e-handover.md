@@ -1,6 +1,6 @@
 # Package E Windows integration handover
 
-The Windows workstation replay verified Far Horizon daylight, regional fog, and return from orbit on the merged Groundwork and WYU integration. The [Package E contract](architecture/package-e-distance-fog-contract.md) defines the renderer and gameplay boundaries.
+The Windows workstation replay verified Far Horizon daylight, regional fog, and return from orbit on the merged Groundwork and WYU integration. The [Package E contract](../architecture/package-e-distance-fog-contract.md) defines the renderer and gameplay boundaries.
 
 | Input | Tested identity |
 | --- | --- |

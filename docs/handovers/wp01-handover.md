@@ -3,7 +3,7 @@
 Groundwork and Worlds Yet Unseen (WYU) were verified from independent clean
 Windows checkouts on 2026-11-06. This handover is the evidence for
 [WP01-G00](https://github.com/DaveBeusing/Groundwork/issues/9). Owner sign-off
-requires the reviewed handover PR commit under [ADR-0007](adr/ADR-0007-solo-review-governance.md).
+requires the reviewed handover PR commit under [ADR-0007](../adr/ADR-0007-solo-review-governance.md).
 
 ## Baselines
 
@@ -24,8 +24,8 @@ verified separately under their own version, `0.1.0-dev.42139767186.1`.
 | WYU pin build manifest | `7981A019E4D8C4706E66D0C00B5E3E9150ABBA5DE77439DFC13C73FEC9AF2DB3` |
 | WYU pin archive record | `293DEA0BA15F0895A7C37D8FD5D0B9D3B36234874839A72EE0AA42F4018D01A3` |
 | Groundwork `master` package artifact ZIP | `6C2C0A5813B5320D796A2B416A85C505E664144058FB4517045FC9002809EE53` |
-| [Groundwork `master` build manifest](wp01-evidence/groundwork-master-manifest.json) | `89B62E089C50D4042B352FD122632E621564B43BCC94BD91410FBBAAB77427B2` |
-| [Local clean-build manifest](wp01-evidence/groundwork-local-manifest.json) | `224C8A607B331F5E86E199103A340C3BED6CCB8EF2D47D900EC2DDE28E86301C` |
+| [Groundwork `master` build manifest](../wp01-evidence/groundwork-master-manifest.json) | `89B62E089C50D4042B352FD122632E621564B43BCC94BD91410FBBAAB77427B2` |
+| [Local clean-build manifest](../wp01-evidence/groundwork-local-manifest.json) | `224C8A607B331F5E86E199103A340C3BED6CCB8EF2D47D900EC2DDE28E86301C` |
 
 GitHub reported the WYU archive as immutable. All nine downloaded assets
 matched the release sizes and digests. Both producer manifests bind their
@@ -93,7 +93,7 @@ dotnet test tests/Groundwork.Platform.Windows.Tests/Groundwork.Platform.Windows.
   --logger 'trx;LogFileName=windows-desktop.trx' --results-directory $results
 ```
 
-Follow the [package workflow](../.github/workflows/windows-ci.yml) to build
+Follow the [package workflow](../../.github/workflows/windows-ci.yml) to build
 and verify all six packages. For a local build, use a fresh `0.1.0-dev.g00.<guid>`
 coordinate, generate a new manifest and run `eng/Test-PackageIntegrity.ps1`
 and `eng/Test-IsolatedNuGetConsumer.ps1` against it.
@@ -115,11 +115,11 @@ listed above. These samples describe the fixture workloads.
 | ECS storage | 234,352 create/add, 1,410,845 point lookups, 3,070,292 query rows and 318,785 deletes per second. Live root charged 463,104 bytes for 1,024 entities. |
 | Jobs | 32 no-op jobs at 29.85 µs queue, 28.14 µs worker and 26.09 µs dispatch per job. A separate cooperative cancellation sample took 359.80 µs from observation to terminal. |
 
-The [Diagnostics raw samples](wp01-evidence/diagnostics-baseline.json) use
+The [Diagnostics raw samples](../wp01-evidence/diagnostics-baseline.json) use
 one producer thread, workstation GC, a 10 MHz stopwatch, 20,000 warmup
 operations and five samples of 100,000 operations per scenario. Use the
-[Diagnostics reproduction commands](../benchmarks/Groundwork.Diagnostics.Benchmarks/README.md)
-and the [Simulation benchmark command](../src/Groundwork.Simulation/README.md#verification).
+[Diagnostics reproduction commands](../../benchmarks/Groundwork.Diagnostics.Benchmarks/README.md)
+and the [Simulation benchmark command](../../src/Groundwork.Simulation/README.md#verification).
 ECS and Jobs measurements are written to TRX by
 `StorageBaselineReportsCreateLookupQueryAndDelete`,
 `ReportsNoOpWorkerAndCoordinatorTimingSample` and
@@ -129,12 +129,12 @@ ECS and Jobs measurements are written to TRX by
 
 | Package | WP01 entry points and contracts |
 | --- | --- |
-| `Groundwork.Core` | `IEngineModule`, `EngineModuleContext`, `RuntimeSafetyAuthority`, `ITickPipeline`, world publication and job authority ports. [Core API freeze](architecture/wp01-core-api-freeze.md), [Jobs API](architecture/wp01-core-jobs-api.md), [safety API](architecture/wp01-core-safety-api.md) |
-| `Groundwork.Platform.Windows` | `WindowsHostModule`, `WindowsHostOptions`, input capture and window-state observation. [Windows module](../src/Groundwork.Platform.Windows/README.md) |
-| `Groundwork.Simulation` | `FixedStepSimulation`, `SimulationOptions`, named barriers and recovery boundary. [Simulation module](../src/Groundwork.Simulation/README.md) |
-| `Groundwork.Ecs` | `EcsWorld`, `EcsStorageBudget`, `ComponentRegistryBuilder`, queries and owned or borrowed input. [ECS module](../src/Groundwork.Ecs/README.md) |
-| `Groundwork.Jobs` | `JobScheduler`, job admission and dispatch, cancellation and terminal outcomes. [Jobs module](../src/Groundwork.Jobs/README.md) |
-| `Groundwork.Diagnostics` | `DiagnosticDispatcher`, `DiagnosticMetrics`, `BarrierSupervisorPolicy`. [Diagnostics module](../src/Groundwork.Diagnostics/README.md) |
+| `Groundwork.Core` | `IEngineModule`, `EngineModuleContext`, `RuntimeSafetyAuthority`, `ITickPipeline`, world publication and job authority ports. [Core API freeze](../architecture/wp01-core-api-freeze.md), [Jobs API](../architecture/wp01-core-jobs-api.md), [safety API](../architecture/wp01-core-safety-api.md) |
+| `Groundwork.Platform.Windows` | `WindowsHostModule`, `WindowsHostOptions`, input capture and window-state observation. [Windows module](../../src/Groundwork.Platform.Windows/README.md) |
+| `Groundwork.Simulation` | `FixedStepSimulation`, `SimulationOptions`, named barriers and recovery boundary. [Simulation module](../../src/Groundwork.Simulation/README.md) |
+| `Groundwork.Ecs` | `EcsWorld`, `EcsStorageBudget`, `ComponentRegistryBuilder`, queries and owned or borrowed input. [ECS module](../../src/Groundwork.Ecs/README.md) |
+| `Groundwork.Jobs` | `JobScheduler`, job admission and dispatch, cancellation and terminal outcomes. [Jobs module](../../src/Groundwork.Jobs/README.md) |
+| `Groundwork.Diagnostics` | `DiagnosticDispatcher`, `DiagnosticMetrics`, `BarrierSupervisorPolicy`. [Diagnostics module](../../src/Groundwork.Diagnostics/README.md) |
 
 ## Decisions and WP02 entry conditions
 
@@ -149,7 +149,7 @@ ECS and Jobs measurements are written to TRX by
 | Integration fixes | [Deadline #22](https://github.com/DaveBeusing/Groundwork/pull/22), [borrow drain #23](https://github.com/DaveBeusing/Groundwork/pull/23), [capture stop #25](https://github.com/DaveBeusing/Groundwork/pull/25), [composed recovery #28](https://github.com/DaveBeusing/Groundwork/pull/28) |
 
 - Keep game composition in WYU and rendering behind the engine abstraction
-  described in [module boundaries](architecture/module-boundaries.md). WP02
+  described in [module boundaries](../architecture/module-boundaries.md). WP02
   requires a separately reviewed renderer contract and an exact package pin
   update when its engine packages are available.
 - WYU exercises an empty ECS world. Composed recovery with an authorized

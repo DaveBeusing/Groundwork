@@ -1,7 +1,7 @@
 # WP06 save and recovery contract
 
 **Status** Proposed for review before implementation. Builds on the
-[roadmap](../roadmap.md), [WP05 handover](../wp05-handover.md),
+[roadmap](../roadmap.md), [WP05 handover](../handovers/wp05-handover.md),
 [walkable region contract](wp05-walkable-region-contract.md) and
 [repository boundaries](../adr/ADR-0001-repository-boundaries.md).
 

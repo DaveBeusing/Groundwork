@@ -3,7 +3,7 @@
 On 2026-11-06, Groundwork and Worlds Yet Unseen (WYU) passed the Windows
 integration gates from separate clean `master` clones. The source and package
 consumer restores used separate fresh NuGet caches and committed lockfiles.
-Owner acceptance of this handover follows [ADR-0007](adr/ADR-0007-solo-review-governance.md).
+Owner acceptance of this handover follows [ADR-0007](../adr/ADR-0007-solo-review-governance.md).
 
 ## Source and package baselines
 
@@ -132,7 +132,7 @@ command. Launch `--terrain` to inspect the two-chunk fixture.
 
 ## Integrated changes
 
-The [WP03 contract](architecture/wp03-two-chunk-terrain-contract.md) landed
+The [WP03 contract](../architecture/wp03-two-chunk-terrain-contract.md) landed
 in [Groundwork #36](https://github.com/DaveBeusing/Groundwork/pull/36).
 [Groundwork #38](https://github.com/DaveBeusing/Groundwork/pull/38) implements
 chunk storage and meshing, [#37](https://github.com/DaveBeusing/Groundwork/pull/37)

@@ -1,6 +1,6 @@
 # WP11-Q02 workstation qualification
 
-Groundwork #89 tracks cross-module failure and recovery qualification under the WP11 contract. The original #173 workstation qualification started from `master` at `6dd1320f6f4e009384f315887cbd74b1c615fac9`. The evidence below covers the merged edited-Present fault, the archived #88 budget acceptance, the installed Q02 pressure process and targeted source-built fault and exhaustion probes. The pinned Q02 installed save and restore passed on WARP. **#89 remains open.** The earlier installed handover records a different package composition. [Issue #89](https://github.com/DaveBeusing/Groundwork/issues/89) · [WP11 contract](wp11-procedural-planet-contract.md) · [Earlier handover](../wp11-handover.md)
+Groundwork #89 tracks cross-module failure and recovery qualification under the WP11 contract. The original #173 workstation qualification started from `master` at `6dd1320f6f4e009384f315887cbd74b1c615fac9`. The evidence below covers the merged edited-Present fault, the archived #88 budget acceptance, the installed Q02 pressure process and targeted source-built fault and exhaustion probes. The pinned Q02 installed save and restore passed on WARP. **#89 remains open.** The earlier installed handover records a different package composition. [Issue #89](https://github.com/DaveBeusing/Groundwork/issues/89) · [WP11 contract](wp11-procedural-planet-contract.md) · [Earlier handover](../handovers/wp11-handover.md)
 
 ## R01–R09 test matrix
 

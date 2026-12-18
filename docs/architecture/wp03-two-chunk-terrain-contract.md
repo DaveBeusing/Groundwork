@@ -1,7 +1,7 @@
 # WP03 two-chunk terrain contract
 
 **Status** Proposed for owner review before implementation. This document
-defines the first terrain slice against the [WP02 handover](../wp02-handover.md).
+defines the first terrain slice against the [WP02 handover](../handovers/wp02-handover.md).
 
 ## Milestone and dependencies
 

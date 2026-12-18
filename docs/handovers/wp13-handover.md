@@ -1,6 +1,6 @@
 # WP13 Windows integration handover
 
-The workstation integration passed for Far Horizon with seeds 42 and 20261111. Both reference worlds rendered from walking altitude through orbit and returned to a supported landing. The visual recipe is wyu.reference-biomes.v1. [WP13 contract](architecture/wp13-biome-rendering-contract.md)
+The workstation integration passed for Far Horizon with seeds 42 and 20261111. Both reference worlds rendered from walking altitude through orbit and returned to a supported landing. The visual recipe is wyu.reference-biomes.v1. [WP13 contract](../architecture/wp13-biome-rendering-contract.md)
 
 ## Tested inputs
 
