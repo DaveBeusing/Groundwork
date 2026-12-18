@@ -105,6 +105,105 @@ public sealed class PlanetDensityField : IPlanetBrickSource
         static long Far(long low, long high) => Math.Max(Math.Abs(low), Math.Abs(high));
     }
 
+    /// <summary>
+    /// Conservatively bounds every canonical density sample in an inclusive lattice box from the
+    /// value-noise lattice corners that can influence it. Version 1 value noise interpolates and
+    /// rounds X, then Y, then Z; each rounded convex combination of integer corners stays inside
+    /// their range, in the scalar, row and SIMD brick paths alike. Each elevation component is
+    /// monotone in its noise value (ridges in its magnitude), so mapping the corner range through
+    /// the same rounding yields exact component extrema for that range. Boxes that touch more than
+    /// <see cref="MaximumLocalCornersPerLayer"/> corners in a layer use the full noise range, which
+    /// equals the recipe envelope of <see cref="GetDensityInterval"/>.
+    /// </summary>
+    internal PlanetDensityInterval GetLocalDensityInterval(LatticeCoordinate minimum, LatticeCoordinate maximum)
+    {
+        var global = GetDensityInterval(minimum, maximum);
+        var nearX = Near(minimum.X, maximum.X);
+        var nearY = Near(minimum.Y, maximum.Y);
+        var nearZ = Near(minimum.Z, maximum.Z);
+        var farX = Far(minimum.X, maximum.X);
+        var farY = Far(minimum.Y, maximum.Y);
+        var farZ = Far(minimum.Z, maximum.Z);
+        var nearest = NearestSquareRoot((Square(nearX) + Square(nearY) + Square(nearZ)) << 16);
+        var farthest = NearestSquareRoot((Square(farX) + Square(farY) + Square(farZ)) << 16);
+
+        const int continentDenominator = 2 * NoiseHalfRange - 1;
+        var (continentLow, continentHigh) = NoiseRange(minimum, maximum, _recipe.ContinentScaleCells, ContinentStream);
+        var lowElevation = Interpolate(_recipe.LowElevation, _recipe.HighElevation, continentLow + NoiseHalfRange,
+            continentDenominator);
+        var highElevation = Interpolate(_recipe.LowElevation, _recipe.HighElevation, continentHigh + NoiseHalfRange,
+            continentDenominator);
+
+        var (mountainLow, mountainHigh) = RidgeRange(minimum, maximum, _recipe.Mountains, MountainStream);
+        var (valleyLow, valleyHigh) = RidgeRange(minimum, maximum, _recipe.Valleys, ValleyStream);
+        lowElevation = checked(lowElevation + mountainLow - valleyHigh);
+        highElevation = checked(highElevation + mountainHigh - valleyLow);
+        if (_recipe.Detail.Amplitude != 0)
+        {
+            var (detailLow, detailHigh) = NoiseRange(minimum, maximum, _recipe.Detail.ScaleCells, DetailStream);
+            lowElevation = checked(lowElevation + RoundDivide((long)_recipe.Detail.Amplitude * detailLow, NoiseHalfRange));
+            highElevation = checked(highElevation + RoundDivide((long)_recipe.Detail.Amplitude * detailHigh, NoiseHalfRange));
+        }
+
+        var local = new PlanetDensityInterval(checked(nearest - _radius - highElevation),
+            checked(farthest - _radius - lowElevation));
+        // Defensive: never report a wider interval than the recipe envelope.
+        return new(Math.Max(local.Minimum, global.Minimum), Math.Min(local.Maximum, global.Maximum));
+
+        static long Near(long low, long high) => low <= 0 && high >= 0 ? 0 :
+            Math.Min(Math.Abs(low), Math.Abs(high));
+        static long Far(long low, long high) => Math.Max(Math.Abs(low), Math.Abs(high));
+    }
+
+    /// <summary>Corner budget per noise layer for <see cref="GetLocalDensityInterval"/>.</summary>
+    internal const int MaximumLocalCornersPerLayer = 512;
+
+    private (long Low, long High) RidgeRange(LatticeCoordinate minimum, LatticeCoordinate maximum,
+        TerrainReliefLayer layer, ulong stream)
+    {
+        if (layer.Amplitude == 0)
+            return (0, 0);
+        var (low, high) = NoiseRange(minimum, maximum, layer.ScaleCells, stream);
+        // The ridge decreases with |noise|. Its smallest magnitude is zero when the range straddles it.
+        long smallest = low <= 0 && high >= 0 ? 0 : Math.Min(Math.Abs(low), Math.Abs(high));
+        long largest = Math.Max(Math.Abs(low), Math.Abs(high));
+        return (RoundDivide((long)layer.Amplitude * (NoiseHalfRange - largest), NoiseHalfRange),
+            RoundDivide((long)layer.Amplitude * (NoiseHalfRange - smallest), NoiseHalfRange));
+    }
+
+    // The inclusive range of every version 1 corner whose interpolation cell meets the box.
+    // A sample on a grid plane (zero weight) also reads the next corner; including it is conservative.
+    private (int Low, int High) NoiseRange(LatticeCoordinate minimum, LatticeCoordinate maximum, int scale, ulong stream)
+    {
+        var (x0, _) = Grid(minimum.X, scale);
+        var (y0, _) = Grid(minimum.Y, scale);
+        var (z0, _) = Grid(minimum.Z, scale);
+        var x1 = Grid(maximum.X, scale).Index + 1;
+        var y1 = Grid(maximum.Y, scale).Index + 1;
+        var z1 = Grid(maximum.Z, scale).Index + 1;
+        var corners = (Int128)(x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1);
+        if (corners > MaximumLocalCornersPerLayer)
+            return (-NoiseHalfRange, NoiseHalfRange - 1);
+
+        var seed = Mix(Descriptor.Seed ^ stream);
+        int low = int.MaxValue, high = int.MinValue;
+        for (var x = x0; x <= x1; x++)
+        {
+            var prefixX = Mix(seed ^ unchecked((ulong)x));
+            for (var y = y0; y <= y1; y++)
+            {
+                var prefixY = Mix(prefixX ^ unchecked((ulong)y));
+                for (var z = z0; z <= z1; z++)
+                {
+                    var corner = (int)(Mix(prefixY ^ unchecked((ulong)z)) >> 48) - NoiseHalfRange;
+                    low = Math.Min(low, corner);
+                    high = Math.Max(high, corner);
+                }
+            }
+        }
+        return (low, high);
+    }
+
     // Every vertex of an interpolation cell touching the certified ball must be solid.
     // One density unit covers radial rounding and strict negative sign; a full cell
     // diagonal covers all incident lattice vertices (including quantized queries).

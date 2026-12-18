@@ -49,7 +49,7 @@ public sealed partial class VolumeStreamingCoordinator
         out VolumeQueryStatus status, VolumeQueryLimits? limits = null)
     {
         status = VolumeQueryStatus.Invalid;
-        if (policy is not (VolumeWalkingPolicy.None or VolumeWalkingPolicy.CertifiedHorizontalBlock)) return null;
+        if (policy is not (VolumeWalkingPolicy.None or VolumeWalkingPolicy.CertifiedHorizontalBlock or VolumeWalkingPolicy.ExactSlide)) return null;
         ArgumentNullException.ThrowIfNull(sweepStatic);
         return PlanMovement(state, forward, right, null, sweepStatic, policy, out status, limits);
     }
@@ -65,7 +65,7 @@ public sealed partial class VolumeStreamingCoordinator
         VolumeWalkingPolicy policy, out VolumeQueryStatus status, VolumeQueryLimits? limits)
     {
         status = VolumeQueryStatus.Invalid;
-        if (policy is not (VolumeWalkingPolicy.None or VolumeWalkingPolicy.CertifiedHorizontalBlock)) return null;
+        if (policy is not (VolumeWalkingPolicy.None or VolumeWalkingPolicy.CertifiedHorizontalBlock or VolumeWalkingPolicy.ExactSlide)) return null;
         lock (_gate)
         {
             Refresh();
@@ -82,6 +82,8 @@ public sealed partial class VolumeStreamingCoordinator
                 ? VolumeWalker.Climb(active, state, displacement, queryLimits, out status)
                 : policy == VolumeWalkingPolicy.CertifiedHorizontalBlock
                     ? PlanHorizontalBlockStep(active, state, forward, right, queryLimits, out status, sweepStatic)
+                    : policy == VolumeWalkingPolicy.ExactSlide
+                    ? VolumeWalker.StepWithExactSlide(active, state, forward, right, queryLimits, out status, sweepStatic)
                     : VolumeWalker.Step(active, state, forward, right, queryLimits, out status, sweepStatic);
             return status == VolumeQueryStatus.Clear || climb is null && policy == VolumeWalkingPolicy.None && status == VolumeQueryStatus.Contact
                 ? new VolumeMovementDraft(root, committed.Stamp, new VolumeMovementEvidence(committed.Stamp, state, forward, right, result) { ClimbDisplacement = climb }) : null;
@@ -232,11 +234,18 @@ internal static partial class VolumeWalker
         Func<VolumeCapsule,VolumeCapsule,VolumeSweepResult>? sweepStatic=null)
         =>StepCore(true,observation,stages,g,state,forward,right,limits,out status,sweepStatic,true,block);
 
+    /// <summary>Plans one step whose horizontal stage uses exact time of impact and collide-and-slide.</summary>
+    internal static PlanetWalkResult StepWithExactSlide(VolumeGeneration g,PlanetWalkState state,
+        double forward,double right,VolumeQueryLimits limits,out VolumeQueryStatus status,
+        Func<VolumeCapsule,VolumeCapsule,VolumeSweepResult>? sweepStatic=null)
+        =>StepCore(false,default,default,g,state,forward,right,limits,out status,sweepStatic,exactSlide:true);
+
     private static PlanetWalkResult StepCore(bool wholeMotionPolicy,scoped Span<WalkingPolicyObservation> observation,
         scoped Span<WalkingStageObservation> stages,
         VolumeGeneration g,PlanetWalkState state,double forward,double right,VolumeQueryLimits limits,
         out VolumeQueryStatus status,Func<VolumeCapsule,VolumeCapsule,VolumeSweepResult>? sweepStatic,
-        bool horizontalBlockPolicy=false,scoped Span<WalkingHorizontalBlockDecision> block=default)
+        bool horizontalBlockPolicy=false,scoped Span<WalkingHorizontalBlockDecision> block=default,
+        bool exactSlide=false)
     {
         var held = new PlanetWalkResult(state, PlanetWalkStatus.Held, false);
         status = VolumeQueryStatus.Invalid;
@@ -325,7 +334,17 @@ internal static partial class VolumeWalker
                 before,remaining,true);
             return combined;
         }
-        var support = Query(state, (up * -SupportReach).Planet,WalkingStageRole.InitialSupport,stages);
+        VolumeSweepResult Support(PlanetWalkState pose,WalkingStageRole role,scoped Span<WalkingStageObservation> queryStages)
+        {
+            if(!exactSlide)return Query(pose,(up * -SupportReach).Planet,role,queryStages);
+            // Exact support probes take one ordinal pass instead of many conservative iterations.
+            var probe=up * -SupportReach;
+            var below=pose with { Position=(new CollisionVector(pose.Position)+probe).Planet };
+            return remaining<=0 ? new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,0)
+                : !Valid(below) ? new(VolumeQueryStatus.Invalid,0,default,g.Info,0)
+                : ExactQuery(g,pose,below,probe,limits,ref remaining,sweepStatic);
+        }
+        var support = Support(state,WalkingStageRole.InitialSupport,stages);
         status = support.Status;
         if (status is not (VolumeQueryStatus.Clear or VolumeQueryStatus.Contact)) return held;
         var grounded = status == VolumeQueryStatus.Contact && CollisionVector.Dot(new CollisionVector(support.Normal), up) >= Walkable;
@@ -346,6 +365,20 @@ internal static partial class VolumeWalker
             var capShift = CollisionVector.Dot((destinationUp - up) * Radius, normal);
             travel += up * Math.Max(0, -capShift / CollisionVector.Dot(up, normal));
         }
+        if (exactSlide)
+        {
+            // Each pass sweeps the exact remaining motion; contact stops short and slides along the
+            // contact plane. Unproved geometry fails closed through the conservative sweep.
+            var moved = SlideHorizontal(g, state, travel, limits, ref remaining, sweepStatic, out status, out var contacted);
+            if (status != VolumeQueryStatus.Clear) return held;
+            if (contacted)
+            {
+                travel = moved;
+                tangent = (moved - up * CollisionVector.Dot(moved, up)) / Dt;
+            }
+        }
+        else
+        {
         var horizontal = Query(state,travel.Planet,WalkingStageRole.Horizontal,stages,wholeMotionPolicy,observation,
             horizontalBlockPolicy?block:default);
         status = horizontal.Status;
@@ -354,15 +387,27 @@ internal static partial class VolumeWalker
         // Walls stop this action. No accumulated displacement, hidden snap or penetration recovery.
         var lateralBlocked = horizontalActionBlocked || status == VolumeQueryStatus.Contact;
         if (lateralBlocked) { travel = default; tangent = default; }
+        }
         var next = state with { Position = (new CollisionVector(state.Position) + travel).Planet };
         // Ground support must be checked at the destination as well: a ledge begins falling.
-        support = Query(next, (up * -SupportReach).Planet,WalkingStageRole.DestinationSupport,stages);
+        support = Support(next,WalkingStageRole.DestinationSupport,stages);
         status = support.Status;
         if (status is not (VolumeQueryStatus.Clear or VolumeQueryStatus.Contact)) return held;
         grounded = status == VolumeQueryStatus.Contact && CollisionVector.Dot(new CollisionVector(support.Normal), up) >= Walkable;
         var radial = CollisionVector.Dot(new CollisionVector(state.Velocity), up);
         var vertical = grounded && radial <= 0 ? 0 : radial - PlanetSurfaceWalker.GravityStrength * Dt;
-        var fall = Query(next, (up * (vertical * Dt)).Planet,WalkingStageRole.Fall,stages);
+        VolumeSweepResult fall;
+        if (exactSlide)
+        {
+            // Landing stops outside radius plus skin, so the unchanged final clearance can pass.
+            var drop = up * (vertical * Dt);
+            var landing = next with { Position = (new CollisionVector(next.Position) + drop).Planet };
+            fall = remaining <= 0 ? new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, 0)
+                : !Valid(landing) || CollisionVector.Dot(Up(next.Position), Up(landing.Position)) <= 0
+                    ? new(VolumeQueryStatus.Invalid, 0, default, g.Info, 0)
+                    : ExactQuery(g, next, landing, drop, limits, ref remaining, sweepStatic);
+        }
+        else fall = Query(next, (up * (vertical * Dt)).Planet,WalkingStageRole.Fall,stages);
         status = fall.Status;
         if (status is not (VolumeQueryStatus.Clear or VolumeQueryStatus.Contact)) return held;
         var fraction = fall.Status == VolumeQueryStatus.Contact ? fall.Fraction : 1;
@@ -383,6 +428,60 @@ internal static partial class VolumeWalker
         next = next with { Heading = (heading / heading.Length).Planet, Velocity = (tangent + up * vertical).Planet };
         status = VolumeQueryStatus.Clear;
         return new(next, next.Position == state.Position ? PlanetWalkStatus.Held : PlanetWalkStatus.Moved, grounded);
+    }
+
+    internal const int SlidePasses = 4;
+    // Stop this far outside radius plus skin, so the unchanged final clearance stays decisive.
+    internal const double SlideMargin = 1e-4;
+
+    private static CollisionVector SlideHorizontal(VolumeGeneration g, PlanetWalkState state, CollisionVector travel,
+        VolumeQueryLimits limits, ref int remaining, Func<VolumeCapsule, VolumeCapsule, VolumeSweepResult>? sweepStatic,
+        out VolumeQueryStatus status, out bool contacted)
+    {
+        contacted = false;
+        status = VolumeQueryStatus.Clear;
+        var start = new CollisionVector(state.Position);
+        var position = start;
+        var rest = travel;
+        for (var pass = 0; pass < SlidePasses && rest.Length > 1e-12; pass++)
+        {
+            if (remaining <= 0) { status = VolumeQueryStatus.BudgetExceeded; return default; }
+            var pose = state with { Position = position.Planet };
+            var target = state with { Position = (position + rest).Planet };
+            if (!Valid(target) || CollisionVector.Dot(Up(pose.Position), Up(target.Position)) <= 0)
+            { status = VolumeQueryStatus.Invalid; return default; }
+            var result = ExactQuery(g, pose, target, rest, limits, ref remaining, sweepStatic);
+            status = result.Status;
+            if (status == VolumeQueryStatus.Clear) { position += rest; break; }
+            if (status != VolumeQueryStatus.Contact) return default;
+            contacted = true;
+            status = VolumeQueryStatus.Clear;
+            position += rest * result.Fraction;
+            rest *= 1 - result.Fraction;
+            var normal = new CollisionVector(result.Normal);
+            var into = CollisionVector.Dot(rest, normal);
+            if (into < 0) rest -= normal * into;
+        }
+        return position - start;
+    }
+
+    // One exact pass; an undecidable triangle falls back to the conservative sweep under the same allowance.
+    private static VolumeSweepResult ExactQuery(VolumeGeneration g, PlanetWalkState pose, PlanetWalkState target,
+        CollisionVector delta, VolumeQueryLimits limits, ref int remaining,
+        Func<VolumeCapsule, VolumeCapsule, VolumeSweepResult>? sweepStatic)
+    {
+        var source = Body(pose);
+        var end = Body(target);
+        var result = VolumeCollision.SweepImpact(g, source, delta.Planet, new VolumeQueryLimits(remaining, limits.Iterations),
+            SlideMargin, out var uncertain, end.A, end.B);
+        remaining -= result.TriangleTests;
+        if (uncertain)
+        {
+            if (remaining <= 0) return new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, 0);
+            result = VolumeCollision.Sweep(g, source, delta.Planet, new VolumeQueryLimits(remaining, limits.Iterations), end.A, end.B);
+            remaining -= result.TriangleTests;
+        }
+        return sweepStatic is null ? result : CombineStatic(result, source, end, sweepStatic);
     }
 
     private static void RecordStageGuard(scoped Span<WalkingStageObservation> stages,WalkingStageRole role,

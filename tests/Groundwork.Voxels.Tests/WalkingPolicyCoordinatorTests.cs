@@ -40,7 +40,7 @@ public sealed class WalkingPolicyCoordinatorTests
         {
             using var frame=admitted?await PublishAndOpen(run):null;
             var root=run.World.Publication.Committed.Read().Root;var calls=0;
-            Assert.IsNull(run.Coordinator.TryPlanMovement(Airborne,1,0,(VolumeWalkingPolicy)2,out var status,new(1,1)));
+            Assert.IsNull(run.Coordinator.TryPlanMovement(Airborne,1,0,(VolumeWalkingPolicy)3,out var status,new(1,1)));
             Assert.AreEqual(VolumeQueryStatus.Invalid,status);
             Assert.IsNull(run.Coordinator.TryPlanMovementWithStaticObstacles(Airborne,1,0,
                 (_,_)=>{calls++;return Clear;},(VolumeWalkingPolicy)(-1),out status));
@@ -48,6 +48,19 @@ public sealed class WalkingPolicyCoordinatorTests
             Assert.AreSame(root,run.World.Publication.Committed.Read().Root);
         }
         static async Task<VolumeFrameRegistration> PublishAndOpen(Run run){await run.Publish();return await run.Open();}
+    }
+
+    [TestMethod]
+    public async Task ExactSlidePolicyPlansThroughTheCoordinatorAndKeepsStaticRefusal()
+    {
+        using var run=new Run(p=>p.Z-16);await run.Publish();using var frame=await run.Open();
+        var draft=run.Coordinator.TryPlanMovement(Airborne,1,0,VolumeWalkingPolicy.ExactSlide,out var status);
+        Assert.IsNotNull(draft);Assert.AreEqual(VolumeQueryStatus.Clear,status);
+        Assert.AreEqual(PlanetWalkStatus.Moved,draft.Result.Status);
+        var calls=0;
+        Assert.IsNull(run.Coordinator.TryPlanMovementWithStaticObstacles(Airborne,1,0,
+            (a,b)=>{calls++;return new(VolumeQueryStatus.Contact,.5,new(0,0,2),default,0);},VolumeWalkingPolicy.ExactSlide,out status));
+        Assert.AreEqual(VolumeQueryStatus.Invalid,status);Assert.IsGreaterThan(0,calls);
     }
 
     [TestMethod]
