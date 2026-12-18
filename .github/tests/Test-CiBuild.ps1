@@ -1,0 +1,119 @@
+# Fake backend only: no SDK build, native GPU work, benchmark or network.
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$module = Import-Module (Join-Path $PSScriptRoot '../scripts/CiBuild.psm1') -Force -PassThru
+function Assert-Ci([bool]$Condition, [string]$Message) { if (!$Condition) { throw $Message } }
+$fixture = Join-Path ([IO.Path]::GetTempPath()) ('groundwork-ci-test-' + [guid]::NewGuid().ToString('N'))
+$keys = @('RUNNER_TEMP','NUGET_PACKAGES','GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT','GITHUB_JOB','CI_FAKE_ROOT','CI_FAKE_FAIL_BUILD','CI_FAKE_FAIL_TEST','Wp18CollisionWorkDiagnostic')
+$old = @{}; foreach ($key in $keys) { $old[$key] = [Environment]::GetEnvironmentVariable($key) }
+New-Item -ItemType Directory -Path $fixture | Out-Null
+try {
+    $env:RUNNER_TEMP = Join-Path $fixture 'temp'; $env:CI_FAKE_ROOT=$fixture
+    New-Item -ItemType Directory -Path $env:RUNNER_TEMP | Out-Null
+    $env:NUGET_PACKAGES=Join-Path $fixture 'cache-a'; $env:GITHUB_RUN_ID='test-run'; $env:GITHUB_RUN_ATTEMPT='1'; $env:GITHUB_JOB='windows'
+    $env:CI_FAKE_FAIL_BUILD=$null; $env:CI_FAKE_FAIL_TEST=$null; $env:Wp18CollisionWorkDiagnostic=$null
+    $fake = Join-Path $fixture 'fake-dotnet.ps1'
+    $fakeBody = {
+        if ($args[0] -eq '--version') { '10.0.fake'; $global:LASTEXITCODE=0; return }
+        ConvertTo-Json -Compress -InputObject ([string[]]$args) | Add-Content (Join-Path $env:CI_FAKE_ROOT 'calls.jsonl')
+        if ($args[0] -eq 'build') {
+            if ($env:CI_FAKE_FAIL_BUILD) { $global:LASTEXITCODE=7; return }
+            $projects = if ([IO.Path]::GetExtension($args[1]) -eq '.slnx') { ([xml](Get-Content $args[1] -Raw)).Solution.Project.Path } else { @($args[1]) }
+            foreach ($project in $projects) {
+                $name=[IO.Path]::GetFileNameWithoutExtension($project)
+                $output=Join-Path $env:CI_FAKE_ROOT "artifacts/bin/$name/release/$name.dll"
+                New-Item -ItemType Directory -Force (Split-Path -Parent $output) | Out-Null
+                [IO.File]::WriteAllText($output,[guid]::NewGuid().ToString('N'))
+            }
+        }
+        $global:LASTEXITCODE=if ($args[0] -eq 'test' -and $env:CI_FAKE_FAIL_TEST) { 9 } else { 0 }
+    }
+    $fakeBody.ToString() | Set-Content -LiteralPath $fake
+    & $module { param($Path) $script:DotnetCommand=$Path } $fake
+    Push-Location $fixture
+    try {
+        '<Project />' | Set-Content A.csproj; '<Project />' | Set-Content B.csproj; '<Project />' | Set-Content C.csproj
+        '{"sdk":{"version":"10.0.fake"}}' | Set-Content global.json
+        "artifacts/`ntemp/`ncalls.jsonl`n" | Set-Content .gitignore
+        & git init -q; if ($LASTEXITCODE) { throw 'Fixture git init failed' }
+        & git add A.csproj B.csproj C.csproj global.json .gitignore fake-dotnet.ps1
+        & git -c user.name=CiTest -c user.email=ci-test@example.invalid commit -qm fixture
+        if ($LASTEXITCODE) { throw 'Fixture commit failed' }
+        function Calls { @(Get-Content calls.jsonl | ForEach-Object { ,(ConvertFrom-Json $_ -NoEnumerate) }) }
+        function Builds { @((Calls) | Where-Object { $_[0] -eq 'build' }).Count }
+        Invoke-CiDotnet test A.csproj -c Release -p:RestoreLockedMode=true --filter 'Name~A|Name~B' --logger 'trx;LogFileName=a.trx'
+        Assert-Ci ($LASTEXITCODE -eq 0 -and (Builds) -eq 1) 'First call must build'
+        Invoke-CiDotnet test A.csproj -c Release --no-build --no-restore --filter Name~Second
+        Assert-Ci ((Builds) -eq 1) 'Successful receipt must reuse build'
+        $last=(Calls)[-1]; Assert-Ci ($last -contains '--no-build' -and $last -contains '--no-restore' -and $last -contains 'Name~Second') 'Preserve test args'
+        $output=Join-Path $fixture 'artifacts/bin/A/release/A.dll'
+        Add-Content $output 'changed'
+        Invoke-CiDotnet build A.csproj -c Release
+        Assert-Ci ((Builds) -eq 2) 'Changed output must invalidate receipt'
+        Remove-Item $output
+        Invoke-CiDotnet build A.csproj -c Release
+        Assert-Ci ((Builds) -eq 3) 'Missing output must invalidate receipt'
+        $env:NUGET_PACKAGES=Join-Path $fixture 'cache-b'
+        Invoke-CiDotnet build A.csproj -c Release
+        Assert-Ci ((Builds) -eq 4) 'Fresh package cache must invalidate receipts'
+        $env:CI_FAKE_FAIL_TEST='1'
+        Invoke-CiDotnet test A.csproj -c Release
+        Assert-Ci ($LASTEXITCODE -eq 9) 'Test failure must be returned without retry'
+        $env:CI_FAKE_FAIL_TEST=$null
+        $env:CI_FAKE_FAIL_BUILD='1'; $prior=(Calls).Count
+        Invoke-CiDotnet test B.csproj -c Release
+        Assert-Ci ($LASTEXITCODE -eq 7 -and (Calls).Count -eq $prior+1) 'Failed build must not launch test'
+        $env:CI_FAKE_FAIL_BUILD=$null
+        Invoke-CiDotnet test B.csproj -c Release
+        Assert-Ci ($LASTEXITCODE -eq 0 -and (Calls)[-2][0] -eq 'build') 'Failed build must not publish receipt'
+        $prior=(Calls).Count
+        Invoke-CiDotnet test A.csproj -c Release -p:Wp18CollisionWorkDiagnostic=true -p:ArtifactsPath=diagnostics --filter Name~Diagnostic
+        $last=(Calls)[-1]
+        Assert-Ci ((Calls).Count -eq $prior+1 -and $last -contains '-p:ArtifactsPath=diagnostics' -and $last -notcontains '--no-build') 'Diagnostic property must passthrough'
+        Invoke-CiDotnet test A.csproj -c Debug --filter Name~Debug
+        Assert-Ci ((Calls)[-1] -contains 'Debug') 'Unsupported configuration must passthrough'
+        $a=Get-Content A.csproj -Raw; Add-Content A.csproj '<!-- dirty -->'
+        $prior=Builds
+        Invoke-CiDotnet build A.csproj -c Release; Invoke-CiDotnet build A.csproj -c Release
+        Assert-Ci ((Builds) -eq $prior+2) 'Dirty tracked source must not reuse receipts'
+        [IO.File]::WriteAllText((Join-Path $fixture 'A.csproj'),$a)
+        $env:GITHUB_RUN_ID='graph-run'; $prior=Builds
+        Invoke-CiBuildProjects -Projects @('A.csproj','B.csproj')
+        Assert-Ci ($LASTEXITCODE -eq 0 -and (Builds) -eq $prior+1 -and (Calls)[-1][1].EndsWith('.slnx')) 'Batch must build one solution graph'
+        Invoke-CiDotnet build A.csproj -c Release; Invoke-CiDotnet build B.csproj -c Release
+        Assert-Ci ((Builds) -eq $prior+1) 'Graph must record selected direct projects'
+        $transitive=Join-Path $fixture 'artifacts/bin/C/release/C.dll'
+        New-Item -ItemType Directory -Force (Split-Path -Parent $transitive) | Out-Null
+        Set-Content $transitive 'transitive-build-output'
+        Invoke-CiDotnet build C.csproj -c Release
+        Assert-Ci ((Builds) -eq $prior+2) 'Unregistered transitive output must not count as a direct receipt'
+        Invoke-CiDotnet run --project C.csproj -c Release '--' --verify-only --case 'one two'
+        $last=(Calls)[-1]
+        Assert-Ci ($last[0] -eq 'run' -and $last -contains '--' -and $last -contains '--no-build' -and $last -contains '--no-restore' -and $last -contains '--verify-only' -and $last -contains 'one two') 'Run application args must survive unchanged'
+        Invoke-CiDotnet run --project C.csproj -c Release -p:RestoreLockedMode=true '--' --hierarchy-verify --watchdog true --seconds 30
+        $last=(Calls)[-1]
+        Assert-Ci ($last -contains '--' -and $last -contains '--no-build' -and $last -contains '--no-restore' -and $last -contains '--hierarchy-verify' -and $last -contains '--watchdog' -and $last -contains 'true' -and $last -contains '30') 'Run separator, property and boolean/watchdog arguments must survive'
+        $filter='(FullyQualifiedName~A|FullyQualifiedName~B)&FullyQualifiedName!~Hardware'
+        Invoke-CiDotnet test C.csproj -c Release -p:RestoreLockedMode=true --filter $filter --results-directory 'result path/with spaces'
+        $last=(Calls)[-1]
+        Assert-Ci ($last -contains $filter -and $last -contains 'result path/with spaces') 'Quoted filter and result path must remain single arguments'
+        Invoke-CiDotnet test C.csproj -c Release --blame-hang --blame-hang-timeout 2m --filter $filter
+        $last=(Calls)[-1]
+        Assert-Ci ($last -contains '--blame-hang' -and $last -contains '2m' -and $last -contains $filter -and $last -notcontains '--no-build') 'Unsupported watchdog flags must passthrough unchanged'
+        New-Item -ItemType Directory 'project path' | Out-Null
+        '<Project />' | Set-Content 'project path/D.csproj'
+        Invoke-CiDotnet run --project 'project path/D.csproj' -c Release '--' --verify-only
+        $last=(Calls)[-1]
+        Assert-Ci ($last -contains (Resolve-Path -LiteralPath 'project path/D.csproj').Path -and $last -contains '--verify-only') 'Project path with spaces must remain one argument'
+        $rejected=$false
+        try { Invoke-CiDotnet run --project C.csproj -c Release -- --verify-only } catch { $rejected=$_.Exception.Message.Contains("quoted '--'") }
+        Assert-Ci $rejected 'Bare PowerShell separator must fail clearly rather than drop native args'
+        'PASSED: build receipts, failures, cache/output/source invalidation, CLI passthrough and direct-project graph'
+    } finally { Pop-Location }
+} finally {
+    foreach ($key in $keys) { [Environment]::SetEnvironmentVariable($key,$old[$key]) }
+    Remove-Module $module.Name -ErrorAction SilentlyContinue
+    $tempRoot=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd([IO.Path]::DirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar
+    if (![IO.Path]::GetFullPath($fixture).StartsWith($tempRoot,[StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe fixture cleanup path' }
+    Remove-Item -LiteralPath $fixture -Recurse -Force
+}

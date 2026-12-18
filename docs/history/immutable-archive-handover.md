@@ -1,3 +1,14 @@
+> Retirement status · 18 December 2026: both one-shot archive workflow definitions
+> were removed after their exact target releases were confirmed published. The
+> [original release](https://github.com/DaveBeusing/Groundwork/releases/tag/archive-groundwork-0.1.0-dev.41920122570.1)
+> has nine assets and remains mutable; the
+> [replacement release](https://github.com/DaveBeusing/Groundwork/releases/tag/archive-groundwork-0.1.0-dev.41920122570.1-immutable)
+> has nine assets and the API confirms `immutable: true`. API digests match for
+> all six packages, LICENSE and manifest (not a fresh asset-byte download).
+> Both definitions refuse existing target tags/releases, so their original
+> operation is exhausted. Releases, tags, assets, evidence and environment
+> protections were not changed. The preparation record below remains historical.
+
 > Historical preparation for the original six-package archive. This is not a current package pin or an authorization to publish. Consult the current [engineering index](../../eng/README.md) and exact archive records.
 
 # Immutable archive migration for WYU-pinned Groundwork packages
@@ -15,7 +26,7 @@ Source CI run: 41920122570 (attempt 1).
 Required manifest SHA-256:
 `E07D23C78F922E8EBB193E03E5B7F5C2A8FDD4EF50C081B914B183D4017296F9`.
 
-The separate workflow `.github/workflows/archive-immutable-pinned-package.yml`
+The historical [immutable archive workflow](https://github.com/DaveBeusing/Groundwork/blob/42016a136b5030c4c901a271bfcf65e971d9baa7/.github/workflows/archive-immutable-pinned-package.yml)
 is **manual only**, restricted to `master`, and uses the existing
 `groundwork-archive` environment for owner/reviewer authorization.
 It reads the trusted original producer run, refuses to overwrite an existing
