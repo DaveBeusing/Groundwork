@@ -49,7 +49,6 @@ internal sealed partial class WorldPublicationAuthority
     }
 
     internal WorldPublicationPorts Ports { get; }
-    internal IBorrowBarrierControl BorrowControl => Ports.Borrow;
     private IWorldStateRoot CurrentRoot => _root ?? throw new ObjectDisposedException(nameof(WorldPublicationAuthority));
 
     internal BarrierStamp Stamp

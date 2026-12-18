@@ -220,7 +220,7 @@ public sealed class WalkingWholeMotionPolicyTests
         internal VolumeGeneration Generation {get;}
         internal Fixture(params VolumeTriangle[] triangles)
         {
-            var source=new VoidSource();
+            var source=new UniformCollisionTestSource();
             var selection=VolumeStreamingSelection.Select(source.Descriptor,new(0,0,32),new(-1,0,0));
             var store=new PlanetBrickStore(source,(long)selection.Requests.Length*PlanetBrickStore.BrickPayloadBytes,selection.Requests.Length);
             foreach(var request in selection.Requests)Assert.IsTrue(store.TryGenerate(request.Brick));
@@ -237,11 +237,5 @@ public sealed class WalkingWholeMotionPolicyTests
         internal VolumeCapsule Body(CollisionVector a,CollisionVector b)=>new(Position(a),Position(b),.25);
         public void Dispose()=>artifacts.Dispose();
     }
-    private sealed class VoidSource:IPlanetBrickSource
-    {
-        public PlanetDescriptor Descriptor {get;}=new(new Guid("00112233-4455-6677-8899-aabbccddeeff"),
-            new Guid("10213243-5465-7687-98a9-bacbdcedfe0f"),42,1,1,1,new string('a',64),128);
-        public long SampleDensity(LatticeCoordinate point)=>1;
-        public ushort SampleMaterial(LatticeCoordinate point)=>1;
-    }
+
 }

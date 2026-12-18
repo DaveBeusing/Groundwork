@@ -97,7 +97,7 @@ public sealed class VolumeCollisionPlaneReuseTests
 
         public Fixture(byte axis, int winding, int count, bool transitionLast = false, int invalidVariant = 0)
         {
-            var source = new VoidSource();
+            var source = new UniformCollisionTestSource();
             var selection = VolumeStreamingSelection.Select(source.Descriptor, new(16, 16, 16), new(1, 0, 0));
             var store = new PlanetBrickStore(source,
                 (long)selection.Requests.Length * PlanetBrickStore.BrickPayloadBytes, selection.Requests.Length);
@@ -129,11 +129,5 @@ public sealed class VolumeCollisionPlaneReuseTests
         public void Dispose() => Artifacts.Dispose();
     }
 
-    private sealed class VoidSource : IPlanetBrickSource
-    {
-        public PlanetDescriptor Descriptor { get; } = new(new Guid("00112233-4455-6677-8899-aabbccddeeff"),
-            new Guid("10213243-5465-7687-98a9-bacbdcedfe0f"), 42, 1, 1, 1, new string('a', 64), 128);
-        public long SampleDensity(LatticeCoordinate p) => 1;
-        public ushort SampleMaterial(LatticeCoordinate p) => 1;
-    }
+
 }

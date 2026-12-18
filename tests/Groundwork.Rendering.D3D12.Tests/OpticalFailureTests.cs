@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Diagnostics;
 using System.Numerics;
 using System.Reflection;
 using Groundwork.Rendering.Materials;
@@ -43,7 +42,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(1, failures);
             gpu.TexturePreparationFailureForTests = null;
             Assert.IsTrue(gpu.TrySubmitTexture(texture, 1, requirements, out var ticket));
-            Assert.AreEqual(ticket, OpticalFailureAwaitTexture(gpu));
+            Assert.AreEqual(ticket, GpuTestWait.AwaitTexture(gpu));
             Assert.IsTrue(gpu.SetFrameTexture(ticket, 1));
             var scene = new RenderScene(Matrix4x4.CreateTranslation(0, 0, -3), Vector4.One,
                 Matrix4x4.Identity, 1, .2f, 20);
@@ -228,17 +227,7 @@ public sealed partial class PresentationSmokeTests
         return new([new(mesh, Vector3.Zero)]);
     }
 
-    private static GpuTextureIdentity OpticalFailureAwaitTexture(GpuDevice gpu)
-    {
-        var started = Stopwatch.GetTimestamp();
-        GpuTextureIdentity identity;
-        while (!gpu.TryRetireTextureCopy(out identity))
-        {
-            Assert.IsLessThan(TimeSpan.FromSeconds(10), Stopwatch.GetElapsedTime(started));
-            Thread.Sleep(1);
-        }
-        return identity;
-    }
+
 
     private static CookedTexture OpticalFailureTexture()
     {
