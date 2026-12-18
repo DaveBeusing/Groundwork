@@ -225,6 +225,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify bounded synchronous Jobs batch lifecycle
+        id: batch-proof
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-synchronous-batch == 'true'
         run: |
           dotnet test tests/Groundwork.Jobs.Tests -c Release -p:RestoreLockedMode=true
@@ -235,12 +236,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify bounded loose-body fleet and collision equivalence
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-solid-core == 'true'
+        env:
+          BATCH_PROOF_OUTCOME: ${{ steps.batch-proof.outcome }}
         run: |
           dotnet test tests/Groundwork.Voxels.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~LooseBody|FullyQualifiedName~VolumeCollision|FullyQualifiedName~VolumePhysics|FullyQualifiedName~ManagedSha256|FullyQualifiedName~Walking"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet restore benchmarks/Groundwork.LooseBodyPrototype --locked-mode
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-restore -- --verify-only
+          # Reuse only the successful earlier build in this job; otherwise restore/build normally.
+          if ($env:BATCH_PROOF_OUTCOME -eq 'success') {
+            dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-build --no-restore -- --verify-only
+          } else {
+            dotnet restore benchmarks/Groundwork.LooseBodyPrototype --locked-mode
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-restore -- --verify-only
+          }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-build --no-restore -- --writer-allocation-controls
