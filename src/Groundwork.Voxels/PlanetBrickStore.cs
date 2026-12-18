@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -49,6 +50,7 @@ public sealed class PlanetBrickStore
     private int _leases;
     private long _chargedBytes;
     private long _deferredMaterializations;
+    private long _deferredSubBlocks;
 
     public PlanetBrickStore(IPlanetBrickSource source, long payloadByteLimit, int leaseLimit)
         : this(source, payloadByteLimit, leaseLimit, DensityIntervalMode.ConservativeProof) { }
@@ -109,15 +111,35 @@ public sealed class PlanetBrickStore
         long[]? density;
         ushort[]? materials;
         bool uniformDensitySign;
+        ulong provenSolid, provenAir, sampled = AllBlocks;
+        Entry source;
         lock (donor._gate)
         {
-            if (!donor._entries.TryGetValue(key, out var source) || source.Availability != BrickAvailability.Known)
+            if (!donor._entries.TryGetValue(key, out var known) || known.Availability != BrickAvailability.Known)
                 return false;
-            // A deferred donor payload stays deferred: the equivalent source samples it on demand.
-            (density, materials) = source.Payload;
-            if (density is null && !source.Deferred)
-                return false;
+            source = known;
+            (density, materials) = source.CompletePayload is { } complete ? complete : default;
             uniformDensitySign = source.UniformDensitySign;
+            provenSolid = source.ProvenSolidBlocks;
+            provenAir = source.ProvenAirBlocks;
+        }
+
+        // A complete donor payload is immutable and shared. A partial one is still written by the
+        // donor, so copy its sampled blocks under the donor entry's gate; the rest stays deferred.
+        if (density is null)
+        {
+            lock (source.MaterializationGate)
+            {
+                var (partialDensity, partialMaterials) = source.Arrays;
+                sampled = source.SampledBlocks;
+                if (partialDensity is not null && sampled != 0)
+                {
+                    density = (long[])partialDensity.Clone();
+                    materials = (ushort[])partialMaterials!.Clone();
+                }
+                else
+                    sampled = 0;
+            }
         }
 
         lock (_gate)
@@ -125,15 +147,16 @@ public sealed class PlanetBrickStore
             if (_entries.ContainsKey(key) || _payloadLimit - _chargedBytes < BrickPayloadBytes)
                 return false;
             if (density is not null)
-                ValidateSharedVertices(key, density);
+                ValidateSharedVertices(key, density, sampled);
             var entry = new Entry(key)
             {
                 UniformDensitySign = uniformDensitySign,
-                Deferred = density is null,
+                ProvenSolidBlocks = provenSolid,
+                ProvenAirBlocks = provenAir,
                 Availability = BrickAvailability.Known
             };
             if (density is not null)
-                entry.Publish(density, materials!);
+                entry.Publish(density, materials!, sampled);
             _entries.Add(key, entry);
             _chargedBytes += BrickPayloadBytes;
             return true;
@@ -178,9 +201,10 @@ public sealed class PlanetBrickStore
             // unchanged canonical path (EnsurePayload). Its full charge stays reserved
             // here, so deferred sampling never needs quota and reads cannot fail on it.
             var proofStarted = measure ? Stopwatch.GetTimestamp() : 0;
-            var intervalProven = IntervalMode == DensityIntervalMode.ConservativeProof &&
-                PlanetDensityIntervals.TryGet(_source, origin, upper, out var interval) &&
-                interval.IsSurfaceFree;
+            PlanetDensityInterval interval = default;
+            var intervalProofAvailable = IntervalMode == DensityIntervalMode.ConservativeProof &&
+                PlanetDensityIntervals.TryGet(_source, origin, upper, out interval);
+            var intervalProven = intervalProofAvailable && interval.IsSurfaceFree;
             var proofTicks = measure ? Stopwatch.GetTimestamp() - proofStarted : 0;
             if (intervalProven)
             {
@@ -191,7 +215,10 @@ public sealed class PlanetBrickStore
                         return false;
                     var publishing = measure ? Stopwatch.GetTimestamp() : 0;
                     entry.UniformDensitySign = true;
-                    entry.Deferred = true;
+                    if (interval.Maximum < 0)
+                        entry.ProvenSolidBlocks = AllBlocks;
+                    else
+                        entry.ProvenAirBlocks = AllBlocks;
                     entry.Availability = BrickAvailability.Known;
                     published = true;
                     if (measure)
@@ -199,22 +226,37 @@ public sealed class PlanetBrickStore
                         {
                             IntervalProvenBricks = 1,
                             SurfaceFreeBricks = 1,
-                            DeferredPayloadBricks = 1
+                            DeferredPayloadBricks = 1,
+                            ProvenSubBlocks = BlockCount
                         };
                     return true;
                 }
             }
 
+            // A straddling brick refines its proof over 16- and 8-cell sub-blocks (#338). Only
+            // unproven sub-blocks are sampled now; proven ones keep their analytic sign and are
+            // sampled on first read, so every value read anywhere remains canonical.
+            ulong provenSolid = 0, provenAir = 0;
+            if (IntervalMode == DensityIntervalMode.ConservativeProof && intervalProofAvailable)
+            {
+                var hierarchyStarted = measure ? Stopwatch.GetTimestamp() : 0;
+                (provenSolid, provenAir) = ProveSubBlocks(origin);
+                proofTicks += measure ? Stopwatch.GetTimestamp() - hierarchyStarted : 0;
+            }
+            var initialBlocks = AllBlocks & ~(provenSolid | provenAir);
+
             var allocating = measure ? Stopwatch.GetTimestamp() : 0;
             var density = new long[VertexCount];
             var materials = new ushort[CellCount];
             var allocated = measure ? Stopwatch.GetTimestamp() : 0;
-            var (densityTicks, materialTicks) = Sample(origin, density, materials, measure, cancellationToken);
+            var (densityTicks, materialTicks) = Sample(origin, density, materials, initialBlocks, measure, cancellationToken);
 
             // Uncertain bounds and custom/cave fields keep the final-sample proof.
             // Zero is outside, just as in regular and Transvoxel sign classification.
             var classificationStarted = measure ? Stopwatch.GetTimestamp() : 0;
-            var uniformDensitySign = HasUniformDensitySign(density);
+            var uniformDensitySign = initialBlocks == AllBlocks
+                ? HasUniformDensitySign(density)
+                : HasUniformDensitySign(density, initialBlocks, provenSolid, provenAir);
             var sampled = measure ? Stopwatch.GetTimestamp() : 0;
             densityTicks += sampled - classificationStarted + proofTicks;
             lock (_gate)
@@ -224,9 +266,11 @@ public sealed class PlanetBrickStore
                     return false;
 
                 var seamStart = measure ? Stopwatch.GetTimestamp() : 0;
-                ValidateSharedVertices(key, density);
+                ValidateSharedVertices(key, density, initialBlocks);
                 var seams = measure ? Stopwatch.GetTimestamp() - seamStart : 0;
-                entry.Publish(density, materials);
+                entry.ProvenSolidBlocks = provenSolid;
+                entry.ProvenAirBlocks = provenAir;
+                entry.Publish(density, materials, initialBlocks);
                 entry.UniformDensitySign = uniformDensitySign;
                 entry.Availability = BrickAvailability.Known;
                 published = true;
@@ -236,7 +280,8 @@ public sealed class PlanetBrickStore
                     timing = new(reserved - started, allocated - allocating, densityTicks, materialTicks, seams, publish)
                     {
                         FullSignScanBricks = 1,
-                        SurfaceFreeBricks = uniformDensitySign ? 1 : 0
+                        SurfaceFreeBricks = uniformDensitySign ? 1 : 0,
+                        ProvenSubBlocks = BitOperations.PopCount(provenSolid | provenAir)
                     };
                 }
                 return true;
@@ -253,11 +298,13 @@ public sealed class PlanetBrickStore
     }
 
     private (long DensityTicks, long MaterialTicks) Sample(LatticeCoordinate origin, long[] density,
-        ushort[] materials, bool measure, CancellationToken cancellationToken)
+        ushort[] materials, ulong blocks, bool measure, CancellationToken cancellationToken)
     {
-        if (measure || _source is PlanetDensityField or PlanetGeologyField ||
+        if (blocks == 0)
+            return (0, 0);
+        if (measure || blocks != AllBlocks || _source is PlanetDensityField or PlanetGeologyField ||
             _source is VolumeEditOverlay { SupportsRowSampling: true } or VolumeEditOverlay { GeologyBaseline: not null })
-            return SampleRows(origin, density, materials, measure, cancellationToken);
+            return SampleRows(origin, density, materials, blocks, measure, cancellationToken);
 
         for (var z = 0; z < VertexEdge; z++)
         {
@@ -279,40 +326,111 @@ public sealed class PlanetBrickStore
         return (0, 0);
     }
 
-    /// <summary>Deferred payloads sampled on first read, over the lifetime of this store.</summary>
+    /// <summary>Reads that sampled deferred sub-blocks, over the lifetime of this store.</summary>
     internal long DeferredPayloadMaterializations => Interlocked.Read(ref _deferredMaterializations);
 
-    // Samples a deferred payload once, with the generation path. Sampling is deterministic for
-    // this immutable source, so values are bit-identical to an eagerly generated brick. Callers
-    // hold a lease or read session on the entry (or a store reference, for fingerprints); the
-    // entry's charge was reserved at generation and is unchanged here. Lock order:
-    // lease gate -> entry materialization gate -> store gate.
-    private (long[] Density, ushort[] Materials) EnsurePayload(Entry entry)
+    /// <summary>Deferred 8-cell sub-blocks sampled on demand, over the lifetime of this store.</summary>
+    internal long DeferredSubBlockSamples => Interlocked.Read(ref _deferredSubBlocks);
+
+    // Eight-cell sub-blocks of a brick: bit x + 4y + 16z. Each covers its closed vertex
+    // range [8b, 8b + 8] on every axis and its own cells [8b, 8b + 8).
+    internal const int BlockEdge = 8;
+    internal const int BlocksPerAxis = CellEdge / BlockEdge;
+    internal const int BlockCount = BlocksPerAxis * BlocksPerAxis * BlocksPerAxis;
+    internal const ulong AllBlocks = ulong.MaxValue;
+
+    internal static int BlockBit(int x, int y, int z) => x + BlocksPerAxis * (y + BlocksPerAxis * z);
+
+    // The one block whose closed range certainly contains a vertex (or owns a cell).
+    internal static ulong VertexBlock(int x, int y, int z) =>
+        1UL << BlockBit(Math.Min(x >> 3, BlocksPerAxis - 1), Math.Min(y >> 3, BlocksPerAxis - 1),
+            Math.Min(z >> 3, BlocksPerAxis - 1));
+
+    // Lazy 32/16/8 subdivision with the #211 local bound: a 16-cell child that is proven
+    // proves its eight 8-cell blocks; only straddling children are refined.
+    private (ulong Solid, ulong Air) ProveSubBlocks(LatticeCoordinate origin)
     {
-        var payload = entry.Payload;
-        if (payload.Density is not null)
-            return (payload.Density, payload.Materials!);
-        lock (entry.MaterializationGate)
+        ulong solid = 0, air = 0;
+        for (var child = 0; child < 8; child++)
         {
-            payload = entry.Payload;
-            if (payload.Density is not null)
-                return (payload.Density, payload.Materials!);
-            var density = new long[VertexCount];
-            var materials = new ushort[CellCount];
-            Sample(entry.Key.Vertex(0, 0, 0), density, materials, false, CancellationToken.None);
-            lock (_gate)
+            int cx = (child & 1) * 2, cy = ((child >> 1) & 1) * 2, cz = (child >> 2) * 2;
+            ulong childBlocks = 0;
+            for (var dz = 0; dz < 2; dz++)
+            for (var dy = 0; dy < 2; dy++)
+            for (var dx = 0; dx < 2; dx++)
+                childBlocks |= 1UL << BlockBit(cx + dx, cy + dy, cz + dz);
+            if (!TryProve(origin, cx, cy, cz, 2 * BlockEdge, out var childSolid))
             {
-                ValidateSharedVertices(entry.Key, density);
-                entry.Publish(density, materials);
+                for (var dz = 0; dz < 2; dz++)
+                for (var dy = 0; dy < 2; dy++)
+                for (var dx = 0; dx < 2; dx++)
+                {
+                    if (TryProve(origin, cx + dx, cy + dy, cz + dz, BlockEdge, out var blockSolid))
+                    {
+                        var bit = 1UL << BlockBit(cx + dx, cy + dy, cz + dz);
+                        if (blockSolid) solid |= bit; else air |= bit;
+                    }
+                }
+                continue;
             }
-            Interlocked.Increment(ref _deferredMaterializations);
-            return (density, materials);
+            if (childSolid) solid |= childBlocks; else air |= childBlocks;
+        }
+        return (solid, air);
+
+        bool TryProve(LatticeCoordinate o, int bx, int by, int bz, int edge, out bool isSolid)
+        {
+            // Block coordinates are in 8-cell units; the closed box includes shared upper faces.
+            var minimum = new LatticeCoordinate(o.X + bx * BlockEdge, o.Y + by * BlockEdge, o.Z + bz * BlockEdge);
+            var maximum = new LatticeCoordinate(minimum.X + edge, minimum.Y + edge, minimum.Z + edge);
+            isSolid = false;
+            if (!PlanetDensityIntervals.TryGet(_source, minimum, maximum, out var bound) || !bound.IsSurfaceFree)
+                return false;
+            isSolid = bound.Maximum < 0;
+            return true;
         }
     }
 
-    private (long DensityTicks, long MaterialTicks) SampleRows(LatticeCoordinate origin, long[] density,
-        ushort[] materials, bool measure, CancellationToken cancellationToken)
+    // Samples the requested sub-blocks once, with the generation path. Sampling is deterministic
+    // for this immutable source, so values are bit-identical to an eagerly generated brick;
+    // rewriting a shared vertex stores the value it already holds. Callers hold a lease or read
+    // session on the entry (or a store reference, for fingerprints); the entry's charge was
+    // reserved at generation. Lock order: lease gate -> entry gate -> store gate.
+    private void EnsureBlocks(Entry entry, ulong blocks)
     {
+        if ((entry.SampledBlocks & blocks) == blocks)
+            return;
+        lock (entry.MaterializationGate)
+        {
+            var missing = blocks & ~entry.SampledBlocks;
+            if (missing == 0)
+                return;
+            var (density, materials) = entry.Arrays;
+            density ??= new long[VertexCount];
+            materials ??= new ushort[CellCount];
+            Sample(entry.Key.Vertex(0, 0, 0), density, materials, missing, false, CancellationToken.None);
+            var sampled = entry.SampledBlocks | missing;
+            lock (_gate)
+            {
+                // Earlier vertices were compared when they were sampled; compare the new ones.
+                ValidateSharedVertices(entry.Key, density, missing);
+                entry.Publish(density, materials, sampled);
+            }
+            Interlocked.Increment(ref _deferredMaterializations);
+            Interlocked.Add(ref _deferredSubBlocks, BitOperations.PopCount(missing));
+        }
+    }
+
+    private (long[] Density, ushort[] Materials) EnsurePayload(Entry entry)
+    {
+        EnsureBlocks(entry, AllBlocks);
+        return entry.CompletePayload!.Value;
+    }
+
+    private (long DensityTicks, long MaterialTicks) SampleRows(LatticeCoordinate origin, long[] density,
+        ushort[] materials, ulong blocks, bool measure, CancellationToken cancellationToken)
+    {
+        if (blocks != AllBlocks)
+            return SampleBlockRows(origin, density, materials, blocks, measure, cancellationToken);
         var overlay = _source as VolumeEditOverlay;
         var field = _source as PlanetDensityField ?? overlay?.DensityBaseline;
         var geology = _source as PlanetGeologyField ?? overlay?.GeologyBaseline;
@@ -376,6 +494,110 @@ public sealed class PlanetBrickStore
             }
         }
         return (densityTicks, materialTicks);
+    }
+
+    // Partial sampling exists only for sources with analytic proofs: V1 fields and their
+    // edit overlays. Each row samples the merged X segments of the requested blocks whose
+    // closed Y/Z ranges contain it; materials cover only the requested blocks' own cells.
+    private (long DensityTicks, long MaterialTicks) SampleBlockRows(LatticeCoordinate origin, long[] density,
+        ushort[] materials, ulong blocks, bool measure, CancellationToken cancellationToken)
+    {
+        var overlay = _source as VolumeEditOverlay;
+        var field = _source as PlanetDensityField ?? overlay?.DensityBaseline ??
+            throw new InvalidOperationException("Partial brick sampling requires a version 1 density field.");
+        var reuseRows = field.SupportsBrickRowReuse;
+        Span<int> scratch = reuseRows ? stackalloc int[PlanetDensityField.BrickRows.ScratchLength] : [];
+        var brickRows = reuseRows ? new PlanetDensityField.BrickRows(field, origin, scratch) : default;
+        long densityTicks = 0, materialTicks = 0;
+        var bounds = BlockBounds(blocks);
+        for (var z = bounds.MinZ; z <= bounds.MaxZ; z++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var zBlocks = ClosedBlocks(z);
+            for (var y = bounds.MinY; y <= bounds.MaxY; y++)
+            {
+                var rowStart = measure ? Stopwatch.GetTimestamp() : 0;
+                var yBlocks = ClosedBlocks(y);
+                var densityColumns = 0;
+                for (var bz = 0; bz < BlocksPerAxis; bz++)
+                for (var by = 0; by < BlocksPerAxis; by++)
+                    if ((zBlocks & (1 << bz)) != 0 && (yBlocks & (1 << by)) != 0)
+                        densityColumns |= (int)(blocks >> (BlocksPerAxis * (by + BlocksPerAxis * bz))) & 0xF;
+                if (densityColumns == 0)
+                    continue;
+
+                var row = new LatticeCoordinate(origin.X, origin.Y + y, origin.Z + z);
+                var densityRow = density.AsSpan(Index(0, y, z, VertexEdge), VertexEdge);
+                for (var bx = 0; bx < BlocksPerAxis;)
+                {
+                    if ((densityColumns & (1 << bx)) == 0) { bx++; continue; }
+                    var first = bx;
+                    while (bx < BlocksPerAxis && (densityColumns & (1 << bx)) != 0)
+                        bx++;
+                    var start = first * BlockEdge;
+                    var length = (bx - first) * BlockEdge + 1;
+                    var segment = densityRow.Slice(start, length);
+                    var segmentOrigin = row with { X = row.X + start };
+                    if (reuseRows)
+                        brickRows.SampleDensity(row, densityRow, start, length);
+                    else
+                        field.SampleDensityRow(segmentOrigin, segment);
+                    overlay?.ApplyDensityRow(segmentOrigin, segment);
+                }
+                var densityEnd = measure ? Stopwatch.GetTimestamp() : 0;
+                densityTicks += densityEnd - rowStart;
+                if (y == CellEdge || z == CellEdge)
+                    continue;
+
+                var materialColumns = (int)(blocks >> (BlocksPerAxis * ((y >> 3) + BlocksPerAxis * (z >> 3)))) & 0xF;
+                var materialRow = materials.AsSpan(Index(0, y, z, CellEdge), CellEdge);
+                for (var bx = 0; bx < BlocksPerAxis;)
+                {
+                    if ((materialColumns & (1 << bx)) == 0) { bx++; continue; }
+                    var first = bx;
+                    while (bx < BlocksPerAxis && (materialColumns & (1 << bx)) != 0)
+                        bx++;
+                    var start = first * BlockEdge;
+                    var segment = materialRow.Slice(start, (bx - first) * BlockEdge);
+                    var segmentOrigin = row with { X = row.X + start };
+                    if (reuseRows)
+                        brickRows.SampleMaterial(row, materialRow, start, segment.Length);
+                    else
+                        field.SampleMaterialRow(segmentOrigin, segment);
+                    overlay?.ApplyMaterialRow(segmentOrigin, segment);
+                    foreach (var material in segment)
+                    {
+                        if (material == 0)
+                            throw new InvalidOperationException("A generated cell must have a nonzero material identifier.");
+                    }
+                }
+                materialTicks += measure ? Stopwatch.GetTimestamp() - densityEnd : 0;
+            }
+        }
+        return (densityTicks, materialTicks);
+    }
+
+    // Closed vertex bounds of a set of blocks, per axis.
+    private static (int MinX, int MaxX, int MinY, int MaxY, int MinZ, int MaxZ) BlockBounds(ulong blocks)
+    {
+        int minX = BlocksPerAxis, maxX = -1, minY = BlocksPerAxis, maxY = -1, minZ = BlocksPerAxis, maxZ = -1;
+        for (var rest = blocks; rest != 0; rest &= rest - 1)
+        {
+            var bit = BitOperations.TrailingZeroCount(rest);
+            int x = bit % BlocksPerAxis, y = bit / BlocksPerAxis % BlocksPerAxis, z = bit / (BlocksPerAxis * BlocksPerAxis);
+            minX = Math.Min(minX, x); maxX = Math.Max(maxX, x);
+            minY = Math.Min(minY, y); maxY = Math.Max(maxY, y);
+            minZ = Math.Min(minZ, z); maxZ = Math.Max(maxZ, z);
+        }
+        return (minX * BlockEdge, maxX * BlockEdge + BlockEdge, minY * BlockEdge, maxY * BlockEdge + BlockEdge,
+            minZ * BlockEdge, maxZ * BlockEdge + BlockEdge);
+    }
+
+    // Bit b is set when vertex coordinate c lies in block b's closed range [8b, 8b + 8].
+    private static int ClosedBlocks(int c)
+    {
+        var upper = Math.Min(c >> 3, BlocksPerAxis - 1);
+        return (1 << upper) | ((c & 7) == 0 && c > 0 && c < CellEdge ? 1 << (upper - 1) : 0);
     }
 
     private void SampleDensityRow(LatticeCoordinate origin, Span<long> values)
@@ -471,22 +693,30 @@ public sealed class PlanetBrickStore
 
     // Compare all intersecting faces, edges and corners against published payloads,
     // including evicted payloads still visible to readers. Concurrent generators publish serially.
-    private void ValidateSharedVertices(LatticeBrick key, long[] density)
+    private void ValidateSharedVertices(LatticeBrick key, long[] density, ulong sampled)
     {
+        if ((sampled & BoundaryBlocks) == 0)
+            return;
+        var bounds = sampled == AllBlocks ? (0, CellEdge, 0, CellEdge, 0, CellEdge) : BlockBounds(sampled);
         for (var dz = -1; dz <= 1; dz++)
         for (var dy = -1; dy <= 1; dy++)
         for (var dx = -1; dx <= 1; dx++)
         {
             var neighbor = new LatticeBrick(key.X + dx, key.Y + dy, key.Z + dz);
-            // Deferred neighbors are compared when their own payload is sampled.
-            if (neighbor == key || !_entries.TryGetValue(neighbor, out var entry) || entry.Payload.Density is not { } other)
+            // Unsampled vertices on either side are compared when they are sampled.
+            if (neighbor == key || !_entries.TryGetValue(neighbor, out var entry) || entry.Arrays.Density is not { } other)
                 continue;
+            var otherSampled = entry.SampledBlocks;
+            var complete = sampled == AllBlocks && otherSampled == AllBlocks;
 
-            for (var z = Math.Max(0, dz * CellEdge); z <= Math.Min(CellEdge, (dz + 1) * CellEdge); z++)
-            for (var y = Math.Max(0, dy * CellEdge); y <= Math.Min(CellEdge, (dy + 1) * CellEdge); y++)
-            for (var x = Math.Max(0, dx * CellEdge); x <= Math.Min(CellEdge, (dx + 1) * CellEdge); x++)
+            for (var z = Math.Max(bounds.Item5, dz * CellEdge); z <= Math.Min(bounds.Item6, (dz + 1) * CellEdge); z++)
+            for (var y = Math.Max(bounds.Item3, dy * CellEdge); y <= Math.Min(bounds.Item4, (dy + 1) * CellEdge); y++)
+            for (var x = Math.Max(bounds.Item1, dx * CellEdge); x <= Math.Min(bounds.Item2, (dx + 1) * CellEdge); x++)
             {
-                var matching = Index(x - dx * CellEdge, y - dy * CellEdge, z - dz * CellEdge, VertexEdge);
+                int ox = x - dx * CellEdge, oy = y - dy * CellEdge, oz = z - dz * CellEdge;
+                if (!complete && (!IsVertexSampled(sampled, x, y, z) || !IsVertexSampled(otherSampled, ox, oy, oz)))
+                    continue;
+                var matching = Index(ox, oy, oz, VertexEdge);
                 if (density[Index(x, y, z, VertexEdge)] != other[matching])
                     throw new InvalidOperationException("The source returned conflicting density at a shared vertex.");
             }
@@ -494,6 +724,59 @@ public sealed class PlanetBrickStore
     }
 
     private static int Index(int x, int y, int z, int edge) => (z * edge + y) * edge + x;
+
+    private static bool IsVertexSampled(ulong sampled, int x, int y, int z) =>
+        sampled == AllBlocks || (sampled & VertexAxisBlocks[x] & VertexAxisBlocks[VertexEdge + y] &
+            VertexAxisBlocks[2 * VertexEdge + z]) != 0;
+
+    // For each axis and vertex coordinate, the blocks whose closed range contains it on that axis.
+    private static readonly ulong[] VertexAxisBlocks = CreateVertexAxisBlocks();
+
+    private static ulong[] CreateVertexAxisBlocks()
+    {
+        var result = new ulong[3 * VertexEdge];
+        for (var axis = 0; axis < 3; axis++)
+        for (var c = 0; c < VertexEdge; c++)
+        {
+            var closed = ClosedBlocks(c);
+            for (var bit = 0; bit < BlockCount; bit++)
+            {
+                var coordinate = axis == 0 ? bit % BlocksPerAxis : axis == 1 ? bit / BlocksPerAxis % BlocksPerAxis :
+                    bit / (BlocksPerAxis * BlocksPerAxis);
+                if ((closed & (1 << coordinate)) != 0)
+                    result[axis * VertexEdge + c] |= 1UL << bit;
+            }
+        }
+        return result;
+    }
+
+    // Blocks that touch a brick face, edge or corner (any block coordinate 0 or 3).
+    private const ulong BoundaryBlocks = ~0x0000_0660_0660_0000UL;
+
+    // Exact sign homogeneity of a partially sampled brick: every proven block has the same
+    // analytic sign, and every vertex of every sampled block's closed range matches it.
+    private static bool HasUniformDensitySign(long[] density, ulong sampled, ulong provenSolid, ulong provenAir)
+    {
+        if (provenSolid != 0 && provenAir != 0)
+            return false;
+        bool? solid = provenSolid != 0 ? true : provenAir != 0 ? false : null;
+        for (var bit = 0; bit < BlockCount; bit++)
+        {
+            if ((sampled & (1UL << bit)) == 0)
+                continue;
+            int bx = bit % BlocksPerAxis * BlockEdge, by = bit / BlocksPerAxis % BlocksPerAxis * BlockEdge,
+                bz = bit / (BlocksPerAxis * BlocksPerAxis) * BlockEdge;
+            for (var z = bz; z <= bz + BlockEdge; z++)
+            for (var y = by; y <= by + BlockEdge; y++)
+            {
+                var row = density.AsSpan(Index(bx, y, z, VertexEdge), BlockEdge + 1);
+                solid ??= row[0] < 0;
+                if (solid.Value ? row.ContainsAnyInRange(0L, long.MaxValue) : row.ContainsAnyInRange(long.MinValue, -1L))
+                    return false;
+            }
+        }
+        return true;
+    }
 
     private static bool HasUniformDensitySign(ReadOnlySpan<long> density) => density[0] < 0
         ? !density.ContainsAnyInRange(0L, long.MaxValue)
@@ -517,21 +800,47 @@ public sealed class PlanetBrickStore
         public LatticeBrick Key { get; } = key;
         public BrickAvailability Availability { get; set; } = BrickAvailability.Generating;
         public bool UniformDensitySign { get; set; }
-        /// <summary>The sign was proven before sampling; the payload is sampled on first read.</summary>
-        public bool Deferred { get; set; }
+        /// <summary>Sub-blocks proven solid or air before sampling; immutable once published.</summary>
+        public ulong ProvenSolidBlocks { get; set; }
+        public ulong ProvenAirBlocks { get; set; }
         public int Readers { get; set; }
         public object MaterializationGate { get; } = new();
 
-        // One immutable reference publishes both arrays together for lock-free readers.
-        public (long[]? Density, ushort[]? Materials) Payload =>
+        public ulong ProvenBlocks => ProvenSolidBlocks | ProvenAirBlocks;
+
+        // One immutable reference publishes the arrays and the blocks whose values they hold.
+        // Arrays are written only for unsampled blocks, under the materialization gate.
+        public ulong SampledBlocks => Volatile.Read(ref _payload)?.Sampled ?? 0;
+
+        public (long[]? Density, ushort[]? Materials) Arrays =>
             Volatile.Read(ref _payload) is { } payload ? (payload.Density, payload.Materials) : (null, null);
 
-        public long[]? Density => Volatile.Read(ref _payload)?.Density;
+        public (long[] Density, ushort[] Materials)? CompletePayload =>
+            Volatile.Read(ref _payload) is { Sampled: AllBlocks } payload ? (payload.Density, payload.Materials) : null;
 
-        public void Publish(long[] density, ushort[] materials) =>
-            Volatile.Write(ref _payload, new PayloadArrays(density, materials));
+        public long[]? DensityIfSampled(ulong block) =>
+            Volatile.Read(ref _payload) is { } payload && (payload.Sampled & block) != 0 ? payload.Density : null;
 
-        private sealed record PayloadArrays(long[] Density, ushort[] Materials);
+        public ushort[]? MaterialsIfSampled(ulong block) =>
+            Volatile.Read(ref _payload) is { } payload && (payload.Sampled & block) != 0 ? payload.Materials : null;
+
+        // Complete payloads are also published as plain arrays for the hot read path.
+        public long[]? CompleteDensity => Volatile.Read(ref _completeDensity);
+        public ushort[]? CompleteMaterials => Volatile.Read(ref _completeMaterials);
+        private long[]? _completeDensity;
+        private ushort[]? _completeMaterials;
+
+        public void Publish(long[] density, ushort[] materials, ulong sampled)
+        {
+            Volatile.Write(ref _payload, new PayloadArrays(density, materials, sampled));
+            if (sampled == AllBlocks)
+            {
+                Volatile.Write(ref _completeMaterials, materials);
+                Volatile.Write(ref _completeDensity, density);
+            }
+        }
+
+        private sealed record PayloadArrays(long[] Density, ushort[] Materials, ulong Sampled);
     }
 
     /// <summary>
@@ -564,7 +873,8 @@ public sealed class PlanetBrickStore
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                return DensityPayload()[CheckedIndex(x, y, z, VertexEdge)];
+                var index = CheckedIndex(x, y, z, VertexEdge);
+                return (_entry!.CompleteDensity ?? DensityPayload(VertexBlock(x, y, z)))[index];
             }
         }
 
@@ -574,7 +884,8 @@ public sealed class PlanetBrickStore
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                return _store.EnsurePayload(_entry!).Materials[CheckedIndex(x, y, z, CellEdge)];
+                var index = CheckedIndex(x, y, z, CellEdge);
+                return (_entry!.CompleteMaterials ?? MaterialPayload(VertexBlock(x, y, z)))[index];
             }
         }
 
@@ -615,24 +926,58 @@ public sealed class PlanetBrickStore
         internal long ReadDensityInSession(int x, int y, int z)
         {
             EnsureReadSession();
-            return DensityPayload()[CheckedIndex(x, y, z, VertexEdge)];
+            var index = CheckedIndex(x, y, z, VertexEdge);
+            return (_entry!.CompleteDensity ?? DensityPayload(VertexBlock(x, y, z)))[index];
         }
 
         internal ReadOnlySpan<long> ReadRegularDensityRowInSession(int y, int z)
         {
             EnsureReadSession();
             // The upper X boundary is read canonically by the plan, not from this brick.
-            return DensityPayload().AsSpan(CheckedIndex(0, y, z, VertexEdge), CellEdge);
+            // Only columns of blocks sampled by EnsureBlocksInSession are canonical.
+            var payload = _entry!.Arrays.Density ??
+                throw new InvalidOperationException("Rows require sampled sub-blocks.");
+            return payload.AsSpan(CheckedIndex(0, y, z, VertexEdge), CellEdge);
         }
 
         internal ushort ReadMaterialInSession(int x, int y, int z)
         {
             EnsureReadSession();
-            return _store.EnsurePayload(_entry!).Materials[CheckedIndex(x, y, z, CellEdge)];
+            var index = CheckedIndex(x, y, z, CellEdge);
+            return (_entry!.CompleteMaterials ?? MaterialPayload(VertexBlock(x, y, z)))[index];
         }
 
-        // Fast path: a published payload. Otherwise sample the deferred payload once.
-        private long[] DensityPayload() => _entry!.Density ?? _store.EnsurePayload(_entry!).Density;
+        /// <summary>Sub-blocks of this brick whose closed range is analytically sign-homogeneous.</summary>
+        internal ulong ProvenBlocksInSession()
+        {
+            EnsureReadSession();
+            return _entry!.ProvenBlocks;
+        }
+
+        internal void EnsureBlocksInSession(ulong blocks)
+        {
+            EnsureReadSession();
+            _store.EnsureBlocks(_entry!, blocks);
+        }
+
+        // Fast path: the containing block is sampled. Otherwise sample it once.
+        private long[] DensityPayload(ulong block)
+        {
+            var entry = _entry!;
+            if (entry.DensityIfSampled(block) is { } density)
+                return density;
+            _store.EnsureBlocks(entry, block);
+            return entry.DensityIfSampled(block)!;
+        }
+
+        private ushort[] MaterialPayload(ulong block)
+        {
+            var entry = _entry!;
+            if (entry.MaterialsIfSampled(block) is { } materials)
+                return materials;
+            _store.EnsureBlocks(entry, block);
+            return entry.MaterialsIfSampled(block)!;
+        }
 
         private void EnsureReadSession()
         {

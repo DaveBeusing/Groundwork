@@ -22,6 +22,9 @@ public readonly record struct VolumeBrickGenerationTiming(long ReservationTicks,
     /// <summary>New bricks published from an analytic proof before sampling; their payload is sampled on first read.</summary>
     public int DeferredPayloadBricks { get; init; }
 
+    /// <summary>Analytically proven 8-cell sub-blocks (64 per proven brick) not sampled during generation.</summary>
+    public int ProvenSubBlocks { get; init; }
+
     public static VolumeBrickGenerationTiming operator +(VolumeBrickGenerationTiming left, VolumeBrickGenerationTiming right) =>
         checked(new(left.ReservationTicks + right.ReservationTicks, left.AllocationTicks + right.AllocationTicks,
             left.DensityTicks + right.DensityTicks, left.MaterialTicks + right.MaterialTicks,
@@ -30,6 +33,7 @@ public readonly record struct VolumeBrickGenerationTiming(long ReservationTicks,
             IntervalProvenBricks = left.IntervalProvenBricks + right.IntervalProvenBricks,
             FullSignScanBricks = left.FullSignScanBricks + right.FullSignScanBricks,
             SurfaceFreeBricks = left.SurfaceFreeBricks + right.SurfaceFreeBricks,
-            DeferredPayloadBricks = left.DeferredPayloadBricks + right.DeferredPayloadBricks
+            DeferredPayloadBricks = left.DeferredPayloadBricks + right.DeferredPayloadBricks,
+            ProvenSubBlocks = left.ProvenSubBlocks + right.ProvenSubBlocks
         });
 }

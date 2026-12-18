@@ -335,6 +335,13 @@ public sealed class VolumeMeshPlan : IDisposable
     internal bool HasUniformDensitySign(int index) =>
         _sharedFacesValidated && _inputs[index].Brick.HasUniformDensitySignInSession();
 
+    // Sub-blocks proven sign-homogeneous from analytic bounds (#338); same store gate as above.
+    internal ulong ProvenBlocks(int index) =>
+        _sharedFacesValidated ? _inputs[index].Brick.ProvenBlocksInSession() : 0;
+
+    // Samples deferred sub-blocks before their raw rows are read.
+    internal void EnsureBlocks(int index, ulong blocks) => _inputs[index].Brick.EnsureBlocksInSession(blocks);
+
     private static bool ShareStore(ReadOnlySpan<VolumeMeshInput> inputs)
     {
         var first = inputs[0].Brick;
@@ -420,12 +427,23 @@ public sealed class VolumeMeshPlan : IDisposable
         return _inputs[index].Brick.ReadDensityInSession((int)local.X, (int)local.Y, (int)local.Z);
     }
 
-    internal ReadOnlySpan<long> ReadRegularDensityRow(Vector3 origin)
+    // The caller ensured the cell brick's blocks for these X blocks; their closed ranges contain
+    // its upper rows. An upper row owned by the next brick lies in that brick's block row 0.
+    internal ReadOnlySpan<long> ReadRegularDensityRow(Vector3 origin) => ReadRegularCellRow(origin, -1, 0xF);
+
+    internal ReadOnlySpan<long> ReadRegularCellRow(Vector3 origin, int cellBrick, int xBlocks)
     {
         var index = BrickAt(origin);
         var local = origin - BrickPosition(index);
         System.Diagnostics.Debug.Assert(local.X == 0);
+        if (index != cellBrick)
+        {
+            var row = PlanetBrickStore.VertexBlock(0, (int)local.Y, (int)local.Z);
+            _inputs[index].Brick.EnsureBlocksInSession(Spread(xBlocks) * row);
+        }
         return _inputs[index].Brick.ReadRegularDensityRowInSession((int)local.Y, (int)local.Z);
+
+        static ulong Spread(int mask) => (ulong)(mask & 0xF);
     }
 
     internal Vector3 Gradient(Vector3 point)
