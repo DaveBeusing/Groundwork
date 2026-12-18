@@ -1,6 +1,6 @@
 # WP07 playable WYU prototype contract
 
-WP07 takes the [WP06 handover](../wp06-handover.md) as its starting point.
+WP07 takes the [WP06 handover](../handovers/wp06-handover.md) as its starting point.
 The player lands in a bounded first-person test region, finds three stone
 deposits, and builds and activates a rescue beacon. The same game can be
 saved and resumed before or after activation.

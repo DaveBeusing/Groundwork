@@ -2,7 +2,7 @@
 
 **Status: G00 installed cave route passed on the Windows workstation. Reference production qualification is pending.**
 
-This record covers the [WP12 underground geology contract](architecture/wp12-underground-geology-contract.md) and the fixed seed 42 Ember Caves route on the Windows workstation. The nominal planet radius is 4,148 m and the saved V2 geology recipe SHA-256 is `6BDB11C8C473F22AD2A7904981E10DDB481EDED2C5C8FCA3FF9C5DFAFBABBAC6`.
+This record covers the [WP12 underground geology contract](../architecture/wp12-underground-geology-contract.md) and the fixed seed 42 Ember Caves route on the Windows workstation. The nominal planet radius is 4,148 m and the saved V2 geology recipe SHA-256 is `6BDB11C8C473F22AD2A7904981E10DDB481EDED2C5C8FCA3FF9C5DFAFBABBAC6`.
 
 ## Initial workstation revisions
 

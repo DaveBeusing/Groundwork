@@ -261,7 +261,7 @@ telemetry and separate Present/QPC, GPU timing and physical-display endpoints.
 | Production/default activation | Exact immutable installed candidate and all existing acceptance gates |
 
 Run the offline specification checks with:
-`python -B docs/architecture/tests/test_shared_gpu_contract.py`.
+`python -B eng/tests/test_shared_gpu_contract.py`.
 They are design conformance evidence only. Future production tests must exercise
 actual serialization, shaders, overflow selection, live imported state, device
 loss and held fences; offline vectors cannot substitute for them.

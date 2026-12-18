@@ -1,94 +1,32 @@
-# Groundwork package integrity scripts
+# Engineering tools
 
-The Windows CI and archive workflows use these scripts to produce and
-verify packages consumed by WYU. See the [current handover](../docs/wp10-handover.md)
-for the alpha's exact package baseline.
+Run commands from the repository root with the pinned SDK and PowerShell 7.
+Use [scripts/](../scripts/) for repository maintenance and
+[benchmarks/](../benchmarks/) for measurement launchers. The
+[build guide](../docs/build-bootstrap.md) documents verification and provenance.
 
-## Producer
+| Area | Tools and inputs |
+| --- | --- |
+| Build dependencies | `Confirm-D3D12Binding.ps1`, `Confirm-BepuDependencies.ps1`, `Build-D3D12Shaders.ps1` |
+| Package production | `New-PackageManifest.ps1` validates the twelve shipping packages, exact identities and hashes |
+| Verified consumption | `Stage-VerifiedPackages.ps1`, `Test-PackageIntegrity.ps1`, `Test-IsolatedNuGetConsumer.ps1`, `Test-SolverPackageManifest.ps1` |
+| Material/profile checks | `Test-PropPositionCompiledProfile.ps1`, `prop-position-reviewed-profile.json` |
+| Static assets | [StaticGlbCooker](StaticGlbCooker/README.md), `Test-StaticGlbCooker.py`, `Test-StaticGlbFixtures.py`, [fixtures](fixtures/static-glb/README.md) |
+| Sky assets | [night-sky](night-sky/NOTICE.md), `pack_hybrid_scattering_atlas.py` |
+| Native visual preview | [AuroraPreview](AuroraPreview/README.md) |
+| Offline design vectors | `python -B eng/tests/test_shared_gpu_contract.py` |
+| Scoped collision instrumentation | `Wp18.CollisionWork.props` is imported by source, tests and the prototype; its path participates in diagnostic identity |
 
-Build and pack the ten Groundwork modules, including Persistence, Voxels,
-Rendering and its D3D12 provider, from the pinned source SHA. Use one unique
-prerelease PackageVersion for all packages and a clean output directory.
-Run eng/New-PackageManifest.ps1 with PackageDirectory, Version, SourceCommit,
-BuildId and OutputManifest parameters. It validates the expected package
-names, nuspec ID/version, sizes and SHA-256 hashes before writing a manifest.
-It refuses to overwrite existing manifests.
+For staging, obtain the expected source SHA and manifest digest from an
+independently trusted producer/archive record. A digest distributed beside an
+untrusted package does not authenticate it. Use a separate feed and fresh cache;
+never overwrite a package coordinate with different bytes. Older supported
+archive shapes are handled by the staging/consumer scripts, not by changing
+current package-production requirements.
 
-## Consumer
-
-Obtain the manifest digest and exact expected source SHA from an independently
-trusted CI run/artifact record. A hash distributed only beside an untrusted
-package does not authenticate the publisher. Create an external feed directory.
-Run eng/Stage-VerifiedPackages.ps1 with ManifestPath, PackageDirectory,
-FeedDirectory, ExpectedManifestSha256, ExpectedSourceCommit.
-
-The staging script rejects a changed manifest, incorrect source commit,
-unexpected package sets, wrong names/versions, size/hash changes, and package
-coordinate overwrite with different bytes. The feed is hierarchical and outside
-both worktrees. If an interrupted staging leaves a partial feed, discard the
-isolated feed before retrying; multi-package staging is not transactional.
-Previously approved six-, seven-, eight- and nine-package archives remain
-valid inputs for staging. The isolated consumer compiles against Persistence
-and its transitive Voxels dependency when present, or directly against Voxels
-for older archives that contain it. The consumer verifies the exact TerraFX
-package before compiling against the D3D12 provider.
-
-## Not yet completed
-
-The actual CI workflow/trusted manifest channel, automated negative test suite,
-independent clean WYU consumer tests with locked restore and source mapping,
-retention safeguards and release archival are outstanding Issue #7 gates.
-No execution or CI success is claimed for these newly authored scripts.
-
-## Repeatable local negative tests
-
-After the producer and positive staging pass, run `eng/Test-PackageIntegrity.ps1`
-with `-ManifestPath`, `-PackageDirectory`, `-ExpectedManifestSha256` and
-`-ExpectedSourceCommit`. The test isolates input copies under the system temp
-folder and requires rejection of modified/missing/untrusted manifests, wrong
-source SHA, tampered/missing/wrong-version package and immutable feed coordinate
-collision. It first requires a positive staging baseline. A negative test that
-unexpectedly succeeds makes the harness fail. No source artifacts are modified.
-The harness does not authenticate locally supplied hashes and does not test
-NuGet lockfiles, caches, cross-repository restoration or CI provenance.
-
-## Pinned-package archive preservation
-
-WYU has pinned exact Groundwork package version
-`0.1.0-dev.41920122570.1`, built by successful GitHub Actions run
-`41920122570` (attempt 1). Its reviewed manifest SHA-256 is
-`E07D23C78F922E8EBB193E03E5B7F5C2A8FDD4EF50C081B914B183D4017296F9`.
-Ordinary CI artifacts may expire after the requested 90-day retention period,
-and the effective retention could be shorter due to repository/org limits.
-Do not assume that the version is durable merely because WYU pins it.
-
-The opt-in `.github/workflows/archive-pinned-package.yml` workflow is a
-single-candidate archive operation, not an automated publication or general
-release process. Once reviewed and merged to `master`, it can be manually
-dispatched from `master` with confirmation `ARCHIVE-41920122570`.
-Its job targets the `groundwork-archive` environment; configure **required
-reviewers** and suitable environment protections before running. It requires
-a top-level `LICENSE` file because publishing a GitHub Release distributes
-package bytes publicly. The owner selected Apache-2.0 and B00 PR #12 now
-includes the official LICENSE and NuGet PackageLicenseExpression. The archive
-workflow must run only after that B00 content reaches master; its public
-archive includes a copy of LICENSE along with the package bytes.
-
-Before writing a GitHub Release, the workflow checks the exact producer
-run/head/attempt and manifest SHA-256, verifies all six finished nupkg hashes
-and sizes, checks for an existing archive tag, and creates an audit record.
-It then attempts to create a prerelease GitHub Release with the six packages,
-the original manifest, archive record and the Apache-2.0 LICENSE. The archive asset should not
-have automatic CI expiration. Nevertheless, maintainers can still delete or
-replace ordinary GitHub Release assets unless immutable-release controls are
-enabled, so **enable GitHub Release immutability / restrict maintainers** where
-available and audit the archive before asserting immutable provenance.
-The GitHub Release is not itself a signed/supply-chain attestation.
-
-**This archive is NOT yet published.** The current PR is a draft stacked on
-B00; review, merged Apache-2.0 license, environment review protection and
-successful manual archive run are prerequisites. After archiving, change WYU
-consumer retrieval to use the durable archive or add a verified fallback so
-a clean checkout does not depend exclusively on the expiring original run.
-
-See GitHub Actions run 41920122570 and WYU PR #3 for the exact pinned consumer.
+Windows CI and archive workflows live in [.github/workflows](../.github/workflows/).
+Archive operations remain manual and retain their exact producer, environment,
+confirmation and immutability requirements. This index neither dispatches nor
+authorizes publication. The old six-package migration preparation is retained
+as [history](../docs/history/immutable-archive-handover.md); it is not the current
+WYU package pin or a claim that a release is now immutable.

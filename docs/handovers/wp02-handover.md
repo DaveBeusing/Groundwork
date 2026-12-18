@@ -4,7 +4,7 @@ Groundwork and Worlds Yet Unseen (WYU) passed the Windows integration run
 from separate clean `master` clones on 2026-11-06. Each clone used a fresh
 NuGet package cache and its committed lockfiles. The clones remained clean
 after verification. Owner acceptance of this handover follows
-[ADR-0007](adr/ADR-0007-solo-review-governance.md).
+[ADR-0007](../adr/ADR-0007-solo-review-governance.md).
 
 ## Source and package baselines
 
@@ -121,8 +121,8 @@ and add `-WindowSmoke -D3D12Smoke` to the verified consumer command.
 
 ## Integrated changes
 
-The [renderer contract](architecture/wp02-d3d12-renderer-contract.md) and
-[native toolchain](architecture/wp02-native-toolchain.md) govern the provider.
+The [renderer contract](../architecture/wp02-d3d12-renderer-contract.md) and
+[native toolchain](../architecture/wp02-native-toolchain.md) govern the provider.
 The implementation landed through [contract #30](https://github.com/DaveBeusing/Groundwork/pull/30),
 [renderer foundation #31](https://github.com/DaveBeusing/Groundwork/pull/31),
 [toolchain #32](https://github.com/DaveBeusing/Groundwork/pull/32),

@@ -27,10 +27,14 @@ Build products go to the checkout's ignored `artifacts/` directory.
 ## Versions, packages and feed boundaries
 
 Source version is 0.1.0 in Directory.Build.props and must not change per commit.
-Project, assembly, namespace and package identities are Groundwork.Core,
-Groundwork.Platform.Windows, Groundwork.Simulation, Groundwork.Ecs,
-Groundwork.Jobs and Groundwork.Diagnostics.
-Only the five non-Core projects reference Groundwork.Core; nothing references WYU.
+The twelve shipping identities are `Groundwork.Core`, `Groundwork.Platform.Windows`,
+`Groundwork.Simulation`, `Groundwork.Ecs`, `Groundwork.Jobs`, `Groundwork.Diagnostics`,
+`Groundwork.Rendering`, `Groundwork.Rendering.D3D12`, `Groundwork.Voxels`,
+`Groundwork.Persistence`, `Groundwork.Physics.Bepu` and `Groundwork.Audio`.
+The solution and `scripts/Verify-Bootstrap.ps1` enforce the current dependency
+graph. Audio and Core have no project dependencies; Windows also references
+Audio, Persistence references Voxels, and the optional solver references Core
+and Voxels. Nothing references WYU.
 
 Use a unique build-time version override for each development package:
 dotnet pack src/Groundwork.Core/Groundwork.Core.csproj -c Release
@@ -39,7 +43,7 @@ Here 123456.1 is illustrative, not an assigned real build ID. Never overwrite
 different bytes at the same package ID/version. These nupkg outputs are untrusted
 local build artifacts, not authorized feed releases.
 
-WP01-L4 will create and verify an independently trusted build manifest
+`eng/New-PackageManifest.ps1` creates and verifies the build manifest
 including exact package ID, version, filename, finished nupkg SHA-256,
 source commit, build ID, timestamp and configuration before staging into
 an explicitly configured feed outside all repository worktrees.
@@ -60,18 +64,18 @@ sets PackageLicenseExpression=Apache-2.0 for newly built NuGet packages.
 This license decision does not retroactively modify already-built packages.
 Review third-party dependencies for security, license obligations and required
 NOTICE attribution before any redistribution.
-## Ownership handover
+## Historical WP01 ownership handover
 
-B00 exclusively owns shared root settings, solution and project files.
+The original WP01 lanes assigned B00 shared root settings, solution and project files.
 L1 owns Platform.Windows, L2 Simulation, L3A Ecs, L3B Jobs, L5 Diagnostics.
 L4 owns CI and verified package staging; WYU L6 owns exact consumer pins and
 the generated lock files. Public Core API decisions require contract review.
 
 ## Optional bounded physics solver
 
-The approved eleventh module `Groundwork.Physics.Bepu` is optional: existing Core/Voxels consumers retain their previous dependencies. The solver pins BepuPhysics and BepuUtilities exactly to 2.4.0 with generated locks and packaged Apache license/provenance. `eng/Confirm-BepuDependencies.ps1` verifies signed archive SHA-256, NuGet signatures and expanded runtime assemblies. Normalized NuGet lock hashes are distinct from raw signed archive hashes.
+The approved module `Groundwork.Physics.Bepu` is optional: existing Core/Voxels consumers retain their previous dependencies. The solver pins BepuPhysics and BepuUtilities exactly to 2.4.0 with generated locks and packaged Apache license/provenance. `eng/Confirm-BepuDependencies.ps1` verifies signed archive SHA-256, NuGet signatures and expanded runtime assemblies. Normalized NuGet lock hashes are distinct from raw signed archive hashes.
 
-The producer emits eleven Groundwork packages and validates the optional solver graph. Verified staging still accepts authenticated historical six-through-ten package sets, rejecting unknown/extra packages. The isolated consumer maps only known third-party IDs to NuGet.org and Groundwork packages exclusively to the verified feed. A preview package remains unqualified for production under ADR-0011. See [ADR-0013](adr/ADR-0013-bounded-local-physics-solver.md) and the [solver contract](architecture/bounded-solver-adapter-contract.md).
+The producer emits twelve Groundwork packages and validates the optional solver graph. Verified staging still accepts authenticated historical six-through-eleven package sets, rejecting unknown/extra packages. The isolated consumer maps only known third-party IDs to NuGet.org and Groundwork packages exclusively to the verified feed. A preview package remains unqualified for production under ADR-0011. See [ADR-0013](adr/ADR-0013-bounded-local-physics-solver.md) and the [solver contract](architecture/bounded-solver-adapter-contract.md).
 
 ## Development validation and qualification
 

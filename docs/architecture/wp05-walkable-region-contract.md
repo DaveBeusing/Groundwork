@@ -1,7 +1,7 @@
 # WP05 walkable region contract
 
 **Status** Proposed for review before implementation. Builds on the
-[roadmap](../roadmap.md), [WP04 handover](../wp04-handover.md),
+[roadmap](../roadmap.md), [WP04 handover](../handovers/wp04-handover.md),
 [voxel data contract](wp03-two-chunk-terrain-contract.md), and
 [mesh replacement contract](wp04-mesh-replacement-contract.md).
 

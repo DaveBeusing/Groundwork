@@ -18,7 +18,7 @@ passed. This freezes a source comparison, not a new qualified installed package.
 - [#271](https://github.com/DaveBeusing/Groundwork/pull/271) merged as `831be72`;
   #272/#273 are also included. Keep the existing pass-plan cache and its complete
   key/live-binding validation. Their component measurements in the
-  [Package G handover](../package-g-handover.md) are not additive frame gains.
+  [Package G handover](../handovers/package-g-handover.md) are not additive frame gains.
 - [#201](https://github.com/DaveBeusing/Groundwork/pull/201) remains a draft;
   its opt-in native Present markers already arrived through merged #208.
   Do not cherry-pick or reimplement that patch. No unresolved GitHub review

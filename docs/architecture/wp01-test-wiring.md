@@ -18,7 +18,7 @@ Use `Groundwork.slnx` with the existing `/src/` folder and a new `/tests/` folde
 The composed recovery regression in [PR #28](https://github.com/DaveBeusing/Groundwork/pull/28)
 adds ECS, Jobs and Diagnostics references to the Simulation test project. The
 gate allowlists that exact test-only dependency set. The six shipping modules
-follow the original dependency rules below. See the [WP01 handover](../wp01-handover.md)
+follow the original dependency rules below. See the [WP01 handover](../handovers/wp01-handover.md)
 for the executed matrix.
 
 The project shape below uses `Groundwork.Core.Tests` as the example. `net10.0` is inherited from `Directory.Build.props`. L1 sets `<TargetFramework>net10.0-windows</TargetFramework>` in its test project to match the tested assembly. All projects inherit C# 14, nullable analysis, recommended .NET analyzers, warnings as errors, deterministic builds, `artifacts/` outputs and lock-file generation. Explicitly opt out of assembly-level test parallelization at first using `[assembly: DoNotParallelize]`. Concurrency and race tests start their own controlled workers. MSTest runs through the SDK's default VSTest driver and the TRX logger.

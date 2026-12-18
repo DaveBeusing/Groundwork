@@ -1,8 +1,8 @@
 # WP07 playable prototype handover
 
-The [prototype contract](architecture/wp07-playable-prototype-contract.md)
+The [prototype contract](../architecture/wp07-playable-prototype-contract.md)
 defines acceptance for the Windows rescue beacon prototype. Owner acceptance
-of this handover follows [ADR-0007](adr/ADR-0007-solo-review-governance.md).
+of this handover follows [ADR-0007](../adr/ADR-0007-solo-review-governance.md).
 
 ## Playtests
 

@@ -2,7 +2,7 @@
 
 Package G adds one optional sky pass to the Groundwork D3D12 renderer. WYU supplies a single atmosphere and solar state from the surface through orbit and back. [Groundwork #112](https://github.com/DaveBeusing/Groundwork/issues/112) · [WYU #42](https://github.com/DaveBeusing/wyu/issues/42)
 
-The [Package E handover](../package-e-handover.md) establishes the shared environment clock, canonical eye position, near/orbit handoff, exact package provenance and local terrain fog baseline. The two renderer owners continue to settle and transfer the same window/device/queue in sequence. [WP13](../wp13-handover.md) supplies the shared biome baseline.
+The [Package E handover](../handovers/package-e-handover.md) establishes the shared environment clock, canonical eye position, near/orbit handoff, exact package provenance and local terrain fog baseline. The two renderer owners continue to settle and transfer the same window/device/queue in sequence. [WP13](../handovers/wp13-handover.md) supplies the shared biome baseline.
 
 ## Frame inputs and ownership
 
@@ -78,7 +78,7 @@ The local 2026-11-20 calibration measured a maximum regional step of 9/255 on bo
 
 ### Qualification tooling and diagnostic results
 
-`eng/Measure-SkyQualification.ps1` requires `GROUNDWORK_TWILIGHT_PREVIEW=1`, builds a clean reviewed source checkout and
+`benchmarks/Measure-SkyQualification.ps1` requires `GROUNDWORK_TWILIGHT_PREVIEW=1`, builds a clean reviewed source checkout and
 collects direct 1920 × 1080 sky/frame query results after fence retirement.
 Strict mode fixes five alternating pairs and 2,000 retained samples per variant
 and phase in each pair, with 64 warmups. It retains raw samples, summaries,

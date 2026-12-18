@@ -26,4 +26,4 @@ The shared-window fixture presents near, orbit, near again, and a near view with
 dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --filter 'FullyQualifiedName~CanonicalWindowPresentsTheSameMixedMaterialsAcrossNearAndOrbit'
 ```
 
-The BMP hashes identify a particular capture. The test tolerances govern pixel comparisons across drivers. The separate [1080p timing fixture](../../benchmarks/Int01Materials.md) records the measured cost of the legacy and textured paths.
+The BMP hashes identify a particular capture. The test tolerances govern pixel comparisons across drivers. The separate [1080p timing fixture](../../benchmarks/guides/Int01Materials.md) records the measured cost of the legacy and textured paths.

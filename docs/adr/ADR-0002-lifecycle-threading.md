@@ -6,7 +6,7 @@
 **Trace:** [Groundwork #1](https://github.com/DaveBeusing/Groundwork/issues/1)
 
 WP01 implementation and Windows lifecycle evidence are recorded in the
-[foundation handover](../wp01-handover.md).
+[foundation handover](../handovers/wp01-handover.md).
 
 ## Context
 

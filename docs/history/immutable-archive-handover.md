@@ -1,3 +1,5 @@
+> Historical preparation for the original six-package archive. This is not a current package pin or an authorization to publish. Consult the current [engineering index](../../eng/README.md) and exact archive records.
+
 # Immutable archive migration for WYU-pinned Groundwork packages
 
 Groundwork Core (and five companion modules) remain pinned at exactly

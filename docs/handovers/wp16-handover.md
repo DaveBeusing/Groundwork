@@ -26,6 +26,6 @@ Both runs closed the window and released native children with zero D3D12 errors 
 
 In WYU, run eng/Test-VerifiedGroundworkConsumer.ps1 with the archived package directory, manifest SHA-256, Groundwork commit, and package version above. Then run eng/Test-ReferenceProps.ps1 on a Windows desktop with NVIDIA and Graphics Tools. The script runs both seeds in separate processes.
 
-The functional integration is ready for handover. The dedicated hysteresis, edited-tree pixel check, save/continue placement equivalence, dense stress fixture and reference-class performance budgets remain open under the [WP16 contract](architecture/wp16-instancing-streaming-contract.md). WP15 remains opt-in and the WP11 production qualification remains open.
+The functional integration is ready for handover. The dedicated hysteresis, edited-tree pixel check, save/continue placement equivalence, dense stress fixture and reference-class performance budgets remain open under the [WP16 contract](../architecture/wp16-instancing-streaming-contract.md). WP15 remains opt-in and the WP11 production qualification remains open.
 
 [Groundwork #114](https://github.com/DaveBeusing/Groundwork/issues/114) · [WYU #44](https://github.com/DaveBeusing/wyu/issues/44) · [WYU PR #57](https://github.com/DaveBeusing/wyu/pull/57) · [Groundwork #89](https://github.com/DaveBeusing/Groundwork/issues/89)

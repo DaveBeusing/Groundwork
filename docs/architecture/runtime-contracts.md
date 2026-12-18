@@ -1,6 +1,6 @@
 # WP01 runtime, ECS and job contracts
 
-> Historical WP01 proposal. The [WP01 handover](../wp01-handover.md) records
+> Historical WP01 proposal. The [WP01 handover](../handovers/wp01-handover.md) records
 > the implemented and verified foundation. The proposal below preserves
 > the review context.
 

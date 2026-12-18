@@ -2,7 +2,7 @@
 
 **Status: workstation integration verified. Reference qualification and owner acceptance are pending.**
 
-This record covers the [WP11 contract](architecture/wp11-procedural-planet-contract.md) and [G00](https://github.com/DaveBeusing/Groundwork/issues/90) at the exact source commits below.
+This record covers the [WP11 contract](../architecture/wp11-procedural-planet-contract.md) and [G00](https://github.com/DaveBeusing/Groundwork/issues/90) at the exact source commits below.
 
 ## Frozen inputs
 
@@ -70,14 +70,14 @@ The SHA-256 digests of the matched semantic checkpoints below use UTF-8 with LF 
 | R08 Presentation and game | The WARP readbacks, native desktop passes and installed WYU route exercise the complete consumer path. |
 | R09 Diagnostics and validation | The CI and workstation evidence below the production gate is available. Reference-class measurements, accepted limits and owner sign-off remain open. |
 
-The [Q02 workstation matrix](architecture/wp11-q02-workstation-qualification.md) maps the current renderer, terrain and persistence failure fixtures to R01–R09 and records the remaining qualification.
+The [Q02 workstation matrix](../architecture/wp11-q02-workstation-qualification.md) maps the current renderer, terrain and persistence failure fixtures to R01–R09 and records the remaining qualification.
 
 ## Work packages and open decisions
 
 - Contract and C00 are merged. Groundwork A01–A03, B01, C01–C03 and D01–D02 are implemented in [PRs #91–#99](https://github.com/DaveBeusing/Groundwork/pulls?q=is%3Apr+is%3Amerged+WP11). Q01 instrumentation and Q02 regression work landed in [PRs #100–#106](https://github.com/DaveBeusing/Groundwork/pulls?q=is%3Apr+is%3Amerged+WP11).
 - WYU W01–W05 are on master through [#35](https://github.com/DaveBeusing/wyu/pull/35), [#36](https://github.com/DaveBeusing/wyu/pull/36), [#37](https://github.com/DaveBeusing/wyu/pull/37), [#38](https://github.com/DaveBeusing/wyu/pull/38) and [#39](https://github.com/DaveBeusing/wyu/pull/39). Their issue records [#28–#32](https://github.com/DaveBeusing/wyu/issues?q=is%3Aissue+WP11) remain open.
 - The planet world selector uses the WP11 volume checkpoint namespace. The legacy alpha mission and its save namespace remain separate. Existing legacy flight fixtures remain for their route. Incompatible WP11 data is protected, and a new world uses a distinct slot.
-- [Q01 #88](https://github.com/DaveBeusing/Groundwork/issues/88) and [Q02 #89](https://github.com/DaveBeusing/Groundwork/issues/89) stay open. The [combined-pressure workstation report](architecture/wp11-q01-workstation-capacity.md) records the protected build and GPU ownership measurements. Freeze production resource and latency limits only after the 8-core/32-GiB-class reference run and the Q02 route against those limits.
+- [Q01 #88](https://github.com/DaveBeusing/Groundwork/issues/88) and [Q02 #89](https://github.com/DaveBeusing/Groundwork/issues/89) stay open. The [combined-pressure workstation report](../architecture/wp11-q01-workstation-capacity.md) records the protected build and GPU ownership measurements. Freeze production resource and latency limits only after the 8-core/32-GiB-class reference run and the Q02 route against those limits.
 - The clean offline rehearsal on a newly provisioned Windows 11 system remains open. The installed checks here use the self-contained artifact on the workstation.
 - [G00 #90](https://github.com/DaveBeusing/Groundwork/issues/90) remains open. Closure still requires the final qualification evidence, four independent specialist reviews followed by integration review, resolution of P0/P1 findings, and owner acceptance of the exact reviewed heads and artifact provenance.
 

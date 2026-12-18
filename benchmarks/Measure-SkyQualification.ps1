@@ -36,7 +36,7 @@ $run = $null
 try {
     $gitRoot = (& git rev-parse --show-toplevel).Trim()
     if ($LASTEXITCODE -ne 0 -or [IO.Path]::GetFullPath($gitRoot) -ne $repository) {
-        throw 'Run from a Git checkout whose root contains this eng directory.'
+        throw 'Run from a Git checkout whose root contains this benchmarks directory.'
     }
     $sourceCommit = (& git rev-parse HEAD).Trim()
     $status = @(& git status --porcelain)

@@ -4,7 +4,7 @@ WP10 delivers an installable WYU single-player alpha. A first-time
 player can install it as a standard Windows user, learn the controls,
 change settings and finish a test mission from the installed app.
 The acceptance route builds on the [WP07 rescue beacon](wp07-playable-prototype-contract.md)
-and [WP09 flight](../wp09-handover.md). Groundwork owns the engine
+and [WP09 flight](../handovers/wp09-handover.md). Groundwork owns the engine
 packages, runtime diagnostics and Windows lifecycle. WYU owns the
 installer, first-run experience, settings and mission progression.
 
