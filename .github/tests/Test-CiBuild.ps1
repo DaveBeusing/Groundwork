@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $module = Import-Module (Join-Path $PSScriptRoot '../scripts/CiBuild.psm1') -Force -PassThru
 function Assert-Ci([bool]$Condition, [string]$Message) { if (!$Condition) { throw $Message } }
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('groundwork-ci-test-' + [guid]::NewGuid().ToString('N'))
-$keys = @('RUNNER_TEMP','NUGET_PACKAGES','GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT','GITHUB_JOB','CI_FAKE_ROOT','CI_FAKE_FAIL_BUILD','CI_FAKE_FAIL_TEST','Wp18CollisionWorkDiagnostic')
+$keys = @('RUNNER_TEMP','NUGET_PACKAGES','GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT','GITHUB_JOB','CI_FAKE_ROOT','CI_FAKE_FAIL_BUILD','CI_FAKE_FAIL_TEST','Wp18CollisionWorkDiagnostic','PROJECTS','BATCH_PROOF_OUTCOME','ORBIT_VALIDATED','CI_UNKNOWN_BUILD_INPUT')
 $old = @{}; foreach ($key in $keys) { $old[$key] = [Environment]::GetEnvironmentVariable($key) }
 New-Item -ItemType Directory -Path $fixture | Out-Null
 try {
@@ -100,6 +100,18 @@ try {
         Invoke-CiDotnet test C.csproj -c Release --blame-hang --blame-hang-timeout 2m --filter $filter
         $last=(Calls)[-1]
         Assert-Ci ($last -contains '--blame-hang' -and $last -contains '2m' -and $last -contains $filter -and $last -notcontains '--no-build') 'Unsupported watchdog flags must passthrough unchanged'
+        Invoke-CiDotnet build C.csproj -c Release
+        $prior=Builds
+        $env:PROJECTS='workflow-selection-only'; $env:BATCH_PROOF_OUTCOME='success'; $env:ORBIT_VALIDATED='true'
+        Invoke-CiDotnet build C.csproj -c Release
+        Assert-Ci ((Builds) -eq $prior) 'Workflow-only orchestration changes must reuse receipts'
+        $privateValue='private-environment-value-for-ci-test'
+        $env:CI_UNKNOWN_BUILD_INPUT=$privateValue
+        $diagnosticOutput=@(& { Invoke-CiDotnet build C.csproj -c Release } 6>&1) -join "`n"
+        Assert-Ci ((Builds) -eq $prior+1) 'Unknown environment changes must invalidate receipts'
+        Assert-Ci ($diagnosticOutput.Contains('CI_UNKNOWN_BUILD_INPUT') -and $diagnosticOutput.Contains('receipt miss')) 'Miss diagnostics must name the changed variable and miss reason'
+        $privateHash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($privateValue)))
+        Assert-Ci (!$diagnosticOutput.Contains($privateValue) -and !$diagnosticOutput.Contains($privateHash)) 'Diagnostics must disclose neither values nor per-variable fingerprints'
         New-Item -ItemType Directory 'project path' | Out-Null
         '<Project />' | Set-Content 'project path/D.csproj'
         Invoke-CiDotnet run --project 'project path/D.csproj' -c Release '--' --verify-only

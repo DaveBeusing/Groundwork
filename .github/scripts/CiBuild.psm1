@@ -22,26 +22,51 @@ function Resolve-CiProject([string] $Path) {
     (Resolve-Path -LiteralPath $Path).Path
 }
 
+function Write-CiEnvironmentChanges([string] $Root, $Entries) {
+    # Private diagnostic fingerprints are never uploaded; logs contain names only.
+    $base = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+    $identity = Get-CiHash "$Root`n$env:GITHUB_RUN_ID`n$env:GITHUB_RUN_ATTEMPT`n$env:GITHUB_JOB"
+    $path = Join-Path $base ("groundwork-ci-builds/environment-$identity.json")
+    $current = @{}
+    foreach ($entry in $Entries) { $current[$entry.Name] = Get-CiHash $entry.Value }
+    try {
+        if (Test-Path -LiteralPath $path) {
+            $previous = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable
+            $names = @(@($current.Keys) + @($previous.Keys) | Sort-Object -Unique)
+            $changed = @($names | Where-Object { !$current.ContainsKey($_) -or !$previous.ContainsKey($_) -or $current[$_] -cne $previous[$_] })
+            if ($changed.Count) {
+                $safeNames = $changed | ForEach-Object { $_ -replace '[^a-zA-Z0-9_().-]', '?' }
+                Write-Host ('CI build environment changed names: ' + ($safeNames -join ', '))
+            }
+        }
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path) | Out-Null
+        $current | ConvertTo-Json | Set-Content -LiteralPath $path
+    } catch { Write-Host 'CI build environment diagnostic unavailable' }
+}
+
 function Get-CiContext {
     # Receipts are private to one checkout/job/cache epoch, never uploaded or restored.
-    if (!$env:GITHUB_RUN_ID -or !$env:GITHUB_RUN_ATTEMPT -or !$env:GITHUB_JOB) { return }
+    if (!$env:GITHUB_RUN_ID -or !$env:GITHUB_RUN_ATTEMPT -or !$env:GITHUB_JOB) { Write-Host 'CI build receipt disabled: missing job identity'; return }
     foreach ($key in @('ArtifactsPath','BaseOutputPath','OutputPath','Configuration','Wp18CollisionWorkDiagnostic','MSBuildProjectExtensionsPath')) {
-        if ([Environment]::GetEnvironmentVariable($key)) { return }
+        if ([Environment]::GetEnvironmentVariable($key)) { Write-Host ('CI build receipt disabled: custom build environment ' + $key); return }
     }
     $root = & git rev-parse --show-toplevel 2>$null
-    if ($LASTEXITCODE -ne 0) { return }
+    if ($LASTEXITCODE -ne 0) { Write-Host 'CI build receipt disabled: Git checkout unavailable'; return }
     $head = & git rev-parse HEAD 2>$null
-    if ($LASTEXITCODE -ne 0) { return }
+    if ($LASTEXITCODE -ne 0) { Write-Host 'CI build receipt disabled: source identity unavailable'; return }
     $dirty = @(& git status --porcelain --untracked-files=normal 2>$null)
-    if ($LASTEXITCODE -ne 0 -or $dirty.Count) { return }
+    if ($LASTEXITCODE -ne 0 -or $dirty.Count) { Write-Host 'CI build receipt disabled: dirty or unreadable checkout'; return }
     $sdk = & $script:DotnetCommand --version
-    if ($LASTEXITCODE -ne 0) { return }
+    if ($LASTEXITCODE -ne 0) { Write-Host 'CI build receipt disabled: SDK identity unavailable'; return }
     # Include environment-derived MSBuild properties, without persisting their values.
-    # GitHub changes only these control-file/step identifiers between steps.
+    # Ignore GitHub control files and the three workflow-only orchestration variables.
+    # Unknown environment changes remain build inputs and invalidate receipts.
     $stepKeys = @('GITHUB_ENV','GITHUB_OUTPUT','GITHUB_PATH','GITHUB_STATE','GITHUB_STEP_SUMMARY',
-        'GITHUB_ACTION','GITHUB_ACTION_REF','GITHUB_ACTION_REPOSITORY','_')
-    $environment = @(Get-ChildItem Env: | Where-Object Name -NotIn $stepKeys | Sort-Object Name |
-        ForEach-Object { "$($_.Name)=$($_.Value)" }) -join "`n"
+        'GITHUB_ACTION','GITHUB_ACTION_REF','GITHUB_ACTION_REPOSITORY','_',
+        'PROJECTS','BATCH_PROOF_OUTCOME','ORBIT_VALIDATED')
+    $entries = @(Get-ChildItem Env: | Where-Object Name -NotIn $stepKeys | Sort-Object Name)
+    Write-CiEnvironmentChanges $root $entries
+    $environment = @($entries | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join "`n"
     $globalJson = Join-Path $root 'global.json'
     $sdkPin = if (Test-Path -LiteralPath $globalJson) { (Get-FileHash -LiteralPath $globalJson).Hash } else { '' }
     $identity = "$root`n$head`n$sdk`n$sdkPin`nRelease`n$environment"
@@ -65,15 +90,17 @@ function Get-CiReceiptPath($Context, [string] $Project) {
 function Test-CiBuilt($Context, [string] $Project) {
     if ($null -eq $Context) { return $false }
     $receipt = Get-CiReceiptPath $Context $Project
-    if (!(Test-Path -LiteralPath $receipt)) { return $false }
+    if (!(Test-Path -LiteralPath $receipt)) { Write-Host ('CI build receipt miss (absent): ' + [IO.Path]::GetFileNameWithoutExtension($Project)); return $false }
     try {
         $record = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
         $output = Get-CiOutput $Project $Context.Root
-        if (!$output -or !(Test-Path -LiteralPath $output)) { return $false }
+        if (!$output -or !(Test-Path -LiteralPath $output)) { Write-Host ('CI build receipt miss (output missing or unsupported): ' + [IO.Path]::GetFileNameWithoutExtension($Project)); return $false }
         $file = Get-Item -LiteralPath $output
-        $record.Path -ceq $output -and $record.Size -eq $file.Length -and
+        $matches = $record.Path -ceq $output -and $record.Size -eq $file.Length -and
             $record.WriteTicks -eq $file.LastWriteTimeUtc.Ticks -and $record.Hash -ceq (Get-FileHash -LiteralPath $output).Hash
-    } catch { return $false }
+        if (!$matches) { Write-Host ('CI build receipt miss (output changed): ' + [IO.Path]::GetFileNameWithoutExtension($Project)) }
+        return $matches
+    } catch { Write-Host ('CI build receipt miss (invalid): ' + [IO.Path]::GetFileNameWithoutExtension($Project)); return $false }
 }
 
 function Save-CiBuilt($Context, [string] $Project) {

@@ -18,7 +18,10 @@ cleanup grants no experimental execution or production activation.
   README/AGENTS-only and isolated E0 exceptions remain explicit.
 - [CiBuild.psm1](scripts/CiBuild.psm1) builds selected ordinary Release targets
   in one graph and reuses only successful same-job, same-source/configuration/
-  environment receipts with an unchanged output. Subsequent test/run commands
+  environment receipts with an unchanged output. Only named workflow control variables
+  are excluded from the environment identity; cache/property changes invalidate it.
+  Miss diagnostics report reasons and changed variable names, never values.
+  Subsequent test/run commands
   still execute. Native `run` application separators are quoted as `'--'` when
   passed through the PowerShell helper.
 - Diagnostic output, milestone fresh caches/bootstrap, shipping package builds,
