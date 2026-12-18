@@ -25,8 +25,10 @@ archive shapes are handled by the staging/consumer scripts, not by changing
 current package-production requirements.
 
 Windows CI and archive workflows live in [.github/workflows](../.github/workflows/).
-Archive operations remain manual and retain their exact producer, environment,
-confirmation and immutability requirements. This index neither dispatches nor
-authorizes publication. The old six-package migration preparation is retained
-as [history](../docs/history/immutable-archive-handover.md); it is not the current
-WYU package pin or a claim that a release is now immutable.
+The two completed six-package archive definitions were retired; their exact
+source and release metadata remain in the
+[historical handover](../docs/history/immutable-archive-handover.md). Existing
+releases, tags, assets and archive-environment protections remain unchanged.
+Future archive operations retain separate manual authorization, exact producer
+and manifest binding, refusal of overwrite and immutability verification.
+This index does not authorize publication or change WYU's package pin.

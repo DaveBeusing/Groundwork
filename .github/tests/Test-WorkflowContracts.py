@@ -1,0 +1,93 @@
+"""Frozen workflow contracts: preserve gates, modes, filters and custody checks."""
+from pathlib import Path
+import re
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[2]
+BASE = "42016a136b5030c4c901a271bfcf65e971d9baa7"
+
+
+def baseline(path):
+    return subprocess.check_output(
+        ["git", "show", f"{BASE}:{path}"], cwd=ROOT, text=True, encoding="utf-8"
+    )
+
+
+def steps(text):
+    chunks = re.split(r"(?=^      - name: )", text, flags=re.MULTILINE)
+    return {re.match(r"      - name: ([^\n]+)", c)[1]: c for c in chunks[1:]}
+
+
+def nonblank(text):
+    return "\n".join(line.rstrip() for line in text.splitlines() if line.strip())
+
+
+def scalar(step, key):
+    match = re.search(r"^        " + re.escape(key) + r": (.+)$", step, re.MULTILINE)
+    return match[1] if match else None
+
+
+def environment(step):
+    match = re.search(r"^        env:\n((?:          [^\n]*\n)+)", step, re.MULTILINE)
+    return match[1] if match else None
+
+
+def commands(step):
+    # Compare complete existing test/run commands, including filters, logs and flags.
+    result = []
+    lines = step.splitlines()
+    for i, line in enumerate(lines):
+        normalized = line.strip().replace("Invoke-CiDotnet ", "dotnet ", 1).replace("'--'", "--")
+        if re.match(r"dotnet (test|run) ", normalized):
+            following = lines[i + 1].strip() if i + 1 < len(lines) else ""
+            result.append((normalized, following))
+    return result
+
+
+old = baseline(".github/workflows/windows-ci.yml")
+new = (ROOT / ".github/workflows/windows-ci.yml").read_text(encoding="utf-8-sig")
+assert old.split("    steps:", 1)[0] == new.split("    steps:", 1)[0], "Triggers/job/check/permission/default shell changed"
+before, after = steps(old), steps(new)
+assert before.keys() <= after.keys(), "Existing validation step removed"
+assert after.keys() - before.keys() == {"Verify CI orchestration contracts"}, "Unexpected workflow-step change"
+checks = 0
+for name, original in before.items():
+    current = after[name]
+    for key in ["if", "id", "timeout-minutes", "uses"]:
+        assert scalar(original, key) == scalar(current, key), (name, key)
+        checks += 1
+    assert environment(original) == environment(current), (name, "environment")
+    assert commands(original) == commands(current), (name, "test/run arguments or failure checks changed")
+    checks += 2
+    if scalar(original, "uses"):
+        assert nonblank(original) == nonblank(current), (name, "action/artifact configuration")
+        checks += 1
+
+protected = [
+    "Verify bounded E0 native compute and persistent metadata on WARP",
+    "Verify isolated diagnostic collision stage ledger",
+    "Build shipping projects for the versioned package artifact",
+    "Configure fresh package cache",
+    "Validate solution, restore, build and test",
+    "Verify WP17 prototype profiles and measurement bricks",
+    "Require D3D12 WARP color, transform and depth readback",
+    "Build unique packages and manifest",
+    "Verify staging and reject tampering",
+    "Isolated package consumer",
+]
+for name in protected:
+    assert nonblank(before[name]) == nonblank(after[name]), (name, "protected contract changed")
+    checks += 1
+selector = after["Select affected projects"]
+assert "git diff --name-only --no-renames $env:BASE_SHA HEAD" in selector
+assert "if ($LASTEXITCODE -ne 0) { throw 'Cannot determine affected projects.' }" in selector
+assert "Get-ValidationScope -Paths $paths -RepositoryRoot $PWD" in selector
+assert "Invoke-CiBuildProjects" in after["Build affected projects"]
+assert r"-split '\|'" in after["Build affected projects"]
+for check in ["Test-ValidationScope.ps1", "Test-CiBuild.ps1", "Test-WorkflowContracts.py"]:
+    assert check in after["Verify CI orchestration contracts"], check
+    checks += 1
+assert baseline(".github/workflows/shared-gpu-contract.yml") == (ROOT / ".github/workflows/shared-gpu-contract.yml").read_text(encoding="utf-8-sig"), "Cross-platform vector workflow changed"
+for filename in ["archive-pinned-package.yml", "archive-immutable-pinned-package.yml"]:
+    assert not (ROOT / ".github/workflows" / filename).exists(), "Completed one-shot archive definition remains"
+print(f"PASS: {checks} workflow contracts; original test/run commands, gates, native custody and all delivery modes preserved.")
