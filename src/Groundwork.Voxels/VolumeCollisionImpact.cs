@@ -227,7 +227,9 @@ internal static partial class VolumeCollision
                         ? CapsuleTriangleImpact(a, b, motion, band, x, y, z, out _, out _)
                         : VolumeImpactOutcome.Hit;
                     if (approach == VolumeImpactOutcome.Uncertain) { uncertain = true; return new(VolumeQueryStatus.Invalid, 0, default, g.Info, tests); }
-                    if (approach == VolumeImpactOutcome.None) continue;
+                    // The approach test certifies the mean motion only; an axis point can come closer
+                    // by the endpoint deviation. Let it pass only while that keeps r-skin (#329 review).
+                    if (approach == VolumeImpactOutcome.None && band - deviation >= r - ImpactSkin) continue;
                     time = 0;
                 }
                 if (outcome != VolumeImpactOutcome.Hit) continue;
