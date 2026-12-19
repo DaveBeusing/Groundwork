@@ -15,6 +15,8 @@ public sealed class RenderMeshRegion
     /// <summary>Whether the supplied immutable shell admitted horizon testing.</summary>
     public bool UsesOrbitalHorizon => OrbitalShell.HasValue;
     internal (double Inner, double Outer)? OrbitalShell { get; }
+    /// <summary>Whether back-facing groups are rejected by their normal cone. Effective only with an admitted horizon.</summary>
+    public bool UsesNormalConeCulling { get; }
 
     public RenderMeshRegion(ReadOnlySpan<RenderMeshInstance> instances)
     {
@@ -29,12 +31,14 @@ public sealed class RenderMeshRegion
         }
     }
 
-    private RenderMeshRegion(RenderMeshInstance[] instances, (double Inner, double Outer)? shell, bool enableFrustumCulling)
+    private RenderMeshRegion(RenderMeshInstance[] instances, (double Inner, double Outer)? shell, bool enableFrustumCulling,
+        bool enableNormalConeCulling)
     {
         _instances = instances;
         IsFixedOrbital = true;
         OrbitalShell = shell;
         UsesFrustumCulling = enableFrustumCulling;
+        UsesNormalConeCulling = enableNormalConeCulling && shell.HasValue;
     }
 
     /// <summary>Creates an immutable fixed-resolution orbital surface with a separate, uncullable-by-horizon marker.</summary>
@@ -58,7 +62,16 @@ public sealed class RenderMeshRegion
     /// in the same planet-centred units as the mesh positions. It can only reduce the geometric inner radius.
     /// Missing, nonfinite or nonpositive proof fails open without changing geometry or frustum policy.</remarks>
     public static RenderMeshRegion CreateFixedOrbital(ReadOnlySpan<RenderMeshInstance> tiles, RenderMeshInstance marker,
-        bool enableHorizonCulling, bool enableFrustumCulling, double guaranteedOpaqueRadius)
+        bool enableHorizonCulling, bool enableFrustumCulling, double guaranteedOpaqueRadius) =>
+        CreateFixedOrbital(tiles, marker, enableHorizonCulling, enableFrustumCulling, guaranteedOpaqueRadius,
+            enableNormalConeCulling: false);
+
+    /// <summary>Creates a fixed orbital region with opt-in back-facing group rejection (#212).</summary>
+    /// <remarks>Normal-cone rejection is an unqualified opt-in preview. It applies only where the horizon is admitted
+    /// for a frame, under the same closed-shell, opacity and proof obligations, and never to the marker. Without an
+    /// admitted shell it is disabled; default regions keep their previous behavior.</remarks>
+    public static RenderMeshRegion CreateFixedOrbital(ReadOnlySpan<RenderMeshInstance> tiles, RenderMeshInstance marker,
+        bool enableHorizonCulling, bool enableFrustumCulling, double guaranteedOpaqueRadius, bool enableNormalConeCulling)
     {
         if (tiles.Length != FixedOrbitalTileCount)
             throw new ArgumentOutOfRangeException(nameof(tiles), "A fixed orbital region requires 96 chart tiles.");
@@ -83,7 +96,7 @@ public sealed class RenderMeshRegion
             OrbitalHorizon.TryGetClosedShellRadiusBounds(
             source.AsSpan(0, tiles.Length), default, out var inner, out var outer))
             shell = (Math.Min(inner, guaranteedOpaqueRadius), outer);
-        return new RenderMeshRegion(source, shell, enableFrustumCulling);
+        return new RenderMeshRegion(source, shell, enableFrustumCulling, enableNormalConeCulling);
     }
 
     public ReadOnlySpan<RenderMeshInstance> Instances => _instances;

@@ -32,6 +32,8 @@ public readonly record struct D3D12OrbitalFrameRecord
     public int GroupCount { get; init; }
     public int MarkerIndex { get; init; }
     public bool FrustumEnabled { get; init; }
+    /// <summary>Whether opt-in normal-cone rejection (#212) was configured; it acts only in frames with an admitted horizon.</summary>
+    public bool NormalConeEnabled { get; init; }
     public bool HorizonAvailable { get; init; }
     public double? HorizonInnerRadius { get; init; }
     public double? HorizonOuterRadius { get; init; }
@@ -53,6 +55,8 @@ public readonly record struct D3D12OrbitalFrameRecord
     public bool ColorLineageAvailable { get; init; }
     public D3D12OrbitalGroupMask FrustumRejected { get; init; }
     public D3D12OrbitalGroupMask HorizonRejected { get; init; }
+    /// <summary>Groups rejected because every outward normal faces away from the camera (#212).</summary>
+    public D3D12OrbitalGroupMask BackFacingRejected { get; init; }
     public D3D12OrbitalGroupMask DamageRejected { get; init; }
     public D3D12OrbitalGroupMask TerrainSubmitted { get; init; }
     public D3D12OrbitalGroupMask Unknown { get; init; }
