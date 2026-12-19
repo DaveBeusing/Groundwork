@@ -88,6 +88,7 @@ public sealed partial class PropCellAdmission
     public PropCellUsage Usage { get; private set; }
     public PropCellUsage Peak { get; private set; }
     internal double MaximumModelRange { get; }
+    private readonly double _maximumNearExit;
     internal double MaximumAcceptedScaledRadius { get; private set; }
     internal ulong ResidentColorRevision { get; private set; }
 
@@ -105,6 +106,7 @@ public sealed partial class PropCellAdmission
             if (!model.IsValid || !identities.Add((model.Model, model.Material)))
                 throw new ArgumentException("Invalid or duplicate prop model.", nameof(models));
             MaximumModelRange = Math.Max(MaximumModelRange, model.Range);
+            _maximumNearExit = Math.Max(_maximumNearExit, model.NearExit);
         }
 
         _limits = limits;
@@ -517,8 +519,16 @@ public sealed partial class PropCellAdmission
             if (instances.Length == 0)
                 continue;
             var center = (replacing ? cell.StagedOrigin : cell.Origin).RelativeTo(eye);
-            var cellVisible = Intersects(center, replacing ? cell.StagedRadius : cell.Radius, frustum);
+            var radius = replacing ? cell.StagedRadius : cell.Radius;
+            var cellVisible = Classify(center, radius, frustum, out var planes);
             Span<bool> near = frame is null ? cell.Near : frame.Near.AsSpan(_selectionOrder.NearOffset(slot), instances.Length);
+            var (allFar, outOfRange) = CellDistance(center, radius);
+            if (allFar)
+            {
+                near.Clear();
+                if (!cellVisible || outOfRange)
+                    continue;
+            }
             var resident = 0;
             for (var i = 0; i < instances.Length; i++)
             {
@@ -527,11 +537,14 @@ public sealed partial class PropCellAdmission
                 var t = instance.Data.Translation;
                 var position = new PropPoint(center.X + t.X, center.Y + t.Y, center.Z + t.Z);
                 var distance = position.LengthSquared;
-                var wasNear = replacing ? WasNear(cell, instance, ref resident) : cell.Near[i];
-                var threshold = (double)(wasNear ? model.NearExit : model.NearEnter);
-                near[i] = distance <= threshold * threshold;
+                if (!allFar)
+                {
+                    var wasNear = replacing ? WasNear(cell, instance, ref resident) : cell.Near[i];
+                    var threshold = (double)(wasNear ? model.NearExit : model.NearEnter);
+                    near[i] = distance <= threshold * threshold;
+                }
                 if (cellVisible && distance <= (double)model.Range * model.Range &&
-                    Intersects(position, (double)instance.Data.Scale * model.Radius, frustum))
+                    (planes == 0 || Intersects(position, (double)instance.Data.Scale * model.Radius, frustum, planes)))
                 {
                     var lod = near[i] ? (byte)0 : (byte)1;
                     _selectionOrder.Record(count, instance.Model, lod);
@@ -569,11 +582,15 @@ public sealed partial class PropCellAdmission
             if (instances.Length == 0)
                 continue;
             var center = (replacing ? cell.StagedOrigin : cell.Origin).RelativeTo(eye);
-            var cellVisible = Intersects(center, replacing ? cell.StagedRadius : cell.Radius, frustum);
+            var radius = replacing ? cell.StagedRadius : cell.Radius;
+            var cellVisible = Classify(center, radius, frustum, out var planes);
             Span<bool> near = frame is null ? cell.Near : frame.Near.AsSpan(_selectionOrder.NearOffset(slot), instances.Length);
+            var (allFar, outOfRange) = CellDistance(center, radius);
             var phase = System.Diagnostics.Stopwatch.GetTimestamp();
             var resident = 0;
-            for (var i = 0; i < instances.Length; i++)
+            if (allFar)
+                near.Clear();
+            for (var i = 0; !allFar && i < instances.Length; i++)
             {
                 ref readonly var instance = ref instances[i];
                 var model = _models[instance.Model];
@@ -586,7 +603,7 @@ public sealed partial class PropCellAdmission
             }
             lodTicks += System.Diagnostics.Stopwatch.GetTimestamp() - phase;
             phase = System.Diagnostics.Stopwatch.GetTimestamp();
-            for (var i = 0; i < instances.Length; i++)
+            for (var i = 0; cellVisible && !outOfRange && i < instances.Length; i++)
             {
                 ref readonly var instance = ref instances[i];
                 var model = _models[instance.Model];
@@ -594,7 +611,7 @@ public sealed partial class PropCellAdmission
                 var position = new PropPoint(center.X + t.X, center.Y + t.Y, center.Z + t.Z);
                 var distance = position.LengthSquared;
                 if (cellVisible && distance <= (double)model.Range * model.Range &&
-                    Intersects(position, (double)instance.Data.Scale * model.Radius, frustum))
+                    (planes == 0 || Intersects(position, (double)instance.Data.Scale * model.Radius, frustum, planes)))
                 {
                     var lod = near[i] ? (byte)0 : (byte)1;
                     _selectionOrder.Record(count, instance.Model, lod);
@@ -688,10 +705,39 @@ public sealed partial class PropCellAdmission
         Usage = Usage with { Cells = _slots.Count, ResidentInstances = Usage.ResidentInstances - cell.Instances.Length };
     }
 
-    private static bool Intersects(PropPoint center, double radius, ReadOnlySpan<PropFrustumPlane> frustum)
+    // Lower bound on every instance distance: |center| - radius, with a rounding allowance. Beyond every model's
+    // NearExit no instance can be near, whatever its hysteresis state; beyond every range none can be selected.
+    private (bool AllFar, bool OutOfRange) CellDistance(PropPoint center, double radius)
     {
-        foreach (var plane in frustum)
-            if (plane.Evaluate(center) < -radius * 1.0001)
+        var length = Math.Sqrt(center.LengthSquared);
+        var minimum = length - radius - (length + radius + 1) * 1e-9;
+        return (minimum > _maximumNearExit, minimum > MaximumModelRange);
+    }
+
+    // Tests the cell sphere and returns the planes it straddles (#114). The cell radius bounds |t| + r of every
+    // instance, so a plane that keeps the whole cell inside, with the normal-length and rounding allowance below,
+    // keeps every instance inside: its instance test could only pass. Instances test only the straddled planes,
+    // and a cell fully inside the frustum accepts its instances without a plane test. Results are unchanged.
+    private static bool Classify(PropPoint center, double radius, ReadOnlySpan<PropFrustumPlane> frustum, out int planes)
+    {
+        planes = 0;
+        // Unit normals are admitted within 1e-4 in squared length, so |n| <= 1.00005; 1.0001 covers it.
+        var inside = radius * 1.0001 + (Math.Abs(center.X) + Math.Abs(center.Y) + Math.Abs(center.Z) + radius + 1) * 1e-9;
+        for (var index = 0; index < frustum.Length; index++)
+        {
+            var distance = frustum[index].Evaluate(center);
+            if (distance < -radius * 1.0001)
+                return false;
+            if (!(distance >= inside))
+                planes |= 1 << index;
+        }
+        return true;
+    }
+
+    private static bool Intersects(PropPoint center, double radius, ReadOnlySpan<PropFrustumPlane> frustum, int planes)
+    {
+        for (var rest = planes; rest != 0; rest &= rest - 1)
+            if (frustum[System.Numerics.BitOperations.TrailingZeroCount(rest)].Evaluate(center) < -radius * 1.0001)
                 return false;
         return true;
     }
