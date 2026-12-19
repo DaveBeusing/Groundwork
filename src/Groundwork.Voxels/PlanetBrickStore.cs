@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
@@ -51,6 +52,7 @@ public sealed class PlanetBrickStore
     private long _chargedBytes;
     private long _deferredMaterializations;
     private long _deferredSubBlocks;
+    private long _haloPointSamples;
 
     public PlanetBrickStore(IPlanetBrickSource source, long payloadByteLimit, int leaseLimit)
         : this(source, payloadByteLimit, leaseLimit, DensityIntervalMode.ConservativeProof) { }
@@ -332,6 +334,9 @@ public sealed class PlanetBrickStore
     /// <summary>Deferred 8-cell sub-blocks sampled on demand, over the lifetime of this store.</summary>
     internal long DeferredSubBlockSamples => Interlocked.Read(ref _deferredSubBlocks);
 
+    /// <summary>Plan reads served by one canonical point sample instead of sampling a proven sub-block.</summary>
+    internal long HaloPointSamples => Interlocked.Read(ref _haloPointSamples);
+
     // Eight-cell sub-blocks of a brick: bit x + 4y + 16z. Each covers its closed vertex
     // range [8b, 8b + 8] on every axis and its own cells [8b, 8b + 8).
     internal const int BlockEdge = 8;
@@ -345,6 +350,41 @@ public sealed class PlanetBrickStore
     internal static ulong VertexBlock(int x, int y, int z) =>
         1UL << BlockBit(Math.Min(x >> 3, BlocksPerAxis - 1), Math.Min(y >> 3, BlocksPerAxis - 1),
             Math.Min(z >> 3, BlocksPerAxis - 1));
+
+    // Every block whose closed range contains the vertex: up to two per axis.
+    internal static ulong ClosedVertexBlocks(int x, int y, int z)
+    {
+        int bx = ClosedBlocks(x), by = ClosedBlocks(y), bz = ClosedBlocks(z);
+        ulong blocks = 0;
+        for (var k = 0; k < BlocksPerAxis; k++)
+        {
+            if ((bz & (1 << k)) == 0)
+                continue;
+            for (var j = 0; j < BlocksPerAxis; j++)
+                if ((by & (1 << j)) != 0)
+                    blocks |= (ulong)bx << (BlocksPerAxis * (j + BlocksPerAxis * k));
+        }
+        return blocks;
+    }
+
+    // A plan's gradient, transition-face and material halo can touch a few values of a
+    // proven sub-block that no reader has sampled. The scalar source path is bit-identical
+    // to the row path (PlanetBrickRowParityTests), so such a value is sampled on its own
+    // instead of sampling the whole 9^3-vertex block for it. Nothing is cached or charged.
+    private long SampleHaloDensity(LatticeCoordinate vertex)
+    {
+        Interlocked.Increment(ref _haloPointSamples);
+        return _source.SampleDensity(vertex);
+    }
+
+    private ushort SampleHaloMaterial(LatticeCoordinate cell)
+    {
+        Interlocked.Increment(ref _haloPointSamples);
+        var material = _source.SampleMaterial(cell);
+        if (material == 0)
+            throw new InvalidOperationException("A generated cell must have a nonzero material identifier.");
+        return material;
+    }
 
     // Lazy 32/16/8 subdivision with the #211 local bound: a 16-cell child that is proven
     // proves its eight 8-cell blocks; only straddling children are refined.
@@ -946,7 +986,23 @@ public sealed class PlanetBrickStore
         {
             EnsureReadSession();
             var index = CheckedIndex(x, y, z, VertexEdge);
-            return (_entry!.CompleteDensity ?? DensityPayload(VertexBlock(x, y, z)))[index];
+            var entry = _entry!;
+            return (entry.CompleteDensity ?? entry.DensityIfSampled(VertexBlock(x, y, z)))?[index] ??
+                ReadUnsampledDensityInSession(entry, x, y, z, index);
+        }
+
+        // Any sampled block whose closed range contains the vertex holds its canonical value.
+        // An unproven block is sampled by the mesher anyway; a proven one only for this halo.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private long ReadUnsampledDensityInSession(Entry entry, int x, int y, int z, int index)
+        {
+            var blocks = ClosedVertexBlocks(x, y, z);
+            if (entry.DensityIfSampled(blocks) is { } density)
+                return density[index];
+            var unproven = blocks & ~entry.ProvenBlocks;
+            return unproven == 0
+                ? _store.SampleHaloDensity(Key.Vertex(x, y, z))
+                : DensityPayload(unproven & (0 - unproven))[index];
         }
 
         internal ReadOnlySpan<long> ReadRegularDensityRowInSession(int y, int z)
@@ -963,7 +1019,15 @@ public sealed class PlanetBrickStore
         {
             EnsureReadSession();
             var index = CheckedIndex(x, y, z, CellEdge);
-            return (_entry!.CompleteMaterials ?? MaterialPayload(VertexBlock(x, y, z)))[index];
+            var entry = _entry!;
+            if (entry.CompleteMaterials is { } complete)
+                return complete[index];
+            var block = VertexBlock(x, y, z);
+            if (entry.MaterialsIfSampled(block) is { } materials)
+                return materials[index];
+            return (entry.ProvenBlocks & block) != 0
+                ? _store.SampleHaloMaterial(Key.Vertex(x, y, z))
+                : MaterialPayload(block)[index];
         }
 
         /// <summary>Sub-blocks of this brick whose closed range is analytically sign-homogeneous.</summary>

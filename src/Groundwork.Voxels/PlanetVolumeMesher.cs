@@ -223,9 +223,14 @@ public static class PlanetVolumeMesher
                 var u = Axis((axis + 1) % 3);
                 var v = Axis((axis + 2) % 3);
                 var start = origin + normal * (direction > 0 ? 32 : 0);
+                var faceBlock = direction > 0 ? PlanetBrickStore.BlocksPerAxis - 1 : 0;
                 for (var y = 0; y < 32; y += 2)
                 for (var x = 0; x < 32; x += 2)
                 {
+                    // All 13 samples lie on the face of one 8-cell block's closed range. A proven
+                    // block gives them one sign, so the cell is case 0 or 511 and emits nothing.
+                    if (proven != 0 && (proven & FaceBlock(axis, faceBlock, x >> 3, y >> 3)) != 0)
+                        continue;
                     var point = start + u * x + v * y;
                     for (var i = 0; i < 9; i++)
                     {
@@ -360,6 +365,14 @@ public static class PlanetVolumeMesher
         }
         return result;
     }
+    // The block at normal coordinate n and face coordinates (a, b) along the u and v axes.
+    private static ulong FaceBlock(int axis, int n, int a, int b) => 1UL << axis switch
+    {
+        0 => PlanetBrickStore.BlockBit(n, a, b),
+        1 => PlanetBrickStore.BlockBit(b, n, a),
+        _ => PlanetBrickStore.BlockBit(a, b, n)
+    };
+
     private static Vector3 Corner(int i) => new(i & 1, (i >> 1) & 1, (i >> 2) & 1);
     private static Vector3 Axis(int axis) => axis switch
     {

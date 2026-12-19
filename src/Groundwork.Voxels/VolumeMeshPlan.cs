@@ -436,6 +436,14 @@ public sealed class VolumeMeshPlan : IDisposable
         var index = BrickAt(origin);
         var local = origin - BrickPosition(index);
         System.Diagnostics.Debug.Assert(local.X == 0);
+        if (index != cellBrick && cellBrick >= 0 && _sharedFacesValidated)
+        {
+            // In a common store both bricks sample this shared face row from one source and
+            // compare it on publication. The cell brick's own upper row is already sampled with
+            // the ensured blocks, so the neighbor's (possibly proven) block need not be (#211).
+            var own = origin - BrickPosition(cellBrick);
+            return _inputs[cellBrick].Brick.ReadRegularDensityRowInSession((int)own.Y, (int)own.Z);
+        }
         if (index != cellBrick)
         {
             var row = PlanetBrickStore.VertexBlock(0, (int)local.Y, (int)local.Z);
