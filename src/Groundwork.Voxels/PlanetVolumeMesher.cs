@@ -148,18 +148,41 @@ public static class PlanetVolumeMesher
 
             var origin = plan.BrickPosition(brickIndex);
             var step = plan.Stride(brickIndex);
+            var proven = plan.ProvenBlocks(brickIndex);
             for (var z = 0; z < 32; z += step)
             for (var y = 0; y < 32; y += step)
             {
+                // Every corner of a cell lies in its 8-cell block's closed range. A proven
+                // block therefore has only empty or full cells and emits nothing (#338).
+                var blockRow = 4 * ((y >> 3) + 4 * (z >> 3));
+                var rowProven = (int)(proven >> blockRow) & 0xF;
+                if (rowProven == 0xF)
+                    continue;
+                plan.EnsureBlocks(brickIndex, (ulong)(~rowProven & 0xF) << blockRow);
+
                 // Adjacent cells share a face. Carry its samples and sign bits along the row.
                 var row = origin + new Vector3(0, y, z);
-                var low = plan.ReadRegularDensityRow(row);
-                var highY = plan.ReadRegularDensityRow(row + new Vector3(0, step, 0));
-                var highZ = plan.ReadRegularDensityRow(row + new Vector3(0, 0, step));
-                var highYZ = plan.ReadRegularDensityRow(row + new Vector3(0, step, step));
-                var left = ReadRegularFace(low, highY, highZ, highYZ, 0, density);
+                var columns = ~rowProven & 0xF;
+                var low = plan.ReadRegularCellRow(row, brickIndex, columns);
+                var highY = plan.ReadRegularCellRow(row + new Vector3(0, step, 0), brickIndex, columns);
+                var highZ = plan.ReadRegularCellRow(row + new Vector3(0, 0, step), brickIndex, columns);
+                var highYZ = plan.ReadRegularCellRow(row + new Vector3(0, step, step), brickIndex, columns);
+                var left = 0;
+                var restart = true;
                 for (var x = 0; x < 32; x += step)
                 {
+                    if ((rowProven & (1 << (x >> 3))) != 0)
+                    {
+                        // Resume at the next block; its first column is in its own closed range.
+                        x = (x | 7) + 1 - step;
+                        restart = true;
+                        continue;
+                    }
+                    if (restart)
+                    {
+                        left = ReadRegularFace(low, highY, highZ, highYZ, x, density);
+                        restart = false;
+                    }
                     var column = x + step;
                     // At X=32 the neighboring brick can own the canonical endpoint.
                     var right = column == 32

@@ -379,6 +379,38 @@ public sealed class PlanetDensityField : IPlanetBrickSource
             _field.WriteDensityRow(row.X, Square(row.Y) + Square(row.Z), values, continental, ridges, cuts, details);
         }
 
+        // Writes only values[start..start + length) of a brick row, from the same full noise lines.
+        internal void SampleDensity(LatticeCoordinate row, scoped Span<long> values, int start, int length)
+        {
+            if (start == 0 && length == values.Length)
+            {
+                SampleDensity(row, values);
+                return;
+            }
+            Span<int> continental = stackalloc int[NoiseBrick.LineStride];
+            Span<int> ridges = stackalloc int[NoiseBrick.LineStride];
+            Span<int> cuts = stackalloc int[NoiseBrick.LineStride];
+            Span<int> details = stackalloc int[NoiseBrick.LineStride];
+            _continent.Fill(row, continental);
+            if (_field._recipe.Mountains.Amplitude != 0)
+                _mountains.Fill(row, ridges);
+            if (_field._recipe.Valleys.Amplitude != 0)
+                _valleys.Fill(row, cuts);
+            if (_field._recipe.Detail.Amplitude != 0)
+                _detail.Fill(row, details);
+            _field.WriteDensityRow(row.X + start, Square(row.Y) + Square(row.Z), values.Slice(start, length),
+                continental[start..], ridges[start..], cuts[start..], details[start..]);
+        }
+
+        internal void SampleMaterial(LatticeCoordinate row, scoped Span<ushort> values, int start, int length)
+        {
+            Span<int> samples = stackalloc int[NoiseBrick.LineStride];
+            _material.Fill(row, samples);
+            var recipe = _field._recipe;
+            for (var index = start; index < start + length; index++)
+                values[index] = samples[index] < 0 ? recipe.BaseMaterial : recipe.AlternateMaterial;
+        }
+
         internal void SampleMaterial(LatticeCoordinate row, scoped Span<ushort> values)
         {
             Span<int> samples = stackalloc int[NoiseBrick.LineStride];
