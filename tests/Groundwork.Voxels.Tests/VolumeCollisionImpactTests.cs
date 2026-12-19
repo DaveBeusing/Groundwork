@@ -132,6 +132,35 @@ public sealed class VolumeCollisionImpactTests
     }
 
     [TestMethod]
+    public void BandApproachKeepsRMinusSkinUnderEndpointDeviation()
+    {
+        // #329 review: the mean motion runs parallel to the floor, so the approach test certifies
+        // no approach, but endpoint A descends by the endpoint deviation. Passing would end the
+        // pass below r-skin; the band rule must block at the start. Floor at z=48, cell size 1.
+        using var fixture=new WalkingNoPolicyIterationTests.Fixture(WalkingNoPolicyIterationTests.Floor());
+        const double r=.25,skin=1e-4,deviation=2.4e-5;
+        foreach(var (height,blocks) in new[]{(r-skin+1e-5,true),(r-skin+deviation+1e-6,false)})
+        {
+            var a=new CollisionVector(64,64,48+height);var b=a+new CollisionVector(0,0,1);
+            var endA=a+new CollisionVector(.1,0,-deviation);var endB=b+new CollisionVector(.1,0,deviation);
+            var result=VolumeCollision.SweepImpact(fixture.Generation,fixture.Body(a,b),new(.1,0,0),
+                VolumeQueryLimits.Default,0,out var uncertain,fixture.Position(endA),fixture.Position(endB));
+            Assert.IsFalse(uncertain,$"{height}");
+            if(blocks)
+            {
+                Assert.IsLessThan(r-skin,endA.Z-48,"The unblocked pass would end below r-skin.");
+                Assert.AreEqual(VolumeQueryStatus.Contact,result.Status,$"{height}");
+                Assert.AreEqual(0d,result.Fraction);
+            }
+            else
+            {
+                Assert.IsGreaterThanOrEqualTo(r-skin,endA.Z-48);
+                Assert.AreEqual(VolumeQueryStatus.Clear,result.Status,$"{height}");
+            }
+        }
+    }
+
+    [TestMethod]
     public void PassChargesEveryOrdinalAndExhaustionFailsClosed()
     {
         using var terrain=new Terrain();
