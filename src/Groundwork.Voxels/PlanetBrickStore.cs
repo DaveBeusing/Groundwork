@@ -496,18 +496,24 @@ public sealed class PlanetBrickStore
         return (densityTicks, materialTicks);
     }
 
-    // Partial sampling exists only for sources with analytic proofs: V1 fields and their
-    // edit overlays. Each row samples the merged X segments of the requested blocks whose
+    // Partial sampling exists only for sources with analytic proofs: V1/V2/V3 fields and
+    // their edit overlays. Each row samples the merged X segments of the requested blocks whose
     // closed Y/Z ranges contain it; materials cover only the requested blocks' own cells.
     private (long DensityTicks, long MaterialTicks) SampleBlockRows(LatticeCoordinate origin, long[] density,
         ushort[] materials, ulong blocks, bool measure, CancellationToken cancellationToken)
     {
         var overlay = _source as VolumeEditOverlay;
-        var field = _source as PlanetDensityField ?? overlay?.DensityBaseline ??
-            throw new InvalidOperationException("Partial brick sampling requires a version 1 density field.");
-        var reuseRows = field.SupportsBrickRowReuse;
+        var geology = _source as PlanetGeologyField ?? overlay?.GeologyBaseline;
+        var field = _source as PlanetDensityField ?? overlay?.DensityBaseline;
+        if (field is null && geology is null)
+            throw new InvalidOperationException("Partial brick sampling requires a generator with an analytic proof.");
+        var reuseRows = field?.SupportsBrickRowReuse == true;
         Span<int> scratch = reuseRows ? stackalloc int[PlanetDensityField.BrickRows.ScratchLength] : [];
-        var brickRows = reuseRows ? new PlanetDensityField.BrickRows(field, origin, scratch) : default;
+        var brickRows = reuseRows ? new PlanetDensityField.BrickRows(field!, origin, scratch) : default;
+        // Geology materials read the row's uncarved and natural (unedited) densities at each cell's
+        // lower vertex. Material segments lie inside the row's density segments, so both are current.
+        Span<long> uncarved = geology is null ? [] : stackalloc long[VertexEdge];
+        Span<long> unedited = geology is not null && overlay is not null ? stackalloc long[VertexEdge] : [];
         long densityTicks = 0, materialTicks = 0;
         var bounds = BlockBounds(blocks);
         for (var z = bounds.MinZ; z <= bounds.MaxZ; z++)
@@ -538,10 +544,17 @@ public sealed class PlanetBrickStore
                     var length = (bx - first) * BlockEdge + 1;
                     var segment = densityRow.Slice(start, length);
                     var segmentOrigin = row with { X = row.X + start };
-                    if (reuseRows)
+                    if (geology is not null)
+                    {
+                        var natural = unedited.IsEmpty ? segment : unedited.Slice(start, length);
+                        geology.SampleDensityRow(segmentOrigin, uncarved.Slice(start, length), natural);
+                        if (overlay is not null)
+                            natural.CopyTo(segment);
+                    }
+                    else if (reuseRows)
                         brickRows.SampleDensity(row, densityRow, start, length);
                     else
-                        field.SampleDensityRow(segmentOrigin, segment);
+                        field!.SampleDensityRow(segmentOrigin, segment);
                     overlay?.ApplyDensityRow(segmentOrigin, segment);
                 }
                 var densityEnd = measure ? Stopwatch.GetTimestamp() : 0;
@@ -560,10 +573,16 @@ public sealed class PlanetBrickStore
                     var start = first * BlockEdge;
                     var segment = materialRow.Slice(start, (bx - first) * BlockEdge);
                     var segmentOrigin = row with { X = row.X + start };
-                    if (reuseRows)
+                    if (geology is not null)
+                    {
+                        var natural = unedited.IsEmpty ? densityRow : unedited;
+                        geology.SampleMaterialRow(segmentOrigin, uncarved.Slice(start, segment.Length),
+                            natural.Slice(start, segment.Length), segment);
+                    }
+                    else if (reuseRows)
                         brickRows.SampleMaterial(row, materialRow, start, segment.Length);
                     else
-                        field.SampleMaterialRow(segmentOrigin, segment);
+                        field!.SampleMaterialRow(segmentOrigin, segment);
                     overlay?.ApplyMaterialRow(segmentOrigin, segment);
                     foreach (var material in segment)
                     {
