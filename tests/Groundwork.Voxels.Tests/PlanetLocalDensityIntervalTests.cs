@@ -205,6 +205,7 @@ public sealed class PlanetLocalDensityIntervalTests
     public void CohortMeshesAndPayloadsMatchTheFullSignScanOracle()
     {
         // The portable cold-brick cohort: surface, inside, outside, cube edge and corner windows.
+        long haloSamples = 0;
         foreach (var seed in new[] { 0UL, 42UL, ulong.MaxValue })
         {
             var field = Field(Cohort, seed);
@@ -213,18 +214,20 @@ public sealed class PlanetLocalDensityIntervalTests
                 var requests = new VolumeMeshRequest[8];
                 for (var i = 0; i < requests.Length; i++)
                     requests[i] = new(new(minimum.X + (i & 1), minimum.Y + ((i >> 1) & 1), minimum.Z + (i >> 2)), i == 0 ? 1 : 2);
-                var proof = Mesh(field, DensityIntervalMode.ConservativeProof, requests, minimum, out var proofStore, out _, out var provenBlocks);
+                var proof = Mesh(field, DensityIntervalMode.ConservativeProof, requests, minimum, out var proofStore, out _, out _);
                 var control = Mesh(field, DensityIntervalMode.FullSignScan, requests, minimum, out var controlStore, out _, out var controlBlocks);
                 Assert.AreEqual(0, controlBlocks);
                 Assert.HasCount(control.Length, proof, $"{seed} {minimum}");
                 for (var i = 0; i < proof.Length; i++)
                     Assert.AreEqual(control[i], proof[i], $"{seed} {minimum} triangle {i}");
-                // Only proven sub-blocks read by an emitted cell, face or halo are sampled.
-                Assert.IsLessThanOrEqualTo(provenBlocks, proofStore.DeferredSubBlockSamples);
+                // Planning and meshing sample no proven sub-block: halo values are point samples (#211).
+                Assert.AreEqual(0L, proofStore.DeferredSubBlockSamples, $"{seed} {minimum}");
+                haloSamples += proofStore.HaloPointSamples;
                 foreach (var request in requests)
                     Assert.AreEqual(controlStore.Fingerprint(request.Brick), proofStore.Fingerprint(request.Brick));
             }
         }
+        Assert.IsGreaterThan(0L, haloSamples, "The cohort must exercise halo reads into proven sub-blocks.");
     }
 
     [TestMethod]
@@ -256,6 +259,7 @@ public sealed class PlanetLocalDensityIntervalTests
         var proof = Mesh(source, DensityIntervalMode.ConservativeProof, requests, minimum, out var proofStore, out _, out var provenBlocks);
         var control = Mesh(source, DensityIntervalMode.FullSignScan, requests, minimum, out var controlStore, out _, out _);
         Assert.IsGreaterThan(0L, provenBlocks);
+        Assert.AreEqual(0L, proofStore.DeferredSubBlockSamples);
         Assert.HasCount(control.Length, proof);
         for (var i = 0; i < proof.Length; i++)
             Assert.AreEqual(control[i], proof[i], $"triangle {i}");
