@@ -8,6 +8,8 @@ public readonly struct OrbitalHorizon
 {
     // A margin much greater than accumulated binary64 rounding in the projection.
     private const double RelativeMargin = 1e-12;
+    // The normal-cone test also absorbs the cone's own unit-vector rounding.
+    private const double ConeMargin = 1e-9;
 
     private readonly Vector3 _center;
     private readonly double _axisX;
@@ -131,6 +133,37 @@ public readonly struct OrbitalHorizon
                 return true;
         }
 
+        return true;
+    }
+
+    /// <summary>Returns true only when every normal in the cone faces away from the camera at every point of the bounds.</summary>
+    /// <remarks>An admitted horizon places the camera and near plane outside a proven closed, opaque, outward shell
+    /// (#212). Seen from outside such a shell, a back-facing triangle lies behind a front-facing part of it. For a
+    /// winding normal n and a point p, the triangle faces away when n·(e − p) &lt; 0. Over all n within the cone's
+    /// half-angle a of its axis, the largest value is axis·v + sin(a)·|v| with v = e − p. That function is convex in p,
+    /// so its maximum over the box is at a corner. A boundary, an invalid cone or a default horizon keeps the group.</remarks>
+    public bool IsBackFacing(in OrbitalNormalCone cone, in OrbitalMeshBounds bounds)
+    {
+        if (_radius <= 0 || !cone.IsValid || !bounds.IsValid)
+            return false;
+
+        var eyeX = _axisX * _cameraDistance;
+        var eyeY = _axisY * _cameraDistance;
+        var eyeZ = _axisZ * _cameraDistance;
+        for (var corner = 0; corner < 8; corner++)
+        {
+            var x = (double)((corner & 1) == 0 ? bounds.Minimum.X : bounds.Maximum.X) - _center.X;
+            var y = (double)((corner & 2) == 0 ? bounds.Minimum.Y : bounds.Maximum.Y) - _center.Y;
+            var z = (double)((corner & 4) == 0 ? bounds.Minimum.Z : bounds.Maximum.Z) - _center.Z;
+            var vx = eyeX - x;
+            var vy = eyeY - y;
+            var vz = eyeZ - z;
+            var length = Math.Sqrt(vx * vx + vy * vy + vz * vz);
+            var facing = cone.AxisX * vx + cone.AxisY * vy + cone.AxisZ * vz + cone.Sine * length;
+            var margin = Math.Max(_cameraDistance, Math.Abs(x) + Math.Abs(y) + Math.Abs(z)) * ConeMargin;
+            if (!(facing < -margin))
+                return false;
+        }
         return true;
     }
 

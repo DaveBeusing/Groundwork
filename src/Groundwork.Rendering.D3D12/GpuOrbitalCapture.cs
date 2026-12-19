@@ -42,7 +42,7 @@ internal sealed unsafe partial class GpuDevice
 
     private sealed class OrbitalCaptureRecording
     {
-        internal const byte Frustum = 1, Horizon = 2, Damage = 3, Visible = 4, Submitted = 5, Empty = 6;
+        internal const byte Frustum = 1, Horizon = 2, Damage = 3, Visible = 4, Submitted = 5, Empty = 6, BackFacing = 7;
         private readonly byte[] _decisions = new byte[OrbitalCaptureIdentity.MaximumGroups];
         private MeshGeometry? _mesh;
         private D3D12OrbitalFrameRecord _record;
@@ -72,6 +72,7 @@ internal sealed unsafe partial class GpuDevice
                 TrianglePositionsSha256 = _mesh?.CaptureTrianglePositionsSha256, GroupCount = _mesh?.CaptureGroupCount ?? 0,
                 MarkerIndex = _mesh?.CaptureMarkerIndex ?? -1,
                 FrustumEnabled = _mesh?.CaptureFrustumEnabled ?? false,
+                NormalConeEnabled = _mesh?.CaptureNormalConeEnabled ?? false,
                 HorizonAvailable = _mesh?.CaptureHorizonAvailable ?? false,
                 HorizonInnerRadius = _mesh?.CaptureInnerRadius, HorizonOuterRadius = _mesh?.CaptureOuterRadius,
                 BindingValid = bindingValid, PreservedColor = preserved, PartialDamage = partial,
@@ -143,7 +144,7 @@ internal sealed unsafe partial class GpuDevice
 
         internal D3D12OrbitalFrameRecord Finish(ulong fence)
         {
-            ulong frustumLow = 0, frustumHigh = 0, horizonLow = 0, horizonHigh = 0,
+            ulong frustumLow = 0, frustumHigh = 0, horizonLow = 0, horizonHigh = 0, backLow = 0, backHigh = 0,
                 damageLow = 0, damageHigh = 0, submittedLow = 0, submittedHigh = 0, unknownLow = 0, unknownHigh = 0;
             var count = _record.GroupCount;
             if (count is < 1 or > OrbitalCaptureIdentity.MaximumGroups)
@@ -156,6 +157,7 @@ internal sealed unsafe partial class GpuDevice
                 {
                     case Frustum: if (high) frustumHigh |= bit; else frustumLow |= bit; break;
                     case Horizon: if (high) horizonHigh |= bit; else horizonLow |= bit; break;
+                    case BackFacing: if (high) backHigh |= bit; else backLow |= bit; break;
                     case Damage: if (high) damageHigh |= bit; else damageLow |= bit; break;
                     case Submitted: if (high) submittedHigh |= bit; else submittedLow |= bit; break;
                     case Empty: break;
@@ -166,6 +168,7 @@ internal sealed unsafe partial class GpuDevice
             {
                 QueueFence = fence, SubmittedQpc = Stopwatch.GetTimestamp(),
                 FrustumRejected = new(frustumLow, frustumHigh), HorizonRejected = new(horizonLow, horizonHigh),
+                BackFacingRejected = new(backLow, backHigh),
                 DamageRejected = new(damageLow, damageHigh), TerrainSubmitted = new(submittedLow, submittedHigh),
                 Unknown = new(unknownLow, unknownHigh),
                 Complete = !_unsupported && !_record.PreservedColor && _record.BindingValid &&

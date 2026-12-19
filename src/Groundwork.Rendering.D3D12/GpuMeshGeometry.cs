@@ -23,11 +23,12 @@ internal sealed unsafe partial class GpuDevice
 
     internal MeshGeometry PrepareMeshGeometry(RenderMeshRegion region, long nativeLimit = long.MaxValue,
         bool sessionOrbitalMeshes = false, GpuVolumePreparationProbe preparation = default) =>
-        PrepareMeshGeometry(region.Instances, nativeLimit, sessionOrbitalMeshes, region.OrbitalShell, region.UsesFrustumCulling, preparation);
+        PrepareMeshGeometry(region.Instances, nativeLimit, sessionOrbitalMeshes, region.OrbitalShell, region.UsesFrustumCulling, preparation,
+            region.UsesNormalConeCulling);
 
     private MeshGeometry PrepareMeshGeometry(ReadOnlySpan<RenderMeshInstance> meshes, long nativeLimit = long.MaxValue,
         bool sessionOrbitalMeshes = false, (double Inner, double Outer)? orbitalShell = null, bool enableFrustumCulling = true,
-        GpuVolumePreparationProbe preparation = default)
+        GpuVolumePreparationProbe preparation = default, bool enableNormalConeCulling = false)
     {
         var bytes = 0;
         foreach (ref readonly var instance in meshes)
@@ -60,7 +61,8 @@ internal sealed unsafe partial class GpuDevice
         Interlocked.Increment(ref _liveMeshBuffers);
         try
         {
-            return new MeshGeometry(this, resource, allocationBytes, meshes, sessionOrbitalMeshes, orbitalShell, enableFrustumCulling, preparation);
+            return new MeshGeometry(this, resource, allocationBytes, meshes, sessionOrbitalMeshes, orbitalShell, enableFrustumCulling, preparation,
+                enableNormalConeCulling);
         }
         catch
         {
@@ -291,6 +293,8 @@ internal sealed unsafe partial class GpuDevice
         private readonly long _allocationBytes;
         private readonly (double Inner, double Outer)? _orbitalShell;
         private readonly bool _enableFrustumCulling;
+        // Per-group outward normal cones (#212); null when normal-cone rejection is off.
+        private readonly OrbitalNormalCone[]? _normalCones;
         private readonly ulong _indexBufferLocation;
         private ID3D12Resource* _resource;
         internal ID3D12Resource* Resource => _resource;
@@ -305,6 +309,7 @@ internal sealed unsafe partial class GpuDevice
         internal int CaptureGroupCount => _packed.Length;
         internal int CaptureMarkerIndex => _packed.Length == RenderMeshRegion.FixedOrbitalTileCount + 1 ? _packed.Length - 1 : -1;
         internal bool CaptureFrustumEnabled => _enableFrustumCulling;
+        internal bool CaptureNormalConeEnabled => _normalCones is not null;
         internal bool CaptureHorizonAvailable => _orbitalShell.HasValue;
         internal double? CaptureInnerRadius => _orbitalShell?.Inner;
         internal double? CaptureOuterRadius => _orbitalShell?.Outer;
@@ -315,7 +320,7 @@ internal sealed unsafe partial class GpuDevice
         internal MeshGeometry(GpuDevice owner, ID3D12Resource* resource, long allocationBytes,
             ReadOnlySpan<RenderMeshInstance> meshes, bool sessionOrbitalMeshes = false,
             (double Inner, double Outer)? orbitalShell = null, bool enableFrustumCulling = true,
-            GpuVolumePreparationProbe preparation = default)
+            GpuVolumePreparationProbe preparation = default, bool enableNormalConeCulling = false)
         {
             _owner = owner;
             _resource = resource;
@@ -330,6 +335,17 @@ internal sealed unsafe partial class GpuDevice
             }
 
             _packed = new PackedMesh[meshes.Length];
+            if (enableNormalConeCulling && orbitalShell.HasValue)
+            {
+                // Cones depend only on the exact uploaded positions and winding, not on the view.
+                // The final instance of a fixed orbital region is the marker and keeps no cone.
+                _normalCones = new OrbitalNormalCone[meshes.Length];
+                for (var index = 0; index < meshes.Length - 1; index++)
+                {
+                    var mesh = meshes[index].Mesh;
+                    OrbitalNormalCone.TryCreate(mesh.Positions, mesh.Indices, meshes[index].Translation, out _normalCones[index]);
+                }
+            }
             if (owner._orbitalRecording is not null)
             {
                 CaptureGeometrySha256 = OrbitalCaptureIdentity.ComputeGeometrySha256(meshes);
@@ -452,11 +468,23 @@ internal sealed unsafe partial class GpuDevice
             horizon is { } test && index < _packed.Length - 1 &&
             test.IsOccluded(mesh.HorizonBounds);
 
+        // Same admission as the horizon: only an admitted shell makes back faces hidden (#212).
+        private bool IsBackFacing(in PackedMesh mesh, int index, OrbitalHorizon? horizon) =>
+            _normalCones is { } cones && horizon is { } test && index < _packed.Length - 1 &&
+            test.IsBackFacing(cones[index], mesh.HorizonBounds);
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private bool CaptureReject(in PackedMesh mesh, int index, ReadOnlySpan<MeshClipPlane> planes, OrbitalHorizon? horizon)
         {
+            // Cheapest first: the cone needs eight corner dots, the frustum six planes, the horizon up to eight corners.
             if (_owner._orbitalRecording is null)
-                return IsOutsideMeshFrustum(mesh, planes) || IsBehindOrbitalHorizon(mesh, index, horizon);
+                return IsBackFacing(mesh, index, horizon) || IsOutsideMeshFrustum(mesh, planes) ||
+                    IsBehindOrbitalHorizon(mesh, index, horizon);
+            if (IsBackFacing(mesh, index, horizon))
+            {
+                _owner._orbitalRecording?.Classify(this, index, OrbitalCaptureRecording.BackFacing);
+                return true;
+            }
             if (IsOutsideMeshFrustum(mesh, planes))
             {
                 _owner._orbitalRecording?.Classify(this, index, OrbitalCaptureRecording.Frustum);
