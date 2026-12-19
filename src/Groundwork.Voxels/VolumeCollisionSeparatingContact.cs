@@ -16,6 +16,17 @@ internal static partial class VolumeCollision
         return TryExcludeSeparatingSkinTriangle(in motion,x,y,z,distance,separation);
     }
 
+    // Builds the iteration's motion on first use. Creation is pure in its arguments, so the
+    // lazily built value is the one the eager construction produced at the iteration start.
+    private static bool TryExcludeSeparatingSkinTriangle(ref SeparatingSkinMotion motion, ref bool ready,
+        CollisionVector a, CollisionVector b, CollisionVector da, CollisionVector db, double currentFraction,
+        double radius, double skin, CollisionVector x, CollisionVector y, CollisionVector z, double distance,
+        CollisionVector separation)
+    {
+        if(!ready) { motion=CreateSeparatingSkinMotion(a,b,da,db,currentFraction,radius,skin); ready=true; }
+        return TryExcludeSeparatingSkinTriangle(in motion,x,y,z,distance,separation);
+    }
+
     // Immutable query-local invariants. Never retained across a query or fraction change.
     private readonly record struct SeparatingSkinMotion(bool Valid, double Speed, double Fraction,
         double Radius, double Skin, FaceIntervalVector First, FaceIntervalVector Last, double Threshold);

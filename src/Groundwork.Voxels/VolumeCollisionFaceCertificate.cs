@@ -373,20 +373,23 @@ internal static partial class VolumeCollision
         var norm=FaceIntervalVector.Dot(iv,iv).Sqrt();
         if(!norm.Positive) return false;
         var ix=FaceIntervalVector.Point(x); var iy=FaceIntervalVector.Point(y); var iz=FaceIntervalVector.Point(z);
-        var ax=FaceIntervalVector.Dot(first-ix,iv)/norm;
-        if(!ax.Finite || !(ax.Low>threshold)) return false;
-        var ay=FaceIntervalVector.Dot(first-iy,iv)/norm;
-        if(!ay.Finite || !(ay.Low>threshold)) return false;
-        var az=FaceIntervalVector.Dot(first-iz,iv)/norm;
-        if(!az.Finite || !(az.Low>threshold)) return false;
+        // The result is the conjunction of six independent, side-effect-free bounds, so the
+        // evaluation order cannot change it. Remaining-path endpoint bounds go first: an
+        // inward or grazing motion almost always fails there, before the start bounds.
         var bx=FaceIntervalVector.Dot(last-ix,iv)/norm;
         if(!bx.Finite || !(bx.Low>threshold)) return false;
         var by=FaceIntervalVector.Dot(last-iy,iv)/norm;
         if(!by.Finite || !(by.Low>threshold)) return false;
         var bz=FaceIntervalVector.Dot(last-iz,iv)/norm;
+        if(!bz.Finite || !(bz.Low>threshold)) return false;
+        var ax=FaceIntervalVector.Dot(first-ix,iv)/norm;
+        if(!ax.Finite || !(ax.Low>threshold)) return false;
+        var ay=FaceIntervalVector.Dot(first-iy,iv)/norm;
+        if(!ay.Finite || !(ay.Low>threshold)) return false;
+        var az=FaceIntervalVector.Dot(first-iz,iv)/norm;
         // Equivalent to all finite && minimum of all six Low values > threshold.
         // An early failure avoids later arithmetic; true still requires every bound.
-        return bz.Finite && bz.Low>threshold;
+        return az.Finite && az.Low>threshold;
     }
 
     private static void SkinEdgeCandidates(Span<double> candidates,ref int count,CollisionVector a,
