@@ -20,6 +20,7 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
     private readonly long _portalDepthMargin;
     private readonly PlanetConnectedRelief? _relief;
     private readonly long _minimumConnectedElevation;
+    private readonly long _maximumConnectedElevation;
 
     public const uint ConnectedGeneratorVersion = 3;
 
@@ -43,6 +44,7 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
         _relief = connected is null ? null : new(descriptor.Seed, connected);
         _minimumConnectedElevation = connected is null ? 0 :
             -(long)Math.Max(connected.MainValleyAmplitude, connected.TributaryAmplitude) - connected.CutAmplitude;
+        _maximumConnectedElevation = connected?.RidgeAmplitude ?? 0;
         _portalDepthMargin = PortalDepthMargin(recipe.Landform) + (connected?.MaximumReliefVariation ?? 0);
         _landform = new PlanetDensityField(new PlanetDescriptor(descriptor.WorldId, descriptor.PlanetId,
             descriptor.Seed, PlanetDensityField.GeneratorVersion, descriptor.TerrainSchemaVersion,
@@ -106,6 +108,109 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
             materials[x] = Material(origin with { X = origin.X + x }, uncarved[x], naturalDensity[x]);
     }
 
+    /// <summary>
+    /// Conservatively bounds every carved V2/V3 density sample in an inclusive lattice box. The
+    /// uncarved bound is the V1 local corner bound widened by the V3 relief extrema (ridges in
+    /// [0, RidgeAmplitude], valleys and cuts down to their combined amplitude). Carving never lowers
+    /// density: every blend adds a nonnegative rounded fraction and every union takes a maximum.
+    /// It changes a vertex only inside the cave depth window and within the outer radius of a
+    /// feature of the vertex's own 64-cell geology cell, and the result there is at most
+    /// max(uncarved, ChamberRadius). Features are tested against the box with exact integer box
+    /// distances; hash admission is exact and the portal depth admission is ignored (conservative).
+    /// </summary>
+    internal PlanetDensityInterval GetLocalDensityInterval(LatticeCoordinate minimum, LatticeCoordinate maximum)
+    {
+        var natural = _landform.GetLocalDensityInterval(minimum, maximum);
+        var low = checked(natural.Minimum - _maximumConnectedElevation);
+        var high = checked(natural.Maximum - _minimumConnectedElevation);
+        // Carve returns the baseline when it is at or below -MaximumCaveDepth or at or above Fade.
+        if (high <= -(long)_recipe.MaximumCaveDepth * Unit || low >= Fade)
+            return new(low, high);
+        // Chambers and portals need interior > 0, i.e. some baseline below -MinimumCaveDepth.
+        var chambers = low < -(long)_recipe.MinimumCaveDepth * Unit;
+        return MayCarve(minimum, maximum, chambers)
+            ? new(low, Math.Max(high, (long)ChamberRadius * Unit))
+            : new(low, high);
+    }
+
+    // Upper bound of geology cells inspected for one box before the bound gives up.
+    internal const int MaximumLocalCaveCells = 64;
+
+    private bool MayCarve(LatticeCoordinate minimum, LatticeCoordinate maximum, bool chambers)
+    {
+        var x0 = PlanetDensityField.Grid(minimum.X, CellEdge).Index;
+        var y0 = PlanetDensityField.Grid(minimum.Y, CellEdge).Index;
+        var z0 = PlanetDensityField.Grid(minimum.Z, CellEdge).Index;
+        var x1 = PlanetDensityField.Grid(maximum.X, CellEdge).Index;
+        var y1 = PlanetDensityField.Grid(maximum.Y, CellEdge).Index;
+        var z1 = PlanetDensityField.Grid(maximum.Z, CellEdge).Index;
+        if ((Int128)(x1 - x0 + 1) * (y1 - y0 + 1) * (z1 - z0 + 1) > MaximumLocalCaveCells)
+            return true;
+        for (var z = z0; z <= z1; z++)
+        for (var y = y0; y <= y1; y++)
+        for (var x = x0; x <= x1; x++)
+        {
+            var key = new LatticeCoordinate(x, y, z);
+            // The box part inside this cell, in the local coordinates Carve uses.
+            var low = new LatticeCoordinate(Math.Max(minimum.X - x * CellEdge, 0),
+                Math.Max(minimum.Y - y * CellEdge, 0), Math.Max(minimum.Z - z * CellEdge, 0));
+            var high = new LatticeCoordinate(Math.Min(maximum.X - x * CellEdge, CellEdge - 1),
+                Math.Min(maximum.Y - y * CellEdge, CellEdge - 1), Math.Min(maximum.Z - z * CellEdge, CellEdge - 1));
+            if (CellMayCarve(key, low, high, chambers))
+                return true;
+        }
+        return false;
+    }
+
+    private bool CellMayCarve(LatticeCoordinate key, LatticeCoordinate low, LatticeCoordinate high, bool chambers)
+    {
+        const long passage = (PassageRadius + Fade / Unit) * (PassageRadius + Fade / Unit);
+        if (chambers)
+        {
+            const long chamber = (ChamberRadius + Fade / Unit) * (ChamberRadius + Fade / Unit);
+            if (BoxDistanceSquared(low, high, Hub, Hub) < chamber)
+                return true;
+            for (var axis = 0; _recipe.PortalChance > 0 && axis < 3; axis++)
+            {
+                for (var side = 0; side < 2; side++)
+                {
+                    var positive = side == 1;
+                    var owner = positive ? key : WithAxis(key, axis, Axis(key, axis) - 1);
+                    var hash = Hash(owner, PortalStream + (ulong)axis);
+                    if ((hash >> 48) >= (ulong)_recipe.PortalChance)
+                        continue;
+                    var (face, approach, turn, spine) = PortalPath(axis, positive, hash);
+                    if (BoxDistanceSquared(low, high, face, approach) < passage ||
+                        BoxDistanceSquared(low, high, approach, turn) < passage ||
+                        BoxDistanceSquared(low, high, turn, spine) < passage ||
+                        BoxDistanceSquared(low, high, spine, Hub) < passage)
+                        return true;
+                }
+            }
+        }
+
+        if (_recipe.ShaftChance > 0 && (Hash(key, ShaftStream) >> 48) < (ulong)_recipe.ShaftChance)
+        {
+            // The segment's bounding box is no farther than the segment, and a distance of
+            // at least the outer radius rounds to at least the outer radius in density units.
+            if (BoxDistanceSquared(low, high, Hub, ShaftEnd(key)) < passage)
+                return true;
+        }
+        return false;
+    }
+
+    // Squared distance between the lattice box [low, high] and the axis-aligned box spanned by a and b.
+    private static long BoxDistanceSquared(LatticeCoordinate low, LatticeCoordinate high,
+        LatticeCoordinate a, LatticeCoordinate b)
+    {
+        static long Gap(long low, long high, long a, long b) =>
+            Math.Max(0, Math.Max(Math.Min(a, b) - high, low - Math.Max(a, b)));
+        var x = Gap(low.X, high.X, a.X, b.X);
+        var y = Gap(low.Y, high.Y, a.Y, b.Y);
+        var z = Gap(low.Z, high.Z, a.Z, b.Z);
+        return x * x + y * y + z * z;
+    }
+
     private ushort Material(LatticeCoordinate cell, long baseline, long? naturalDensity)
     {
         var shift = PlanetDensityField.RoundDivide(
@@ -147,11 +252,7 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
 
         if (_recipe.ShaftChance > 0 && (Hash(key, ShaftStream) >> 48) < (ulong)_recipe.ShaftChance)
         {
-            var axis = RadialAxis(key);
-            var lateral = (axis + 1) % 3;
-            var end = WithAxis(Hub, axis, Axis(key, axis) < 0 ? 16 : 48);
-            end = WithAxis(end, lateral, HalfEdge + (Axis(key, lateral) < 0 ? -20 : 20));
-            density = Math.Max(density, BlendDistance(baseline, RampDistance(local, end),
+            density = Math.Max(density, BlendDistance(baseline, RampDistance(local, ShaftEnd(key)),
                 PassageRadius, Math.Min(remainingDepth, depth + Fade)));
         }
         return density;
@@ -165,16 +266,7 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
         if ((hash >> 48) >= (ulong)_recipe.PortalChance)
             return baseline;
 
-        // Both sides use the same two lateral offsets and a normal stub. All bends and
-        // their support lie strictly inside the cell, so the stubs alone reach the face.
-        var first = (axis + 1) % 3;
-        var second = (axis + 2) % 3;
-        var face = WithAxis(Hub, axis, positive ? CellEdge : 0);
-        face = WithAxis(face, first, HalfEdge + (long)(hash % 17) - 8);
-        face = WithAxis(face, second, HalfEdge + (long)((hash >> 16) % 17) - 8);
-        var approach = WithAxis(face, axis, positive ? 48 : 16);
-        var turn = WithAxis(approach, second, HalfEdge);
-        var spine = WithAxis(turn, first, HalfEdge);
+        var (face, approach, turn, spine) = PortalPath(axis, positive, hash);
         var distance = Math.Min(DistanceSquared(local, face, approach), DistanceSquared(local, approach, turn));
         distance = Math.Min(distance, DistanceSquared(local, turn, spine));
         distance = Math.Min(distance, DistanceSquared(local, spine, Hub));
@@ -189,6 +281,29 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
             depth > (long)_recipe.MaximumCaveDepth * Unit - _portalDepthMargin)
             return baseline;
         return Blend(baseline, distance, PassageRadius, depthWeight);
+    }
+
+    // Both sides use the same two lateral offsets and a normal stub. All bends and
+    // their support lie strictly inside the cell, so the stubs alone reach the face.
+    private static (LatticeCoordinate Face, LatticeCoordinate Approach, LatticeCoordinate Turn, LatticeCoordinate Spine)
+        PortalPath(int axis, bool positive, ulong hash)
+    {
+        var first = (axis + 1) % 3;
+        var second = (axis + 2) % 3;
+        var face = WithAxis(Hub, axis, positive ? CellEdge : 0);
+        face = WithAxis(face, first, HalfEdge + (long)(hash % 17) - 8);
+        face = WithAxis(face, second, HalfEdge + (long)((hash >> 16) % 17) - 8);
+        var approach = WithAxis(face, axis, positive ? 48 : 16);
+        var turn = WithAxis(approach, second, HalfEdge);
+        return (face, approach, turn, WithAxis(turn, first, HalfEdge));
+    }
+
+    private static LatticeCoordinate ShaftEnd(LatticeCoordinate key)
+    {
+        var axis = RadialAxis(key);
+        var lateral = (axis + 1) % 3;
+        var end = WithAxis(Hub, axis, Axis(key, axis) < 0 ? 16 : 48);
+        return WithAxis(end, lateral, HalfEdge + (Axis(key, lateral) < 0 ? -20 : 20));
     }
 
     private static long PortalDepthMargin(PlanetLandformRecipe recipe)
