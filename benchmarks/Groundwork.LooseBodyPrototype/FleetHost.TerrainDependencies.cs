@@ -46,7 +46,7 @@ internal sealed partial class FleetHost
                 "Warmed physics admitted terrain work or lost journal evidence.");
             Check(journal.AcceptedSteps == 8 && host.Fleet.Statistics.Active == 128 && host.Fleet.Statistics.Sleeping == 1024,
                 "Dependency observation lost the actual fleet workload.");
-            // Positive control executes the existing restoration publication using this same provider.
+            // Positive control executes existing restoration with a fresh decorator over the same source recipe.
             host.Terrain.ChangeView(host.Terrain.View.Frame, host.Terrain.View.RendererEpoch);
             host.Drain();
             var controlProvider = new TerrainDependencyObserver(scenario);
