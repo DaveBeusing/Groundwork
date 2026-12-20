@@ -30,6 +30,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+. (Join-Path $PSScriptRoot 'ReferenceBatchEvidence.ps1')
 $scriptStarted = [DateTimeOffset]::UtcNow
 $Section = @($Section | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 foreach ($name in $Section) { if ($name -notin 'Fleet', 'Density', 'Props', 'Orbit') { throw "Unknown section '$name'." } }
@@ -125,17 +126,9 @@ function Read-Trx([string] $Directory) {
     $files = @(Get-ChildItem -LiteralPath $Directory -Filter *.trx -Recurse)
     if ($files.Count -ne 1) { throw "Expected one TRX in $Directory, found $($files.Count)." }
     [xml]$trx = Get-Content -LiteralPath $files[0].FullName -Raw
-    $counters = $trx.SelectSingleNode("//*[local-name()='Counters']")
-    if ($null -eq $counters) { throw "No result counters in $($files[0].FullName)." }
-    $results = @($trx.SelectNodes("//*[local-name()='UnitTestResult']"))
-    [pscustomobject]@{
-        Path = $files[0].FullName
-        Total = [int]$counters.GetAttribute('total'); Executed = [int]$counters.GetAttribute('executed')
-        Passed = [int]$counters.GetAttribute('passed'); Failed = [int]$counters.GetAttribute('failed') + [int]$counters.GetAttribute('error') + [int]$counters.GetAttribute('timeout')
-        Inconclusive = [int]$counters.GetAttribute('inconclusive'); NotExecuted = [int]$counters.GetAttribute('notExecuted')
-        Outcomes = @($results | ForEach-Object { [ordered]@{ test = $_.GetAttribute('testName'); outcome = $_.GetAttribute('outcome'); duration = $_.GetAttribute('duration') } })
-        StdOut = (@($trx.SelectNodes("//*[local-name()='StdOut']") | ForEach-Object { $_.InnerText }) | Where-Object { $_ }) -join "`n"
-    }
+    $parsed = ConvertFrom-ReferenceTrx $trx
+    $parsed | Add-Member -NotePropertyName Path -NotePropertyValue $files[0].FullName
+    $parsed
 }
 
 function Invoke-Tests([string] $Name, $Build, [string] $Filter, [hashtable] $Environment = @{}, [string] $Directory) {
@@ -146,7 +139,7 @@ function Invoke-Tests([string] $Name, $Build, [string] $Filter, [hashtable] $Env
         -Environment $Environment -AllowFailure
     $trx = Read-Trx $results
     [pscustomobject]@{ Name = $Name; ExitCode = $run.ExitCode; Seconds = [Math]::Round($run.Seconds, 1); Trx = $trx
-        Status = if ($run.ExitCode -eq 0 -and $trx.Failed -eq 0 -and $trx.Executed -gt 0) { 'PASSED' } else { 'FAILED' } }
+        Status = Get-ReferenceTestStatus $run.ExitCode $trx }
 }
 
 function Invoke-Section([string] $Name, [string] $Issue, [scriptblock] $Body) {
@@ -172,6 +165,7 @@ $environment = [ordered]@{
     densityWarmup = $DensityWarmup; propPairs = $PropPairs; fleetDiagnosticOnly = [bool]$FleetDiagnosticOnly
     benchmarkBuildProperties = $benchmarkBuild
     scriptSha256 = (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash
+    evidenceReaderSha256 = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'ReferenceBatchEvidence.ps1') -Algorithm SHA256).Hash
     machine = [Environment]::MachineName; os = [Runtime.InteropServices.RuntimeInformation]::OSDescription
     processors = [Environment]::ProcessorCount; powershell = $PSVersionTable.PSVersion.ToString()
     dotnetSdk = (& dotnet --version).Trim(); referenceHost = [bool]$IsWindows
@@ -283,11 +277,11 @@ try {
         for ($pair = 1; $pair -le $PropPairs; $pair++) {
             foreach ($arm in Get-PairOrder $pair) {
                 $run = Invoke-Tests "selection-$pair-$arm" $arms[$arm] $filter @{} $directory
-                $match = [regex]::Match($run.Trx.StdOut + (Get-Content -LiteralPath (Join-Path $out "logs/test-selection-$pair-$arm.log") -Raw),
-                    'PROP SELECTION: instances=(\d+); samples=(\d+); p50Us=([0-9]+(?:[.,][0-9]+)?); p99Us=([0-9]+(?:[.,][0-9]+)?)')
-                $selection.Add([ordered]@{ pair = $pair; arm = $arm; status = $run.Status
-                    p50Us = if ($match.Success) { [double]::Parse($match.Groups[3].Value.Replace(',', '.'), [Globalization.CultureInfo]::InvariantCulture) } else { $null }
-                    p99Us = if ($match.Success) { [double]::Parse($match.Groups[4].Value.Replace(',', '.'), [Globalization.CultureInfo]::InvariantCulture) } else { $null } })
+                $metrics = Read-ReferenceSelection ($run.Trx.StdOut + (Get-Content -LiteralPath (Join-Path $out "logs/test-selection-$pair-$arm.log") -Raw))
+                $status = if ($run.Status -eq 'PASSED' -and $null -eq $metrics) { 'INCOMPLETE' } else { $run.Status }
+                $selection.Add([ordered]@{ pair = $pair; arm = $arm; status = $status; trx = $run.Trx
+                    p50Us = if ($null -ne $metrics) { $metrics.p50Us } else { $null }
+                    p99Us = if ($null -ne $metrics) { $metrics.p99Us } else { $null } })
             }
         }
         # Balanced fresh-process cold controls (12 cases, the 8 December order).
@@ -300,7 +294,7 @@ try {
             $variables = @{ GW_COLD_CASE_ID = $case[0] }
             if ($case[1] -match '^[CW][01]$') { $variables['GW_PROP_COLD_CONTROL'] = $case[1] }
             $run = Invoke-Tests "cold-$($case[0])" $arms.candidate "FullyQualifiedName=Groundwork.Rendering.D3D12.Tests.PropMeasurementNativeTests.$method" $variables $directory
-            [ordered]@{ case = $case[0]; method = $method; status = $run.Status; seconds = $run.Seconds }
+            [ordered]@{ case = $case[0]; method = $method; status = $run.Status; seconds = $run.Seconds; trx = $run.Trx }
         }
         $native = Invoke-Tests 'prop-native' $arms.candidate 'FullyQualifiedName~Prop&FullyQualifiedName~Hardware' @{} $directory
         $portable = Invoke-Tests 'prop-portable' (Build-Once $head 'tests/Groundwork.Rendering.Tests/Groundwork.Rendering.Tests.csproj' 'rendering') `
@@ -308,18 +302,17 @@ try {
         $p99 = @{}
         foreach ($arm in 'baseline', 'candidate') { $values = @($selection | Where-Object { $_.arm -eq $arm -and $null -ne $_.p99Us } | ForEach-Object { $_.p99Us }); $p99[$arm] = $values }
         $coldPassed = @($cold | Where-Object { $_.status -eq 'PASSED' }).Count
-        $ok = $coldPassed -eq 12 -and $native.Status -eq 'PASSED' -and $portable.Status -eq 'PASSED' -and
-            @($selection | Where-Object { $_.status -ne 'PASSED' }).Count -eq 0
+        $sectionStatus = Get-ReferenceSectionStatus (@($cold | ForEach-Object { $_.status }) + @($native.Status, $portable.Status) + @($selection | ForEach-Object { $_.status }))
         $medianP99 = [ordered]@{ baseline = if ($p99.baseline.Count) { Get-Quantile $p99.baseline .5 } else { $null }
             candidate = if ($p99.candidate.Count) { Get-Quantile $p99.candidate .5 } else { $null } }
-        [ordered]@{ status = if ($ok) { 'COMPLETED' } else { 'FAILED' }
+        [ordered]@{ status = $sectionStatus
             headline = "selection p99 median $($medianP99.baseline) -> $($medianP99.candidate) us; cold controls $coldPassed/12; native hardware $($native.Status)"
             selection = $selection.ToArray()
             selectionMedianP99Us = $medianP99
             selectionNote = '52,001 instances, selection only (no native recording); the 500 us WP16 CPU p99 gate covers the full installed route and is not decided here.'
             coldControls = "$coldPassed/12 passed"; coldCases = @($cold)
-            nativeHardware = [ordered]@{ status = $native.Status; passed = $native.Trx.Passed; failed = $native.Trx.Failed; inconclusive = $native.Trx.Inconclusive }
-            portable = [ordered]@{ status = $portable.Status; passed = $portable.Trx.Passed; failed = $portable.Trx.Failed } }
+            nativeHardware = [ordered]@{ status = $native.Status; passed = $native.Trx.Passed; failed = $native.Trx.Failed; inconclusive = $native.Trx.Inconclusive; trx = $native.Trx }
+            portable = [ordered]@{ status = $portable.Status; passed = $portable.Trx.Passed; failed = $portable.Trx.Failed; trx = $portable.Trx } }
     }
 
     # ------------------------------------------------------------ #212 orbit
@@ -337,15 +330,16 @@ try {
         }
         $views = @($views | Where-Object { $_ } | Sort-Object -Unique | ForEach-Object {
             $p = $_ -split '\|'
-            [ordered]@{ adapter = $p[0]; eye = $p[1]; backFacingGroups = [int]$p[2]; trianglesHorizonOnly = [long]$p[3]; trianglesWithCone = [long]$p[4]
+            [ordered]@{ adapter = $p[0]; eye = switch ($p[1]) { '2,2,1,6,3,1' { '2.2,1.6,3.1' }; '-1,3,-2,4,2,6' { '-1.3,-2.4,2.6' }; '0,3,0,2,2,2' { '0.3,0.2,2.2' }; default { $p[1] } }; backFacingGroups = [int]$p[2]; trianglesHorizonOnly = [long]$p[3]; trianglesWithCone = [long]$p[4]
                 reductionPercent = if ([long]$p[3]) { [Math]::Round(100 * (1 - [double]$p[4] / [double]$p[3]), 2) } else { 0 } } })
-        $ok = $portable.Status -eq 'PASSED' -and $cone.Status -eq 'PASSED' -and $native.Status -eq 'PASSED'
+        $viewStatus = if (Test-ReferenceConeViews $views) { 'PASSED' } else { 'INCOMPLETE' }
+        $sectionStatus = Get-ReferenceSectionStatus @($portable.Status, $cone.Status, $native.Status, $viewStatus)
         $hardware = @($views | Where-Object { $_.adapter -eq 'hardware' })
-        [ordered]@{ status = if ($ok) { 'COMPLETED' } else { 'FAILED' }
+        [ordered]@{ status = $sectionStatus
             headline = "normal-cone native $($cone.Status); hardware triangle reduction vs horizon-only $(($hardware | ForEach-Object { '{0} %' -f $_.reductionPercent }) -join ', ')"
-            portable = [ordered]@{ status = $portable.Status; passed = $portable.Trx.Passed; failed = $portable.Trx.Failed }
-            normalConeNative = [ordered]@{ status = $cone.Status; passed = $cone.Trx.Passed; failed = $cone.Trx.Failed; views = $views }
-            orbitalNative = [ordered]@{ status = $native.Status; passed = $native.Trx.Passed; failed = $native.Trx.Failed; inconclusive = $native.Trx.Inconclusive }
+            portable = [ordered]@{ status = $portable.Status; passed = $portable.Trx.Passed; failed = $portable.Trx.Failed; trx = $portable.Trx }
+            normalConeNative = [ordered]@{ status = $cone.Status; passed = $cone.Trx.Passed; failed = $cone.Trx.Failed; views = $views; viewEvidenceStatus = $viewStatus; trx = $cone.Trx }
+            orbitalNative = [ordered]@{ status = $native.Status; passed = $native.Trx.Passed; failed = $native.Trx.Failed; inconclusive = $native.Trx.Inconclusive; trx = $native.Trx }
             note = 'Native pixel/depth parity and conservative rejection on WARP and the hardware adapter. The installed 1080p A/B/A/C with CPU/GPU p95/p99 stays a separate WYU step.' }
     }
 }
@@ -373,3 +367,4 @@ finally {
     Write-Step "Done. Summary: $(Join-Path $out 'summary.md')"
     Get-Content -LiteralPath (Join-Path $out 'summary.md') | Write-Host
 }
+exit (Get-ReferenceBatchExitCode @($Section | ForEach-Object { $sections[$_].status }))

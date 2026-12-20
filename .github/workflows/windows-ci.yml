@@ -51,6 +51,7 @@ jobs:
           ./.github/tests/Test-ValidationScope.ps1
           ./.github/tests/Test-CiBuild.ps1
           python -B .github/tests/Test-WorkflowContracts.py
+          ./benchmarks/Test-ReferenceBatchEvidence.ps1
 
       - name: Select affected projects
         id: scope
