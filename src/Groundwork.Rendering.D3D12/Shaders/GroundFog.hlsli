@@ -89,5 +89,12 @@ float GroundFogDensity(float3 position)
     float envelope = GroundFogSmooth(radialHeight * 10) * GroundFogSmooth((1 - radialHeight) * 10);
     // One eighth of a prepared cell fades inward near the field or missing data.
     float density = GroundFogRadial.w * regional * vertical * envelope * GroundFogSmooth(distanceToUnknown * 8);
+    if (GroundFogExtinction.w > 0 && GroundFogExtinction.w < 1)
+    {
+        // Blend complete formations; multiplying blended factors creates cross terms.
+        float valley = GroundFogRadial.w * (1 - GroundFogSmooth(terrainHeight)) *
+            (vertical * exp(-4 * above)) * envelope * GroundFogSmooth(distanceToUnknown * 8);
+        density = (1 - GroundFogExtinction.w) * valley + GroundFogExtinction.w * density;
+    }
     return isfinite(density) ? saturate(density) : 0;
 }

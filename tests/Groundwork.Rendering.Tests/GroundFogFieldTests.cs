@@ -4,7 +4,7 @@ using Groundwork.Rendering.Optics;
 namespace Groundwork.Rendering.Tests;
 
 [TestClass]
-public sealed class GroundFogFieldTests
+public sealed partial class GroundFogFieldTests
 {
     private const float Radius = 1000;
     private const ulong Revision = 17;
