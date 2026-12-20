@@ -25,7 +25,7 @@ public sealed partial class PresentationSmokeTests
         var coned = RenderMeshRegion.CreateFixedOrbital(tiles, marker, true, true, .9, enableNormalConeCulling: true);
         Assert.IsFalse(plain.UsesNormalConeCulling);
         Assert.IsTrue(coned.UsesNormalConeCulling);
-        Vector3[] eyes = [new(0, 0, 4), new(2.2f, 1.6f, 3.1f), new(-1.3f, -2.4f, 2.6f), new(0, 0, 1.6f)];
+        Vector3[] eyes = [new(0, 0, 4), new(2.2f, 1.6f, 3.1f), new(-1.3f, -2.4f, 2.6f), new(.3f, .2f, 2.2f)];
         var totalBackFacing = 0;
         foreach (var eye in eyes)
         {
@@ -33,7 +33,8 @@ public sealed partial class PresentationSmokeTests
                 Matrix4x4.CreateLookAt(eye, Vector3.Zero, MathF.Abs(eye.Y) > 2 ? Vector3.UnitZ : Vector3.UnitY), 1, .1f, 20);
             var admitted = RenderNormalConeView(warp, plain, scene, false, out var plainRecord);
             var culled = RenderNormalConeView(warp, coned, scene, false, out var conedRecord);
-            Assert.IsTrue(plainRecord.HorizonAdmitted); Assert.IsTrue(conedRecord.HorizonAdmitted);
+            // Admission needs the eye and near plane outside the cube's outer radius (sqrt 3).
+            Assert.IsTrue(plainRecord.HorizonAdmitted, $"eye {eye}"); Assert.IsTrue(conedRecord.HorizonAdmitted, $"eye {eye}");
             Assert.IsFalse(plainRecord.NormalConeEnabled); Assert.IsTrue(conedRecord.NormalConeEnabled);
             Assert.AreEqual(0, Count(plainRecord.BackFacingRejected));
             AssertNormalConeRecord(conedRecord, coned.Instances);
