@@ -284,10 +284,10 @@ try {
             foreach ($arm in Get-PairOrder $pair) {
                 $run = Invoke-Tests "selection-$pair-$arm" $arms[$arm] $filter @{} $directory
                 $match = [regex]::Match($run.Trx.StdOut + (Get-Content -LiteralPath (Join-Path $out "logs/test-selection-$pair-$arm.log") -Raw),
-                    'PROP SELECTION: instances=(\d+); samples=(\d+); p50Us=([0-9.]+); p99Us=([0-9.]+)')
+                    'PROP SELECTION: instances=(\d+); samples=(\d+); p50Us=([0-9]+(?:[.,][0-9]+)?); p99Us=([0-9]+(?:[.,][0-9]+)?)')
                 $selection.Add([ordered]@{ pair = $pair; arm = $arm; status = $run.Status
-                    p50Us = if ($match.Success) { [double]$match.Groups[3].Value } else { $null }
-                    p99Us = if ($match.Success) { [double]$match.Groups[4].Value } else { $null } })
+                    p50Us = if ($match.Success) { [double]::Parse($match.Groups[3].Value.Replace(',', '.'), [Globalization.CultureInfo]::InvariantCulture) } else { $null }
+                    p99Us = if ($match.Success) { [double]::Parse($match.Groups[4].Value.Replace(',', '.'), [Globalization.CultureInfo]::InvariantCulture) } else { $null } })
             }
         }
         # Balanced fresh-process cold controls (12 cases, the 8 December order).
