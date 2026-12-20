@@ -52,6 +52,9 @@ jobs:
           ./.github/tests/Test-CiBuild.ps1
           python -B .github/tests/Test-WorkflowContracts.py
 
+      - name: Verify offline reference evidence readers
+        run: ./benchmarks/Test-ReferenceBatchEvidence.ps1
+
       - name: Select affected projects
         id: scope
         if: github.event_name == 'pull_request'

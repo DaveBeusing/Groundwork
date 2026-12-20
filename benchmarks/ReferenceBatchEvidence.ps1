@@ -8,11 +8,19 @@ function ConvertFrom-ReferenceTrx([xml] $Document) {
         if ($raw -notmatch '^\d+$') { throw "Invalid TRX counter $name." }
         $values[$name] = [int]$raw
     }
+    foreach ($name in 'aborted', 'pending', 'inProgress', 'notRunnable', 'passedButRunAborted', 'disconnected', 'warning', 'completed') {
+        $raw = $nodes[0].GetAttribute($name)
+        if ($raw -ne '' -and $raw -notmatch '^\d+$') { throw "Invalid TRX counter $name." }
+        $values[$name] = if ($raw -eq '') { 0 } else { [int]$raw }
+    }
     $results = @($Document.SelectNodes("//*[local-name()='UnitTestResult']"))
     [pscustomobject]@{
         Total = $values.total; Executed = $values.executed; Passed = $values.passed
         Failed = $values.failed; Errors = $values.error; Timeouts = $values.timeout
         Inconclusive = $values.inconclusive; NotExecuted = $values.notExecuted
+        Aborted = $values.aborted; Pending = $values.pending; InProgress = $values.inProgress
+        NotRunnable = $values.notRunnable; PassedButRunAborted = $values.passedButRunAborted
+        Disconnected = $values.disconnected; Warning = $values.warning; Completed = $values.completed
         Outcomes = @($results | ForEach-Object { [ordered]@{ test = $_.GetAttribute('testName'); outcome = $_.GetAttribute('outcome'); duration = $_.GetAttribute('duration') } })
         StdOut = (@($Document.SelectNodes("//*[local-name()='StdOut']") | ForEach-Object { $_.get_InnerText() }) | Where-Object { $_ }) -join "`n"
     }
@@ -20,11 +28,18 @@ function ConvertFrom-ReferenceTrx([xml] $Document) {
 
 function Get-ReferenceTestStatus([int] $ExitCode, $Trx) {
     if ($ExitCode -ne 0 -or $Trx.Failed -gt 0 -or $Trx.Errors -gt 0 -or $Trx.Timeouts -gt 0 -or
+        $Trx.Aborted -gt 0 -or $Trx.PassedButRunAborted -gt 0 -or $Trx.Disconnected -gt 0 -or
         @($Trx.Outcomes | Where-Object { $_.outcome -in 'Failed', 'Error', 'Timeout', 'Aborted' }).Count -gt 0) { return 'FAILED' }
     if ($Trx.Total -le 0 -or $Trx.Passed -ne $Trx.Total -or $Trx.Executed -ne $Trx.Total -or
         $Trx.Inconclusive -ne 0 -or $Trx.NotExecuted -ne 0 -or $Trx.Outcomes.Count -ne $Trx.Total -or
+        $Trx.Pending -ne 0 -or $Trx.InProgress -ne 0 -or $Trx.NotRunnable -ne 0 -or $Trx.Warning -ne 0 -or $Trx.Completed -ne 0 -or
         @($Trx.Outcomes | Where-Object { $_.outcome -ne 'Passed' }).Count -gt 0) { return 'INCOMPLETE' }
     'PASSED'
+}
+
+function Get-ReferenceBatchExitCode([string[]] $SelectedStatuses) {
+    if ($SelectedStatuses.Count -eq 0 -or @($SelectedStatuses | Where-Object { $_ -ne 'COMPLETED' }).Count -gt 0) { return 1 }
+    0
 }
 
 function Get-ReferenceSectionStatus([string[]] $Statuses) {

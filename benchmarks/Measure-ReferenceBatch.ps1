@@ -367,3 +367,4 @@ finally {
     Write-Step "Done. Summary: $(Join-Path $out 'summary.md')"
     Get-Content -LiteralPath (Join-Path $out 'summary.md') | Write-Host
 }
+exit (Get-ReferenceBatchExitCode @($Section | ForEach-Object { $sections[$_].status }))

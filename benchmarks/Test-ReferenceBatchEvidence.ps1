@@ -11,9 +11,28 @@ function Fixture([string] $Counters = 'total="1" executed="1" passed="1" failed=
     ConvertFrom-ReferenceTrx ([xml]"<TestRun><ResultSummary><Counters $Counters/></ResultSummary><Results><UnitTestResult testName='test' outcome='$Outcome' duration='00:00:01'/></Results><Output><StdOut>retained</StdOut></Output></TestRun>")
 }
 $good = Fixture
+$extended = Fixture -Counters 'total="1" executed="1" passed="1" failed="0" error="0" timeout="0" inconclusive="0" notExecuted="0" aborted="1" pending="2" inProgress="3" notRunnable="4" passedButRunAborted="5" disconnected="6" warning="7" completed="8"'
+$value = 0
+foreach ($property in 'Aborted', 'Pending', 'InProgress', 'NotRunnable', 'PassedButRunAborted', 'Disconnected', 'Warning', 'Completed') {
+    Check (++$value) $extended.$property
+}
 Check 'PASSED' (Get-ReferenceTestStatus 0 $good)
 Check 'FAILED' (Get-ReferenceTestStatus 1 $good)
 Check 'retained' $good.StdOut
+foreach ($property in 'Aborted', 'PassedButRunAborted', 'Disconnected') {
+    $bad = Fixture
+    $bad.$property = 1
+    Check 'FAILED' (Get-ReferenceTestStatus 0 $bad)
+}
+foreach ($property in 'Pending', 'InProgress', 'NotRunnable', 'Warning', 'Completed') {
+    $bad = Fixture
+    $bad.$property = 1
+    Check 'INCOMPLETE' (Get-ReferenceTestStatus 0 $bad)
+}
+Check 0 (Get-ReferenceBatchExitCode @('COMPLETED', 'COMPLETED'))
+Check 1 (Get-ReferenceBatchExitCode @('COMPLETED', 'INCOMPLETE'))
+Check 1 (Get-ReferenceBatchExitCode @('COMPLETED', 'FAILED'))
+Check 1 (Get-ReferenceBatchExitCode @())
 foreach ($name in 'failed', 'error', 'timeout') {
     $bad = Fixture
     $property = @{ failed = 'Failed'; error = 'Errors'; timeout = 'Timeouts' }[$name]
