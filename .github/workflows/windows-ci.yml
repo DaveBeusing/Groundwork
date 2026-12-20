@@ -108,7 +108,7 @@ jobs:
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
         run: |
           Import-Module ./.github/scripts/CiBuild.psm1 -Force
-          Invoke-CiDotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~OpticalCompositionTests|FullyQualifiedName~CloudFieldTests|FullyQualifiedName~CloudFormationBlendTests|FullyQualifiedName~CloudLightingTests|FullyQualifiedName~GroundFogFieldTests|FullyQualifiedName~GroundFogBlendTests|FullyQualifiedName~MaterialTangentBasisTests"
+          Invoke-CiDotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~OpticalCompositionTests|FullyQualifiedName~CloudFieldTests|FullyQualifiedName~CloudFormationBlendTests|FullyQualifiedName~CloudLightingTests|FullyQualifiedName~GroundFogFieldTests|FullyQualifiedName~MaterialTangentBasisTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify portable render-pass declarations and hazards
@@ -361,8 +361,6 @@ jobs:
 
       - name: Verify bounded catalogue sky and native WARP preview
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
-        env:
-          GROUNDWORK_OPTICAL_SEAM_EVIDENCE: ${{ runner.temp }}/optical-seam-evidence
         run: |
           python eng/night-sky/cook_catalogue.py --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -370,7 +368,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~Celestial"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~CelestialSkyRejects|FullyQualifiedName~CelestialSkyConstants|FullyQualifiedName~CelestialSkyOrionProjection|FullyQualifiedName~WarpCelestialSky" --results-directory "$env:RUNNER_TEMP/volume-aurora-results" --logger "trx;LogFileName=celestial-twilight.trx"
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~CelestialSkyRejects|FullyQualifiedName~CelestialSkyConstants|FullyQualifiedName~CelestialSkyOrionProjection|FullyQualifiedName~WarpCelestialSky"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify finite optical reference and animated aurora on WARP
@@ -402,9 +400,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: volume-aurora-test-observations
-          path: |
-            ${{ runner.temp }}/volume-aurora-results/volume-aurora.trx
-            ${{ runner.temp }}/volume-aurora-results/celestial-twilight.trx
+          path: ${{ runner.temp }}/volume-aurora-results/volume-aurora.trx
           if-no-files-found: warn
           retention-days: 7
 

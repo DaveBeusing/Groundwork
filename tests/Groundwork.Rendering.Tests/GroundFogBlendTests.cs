@@ -3,10 +3,9 @@ using Groundwork.Rendering.Optics;
 
 namespace Groundwork.Rendering.Tests;
 
-[TestClass]
-public sealed class GroundFogBlendTests
+public sealed partial class GroundFogFieldTests
 {
-    private static readonly GroundFogProfile Profile = new(GroundFogShape.ValleyMist, 0, 100, 20, .8f,
+    private static readonly GroundFogProfile BlendProfile = new(GroundFogShape.ValleyMist, 0, 100, 20, .8f,
         new(.1f), new(.2f));
     private static readonly GroundFogTerrainSample Terrain = new(true, 17, 10);
 
@@ -16,8 +15,8 @@ public sealed class GroundFogBlendTests
         foreach (var shape in new[] { GroundFogShape.ValleyMist, GroundFogShape.MountainHaze })
         foreach (var altitude in new[] { 10f, 12, 19, 29, 30, 101 })
         {
-            var legacy = Profile with { Shape = shape };
-            var mixed = Profile with { MountainHazeBlend = (float)shape };
+            var legacy = BlendProfile with { Shape = shape };
+            var mixed = BlendProfile with { MountainHazeBlend = (float)shape };
             Assert.IsTrue(GroundFogField.TrySample(legacy, 1000, new(0, 1000 + altitude, 0), Terrain, 17, out var a));
             Assert.IsTrue(GroundFogField.TrySample(mixed, 1000, new(0, 1000 + altitude, 0), Terrain, 17, out var b));
             Assert.AreEqual(a, b);
@@ -34,7 +33,7 @@ public sealed class GroundFogBlendTests
         double mountain = .8f * regional * vertical;
         foreach (float blend in new[] { 0.25f, .5f, .75f, 127 / 255f, 128 / 255f })
         {
-            Assert.IsTrue(GroundFogField.TryDensity(Profile with { MountainHazeBlend = blend },
+            Assert.IsTrue(GroundFogField.TryDensity(BlendProfile with { MountainHazeBlend = blend },
                 1000, new(0, 1012, 0), Terrain, 17, out var actual));
             Assert.AreEqual((float)((1 - blend) * valley + blend * mountain), actual);
         }
@@ -50,12 +49,12 @@ public sealed class GroundFogBlendTests
     {
         foreach (float blend in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, -.01f, 1.01f })
         {
-            var invalid = Profile with { MountainHazeBlend = blend };
+            var invalid = BlendProfile with { MountainHazeBlend = blend };
             Assert.IsFalse(invalid.IsValid(1000));
             Assert.IsFalse(GroundFogField.TryDensity(invalid, 1000, new(0, 1012, 0), Terrain, 17, out var density));
             Assert.AreEqual(0, density);
         }
-        Assert.IsTrue(GroundFogField.TrySample(Profile with { MountainHazeBlend = .5f }, 1000,
+        Assert.IsTrue(GroundFogField.TrySample(BlendProfile with { MountainHazeBlend = .5f }, 1000,
             new(0, 1012, 0), new(false, 17, double.NaN), 17, out var missing));
         Assert.AreEqual(default, missing);
     }

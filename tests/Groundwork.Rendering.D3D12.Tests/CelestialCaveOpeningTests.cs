@@ -6,7 +6,7 @@ namespace Groundwork.Rendering.D3D12.Tests;
 public sealed partial class PresentationSmokeTests
 {
     [TestMethod]
-    public void WarpCelestialSkyTwilightPreservesOpaqueCaveOpening()
+    public void WarpVolumeAuroraTwilightApertureOraclePreservesOpaquePixels()
     {
         // Reuse the established opaque-aperture proxy. This adds twilight binding
         // coverage, not a second cave geometry system or actual-world qualification.
