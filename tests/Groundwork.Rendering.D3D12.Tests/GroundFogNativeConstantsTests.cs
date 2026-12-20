@@ -13,6 +13,22 @@ public sealed class GroundFogNativeConstantsTests
     private static readonly NorthGroundFogFootprint Footprint = new(-.5, .5, -.25, .75, 50);
 
     [TestMethod]
+    public void BlendUsesExistingScalarWithoutChangingLayoutOrHeightAuthority()
+    {
+        float[] heights = new float[16];
+        foreach (float weight in new[] { 0f, .25f, .5f, .75f, 1f })
+        {
+            Assert.IsTrue(GroundFogNativeConstants.TryCreate(Profile with { MountainHazeBlend = weight },
+                100, Footprint, heights, 0xA55A, out var constants));
+            Assert.AreEqual(weight, constants.Extinction.W);
+            Assert.AreEqual(0xA55A, (int)constants.Source.W);
+            Assert.AreEqual(128, Marshal.SizeOf<GroundFogNativeConstants>());
+        }
+        foreach (float weight in new[] { float.NaN, float.PositiveInfinity, float.Epsilon, -.1f, 1.1f })
+            Assert.IsFalse(GroundFogNativeConstants.TryCreate(Profile with { MountainHazeBlend = weight },
+                100, Footprint, heights, ushort.MaxValue, out _));
+    }
+    [TestMethod]
     public void AbiAndSparseMaskPreserveAllSixteenHeightSlots()
     {
         Assert.AreEqual(128, Marshal.SizeOf<GroundFogNativeConstants>());
