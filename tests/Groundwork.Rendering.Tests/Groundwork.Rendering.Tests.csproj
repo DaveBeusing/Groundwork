@@ -2,4 +2,9 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Groundwork.Rendering/Groundwork.Rendering.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Shipped catalogue selection and generated shader rows, validated portably by CookedCelestialCatalogueTests. -->
+    <None Include="../../eng/night-sky/source/hyg-v41-bright.csv;../../src/Groundwork.Rendering.D3D12/Shaders/CelestialCatalogue.generated.hlsli"
+          Link="Celestial/Fixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
