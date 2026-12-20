@@ -42,12 +42,13 @@ public sealed partial class PresentationSmokeTests
         var dark = Read(sky with { Celestial = zero });
         var dusk = Read(sky with { Celestial = middle });
         var bright = Read(sky with { Celestial = night });
+        var compared = new[] { dark, dusk, bright };
         int covered = 0, opening = 0, duskVisible = 0, nightVisible = 0;
         for (var y = 0; y < height; y++)
         for (var x = 0; x < width; x++)
         {
             var depth = opaque.DepthAt(x, y);
-            foreach (var frame in new[] { dark, dusk, bright })
+            foreach (var frame in compared)
             {
                 Assert.AreEqual(depth, frame.DepthAt(x, y));
                 if (depth < 1)
