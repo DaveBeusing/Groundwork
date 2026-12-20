@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Numerics;
+using System.Reflection;
+using System.Text.Json;
 
 namespace Groundwork.Rendering.D3D12.Tests;
 
@@ -23,6 +25,87 @@ public sealed class PropSelectionPerformanceTests
     public void LargeMeasuredSelectionPreservesIndependentTotalOrderAndWarmAllocationBound()
     {
         const int instances = 52001;
+        var (owner, planes, output, golden) = CreateLargeSelectionFixture(instances);
+        Assert.AreEqual(instances, owner.Select(default, planes, output));
+        CollectionAssert.AreEqual(golden, output);
+        for (var i = 0; i < 64; i++) Step();
+        var durations = new long[2000];
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < durations.Length; i++)
+        {
+            var start = Stopwatch.GetTimestamp();
+            Step();
+            durations[i] = Stopwatch.GetTimestamp() - start;
+        }
+        Assert.AreEqual(allocated, GC.GetAllocatedBytesForCurrentThread());
+        CollectionAssert.AreEqual(golden, output);
+        Array.Sort(durations);
+        Console.WriteLine($"PROP SELECTION: instances={instances}; samples={durations.Length}; p50Us={durations[999] * 1_000_000d / Stopwatch.Frequency:F3}; p99Us={durations[1979] * 1_000_000d / Stopwatch.Frequency:F3}; allocated=0; selection-only, not native recording.");
+
+        void Step()
+        {
+            owner.BeginFrame();
+            owner.SelectFrameMeasured(default, planes, output, out _, out _);
+            owner.AbortFrame();
+        }
+    }
+
+    [TestMethod]
+    [TestCategory("SelectorStageDiagnostic")]
+    public void OptInSelectorStageAttributionEmitsAlignedSamples()
+    {
+        var enabled = Environment.GetEnvironmentVariable("GROUNDWORK_SELECTOR_STAGE_ATTRIBUTION");
+        if (string.IsNullOrEmpty(enabled)) Assert.Inconclusive("Explicit reviewed CPU attribution window and opt-in are required.");
+        Assert.AreEqual("1", enabled, "The diagnostic opt-in must be exactly 1.");
+        var activityStart = Stopwatch.GetTimestamp();
+        const int instances = 52001;
+        var (owner, planes, output, golden) = CreateLargeSelectionFixture(instances);
+        Assert.AreEqual(instances, owner.Select(default, planes, output));
+        CollectionAssert.AreEqual(golden, output);
+        for (var i = 0; i < 64; i++) Step(out _, out _);
+        var totalTicks = new long[2000]; var visibilityUs = new double[2000]; var lodUs = new double[2000];
+        var countsMatch = true;
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < totalTicks.Length; i++)
+        {
+            var start = Stopwatch.GetTimestamp();
+            var count = Step(out var visibility, out var lod);
+            var end = Stopwatch.GetTimestamp();
+            totalTicks[i] = end - start;
+            visibilityUs[i] = visibility; lodUs[i] = lod;
+            countsMatch &= count == instances;
+            if (end - activityStart > 60L * Stopwatch.Frequency)
+                Assert.Fail("The diagnostic exceeded its 60-second activity budget; no sample output accepted.");
+        }
+        var allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        Assert.AreEqual(0L, allocatedBytes);
+        Assert.IsTrue(countsMatch, "Every sample must return the complete fixture count.");
+        CollectionAssert.AreEqual(golden, output);
+        for (var i = 0; i < totalTicks.Length; i++)
+            Assert.IsTrue(totalTicks[i] >= 0 && double.IsFinite(visibilityUs[i]) && visibilityUs[i] >= 0 && double.IsFinite(lodUs[i]) && lodUs[i] >= 0,
+                "Stage samples must be finite nonnegative elapsed durations.");
+        // Serialization and all output are outside the measured/allocation bracket.
+        Console.WriteLine(JsonSerializer.Serialize(new { Schema = "prop-selector-stage-v1", Kind = "header",
+            Instances = instances, Samples = totalTicks.Length, Warmup = 64, Stopwatch.Frequency, AllocatedBytes = allocatedBytes,
+            Source = typeof(PropSelectionPerformanceTests).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
+            TotalUnit = "Stopwatch ticks", StageUnit = "microseconds", Clock = "QPC elapsed wall time, not sampled thread CPU",
+            Scope = "Opt-in managed attribution only; total includes BeginFrame/SelectFrameMeasured/AbortFrame; visibility includes SortGroups; preparation/classification are uncovered; no summed quantiles or installed 500us gate claim" }));
+        for (var i = 0; i < totalTicks.Length; i++)
+            Console.WriteLine(JsonSerializer.Serialize(new { Schema = "prop-selector-stage-v1", Kind = "sample", Index = i,
+                TotalTicks = totalTicks[i], VisibilityMicroseconds = visibilityUs[i], LodMicroseconds = lodUs[i] }));
+
+        int Step(out double visibility, out double lod)
+        {
+            owner.BeginFrame();
+            var count = owner.SelectFrameMeasured(default, planes, output, out visibility, out lod);
+            owner.AbortFrame();
+            return count;
+        }
+    }
+
+    private static (PropCellAdmission Owner, PropFrustumPlane[] Planes, VisibleProp[] Output, VisibleProp[] Golden)
+        CreateLargeSelectionFixture(int instances)
+    {
         PropModel[] models = [new(7, 20, .1f, 100, 4, 8), new(1, 3, .1f, 100, 4, 8), new(7, 2, .1f, 100, 4, 8)];
         PropCellKey[] keys = [new(9, -1, 5), new(-3, 10, 2), new(9, -2, 8), new(9, -1, -6)];
         var owner = new PropCellAdmission(new(4, 4, instances, instances, 6), 42, 1, models);
@@ -49,28 +132,7 @@ public sealed class PropSelectionPerformanceTests
         PropFrustumPlane[] planes = [new(Vector3.UnitX, 64), new(-Vector3.UnitX, 64),
             new(Vector3.UnitY, 64), new(-Vector3.UnitY, 64), new(Vector3.UnitZ, 64), new(-Vector3.UnitZ, 64)];
         var output = new VisibleProp[instances];
-        Assert.AreEqual(instances, owner.Select(default, planes, output));
-        CollectionAssert.AreEqual(golden, output);
-        for (var i = 0; i < 64; i++) Step();
-        var durations = new long[2000];
-        var allocated = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < durations.Length; i++)
-        {
-            var start = Stopwatch.GetTimestamp();
-            Step();
-            durations[i] = Stopwatch.GetTimestamp() - start;
-        }
-        Assert.AreEqual(allocated, GC.GetAllocatedBytesForCurrentThread());
-        CollectionAssert.AreEqual(golden, output);
-        Array.Sort(durations);
-        Console.WriteLine($"PROP SELECTION: instances={instances}; samples={durations.Length}; p50Us={durations[999] * 1_000_000d / Stopwatch.Frequency:F3}; p99Us={durations[1979] * 1_000_000d / Stopwatch.Frequency:F3}; allocated=0; selection-only, not native recording.");
-
-        void Step()
-        {
-            owner.BeginFrame();
-            owner.SelectFrameMeasured(default, planes, output, out _, out _);
-            owner.AbortFrame();
-        }
+        return (owner, planes, output, golden);
     }
 
     [TestMethod]

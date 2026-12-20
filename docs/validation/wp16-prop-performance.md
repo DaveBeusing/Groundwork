@@ -43,3 +43,29 @@ Current master `87ea7b9` (PR282 physics) was integrated unchanged after measurem
 ## Recommendation
 
 **NO-GO for #214 implementation. WP16 remains CHANGES REQUIRED.** CPU, relative GPU and warm allocation dependencies remain unmet. Next: allocation stack attribution, targeted recording/GPU-stage profiling, affected regression checks, then exact package and installed-reference qualification on required hardware plus WYU #67 acceptance. No GPU-driven instancing, ExecuteIndirect or default activation is introduced. Deterministic cooker/asset evidence is reused because those implementations and bytes did not change.
+
+## Opt-in managed selector attribution
+
+`PropSelectionPerformanceTests.OptInSelectorStageAttributionEmitsAlignedSamples`
+shares only fixture setup with the existing selection control; its original
+measured loop, warmups, assertions and summary remain unchanged. The additive
+method is inconclusive unless `GROUNDWORK_SELECTOR_STAGE_ATTRIBUTION=1` is set
+explicitly for an approved isolated CPU window. Normal CI must leave it unset.
+After source review, required CI and a confirmed window, select only that method:
+
+```powershell
+$env:GROUNDWORK_SELECTOR_STAGE_ATTRIBUTION='1'
+dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter 'FullyQualifiedName=Groundwork.Rendering.D3D12.Tests.PropSelectionPerformanceTests.OptInSelectorStageAttributionEmitsAlignedSamples' --logger 'console;verbosity=detailed'
+```
+
+The fixed cohort has 52,001 instances, 64 warmups and 2,000 aligned rows. JSONL
+header/rows are emitted only after count, independent total-order and zero-allocation
+checks. Existing visibility/LOD outputs are stored after each closing timestamp;
+no additional per-sample timestamps are introduced. Visibility includes grouping;
+preparation/classification remain outside those returned intervals. Total includes
+BeginFrame and AbortFrame. These are elapsed wall times, not sampled CPU time or
+an installed 500-microsecond gate. Do not sum stage quantiles. The diagnostic has a
+60-second activity cutoff; its operator must retain the separate 90-second parent,
+15-second cleanup and full 120-second admission reserve. One admitted invocation
+supplies the aligned diagnostic; it does not authorize a repeated campaign or native
+execution. Retain the raw JSONL/TRX and failures locally.
