@@ -42,7 +42,8 @@ public sealed partial class PresentationSmokeTests
                 if (conedRecord.TerrainSubmitted.Contains(index))
                     Assert.IsTrue(plainRecord.TerrainSubmitted.Contains(index), $"Group {index} must not gain submission from the cone.");
             Assert.IsLessThanOrEqualTo(plainRecord.SubmittedTerrainTriangles, conedRecord.SubmittedTerrainTriangles);
-            Assert.IsTrue(conedRecord.TerrainSubmitted.Contains(96), "The marker is never cone-rejected.");
+            Assert.IsFalse(conedRecord.BackFacingRejected.Contains(96), "The marker is never cone-rejected.");
+            Assert.AreEqual(plainRecord.TerrainSubmitted.Contains(96), conedRecord.TerrainSubmitted.Contains(96));
             AssertSamePixels(admitted, culled);
             var backFacing = Count(conedRecord.BackFacingRejected);
             totalBackFacing += backFacing;
