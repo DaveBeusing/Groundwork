@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Groundwork.Voxels;
 
 public enum VolumeQueryStatus { Clear, Contact, InitialOverlap, CoverageUnavailable, BudgetExceeded, Invalid }
@@ -23,14 +25,20 @@ public readonly record struct VolumeQueryLimits(int TriangleTests = 2_000_000, i
 internal readonly record struct CollisionVector(double X, double Y, double Z)
 {
     public CollisionVector(PlanetVector p) : this(p.X, p.Y, p.Z) { }
-    public PlanetVector Planet => new(X, Y, Z);
-    public double Length => Math.Sqrt(Dot(this, this));
-    public bool Finite => double.IsFinite(X) && double.IsFinite(Y) && double.IsFinite(Z);
+    public PlanetVector Planet { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => new(X, Y, Z); }
+    public double Length { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => Math.Sqrt(Dot(this, this)); }
+    public bool Finite { [MethodImpl(MethodImplOptions.AggressiveInlining)] get => double.IsFinite(X) && double.IsFinite(Y) && double.IsFinite(Z); }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static CollisionVector operator +(CollisionVector a, CollisionVector b) => new(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static CollisionVector operator -(CollisionVector a, CollisionVector b) => new(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static CollisionVector operator *(CollisionVector a, double b) => new(a.X * b, a.Y * b, a.Z * b);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static CollisionVector operator /(CollisionVector a, double b) => a * (1 / b);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double Dot(CollisionVector a, CollisionVector b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static CollisionVector Cross(CollisionVector a, CollisionVector b) => new(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X);
 }
 
@@ -243,7 +251,10 @@ internal static partial class VolumeCollision
             work?.Iteration(iteration);
 #endif
             manifold.BeginIteration(fraction);
-            var separatingMotion=CreateSeparatingSkinMotion(a,b,da,db,fraction,r,skin);
+            // Pure function of this iteration's fixed inputs. Built only for the first proof
+            // attempt of the iteration; an iteration without an attempt never builds it.
+            var separatingMotion=default(SeparatingSkinMotion);
+            bool separatingMotionReady=false;
             var currentA = a + da * fraction;
             var currentB = b + db * fraction;
             var queryBounds = VolumeCollisionQueryBounds.Create(currentA,currentB);
@@ -457,14 +468,15 @@ internal static partial class VolumeCollision
                         (distance < nearest - 1e-10 || (Math.Abs(distance - nearest) <= 1e-10 && triangle.IsTransition)))
                     {
                         if(work is not null) work.Values.OrdinarySeparatingProofAttempts++;
-                        if(TryExcludeSeparatingSkinTriangle(in separatingMotion,x,y,z,distance,separation))
+                        if(TryExcludeSeparatingSkinTriangle(ref separatingMotion,ref separatingMotionReady,
+                            a,b,da,db,fraction,r,skin,x,y,z,distance,separation))
                         { if(work is not null) work.Values.OrdinarySeparatingProofSuccesses++; continue; }
                     }
 #else
                     if (!initialOverlap && pointAxis &&
                         (distance < nearest - 1e-10 || (Math.Abs(distance - nearest) <= 1e-10 && triangle.IsTransition)) &&
-                        TryExcludeSeparatingSkinTriangle(in separatingMotion,
-                        x, y, z, distance, separation)) continue;
+                        TryExcludeSeparatingSkinTriangle(ref separatingMotion, ref separatingMotionReady,
+                        a, b, da, db, fraction, r, skin, x, y, z, distance, separation)) continue;
 #endif
                     // A losing/tied candidate never contributes its normal. Retain the exact
                     // normalization arithmetic only when the original result consumes it.
@@ -571,6 +583,7 @@ internal static partial class VolumeCollision
         // exact committed mesh, including its Transvoxel transition triangles.
         var x = (int)Math.Floor(p.X); var y = (int)Math.Floor(p.Y); var z = (int)Math.Floor(p.Z);
         var value = 0d;
+        var plan = g.Artifacts!.Plan;
         for (var k = 0; k < 2; k++)
             for (var j = 0; j < 2; j++)
                 for (var i = 0; i < 2; i++)
@@ -578,7 +591,7 @@ internal static partial class VolumeCollision
                     var weight = (i == 0 ? 1 - (p.X - x) : p.X - x) *
                         (j == 0 ? 1 - (p.Y - y) : p.Y - y) * (k == 0 ? 1 - (p.Z - z) : p.Z - z);
                     if (weight != 0)
-                        value += (double)g.Artifacts!.Plan.Read(new System.Numerics.Vector3(x + i, y + j, z + k)) * weight;
+                        value += (double)plan.ReadLattice(x + i, y + j, z + k) * weight;
                 }
         return value < 0;
     }

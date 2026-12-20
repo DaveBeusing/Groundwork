@@ -427,6 +427,17 @@ public sealed class VolumeMeshPlan : IDisposable
         return _inputs[index].Brick.ReadDensityInSession((int)local.X, (int)local.Y, (int)local.Z);
     }
 
+    // Integer lattice form of Read(Vector3), without the float round trip and the brick
+    // position divisions. Lattice coordinates are far below 2^24, where every int converts
+    // to float exactly, so it selects the same brick and local vertex.
+    internal long ReadLattice(int x, int y, int z)
+    {
+        var bx = Math.Min(x / 32, Width - 1);
+        var by = Math.Min(y / 32, Height - 1);
+        var bz = Math.Min(z / 32, Depth - 1);
+        return _inputs[(bz * Height + by) * Width + bx].Brick.ReadDensityInSession(x - bx * 32, y - by * 32, z - bz * 32);
+    }
+
     // The caller ensured the cell brick's blocks for these X blocks; their closed ranges contain
     // its upper rows. An upper row owned by the next brick lies in that brick's block row 0.
     internal ReadOnlySpan<long> ReadRegularDensityRow(Vector3 origin) => ReadRegularCellRow(origin, -1, 0xF);

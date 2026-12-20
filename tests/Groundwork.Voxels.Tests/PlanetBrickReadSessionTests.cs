@@ -341,6 +341,55 @@ public sealed class PlanetBrickReadSessionTests
             Assert.AreEqual(0L, store.ChargedPayloadBytes);
     }
 
+    [TestMethod]
+    public void LatticeReadsMatchVectorReadsAcrossBrickSeamsAndThePlanEdge()
+    {
+        var stores = new PlanetBrickStore[8];
+        var inputs = new VolumeMeshInput[stores.Length];
+        for (var i = 0; i < stores.Length; i++)
+        {
+            // Distinct samples per brick expose a lattice read that picks the wrong seam owner.
+            stores[i] = new PlanetBrickStore(new UniformSource(i + 1), Bytes, 1);
+            var key = new LatticeBrick(i & 1, (i >> 1) & 1, i >> 2);
+            Assert.IsTrue(stores[i].TryGenerate(key));
+            inputs[i] = new(Acquire(stores[i], key), 2);
+        }
+
+        using var plan = Borrow(inputs, 1);
+        var enter = Bind<Action>(plan, "Enter");
+        var exit = Bind<Action>(plan, "Exit");
+        var read = Bind<Func<Vector3, long>>(plan, "Read");
+        var readLattice = Bind<Func<int, int, int, long>>(plan, "ReadLattice");
+        enter();
+        try
+        {
+            // 64 is the plan's upper vertex: both forms clamp it into the last brick.
+            int[] coordinates = [0, 1, 30, 31, 32, 33, 34, 62, 63, 64];
+            var owners = new HashSet<long>();
+            foreach (var z in coordinates)
+            foreach (var y in coordinates)
+            foreach (var x in coordinates)
+            {
+                var expected = read(new Vector3(x, y, z));
+                Assert.AreEqual(expected, readLattice(x, y, z), $"({x},{y},{z})");
+                owners.Add(expected);
+            }
+            Assert.HasCount(stores.Length, owners);
+        }
+        finally
+        {
+            exit();
+            plan.Dispose();
+            for (var i = 0; i < stores.Length; i++)
+            {
+                inputs[i].Brick.Dispose();
+                stores[i].Evict(inputs[i].Brick.Key);
+            }
+        }
+        foreach (var store in stores)
+            Assert.AreEqual(0L, store.ChargedPayloadBytes);
+    }
+
     private delegate ReadOnlySpan<long> ReadDensityRow(Vector3 origin);
 
     private sealed class UniformSource(long density) : IPlanetBrickSource
