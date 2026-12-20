@@ -42,6 +42,16 @@ analyzers report CA1869 in them (also on master); this is recorded in
 
 Tests that need extra preview environment variables report Inconclusive and are
 listed as such; they are not counted as passed.
+Sections containing such results report `INCOMPLETE`, retaining exact TRX
+total/executed/passed/failed/error/timeout/inconclusive/not-executed counters and
+individual outcomes. Missing selection p50/p99 or either adapter's four fixed
+normal-cone views also prevents `COMPLETED`; failed tests remain `FAILED`.
+Other standard TRX outcome counters are retained too; aborted/disconnected runs
+fail, and pending or otherwise unfinished outcomes remain incomplete. The batch
+exits nonzero if any selected section is failed or incomplete, after saving its
+summary and manifest. Unselected sections do not affect that exit code.
+Offline reader controls (no builds or native execution):
+`pwsh -NoProfile -File benchmarks/Test-ReferenceBatchEvidence.ps1`.
 
 ## Output
 
