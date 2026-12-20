@@ -37,7 +37,7 @@ internal sealed partial class FleetHost : IDisposable
     public int NewActiveAdoptions { get; private set; }
     public LooseBodySnapshot[] Snapshot { get; } = new LooseBodySnapshot[LooseBodyFleet.Capacity];
 
-    public FleetHost(string scenario, bool enableCoherentCache = true, bool enableValuePublication = true, bool enableBatchExperiment = false, bool batchAllocationPositiveControl = false, bool batchTailOnlyPositiveControl = false)
+    public FleetHost(string scenario, bool enableCoherentCache = true, bool enableValuePublication = true, bool enableBatchExperiment = false, bool batchAllocationPositiveControl = false, bool batchTailOnlyPositiveControl = false, TerrainDependencyObserver? terrainDependencyObserver = null)
     {
         if(enableBatchExperiment && (!enableValuePublication || Thread.CurrentThread.IsThreadPoolThread))
             throw new InvalidOperationException("Batch experiment requires value publication and a non-ThreadPool owner");
@@ -85,7 +85,7 @@ internal sealed partial class FleetHost : IDisposable
         Terrain=new(World,Descriptor,new(baseline+unit+unit+unit+unit,baseline,unit,unit,unit,unit,16,16,1024));
         if (valuePublication) Check(Fleet.TryBindPublicationValues(Terrain), "Fleet participant initialization");
         Check(Terrain.ConfirmMask(Terrain.View),"Mask");
-        Check(Terrain.TryStage(VolumeWorkClass.Movement,selection,0,1,10_000_000,unit,source,out var work)==VolumeAdmission.Accepted,"Stage");
+        Check(Terrain.TryStage(VolumeWorkClass.Movement,selection,0,1,10_000_000,unit,terrainDependencyObserver is null ? source : terrainDependencyObserver,out var work)==VolumeAdmission.Accepted,"Stage");
         using(work)
         {
             Check(work!.Execute(),"Terrain work");

@@ -236,6 +236,35 @@ jobs:
           dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-build --no-restore -- --wake-diagnostic
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+          $output = Join-Path $env:RUNNER_TEMP 'terrain-dependency-proof.json'
+          if (Test-Path -LiteralPath $output) { throw 'Fresh terrain dependency output required.' }
+          $dependencyStart = [Diagnostics.ProcessStartInfo]::new('dotnet')
+          $dependencyStart.WorkingDirectory = $env:GITHUB_WORKSPACE
+          $dependencyStart.UseShellExecute = $false
+          $dependencyStart.RedirectStandardOutput = $true
+          $dependencyStart.RedirectStandardError = $true
+          foreach ($argument in @('run','--project','benchmarks/Groundwork.LooseBodyPrototype','-c','Release','--no-build','--no-restore','--','--terrain-dependency-proof','--output',$output)) { $dependencyStart.ArgumentList.Add($argument) }
+          $dependencyChild = [Diagnostics.Process]::Start($dependencyStart)
+          if ($null -eq $dependencyChild) { throw 'Owned dependency proof failed to start.' }
+          try {
+            $dependencyOut = $dependencyChild.StandardOutput.ReadToEndAsync(); $dependencyErr = $dependencyChild.StandardError.ReadToEndAsync()
+            if (!$dependencyChild.WaitForExit(110000)) { throw 'Owned dependency proof exceeded its activity deadline.' }
+            if (![Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($dependencyOut,$dependencyErr),1000)) { throw 'Owned dependency output drain did not settle.' }
+            Write-Output $dependencyOut.GetAwaiter().GetResult()
+            Write-Output $dependencyErr.GetAwaiter().GetResult()
+            if ($dependencyChild.ExitCode -ne 0) { throw 'Actual terrain dependency proof failed.' }
+          } finally {
+            try {
+              if (!$dependencyChild.HasExited) { $dependencyChild.Kill($true); if (!$dependencyChild.WaitForExit(4000)) { throw 'Owned dependency proof did not settle after termination.' } }
+            } finally { $dependencyChild.Dispose() }
+          }
+          if (!(Test-Path -LiteralPath $output -PathType Leaf)) { throw 'Actual dependency observation report missing.' }
+          $proof = Get-Content -LiteralPath $output -Raw | ConvertFrom-Json
+          if ($proof.schema -cne 'wp18-terrain-dependency-observation-v1' -or @($proof.cases).Count -ne 2) { throw 'Expected both actual fleet dependency cases.' }
+          $retainedDependency = 'artifacts/loose-body-prototype/terrain-dependency-proof.json'
+          if (Test-Path -LiteralPath $retainedDependency) { throw 'Fresh retained dependency evidence required.' }
+          Copy-Item -LiteralPath $output -Destination $retainedDependency
+
       - name: Verify isolated diagnostic collision stage ledger
         timeout-minutes: 5
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-solid-core == 'true'

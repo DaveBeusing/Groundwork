@@ -8,6 +8,14 @@ using System.Text.Json;
 using Groundwork.LooseBodyPrototype;
 using Groundwork.Voxels;
 
+if (Array.IndexOf(args, "--terrain-dependency-proof") >= 0)
+{
+    var dependencyOutput = args is ["--terrain-dependency-proof"]
+        ? "artifacts/loose-body-prototype/terrain-dependency/report.json"
+        : args is ["--terrain-dependency-proof", "--output", var explicitDependencyOutput] ? explicitDependencyOutput
+        : throw new ArgumentException("Usage: --terrain-dependency-proof [--output fresh-report.json]; cannot combine modes.");
+    Environment.ExitCode = FleetHost.RunTerrainDependencyProof(dependencyOutput); return;
+}
 if(args.Length>0 && args[0] is "--batch-proof" or "--batch-control" or "--batch-allocation-positive-control" or "--batch-bootstrap-census" or "--batch-sequence-proof")
 {
     string batchOutput=args.Length==1?$"artifacts/loose-body-prototype/{args[0][2..]}/report.json":
