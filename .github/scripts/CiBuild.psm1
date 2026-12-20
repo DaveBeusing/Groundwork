@@ -201,7 +201,9 @@ function Invoke-CiBuildProjects {
     try {
         $entries = $pending | ForEach-Object { '  <Project Path="' + [Security.SecurityElement]::Escape($_) + '" />' }
         @('<Solution>') + $entries + '</Solution>' | Set-Content -LiteralPath $solution
-        Invoke-CiNative -Arguments @('build', $solution, '-c', 'Release', '-p:RestoreLockedMode=true')
+        # A generated solution builds project references outside it in their default (Debug) configuration;
+        # keep every transitive reference in Release so later --no-build tests and benchmarks run optimized code.
+        Invoke-CiNative -Arguments @('build', $solution, '-c', 'Release', '-p:RestoreLockedMode=true', '-p:ShouldUnsetParentConfigurationAndPlatform=false')
         if ($global:LASTEXITCODE -ne 0) { return }
         foreach ($project in $pending) { Save-CiBuilt $context $project }
     } finally { Remove-Item -LiteralPath $solution -ErrorAction SilentlyContinue }

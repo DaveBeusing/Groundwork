@@ -80,6 +80,7 @@ try {
         $env:GITHUB_RUN_ID='graph-run'; $prior=Builds
         Invoke-CiBuildProjects -Projects @('A.csproj','B.csproj')
         Assert-Ci ($LASTEXITCODE -eq 0 -and (Builds) -eq $prior+1 -and (Calls)[-1][1].EndsWith('.slnx')) 'Batch must build one solution graph'
+        Assert-Ci ((Calls)[-1] -contains '-p:ShouldUnsetParentConfigurationAndPlatform=false') 'Batch references must stay in the requested configuration'
         Invoke-CiDotnet build A.csproj -c Release; Invoke-CiDotnet build B.csproj -c Release
         Assert-Ci ((Builds) -eq $prior+1) 'Graph must record selected direct projects'
         $transitive=Join-Path $fixture 'artifacts/bin/C/release/C.dll'
