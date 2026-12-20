@@ -17,9 +17,17 @@ public readonly record struct GroundFogProfile(GroundFogShape Shape, float Minim
 {
     public const float MaximumCoefficient = 1024;
 
+    /// <summary>Optional complete-density blend: zero is valley mist, one is mountain haze.
+    /// Null preserves the selected legacy shape; regional weighting remains caller-owned.</summary>
+    public float? MountainHazeBlend { get; init; }
+
+    /// <summary>Resolved provider blend, without changing support or coverage authority.</summary>
+    public float EffectiveMountainHazeBlend => MountainHazeBlend ?? (float)Shape;
+
     public bool IsValid(float planetRadiusMeters) =>
         planetRadiusMeters is >= 1 and <= 1e9f &&
         Shape is GroundFogShape.ValleyMist or GroundFogShape.MountainHaze &&
+        (MountainHazeBlend is null || MountainHazeBlend is >= 0 and <= 1) &&
         MinimumRadialAltitudeMeters >= -0.5f * planetRadiusMeters &&
         MaximumRadialAltitudeMeters <= planetRadiusMeters &&
         MaximumRadialAltitudeMeters > MinimumRadialAltitudeMeters &&

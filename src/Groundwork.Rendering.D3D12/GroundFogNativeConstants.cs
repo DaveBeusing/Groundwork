@@ -31,7 +31,8 @@ internal readonly struct GroundFogNativeConstants
         ushort validMask, out GroundFogNativeConstants constants)
     {
         constants = default;
-        if (!profile.IsValid(radius) || !NormalOrZero(profile.Density)) return false;
+        if (!profile.IsValid(radius) || !NormalOrZero(profile.Density) ||
+            !NormalOrZero(profile.EffectiveMountainHazeBlend)) return false;
         if (IsEmpty(profile)) return true; // An empty medium requires no terrain lookup.
         if (upperAltitudes.Length < 16 || validMask == 0 ||
             !ExactChart(footprint.MinimumU, out var u0) || !ExactChart(footprint.MaximumU, out var u1) ||
@@ -69,7 +70,7 @@ internal readonly struct GroundFogNativeConstants
         }
         if (supported == 0) return false;
         // All 16 mask bits are exactly representable as this finite F32 integer.
-        constants = new(radial, new(extinction, (float)profile.Shape), new(source, supported),
+        constants = new(radial, new(extinction, profile.EffectiveMountainHazeBlend), new(source, supported),
             new(u0, u1, v0, v1), heights);
         return true;
     }

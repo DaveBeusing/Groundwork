@@ -37,16 +37,26 @@ public static class GroundFogField
 
         var terrainHeight = Math.Clamp(
             (terrain.TerrainAltitudeMeters - profile.MinimumRadialAltitudeMeters) / radialRange, 0, 1);
-        var regionalWeight = profile.Shape == GroundFogShape.ValleyMist
+        var blend = profile.EffectiveMountainHazeBlend;
+        var regionalWeight = blend == 0
             ? 1 - SmoothStep(terrainHeight)
             : SmoothStep(terrainHeight);
         var height = heightAboveTerrain / profile.MaximumHeightAboveTerrainMeters;
         var verticalWeight = (1 - height) * (1 - height);
-        if (profile.Shape == GroundFogShape.ValleyMist)
+        if (blend == 0)
             verticalWeight *= Math.Exp(-4 * height);
         // Finite radial support fades continuously; terrain height independently shapes local vertical density.
         var radialEnvelope = SmoothStep(radialHeight / 0.1) * SmoothStep((1 - radialHeight) / 0.1);
-        density = (float)(profile.Density * regionalWeight * verticalWeight * radialEnvelope);
+        if (blend is > 0 and < 1)
+        {
+            // Interpolate complete endpoint densities, not their independent factors.
+            var mountain = profile.Density * SmoothStep(terrainHeight) * verticalWeight * radialEnvelope;
+            var valley = profile.Density * (1 - SmoothStep(terrainHeight)) *
+                (verticalWeight * Math.Exp(-4 * height)) * radialEnvelope;
+            density = (float)((1 - blend) * valley + blend * mountain);
+        }
+        else
+            density = (float)(profile.Density * regionalWeight * verticalWeight * radialEnvelope);
         return true;
     }
 
