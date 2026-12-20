@@ -72,6 +72,8 @@ public sealed partial class PresentationSmokeTests
         Assert.IsGreaterThan(0, opening);
         Assert.IsGreaterThan(0, duskVisible);
         Assert.IsGreaterThan(0, nightVisible);
+        SaveVolumeSeamEvidence(dark, dusk, "celestial-twilight-mid");
+        SaveVolumeSeamEvidence(dark, bright, "celestial-twilight-night");
         Assert.IsNull(gpu.CaptureDred());
         gpu.Dispose();
         AssertCleanDiagnostics(new(gpu.Adapter, gpu.DebugLayerEnabled, gpu.DredEnabled,

@@ -7,7 +7,7 @@ namespace Groundwork.Rendering.D3D12.Tests;
 public sealed partial class PresentationSmokeTests
 {
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
-    public async Task WarpVolumeAuroraGroundFogBlendRetainsEndpointsDepthAndUnprovedPixels()
+    public async Task WarpVolumeAuroraRegionalBlendRetainsEndpointsDepthAndUnprovedPixels()
     {
         var footprint = new NorthGroundFogFootprint(3d / 1024, 5d / 1024, 3d / 1024, 5d / 1024, 4096);
         await using var run = await VolumeAuroraNativeRun.Start(true, naturalProfile: true, foregroundPreview: true,
