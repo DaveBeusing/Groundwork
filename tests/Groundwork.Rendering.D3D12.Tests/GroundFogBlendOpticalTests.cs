@@ -14,7 +14,7 @@ public sealed partial class PresentationSmokeTests
             naturalWidth: 4, naturalSelectionCenter: new(16, 4136.744680851064, 16), preparedGroundFog: footprint);
         run.CaptureOpticalTiles = true;
         var sky = run.NaturalSky() with { Aurora = null };
-        sky = sky with { Optical = sky.Optical!.Value with { VolumeForeground = true } };
+        sky = sky with { Optical = sky.Optical!.Value with { VolumeForeground = true }, Clouds = VolumeCloudSky().Clouds };
         var radial = Vector3.Normalize(sky.EyeMeters);
         var east = Vector3.Normalize(Vector3.UnitX - radial * Vector3.Dot(Vector3.UnitX, radial));
         var forward = Vector3.Normalize(east - radial);
