@@ -109,16 +109,25 @@ public sealed class ManagedSha256Tests
         }
     }
 
+    // The measured loop is compiled fully optimized up front. In the test method itself it starts at tier 0 and
+    // crosses the on-stack-replacement threshold inside the measured window, so runtime work could be counted
+    // as an allocation by the digest. Only allocations made by Capture itself remain observable.
+    [MethodImpl(MethodImplOptions.NoInlining | MethodImplOptions.AggressiveOptimization)]
+    private static long AllocatedByCaptures(PlanetVolumeMesh mesh, Span<byte> digest, int count)
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < count; i++) VolumeMeshGeometrySha256.Capture(mesh,digest);
+        return GC.GetAllocatedBytesForCurrentThread()-before;
+    }
+
     [TestMethod]
     public void WarmedDigestUsesFixedValueStorageAndNoManagedAllocations()
     {
         var a = new VolumeVertex(Vector3.Zero,Vector3.UnitZ,1);
         var mesh = new PlanetVolumeMesh(Descriptor,default,1,0,"plan",[new(a,a with { Position=Vector3.UnitX },a with { Position=Vector3.UnitY })]);
         Span<byte> digest = stackalloc byte[32];
-        for (int i = 0; i < 128; i++) VolumeMeshGeometrySha256.Capture(mesh,digest);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 1024; i++) VolumeMeshGeometrySha256.Capture(mesh,digest);
-        long allocated = GC.GetAllocatedBytesForCurrentThread()-before;
+        _ = AllocatedByCaptures(mesh,digest,128);
+        long allocated = AllocatedByCaptures(mesh,digest,1024);
         Assert.AreEqual(0L,allocated);
         Assert.IsLessThanOrEqualTo(128, Unsafe.SizeOf<ManagedSha256>());
         // Eight state words + one byte count + one count/flags +64-byte inline block; schedule is64 stack words.
