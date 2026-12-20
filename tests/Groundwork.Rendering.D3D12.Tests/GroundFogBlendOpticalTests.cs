@@ -34,7 +34,7 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, mixed.Snapshot.OpticalStatus);
         Assert.IsTrue(run.OpticalTileWords.TryGetValue(mixed.Sequence, out var words));
         Assert.IsNotNull(words);
-        int changed = 0;
+        int changed = 0, differsFromValley = 0, differsFromMountain = 0;
         for (int y = 0; y < clear.Pixels.Height; y++)
         for (int x = 0; x < clear.Pixels.Width; x++)
         {
@@ -43,9 +43,17 @@ public sealed partial class PresentationSmokeTests
                 x * GpuOpticalRasterCoverage.Columns / clear.Pixels.Width;
             if (clear.Pixels.DepthAt(x, y) == 1 && (words[bit >> 5] & (1u << (bit & 31))) == 0)
                 Assert.IsTrue(clear.Pixels.ColorAt(x, y).SequenceEqual(mixed.Pixels.ColorAt(x, y)));
-            else if (!clear.Pixels.ColorAt(x, y)[..3].SequenceEqual(mixed.Pixels.ColorAt(x, y)[..3])) changed++;
+            else
+            {
+                var mixedRgb = mixed.Pixels.ColorAt(x, y)[..3];
+                if (!clear.Pixels.ColorAt(x, y)[..3].SequenceEqual(mixedRgb)) changed++;
+                if (!valley.Pixels.ColorAt(x, y)[..3].SequenceEqual(mixedRgb)) differsFromValley++;
+                if (!mountain.Pixels.ColorAt(x, y)[..3].SequenceEqual(mixedRgb)) differsFromMountain++;
+            }
         }
         Assert.IsGreaterThan(0, changed, "A real prepared field must produce visible blended fog.");
+        Assert.IsGreaterThan(0, differsFromValley, "The mixed provider must not silently render the valley endpoint.");
+        Assert.IsGreaterThan(0, differsFromMountain, "The mixed provider must not silently render the mountain endpoint.");
         SaveVolumeSeamEvidence(clear.Pixels, mixed.Pixels, "ground-fog-blend");
     }
 }

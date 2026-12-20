@@ -6,7 +6,9 @@ using Groundwork.Voxels;
 namespace Groundwork.Rendering.D3D12;
 
 /// <summary>128-byte codec only, not terrain, depth or frame authority. The caller
-/// must bind the copied heights to the exact admitted registration before use.</summary>
+/// must bind the copied heights to the exact admitted registration before use.
+/// Blend weights use zero or normal FP32 values; subnormals are unsupported so
+/// native FTZ cannot silently replace an authored blend with the valley endpoint.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly struct GroundFogNativeConstants
 {
