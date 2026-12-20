@@ -136,6 +136,55 @@ public sealed class PropSelectionPerformanceTests
     }
 
     [TestMethod]
+    public void DirectSelectionScratchPreservesGoldenCountsShrinkingTailsAndFrameParity()
+    {
+        const int instances = 52001;
+        var (owner, planes, output, golden) = CreateLargeSelectionFixture(instances);
+        var measured = new VisibleProp[instances];
+        var sentinel = new VisibleProp(default, uint.MaxValue, uint.MaxValue, 255, uint.MaxValue, -1);
+        // At eye X=-64 only the i%8==0 column lies inside the right frustum plane;
+        // every accepted instance is beyond NearExit. Derive order independently.
+        var partial = golden.Where(p => p.InstanceIndex % 8 == 0).Select(p => p with { Lod = 1 })
+            .OrderBy(p => p.Model).ThenBy(p => p.Material).ThenBy(p => p.Lod)
+            .ThenBy(p => p.Id.Cell.X).ThenBy(p => p.Id.Cell.Y).ThenBy(p => p.Id.Cell.Z).ThenBy(p => p.Id.Ordinal).ToArray();
+        Assert.IsTrue(partial.Length > 0 && partial.Length < instances);
+        Check(default, golden);
+        Check(new(-64, 0, 0), partial);
+        Check(new(1000, 0, 0), []);
+        Check(default, golden); // Refill after an empty selection must not read stale scratch.
+        owner.BeginFrame(); owner.SelectFrameMeasured(default, planes, measured, out _, out _); owner.AbortFrame();
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
+        owner.BeginFrame();
+        var count = owner.SelectFrameMeasured(default, planes, measured, out _, out _);
+        owner.AbortFrame();
+        var delta = GC.GetAllocatedBytesForCurrentThread() - allocated;
+        Assert.AreEqual(0L, delta); Assert.AreEqual(instances, count);
+        CollectionAssert.AreEqual(golden, measured);
+
+        void Check(PropPoint eye, VisibleProp[] expected)
+        {
+            Array.Fill(output, sentinel); Array.Fill(measured, sentinel);
+            var count = owner.Select(eye, planes, output);
+            var groups = owner.SelectedGroupCounts.ToArray();
+            owner.BeginFrame();
+            var frameCount = owner.SelectFrameMeasured(eye, planes, measured, out _, out _);
+            owner.AbortFrame();
+            Assert.AreEqual(expected.Length, count); Assert.AreEqual(count, frameCount);
+            CollectionAssert.AreEqual(expected, output[..count]);
+            CollectionAssert.AreEqual(output, measured);
+            var expectedGroups = new int[6];
+            foreach (var visible in expected)
+            {
+                var group = visible.Model == 1 ? 0 : visible.Material == 2 ? 2 : 4;
+                expectedGroups[group + visible.Lod]++;
+            }
+            CollectionAssert.AreEqual(expectedGroups, groups);
+            CollectionAssert.AreEqual(groups, owner.SelectedGroupCounts.ToArray());
+            for (var i = count; i < instances; i++) Assert.AreEqual(sentinel, output[i], "Selection must preserve the unused caller tail.");
+        }
+    }
+
+    [TestMethod]
     public void CellOrderRemainsStableWhenPhysicalSlotsAreRemovedAndReused()
     {
         var owner = new PropCellAdmission(new(4, 4, 4, 3, 2), 1, 1, [new(1, 1, 1, 100, 10, 12)]);

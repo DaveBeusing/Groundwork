@@ -76,9 +76,10 @@ public sealed partial class PropCellAdmission
         private int CompareSlots(int x, int y) => _owner._cells[x]!.Key.CompareTo(_owner._cells[y]!.Key);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal void Record(int index, int model, byte lod)
+        internal void Record(int index, int model, byte lod, VisibleProp visible)
         {
             var group = _modelGroups[model] + lod;
+            _scratch[index] = visible;
             _groups[index] = (byte)group;
             _counts[group]++;
         }
@@ -91,7 +92,6 @@ public sealed partial class PropCellAdmission
                 _starts[group] = offset;
                 offset += _counts[group];
             }
-            output[..count].CopyTo(_scratch);
             for (var i = 0; i < count; i++)
                 output[_starts[_groups[i]]++] = _scratch[i];
         }

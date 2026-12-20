@@ -69,3 +69,22 @@ an installed 500-microsecond gate. Do not sum stage quantiles. The diagnostic ha
 15-second cleanup and full 120-second admission reserve. One admitted invocation
 supplies the aligned diagnostic; it does not authorize a repeated campaign or native
 execution. Retain the raw JSONL/TRX and failures locally.
+
+## Direct selection scratch hypothesis
+
+Selection already owns and charges a resident-sized reference scratch array.
+Recording accepted references there directly removes the intermediate selected
+output-to-scratch copy; stable counting/scatter, all predicates and capacities
+remain unchanged. This source-proven removed traversal is not a measured speedup.
+Functional parity covers independent full/shrinking/empty order, group counts,
+unused output tails, frame parity and allocation, alongside existing slot-reuse
+and replacement/commit/abort controls. Neither 2,000-sample measurement is part
+of these ordinary checks.
+
+After final matched-source binding, reviews, CI and a separately coordinated
+window, one balanced A/B/B/A exploratory screen may compare predecessor A and
+candidate B. GO requires both matched pairs to have lower total p50 AND visibility
+p50, with no total p95/p99 increase, exact parity and zero allocation. Otherwise
+NO-GO: retain the predecessor and do not blindly retry. These are exploratory
+decision criteria, not changed production limits or the installed 500us gate.
+No native work, additional cache or resource authority follows from this change.
