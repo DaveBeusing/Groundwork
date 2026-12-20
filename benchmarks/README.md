@@ -24,6 +24,7 @@ establish reference, installed or production qualification.
 | `Measure-Wp11TerrainCapacity.ps1` | [Workstation capacity contract](../docs/architecture/wp11-q01-workstation-capacity.md) |
 | `Measure-Wp15Shadows.ps1` | [WP15 shadows](guides/Wp15Shadows.md) |
 | `Measure-SkyQualification.ps1` | [Atmosphere qualification contract](../docs/architecture/package-g-atmosphere-contract.md) |
+| `Measure-ReferenceBatch.ps1` | [Reference workstation batch for #116, #211, #114 and #212](guides/ReferenceBatch.md) |
 
 Guides retain their original limits and measured failures. Keep generated output
 under ignored `artifacts/` or the explicit external destination required by the
