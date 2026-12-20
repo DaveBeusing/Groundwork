@@ -187,9 +187,72 @@ public sealed class PlanetConnectedTransectTests
         }
     }
 
-    private static double OrbitHeight(PlanetGeologyField field,PlanetSampleKey sample)
+    // Dense one-sample cross-sections through the frozen ridge and main-valley anchors. The orbital relief
+    // (SampleLandform elevation, as the patch meshes use it) and the near-field surface (zero crossing of the
+    // interpolated uncarved density) must put the crest and the valley floor at the same sample within one cell,
+    // and the quantized near-field profiles are frozen so any drift of the landform is detected.
+    [TestMethod]
+    public void DenseCrossSectionsPlaceCrestAndValleyFloorWithinOneCellFromGroundAndOrbit()
     {
-        var direction=PlanetCoordinates.Direction(sample);
+        const int halfWidth = 48;
+        var digests = new List<string>();
+        var quantized = new byte[8];
+        foreach (var controls in Cases.Take(2))
+        {
+            var field = Open(controls.Seed);
+            using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+            // Frozen near-field crest and main-valley centre lines (see the fixed cross-section test).
+            foreach (var (feature, centreX, crest) in new[] { (0, -92, true), (1, 24, false) })
+            {
+                var near = new double[2 * halfWidth + 1];
+                var orbit = new double[near.Length];
+                for (var i = 0; i < near.Length; i++)
+                {
+                    var point = Point(controls, centreX - halfWidth + i, 128);
+                    var length = Math.Sqrt((double)point.X * point.X + (double)point.Y * point.Y + (double)point.Z * point.Z);
+                    var direction = new PlanetVector(point.X / length, point.Y / length, point.Z / length);
+                    orbit[i] = OrbitHeight(field, direction);
+                    near[i] = DensityHeight(field, direction);
+                    Assert.AreEqual(orbit[i], near[i], 0.12, $"Seed {controls.Seed}, feature {feature}, point {point}");
+                    System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(quantized, (long)Math.Round(near[i] * 1024));
+                    hash.AppendData(quantized);
+                }
+                var nearExtremum = Extremum(near, crest);
+                var orbitExtremum = Extremum(orbit, crest);
+                Assert.IsLessThanOrEqualTo(1, Math.Abs(nearExtremum - orbitExtremum),
+                    $"Seed {controls.Seed}, feature {feature}: near {nearExtremum}, orbit {orbitExtremum}.");
+                // The extremum lies inside the section with relief on both sides, not on a flat or clipped edge.
+                Assert.IsTrue(nearExtremum is > 4 and < 2 * halfWidth - 4, $"Seed {controls.Seed}, feature {feature} at {nearExtremum}.");
+                var sign = crest ? 1 : -1;
+                Assert.IsGreaterThan(0.5, sign * (near[nearExtremum] - near[0]));
+                Assert.IsGreaterThan(0.5, sign * (near[nearExtremum] - near[^1]));
+            }
+            digests.Add(Convert.ToHexString(hash.GetHashAndReset()));
+        }
+        Assert.AreNotEqual(digests[0], digests[1], "Seeds must not share one landform profile.");
+        CollectionAssert.AreEqual(ExpectedProfileDigests, digests.ToArray(), string.Join(",", digests));
+
+        static int Extremum(double[] profile, bool maximum)
+        {
+            // Centre of the extreme plateau, so a flat crest or floor cannot bias one representation to an edge.
+            var best = maximum ? profile.Max() : profile.Min();
+            var first = Array.FindIndex(profile, value => Math.Abs(value - best) <= 1e-9);
+            var last = Array.FindLastIndex(profile, value => Math.Abs(value - best) <= 1e-9);
+            return (first + last) / 2;
+        }
+    }
+
+    private static readonly string[] ExpectedProfileDigests =
+    [
+        "DF10D9FD288FBF70C688BBE22B237BC70E314C9A46832242C8C6D64D142A490D",
+        "62D68325EA8352AB6983DC415A66285784B0D928A75A43280C9B75FA87488A4C",
+    ];
+
+    private static double OrbitHeight(PlanetGeologyField field,PlanetSampleKey sample)=>
+        OrbitHeight(field,PlanetCoordinates.Direction(sample));
+
+    private static double OrbitHeight(PlanetGeologyField field,PlanetVector direction)
+    {
         double height=0;
         for(int pass=0;pass<3;pass++)
         {
