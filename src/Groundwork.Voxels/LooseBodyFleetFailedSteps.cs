@@ -22,6 +22,7 @@ public sealed partial class LooseBodyFleet
     internal LooseBodyHoldTrace? HoldTrace { get; set; }
     private readonly bool _enableFailedStepCache;
     private readonly bool _enableCoherentCache;
+    private readonly bool _projectedContact;
     private readonly VolumeCollisionCoherentCache[] _collisionCaches = new VolumeCollisionCoherentCache[Capacity],
         _proposalCollisionCaches = new VolumeCollisionCoherentCache[Capacity];
     private readonly bool[] _proposalCollisionCacheTouched = new bool[Capacity];
@@ -34,14 +35,22 @@ public sealed partial class LooseBodyFleet
     }
 
     public LooseBodyFleet() : this(true) { }
-    internal LooseBodyFleet(bool enableFailedStepCache, bool enableCoherentCache = true)
-    { _enableFailedStepCache = enableFailedStepCache; _enableCoherentCache = enableCoherentCache; }
+    internal LooseBodyFleet(bool enableFailedStepCache, bool enableCoherentCache = true, bool projectedContact = false)
+    {
+        _enableFailedStepCache = enableFailedStepCache; _enableCoherentCache = enableCoherentCache;
+        _projectedContact = projectedContact && enableCoherentCache;
+    }
+
+    /// <summary>Opt-in WP18 projected contact (default off): separating-plane advancement over the
+    /// sweep's coherent leaf candidates, early terminal certificates for grazing sweeps and a second
+    /// Contact that ends the step instead of holding it. Requires the coherent cache.</summary>
+    internal bool ProjectedContact => _projectedContact;
 
     private LooseSphereStep StepBody(int slot, scoped VolumePhysicsRead terrain, LooseSphereState state,
         LooseSphereSettings settings, VolumeQueryLimits limits, ref int cachedHolds, ref int executedSweeps)
     {
         return StepBodyKernel(slot, _proposal[slot].Id, terrain, state, settings, limits,
-            _enableFailedStepCache, _enableCoherentCache, _proposalFailedSteps,
+            _enableFailedStepCache, _enableCoherentCache, _projectedContact, _proposalFailedSteps,
             _collisionCaches, _proposalCollisionCaches, _proposalCollisionCacheTouched, HoldTrace,
             ref cachedHolds, ref executedSweeps
 #if WP18_COLLISION_WORK_DIAGNOSTIC
@@ -52,7 +61,7 @@ public sealed partial class LooseBodyFleet
 
     private static LooseSphereStep StepBodyKernel(int slot, LooseBodyId body, scoped VolumePhysicsRead terrain,
         LooseSphereState state, LooseSphereSettings settings, VolumeQueryLimits limits,
-        bool enableFailedStepCache, bool enableCoherentCache, FailedStepMemo[] proposalFailedSteps,
+        bool enableFailedStepCache, bool enableCoherentCache, bool projectedContact, FailedStepMemo[] proposalFailedSteps,
         VolumeCollisionCoherentCache[] collisionCaches, VolumeCollisionCoherentCache[] proposalCollisionCaches,
         bool[] proposalCollisionCacheTouched, LooseBodyHoldTrace? holdTrace, ref int cachedHolds, ref int executedSweeps
 #if WP18_COLLISION_WORK_DIAGNOSTIC
@@ -87,7 +96,8 @@ public sealed partial class LooseBodyFleet
 #if WP18_COLLISION_WORK_DIAGNOSTIC
         work?.ActualBody(body);
 #endif
-        var result = LooseSpherePhysics.Step(terrain, state, settings, limits, trace, coherentCache: cacheSpan
+        var result = LooseSpherePhysics.Step(terrain, state, settings, limits, trace, coherentCache: cacheSpan,
+            projectedContact: projectedContact
 #if WP18_COLLISION_WORK_DIAGNOSTIC
             , work: work
 #endif
@@ -99,7 +109,7 @@ public sealed partial class LooseBodyFleet
             {
                 var accelerated=trace.AcceleratedReplay!;
                 accelerated.Tick=trace.Tick; accelerated.Begin(body, terrain, state, settings, limits);
-                accelerated.Result=LooseSpherePhysics.Step(terrain,state,settings,limits,accelerated);
+                accelerated.Result=LooseSpherePhysics.Step(terrain,state,settings,limits,accelerated,projectedContact:projectedContact);
                 var exhaustive=trace.ExhaustiveReplay!;
                 exhaustive.Tick=trace.Tick; exhaustive.Begin(body, terrain, state, settings, limits);
                 exhaustive.Result=LooseSpherePhysics.Step(terrain,state,settings,limits,exhaustive,exhaustive:true);

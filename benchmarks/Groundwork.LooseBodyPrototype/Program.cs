@@ -10,6 +10,8 @@ using Groundwork.Voxels;
 
 // Reject unsupported combinations before any special mode can create output or a host.
 FleetReferenceMeshArguments.Validate(args);
+// Opt-in WP18 projected contact (default off) applies to every serial FleetHost of this process.
+FleetHost.ProjectedContact = Environment.GetEnvironmentVariable("GROUNDWORK_WP18_PROJECTED_CONTACT") == "1";
 
 if (Array.IndexOf(args, "--reference-exact-second-proof") >= 0)
 {
@@ -358,6 +360,7 @@ string? cpuModel=OperatingSystem.IsWindows() ? Microsoft.Win32.Registry.GetValue
 string binarySha256=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Assembly.GetExecutingAssembly().Location)));
 string voxelsBinarySha256=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(typeof(VolumePhysicsRead).Assembly.Location)));
 var report=new { schema="wp18-loose-body-fleet-v1",referenceMesh,verifyOnly,diagnostic,profileOnly,coherentCacheEnabled=!withoutCoherentCache,
+    projectedContact=FleetHost.ProjectedContact && !withoutCoherentCache,
     environment=new { os=RuntimeInformation.OSDescription,runtime=RuntimeInformation.FrameworkDescription,architecture=RuntimeInformation.ProcessArchitecture.ToString(),
         processors=Environment.ProcessorCount,cpuModel,binarySha256,voxelsBinarySha256,cpuIdentifier=Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER"),queryLimits=VolumeQueryLimits.Default,assembly=Assembly.GetExecutingAssembly().GetName().Version?.ToString(),stopwatchFrequency=Stopwatch.Frequency },
     workload="128 sustained active frictionless spinning spheres +1024 explicit sleepers, real published mixed-LOD terrain. No inter-body contacts. Every tick asserts128 active,1024sleeping,>=128 logical sweeps, exact per-body failed-query retention; executed sweeps and memoized holds are separate; held body ticks remain explicit NO-GO contact evidence. Total includes borrowed physics, Core commit/adoption, snapshot and BeginTick; physicsPrepare is separately observed.",

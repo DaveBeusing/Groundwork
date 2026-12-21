@@ -31,21 +31,26 @@ public readonly ref partial struct VolumePhysicsRead
     }
 
     internal VolumeSweepResult SweepDiagnostic(VolumeCapsule body, PlanetVector displacement, VolumeQueryLimits limits,
-        LooseBodyHoldTrace? trace, int sweep, bool exhaustive, scoped Span<VolumeCollisionCoherentCache> coherentCache = default
+        LooseBodyHoldTrace? trace, int sweep, bool exhaustive, scoped Span<VolumeCollisionCoherentCache> coherentCache = default,
+        bool projectedContact = false
 #if WP18_COLLISION_WORK_DIAGNOSTIC
         , VolumeCollisionWorkCounters? work = null
 #endif
-) => _generation is { } generation
-        ? VolumeCollision.Sweep(generation, body, displacement, limits, exhaustive: exhaustive, trace: trace, traceSweep: sweep, coherentCache: coherentCache
+)
+    {
+        if(_generation is not { } generation) return new(VolumeQueryStatus.Invalid, 0, default, default, 0);
+        var manifold=default(VolumeCollisionContactManifold);
+        return VolumeCollision.Sweep(generation, body, displacement, limits, ref manifold, exhaustive: exhaustive, trace: trace,
+            traceSweep: sweep, coherentCache: coherentCache, projectedContact: projectedContact
 #if WP18_COLLISION_WORK_DIAGNOSTIC
             , work: work
 #endif
-)
-        : new(VolumeQueryStatus.Invalid, 0, default, default, 0);
+);
+    }
 
     internal VolumeSweepResult SweepDiagnostic(VolumeCapsule body, PlanetVector displacement, VolumeQueryLimits limits,
         scoped ref VolumeCollisionContactManifold manifold, LooseBodyHoldTrace? trace, int sweep, bool exhaustive,
-        scoped Span<VolumeCollisionCoherentCache> coherentCache = default
+        scoped Span<VolumeCollisionCoherentCache> coherentCache = default, bool projectedContact = false
 #if WP18_COLLISION_WORK_DIAGNOSTIC
         , VolumeCollisionWorkCounters? work = null
 #endif
@@ -53,7 +58,7 @@ public readonly ref partial struct VolumePhysicsRead
     {
         if(_generation is { } generation)
             return VolumeCollision.Sweep(generation,body,displacement,limits,ref manifold,exhaustive:exhaustive,
-                trace:trace,traceSweep:sweep,coherentCache:coherentCache
+                trace:trace,traceSweep:sweep,coherentCache:coherentCache,projectedContact:projectedContact
 #if WP18_COLLISION_WORK_DIAGNOSTIC
             , work: work
 #endif

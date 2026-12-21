@@ -37,11 +37,15 @@ internal sealed partial class FleetHost : IDisposable
     public int NewActiveAdoptions { get; private set; }
     public LooseBodySnapshot[] Snapshot { get; } = new LooseBodySnapshot[LooseBodyFleet.Capacity];
 
+    /// <summary>Process-wide opt-in for the WP18 projected-contact experiment, set once from
+    /// GROUNDWORK_WP18_PROJECTED_CONTACT=1 before any host exists. Batch hosts keep the original path.</summary>
+    public static bool ProjectedContact { get; set; }
+
     public FleetHost(string scenario, bool enableCoherentCache = true, bool enableValuePublication = true, bool enableBatchExperiment = false, bool batchAllocationPositiveControl = false, bool batchTailOnlyPositiveControl = false, TerrainDependencyObserver? terrainDependencyObserver = null, bool referenceMesh = false)
     {
         if(enableBatchExperiment && (!enableValuePublication || Thread.CurrentThread.IsThreadPoolThread))
             throw new InvalidOperationException("Batch experiment requires value publication and a non-ThreadPool owner");
-        Fleet = new LooseBodyFleet(true, enableCoherentCache);
+        Fleet = new LooseBodyFleet(true, enableCoherentCache, ProjectedContact && enableCoherentCache && !enableBatchExperiment);
         valuePublication = enableValuePublication;
         var quota = new ResourceQuota(1,16,new JobQuota(8,4,16,16,4,8,16,65536,65536,65536),
             new DiagnosticQuota(1,16384,12,32768,4,4,64,1024));

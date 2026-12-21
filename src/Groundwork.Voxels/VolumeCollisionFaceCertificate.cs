@@ -7,7 +7,7 @@ internal static partial class VolumeCollision
     internal static bool TryFinishFace(VolumeGeneration g, CollisionVector a, CollisionVector b,
         CollisionVector da, CollisionVector db, double currentFraction, double r, double skin,
         int nearestMesh, int nearestTriangle, VolumeQueryLimits limits, ref int tests,
-        out VolumeSweepResult result, bool exhaustive = false)
+        out VolumeSweepResult result, bool exhaustive = false, scoped ReadOnlySpan<LeafRangeRef> leaves = default)
     {
         result=default;
         if(limits.Iterations<VolumeQueryLimits.Default.Iterations || !limits.Valid ||
@@ -67,6 +67,29 @@ internal static partial class VolumeCollision
         // For arbitrary finite v: min_vertex Dot(p-vertex,v)/|v| <= distance(p,triangle).
         // Thus every other triangle stays outside R for the entire skipped segment:
         // distance is 1-Lipschitz and the interpolation rounding bound is explicit.
+        if(!exhaustive && leaves.Length>0 && TryChargeLeafScan(g.Artifacts,leaves,1,limits,tests,out long leafTotal))
+        {
+            // Leaves collected for this sweep envelope exclude every other triangle for the whole
+            // motion, so the same per-triangle proof over their eligible triangles suffices.
+            long visited=0;
+            foreach(var leaf in leaves)
+            {
+                var otherMesh=g.Artifacts.Meshes[leaf.MeshIndex];
+                var otherOffset=MeshOffset(g,otherMesh);
+                for(int relative=0;relative<leaf.TriangleCount;relative++)
+                {
+                    if((leaf.EligibilityMask&(1u<<relative))==0) continue;
+                    int ti=leaf.FirstTriangle+relative;
+                    visited++;
+                    if(leaf.MeshIndex==nearestMesh && ti==nearestTriangle) continue;
+                    if(tests>=limits.TriangleTests) return false;
+                    tests++;
+                    if(!FaceOtherTriangleClear(current,otherMesh.Triangles[ti],otherOffset,threshold.High)) return false;
+                }
+            }
+            tests+=(int)(leafTotal-visited); // Retain the original logical ordinal charge.
+        }
+        else
         for(int mi=0;mi<g.Artifacts.Meshes.Length;mi++)
         {
             var otherMesh=g.Artifacts.Meshes[mi];
@@ -85,19 +108,7 @@ internal static partial class VolumeCollision
                 if(mi==nearestMesh && ti==nearestTriangle) continue;
                 if(tests>=limits.TriangleTests) return false;
                 tests++;
-                var t=otherMesh.Triangles[ti];
-                var vx=Vertex(otherOffset,t.A.Position); var vy=Vertex(otherOffset,t.B.Position); var vz=Vertex(otherOffset,t.C.Position);
-                var v=current-Closest(current,vx,vy,vz);
-                if(!v.Finite) return false;
-                var iv=FaceIntervalVector.Point(v);
-                var vn=FaceIntervalVector.Dot(iv,iv).Sqrt();
-                if(!vn.Positive) return false;
-                var pp=FaceIntervalVector.Point(current);
-                var lx=FaceIntervalVector.Dot(pp-FaceIntervalVector.Point(vx),iv)/vn;
-                var ly=FaceIntervalVector.Dot(pp-FaceIntervalVector.Point(vy),iv)/vn;
-                var lz=FaceIntervalVector.Dot(pp-FaceIntervalVector.Point(vz),iv)/vn;
-                if(!lx.Finite || !ly.Finite || !lz.Finite || Math.Min(lx.Low,Math.Min(ly.Low,lz.Low))<=threshold.High)
-                    return false;
+                if(!FaceOtherTriangleClear(current,otherMesh.Triangles[ti],otherOffset,threshold.High)) return false;
             }
         }
         // Preserve the original candidate normal calculation and normalization order.
@@ -107,13 +118,41 @@ internal static partial class VolumeCollision
         return true;
     }
 
+    private static bool FaceOtherTriangleClear(CollisionVector current, VolumeTriangle t, CollisionVector offset, double threshold)
+    {
+        var vx=Vertex(offset,t.A.Position); var vy=Vertex(offset,t.B.Position); var vz=Vertex(offset,t.C.Position);
+        var v=current-Closest(current,vx,vy,vz);
+        if(!v.Finite) return false;
+        var iv=FaceIntervalVector.Point(v);
+        var vn=FaceIntervalVector.Dot(iv,iv).Sqrt();
+        if(!vn.Positive) return false;
+        var pp=FaceIntervalVector.Point(current);
+        var lx=FaceIntervalVector.Dot(pp-FaceIntervalVector.Point(vx),iv)/vn;
+        var ly=FaceIntervalVector.Dot(pp-FaceIntervalVector.Point(vy),iv)/vn;
+        var lz=FaceIntervalVector.Dot(pp-FaceIntervalVector.Point(vz),iv)/vn;
+        return lx.Finite && ly.Finite && lz.Finite && Math.Min(lx.Low,Math.Min(ly.Low,lz.Low))>threshold;
+    }
+
+    /// <summary>Charges a leaf-restricted certificate scan like the complete ordinal scan. Returns false
+    /// when the leaves are not in mesh order or the complete charge does not fit the budget; the
+    /// caller then keeps the original complete scan.</summary>
+    private static bool TryChargeLeafScan(VolumeArtifacts artifacts, scoped ReadOnlySpan<LeafRangeRef> leaves,
+        long chargePerTriangle, VolumeQueryLimits limits, int tests, out long total)
+    {
+        total=0;
+        foreach(var mesh in artifacts.Meshes) total+=mesh.Triangles.Length;
+        for(int i=1;i<leaves.Length;i++)
+            if(leaves[i].MeshIndex<leaves[i-1].MeshIndex) return false;
+        return total*chargePerTriangle<=(long)limits.TriangleTests-tests;
+    }
+
     /// <summary>Certifies emptiness of the entire remaining point-axis sweep using separating
     /// support planes. The separation returned by the existing distance routine merely proposes
     /// a vector; correctness does not depend on that routine finding the actual closest pair.</summary>
     internal static bool TryFinishSeparated(VolumeGeneration g, CollisionVector a, CollisionVector b,
         CollisionVector da, CollisionVector db, double currentFraction, double r, double skin,
         VolumeQueryLimits limits, ref int tests, out VolumeSweepResult result, bool exhaustive = false,
-        LooseBodyHoldTrace? rejectionTrace = null, int rejectionSweep = 0)
+        LooseBodyHoldTrace? rejectionTrace = null, int rejectionSweep = 0, scoped ReadOnlySpan<LeafRangeRef> leaves = default)
     {
         result=default;
         var rejection=default(HoldSeparatedRejection);
@@ -149,6 +188,30 @@ internal static partial class VolumeCollision
         var baseRejection=rejection;
         var queryBounds=VolumeCollisionQueryBounds.Create(current,last);
         var artifacts=g.Artifacts!;
+        if(!exhaustive && leaves.Length>0 && TryChargeLeafScan(artifacts,leaves,1,limits,tests,out long leafTotal))
+        {
+            long visited=0;
+            foreach(var leaf in leaves)
+            {
+                int mi=leaf.MeshIndex;
+                var mesh=artifacts.Meshes[mi];
+                var offset=MeshOffset(g,mesh);
+                for(int relative=0;relative<leaf.TriangleCount;relative++)
+                {
+                    if((leaf.EligibilityMask&(1u<<relative))==0) continue;
+                    int ti=leaf.FirstTriangle+relative;
+                    visited++;
+                    if(rejectionTrace is not null) { rejection=baseRejection; rejection.Mesh=mi; rejection.Triangle=ti; }
+                    if(tests>=limits.TriangleTests) return RejectSeparated(rejectionTrace,rejectionSweep,"TriangleBudget",in rejection,tests,limits.TriangleTests);
+                    tests++;
+                    if(SeparatedTriangleRejection(mesh.Triangles[ti],offset,current,last,firstInterval,lastInterval,threshold,rejectionTrace,ref rejection) is { } reason)
+                        return RejectSeparated(rejectionTrace,rejectionSweep,reason,in rejection,tests,limits.TriangleTests);
+                }
+            }
+            tests+=(int)(leafTotal-visited); // Retain the original logical ordinal charge.
+            result=new(VolumeQueryStatus.Clear,1,default,g.Info,tests);
+            return true;
+        }
         for(int mi=0;mi<artifacts.Meshes.Length;mi++)
         {
             var mesh=artifacts.Meshes[mi];
@@ -171,42 +234,52 @@ internal static partial class VolumeCollision
                 }
                 if(tests>=limits.TriangleTests) return RejectSeparated(rejectionTrace,rejectionSweep,"TriangleBudget",in rejection,tests,limits.TriangleTests);
                 tests++;
-                var triangle=mesh.Triangles[ti];
-                var x=Vertex(offset,triangle.A.Position); var y=Vertex(offset,triangle.B.Position); var z=Vertex(offset,triangle.C.Position);
-                if(rejectionTrace is not null) { rejection.HasTriangle=true; rejection.TriangleA=x.Planet; rejection.TriangleB=y.Planet; rejection.TriangleC=z.Planet; }
-                _=SegmentTriangle(current,last,x,y,z,out var v);
-                if(rejectionTrace is not null) { rejection.HasProposal=true; rejection.Proposal=v.Planet; }
-                if(!v.Finite) return RejectSeparated(rejectionTrace,rejectionSweep,"NonfiniteProposal",in rejection,tests,limits.TriangleTests);
-                var iv=FaceIntervalVector.Point(v);
-                var norm=FaceIntervalVector.Dot(iv,iv).Sqrt();
-                if(rejectionTrace is not null) { rejection.HasNorm=true; rejection.NormLow=norm.Low; rejection.NormHigh=norm.High; }
-                if(!norm.Positive) return RejectSeparated(rejectionTrace,rejectionSweep,"NonpositiveNorm",in rejection,tests,limits.TriangleTests);
-                var ix=FaceIntervalVector.Point(x); var iy=FaceIntervalVector.Point(y); var iz=FaceIntervalVector.Point(z);
-                var ax=FaceIntervalVector.Dot(firstInterval-ix,iv)/norm;
-                var ay=FaceIntervalVector.Dot(firstInterval-iy,iv)/norm;
-                var az=FaceIntervalVector.Dot(firstInterval-iz,iv)/norm;
-                var bx=FaceIntervalVector.Dot(lastInterval-ix,iv)/norm;
-                var by=FaceIntervalVector.Dot(lastInterval-iy,iv)/norm;
-                var bz=FaceIntervalVector.Dot(lastInterval-iz,iv)/norm;
-                if(rejectionTrace is not null)
-                {
-                    rejection.HasBounds=true;
-                    rejection.FirstA=ax.Low; rejection.FirstB=ay.Low; rejection.FirstC=az.Low;
-                    rejection.LastA=bx.Low; rejection.LastB=by.Low; rejection.LastC=bz.Low;
-                    rejection.FirstAFinite=ax.Finite; rejection.FirstBFinite=ay.Finite; rejection.FirstCFinite=az.Finite;
-                    rejection.LastAFinite=bx.Finite; rejection.LastBFinite=by.Finite; rejection.LastCFinite=bz.Finite;
-                }
-                if(!ax.Finite || !ay.Finite || !az.Finite || !bx.Finite || !by.Finite || !bz.Finite)
-                    return RejectSeparated(rejectionTrace,rejectionSweep,"NonfiniteSupportBound",in rejection,tests,limits.TriangleTests);
-                double lower=Math.Min(Math.Min(ax.Low,Math.Min(ay.Low,az.Low)),Math.Min(bx.Low,Math.Min(by.Low,bz.Low)));
-                if(rejectionTrace is not null) { rejection.HasMinimum=true; rejection.MinimumLower=lower; }
-                // Dot(p-q,v)/|v| is a lower bound for |p-q| by Cauchy-Schwarz.
-                // Its minimum on segment x triangle occurs at endpoint/vertex pairs.
-                if(lower<=threshold.High) return RejectSeparated(rejectionTrace,rejectionSweep,"SupportLowerNotAboveThreshold",in rejection,tests,limits.TriangleTests);
+                if(SeparatedTriangleRejection(mesh.Triangles[ti],offset,current,last,firstInterval,lastInterval,threshold,rejectionTrace,ref rejection) is { } reason)
+                    return RejectSeparated(rejectionTrace,rejectionSweep,reason,in rejection,tests,limits.TriangleTests);
             }
         }
         result=new(VolumeQueryStatus.Clear,1,default,g.Info,tests);
         return true;
+    }
+
+    // One triangle of the separated certificate. Returns a rejection reason, or null when the
+    // triangle's support lower bound stays above the threshold for the whole remaining segment.
+    private static string? SeparatedTriangleRejection(VolumeTriangle triangle, CollisionVector offset,
+        CollisionVector current, CollisionVector last, FaceIntervalVector firstInterval, FaceIntervalVector lastInterval,
+        FaceInterval threshold, LooseBodyHoldTrace? rejectionTrace, ref HoldSeparatedRejection rejection)
+    {
+        var x=Vertex(offset,triangle.A.Position); var y=Vertex(offset,triangle.B.Position); var z=Vertex(offset,triangle.C.Position);
+        if(rejectionTrace is not null) { rejection.HasTriangle=true; rejection.TriangleA=x.Planet; rejection.TriangleB=y.Planet; rejection.TriangleC=z.Planet; }
+        _=SegmentTriangle(current,last,x,y,z,out var v);
+        if(rejectionTrace is not null) { rejection.HasProposal=true; rejection.Proposal=v.Planet; }
+        if(!v.Finite) return "NonfiniteProposal";
+        var iv=FaceIntervalVector.Point(v);
+        var norm=FaceIntervalVector.Dot(iv,iv).Sqrt();
+        if(rejectionTrace is not null) { rejection.HasNorm=true; rejection.NormLow=norm.Low; rejection.NormHigh=norm.High; }
+        if(!norm.Positive) return "NonpositiveNorm";
+        var ix=FaceIntervalVector.Point(x); var iy=FaceIntervalVector.Point(y); var iz=FaceIntervalVector.Point(z);
+        var ax=FaceIntervalVector.Dot(firstInterval-ix,iv)/norm;
+        var ay=FaceIntervalVector.Dot(firstInterval-iy,iv)/norm;
+        var az=FaceIntervalVector.Dot(firstInterval-iz,iv)/norm;
+        var bx=FaceIntervalVector.Dot(lastInterval-ix,iv)/norm;
+        var by=FaceIntervalVector.Dot(lastInterval-iy,iv)/norm;
+        var bz=FaceIntervalVector.Dot(lastInterval-iz,iv)/norm;
+        if(rejectionTrace is not null)
+        {
+            rejection.HasBounds=true;
+            rejection.FirstA=ax.Low; rejection.FirstB=ay.Low; rejection.FirstC=az.Low;
+            rejection.LastA=bx.Low; rejection.LastB=by.Low; rejection.LastC=bz.Low;
+            rejection.FirstAFinite=ax.Finite; rejection.FirstBFinite=ay.Finite; rejection.FirstCFinite=az.Finite;
+            rejection.LastAFinite=bx.Finite; rejection.LastBFinite=by.Finite; rejection.LastCFinite=bz.Finite;
+        }
+        if(!ax.Finite || !ay.Finite || !az.Finite || !bx.Finite || !by.Finite || !bz.Finite)
+            return "NonfiniteSupportBound";
+        double lower=Math.Min(Math.Min(ax.Low,Math.Min(ay.Low,az.Low)),Math.Min(bx.Low,Math.Min(by.Low,bz.Low)));
+        if(rejectionTrace is not null) { rejection.HasMinimum=true; rejection.MinimumLower=lower; }
+        // Dot(p-q,v)/|v| is a lower bound for |p-q| by Cauchy-Schwarz.
+        // Its minimum on segment x triangle occurs at endpoint/vertex pairs.
+        if(lower<=threshold.High) return "SupportLowerNotAboveThreshold";
+        return null;
     }
 
     private static bool RejectSeparated(LooseBodyHoldTrace? trace, int sweep, string reason,
@@ -240,7 +313,8 @@ internal static partial class VolumeCollision
     internal static bool TryFinishSkinContact(VolumeGeneration g, CollisionVector a, CollisionVector b,
         CollisionVector da, CollisionVector db, double currentFraction, double r, double skin,
         int nearestMesh, int nearestTriangle, VolumeQueryLimits limits, ref int tests,
-        scoped ref VolumeCollisionContactManifold manifold,out VolumeSweepResult result, bool exhaustive = false)
+        scoped ref VolumeCollisionContactManifold manifold,out VolumeSweepResult result, bool exhaustive = false,
+        scoped ReadOnlySpan<LeafRangeRef> leaves = default)
     {
         manifold.Invalidate(); // Preserve the original query anchor, never its iteration proposals.
         result=default;
@@ -284,6 +358,8 @@ internal static partial class VolumeCollision
         double frontLimit=r-skin, backLimit=-r+skin;
         var artifacts=g.Artifacts;
         double speed=da.Length;
+        long leafTotal=0;
+        bool useLeaves=!exhaustive && leaves.Length>0 && TryChargeLeafScan(artifacts,leaves,2L*count,limits,tests,out leafTotal);
         for(int ci=0;ci<count;ci++)
         {
             double fraction=candidates[ci];
@@ -301,6 +377,30 @@ internal static partial class VolumeCollision
             bool safe=true, nearestTransition=false;
             double nearest=double.PositiveInfinity;
             var normal=default(CollisionVector);
+            if(useLeaves)
+            {
+                long visited=0;
+                foreach(var leaf in leaves)
+                {
+                    if(!safe) break;
+                    int mi=leaf.MeshIndex;
+                    var mesh=artifacts.Meshes[mi];
+                    var offset=MeshOffset(g,mesh);
+                    for(int relative=0;relative<leaf.TriangleCount;relative++)
+                    {
+                        if((leaf.EligibilityMask&(1u<<relative))==0) continue;
+                        int ti=leaf.FirstTriangle+relative;
+                        visited++;
+                        var outcome=SkinContactTriangle(mesh.Triangles[ti],offset,mi,ti,current,candidate,last,startInterval,
+                            candidateInterval,threshold.High,frontLimit,backLimit,r,skin,speed,fraction,in separatingMotion,limits,
+                            ref tests,ref manifold,ref nearest,ref normal,ref nearestTransition);
+                        if(outcome==SkinTriangleOutcome.Budget) { manifold.Invalidate(); return false; }
+                        if(outcome==SkinTriangleOutcome.Unsafe) { safe=false; break; }
+                    }
+                }
+                if(safe) tests+=(int)((leafTotal-visited)*2); // Original proof+candidate charge per ordinal.
+            }
+            else
             for(int mi=0;mi<artifacts.Meshes.Length && safe;mi++)
             {
                 var mesh=artifacts.Meshes[mi];
@@ -316,42 +416,11 @@ internal static partial class VolumeCollision
                         if(exhausted) { manifold.Invalidate(); return false; }
                         continue;
                     }
-                    if(tests>=limits.TriangleTests) { manifold.Invalidate(); return false; }
-                    tests++; // Prefix support proposal AND outward-rounded proof for this triangle.
-                    var triangle=mesh.Triangles[ti];
-                    var vx=Vertex(offset,triangle.A.Position); var vy=Vertex(offset,triangle.B.Position); var vz=Vertex(offset,triangle.C.Position);
-                    _=SegmentTriangle(current,candidate,vx,vy,vz,out var v);
-                    if(!SkinPrefixSeparated(startInterval,candidateInterval,vx,vy,vz,v,threshold.High))
-                    { safe=false; break; }
-                    if(tests>=limits.TriangleTests) { manifold.Invalidate(); return false; }
-                    tests++; // Original ordered candidate plane predicate and narrowphase.
-                    var triangleFace=CollisionVector.Cross(vy-vx,vz-vx);
-                    double triangleFaceLength=triangleFace.Length;
-                    if(triangleFaceLength>1e-12)
-                    {
-                        triangleFace/=triangleFaceLength;
-                        var fromA=CollisionVector.Dot(candidate-vx,triangleFace);
-                        var fromB=CollisionVector.Dot(candidate-vx,triangleFace);
-                        var toA=CollisionVector.Dot(last-vx,triangleFace);
-                        var toB=CollisionVector.Dot(last-vx,triangleFace);
-                        if(Math.Min(Math.Min(fromA,fromB),Math.Min(toA,toB))>=frontLimit ||
-                            Math.Max(Math.Max(fromA,fromB),Math.Max(toA,toB))<=backLimit) continue;
-                    }
-                    double distance=SegmentTriangle(candidate,candidate,vx,vy,vz,out var separation);
-                    // This is the existing final candidate scan, after the unchanged prefix
-                    // proof and charged plane/narrowphase. No rescan or additional TOI/query.
-                    if(manifold.Wants(distance,r,skin,speed,fraction))
-                    {
-                        var proposalNormal=distance>1e-12?separation/distance:CollisionVector.Cross(vy-vx,vz-vx);
-                        if(proposalNormal.Length>0) proposalNormal/=proposalNormal.Length;
-                        manifold.Consider(new(proposalNormal,mi,ti,distance,triangle.IsTransition));
-                    }
-                    if(TryExcludeSeparatingSkinTriangle(in separatingMotion,
-                        vx,vy,vz,distance,separation)) continue;
-                    var n=distance>1e-12?separation/distance:CollisionVector.Cross(vy-vx,vz-vx);
-                    if(n.Length>0) n/=n.Length;
-                    if(distance<nearest-1e-10) { nearest=distance; normal=n; nearestTransition=triangle.IsTransition; }
-                    else if(Math.Abs(distance-nearest)<=1e-10 && triangle.IsTransition) nearestTransition=true;
+                    var outcome=SkinContactTriangle(mesh.Triangles[ti],offset,mi,ti,current,candidate,last,startInterval,
+                        candidateInterval,threshold.High,frontLimit,backLimit,r,skin,speed,fraction,in separatingMotion,limits,
+                        ref tests,ref manifold,ref nearest,ref normal,ref nearestTransition);
+                    if(outcome==SkinTriangleOutcome.Budget) { manifold.Invalidate(); return false; }
+                    if(outcome==SkinTriangleOutcome.Unsafe) { safe=false; break; }
                 }
             }
             if(safe && nearest>=r && nearest<=outer && normal.Finite && normal.Length>0)
@@ -363,6 +432,55 @@ internal static partial class VolumeCollision
         }
         manifold.Invalidate();
         return false;
+    }
+
+    private enum SkinTriangleOutcome { Continue, Unsafe, Budget }
+
+    // One triangle of the skin-contact certificate: prefix proof, then the original ordered
+    // candidate predicate, manifold proposal and nearest/transition aggregation.
+    private static SkinTriangleOutcome SkinContactTriangle(VolumeTriangle triangle, CollisionVector offset, int mi, int ti,
+        CollisionVector current, CollisionVector candidate, CollisionVector last, FaceIntervalVector startInterval,
+        FaceIntervalVector candidateInterval, double thresholdHigh, double frontLimit, double backLimit, double r,
+        double skin, double speed, double fraction, in SeparatingSkinMotion separatingMotion, VolumeQueryLimits limits,
+        ref int tests, scoped ref VolumeCollisionContactManifold manifold, ref double nearest, ref CollisionVector normal,
+        ref bool nearestTransition)
+    {
+        if(tests>=limits.TriangleTests) return SkinTriangleOutcome.Budget;
+        tests++; // Prefix support proposal AND outward-rounded proof for this triangle.
+        var vx=Vertex(offset,triangle.A.Position); var vy=Vertex(offset,triangle.B.Position); var vz=Vertex(offset,triangle.C.Position);
+        _=SegmentTriangle(current,candidate,vx,vy,vz,out var v);
+        if(!SkinPrefixSeparated(startInterval,candidateInterval,vx,vy,vz,v,thresholdHigh))
+            return SkinTriangleOutcome.Unsafe;
+        if(tests>=limits.TriangleTests) return SkinTriangleOutcome.Budget;
+        tests++; // Original ordered candidate plane predicate and narrowphase.
+        var triangleFace=CollisionVector.Cross(vy-vx,vz-vx);
+        double triangleFaceLength=triangleFace.Length;
+        if(triangleFaceLength>1e-12)
+        {
+            triangleFace/=triangleFaceLength;
+            var fromA=CollisionVector.Dot(candidate-vx,triangleFace);
+            var fromB=CollisionVector.Dot(candidate-vx,triangleFace);
+            var toA=CollisionVector.Dot(last-vx,triangleFace);
+            var toB=CollisionVector.Dot(last-vx,triangleFace);
+            if(Math.Min(Math.Min(fromA,fromB),Math.Min(toA,toB))>=frontLimit ||
+                Math.Max(Math.Max(fromA,fromB),Math.Max(toA,toB))<=backLimit) return SkinTriangleOutcome.Continue;
+        }
+        double distance=SegmentTriangle(candidate,candidate,vx,vy,vz,out var separation);
+        // This is the existing final candidate scan, after the unchanged prefix
+        // proof and charged plane/narrowphase. No rescan or additional TOI/query.
+        if(manifold.Wants(distance,r,skin,speed,fraction))
+        {
+            var proposalNormal=distance>1e-12?separation/distance:CollisionVector.Cross(vy-vx,vz-vx);
+            if(proposalNormal.Length>0) proposalNormal/=proposalNormal.Length;
+            manifold.Consider(new(proposalNormal,mi,ti,distance,triangle.IsTransition));
+        }
+        if(TryExcludeSeparatingSkinTriangle(in separatingMotion,
+            vx,vy,vz,distance,separation)) return SkinTriangleOutcome.Continue;
+        var n=distance>1e-12?separation/distance:CollisionVector.Cross(vy-vx,vz-vx);
+        if(n.Length>0) n/=n.Length;
+        if(distance<nearest-1e-10) { nearest=distance; normal=n; nearestTransition=triangle.IsTransition; }
+        else if(Math.Abs(distance-nearest)<=1e-10 && triangle.IsTransition) nearestTransition=true;
+        return SkinTriangleOutcome.Continue;
     }
 
     private static bool SkinPrefixSeparated(FaceIntervalVector first,FaceIntervalVector last,
