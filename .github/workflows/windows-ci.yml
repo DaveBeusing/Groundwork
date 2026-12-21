@@ -123,7 +123,7 @@ jobs:
           Import-Module ./.github/scripts/CiBuild.psm1 -Force
           dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~FixedOrbitalRegionTests|FullyQualifiedName~OrbitalHorizonTests|FullyQualifiedName~OrbitalRadiusReductionTests|FullyQualifiedName~HorizonConeComparisonTests|FullyQualifiedName~OrbitalCaptureIdentityTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Invoke-CiDotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~FixedOrbitalVisibilityPolicyTests|FullyQualifiedName~FrustumSupportSelectionTests|FullyQualifiedName~GpuVolumeUploadTraceTests|FullyQualifiedName~GpuOrbitalCaptureTraceTests|FullyQualifiedName~FrameMeasurementTraceTests"
+          Invoke-CiDotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~FixedOrbitalVisibilityPolicyTests|FullyQualifiedName~FrustumSupportSelectionTests|FullyQualifiedName~GpuVolumeUploadTraceTests|FullyQualifiedName~GpuOrbitalCaptureTraceTests|FullyQualifiedName~FrameMeasurementTraceTests|FullyQualifiedName~VolumeReadinessNotificationTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify opt-in native orbital command records on WARP
@@ -135,7 +135,7 @@ jobs:
           GROUNDWORK_SKY_FUSE_TERRAIN: '1'
           GROUNDWORK_SKY_FUSED_FLAT: '1'
         run: |
-          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~WarpNativeOrbitalCapture|FullyQualifiedName~WarpFrameMeasurementPublishesLastFrameWithSharedPropQueries"
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~WarpNativeOrbitalCapture|FullyQualifiedName~WarpFrameMeasurementPublishesLastFrameWithSharedPropQueries|FullyQualifiedName~WarpEditedTerrainRebaseRetiresTheMatchingCollisionRevision"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify bounded E0 indexed argument and oracle controls without a GPU

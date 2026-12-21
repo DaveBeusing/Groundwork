@@ -54,11 +54,11 @@ checks = 0
 frame_filter_additions = {
     "Verify fixed-orbit CPU reference and conservative visibility": (
         'FullyQualifiedName~GpuOrbitalCaptureTraceTests"',
-        'FullyQualifiedName~GpuOrbitalCaptureTraceTests|FullyQualifiedName~FrameMeasurementTraceTests"',
+        'FullyQualifiedName~GpuOrbitalCaptureTraceTests|FullyQualifiedName~FrameMeasurementTraceTests|FullyQualifiedName~VolumeReadinessNotificationTests"',
     ),
     "Verify opt-in native orbital command records on WARP": (
         'FullyQualifiedName~WarpNativeOrbitalCapture"',
-        'FullyQualifiedName~WarpNativeOrbitalCapture|FullyQualifiedName~WarpFrameMeasurementPublishesLastFrameWithSharedPropQueries"',
+        'FullyQualifiedName~WarpNativeOrbitalCapture|FullyQualifiedName~WarpFrameMeasurementPublishesLastFrameWithSharedPropQueries|FullyQualifiedName~WarpEditedTerrainRebaseRetiresTheMatchingCollisionRevision"',
     ),
 }
 for name, original in before.items():
