@@ -8,6 +8,9 @@ using System.Text.Json;
 using Groundwork.LooseBodyPrototype;
 using Groundwork.Voxels;
 
+// Reject unsupported combinations before any special mode can create output or a host.
+FleetReferenceMeshArguments.Validate(args);
+
 if (Array.IndexOf(args, "--terrain-dependency-proof") >= 0)
 {
     var dependencyOutput = args is ["--terrain-dependency-proof"]
@@ -148,9 +151,10 @@ if (Array.IndexOf(args, "--wake-diagnostic") >= 0)
     throw new ArgumentException("Usage: --wake-diagnostic [--output fresh-report.json]; cannot combine with other modes.");
 }
 
-bool sustainedProfile=false; bool legacyPublication=false; bool withoutCoherentCache=false; string? coldBoundary=null; bool cacheDiagnostic=false; bool captureRuntimeContext=false; bool memoryOverlap=false; bool memoryOverlapNoGc=false; bool allocationNoGc=false; bool profileOnly=false; bool allocationControls=false; bool holdDiagnostic=false; bool verifyOnly=false; bool diagnostic=false; bool allocationDiagnostic=false; bool outputSpecified=false; string output="artifacts/loose-body-prototype/report.json";
+bool referenceMesh=false; bool sustainedProfile=false; bool legacyPublication=false; bool withoutCoherentCache=false; string? coldBoundary=null; bool cacheDiagnostic=false; bool captureRuntimeContext=false; bool memoryOverlap=false; bool memoryOverlapNoGc=false; bool allocationNoGc=false; bool profileOnly=false; bool allocationControls=false; bool holdDiagnostic=false; bool verifyOnly=false; bool diagnostic=false; bool allocationDiagnostic=false; bool outputSpecified=false; string output="artifacts/loose-body-prototype/report.json";
 for(int i=0;i<args.Length;i++)
 {
+    if(args[i]=="--reference-mesh") { referenceMesh=true; continue; }
     if(args[i]=="--legacy-publication") { legacyPublication=true; continue; }
     if(args[i]=="--without-coherent-cache") { withoutCoherentCache=true; continue; }
     if(args[i]=="--cold-boundary-controls" && i+1<args.Length) { coldBoundary=args[++i]; continue; }
@@ -233,22 +237,25 @@ if(allocationDiagnostic)
     AllocationDiagnostic.Run(output,captureRuntimeContext);
     return;
 }
+if(referenceMesh && !verifyOnly) throw new ArgumentException("Reference mesh timing is blocked.");
 string directory=Path.GetDirectoryName(Path.GetFullPath(output))!; Directory.CreateDirectory(directory);
 int repetitions=diagnostic?1:5, measuredTicks=profileOnly?(sustainedProfile?10000:1024):diagnostic?64:10000, warmupTicks=profileOnly?256:diagnostic?32:256;
 var hashOptions=new JsonSerializerOptions { IncludeFields=true };
 var verification=new List<object>(); var measurements=new List<object>();
 foreach(string scenario in (string[])["mixed-lod-plane","mixed-lod-slope-wall"])
 {
-    var hashes=new string[2]; int verificationHeld=0; object? geometry=null,contacts=null,memory=null,coherentCacheMetadata=null;
+    var hashes=new string[2]; int verificationHeld=0; var verificationActiveStatuses=new long[6]; object? geometry=null,contacts=null,memory=null,coherentCacheMetadata=null;
     for(int repeat=0;repeat<2;repeat++)
     {
         Console.Error.WriteLine($"Verifying {scenario} repeat={repeat+1}");
-        using var fixture=new FleetHost(scenario,enableCoherentCache:!withoutCoherentCache,enableValuePublication:!legacyPublication);
+        using var fixture=new FleetHost(scenario,enableCoherentCache:!withoutCoherentCache,enableValuePublication:!legacyPublication,referenceMesh:referenceMesh);
         using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         FleetVerificationHash.Begin(hash);
         for(int tick=0;tick<128;tick++)
         {
             var stats=fixture.Advance(); verificationHeld+=stats.HeldBodies;
+            for(int status=0;status<verificationActiveStatuses.Length;status++)
+                verificationActiveStatuses[status]+=fixture.ActiveStatusCounts[status];
             FleetVerificationHash.AppendTick(hash,tick,stats,fixture.Snapshot);
         }
         hashes[repeat]=Convert.ToHexStringLower(hash.GetHashAndReset());
@@ -257,9 +264,11 @@ foreach(string scenario in (string[])["mixed-lod-plane","mixed-lod-slope-wall"])
         geometry=fixture.GeometryEvidence; contacts=fixture.ContactEvidence;memory=new { admitted=fixture.MemoryEvidence,stable=fixture.ActualMemoryEvidence,validatedSleepingBootstrapTicks=fixture.BootstrapTicks,fixture.QuietSleepersVerified };
     }
     FleetHost.Check(hashes[0]==hashes[1],"Deterministic replay "+scenario);
-    verification.Add(new { publicationProfile=legacyPublication?"legacy-immutable-root-control":"core-participant-values-v1",scenario,ticks=128,activeEveryTick=128,sleepingEveryTick=1024,minimumSweepsEveryTick=128,
+    verification.Add(new { publicationProfile=legacyPublication?"legacy-immutable-root-control":"core-participant-values-v1",scenario,ticks=128,verificationRepetitions=2,observedActiveBodyTicks=32768,activeEveryTick=128,sleepingEveryTick=1024,minimumSweepsEveryTick=128,
         hashSchema=FleetVerificationHash.Schema,hash=hashes[0],repeatHash=hashes[1],functionalInvariantStatus="PASSED",totalHeldBodyTicks=verificationHeld,
-        contactQualification=verificationHeld==0?"PASSED":"NO-GO",geometry,contacts,memory,coherentCacheMetadata });
+        contactQualification=verificationHeld==0?"PASSED":"NO-GO",
+        activeStatusHistogram=verificationActiveStatuses.Select((count,status)=>new {status=((VolumeQueryStatus)status).ToString(),bodyTicks=count}).ToArray(),
+        geometry,contacts,memory,coherentCacheMetadata });
     if(verifyOnly) continue;
     int sampleCount=repetitions*measuredTicks;
     var samples=new double[sampleCount]; var prepare=new double[sampleCount]; var sweeps=new int[sampleCount]; var held=new int[sampleCount]; var executed=new int[sampleCount]; var cachedHolds=new int[sampleCount];
@@ -269,7 +278,7 @@ foreach(string scenario in (string[])["mixed-lod-plane","mixed-lod-slope-wall"])
     var statuses=new long[6]; var activeStatuses=new long[6];long incrementalCpuWorstCase=0,actualStableIncrementalCpu=0;
     for(int repeat=0;repeat<repetitions;repeat++)
     {
-        using var fixture=new FleetHost(scenario,enableCoherentCache:!withoutCoherentCache,enableValuePublication:!legacyPublication);
+        using var fixture=new FleetHost(scenario,enableCoherentCache:!withoutCoherentCache,enableValuePublication:!legacyPublication,referenceMesh:referenceMesh);
         for(int tick=0;tick<warmupTicks;tick++) fixture.Advance();
         long before=GC.GetAllocatedBytesForCurrentThread();
         for(int tick=0;tick<measuredTicks;tick++)
@@ -326,7 +335,7 @@ string? cpuModel=OperatingSystem.IsWindows() ? Microsoft.Win32.Registry.GetValue
     @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0","ProcessorNameString",null) as string : null;
 string binarySha256=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Assembly.GetExecutingAssembly().Location)));
 string voxelsBinarySha256=Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(typeof(VolumePhysicsRead).Assembly.Location)));
-var report=new { schema="wp18-loose-body-fleet-v1",verifyOnly,diagnostic,profileOnly,coherentCacheEnabled=!withoutCoherentCache,
+var report=new { schema="wp18-loose-body-fleet-v1",referenceMesh,verifyOnly,diagnostic,profileOnly,coherentCacheEnabled=!withoutCoherentCache,
     environment=new { os=RuntimeInformation.OSDescription,runtime=RuntimeInformation.FrameworkDescription,architecture=RuntimeInformation.ProcessArchitecture.ToString(),
         processors=Environment.ProcessorCount,cpuModel,binarySha256,voxelsBinarySha256,cpuIdentifier=Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER"),queryLimits=VolumeQueryLimits.Default,assembly=Assembly.GetExecutingAssembly().GetName().Version?.ToString(),stopwatchFrequency=Stopwatch.Frequency },
     workload="128 sustained active frictionless spinning spheres +1024 explicit sleepers, real published mixed-LOD terrain. No inter-body contacts. Every tick asserts128 active,1024sleeping,>=128 logical sweeps, exact per-body failed-query retention; executed sweeps and memoized holds are separate; held body ticks remain explicit NO-GO contact evidence. Total includes borrowed physics, Core commit/adoption, snapshot and BeginTick; physicsPrepare is separately observed.",

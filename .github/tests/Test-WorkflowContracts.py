@@ -52,6 +52,10 @@ assert before.keys() <= after.keys(), "Existing validation step removed"
 assert after.keys() - before.keys() == {"Verify CI orchestration contracts"}, "Unexpected workflow-step change"
 checks = 0
 frame_filter_additions = {
+    "Verify bounded loose-body fleet and collision equivalence": (
+        'FullyQualifiedName~VolumePhysics|FullyQualifiedName~ManagedSha256',
+        'FullyQualifiedName~VolumePhysics|FullyQualifiedName~VolumeStreamingMeshStrides|FullyQualifiedName~ManagedSha256',
+    ),
     "Verify fixed-orbit CPU reference and conservative visibility": (
         'FullyQualifiedName~GpuOrbitalCaptureTraceTests"',
         'FullyQualifiedName~GpuOrbitalCaptureTraceTests|FullyQualifiedName~FrameMeasurementTraceTests|FullyQualifiedName~VolumeReadinessNotificationTests"',
@@ -74,6 +78,15 @@ for name, original in before.items():
         expected_commands = [(command.replace(old_filter, new_filter), failure_check)
                              for command, failure_check in expected_commands]
         assert sum(command.count(new_filter) for command, _ in commands(current)) == 1, (name, "new frame coverage required exactly once")
+    if name == "Verify bounded loose-body fleet and collision equivalence":
+        # Add exactly one new-map proof without replacing any frozen legacy control.
+        marker = "dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-build --no-restore -- --writer-allocation-controls"
+        positions = [index for index, (command, _) in enumerate(expected_commands) if command == marker]
+        assert len(positions) == 1, "Frozen writer control must remain unique"
+        expected_commands.insert(positions[0], (
+            "dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-build --no-restore -- --verify-only --reference-mesh --output artifacts/loose-body-prototype/reference-mesh.json",
+            "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+        ))
     assert expected_commands == commands(current), (name, "test/run arguments or failure checks changed")
     checks += 2
     if scalar(original, "uses"):

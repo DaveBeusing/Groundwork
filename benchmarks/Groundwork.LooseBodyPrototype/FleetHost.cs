@@ -37,7 +37,7 @@ internal sealed partial class FleetHost : IDisposable
     public int NewActiveAdoptions { get; private set; }
     public LooseBodySnapshot[] Snapshot { get; } = new LooseBodySnapshot[LooseBodyFleet.Capacity];
 
-    public FleetHost(string scenario, bool enableCoherentCache = true, bool enableValuePublication = true, bool enableBatchExperiment = false, bool batchAllocationPositiveControl = false, bool batchTailOnlyPositiveControl = false, TerrainDependencyObserver? terrainDependencyObserver = null)
+    public FleetHost(string scenario, bool enableCoherentCache = true, bool enableValuePublication = true, bool enableBatchExperiment = false, bool batchAllocationPositiveControl = false, bool batchTailOnlyPositiveControl = false, TerrainDependencyObserver? terrainDependencyObserver = null, bool referenceMesh = false)
     {
         if(enableBatchExperiment && (!enableValuePublication || Thread.CurrentThread.IsThreadPoolThread))
             throw new InvalidOperationException("Batch experiment requires value publication and a non-ThreadPool owner");
@@ -65,6 +65,7 @@ internal sealed partial class FleetHost : IDisposable
         observerRoot = new ObserverRoot(id);
         var source=new Source(scenario);
         var selection=VolumeStreamingSelection.Select(Descriptor,new(0,0,32),new(-1,0,0));
+        if(referenceMesh) selection=FleetReferenceMesh.Select(selection);
         var unit=new VolumeResources(VolumeStreamingCoordinator.RequiredCpuBytes(selection,10_000_000),100,20,100,1,1,1,selection.Requests.Length,1);
         // Frozen RequiredCpuBytes formula from baseline482c3bc; public payload types reproduce it exactly.
         long commonBaseline=(long)selection.Requests.Length*(PlanetBrickStore.BrickPayloadBytes+
@@ -115,25 +116,29 @@ internal sealed partial class FleetHost : IDisposable
                 sameGeometryOldAndNewIncrementalBytes=2*cacheBytes+LooseBodyFleet.FixedStorageBytes+PublicationBackingBytes,
                 ceilingBytes=8*1024*1024,stableStatus=ActualStableIncrementalCpuBytes<=8*1024*1024?"PASSED":"NO-GO",
                 interpretation="Observed retained acceleration arrays + fixed fleet/index allowance. Excludes fixture scratch, common terrain, temporary construction and other generations; not a publication transient peak proof." };
-            GeometryEvidence=new { meshCount=meshes.Length,triangles=meshes.Sum(m=>m.Triangles.Length),
+            GeometryEvidence=new { fixture=FleetReferenceMesh.Evidence(selection,meshes,scenario,referenceMesh),meshCount=meshes.Length,triangles=meshes.Sum(m=>m.Triangles.Length),
                 transitionTriangles=meshes.Sum(m=>m.Triangles.ToArray().Count(t=>t.IsTransition)),
                 sha256=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
                     meshes.Select(m=>new {m.Origin,m.LodMask,triangles=m.Triangles.ToArray()}),HashOptions))) };
-            var start=new PlanetVector(32,0,scenario=="mixed-lod-plane"?36:40);
+            double seamX=referenceMesh?0:32;
+            var start=new PlanetVector(seamX,0,scenario=="mixed-lod-plane"?36:40);
             var probe=lease.Sweep(new(start,start,.25),new(0,0,-8));
             Check(probe.Status==VolumeQueryStatus.Contact,"Finite surface contact probe");
             var rayHits=new VolumeRayHit[256];
-            var transitionRay=lease.Raycast(start,new(32,0,start.Z-8),rayHits);
+            FleetReferenceMesh.TransitionProbe? transitionWitness=referenceMesh ? FleetReferenceMesh.FirstTransitionProbe(meshes) : null;
+            var transitionRay=transitionWitness is { } witness
+                ? lease.Raycast(witness.Start,witness.End,rayHits)
+                : lease.Raycast(start,new(seamX,0,start.Z-8),rayHits);
             bool actualTransition=transitionRay.Status==VolumeQueryStatus.Contact&&rayHits.AsSpan(0,transitionRay.Count).ToArray().Any(h=>h.IsTransition);
-            // The plane case is the fixed seam oracle; the slope case reports its actual flag separately.
-            if(scenario=="mixed-lod-plane") Check(actualTransition,"Actual transition geometry crossing");
+            // Reference uses the recorded geometric witness; legacy keeps its original plane-only assertion.
+            if(scenario=="mixed-lod-plane" || referenceMesh) Check(actualTransition,"Actual transition geometry crossing");
             VolumeSweepResult wall=default;
             if(scenario!="mixed-lod-plane")
             {
                 wall=lease.Sweep(new(new(44,0,45),new(44,0,45),.25),new(8,0,0));
                 Check(wall.Status==VolumeQueryStatus.Contact,"Finite wall no tunneling probe");
             }
-            ContactEvidence=new { surfaceSweep=probe,actualTransition,transitionRay,wall };
+            ContactEvidence=new { surfaceSweep=probe,actualTransition,transitionRay,transitionWitness,wall };
         }
         // Requested sleep is untrusted: validate and settle the entire sleeping population first.
         double nx=scenario=="mixed-lod-plane"?0:-1/Math.Sqrt(65), nz=scenario=="mixed-lod-plane"?1:8/Math.Sqrt(65);
