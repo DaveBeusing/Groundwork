@@ -8,7 +8,7 @@ public sealed partial class LooseBodyFleet
     // Fixed canonical support intervals sorted by MinX. The index never stores render-origin coordinates.
     private readonly Footprint[] _footprints = new Footprint[Capacity], _nextFootprints = new Footprint[Capacity];
     private int _regionCount, _nextRegionCount, _footprintCount, _nextFootprintCount;
-    private bool _regionsComplete, _nextRegionsComplete;
+    private bool _regionsComplete, _nextRegionsComplete, _nextFootprintsUnchanged;
     private double _indexCellSize, _nextIndexCellSize;
     private ulong _indexBuildCount, _nextIndexBuildCount;
     private readonly record struct Footprint(int Slot, PlanetVector Minimum, PlanetVector Maximum);
@@ -91,10 +91,11 @@ public sealed partial class LooseBodyFleet
         }
         if (unchanged)
         {
+            _nextFootprintsUnchanged = true;
             _nextFootprintCount = _footprintCount;
-            Array.Copy(_footprints, _nextFootprints, _footprintCount);
             return;
         }
+        _nextFootprintsUnchanged = false;
         if (_nextIndexBuildCount != ulong.MaxValue) _nextIndexBuildCount++;
         _nextFootprintCount = 0;
         for (int i = 0; i < Capacity; i++)
@@ -133,7 +134,7 @@ public sealed partial class LooseBodyFleet
     private void CommitTerrainChanges()
     {
         Array.Copy(_nextRegions, _regions, _nextRegionCount);
-        Array.Copy(_nextFootprints, _footprints, _nextFootprintCount);
+        if (!_nextFootprintsUnchanged) Array.Copy(_nextFootprints, _footprints, _nextFootprintCount);
         _regionCount = _nextRegionCount;
         _footprintCount = _nextFootprintCount;
         _regionsComplete = _nextRegionsComplete;
