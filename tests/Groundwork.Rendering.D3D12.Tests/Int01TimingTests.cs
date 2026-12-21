@@ -18,6 +18,7 @@ public sealed partial class PresentationSmokeTests
     private const int Int01TimingHeight = 1080;
     private const int Int01RouteSteps = 32;
     private const int Int01WarmupFrames = 32;
+    private const int Int01ProbeRun = 64;
 
     [TestMethod]
     [TestCategory("WindowsDesktopSmoke")]
@@ -37,6 +38,31 @@ public sealed partial class PresentationSmokeTests
         var diagnosticsEnabled = Environment.GetEnvironmentVariable("GROUNDWORK_INT01_DEBUG") == "1";
         // The filtering comparison measures detailed 512-texel maps against today's textured route.
         var filtering = Environment.GetEnvironmentVariable("GROUNDWORK_INT01_COMPARE") == "Filtering";
+        await RunInt01Pair(output, pair, frames, warp, diagnosticsEnabled, filtering);
+    }
+
+    [TestMethod]
+    public async Task WarpFilteredTerrainTimingPairSeparatesBothRoutes()
+    {
+        var directory = Directory.CreateTempSubdirectory("groundwork-int01-");
+        try
+        {
+            var output = Path.Combine(directory.FullName, "pair.json");
+            await RunInt01Pair(output, pair: 1, frames: 1, warp: true, diagnosticsEnabled: true, filtering: true);
+            using var report = JsonDocument.Parse(await File.ReadAllBytesAsync(output));
+            string[] order = ["textured-pbr", "textured-filtered"];
+            foreach (var phase in report.RootElement.GetProperty("phases").EnumerateArray())
+                CollectionAssert.AreEqual(order, phase.GetProperty("routes").EnumerateArray()
+                    .Select(route => route.GetProperty("route").GetString()).ToArray());
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static async Task RunInt01Pair(string output, int pair, int frames, bool warp, bool diagnosticsEnabled, bool filtering)
+    {
         var assets = filtering ? new Int01Textures(512, 10) : new Int01Textures();
         using var near = new VolumeRun(editable: true, openFloor: true,
             material: static point => point.X < 0 ? Int01Textures.Rock : Int01Textures.Ore);
@@ -67,8 +93,8 @@ public sealed partial class PresentationSmokeTests
             plan.EditRevision, orbit.Generation);
         var phases = new Int01Phase[]
         {
-            new("near", nearView, nearRegion, assets.Palette, NearFrame, [Int01TimingWidth * 3 / 8, Int01TimingWidth * 5 / 8]),
-            new("orbit", orbitView, orbitRegion, orbitPalette, OrbitFrame, [Int01TimingWidth / 2]),
+            new("near", nearView, nearRegion, assets.Palette, NearFrame, ProbeRuns(Int01TimingWidth * 3 / 8, Int01TimingWidth * 5 / 8)),
+            new("orbit", orbitView, orbitRegion, orbitPalette, OrbitFrame, ProbeRuns(Int01TimingWidth / 2)),
         };
 
         var results = new Int01PhaseResult[phases.Length];
@@ -83,7 +109,19 @@ public sealed partial class PresentationSmokeTests
                     warp, diagnosticsEnabled, frames, routeIndex + 1, filtering);
             Assert.AreEqual(routes[0].Adapter, routes[1].Adapter);
             CollectionAssert.AreEqual(routes[0].ProbeDepth, routes[1].ProbeDepth);
-            Assert.IsFalse(routes[0].ProbeRgba.SequenceEqual(routes[1].ProbeRgba));
+            // Quantization can make single pixels agree, so each route must differ over a share of the probed runs.
+            var (probes, changed, difference) = (routes[0].ProbeRgba.Length, 0, 0);
+            for (var probe = 0; probe < probes; probe++)
+            {
+                var (first, second) = (routes[0].ProbeRgba[probe], routes[1].ProbeRgba[probe]);
+                changed += first == second ? 0 : 1;
+                for (var shift = 0; shift < 24; shift += 8)
+                    difference += Math.Abs((int)(first >> shift & 255) - (int)(second >> shift & 255));
+            }
+            var summary = FormattableString.Invariant(
+                $"INT-01 {phase.Name}: {routes[0].Route} and {routes[1].Route} differ at {changed} of {probes} probes, mean channel difference {difference / (3.0 * probes):F3}.");
+            Console.WriteLine(summary);
+            Assert.IsGreaterThanOrEqualTo(probes / 4, changed, summary);
             results[phaseIndex] = new(phase.Name, HashInt01Scene(phase, targets),
                 phase.Region.Instances.Length, phase.Region.Instances.ToArray().Sum(instance => instance.Mesh.Indices.Length / 3),
                 targets.Select(target => new Int01Asset(target.Slot.Material, target.Slot.Semantic.ToString(), target.Reference.AssetId)).ToArray(),
@@ -110,6 +148,9 @@ public sealed partial class PresentationSmokeTests
             shaderSha256 = HashInt01Shaders(),
             phases = results,
         }, JsonSerializerOptions.Web);
+
+        static int[] ProbeRuns(params int[] centers) =>
+            [.. centers.SelectMany(center => Enumerable.Range(center - Int01ProbeRun / 2, Int01ProbeRun))];
 
         RenderFrame NearFrame(int step, ulong sequence)
         {
