@@ -115,7 +115,7 @@ internal readonly record struct D3D12VolumeOpticalRasterTrace(
 }
 
 /// <summary>
-/// Value-only observation of the two successful classifiers that actually refused all tiles.
+/// Value-only observation of the two actual classifiers for refused or admitted raster frames.
 /// World positions and vertex/fine bounds are canonical metres; ClipUniform maps origin-relative
 /// world positions to clip. Near/far intervals are projection axial distances, while near
 /// clearance is a radial distance. This data authenticates no source or rendering decision.
@@ -173,7 +173,9 @@ public readonly struct D3D12VolumeOpticalRasterObservation
     public double EyeRadiusUpperBound => _final.Rays.EyeRadiusUpperBound;
     public double NearClearanceRadiusMeters => _final.Rays.NearClearanceRadiusMeters;
 
-    internal bool IsValidNoTiles => _final.IsValid && FirstCounts.IsComplete && FinalAccepted == 0 &&
+    internal bool IsValidNoTiles => IsValid && FinalAccepted == 0;
+
+    internal bool IsValid => _final.IsValid && FirstCounts.IsComplete &&
         D3D12VolumeOpticalRasterTrace.Radius(TerrainOuterRadius) &&
         D3D12VolumeOpticalRasterTrace.OrderedPoints(FirstVertexMinimum, FirstVertexMaximum) &&
         D3D12VolumeOpticalRasterTrace.NonnegativeFinite(FirstNearClipError) &&
@@ -202,7 +204,7 @@ public readonly struct D3D12VolumeOpticalRasterObservation
         in D3D12VolumeOpticalRasterTrace first, in D3D12VolumeOpticalRasterTrace final,
         bool hasPropEnvelope, double propOuterRadius)
     {
-        if (!first.IsValid || !final.IsValid || final.Counts.Accepted != 0 ||
+        if (!first.IsValid || !final.IsValid ||
             first.View != final.View || first.Projection != final.Projection ||
             first.SceneOrigin != final.SceneOrigin || first.FineMinimum != final.FineMinimum ||
             first.FineMaximum != final.FineMaximum || first.Width != final.Width ||

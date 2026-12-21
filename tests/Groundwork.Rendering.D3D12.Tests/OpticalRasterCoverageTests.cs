@@ -616,7 +616,8 @@ public sealed class OpticalRasterCoverageTests
         var inconsistent = final with { Width = 1 };
         Assert.IsFalse(D3D12VolumeOpticalRasterObservation.Create(first, inconsistent, true, 12).Available);
         var accepted = final with { Counts = new(0, 0, 0, 0, 0, 575, 0, 1) };
-        Assert.IsFalse(D3D12VolumeOpticalRasterObservation.Create(first, accepted, true, 12).Available);
+        // Admitted diagnostics are now available too, but may never be labelled NoTiles.
+        Assert.IsFalse(D3D12VolumeOpticalRasterObservation.Create(first, accepted, true, 12).IsValidNoTiles);
     }
 
     [TestMethod]

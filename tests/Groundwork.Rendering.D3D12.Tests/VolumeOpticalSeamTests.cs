@@ -48,24 +48,41 @@ public sealed partial class PresentationSmokeTests
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task WarpVolumeAuroraAndCloudSeamsPreserveActualFallbackAndPausedPixels()
+        => await VerifyVolumeSeams(false);
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraForegroundCloudSeamsPreserveActualFallbackAndPausedPixels()
+        => await VerifyVolumeSeams(true);
+
+    private static async Task VerifyVolumeSeams(bool foreground)
     {
-        await using var run = await VolumeAuroraNativeRun.Start(true);
+        await using var run = await VolumeAuroraNativeRun.Start(true, foregroundPreview: foreground);
         run.CaptureOpticalTiles = true;
         try
         {
             // Resize uses the existing real window owner. Its actual client extent,
             // rather than the requested outer-window dimensions, drives the oracle.
             await run.Resize(337, 220);
-            foreach (var sky in new[] { VolumeAuroraNativeRun.Sky(), VolumeCloudSky() })
+            foreach (var sky in foreground ? new[] { WorldForegroundSky() } :
+                new[] { VolumeAuroraNativeRun.Sky(), VolumeCloudSky() })
             {
                 var baseline = await run.Draw(run.Camera());
                 var actual = await run.Draw(run.Camera() with { Sky = sky });
-                Assert.AreEqual(D3D12OpticalStatus.ReadyRasterSky, actual.Snapshot.OpticalStatus);
+                Assert.AreEqual(foreground ? D3D12OpticalStatus.ReadyRasterForeground : D3D12OpticalStatus.ReadyRasterSky,
+                    actual.Snapshot.OpticalStatus);
                 Assert.IsTrue(run.OpticalTileWords.TryGetValue(actual.Sequence, out var words));
                 Assert.IsNotNull(words);
                 int boundary = 0, opaque = 0, unproved = 0, interiorChanged = 0, fractional = 0, fractionalChanged = 0;
                 int width = actual.Pixels.Width, height = actual.Pixels.Height;
-                Console.WriteLine($"VOLUME SEAM actual client extent={width}x{height}; sequence={actual.Sequence}");
+                var observation = actual.Snapshot.VolumeOpticalRasterObservation;
+                Assert.IsTrue(observation.Available, "An admitted partial mask must retain its actual classifier details.");
+                Assert.IsTrue(observation.FinalCounts.IsComplete);
+                Assert.AreEqual(words.Sum(static word => System.Numerics.BitOperations.PopCount(word)), observation.FinalAccepted,
+                    "Observed accepted sky tiles must equal the actual frame-latched mask, not foreground opaque admission.");
+                Assert.AreEqual(width, observation.Width);
+                Assert.AreEqual(height, observation.Height);
+                Console.WriteLine($"VOLUME SEAM foreground={foreground}; actual client extent={width}x{height}; sequence={actual.Sequence}; " +
+                    $"actual tile words={string.Join(',', words.Select(word => word.ToString("X8", System.Globalization.CultureInfo.InvariantCulture)))}");
                 Assert.IsTrue(width % 32 != 0 || height % 18 != 0, "Exercise nondivisible actual client partitions.");
                 for (int y = 0; y < height; y++)
                 for (int x = 0; x < width; x++)
@@ -95,7 +112,9 @@ public sealed partial class PresentationSmokeTests
                                 $"Fractional seam exceeded convex byte bounds at({x},{y}) channel{c}.");
                         }
                     }
-                    if (depth != 1 || weight == 0)
+                    // Foreground opaque pixels have their own depth/prefix proof and
+                    // support weight. A sky-mask oracle must never decide their colour.
+                    if ((!foreground && depth != 1) || (depth == 1 && weight == 0))
                         Assert.IsTrue(same, $"Exact opaque/unproved/boundary fallback changed at({x},{y}).");
                 }
                 Assert.IsGreaterThan(0, opaque);
@@ -105,7 +124,10 @@ public sealed partial class PresentationSmokeTests
                 if (sky.Clouds is not null)
                     Assert.IsGreaterThan(0, fractionalChanged, "The cloud transition band must not collapse entirely to legacy.");
                 Assert.IsGreaterThan(0, interiorChanged);
-                SaveVolumeSeamEvidence(baseline.Pixels, actual.Pixels, sky.Clouds is null ? "aurora" : "clouds");
+                Console.WriteLine($"VOLUME SEAM foreground={foreground}; opaque={opaque}; unproved={unproved}; " +
+                    $"boundary={boundary}; fractional={fractional}; fractionalChanged={fractionalChanged}; interiorChanged={interiorChanged}");
+                SaveVolumeSeamEvidence(baseline.Pixels, actual.Pixels,
+                    foreground ? "foreground-clouds" : sky.Clouds is null ? "aurora" : "clouds");
                 var paused = await run.Draw(run.Camera() with { Sky = sky });
                 AssertVolumeAuroraSame(actual.Pixels, paused.Pixels);
                 CollectionAssert.AreEqual(words, run.OpticalTileWords[paused.Sequence]);

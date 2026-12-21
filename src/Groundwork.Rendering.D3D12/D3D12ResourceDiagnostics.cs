@@ -151,8 +151,9 @@ internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint obser
             or D3D12VolumeOpticalAdmissionReason.ActorNearCameraBoundsOverlap ? overlapModel : 0;
         _volumeOpticalOverlapObservation = _volumeOpticalOverlapModel != 0 && overlapObservation.Model.Model == _volumeOpticalOverlapModel
             ? overlapObservation : default;
-        _volumeOpticalRasterObservation = reason == D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles &&
-            rasterObservation.Available && rasterObservation.IsValidNoTiles ? rasterObservation : default;
+        _volumeOpticalRasterObservation = (reason == D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles &&
+            rasterObservation.IsValidNoTiles) || (reason == D3D12VolumeOpticalAdmissionReason.AdmittedRasterSamples &&
+            rasterObservation.IsValid) ? rasterObservation : default;
     }
     private D3D12ResourceSnapshot _state;
     private D3D12ResourceSnapshot _published;
