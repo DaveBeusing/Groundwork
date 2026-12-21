@@ -175,7 +175,7 @@ internal sealed partial class FleetHost
         Observer(World.Publication.Committed.Read().Stamp); Drain(); Begin();
     }
 
-    private void PublishLifecycleGeometry(LifecycleCaseReport report, PlanetLocalFrame? rebase, CancellationToken token)
+    private void PublishLifecycleGeometry(LifecycleCaseReport report, PlanetLocalFrame? rebase, CancellationToken token, IPlanetBrickSource? observedSource = null)
     {
         var oldFrame = frame ?? throw new InvalidOperationException("Lifecycle predecessor frame unavailable");
         var old = ((VolumeWorldRoot)World.Publication.Committed.Read().Root).Terrain;
@@ -192,7 +192,7 @@ internal sealed partial class FleetHost
             var selection = VolumeStreamingSelection.Select(Descriptor, new(0, 0, 32), new(-1, 0, 0));
             var unit = new VolumeResources(VolumeStreamingCoordinator.RequiredCpuBytes(selection, 10_000_000), 100, 20, 100, 1, 1, 1, selection.Requests.Length, 1);
             Check(Terrain.TryStage(VolumeWorkClass.Movement, selection, old.TerrainRevision, old.TerrainRevision,
-                10_000_000, unit, new Source(report.Scenario), out var work) == VolumeAdmission.Accepted && work is not null,
+                10_000_000, unit, observedSource ?? new Source(report.Scenario), out var work) == VolumeAdmission.Accepted && work is not null,
                 "Lifecycle explicit Movement restoration admission");
             using (work)
             {
