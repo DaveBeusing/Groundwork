@@ -53,6 +53,19 @@ public sealed partial class PropCellAdmission
         internal ReadOnlySpan<int> Counts => _counts;
         internal int NearOffset(int slot) => _nearOffsets[slot];
         internal void Invalidate() => _dirty = true;
+        // Compact frame path (#114): reuse the VisibleProp scratch as 16-byte references.
+        internal Span<PropFrameReference> ReferenceScratch => System.Runtime.InteropServices.MemoryMarshal.Cast<VisibleProp, PropFrameReference>(_scratch.AsSpan());
+        internal byte[] Groups => _groups;
+        internal int[] MutableCounts => _counts;
+        internal int[] ModelGroups => _modelGroups;
+
+        internal int GroupModel(int group)
+        {
+            for (var model = 0; model < _modelGroups.Length; model++)
+                if (_modelGroups[model] == (group & ~1))
+                    return model;
+            throw new ArgumentOutOfRangeException(nameof(group));
+        }
 
         internal void Prepare(FrameSelection? frame)
         {
@@ -94,6 +107,21 @@ public sealed partial class PropCellAdmission
             }
             for (var i = 0; i < count; i++)
                 output[_starts[_groups[i]]++] = _scratch[i];
+        }
+
+        internal void ScatterReferences(Span<PropFrameReference> output, int count)
+        {
+            var offset = 0;
+            for (var group = 0; group < _counts.Length; group++)
+            {
+                _starts[group] = offset;
+                offset += _counts[group];
+            }
+            ReadOnlySpan<PropFrameReference> scratch = ReferenceScratch;
+            var groups = _groups;
+            var starts = _starts;
+            for (var i = 0; i < count; i++)
+                output[starts[groups[i]]++] = scratch[i];
         }
     }
 }
