@@ -62,7 +62,7 @@ frame_filter_additions = {
     ),
     "Verify opt-in native orbital command records on WARP": (
         'FullyQualifiedName~WarpNativeOrbitalCapture"',
-        'FullyQualifiedName~WarpNativeOrbitalCapture|FullyQualifiedName~WarpFrameMeasurementPublishesLastFrameWithSharedPropQueries|FullyQualifiedName~WarpEditedTerrainRebaseRetiresTheMatchingCollisionRevision"',
+        'FullyQualifiedName~WarpNativeOrbitalCapture|FullyQualifiedName~WarpFrameMeasurementPublishesLastFrameWithSharedPropQueries|FullyQualifiedName~WarpEditedTerrainRebaseRetiresTheMatchingCollisionRevision|FullyQualifiedName~PropCompactSelectionTests.CompactReferences|FullyQualifiedName~PropCompactSelectionTests.CompactSelectionAllocates|FullyQualifiedName~PropCompactSelectionTests.WarpCompactNative"',
     ),
 }
 for name, original in before.items():
