@@ -156,14 +156,15 @@ internal static partial class VolumeCollision
     internal static VolumeSweepResult Sweep(VolumeGeneration g, VolumeCapsule capsule, PlanetVector displacement,
         VolumeQueryLimits limits, scoped ref VolumeCollisionContactManifold manifold, PlanetVector? endA = null, PlanetVector? endB = null,
         bool requireFine = false, bool exhaustive = false, LooseBodyHoldTrace? trace = null, int traceSweep = 0,
-        bool reuseLeafCache = true, scoped Span<VolumeCollisionCoherentCache> coherentCache = default
+        bool reuseLeafCache = true, scoped Span<VolumeCollisionCoherentCache> coherentCache = default,
+        bool projectedContact = false
 #if WP18_COLLISION_WORK_DIAGNOSTIC
         , VolumeCollisionWorkCounters? work = null
 #endif
 )
     {
         return SweepCore(WalkingQueryPolicy.None,default,g,capsule,displacement,limits,ref manifold,
-            endA,endB,requireFine,exhaustive,trace,traceSweep,reuseLeafCache,coherentCache
+            endA,endB,requireFine,exhaustive,trace,traceSweep,reuseLeafCache,coherentCache,projectedContact:projectedContact
 #if WP18_COLLISION_WORK_DIAGNOSTIC
             , work:work
 #endif
@@ -176,7 +177,7 @@ internal static partial class VolumeCollision
         bool requireFine = false, bool exhaustive = false, LooseBodyHoldTrace? trace = null, int traceSweep = 0,
         bool reuseLeafCache = true, scoped Span<VolumeCollisionCoherentCache> coherentCache = default,
         bool observeOne = false, double initialFraction = 0, scoped Span<WalkingScanObservation> scanOutput = default,
-        scoped Span<WalkingHorizontalBlockDecision> blockOutput = default
+        scoped Span<WalkingHorizontalBlockDecision> blockOutput = default, bool projectedContact = false
 #if WP18_COLLISION_WORK_DIAGNOSTIC
         , VolumeCollisionWorkCounters? work = null
 #endif
@@ -208,6 +209,9 @@ internal static partial class VolumeCollision
         // Covered equal initial endpoints have the same midpoint. Immutable density needs one probe.
         // Keep the exhaustive oracle on the original three-probe path.
         bool pointAxis = a.X == b.X && a.Y == b.Y && a.Z == b.Z && da == db;
+        // Opt-in WP18 projected contact: only ordinary point sweeps; exhaustive oracles keep the original path.
+        bool projected = projectedContact && pointAxis && !exhaustive && endA is null && endB is null &&
+            walkingPolicy==WalkingQueryPolicy.None && !observeOne && scanOutput.Length==0 && blockOutput.Length==0;
         bool pointInitialAxis = !exhaustive && a.X == b.X && a.Y == b.Y && a.Z == b.Z;
         if (Solid(g, a) || !pointInitialAxis && (Solid(g, b) || Solid(g, (a + b) * 0.5)))
             return FinishWalkingScan(new(VolumeQueryStatus.InitialOverlap, 0, default, g.Info, 0), "DensityInitialOverlap",trace,traceSweep,scanOutput,in scanState);
@@ -523,6 +527,8 @@ internal static partial class VolumeCollision
             { if(pointAxis && endA is null && endB is null) manifold.Confirm(fraction); return FinishWalkingScan(new(VolumeQueryStatus.Contact, fraction, normal.Planet, g.Info, tests, nearestTransition), "ContactDistance",trace,traceSweep,scanOutput,in scanState); }
             if (speed == 0 || double.IsPositiveInfinity(nearest)) return FinishWalkingScan(new(VolumeQueryStatus.Clear, 1, default, g.Info, tests), "ZeroSpeedOrNoCandidate",trace,traceSweep,scanOutput,in scanState);
             var advance = (nearest - r - skin) / speed;
+            if(projected && leafCacheReady)
+                advance=Math.Max(advance,ProjectedLeafAdvance(g,currentA,da,r+0.5*skin,leafCache[..leafCount]));
             if(scanOutput.Length==1)scanState=scanState with { Advance=advance,NextFraction=fraction+advance };
             if(traceIndex>=0) { trace!.Iterations[traceIndex].Advance=advance; trace.Iterations[traceIndex].NextFraction=fraction+advance; }
             if (fraction + advance > 1) return FinishWalkingScan(new(VolumeQueryStatus.Clear, 1, default, g.Info, tests), "AdvanceBeyondEnd",trace,traceSweep,scanOutput,in scanState);
@@ -561,6 +567,12 @@ internal static partial class VolumeCollision
                 using (work?.EnterSampled(VolumeCollisionStage.SampleCertificate) ?? default)
 #endif
                 leafCacheReady=TryCollectLeafRanges(g,a,b,da,db,r,skin,speed,leafCache,out leafCount);
+            // Projected contact: a sweep still advancing after a few iterations is a grazing case.
+            // Apply the unchanged terminal certificates now instead of after the whole ceiling.
+            if(projected && iteration+1==ProjectedStallIterations && iteration+1<limits.Iterations &&
+                TryFinishStalled(g,a,b,da,db,fraction,r,skin,finalNearestMesh,finalNearestTriangle,limits,
+                    ref tests,ref manifold,trace,traceSweep,leafCacheReady?leafCache[..leafCount]:default,out var stalled))
+                return stalled;
         }
         // Only a previously exhausted point sweep may use this bounded geometric certificate.
         // It cannot change any earlier Clear/Contact result or raise either query ceiling.
@@ -575,6 +587,65 @@ internal static partial class VolumeCollision
         if (TryFinishSkinContact(g,a,b,da,db,fraction,r,skin,finalNearestMesh,finalNearestTriangle,limits,ref tests,ref manifold,out var skinContact,exhaustive:exhaustive))
             return FinishWalkingScan(skinContact,"SkinContactCertificate",trace,traceSweep,scanOutput,in scanState);
         return FinishWalkingScan(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests), "IterationBudget",trace,traceSweep,scanOutput,in scanState);
+    }
+
+    /// <summary>Iteration after which a projected-contact sweep tries the terminal certificates.</summary>
+    internal const int ProjectedStallIterations = 4;
+
+    /// <summary>Separating-plane advancement bound over the collected leaf candidates (projected
+    /// contact). For an eligible triangle with closest point q and unit v=(p-q)/|p-q|, the triangle
+    /// lies in Dot(x-q,v)&lt;=0, so Dot(p(t)-q,v) is a lower bound on its distance that is linear in
+    /// t. Triangles outside the collected leaves cannot reach the contact band during this sweep.
+    /// The earliest time any candidate's bound reaches the target is therefore conservative.
+    /// Returns 0 when a candidate is already at or inside the target.</summary>
+    private static double ProjectedLeafAdvance(VolumeGeneration g, CollisionVector p, CollisionVector d,
+        double target, scoped ReadOnlySpan<LeafRangeRef> leaves)
+    {
+        var artifacts=g.Artifacts!;
+        double best=double.PositiveInfinity;
+        foreach(var leaf in leaves)
+        {
+            var mesh=artifacts.Meshes[leaf.MeshIndex];
+            var offset=MeshOffset(g,mesh);
+            for(int relative=0;relative<leaf.TriangleCount;relative++)
+            {
+                if((leaf.EligibilityMask&(1u<<relative))==0) continue;
+                var t=mesh.Triangles[leaf.FirstTriangle+relative];
+                var x=Vertex(offset,t.A.Position); var y=Vertex(offset,t.B.Position); var z=Vertex(offset,t.C.Position);
+                var v=p-Closest(p,x,y,z);
+                double distance=v.Length;
+                if(!double.IsFinite(distance) || !(distance>target)) return 0;
+                v/=distance;
+                double closing=-CollisionVector.Dot(d,v);
+                if(!double.IsFinite(closing)) return 0;
+                if(closing<=0) continue;
+                double time=(distance-target)/closing;
+                if(time<best) best=time;
+            }
+        }
+        // Relative guard against rounding in distance, direction and closing rate. Beyond the
+        // remaining motion the ordinary AdvanceBeyondEnd rule applies.
+        return double.IsFinite(best) ? best*(1-1e-9) : 2;
+    }
+
+    // Projected contact only: the unchanged terminal certificates at the current certified-free
+    // fraction, restricted to the sweep's collected leaves when available.
+    private static bool TryFinishStalled(VolumeGeneration g, CollisionVector a, CollisionVector b,
+        CollisionVector da, CollisionVector db, double fraction, double r, double skin, int nearestMesh,
+        int nearestTriangle, VolumeQueryLimits limits, ref int tests, scoped ref VolumeCollisionContactManifold manifold,
+        LooseBodyHoldTrace? trace, int traceSweep, scoped ReadOnlySpan<LeafRangeRef> leaves, out VolumeSweepResult result)
+    {
+        Span<WalkingScanObservation> none = default;
+        var scanState = default(WalkingScanObservation);
+        manifold.Invalidate(); // Same proposal rule as the terminal path.
+        if (TryFinishFace(g,a,b,da,db,fraction,r,skin,nearestMesh,nearestTriangle,limits,ref tests,out var certified,leaves:leaves))
+        { result=FinishWalkingScan(certified,"StallFaceCertificate",trace,traceSweep,none,in scanState); return true; }
+        if (TryFinishSeparated(g,a,b,da,db,fraction,r,skin,limits,ref tests,out var separated,rejectionTrace:trace,rejectionSweep:traceSweep,leaves:leaves))
+        { result=FinishWalkingScan(separated,"StallSeparatedCertificate",trace,traceSweep,none,in scanState); return true; }
+        if (TryFinishSkinContact(g,a,b,da,db,fraction,r,skin,nearestMesh,nearestTriangle,limits,ref tests,ref manifold,out var skinContact,leaves:leaves))
+        { result=FinishWalkingScan(skinContact,"StallSkinContactCertificate",trace,traceSweep,none,in scanState); return true; }
+        result=default;
+        return false;
     }
 
     private static bool Solid(VolumeGeneration g, CollisionVector p)

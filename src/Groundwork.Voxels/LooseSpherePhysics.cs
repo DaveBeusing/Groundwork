@@ -26,7 +26,7 @@ public static class LooseSpherePhysics
         => Step(terrain, state, settings, limits, null);
 
     internal static LooseSphereStep Step(scoped VolumePhysicsRead terrain, LooseSphereState state,
-        LooseSphereSettings settings, VolumeQueryLimits? limits, LooseBodyHoldTrace? trace, bool exhaustive = false, scoped Span<VolumeCollisionCoherentCache> coherentCache = default
+        LooseSphereSettings settings, VolumeQueryLimits? limits, LooseBodyHoldTrace? trace, bool exhaustive = false, scoped Span<VolumeCollisionCoherentCache> coherentCache = default, bool projectedContact = false
 #if WP18_COLLISION_WORK_DIAGNOSTIC
         , VolumeCollisionWorkCounters? work = null
 #endif
@@ -68,12 +68,12 @@ public static class LooseSpherePhysics
             if(work is not null) work.Values.SphereSweepCalls++;
 #endif
             var hit = sweeps==0
-                ? terrain.SweepDiagnostic(body,delta.Planet,queryLimits,ref manifold,trace,sweeps,exhaustive,coherentCache
+                ? terrain.SweepDiagnostic(body,delta.Planet,queryLimits,ref manifold,trace,sweeps,exhaustive,coherentCache,projectedContact
 #if WP18_COLLISION_WORK_DIAGNOSTIC
             , work: work
 #endif
 )
-                : terrain.SweepDiagnostic(body,delta.Planet,queryLimits,trace,sweeps,exhaustive,coherentCache
+                : terrain.SweepDiagnostic(body,delta.Planet,queryLimits,trace,sweeps,exhaustive,coherentCache,projectedContact
 #if WP18_COLLISION_WORK_DIAGNOSTIC
             , work: work
 #endif
@@ -116,6 +116,10 @@ public static class LooseSpherePhysics
             // Exactly zero rounded displacement needs no geometry query or epsilon permission.
             var residual=velocity*remaining;
             if(residual.X==0 && residual.Y==0 && residual.Z==0) { remaining=0; break; }
+            // Projected contact: the second ordinary sweep authorized motion only up to its contact.
+            // Drop the rest of this step, as continuous solvers do at a time of impact, instead of
+            // holding the whole proposal. A failed (non-Contact) sweep still holds as before.
+            if(projectedContact && sweeps==2) { remaining=0; break; }
         }
 
         if(!double.IsFinite(velocity.Length) || !double.IsFinite(spin.Length)) return new(state,VolumeQueryStatus.Invalid,sweeps);

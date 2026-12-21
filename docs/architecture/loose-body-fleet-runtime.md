@@ -31,6 +31,31 @@ active and is outside this fleet's sphere-query policy. It does not change the
 ordinary Sweep/exhaustive contract, point-terminal rules, fleet work accounting
 or publication/adoption authority.
 
+## Opt-in projected contact (unqualified)
+
+`LooseBodyFleet(enableFailedStepCache, enableCoherentCache, projectedContact)` enables an
+unqualified serial preview; the default and the frozen batch profile are unchanged and
+the batch adapter rejects the flag. It requires the coherent cache. The benchmark selects
+it with `GROUNDWORK_WP18_PROJECTED_CONTACT=1` and reports `projectedContact`.
+
+For an ordinary point sphere sweep it changes three things:
+
+- Projected advancement: with a valid coherent leaf set, each eligible triangle's
+  separating plane through its closest point bounds the distance linearly along the
+  motion. The step may advance to the smallest such bound (scaled by 1 - 1e-9) instead of
+  the full-speed distance bound; any candidate already within the target falls back to
+  the original advance.
+- Stall escape: after `ProjectedStallIterations` (4) unfinished iterations the existing
+  terminal face, separated and skin-contact certificates are tried once, restricted to
+  the sorted coherent leaf ranges while charging every skipped triangle at the original
+  rate. Failure continues the original loop under the unchanged caps.
+- A second contact ends translation for the tick at the last verified pose, as the
+  WP18 contract states, instead of holding the proposal. Other failures still hold.
+
+Trajectories therefore differ from the default path. Limits, the two-sweep cap and
+allocation rules are unchanged. Activation by default needs a separate decision and the
+reference timing protocol.
+
 ## Repeated deterministic holds
 
 A fixed value-only cache may reuse a failed sphere step only for the bit-identical actual kernel input, settings, effective query limits, stable body identity and immutable collision-generation nonce. Clear/contact results are never cached. The nonce changes for every generation, including recreated coordinators, and carries no geometry reference. Both cache arrays are counted in fixed storage. New entries remain provisional and are promoted only by the same successful Core adoption; cancelled, incomplete or rejected reads cannot populate the committed cache.
