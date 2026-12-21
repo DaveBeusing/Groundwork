@@ -353,16 +353,19 @@ internal sealed unsafe partial class GpuDevice
 
     private void PrepareFusedLitPipeline(bool exterior, FusedTerrainStyle style)
     {
+        // Session pipelines carry the default sampler and shaders. The filtered preview keeps its own
+        // set, so renderers with different options can share one session.
+        var session = TerrainMipTailPreview ? null : _session;
         if (_fusedLitTerrainSkyRoot == null)
         {
             Span<nint> root = stackalloc nint[1];
-            if (_session?.TryAcquireAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.FusedLitRoot, root) == true)
+            if (session?.TryAcquireAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.FusedLitRoot, root) == true)
                 _fusedLitTerrainSkyRoot = (ID3D12RootSignature*)root[0];
             else
             {
                 _fusedLitTerrainSkyRoot = CreateFrameRoot(0, terrainAppearance: true, fusedSky: true);
                 FusedPipelineCreationsForTests++;
-                _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.FusedLitRoot,
+                session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.FusedLitRoot,
                     [(nint)_fusedLitTerrainSkyRoot]);
             }
         }
@@ -381,7 +384,7 @@ internal sealed unsafe partial class GpuDevice
         };
         Span<nint> objects = stackalloc nint[2];
         if (pair.Interior == 0 && pair.Exterior == 0 &&
-            _session?.TryAcquireAtlasPipelines(_device, set, objects) == true)
+            session?.TryAcquireAtlasPipelines(_device, set, objects) == true)
         {
             pair.Interior = objects[0];
             pair.Exterior = objects[1];
@@ -396,7 +399,7 @@ internal sealed unsafe partial class GpuDevice
         {
             ref var opposite = ref (exterior ? ref pair.Interior : ref pair.Exterior);
             ref var attempted = ref (exterior ? ref pair.InteriorPrewarmAttempted : ref pair.ExteriorPrewarmAttempted);
-            if (_session is not null && opposite == 0 && !attempted)
+            if (session is not null && opposite == 0 && !attempted)
             {
                 attempted = true;
                 opposite = (nint)CreateFusedLitVariant(!exterior, style);
@@ -404,7 +407,7 @@ internal sealed unsafe partial class GpuDevice
         }
         catch (GpuNativeException error) when (error.HResult is (TextureOutOfMemory or TextureUnsupported or SkyVrsInvalidArgument) && !IsRemoved) { }
         if (pair.Interior != 0 && pair.Exterior != 0)
-            _session?.RetainAtlasPipelines(_device, set, [pair.Interior, pair.Exterior]);
+            session?.RetainAtlasPipelines(_device, set, [pair.Interior, pair.Exterior]);
     }
 
     private ID3D12PipelineState* CreateFusedLitVariant(bool exterior, FusedTerrainStyle style)

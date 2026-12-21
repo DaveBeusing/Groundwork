@@ -4,6 +4,7 @@ param(
     [ValidateRange(1, 30)][int] $Pairs = 5,
     [ValidateRange(1, 10000)][int] $Frames = 2000,
     [ValidateSet('Hardware', 'Warp')][string] $Adapter = 'Hardware',
+    [ValidateSet('Appearance', 'Filtering')][string] $Compare = 'Appearance',
     [string] $MachineLabel = 'local-workstation',
     [switch] $DebugLayer
 )
@@ -15,7 +16,8 @@ $target = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $target) { throw 'Use a new output directory.' }
 $project = 'tests/Groundwork.Rendering.D3D12.Tests/Groundwork.Rendering.D3D12.Tests.csproj'
 $environmentBefore = @{}
-foreach ($name in 'GROUNDWORK_INT01_OUTPUT', 'GROUNDWORK_INT01_PAIR', 'GROUNDWORK_INT01_FRAMES', 'GROUNDWORK_INT01_ADAPTER', 'GROUNDWORK_INT01_DEBUG') {
+$routeNames = if ($Compare -eq 'Filtering') { 'textured-pbr', 'textured-filtered' } else { 'appearance-off', 'textured-pbr' }
+foreach ($name in 'GROUNDWORK_INT01_OUTPUT', 'GROUNDWORK_INT01_PAIR', 'GROUNDWORK_INT01_FRAMES', 'GROUNDWORK_INT01_ADAPTER', 'GROUNDWORK_INT01_DEBUG', 'GROUNDWORK_INT01_COMPARE') {
     $environmentBefore[$name] = [Environment]::GetEnvironmentVariable($name)
 }
 
@@ -58,6 +60,7 @@ try {
         cpu = $cpu
         memoryBytes = $memory
         requestedAdapter = $Adapter
+        compare = $Compare
         pairs = $Pairs
         measuredFramesPerVariantPerPhase = $Frames
         debugLayerAndDred = [bool]$DebugLayer
@@ -71,6 +74,7 @@ try {
     $runSummaries = [Collections.Generic.List[object]]::new()
     $fixtureKey = $null
     $env:GROUNDWORK_INT01_ADAPTER = $Adapter
+    $env:GROUNDWORK_INT01_COMPARE = $Compare
     $env:GROUNDWORK_INT01_DEBUG = if ($DebugLayer) { '1' } else { '0' }
     $env:GROUNDWORK_INT01_FRAMES = $Frames.ToString([System.Globalization.CultureInfo]::InvariantCulture)
     for ($pair = 1; $pair -le $Pairs; $pair++) {
@@ -105,7 +109,7 @@ try {
 
         $microsecondsPerTick = 1000000.0 / $observation.stopwatchFrequency
         foreach ($phase in $observation.phases) {
-            $order = if ($pair % 2) { 'appearance-off,textured-pbr' } else { 'textured-pbr,appearance-off' }
+            $order = if ($pair % 2) { $routeNames -join ',' } else { "$($routeNames[1]),$($routeNames[0])" }
             if (($phase.routes.route -join ',') -ne $order) { throw "Pair $pair did not alternate its route order." }
             foreach ($route in $phase.routes) {
                 if ($route.measurements.Count -ne $Frames) { throw "Pair $pair did not contain $Frames measured frames." }
@@ -136,7 +140,7 @@ try {
     }
 
     $pooled = foreach ($phase in 'near', 'orbit') {
-        foreach ($mode in 'appearance-off', 'textured-pbr') {
+        foreach ($mode in $routeNames) {
             $timings = $pool["$phase/$mode"]
             [pscustomobject]@{
                 phase = $phase
@@ -144,6 +148,8 @@ try {
                 frames = $timings.cpu.Count
                 cpuRecordUs = Measure-Percentiles $timings.cpu.ToArray()
                 gpuTerrainUs = Measure-Percentiles $timings.gpu.ToArray()
+                gpuTerrainPairMedianP95Us = (Measure-Percentiles @($runSummaries |
+                    Where-Object { $_.phase -eq $phase -and $_.route -eq $mode } | ForEach-Object { $_.timing.gpuTerrainUs.p95 })).p50
                 turnUs = Measure-Percentiles $timings.turn.ToArray()
             }
         }

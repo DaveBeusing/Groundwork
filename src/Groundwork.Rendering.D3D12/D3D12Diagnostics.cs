@@ -7,6 +7,9 @@ public readonly record struct D3D12DiagnosticsOptions(bool EnableDebugLayer = fa
 {
     /// <summary>Opt-in prop-only complete resident mip tails and gradient sampling; unqualified preview.</summary>
     public bool PropMipTailPreview { get; init; }
+    /// <summary>Opt-in complete resident mip tails, trilinear gradient sampling and at most two projection
+    /// planes for textured terrain; unqualified preview.</summary>
+    public bool TerrainMipTailPreview { get; init; }
     /// <summary>Publish a bounded per-pass GPU backing and fence snapshot for host observation.</summary>
     public bool EnableResourceSnapshots { get; init; }
 

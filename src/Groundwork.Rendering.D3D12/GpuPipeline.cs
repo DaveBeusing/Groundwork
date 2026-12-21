@@ -61,7 +61,7 @@ internal sealed unsafe partial class GpuDevice
                 ref _terrainAppearanceShadowUnavailable, terrainAppearance: true)
             : TryPreparePbrVariant(shadows, ref _terrainAppearanceRoot, ref _terrainAppearancePipeline,
                 ref _terrainAppearanceUnavailable, terrainAppearance: true);
-        if (ready && prepareSingleAxis && !shadows && TwilightPreviewEnabledForTests &&
+        if (ready && prepareSingleAxis && !shadows && !TerrainMipTailPreview && TwilightPreviewEnabledForTests &&
             ActiveMeshGeometry is { HasSingleAxisTerrainNormals: true })
             TryPreparePbrVariant(false, ref _terrainAppearanceRoot, ref _terrainSingleAxisPipeline,
                 ref _terrainSingleAxisUnavailable, terrainAppearance: true, singleAxis: true);
@@ -231,7 +231,7 @@ internal sealed unsafe partial class GpuDevice
         samplers[1].ShaderRegister = 1;
         samplers[1].AddressU = samplers[1].AddressV = D3D12_TEXTURE_ADDRESS_MODE.D3D12_TEXTURE_ADDRESS_MODE_WRAP;
         samplers[1].MaxLOD = 0;
-        if (propMaterials && PropMipTailPreview)
+        if (propMaterials && PropMipTailPreview || terrainAppearance && TerrainMipTailPreview)
         {
             samplers[1].Filter = D3D12_FILTER.D3D12_FILTER_MIN_MAG_MIP_LINEAR;
             samplers[1].MaxLOD = float.MaxValue;
@@ -296,6 +296,7 @@ internal sealed unsafe partial class GpuDevice
         bool propMaterials = false, bool opticalComposite = false, bool volumeOpticalComposite = false, bool volumeCloudOpticalComposite = false, bool volumeForegroundOpticalComposite = false)
     {
         var preview = TwilightPreviewEnabledForTests;
+        var filteredTerrain = terrainAppearance && TerrainMipTailPreview;
         var vertexShader = meshDevice != null ? Array.Empty<byte>() : LoadShader(propMaterials ? "PropsMaterial.vs.dxil" : flatFusedSky ? "Preview.TerrainFlatSky.vs.dxil" :
             fusedSky ? terrainAppearance ? "Preview.TerrainAtlasAppearanceSky.vs.dxil" : "Preview.TerrainAtlasSky.vs.dxil" :
             terrainAppearance ? "TerrainAppearance.vs.dxil" : props ? "Props.vs.dxil" :
@@ -311,19 +312,21 @@ internal sealed unsafe partial class GpuDevice
             skyExteriorPrefilter ? "SkyExteriorPrefilter.ps.dxil" :
             skyAtlasPrefilter ? "SkyAtlasPrefilter.ps.dxil" : skySolarTable ? "SkySolarTable.ps.dxil" :
             skySunlit ? "SkySunlit.ps.dxil" : "Sky.ps.dxil" :
+            filteredTerrain ?
+                shadow ? "TerrainAppearanceFilteredShadow.ps.dxil" : "TerrainAppearanceFiltered.ps.dxil" :
             terrainAppearance ? shadow ? "TerrainAppearanceShadow.ps.dxil" :
                 terrainSingleAxis ? "TerrainAppearanceSingleAxis.ps.dxil" : "TerrainAppearance.ps.dxil" :
             terrainPbr ? shadow ? "PbrShadowTerrain.ps.dxil" : "PbrTerrain.ps.dxil" :
             texture ? shadow ? "TextureShadowTerrain.ps.dxil" : "TextureTerrain.ps.dxil" :
             shadow ? "ShadowTerrain.ps.dxil" : "Cube.ps.dxil";
-        if (preview && (sky && !skyLookup || terrainPbr || terrainAppearance))
+        if (preview && (sky && !skyLookup || (terrainPbr || terrainAppearance) && !filteredTerrain))
             pixelShaderName = "Preview." + pixelShaderName;
         if (flatFusedSky)
             pixelShaderName = "Preview.TerrainFlatSky.ps.dxil";
         else if (fusedSky)
         {
             var chart = skyExteriorPrefilter ? "Exterior" : "Atlas";
-            var material = terrainAppearance ? "Appearance" : terrainPbr ? "Pbr" : "";
+            var material = filteredTerrain ? "AppearanceFiltered" : terrainAppearance ? "Appearance" : terrainPbr ? "Pbr" : "";
             var lighting = shadow ? "Shadow" : "";
             pixelShaderName = $"Preview.Terrain{chart}{material}{lighting}Sky.ps.dxil";
         }

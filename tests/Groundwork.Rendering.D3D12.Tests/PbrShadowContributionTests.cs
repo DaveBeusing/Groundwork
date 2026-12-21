@@ -305,7 +305,7 @@ public sealed partial class PresentationSmokeTests
     }
 
     private static D3D12TextureHandoff BindMappedShadowMaterials(GpuDevice gpu, MaterialPalette palette,
-        Func<MaterialTextureReference, CookedTexture> resolve)
+        Func<MaterialTextureReference, CookedTexture> resolve, bool mipTail = false)
     {
         var identity = new VolumeViewIdentity(1, 1, PlanetLocalFrame.Create(default));
         var view = new D3D12TextureView(new Guid("00112233-4455-6677-8899-aabbccddeeff"), identity, 1, 1);
@@ -316,7 +316,10 @@ public sealed partial class PresentationSmokeTests
         foreach (var target in targets)
         {
             var texture = resolve(target.Reference);
-            Assert.IsTrue(gpu.TryGetTextureRequirements(texture, out var physical));
+            var physical = default(GpuTextureRequirements);
+            Assert.IsTrue(mipTail
+                ? gpu.TryGetTextureTierRequirements(texture, 0, new(512, 512, 16_384, 128 * 1024, 128 * 1024), out physical, mipTail: true)
+                : gpu.TryGetTextureRequirements(texture, out physical));
             var reservation = new D3D12TextureReservation(512, 512, texture.CanonicalBytes.Length,
                 physical.StagingAllocationBytes, physical.TextureAllocationBytes);
             Assert.AreEqual(D3D12TextureResult.Accepted, stream.TryRequest(view, target, reservation, out var ticket));
@@ -324,7 +327,7 @@ public sealed partial class PresentationSmokeTests
             Assert.IsTrue(stream.TryTake(view, out var transfer));
             Assert.AreEqual(ticket, transfer.Ticket);
             Assert.IsTrue(gpu.TrySubmitTexture(transfer.Texture, identity.RendererEpoch, physical, out var native));
-            Assert.IsTrue(stream.MarkCopySubmitted(ticket));
+            Assert.IsTrue(stream.MarkCopySubmitted(ticket, physical));
             var started = Stopwatch.GetTimestamp();
             while (!gpu.TryRetireTextureCopy(out var retired) || retired != native)
             {

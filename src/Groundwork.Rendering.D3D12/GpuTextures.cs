@@ -44,6 +44,7 @@ internal sealed unsafe partial class GpuDevice
     private GpuTextureIdentity _frameTexture;
 
     internal GpuTextureStatistics TextureStatistics { get; private set; }
+    private bool MipTailsEnabled => PropMipTailPreview || TerrainMipTailPreview;
     internal bool HasTextureCopy => _pendingTextureSlot >= 0;
     internal Func<GpuTexturePreparationStep, int?>? TexturePreparationFailureForTests;
     internal bool DisableUnalignedBlockTexturesForTests;
@@ -57,7 +58,7 @@ internal sealed unsafe partial class GpuDevice
     internal bool TryGetTextureTierRequirements(CookedTexture texture, int requestedMip,
         in D3D12TextureReservation reservation, out GpuTextureRequirements requirements, bool mipTail = false)
     {
-        if (mipTail && !PropMipTailPreview) { requirements = default; return false; }
+        if (mipTail && !MipTailsEnabled) { requirements = default; return false; }
         // A smaller cooked BC1 mip can be illegal as a native resource's top level.
         // Search toward finer tiers and accept only one that fits the issued credit.
         for (var mip = Math.Min(requestedMip, texture.Mips.Length - 1); mip >= 0; mip--)
@@ -150,7 +151,7 @@ internal sealed unsafe partial class GpuDevice
     {
         requirements = default; description = default; footprint = default; rows = 0; import = default;
         if (texture is null || mipCount is < 2 or > 31 || (uint)sourceMip >= (uint)texture.Mips.Length ||
-            mipCount != texture.Mips.Length - sourceMip || !PropMipTailPreview ||
+            mipCount != texture.Mips.Length - sourceMip || !MipTailsEnabled ||
             !TryDescribeTexture(texture, sourceMip, out var first, out var desc, out _, out _, out var firstImport))
             return false;
         if (mipCount > System.Numerics.BitOperations.Log2((uint)Math.Max(desc.Width, desc.Height)) + 1) return false;
@@ -244,7 +245,7 @@ internal sealed unsafe partial class GpuDevice
         D3D12TextureCopyQualification.Hold? qualification = null, bool qualificationRequired = false)
     {
         identity = default;
-        if (rendererEpoch == 0 || HasTextureCopy || !IsIdle || reserved.MipCount > 1 && !PropMipTailPreview ||
+        if (rendererEpoch == 0 || HasTextureCopy || !IsIdle || reserved.MipCount > 1 && !MipTailsEnabled ||
             !TryDescribeTexture(texture, reserved.SourceMip, out var actual, out var description, out var footprint,
                 out var rows, out var import, reserved.MipCount) ||
             reserved != actual)

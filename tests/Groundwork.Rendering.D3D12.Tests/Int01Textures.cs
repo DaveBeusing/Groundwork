@@ -12,13 +12,19 @@ internal sealed class Int01Textures
     internal const ushort Rock = 7;
     internal const ushort Ore = 19;
     internal const ushort OrbitProxy = 51;
-    private const int Size = 8;
+    private const int DefaultSize = 8;
+    private readonly int _size;
+    private readonly int _mips;
     private readonly Dictionary<MaterialTextureReference, CookedTexture> _textures = [];
 
-    internal static TextureLimits Limits { get; } = new(274, 256, 396, Size, 1);
+    internal static TextureLimits Limits { get; } = new(274, 256, 396, DefaultSize, 1);
 
-    internal Int01Textures()
+    internal Int01Textures() : this(DefaultSize, 1) { }
+
+    // Larger sets add deterministic texel detail and complete mip chains for sampling-cost comparisons.
+    internal Int01Textures(int size, int mips)
     {
+        (_size, _mips) = (size, mips);
         var normal = Cook(MaterialTextureSemantic.Normal, TextureColorSpace.Linear, TextureSemantic.Normal,
             [0xff8070fe, 0xff7080fe, 0xff8090fe, 0xff9080fe]);
         var rockColor = Cook(MaterialTextureSemantic.BaseColor, TextureColorSpace.Srgb, TextureSemantic.Color,
@@ -51,27 +57,37 @@ internal sealed class Int01Textures
         ReadOnlySpan<uint> quadrants)
     {
         const int headerBytes = 18;
-        Span<byte> source = stackalloc byte[headerBytes + Size * Size * sizeof(uint)];
-        source.Clear();
+        var source = new byte[headerBytes + _size * _size * sizeof(uint)];
         source[2] = 2;
-        source[12] = Size;
-        source[14] = Size;
+        BinaryPrimitives.WriteUInt16LittleEndian(source.AsSpan(12), (ushort)_size);
+        BinaryPrimitives.WriteUInt16LittleEndian(source.AsSpan(14), (ushort)_size);
         source[16] = 32;
         source[17] = 0x28;
-        for (var y = 0; y < Size; y++)
-        for (var x = 0; x < Size; x++)
+        for (var y = 0; y < _size; y++)
+        for (var x = 0; x < _size; x++)
         {
-            var quadrant = (x / (Size / 2)) + 2 * (y / (Size / 2));
-            BinaryPrimitives.WriteUInt32LittleEndian(source[(headerBytes + (y * Size + x) * sizeof(uint))..],
-                quadrants[quadrant]);
+            var quadrant = (x / (_size / 2)) + 2 * (y / (_size / 2));
+            BinaryPrimitives.WriteUInt32LittleEndian(source.AsSpan(headerBytes + (y * _size + x) * sizeof(uint)),
+                _size == DefaultSize ? quadrants[quadrant] : Detail(quadrants[quadrant], x, y));
         }
 
-        var error = TextureCooker.CookTga32(source, new(colorSpace, semantic, 1), Limits, out var texture);
+        var error = TextureCooker.CookTga32(source, new(colorSpace, semantic, _mips),
+            _size == DefaultSize ? Limits : new(source.Length, 2 * 1024 * 1024, 2 * 1024 * 1024, _size, _mips), out var texture);
         if (error != TextureCookError.None || texture is null)
             throw new InvalidOperationException($"INT-01 fixture could not cook {slot} ({error}).");
 
         var binding = new MaterialTextureReference(slot, texture.AssetId);
         _textures.Add(binding, texture);
         return binding;
+    }
+
+    private static uint Detail(uint pixel, int x, int y)
+    {
+        var noise = ((uint)x * 73856093u ^ (uint)y * 19349663u) * 2654435761u;
+        // Stay within +/-15 of each channel; the quadrant means and an opaque alpha remain.
+        var result = pixel & 0xff000000u;
+        for (var shift = 0; shift < 24; shift += 8)
+            result |= (uint)Math.Clamp((int)(pixel >> shift & 255) + (int)(noise >> (shift + 3) & 31) - 15, 0, 255) << shift;
+        return result;
     }
 }

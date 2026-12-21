@@ -287,7 +287,7 @@ public sealed partial class D3D12Renderer
             }
             if (qualificationRequired && qualification is null ||
                 !gpu.TryGetTextureTierRequirements(transfer.Texture, transfer.RequestedMip, transfer.Reservation, out var requirements,
-                    gpu.PropMipTailPreview && transfer.Target.Slot.IsProp))
+                    gpu.UsesMipTail(transfer.Target.Slot)))
             {
                 stream.RejectUnsubmitted(ticket);
                 return false;
