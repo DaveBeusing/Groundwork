@@ -98,7 +98,8 @@ internal sealed unsafe partial class GpuDevice
             _volumeOpticalOverlapModel = 0;
             _volumeOpticalOverlapObservation = default;
         }
-        if (reason != D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles)
+        if (reason is not (D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles
+            or D3D12VolumeOpticalAdmissionReason.AdmittedRasterSamples))
             _volumeOpticalRasterObservation = default;
         _resourceDiagnostics?.SetOpticalStatus(status);
         _resourceDiagnostics?.SetVolumeOpticalReason(reason, _volumeOpticalOverlapModel,

@@ -7,21 +7,27 @@ namespace Groundwork.Rendering.D3D12.Tests;
 [TestClass]
 public sealed class VolumeOpticalRasterObservationTests
 {
-    [TestMethod]
-    public void RasterObservationIsPublishedOnlyWithItsActualDrawAndRetainedAcrossOtherSubmissions()
+    [DataTestMethod]
+    [DataRow(0)] // Empty-mask refusal.
+    [DataRow(1)] // Admitted sky tiles.
+    [DataRow(2)] // Foreground admission may have zero sky tiles.
+    public void RasterObservationIsPublishedOnlyWithItsActualDrawAndRetainedAcrossOtherSubmissions(int shape)
     {
-        var observation = CreateNoTiles();
+        bool admitted = shape != 0;
+        var observation = shape == 1 ? CreateAccepted() : CreateNoTiles();
+        var reason = admitted ? D3D12VolumeOpticalAdmissionReason.AdmittedRasterSamples : D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles;
         Assert.IsTrue(observation.Available);
-        Assert.IsTrue(observation.IsValidNoTiles);
+        Assert.IsTrue(observation.IsValid);
+        Assert.AreEqual(shape != 1, observation.IsValidNoTiles);
         var diagnostics = new ResourceDiagnostics();
-        diagnostics.SetOpticalStatus(D3D12OpticalStatus.UnsupportedCoverage);
-        diagnostics.SetVolumeOpticalReason(D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles, 0, default, observation);
+        diagnostics.SetOpticalStatus(admitted ? D3D12OpticalStatus.ReadyRasterForeground : D3D12OpticalStatus.UnsupportedCoverage);
+        diagnostics.SetVolumeOpticalReason(reason, 0, default, observation);
         diagnostics.BeginDraw(7, 11);
         Assert.IsTrue(diagnostics.TryRead(out var pending));
         Assert.IsFalse(pending.VolumeOpticalRasterObservation.Available);
         Assert.AreEqual(0UL, pending.FrameSequence);
         diagnostics.Signal(11, draw: true);
-        AssertTuple(diagnostics, observation, 7, 11, D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles);
+        AssertTuple(diagnostics, observation, 7, 11, reason);
 
         // Pending state for another profile cannot relabel a previously submitted draw.
         diagnostics.SetOpticalStatus(D3D12OpticalStatus.Disabled);
@@ -31,17 +37,19 @@ public sealed class VolumeOpticalRasterObservationTests
         diagnostics.Signal(13, draw: false);
         diagnostics.Presented(13, 1234);
         diagnostics.Complete(13);
-        AssertTuple(diagnostics, observation, 7, 11, D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles);
+        AssertTuple(diagnostics, observation, 7, 11, reason);
         diagnostics.BeginDraw(8, 14);
-        AssertTuple(diagnostics, observation, 7, 11, D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles);
+        AssertTuple(diagnostics, observation, 7, 11, reason);
         diagnostics.Signal(14, draw: true);
         AssertTuple(diagnostics, default, 8, 14, D3D12VolumeOpticalAdmissionReason.Unspecified);
     }
 
-    [TestMethod]
-    public void OnlyNoTilesAcceptsDetailsAndLegacySettersAlwaysClearThem()
+    [DataTestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void OnlyCompatibleReasonsAcceptDetailsAndLegacySettersAlwaysClearThem(bool accepted)
     {
-        var observation = CreateNoTiles();
+        var observation = accepted ? CreateAccepted() : CreateNoTiles();
         var diagnostics = new ResourceDiagnostics();
         ulong sequence = 0;
         foreach (var reason in Enum.GetValues<D3D12VolumeOpticalAdmissionReason>())
@@ -50,33 +58,43 @@ public sealed class VolumeOpticalRasterObservationTests
             diagnostics.BeginDraw(++sequence, sequence);
             diagnostics.Signal(sequence, draw: true);
             AssertTuple(diagnostics,
-                reason == D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles ? observation : default,
+                reason == D3D12VolumeOpticalAdmissionReason.AdmittedRasterSamples ||
+                    (reason == D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles && !accepted) ? observation : default,
                 sequence, sequence, reason);
         }
 
+        var legacyReason = accepted ? D3D12VolumeOpticalAdmissionReason.AdmittedRasterSamples :
+            D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles;
         for (var legacy = 0; legacy < 4; legacy++)
         {
-            diagnostics.SetVolumeOpticalReason(D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles, 0, default, observation);
+            diagnostics.SetVolumeOpticalReason(legacyReason, 0, default, observation);
             switch (legacy)
             {
-                case 0: diagnostics.SetVolumeOpticalReason(D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles); break;
-                case 1: diagnostics.SetVolumeOpticalReason(D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles, 23); break;
-                case 2: diagnostics.SetVolumeOpticalReason(D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles, 23, default); break;
-                default: diagnostics.SetVolumeOpticalReason(D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles, 23, default, default); break;
+                case 0: diagnostics.SetVolumeOpticalReason(legacyReason); break;
+                case 1: diagnostics.SetVolumeOpticalReason(legacyReason, 23); break;
+                case 2: diagnostics.SetVolumeOpticalReason(legacyReason, 23, default); break;
+                default: diagnostics.SetVolumeOpticalReason(legacyReason, 23, default, default); break;
             }
             diagnostics.BeginDraw(++sequence, sequence);
             diagnostics.Signal(sequence, draw: true);
-            AssertTuple(diagnostics, default, sequence, sequence, D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles);
+            AssertTuple(diagnostics, default, sequence, sequence, legacyReason);
         }
     }
 
     [TestMethod]
-    public void InvalidOrAcceptedClassifiersCannotFabricateNoTilesDetails()
+    public void InvalidClassifiersAndMismatchedNoTilesReasonCannotFabricateDetails()
     {
         Assert.AreEqual(default, D3D12VolumeOpticalRasterObservation.Create(default, default, false, 0));
         var accepted = Trace(100);
         Assert.IsGreaterThan(0, accepted.Counts.Accepted);
-        Assert.AreEqual(default, D3D12VolumeOpticalRasterObservation.Create(accepted, accepted, false, 0));
+        var acceptedObservation = D3D12VolumeOpticalRasterObservation.Create(accepted, accepted, false, 0);
+        Assert.IsTrue(acceptedObservation.IsValid);
+        Assert.IsFalse(acceptedObservation.IsValidNoTiles);
+        var mismatch = new ResourceDiagnostics();
+        mismatch.SetVolumeOpticalReason(D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles, 0, default, acceptedObservation);
+        mismatch.BeginDraw(1, 1);
+        mismatch.Signal(1, draw: true);
+        AssertTuple(mismatch, default, 1, 1, D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles);
         var denied = Trace(.5f);
         Assert.AreEqual(default, D3D12VolumeOpticalRasterObservation.Create(default, denied, false, 0));
         Assert.AreEqual(default, D3D12VolumeOpticalRasterObservation.Create(denied, default, false, 0));
@@ -89,10 +107,13 @@ public sealed class VolumeOpticalRasterObservationTests
         Assert.IsTrue(invalid.Available);
         Assert.IsFalse(invalid.IsValidNoTiles);
         var diagnostics = new ResourceDiagnostics();
-        diagnostics.SetVolumeOpticalReason(D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles, 0, default, invalid);
-        diagnostics.BeginDraw(1, 1);
-        diagnostics.Signal(1, draw: true);
-        AssertTuple(diagnostics, default, 1, 1, D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles);
+        foreach (var reason in new[] { D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles, D3D12VolumeOpticalAdmissionReason.AdmittedRasterSamples })
+        {
+            diagnostics.SetVolumeOpticalReason(reason, 0, default, invalid);
+            diagnostics.BeginDraw(1, 1);
+            diagnostics.Signal(1, draw: true);
+            AssertTuple(diagnostics, default, 1, 1, reason);
+        }
     }
 
     [TestMethod]
@@ -141,11 +162,19 @@ public sealed class VolumeOpticalRasterObservationTests
 
     private static void CaptureAndPublish(ResourceDiagnostics diagnostics, ulong sequence)
     {
-        var observation = CreateNoTiles();
-        diagnostics.SetOpticalStatus(D3D12OpticalStatus.UnsupportedCoverage);
-        diagnostics.SetVolumeOpticalReason(D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles, 0, default, observation);
+        bool admitted = sequence % 2 == 0;
+        var observation = admitted ? CreateAccepted() : CreateNoTiles();
+        diagnostics.SetOpticalStatus(admitted ? D3D12OpticalStatus.ReadyRasterForeground : D3D12OpticalStatus.UnsupportedCoverage);
+        diagnostics.SetVolumeOpticalReason(admitted ? D3D12VolumeOpticalAdmissionReason.AdmittedRasterSamples :
+            D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles, 0, default, observation);
         diagnostics.BeginDraw(sequence, sequence);
         diagnostics.Signal(sequence, draw: true);
+    }
+
+    private static D3D12VolumeOpticalRasterObservation CreateAccepted()
+    {
+        var trace = Trace(100);
+        return D3D12VolumeOpticalRasterObservation.Create(trace, trace, false, 0);
     }
 
     private static D3D12VolumeOpticalRasterObservation CreateNoTiles()

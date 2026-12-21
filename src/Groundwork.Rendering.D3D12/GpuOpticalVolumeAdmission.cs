@@ -173,14 +173,12 @@ internal sealed unsafe partial class GpuDevice
         var any = false;
         foreach (var word in words) any |= word != 0;
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.NoCertifiedRasterTiles;
-        if (!any && !foreground)
-        {
-            // Copy only the two actual classifiers after all existing currentness/near guards.
-            // This observation cannot grant a tile or participate in admission.
-            _volumeOpticalRasterObservation = D3D12VolumeOpticalRasterObservation.Create(
-                firstRasterTrace, finalRasterTrace, props.HasValue, propOuterRadius);
-            return false;
-        }
+        // Copy both actual classifiers only after all existing currentness/near guards.
+        // Observe admitted frames too, including foreground with no certified sky tiles.
+        // No admission predicate reads this diagnostic value.
+        _volumeOpticalRasterObservation = D3D12VolumeOpticalRasterObservation.Create(
+            firstRasterTrace, finalRasterTrace, props.HasValue, propOuterRadius);
+        if (!any && !foreground) return false;
         admission = new() { Rays = rays, Coverage = coverage, Owner = owner, Props = props };
         admission.SetTileWords(words);
         return true;

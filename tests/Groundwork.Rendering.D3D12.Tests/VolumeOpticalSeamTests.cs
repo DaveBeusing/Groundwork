@@ -74,6 +74,13 @@ public sealed partial class PresentationSmokeTests
                 Assert.IsNotNull(words);
                 int boundary = 0, opaque = 0, unproved = 0, interiorChanged = 0, fractional = 0, fractionalChanged = 0;
                 int width = actual.Pixels.Width, height = actual.Pixels.Height;
+                var observation = actual.Snapshot.VolumeOpticalRasterObservation;
+                Assert.IsTrue(observation.Available, "An admitted partial mask must retain its actual classifier details.");
+                Assert.IsTrue(observation.FinalCounts.IsComplete);
+                Assert.AreEqual(words.Sum(static word => System.Numerics.BitOperations.PopCount(word)), observation.FinalAccepted,
+                    "Observed accepted sky tiles must equal the actual frame-latched mask, not foreground opaque admission.");
+                Assert.AreEqual(width, observation.Width);
+                Assert.AreEqual(height, observation.Height);
                 Console.WriteLine($"VOLUME SEAM foreground={foreground}; actual client extent={width}x{height}; sequence={actual.Sequence}; " +
                     $"actual tile words={string.Join(',', words.Select(word => word.ToString("X8", System.Globalization.CultureInfo.InvariantCulture)))}");
                 Assert.IsTrue(width % 32 != 0 || height % 18 != 0, "Exercise nondivisible actual client partitions.");
