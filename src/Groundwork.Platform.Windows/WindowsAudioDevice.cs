@@ -45,6 +45,10 @@ internal sealed unsafe partial class WindowsAudioDevice : IWindowsAudioDevice, I
             Check(((delegate* unmanaged[Stdcall]<nint, uint*, int>)Table(client)[4])(client, &size));
             if (size is 0 or > 16384) throw new NotSupportedException("Audio endpoint buffer exceeds the bounded adapter capacity.");
             frames = size;
+            // IAudioClient::GetDevicePeriod in 100 ns units. Diagnostic only, so failure is not fatal.
+            long period = 0;
+            if (((delegate* unmanaged[Stdcall]<nint, long*, long*, int>)Table(client)[9])(client, &period, null) >= 0)
+                PeriodMicroseconds = period / 10d;
             Check(((delegate* unmanaged[Stdcall]<nint, nint, int>)Table(client)[13])(client, ready.SafeWaitHandle.DangerousGetHandle()));
             iid = RenderInterface;
             nint render = 0;
@@ -55,6 +59,8 @@ internal sealed unsafe partial class WindowsAudioDevice : IWindowsAudioDevice, I
     }
 
     public WaitHandle Ready => ready;
+    public double PeriodMicroseconds { get; }
+    public uint QueuedFrames { get; private set; }
 
     public void Start()
     {
@@ -73,7 +79,7 @@ internal sealed unsafe partial class WindowsAudioDevice : IWindowsAudioDevice, I
     {
         uint value = 0;
         int status = ((delegate* unmanaged[Stdcall]<nint, uint*, int>)Table(client)[6])(client, &value);
-        padding = value;
+        padding = QueuedFrames = value;
         return status;
     }
 
