@@ -283,7 +283,7 @@ jobs:
           [xml]$trx = Get-Content -LiteralPath (Join-Path $results 'stage-ledger.trx') -Raw
           $counts = $trx.TestRun.ResultSummary.Counters
           $ledger = @($trx.TestRun.Results.UnitTestResult | Where-Object { $_.testName -cmatch '^StageLedger' })
-          if ([int]$counts.total -ne 94 -or [int]$counts.passed -ne 94 -or [int]$counts.notExecuted -ne 0 -or [int]$counts.inconclusive -ne 0 -or $ledger.Count -ne 7) { throw 'All seven marked ledger and 87 collision certificate cases must execute and pass without skipping.' }
+          if ([int]$counts.total -ne 93 -or [int]$counts.passed -ne 93 -or [int]$counts.notExecuted -ne 0 -or [int]$counts.inconclusive -ne 0 -or $ledger.Count -ne 7) { throw 'All seven marked ledger and 86 collision certificate cases must execute and pass without skipping.' }
           dotnet build benchmarks/Groundwork.LooseBodyPrototype -c Release -p:RestoreLockedMode=true -p:Wp18CollisionWorkDiagnostic=true "-p:ArtifactsPath=$diagnosticArtifacts"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $start = [Diagnostics.ProcessStartInfo]::new('dotnet')

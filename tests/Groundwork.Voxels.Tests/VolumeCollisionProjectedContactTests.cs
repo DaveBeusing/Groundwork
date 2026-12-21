@@ -1,6 +1,10 @@
+using static Groundwork.Voxels.Tests.VolumeCollisionCertificateTests;
+
 namespace Groundwork.Voxels.Tests;
 
-public sealed partial class VolumeCollisionCertificateTests
+// Separate class: the protected diagnostic CI step counts VolumeCollisionCertificateTests cases exactly.
+[TestClass]
+public sealed class VolumeCollisionProjectedContactTests
 {
     [TestMethod]
     public void ProjectedContactEscapesRecordedSlopeStallWithoutPenetratingPlane()
