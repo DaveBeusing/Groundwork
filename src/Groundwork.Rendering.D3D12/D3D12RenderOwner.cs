@@ -126,8 +126,8 @@ public sealed partial class D3D12Renderer
                 volumeOpticalOnly: RequiresCurrentWorldOpticalCoverage && !_diagnosticsOptions.VolumeForegroundOpticalPreview,
                 propMipTailPreview: _diagnosticsOptions.PropMipTailPreview,
                 volumeForegroundOpticalPreview: RequiresCurrentWorldOpticalCoverage && _diagnosticsOptions.VolumeForegroundOpticalPreview);
-            if (_diagnosticsOptions.EnablePropMeasurements)
-                gpu.EnablePropMeasurements(_volumeEpoch == 0 ? 1UL : _volumeEpoch);
+            if (_diagnosticsOptions.EnablePropMeasurements || _diagnosticsOptions.FrameMeasurements is not null)
+                gpu.EnablePropMeasurements(_volumeEpoch == 0 ? 1UL : _volumeEpoch, _diagnosticsOptions.FrameMeasurements is not null);
             Volatile.Write(ref _observedGpu, gpu);
             gpu.PropStream = _props;
             if (_fixedTextureQualificationView.IsValid &&
@@ -352,6 +352,7 @@ public sealed partial class D3D12Renderer
             }
 
             SetSurface(RenderSurfaceState.Drawable, chain);
+            var ownerFrameBegin = _diagnosticsOptions.FrameMeasurements is not null ? Stopwatch.GetTimestamp() : 0;
             if (retry.HasValue)
                 BeforeRetrySelectionForTests?.Invoke(this);
             if (_admission.TryTakeLatest(out var latest))
@@ -475,7 +476,14 @@ public sealed partial class D3D12Renderer
             // uses its submitted clear color through the first acknowledgement and any redraw.
             if (frame.Scene is null && (awaitingReturnMask || frame.Sequence == neutralReturnMaskSequence))
                 frame = frame with { Sky = null };
-            var submission = TrySubmitFrame(gpu, target, chain, watchdog, frame, selectedRetry, appearance, planetAppearance, allowPropUploads);
+            GpuFrameSubmitResult submission;
+            if (_diagnosticsOptions.FrameMeasurements is not null)
+            {
+                gpu.BeginOwnerFrameMeasurement(ownerFrameBegin);
+                try { submission = TrySubmitFrame(gpu, target, chain, watchdog, frame, selectedRetry, appearance, planetAppearance, allowPropUploads); }
+                finally { gpu.CompleteOwnerFrameMeasurement(frame.Sequence, Stopwatch.GetTimestamp()); }
+            }
+            else submission = TrySubmitFrame(gpu, target, chain, watchdog, frame, selectedRetry, appearance, planetAppearance, allowPropUploads);
             if (submission != GpuFrameSubmitResult.Submitted)
             {
                 if (!watchdog.Complete())
@@ -702,6 +710,9 @@ public sealed partial class D3D12Renderer
 
             if (gpu is not null && !gpu.IsRemoved)
                 CollectPropMeasurements(gpu);
+            if (gpu is not null && _diagnosticsOptions.FrameMeasurements is { } terminalFrames)
+                for (var i = 0; i < 9 && gpu.TryCollectUnsettledFrameMeasurement(out var unavailable); i++)
+                    terminalFrames.Record(unavailable);
             long queueSettled = Timestamp();
             // Stop has already closed admission. Keep the device and lifetime lease during diagnostics.
             if (gpu?.CaptureDred() is { } removal)

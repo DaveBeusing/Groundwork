@@ -21,15 +21,16 @@ public sealed partial class D3D12Renderer
 
     private void CollectPropMeasurements(GpuDevice gpu)
     {
-        if (!_diagnosticsOptions.EnablePropMeasurements) return;
+        if (!_diagnosticsOptions.EnablePropMeasurements && _diagnosticsOptions.FrameMeasurements is null) return;
         // Bounded ring drain; only this owner thread accesses native query results.
-        for (int i = 0; i < 9 && gpu.TryCollectPropMeasurement(out var sample); i++)
+        for (int i = 0; i < 9 && gpu.TryCollectMeasurements(out var sample, out var frame); i++)
         {
-            lock (_propMeasurementGate)
+            if (_diagnosticsOptions.EnablePropMeasurements) lock (_propMeasurementGate)
             {
                 _lastPropMeasurement = sample;
                 _hasPropMeasurement = true;
             }
+            _diagnosticsOptions.FrameMeasurements?.Record(frame);
         }
     }
 }
