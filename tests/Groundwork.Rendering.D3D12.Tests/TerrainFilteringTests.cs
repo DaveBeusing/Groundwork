@@ -87,13 +87,10 @@ public sealed partial class PresentationSmokeTests
                 scene = scene with { ShadowOrigin = new(0, 0, 0) };
             var expected = Draw(filtered: false);
             var actual = Draw(filtered: true);
-            int low = 255, high = 0;
-            for (var x = 32; x < width - 32; x++)
-            {
-                low = Math.Min(low, expected.ColorAt(x, height / 2)[0]);
-                high = Math.Max(high, expected.ColorAt(x, height / 2)[0]);
-            }
-            Assert.IsGreaterThan(40, high - low, "The ramp must remain visible, otherwise orientation is untested.");
+            // Red follows the tangent and green the bitangent. Their screen directions depend on the projection axis.
+            for (var channel = 0; channel < 2; channel++)
+                Assert.IsGreaterThan(40, FilterContrast(expected, channel, 32),
+                    $"{phase}: channel {channel} must remain visible, otherwise its orientation is untested.");
             // At about half a texel per pixel only the bilinear interpolation of adjacent ramp steps may differ.
             Assert.IsLessThan(5.0, MeanFilterError(expected, actual, 16), $"{phase}, shadowed {shadowed}");
             Assert.IsLessThanOrEqualTo(24, MaximumFilterError(expected, actual, 16), $"{phase}, shadowed {shadowed}");
@@ -269,6 +266,19 @@ public sealed partial class PresentationSmokeTests
         for (var channel = 0; channel < 3; channel++)
             sum += Math.Abs(expected.ColorAt(x, y)[channel] - actual.ColorAt(x, y)[channel]);
         return sum / (3.0 * (expected.Width - 2 * border) * (expected.Height - 2 * border));
+    }
+
+    private static int FilterContrast(OffscreenFrame image, int channel, int border)
+    {
+        int low = 255, high = 0;
+        for (var y = border; y < image.Height - border; y++)
+        for (var x = border; x < image.Width - border; x++)
+        {
+            var value = image.ColorAt(x, y)[channel];
+            low = Math.Min(low, value);
+            high = Math.Max(high, value);
+        }
+        return high - low;
     }
 
     private static int MaximumFilterError(OffscreenFrame expected, OffscreenFrame actual, int border)
