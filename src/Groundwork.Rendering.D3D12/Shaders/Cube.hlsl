@@ -270,21 +270,22 @@ TerrainProjection ProjectTerrain(float3 texels, float3 normal)
 }
 
 #if defined(TERRAIN_FILTERED)
-// Opt-in: complete mip tails, trilinear gradient sampling and at most two projection planes.
+// Opt-in: complete mip tails, trilinear sampling and at most two projection planes.
 struct TerrainPlane
 {
     float2 Uv;
-    float2 Dx;
-    float2 Dy;
+    // Base-two logarithm of the larger screen-space footprint in repeats.
+    float Footprint;
     float Sign;
     uint Axis;
 };
 
-struct TerrainPlanes
+struct TerrainPlaneMaps
 {
-    TerrainPlane First;
-    TerrainPlane Second;
-    float SecondWeight;
+    float3 BaseColor;
+    float Metallic;
+    float Roughness;
+    float3 Normal;
 };
 
 // Rotates the projection axis into x and its cyclic tangent/bitangent axes into yz.
@@ -298,6 +299,24 @@ float3 FromTerrainPlane(float3 value, uint axis)
     return axis == 0 ? value.xyz : axis == 1 ? value.zxy : value.yzx;
 }
 
+// Returns the major axis, the median axis and the median weight.
+void SelectTerrainAxes(float3 normal, out uint major, out uint median, out float medianWeight)
+{
+    const float MinimumWeight = 1.0 / 16;
+    float3 squared = normal * normal;
+    major = squared.x >= squared.y && squared.x >= squared.z ? 0 : squared.y >= squared.z ? 1 : 2;
+    uint minor = squared.z <= squared.x && squared.z <= squared.y ? 2 : squared.y <= squared.x ? 1 : 0;
+    // Equal components choose x as major and z as minor, so the axes always differ.
+    median = 3 - major - minor;
+    float smallest = ToTerrainPlane(squared, minor).x;
+    float second = ToTerrainPlane(squared, median).x - smallest;
+    float total = ToTerrainPlane(squared, major).x - smallest + second;
+    // The weight reaches zero before the median and minor axes exchange places. Remapping
+    // both ends keeps the major/median exchange continuous and lets one plane suffice elsewhere.
+    float weight = total > 0 ? second / total : 0.5;
+    medianWeight = saturate((weight - MinimumWeight) / (1 - 2 * MinimumWeight));
+}
+
 TerrainPlane MakeTerrainPlane(float3 texels, float3 texelsDx, float3 texelsDy, float3 normal, uint axis)
 {
     const float TexelsPerRepeat = 256;
@@ -305,47 +324,24 @@ TerrainPlane MakeTerrainPlane(float3 texels, float3 texelsDx, float3 texelsDy, f
     plane.Axis = axis;
     plane.Sign = ToTerrainPlane(normal, axis).x < 0 ? -1 : 1;
     // Only the first tangent flips on a negative axis, exactly as in ProjectTerrain.
-    float2 scale = float2(plane.Sign, 1) / TexelsPerRepeat;
-    plane.Uv = frac(ToTerrainPlane(texels, axis).yz * scale);
-    plane.Dx = ToTerrainPlane(texelsDx, axis).yz * scale;
-    plane.Dy = ToTerrainPlane(texelsDy, axis).yz * scale;
+    plane.Uv = frac(ToTerrainPlane(texels, axis).yz * float2(plane.Sign, 1) / TexelsPerRepeat);
+    float2 dx = ToTerrainPlane(texelsDx, axis).yz / TexelsPerRepeat;
+    float2 dy = ToTerrainPlane(texelsDy, axis).yz / TexelsPerRepeat;
+    plane.Footprint = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-30));
     return plane;
 }
 
-TerrainPlanes SelectTerrainPlanes(float3 texels, float3 texelsDx, float3 texelsDy, float3 normal)
+// Filtered material rows carry the descriptor in the low byte and log2(edge) in 1/256 steps above it.
+bool HasTerrainMap(uint slot)
 {
-    const float MinimumWeight = 1.0 / 16;
-    float3 squared = normal * normal;
-    uint major = squared.x >= squared.y && squared.x >= squared.z ? 0 : squared.y >= squared.z ? 1 : 2;
-    uint minor = squared.z <= squared.x && squared.z <= squared.y ? 2 : squared.y <= squared.x ? 1 : 0;
-    // Equal components choose x as major and z as minor, so the axes always differ.
-    uint median = 3 - major - minor;
-    float smallest = ToTerrainPlane(squared, minor).x;
-    float majorWeight = ToTerrainPlane(squared, major).x - smallest;
-    float medianWeight = ToTerrainPlane(squared, median).x - smallest;
-    float total = majorWeight + medianWeight;
-
-    TerrainPlanes planes;
-    planes.First = MakeTerrainPlane(texels, texelsDx, texelsDy, normal, major);
-    planes.Second = MakeTerrainPlane(texels, texelsDx, texelsDy, normal, median);
-    // The weight reaches zero before the median and minor axes exchange places. Remapping
-    // both ends keeps the major/median exchange continuous and lets one plane suffice elsewhere.
-    float weight = total > 0 ? medianWeight / total : 0.5;
-    planes.SecondWeight = saturate((weight - MinimumWeight) / (1 - 2 * MinimumWeight));
-    return planes;
+    return (slot & 0xff) < TerrainTextureCapacity;
 }
 
 float4 SampleTerrainPlane(uint slot, TerrainPlane plane)
 {
-    return TerrainMaps[NonUniformResourceIndex(slot)].SampleGrad(MaterialSampler, plane.Uv, plane.Dx, plane.Dy);
-}
-
-float4 SampleTerrainPlanes(uint slot, TerrainPlanes planes)
-{
-    float4 value = SampleTerrainPlane(slot, planes.First);
-    [branch] if (planes.SecondWeight > 0)
-        value = lerp(value, SampleTerrainPlane(slot, planes.Second), planes.SecondWeight);
-    return saturate(value);
+    // One footprint serves every map of the plane, so no fetch has to carry gradients.
+    float level = plane.Footprint + (slot >> 8) / 256.0;
+    return TerrainMaps[NonUniformResourceIndex(slot & 0xff)].SampleLevel(MaterialSampler, plane.Uv, level);
 }
 
 float3 DecodeTerrainPlaneNormal(float3 encoded, TerrainPlane plane, float strength)
@@ -356,22 +352,33 @@ float3 DecodeTerrainPlaneNormal(float3 encoded, TerrainPlane plane, float streng
     return FromTerrainPlane(float3(mapped.z * plane.Sign, mapped.x * plane.Sign, mapped.y), plane.Axis);
 }
 
-// Returns the filtered alpha and replaces the normal unless it would face away from the surface.
-float ApplyFilteredTerrainNormal(uint slot, TerrainPlanes planes, float strength, inout float3 normal)
+TerrainPlaneMaps ReadTerrainPlane(TerrainMaterialRow surface, TerrainPlane plane, float3 normal, bool evaluateDirect)
 {
-    float4 value = SampleTerrainPlane(slot, planes.First);
-    float alpha = value.a;
-    float3 mapped = DecodeTerrainPlaneNormal(value.rgb, planes.First, strength);
-    [branch] if (planes.SecondWeight > 0)
+    TerrainPlaneMaps maps;
+    maps.BaseColor = surface.BaseColorMetallic.rgb;
+    maps.Metallic = surface.BaseColorMetallic.a;
+    maps.Roughness = surface.Roughness;
+    maps.Normal = normal;
+    if (HasTerrainMap(surface.TextureSlots.x))
+        maps.BaseColor = SampleTerrainPlane(surface.TextureSlots.x, plane).rgb;
+    if (HasTerrainMap(surface.TextureSlots.w))
+        maps.Metallic = SampleTerrainPlane(surface.TextureSlots.w, plane).r;
+    // Ambient and emissive light consume neither roughness nor the perturbed normal.
+    [branch] if (evaluateDirect)
     {
-        value = SampleTerrainPlane(slot, planes.Second);
-        alpha = lerp(alpha, value.a, planes.SecondWeight);
-        mapped = UnitOrZero(lerp(mapped, DecodeTerrainPlaneNormal(value.rgb, planes.Second, strength),
-            planes.SecondWeight));
+        bool packed = surface.RoughnessInNormalAlpha != 0;
+        if (HasTerrainMap(surface.TextureSlots.z))
+            maps.Roughness = SampleTerrainPlane(surface.TextureSlots.z, plane).r;
+        if (HasTerrainMap(surface.TextureSlots.y) && (packed || surface.NormalStrength > 0))
+        {
+            float4 value = SampleTerrainPlane(surface.TextureSlots.y, plane);
+            if (packed)
+                maps.Roughness = value.a;
+            if (surface.NormalStrength > 0)
+                maps.Normal = DecodeTerrainPlaneNormal(value.rgb, plane, surface.NormalStrength);
+        }
     }
-    if (strength > 0 && dot(mapped, normal) > 0)
-        normal = mapped;
-    return saturate(alpha);
+    return maps;
 }
 
 TerrainMaterialRow ReadTerrainSurface(VertexOutput input, inout float3 normal, bool evaluateDirect)
@@ -385,27 +392,29 @@ TerrainMaterialRow ReadTerrainSurface(VertexOutput input, inout float3 normal, b
     if (row < TerrainMaterialCapacity)
         surface = TerrainMaterials[row];
     if ((input.MaterialKey & TerrainMappingBit) == 0 || !any(normal) ||
-        !any(surface.TextureSlots < TerrainTextureCapacity))
+        !any((surface.TextureSlots & 0xff) < TerrainTextureCapacity))
         return surface;
 
-    TerrainPlanes planes = SelectTerrainPlanes(input.Texels, texelsDx, texelsDy, normal);
-    if (surface.TextureSlots.x < TerrainTextureCapacity)
-        surface.BaseColorMetallic.rgb = SampleTerrainPlanes(surface.TextureSlots.x, planes).rgb;
-    if (surface.TextureSlots.w < TerrainTextureCapacity)
-        surface.BaseColorMetallic.a = SampleTerrainPlanes(surface.TextureSlots.w, planes).r;
-    // Ambient and emissive light consume neither roughness nor the perturbed normal.
-    [branch] if (evaluateDirect)
+    uint major, median;
+    float medianWeight;
+    SelectTerrainAxes(normal, major, median, medianWeight);
+    TerrainPlaneMaps maps = ReadTerrainPlane(surface,
+        MakeTerrainPlane(input.Texels, texelsDx, texelsDy, normal, major), normal, evaluateDirect);
+    // One branch covers the whole second plane, including its setup.
+    [branch] if (medianWeight > 0)
     {
-        bool packed = surface.RoughnessInNormalAlpha != 0;
-        if (surface.TextureSlots.z < TerrainTextureCapacity)
-            surface.Roughness = SampleTerrainPlanes(surface.TextureSlots.z, planes).r;
-        if (surface.TextureSlots.y < TerrainTextureCapacity && (packed || surface.NormalStrength > 0))
-        {
-            float alpha = ApplyFilteredTerrainNormal(surface.TextureSlots.y, planes, surface.NormalStrength, normal);
-            if (packed)
-                surface.Roughness = alpha;
-        }
+        TerrainPlaneMaps second = ReadTerrainPlane(surface,
+            MakeTerrainPlane(input.Texels, texelsDx, texelsDy, normal, median), normal, evaluateDirect);
+        maps.BaseColor = lerp(maps.BaseColor, second.BaseColor, medianWeight);
+        maps.Metallic = lerp(maps.Metallic, second.Metallic, medianWeight);
+        maps.Roughness = lerp(maps.Roughness, second.Roughness, medianWeight);
+        maps.Normal = UnitOrZero(lerp(maps.Normal, second.Normal, medianWeight));
     }
+    surface.BaseColorMetallic = saturate(float4(maps.BaseColor, maps.Metallic));
+    surface.Roughness = saturate(maps.Roughness);
+    // A mapped normal must not face away from the surface.
+    if (dot(maps.Normal, normal) > 0)
+        normal = maps.Normal;
     return surface;
 }
 #elif defined(TWILIGHT_PREVIEW)
