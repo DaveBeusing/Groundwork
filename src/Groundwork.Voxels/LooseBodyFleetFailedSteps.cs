@@ -35,6 +35,11 @@ public sealed partial class LooseBodyFleet
     }
 
     public LooseBodyFleet() : this(true) { }
+
+    /// <summary>Creates a serial fleet with the unqualified projected contact preview. Trajectories differ
+    /// from the default fleet, and the batch path rejects it.</summary>
+    public static LooseBodyFleet CreateWithProjectedContact() => new(true, true, projectedContact: true);
+
     internal LooseBodyFleet(bool enableFailedStepCache, bool enableCoherentCache = true, bool projectedContact = false)
     {
         _enableFailedStepCache = enableFailedStepCache; _enableCoherentCache = enableCoherentCache;
@@ -44,7 +49,7 @@ public sealed partial class LooseBodyFleet
     /// <summary>Opt-in WP18 projected contact (default off): separating-plane advancement over the
     /// sweep's coherent leaf candidates, early terminal certificates for grazing sweeps and a second
     /// Contact that ends the step instead of holding it. Requires the coherent cache.</summary>
-    internal bool ProjectedContact => _projectedContact;
+    public bool ProjectedContact => _projectedContact;
 
     private LooseSphereStep StepBody(int slot, scoped VolumePhysicsRead terrain, LooseSphereState state,
         LooseSphereSettings settings, VolumeQueryLimits limits, ref int cachedHolds, ref int executedSweeps)

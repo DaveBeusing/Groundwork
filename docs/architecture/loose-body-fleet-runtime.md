@@ -33,9 +33,9 @@ or publication/adoption authority.
 
 ## Opt-in projected contact (unqualified)
 
-`LooseBodyFleet(enableFailedStepCache, enableCoherentCache, projectedContact)` enables an
-unqualified serial preview; the default and the frozen batch profile are unchanged and
-the batch adapter rejects the flag. It requires the coherent cache. The benchmark selects
+`LooseBodyFleet.CreateWithProjectedContact()` enables an unqualified serial preview for
+package consumers, and `ProjectedContact` reports the selected path. The default and the
+frozen batch profile are unchanged and the batch adapter rejects the flag. It requires the coherent cache. The benchmark selects
 it with `GROUNDWORK_WP18_PROJECTED_CONTACT=1` and reports `projectedContact`.
 
 For an ordinary point sphere sweep it changes three things:
