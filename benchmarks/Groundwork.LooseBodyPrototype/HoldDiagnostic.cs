@@ -13,6 +13,7 @@ internal sealed partial class FleetHost
 
     internal static void RunHoldDiagnostic(string output) => Environment.ExitCode = CaptureHoldDiagnostic(output, 1024);
     internal static int RunHoldDiagnosticLong(string output) => CaptureHoldDiagnostic(output, 10_000);
+    internal static int RunReferenceMeshHoldProof(string output) => CaptureHoldDiagnostic(output, 128, referenceMesh: true);
 
     private struct HoldDiagnosticRow
     {
@@ -26,14 +27,14 @@ internal sealed partial class FleetHost
         public double? OriginalPrepareNanoseconds;
     }
 
-    private static int CaptureHoldDiagnostic(string output, int maximumTicks)
+    private static int CaptureHoldDiagnostic(string output, int maximumTicks, bool referenceMesh = false)
     {
         string path=Path.GetFullPath(output);
         if(File.Exists(path) || Directory.Exists(path)) throw new IOException("Fresh hold diagnostic output required");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         using var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None);
         using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(80));
-        // Both modes use the same all-body collector/replays. Backing is allocated outside borrowed reads.
+        // All modes use the same all-body collector/replays. Backing is allocated outside borrowed reads.
         var trace=new LooseBodyHoldTrace();
         var rows=new HoldDiagnosticRow[maximumTicks];
         FleetHost? host=null;
@@ -45,7 +46,7 @@ internal sealed partial class FleetHost
         try
         {
             deadline.Token.ThrowIfCancellationRequested();
-            host=new FleetHost("mixed-lod-slope-wall");
+            host=new FleetHost("mixed-lod-slope-wall", referenceMesh: referenceMesh);
             geometry=host.GeometryEvidence;
             Check(host.Fleet.HoldTrace is null && trace.TargetSlot==-1,"Exclusive original all-body hold capture");
             host.Fleet.HoldTrace=trace;
@@ -98,7 +99,7 @@ internal sealed partial class FleetHost
             trace.Stamp==rows[advanced-1].Attempt && released && failure is null && releaseFailure is null && !timedOut;
         var report=new
         {
-            schema="wp18-first-executed-hold-v2", diagnosticOnly=true,
+            schema="wp18-first-executed-hold-v2", diagnosticOnly=true, referenceMesh,
             diagnosticCaptureStatus=complete?"PASSED":"UNAVAILABLE_OR_BLOCKED",
             scenario="mixed-lod-slope-wall", maximumTicks, attemptedTicks=attempted, advancedTicks=advanced,
             cooperativeDeadlineSeconds=80, parentHardTimeoutSecondsRequired=100, timedOut, failure, releaseFailure,
@@ -115,7 +116,7 @@ internal sealed partial class FleetHost
                     final.Used.DensityJobs,final.Used.MeshJobs,final.Used.QueueSlots,final.Used.LeaseSlots,final.Used.RetirementSlots }
             }:null,
             replayComparisonRule="Actual original/accelerated/exhaustive traces remain unmodified. Result and input states/settings compare by scalar bits; body/collision/stamp/terrain/limits identities and tick must match. Trace execution counts and iterations remain separately visible rather than normalized.",
-            limitations="Diagnostic capture only, no timing/allocation or WP18 qualification. Both modes reuse the original all-body capture and replays within the same borrowed read, with unchanged physics, fixture and query limits. Memoized holds never freeze capture. Missing hold, timeout, exception, overflow, replay mismatch or unverified cleanup cannot pass. All attempted tick rows and raw deltas remain retained; diagnostic capture/replay overhead is included. Constructor failure before host assignment cannot claim owner release. The80s cooperative limit includes cleanup; synchronous construction/Advance/reporting still require a parent-owned100s hard timeout and full cleanup reserve. A killed or partial report is not a pass. Existing reports are never overwritten."
+            limitations="Diagnostic capture only, no timing/allocation or WP18 qualification. All modes reuse the original all-body capture and replays within the same borrowed read, with unchanged physics and query limits. Reference mesh is an explicitly separate 32/32 fixture recorded in geometry, not an archived legacy comparator. Memoized holds never freeze capture. Missing hold, timeout, exception, overflow, replay mismatch or unverified cleanup cannot pass. All attempted tick rows and raw deltas remain retained; diagnostic capture/replay overhead is included. Constructor failure before host assignment cannot claim owner release. The80s cooperative limit includes cleanup; synchronous construction/Advance/reporting still require a parent-owned100s hard timeout and full cleanup reserve. A killed or partial report is not a pass. Existing reports are never overwritten."
         };
         JsonSerializer.Serialize(file,report,HoldReportOptions);
         Console.WriteLine(path);

@@ -174,3 +174,21 @@ conservative held-state handling are unchanged. Timing modes remain blocked
 for this mesh until that failure is resolved. Exit zero from verify-only
 means the deterministic/invariant checks completed; read the separate
 contactQualification field before claiming contact success.
+
+
+### Bounded reference-mesh failure witness
+
+`--reference-mesh-hold-proof [--output fresh-report.json]` is a standalone,
+opt-in diagnostic: at most 128 observed ticks on the exact 32/32 slope/wall
+reference mesh. Do not combine it with `--reference-mesh` or any other mode.
+It reuses the existing all-body collector: the first actually executed failed
+query freezes the original and accelerated/exhaustive replays inside the same
+borrowed read. Memoized holds cannot satisfy capture. The report retains the
+reference geometry/LOD map, body/terrain/stamp/query-limit identities, original
+input bits, raw work and replay rows, equality/overflow flags and owner release.
+The existing 80-second cooperative deadline and mandatory 100-second hard
+parent timeout remain; use a fresh path and sufficient cleanup reserve. Missing
+failure, replay mismatch, overflow or incomplete cleanup cannot pass. This is
+not a timing, allocation or WP18 acceptance measurement, and does not change the
+legacy 1,024/10,000-tick hold routes. Any actual capture still requires its
+published bounded plan, reviewed binary/operator and resource coordination.
