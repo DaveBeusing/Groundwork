@@ -11,6 +11,17 @@ using Groundwork.Voxels;
 // Reject unsupported combinations before any special mode can create output or a host.
 FleetReferenceMeshArguments.Validate(args);
 
+if (Array.IndexOf(args, "--reference-mesh-hold-proof") >= 0)
+{
+    string referenceHoldOutput = args is ["--reference-mesh-hold-proof"]
+        ? "artifacts/loose-body-prototype/reference-mesh-hold-proof/report.json"
+        : args is ["--reference-mesh-hold-proof", "--output", var explicitReferenceHoldOutput] ? explicitReferenceHoldOutput
+        : throw new ArgumentException("Usage: --reference-mesh-hold-proof [--output fresh-report.json]; cannot combine modes.");
+    if (string.IsNullOrWhiteSpace(referenceHoldOutput) || referenceHoldOutput.StartsWith("--", StringComparison.Ordinal))
+        throw new ArgumentException("Reference mesh hold proof requires a nonempty output path, not another option.");
+    Environment.ExitCode = FleetHost.RunReferenceMeshHoldProof(referenceHoldOutput); return;
+}
+
 if (Array.IndexOf(args, "--terrain-dependency-proof") >= 0)
 {
     var dependencyOutput = args is ["--terrain-dependency-proof"]
