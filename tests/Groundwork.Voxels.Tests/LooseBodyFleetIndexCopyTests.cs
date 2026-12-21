@@ -39,13 +39,14 @@ public sealed partial class LooseBodyFleetTests
 
             await run.Begin();
             var restored = new LooseBodySnapshot(new(original.Slot, original.Generation + 1),
-                Body(true, 16, 16.5), Settings with { Radius = .5 }, 1, false, VolumeQueryStatus.Clear);
+                Body(true, 0, 16.5), Settings with { Radius = .5 }, 1, false, VolumeQueryStatus.Clear);
             Assert.IsTrue(fleet.TryQueueRestore([restored]));
             await run.Settle(fleet, 1);
             Assert.IsTrue(fleet.CopySnapshot(fleet.Publication, snapshot, out _));
             Assert.AreEqual(restored.Id, snapshot[0].Id);
             Assert.AreEqual(restored.Settings, snapshot[0].Settings);
-            Assert.AreEqual(16d, snapshot[0].State.Position.X);
+            Assert.AreEqual(0d, snapshot[0].State.Position.X);
+            Assert.AreEqual(16.5d, snapshot[0].State.Position.Z);
             Assert.IsTrue(snapshot[0].State.Sleeping);
             ulong restoredBuilds = BuildCount(fleet);
             Assert.IsGreaterThan(initialBuilds + 1, restoredBuilds);
@@ -80,7 +81,7 @@ public sealed partial class LooseBodyFleetTests
         Assert.AreEqual(0, fleet.Statistics.Bodies);
         Assert.AreEqual(0, IndexField("_footprintCount").GetValue(fleet));
         await run.Begin();
-        Assert.IsTrue(fleet.TryQueueAdd(Body(true, 8, 16.25), Settings, out var replacement));
+        Assert.IsTrue(fleet.TryQueueAdd(Body(true, 0, 16.25), Settings, out var replacement));
         Assert.AreEqual(id.Slot, replacement.Slot);
         Assert.IsGreaterThan(id.Generation, replacement.Generation);
         await run.Settle(fleet, 1);
