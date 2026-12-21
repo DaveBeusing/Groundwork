@@ -88,3 +88,24 @@ p50, with no total p95/p99 increase, exact parity and zero allocation. Otherwise
 NO-GO: retain the predecessor and do not blindly retry. These are exploratory
 decision criteria, not changed production limits or the installed 500us gate.
 No native work, additional cache or resource authority follows from this change.
+
+### Bounded decision · 21 December 2026
+
+The single predeclared A/B/B/A screen passed on Windows with .NET SDK 10.0.403 /
+runtime 10.0.14. A is `b149c792`; B is `c7d0ca52`. All four fresh processes passed
+independent order/count checks and zero allocation, each with 64 warmups and 2,000
+samples. Separate raw-data audit agrees; no samples were pooled or repeated.
+
+| Pair | Total p50 (us), A → B | Visibility p50 (us), A → B | Total p95 / p99 change |
+| --- | --- | --- | --- |
+| A0 / B1 | 1111.0 → 858.9 (−22.69%) | 991.0 → 738.8 (−25.45%) | −37.65% / −30.17% |
+| A3 / B2 | 1309.8 → 1165.6 (−11.01%) | 1158.8 → 1003.0 (−13.44%) | −3.34% / −6.61% |
+
+**GO for this correction:** both pairs meet every original condition. Four
+processes exited normally; owned job-empty and cleanup verified, no kill,
+timeout or quarantine. Raw TRX/JSONL and bound source/build/CI evidence remain
+local; run receipt SHA256 `12F4BA018020344DDDAC4FE09D01F290C9BC2D3932448ED0E097334C01245D23`.
+The current target's #399 additions affect benchmark/CI only; selector, fixture
+and measured binaries are unchanged. This bounded screen supports adoption of
+this removed traversal, not statistical tails, the installed 500-us gate, GPU
+performance or production qualification. Historical WP16 failures remain above.
