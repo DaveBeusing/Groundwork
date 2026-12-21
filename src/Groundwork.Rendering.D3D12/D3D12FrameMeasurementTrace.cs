@@ -19,8 +19,8 @@ public readonly record struct D3D12FrameMeasurement(long OwnerLifetime, ulong Se
     public D3D12FrameMeasurementMode Mode { get; init; }
     public bool ReadbackRecorded { get; init; }
     public bool IsComplete => Mode == D3D12FrameMeasurementMode.AsynchronousCommandList &&
-        Status == D3D12FrameMeasurementStatus.Retired && DroppedSamples == 0 && OwnerLifetime > 0 &&
-        Sequence != 0 && DrawFence != 0 && GpuFrequency != 0 && FrameEnd >= FrameStart &&
+        Status == D3D12FrameMeasurementStatus.Retired && DroppedSamples == 0 && OwnerLifetime > 0 && SwapChainLifetime > 0 &&
+        Sequence != 0 && DrawFence != 0 && GpuFrequency != 0 && FrameEnd > FrameStart &&
         QpcFrequency > 0 && OwnerBeginQpc > 0 && RecordBeginQpc >= OwnerBeginQpc &&
         SubmitEndQpc >= RecordBeginQpc && ReceiptQpc >= SubmitEndQpc;
 }

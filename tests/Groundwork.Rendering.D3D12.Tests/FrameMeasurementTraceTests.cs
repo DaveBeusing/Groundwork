@@ -32,12 +32,12 @@ public sealed class FrameMeasurementTraceTests
         Assert.AreEqual(D3D12FrameMeasurementMode.AsynchronousCommandList, valid.Mode);
         D3D12FrameMeasurement[] invalid = [valid with { OwnerLifetime = 0 }, valid with { DrawFence = 0 },
             valid with { Sequence = 0 }, valid with { GpuFrequency = 0 }, valid with { QpcFrequency = 0 },
-            valid with { FrameEnd = 99 }, valid with { RecordBeginQpc = 9 },
+            valid with { SwapChainLifetime = 0 }, valid with { FrameEnd = valid.FrameStart },
+            valid with { FrameStart = 0, FrameEnd = 0 }, valid with { FrameEnd = 99 }, valid with { RecordBeginQpc = 9 },
             valid with { SubmitEndQpc = 11 }, valid with { ReceiptQpc = 13 },
             valid with { Status = D3D12FrameMeasurementStatus.Unavailable },
             valid with { DroppedSamples = 1 },
             valid with { Mode = D3D12FrameMeasurementMode.SerializedLegacyTiming }];
         foreach (var sample in invalid) Assert.IsFalse(sample.IsComplete);
-        Assert.IsTrue((valid with { FrameEnd = valid.FrameStart }).IsComplete, "A real zero interval is distinct from unavailable.");
     }
 }
