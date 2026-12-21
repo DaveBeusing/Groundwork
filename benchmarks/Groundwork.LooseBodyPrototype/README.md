@@ -140,3 +140,37 @@ must never be compared directly to a canonical tick/statistics hash.
 Run `--terrain-dependency-proof --output <fresh-report.json>` only under a bounded external parent. This opt-in decorator observes separate density/material provider calls after the existing sleeping bootstrap, 256 warm steps and two lifecycle bootstrap steps, then eight actual serial steps with 128 active/1024 sleeping bodies per existing fixture. The existing single journal consumer retains the complete observed interval; admitted work is counted, not all rejected attempts. A real existing restoration publication with a fresh source decorator is the positive control. Ordinary Source sampling and normal timing paths are unchanged. This is not attribution of historical timing rows, a timing qualification, an 8 MiB peak proof or native renderer evidence. The 80-second cooperative deadline requires an external hard parent timeout because constructors and meshing are synchronous.
 
 Required Windows CI runs this functional mode once after the normal fleet build, before the isolated stage ledger, under a bounded two-minute child inside the existing fleet step. It requires a fresh report with the exact schema and both cases, and retains that one JSON file with existing fleet diagnostic evidence. The normal benchmark is reused with --no-build/--no-restore; no timing campaign or native run is added.
+
+## Opt-in reference mesh topology
+
+`--verify-only --reference-mesh` checks a separate frozen 64-brick map: the
+first two local X columns are stride one (32 bricks), the other two stride two.
+The report records canonical keys, per-group regular/transition counts, recipe,
+limits and the unchanged geometry digest. Eight groups, at least 4096 triangles,
+and actual transition geometry are required. The surface sweep remains at x=0. The reference transition witness is the
+first finite nonzero-area transition triangle in stable publication group/triangle
+order: a normal ray through its interior centroid, offset cellSize/8 on each side.
+The exact group/triangle indices, centroid, unit normal, endpoints and offset are
+recorded; the ordinary collision ray must return an actual transition hit. This
+is one geometry-selected witness, without searching by query success. It does
+not qualify active-body seam crossing. The legacy default retains its x=32 ray
+and existing geometry/hash calculation.
+
+The flag accepts only `--verify-only`, plus optional fresh `--output`.
+All timing and other combinations are rejected before dispatch. It is intentionally unavailable for overlap-memory,
+lifecycle or other diagnostics that reconstruct their own legacy selection.
+Default runs retain the old 8-fine/56-coarse diagnostic map and are explicitly
+labelled nonconforming to the 32/32 reference layout. Archived results remain
+valid only for their original geometry and scope; a changed map requires new
+matched results. This is a **mesh-only prerequisite**, not complete WP18
+qualification: the existing vertical/spinning body paths, full crossing matrix,
+dense admitted-memory peak, protected work, playback and integrated frame gates
+remain open. No timing campaign is implied by adding this flag. The first
+functional workstation control passed mesh topology and repeatable state
+prefixes, but the Slope case retained 3334 BudgetExceeded body-ticks per
+128-tick repetition (two repetitions); Plane retained none. This is a
+contact NO-GO, not a successful active-physics qualification. Limits and
+conservative held-state handling are unchanged. Timing modes remain blocked
+for this mesh until that failure is resolved. Exit zero from verify-only
+means the deterministic/invariant checks completed; read the separate
+contactQualification field before claiming contact success.

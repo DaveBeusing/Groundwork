@@ -110,6 +110,36 @@ public sealed class VolumePhysicsGeometryTests
         Assert.IsFalse(coordinator.IsCurrentPhysicsTerrain(stamp, default));
     }
 
+    [TestMethod]
+    public async Task ReplacedOrdinaryLodMapDoesNotGrantFinePhysicsGeometryCoverage()
+    {
+        foreach (var stride in new[] { 2, 1 })
+        {
+            using var run = new Run(stride);
+            await run.Publish();
+            using var frame = await run.Open();
+            Assert.IsTrue(run.Coordinator.HasAdmittedCoverage(new(0, 0, 16)),
+                "Ordinary admitted support extent is independent of fine triangle-query coverage.");
+            var state = (Output: new VolumePhysicsTriangle[4096], Result: default(VolumePhysicsGeometryResult));
+            var stamp = run.World.Publication.Committed.Read().Stamp;
+            Assert.AreEqual(VolumePhysicsReadStatus.Completed, run.Coordinator.ReadPhysicsTick(stamp, ref state,
+                static (scoped VolumePhysicsRead read,
+                    ref (VolumePhysicsTriangle[] Output, VolumePhysicsGeometryResult Result) value) =>
+                    value.Result = read.CopyTriangles(Low, High, value.Output)));
+            if (stride == 2)
+            {
+                Assert.AreEqual(VolumeQueryStatus.CoverageUnavailable, state.Result.Status);
+                Assert.AreEqual(0, state.Result.Count);
+                Assert.AreEqual(0, state.Result.ScannedTriangles);
+                Assert.IsTrue(state.Output.All(triangle => triangle == default));
+            }
+            else
+            {
+                Assert.AreEqual(VolumeQueryStatus.Clear, state.Result.Status);
+                Assert.IsGreaterThan(0, state.Result.Count);
+            }
+        }
+    }
     private static PlanetVector Position(PlanetVolumeMesh mesh, System.Numerics.Vector3 p)
     {
         double cell = mesh.Descriptor.CellSizeMeters;
@@ -139,10 +169,12 @@ public sealed class VolumePhysicsGeometryTests
         public VolumeStreamingCoordinator Coordinator { get; }
         public ulong Tick { get; private set; }
 
-        public Run()
+        public Run(int meshStride = 0)
         {
             World = fixture.OpenWorld();
             selection = VolumeStreamingSelection.Select(source.Descriptor, default, new(1, 0, 0));
+            if (meshStride != 0)
+                selection = selection.WithMeshStrides(Enumerable.Repeat(meshStride, selection.Requests.Length).ToArray());
             unit = new(VolumeStreamingCoordinator.RequiredCpuBytes(selection, 10_000_000), 100, 20, 100, 1, 1, 1, 64, 1);
             var baseline = unit.Retained + unit.Retained;
             baseline = baseline with { LeaseSlots = baseline.LeaseSlots + 16 };

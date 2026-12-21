@@ -2,6 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Groundwork.Voxels/Groundwork.Voxels.csproj" />
     <Compile Include="../Groundwork.Core.Tests/CoreRuntimeFixture.cs" Link="CoreRuntimeFixture.cs" />
+    <Compile Include="../../benchmarks/Groundwork.LooseBodyPrototype/FleetReferenceMeshArguments.cs" Link="FleetReferenceMeshArguments.cs" />
     <ProjectReference Include="../../src/Groundwork.Jobs/Groundwork.Jobs.csproj" />
   </ItemGroup>
   <Import Project="../../eng/Wp18.CollisionWork.props" Condition="'$(Wp18CollisionWorkDiagnostic)' == 'true'" />

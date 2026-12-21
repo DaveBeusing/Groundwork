@@ -40,6 +40,40 @@ public sealed class VolumeStreamingSelection
     }
 
     /// <summary>
+    /// Copies this exact bounded window with the supplied per-request strides (one or two).
+    /// The map replaces ordinary automatic support/distance LOD refinement; window
+    /// and support-halo extents are unchanged. Existing protected fine requests cannot
+    /// be coarsened. Refinement grants no new
+    /// fine-coverage authority; normal precharge, admission and coverage gates still apply.
+    /// </summary>
+    public VolumeStreamingSelection WithMeshStrides(ReadOnlySpan<int> strides)
+    {
+        if (strides.Length != _requests.Length)
+            throw new ArgumentException("One stride is required for every existing request.", nameof(strides));
+        for (var index = 0; index < strides.Length; index++)
+            ValidateStride(index, strides[index]);
+
+        var requests = new VolumeMeshRequest[_requests.Length];
+        for (var index = 0; index < requests.Length; index++)
+        {
+            var stride = strides[index];
+            // A span can alias a caller array; validate the value actually copied as well.
+            ValidateStride(index, stride);
+            requests[index] = new VolumeMeshRequest(_requests[index].Brick, stride);
+        }
+        return new VolumeStreamingSelection(Descriptor, Minimum, Width, Camera, SupportCells,
+            requests, RequiresFineCoverage);
+
+        void ValidateStride(int index, int stride)
+        {
+            if (stride is not (1 or 2))
+                throw new ArgumentOutOfRangeException(nameof(strides), "Mesh strides must be one or two.");
+            // The protected mask is not retained: preserve every existing fine request.
+            if (RequiresFineCoverage && _requests[index].Stride == 1 && stride != 1)
+                throw new ArgumentException("Protected fine requests cannot be coarsened.", nameof(strides));
+        }
+    }
+    /// <summary>
     /// Selects a near window with a mandatory support halo. Distance and forward visibility refine
     /// additional bricks. The previous window is retained while its support halo remains covered.
     /// </summary>

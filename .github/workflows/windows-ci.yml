@@ -217,7 +217,7 @@ jobs:
           BATCH_PROOF_OUTCOME: ${{ steps.batch-proof.outcome }}
         run: |
           Import-Module ./.github/scripts/CiBuild.psm1 -Force
-          dotnet test tests/Groundwork.Voxels.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~LooseBody|FullyQualifiedName~VolumeCollision|FullyQualifiedName~VolumePhysics|FullyQualifiedName~ManagedSha256|FullyQualifiedName~Walking"
+          dotnet test tests/Groundwork.Voxels.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~LooseBody|FullyQualifiedName~VolumeCollision|FullyQualifiedName~VolumePhysics|FullyQualifiedName~VolumeStreamingMeshStrides|FullyQualifiedName~ManagedSha256|FullyQualifiedName~Walking"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Reuse only the successful earlier build in this job; otherwise restore/build normally.
           if ($env:BATCH_PROOF_OUTCOME -eq 'success') {
@@ -225,6 +225,10 @@ jobs:
           } else {
             Invoke-CiDotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-restore '--' --verify-only
           }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # A new mesh requires its own functional prefixes; old diagnostic hashes stay separate.
+          dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-build --no-restore -- --verify-only --reference-mesh --output artifacts/loose-body-prototype/reference-mesh.json
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release --no-build --no-restore -- --writer-allocation-controls
