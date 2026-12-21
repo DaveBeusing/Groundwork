@@ -122,7 +122,14 @@ public sealed class WalkingHorizontalBlockTests
             if(block[0].Blocked)blockedCount++;
         }
         var bytes=GC.GetAllocatedBytesForCurrentThread()-before;
-        Assert.AreEqual(64,blockedCount);Assert.AreEqual(0L,bytes);
+        Assert.AreEqual(64,blockedCount);
+        if(bytes!=0)
+        {
+            // Failure-only follow-up: never changes or rescues the original zero assertion.
+            try { ReportWarmAllocationFailure(fixture.Generation,state,block,bytes); }
+            catch(Exception) { /* Diagnostic failure must not replace the original raw-byte failure below. */ }
+        }
+        Assert.AreEqual(0L,bytes);
         var staticCalls=0;
         VolumeSweepResult Static(VolumeCapsule from,VolumeCapsule to)
         {
@@ -188,6 +195,30 @@ public sealed class WalkingHorizontalBlockTests
         Assert.IsGreaterThan(0,sum);Assert.AreEqual(0L,allocated);
         Console.WriteLine($"BlockDecision={Unsafe.SizeOf<WalkingHorizontalBlockDecision>()} QueryResult={Unsafe.SizeOf<WalkingHorizontalQueryResult>()} proposalScratch=320B(max;nearest160+hint160) callerBlockScratch={Unsafe.SizeOf<WalkingHorizontalBlockDecision>()}B warmBytes={allocated}");
     }
+    private static object? _failurePositiveEscape;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ReportWarmAllocationFailure(VolumeGeneration generation,PlanetWalkState state,
+        Span<WalkingHorizontalBlockDecision> block,long originalBytes)
+    {
+        var deltas=new long[64]; // Post-failure allocation, before every follow-up bracket.
+        for(var i=0;i<64;i++)
+        {
+            var before=GC.GetAllocatedBytesForCurrentThread();
+            _=VolumeWalker.StepWithHorizontalBlockPolicy(generation,state,1,0,VolumeQueryLimits.Default,out _,block);
+            deltas[i]=GC.GetAllocatedBytesForCurrentThread()-before;
+        }
+        var emptyBefore=GC.GetAllocatedBytesForCurrentThread();var scalar=0;
+        for(var i=0;i<64;i++)scalar+=i;
+        var emptyBytes=GC.GetAllocatedBytesForCurrentThread()-emptyBefore;
+        var positiveBefore=GC.GetAllocatedBytesForCurrentThread();
+        AllocateFailurePositiveControl();
+        var positiveBytes=GC.GetAllocatedBytesForCurrentThread()-positiveBefore;
+        Console.WriteLine(WalkingWarmAllocationReport.Format(originalBytes,deltas,emptyBytes,scalar,positiveBytes));
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void AllocateFailurePositiveControl()=>Volatile.Write(ref _failurePositiveEscape,new object());
     private static int Batch(VolumeGeneration generation,VolumeCapsule body)=>
         VolumeCollision.QueryWalkingHorizontalBlock(generation,body,Motion,VolumeQueryLimits.Default).Ordinary.TriangleTests+
         VolumeCollision.QueryWalkingHorizontalBlock(generation,body,Motion,new(3,64)).Ordinary.TriangleTests;
