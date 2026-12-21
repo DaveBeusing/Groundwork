@@ -20,6 +20,16 @@ public readonly ref partial struct VolumePhysicsRead
     public BarrierStamp Stamp { get; }
     public VolumePublicationInfo Terrain => _generation?.Info ?? default;
 
+    // Diagnostic value result only; the borrowed generation cannot escape.
+    internal VolumeSweepResult SweepImpactDiagnostic(VolumeCapsule body, PlanetVector displacement,
+        VolumeQueryLimits limits, double margin, out bool uncertain)
+    {
+        if (_generation is { } generation)
+            return VolumeCollision.SweepImpact(generation, body, displacement, limits, margin, out uncertain);
+        uncertain = true;
+        return new(VolumeQueryStatus.Invalid, 0, default, default, 0);
+    }
+
     internal VolumeSweepResult SweepDiagnostic(VolumeCapsule body, PlanetVector displacement, VolumeQueryLimits limits,
         LooseBodyHoldTrace? trace, int sweep, bool exhaustive, scoped Span<VolumeCollisionCoherentCache> coherentCache = default
 #if WP18_COLLISION_WORK_DIAGNOSTIC

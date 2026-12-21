@@ -32,6 +32,10 @@ internal struct HoldSeparatedRejection
     public double FirstA, FirstB, FirstC, LastA, LastB, LastC;
     public bool FirstAFinite, FirstBFinite, FirstCFinite, LastAFinite, LastBFinite, LastCFinite;
 }
+internal readonly record struct HoldExactSecondComparison(VolumeCapsule Body, PlanetVector Displacement,
+    VolumeQueryLimits Limits, double Margin, VolumeSweepResult Result, bool Uncertain,
+    BarrierStamp Stamp, VolumePublicationInfo Terrain, Guid CollisionIdentity);
+
 /// <summary>Diagnostic value copies only. Allocated before borrowing; never retains terrain backing.</summary>
 internal sealed class LooseBodyHoldTrace
 {
@@ -47,6 +51,8 @@ internal sealed class LooseBodyHoldTrace
     // Diagnostic selector only; -1 retains the original all-body capture behavior.
     internal int TargetSlot=-1;
     internal bool Frozen, Overflow;
+    internal bool CompareExactSecond;
+    internal HoldExactSecondComparison? ExactSecondComparison;
     internal ulong Tick;
     internal double CellSizeMeters;
     internal LooseBodyId Body;
@@ -60,7 +66,7 @@ internal sealed class LooseBodyHoldTrace
     internal void Begin(LooseBodyId body, scoped VolumePhysicsRead terrain, LooseSphereState input,
         LooseSphereSettings settings, VolumeQueryLimits limits)
     {
-        SweepCount=IterationCount=0; Overflow=false;
+        SweepCount=IterationCount=0; Overflow=false; ExactSecondComparison=null;
         Body=body; CollisionIdentity=terrain.CollisionIdentity; Stamp=terrain.Stamp; Terrain=terrain.Terrain;
         Input=input; Settings=settings; Limits=limits; CellSizeMeters=terrain.CellSizeMeters;
         Array.Clear(Sweeps); Array.Clear(Iterations); Array.Clear(SeparatedRejections);
