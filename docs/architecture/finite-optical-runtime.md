@@ -61,7 +61,8 @@ the shader requires the evaluated plane strictly greater than that error.
 Uncertain, nonfinite or disabled planes grant no supplementary pixel.
 
 The final clear-depth weight is the maximum of the existing tile transition
-and an inward16-logical-pixel fade inside the six-plane intersection. Thus the
+and an inward fade inside the six-plane intersection, using the same
+resolution-bounded band (at most16 logical pixels) as the old mask. Thus the
 old mask is an exact union/fallback, not replaced by a convex approximation.
 Depth, source/currentness, actor/near-clearance, resource ownership, retirement,
 sample caps and terrain-request rules remain unchanged. No history is added.

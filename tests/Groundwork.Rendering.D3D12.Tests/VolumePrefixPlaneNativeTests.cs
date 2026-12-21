@@ -29,7 +29,7 @@ public sealed partial class PresentationSmokeTests
                 "Optical prefix refinement must never write or reinterpret opaque depth.");
             if (actual.Pixels.DepthAt(x, y) != 1) continue;
             double oldWeight = VolumeSeamWeight(words, actual.Pixels.Width, actual.Pixels.Height, x, y);
-            float supplementary = PrefixPlaneWeight(planes, rays, x, y);
+            float supplementary = PrefixPlaneWeight(planes, rays, actual.Pixels.Width, actual.Pixels.Height, x, y);
             double weight = Math.Max(oldWeight, supplementary);
             bool same = baseline.Pixels.ColorAt(x, y).SequenceEqual(actual.Pixels.ColorAt(x, y));
             if (weight == 0)
@@ -68,21 +68,23 @@ public sealed partial class PresentationSmokeTests
 
     // Independent replay of the small native expression; the CPU producer's
     // coverage predicate is deliberately not called by this pixel oracle.
-    private static float PrefixPlaneWeight(OpticalRasterPrefixPlanes planes, OpticalRasterRays rays, int x, int y)
+    private static float PrefixPlaneWeight(OpticalRasterPrefixPlanes planes, OpticalRasterRays rays,
+        int width, int height, int x, int y)
     {
         Span<Vector4> values = stackalloc Vector4[6] {
             planes.UpperX, planes.LowerX, planes.UpperY, planes.LowerY, planes.UpperZ, planes.LowerZ };
         float sx = (x + .5f) * rays.ScreenScale.X + rays.ScreenBias.X;
         float sy = (y + .5f) * rays.ScreenScale.Y + rays.ScreenBias.Y;
+        int radius = Math.Min(16, (Math.Min(width / 32, height / 18) - 1) / 2);
         float weight = 1;
         foreach (var plane in values)
         {
             float value = (plane.X * sx + plane.Y * sy) + plane.Z;
             if (!float.IsFinite(value) || !(plane.W > 0) || !(value > plane.W)) return 0;
             float gradient = MathF.Abs(plane.X * rays.ScreenScale.X) + MathF.Abs(plane.Y * rays.ScreenScale.Y);
-            if (gradient > 0)
+            if (gradient > 0 && radius > 0)
             {
-                float t = Math.Clamp((value - plane.W) / gradient / 16, 0, 1);
+                float t = Math.Clamp((value - plane.W) / gradient / radius, 0, 1);
                 weight = Math.Min(weight, t * t * (3 - 2 * t));
             }
         }

@@ -285,6 +285,11 @@ float VolumeSkyTransitionWeight(uint2 pixel, uint2 tile)
 float VolumePrefixTransitionWeight(float2 screen)
 {
     float weight = 1;
+    uint minimumTileExtent = min(VolumeRaster.x / VolumeRaster.z, VolumeRaster.y / VolumeRaster.w);
+    // Match the existing mask's band. A wider supplementary fade would allow
+    // the old grid weight to dominate inside a finer certificate, retaining its
+    // staircase especially in small native previews.
+    float radius = minimumTileExtent < 3 ? 0 : (float)min(16u, (minimumTileExtent - 1u) / 2u);
     [unroll] for (uint i = 0; i < 6; i++)
     {
         float4 plane = VolumePrefixPlanes[i];
@@ -295,8 +300,8 @@ float VolumePrefixTransitionWeight(float2 screen)
         // neighbour sampling or new integration lane can grant coverage here.
         float gradient = abs(plane.x * VolumeScreen.x) + abs(plane.y * VolumeScreen.y);
         if (!isfinite(gradient)) return 0;
-        if (gradient > 0)
-            weight = min(weight, smoothstep(0, 16, (value - plane.w) / gradient));
+        if (gradient > 0 && radius > 0)
+            weight = min(weight, smoothstep(0, radius, (value - plane.w) / gradient));
     }
     return weight;
 }
