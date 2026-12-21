@@ -29,6 +29,8 @@ public sealed class FrameMeasurementTraceTests
     {
         var valid = Valid();
         Assert.IsTrue(valid.IsComplete);
+        Assert.IsFalse(valid.OrbitalCaptureBound, "Generic timing validity does not require orbital capture.");
+        Assert.IsTrue((valid with { OrbitalCaptureBound = true }).IsComplete);
         Assert.AreEqual(D3D12FrameMeasurementMode.AsynchronousCommandList, valid.Mode);
         D3D12FrameMeasurement[] invalid = [valid with { OwnerLifetime = 0 }, valid with { DrawFence = 0 },
             valid with { Sequence = 0 }, valid with { GpuFrequency = 0 }, valid with { QpcFrequency = 0 },

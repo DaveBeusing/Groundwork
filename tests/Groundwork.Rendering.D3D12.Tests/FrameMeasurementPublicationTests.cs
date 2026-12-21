@@ -37,6 +37,7 @@ public sealed partial class PresentationSmokeTests
             Assert.IsTrue(sample.IsComplete);
             Assert.IsGreaterThan(0L, sample.OwnerLifetime); Assert.IsGreaterThan(0L, sample.SwapChainLifetime);
             Assert.IsFalse(sample.ReadbackRecorded);
+            Assert.IsFalse(sample.OrbitalCaptureBound, "The volume mask does not request orbital recording.");
             Console.WriteLine("FRAME MEASUREMENT " + JsonSerializer.Serialize(sample));
             Assert.AreEqual(props, renderer.TryReadPropMeasurement(out var prop));
             if (props)

@@ -24,7 +24,8 @@ internal sealed unsafe partial class GpuDevice
         frame = default;
         return _propTiming is not null && _propTiming.TryCollectUnsettledFrame(out frame);
     }
-    internal void EndPropMeasurement(ID3D12GraphicsCommandList* commands, bool readbackRecorded = false) => _propTiming?.End(commands, readbackRecorded);
+    internal void EndPropMeasurement(ID3D12GraphicsCommandList* commands, bool readbackRecorded = false,
+        bool orbitalCaptureBound = false) => _propTiming?.End(commands, readbackRecorded, orbitalCaptureBound);
     internal void SubmitPropMeasurement(ulong sequence, ulong drawFence) => _propTiming?.Submit(sequence, drawFence);
     internal void MarkPropMeasurementExecuted() => _propTiming?.MarkExecuted();
     internal void AbortPropMeasurement() => _propTiming?.Abort();
@@ -156,10 +157,11 @@ internal sealed unsafe partial class GpuDevice
             if (transparent) slot.Transparent = true; else slot.Opaque = true;
             Stamp(commands, (transparent ? 4 : 2) + (end ? 1 : 0));
         }
-        internal void End(ID3D12GraphicsCommandList* commands, bool readbackRecorded)
+        internal void End(ID3D12GraphicsCommandList* commands, bool readbackRecorded, bool orbitalCaptureBound)
         {
             if (_active < 0) return;
-            if (_frames) _slots[_active].Frame = _slots[_active].Frame with { ReadbackRecorded = readbackRecorded };
+            if (_frames) _slots[_active].Frame = _slots[_active].Frame with
+                { ReadbackRecorded = readbackRecorded, OrbitalCaptureBound = orbitalCaptureBound };
             Stamp(commands, 1);
             var start = (uint)(_active * QueriesPerSlot);
             // Resolve only initialized queries: absent passes never read undefined timestamp values.

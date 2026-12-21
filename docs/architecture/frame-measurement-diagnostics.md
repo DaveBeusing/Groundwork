@@ -32,6 +32,11 @@ never the volume renderer epoch. Sequence,DrawFence and SwapChainLifetime identi
 the submitted attempt for native joins; the post-Present fence remains distinct.
 Client code must use one canonical orbital capture trace and frame trace across
 logical renderers and preserve actual identities instead of inferring them.
+`OrbitalCaptureBound` records the actual command-list orbital recording request.
+It is independent of generic timing validity. Near/unbound measurements remain
+retained, but cannot certify an orbit-only cohort; consumers must not infer scope
+from an absent journal row. A bound row missing its native orbital identity is
+incomplete evidence, not an implicitly excluded near frame.
 
 Only successful signals bind query slots. Mapping occurs after that fence, without
 whole-queue idle or an added wait. Reset/rejected attempts release only unexecuted
