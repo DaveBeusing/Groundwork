@@ -138,9 +138,12 @@ public sealed class PropCompactSelectionTests
     }
 
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
-    public void CompactNativeSelectionRendersIdenticalPixelsDrawsAndReferenceBytes(bool warp)
+    public void WarpCompactNativeSelectionRendersIdenticalPixelsDrawsAndReferenceBytes() => VerifyNative(true);
+
+    [TestMethod]
+    public void HardwareCompactNativeSelectionRendersIdenticalPixelsDrawsAndReferenceBytes() => VerifyNative(false);
+
+    private static void VerifyNative(bool warp)
     {
         var near = RenderMesh.Create([new(-1, -1, 0), new(1, -1, 0), new(0, 1, 0)], [0, 1, 2], [0xff0000ff, 0xff00ff00, 0xffff0000]);
         var far = RenderMesh.Create([new(-.6f, -.6f, 0), new(.6f, -.6f, 0), new(0, .6f, 0)], [0, 1, 2]);
