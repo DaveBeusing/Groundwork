@@ -13,6 +13,8 @@ public sealed class WindowsAudioOutput : IDisposable
 {
     private readonly SpatialAudioMixer mixer;
     private readonly Func<IWindowsAudioDevice> open;
+    private readonly IWindowsAudioThreadPriority? priority;
+    private readonly WindowsAudioTimingRecorder timing = new();
     private readonly ManualResetEvent stopping = new(false);
     private readonly Thread thread;
     private readonly float[] discard;
@@ -22,9 +24,11 @@ public sealed class WindowsAudioOutput : IDisposable
     private int state;
     private int lastError;
 
-    public WindowsAudioOutput(SpatialAudioMixer mixer) : this(mixer, () => new WindowsAudioDevice(mixer.Options.SampleRate)) { }
+    public WindowsAudioOutput(SpatialAudioMixer mixer)
+        : this(mixer, () => new WindowsAudioDevice(mixer.Options.SampleRate), priority: new WindowsAudioThreadPriority()) { }
 
-    internal WindowsAudioOutput(SpatialAudioMixer mixer, Func<IWindowsAudioDevice> open, int shutdownTimeoutMilliseconds = 5000)
+    internal WindowsAudioOutput(SpatialAudioMixer mixer, Func<IWindowsAudioDevice> open, int shutdownTimeoutMilliseconds = 5000,
+        IWindowsAudioThreadPriority? priority = null)
     {
         ArgumentNullException.ThrowIfNull(mixer);
         ArgumentNullException.ThrowIfNull(open);
@@ -33,6 +37,7 @@ public sealed class WindowsAudioOutput : IDisposable
         this.shutdownTimeoutMilliseconds = shutdownTimeoutMilliseconds;
         this.mixer = mixer;
         this.open = open;
+        this.priority = priority;
         discard = new float[mixer.Options.MaximumBlockFrames * 2];
         thread = new Thread(Run) { IsBackground = true, Name = "Groundwork audio output" };
         thread.SetApartmentState(ApartmentState.STA);
@@ -42,6 +47,12 @@ public sealed class WindowsAudioOutput : IDisposable
 
     public WindowsAudioOutputState State => (WindowsAudioOutputState)Volatile.Read(ref state);
     public int LastError => Volatile.Read(ref lastError);
+
+    /// <summary>
+    /// Timing of the latest opened device session. Null until the output thread has stopped,
+    /// so reading it never contends with a callback.
+    /// </summary>
+    public WindowsAudioTiming? Timing => State == WindowsAudioOutputState.Stopped ? timing.Snapshot() : null;
 
     private void Run()
     {
@@ -54,25 +65,14 @@ public sealed class WindowsAudioOutput : IDisposable
                 {
                     using var device = open();
                     if (stopping.WaitOne(0)) return;
-                    WaitHandle[] events = [stopping, device.Ready];
-                    if (TryFill(device))
+                    // Only the device session is elevated; opening and the unavailable timeline are not.
+                    bool elevated = priority?.TryEnter() == true;
+                    try
                     {
-                        device.Start();
-                        Volatile.Write(ref state, (int)WindowsAudioOutputState.Running);
-                        int timeouts = 0;
-                        while (true)
-                        {
-                            int signal = WaitHandle.WaitAny(events, 1000);
-                            if (signal == 0) return;
-                            if (signal == WaitHandle.WaitTimeout)
-                            {
-                                if (++timeouts >= 3) throw new IOException("Audio endpoint stopped signaling.");
-                                continue;
-                            }
-                            timeouts = 0;
-                            if (!TryFill(device)) break;
-                        }
+                        timing.BeginSession(device.PeriodMicroseconds, elevated);
+                        if (!RunSession(device)) return;
                     }
+                    finally { if (elevated) priority!.Leave(); }
                 }
                 catch (Exception error) when (error is IOException or System.Runtime.InteropServices.COMException or
                     UnauthorizedAccessException or NotSupportedException or InvalidOperationException)
@@ -98,6 +98,30 @@ public sealed class WindowsAudioOutput : IDisposable
         }
         catch (Exception error) { Volatile.Write(ref lastError, error.HResult); }
         finally { Volatile.Write(ref state, (int)WindowsAudioOutputState.Stopped); }
+    }
+
+    /// <summary>Returns false for shutdown and true when the device is lost.</summary>
+    private bool RunSession(IWindowsAudioDevice device)
+    {
+        WaitHandle[] events = [stopping, device.Ready];
+        if (!TryFill(device)) return true;
+        device.Start();
+        Volatile.Write(ref state, (int)WindowsAudioOutputState.Running);
+        int timeouts = 0;
+        while (true)
+        {
+            int signal = WaitHandle.WaitAny(events, 1000);
+            long wake = Stopwatch.GetTimestamp();
+            if (signal == 0) return false;
+            if (signal == WaitHandle.WaitTimeout)
+            {
+                if (++timeouts >= 3) throw new IOException("Audio endpoint stopped signaling.");
+                continue;
+            }
+            timeouts = 0;
+            if (!TryFill(device)) return true;
+            timing.Record(wake, Stopwatch.GetTimestamp(), device.QueuedFrames);
+        }
     }
 
     private bool TryFill(IWindowsAudioDevice device)
@@ -128,6 +152,10 @@ public sealed class WindowsAudioOutput : IDisposable
 internal interface IWindowsAudioDevice : IDisposable
 {
     WaitHandle Ready { get; }
+    /// <summary>Engine period, or zero when unknown.</summary>
+    double PeriodMicroseconds { get; }
+    /// <summary>Frames still queued at the endpoint when the last fill began.</summary>
+    uint QueuedFrames { get; }
     void Start();
     int Fill(SpatialAudioMixer mixer);
 }

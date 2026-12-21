@@ -104,6 +104,113 @@ public sealed class WindowsAudioOutputTests
         finally { release.Set(); output.Dispose(); }
     }
 
+    [TestMethod]
+    public void TimingIsWithheldUntilStopAndCoversOnlySignaledFills()
+    {
+        var device = new FakeDevice { PeriodMicroseconds = 10_000, NextQueuedFrames = 480 };
+        var output = new WindowsAudioOutput(Mixer(), () => device);
+        try
+        {
+            Assert.IsTrue(device.Started.Wait(TimeSpan.FromSeconds(5)));
+            Assert.IsNull(output.Timing);
+            SignalAndAwaitFill(device, 2);
+            device.NextQueuedFrames = 0;
+            SignalAndAwaitFill(device, 3);
+        }
+        finally { output.Dispose(); }
+        var timing = output.Timing;
+        Assert.IsNotNull(timing);
+        Assert.AreEqual(2L, timing.Value.Callbacks);
+        Assert.AreEqual(1L, timing.Value.EmptyBufferWakes);
+        Assert.AreEqual(10_000d, timing.Value.PeriodMicroseconds);
+        Assert.IsFalse(timing.Value.MultimediaPriority);
+        Assert.IsGreaterThan(0d, timing.Value.WakeIntervalMaximum);
+        Assert.IsGreaterThanOrEqualTo(timing.Value.FillP50, timing.Value.FillP99);
+        Assert.IsGreaterThanOrEqualTo(timing.Value.FillP99, timing.Value.FillMaximum);
+    }
+
+    [TestMethod]
+    public void PriorityIsHeldOnlyForDeviceSessionsOnTheirOwnerThread()
+    {
+        var first = new FakeDevice { DisconnectAfterPrefill = true };
+        var second = new FakeDevice();
+        var priority = new FakePriority();
+        int opens = 0;
+        int heldWhileOpening = 0;
+        var output = new WindowsAudioOutput(Mixer(), () =>
+        {
+            if (priority.Held) heldWhileOpening++;
+            return Interlocked.Increment(ref opens) == 1 ? first : second;
+        }, priority: priority);
+        try
+        {
+            Assert.IsTrue(first.Started.Wait(TimeSpan.FromSeconds(5)));
+            first.Signal();
+            Assert.IsTrue(second.Started.Wait(TimeSpan.FromSeconds(5)));
+        }
+        finally { output.Dispose(); }
+        Assert.AreEqual(0, heldWhileOpening);
+        Assert.AreEqual(2, priority.Enters);
+        Assert.AreEqual(2, priority.Leaves);
+        Assert.IsFalse(priority.Held);
+        Assert.AreEqual(second.OwnerThread, priority.EnterThread);
+        Assert.AreEqual(second.OwnerThread, priority.LeaveThread);
+        Assert.IsTrue(output.Timing!.Value.MultimediaPriority);
+    }
+
+    [TestMethod]
+    public void RefusedPriorityKeepsAudioRunningAndIsReported()
+    {
+        var device = new FakeDevice();
+        var priority = new FakePriority { Refuse = true };
+        using var output = new WindowsAudioOutput(Mixer(), () => device, priority: priority);
+        Assert.IsTrue(device.Started.Wait(TimeSpan.FromSeconds(5)));
+        SignalAndAwaitFill(device, 2);
+        Assert.AreEqual(WindowsAudioOutputState.Running, output.State);
+        output.Dispose();
+        Assert.AreEqual(1, priority.Enters);
+        Assert.AreEqual(0, priority.Leaves);
+        Assert.IsFalse(output.Timing!.Value.MultimediaPriority);
+    }
+
+    [TestMethod]
+    public void NativePriorityRegistrationIsBalancedAndRepeatable()
+    {
+        var priority = new WindowsAudioThreadPriority();
+        priority.Leave();
+        bool entered = priority.TryEnter();
+        priority.Leave();
+        priority.Leave();
+        if (!entered) Assert.Inconclusive("MMCSS is unavailable on this host.");
+        Assert.IsTrue(priority.TryEnter());
+        priority.Leave();
+    }
+
+    private static void SignalAndAwaitFill(FakeDevice device, int fills)
+    {
+        device.Signal();
+        Assert.IsTrue(SpinWait.SpinUntil(() => Volatile.Read(ref device.Fills) >= fills, 5000));
+    }
+
+    private sealed class FakePriority : IWindowsAudioThreadPriority
+    {
+        internal bool Refuse;
+        internal volatile bool Held;
+        internal int Enters, Leaves, EnterThread, LeaveThread;
+        public bool TryEnter()
+        {
+            Enters++;
+            EnterThread = Environment.CurrentManagedThreadId;
+            return Held = !Refuse;
+        }
+        public void Leave()
+        {
+            Leaves++;
+            LeaveThread = Environment.CurrentManagedThreadId;
+            Held = false;
+        }
+    }
+
     private sealed class FakeDevice : IWindowsAudioDevice
     {
         private readonly AutoResetEvent ready = new(false);
@@ -114,13 +221,17 @@ public sealed class WindowsAudioOutputTests
         internal int DisposalThread;
         internal bool Disposed;
         internal bool DisconnectAfterPrefill;
+        internal volatile uint NextQueuedFrames;
         public WaitHandle Ready => ready;
+        public double PeriodMicroseconds { get; init; }
+        public uint QueuedFrames { get; private set; }
         public void Start() { OwnerThread = Environment.CurrentManagedThreadId; Started.Set(); }
         public void Signal() => ready.Set();
         internal const int DeviceLost = unchecked((int)0x88890004);
         public int Fill(SpatialAudioMixer mixer)
         {
             if (DisconnectAfterPrefill && Fills > 0) return DeviceLost;
+            QueuedFrames = NextQueuedFrames;
             mixer.Render(scratch);
             Interlocked.Increment(ref Fills);
             return 0;

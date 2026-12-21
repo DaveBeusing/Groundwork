@@ -61,6 +61,24 @@ Fake-device lifecycle tests cover unavailable output, disconnect/reopen, produce
 queue recovery and owner-thread shutdown. Actual device behavior, callback latency
 and playable WYU integration remain unqualified until native acceptance is available.
 
+While a device session is open, the output thread registers with MMCSS as "Pro Audio"
+and reverts on disconnect and shutdown. Opening an endpoint and advancing the
+unavailable timeline stay at ordinary priority. If the registration is refused,
+output continues at ordinary priority and `Timing.MultimediaPriority` is false.
+
+`Timing` describes the latest opened device session and is null until the output
+thread has stopped. It reports fill duration and wake intervals at one-microsecond
+resolution next to the endpoint period, without locks or allocation in the callback.
+`EmptyBufferWakes` counts wakes that found no queued frames, an upper bound for
+underruns. The proposed target compares `FillP99` with half of `PeriodMicroseconds`.
+Wake intervals show late scheduling, which fill duration cannot.
+
+With a default endpoint, compare ordinary and MMCSS priority under CPU load:
+
+```powershell
+dotnet test tests/Groundwork.Platform.Windows.Tests -c Release --filter 'FullyQualifiedName~AudioDeviceSmoke' --logger 'console;verbosity=detailed'
+```
+
 Packet fault fixtures measure zero warmed managed allocations and balanced release
 for device HRESULT failures, invalid padding and null packets. These errors return
 raw status values; device setup/recovery happens outside the periodic packet path.
