@@ -159,7 +159,13 @@ internal sealed unsafe partial class GpuDevice
         }
         internal void End(ID3D12GraphicsCommandList* commands, bool readbackRecorded, bool orbitalCaptureBound)
         {
-            if (_active < 0) return;
+            if (_active < 0)
+            {
+                if (_frames && _unavailableFrame.Sequence != 0)
+                    _unavailableFrame = _unavailableFrame with
+                        { ReadbackRecorded = readbackRecorded, OrbitalCaptureBound = orbitalCaptureBound };
+                return;
+            }
             if (_frames) _slots[_active].Frame = _slots[_active].Frame with
                 { ReadbackRecorded = readbackRecorded, OrbitalCaptureBound = orbitalCaptureBound };
             Stamp(commands, 1);
@@ -174,7 +180,12 @@ internal sealed unsafe partial class GpuDevice
         }
         internal void Submit(ulong sequence, ulong fence)
         {
-            if (_active < 0) return;
+            if (_active < 0)
+            {
+                if (_frames && _unavailableFrame.Sequence == sequence && sequence != 0 && fence != 0)
+                    _unavailableFrame = _unavailableFrame with { DrawFence = fence };
+                return;
+            }
             ref var slot = ref _slots[_active];
             if (!slot.Ended || slot.Sequence != sequence || fence == 0)
                 throw new InvalidOperationException("Prop query submission does not match the recorded frame.");
