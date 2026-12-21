@@ -62,7 +62,7 @@ internal sealed class GpuTerrainMaterialSet
         {
             if (map.Target.Slot.IsProp || map.Target.Slot.Material != id)
                 continue;
-            var index = (uint)map.Identity.Slot;
+            var index = EncodeSlot(map);
             switch (map.Target.Slot.Semantic)
             {
                 case MaterialTextureSemantic.BaseColor: baseColor = index; break;
@@ -76,6 +76,11 @@ internal sealed class GpuTerrainMaterialSet
             descriptor.Roughness, descriptor.NormalStrength, id, descriptor.Textures.RoughnessInNormalAlpha ? 1u : 0u,
             baseColor, normal, roughness, metallic);
     }
+
+    // Mip tails add log2 of their longer edge above the descriptor byte, so the filtered shader can pick
+    // a level without querying the texture. Single-level maps keep the plain descriptor index.
+    private static uint EncodeSlot(in GpuTerrainMap map) => map.Import.MipLevels <= 1 ? (uint)map.Identity.Slot :
+        (uint)map.Identity.Slot | (uint)MathF.Round(MathF.Log2(Math.Max(map.Import.Width, map.Import.Height)) * 256) << 8;
 
     // b1. Header and fallback occupy the first five registers. One material uses four registers.
     [StructLayout(LayoutKind.Sequential, Size = RowBytes)]

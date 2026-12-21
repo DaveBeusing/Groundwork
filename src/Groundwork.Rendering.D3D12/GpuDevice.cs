@@ -40,6 +40,9 @@ internal sealed unsafe partial class GpuDevice : IDisposable
     private D3D12DeviceSession? _session;
 
     internal bool PropMipTailPreview { get; }
+    internal bool TerrainMipTailPreview { get; }
+
+    internal bool UsesMipTail(D3D12TextureSlot slot) => slot.IsProp ? PropMipTailPreview : TerrainMipTailPreview;
 
     internal bool UseNeutralAtlasReturnMask => _enableFusedTerrainSky && _enableSkyAtlasPrefilter && !_flatFusedSky;
 
@@ -50,7 +53,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         bool replaceSkyColorClear = true, bool? fuseTerrainSky = null, bool? skyAtlasPrefilter = null,
         bool? flatFusedSky = null, bool sessionOrbitalMeshes = false, bool? skyFallbackAtlas = null,
         bool? parallelSkyChart = null, GpuOrbitalCaptureTrace? orbitalCapture = null, bool? opticalPreview = null,
-        bool volumeOpticalOnly = false, bool propMipTailPreview = false, bool volumeForegroundOpticalPreview = false)
+        bool volumeOpticalOnly = false, bool propMipTailPreview = false, bool volumeForegroundOpticalPreview = false,
+        bool terrainMipTailPreview = false)
     {
         if (meshes is not null && region is not null)
             throw new ArgumentException("Only one initial mesh set may be supplied.", nameof(region));
@@ -59,6 +63,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         _volumeOpticalOnly = volumeOpticalOnly;
         _volumeForegroundOpticalPreview = volumeForegroundOpticalPreview;
         PropMipTailPreview = propMipTailPreview;
+        TerrainMipTailPreview = terrainMipTailPreview;
         _retirementHooks = retirementHooks;
         _resourceDiagnostics = resourceDiagnostics;
         if (orbitalCapture is not null && (_orbitalCaptureOwner = orbitalCapture.TryAttach()) != 0)

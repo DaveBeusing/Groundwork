@@ -18,9 +18,11 @@ public sealed partial class PresentationSmokeTests
     private const int Int01TimingHeight = 1080;
     private const int Int01RouteSteps = 32;
     private const int Int01WarmupFrames = 32;
+    private const int Int01ProbeRun = 64;
 
     [TestMethod]
     [TestCategory("WindowsDesktopSmoke")]
+    // Also covers the opt-in filtering comparison through Measure-Int01Materials.ps1 -Compare Filtering.
     public async Task Int01PairedNativeMaterialTimings()
     {
         var output = Environment.GetEnvironmentVariable("GROUNDWORK_INT01_OUTPUT");
@@ -34,7 +36,34 @@ public sealed partial class PresentationSmokeTests
             frames is >= 1 and <= 10_000);
         var warp = string.Equals(Environment.GetEnvironmentVariable("GROUNDWORK_INT01_ADAPTER"), "Warp", StringComparison.OrdinalIgnoreCase);
         var diagnosticsEnabled = Environment.GetEnvironmentVariable("GROUNDWORK_INT01_DEBUG") == "1";
-        var assets = new Int01Textures();
+        // The filtering comparison measures detailed 512-texel maps against today's textured route.
+        var filtering = Environment.GetEnvironmentVariable("GROUNDWORK_INT01_COMPARE") == "Filtering";
+        await RunInt01Pair(output, pair, frames, warp, diagnosticsEnabled, filtering);
+    }
+
+    [TestMethod]
+    public async Task WarpFilteredTerrainTimingPairSeparatesBothRoutes()
+    {
+        var directory = Directory.CreateTempSubdirectory("groundwork-int01-");
+        try
+        {
+            var output = Path.Combine(directory.FullName, "pair.json");
+            await RunInt01Pair(output, pair: 1, frames: 1, warp: true, diagnosticsEnabled: true, filtering: true);
+            using var report = JsonDocument.Parse(await File.ReadAllBytesAsync(output));
+            string[] order = ["textured-pbr", "textured-filtered"];
+            foreach (var phase in report.RootElement.GetProperty("phases").EnumerateArray())
+                CollectionAssert.AreEqual(order, phase.GetProperty("routes").EnumerateArray()
+                    .Select(route => route.GetProperty("route").GetString()).ToArray());
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private static async Task RunInt01Pair(string output, int pair, int frames, bool warp, bool diagnosticsEnabled, bool filtering)
+    {
+        var assets = filtering ? new Int01Textures(512, 10) : new Int01Textures();
         using var near = new VolumeRun(editable: true, openFloor: true,
             material: static point => point.X < 0 ? Int01Textures.Rock : Int01Textures.Ore);
         Assert.IsTrue(near.Terrain.ConfirmMask(near.Terrain.View));
@@ -64,8 +93,8 @@ public sealed partial class PresentationSmokeTests
             plan.EditRevision, orbit.Generation);
         var phases = new Int01Phase[]
         {
-            new("near", nearView, nearRegion, assets.Palette, NearFrame, [Int01TimingWidth * 3 / 8, Int01TimingWidth * 5 / 8]),
-            new("orbit", orbitView, orbitRegion, orbitPalette, OrbitFrame, [Int01TimingWidth / 2]),
+            new("near", nearView, nearRegion, assets.Palette, NearFrame, ProbeRuns(Int01TimingWidth * 3 / 8, Int01TimingWidth * 5 / 8)),
+            new("orbit", orbitView, orbitRegion, orbitPalette, OrbitFrame, ProbeRuns(Int01TimingWidth / 2)),
         };
 
         var results = new Int01PhaseResult[phases.Length];
@@ -77,10 +106,22 @@ public sealed partial class PresentationSmokeTests
             var routes = new Int01RouteResult[2];
             for (var routeIndex = 0; routeIndex < routes.Length; routeIndex++)
                 routes[routeIndex] = MeasureInt01Route(phase, assets, targets, (pair + routeIndex) % 2 == 0,
-                    warp, diagnosticsEnabled, frames, routeIndex + 1);
+                    warp, diagnosticsEnabled, frames, routeIndex + 1, filtering);
             Assert.AreEqual(routes[0].Adapter, routes[1].Adapter);
             CollectionAssert.AreEqual(routes[0].ProbeDepth, routes[1].ProbeDepth);
-            Assert.IsFalse(routes[0].ProbeRgba.SequenceEqual(routes[1].ProbeRgba));
+            // Quantization can make single pixels agree, so each route must differ over a share of the probed runs.
+            var (probes, changed, difference) = (routes[0].ProbeRgba.Length, 0, 0);
+            for (var probe = 0; probe < probes; probe++)
+            {
+                var (first, second) = (routes[0].ProbeRgba[probe], routes[1].ProbeRgba[probe]);
+                changed += first == second ? 0 : 1;
+                for (var shift = 0; shift < 24; shift += 8)
+                    difference += Math.Abs((int)(first >> shift & 255) - (int)(second >> shift & 255));
+            }
+            var summary = FormattableString.Invariant(
+                $"INT-01 {phase.Name}: {routes[0].Route} and {routes[1].Route} differ at {changed} of {probes} probes, mean channel difference {difference / (3.0 * probes):F3}.");
+            Console.WriteLine(summary);
+            Assert.IsGreaterThanOrEqualTo(probes / 4, changed, summary);
             results[phaseIndex] = new(phase.Name, HashInt01Scene(phase, targets),
                 phase.Region.Instances.Length, phase.Region.Instances.ToArray().Sum(instance => instance.Mesh.Indices.Length / 3),
                 targets.Select(target => new Int01Asset(target.Slot.Material, target.Slot.Semantic.ToString(), target.Reference.AssetId)).ToArray(),
@@ -93,7 +134,7 @@ public sealed partial class PresentationSmokeTests
         JsonSerializer.Serialize(report, new
         {
             schema = 1,
-            fixture = "int01-near-orbit-materials-v1",
+            fixture = filtering ? "int01-terrain-filtering-v1" : "int01-near-orbit-materials-v1",
             pair,
             adapter = results[0].Routes[0].Adapter,
             runtime = RuntimeInformation.FrameworkDescription,
@@ -107,6 +148,9 @@ public sealed partial class PresentationSmokeTests
             shaderSha256 = HashInt01Shaders(),
             phases = results,
         }, JsonSerializerOptions.Web);
+
+        static int[] ProbeRuns(params int[] centers) =>
+            [.. centers.SelectMany(center => Enumerable.Range(center - Int01ProbeRun / 2, Int01ProbeRun))];
 
         RenderFrame NearFrame(int step, ulong sequence)
         {
@@ -130,10 +174,16 @@ public sealed partial class PresentationSmokeTests
     }
 
     private static Int01RouteResult MeasureInt01Route(Int01Phase phase, Int01Textures assets,
-        D3D12TextureTarget[] targets, bool appearanceEnabled, bool warp, bool diagnosticsEnabled, int frames, int order)
+        D3D12TextureTarget[] targets, bool candidate, bool warp, bool diagnosticsEnabled, int frames, int order,
+        bool filtering = false)
     {
-        const int allocationBytes = 65_536;
-        var stream = new D3D12TextureHandoff(new(targets.Length, targets.Length, 16_384, 0, 16_384,
+        var appearanceEnabled = candidate || filtering;
+        var filtered = candidate && filtering;
+        // The orbit proxy stays on the coarse tier; the near route holds the fine one.
+        var sourceMip = filtering && phase.Name == "orbit" ? 2 : 0;
+        var allocationBytes = filtering ? 1536 * 1024 : 65_536;
+        var payloadBytes = filtering ? 1536 * 1024 * targets.Length : 16_384;
+        var stream = new D3D12TextureHandoff(new(targets.Length, targets.Length, 16_384, 0, payloadBytes,
             targets.Length * allocationBytes, (targets.Length + 1) * allocationBytes, targets.Length));
         Assert.IsTrue(stream.PublishTerrainAppearance(phase.View, phase.Palette, targets));
         var maps = new Dictionary<D3D12TextureTicket, GpuTerrainMap>(targets.Length);
@@ -159,7 +209,7 @@ public sealed partial class PresentationSmokeTests
                 return null;
             });
         var gpu = new GpuDevice(warp, enableDebugLayer: diagnosticsEnabled, enableDred: diagnosticsEnabled,
-            retirementHooks: hooks, region: phase.Region, resourceDiagnostics: diagnostics);
+            retirementHooks: hooks, region: phase.Region, resourceDiagnostics: diagnostics, terrainMipTailPreview: filtered);
         var measurements = new Int01Frame[frames];
         var depths = new float[phase.ProbeXs.Length];
         var rgba = new uint[phase.ProbeXs.Length];
@@ -197,7 +247,7 @@ public sealed partial class PresentationSmokeTests
                     Draw(index % Int01RouteSteps, ++sequence);
                 var residentBacking = gpu.TextureStatistics.NativeBytes;
                 var uploadBytes = gpu.TextureStatistics.UploadedBytes;
-                Assert.AreEqual(appearanceEnabled ? (ulong)(targets.Length * 8 * 8 * 4) : 0UL, uploadBytes);
+                Assert.AreEqual(appearanceEnabled ? targets.Aggregate(0UL, (sum, target) => sum + (ulong)Requirements(target).PayloadBytes) : 0UL, uploadBytes);
                 Assert.AreEqual(maps.Count, stream.ReadUsage().Descriptors);
                 Assert.AreEqual(0L, gpu.TextureStatistics.StagingBytes);
                 for (var index = 0; index < frames; index++)
@@ -218,8 +268,7 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(maps.Count + (appearanceEnabled ? 1 : 0) + (phase.Name == "near" ? 5 : 3), pass.ResourceUses);
                 var textureBacking = maps.Values.Aggregate(0UL, (sum, map) =>
                 {
-                    Assert.IsTrue(gpu.TryGetTextureRequirements(assets[map.Target.Reference], out var physical));
-                    return sum + (ulong)physical.TextureAllocationBytes;
+                    return sum + (ulong)Requirements(map.Target).TextureAllocationBytes;
                 });
                 var constantBacking = checked((ulong)residentBacking - textureBacking);
                 Assert.AreEqual(appearanceEnabled, constantBacking > 0);
@@ -259,10 +308,21 @@ public sealed partial class PresentationSmokeTests
             }
             Assert.IsNull(gpu.CaptureDred());
 
+            GpuTextureRequirements Requirements(D3D12TextureTarget target)
+            {
+                var ceiling = new D3D12TextureReservation(512, 0, allocationBytes, allocationBytes, allocationBytes);
+                var physical = default(GpuTextureRequirements);
+                Assert.IsTrue(filtered
+                    ? gpu.TryGetTextureTierRequirements(assets[target.Reference], sourceMip, ceiling, out physical, mipTail: true)
+                    : gpu.TryGetTextureRequirements(assets[target.Reference], sourceMip, out physical));
+                Assert.AreEqual(sourceMip, physical.SourceMip);
+                return physical;
+            }
+
             void Upload(D3D12TextureTarget target)
             {
                 var texture = assets[target.Reference];
-                Assert.IsTrue(gpu.TryGetTextureRequirements(texture, out var physical));
+                var physical = Requirements(target);
                 var reservation = new D3D12TextureReservation(512, 0, texture.CanonicalBytes.Length,
                     physical.StagingAllocationBytes, physical.TextureAllocationBytes);
                 Assert.AreEqual(D3D12TextureResult.Accepted, stream.TryRequest(phase.View, target, reservation, out var ticket));
@@ -290,7 +350,7 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual(0, textures.Live + textures.Retained + staging.Live + staging.Retained);
         backing = backing with { ReleasedTextureAndMaterialBytes = textures.ReleasedBytes, ReleasedStagingBytes = staging.ReleasedBytes };
         AssertCleanDiagnostics(new(gpu.Adapter, gpu.DebugLayerEnabled, gpu.DredEnabled, gpu.FinalDebugSummary, null), diagnosticsEnabled);
-        return new(appearanceEnabled ? "textured-pbr" : "appearance-off", order, gpu.Adapter, backing, depths, rgba, measurements);
+        return new(filtered ? "textured-filtered" : appearanceEnabled ? "textured-pbr" : "appearance-off", order, gpu.Adapter, backing, depths, rgba, measurements);
     }
 
     private static unsafe GpuTarget CreateInt01Target(GpuDevice gpu)
@@ -384,7 +444,8 @@ public sealed partial class PresentationSmokeTests
     private static Dictionary<string, string> HashInt01Shaders()
     {
         string[] names = ["Cube.vs.dxil", "Cube.ps.dxil", "TerrainNormals.vs.dxil", "ShadowTerrain.ps.dxil",
-            "TerrainAppearance.vs.dxil", "TerrainAppearance.ps.dxil", "TerrainAppearanceShadow.ps.dxil", "ShadowDepth.vs.dxil"];
+            "TerrainAppearance.vs.dxil", "TerrainAppearance.ps.dxil", "TerrainAppearanceShadow.ps.dxil",
+            "TerrainAppearanceFiltered.ps.dxil", "TerrainAppearanceFilteredShadow.ps.dxil", "ShadowDepth.vs.dxil"];
         var result = new Dictionary<string, string>(names.Length);
         foreach (var name in names)
         {
