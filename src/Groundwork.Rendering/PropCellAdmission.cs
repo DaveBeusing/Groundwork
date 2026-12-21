@@ -547,8 +547,8 @@ public sealed partial class PropCellAdmission
                     (planes == 0 || Intersects(position, (double)instance.Data.Scale * model.Radius, frustum, planes)))
                 {
                     var lod = near[i] ? (byte)0 : (byte)1;
-                    _selectionOrder.Record(count, instance.Model, lod);
-                    output[count++] = new(instance.Id, model.Model, model.Material, lod, (uint)slot, i);
+                    _selectionOrder.Record(count++, instance.Model, lod,
+                        new(instance.Id, model.Model, model.Material, lod, (uint)slot, i));
                 }
             }
         }
@@ -614,8 +614,8 @@ public sealed partial class PropCellAdmission
                     (planes == 0 || Intersects(position, (double)instance.Data.Scale * model.Radius, frustum, planes)))
                 {
                     var lod = near[i] ? (byte)0 : (byte)1;
-                    _selectionOrder.Record(count, instance.Model, lod);
-                    output[count++] = new(instance.Id, model.Model, model.Material, lod, (uint)slot, i);
+                    _selectionOrder.Record(count++, instance.Model, lod,
+                        new(instance.Id, model.Model, model.Material, lod, (uint)slot, i));
                 }
             }
             visibilityTicks += System.Diagnostics.Stopwatch.GetTimestamp() - phase;
