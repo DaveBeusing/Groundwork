@@ -5,9 +5,9 @@ namespace Groundwork.Voxels.Tests;
 [TestClass]
 public sealed partial class VolumeCollisionCertificateTests
 {
-    private const double Radius = .25, Skin = 1e-4;
-    private static readonly CollisionVector FaceStart = new(62.96550819280057, 62.71594768358541, 64.12273490994369);
-    private static readonly CollisionVector FaceMotion = new(-.011409987402709534, .005139780901828553, -.004158445078931445);
+    internal const double Radius = .25, Skin = 1e-4;
+    internal static readonly CollisionVector FaceStart = new(62.96550819280057, 62.71594768358541, 64.12273490994369);
+    internal static readonly CollisionVector FaceMotion = new(-.011409987402709534, .005139780901828553, -.004158445078931445);
     private static readonly CollisionVector EdgeStart = new(63.98275137486727, 62.73717154775004, 64.24988837360659);
     private static readonly CollisionVector EdgeMotion = new(-.017421815216529343, .005566582953704744, -.002177760132048421);
     // Separate synthetic collision: preserve the recorded shape, move further inward.
@@ -311,14 +311,14 @@ public sealed partial class VolumeCollisionCertificateTests
         double minimum = Math.Clamp(-(dx * motion.X + dz * motion.Z) / aa, 0, endFraction);
         return Math.Sqrt(Math.Pow(dx + motion.X * minimum, 2) + Math.Pow(dz + motion.Z * minimum, 2));
     }
-    private static VolumeSweepResult Sweep(Fixture fixture, CollisionVector a, CollisionVector d, VolumeQueryLimits limits, LooseBodyHoldTrace? trace = null)
+    internal static VolumeSweepResult Sweep(Fixture fixture, CollisionVector a, CollisionVector d, VolumeQueryLimits limits, LooseBodyHoldTrace? trace = null)
     {
         var origin = fixture.Generation.Selection.Minimum.Vertex(0, 0, 0);
         var p = new PlanetVector(origin.X + a.X, origin.Y + a.Y, origin.Z + a.Z);
         return VolumeCollision.Sweep(fixture.Generation, new(p, p, Radius), d.Planet, limits, trace: trace);
     }
 
-    private static VolumeTriangle Slope() => Triangle(new(0, 0, 56), new(128, 0, 72), new(0, 128, 56));
+    internal static VolumeTriangle Slope() => Triangle(new(0, 0, 56), new(128, 0, 72), new(0, 128, 56));
     private static VolumeTriangle[] EdgeTriangles() =>
     [
         Triangle(new(64, 62, 63.99998474121094f), new(64.00001525878906f, 62, 64), new(64.00001525878906f, 63, 64)),
@@ -327,7 +327,7 @@ public sealed partial class VolumeCollisionCertificateTests
     private static VolumeTriangle Triangle(Vector3 a, Vector3 b, Vector3 c) =>
         new(new(a, Vector3.UnitZ, 1), new(b, Vector3.UnitZ, 1), new(c, Vector3.UnitZ, 1));
 
-    private sealed class Fixture : IDisposable
+    internal sealed class Fixture : IDisposable
     {
         private readonly VolumeArtifacts artifacts;
         internal VolumeGeneration Generation { get; }

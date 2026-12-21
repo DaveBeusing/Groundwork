@@ -36,6 +36,8 @@ public sealed partial class LooseBodyFleet
         {
             if(_pending.IsValid || BatchCustodyHeld || _batchAdapter is not null)
                 throw new InvalidOperationException("Only one opt-in adapter may own this Fleet profile");
+            if(_projectedContact)
+                throw new InvalidOperationException("Projected contact is serial-only; the frozen batch profile keeps the original contact");
             if(Unsafe.SizeOf<BatchBodyInput>()!=152 || Unsafe.SizeOf<BatchBodyOutput>()!=136)
                 throw new PlatformNotSupportedException("Frozen batch layouts do not match this runtime");
             return _batchAdapter=new(coordinator,_enableFailedStepCache,_enableCoherentCache,_proposalFailedSteps,
@@ -164,7 +166,7 @@ public sealed partial class LooseBodyFleet
                         ref readonly var input=ref owner._inputs[i];
                         int cached=0,executed=0;
                         var result=StepBodyKernel(input.Slot,input.Id,read,input.State,input.Settings,input.Limits,
-                            owner._failedCache,owner._coherentCache,owner._memos,owner._committedCaches,
+                            owner._failedCache,owner._coherentCache,false,owner._memos,owner._committedCaches,
                             owner._caches,owner._touched,null,ref cached,ref executed
 #if WP18_COLLISION_WORK_DIAGNOSTIC
                             , null
