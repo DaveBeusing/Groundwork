@@ -711,7 +711,9 @@ public sealed partial class PresentationSmokeTests
                     Assert.AreEqual(MeshReplacementSubmissionResult.Backpressure, premature);
                     Assert.AreEqual(MeshReplacementSubmissionResult.Accepted, renderer.TryStageVolumeTerrain(work.Generation));
                     using var readyDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-                    await AwaitStatus(renderer, _ => renderer.IsVolumeTerrainReady(work.Generation), readyDeadline.Token);
+                    Assert.IsFalse(await renderer.WaitForVolumeTerrainReadyAsync(ulong.MaxValue, readyDeadline.Token));
+                    Assert.IsTrue(await renderer.WaitForVolumeTerrainReadyAsync(work.Generation, readyDeadline.Token));
+                    Assert.IsTrue(renderer.IsVolumeTerrainReady(work.Generation));
                     prepared = renderer.TryPrepareVolumePublication(work.Generation, candidates, [], out var result);
                     Assert.AreEqual(MeshReplacementSubmissionResult.Accepted, result);
                 }

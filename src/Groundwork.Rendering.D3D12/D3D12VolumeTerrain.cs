@@ -39,6 +39,7 @@ public sealed partial class D3D12Renderer
     private readonly bool _volumeAppearanceGeometry;
     private readonly VolumeRendererAuthority? _volumeAuthority;
     private readonly Lock _volumeGate = new();
+    private readonly VolumeReadinessNotification _volumeReadiness = new();
     private bool _volumePacking;
     private VolumeStage? _volumeStage;
     private VolumeFrameRegistration? _volumeStaged;
@@ -220,6 +221,34 @@ public sealed partial class D3D12Renderer
                 stage.Lease.Info.Generation == generation && _volume!.IsCurrentPresentationCandidate(stage.Lease.Info);
     }
 
+    /// <summary>Waits for native preparation of the exact currently staged generation.</summary>
+    /// <returns>True only while the original stage satisfies <see cref="IsVolumeTerrainReady"/>;
+    /// false when it is absent, replaced, rejected, no longer current, or closed.</returns>
+    /// <remarks>This is a notification, not publication authority or a GPU retirement wait.
+    /// Coordinator-only invalidation has no renderer notification: callers must retain their
+    /// cancellation/deadline and health checks. A wake always rechecks current candidate ownership.</remarks>
+    public ValueTask<bool> WaitForVolumeTerrainReadyAsync(ulong generation, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        lock (_volumeGate)
+        {
+            var original = _volumeStage;
+            if (original is null || original.Lease.Info.Generation != generation)
+                return ValueTask.FromResult(false);
+
+            return _volumeReadiness.WaitAsync(_volumeGate, ReadState, token);
+
+            VolumeReadinessState ReadState()
+            {
+                if (!ReferenceEquals(original, _volumeStage) || original.Rejected || !VolumeAdmissionOpen ||
+                    Read().Lifecycle != RendererLifecycle.Running ||
+                    !_volume!.IsCurrentPresentationCandidate(original.Lease.Info))
+                    return VolumeReadinessState.Invalid;
+                return IsVolumeTerrainReady(generation) ? VolumeReadinessState.Ready : VolumeReadinessState.Pending;
+            }
+        }
+    }
+
     /// <summary>Prepares the Core swap after native preparation and a retired mask for that exact view.</summary>
     public PreparedBarrierPublication? TryPrepareVolumePublication(ulong generation, CandidateSet candidates,
         ImmutableArray<BatchDisposition> dispositions, out MeshReplacementSubmissionResult result,
@@ -291,6 +320,7 @@ public sealed partial class D3D12Renderer
             if (result != MeshReplacementSubmissionResult.Accepted)
             {
                 stage.Rejected = true;
+                _volumeReadiness.Signal();
                 Volatile.Write(ref _volumeStaged, null);
             }
         }
@@ -554,6 +584,7 @@ public sealed partial class D3D12Renderer
             {
                 candidate.Native = prepared;
                 uploadTrace?.Record(GpuVolumeUploadTraceEvent.NativeReadyWritten, traceEpoch, traceGeneration);
+                _volumeReadiness.Signal();
                 installed = true;
             }
             else
@@ -584,6 +615,7 @@ public sealed partial class D3D12Renderer
     {
         var stage = _volumeStage;
         _volumeStage = null;
+        _volumeReadiness.Signal();
         return stage;
     }
 
@@ -774,6 +806,7 @@ public sealed partial class D3D12Renderer
         // Publish local closure only after revocation so concurrent closers cannot bypass it.
         _volume.InvalidateRenderer(_volumeEpoch);
         Volatile.Write(ref _volumeClosed, 1);
+        _volumeReadiness.Signal();
     }
 
     private void ReleasePrivateVolumeCustody()
