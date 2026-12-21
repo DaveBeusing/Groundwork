@@ -192,3 +192,21 @@ failure, replay mismatch, overflow or incomplete cleanup cannot pass. This is
 not a timing, allocation or WP18 acceptance measurement, and does not change the
 legacy 1,024/10,000-tick hold routes. Any actual capture still requires its
 published bounded plan, reviewed binary/operator and resource coordination.
+
+### Exact second-query diagnostic comparison
+
+`--reference-exact-second-proof [--output fresh-report.json]` is a separate,
+opt-in comparison on the same first executed reference-mesh failure. After
+unchanged original/accelerated/exhaustive records, it delegates the captured
+second capsule/displacement to the existing exact-TOI query with explicit
+margin zero, unchanged limits and the same borrowed generation. Only value
+copies survive the borrow. No motion, cache result or ordinary response changes.
+
+This adds one diagnostic query to an already instrumented collector; it does
+not demonstrate a two-query product step, performance or zero allocation.
+`FEASIBILITY_ONLY_NOT_ADOPTION` requires certain Clear. Contact, uncertainty,
+Invalid or BudgetExceeded records `NO_GO_NO_RECOVERY_EXPERIMENT`; missing or
+incomplete capture remains blocked. Even certain Clear permits only a new,
+separately reviewed hypothesis, never automatic recovery or default adoption.
+The existing 128-tick/80-second cooperative/100-second hard-parent bounds,
+fresh output and first-failure-stop requirements remain mandatory.

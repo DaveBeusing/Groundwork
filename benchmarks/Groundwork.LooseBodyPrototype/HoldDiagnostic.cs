@@ -14,6 +14,13 @@ internal sealed partial class FleetHost
     internal static void RunHoldDiagnostic(string output) => Environment.ExitCode = CaptureHoldDiagnostic(output, 1024);
     internal static int RunHoldDiagnosticLong(string output) => CaptureHoldDiagnostic(output, 10_000);
     internal static int RunReferenceMeshHoldProof(string output) => CaptureHoldDiagnostic(output, 128, referenceMesh: true);
+    internal static int RunReferenceExactSecondProof(string output)
+    {
+        var invalid = default(VolumePhysicsRead).SweepImpactDiagnostic(default, default, VolumeQueryLimits.Default,
+            0, out bool uncertain);
+        Check(uncertain && invalid.Status == VolumeQueryStatus.Invalid, "Missing borrowed generation must fail closed");
+        return CaptureHoldDiagnostic(output, 128, referenceMesh: true, compareExactSecond: true);
+    }
 
     private struct HoldDiagnosticRow
     {
@@ -27,7 +34,8 @@ internal sealed partial class FleetHost
         public double? OriginalPrepareNanoseconds;
     }
 
-    private static int CaptureHoldDiagnostic(string output, int maximumTicks, bool referenceMesh = false)
+    private static int CaptureHoldDiagnostic(string output, int maximumTicks, bool referenceMesh = false,
+        bool compareExactSecond = false)
     {
         string path=Path.GetFullPath(output);
         if(File.Exists(path) || Directory.Exists(path)) throw new IOException("Fresh hold diagnostic output required");
@@ -35,7 +43,7 @@ internal sealed partial class FleetHost
         using var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None);
         using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(80));
         // All modes use the same all-body collector/replays. Backing is allocated outside borrowed reads.
-        var trace=new LooseBodyHoldTrace();
+        var trace=new LooseBodyHoldTrace { CompareExactSecond=compareExactSecond };
         var rows=new HoldDiagnosticRow[maximumTicks];
         FleetHost? host=null;
         int attempted=0, advanced=0;
@@ -93,10 +101,18 @@ internal sealed partial class FleetHost
             VolumeQueryStatus.CoverageUnavailable or VolumeQueryStatus.BudgetExceeded or VolumeQueryStatus.Invalid;
         bool acceleratedEqual=found && SameHoldReplay(trace,trace.AcceleratedReplay);
         bool exhaustiveEqual=found && SameHoldReplay(trace,trace.ExhaustiveReplay);
+        bool exactComparisonValid = !compareExactSecond || trace.ExactSecondComparison is { } comparison &&
+            trace.SweepCount == 2 && comparison.Body == trace.Sweeps[1].Body &&
+            comparison.Displacement == trace.Sweeps[1].Displacement && comparison.Limits == trace.Limits &&
+            comparison.Margin == 0 && comparison.Stamp == trace.Stamp && comparison.Terrain == trace.Terrain &&
+            comparison.CollisionIdentity == trace.CollisionIdentity && comparison.Result.Terrain == trace.Terrain &&
+            comparison.Result.TriangleTests >= 0 && comparison.Result.TriangleTests <= trace.Limits.TriangleTests;
         bool complete=found && acceleratedEqual && exhaustiveEqual && !trace.Overflow &&
             trace.AcceleratedReplay is { Overflow:false } && trace.ExhaustiveReplay is { Overflow:false } &&
             advanced>0 && rows[advanced-1].Completed && rows[advanced-1].FrozenAfter &&
-            trace.Stamp==rows[advanced-1].Attempt && released && failure is null && releaseFailure is null && !timedOut;
+            trace.Stamp==rows[advanced-1].Attempt && released && failure is null && releaseFailure is null && !timedOut &&
+            exactComparisonValid;
+        bool certainClear = trace.ExactSecondComparison is { Uncertain: false, Result.Status: VolumeQueryStatus.Clear };
         var report=new
         {
             schema="wp18-first-executed-hold-v2", diagnosticOnly=true, referenceMesh,
@@ -108,6 +124,11 @@ internal sealed partial class FleetHost
             acceleratedReplay=trace.Frozen && trace.AcceleratedReplay is { } accelerated?ExportHoldTrace(accelerated):null,
             exhaustiveReplay=trace.Frozen && trace.ExhaustiveReplay is { } exhaustive?ExportHoldTrace(exhaustive):null,
             acceleratedEqual, exhaustiveEqual, geometry,
+            exactSecondComparison = compareExactSecond ? trace.ExactSecondComparison : null,
+            exactSecondComparisonValid = exactComparisonValid,
+            exactSecondComparisonDecision = !compareExactSecond ? "NOT_REQUESTED" :
+                !complete ? "UNAVAILABLE_OR_BLOCKED" : certainClear ? "FEASIBILITY_ONLY_NOT_ADOPTION" : "NO_GO_NO_RECOVERY_EXPERIMENT",
+            exactSecondComparisonScope = "One additional diagnostic query on the captured second-sweep input, same borrowed generation, explicit margin zero. Original and replay records remain unchanged. This overhead is not a two-query product step or timing/allocation qualification. Only certain Clear permits considering a separately reviewed hypothesis; all other outcomes stop recovery investigation.",
             chronologicalRows=new ArraySegment<HoldDiagnosticRow>(rows,0,attempted), ownerReleaseVerified=released,
             finalTerrain=finalTerrain is { } final?new
             {

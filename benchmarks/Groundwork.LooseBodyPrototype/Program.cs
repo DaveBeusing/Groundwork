@@ -11,6 +11,17 @@ using Groundwork.Voxels;
 // Reject unsupported combinations before any special mode can create output or a host.
 FleetReferenceMeshArguments.Validate(args);
 
+if (Array.IndexOf(args, "--reference-exact-second-proof") >= 0)
+{
+    string exactSecondOutput = args is ["--reference-exact-second-proof"]
+        ? "artifacts/loose-body-prototype/reference-exact-second-proof/report.json"
+        : args is ["--reference-exact-second-proof", "--output", var explicitExactSecondOutput] ? explicitExactSecondOutput
+        : throw new ArgumentException("Usage: --reference-exact-second-proof [--output fresh-report.json]; cannot combine modes.");
+    if (string.IsNullOrWhiteSpace(exactSecondOutput) || exactSecondOutput.StartsWith("--", StringComparison.Ordinal))
+        throw new ArgumentException("Exact second comparison requires a nonempty output path, not another option.");
+    Environment.ExitCode = FleetHost.RunReferenceExactSecondProof(exactSecondOutput); return;
+}
+
 if (Array.IndexOf(args, "--reference-mesh-hold-proof") >= 0)
 {
     string referenceHoldOutput = args is ["--reference-mesh-hold-proof"]

@@ -103,6 +103,16 @@ public sealed partial class LooseBodyFleet
                 var exhaustive=trace.ExhaustiveReplay!;
                 exhaustive.Tick=trace.Tick; exhaustive.Begin(body, terrain, state, settings, limits);
                 exhaustive.Result=LooseSpherePhysics.Step(terrain,state,settings,limits,exhaustive,exhaustive:true);
+                if (trace.CompareExactSecond && trace.SweepCount == 2)
+                {
+                    // Additional diagnostic query only, after both unchanged replays.
+                    // Never applies motion or counts as a two-query product step.
+                    var second = trace.Sweeps[1];
+                    var exact = terrain.SweepImpactDiagnostic(second.Body, second.Displacement, trace.Limits,
+                        0, out bool uncertain);
+                    trace.ExactSecondComparison = new(second.Body, second.Displacement, trace.Limits, 0,
+                        exact, uncertain, terrain.Stamp, terrain.Terrain, terrain.CollisionIdentity);
+                }
             }
         }
         executedSweeps += result.Sweeps;
