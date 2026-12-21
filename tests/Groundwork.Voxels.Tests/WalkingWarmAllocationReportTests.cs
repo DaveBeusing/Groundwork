@@ -39,7 +39,7 @@ public sealed class WalkingWarmAllocationReportTests
         Assert.IsTrue(text.Contains("-9223372036854775808,9223372036854775807",StringComparison.Ordinal));
         Assert.IsTrue(text.Contains("emptyScalarRawBytes=-1",StringComparison.Ordinal));
         Assert.IsTrue(text.Contains("postFailureOnly=true; attribution=UNRESOLVED",StringComparison.Ordinal));
-        Assert.IsTrue(Encoding.UTF8.GetByteCount(text)<=8192);
+        Assert.IsLessThanOrEqualTo(8192,Encoding.UTF8.GetByteCount(text));
     }
 
     [TestMethod]
