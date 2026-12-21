@@ -12,7 +12,8 @@ internal sealed unsafe partial class GpuDevice
     // This RGBA8 backing is at most 9 MiB. Replacement requires idle, so old/new
     // backing never overlaps; all constants remain in the existing owner ledger.
     private const ulong VolumeOpticalMaximumAlignedColorBytes = 9 * 1024 * 1024;
-    private const int VolumeOpticalConstantStride = 768;
+    private const int VolumeOpticalConstantStride = 1024;
+    private const int VolumePrefixPlaneOffset = 768;
     private const int VolumeCloudConstantOffset = 432;
     private readonly bool _volumeOpticalOnly;
     private ID3D12Resource* _volumeOpticalColor;

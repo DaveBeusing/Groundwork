@@ -24,7 +24,7 @@ cbuffer Atmosphere : register(b0)
     float4 OpticalParameters;
 #if defined(VOLUME_OPTICAL_SKY)
     // Separate volume profile: exact raster rays and bounded tile mask follow
-    // the original 256-byte optical constant ABI within its own 512-byte slice.
+    // the original 256-byte optical constant ABI within its own aligned slice.
     float4 VolumeEye;
     float4 VolumeForward;
     float4 VolumeRight;
@@ -60,6 +60,9 @@ cbuffer Atmosphere : register(b0)
     float4 VolumeDepthProjection;
     float4 VolumeFineMinimum;
     float4 VolumeFineMaximum;
+    // Supplementary conservative clear-depth prefix planes at768, ending at864.
+    // The existing tile mask and opaque-depth authority remain independent.
+    float4 VolumePrefixPlanes[6];
 #endif
 #endif
 };
