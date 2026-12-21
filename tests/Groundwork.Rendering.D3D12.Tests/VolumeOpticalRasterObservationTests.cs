@@ -7,7 +7,7 @@ namespace Groundwork.Rendering.D3D12.Tests;
 [TestClass]
 public sealed class VolumeOpticalRasterObservationTests
 {
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(0)] // Empty-mask refusal.
     [DataRow(1)] // Admitted sky tiles.
     [DataRow(2)] // Foreground admission may have zero sky tiles.
@@ -44,7 +44,7 @@ public sealed class VolumeOpticalRasterObservationTests
         AssertTuple(diagnostics, default, 8, 14, D3D12VolumeOpticalAdmissionReason.Unspecified);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void OnlyCompatibleReasonsAcceptDetailsAndLegacySettersAlwaysClearThem(bool accepted)
