@@ -46,9 +46,14 @@ internal sealed unsafe partial class GpuDevice
         reason = D3D12VolumeOpticalAdmissionReason.OptionalResourcesUnavailable;
         if (_volumeOpticalMapped == null) return false;
         var extras = _volumeOpticalMapped + _nextFrame * VolumeOpticalConstantStride + 560;
-        new Span<byte>(extras, 208).Clear();
+        // Reset the complete prepared tail on every frame, including a disabled
+        // prefix certificate. The composite preserves this tail when clearing
+        // its original560-byte prefix; no prior frame can lend authority.
+        new Span<byte>(extras, VolumeOpticalConstantStride - 560).Clear();
         *(GroundFogNativeConstants*)extras = fog;
         *(VolumeForegroundDepthConstants*)(extras + 128) = depth;
+        if (admission.PrefixPlanes.IsValid)
+            *(OpticalRasterPrefixPlanes*)(extras + VolumePrefixPlaneOffset - 560) = admission.PrefixPlanes;
         reason = D3D12VolumeOpticalAdmissionReason.AdmittedRasterSamples;
         return true;
     }

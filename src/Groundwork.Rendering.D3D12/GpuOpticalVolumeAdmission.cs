@@ -7,6 +7,7 @@ namespace Groundwork.Rendering.D3D12;
 internal unsafe struct VolumeOpticalAdmission
 {
     internal OpticalRasterRays Rays;
+    internal OpticalRasterPrefixPlanes PrefixPlanes;
     internal VolumeOpticalCoverage Coverage;
     internal D3D12Renderer Owner;
     internal OpticalOpaqueSnapshot? Props;
@@ -140,9 +141,16 @@ internal sealed unsafe partial class GpuDevice
         if (!foreground && !(rays.EyeRadiusUpperBound < Math.BitDecrement(inner - reserve) &&
               opaqueRadius < Math.BitDecrement(inner - reserve))) return false;
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.RasterDomainUnsupported;
-        if (!GpuOpticalRasterCoverage.TryCreate(scene.View, projection, origin, fineMin, fineMax,
-                opaqueRadius, target.Width, target.Height, words, out rays, out var finalRasterTrace,
-                sky.PlanetRadiusMeters, vertexMin, vertexMax)) return false;
+        OpticalRasterPrefixPlanes prefixPlanes = default;
+        D3D12VolumeOpticalRasterTrace finalRasterTrace;
+        bool classified = foreground
+            ? GpuOpticalRasterCoverage.TryCreate(scene.View, projection, origin, fineMin, fineMax,
+                opaqueRadius, target.Width, target.Height, words, out rays, out finalRasterTrace, out prefixPlanes,
+                sky.PlanetRadiusMeters, vertexMin, vertexMax)
+            : GpuOpticalRasterCoverage.TryCreate(scene.View, projection, origin, fineMin, fineMax,
+                opaqueRadius, target.Width, target.Height, words, out rays, out finalRasterTrace,
+                sky.PlanetRadiusMeters, vertexMin, vertexMax);
+        if (!classified) return false;
         var clearance = Math.Max(rays.NearClearanceRadiusMeters,
             Math.BitIncrement((double)scene.NearPlane *
                 (Length(rays.Forward) + Length(rays.Right) + Length(rays.Up))));
@@ -179,7 +187,8 @@ internal sealed unsafe partial class GpuDevice
         _volumeOpticalRasterObservation = D3D12VolumeOpticalRasterObservation.Create(
             firstRasterTrace, finalRasterTrace, props.HasValue, propOuterRadius);
         if (!any && !foreground) return false;
-        admission = new() { Rays = rays, Coverage = coverage, Owner = owner, Props = props };
+        admission = new() { Rays = rays, PrefixPlanes = prefixPlanes,
+            Coverage = coverage, Owner = owner, Props = props };
         admission.SetTileWords(words);
         return true;
 
