@@ -20,6 +20,9 @@ public readonly record struct D3D12DiagnosticsOptions(bool EnableDebugLayer = fa
     /// <summary>Collect optional prop CPU and GPU measurements; disabled by default.</summary>
     public bool EnablePropMeasurements { get; init; }
 
+    /// <summary>Default-off, bounded asynchronous command-list and owner-attempt elapsed measurements.</summary>
+    public D3D12FrameMeasurementTrace? FrameMeasurements { get; init; }
+
     /// <summary>Optional model identifier for native indexed prop-draw observations in resource snapshots.</summary>
     public uint ObservedPropModel { get; init; }
     public uint ObservedPropMaterial { get; init; }

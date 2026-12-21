@@ -51,13 +51,30 @@ before, after = steps(old), steps(new)
 assert before.keys() <= after.keys(), "Existing validation step removed"
 assert after.keys() - before.keys() == {"Verify CI orchestration contracts"}, "Unexpected workflow-step change"
 checks = 0
+frame_filter_additions = {
+    "Verify fixed-orbit CPU reference and conservative visibility": (
+        'FullyQualifiedName~GpuOrbitalCaptureTraceTests"',
+        'FullyQualifiedName~GpuOrbitalCaptureTraceTests|FullyQualifiedName~FrameMeasurementTraceTests"',
+    ),
+    "Verify opt-in native orbital command records on WARP": (
+        'FullyQualifiedName~WarpNativeOrbitalCapture"',
+        'FullyQualifiedName~WarpNativeOrbitalCapture|FullyQualifiedName~WarpFrameMeasurementPublishesLastFrameWithSharedPropQueries"',
+    ),
+}
 for name, original in before.items():
     current = after[name]
     for key in ["if", "id", "timeout-minutes", "uses"]:
         assert scalar(original, key) == scalar(current, key), (name, key)
         checks += 1
     assert environment(original) == environment(current), (name, "environment")
-    assert commands(original) == commands(current), (name, "test/run arguments or failure checks changed")
+    expected_commands = commands(original)
+    if name in frame_filter_additions:
+        old_filter, new_filter = frame_filter_additions[name]
+        assert sum(command.count(old_filter) for command, _ in expected_commands) == 1, (name, "baseline filter must occur once")
+        expected_commands = [(command.replace(old_filter, new_filter), failure_check)
+                             for command, failure_check in expected_commands]
+        assert sum(command.count(new_filter) for command, _ in commands(current)) == 1, (name, "new frame coverage required exactly once")
+    assert expected_commands == commands(current), (name, "test/run arguments or failure checks changed")
     checks += 2
     if scalar(original, "uses"):
         assert nonblank(original) == nonblank(current), (name, "action/artifact configuration")

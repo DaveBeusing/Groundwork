@@ -40,11 +40,26 @@ public sealed partial class PresentationSmokeTests
             flatFusedSky: fused, sessionOrbitalMeshes: true, orbitalCapture: trace))
         {
             AssertPlanetAdapter(gpu.Adapter, warp);
+            var measureFrameScope = warp && !fused;
+            if (measureFrameScope) gpu.EnablePropMeasurements(1, frameMeasurements: true);
             _ = GpuDevice.RenderOffscreen(gpu, 128, 96, frame with { OrbitalCaptureBinding = null });
             Assert.IsFalse(trace.TryRead(out _), "Null metadata means orbital capture was not requested.");
+            if (measureFrameScope)
+            {
+                Assert.IsTrue(gpu.TryCollectMeasurements(out _, out var unboundTiming));
+                Assert.IsFalse(unboundTiming.OrbitalCaptureBound);
+            }
             var before = GpuDevice.RenderOffscreen(gpu, 128, 96, frame);
             Assert.IsTrue(trace.TryRead(out var first));
             Assert.IsTrue(first.Complete); Assert.IsTrue(first.HorizonAdmitted);
+            if (measureFrameScope)
+            {
+                Assert.IsTrue(gpu.TryCollectMeasurements(out _, out var boundTiming));
+                Assert.IsTrue(boundTiming.OrbitalCaptureBound);
+                Assert.AreEqual(first.OwnerLifetime, boundTiming.OwnerLifetime);
+                Assert.AreEqual(first.Sequence, boundTiming.Sequence);
+                Assert.AreEqual(first.QueueFence, boundTiming.DrawFence);
+            }
             Assert.AreEqual(frame, first.Frame); Assert.AreEqual(97, first.GroupCount); Assert.AreEqual(96, first.MarkerIndex);
             Assert.AreEqual(OrbitalCaptureIdentity.ComputeGeometrySha256(region.Instances), first.GeometrySha256);
             Assert.AreEqual(OrbitalCaptureIdentity.ComputePositionIndexSha256(region.Instances), first.PositionsSha256);

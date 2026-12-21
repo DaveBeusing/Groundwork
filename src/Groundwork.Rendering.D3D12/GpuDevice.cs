@@ -424,6 +424,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                     _opticalPreparationFailed = true;
                     return GpuFrameSubmitResult.Rejected;
                 }
+                BeginFrameRecordingMeasurement();
                 Check(context.Allocator->Reset(), "Reset allocator");
                 Check(context.Commands->Reset(context.Allocator, _pipeline), "Reset command list");
                 BeginPropMeasurement(context.Commands, frame.Sequence);
@@ -460,7 +461,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                         if (propRecordGate is not null) Monitor.Exit(propRecordGate);
                     }
                 }
-                EndPropMeasurement(context.Commands);
+                EndPropMeasurement(context.Commands, readback is not null, _orbitalRecording?.Requested == true);
                 Check(context.Commands->Close(), "Close command list");
                 if (_recordingForegroundReplay && _opticalPreparationFailed)
                     return GpuFrameSubmitResult.Rejected;
