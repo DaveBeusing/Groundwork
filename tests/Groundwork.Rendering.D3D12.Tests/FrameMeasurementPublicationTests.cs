@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json;
 using Groundwork.Core;
 using Groundwork.Platform.Windows;
 
@@ -36,6 +37,7 @@ public sealed partial class PresentationSmokeTests
             Assert.IsTrue(sample.IsComplete);
             Assert.IsGreaterThan(0L, sample.OwnerLifetime); Assert.IsGreaterThan(0L, sample.SwapChainLifetime);
             Assert.IsFalse(sample.ReadbackRecorded);
+            Console.WriteLine("FRAME MEASUREMENT " + JsonSerializer.Serialize(sample));
             Assert.AreEqual(props, renderer.TryReadPropMeasurement(out var prop));
             if (props)
             {
