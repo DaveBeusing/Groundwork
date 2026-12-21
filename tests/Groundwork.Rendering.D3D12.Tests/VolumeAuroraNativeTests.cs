@@ -313,6 +313,7 @@ public sealed partial class PresentationSmokeTests
         internal readonly ConcurrentDictionary<ulong, int> Executions = new();
         internal readonly ConcurrentDictionary<ulong, uint[]> OpticalTileWords = new();
         internal readonly ConcurrentDictionary<ulong, OpticalRasterRays> OpticalRays = new();
+        internal readonly ConcurrentDictionary<ulong, OpticalRasterPrefixPlanes> OpticalPrefixPlanes = new();
         internal volatile bool CaptureOpticalTiles;
         internal WorldSafetyPorts World { get; }
         internal VolumeStreamingCoordinator Terrain { get; }
@@ -452,6 +453,7 @@ public sealed partial class PresentationSmokeTests
             admitted.CopyTileWordsTo(words);
             OpticalTileWords[sequence] = words;
             OpticalRays[sequence] = admitted.Rays;
+            OpticalPrefixPlanes[sequence] = admitted.PrefixPlanes;
         }
         internal static async Task<VolumeAuroraNativeRun> Start(bool warp, bool preNearWall = false, bool attachProps = false,
             bool naturalProfile = false, bool dormantGhosts = false, int naturalWidth = 8,

@@ -16,7 +16,12 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual(384, Marshal.SizeOf(typeof(GpuDevice).GetNestedType("ReferenceOpticalConstants", flags)!));
         var stride = (int)typeof(GpuDevice).GetField("VolumeOpticalConstantStride",
             flags | BindingFlags.Static)!.GetRawConstantValue()!;
-        Assert.AreEqual(768, stride);
+        Assert.AreEqual(1024, stride);
+        Assert.AreEqual(96, Marshal.SizeOf<OpticalRasterPrefixPlanes>());
+        var prefixOffset = (int)typeof(GpuDevice).GetField("VolumePrefixPlaneOffset",
+            flags | BindingFlags.Static)!.GetRawConstantValue()!;
+        Assert.AreEqual(768, prefixOffset, "All existing raster/cloud/fog/depth offsets are unchanged.");
+        Assert.IsLessThanOrEqualTo(stride, prefixOffset + Marshal.SizeOf<OpticalRasterPrefixPlanes>());
         var offset = (int)typeof(GpuDevice).GetField("VolumeCloudConstantOffset",
             flags | BindingFlags.Static)!.GetRawConstantValue()!;
         Assert.AreEqual(432, offset);

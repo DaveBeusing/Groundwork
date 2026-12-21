@@ -25,13 +25,47 @@ The native integrator filters only unresolved `ray^8` modulation toward its exac
 
 ## Admission and custody
 
-Initial full-frame admission is capped at 2,073,600 pixels. The logical HDR colour uses 16 bytes/pixel; its actual aligned allocation is queried before creation and capped at 36MiB aligned backing; standalone reference upload constants use a 384-byte payload in each of three 512-byte aligned ring slices. The separate Volume sky profile preserves its original 256-byte prefix and raster extension, appending cloud constants at byte432 within three 768-byte aligned slices (560 bytes populated). Both retain the existing frame retirement gates. Two permanent SRV slots extend the existing renderer-controlled heap. No second texture/material owner exists. Actual backing, including constant-buffer alignment, is reported in the existing resource ledger under `Optical`; 36MiB is not a claim about total driver or process memory and is not an approved performance budget.
+Initial full-frame admission is capped at 2,073,600 pixels. The logical HDR colour uses 16 bytes/pixel; its actual aligned allocation is queried before creation and capped at 36MiB aligned backing; standalone reference upload constants use a 384-byte payload in each 512-byte aligned ring slice. The separate Volume sky profile preserves its original 256-byte prefix and raster extension, with cloud constants at byte432, fog at560 and depth/fine bounds at688. Foreground-only supplementary prefix planes occupy96 bytes at768, ending at864 within1024-byte aligned slices. The current two-frame ring therefore requests2048 logical upload bytes instead of1536; actual aligned backing is queried and charged, without increasing any resource cap or adding a resource. Both retain the existing frame retirement gates. Two permanent SRV slots extend the existing renderer-controlled heap. No second texture/material owner exists. Actual backing, including constant-buffer alignment, is reported in the existing resource ledger under `Optical`; 36MiB is not a claim about total driver or process memory and is not an approved performance budget.
 
 The admitted opaque emissive limit is 1e30, leaving headroom for the maximum exposure and finite accumulation; normal-map strength is capped at1,000,000 in this optical profile. Values outside this profile choose legacy before recording; the general material API is unchanged. FP32 preserves high finite source radiance before attenuation instead of clipping it to a half-float range.
 
 Normal and HDR-format PSOs have independent owning field and registry references. The registry retains at most 32 pairs; partial preparation cleanup cannot invalidate or reuse registry pointers. All resources/peers remain under existing draw/Present fences, quarantine, idle resize and confirmed-removal rules. There is no new fence authority.
 
 Missing/denied optional targets or pipelines select legacy before recording; a lazy or retry preparation failure allows one bounded legacy attempt using the same canonical frame. Existing first-content authorization stays intact. The actual `OpticalStatus` is published with the existing signalled `FrameSequence` resource snapshot, not by an owner-thread consumer callback. Legacy atlas/fused/damage certificates do not cover the optical state and are excluded.
+
+## Fine-prefix boundary refinement
+
+The foreground preview retains the original32x18 tile mask unchanged and adds
+six sufficient affine halfplanes for clear-depth pixels. This removes the tile
+quantisation from eligible fine-prefix boundaries rather than extending a tile
+across missing terrain. Each certificate is rebuilt from the actual admitted
+camera, final actor-enlarged envelope and inward fine bounds; diagnostics never
+provide its inputs. Non-foreground and opaque-D32 paths are unchanged.
+
+Let `E` enclose both inverse-camera and native eyes, `n` be the existing integer
+support normal, and `r` the outward source-support distance `support - n.E`.
+The restricted profile requires `r.Lo > 0`, an eye strictly inside fine support,
+and the entire fine box strictly inside the actual homogeneous far plane with
+its existing vertex-rounding margin. Otherwise the supplement is disabled.
+The source support is inflated for the bounded native sample-position graph and
+fine bounds are shrunk for that graph; no coverage guard is removed.
+
+For each coordinate, interval coefficients enclose
+`((U_i-E_i)*n-r*axis_i).q` and `((E_i-L_i)*n+r*axis_i).q`.
+Their strict positivity proves both positive support direction (sum an axis
+pair) and the complete eye-to-source-exit segment inside fine support. The
+CPU encloses both ideal raster rays and rounded native rays, screen rounding,
+coefficient packing and precise native evaluation including FTZ/FMA allowances.
+Each packed plane carries its outward evaluation error in its fourth scalar;
+the shader requires the evaluated plane strictly greater than that error.
+Uncertain, nonfinite or disabled planes grant no supplementary pixel.
+
+The final clear-depth weight is the maximum of the existing tile transition
+and an inward fade inside the six-plane intersection, using the same
+resolution-bounded band (at most16 logical pixels) as the old mask. Thus the
+old mask is an exact union/fallback, not replaced by a convex approximation.
+Depth, source/currentness, actor/near-clearance, resource ownership, retirement,
+sample caps and terrain-request rules remain unchanged. No history is added.
 
 ## Evidence and remaining gates
 
@@ -47,7 +81,7 @@ The full-frame optical colour target uses canonical zero clear matching its opti
 
 The optional `RenderSky.Clouds` consumes the bounded portable Cumulus/Stratus/Cirrus/Cumulonimbus `CloudProfile` in the standalone `ReferenceBody` path or the separately authenticated below-layer `VolumeSky` path. Cloud input without either explicit profile is invalid. The RGBA8 Volume route admits only sky rays; it cannot supply foreground cloud transmittance. World-owner reference-body denial remains unchanged. The native reference field requires feature size/radius at least 0.0001 to bound normalized FP32 noise coordinates; portable field authoring is unchanged.
 
-The reference-only CBV extends the unchanged 256-byte common prefix by 128 cloud bytes, using three 512-byte aligned ring slices under existing frame fences and actual allocation accounting. Ordinary 240-byte sky root constants are unchanged; Volume cloud constants follow the unchanged padded raster extension at byte432. Twelve bounded shell endpoints give at most eleven intervals; total 64/128 view and four nested atmosphere-light samples remain fixed. Cloud extinction and supplied local source sum with atmosphere/Aurora before the common homogeneous step and one tone map. The existing authored source remains additive. Optional `RenderSky.CloudLighting` provides bounded sun RGB, isotropic sky RGB, single-scattering albedo, finite light distance and 1-8 cloud light samples. Its unit sun direction must match the canonical sky; null preserves the earlier source-only arithmetic. Native view density still uses 16 lattice corners. Optional `CloudIllumination.LightDensityQuality.ShapeOnly` replaces detail by its mean only for light samples (8 corners); Full remains the default. Bit8 of the existing cloud identity count word selects the approximation, while the low8 bits retain the independently capped light count. The formation blend extension makes the cloud payload128 bytes and reference constants384 bytes; the reference stride remains512 bytes. This noise LOD supplies no empty-space or remaining-source certificate. Up to 8 extra cloud density evaluations plus 4 existing atmosphere solar samples occur per view sample (12 total nested samples maximum), with a 64/128 total view cap. The same atmosphere solar transmission is reused for cloud illumination rather than tracing atmosphere again. Cloud transmission clips its midpoint quadrature to the outer cloud shell and declared distance; the portable reference uses the declared distance directly. Both are approximations, not conservative empty-space proofs or complete terrain shadow estimates. Planet shadow applies to sunlight, while authored sky illumination remains caller-owned. No multiple scattering or projected terrain cloud shadow is claimed. Native subnormal coverage is unsupported and selects fallback before preparation, avoiding a flushed zero divisor. There is no history, unproved skipping, extra terrain request, texture owner or render pipeline.
+The reference-only CBV extends the unchanged 256-byte common prefix by 128 cloud bytes, using the existing frame ring with512-byte aligned slices under existing frame fences and actual allocation accounting. Ordinary 240-byte sky root constants are unchanged; Volume cloud constants follow the unchanged padded raster extension at byte432. Twelve bounded shell endpoints give at most eleven intervals; total 64/128 view and four nested atmosphere-light samples remain fixed. Cloud extinction and supplied local source sum with atmosphere/Aurora before the common homogeneous step and one tone map. The existing authored source remains additive. Optional `RenderSky.CloudLighting` provides bounded sun RGB, isotropic sky RGB, single-scattering albedo, finite light distance and 1-8 cloud light samples. Its unit sun direction must match the canonical sky; null preserves the earlier source-only arithmetic. Native view density still uses 16 lattice corners. Optional `CloudIllumination.LightDensityQuality.ShapeOnly` replaces detail by its mean only for light samples (8 corners); Full remains the default. Bit8 of the existing cloud identity count word selects the approximation, while the low8 bits retain the independently capped light count. The formation blend extension makes the cloud payload128 bytes and reference constants384 bytes; the reference stride remains512 bytes. This noise LOD supplies no empty-space or remaining-source certificate. Up to 8 extra cloud density evaluations plus 4 existing atmosphere solar samples occur per view sample (12 total nested samples maximum), with a 64/128 total view cap. The same atmosphere solar transmission is reused for cloud illumination rather than tracing atmosphere again. Cloud transmission clips its midpoint quadrature to the outer cloud shell and declared distance; the portable reference uses the declared distance directly. Both are approximations, not conservative empty-space proofs or complete terrain shadow estimates. Planet shadow applies to sunlight, while authored sky illumination remains caller-owned. No multiple scattering or projected terrain cloud shadow is claimed. Native subnormal coverage is unsupported and selects fallback before preparation, avoiding a flushed zero divisor. There is no history, unproved skipping, extra terrain request, texture owner or render pipeline.
 
 Cloud native correctness and visible reference evidence are separate from current-world foreground delivery, WYU integration and feature/performance qualification. No default activation or new approved timing budget is implied.
 

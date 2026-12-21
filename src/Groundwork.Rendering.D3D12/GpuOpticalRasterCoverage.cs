@@ -32,7 +32,7 @@ internal readonly record struct OpticalRasterRays(
 /// tolerances or a different sky camera. The supported consumer uses the same canonical
 /// raster sample and returns untouched legacy colour for every opaque/uncertified pixel.
 /// </remarks>
-internal static class GpuOpticalRasterCoverage
+internal static partial class GpuOpticalRasterCoverage
 {
     internal const int Columns = 32;
     internal const int Rows = 18;
@@ -53,7 +53,27 @@ internal static class GpuOpticalRasterCoverage
         int width, int height, Span<uint> words, out OpticalRasterRays rays,
         out D3D12VolumeOpticalRasterTrace trace, float normalizationRadius = 1,
         PropPoint? vertexMinimum = null, PropPoint? vertexMaximum = null)
+        => TryCreateCore(view, projection, sceneOrigin, fineMin, fineMax, outerOpaqueRadius,
+            width, height, words, out rays, out trace, out _, false,
+            normalizationRadius, vertexMinimum, vertexMaximum);
+
+    internal static bool TryCreate(Matrix4x4 view, Matrix4x4 projection,
+        PropPoint sceneOrigin, PropPoint fineMin, PropPoint fineMax, double outerOpaqueRadius,
+        int width, int height, Span<uint> words, out OpticalRasterRays rays,
+        out D3D12VolumeOpticalRasterTrace trace, out OpticalRasterPrefixPlanes prefixPlanes,
+        float normalizationRadius = 1, PropPoint? vertexMinimum = null, PropPoint? vertexMaximum = null)
+        => TryCreateCore(view, projection, sceneOrigin, fineMin, fineMax, outerOpaqueRadius,
+            width, height, words, out rays, out trace, out prefixPlanes, true,
+            normalizationRadius, vertexMinimum, vertexMaximum);
+
+    private static bool TryCreateCore(Matrix4x4 view, Matrix4x4 projection,
+        PropPoint sceneOrigin, PropPoint fineMin, PropPoint fineMax, double outerOpaqueRadius,
+        int width, int height, Span<uint> words, out OpticalRasterRays rays,
+        out D3D12VolumeOpticalRasterTrace trace, out OpticalRasterPrefixPlanes prefixPlanes,
+        bool computePrefixPlanes, float normalizationRadius,
+        PropPoint? vertexMinimum, PropPoint? vertexMaximum)
     {
+        prefixPlanes = default;
         words.Clear();
         rays = default;
         trace = default;
@@ -234,6 +254,10 @@ internal static class GpuOpticalRasterCoverage
             acceptedCoveredPrefix++;
             Set(words, tx, ty);
         }
+        if (computePrefixPlanes)
+            TryCreatePrefixPlanes(actualEye, forward, right, up, fineMin, fineMax, origin,
+                combined, farClipError, outerOpaqueRadius, normalizationRadius, nx, ny, nz,
+                supportLength, width, height, result, out prefixPlanes);
         rays = result;
         trace = new(true, new(emptyPixelTile, directionRejected, remainingNonfinite, boundRejected,
             finePrefixRejected, farPrefixRejected, acceptedOutsideSupport, acceptedCoveredPrefix)

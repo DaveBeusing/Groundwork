@@ -278,6 +278,34 @@ float VolumeSkyTransitionWeight(uint2 pixel, uint2 tile)
     }
     return smoothstep(0, radius, max(0, distance - 0.5));
 }
+#if defined(VOLUME_FOREGROUND_OPTICS)
+// CPU interval construction biases every plane inward for BOTH the inverse
+// raster ray and the actual native ray graph. The strict comparison is the
+// certificate; the subsequent pixel-distance fade is presentation only.
+float VolumePrefixTransitionWeight(float2 screen)
+{
+    float weight = 1;
+    uint minimumTileExtent = min(VolumeRaster.x / VolumeRaster.z, VolumeRaster.y / VolumeRaster.w);
+    // Match the existing mask's band. A wider supplementary fade would allow
+    // the old grid weight to dominate inside a finer certificate, retaining its
+    // staircase especially in small native previews.
+    float radius = minimumTileExtent < 3 ? 0 : (float)min(16u, (minimumTileExtent - 1u) / 2u);
+    [unroll] for (uint i = 0; i < 6; i++)
+    {
+        float4 plane = VolumePrefixPlanes[i];
+        if (!all(isfinite(plane)) || !(plane.w > 0)) return 0;
+        precise float value = (plane.x * screen.x + plane.y * screen.y) + plane.z;
+        if (!isfinite(value) || !(value > plane.w)) return 0;
+        // L-infinity distance in logical pixels; no derivatives, depth filtering,
+        // neighbour sampling or new integration lane can grant coverage here.
+        float gradient = abs(plane.x * VolumeScreen.x) + abs(plane.y * VolumeScreen.y);
+        if (!isfinite(gradient)) return 0;
+        if (gradient > 0 && radius > 0)
+            weight = min(weight, smoothstep(0, radius, (value - plane.w) / gradient));
+    }
+    return weight;
+}
+#endif
 #endif
 
 float4 OpticalPS(SkyVertex input) : SV_Target
@@ -326,7 +354,12 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     // legacy backbuffer, including exact display endpoints and unsupported pixels.
     // Sky bits authorize clear-depth samples only. Opaque samples must earn the
     // independent exact-D32/full-fine-prefix proof below, including its own fade.
-    if (depth == 1 && (!VolumeTileCertified(tile) || transition <= 0)) discard;
+    if (depth == 1)
+    {
+        float oldWeight = VolumeTileCertified(tile) ? transition : 0;
+        transition = max(oldWeight, VolumePrefixTransitionWeight(screen));
+        if (transition <= 0) discard;
+    }
 #else
     if (depth != 1 || !VolumeTileCertified(tile))
         return fallback;
