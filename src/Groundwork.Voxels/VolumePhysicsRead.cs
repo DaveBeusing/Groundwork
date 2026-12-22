@@ -32,7 +32,7 @@ public readonly ref partial struct VolumePhysicsRead
 
     internal VolumeSweepResult SweepDiagnostic(VolumeCapsule body, PlanetVector displacement, VolumeQueryLimits limits,
         LooseBodyHoldTrace? trace, int sweep, bool exhaustive, scoped Span<VolumeCollisionCoherentCache> coherentCache = default,
-        bool projectedContact = false
+        bool projectedContact = false, bool densityClear = false
 #if WP18_COLLISION_WORK_DIAGNOSTIC
         , VolumeCollisionWorkCounters? work = null
 #endif
@@ -41,7 +41,7 @@ public readonly ref partial struct VolumePhysicsRead
         if(_generation is not { } generation) return new(VolumeQueryStatus.Invalid, 0, default, default, 0);
         var manifold=default(VolumeCollisionContactManifold);
         return VolumeCollision.Sweep(generation, body, displacement, limits, ref manifold, exhaustive: exhaustive, trace: trace,
-            traceSweep: sweep, coherentCache: coherentCache, projectedContact: projectedContact
+            traceSweep: sweep, coherentCache: coherentCache, projectedContact: projectedContact, densityClear: densityClear
 #if WP18_COLLISION_WORK_DIAGNOSTIC
             , work: work
 #endif

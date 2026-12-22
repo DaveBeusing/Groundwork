@@ -59,6 +59,7 @@ public static class LooseSpherePhysics
         var sweeps = 0;
         Span<VolumeContactProposal> contactStorage=stackalloc VolumeContactProposal[VolumeCollisionContactManifold.Capacity];
         var manifold=new VolumeCollisionContactManifold(contactStorage);
+        var firstStart=position;
         while (sweeps < 2 && remaining > 0)
         {
             var delta = velocity * remaining;
@@ -73,7 +74,8 @@ public static class LooseSpherePhysics
             , work: work
 #endif
 )
-                : terrain.SweepDiagnostic(body,delta.Planet,queryLimits,trace,sweeps,exhaustive,coherentCache,projectedContact
+                : terrain.SweepDiagnostic(body,delta.Planet,queryLimits,trace,sweeps,exhaustive,coherentCache,projectedContact,
+                    densityClear: position==firstStart
 #if WP18_COLLISION_WORK_DIAGNOSTIC
             , work: work
 #endif

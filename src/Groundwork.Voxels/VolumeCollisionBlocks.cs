@@ -119,6 +119,16 @@ internal readonly record struct VolumeCollisionTriangleBounds(System.Numerics.Ve
             System.Numerics.Vector3.Min(triangle.B.Position, triangle.C.Position)),
         System.Numerics.Vector3.Max(triangle.A.Position,
             System.Numerics.Vector3.Max(triangle.B.Position, triangle.C.Position)));
+    // True only when every point of the bounds is farther than distance from p, beyond rounding.
+    // Non-finite input compares false and keeps the exact path.
+    internal bool DistanceExceeds(CollisionVector offset, CollisionVector p, double distance)
+    {
+        double x = Math.Max(0, Math.Max(offset.X + Minimum.X - p.X, p.X - (offset.X + Maximum.X)));
+        double y = Math.Max(0, Math.Max(offset.Y + Minimum.Y - p.Y, p.Y - (offset.Y + Maximum.Y)));
+        double z = Math.Max(0, Math.Max(offset.Z + Minimum.Z - p.Z, p.Z - (offset.Z + Maximum.Z)));
+        double guarded = distance + 1e-9;
+        return x * x + y * y + z * z > guarded * guarded;
+    }
     internal bool CannotImprove(CollisionVector offset, CollisionVector a, CollisionVector b, double nearest, double radius) =>
         new VolumeCollisionBlock(new(Minimum.X,Minimum.Y,Minimum.Z),new(Maximum.X,Maximum.Y,Maximum.Z))
             .CannotImprove(offset,a,b,nearest,radius);

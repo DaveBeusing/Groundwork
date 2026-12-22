@@ -40,7 +40,7 @@ public sealed partial class LooseBodyFleet
                 throw new InvalidOperationException("Projected contact is serial-only; the frozen batch profile keeps the original contact");
             if(Unsafe.SizeOf<BatchBodyInput>()!=152 || Unsafe.SizeOf<BatchBodyOutput>()!=136)
                 throw new PlatformNotSupportedException("Frozen batch layouts do not match this runtime");
-            return _batchAdapter=new(coordinator,_enableFailedStepCache,_enableCoherentCache,_proposalFailedSteps,
+            return _batchAdapter=new(coordinator,_enableFailedStepCache,_enableCoherentCache,_failedSteps,_proposalFailedSteps,_proposalFailedStepTouched,
                 _collisionCaches,_proposalCollisionCaches,_proposalCollisionCacheTouched);
         }
     }
@@ -51,9 +51,9 @@ public sealed partial class LooseBodyFleet
     {
         private readonly VolumeStreamingCoordinator _coordinator;
         private readonly bool _failedCache,_coherentCache;
-        private readonly FailedStepMemo[] _memos;
+        private readonly FailedStepMemo[] _committedMemos,_memos;
         private readonly VolumeCollisionCoherentCache[] _committedCaches,_caches;
-        private readonly bool[] _touched;
+        private readonly bool[] _memoTouched,_touched;
         private readonly BatchBodyInput[] _inputs=new BatchBodyInput[MaximumActive];
         private readonly BatchBodyOutput[] _outputs=new BatchBodyOutput[MaximumActive];
         private readonly LaneState[] _lanes;
@@ -72,11 +72,11 @@ public sealed partial class LooseBodyFleet
         internal const long ArrayBackingBytes=19_488+17_440;
 
         internal BatchAdapter(VolumeStreamingCoordinator coordinator,bool failedCache,bool coherentCache,
-            FailedStepMemo[] memos,VolumeCollisionCoherentCache[] committedCaches,
+            FailedStepMemo[] committedMemos,FailedStepMemo[] memos,bool[] memoTouched,VolumeCollisionCoherentCache[] committedCaches,
             VolumeCollisionCoherentCache[] caches,bool[] touched)
         {
             _coordinator=coordinator; _failedCache=failedCache; _coherentCache=coherentCache;
-            _memos=memos; _committedCaches=committedCaches; _caches=caches; _touched=touched;
+            _committedMemos=committedMemos; _memos=memos; _memoTouched=memoTouched; _committedCaches=committedCaches; _caches=caches; _touched=touched;
             _lanes=[new(this),new(this)];
         }
         internal bool BelongsTo(FailedStepMemo[] memos,VolumeCollisionCoherentCache[] caches)
@@ -166,7 +166,7 @@ public sealed partial class LooseBodyFleet
                         ref readonly var input=ref owner._inputs[i];
                         int cached=0,executed=0;
                         var result=StepBodyKernel(input.Slot,input.Id,read,input.State,input.Settings,input.Limits,
-                            owner._failedCache,owner._coherentCache,false,owner._memos,owner._committedCaches,
+                            owner._failedCache,owner._coherentCache,false,owner._committedMemos,owner._memos,owner._memoTouched,owner._committedCaches,
                             owner._caches,owner._touched,null,ref cached,ref executed
 #if WP18_COLLISION_WORK_DIAGNOSTIC
                             , null

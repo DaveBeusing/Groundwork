@@ -62,6 +62,7 @@ internal sealed class VolumeArtifacts : IDisposable
         CollisionMetadata = VolumeCollisionMeshMetadata.Build(meshes);
         CollisionBlocks = VolumeCollisionBlock.Build(meshes);
         CollisionHierarchy = VolumeCollisionRange.Build(CollisionBlocks, meshes, plan.Minimum);
+        foreach (var mesh in meshes) CollisionTriangleCount += mesh.Triangles.Length;
         CollisionBuildAllocatedBytes = GC.GetAllocatedBytesForCurrentThread() - collisionBuildStart;
     }
     internal PlanetBrickStore Store { get; }
@@ -73,6 +74,7 @@ internal sealed class VolumeArtifacts : IDisposable
     internal VolumeCollisionMeshMetadata[] CollisionMetadata { get; }
     internal VolumeCollisionBlock[][] CollisionBlocks { get; }
     internal VolumeCollisionRange[][] CollisionHierarchy { get; }
+    internal long CollisionTriangleCount { get; }
     public void Dispose()
     {
         // Eviction revokes new readers while plan leases continue to pin the payload.
