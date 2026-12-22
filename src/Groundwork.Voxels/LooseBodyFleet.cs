@@ -40,7 +40,7 @@ public sealed partial class LooseBodyFleet
     /// <summary>Conservative fixed managed storage allowance, including array/object headers. No terrain backing is owned.</summary>
     public static long FixedStorageBytes => 4096L + IntPtr.Size + Capacity * (2L * System.Runtime.CompilerServices.Unsafe.SizeOf<Entry>() +
         System.Runtime.CompilerServices.Unsafe.SizeOf<Command>() + sizeof(ulong) + 2L * System.Runtime.CompilerServices.Unsafe.SizeOf<Footprint>() +
-        2L * System.Runtime.CompilerServices.Unsafe.SizeOf<FailedStepMemo>() + 2L * System.Runtime.CompilerServices.Unsafe.SizeOf<VolumeCollisionCoherentCache>() + sizeof(bool)) +
+        2L * System.Runtime.CompilerServices.Unsafe.SizeOf<FailedStepMemo>() + 2L * System.Runtime.CompilerServices.Unsafe.SizeOf<VolumeCollisionCoherentCache>() + 2L * sizeof(bool)) +
         4L * VolumePhysicsRead.MaximumMeshRegions * System.Runtime.CompilerServices.Unsafe.SizeOf<VolumePhysicsMeshRegion>();
     private readonly object _gate = new();
     // One opt-in adapter owns the shared provisional backing until authenticated outer settlement.
@@ -142,14 +142,14 @@ public sealed partial class LooseBodyFleet
             if(adapter is not null && !adapter.Begin(terrain)) return false;
             _pending = default;
             Array.Copy(_committed, _proposal, Capacity);
-            Array.Copy(_failedSteps, _proposalFailedSteps, Capacity);
             Array.Clear(_proposalCollisionCacheTouched);
+            Array.Clear(_proposalFailedStepTouched);
             for (int i = 0; i < Capacity; i++)
             {
                 if (_commands[i].Kind == 1) _proposal[i] = _commands[i].Body;
                 else if (_commands[i].Kind == 2) _proposal[i] = default;
             }
-            foreach (var e in _proposal)
+            foreach (ref readonly var e in _proposal.AsSpan())
                 if (e.Used && e.Settings.Radius > 32 * terrain.CellSizeMeters) return false;
 #if WP18_COLLISION_WORK_DIAGNOSTIC
             using (CollisionWork?.Enter(VolumeCollisionStage.TerrainStage) ?? default)
@@ -159,7 +159,7 @@ public sealed partial class LooseBodyFleet
             WakeAllocationTrace?.Mark(LooseBodyWakeAllocationMark.AfterTerrainStage);
 #endif
             int active = 0, sleeping = 0, sweeps = 0, held = 0, rechecks = 0, cachedHolds = 0, executedSweeps = 0;
-            foreach (var e in _proposal) if (e.Used) { if (e.State.Sleeping) sleeping++; else active++; }
+            foreach (ref readonly var e in _proposal.AsSpan()) if (e.Used) { if (e.State.Sleeping) sleeping++; else active++; }
             if(adapter is not null)
             {
                 if(dispatcher is null) return false;
@@ -227,7 +227,7 @@ public sealed partial class LooseBodyFleet
             using var stageAggregation = CollisionWork?.Enter(VolumeCollisionStage.FleetAggregation) ?? default;
 #endif
             int bodies = 0, debt = 0;
-            foreach (var e in _proposal) if (e.Used) { bodies++; if (e.Wake) debt++; }
+            foreach (ref readonly var e in _proposal.AsSpan()) if (e.Used) { bodies++; if (e.Wake) debt++; }
             _proposalStatistics = new(bodies, active, sleeping, debt, rechecks, sweeps, held)
                 { CachedHolds = cachedHolds, ExecutedSweeps = executedSweeps };
             _pending = proposal = new(this, ++_sequence, terrain.Stamp, terrain.Terrain, terrain.CollisionIdentity);
@@ -253,9 +253,11 @@ public sealed partial class LooseBodyFleet
         {
             if (BatchCustodyHeld || !proposal.IsValid || proposal != _pending || !coordinator.ValidateCommittedLooseBodyFleet(proposal, outcome)) return false;
             Array.Copy(_proposal, _committed, Capacity);
-            Array.Copy(_proposalFailedSteps, _failedSteps, Capacity);
             for (int i = 0; i < Capacity; i++)
+            {
+                if (_proposalFailedStepTouched[i]) _failedSteps[i] = _proposalFailedSteps[i];
                 if (_proposalCollisionCacheTouched[i]) _collisionCaches[i] = _proposalCollisionCaches[i];
+            }
             Array.Clear(_commands);
             CommitTerrainChanges();
             _cursor = _proposalCursor;

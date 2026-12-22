@@ -83,7 +83,7 @@ public sealed partial class LooseBodyFleet
         bool unchanged = cellSize == _indexCellSize;
         for (int i = 0; i < Capacity && unchanged; i++)
         {
-            var before = _committed[i]; var after = _proposal[i];
+            ref readonly var before = ref _committed[i]; ref readonly var after = ref _proposal[i];
             bool wasSleeping = before.Used && before.State.Sleeping;
             bool isSleeping = after.Used && after.State.Sleeping;
             unchanged = wasSleeping == isSleeping && (!wasSleeping ||

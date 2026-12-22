@@ -26,6 +26,14 @@ remain unchanged. The bounded terminal point-sweep certificates in
 convergence on the committed geometry, including the mesher's symbolic-offset
 features. They cannot change an earlier successful return or bypass a query cap.
 
+The ordinary sphere query with a coherent leaf set runs in its own small loop
+(`VolumeCollisionCoherentSweep.cs`), because the JIT optimizes the general `SweepCore`
+poorly at its size. The loop keeps the predicates, triangle order, ties, thresholds, logical
+charges and terminal certificates of `SweepCore`. Traces, walking policies, capsules, refused
+inputs and the exhaustive oracle still use `SweepCore`, and tests compare both bit for bit.
+The second sweep of a step reuses the density probe of the first when its start is unchanged.
+Failed-step memos are staged per queried slot like the collision caches.
+
 The proposed [horizontal walking policy H1](horizontal-walking-policy.md) is not
 active and is outside this fleet's sphere-query policy. It does not change the
 ordinary Sweep/exhaustive contract, point-terminal rules, fleet work accounting

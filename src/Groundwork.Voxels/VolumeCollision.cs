@@ -72,8 +72,15 @@ internal static partial class VolumeCollision
     private static CollisionVector MeshOffset(VolumeGeneration g, PlanetVolumeMesh m)
     {
         var origin = g.Selection.Minimum.Vertex(0, 0, 0);
-        return new((double)((Int128)m.Origin.X - origin.X),
-            (double)((Int128)m.Origin.Y - origin.Y), (double)((Int128)m.Origin.Z - origin.Z));
+        return new(Difference(m.Origin.X, origin.X), Difference(m.Origin.Y, origin.Y), Difference(m.Origin.Z, origin.Z));
+
+        // Plan-local offsets are small, so the 64-bit difference is normally the exact 128-bit one.
+        static double Difference(long value, long origin)
+        {
+            long difference = unchecked(value - origin);
+            return ((value ^ origin) & (value ^ difference)) >= 0 && Math.Abs((double)difference) <= 1L << 52
+                ? difference : (double)((Int128)value - origin);
+        }
     }
     private static CollisionVector Vertex(VolumeGeneration g, PlanetVolumeMesh m, System.Numerics.Vector3 p) =>
         Vertex(MeshOffset(g, m), p);
@@ -157,12 +164,20 @@ internal static partial class VolumeCollision
         VolumeQueryLimits limits, scoped ref VolumeCollisionContactManifold manifold, PlanetVector? endA = null, PlanetVector? endB = null,
         bool requireFine = false, bool exhaustive = false, LooseBodyHoldTrace? trace = null, int traceSweep = 0,
         bool reuseLeafCache = true, scoped Span<VolumeCollisionCoherentCache> coherentCache = default,
-        bool projectedContact = false
+        bool projectedContact = false, bool densityClear = false
 #if WP18_COLLISION_WORK_DIAGNOSTIC
         , VolumeCollisionWorkCounters? work = null
 #endif
 )
     {
+        // The common loose-body query. Anything unusual falls through with no work done.
+        if (coherentCache.Length == 1 && reuseLeafCache && !exhaustive && trace is null && endA is null && endB is null && !requireFine
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            && work is null
+#endif
+            && TrySweepCoherentPoint(g, in capsule, displacement, limits, ref manifold, ref coherentCache[0],
+                projectedContact, densityClear, out var coherent))
+            return coherent;
         return SweepCore(WalkingQueryPolicy.None,default,g,capsule,displacement,limits,ref manifold,
             endA,endB,requireFine,exhaustive,trace,traceSweep,reuseLeafCache,coherentCache,projectedContact:projectedContact
 #if WP18_COLLISION_WORK_DIAGNOSTIC
@@ -423,7 +438,7 @@ internal static partial class VolumeCollision
                         if (++tests > limits.TriangleTests) return FinishWalkingScan(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests - 1), "TriangleBudget",trace,traceSweep,scanOutput,in scanState);
                         continue;
                     }
-                    var triangle = mesh.Triangles[triangleIndex];
+                    ref readonly var triangle = ref mesh.Triangles[triangleIndex];
                     if (++tests > limits.TriangleTests) return FinishWalkingScan(new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, tests - 1), "TriangleBudget",trace,traceSweep,scanOutput,in scanState);
 #if WP18_COLLISION_WORK_DIAGNOSTIC
                     // Only the selected body's candidates acquire timestamps. Includes plane checks,
@@ -602,7 +617,7 @@ internal static partial class VolumeCollision
         double target, scoped ReadOnlySpan<LeafRangeRef> leaves)
     {
         var artifacts=g.Artifacts!;
-        double best=double.PositiveInfinity;
+        double best=double.PositiveInfinity, prune=double.PositiveInfinity, speed=d.Length;
         foreach(var leaf in leaves)
         {
             var mesh=artifacts.Meshes[leaf.MeshIndex];
@@ -610,7 +625,10 @@ internal static partial class VolumeCollision
             for(int relative=0;relative<leaf.TriangleCount;relative++)
             {
                 if((leaf.EligibilityMask&(1u<<relative))==0) continue;
-                var t=mesh.Triangles[leaf.FirstTriangle+relative];
+                ref readonly var t=ref mesh.Triangles[leaf.FirstTriangle+relative];
+                // A triangle beyond its bounds' distance closes no faster than the full speed.
+                // It cannot lower the current minimum, so the exact closest point is not needed.
+                if(VolumeCollisionTriangleBounds.Create(in t).DistanceExceeds(offset,p,prune)) continue;
                 var x=Vertex(offset,t.A.Position); var y=Vertex(offset,t.B.Position); var z=Vertex(offset,t.C.Position);
                 var v=p-Closest(p,x,y,z);
                 double distance=v.Length;
@@ -620,7 +638,7 @@ internal static partial class VolumeCollision
                 if(!double.IsFinite(closing)) return 0;
                 if(closing<=0) continue;
                 double time=(distance-target)/closing;
-                if(time<best) best=time;
+                if(time<best) { best=time; prune=target+best*speed; }
             }
         }
         // Relative guard against rounding in distance, direction and closing rate. Beyond the
