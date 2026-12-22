@@ -1,0 +1,26 @@
+# Scene color output
+
+`D3D12DiagnosticsOptions.SceneColorOutput` is an opt-in startup preview. Null keeps the default route, its shaders, formats and pixels unchanged.
+
+## Reason
+
+Material inputs, vertex colors, sunlight and fog are linear ([ADR-0009](../adr/ADR-0009-pbr-material-model.md)), and base color textures are decoded from sRGB. The default route writes the linear result to an `R8G8B8A8_UNORM` buffer without an sRGB encode. The display then shows it too dark. Values above one clip, and edges are not filtered.
+
+## Route
+
+1. Every scene pass writes one `R16G16B16A16_FLOAT` target with the extent of the frame. It takes 8 bytes per pixel, about 16 MiB at 1920 x 1080. Depth, geometry and draw order are unchanged.
+2. The sky shaders write linear radiance instead of `x / (1 + x)`.
+3. Fog below a sky is authored to match the display-mapped sky. The renderer applies the inverse of that mapping, bounded to four times reference white. Without a sky, fog stays linear as declared.
+4. The `SceneOutput` pass applies the exposure, one tone curve and the sRGB encode, and writes the back buffer once. The curve is linear up to 0.8 and has a continuous shoulder above it. Midtones keep their material value and hue.
+5. With `SmoothEdges`, the same pass filters high-contrast edges on encoded values. Flat pixels stay exact. This is a spatial filter. It does not recover detail below one pixel.
+
+`GpuDevice.EncodeSceneColor` is the CPU reference for the curve.
+
+## Limits
+
+- Optical composition for clouds, aurora and ground fog has its own HDR target and tone mapping. It is off with this option, and its requests report the existing fallback status.
+- The precomputed sky, its fused terrain route and the reuse of preserved back buffers write display values. The option uses the direct sky shaders instead. Their GPU cost must be measured on hardware before any default decision.
+- The sky pipelines are compiled per renderer. Session pipelines target the default format.
+- The target and its pipeline are required while the option is on. A failed allocation fails like a failed depth target.
+- Content tuned by eye for the default route appears brighter. Adjust `Exposure` before changing materials.
+- Not qualified: hardware timing, installed game route, visual acceptance and default activation.

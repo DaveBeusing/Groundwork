@@ -108,6 +108,11 @@
       <EmbeddedResource Include="Shaders/ScatteringAtlas/depth.rg16f" LogicalName="depth.rg16f" WithCulture="false" />
       <EmbeddedResource Include="Shaders/ScatteringAtlas/guard.bits" LogicalName="guard.bits" WithCulture="false" />
       <EmbeddedResource Include="Shaders/ScatteringAtlas/solar-depth.rg16f" LogicalName="solar-depth.rg16f" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.Sky.ps.dxil" LogicalName="SceneColor.Sky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.Preview.Sky.ps.dxil" LogicalName="SceneColor.Preview.Sky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.Preview.SkySunlit.ps.dxil" LogicalName="SceneColor.Preview.SkySunlit.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/SceneOutput.vs.dxil" LogicalName="SceneOutput.vs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/SceneOutput.ps.dxil" LogicalName="SceneOutput.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SkyLookup.ps.dxil" LogicalName="SkyLookup.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SkyLookup.cs.dxil" LogicalName="SkyLookup.cs.dxil" WithCulture="false" />
     </ItemGroup>

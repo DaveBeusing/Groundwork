@@ -54,12 +54,19 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         bool? flatFusedSky = null, bool sessionOrbitalMeshes = false, bool? skyFallbackAtlas = null,
         bool? parallelSkyChart = null, GpuOrbitalCaptureTrace? orbitalCapture = null, bool? opticalPreview = null,
         bool volumeOpticalOnly = false, bool propMipTailPreview = false, bool volumeForegroundOpticalPreview = false,
-        bool terrainMipTailPreview = false)
+        bool terrainMipTailPreview = false, D3D12SceneColorOutput? sceneColorOutput = null)
     {
         if (meshes is not null && region is not null)
             throw new ArgumentException("Only one initial mesh set may be supplied.", nameof(region));
 
-        _opticalEnabled = opticalPreview ?? Environment.GetEnvironmentVariable("GROUNDWORK_OPTICAL_PREVIEW") == "1";
+        if (sceneColorOutput is { IsValid: false })
+            throw new ArgumentOutOfRangeException(nameof(sceneColorOutput));
+
+        _sceneColorOutput = sceneColorOutput;
+        // These routes write display values or own another HDR target. Their requests keep the
+        // existing reported fallback while the scene output owns the single tone mapping.
+        var displayRoutes = sceneColorOutput is null;
+        _opticalEnabled = displayRoutes && (opticalPreview ?? Environment.GetEnvironmentVariable("GROUNDWORK_OPTICAL_PREVIEW") == "1");
         _volumeOpticalOnly = volumeOpticalOnly;
         _volumeForegroundOpticalPreview = volumeForegroundOpticalPreview;
         PropMipTailPreview = propMipTailPreview;
@@ -75,9 +82,9 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         // diagnostics must still opt into the shared renderer/client preview.
         TwilightPreviewEnabledForTests = twilightPreview ?? (skyLookupPrototype == true ||
             Environment.GetEnvironmentVariable("GROUNDWORK_TWILIGHT_PREVIEW") == "1");
-        SkyLookupPrototypeEnabledForTests = TwilightPreviewEnabledForTests && (skyLookupPrototype ??
+        SkyLookupPrototypeEnabledForTests = displayRoutes && TwilightPreviewEnabledForTests && (skyLookupPrototype ??
             Environment.GetEnvironmentVariable("GROUNDWORK_SKY_LOOKUP_PROTOTYPE") == "1");
-        SkySolarTableEnabledForTests = TwilightPreviewEnabledForTests && !SkyLookupPrototypeEnabledForTests && (skySolarTable ??
+        SkySolarTableEnabledForTests = displayRoutes && TwilightPreviewEnabledForTests && !SkyLookupPrototypeEnabledForTests && (skySolarTable ??
             Environment.GetEnvironmentVariable("GROUNDWORK_SKY_SCATTERING_ATLAS") == "1");
         _replaceSkyColorClear = SkySolarTableEnabledForTests && replaceSkyColorClear;
         _skyInitializesColor = TwilightPreviewEnabledForTests && replaceSkyColorClear &&
@@ -216,6 +223,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
 
             ReleaseOpticalTarget();
             ReleaseVolumeOpticalTarget();
+            ReleaseSceneColorTarget();
             ReleaseObservedResource(_depth);
             _depth = null;
             _depthWidth = 0;
@@ -234,6 +242,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             _depthGeneration = checked(_depthGeneration + 1);
         }
 
+        if (UsesSceneColor && _sceneColorTarget is null)
+            CreateSceneColorTarget(width, height);
         if (_opticalEnabled && !_volumeOpticalOnly && !_volumeForegroundOpticalPreview)
             TryPrepareOpticalTarget(width, height, referenceBindings: !_volumeForegroundOpticalPreview);
         return new GpuTarget(this, backBuffer, width, height, _depthGeneration, preservesColorOnPresent);
@@ -327,6 +337,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         // retain the exact submitted frame, including the requested optical profile.
         var frame = !_recordingOptical && submittedFrame.Sky is { Optical: not null } requested
             ? submittedFrame with { Sky = requested with { Optical = null, Aurora = null, GroundFog = null } } : submittedFrame;
+        if (UsesSceneColor)
+            frame = SceneLinearFrame(frame);
         var completed = ReadCompletedValue();
         if (completed == ulong.MaxValue)
             throw new GpuNativeException("Read GPU retirement fence after device removal", RemovedReason);
@@ -359,8 +371,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             SkyInitializesColor: !_recordingOptical && _skyInitializesColor && frame.Scene is null && frame.Sky.HasValue && subsequent is null,
             PropMaterialConstants: hasProps && FramePropMaterialAddress != 0, Optical: _recordingOptical,
             VolumeOptical: _recordingVolumeOptical && !_recordingVolumeForeground, ForegroundReplay: _recordingForegroundReplay,
-            ForegroundWorld: _recordingVolumeForeground);
-        var reusableColor = _recordingOptical ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
+            ForegroundWorld: _recordingVolumeForeground, SceneColor: UsesSceneColor);
+        var reusableColor = _recordingOptical || UsesSceneColor ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
         // contains the exact output of this scene and its old cascades.
         var reuseColor = !damageReadbackForTests && shape.Near != ShadowPassKind.Draw && shape.Far != ShadowPassKind.Draw &&
@@ -447,7 +459,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 _recordedAtlasRectRestore = false;
                 _recordedAtlasTerrainOverPreservedColor = false;
                 BeginOrbitalCapture(target, submittedFrame, reuseColor, damage.HasValue, subsequent.HasValue);
-                if (_recordingOptical) _orbitalRecording?.MarkUnsupportedComposition();
+                if (_recordingOptical || UsesSceneColor) _orbitalRecording?.MarkUnsupportedComposition();
                 ShadowTimingLayout timingLayout;
                 if (reuseColor)
                     RecordPreservedAtlasColor(context.Commands, target, frame.Sky.HasValue, out timingLayout);
@@ -824,6 +836,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         Release(_root);
         ReleaseOpticalResources();
         ReleaseVolumeOpticalResources();
+        ReleaseSceneOutput();
         Release(_fence);
         Release(_queue);
         _depth = _cubeGeometry = null;
@@ -898,14 +911,14 @@ internal sealed unsafe class GpuTarget : IDisposable
     internal D3D12_CPU_DESCRIPTOR_HANDLE Rtv => _heap->GetCPUDescriptorHandleForHeapStart();
 
     internal GpuTarget(GpuDevice owner, ID3D12Resource* buffer, int width, int height, ulong depthGeneration,
-        bool preservesColorOnPresent)
+        bool preservesColorOnPresent, D3D12ResourceOwner resourceOwner = D3D12ResourceOwner.Presentation)
     {
         _owner = owner;
         _depthGeneration = depthGeneration;
         _heap = CreateHeap(owner.Device, D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
         owner.Device->CreateRenderTargetView(buffer, null, Rtv);
         _buffer = buffer;
-        owner.ObserveResource(buffer, D3D12ResourceOwner.Presentation);
+        owner.ObserveResource(buffer, resourceOwner);
         Width = width;
         Height = height;
         PreservesColorOnPresent = preservesColorOnPresent;

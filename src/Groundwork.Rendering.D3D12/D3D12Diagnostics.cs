@@ -10,6 +10,9 @@ public readonly record struct D3D12DiagnosticsOptions(bool EnableDebugLayer = fa
     /// <summary>Opt-in complete resident mip tails, trilinear gradient sampling and at most two projection
     /// planes for textured terrain; unqualified preview.</summary>
     public bool TerrainMipTailPreview { get; init; }
+    /// <summary>Opt-in linear scene color with one exposure, tone curve and sRGB output pass;
+    /// unqualified preview, disabled when null. Optical composition and the fast sky routes stay off.</summary>
+    public D3D12SceneColorOutput? SceneColorOutput { get; init; }
     /// <summary>Publish a bounded per-pass GPU backing and fence snapshot for host observation.</summary>
     public bool EnableResourceSnapshots { get; init; }
 
@@ -38,6 +41,15 @@ public readonly record struct D3D12DiagnosticsOptions(bool EnableDebugLayer = fa
 
     /// <summary>Optional bounded native orbital command records. Disabled by default.</summary>
     public GpuOrbitalCaptureTrace? OrbitalCapture { get; init; }
+}
+
+/// <summary>Startup settings for the opt-in scene color output.</summary>
+/// <param name="Exposure">Linear scale applied before the tone curve, above zero and at most 64.</param>
+/// <param name="SmoothEdges">Filter high-contrast edges in the same output pass.</param>
+public sealed record D3D12SceneColorOutput(float Exposure = 1, bool SmoothEdges = true)
+{
+    internal const float MaximumExposure = 64;
+    internal bool IsValid => Exposure is > 0 and <= MaximumExposure;
 }
 
 /// <summary>The DXGI adapter selected by the renderer. Driver version is optional.</summary>

@@ -15,7 +15,8 @@ public enum D3D12ResourceOwner
     Readback,
     Texture,
     TextureStaging,
-    Optical
+    Optical,
+    SceneColor
 }
 
 /// <summary>Native resource counts and aligned backing bytes. Released totals are cumulative.</summary>
@@ -106,7 +107,7 @@ public struct D3D12ResourceSnapshot
     [InlineArray(Length)]
     internal struct OwnerBalances
     {
-        internal const int Length = 9;
+        internal const int Length = 10;
         private D3D12ResourceBalance _element;
     }
 

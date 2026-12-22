@@ -665,6 +665,9 @@ float4 SkyPS(SkyVertex input) : SV_Target
 #else
 #if defined(VOLUME_OPTICAL_SKY)
     return float4(light, 1);
+#elif defined(SCENE_COLOR_OUTPUT)
+    // The scene output owns the only exposure and tone mapping. Keep half-float storage finite.
+    return float4(min(light, 65504), 1);
 #else
     return float4(light / (1 + light), 1);
 #endif
@@ -733,6 +736,9 @@ float4 SkyPS(SkyVertex input) : SV_Target
     }
 #if defined(VOLUME_OPTICAL_SKY)
     return float4(light, 1);
+#elif defined(SCENE_COLOR_OUTPUT)
+    // The scene output owns the only exposure and tone mapping. Keep half-float storage finite.
+    return float4(min(light, 65504), 1);
 #else
     return float4(light / (1 + light), 1);
 #endif
