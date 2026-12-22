@@ -321,6 +321,8 @@ internal sealed unsafe partial class GpuDevice
             shadow ? "ShadowTerrain.ps.dxil" : "Cube.ps.dxil";
         if (preview && (sky && !skyLookup || (terrainPbr || terrainAppearance) && !filteredTerrain))
             pixelShaderName = "Preview." + pixelShaderName;
+        if (UsesSceneColor && sky)
+            pixelShaderName = "SceneColor." + pixelShaderName;
         if (flatFusedSky)
             pixelShaderName = "Preview.TerrainFlatSky.ps.dxil";
         else if (fusedSky)
@@ -425,7 +427,7 @@ internal sealed unsafe partial class GpuDevice
                 SampleDesc = new DXGI_SAMPLE_DESC { Count = 1 },
             };
             if (!depthOnly)
-                description.RTVFormats[0] = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM;
+                description.RTVFormats[0] = UsesSceneColor ? SceneColorFormat : DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM;
             description.BlendState.RenderTarget[0] = new D3D12_RENDER_TARGET_BLEND_DESC
             {
                 BlendEnable = translucent || volumeForegroundOpticalComposite,
@@ -540,6 +542,10 @@ internal sealed unsafe partial class GpuDevice
         out ShadowTimingLayout timingLayout, ScreenDamage? damage = null)
     {
         timingLayout = default;
+        // Every scene pass writes the linear target. Only the output pass and its consumers use the caller's buffer.
+        var output = target;
+        if (_sceneColorTarget is { } sceneColor)
+            target = sceneColor;
         if (_recordingVolumeOptical && frame.Scene is { } opticalScene &&
             terrainPreparation.Get(target, _recordingVolumeForeground ? opticalScene with { Fog = null } : opticalScene)
                 .WorldViewProjection != _volumeOpticalAdmission.Rays.ClipUniform)
@@ -657,7 +663,9 @@ internal sealed unsafe partial class GpuDevice
                             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
                     // Optical no-hit pixels use the composed sky, never cleared SceneColor.
                     var clear = _recordingOptical && (!_recordingVolumeOptical || _recordingVolumeForeground) ? Vector4.Zero :
-                        emptyDamage.HasValue && frame.Sky.HasValue ? new Vector4(1, 0, 1, 1) : frame.ClearColor;
+                        emptyDamage.HasValue && frame.Sky.HasValue ? new Vector4(1, 0, 1, 1) :
+                        // The sky covers every background pixel. Use the optimized clear value of the scene color target.
+                        UsesSceneColor && frame.Sky.HasValue ? Vector4.Zero : frame.ClearColor;
                     ClearFrameColor(commands, rtv, clear, damage);
                     // A color-only handoff mask goes straight to Present. Any
                     // later terrain frame initializes depth on its own.
@@ -875,6 +883,8 @@ internal sealed unsafe partial class GpuDevice
             }
             else if (pass == GpuPassPlan.FollowOn)
                 Draw(commands, target, subsequent!.Value);
+            else if (pass == GpuPassPlan.SceneOutput)
+                DrawSceneOutput(commands, target, output);
             else if (pass == GpuPassPlan.OpticalComposite)
             {
                 // Reuse the retired diagnostic query pair; the pass identity remains OpticalComposite.
@@ -895,11 +905,11 @@ internal sealed unsafe partial class GpuDevice
                     RecordAtlasRectCapture(commands, target, readbackSeed, renderTargetFollows: true);
                 // End the frame sample before the color/depth transfer for CPU readback.
                 shadowTiming?.EndFrame(commands, ref timingLayout);
-                readback!.Record(commands, target.Buffer, _depth);
+                readback!.Record(commands, output.Buffer, _depth);
             }
             else if (pass == GpuPassPlan.Present)
             {
-                ObserveUse(target.Buffer);
+                ObserveUse(output.Buffer);
                 if (readback is null)
                 {
                     var colorState = D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET;
@@ -908,7 +918,7 @@ internal sealed unsafe partial class GpuDevice
                     else if (_recordedFusedTerrainSky && atlasSeed is { } presentSeed &&
                         RecordAtlasRectCapture(commands, target, presentSeed, renderTargetFollows: false))
                         colorState = D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_SOURCE;
-                    RecordTransition(commands, target.Buffer, colorState,
+                    RecordTransition(commands, output.Buffer, colorState,
                         D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT);
                 }
             }

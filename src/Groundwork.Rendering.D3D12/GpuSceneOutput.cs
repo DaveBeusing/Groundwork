@@ -1,0 +1,221 @@
+using System.Numerics;
+using TerraFX.Interop.DirectX;
+using static Groundwork.Rendering.D3D12.GpuNative;
+using static TerraFX.Interop.Windows.Windows;
+
+namespace Groundwork.Rendering.D3D12;
+
+internal sealed unsafe partial class GpuDevice
+{
+    private const DXGI_FORMAT SceneColorFormat = DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT;
+    // Fog below a sky is authored against the display-mapped sky. Four times reference white bounds its inverse.
+    private const float MaximumDisplayColor = 0.8f;
+    private readonly D3D12SceneColorOutput? _sceneColorOutput;
+    private GpuTarget? _sceneColorTarget;
+    private ID3D12DescriptorHeap* _sceneColorSrv;
+    private ID3D12RootSignature* _sceneOutputRoot;
+    private ID3D12PipelineState* _sceneOutputPipeline;
+
+    internal bool UsesSceneColor => _sceneColorOutput is not null;
+
+    private readonly record struct SceneOutputConstants(float InverseWidth, float InverseHeight, float Exposure, uint SmoothEdges);
+
+    // Fog must meet the sky at the horizon. The linear sky no longer applies x / (1 + x), so undo it for fog as well.
+    private static RenderFrame SceneLinearFrame(in RenderFrame frame) =>
+        frame.Sky.HasValue && frame.Scene is { Fog: { } fog } scene
+            ? frame with { Scene = scene with { Fog = fog with { Color = SceneLinear(fog.Color) } } } : frame;
+
+    internal static Vector3 SceneLinear(Vector3 display)
+    {
+        display = Vector3.Clamp(display, Vector3.Zero, new(MaximumDisplayColor));
+        return display / (Vector3.One - display);
+    }
+
+    /// <summary>CPU reference for the tone curve and sRGB encode in SceneOutput.hlsl.</summary>
+    internal static Vector3 EncodeSceneColor(Vector3 linear, float exposure)
+    {
+        const float shoulder = 0.8f, range = 1 - shoulder;
+        var color = Vector3.Max(linear * exposure, Vector3.Zero);
+        var peak = MathF.Max(color.X, MathF.Max(color.Y, color.Z));
+        if (peak > shoulder)
+        {
+            var mapped = 1 - range * range / (peak - shoulder + range);
+            color = Vector3.Lerp(color * (mapped / peak), new(mapped), 1 - 1 / (0.15f * (peak - mapped) + 1));
+        }
+        return new(Srgb(color.X), Srgb(color.Y), Srgb(color.Z));
+
+        static float Srgb(float value) => value <= 0.0031308f ? value * 12.92f : 1.055f * MathF.Pow(value, 1 / 2.4f) - 0.055f;
+    }
+
+    private void CreateSceneColorTarget(int width, int height)
+    {
+        if (_sceneOutputPipeline == null)
+            CreateSceneOutputPipeline();
+        var clear = new D3D12_CLEAR_VALUE { Format = SceneColorFormat };
+        var color = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT,
+            Texture(width, height, SceneColorFormat, D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET),
+            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON, &clear);
+        try
+        {
+            // The heap is rewritten only with an idle queue, together with the depth target.
+            _device->CreateShaderResourceView(color, null, _sceneColorSrv->GetCPUDescriptorHandleForHeapStart());
+            _sceneColorTarget = new GpuTarget(this, color, width, height, _depthGeneration,
+                preservesColorOnPresent: false, D3D12ResourceOwner.SceneColor);
+        }
+        catch
+        {
+            Release(color);
+            throw;
+        }
+    }
+
+    private void CreateSceneOutputPipeline()
+    {
+        if (_sceneColorSrv == null)
+        {
+            var heapDescription = new D3D12_DESCRIPTOR_HEAP_DESC
+            {
+                Type = D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                NumDescriptors = 1,
+                Flags = D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+            };
+            ID3D12DescriptorHeap* heap = null;
+            Check(_device->CreateDescriptorHeap(&heapDescription, __uuidof<ID3D12DescriptorHeap>(), (void**)&heap),
+                "Create scene output descriptor heap");
+            _sceneColorSrv = heap;
+        }
+        if (_sceneOutputRoot == null)
+            _sceneOutputRoot = CreateSceneOutputRoot();
+
+        var vertexShader = LoadShader("SceneOutput.vs.dxil");
+        var pixelShader = LoadShader("SceneOutput.ps.dxil");
+        fixed (byte* vs = vertexShader, ps = pixelShader)
+        {
+            var description = new D3D12_GRAPHICS_PIPELINE_STATE_DESC
+            {
+                pRootSignature = _sceneOutputRoot,
+                VS = new D3D12_SHADER_BYTECODE { pShaderBytecode = vs, BytecodeLength = (nuint)vertexShader.Length },
+                PS = new D3D12_SHADER_BYTECODE { pShaderBytecode = ps, BytecodeLength = (nuint)pixelShader.Length },
+                SampleMask = uint.MaxValue,
+                RasterizerState = new D3D12_RASTERIZER_DESC
+                {
+                    FillMode = D3D12_FILL_MODE.D3D12_FILL_MODE_SOLID,
+                    CullMode = D3D12_CULL_MODE.D3D12_CULL_MODE_NONE,
+                    DepthClipEnable = true,
+                },
+                PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE.D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
+                NumRenderTargets = 1,
+                SampleDesc = new DXGI_SAMPLE_DESC { Count = 1 },
+            };
+            description.RTVFormats[0] = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM;
+            description.BlendState.RenderTarget[0].RenderTargetWriteMask =
+                (byte)D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_ALL;
+            ID3D12PipelineState* pipeline = null;
+            var created = _device->CreateGraphicsPipelineState(&description, __uuidof<ID3D12PipelineState>(), (void**)&pipeline);
+            if (created.Value < 0)
+                Release(pipeline);
+            Check(created, "Create scene output pipeline");
+            _sceneOutputPipeline = pipeline;
+        }
+    }
+
+    private ID3D12RootSignature* CreateSceneOutputRoot()
+    {
+        var range = new D3D12_DESCRIPTOR_RANGE
+        {
+            RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
+            NumDescriptors = 1,
+        };
+        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[2];
+        parameters[0] = new()
+        {
+            ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
+            Constants = new() { Num32BitValues = (uint)(sizeof(SceneOutputConstants) / sizeof(uint)) },
+            ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+        };
+        parameters[1] = new()
+        {
+            ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+            DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &range },
+            ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+        };
+        var sampler = new D3D12_STATIC_SAMPLER_DESC
+        {
+            Filter = D3D12_FILTER.D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT,
+            AddressU = D3D12_TEXTURE_ADDRESS_MODE.D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
+            AddressV = D3D12_TEXTURE_ADDRESS_MODE.D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
+            AddressW = D3D12_TEXTURE_ADDRESS_MODE.D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
+            ComparisonFunc = D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_NEVER,
+            ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+        };
+        var description = new D3D12_ROOT_SIGNATURE_DESC
+        {
+            NumParameters = 2,
+            pParameters = parameters,
+            NumStaticSamplers = 1,
+            pStaticSamplers = &sampler,
+        };
+        ID3DBlob* blob = null;
+        ID3DBlob* error = null;
+        try
+        {
+            Check(SerializeRootSignature(&description, D3D_ROOT_SIGNATURE_VERSION.D3D_ROOT_SIGNATURE_VERSION_1,
+                &blob, &error), "Serialize scene output root");
+            ID3D12RootSignature* root = null;
+            var result = _device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
+                __uuidof<ID3D12RootSignature>(), (void**)&root);
+            if (result.Value < 0)
+                Release(root);
+            Check(result, "Create scene output root");
+            return root;
+        }
+        finally
+        {
+            Release(error);
+            Release(blob);
+        }
+    }
+
+    private void DrawSceneOutput(ID3D12GraphicsCommandList* commands, GpuTarget source, GpuTarget output)
+    {
+        ObserveUse(source.Buffer);
+        ObserveUse(output.Buffer);
+        commands->OMSetRenderTargets(0, null, false, null);
+        RecordTransition(commands, source.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
+            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        RecordTransition(commands, output.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
+            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
+        var rtv = output.Rtv;
+        BindFrameRaster(commands, output);
+        commands->OMSetRenderTargets(1, &rtv, false, null);
+        commands->SetPipelineState(_sceneOutputPipeline);
+        commands->SetGraphicsRootSignature(_sceneOutputRoot);
+        var heap = _sceneColorSrv;
+        commands->SetDescriptorHeaps(1, &heap);
+        var constants = new SceneOutputConstants(1f / output.Width, 1f / output.Height,
+            _sceneColorOutput!.Exposure, _sceneColorOutput.SmoothEdges ? 1u : 0u);
+        commands->SetGraphicsRoot32BitConstants(0, (uint)(sizeof(SceneOutputConstants) / sizeof(uint)), &constants, 0);
+        commands->SetGraphicsRootDescriptorTable(1, heap->GetGPUDescriptorHandleForHeapStart());
+        commands->DrawInstanced(3, 1, 0, 0);
+        // The next frame starts from the same common state as a presented buffer.
+        RecordTransition(commands, source.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON);
+    }
+
+    private void ReleaseSceneColorTarget()
+    {
+        _sceneColorTarget?.Dispose();
+        _sceneColorTarget = null;
+    }
+
+    private void ReleaseSceneOutput()
+    {
+        ReleaseSceneColorTarget();
+        Release(_sceneOutputPipeline);
+        Release(_sceneOutputRoot);
+        Release(_sceneColorSrv);
+        _sceneOutputPipeline = null;
+        _sceneOutputRoot = null;
+        _sceneColorSrv = null;
+    }
+}

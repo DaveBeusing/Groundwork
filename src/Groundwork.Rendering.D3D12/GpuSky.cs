@@ -102,7 +102,7 @@ internal sealed unsafe partial class GpuDevice
             _skyLookupCompute = lookupCompute;
             reused = true;
         }
-        else if (TwilightPreviewEnabledForTests && !SkyLookupPrototypeEnabledForTests && _session is not null &&
+        else if (TwilightPreviewEnabledForTests && !SkyLookupPrototypeEnabledForTests && !UsesSceneColor && _session is not null &&
             _session.TryAcquireSkyPipeline(out var root, out var pipeline))
         {
             _skyRoot = root;
@@ -114,7 +114,7 @@ internal sealed unsafe partial class GpuDevice
             if (_skyRoot == null)
                 _skyRoot = SkyLookupPrototypeEnabledForTests ? CreateSkyLookupRoot() : CreateFrameRoot(SkyConstantCount);
             _skyPipeline = CreateFramePipeline(_skyRoot, sky: true, skyLookup: SkyLookupPrototypeEnabledForTests);
-            if (TwilightPreviewEnabledForTests && !SkyLookupPrototypeEnabledForTests)
+            if (TwilightPreviewEnabledForTests && !SkyLookupPrototypeEnabledForTests && !UsesSceneColor)
                 _session?.RetainSkyPipeline(_skyRoot, _skyPipeline);
         }
         _retirementHooks?.AfterSkyPipelineReady?.Invoke(started, Stopwatch.GetTimestamp(), reused);
@@ -137,7 +137,9 @@ internal sealed unsafe partial class GpuDevice
             return true;
         var started = _retirementHooks?.AfterSkyPipelineReady is not null ? Stopwatch.GetTimestamp() : 0;
         Span<nint> objects = stackalloc nint[2];
-        var reused = _session?.TryAcquireAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.DirectSunlit, objects) == true;
+        // Session pipelines target display color.
+        var session = UsesSceneColor ? null : _session;
+        var reused = session?.TryAcquireAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.DirectSunlit, objects) == true;
         if (reused)
         {
             _skySunlitRoot = (ID3D12RootSignature*)objects[0];
@@ -153,7 +155,7 @@ internal sealed unsafe partial class GpuDevice
                 if (_retirementHooks?.SkySunlitPipelineCreationFailure?.Invoke() is { } failure)
                     Check(failure, "Injected sunlit sky pipeline creation");
                 preparedPipeline = CreateFramePipeline(preparedRoot, sky: true, skySunlit: true);
-                _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.DirectSunlit,
+                session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.DirectSunlit,
                     [(nint)preparedRoot, (nint)preparedPipeline]);
                 _skySunlitRoot = preparedRoot;
                 _skySunlitPipeline = preparedPipeline;

@@ -425,7 +425,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~PropCellOpticalAdmissionTests|FullyQualifiedName~PropPreciseBoundsSeparationTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~WarpVolumeAurora|FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition" --results-directory "$env:RUNNER_TEMP/volume-aurora-results" --logger "trx;LogFileName=volume-aurora.trx"
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~WarpVolumeAurora|FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition|FullyQualifiedName~SceneOutput" --results-directory "$env:RUNNER_TEMP/volume-aurora-results" --logger "trx;LogFileName=volume-aurora.trx"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Retain authenticated Volume Aurora test observations

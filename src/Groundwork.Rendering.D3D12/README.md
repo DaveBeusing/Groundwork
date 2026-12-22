@@ -64,3 +64,8 @@ dotnet test $tests -c Release --no-build --no-restore --filter 'TestCategory=D3D
 The WP05 desktop qualification requires an active Debug Layer and DRED.
 Run each WP05 filter in a fresh test process so diagnostics are enabled
 before its first device is created.
+
+`D3D12DiagnosticsOptions.SceneColorOutput` opts in to one linear scene color
+target with a single exposure, tone curve, sRGB and edge filter pass. It is an
+unqualified preview and off by default. See the
+[scene color output](../../docs/architecture/scene-color-output.md).

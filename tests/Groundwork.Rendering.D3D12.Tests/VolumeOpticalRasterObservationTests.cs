@@ -126,15 +126,20 @@ public sealed class VolumeOpticalRasterObservationTests
         const int baselineSnapshotBytes = 1032; // Verified base 81839c7 managed value layout.
         const int baselinePassSlots = 15;
         const int foregroundReplayPassSlots = 3;
+        const int sceneOutputPassSlots = 1;
         var passObservationBytes = Unsafe.SizeOf<D3D12PassObservation>();
         Assert.AreEqual(8, passObservationBytes);
         var actualPassSlots = Unsafe.SizeOf<D3D12ResourceSnapshot.PassObservations>() / passObservationBytes;
-        Assert.AreEqual(18, actualPassSlots);
+        Assert.AreEqual(19, actualPassSlots);
         Assert.AreEqual(D3D12ResourceSnapshot.PassObservations.Length, actualPassSlots);
-        Assert.AreEqual(baselinePassSlots + foregroundReplayPassSlots, actualPassSlots);
+        Assert.AreEqual(baselinePassSlots + foregroundReplayPassSlots + sceneOutputPassSlots, actualPassSlots);
         var foregroundReplaySnapshotBytes = foregroundReplayPassSlots * passObservationBytes;
         Assert.AreEqual(24, foregroundReplaySnapshotBytes);
-        Assert.AreEqual(baselineSnapshotBytes + observationBytes + foregroundReplaySnapshotBytes, snapshotBytes);
+        // The optional scene output owns one pass slot and one resource owner balance.
+        var sceneOutputSnapshotBytes = sceneOutputPassSlots * passObservationBytes + Unsafe.SizeOf<D3D12ResourceBalance>();
+        Assert.AreEqual(56, sceneOutputSnapshotBytes);
+        Assert.AreEqual(baselineSnapshotBytes + observationBytes + foregroundReplaySnapshotBytes + sceneOutputSnapshotBytes,
+            snapshotBytes);
         Assert.AreEqual(typeof(D3D12VolumeOpticalRasterObservation),
             typeof(GpuDevice).GetField("_volumeOpticalRasterObservation", BindingFlags.Instance | BindingFlags.NonPublic)!.FieldType);
         Assert.AreEqual(typeof(D3D12VolumeOpticalRasterObservation),
@@ -144,7 +149,8 @@ public sealed class VolumeOpticalRasterObservationTests
             "(device pending + diagnostics pending + state + published); " +
             $"foreground replay={foregroundReplayPassSlots} extra inline pass slots * {passObservationBytes}B " +
             $"= {foregroundReplaySnapshotBytes}B per snapshot, {3 * foregroundReplaySnapshotBytes}B retained across " +
-            "ResourceDiagnostics state/published/passes. Excludes caller value copies, object headers and containing-object padding.");
+            $"ResourceDiagnostics state/published/passes; scene output adds {sceneOutputSnapshotBytes}B per snapshot. " +
+            "Excludes caller value copies, object headers and containing-object padding.");
 
         var diagnostics = new ResourceDiagnostics();
         for (ulong i = 1; i <= 32; i++) CaptureAndPublish(diagnostics, i);

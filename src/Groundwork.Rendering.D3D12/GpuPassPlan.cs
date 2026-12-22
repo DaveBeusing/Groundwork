@@ -11,7 +11,8 @@ internal readonly record struct GpuPassShape(
     bool MaterialConstants = false, ImmutableArray<GpuFrameTextureImport> MaterialMaps = default,
     bool TransparentPropsAfterSky = false, bool SkyAfterOpaque = false, bool SkyReplacesColorClear = false,
     bool PreserveColor = false, bool SkyInitializesColor = false, bool PropMaterialConstants = false, bool Optical = false,
-    bool VolumeOptical = false, bool ForegroundReplay = false, bool ForegroundWorld = false);
+    bool VolumeOptical = false, bool ForegroundReplay = false, bool ForegroundWorld = false,
+    bool SceneColor = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -26,7 +27,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Copy = new(8);
     internal static readonly RenderPassId Present = new(9);
     internal static readonly RenderPassId Readback = new(10);
-    internal const int LastPassId = 18;
+    internal const int LastPassId = 19;
     internal static readonly RenderPassId TransparentProps = new(11);
     internal static readonly RenderPassId DepthClear = new(12);
     internal static readonly RenderPassId OpaqueWithSky = new(13);
@@ -35,6 +36,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId ForegroundLegacyClear = new(16);
     internal static readonly RenderPassId ForegroundLegacyTerrain = new(17);
     internal static readonly RenderPassId ForegroundLegacySky = new(18);
+    internal static readonly RenderPassId SceneOutput = new(19);
     private static readonly RenderSubresourceRange Whole = new(0, 1);
     private static readonly RenderResourceId Color = new(1, 1);
     private static readonly RenderResourceId Depth = new(2, 1);
@@ -49,6 +51,7 @@ internal static class GpuPassPlan
     private static readonly RenderResourceId PropMaterialConstants = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 1, 1);
     private static readonly RenderResourceId OpticalColor = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 2, 1);
     private static readonly RenderResourceId VolumeLegacyColor = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 3, 1);
+    private static readonly RenderResourceId SceneColor = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 4, 1);
 
     internal static bool TryCreate(in GpuPassShape shape, out ValidatedRenderPlan? plan)
     {
@@ -69,6 +72,7 @@ internal static class GpuPassPlan
                 shape.FollowOn || shape.PreserveColor || shape.SkyReplacesColorClear) ||
             shape.PreserveColor && (!shape.Present || !shape.Scene || shape.FollowOn || shape.Props ||
                 shape.Sky && !shape.SkyReplacesColorClear) ||
+            shape.SceneColor && (shape.Optical || shape.PreserveColor || shape.SkyReplacesColorClear) ||
             shape.VolumeOptical && (!shape.Optical || !shape.Scene) ||
             shape.ForegroundWorld && (!shape.ForegroundReplay || shape.VolumeOptical) ||
             shape.ForegroundReplay && (!shape.Optical || shape.VolumeOptical || !shape.Scene ||
@@ -80,7 +84,8 @@ internal static class GpuPassPlan
             shape.Readback && (long)shape.Width * shape.Height * (sizeof(uint) + sizeof(float)) > RenderPlanLimits.BufferBytes)
             return false;
 
-        var drawColor = shape.VolumeOptical ? VolumeLegacyColor : shape.Optical ? OpticalColor : Color;
+        var drawColor = shape.VolumeOptical ? VolumeLegacyColor : shape.Optical ? OpticalColor :
+            shape.SceneColor ? SceneColor : Color;
         var resources = ImmutableArray.CreateBuilder<RenderResourceDescriptor>(8);
         var passes = ImmutableArray.CreateBuilder<RenderPassDescriptor>(11);
         RenderPassId previous = default;
@@ -98,6 +103,10 @@ internal static class GpuPassPlan
             resources.Add(Import(OpticalColor, RenderResourceFormat.Rgba32Float, extent,
                 RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead,
                 RenderResourceState.ShaderRead, initialized: false));
+        else if (shape.SceneColor)
+            resources.Add(Import(SceneColor, RenderResourceFormat.Rgba16Float, extent,
+                RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead,
+                RenderResourceState.Common, initialized: false));
         resources.Add(Import(Depth, RenderResourceFormat.Depth32Float, extent,
             RenderResourceUsage.DepthAttachment | (shape.Optical ? RenderResourceUsage.ShaderRead : RenderResourceUsage.None) |
                 (shape.Readback ? RenderResourceUsage.CopySource : RenderResourceUsage.None),
@@ -126,7 +135,7 @@ internal static class GpuPassPlan
         Shadow(NearShadow, NearMap, near);
         Shadow(FarShadow, FarMap, far);
         if (shape.Sky && !shape.SkyAfterOpaque && !shape.Optical)
-            Add(Sky, [], [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
+            Add(Sky, [], [Output(drawColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
         if (shape.Scene)
         {
             var inputs = geometry.ToBuilder();
@@ -219,13 +228,16 @@ internal static class GpuPassPlan
                     shape.SkyInitializesColor ? RenderWriteCoverage.Complete : RenderWriteCoverage.Partial)]);
         if (shape.TransparentPropsAfterSky)
             Add(TransparentProps, [Input(Depth, RenderResourceState.DepthRead)],
-                [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
+                [Output(drawColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
         if (shape.Optical)
             Add(OpticalComposite, [Input(drawColor, RenderResourceState.ShaderRead),
                     Input(Depth, RenderResourceState.ShaderRead)],
                 [Output(Color, RenderResourceState.ColorAttachment,
                     shape.ForegroundReplay ? RenderLoadAction.Load : RenderLoadAction.Discard,
                     shape.ForegroundReplay ? RenderWriteCoverage.Partial : RenderWriteCoverage.Complete)]);
+        if (shape.SceneColor)
+            Add(SceneOutput, [Input(SceneColor, RenderResourceState.ShaderRead)],
+                [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Discard, RenderWriteCoverage.Complete)]);
         if (shape.Readback)
         {
             // One logical packed color/depth footprint, excluding the unread native row/plane padding.

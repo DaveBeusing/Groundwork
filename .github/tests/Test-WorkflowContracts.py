@@ -64,6 +64,10 @@ frame_filter_additions = {
         'FullyQualifiedName~WarpNativeOrbitalCapture"',
         'FullyQualifiedName~WarpNativeOrbitalCapture|FullyQualifiedName~WarpFrameMeasurementPublishesLastFrameWithSharedPropQueries|FullyQualifiedName~WarpEditedTerrainRebaseRetiresTheMatchingCollisionRevision|FullyQualifiedName~PropCompactSelectionTests.CompactReferences|FullyQualifiedName~PropCompactSelectionTests.CompactSelectionAllocates|FullyQualifiedName~PropCompactSelectionTests.WarpCompactNative"',
     ),
+    "Verify authenticated Volume Aurora coverage and WARP fallback": (
+        'FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition"',
+        'FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition|FullyQualifiedName~SceneOutput"',
+    ),
     "Verify opt-in prop UV materials and native WARP readbacks": (
         'FullyQualifiedName~WarpPropMaterial|FullyQualifiedName~WarpPublicPropMaterialOwner"',
         'FullyQualifiedName~WarpPropMaterial|FullyQualifiedName~WarpPublicPropMaterialOwner|FullyQualifiedName~WarpFilteredTerrain|FullyQualifiedName~TerrainMipTailPreview"',
