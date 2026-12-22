@@ -117,6 +117,7 @@ internal readonly record struct VolumeCollisionBlock(CollisionVector Minimum, Co
 internal readonly record struct VolumeCollisionTriangleBounds(System.Numerics.Vector3 Minimum, System.Numerics.Vector3 Maximum)
 {
     // Same local float extrema and operand order as the former generation-owned array builder.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static VolumeCollisionTriangleBounds Create(in VolumeTriangle triangle) => new(
         System.Numerics.Vector3.Min(triangle.A.Position,
             System.Numerics.Vector3.Min(triangle.B.Position, triangle.C.Position)),

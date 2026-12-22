@@ -12,8 +12,9 @@ internal static partial class VolumeCollision
         CollisionVector da, CollisionVector db, double currentFraction, double radius, double skin,
         CollisionVector x, CollisionVector y, CollisionVector z, double distance, CollisionVector separation, bool proofOnly=false)
     {
+        if(!proofOnly && SkinPrefixFails(a+da,x,y,z,separation,radius-skin)) return false;
         var motion=CreateSeparatingSkinMotion(a,b,da,db,currentFraction,radius,skin);
-        return TryExcludeSeparatingSkinTriangle(in motion,x,y,z,distance,separation,proofOnly);
+        return TryExcludeSeparatingSkinTriangle(in motion,x,y,z,distance,separation);
     }
 
     // Builds the iteration's motion on first use. Creation is pure in its arguments, so the
@@ -23,6 +24,7 @@ internal static partial class VolumeCollision
         double radius, double skin, CollisionVector x, CollisionVector y, CollisionVector z, double distance,
         CollisionVector separation)
     {
+        if(SkinPrefixFails(a+da,x,y,z,separation,radius-skin)) return false;
         if(!ready) { motion=CreateSeparatingSkinMotion(a,b,da,db,currentFraction,radius,skin); ready=true; }
         return TryExcludeSeparatingSkinTriangle(in motion,x,y,z,distance,separation);
     }
@@ -52,7 +54,7 @@ internal static partial class VolumeCollision
     }
 
     private static bool TryExcludeSeparatingSkinTriangle(in SeparatingSkinMotion motion,
-        CollisionVector x, CollisionVector y, CollisionVector z, double distance, CollisionVector separation, bool proofOnly=false)
+        CollisionVector x, CollisionVector y, CollisionVector z, double distance, CollisionVector separation)
     {
         if(!motion.Valid || !x.Finite || !y.Finite || !z.Finite || !separation.Finite ||
             !double.IsFinite(distance) || distance<motion.Radius-motion.Skin) return false;
@@ -63,7 +65,6 @@ internal static partial class VolumeCollision
             double advance=(distance-motion.Radius-motion.Skin)/motion.Speed;
             if(!double.IsFinite(advance) || !(motion.Fraction+advance<=1)) return false;
         }
-        if(!proofOnly && SkinPrefixFails(motion.Last,x,y,z,separation,motion.Threshold)) return false;
         // Both existing predicates remain mandatory. A failed complete prefix avoids
         // the independent face arithmetic; no bound or rounding expression changes.
         if(!SkinPrefixSeparated(motion.First,motion.Last,x,y,z,separation,motion.Threshold)) return false;
