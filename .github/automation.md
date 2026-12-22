@@ -3,6 +3,7 @@
 | Workflow | Role | Check |
 | --- | --- | --- |
 | [windows-ci.yml](workflows/windows-ci.yml) | PR validation, master package artifacts, manual package/milestone modes | **Build, package and integrity checks** (required) |
+| [nightly-full-validation.yml](workflows/nightly-full-validation.yml) | Nightly milestone-only steps on master: every test project from a fresh cache, no packages; skips a revision that already passed | **Full solution validation** (not required) |
 | [shared-gpu-contract.yml](workflows/shared-gpu-contract.yml) | Independent Ubuntu/Python design vectors | **Offline design conformance** |
 
 PRs target `master`. Keep existing triggers, check names, read-only permissions,

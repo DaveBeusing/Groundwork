@@ -126,6 +126,20 @@ for check in ["Test-ValidationScope.ps1", "Test-CiBuild.ps1", "Test-WorkflowCont
     assert check in after["Verify CI orchestration contracts"], check
     checks += 1
 assert baseline(".github/workflows/shared-gpu-contract.yml") == (ROOT / ".github/workflows/shared-gpu-contract.yml").read_text(encoding="utf-8-sig"), "Cross-platform vector workflow changed"
+nightly_text = (ROOT / ".github/workflows/nightly-full-validation.yml").read_text(encoding="utf-8-sig")
+nightly = steps(nightly_text)
+milestone_only = {name for name, step in after.items() if scalar(step, "if") == "inputs.mode == 'milestone'"}
+assert milestone_only <= nightly.keys(), "Nightly run misses a milestone-only step"
+for name in sorted(milestone_only):
+    expected = re.sub(r"^        if: [^\n]*\n", "", after[name], flags=re.MULTILINE)
+    assert nonblank(expected) == nonblank(nightly[name]), (name, "nightly step differs from the milestone run")
+    checks += 1
+assert scalar(nightly["Upload test results"], "if") == "always()", "Failed nightly evidence must be retained"
+assert re.search(r"^permissions:\n  actions: read\n  contents: read\n\n", nightly_text, re.MULTILINE), "Nightly permissions must stay read-only"
+assert re.search(r"^  schedule:\n    - cron: ", nightly_text, re.MULTILINE), "Nightly schedule removed"
+for forbidden in ["continue-on-error", "dotnet pack", "Build, package and integrity checks"]:
+    assert forbidden not in nightly_text, (forbidden, "not allowed in the nightly run")
+checks += 6
 for filename in ["archive-pinned-package.yml", "archive-immutable-pinned-package.yml"]:
     assert not (ROOT / ".github/workflows" / filename).exists(), "Completed one-shot archive definition remains"
 print(f"PASS: {checks} workflow contracts; original test/run commands, gates, native custody and all delivery modes preserved.")

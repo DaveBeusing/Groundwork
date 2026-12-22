@@ -1,0 +1,105 @@
+name: Groundwork nightly full validation
+
+# Pull requests and master pushes run the affected scope. This run covers every
+# test project on master, so regressions outside that scope surface within a day.
+on:
+  schedule:
+    - cron: '17 1 * * *'
+  workflow_dispatch:
+  # A schedule only fires from master, so prove changes to this run beforehand.
+  pull_request:
+    branches:
+      - master
+    paths:
+      - '.github/workflows/nightly-full-validation.yml'
+      - 'scripts/Verify-Bootstrap.ps1'
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  revision:
+    name: Select unvalidated revision
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      validate: ${{ steps.select.outputs.validate }}
+    steps:
+      - name: Compare with the last successful nightly run
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          validate=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            validated=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly-full-validation.yml/runs?branch=$GITHUB_REF_NAME&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
+            if [ "$validated" = "$GITHUB_SHA" ]; then validate=false; fi
+          fi
+          echo "validate=$validate" >> "$GITHUB_OUTPUT"
+          echo "Revision $GITHUB_SHA: validate=$validate" >> "$GITHUB_STEP_SUMMARY"
+
+  full:
+    name: Full solution validation
+    needs: revision
+    if: needs.revision.outputs.validate == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Configure fresh package cache
+        run: |
+          $cache = Join-Path $env:RUNNER_TEMP 'groundwork-test-nuget-cache'
+          "NUGET_PACKAGES=$cache" >> $env:GITHUB_ENV
+
+      - name: Validate solution, restore, build and test
+        run: ./scripts/Verify-Bootstrap.ps1 -TestResultsDirectory (Join-Path $env:RUNNER_TEMP 'groundwork-test-results')
+
+      - name: Verify WP17 prototype profiles and measurement bricks
+        run: |
+          dotnet restore benchmarks/Groundwork.LandformPrototype --locked-mode
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet run --project benchmarks/Groundwork.LandformPrototype -c Release --no-restore -- profiles
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Require D3D12 WARP color, transform and depth readback
+        run: |
+          $reportPath = Join-Path $env:RUNNER_TEMP 'groundwork-test-results/Groundwork.Rendering.D3D12.Tests/results.trx'
+          [xml]$report = Get-Content -LiteralPath $reportPath -Raw
+          $passed = @($report.TestRun.Results.UnitTestResult | Where-Object outcome -eq 'Passed' | ForEach-Object testName)
+          foreach ($test in @('ClearWritesTheExpectedRgbaAndDepth', 'AsymmetricWorldViewAndProjectionPutTheCubeAtThePredictedPixel',
+            'DepthReadbackPreservesTheNearCubeWhenTheFarCubeDrawsLast',
+            'WarpTerrainReadbackDrawsBothMeshesAndPreservesNearestDepth',
+            'WarpMeshReplacementReadbackDrawsTheNewPairWithDepth',
+            'WarpRegionReplacementReadbackKeepsTheSeamAndClearsLeavingGeometry',
+            'WarpRegionReadbackUsesVertexColorsAndPreservesNearestDepth',
+            'WarpPlanetTerrainReadbackSurvivesLodAndOriginChange',
+            'WarpFlightTerrainReadbackSurvivesBothViewAndOriginTransitions', 'WarpVolumeReadbackCoversTransitionAndCavityAcrossRebase',
+            'WarpVolumeColorPolicyReadbackAcrossLodSeamAndRebase', 'WarpDistanceFogReadbackUsesViewDepthAndPreservesRebase', 'WarpCubeSphereTransitionsMatchCollisionAcrossRebase', 'WarpGeologyPortalReadbackMatchesCollisionAfterRebase', 'WarpConnectedPortalReadbackMatchesCollisionAfterRebase',
+            'WarpLandingPadColorAndSilhouetteAreVisibleOnApproach', 'WarpSkyReadbackCoversScatteringStarsLimbAndRebase', 'WarpSunlightReadbackPreservesFogAndRebase', 'WarpShadowReadbackCoversDirectionSplitRebaseAndReplacement', 'WarpPropInstancingReadbackSurvivesRebaseAndSaturation')) {
+            if ($passed -cnotcontains $test) { throw "Mandatory WARP readback did not pass: $test" }
+          }
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: groundwork-nightly-test-results
+          path: ${{ runner.temp }}/groundwork-test-results/
+          if-no-files-found: warn
