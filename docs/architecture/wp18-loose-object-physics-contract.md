@@ -45,7 +45,7 @@ For release or production activation, measure in Windows x64 Release on the WP11
 | Contact work | At most two terrain sweeps per serviced body per tick, within existing per-query limits. Zero contact queries for unaffected sleepers. |
 | Wake admission | All 128 affected sleepers admitted to recheck within four ticks when coverage and active capacity are available. |
 | Memory and streaming | At most 8 MiB of incremental peak CPU memory, including body state, index, queues and scratch. Zero physics heap allocations per tick after warm-up and zero additional terrain brick requests. |
-| Integrated CPU frame time | At most +5% p95 and +10% p99 versus playback. Saturation preserves the WP11 protected movement and edit limits. |
+| Integrated CPU frame time | At most 1.0 ms more than playback at p95 and 2.0 ms more at p99, comparing the same percentile of both runs. It covers host work from the start of the tick to the submitted camera, without waiting or GPU time. Saturation preserves the WP11 protected movement and edit limits. |
 
 Apply [Groundwork #88](https://github.com/DaveBeusing/Groundwork/issues/88) and [#89](https://github.com/DaveBeusing/Groundwork/issues/89) for reference limits and pressure cases. WP15 standard activation and #89 remain open.
 

@@ -80,7 +80,7 @@ internal static class LifecycleQualification
             sourceLoopQueryAttribution = "Paused ticks perform no ReadPhysicsTick/Fleet.Prepare; coverage-held reads must refuse before invoking their callback. Last-committed Statistics are retained as such, never relabelled as newly executed zero-query work.",
             timingQualification = "NOT APPLICABLE: bounded functional observations, not the five>=10000-tick timing campaign.",
             wyuLivePlayback = "BLOCKED: this portable host/controller replay is not the package-backed WYU game loop, renderer, installed UI or live player input capture.",
-            integratedCpuFrame = "BLOCKED: no actual WYU whole-frame paired +5%p95/+10%p99 comparison.",
+            integratedCpuFrame = "BLOCKED: no actual WYU whole-frame paired +1ms p95/+2ms p99 comparison.",
             protectedMovementFirstEditPerformance = "BLOCKED: two planned portable Movement rebuilds prove this fixture's restoration path only. No competing scheduler load, protected FirstEdit latency or R09 claim.",
             runtimeGates = "#226/#214 and all Runtime/default/qualification gates unchanged.",
             timeoutRule = "80-second cooperative construction/action/compare deadline; cleanup and raw-state preservation are always attempted. An external parent-owned hard process timeout is mandatory because constructors, meshing, Advance and report I/O are synchronous.",
