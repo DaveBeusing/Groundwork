@@ -73,6 +73,9 @@ internal static partial class VolumeCollision
             }
             tests += (int)artifacts.CollisionTriangleCount;
             double nearest = scan.Nearest;
+            if (projected && nearest <= r + skin && fraction > 0 && TryPassTangentContact(g, a, d, fraction, r, skin,
+                scan.Mesh, scan.Triangle, limits, ref tests, leaves, out result))
+                return true;
             if (nearest <= r + skin)
             {
                 manifold.Confirm(fraction);

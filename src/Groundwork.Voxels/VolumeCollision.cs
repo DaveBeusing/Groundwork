@@ -538,6 +538,9 @@ internal static partial class VolumeCollision
                 observation.NearestTransition=nearestTransition;
                 observation.ReturnReason="Advance";
             }
+            if(projected && leafCacheReady && nearest<=r+skin && fraction>0 &&
+                TryPassTangentContact(g,a,da,fraction,r,skin,nearestMesh,nearestTriangle,limits,ref tests,leafCache[..leafCount],out var passed))
+                return FinishWalkingScan(passed,"TangentSeparatedCertificate",trace,traceSweep,scanOutput,in scanState);
             if (nearest <= r + skin)
             { if(pointAxis && endA is null && endB is null) manifold.Confirm(fraction); return FinishWalkingScan(new(VolumeQueryStatus.Contact, fraction, normal.Planet, g.Info, tests, nearestTransition), "ContactDistance",trace,traceSweep,scanOutput,in scanState); }
             if (speed == 0 || double.IsPositiveInfinity(nearest)) return FinishWalkingScan(new(VolumeQueryStatus.Clear, 1, default, g.Info, tests), "ZeroSpeedOrNoCandidate",trace,traceSweep,scanOutput,in scanState);
@@ -612,7 +615,9 @@ internal static partial class VolumeCollision
     /// lies in Dot(x-q,v)&lt;=0, so Dot(p(t)-q,v) is a lower bound on its distance that is linear in
     /// t. Triangles outside the collected leaves cannot reach the contact band during this sweep.
     /// The earliest time any candidate's bound reaches the target is therefore conservative.
-    /// Returns 0 when a candidate is already at or inside the target.</summary>
+    /// A triangle at or inside the target puts no limit on this: the preceding scan would have reported it as a
+    /// contact unless it had proved it harmless for the whole remaining motion. That is the usual state of the
+    /// ground below a rolling sphere. Returns 0 for non-finite arithmetic.</summary>
     private static double ProjectedLeafAdvance(VolumeGeneration g, CollisionVector p, CollisionVector d,
         double target, scoped ReadOnlySpan<LeafRangeRef> leaves)
     {
@@ -632,7 +637,8 @@ internal static partial class VolumeCollision
                 var x=Vertex(offset,t.A.Position); var y=Vertex(offset,t.B.Position); var z=Vertex(offset,t.C.Position);
                 var v=p-Closest(p,x,y,z);
                 double distance=v.Length;
-                if(!double.IsFinite(distance) || !(distance>target)) return 0;
+                if(!double.IsFinite(distance)) return 0;
+                if(!(distance>target)) continue;
                 v/=distance;
                 double closing=-CollisionVector.Dot(d,v);
                 if(!double.IsFinite(closing)) return 0;
@@ -644,6 +650,22 @@ internal static partial class VolumeCollision
         // Relative guard against rounding in distance, direction and closing rate. Beyond the
         // remaining motion the ordinary AdvanceBeyondEnd rule applies.
         return double.IsFinite(best) ? best*(1-1e-9) : 2;
+    }
+
+    // Projected contact only: the bound stops within the contact band, where a triangle the sphere only slides past
+    // looks like a contact. Motion that the unchanged separated certificate proves free is not one. Real contacts end
+    // closer than the radius, so one distance avoids the certificate for them.
+    private static bool TryPassTangentContact(VolumeGeneration g, CollisionVector a, CollisionVector d, double fraction,
+        double r, double skin, int nearestMesh, int nearestTriangle, VolumeQueryLimits limits, ref int tests,
+        scoped ReadOnlySpan<LeafRangeRef> leaves, out VolumeSweepResult result)
+    {
+        result=default;
+        var mesh=g.Artifacts!.Meshes[nearestMesh];
+        ref readonly var t=ref mesh.Triangles[nearestTriangle];
+        var offset=MeshOffset(g,mesh);
+        var last=a+d;
+        double end=(last-Closest(last,Vertex(offset,t.A.Position),Vertex(offset,t.B.Position),Vertex(offset,t.C.Position))).Length;
+        return end>=r && TryFinishSeparated(g,a,a,d,d,fraction,r,skin,limits,ref tests,out result,leaves:leaves);
     }
 
     // Projected contact only: the unchanged terminal certificates at the current certified-free
