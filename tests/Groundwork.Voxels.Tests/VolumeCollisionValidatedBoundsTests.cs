@@ -75,4 +75,44 @@ public sealed class VolumeCollisionValidatedBoundsTests
             diagonal.CannotImproveValidated(default,in zero,nearest,radius));
     }
 
+    [TestMethod]
+    public void TriangleQueryMatchesScalarPredicatesAtThresholdsAndDomainLimits()
+    {
+        var random=new Random(420);
+        double Next()=>random.NextDouble()*256-128;
+        void Compare(VolumeCollisionTriangleBounds bounds,CollisionVector offset,VolumeCollisionQueryBounds query,double nearest,double radius)
+        {
+            var box=new VolumeCollisionBlock(new(bounds.Minimum.X,bounds.Minimum.Y,bounds.Minimum.Z),
+                new(bounds.Maximum.X,bounds.Maximum.Y,bounds.Maximum.Z));
+            var triangles=new VolumeCollisionTriangleQuery(offset,in query);
+            double threshold=VolumeCollisionTriangleQuery.Threshold(nearest,radius);
+            bool finite=bounds.TryCannotImprove(in triangles,threshold,out bool collected);
+            Assert.AreEqual(box.HasFiniteTranslatedDomain(offset),finite,$"{bounds} {offset}");
+            Assert.AreEqual(finite && box.CannotImprove(offset,in query,nearest,radius),collected,$"{bounds} {offset} {nearest:R}");
+            if(finite) Assert.AreEqual(box.CannotImproveValidated(offset,in query,nearest,radius),
+                bounds.CannotImproveValidated(in triangles,threshold),$"{bounds} {offset} {nearest:R}");
+        }
+        for(int i=0;i<4096;i++)
+        {
+            var low=new System.Numerics.Vector3((float)Next(),(float)Next(),(float)Next());
+            var bounds=new VolumeCollisionTriangleBounds(low,low+new System.Numerics.Vector3(random.NextSingle(),random.NextSingle(),random.NextSingle()));
+            var offset=new CollisionVector(Next(),Next(),Next());
+            var point=new CollisionVector(low.X,low.Y,low.Z)+offset+new CollisionVector(Next()/64,Next()/64,Next()/64);
+            var query=VolumeCollisionQueryBounds.Create(point,point);
+            foreach(double nearest in new[] {0d,.25d,1.5d,512d}) Compare(bounds,offset,query,nearest,.2499);
+            // The exact lower bound of this pair and its neighbours sit on both sides of the comparison.
+            double x=Gap(point.X,low.X+offset.X,bounds.Maximum.X+offset.X),y=Gap(point.Y,low.Y+offset.Y,bounds.Maximum.Y+offset.Y),
+                z=Gap(point.Z,low.Z+offset.Z,bounds.Maximum.Z+offset.Z);
+            double edge=Math.Sqrt(x*x+y*y+z*z)-1e-7-1e-10;
+            foreach(double nearest in new[] {Math.BitDecrement(edge),edge,Math.BitIncrement(edge)}) Compare(bounds,offset,query,nearest,0);
+        }
+        var origin=VolumeCollisionQueryBounds.Create(default,default);
+        var unit=new VolumeCollisionTriangleBounds(new(-512,-512,-512),new(512,512,512));
+        foreach(double shift in new[] {512d,Math.BitIncrement(512d),Math.BitIncrement(Math.BitIncrement(512d)),double.NaN,double.PositiveInfinity})
+            foreach(var offset in new CollisionVector[] {new(shift,0,0),new(0,-shift,0),new(0,0,shift)}) Compare(unit,offset,origin,.25,.2499);
+        foreach(var bad in new VolumeCollisionTriangleBounds[] {new(new(float.NaN,0,0),new(1,1,1)),new(default,new(1,float.PositiveInfinity,1)),new(new(1,0,0),new(0,1,1))})
+            Compare(bad,default,origin,.25,.2499);
+
+        static double Gap(double p,double low,double high)=>Math.Max(0,Math.Max(low-p,p-high));
+    }
 }

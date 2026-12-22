@@ -483,6 +483,18 @@ internal static partial class VolumeCollision
         return SkinTriangleOutcome.Continue;
     }
 
+    // Most prefixes fail an endpoint bound of SkinPrefixSeparated. Every interval operation there contains the rounded
+    // result of the same operation on contained values, so these plain values are never below its lower bounds and a
+    // value at or below the threshold decides the full proof. Anything else, including NaN, leaves it to that proof.
+    private static bool SkinPrefixFails(FaceIntervalVector last,CollisionVector x,CollisionVector y,CollisionVector z,
+        CollisionVector v,double threshold)
+    {
+        var end=new CollisionVector(last.X.Low,last.Y.Low,last.Z.Low);
+        double scale=1/v.Length;
+        return CollisionVector.Dot(end-x,v)*scale<=threshold || CollisionVector.Dot(end-y,v)*scale<=threshold ||
+            CollisionVector.Dot(end-z,v)*scale<=threshold;
+    }
+
     private static bool SkinPrefixSeparated(FaceIntervalVector first,FaceIntervalVector last,
         CollisionVector x,CollisionVector y,CollisionVector z,CollisionVector v,double threshold)
     {
