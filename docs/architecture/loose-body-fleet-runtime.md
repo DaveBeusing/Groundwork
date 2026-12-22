@@ -55,13 +55,18 @@ package consumers, and `ProjectedContact` reports the selected path. The default
 frozen batch profile are unchanged and the batch adapter rejects the flag. It requires the coherent cache. The benchmark selects
 it with `GROUNDWORK_WP18_PROJECTED_CONTACT=1` and reports `projectedContact`.
 
-For an ordinary point sphere sweep it changes three things:
+For an ordinary point sphere sweep it changes four things:
 
 - Projected advancement: with a valid coherent leaf set, each eligible triangle's
   separating plane through its closest point bounds the distance linearly along the
   motion. The step may advance to the smallest such bound (scaled by 1 - 1e-9) instead of
-  the full-speed distance bound; any candidate already within the target falls back to
-  the original advance.
+  the full-speed distance bound. A triangle already within the target sets no bound: the
+  scan before reports it as a contact unless it proved that triangle harmless for the
+  whole remaining motion, as for the ground below a rolling sphere.
+- Tangent motion: the bound stops inside the contact skin, where a triangle that the
+  sphere only slides past looks like a contact. When the sphere ends the motion no closer
+  to it than its radius, the existing separated certificate is tried first; only its
+  proof turns the contact into free motion.
 - Stall escape: after `ProjectedStallIterations` (4) unfinished iterations the existing
   terminal face, separated and skin-contact certificates are tried once, restricted to
   the sorted coherent leaf ranges while charging every skipped triangle at the original
@@ -69,7 +74,9 @@ For an ordinary point sphere sweep it changes three things:
 - A second contact ends translation for the tick at the last verified pose, as the
   WP18 contract states, instead of holding the proposal. Other failures still hold.
 
-Trajectories therefore differ from the default path. Limits, the two-sweep cap and
+On the WP18 reference mesh, statuses match the exhaustive sweep wherever that sweep does not
+exhaust its iterations, and both stop within the contact skin
+(`VolumeCollisionReferenceMeshTests`). Trajectories still differ from the default path. Limits, the two-sweep cap and
 allocation rules are unchanged. Activation by default needs a separate decision and the
 reference timing protocol.
 
