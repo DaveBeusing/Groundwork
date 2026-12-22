@@ -20,6 +20,7 @@ public static class LooseSpherePhysics
     private const double RestSpeed = 0.05;
     private const double BounceThreshold = 0.35;
     private const double GroundResistance = 8;
+    private const double MaximumLiftRadii = 0.5;
 
     public static LooseSphereStep Step(scoped VolumePhysicsRead terrain, LooseSphereState state,
         LooseSphereSettings settings, VolumeQueryLimits? limits = null)
@@ -97,6 +98,13 @@ public static class LooseSpherePhysics
                 remaining=0; // The ordinary Clear query authorized the entire remaining displacement.
                 break;
             }
+            if (hit.Status == VolumeQueryStatus.InitialOverlap && sweeps == 1)
+                return RecoverOverlap(terrain, state, settings, queryLimits, hit, position, velocity, up, trace,
+                    exhaustive, coherentCache, projectedContact
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+                    , work
+#endif
+);
             if (hit.Status != VolumeQueryStatus.Contact)
                 return new(state, hit.Status, sweeps);
 
@@ -155,6 +163,49 @@ public static class LooseSpherePhysics
             spin = default;
         }
         return new(new(position.Planet, orientation, velocity.Planet, spin.Planet, rest), status, sweeps);
+    }
+
+    // New terrain, such as another level of detail, can rise slightly into a resting sphere. Use the step's second
+    // sweep to set it down again from a slightly higher pose, or hold it unchanged if that sweep fails. The sweep
+    // rejects a lifted pose that touches the surface. As the lift stays below the radius, the lifted sphere contains
+    // the whole path from the original center, so an accepted lift cannot have crossed a surface.
+    private static LooseSphereStep RecoverOverlap(scoped VolumePhysicsRead terrain, LooseSphereState state,
+        LooseSphereSettings settings, VolumeQueryLimits limits, VolumeSweepResult overlap, CollisionVector position,
+        CollisionVector velocity, CollisionVector up, LooseBodyHoldTrace? trace, bool exhaustive,
+        scoped Span<VolumeCollisionCoherentCache> coherentCache, bool projectedContact
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        , VolumeCollisionWorkCounters? work
+#endif
+)
+    {
+        // Without a mesh normal the center itself is inside solid terrain. Such a body is buried, not resting.
+        if (overlap.Normal == default) return new(state, VolumeQueryStatus.InitialOverlap, 1);
+        var lift = up * (settings.Radius * MaximumLiftRadii);
+        var lifted = position + lift;
+        var descent = lift * -1;
+        var body = new VolumeCapsule(lifted.Planet, lifted.Planet, settings.Radius);
+        if (trace is not null)
+        {
+            trace.SweepCount = 2;
+            trace.Sweeps[1] = new() { Body = body, Displacement = descent.Planet };
+        }
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+        if (work is not null) work.Values.SphereSweepCalls++;
+#endif
+        var hit = terrain.SweepDiagnostic(body, descent.Planet, limits, trace, 1, exhaustive, coherentCache, projectedContact
+#if WP18_COLLISION_WORK_DIAGNOSTIC
+            , work: work
+#endif
+);
+        if (trace is not null) trace.Sweeps[1].Result = hit;
+        if (hit.Status != VolumeQueryStatus.Contact) return new(state, VolumeQueryStatus.InitialOverlap, 2);
+        // The correction adds no speed. The next tick continues with ordinary motion.
+        var normal = new CollisionVector(hit.Normal);
+        velocity -= normal * Math.Min(0, CollisionVector.Dot(velocity, normal));
+        return new(state with
+        {
+            Position = (lifted + descent * hit.Fraction).Planet, Velocity = velocity.Planet, RestTicks = 0
+        }, VolumeQueryStatus.Contact, 2);
     }
 
     // The existing unit-mass impulse/friction projector, shared by primary and bounded
