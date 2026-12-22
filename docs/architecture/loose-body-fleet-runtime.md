@@ -14,6 +14,15 @@ Sleeping support/body footprints use canonical metre coordinates and a two-cell 
 
 Wake debt is deduplicated per stable body and bound to the newest required terrain revision. Stable cyclic slot order admits at most 32 eligible rechecks per tick, with at most 128 attempts; coverage-blocked entries retain debt and advance the cursor on adoption. The 128-in-four-ticks requirement assumes available active capacity and coverage, as in the original contract. Checkpoint restoration conservatively revalidates sleeping support because a saved pose is not proof of current terrain identity.
 
+## Ground that rises into a body
+
+Moving the terrain window can change the level of detail under a rock and raise the ground by a
+few millimeters. The rock then starts its next step inside the terrain. The step's second sweep
+sets it down on the new ground from half a radius higher, as the
+[contract](wp18-loose-object-physics-contract.md) allows. The step stays within two sweeps and
+reports `Contact`. A buried rock, or one below a ceiling that is too low for the lift, is held as
+before with `InitialOverlap`, and its failed step is remembered until the terrain changes.
+
 ## Collision acceleration
 
 Original-order triangle blocks and compact triangle bounds are owned by the terrain generation. Allocation is charged before generation work, including overlapping retained generations. Conservative distance bounds skip arithmetic while retaining logical triangle-test charges, original traversal order, transition ties, coverage checks and budget exhaustion behavior. Geometry copies may skip only prevalidated groups; distant malformed triangles still fail at the original position. Exact oriented axis-plane certificates may additionally reuse the existing four-endpoint rejection predicate for a whole contiguous range. Certificates use the same shifted vertices and normalization as the original query, require identical normals/plane coordinates throughout the range, and fall through on plan-origin mismatch. The exhaustive path remains an internal test oracle.

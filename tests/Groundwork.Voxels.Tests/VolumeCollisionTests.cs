@@ -849,6 +849,40 @@ public sealed class VolumeCollisionTests
     }
 
     [TestMethod]
+    [DataRow(0.4, true)]
+    [DataRow(0.7, false)]
+    public async Task LooseSphereOverlapRecoveryNeverEntersALowCeiling(double radius, bool recovers)
+    {
+        // The floor lies about one centimeter above z = 16 and the ceiling at z = 17.5.
+        using var run = new Run(p => Math.Min((p.Z - 16) * 1000 - 5, 17500 - p.Z * 1000));
+        await run.Publish();
+        using var frame = await run.Open();
+        var state = new LooseSphereState(P(0, 0, 16 + radius), System.Numerics.Quaternion.Identity, P(0.5, 0, 0), P(0, 1, 0), 7);
+        var scratch = (State: state, Settings: new LooseSphereSettings(radius, 0.4, 0.2), Fast: default(LooseSphereStep), Exhaustive: default(LooseSphereStep));
+        Assert.AreEqual(VolumePhysicsReadStatus.Completed, run.Coordinator.ReadPhysicsTick(
+            run.World.Publication.Committed.Read().Stamp, ref scratch,
+            static (scoped VolumePhysicsRead terrain, ref (LooseSphereState State, LooseSphereSettings Settings, LooseSphereStep Fast, LooseSphereStep Exhaustive) data) =>
+            {
+                data.Fast = LooseSpherePhysics.Step(terrain, data.State, data.Settings);
+                data.Exhaustive = LooseSpherePhysics.Step(terrain, data.State, data.Settings, null, null, exhaustive: true);
+            }));
+
+        Assert.AreEqual(scratch.Exhaustive, scratch.Fast);
+        Assert.AreEqual(2, scratch.Fast.Sweeps);
+        if (!recovers)
+        {
+            Assert.AreEqual(new(state, VolumeQueryStatus.InitialOverlap, 2), scratch.Fast);
+            return;
+        }
+        var recovered = scratch.Fast.State;
+        Assert.AreEqual(VolumeQueryStatus.Contact, scratch.Fast.Status);
+        Assert.AreEqual(16 + 5d / 505 + radius, recovered.Position.Z, 2e-4);
+        Assert.AreEqual(state with { Position = recovered.Position, Velocity = recovered.Velocity, RestTicks = 0 }, recovered);
+        Assert.AreEqual(0.5, recovered.Velocity.X, 1e-6);
+        Assert.AreEqual(0, recovered.Velocity.Z, 1e-6);
+    }
+
+    [TestMethod]
     public async Task PhysicsReadReleasesReaderOnThrowAndRetainsGeometryDuringStop()
     {
         using var run = new Run(p => p.Z - 16);

@@ -288,10 +288,10 @@ public sealed partial class LooseBodyFleetTests
         }
     }
 
-    private sealed class Source(int offset = 0) : IPlanetBrickSource
+    private sealed class Source(int offset = 0, int scale = 1) : IPlanetBrickSource
     {
         public PlanetDescriptor Descriptor => LooseBodyFleetTests.Descriptor;
-        public long SampleDensity(LatticeCoordinate p) => p.Z - 16 - offset;
+        public long SampleDensity(LatticeCoordinate p) => (p.Z - 16L) * scale - offset;
         public ushort SampleMaterial(LatticeCoordinate p) => 1;
     }
 
@@ -371,13 +371,13 @@ public sealed partial class LooseBodyFleetTests
             return frame;
         }
 
-        public async Task ReplaceTerrain(int offset, ulong revision)
+        public async Task ReplaceTerrain(int offset, ulong revision, int scale = 1)
         {
             Coordinator.ChangeView(Coordinator.View.Frame, Coordinator.View.RendererEpoch);
             Assert.IsTrue(Coordinator.ConfirmMask(Coordinator.View));
             var current = ((VolumeWorldRoot)World.Publication.Committed.Read().Root).Terrain.TerrainRevision;
             Assert.AreEqual(VolumeAdmission.Accepted, Coordinator.TryStage(VolumeWorkClass.Movement, selection,
-                current, revision, 10_000_000, unit, new Source(offset), out var work));
+                current, revision, 10_000_000, unit, new Source(offset, scale), out var work));
             Assert.IsNotNull(work);
             using (work)
             {
