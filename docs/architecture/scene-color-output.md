@@ -21,6 +21,7 @@ Material inputs, vertex colors, sunlight and fog are linear ([ADR-0009](../adr/A
 - Optical composition for clouds, aurora and ground fog has its own HDR target and tone mapping. It is off with this option, and its requests report the existing fallback status.
 - The precomputed sky, its fused terrain route and the reuse of preserved back buffers write display values. The option uses the direct sky shaders instead. Their GPU cost must be measured on hardware before any default decision.
 - The sky pipelines are compiled per renderer. Session pipelines target the default format.
+- Frames without a sky clear to their declared color. The D3D12 debug layer reports one performance warning per such frame, because the target is created with a black clear value.
 - The diagnostic snapshot grows by 56 bytes for the new pass and resource owner, also when the option is off.
 - The target and its pipeline are required while the option is on. A failed allocation fails like a failed depth target.
 - Content tuned by eye for the default route appears brighter. Adjust `Exposure` before changing materials.

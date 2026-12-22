@@ -78,13 +78,21 @@ public sealed partial class PresentationSmokeTests
     {
         var diagnostics = new ResourceDiagnostics();
         var scene = SceneOutputScene() with { Fog = null };
-        using var legacyGpu = SceneOutputDevice(null);
-        using var gpu = SceneOutputDevice(new(exposure, SmoothEdges: false), diagnostics);
-        ulong sequence = 0;
-        foreach (var (width, height) in new[] { (160, 96), (96, 64), (160, 96) })
+        (int Width, int Height)[] sizes = [(160, 96), (96, 64), (160, 96)];
+        var references = new OffscreenFrame[sizes.Length];
+        // A D3D12 device is a singleton per adapter. Close the reference renderer before the second one opens.
+        using (var legacyGpu = SceneOutputDevice(null))
         {
-            var frame = new RenderFrame(++sequence, new(0.2158605f, 0.1f, 0, 1), scene);
-            var legacy = GpuDevice.RenderOffscreen(legacyGpu, width, height, frame);
+            for (var index = 0; index < sizes.Length; index++)
+                references[index] = GpuDevice.RenderOffscreen(legacyGpu, sizes[index].Width, sizes[index].Height, Frame(index));
+            CloseFilteringDevice(legacyGpu);
+        }
+        using var gpu = SceneOutputDevice(new(exposure, SmoothEdges: false), diagnostics);
+        for (var index = 0; index < sizes.Length; index++)
+        {
+            var (width, height) = sizes[index];
+            var frame = Frame(index);
+            var legacy = references[index];
             var actual = GpuDevice.RenderOffscreen(gpu, width, height, frame);
             AssertEncoded(frame.ClearColor, 2, 2);
             // Vertex color one, sunlight 0.6 + 0.2 on the facing half and 0.2 on the other.
@@ -109,10 +117,11 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual(3, pass.Barriers);
         Assert.AreEqual(1, submitted.GetBalance(D3D12ResourceOwner.SceneColor).Live);
         CloseFilteringDevice(gpu);
-        CloseFilteringDevice(legacyGpu);
         Assert.IsTrue(diagnostics.TryRead(out var released));
         Assert.AreEqual(0, released.GetBalance(D3D12ResourceOwner.SceneColor).Live);
         Assert.AreEqual(0, released.GetBalance(D3D12ResourceOwner.SceneColor).Retained);
+
+        RenderFrame Frame(int index) => new((ulong)index + 1, new(0.2158605f, 0.1f, 0, 1), scene);
     }
 
     [TestMethod]
@@ -127,12 +136,19 @@ public sealed partial class PresentationSmokeTests
             EyeMeters = new(0, 4097, 0),
             SunDirection = Vector3.Normalize(new(elevation == 1 ? 0 : 1, elevation, 0)),
         };
-        using var legacyGpu = SceneOutputDevice(null, twilight: twilight);
+        // The visible clear color proves that the sky covers the whole frame.
+        var frame = new RenderFrame(1, new(1, 0, 1, 1)) { Sky = sky };
+        OffscreenFrame legacy;
+        bool sunlit;
+        using (var legacyGpu = SceneOutputDevice(null, twilight: twilight))
+        {
+            legacy = GpuDevice.RenderOffscreen(legacyGpu, width, height, frame);
+            sunlit = legacyGpu.SkySunlitSelectedForTests;
+            CloseFilteringDevice(legacyGpu);
+        }
         using var gpu = SceneOutputDevice(new(1, SmoothEdges: false), twilight: twilight);
-        var frame = new RenderFrame(1, Vector4.Zero) { Sky = sky };
-        var legacy = GpuDevice.RenderOffscreen(legacyGpu, width, height, frame);
         var actual = GpuDevice.RenderOffscreen(gpu, width, height, frame);
-        Assert.AreEqual(legacyGpu.SkySunlitSelectedForTests, gpu.SkySunlitSelectedForTests);
+        Assert.AreEqual(sunlit, gpu.SkySunlitSelectedForTests);
         var compared = 0;
         for (var y = 0; y < height; y++)
         for (var x = 0; x < width; x++)
@@ -152,7 +168,7 @@ public sealed partial class PresentationSmokeTests
         }
         Assert.IsGreaterThan(width * height / 4, compared);
         CloseFilteringDevice(gpu);
-        CloseFilteringDevice(legacyGpu);
+        Assert.AreEqual(0UL, gpu.FinalDebugSummary!.Warnings, "The sky route must use the optimized clear value.");
     }
 
     [TestMethod]
