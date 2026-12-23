@@ -787,6 +787,42 @@ public sealed class VolumeCollisionTests
         Assert.Fail("Climb movement evidence was not recorded.");
     }
 
+    /// <summary>The fleet's default projected contact with a reused leaf cache, from rolling speed to 20 m per tick.</summary>
+    [TestMethod]
+    public async Task FastSpheresNeverPassAThinWallWithProjectedContact()
+    {
+        const double Radius = .25, Wall = 3;
+        using var run = new Run(p => Math.Abs(p.X - 4) - 1);
+        await run.Publish(); using var frame = await run.Open();
+        var random = new Random(18);
+        int contacts = 0;
+        foreach (double speed in new double[] { 3, 30, 300, 1200 })
+            for (int shot = 0; shot < 60; shot++)
+            {
+                // Up to about 34 degrees off the wall's normal. The fastest shots end their first step behind the wall if nothing stops them.
+                double Slant() => speed * Math.Tan((random.NextDouble() - .5) * 1.2);
+                var start = P(random.NextDouble() * 2.5, (random.NextDouble() - .5) * 4, 20 + random.NextDouble());
+                var data = (State: new LooseSphereState(start, System.Numerics.Quaternion.Identity, P(speed, Slant(), Slant()), default),
+                    Output: default(LooseSphereStep), Cache: new VolumeCollisionCoherentCache[1]);
+                for (int tick = 0; tick < 8; tick++)
+                {
+                    Assert.AreEqual(VolumePhysicsReadStatus.Completed, run.Coordinator.ReadPhysicsTick(run.World.Publication.Committed.Read().Stamp, ref data,
+                        static (scoped VolumePhysicsRead terrain, ref (LooseSphereState State, LooseSphereStep Output, VolumeCollisionCoherentCache[] Cache) body) =>
+                            body.Output = LooseSpherePhysics.Step(terrain, body.State, new(Radius, .4, .2), null, null, coherentCache: body.Cache, projectedContact: true)));
+                    Assert.IsLessThan(Wall - Radius, data.Output.State.Position.X, $"{speed} m/s, shot {shot}, tick {tick}");
+                    if (data.Output.Status == VolumeQueryStatus.Contact) contacts++;
+                    // Fast slanted shots can leave the published terrain. They stay where they are.
+                    else if (data.Output.Status != VolumeQueryStatus.Clear)
+                    {
+                        Assert.AreEqual(VolumeQueryStatus.CoverageUnavailable, data.Output.Status);
+                        Assert.AreEqual(data.State, data.Output.State);
+                    }
+                    data.State = data.Output.State;
+                }
+            }
+        Assert.IsGreaterThan(120, contacts);
+    }
+
     [TestMethod]
     public async Task LooseSphereReplayStopsAtThinWallWithoutAllocatingTickReads()
     {
