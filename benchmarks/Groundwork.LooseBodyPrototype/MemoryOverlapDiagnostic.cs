@@ -16,6 +16,7 @@ internal static class MemoryOverlapDiagnostic
     private static readonly JsonSerializerOptions ReportOptions = new() { WriteIndented = true, IncludeFields = true };
     internal const long Ceiling = 8 * 1024 * 1024;
     internal const long StackAllowance = 128 * 1024;
+    internal const long MeshPayloadBytes = 10_000_000;
     internal const long NoGcControlBudgetBytes = 512L * 1024 * 1024;
     internal readonly record struct GcObservation(int Gen0,int Gen1,int Gen2,GCLatencyMode LatencyMode)
     {
@@ -44,9 +45,19 @@ internal static class MemoryOverlapDiagnostic
     internal static readonly BindingFlags Flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
     internal sealed record GenerationEvidence(string Role, ulong Generation, long ArrayBytes,
         long CollisionBuildAllocatedBytes, long AddedGenerationAndArtifactFieldsBytes, object[] ArrayTypes);
+    // The two legacy maps keep their history. The 32/32 reference map adds the contract geometry, and the
+    // layered surfaces fill the admitted mesh payload almost completely.
+    private static readonly (string Scenario, bool ReferenceMesh)[] Fixtures =
+    [
+        ("mixed-lod-plane", false), ("mixed-lod-slope-wall", false),
+        ("mixed-lod-plane", true), ("mixed-lod-slope-wall", true), (FleetReferenceMesh.LayeredScenario, true)
+    ];
     internal sealed class Result
     {
         public string Scenario { get; set; } = "";
+        public bool ReferenceMesh { get; set; }
+        public int TrianglesPerGeneration { get; set; }
+        public double AdmittedMeshPayloadFraction { get; set; }
         public string Status => ManagedBoundWithinCeiling ? "PASSED" : Errors.Count > 0 ? "CHANGES REQUIRED" : "BLOCKED";
         public List<object> Attempts { get; } = [];
         public List<string> Errors { get; } = [];
@@ -87,16 +98,16 @@ internal static class MemoryOverlapDiagnostic
             throw new IOException("Fresh memory-overlap output directory required.");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(80));
         var results = new List<Result>();
-        foreach (var scenario in new[] { "mixed-lod-plane", "mixed-lod-slope-wall" })
+        foreach (var (scenario, reference) in Fixtures)
         {
             if (deadline.IsCancellationRequested) break;
-            results.Add(controlledNoGc ? MeasureNoGcScenario(scenario,deadline.Token) : MeasureNormalScenario(scenario,deadline.Token));
+            results.Add(controlledNoGc ? MeasureNoGcScenario(scenario,reference,deadline.Token) : MeasureNormalScenario(scenario,reference,deadline.Token));
         }
-        bool complete = results.Count==2 && !deadline.IsCancellationRequested;
+        bool complete = results.Count==Fixtures.Length && !deadline.IsCancellationRequested;
         bool peakQualified = complete && controlledNoGc && results.All(static result => result.ManagedBoundWithinCeiling);
         var report = new
         {
-            schema = "loose-body-real-owner-memory-overlap-v2", utc = DateTimeOffset.UtcNow,
+            schema = "loose-body-real-owner-memory-overlap-v3", utc = DateTimeOffset.UtcNow,
             controlledNoGc, controlProcessWideBudgetBytes=controlledNoGc?NoGcControlBudgetBytes:0,
             complete, timedOut=deadline.IsCancellationRequested,
             results, ceilingBytes = Ceiling, fleetFixedStorageBytes = LooseBodyFleet.FixedStorageBytes,
@@ -107,7 +118,7 @@ internal static class MemoryOverlapDiagnostic
             featureMemoryScope = "Additional feature-owned bodies, indexes, queues and scratch, including actual old/current/staged generation overlap. Common terrain, diagnostic process pages, JIT code and GC segment capacity are not newly invented feature-memory gates; process-private deltas do not attribute this feature peak.",
             controlSequence = "Explicit control only: warm the retained-positive route; blocking fullGC/finalizers/blocking fullGC; request fixed512MiB process-wide NoGCRegion with disallowFullBlockingGC; retained64B probe; entire FleetHost construction including the old generation; real six-generation owner overlap and release; retained64B probe; EndNoGCRegion in finally. Start/end/budget/count/latency/thread/positive/deadline failure invalidates the managed counter bound. No counter is subtracted; no production GC setting or timing qualification is changed. Normal-GC evidence remains separate.",
             fullIncrementalCpuPeakStatus = peakQualified ? "PASSED" : "BLOCKED",
-            remainingPeakGap = peakQualified ? "No remaining feature-data peak gap for these two six-generation fixtures. This does not qualify timing, wake, protected work, integrated frames or consumer runtime." : "Collision fingerprinting now has fixed managed state and stack scratch with no native provider. Default-mode construction counters remain unqualified; complete valid controlled construction, six distinct real generations, release and <=8MiB evidence are still required. Common runtime/JIT/GC pages are not reclassified as feature-owned memory.",
+            remainingPeakGap = peakQualified ? "No remaining feature-data peak gap for these five six-generation fixtures. This does not qualify timing, wake, protected work, integrated frames or consumer runtime." : "Collision fingerprinting now has fixed managed state and stack scratch with no native provider. Default-mode construction counters remain unqualified; complete valid controlled construction, six distinct real generations, release and <=8MiB evidence are still required. Common runtime/JIT/GC pages are not reclassified as feature-owned memory.",
             status = peakQualified ? "PASSED" : "BLOCKED"
         };
         var json = JsonSerializer.SerializeToUtf8Bytes(report, ReportOptions);
@@ -116,26 +127,26 @@ internal static class MemoryOverlapDiagnostic
         return peakQualified ? 0 : 2;
     }
 
-    private static Result MeasureNormalScenario(string scenario,CancellationToken cancellation)
+    private static Result MeasureNormalScenario(string scenario,bool reference,CancellationToken cancellation)
     {
         FleetHost? host=null;
         try
         {
-            host=new FleetHost(scenario);
+            host=new FleetHost(scenario,referenceMesh:reference);
             return host.MeasureMemoryOverlap(scenario,cancellation);
         }
         catch(Exception ex)
         {
-            var failed=new Result { Scenario=scenario };
+            var failed=new Result { Scenario=scenario,ReferenceMesh=reference };
             failed.Errors.Add(ex.ToString());
             return failed;
         }
         finally { host?.Dispose(); }
     }
 
-    private static Result MeasureNoGcScenario(string scenario,CancellationToken cancellation)
+    private static Result MeasureNoGcScenario(string scenario,bool reference,CancellationToken cancellation)
     {
-        var result=new Result { Scenario=scenario };
+        var result=new Result { Scenario=scenario,ReferenceMesh=reference };
         var control=new NoGcMemoryControl();
         FleetHost? host=null;
         byte[]? positiveBefore=null,positiveAfter=null;
@@ -159,7 +170,7 @@ internal static class MemoryOverlapDiagnostic
             counterBefore=GC.GetAllocatedBytesForCurrentThread();
             control.PositiveBeforeBytes=RetainedPositive(out positiveBefore);
             // Old-generation construction MUST be inside the same validated region.
-            host=new FleetHost(scenario);
+            host=new FleetHost(scenario,referenceMesh:reference);
             result=host.MeasureMemoryOverlap(scenario,cancellation);
             host.Dispose(); host=null;
             control.PositiveAfterBytes=RetainedPositive(out positiveAfter);
@@ -244,7 +255,7 @@ internal sealed partial class FleetHost
 {
     internal MemoryOverlapDiagnostic.Result MeasureMemoryOverlap(string scenario, CancellationToken cancellation)
     {
-        var result = new MemoryOverlapDiagnostic.Result { Scenario = scenario, Before = Terrain.Statistics, CorePublicationBackingBytes = PublicationBackingBytes };
+        var result = new MemoryOverlapDiagnostic.Result { Scenario = scenario, ReferenceMesh = _referenceMesh, Before = Terrain.Statistics, CorePublicationBackingBytes = PublicationBackingBytes };
         var jobs = new List<VolumeStreamingWork>();
         VolumeFrameRegistration? oldFrame = null;
         var arrays = new HashSet<Array>(ReferenceEqualityComparer.Instance);
@@ -259,12 +270,13 @@ internal sealed partial class FleetHost
             Check(ReferenceEquals(oldFrame.Generation, oldGeneration), "Existing frame must retain the old published generation");
             frame = null; // Transfer existing registration ownership locally; no CPU borrow crosses a barrier.
             var selection = VolumeStreamingSelection.Select(Descriptor, new(0,0,32), new(-1,0,0));
-            var unit = new VolumeResources(VolumeStreamingCoordinator.RequiredCpuBytes(selection,10_000_000),100,20,100,1,1,1,selection.Requests.Length,1);
+            if (_referenceMesh) selection = FleetReferenceMesh.Select(selection);
+            var unit = new VolumeResources(VolumeStreamingCoordinator.RequiredCpuBytes(selection,MemoryOverlapDiagnostic.MeshPayloadBytes),100,20,100,1,1,1,selection.Requests.Length,1);
             var source = new Source(scenario);
             Terrain.ChangeView(Terrain.View.Frame, Terrain.View.RendererEpoch);
             Check(Terrain.ConfirmMask(Terrain.View), "Overlap mask");
             ulong revision = ((VolumeWorldRoot)World.Publication.Committed.Read().Root).Terrain.TerrainRevision;
-            var admission = Terrain.TryStage(VolumeWorkClass.Movement,selection,revision,revision+1,10_000_000,unit,source,out var replacement);
+            var admission = Terrain.TryStage(VolumeWorkClass.Movement,selection,revision,revision+1,MemoryOverlapDiagnostic.MeshPayloadBytes,unit,source,out var replacement);
             result.Attempts.Add(new { role="replacement", admission });
             Check(admission == VolumeAdmission.Accepted && replacement is not null,"Overlap replacement admission");
             using (replacement)
@@ -284,11 +296,13 @@ internal sealed partial class FleetHost
             Check(!oldFrame.Disposed && ReferenceEquals(oldFrame.Generation, oldGeneration), "Old frame must remain live during census");
             result.Generations.Add(MemoryOverlapDiagnostic.Census("retained-old",oldGeneration,arrays));
             result.Generations.Add(MemoryOverlapDiagnostic.Census("current",currentGeneration,arrays));
+            result.TrianglesPerGeneration = currentGeneration.Artifacts!.Meshes.Sum(mesh => mesh.Triangles.Length);
+            result.AdmittedMeshPayloadFraction = (double)result.TrianglesPerGeneration * PlanetVolumeMesher.TrianglePayloadBytes / MemoryOverlapDiagnostic.MeshPayloadBytes;
             revision = ((VolumeWorldRoot)World.Publication.Committed.Read().Root).Terrain.TerrainRevision;
             foreach (var kind in new[] { VolumeWorkClass.Movement,VolumeWorkClass.FirstEdit,VolumeWorkClass.Recovery,VolumeWorkClass.Speculative })
             {
                 cancellation.ThrowIfCancellationRequested();
-                admission = Terrain.TryStage(kind,selection,revision,revision+1,10_000_000,unit,source,out var work);
+                admission = Terrain.TryStage(kind,selection,revision,revision+1,MemoryOverlapDiagnostic.MeshPayloadBytes,unit,source,out var work);
                 result.Attempts.Add(new { role=kind.ToString(), admission });
                 Check(admission == VolumeAdmission.Accepted && work is not null,"Overlap " + kind + " admission");
                 jobs.Add(work!);

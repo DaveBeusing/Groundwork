@@ -16,6 +16,7 @@ internal sealed partial class FleetHost : IDisposable
     private ulong tick;
     private readonly ObserverRoot observerRoot;
     private readonly bool valuePublication;
+    private readonly bool _referenceMesh;
     private readonly LooseBodySnapshot[] previous = new LooseBodySnapshot[LooseBodyFleet.Capacity];
     public int[] StatusCounts { get; } = new int[6];
     public int[] ActiveStatusCounts { get; } = new int[6];
@@ -47,6 +48,8 @@ internal sealed partial class FleetHost : IDisposable
             throw new InvalidOperationException("Batch experiment requires value publication and a non-ThreadPool owner");
         Fleet = new LooseBodyFleet(true, enableCoherentCache, ProjectedContact && enableCoherentCache && !enableBatchExperiment);
         valuePublication = enableValuePublication;
+        _referenceMesh = referenceMesh;
+        bool levelGround = scenario != "mixed-lod-slope-wall";
         var quota = new ResourceQuota(1,16,new JobQuota(8,4,16,16,4,8,16,65536,65536,65536),
             new DiagnosticQuota(1,16384,12,32768,4,4,64,1024));
         if (valuePublication)
@@ -125,7 +128,7 @@ internal sealed partial class FleetHost : IDisposable
                 sha256=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(
                     meshes.Select(m=>new {m.Origin,m.LodMask,triangles=m.Triangles.ToArray()}),HashOptions))) };
             double seamX=referenceMesh?0:32;
-            var start=new PlanetVector(seamX,0,scenario=="mixed-lod-plane"?36:40);
+            var start=new PlanetVector(seamX,0,levelGround?36:40);
             var probe=lease.Sweep(new(start,start,.25),new(0,0,-8));
             Check(probe.Status==VolumeQueryStatus.Contact,"Finite surface contact probe");
             var rayHits=new VolumeRayHit[256];
@@ -135,9 +138,9 @@ internal sealed partial class FleetHost : IDisposable
                 : lease.Raycast(start,new(seamX,0,start.Z-8),rayHits);
             bool actualTransition=transitionRay.Status==VolumeQueryStatus.Contact&&rayHits.AsSpan(0,transitionRay.Count).ToArray().Any(h=>h.IsTransition);
             // Reference uses the recorded geometric witness; legacy keeps its original plane-only assertion.
-            if(scenario=="mixed-lod-plane" || referenceMesh) Check(actualTransition,"Actual transition geometry crossing");
+            if(levelGround || referenceMesh) Check(actualTransition,"Actual transition geometry crossing");
             VolumeSweepResult wall=default;
-            if(scenario!="mixed-lod-plane")
+            if(!levelGround)
             {
                 wall=lease.Sweep(new(new(44,0,45),new(44,0,45),.25),new(8,0,0));
                 Check(wall.Status==VolumeQueryStatus.Contact,"Finite wall no tunneling probe");
@@ -145,8 +148,8 @@ internal sealed partial class FleetHost : IDisposable
             ContactEvidence=new { surfaceSweep=probe,actualTransition,transitionRay,transitionWitness,wall };
         }
         // Requested sleep is untrusted: validate and settle the entire sleeping population first.
-        double nx=scenario=="mixed-lod-plane"?0:-1/Math.Sqrt(65), nz=scenario=="mixed-lod-plane"?1:8/Math.Sqrt(65);
-        double distance=scenario=="mixed-lod-plane"?32:256/Math.Sqrt(65);
+        double nx=levelGround?0:-1/Math.Sqrt(65), nz=levelGround?1:8/Math.Sqrt(65);
+        double distance=levelGround?32:256/Math.Sqrt(65);
         var support=new PlanetVector(nx*(distance+.2502),0,nz*(distance+.2502));
         for(int i=0;i<LooseBodyFleet.MaximumSleeping;i++)
             Check(Fleet.TryQueueAdd(new(support,Quaternion.Identity,default,default,30),new(.25,1,0),out _),"Sleeping admission");
@@ -351,8 +354,19 @@ internal sealed partial class FleetHost : IDisposable
     private readonly record struct Source(string Scenario) : IPlanetBrickSource
     {
         public PlanetDescriptor Descriptor => FleetHost.Descriptor;
-        public long SampleDensity(LatticeCoordinate p) => Scenario=="mixed-lod-plane" ? p.Z-32 :
-            Math.Min(8*(p.Z-32)-p.X,48-p.X);
+        public long SampleDensity(LatticeCoordinate p) => Scenario switch
+        {
+            "mixed-lod-plane" => p.Z-32,
+            FleetReferenceMesh.LayeredScenario => Layers(p.Z-32),
+            _ => Math.Min(8*(p.Z-32)-p.X,48-p.X)
+        };
+        // Level ground at Z=32 and four more surfaces below it, 14 cells apart, fill most of the admitted mesh payload.
+        private static long Layers(long height)
+        {
+            if (height > -7) return height;
+            long layer = (7-height)/14, offset = height+14*layer;
+            return layer%2 == 0 ? offset : -offset;
+        }
         public ushort SampleMaterial(LatticeCoordinate p)=>1;
     }
     private sealed record ObserverRoot(WorldId World) : IWorldObserverState;

@@ -104,4 +104,11 @@ dotnet run --project benchmarks/Groundwork.LooseBodyPrototype -c Release -- --ve
 
 The benchmark's correctness mode does not establish timing qualification. The full protocol preserves five repetitions of at least 10,000 ticks after warm-up, sustained active work, separate full-step/physics timing, chronological samples and explicit allocation/memory/query evidence. WP18 still requires p95 ≤1 ms, p99 ≤2 ms, at most two sweeps per active body/tick, no unaffected-sleeper queries, 128 eligible wakes in four ticks, ≤8 MiB incremental CPU memory, zero warmed physics allocations and no extra terrain requests. Live-versus-playback frame limits and protected movement/edit qualification remain separate. No portable result changes #226 or #214.
 
+The memory peak has its own deterministic check, `--memory-overlap-no-gc-controls`. It holds the six
+generations that the terrain can admit at once and adds every fleet buffer, snapshot copy and stack
+allowance. On the reference map the slope with a wall needs 3,685,520 bytes. Stacked surfaces that
+fill 91 % of the admitted mesh payload need 6,939,056 bytes of the 8,388,608 allowed. The sizes follow
+from data layouts and triangle counts, not from the speed of the machine. A host with a larger mesh
+payload than 10 MB must check its own total.
+
 Allocation attribution is a separate instrumented diagnostic: use --allocation-diagnostic with the benchmark. It preserves the original read/prepare counter while reporting sub-stages, collection counters, thread IDs and all chronological rows. Its additional probes cannot establish timing qualification; nonzero counters are never subtracted or dismissed as runtime noise without evidence.
