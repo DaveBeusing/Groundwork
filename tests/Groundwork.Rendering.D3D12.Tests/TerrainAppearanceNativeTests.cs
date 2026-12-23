@@ -25,7 +25,8 @@ public sealed partial class PresentationSmokeTests
     public void TerrainAppearanceCombinesMaterialMapsAndShadowCascadesWithDebugLayerAndDred(bool warp, bool preview) =>
         VerifyTerrainAppearance(warp, requireDebug: true, preview: preview);
 
-    private static void VerifyTerrainAppearance(bool warp, bool requireDebug, bool preview)
+    private static void VerifyTerrainAppearance(bool warp, bool requireDebug, bool preview,
+        D3D12SceneColorOutput? sceneColorOutput = null, Action<OffscreenFrame>? materialWitness = null)
     {
         const int width = 160, height = 96;
         const int rockX = 65, oreX = 115, sampleY = height / 2;
@@ -50,7 +51,7 @@ public sealed partial class PresentationSmokeTests
             return null;
         });
         var gpu = new GpuDevice(warp, enableDebugLayer: true, enableDred: true, retirementHooks: hooks, region: region,
-            resourceDiagnostics: diagnostics, twilightPreview: preview);
+            resourceDiagnostics: diagnostics, twilightPreview: preview, sceneColorOutput: sceneColorOutput);
         var textures = new Dictionary<D3D12TextureTicket, GpuTerrainMap>();
         ulong sequence = 0;
         using (gpu)
@@ -71,6 +72,8 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(default, Upload(target, textureFixture[target.Reference]));
             var original = SelectCut();
             var unshadowed = Read(24, shadow: false, original);
+            if (materialWitness is not null)
+                materialWitness(Read(24, shadow: false, original, lightScale: .08f));
             Assert.AreEqual(disabled.DepthAt(rockX, sampleY), unshadowed.DepthAt(rockX, sampleY));
             Assert.IsFalse(disabled.ColorAt(rockX, sampleY).SequenceEqual(unshadowed.ColorAt(rockX, sampleY)));
             Assert.IsFalse(numeric.ColorAt(rockX, sampleY).SequenceEqual(unshadowed.ColorAt(rockX, sampleY)));
@@ -199,12 +202,12 @@ public sealed partial class PresentationSmokeTests
         if (requireDebug)
             AssertCleanDiagnostics(new(gpu.Adapter, gpu.DebugLayerEnabled, gpu.DredEnabled, gpu.FinalDebugSummary, null), true);
 
-        OffscreenFrame Read(double receiverDepth, bool shadow, GpuTerrainMaterialSet? materials = null, Vector3? sun = null)
+        OffscreenFrame Read(double receiverDepth, bool shadow, GpuTerrainMaterialSet? materials = null, Vector3? sun = null, float lightScale = 1)
         {
             var camera = new VolumeCamera(identity, new(0, 0, receiverDepth - 24), -Vector3.UnitZ, Vector3.UnitY,
                 0.65f, 0.1f, 100, Vector4.One, Vector4.Zero)
             {
-                Sunlight = new(sun ?? Vector3.Normalize(new(1, 0, 1)), new(2.25f), new(0.32f)),
+                Sunlight = new(sun ?? Vector3.Normalize(new(1, 0, 1)), new(2.25f * lightScale), new(0.32f * lightScale)),
                 TerrainShadows = shadow,
             };
             Assert.IsTrue(D3D12Renderer.TryCreateVolumeFrame(camera, ++sequence, out var frame));
