@@ -242,7 +242,7 @@ public sealed partial class PresentationSmokeTests
         private readonly D3D12TextureView _view;
         private readonly uint _key;
         private ulong _revision, _sequence;
-        internal PropUvFixture(bool warp, uint key = 65_537, Quaternion? rotation = null, float handedness = 1, bool alphaMaskRequired = false, bool varyingMaskUvs = false, bool followingOpaque = false, bool includeLeadingMask = true, bool propMipTailPreview = false, float mipUvScale = 1, bool foregroundReference = false, bool transparent = false, GpuRetirementTestHooks? hooks = null)
+        internal PropUvFixture(bool warp, uint key = 65_537, Quaternion? rotation = null, float handedness = 1, bool alphaMaskRequired = false, bool varyingMaskUvs = false, bool followingOpaque = false, bool includeLeadingMask = true, bool propMipTailPreview = false, float mipUvScale = 1, bool foregroundReference = false, bool transparent = false, GpuRetirementTestHooks? hooks = null, D3D12SceneColorOutput? sceneColorOutput = null)
         {
             _key = key;
             _view = new(Guid.NewGuid(), _identity, 1, 1);
@@ -277,7 +277,7 @@ public sealed partial class PresentationSmokeTests
                 skySolarTable: foregroundReference ? false : null, fuseTerrainSky: foregroundReference ? false : null,
                 region: new([new(RenderMesh.Create([], []), Vector3.Zero)]),
                 retirementHooks: hooks ?? new(SignalFailure: (device, _) => { var pending = DuringSignal; DuringSignal = null; pending?.Invoke(device); return null; }),
-                propMipTailPreview: propMipTailPreview);
+                propMipTailPreview: propMipTailPreview, sceneColorOutput: sceneColorOutput);
             AssertPlanetAdapter(Gpu.Adapter, warp);
             Assert.IsTrue(Gpu.DredEnabled);
             Gpu.PropStream = Props;
@@ -302,13 +302,13 @@ public sealed partial class PresentationSmokeTests
                 if (binding.Resident is { } ticket) maps.Add(Textures[ticket]);
             return new(_view, terrain!, bindings.AsSpan(0, count), maps.ToArray(), props);
         }
-        internal OffscreenFrame Draw(GpuTerrainMaterialSet? cut, long originX = 0, double eyeZ = 0, int expectedDraws = 1, int expectedInstances = 1, float? fieldOfView = null)
+        internal OffscreenFrame Draw(GpuTerrainMaterialSet? cut, long originX = 0, double eyeZ = 0, int expectedDraws = 1, int expectedInstances = 1, float? fieldOfView = null, float lightScale = 1)
         {
             var identity = new VolumeViewIdentity(1, ++_sequence, PlanetLocalFrame.Create(new(originX, 0, 0)));
             Gpu.PropTerrain = new(1, 1, identity, default, 1, "props");
             var camera = new VolumeCamera(identity, new(0, 0, eyeZ), -Vector3.UnitZ, Vector3.UnitY,
                 fieldOfView ?? MathF.PI / 4, .1f, 100, Vector4.One, Vector4.Zero)
-                { Sunlight = new(Vector3.Normalize(new(0, 1, 1)), new(1.5f), new(.15f)) };
+                { Sunlight = new(Vector3.Normalize(new(0, 1, 1)), new(1.5f * lightScale), new(.15f * lightScale)) };
             Assert.IsTrue(D3D12Renderer.TryCreateVolumeFrame(camera, _sequence, out var frame));
             Gpu.SelectTerrainMaterials(cut, Stream);
             var image = GpuDevice.RenderOffscreen(Gpu, 64, 64, frame);
