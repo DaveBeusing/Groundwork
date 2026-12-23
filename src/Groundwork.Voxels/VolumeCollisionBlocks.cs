@@ -78,6 +78,12 @@ internal readonly record struct VolumeCollisionBlock(CollisionVector Minimum, Co
             Math.Max(Math.Max(Math.Abs(high.X),Math.Abs(high.Y)),Math.Abs(high.Z))<=1024;
     }
 
+    /// <summary>Vector form of CannotImproveValidated for the caller's validated domain and threshold.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool CannotImproveValidated(in VolumeCollisionTriangleQuery query, double threshold) =>
+        query.Exceeds(VolumeCollisionTriangleQuery.Load(Minimum) + query.Offset,
+            VolumeCollisionTriangleQuery.Load(Maximum) + query.Offset, threshold);
+
     // The caller has proved this bound belongs to a validated immutable root domain.
     // Keep nearest's finite guard and ALL original gap/sqrt/threshold arithmetic.
     internal bool CannotImproveValidated(CollisionVector offset,in VolumeCollisionQueryBounds query,double nearest,double radius)
@@ -150,6 +156,15 @@ internal readonly record struct VolumeCollisionTriangleBounds(System.Numerics.Ve
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool CannotImproveValidated(in VolumeCollisionTriangleQuery query, double threshold) =>
         query.Exceeds(Widen(Minimum) + query.Offset, Widen(Maximum) + query.Offset, threshold);
+    /// <summary>The same answer from the triangle itself. A validated domain has no NaN position.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool CannotImproveValidated(in VolumeTriangle triangle, in VolumeCollisionTriangleQuery query, double threshold)
+    {
+        var a = triangle.A.Position.AsVector128(); var b = triangle.B.Position.AsVector128(); var c = triangle.C.Position.AsVector128();
+        return query.Exceeds(
+            Vector256.WidenLower(Vector128.MinNative(Vector128.MinNative(a, b), c).ToVector256Unsafe()) + query.Offset,
+            Vector256.WidenLower(Vector128.MaxNative(Vector128.MaxNative(a, b), c).ToVector256Unsafe()) + query.Offset, threshold);
+    }
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector256<double> Widen(System.Numerics.Vector3 value) =>
         Vector256.WidenLower(value.AsVector128().ToVector256Unsafe());
@@ -165,7 +180,8 @@ internal readonly record struct VolumeCollisionTriangleBounds(System.Numerics.Ve
 }
 
 /// <summary>One query against the triangles of one mesh. Every axis uses the operations of
-/// VolumeCollisionBlock.CannotImprove in the same order, so both forms give the same answer.</summary>
+/// VolumeCollisionBlock.CannotImprove in the same order, so both forms give the same answer. The query is finite and a
+/// threshold is positive.</summary>
 internal readonly struct VolumeCollisionTriangleQuery(CollisionVector offset, in VolumeCollisionQueryBounds query)
 {
     private readonly Vector256<double> _minimum = Load(query.Minimum), _maximum = Load(query.Maximum);
@@ -176,10 +192,14 @@ internal readonly struct VolumeCollisionTriangleQuery(CollisionVector offset, in
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool Exceeds(Vector256<double> low, Vector256<double> high, double threshold)
     {
-        var gap = Vector256.Max(Vector256<double>.Zero, Vector256.Max(low - _maximum, _minimum - high));
+        // Every operand is finite here, so the native maximum needs no NaN handling.
+        var gap = Vector256.MaxNative(Vector256<double>.Zero, Vector256.MaxNative(low - _maximum, _minimum - high));
         var squared = gap * gap;
-        double lower = Math.Sqrt(squared.GetElement(0) + squared.GetElement(1) + squared.GetElement(2));
-        return double.IsFinite(lower) && lower > threshold;
+        double sum = squared.GetElement(0) + squared.GetElement(1) + squared.GetElement(2), square = threshold * threshold;
+        // Both roundings are far smaller than this margin. Only a tie within it needs the original square root.
+        if (sum > square * (1 + 1e-12)) return double.IsFinite(sum);
+        return !(sum < square * (1 - 1e-12)) && Math.Sqrt(sum) > threshold;
     }
-    private static Vector256<double> Load(CollisionVector value) => Vector256.Create(value.X, value.Y, value.Z, 0);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static Vector256<double> Load(CollisionVector value) => Vector256.Create(value.X, value.Y, value.Z, 0);
 }

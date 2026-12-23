@@ -43,6 +43,10 @@ inputs and the exhaustive oracle still use `SweepCore`, and tests compare both b
 The leaf masks and the sweep scan test the bounds of a triangle with one vector query. A separation
 proof first checks the end of its prefix with plain values, which lie inside the proof's intervals,
 so it only rejects proofs that would fail anyway. Both keep results and work charges unchanged.
+The three corners of a triangle then share vector lanes for the edge distances and for the proof
+(`VolumeCollisionTriangleLanes.cs`). Each lane rounds exactly like the scalar code, and the proof
+computes only the lower ends that decide it. Queries outside the bounded lane domain take the scalar
+interval proof, which `SweepCore` always uses and which tests compare at single-rounding steps.
 The second sweep of a step reuses the density probe of the first when its start is unchanged.
 Failed-step memos are staged per queried slot like the collision caches.
 

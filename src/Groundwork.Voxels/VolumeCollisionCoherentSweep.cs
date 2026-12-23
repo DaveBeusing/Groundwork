@@ -28,11 +28,13 @@ internal static partial class VolumeCollision
         var last = a + d;
         var padding = new CollisionVector(r, r, r);
         if (!Covers(g, Min(a, last) - padding, Max(a, last) + padding) || !densityClear && Solid(g, a)) return false;
-        Span<LeafRangeRef> leaves = stackalloc LeafRangeRef[16];
-        if (!TryCoherentLeafRanges(g, a, last, r, skin, speed, limits, ref cache, leaves, out int count)) return false;
+        // The cache stays unchanged until the next query, so its leaves are read in place.
+        if (!CoherentLeafRangesApply(g.CollisionIdentity, a, last, r, speed, in cache) &&
+            !TryRefreshCoherentLeafRanges(g, a, last, r, skin, speed, limits, ref cache)) return false;
+        ReadOnlySpan<LeafRangeRef> leaves = cache.Leaves[..cache.Count];
         manifold.Bind(g.CollisionIdentity, g.Info, capsule, displacement, limits);
         double fraction = 0; int tests = 0, nearestMesh = -1, nearestTriangle = -1;
-        if (SweepCoherentLeaves(g, a, d, r, skin, speed, limits, projected, leaves[..count], ref manifold,
+        if (SweepCoherentLeaves(g, a, d, r, skin, speed, limits, projected, leaves, ref manifold,
             ref fraction, ref tests, ref nearestMesh, ref nearestTriangle, out result)) return true;
         manifold.Invalidate();
         if (!TryFinishFace(g, a, a, d, d, fraction, r, skin, nearestMesh, nearestTriangle, limits, ref tests, out result) &&
@@ -113,14 +115,14 @@ internal static partial class VolumeCollision
         return false;
     }
 
-    private readonly record struct CoherentMotion(CollisionVector Start, CollisionVector Delta, CollisionVector Last,
+    internal readonly record struct CoherentMotion(CollisionVector Start, CollisionVector Delta, CollisionVector Last,
         CollisionVector Current, double Fraction, double Radius, double Skin, double Speed);
 
     private ref struct CoherentScan
     {
         internal CoherentMotion Motion;
-        internal SeparatingSkinMotion Separating;
-        internal bool SeparatingReady, Transition;
+        internal SeparatingSkinLanes Separating;
+        internal bool Transition;
         internal double Nearest;
         internal CollisionVector Normal;
         internal int Mesh, Triangle;
@@ -144,6 +146,8 @@ internal static partial class VolumeCollision
         VolumeCollisionRange[] hierarchy = [];
         ReadOnlySpan<VolumeTriangle> triangles = default;
         bool validated = false, sharedPlane = false, sharedPlaneRejects = false;
+        double nearest = scan.Nearest, bound = Math.Min(nearest, terminalDistance);
+        double threshold = VolumeCollisionTriangleQuery.Threshold(bound, frontLimit);
         foreach (ref readonly var leaf in leaves)
         {
             if (leaf.MeshIndex != meshIndex)
@@ -161,9 +165,10 @@ internal static partial class VolumeCollision
             }
             if (sharedPlaneRejects) continue;
             ref readonly var range = ref hierarchy[leaf.NodeIndex];
-            double bound = Math.Min(scan.Nearest, terminalDistance);
-            if (!sharedPlane && planeOriginMatches && range.Plane.Rejects(current, current, last, last, frontLimit, backLimit) ||
-                (validated ? range.Bounds.CannotImproveValidated(offset, in query, bound, frontLimit)
+            // An infinite bound gives an infinite threshold, which no bounds exceed.
+            if (!sharedPlane && planeOriginMatches && range.Plane.Axis != 0 &&
+                    range.Plane.Rejects(current, current, last, last, frontLimit, backLimit) ||
+                (validated ? range.Bounds.CannotImproveValidated(in triangleQuery, threshold)
                     : range.Bounds.CannotImprove(offset, in query, bound, frontLimit)))
                 continue;
             uint mask = leaf.EligibilityMask & (uint.MaxValue >> (VolumeCollisionBlock.Length - leaf.TriangleCount));
@@ -171,14 +176,15 @@ internal static partial class VolumeCollision
             {
                 int index = leaf.FirstTriangle + BitOperations.TrailingZeroCount(mask);
                 ref readonly var triangle = ref triangles[index];
-                var bounds = VolumeCollisionTriangleBounds.Create(in triangle);
-                bound = Math.Min(scan.Nearest, terminalDistance);
-                if (validated ? double.IsFinite(bound) &&
-                        bounds.CannotImproveValidated(in triangleQuery, VolumeCollisionTriangleQuery.Threshold(bound, frontLimit))
-                        : bounds.CannotImprove(offset, in query, bound, frontLimit))
+                if (validated ? VolumeCollisionTriangleBounds.CannotImproveValidated(in triangle, in triangleQuery, threshold)
+                        : VolumeCollisionTriangleBounds.Create(in triangle).CannotImprove(offset, in query, bound, frontLimit))
                     continue;
                 if (ScanCoherentTriangle(in triangle, offset, meshIndex, index, sharedPlane, ref scan, ref manifold))
                     return true;
+                if (scan.Nearest == nearest) continue;
+                nearest = scan.Nearest;
+                bound = Math.Min(nearest, terminalDistance);
+                threshold = VolumeCollisionTriangleQuery.Threshold(bound, frontLimit);
             }
         }
         return false;
@@ -204,31 +210,43 @@ internal static partial class VolumeCollision
                 if (Math.Min(from, to) >= r - skin || Math.Max(from, to) <= -r + skin) return false;
             }
         }
-        var distance = SegmentTriangle(current, current, x, y, z, out var separation, pointFastPath: true);
+        var corners = new TriangleLanes(x, y, z);
+        bool bounded = corners.Bounded;
+        CollisionVector separation;
+        var distance = bounded && current.X > 0 && current.Y > 0 && current.Z > 0
+            ? PointTriangle(current, x, y, z, in corners, out separation)
+            : UnboundedPointTriangle(current, x, y, z, out separation);
         bool initialOverlap = fraction == 0 && distance < r - skin;
         if (manifold.Wants(distance, r, skin, scan.Motion.Speed, fraction))
-            manifold.Consider(new(ContactNormal(), meshIndex, triangleIndex, distance, triangle.IsTransition));
+            manifold.Consider(new(ContactNormal(distance, separation, x, y, z), meshIndex, triangleIndex, distance, triangle.IsTransition));
         bool closer = distance < scan.Nearest - 1e-10;
         bool transitionTie = !closer && Math.Abs(distance - scan.Nearest) <= 1e-10 && triangle.IsTransition;
         if (!initialOverlap)
         {
             if (!closer && !transitionTie) return false;
             // Excluded only after a proof over the whole remaining motion.
-            if (TryExcludeSeparatingSkinTriangle(ref scan.Separating, ref scan.SeparatingReady, scan.Motion.Start, scan.Motion.Start,
-                scan.Motion.Delta, scan.Motion.Delta, fraction, r, skin, x, y, z, distance, separation)) return false;
+            if (bounded
+                ? !SkinPrefixFails(scan.Motion.Last, in corners, separation, distance, r - skin) &&
+                    TryExcludeSeparatingSkinLanes(ref scan.Separating, in scan.Motion, x, y, z, in corners, distance, separation)
+                : TryExcludeSeparatingSkinTriangle(in scan.Motion, x, y, z, distance, separation)) return false;
             if (transitionTie) { scan.Transition = true; return false; }
         }
-        scan.Nearest = distance; scan.Normal = ContactNormal(); scan.Transition = triangle.IsTransition;
+        scan.Nearest = distance; scan.Normal = ContactNormal(distance, separation, x, y, z); scan.Transition = triangle.IsTransition;
         scan.Mesh = meshIndex; scan.Triangle = triangleIndex;
         return initialOverlap;
-
-        CollisionVector ContactNormal()
-        {
-            var n = distance > 1e-12 ? separation / distance : CollisionVector.Cross(y - x, z - x);
-            if (n.Length > 0) n /= n.Length;
-            return n;
-        }
     }
+
+    private static CollisionVector ContactNormal(double distance, CollisionVector separation, CollisionVector x,
+        CollisionVector y, CollisionVector z)
+    {
+        var n = distance > 1e-12 ? separation / distance : CollisionVector.Cross(y - x, z - x);
+        if (n.Length > 0) n /= n.Length;
+        return n;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static double UnboundedPointTriangle(CollisionVector p, CollisionVector x, CollisionVector y, CollisionVector z,
+        out CollisionVector separation) => SegmentTriangle(p, p, x, y, z, out separation, pointFastPath: true);
 
     // One-based original position of a triangle, as SweepCore charges it.
     private static int CoherentOrdinal(VolumeArtifacts artifacts, int meshIndex, int triangleIndex)

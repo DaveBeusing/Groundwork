@@ -89,8 +89,14 @@ public sealed class VolumeCollisionValidatedBoundsTests
             bool finite=bounds.TryCannotImprove(in triangles,threshold,out bool collected);
             Assert.AreEqual(box.HasFiniteTranslatedDomain(offset),finite,$"{bounds} {offset}");
             Assert.AreEqual(finite && box.CannotImprove(offset,in query,nearest,radius),collected,$"{bounds} {offset} {nearest:R}");
-            if(finite) Assert.AreEqual(box.CannotImproveValidated(offset,in query,nearest,radius),
-                bounds.CannotImproveValidated(in triangles,threshold),$"{bounds} {offset} {nearest:R}");
+            if(!finite) return;
+            bool expected=box.CannotImproveValidated(offset,in query,nearest,radius);
+            Assert.AreEqual(expected,bounds.CannotImproveValidated(in triangles,threshold),$"{bounds} {offset} {nearest:R}");
+            Assert.AreEqual(expected,box.CannotImproveValidated(in triangles,threshold),$"{bounds} {offset} {nearest:R}");
+            // Every extremum comes from a different corner.
+            var low=bounds.Minimum; var high=bounds.Maximum;
+            var triangle=new VolumeTriangle(new(new(low.X,high.Y,low.Z),default,0),new(new(high.X,low.Y,low.Z),default,0),new(new(low.X,low.Y,high.Z),default,0));
+            Assert.AreEqual(expected,VolumeCollisionTriangleBounds.CannotImproveValidated(in triangle,in triangles,threshold),$"{bounds} {offset} {nearest:R}");
         }
         for(int i=0;i<4096;i++)
         {
