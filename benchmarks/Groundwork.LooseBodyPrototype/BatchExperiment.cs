@@ -80,7 +80,7 @@ internal static class BatchExperiment
         var arm=new SequenceArm(scenario,batch,ticks); FleetHost? host=null;
         try
         {
-            host=new(scenario,enableBatchExperiment:batch);
+            host=new(scenario,originalContact:true,enableBatchExperiment:batch);
             using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256); FleetVerificationHash.Begin(hash);
             for(int i=0;i<ticks;i++)
             {
@@ -126,7 +126,7 @@ internal static class BatchExperiment
         var arm=new ControlArm(scenario,batch,positive,ticks) { TailOnlyPositiveControl=tailOnly }; FleetHost? host=null;
         try
         {
-            host=new(scenario,enableBatchExperiment:batch,batchAllocationPositiveControl:positive,batchTailOnlyPositiveControl:tailOnly);
+            host=new(scenario,originalContact:true,enableBatchExperiment:batch,batchAllocationPositiveControl:positive,batchTailOnlyPositiveControl:tailOnly);
             for(int i=0;i<256;i++) host.Advance();
             long before=GC.GetAllocatedBytesForCurrentThread();
             for(int i=0;i<ticks;i++)
