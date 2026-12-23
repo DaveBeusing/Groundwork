@@ -40,6 +40,9 @@ The ordinary sphere query with a coherent leaf set runs in its own small loop
 poorly at its size. The loop keeps the predicates, triangle order, ties, thresholds, logical
 charges and terminal certificates of `SweepCore`. Traces, walking policies, capsules, refused
 inputs and the exhaustive oracle still use `SweepCore`, and tests compare both bit for bit.
+The leaf masks and the sweep scan test the bounds of a triangle with one vector query. A separation
+proof first checks the end of its prefix with plain values, which lie inside the proof's intervals,
+so it only rejects proofs that would fail anyway. Both keep results and work charges unchanged.
 The second sweep of a step reuses the density probe of the first when its start is unchanged.
 Failed-step memos are staged per queried slot like the collision caches.
 

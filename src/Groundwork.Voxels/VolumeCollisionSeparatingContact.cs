@@ -10,8 +10,9 @@ internal static partial class VolumeCollision
     /// </summary>
     internal static bool TryExcludeSeparatingSkinTriangle(CollisionVector a, CollisionVector b,
         CollisionVector da, CollisionVector db, double currentFraction, double radius, double skin,
-        CollisionVector x, CollisionVector y, CollisionVector z, double distance, CollisionVector separation)
+        CollisionVector x, CollisionVector y, CollisionVector z, double distance, CollisionVector separation, bool proofOnly=false)
     {
+        if(!proofOnly && SkinPrefixFails(a+da,x,y,z,separation,radius-skin)) return false;
         var motion=CreateSeparatingSkinMotion(a,b,da,db,currentFraction,radius,skin);
         return TryExcludeSeparatingSkinTriangle(in motion,x,y,z,distance,separation);
     }
@@ -23,6 +24,7 @@ internal static partial class VolumeCollision
         double radius, double skin, CollisionVector x, CollisionVector y, CollisionVector z, double distance,
         CollisionVector separation)
     {
+        if(SkinPrefixFails(a+da,x,y,z,separation,radius-skin)) return false;
         if(!ready) { motion=CreateSeparatingSkinMotion(a,b,da,db,currentFraction,radius,skin); ready=true; }
         return TryExcludeSeparatingSkinTriangle(in motion,x,y,z,distance,separation);
     }

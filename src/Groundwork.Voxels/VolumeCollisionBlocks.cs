@@ -1,3 +1,6 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+
 namespace Groundwork.Voxels;
 
 // Query endpoints are immutable during each advancement iteration.
@@ -114,6 +117,7 @@ internal readonly record struct VolumeCollisionBlock(CollisionVector Minimum, Co
 internal readonly record struct VolumeCollisionTriangleBounds(System.Numerics.Vector3 Minimum, System.Numerics.Vector3 Maximum)
 {
     // Same local float extrema and operand order as the former generation-owned array builder.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static VolumeCollisionTriangleBounds Create(in VolumeTriangle triangle) => new(
         System.Numerics.Vector3.Min(triangle.A.Position,
             System.Numerics.Vector3.Min(triangle.B.Position, triangle.C.Position)),
@@ -129,6 +133,26 @@ internal readonly record struct VolumeCollisionTriangleBounds(System.Numerics.Ve
         double guarded = distance + 1e-9;
         return x * x + y * y + z * z > guarded * guarded;
     }
+    /// <summary>Vector form of HasFiniteTranslatedDomain followed by CannotImprove, for collecting a whole leaf.
+    /// Returns false when the translated domain is not finite and bounded.</summary>
+    internal bool TryCannotImprove(in VolumeCollisionTriangleQuery query, double threshold, out bool result)
+    {
+        var low = Widen(Minimum) + query.Offset;
+        var high = Widen(Maximum) + query.Offset;
+        var limit = Vector256.Create(1024d);
+        // A comparison with NaN is false, so this also refuses every non-finite coordinate.
+        bool finite = Vector256.LessThanOrEqualAll(Vector256.Abs(low), limit) &&
+            Vector256.LessThanOrEqualAll(Vector256.Abs(high), limit) && Vector256.LessThanOrEqualAll(low, high);
+        result = finite && query.Exceeds(low, high, threshold);
+        return finite;
+    }
+    /// <summary>Vector form of CannotImproveValidated. The caller has validated the domain and the threshold.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool CannotImproveValidated(in VolumeCollisionTriangleQuery query, double threshold) =>
+        query.Exceeds(Widen(Minimum) + query.Offset, Widen(Maximum) + query.Offset, threshold);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<double> Widen(System.Numerics.Vector3 value) =>
+        Vector256.WidenLower(value.AsVector128().ToVector256Unsafe());
     internal bool CannotImprove(CollisionVector offset, CollisionVector a, CollisionVector b, double nearest, double radius) =>
         new VolumeCollisionBlock(new(Minimum.X,Minimum.Y,Minimum.Z),new(Maximum.X,Maximum.Y,Maximum.Z))
             .CannotImprove(offset,a,b,nearest,radius);
@@ -138,4 +162,24 @@ internal readonly record struct VolumeCollisionTriangleBounds(System.Numerics.Ve
     internal bool CannotImproveValidated(CollisionVector offset,in VolumeCollisionQueryBounds query,double nearest,double radius) =>
         new VolumeCollisionBlock(new(Minimum.X,Minimum.Y,Minimum.Z),new(Maximum.X,Maximum.Y,Maximum.Z))
             .CannotImproveValidated(offset,in query,nearest,radius);
+}
+
+/// <summary>One query against the triangles of one mesh. Every axis uses the operations of
+/// VolumeCollisionBlock.CannotImprove in the same order, so both forms give the same answer.</summary>
+internal readonly struct VolumeCollisionTriangleQuery(CollisionVector offset, in VolumeCollisionQueryBounds query)
+{
+    private readonly Vector256<double> _minimum = Load(query.Minimum), _maximum = Load(query.Maximum);
+    internal readonly Vector256<double> Offset = Load(offset);
+
+    internal static double Threshold(double nearest, double radius) => Math.Max(nearest + 1e-10, radius) + 1e-7;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool Exceeds(Vector256<double> low, Vector256<double> high, double threshold)
+    {
+        var gap = Vector256.Max(Vector256<double>.Zero, Vector256.Max(low - _maximum, _minimum - high));
+        var squared = gap * gap;
+        double lower = Math.Sqrt(squared.GetElement(0) + squared.GetElement(1) + squared.GetElement(2));
+        return double.IsFinite(lower) && lower > threshold;
+    }
+    private static Vector256<double> Load(CollisionVector value) => Vector256.Create(value.X, value.Y, value.Z, 0);
 }

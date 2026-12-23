@@ -116,6 +116,7 @@ internal static partial class VolumeCollision
         var envelope = new VolumeCollisionQueryBounds(low, high);
         var threshold = radius + skin + speedCap + 1e-6;
         if (!double.IsFinite(threshold)) return false;
+        double limit = VolumeCollisionTriangleQuery.Threshold(threshold, radius - skin);
         for (int index = 0; index < count; index++)
         {
             var leaf = leaves[index];
@@ -123,17 +124,17 @@ internal static partial class VolumeCollision
             if (leaf.TriangleCount is < 1 or > 32 || leaf.FirstTriangle < 0 ||
                 leaf.FirstTriangle > triangles.Length - leaf.TriangleCount) return false;
             var offset = MeshOffset(generation, artifacts.Meshes[leaf.MeshIndex]);
-            uint mask = 0;
-            for (int triangle = 0; triangle < leaf.TriangleCount; triangle++)
+            var query = new VolumeCollisionTriangleQuery(offset, in envelope);
+            uint mask = 0, bit = 1;
+            foreach (ref readonly var triangle in triangles.Slice(leaf.FirstTriangle, leaf.TriangleCount))
             {
-                var value = VolumeCollisionTriangleBounds.Create(triangles[leaf.FirstTriangle + triangle]);
-                var box = new VolumeCollisionBlock(new(value.Minimum.X,value.Minimum.Y,value.Minimum.Z),
-                    new(value.Maximum.X,value.Maximum.Y,value.Maximum.Z));
-                if (!box.HasFiniteTranslatedDomain(offset)) return false;
+                var bounds = VolumeCollisionTriangleBounds.Create(in triangle);
                 // The exact same full-envelope lower bound and conservative slack as the
                 // leaf collector. A zero bit proves only immutable geometric irrelevance
                 // within this envelope/speed cap, never a contact or free-space result.
-                if (!box.CannotImprove(offset,in envelope,threshold,radius-skin)) mask |= 1u << triangle;
+                if (!bounds.TryCannotImprove(in query, limit, out bool irrelevant)) return false;
+                if (!irrelevant) mask |= bit;
+                bit <<= 1;
             }
             leaves[index] = new(leaf.MeshIndex,leaf.NodeIndex,leaf.FirstTriangle,leaf.TriangleCount,mask);
         }

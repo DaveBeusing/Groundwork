@@ -140,6 +140,7 @@ internal static partial class VolumeCollision
         bool planeOriginMatches = artifacts.Plan.Minimum == g.Selection.Minimum;
         int meshIndex = -1;
         CollisionVector offset = default;
+        VolumeCollisionTriangleQuery triangleQuery = default;
         VolumeCollisionRange[] hierarchy = [];
         ReadOnlySpan<VolumeTriangle> triangles = default;
         bool validated = false, sharedPlane = false, sharedPlaneRejects = false;
@@ -149,6 +150,7 @@ internal static partial class VolumeCollision
             {
                 meshIndex = leaf.MeshIndex;
                 offset = MeshOffset(g, artifacts.Meshes[meshIndex]);
+                triangleQuery = new(offset, in query);
                 hierarchy = artifacts.CollisionHierarchy[meshIndex];
                 triangles = artifacts.Meshes[meshIndex].Triangles;
                 ref readonly var root = ref hierarchy[0];
@@ -171,7 +173,8 @@ internal static partial class VolumeCollision
                 ref readonly var triangle = ref triangles[index];
                 var bounds = VolumeCollisionTriangleBounds.Create(in triangle);
                 bound = Math.Min(scan.Nearest, terminalDistance);
-                if (validated ? bounds.CannotImproveValidated(offset, in query, bound, frontLimit)
+                if (validated ? double.IsFinite(bound) &&
+                        bounds.CannotImproveValidated(in triangleQuery, VolumeCollisionTriangleQuery.Threshold(bound, frontLimit))
                         : bounds.CannotImprove(offset, in query, bound, frontLimit))
                     continue;
                 if (ScanCoherentTriangle(in triangle, offset, meshIndex, index, sharedPlane, ref scan, ref manifold))
