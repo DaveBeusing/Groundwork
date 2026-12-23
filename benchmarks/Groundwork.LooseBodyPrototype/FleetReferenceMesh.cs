@@ -5,6 +5,9 @@ namespace Groundwork.LooseBodyPrototype;
 /// <summary>Frozen mesh topology only; this does not qualify the fleet's complete route or memory envelope.</summary>
 internal static class FleetReferenceMesh
 {
+    /// <summary>Five stacked level surfaces, for the memory diagnostic only.</summary>
+    public const string LayeredScenario = "mixed-lod-layers";
+
     public static VolumeStreamingSelection Select(VolumeStreamingSelection window)
     {
         FleetHost.Check(window.Width == 4 && window.Requests.Length == 64, "Reference mesh requires a complete four-brick window");
@@ -90,7 +93,7 @@ internal static class FleetReferenceMesh
             descriptor = selection.Descriptor, selection.Minimum, selection.Width, selection.Camera, selection.SupportCells,
             cellSizeMeters = 1, brickCellsPerAxis = 32, fine, coarse, firstTwoXColumnsFine = correctMap,
             generator = "FleetHost.Source", material = 1,
-            densityRecipe = scenario == "mixed-lod-plane" ? "z-32" : "min(8*(z-32)-x,48-x)",
+            densityRecipe = scenario switch { "mixed-lod-plane" => "z-32", LayeredScenario => "h=z-32 above h=-7, below it a triangle wave with zeros every 14 cells", _ => "min(8*(z-32)-x,48-x)" },
             lodMap = map, meshGroups = groups,
             bodyInputRecipe = "1024 validated sleepers: canonical support formula in FleetHost; 128 active: x=(i%16-7.5)*0.4,y=(i/16-3.5)*0.4,z=34; identity rotation, zero linear velocity, angular=(0,0,1), radius=0.25, friction=0, restitution=0",
             queryLimits = VolumeQueryLimits.Default,

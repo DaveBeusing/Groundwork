@@ -141,6 +141,16 @@ Run `--terrain-dependency-proof --output <fresh-report.json>` only under a bound
 
 Required Windows CI runs this functional mode once after the normal fleet build, before the isolated stage ledger, under a bounded two-minute child inside the existing fleet step. It requires a fresh report with the exact schema and both cases, and retains that one JSON file with existing fleet diagnostic evidence. The normal benchmark is reused with --no-build/--no-restore; no timing campaign or native run is added.
 
+## Memory peak
+
+`--memory-overlap-no-gc-controls --output <fresh-directory>` builds six real generations at the same
+time, the most that the terrain admits, and compares all additional fleet data with the 8 MiB limit:
+collision acceleration of every generation, fixed fleet storage, Core publication values, two
+snapshot buffers and 128 KiB of stack. It runs the two legacy maps, the same two terrains on the
+32/32 reference map, and five stacked surfaces that fill about 91 % of the admitted 10 MB mesh
+payload. Exit 0 needs all five within the limit and a valid no-GC control. `--memory-overlap`
+observes the same fixtures under normal garbage collection and never qualifies them.
+
 ## Opt-in reference mesh topology
 
 `--verify-only --reference-mesh` checks a separate frozen 64-brick map: the
@@ -157,8 +167,9 @@ not qualify active-body seam crossing. The legacy default retains its x=32 ray
 and existing geometry/hash calculation.
 
 The flag accepts only `--verify-only`, plus optional fresh `--output`.
-All timing and other combinations are rejected before dispatch. It is intentionally unavailable for overlap-memory,
+All timing and other combinations are rejected before dispatch. It is intentionally unavailable for
 lifecycle or other diagnostics that reconstruct their own legacy selection.
+The memory diagnostic below always includes the reference map and takes no flag.
 Default runs retain the old 8-fine/56-coarse diagnostic map and are explicitly
 labelled nonconforming to the 32/32 reference layout. Archived results remain
 valid only for their original geometry and scope; a changed map requires new
