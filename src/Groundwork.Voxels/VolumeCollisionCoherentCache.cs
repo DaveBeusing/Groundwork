@@ -22,6 +22,23 @@ internal struct CoherentLeafStorage
 
 internal static partial class VolumeCollision
 {
+    // Only a successful collection stores an identity, a positive radius and bounds, and those bounds lie inside the
+    // coordinate domain. A match therefore also proves everything that the collection checks about its input.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool CoherentLeafRangesApply(Guid identity, CollisionVector start, CollisionVector end, double radius,
+        double speed, in VolumeCollisionCoherentCache cache) =>
+        cache.CollisionIdentity == identity && cache.Count is >= 0 and <= 16 &&
+        BitConverter.DoubleToInt64Bits(cache.Radius) == BitConverter.DoubleToInt64Bits(radius) &&
+        speed <= cache.SpeedCap && Contains(cache.Minimum, cache.Maximum, start) && Contains(cache.Minimum, cache.Maximum, end);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryRefreshCoherentLeafRanges(VolumeGeneration generation, CollisionVector start, CollisionVector end,
+        double radius, double skin, double speed, VolumeQueryLimits limits, ref VolumeCollisionCoherentCache cache)
+    {
+        Span<LeafRangeRef> leaves = stackalloc LeafRangeRef[16];
+        return TryCoherentLeafRanges(generation, start, end, radius, skin, speed, limits, ref cache, leaves, out _);
+    }
+
     internal static bool TryCoherentLeafRanges(VolumeGeneration generation, CollisionVector start,
         CollisionVector end, double radius, double skin, double speed, VolumeQueryLimits limits,
         ref VolumeCollisionCoherentCache cache, Span<LeafRangeRef> destination, out int count
@@ -43,10 +60,7 @@ internal static partial class VolumeCollision
 #endif
             return false;
         }
-        if (cache.CollisionIdentity == identity && cache.Count is >= 0 and <= 16 &&
-            BitConverter.DoubleToInt64Bits(cache.Radius) == BitConverter.DoubleToInt64Bits(radius) &&
-            speed <= cache.SpeedCap && Contains(cache.Minimum, cache.Maximum, start) &&
-            Contains(cache.Minimum, cache.Maximum, end))
+        if (CoherentLeafRangesApply(identity, start, end, radius, speed, in cache))
         {
 #if WP18_COLLISION_WORK_DIAGNOSTIC
             if(work is not null) work.Values.CacheFastHits++;
@@ -117,22 +131,35 @@ internal static partial class VolumeCollision
         var threshold = radius + skin + speedCap + 1e-6;
         if (!double.IsFinite(threshold)) return false;
         double limit = VolumeCollisionTriangleQuery.Threshold(threshold, radius - skin);
+        int meshIndex = -1;
+        CollisionVector offset = default;
+        VolumeCollisionTriangleQuery query = default;
+        bool validated = false;
         for (int index = 0; index < count; index++)
         {
             var leaf = leaves[index];
             var triangles = artifacts.Meshes[leaf.MeshIndex].Triangles;
             if (leaf.TriangleCount is < 1 or > 32 || leaf.FirstTriangle < 0 ||
                 leaf.FirstTriangle > triangles.Length - leaf.TriangleCount) return false;
-            var offset = MeshOffset(generation, artifacts.Meshes[leaf.MeshIndex]);
-            var query = new VolumeCollisionTriangleQuery(offset, in envelope);
+            if (leaf.MeshIndex != meshIndex)
+            {
+                meshIndex = leaf.MeshIndex;
+                offset = MeshOffset(generation, artifacts.Meshes[meshIndex]);
+                query = new(offset, in envelope);
+                var hierarchy = artifacts.CollisionHierarchy[meshIndex];
+                ref readonly var root = ref hierarchy[0];
+                validated = root.FirstTriangle == 0 && root.TriangleCount == triangles.Length &&
+                    root.Escape == hierarchy.Length && root.Bounds.HasFiniteTranslatedDomain(offset);
+            }
             uint mask = 0, bit = 1;
             foreach (ref readonly var triangle in triangles.Slice(leaf.FirstTriangle, leaf.TriangleCount))
             {
-                var bounds = VolumeCollisionTriangleBounds.Create(in triangle);
                 // The exact same full-envelope lower bound and conservative slack as the
                 // leaf collector. A zero bit proves only immutable geometric irrelevance
                 // within this envelope/speed cap, never a contact or free-space result.
-                if (!bounds.TryCannotImprove(in query, limit, out bool irrelevant)) return false;
+                bool irrelevant;
+                if (validated) irrelevant = VolumeCollisionTriangleBounds.CannotImproveValidated(in triangle, in query, limit);
+                else if (!VolumeCollisionTriangleBounds.Create(in triangle).TryCannotImprove(in query, limit, out irrelevant)) return false;
                 if (!irrelevant) mask |= bit;
                 bit <<= 1;
             }

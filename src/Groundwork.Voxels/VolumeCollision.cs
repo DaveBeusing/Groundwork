@@ -716,7 +716,7 @@ internal static partial class VolumeCollision
         t = CollisionVector.Dot(f, q) / det;
         return u >= -1e-10 && v >= -1e-10 && u + v <= 1 + 1e-10 && t >= 0 && t <= 1;
     }
-    private static double SegmentTriangle(CollisionVector a, CollisionVector b, CollisionVector x, CollisionVector y, CollisionVector z, out CollisionVector separation, bool pointFastPath = false)
+    internal static double SegmentTriangle(CollisionVector a, CollisionVector b, CollisionVector x, CollisionVector y, CollisionVector z, out CollisionVector separation, bool pointFastPath = false)
     {
         // Bit-identical finite positive endpoints give an exactly +0 axis. Intersect cannot
         // accept that axis, and repeating Closest at b cannot strictly improve its result.
