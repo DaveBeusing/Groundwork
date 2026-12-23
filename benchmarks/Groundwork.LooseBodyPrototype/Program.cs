@@ -10,8 +10,8 @@ using Groundwork.Voxels;
 
 // Reject unsupported combinations before any special mode can create output or a host.
 FleetReferenceMeshArguments.Validate(args);
-// Opt-in WP18 projected contact (default off) applies to every serial FleetHost of this process.
-FleetHost.ProjectedContact = Environment.GetEnvironmentVariable("GROUNDWORK_WP18_PROJECTED_CONTACT") == "1";
+// The WP18 contact path (projected unless the variable is 0) applies to every serial FleetHost of this process.
+FleetHost.ProjectedContact = Environment.GetEnvironmentVariable("GROUNDWORK_WP18_PROJECTED_CONTACT") != "0";
 
 if (Array.IndexOf(args, "--reference-exact-second-proof") >= 0)
 {

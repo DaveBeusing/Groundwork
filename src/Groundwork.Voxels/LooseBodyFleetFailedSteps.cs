@@ -35,11 +35,15 @@ public sealed partial class LooseBodyFleet
         public int Sweeps;
     }
 
-    public LooseBodyFleet() : this(true) { }
+    /// <summary>Creates a serial fleet with projected contact.</summary>
+    public LooseBodyFleet() : this(true, true, projectedContact: true) { }
 
-    /// <summary>Creates a serial fleet with the unqualified projected contact preview. Trajectories differ
-    /// from the default fleet, and the batch path rejects it.</summary>
+    /// <summary>Creates the same fleet as the default constructor.</summary>
     public static LooseBodyFleet CreateWithProjectedContact() => new(true, true, projectedContact: true);
+
+    /// <summary>Creates a fleet with the original contact, for comparisons and for the frozen batch profile,
+    /// which supports no other. Trajectories differ from the default fleet.</summary>
+    public static LooseBodyFleet CreateWithOriginalContact() => new(true);
 
     internal LooseBodyFleet(bool enableFailedStepCache, bool enableCoherentCache = true, bool projectedContact = false)
     {
@@ -47,7 +51,7 @@ public sealed partial class LooseBodyFleet
         _projectedContact = projectedContact && enableCoherentCache;
     }
 
-    /// <summary>Opt-in WP18 projected contact (default off): separating-plane advancement over the
+    /// <summary>WP18 projected contact, the default: separating-plane advancement over the
     /// sweep's coherent leaf candidates, early terminal certificates for grazing sweeps and a second
     /// Contact that ends the step instead of holding it. Requires the coherent cache.</summary>
     public bool ProjectedContact => _projectedContact;

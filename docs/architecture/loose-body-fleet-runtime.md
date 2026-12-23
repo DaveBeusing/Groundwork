@@ -55,12 +55,14 @@ active and is outside this fleet's sphere-query policy. It does not change the
 ordinary Sweep/exhaustive contract, point-terminal rules, fleet work accounting
 or publication/adoption authority.
 
-## Opt-in projected contact (unqualified)
+## Projected contact, the default
 
-`LooseBodyFleet.CreateWithProjectedContact()` enables an unqualified serial preview for
-package consumers, and `ProjectedContact` reports the selected path. The default and the
-frozen batch profile are unchanged and the batch adapter rejects the flag. It requires the coherent cache. The benchmark selects
-it with `GROUNDWORK_WP18_PROJECTED_CONTACT=1` and reports `projectedContact`.
+`new LooseBodyFleet()` uses projected contact, and `ProjectedContact` reports the selected path. It is
+serial and requires the coherent cache. `LooseBodyFleet.CreateWithOriginalContact()` selects the
+original contact for comparisons. The frozen batch profile supports only that one, and its adapter
+rejects a default fleet. The benchmark uses projected contact and reports `projectedContact`;
+`GROUNDWORK_WP18_PROJECTED_CONTACT=0` selects the original contact there. Batch comparisons always use
+the original contact in both arms.
 
 For an ordinary point sphere sweep it changes four things:
 
@@ -83,9 +85,17 @@ For an ordinary point sphere sweep it changes four things:
 
 On the WP18 reference mesh, statuses match the exhaustive sweep wherever that sweep does not
 exhaust its iterations, and both stop within the contact skin
-(`VolumeCollisionReferenceMeshTests`). Trajectories still differ from the default path. Limits, the two-sweep cap and
-allocation rules are unchanged. Activation by default needs a separate decision and the
-reference timing protocol.
+(`VolumeCollisionReferenceMeshTests`). Trajectories differ from the original contact. Limits, the two-sweep cap and
+allocation rules are the same.
+
+A checkpoint does not record the contact path, and both paths read the same data. A body that was saved
+with the original contact continues with the projected one. A moving body may come to rest elsewhere. A
+sleeping body is rechecked after the restoration, as with every checkpoint.
+
+The choice rests on the WP18 frame gate in WYU with package `0.1.0-dev.51400892054.1` on the reference
+machine. Sustained load, coverage loss, edit wakes and protected movement and edits passed there with
+projected contact ([results](https://github.com/DaveBeusing/wyu/blob/master/docs/loose-rock-preview.md)).
+Those results belong to that package. A later one needs its own applicable evidence.
 
 ## Repeated deterministic holds
 

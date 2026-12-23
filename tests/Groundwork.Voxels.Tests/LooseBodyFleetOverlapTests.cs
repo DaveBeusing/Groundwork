@@ -12,7 +12,7 @@ public sealed partial class LooseBodyFleetTests
     public async Task SlightlyRaisedTerrainSetsRestingAndActiveBodiesDownAgain(int millimeters, bool projected)
     {
         using var run = new Run(); await run.Publish(); using var frame = await run.Open();
-        var fleet = projected ? LooseBodyFleet.CreateWithProjectedContact() : new LooseBodyFleet();
+        var fleet = projected ? LooseBodyFleet.CreateWithProjectedContact() : LooseBodyFleet.CreateWithOriginalContact();
         // Gravity points at the origin, so only x = 0 is level. Bodies do not collide with each other.
         for (int i = 0; i < 8; i++) Assert.IsTrue(fleet.TryQueueAdd(Body(true, 0, 16.25), Settings, out _));
         await run.Settle(fleet, 8);

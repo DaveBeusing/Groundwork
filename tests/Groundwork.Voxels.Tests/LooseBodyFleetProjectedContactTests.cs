@@ -3,9 +3,10 @@ namespace Groundwork.Voxels.Tests;
 public sealed partial class LooseBodyFleetTests
 {
     [TestMethod]
-    public void ProjectedContactIsOptInSerialAndRequiresCoherentCache()
+    public void ProjectedContactIsTheDefaultSerialAndRequiresCoherentCache()
     {
-        Assert.IsFalse(new LooseBodyFleet().ProjectedContact);
+        Assert.IsTrue(new LooseBodyFleet().ProjectedContact);
+        Assert.IsFalse(LooseBodyFleet.CreateWithOriginalContact().ProjectedContact);
         Assert.IsFalse(new LooseBodyFleet(true, false, true).ProjectedContact);
         var fleet = LooseBodyFleet.CreateWithProjectedContact();
         Assert.IsTrue(fleet.ProjectedContact);
@@ -19,7 +20,7 @@ public sealed partial class LooseBodyFleetTests
         using var run = new Run(); using var twinRun = new Run(); using var originalRun = new Run();
         await run.Publish(); await twinRun.Publish(); await originalRun.Publish();
         var projected = LooseBodyFleet.CreateWithProjectedContact(); var twin = new LooseBodyFleet(true, true, true);
-        var original = new LooseBodyFleet(true, true);
+        var original = LooseBodyFleet.CreateWithOriginalContact();
         var bodies = new[] { Body(false, 0, 16.3), Body(false, 1, 18), Body(false, 2, 20), Body(false, 3, 17.1) };
         foreach (var body in bodies)
         {

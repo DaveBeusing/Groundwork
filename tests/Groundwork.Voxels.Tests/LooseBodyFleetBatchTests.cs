@@ -11,7 +11,7 @@ public sealed partial class LooseBodyFleetTests
         using var run=new Run(); using var oracleRun=new Run();
         await run.Publish(); await oracleRun.Publish();
         using var frame=await run.Open(); using var oracleFrame=await oracleRun.Open();
-        var fleet=new LooseBodyFleet(); var oracle=new LooseBodyFleet();
+        var fleet=LooseBodyFleet.CreateWithOriginalContact(); var oracle=LooseBodyFleet.CreateWithOriginalContact();
         var records=Enumerable.Range(0,128).Select(i=>new LooseBodySnapshot(new(i*7+1,3),
             Body(false,(i%8)*.1,16.3+(i%3)*.1),Settings,1,false,VolumeQueryStatus.Clear)).ToArray();
         Assert.IsTrue(fleet.TryQueueRestore(records)); Assert.IsTrue(oracle.TryQueueRestore(records));
@@ -32,7 +32,7 @@ public sealed partial class LooseBodyFleetTests
     public async Task CancelledOrForeignReadDiscardsEveryProvisionalBodyAndCache()
     {
         using var run=new Run(); await run.Publish(); using var frame=await run.Open();
-        var fleet=new LooseBodyFleet();
+        var fleet=LooseBodyFleet.CreateWithOriginalContact();
         for(int i=0;i<70;i++) Assert.IsTrue(fleet.TryQueueAdd(Body(false,0,20),Settings,out _));
         await run.Commit(fleet,run.Plan(fleet)); await run.Begin();
         var before=new LooseBodySnapshot[70]; var after=new LooseBodySnapshot[70];
@@ -54,7 +54,7 @@ public sealed partial class LooseBodyFleetTests
     public async Task BatchMemoHitLeavesCacheUntouchedAndCanceledProposalCannotPromoteIt()
     {
         using var run=new Run(); await run.Publish(); using var frame=await run.Open();
-        var fleet=new LooseBodyFleet(); Assert.IsTrue(fleet.TryQueueAdd(Body(false,100000),Settings,out _));
+        var fleet=LooseBodyFleet.CreateWithOriginalContact(); Assert.IsTrue(fleet.TryQueueAdd(Body(false,100000),Settings,out _));
         await run.Commit(fleet,run.Plan(fleet)); await run.Begin();
         var committed=Caches(fleet,"_collisionCaches").ToArray();
         var adapter=fleet.CreateBatchAdapter(run.Coordinator); var dispatch=new AdapterDispatcher(adapter);
@@ -74,7 +74,7 @@ public sealed partial class LooseBodyFleetTests
     public async Task HoldDiagnosticsRefuseBeforeDispatchAndFrozenLayoutsMatch()
     {
         using var run=new Run(); await run.Publish(); using var frame=await run.Open();
-        var fleet=new LooseBodyFleet(); Assert.IsTrue(fleet.TryQueueAdd(Body(),Settings,out _));
+        var fleet=LooseBodyFleet.CreateWithOriginalContact(); Assert.IsTrue(fleet.TryQueueAdd(Body(),Settings,out _));
         var adapter=fleet.CreateBatchAdapter(run.Coordinator); var dispatch=new AdapterDispatcher(adapter);
         fleet.HoldTrace=new(false);
         _=PlanAdapter(run,fleet,adapter,dispatch,out bool prepared);
@@ -87,7 +87,7 @@ public sealed partial class LooseBodyFleetTests
     public async Task HeldWorkerCustodyRefusesSerialPreparationAndSecondAdapterBeforeBackingReuse()
     {
         using var run=new Run(); await run.Publish(); using var frame=await run.Open();
-        var fleet=new LooseBodyFleet(); Assert.IsTrue(fleet.TryQueueAdd(Body(),Settings,out _));
+        var fleet=LooseBodyFleet.CreateWithOriginalContact(); Assert.IsTrue(fleet.TryQueueAdd(Body(),Settings,out _));
         var adapter=fleet.CreateBatchAdapter(run.Coordinator);
         using var entered=new ManualResetEventSlim(); using var release=new ManualResetEventSlim();
         var dispatcher=new HeldAdapterDispatcher(adapter,entered,release);
@@ -127,7 +127,7 @@ public sealed partial class LooseBodyFleetTests
     public async Task CallbackFaultRetainsOriginalCauseButNormalReadFinallyAllowsJoinedRelease()
     {
         using var run=new Run(); await run.Publish(); using var frame=await run.Open();
-        var fleet=new LooseBodyFleet(); Assert.IsTrue(fleet.TryQueueAdd(Body(),Settings,out _));
+        var fleet=LooseBodyFleet.CreateWithOriginalContact(); Assert.IsTrue(fleet.TryQueueAdd(Body(),Settings,out _));
         var adapter=fleet.CreateBatchAdapter(run.Coordinator);
         var dispatcher=new AdapterDispatcher(adapter) { Failure=3 };
         var proposal=PlanAdapter(run,fleet,adapter,dispatcher,out bool prepared);

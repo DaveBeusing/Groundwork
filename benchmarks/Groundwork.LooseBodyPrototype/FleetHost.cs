@@ -38,15 +38,15 @@ internal sealed partial class FleetHost : IDisposable
     public int NewActiveAdoptions { get; private set; }
     public LooseBodySnapshot[] Snapshot { get; } = new LooseBodySnapshot[LooseBodyFleet.Capacity];
 
-    /// <summary>Process-wide opt-in for the WP18 projected-contact experiment, set once from
-    /// GROUNDWORK_WP18_PROJECTED_CONTACT=1 before any host exists. Batch hosts keep the original path.</summary>
-    public static bool ProjectedContact { get; set; }
+    /// <summary>Process-wide choice of the contact path, set once before any host exists.
+    /// GROUNDWORK_WP18_PROJECTED_CONTACT=0 selects the original path. Batch comparisons always use it.</summary>
+    public static bool ProjectedContact { get; set; } = true;
 
-    public FleetHost(string scenario, bool enableCoherentCache = true, bool enableValuePublication = true, bool enableBatchExperiment = false, bool batchAllocationPositiveControl = false, bool batchTailOnlyPositiveControl = false, TerrainDependencyObserver? terrainDependencyObserver = null, bool referenceMesh = false)
+    public FleetHost(string scenario, bool enableCoherentCache = true, bool enableValuePublication = true, bool enableBatchExperiment = false, bool batchAllocationPositiveControl = false, bool batchTailOnlyPositiveControl = false, TerrainDependencyObserver? terrainDependencyObserver = null, bool referenceMesh = false, bool originalContact = false)
     {
         if(enableBatchExperiment && (!enableValuePublication || Thread.CurrentThread.IsThreadPoolThread))
             throw new InvalidOperationException("Batch experiment requires value publication and a non-ThreadPool owner");
-        Fleet = new LooseBodyFleet(true, enableCoherentCache, ProjectedContact && enableCoherentCache && !enableBatchExperiment);
+        Fleet = new LooseBodyFleet(true, enableCoherentCache, ProjectedContact && enableCoherentCache && !enableBatchExperiment && !originalContact);
         valuePublication = enableValuePublication;
         _referenceMesh = referenceMesh;
         bool levelGround = scenario != "mixed-lod-slope-wall";
