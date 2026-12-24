@@ -333,7 +333,7 @@ public sealed partial class PresentationSmokeTests
 
         private VolumeAuroraNativeRun(bool warp, bool preNearWall, bool attachProps, bool naturalProfile, bool dormantGhosts,
             int naturalWidth, PlanetVector? naturalSelectionCenter, bool preciseMaterialProps, bool foregroundPreview,
-            NorthGroundFogFootprint? preparedGroundFog, GpuVolumeUploadTrace? volumeUploadTrace)
+            NorthGroundFogFootprint? preparedGroundFog, GpuVolumeUploadTrace? volumeUploadTrace, D3D12SceneColorOutput? sceneColor)
         {
             _preparedGroundFog = preparedGroundFog;
             _naturalProfile = naturalProfile;
@@ -388,7 +388,8 @@ public sealed partial class PresentationSmokeTests
             var runtime = _fixture.Runtime;
             _window = new(new WindowsHostOptions(Title, 192, 128, 32),
                 runtime.UiWake, runtime.RuntimeOwnership);
-            var diagnostics = QualificationDiagnostics with { EnableResourceSnapshots = true, VolumeAuroraPreview = true, VolumeForegroundOpticalPreview = foregroundPreview };
+            var diagnostics = QualificationDiagnostics with { EnableResourceSnapshots = true, VolumeAuroraPreview = true, VolumeForegroundOpticalPreview = foregroundPreview,
+                SceneColorOutput = sceneColor };
             _session = new(diagnostics, warp);
             Renderer = D3D12Renderer.CreateWithSessionVolumeTerrain(_window, runtime.RuntimeOwnership,
                 Terrain, 1, _session, startupTimeout: TimeSpan.FromSeconds(15), operationTimeout: TimeSpan.FromSeconds(10));
@@ -458,10 +459,11 @@ public sealed partial class PresentationSmokeTests
         internal static async Task<VolumeAuroraNativeRun> Start(bool warp, bool preNearWall = false, bool attachProps = false,
             bool naturalProfile = false, bool dormantGhosts = false, int naturalWidth = 8,
             PlanetVector? naturalSelectionCenter = null, bool preciseMaterialProps = false, bool foregroundPreview = false,
-            NorthGroundFogFootprint? preparedGroundFog = null, GpuVolumeUploadTrace? volumeUploadTrace = null)
+            NorthGroundFogFootprint? preparedGroundFog = null, GpuVolumeUploadTrace? volumeUploadTrace = null,
+            D3D12SceneColorOutput? sceneColor = null)
         {
             var run = new VolumeAuroraNativeRun(warp, preNearWall, attachProps, naturalProfile, dormantGhosts,
-                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview, preparedGroundFog, volumeUploadTrace);
+                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview, preparedGroundFog, volumeUploadTrace, sceneColor);
             try { await run.Initialize(); return run; }
             catch (Exception primary)
             {

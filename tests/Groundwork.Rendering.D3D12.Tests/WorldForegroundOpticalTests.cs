@@ -10,24 +10,9 @@ public sealed partial class PresentationSmokeTests
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task WarpVolumeAuroraWorldForegroundUsesActualNorthTerrainFog()
     {
-        var footprint = new NorthGroundFogFootprint(3d / 1024, 5d / 1024, 3d / 1024, 5d / 1024, 4096);
-        await using var run = await VolumeAuroraNativeRun.Start(true, naturalProfile: true, foregroundPreview: true,
-            naturalWidth: 4, naturalSelectionCenter: new(16, 4136.744680851064, 16), preparedGroundFog: footprint);
+        await using var run = await StartGroundFogRun();
         run.CaptureOpticalTiles = true;
-        var sky = run.NaturalSky() with { Aurora = null };
-        sky = sky with {
-            Optical = sky.Optical!.Value with { VolumeForeground = true },
-            Clouds = VolumeCloudSky().Clouds,
-        };
-        // The reused sky fixture looks above the horizon. This foreground case
-        // looks down onto the same authoritative spawn terrain, with the sky
-        // basis changed coherently; it must exercise actual opaque pixels.
-        var radial = Vector3.Normalize(sky.EyeMeters);
-        var east = Vector3.Normalize(Vector3.UnitX - radial * Vector3.Dot(Vector3.UnitX, radial));
-        var forward = Vector3.Normalize(east - radial);
-        var up = Vector3.Normalize(Vector3.Cross(Vector3.Cross(forward, radial), forward));
-        sky = sky with { Forward = forward, Up = up };
-        var camera = run.NaturalCamera() with { Forward = forward, Up = up };
+        var (camera, sky) = GroundFogView(run);
         var clear = await run.Draw(camera with { Sky = sky });
         Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, clear.Snapshot.OpticalStatus,
             $"North terrain foreground refused: {clear.Snapshot.VolumeOpticalReason}.");
@@ -43,12 +28,11 @@ public sealed partial class PresentationSmokeTests
             Assert.IsTrue(run.Terrain.IsCurrentFrame(installed));
             var heights = new float[16];
             Assert.IsTrue(installed.TryCopyPreparedGroundFogCoverage(heights, out var actualFootprint, out mask));
-            Assert.AreEqual(footprint, actualFootprint);
+            Assert.AreEqual(GroundFogFootprint, actualFootprint);
             Console.WriteLine($"NATIVE FOG actual mask={mask:X4}; heights={string.Join(',', heights)}; generation={run.Installed.Generation}");
             Assert.AreNotEqual((ushort)0, mask, "No real terrain-height cell was admitted; foreground fog acceptance remains missing.");
         }
-        var fogSky = sky with { GroundFog = new(GroundFogShape.ValleyMist, 0, 128, 16, .8f,
-            new Vector3(.02f), new Vector3(.1f, .15f, .2f)) };
+        var fogSky = sky with { GroundFog = VisibleGroundFog };
         var fog = await run.Draw(camera with { Sky = fogSky });
         Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, fog.Snapshot.OpticalStatus);
         Assert.IsTrue(run.OpticalTileWords.TryGetValue(fog.Sequence, out var words));
@@ -69,6 +53,35 @@ public sealed partial class PresentationSmokeTests
         }
         Assert.IsGreaterThan(0, changedOpaqueRgb, "Actual bounded north metadata must produce visible foreground RGB fog.");
         SaveVolumeSeamEvidence(clear.Pixels, fog.Pixels, "ground-fog");
+    }
+
+    private static readonly NorthGroundFogFootprint GroundFogFootprint = new(3d / 1024, 5d / 1024, 3d / 1024, 5d / 1024, 4096);
+
+    private static readonly GroundFogProfile VisibleGroundFog = new(GroundFogShape.ValleyMist, 0, 128, 16, .8f,
+        new Vector3(.02f), new Vector3(.1f, .15f, .2f));
+
+    private static Task<VolumeAuroraNativeRun> StartGroundFogRun(D3D12SceneColorOutput? sceneColor = null) =>
+        VolumeAuroraNativeRun.Start(true, naturalProfile: true, foregroundPreview: true, naturalWidth: 4,
+            naturalSelectionCenter: new(16, 4136.744680851064, 16), preparedGroundFog: GroundFogFootprint, sceneColor: sceneColor);
+
+    private static (VolumeCamera Camera, RenderSky Sky) GroundFogView(VolumeAuroraNativeRun run)
+    {
+        var sky = run.NaturalSky() with { Aurora = null };
+        // The reused sky fixture looks above the horizon. This foreground case
+        // looks down onto the same authoritative spawn terrain, with the sky
+        // basis changed coherently; it must exercise actual opaque pixels.
+        var radial = Vector3.Normalize(sky.EyeMeters);
+        var east = Vector3.Normalize(Vector3.UnitX - radial * Vector3.Dot(Vector3.UnitX, radial));
+        var forward = Vector3.Normalize(east - radial);
+        var up = Vector3.Normalize(Vector3.Cross(Vector3.Cross(forward, radial), forward));
+        sky = sky with
+        {
+            Forward = forward,
+            Up = up,
+            Optical = sky.Optical!.Value with { VolumeForeground = true },
+            Clouds = VolumeCloudSky().Clouds,
+        };
+        return (run.NaturalCamera() with { Forward = forward, Up = up }, sky);
     }
 
     private static RenderSky WorldForegroundSky()

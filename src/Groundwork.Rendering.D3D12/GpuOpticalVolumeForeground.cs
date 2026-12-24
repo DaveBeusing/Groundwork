@@ -19,7 +19,8 @@ internal sealed unsafe partial class GpuDevice
 
     private bool TryPrepareVolumeForegroundTarget(GpuTarget target)
     {
-        if (typeof(GpuDevice).Assembly.GetManifestResourceInfo("VolumeForegroundOptical.ps.dxil") is null)
+        if (typeof(GpuDevice).Assembly.GetManifestResourceInfo(UsesSceneColor
+                ? "SceneColor.VolumeForegroundOptical.ps.dxil" : "VolumeForegroundOptical.ps.dxil") is null)
             return false;
         // The two optional color profiles never coexist. Release only after retirement.
         if (_volumeOpticalColor != null)

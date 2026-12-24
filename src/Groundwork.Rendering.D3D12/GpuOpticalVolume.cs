@@ -169,25 +169,19 @@ internal sealed unsafe partial class GpuDevice
     {
         if (!_opticalEnabled || width < 1 || height < 1 || (long)width * height > OpticalMaximumPixels)
             return false;
-        if (_volumeOpticalColor != null && _volumeOpticalWidth == width && _volumeOpticalHeight == height)
+        // Nonzero extents are published only after the complete preparation.
+        if (_volumeOpticalWidth == width && _volumeOpticalHeight == height)
             return !clouds || TryPrepareVolumeCloudOpticalPipeline();
         if (!IsIdle) return false;
         ReleaseVolumeOpticalTarget();
         try
         {
             Check(VolumeOpticalTargetCreationFailureForTests?.Invoke() ?? 0, "Prepare volume optical target");
-            var description = Texture(width, height, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
-                D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
-            var allocation = _device->GetResourceAllocationInfo(1, 1, &description).SizeInBytes;
-            if (allocation == 0 || allocation > VolumeOpticalMaximumAlignedColorBytes) return false;
-            var clear = new D3D12_CLEAR_VALUE { Format = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM };
-            _volumeOpticalColor = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT, description,
-                D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear);
-            ObserveResource(_volumeOpticalColor, D3D12ResourceOwner.Optical, allocation);
-            _volumeOpticalRtv = CreateHeap(_device, D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
-            _device->CreateRenderTargetView(_volumeOpticalColor, null, _volumeOpticalRtv->GetCPUDescriptorHandleForHeapStart());
+            // The linear scene target blends the volume sky in place and needs no second color.
+            if (!UsesSceneColor && !TryCreateVolumeOpticalColor(width, height)) return false;
             EnsureFrameSrv();
-            WriteTextureSrv(_volumeOpticalColor, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, OpticalFirstDescriptor + 2);
+            if (_volumeOpticalColor != null)
+                WriteTextureSrv(_volumeOpticalColor, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, OpticalFirstDescriptor + 2);
             WriteTextureSrv(_depth, DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT, OpticalFirstDescriptor + 1);
             if (!TryPrepareVolumeOpticalBindings()) return false;
             if (clouds && !TryPrepareVolumeCloudOpticalPipeline()) return false;
@@ -211,6 +205,21 @@ internal sealed unsafe partial class GpuDevice
             }
             return false;
         }
+    }
+
+    private bool TryCreateVolumeOpticalColor(int width, int height)
+    {
+        var description = Texture(width, height, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
+            D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+        var allocation = _device->GetResourceAllocationInfo(1, 1, &description).SizeInBytes;
+        if (allocation == 0 || allocation > VolumeOpticalMaximumAlignedColorBytes) return false;
+        var clear = new D3D12_CLEAR_VALUE { Format = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM };
+        _volumeOpticalColor = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT, description,
+            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear);
+        ObserveResource(_volumeOpticalColor, D3D12ResourceOwner.Optical, allocation);
+        _volumeOpticalRtv = CreateHeap(_device, D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+        _device->CreateRenderTargetView(_volumeOpticalColor, null, _volumeOpticalRtv->GetCPUDescriptorHandleForHeapStart());
+        return true;
     }
 
     private bool TryPrepareVolumeOpticalBindings()
@@ -324,16 +333,17 @@ internal sealed unsafe partial class GpuDevice
         _volumeOpticalAdmission.CopyTileWordsTo(new Span<uint>(constants + 352, GpuOpticalRasterCoverage.WordCount));
         if (frame.Sky.Value.Clouds.HasValue) *(CloudConstants*)(constants + VolumeCloudConstantOffset) = PrepareCloudConstants(frame.Sky.Value);
         ObserveUse(_volumeOpticalConstants);
+        // Null while the volume sky blends directly over the linear scene target, which is already bound for writing.
         var source = _recordingVolumeForeground ? _opticalColor : _volumeOpticalColor;
-        ObserveUse(source);
+        if (source != null) ObserveUse(source);
         ObserveUse(_depth);
         ObserveUse(target.Buffer);
         commands->OMSetRenderTargets(0, null, false, null);
-        RecordTransition(commands, source, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
+        if (source != null) RecordTransition(commands, source, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-        if (!_recordingVolumeForeground) RecordTransition(commands, target.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
+        if (!_recordingVolumeForeground && source != null) RecordTransition(commands, target.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
         var rtv = target.Rtv;
         BindFrameRaster(commands, target);
@@ -346,7 +356,8 @@ internal sealed unsafe partial class GpuDevice
         commands->SetGraphicsRootConstantBufferView(0, _volumeOpticalConstants->GetGPUVirtualAddress() + (uint)offset);
         var descriptor = heap->GetGPUDescriptorHandleForHeapStart();
         var increment = _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        descriptor.ptr += (OpticalFirstDescriptor + (_recordingVolumeForeground ? 0u : 2u)) * increment;
+        // The direct route does not read a color. Bind its depth view to keep the shared root complete.
+        descriptor.ptr += (OpticalFirstDescriptor + (_recordingVolumeForeground ? 0u : source != null ? 2u : 1u)) * increment;
         commands->SetGraphicsRootDescriptorTable(1, descriptor);
         descriptor.ptr = heap->GetGPUDescriptorHandleForHeapStart().ptr + (OpticalFirstDescriptor + 1) * increment;
         commands->SetGraphicsRootDescriptorTable(2, descriptor);

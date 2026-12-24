@@ -6,7 +6,13 @@
 #include "GroundFog.hlsli"
 #endif
 
+// The scene color route blends sky media over the linear target. It needs no copy of that target.
+#if defined(SCENE_COLOR_OUTPUT) && !defined(VOLUME_FOREGROUND_OPTICS)
+#define VOLUME_DIRECT_OUTPUT 1
+#endif
+#if !defined(VOLUME_DIRECT_OUTPUT)
 Texture2D<float4> OpticalScene : register(t0);
+#endif
 Texture2D<float> OpticalDepth : register(t1);
 
 bool OpticalSphere(float3 eye, float3 direction, float radius, out float2 roots)
@@ -317,7 +323,7 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     float rayLength = sqrt(dot(ray, ray));
     float3 unitRay = ray / rayLength;
     // Both helpers contain derivatives. Evaluate them before divergent admission.
-#if !defined(VOLUME_CLOUD_OPTICS)
+#if !defined(VOLUME_CLOUD_OPTICS) && !defined(VOLUME_DIRECT_OUTPUT)
     float3 legacyLinear = LegacySkyLinear(input).rgb;
 #endif
 #else
@@ -340,7 +346,7 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     float rayDiameter = length(fwidth(ray));
 #endif
 #if defined(VOLUME_OPTICAL_SKY)
-#if !defined(VOLUME_FOREGROUND_OPTICS)
+#if !defined(VOLUME_FOREGROUND_OPTICS) && !defined(VOLUME_DIRECT_OUTPUT)
     float4 fallback = OpticalScene.Load(int3(pixel, 0));
 #endif
     float depth = OpticalDepth.Load(int3(pixel, 0));
@@ -359,6 +365,13 @@ float4 OpticalPS(SkyVertex input) : SV_Target
         float oldWeight = VolumeTileCertified(tile) ? transition : 0;
         transition = max(oldWeight, VolumePrefixTransitionWeight(screen));
         if (transition <= 0) discard;
+    }
+#elif defined(VOLUME_DIRECT_OUTPUT)
+    // Discard keeps the opaque and uncertified pixels that are already in the target.
+    if (depth != 1 || !VolumeTileCertified(tile) || transition <= 0)
+    {
+        discard;
+        return 0;
     }
 #else
     if (depth != 1 || !VolumeTileCertified(tile))
@@ -557,10 +570,18 @@ float4 OpticalPS(SkyVertex input) : SV_Target
 #if defined(VOLUME_OPTICAL_SKY) && !defined(VOLUME_CLOUD_OPTICS)
     // The existing sky already includes its atmospheric transport. Add only
     // independently transported Aurora emission; do not attenuate it a second time.
+#if defined(VOLUME_DIRECT_OUTPUT)
+    float3 radiance = result.radiance;
+#else
     if (!any(result.radiance > 0)) return fallback;
     float3 radiance = legacyLinear + result.radiance;
+#endif
+#else
+#if defined(VOLUME_DIRECT_OUTPUT)
+    float3 background = 0;
 #else
     float3 background = OpticalScene.Load(int3(pixel, 0)).rgb;
+#endif
     if (!opaque)
     {
         background = 0;
@@ -581,6 +602,20 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     float3 radiance = (result.radiance + result.transmission * background) * abs(OpticalParameters.z);
 #endif
 #endif
+#if defined(SCENE_COLOR_OUTPUT)
+#if defined(VOLUME_FOREGROUND_OPTICS)
+    if (!all(isfinite(radiance)) || any(radiance < 0)) discard;
+#endif
+    // Premultiplied linear radiance. The scene output owns the only exposure and tone mapping.
+    // max(NaN, 0) is zero in HLSL. Keep half-float storage finite.
+    radiance = min(max(radiance, 0), 65504) * transition;
+#if defined(VOLUME_CLOUD_OPTICS)
+    return float4(radiance, transition);
+#else
+    // The target already holds the matching sky. Zero coverage adds the emission to it.
+    return float4(radiance, 0);
+#endif
+#else
     float4 display = float4(radiance / (1 + radiance), 1);
 #if defined(VOLUME_OPTICAL_SKY)
 #if defined(VOLUME_FOREGROUND_OPTICS)
@@ -595,4 +630,5 @@ float4 OpticalPS(SkyVertex input) : SV_Target
 #endif
 #endif
     return display;
+#endif
 }

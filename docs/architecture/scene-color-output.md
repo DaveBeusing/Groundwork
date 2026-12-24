@@ -16,13 +16,23 @@ Material inputs, vertex colors, sunlight and fog are linear ([ADR-0009](../adr/A
 
 `GpuDevice.EncodeSceneColor` is the CPU reference for the curve.
 
+## Clouds, aurora and ground fog
+
+The authenticated volume routes of the [finite optical runtime](finite-optical-runtime.md) run with this option. Admission, coverage, sample caps and fallback are unchanged. Only the target and the last step of their shaders differ.
+
+- The composite writes premultiplied linear radiance over the scene target before the `SceneOutput` pass. It applies no exposure and no tone curve of its own.
+- Clouds and aurora in the sky (`VolumeSky`) blend in place. This route needs no second color target. Aurora without clouds adds only its own emission, so the pass does not integrate the sky a second time.
+- Foreground clouds and ground fog (`VolumeForeground`) keep their separate `R32G32B32A32_FLOAT` target for terrain without fog. It exists only while that route is active.
+- Pixels without a coverage proof keep the exact scene color. The presentation fade at a coverage boundary is linear in radiance instead of display values.
+- Opaque materials that emit more than 32,768 select the existing fallback of the foreground route, because the half-float target cannot blend an infinite value.
+
 ## Limits
 
-- Optical composition for clouds, aurora and ground fog has its own HDR target and tone mapping. It is off with this option, and its requests report the existing fallback status.
+- The standalone reference body route has its own HDR target and tone mapping. It is off with this option, and its requests report the existing fallback status.
 - The precomputed sky, its fused terrain route and the reuse of preserved back buffers write display values. The option uses the direct sky shaders instead. Their GPU cost must be measured on hardware before any default decision.
 - The sky pipelines are compiled per renderer. Session pipelines target the default format.
 - Frames without a sky clear to their declared color. The D3D12 debug layer reports one performance warning per such frame, because the target is created with a black clear value.
 - The diagnostic snapshot grows by 56 bytes for the new pass and resource owner, also when the option is off.
 - The target and its pipeline are required while the option is on. A failed allocation fails like a failed depth target.
 - Content tuned by eye for the default route appears brighter. Adjust `Exposure` before changing materials.
-- Not qualified: hardware timing, installed game route, visual acceptance and default activation.
+- Not qualified: hardware timing with clouds, aurora and ground fog, installed game route, visual acceptance and default activation.

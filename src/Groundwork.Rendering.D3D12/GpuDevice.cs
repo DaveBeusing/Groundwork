@@ -63,10 +63,10 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             throw new ArgumentOutOfRangeException(nameof(sceneColorOutput));
 
         _sceneColorOutput = sceneColorOutput;
-        // These routes write display values or own another HDR target. Their requests keep the
-        // existing reported fallback while the scene output owns the single tone mapping.
+        // These routes write display values. Their requests keep the existing reported fallback while
+        // the scene output owns the single tone mapping. The volume optical routes write linear radiance.
         var displayRoutes = sceneColorOutput is null;
-        _opticalEnabled = displayRoutes && (opticalPreview ?? Environment.GetEnvironmentVariable("GROUNDWORK_OPTICAL_PREVIEW") == "1");
+        _opticalEnabled = (displayRoutes || volumeOpticalOnly || volumeForegroundOpticalPreview) && (opticalPreview ?? Environment.GetEnvironmentVariable("GROUNDWORK_OPTICAL_PREVIEW") == "1");
         _volumeOpticalOnly = volumeOpticalOnly;
         _volumeForegroundOpticalPreview = volumeForegroundOpticalPreview;
         PropMipTailPreview = propMipTailPreview;
