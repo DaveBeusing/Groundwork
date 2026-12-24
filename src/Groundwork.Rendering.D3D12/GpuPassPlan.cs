@@ -72,7 +72,7 @@ internal static class GpuPassPlan
                 shape.FollowOn || shape.PreserveColor || shape.SkyReplacesColorClear) ||
             shape.PreserveColor && (!shape.Present || !shape.Scene || shape.FollowOn || shape.Props ||
                 shape.Sky && !shape.SkyReplacesColorClear) ||
-            shape.SceneColor && (shape.Optical || shape.PreserveColor || shape.SkyReplacesColorClear) ||
+            shape.SceneColor && (shape.Optical && !shape.VolumeOptical && !shape.ForegroundWorld || shape.PreserveColor || shape.SkyReplacesColorClear) ||
             shape.VolumeOptical && (!shape.Optical || !shape.Scene) ||
             shape.ForegroundWorld && (!shape.ForegroundReplay || shape.VolumeOptical) ||
             shape.ForegroundReplay && (!shape.Optical || shape.VolumeOptical || !shape.Scene ||
@@ -84,8 +84,11 @@ internal static class GpuPassPlan
             shape.Readback && (long)shape.Width * shape.Height * (sizeof(uint) + sizeof(float)) > RenderPlanLimits.BufferBytes)
             return false;
 
-        var drawColor = shape.VolumeOptical ? VolumeLegacyColor : shape.Optical ? OpticalColor :
-            shape.SceneColor ? SceneColor : Color;
+        // The linear target blends the volume sky in place, so that route needs no separate legacy color.
+        var volumeOverSceneColor = shape.VolumeOptical && shape.SceneColor;
+        var worldColor = shape.SceneColor ? SceneColor : Color;
+        var drawColor = volumeOverSceneColor ? SceneColor : shape.VolumeOptical ? VolumeLegacyColor :
+            shape.Optical ? OpticalColor : worldColor;
         var resources = ImmutableArray.CreateBuilder<RenderResourceDescriptor>(8);
         var passes = ImmutableArray.CreateBuilder<RenderPassDescriptor>(11);
         RenderPassId previous = default;
@@ -95,15 +98,15 @@ internal static class GpuPassPlan
             (shape.Readback ? RenderResourceUsage.CopySource : RenderResourceUsage.None);
         resources.Add(Import(Color, RenderResourceFormat.Rgba8Unorm, extent, colorUsage,
             shape.Present ? RenderResourceState.Present : RenderResourceState.Common, initialized: shape.PreserveColor));
-        if (shape.VolumeOptical)
+        if (shape.VolumeOptical && !shape.SceneColor)
             resources.Add(Import(VolumeLegacyColor, RenderResourceFormat.Rgba8Unorm, extent,
                 RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead,
                 RenderResourceState.ShaderRead, initialized: false));
-        else if (shape.Optical)
+        else if (shape.Optical && !shape.VolumeOptical)
             resources.Add(Import(OpticalColor, RenderResourceFormat.Rgba32Float, extent,
                 RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead,
                 RenderResourceState.ShaderRead, initialized: false));
-        else if (shape.SceneColor)
+        if (shape.SceneColor)
             resources.Add(Import(SceneColor, RenderResourceFormat.Rgba16Float, extent,
                 RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead,
                 RenderResourceState.Common, initialized: false));
@@ -129,7 +132,7 @@ internal static class GpuPassPlan
         else if (!shape.ForegroundReplay)
             Add(Clear, [], Attachments(RenderLoadAction.Clear, drawColor));
         if (shape.ForegroundReplay)
-            Add(ForegroundLegacyClear, [], Attachments(RenderLoadAction.Clear, Color));
+            Add(ForegroundLegacyClear, [], Attachments(RenderLoadAction.Clear, worldColor));
         var near = shape.Near;
         var far = shape.Far;
         Shadow(NearShadow, NearMap, near);
@@ -206,9 +209,9 @@ internal static class GpuPassPlan
                 {
                     // One legacy opaque pass declares both terrain and prepared prop reads.
                     var legacyInputs = inputs.ToImmutable().AddRange(propInputs.Where(input => !inputs.Contains(input)));
-                    Add(ForegroundLegacyTerrain, legacyInputs, Attachments(RenderLoadAction.Load, Color));
+                    Add(ForegroundLegacyTerrain, legacyInputs, Attachments(RenderLoadAction.Load, worldColor));
                     Add(ForegroundLegacySky, [Input(Depth, RenderResourceState.DepthRead)],
-                        [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
+                        [Output(worldColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
                     // Clear/rebuild depth with the same LESS draws, rather than replaying EQUAL.
                     Add(Clear, [], Attachments(RenderLoadAction.Clear, drawColor));
                 }
@@ -230,11 +233,14 @@ internal static class GpuPassPlan
             Add(TransparentProps, [Input(Depth, RenderResourceState.DepthRead)],
                 [Output(drawColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
         if (shape.Optical)
-            Add(OpticalComposite, [Input(drawColor, RenderResourceState.ShaderRead),
-                    Input(Depth, RenderResourceState.ShaderRead)],
-                [Output(Color, RenderResourceState.ColorAttachment,
-                    shape.ForegroundReplay ? RenderLoadAction.Load : RenderLoadAction.Discard,
-                    shape.ForegroundReplay ? RenderWriteCoverage.Partial : RenderWriteCoverage.Complete)]);
+        {
+            var blends = shape.ForegroundReplay || volumeOverSceneColor;
+            Add(OpticalComposite, volumeOverSceneColor ? [Input(Depth, RenderResourceState.ShaderRead)] :
+                    [Input(drawColor, RenderResourceState.ShaderRead), Input(Depth, RenderResourceState.ShaderRead)],
+                [Output(worldColor, RenderResourceState.ColorAttachment,
+                    blends ? RenderLoadAction.Load : RenderLoadAction.Discard,
+                    blends ? RenderWriteCoverage.Partial : RenderWriteCoverage.Complete)]);
+        }
         if (shape.SceneColor)
             Add(SceneOutput, [Input(SceneColor, RenderResourceState.ShaderRead)],
                 [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Discard, RenderWriteCoverage.Complete)]);

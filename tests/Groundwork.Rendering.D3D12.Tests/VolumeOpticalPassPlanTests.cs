@@ -40,6 +40,30 @@ public sealed class VolumeOpticalPassPlanTests
     }
 
     [TestMethod]
+    public void SceneOutputBlendsTheVolumeSkyInPlaceBeforeTheSingleEncode()
+    {
+        Assert.IsTrue(GpuPassPlan.TryCreate(Shape() with { SceneColor = true }, out var plan));
+        Assert.IsNotNull(plan);
+        CollectionAssert.AreEqual(new[] { GpuPassPlan.Clear, GpuPassPlan.FarShadow,
+            GpuPassPlan.Terrain, GpuPassPlan.Props, GpuPassPlan.Sky, GpuPassPlan.OpticalComposite, GpuPassPlan.SceneOutput,
+            GpuPassPlan.Copy, GpuPassPlan.Present, GpuPassPlan.Readback },
+            plan.Passes.Select(pass => pass.Id).ToArray());
+        // The frame needs the back buffer, the linear target and depth. No fallback copy of the scene exists.
+        Assert.AreEqual(3, plan.Resources.Count(resource => resource.Extent.Class == RenderExtentClass.FrameTexture));
+        var linear = plan.Resources.Single(resource => resource.Format == RenderResourceFormat.Rgba16Float);
+        var display = plan.Resources.Single(resource => resource.Format == RenderResourceFormat.Rgba8Unorm);
+        var composite = plan.Passes.Single(pass => pass.Id == GpuPassPlan.OpticalComposite);
+        Assert.AreEqual(new RenderPassInput(new(2, 1), new(0, 1), RenderResourceState.ShaderRead), composite.Inputs.Single());
+        Assert.AreEqual(linear.Id, composite.Outputs.Single().Resource);
+        Assert.AreEqual(RenderLoadAction.Load, composite.Outputs.Single().Load);
+        Assert.AreEqual(RenderWriteCoverage.Partial, composite.Outputs.Single().Coverage);
+        Assert.AreEqual(GpuPassPlan.SceneOutput,
+            plan.Passes.Single(pass => pass.Outputs.Any(output => output.Resource == display.Id)).Id);
+        Assert.IsFalse(GpuPassPlan.TryCreate(Shape() with { SceneColor = true, VolumeOptical = false }, out _),
+            "The reference body route keeps its own display mapping.");
+    }
+
+    [TestMethod]
     public void VolumeRequiresCompleteOpaqueProfileAndRejectsLegacyReuseOrPartialBranches()
     {
         var shape = Shape();

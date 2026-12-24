@@ -321,8 +321,6 @@ internal sealed unsafe partial class GpuDevice
             shadow ? "ShadowTerrain.ps.dxil" : "Cube.ps.dxil";
         if (preview && (sky && !skyLookup || (terrainPbr || terrainAppearance) && !filteredTerrain))
             pixelShaderName = "Preview." + pixelShaderName;
-        if (UsesSceneColor && sky)
-            pixelShaderName = "SceneColor." + pixelShaderName;
         if (flatFusedSky)
             pixelShaderName = "Preview.TerrainFlatSky.ps.dxil";
         else if (fusedSky)
@@ -336,6 +334,10 @@ internal sealed unsafe partial class GpuDevice
         if (volumeOpticalComposite) pixelShaderName = "VolumeOptical.ps.dxil";
         if (volumeCloudOpticalComposite) pixelShaderName = "VolumeCloudOptical.ps.dxil";
         if (volumeForegroundOpticalComposite) pixelShaderName = "VolumeForegroundOptical.ps.dxil";
+        if (UsesSceneColor && sky)
+            pixelShaderName = "SceneColor." + pixelShaderName;
+        // Premultiplied media keep the pixels that the pass does not cover.
+        var blendsMedia = volumeForegroundOpticalComposite || volumeOpticalComposite && UsesSceneColor;
         var pixelShader = depthOnly ? [] : LoadShader(pixelShaderName);
         fixed (byte* vs = vertexShader, ps = pixelShader, position = "POSITION\0"u8, color = "COLOR\0"u8,
             normal = "NORMAL\0"u8, texcoord = "TEXCOORD\0"u8, tangent = "TANGENT\0"u8)
@@ -430,12 +432,12 @@ internal sealed unsafe partial class GpuDevice
                 description.RTVFormats[0] = UsesSceneColor ? SceneColorFormat : DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM;
             description.BlendState.RenderTarget[0] = new D3D12_RENDER_TARGET_BLEND_DESC
             {
-                BlendEnable = translucent || volumeForegroundOpticalComposite,
+                BlendEnable = translucent || blendsMedia,
                 SrcBlend = translucent ? D3D12_BLEND.D3D12_BLEND_BLEND_FACTOR : D3D12_BLEND.D3D12_BLEND_ONE,
-                DestBlend = volumeForegroundOpticalComposite ? D3D12_BLEND.D3D12_BLEND_INV_SRC_ALPHA : translucent ? D3D12_BLEND.D3D12_BLEND_INV_BLEND_FACTOR : D3D12_BLEND.D3D12_BLEND_ZERO,
+                DestBlend = blendsMedia ? D3D12_BLEND.D3D12_BLEND_INV_SRC_ALPHA : translucent ? D3D12_BLEND.D3D12_BLEND_INV_BLEND_FACTOR : D3D12_BLEND.D3D12_BLEND_ZERO,
                 BlendOp = D3D12_BLEND_OP.D3D12_BLEND_OP_ADD,
                 SrcBlendAlpha = translucent ? D3D12_BLEND.D3D12_BLEND_ZERO : D3D12_BLEND.D3D12_BLEND_ONE,
-                DestBlendAlpha = volumeForegroundOpticalComposite ? D3D12_BLEND.D3D12_BLEND_INV_SRC_ALPHA : translucent ? D3D12_BLEND.D3D12_BLEND_ONE : D3D12_BLEND.D3D12_BLEND_ZERO,
+                DestBlendAlpha = blendsMedia ? D3D12_BLEND.D3D12_BLEND_INV_SRC_ALPHA : translucent ? D3D12_BLEND.D3D12_BLEND_ONE : D3D12_BLEND.D3D12_BLEND_ZERO,
                 BlendOpAlpha = D3D12_BLEND_OP.D3D12_BLEND_OP_ADD,
                 LogicOp = D3D12_LOGIC_OP.D3D12_LOGIC_OP_NOOP,
                 RenderTargetWriteMask = (byte)D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_ALL,
@@ -564,7 +566,10 @@ internal sealed unsafe partial class GpuDevice
         _recordedFusedOutputPass = false;
         _recordedAtlasDamage = null;
         shadowTiming?.Stamp(commands, ref timingLayout);
-        var rtv = _recordingVolumeOptical && !_recordingVolumeForeground ? _volumeOpticalRtv->GetCPUDescriptorHandleForHeapStart() :
+        // With the linear target, the volume sky blends in place and needs no separate legacy color.
+        var volumeOverSceneColor = UsesSceneColor && _recordingVolumeOptical && !_recordingVolumeForeground;
+        var rtv = volumeOverSceneColor ? target.Rtv :
+            _recordingVolumeOptical && !_recordingVolumeForeground ? _volumeOpticalRtv->GetCPUDescriptorHandleForHeapStart() :
             _recordingOptical ? _opticalRtv->GetCPUDescriptorHandleForHeapStart() : target.Rtv;
         var dsv = _depthHeap->GetCPUDescriptorHandleForHeapStart();
         var hasTransparentPass = !_recordingOptical && TwilightPreviewEnabledForTests && frame.Sky.HasValue &&
@@ -646,13 +651,13 @@ internal sealed unsafe partial class GpuDevice
                 }
                 else
                 {
-                    if (_recordingVolumeOptical && !_recordingVolumeForeground)
+                    if (_recordingVolumeOptical && !_recordingVolumeForeground && !volumeOverSceneColor)
                     {
                         ObserveUse(_volumeOpticalColor);
                         RecordTransition(commands, _volumeOpticalColor, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
                             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
                     }
-                    else if (_recordingOptical)
+                    else if (_recordingOptical && !volumeOverSceneColor)
                     {
                         ObserveUse(_opticalColor);
                         RecordTransition(commands, _opticalColor, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
@@ -746,7 +751,7 @@ internal sealed unsafe partial class GpuDevice
                 ObserveUse(_depth);
                 RecordTransition(commands, target.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
                     D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
-                ClearFrameColor(commands, target.Rtv, frame.ClearColor, null);
+                ClearFrameColor(commands, target.Rtv, UsesSceneColor ? Vector4.Zero : frame.ClearColor, null);
                 ClearFrameDepth(commands, dsv);
             }
             else if (pass == GpuPassPlan.ForegroundLegacyTerrain)

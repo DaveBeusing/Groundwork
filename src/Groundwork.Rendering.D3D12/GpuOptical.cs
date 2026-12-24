@@ -16,6 +16,7 @@ internal sealed unsafe partial class GpuDevice
     internal bool ForegroundOpticalReplayForTests { get; set; }
     private bool _recordingForegroundReplay;
     internal const float OpticalMaximumOpaqueEmission = 1e30f;
+    internal const float SceneColorMaximumOpaqueEmission = 32768;
     internal const float OpticalMaximumNormalStrength = 1_000_000;
     internal const int OpticalMaximumPixels = 1920 * 1080;
     internal const int OpticalConstantStride = 512;
@@ -189,14 +190,14 @@ internal sealed unsafe partial class GpuDevice
 
     private bool PrepareOpticalDrawPipelines(bool props, RenderScene? scene)
     {
-        if (scene?.TerrainMaterial is { } scalar && !OpticalMaterialIsSupported(scalar)) return false;
+        if (scene?.TerrainMaterial is { } scalar && !SupportsOpticalMaterial(scalar)) return false;
         if (_frameTerrainMaterials is { } materials)
         {
             foreach (var entry in materials.Palette.Entries)
-                if (!OpticalMaterialIsSupported(entry.Descriptor)) return false;
+                if (!SupportsOpticalMaterial(entry.Descriptor)) return false;
             if (materials.PropMaterials is { } propMaterials)
                 foreach (var entry in propMaterials.Palette.Entries)
-                    if (!OpticalMaterialIsSupported(entry.Descriptor)) return false;
+                    if (!SupportsOpticalMaterial(entry.Descriptor)) return false;
         }
         if (props && PropStream is { } stream)
         {
@@ -206,6 +207,10 @@ internal sealed unsafe partial class GpuDevice
         }
         return _opticalPipelinesAvailable;
     }
+
+    // The foreground blend weights the half-float scene target by zero. An infinite sample would become NaN.
+    private bool SupportsOpticalMaterial(PbrMaterialDescriptor material) => OpticalMaterialIsSupported(material) &&
+        (!UsesSceneColor || MaxAbs(material.Emissive) <= SceneColorMaximumOpaqueEmission);
 
     internal static bool OpticalMaterialIsSupported(PbrMaterialDescriptor material) =>
         MaxAbs(material.Emissive) <= OpticalMaximumOpaqueEmission && material.NormalStrength <= OpticalMaximumNormalStrength;

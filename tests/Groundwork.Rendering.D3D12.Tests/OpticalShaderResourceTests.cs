@@ -22,4 +22,25 @@ public sealed class OpticalShaderResourceTests
         Assert.IsFalse(oldProfile.AsSpan().SequenceEqual(newProfile),
             "The No-Hit Volume profile must not accidentally embed the standalone reference shader under its new name.");
     }
+
+    [TestMethod]
+    [DataRow("VolumeOptical.ps.dxil")]
+    [DataRow("VolumeCloudOptical.ps.dxil")]
+    [DataRow("VolumeForegroundOptical.ps.dxil")]
+    public void SceneOutputEmbedsALinearPeerForEveryVolumeProfile(string name)
+    {
+        var display = Read(name);
+        var linear = Read("SceneColor." + name);
+        Assert.IsTrue(linear.AsSpan().StartsWith("DXBC"u8));
+        Assert.IsFalse(display.AsSpan().SequenceEqual(linear), "The linear peer must not apply the display mapping.");
+
+        static byte[] Read(string resource)
+        {
+            using var stream = typeof(GpuDevice).Assembly.GetManifestResourceStream(resource);
+            Assert.IsNotNull(stream, resource);
+            using var bytes = new MemoryStream();
+            stream.CopyTo(bytes);
+            return bytes.ToArray();
+        }
+    }
 }

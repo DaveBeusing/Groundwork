@@ -57,6 +57,27 @@ public sealed class VolumeForegroundPassPlanTests
     }
 
     [TestMethod]
+    public void SceneOutputKeepsTheForegroundPairLinearUntilTheSingleEncode()
+    {
+        Assert.IsTrue(GpuPassPlan.TryCreate(Shape() with { SceneColor = true }, out var plan));
+        Assert.IsNotNull(plan);
+        var linear = plan.Resources.Single(r => r.Format == RenderResourceFormat.Rgba16Float);
+        var opaque = plan.Resources.Single(r => r.Format == RenderResourceFormat.Rgba32Float);
+        var display = plan.Resources.Single(r => r.Format == RenderResourceFormat.Rgba8Unorm);
+        foreach (var id in new[] { GpuPassPlan.ForegroundLegacyClear, GpuPassPlan.ForegroundLegacyTerrain, GpuPassPlan.ForegroundLegacySky })
+            Assert.IsTrue(plan.Passes.Single(p => p.Id == id).Outputs.Any(o => o.Resource == linear.Id));
+        var composite = plan.Passes.Single(p => p.Id == GpuPassPlan.OpticalComposite);
+        Assert.IsTrue(composite.Inputs.Any(i => i.Resource == opaque.Id && i.State == RenderResourceState.ShaderRead));
+        Assert.AreEqual(linear.Id, composite.Outputs.Single().Resource);
+        Assert.AreEqual(RenderLoadAction.Load, composite.Outputs.Single().Load);
+        var encode = plan.Passes.Single(p => p.Outputs.Any(o => o.Resource == display.Id));
+        Assert.AreEqual(GpuPassPlan.SceneOutput, encode.Id);
+        Assert.AreEqual(plan.Passes.IndexOf(composite) + 1, plan.Passes.IndexOf(encode));
+        Assert.IsFalse(GpuPassPlan.TryCreate(Shape() with { SceneColor = true, ForegroundWorld = false,
+            Near = ShadowPassKind.Disabled, Far = ShadowPassKind.Disabled }, out _));
+    }
+
+    [TestMethod]
     public void WorldForegroundDoesNotRelaxReferenceReplayOrAllowMixedColorModes()
     {
         foreach (var shape in new[] { Shape() with { ForegroundWorld = false },

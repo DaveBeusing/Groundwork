@@ -33,6 +33,13 @@ Normal and HDR-format PSOs have independent owning field and registry references
 
 Missing/denied optional targets or pipelines select legacy before recording; a lazy or retry preparation failure allows one bounded legacy attempt using the same canonical frame. Existing first-content authorization stays intact. The actual `OpticalStatus` is published with the existing signalled `FrameSequence` resource snapshot, not by an owner-thread consumer callback. Legacy atlas/fused/damage certificates do not cover the optical state and are excluded.
 
+## Linear scene output
+
+With `D3D12DiagnosticsOptions.SceneColorOutput`, the two Volume profiles write linear radiance over the
+shared scene target, and the [scene output](scene-color-output.md) applies the only tone curve. The sky
+profile then allocates no RGBA8 color. Statements about RGBA8 endpoints and the local tone map describe
+the default route, whose shaders and resources are unchanged.
+
 ## Fine-prefix boundary refinement
 
 The foreground preview retains the original32x18 tile mask unchanged and adds
