@@ -554,19 +554,19 @@ public sealed partial class PresentationSmokeTests
             Vector3.UnitZ, MathF.PI / 2, .1f, 500, Vector4.One, Vector4.Zero)
         { Sky = Sky() with { Aurora = null, Optical = null } };
 
-        internal VolumeCamera NaturalCamera(bool west = false)
+        internal VolumeCamera NaturalCamera(bool west = false, float rise = 1)
         {
-            var sky = NaturalSky(west);
+            var sky = NaturalSky(west, rise);
             return new(Installed.View, _naturalEye, sky.Forward, sky.Up, MathF.PI / 3, .08f, 150, Vector4.One, Vector4.Zero)
                 { Sky = sky with { Optical = null, Aurora = null } };
         }
 
-        internal RenderSky NaturalSky(bool west = false)
+        internal RenderSky NaturalSky(bool west = false, float rise = 1)
         {
             var eye = new Vector3((float)_naturalEye.X, (float)_naturalEye.Y, (float)_naturalEye.Z);
             var radial = Vector3.Normalize(eye);
             var east = Vector3.Normalize(Vector3.UnitX - radial * Vector3.Dot(Vector3.UnitX, radial));
-            var forward = Vector3.Normalize(radial + (west ? -east : east));
+            var forward = Vector3.Normalize(radial * rise + (west ? -east : east));
             var up = Vector3.Normalize(Vector3.Cross(Vector3.Cross(forward, radial), forward));
             return new(eye, forward, up, MathF.PI / 3, 4096, 4208, 40, 14,
                 new(.0012f, .0026f, .005f), new(.002f), new(.0014f, .003f, .006f), new(.0024f),

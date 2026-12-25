@@ -198,6 +198,51 @@ public sealed partial class VolumeEditTests
     }
 
     [TestMethod]
+    public async Task OpticalMeshRadiusBoundsDrawnVerticesInsteadOfUnseenMountains()
+    {
+        // Mountains far away from this window raise the source envelope, not the drawn meshes.
+        var recipe = new PlanetLandformRecipe(64, -512, 512, new(96, 4096), new(48, 4096), new(16, 128), 8, 7, 19);
+        var field = new PlanetDensityField(new(new("00112233-4455-6677-8899-aabbccddeeff"),
+            new("10213243-5465-7687-98a9-bacbdcedfe0f"), 42, 1, 1, 1, recipe.ParameterSha256, 128, 1), recipe);
+        using var run = new EditRun(density: field);
+        await run.BuildInitial();
+        using var lease = run.Coordinator.TryRead();
+        Assert.IsNotNull(lease);
+        Assert.IsTrue(lease.TryGetOpticalCoverage(out var coverage));
+        Assert.IsNotNull(coverage);
+
+        var outermost = 0d;
+        foreach (var mesh in lease.Meshes)
+        {
+            var radius = 0d;
+            foreach (var triangle in mesh.Triangles)
+            foreach (var position in new[] { triangle.A.Position, triangle.B.Position, triangle.C.Position })
+                radius = Math.Max(radius, Math.Sqrt(Math.Pow(mesh.Origin.X + (double)position.X, 2) +
+                    Math.Pow(mesh.Origin.Y + (double)position.Y, 2) + Math.Pow(mesh.Origin.Z + (double)position.Z, 2)));
+            Assert.IsGreaterThanOrEqualTo(radius, mesh.OuterRadiusCells);
+            Assert.IsLessThan(radius + 1e-6, mesh.OuterRadiusCells);
+            outermost = Math.Max(outermost, radius);
+        }
+        Assert.IsGreaterThan(0d, outermost);
+        Assert.IsGreaterThanOrEqualTo(outermost + 4, coverage.MeshOuterRadiusMeters);
+        Assert.IsLessThan(outermost + 4.001, coverage.MeshOuterRadiusMeters);
+        Assert.IsLessThan(coverage.NegativeVertexRadiusMeters, coverage.MeshOuterRadiusMeters);
+    }
+
+    [TestMethod]
+    public void OpticalMeshRadiusIsOutwardEmptyIsZeroAndNonFiniteStaysNonFinite()
+    {
+        var descriptor = ((PlanetDensityField)CoreField(1)).Descriptor;
+        PlanetVolumeMesh Mesh(params VolumeTriangle[] triangles) =>
+            new(descriptor, new(1L << 40, -3, 5), 1, 0, "plan", triangles);
+        VolumeVertex At(float x) => new(new(x, 3, -5), default, 0);
+        Assert.AreEqual(0d, Mesh().OuterRadiusCells);
+        Assert.IsGreaterThan((1L << 40) + 2.5, Mesh(new VolumeTriangle(At(1), At(2.5f), At(0))).OuterRadiusCells);
+        Assert.IsFalse(double.IsFinite(Mesh(new VolumeTriangle(At(1), At(float.NaN), At(0))).OuterRadiusCells));
+        Assert.IsFalse(double.IsFinite(Mesh(new VolumeTriangle(At(1), At(0), At(float.PositiveInfinity))).OuterRadiusCells));
+    }
+
+    [TestMethod]
     public async Task OpticalCoverageDoesNotTrustMatchingDescriptorOnUnsupportedSource()
     {
         using var custom = new EditRun();

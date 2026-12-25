@@ -20,6 +20,12 @@ public sealed class PlanetVolumeMesh
 
     internal PlanetVolumeMesh(PlanetDescriptor descriptor, LatticeCoordinate origin, ulong revision,
         byte lodMask, string planIdentity, VolumeTriangle[] triangles)
+        : this(descriptor, origin, revision, lodMask, planIdentity, triangles, OuterRadius(origin, triangles))
+    {
+    }
+
+    private PlanetVolumeMesh(PlanetDescriptor descriptor, LatticeCoordinate origin, ulong revision,
+        byte lodMask, string planIdentity, VolumeTriangle[] triangles, double outerRadiusCells)
     {
         Descriptor = descriptor;
         Origin = origin;
@@ -27,6 +33,7 @@ public sealed class PlanetVolumeMesh
         LodMask = lodMask;
         PlanIdentity = planIdentity;
         _triangles = triangles;
+        OuterRadiusCells = outerRadiusCells;
     }
 
     public const uint MesherVersion = 2;
@@ -37,8 +44,31 @@ public sealed class PlanetVolumeMesh
     public string PlanIdentity { get; }
     public ReadOnlySpan<VolumeTriangle> Triangles => _triangles;
 
+    /// <summary>Outward bound of every vertex distance from the planet centre, in cells; zero without triangles.</summary>
+    /// <remarks>Computed once by the mesh worker. Not finite when a vertex is not finite.</remarks>
+    internal double OuterRadiusCells { get; }
+
     internal PlanetVolumeMesh ForPlan(VolumeMeshPlan plan) =>
-        new(plan.Descriptor, Origin, plan.TerrainRevision, LodMask, plan.Identity, _triangles);
+        new(plan.Descriptor, Origin, plan.TerrainRevision, LodMask, plan.Identity, _triangles, OuterRadiusCells);
+
+    private static double OuterRadius(LatticeCoordinate origin, VolumeTriangle[] triangles)
+    {
+        var squared = 0d;
+        foreach (ref readonly var triangle in triangles.AsSpan())
+            squared = Math.Max(squared, Math.Max(Square(triangle.A.Position),
+                Math.Max(Square(triangle.B.Position), Square(triangle.C.Position))));
+        // Math.Max propagates NaN. Three additions, three squares and one square root stay
+        // far below 16 roundings, so 2^-48 relative growth is outward in the lattice domain.
+        return squared == 0 ? 0 : Math.BitIncrement(Math.Sqrt(squared) * (1 + Math.ScaleB(1, -48)));
+
+        double Square(Vector3 position)
+        {
+            var x = origin.X + (double)position.X;
+            var y = origin.Y + (double)position.Y;
+            var z = origin.Z + (double)position.Z;
+            return x * x + y * y + z * z;
+        }
+    }
 }
 
 /// <summary>

@@ -11,8 +11,11 @@ public sealed partial class PresentationSmokeTests
             foregroundPreview: true, naturalWidth: 4,
             naturalSelectionCenter: new(16, 4136.744680851064, 16));
         run.CaptureOpticalTiles = true;
-        var camera = run.NaturalCamera();
-        var sky = run.NaturalSky() with { Aurora = null, Clouds = VolumeCloudSky().Clouds };
+        // At 45 degrees every ray leaves the drawn terrain inside the fine box. This lower view
+        // still crosses the box edge, so certified, blended and refused pixels are all present.
+        const float rise = .6f;
+        var camera = run.NaturalCamera(rise: rise);
+        var sky = run.NaturalSky(rise: rise) with { Aurora = null, Clouds = VolumeCloudSky().Clouds };
         sky = sky with { Optical = sky.Optical!.Value with { VolumeForeground = true } };
         var baseline = await run.Draw(camera with { Sky = sky with { Optical = null, Clouds = null } });
         var actual = await run.Draw(camera with { Sky = sky });
