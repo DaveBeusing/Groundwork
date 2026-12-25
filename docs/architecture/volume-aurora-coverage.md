@@ -15,6 +15,14 @@ density source and final edit overlay. A separately derived meshing halo bounds
 the resulting triangles. Unknown generators and overflow fail closed. This
 envelope alone grants no publication, visibility or optical authority.
 
+The opaque terrain radius is the smaller of that source bound and the outermost
+vertex of the plan's authenticated region meshes plus four cells. The renderer
+draws exactly these meshes. The source bound also counts the highest possible
+mountain of the planet, which can lie above the installed fine box and then
+denies every sky tile and ground-fog column, although no such terrain is drawn.
+Mesh workers compute the vertex radius once; it is retained with the mesh. A
+non-finite vertex denies coverage. Meshes without triangles keep the source bound.
+
 The final prepared mesh plan supplies a complete stride-one rectangle, inset
 from transition seams. The renderer must bind it to its actually installed
 registration, exact source/overlay, publication, renderer epoch and camera frame.

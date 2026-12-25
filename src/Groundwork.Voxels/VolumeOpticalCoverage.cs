@@ -73,6 +73,7 @@ public sealed class VolumeOpticalCoverage
             return false;
 
         // All actual region meshes must belong to this exact plan and cover its complete region grid.
+        var meshRadiusCells = 0d;
         var edge = plan.Width / 2;
         if (artifacts.Meshes.Length != edge * edge * edge)
             return false;
@@ -86,8 +87,9 @@ public sealed class VolumeOpticalCoverage
                     checked(plan.Minimum.Y * 32 + index / edge % edge * 64),
                     checked(plan.Minimum.Z * 32 + index / (edge * edge) * 64));
                 if (mesh.Descriptor != plan.Descriptor || mesh.TerrainRevision != plan.TerrainRevision ||
-                    mesh.PlanIdentity != plan.Identity || mesh.Origin != origin)
+                    mesh.PlanIdentity != plan.Identity || mesh.Origin != origin || !double.IsFinite(mesh.OuterRadiusCells))
                     return false;
+                meshRadiusCells = Math.Max(meshRadiusCells, mesh.OuterRadiusCells);
             }
         }
         catch (OverflowException)
@@ -105,6 +107,13 @@ public sealed class VolumeOpticalCoverage
         if (!SupportsMesher(PlanetVolumeMesh.MesherVersion))
             return false;
         var outerCells = Math.BitIncrement(envelope.NegativeVertexRadiusCells + 8d);
+        // The renderer draws exactly these authenticated meshes, so their own vertices are the
+        // sharper bound: the source envelope also counts mountains the plan does not contain, which
+        // can lie above the fine box and deny every sky tile. Four cells exceed the at least
+        // 8-(2*sqrt(3)+sqrt(3)/2) cells the source bound keeps for conversion and quantization.
+        // Without triangles the source bound stays.
+        if (meshRadiusCells > 0)
+            outerCells = Math.Min(outerCells, Math.BitIncrement(meshRadiusCells + 4d));
         var outerMeters = Math.BitIncrement(outerCells * source.Descriptor.CellSizeMeters);
         if (!double.IsFinite(outerCells) || !double.IsFinite(outerMeters) || outerMeters <= 0)
             return false;
