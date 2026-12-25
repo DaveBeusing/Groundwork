@@ -19,6 +19,7 @@ public sealed partial class PresentationSmokeTests
         var basis = new RenderCelestialSky(Quaternion.Identity, 1, 1);
         var sky = SkyFixture() with { Celestial = basis };
         Assert.AreEqual(RenderSubmissionResult.Accepted, admission.TrySubmit(new RenderFrame(1, Vector4.Zero) { Sky = sky }));
+        Assert.IsTrue((basis with { Catalogue = RenderCelestialCatalogue.BrightStarsJ2000V2 }).IsValid);
         foreach (var invalid in new[]
         {
             basis with { CelestialToPlanet = default },
@@ -34,6 +35,7 @@ public sealed partial class PresentationSmokeTests
             basis with { BackgroundRadiance = -1 },
             basis with { BackgroundRadiance = 4.01f },
             basis with { Catalogue = (RenderCelestialCatalogue)0 },
+            basis with { Catalogue = (RenderCelestialCatalogue)3 },
             basis with { Catalogue = (RenderCelestialCatalogue)255 },
         })
         {
@@ -59,13 +61,24 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
-    public void WarpCelestialSkyPreservesDepthRotationAndLegacyFallback() => VerifyCelestialSky(true);
+    public void WarpCelestialSkyPreservesDepthRotationAndLegacyFallback() =>
+        VerifyCelestialSky(true, RenderCelestialCatalogue.BrightStarsJ2000V1);
+
+    [TestMethod]
+    public void WarpCelestialSkyV2PreservesDepthRotationAndLegacyFallback() =>
+        VerifyCelestialSky(true, RenderCelestialCatalogue.BrightStarsJ2000V2);
 
     [TestMethod]
     [TestCategory("WindowsDesktopSmoke")]
-    public void NvidiaCelestialSkyPreservesDepthRotationAndLegacyFallback() => VerifyCelestialSky(false);
+    public void NvidiaCelestialSkyPreservesDepthRotationAndLegacyFallback() =>
+        VerifyCelestialSky(false, RenderCelestialCatalogue.BrightStarsJ2000V1);
 
-    private static void VerifyCelestialSky(bool warp)
+    [TestMethod]
+    [TestCategory("WindowsDesktopSmoke")]
+    public void NvidiaCelestialSkyV2PreservesDepthRotationAndLegacyFallback() =>
+        VerifyCelestialSky(false, RenderCelestialCatalogue.BrightStarsJ2000V2);
+
+    private static void VerifyCelestialSky(bool warp, RenderCelestialCatalogue catalogue)
     {
         var highResolution = !warp && Environment.GetEnvironmentVariable("GROUNDWORK_CELESTIAL_1080P") == "1";
         var width = highResolution ? 1920 : 321;
@@ -73,7 +86,7 @@ public sealed partial class PresentationSmokeTests
         foreach (var preview in new[] { false, true })
         {
             var ledger = new ResourceDiagnostics();
-            var capture = CelestialEvidenceDirectory(warp, preview);
+            var capture = CelestialEvidenceDirectory(warp, preview, catalogue);
             var captures = new List<object>();
             var timings = new List<object>();
             var frameSequences = new Dictionary<OffscreenFrame, ulong>();
@@ -91,13 +104,13 @@ public sealed partial class PresentationSmokeTests
             var basis = SkyFixture() with
             {
                 EyeMeters = forward * 8192, Forward = forward, Up = up, SunRadiance = 0,
-                Celestial = new(Quaternion.Identity, 1, 1),
+                Celestial = new(Quaternion.Identity, 1, 1, catalogue),
             };
             var legacyBefore = Read(basis with { Celestial = null });
             Assert.IsTrue(ledger.TryRead(out var before));
-            var dark = Read(basis with { Celestial = new(Quaternion.Identity, 0, 0) });
-            var stars = Read(basis with { Celestial = new(Quaternion.Identity, 1, 0) });
-            var background = Read(basis with { Celestial = new(Quaternion.Identity, 0, 1) });
+            var dark = Read(basis with { Celestial = new(Quaternion.Identity, 0, 0, catalogue) });
+            var stars = Read(basis with { Celestial = new(Quaternion.Identity, 1, 0, catalogue) });
+            var background = Read(basis with { Celestial = new(Quaternion.Identity, 0, 1, catalogue) });
             var combined = Read(basis);
             Assert.IsTrue(ledger.TryRead(out var after));
             foreach (var owner in Enum.GetValues<D3D12ResourceOwner>())
@@ -107,7 +120,7 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(a.LiveBytes + a.RetainedBytes, b.LiveBytes + b.RetainedBytes, owner.ToString());
                 Assert.AreEqual(a.Live + a.Retained, b.Live + b.Retained, owner.ToString());
             }
-            var rotated = Read(basis with { Celestial = new(Quaternion.CreateFromAxisAngle(Vector3.UnitY, .7f), 1, 1) });
+            var rotated = Read(basis with { Celestial = new(Quaternion.CreateFromAxisAngle(Vector3.UnitY, .7f), 1, 1, catalogue) });
             var legacyAfter = Read(basis with { Celestial = null });
             var starPixels = 0;
             var backgroundPixels = 0;
@@ -129,7 +142,7 @@ public sealed partial class PresentationSmokeTests
             Assert.IsGreaterThan(0, rotationPixels);
             Capture("galactic-centre", combined, basis);
             Capture("galactic-rotated", rotated, basis with
-            { Celestial = new(Quaternion.CreateFromAxisAngle(Vector3.UnitY, .7f), 1, 1) });
+            { Celestial = new(Quaternion.CreateFromAxisAngle(Vector3.UnitY, .7f), 1, 1, catalogue) });
 
             foreach (var landmark in new[]
             {
@@ -142,7 +155,7 @@ public sealed partial class PresentationSmokeTests
                 foreach (var rotation in new[] { Quaternion.Identity, Quaternion.CreateFromAxisAngle(Vector3.UnitY, .7f) })
                 {
                     var planetDirection = Vector3.Transform(direction, rotation);
-                    var starSky = PointAt(basis with { Celestial = new(rotation, 1, 0) }, planetDirection);
+                    var starSky = PointAt(basis with { Celestial = new(rotation, 1, 0, catalogue) }, planetDirection);
                     var landmarkImage = Read(starSky);
                     var maximum = -1;
                     var peak = Vector2.Zero;
@@ -160,7 +173,7 @@ public sealed partial class PresentationSmokeTests
                 }
             }
             Assert.IsTrue(CelestialCoordinates.TryDirection(5.6, 0, out var orion));
-            var orionSky = PointAt(basis with { Celestial = new(Quaternion.Identity, 1, 0) }, orion);
+            var orionSky = PointAt(basis with { Celestial = new(Quaternion.Identity, 1, 0, catalogue) }, orion);
             var orionImage = Read(orionSky);
             Assert.IsTrue(CelestialCoordinates.TryDirection(5.919529, 7.407063, out var betelgeuse));
             Assert.IsTrue(CelestialCoordinates.TryDirection(5.418851, 6.349702, out var bellatrix));
@@ -181,7 +194,7 @@ public sealed partial class PresentationSmokeTests
             var sunlit = SkyFixture() with
             {
                 EyeMeters = new(0, 4097, 0), Forward = Vector3.UnitY, Up = Vector3.UnitZ,
-                Celestial = new(Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2), 1, 1),
+                Celestial = new(Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2), 1, 1, catalogue),
             };
             var daylight = Read(sunlit);
             var midnightSky = sunlit with { SunDirection = -Vector3.UnitY };
@@ -224,7 +237,7 @@ public sealed partial class PresentationSmokeTests
             {
                 EyeMeters = new(0, 4097, 0), AtmosphereRadiusMeters = 4208,
                 RayleighHeightMeters = 40, AerosolHeightMeters = 14,
-                Celestial = new(Quaternion.Identity, 1, 1),
+                Celestial = new(Quaternion.Identity, 1, 1, catalogue),
             });
             Assert.AreEqual(0UL, gpu.SkySolarTableDrawsForTests,
                 "Catalogue coverage must never enter legacy procedural-star classifiers.");
@@ -241,7 +254,7 @@ public sealed partial class PresentationSmokeTests
                     Adapter = gpu.Adapter, Runtime = Environment.Version.ToString(),
                     Scope = "Native sky-only optical preview; fixed opaque aperture, no WYU gameplay or common opaque HDR claim",
                     RootConstantDwords = 60, NewTrackedNativeResourceBytes = 0,
-                    Catalogue = RenderCelestialCatalogue.BrightStarsJ2000V1.ToString(),
+                    Catalogue = catalogue.ToString(),
                     starPixels, backgroundPixels, rotationPixels, OpaquePixels = covered, OpeningPixels = opening,
                     Captures = captures, Timings = timings,
                     TimingScope = "Diagnostic native GPU and host wait/readback at the recorded extent; no performance qualification",
@@ -335,6 +348,35 @@ public sealed partial class PresentationSmokeTests
         Assert.IsLessThan(90f, right.Y);
     }
 
+    [TestMethod]
+    [DataRow(RenderCelestialCatalogue.BrightStarsJ2000V1)]
+    [DataRow(RenderCelestialCatalogue.BrightStarsJ2000V2)]
+    public void WarpCelestialSkySceneColorKeepsPointSourcesSharp(RenderCelestialCatalogue catalogue)
+    {
+        const int width = 321, height = 181;
+        Assert.IsTrue(CelestialCoordinates.TryDirection(5.6, 0, out var orion));
+        var sky = PointAt(SkyFixture() with { SunRadiance = 0, Celestial = new(Quaternion.Identity, 4, 0, catalogue) }, orion);
+        var images = new OffscreenFrame[2];
+        foreach (var smooth in new[] { false, true })
+        {
+            using var gpu = SceneOutputDevice(new(1, smooth), twilight: true);
+            images[smooth ? 1 : 0] = GpuDevice.RenderOffscreen(gpu, width, height, new(1, Vector4.Zero) { Sky = sky });
+            CloseFilteringDevice(gpu);
+        }
+        var bright = 0;
+        for (var y = 0; y < height; y++)
+        for (var x = 0; x < width; x++)
+        {
+            var sharp = images[0].ColorAt(x, y);
+            Assert.AreEqual(255, images[1].ColorAt(x, y)[3], "The point source mark must not reach the display.");
+            if (sharp[1] < 40)
+                continue;
+            bright++;
+            Assert.IsTrue(sharp.SequenceEqual(images[1].ColorAt(x, y)), $"The edge filter changed the star at {x},{y}.");
+        }
+        Assert.IsGreaterThan(5, bright);
+    }
+
     private static Vector2 ProjectCelestialLandmark(Vector3 direction, RenderSky sky, int width, int height)
     {
         var right = Vector3.Normalize(Vector3.Cross(sky.Forward, sky.Up));
@@ -371,12 +413,13 @@ public sealed partial class PresentationSmokeTests
         }
     }
 
-    private static string? CelestialEvidenceDirectory(bool warp, bool preview)
+    private static string? CelestialEvidenceDirectory(bool warp, bool preview, RenderCelestialCatalogue catalogue)
     {
         var requested = Environment.GetEnvironmentVariable("GROUNDWORK_CELESTIAL_EVIDENCE_DIRECTORY");
         if (string.IsNullOrWhiteSpace(requested)) return null;
         var root = Path.GetFullPath(requested);
-        var directory = Path.Combine(root, warp ? "warp" : "nvidia", preview ? "preview" : "legacy");
+        var directory = Path.Combine(root, warp ? "warp" : "nvidia", (preview ? "preview" : "legacy") +
+            (catalogue == RenderCelestialCatalogue.BrightStarsJ2000V1 ? "" : "-v2"));
         if (Directory.Exists(directory) || File.Exists(directory))
             throw new InvalidOperationException("Celestial evidence requires a new output directory.");
         Directory.CreateDirectory(directory);

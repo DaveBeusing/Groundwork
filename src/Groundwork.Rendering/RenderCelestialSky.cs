@@ -14,7 +14,9 @@ namespace Groundwork.Rendering;
 public readonly record struct RenderCelestialSky(Quaternion CelestialToPlanet, float StarRadiance,
     float BackgroundRadiance, RenderCelestialCatalogue Catalogue = RenderCelestialCatalogue.BrightStarsJ2000V1)
 {
-    internal bool IsValid => Catalogue == RenderCelestialCatalogue.BrightStarsJ2000V1 && MathF.Abs(CelestialToPlanet.LengthSquared() - 1) <= 0.0001f &&
+    internal bool IsValid =>
+        Catalogue is (RenderCelestialCatalogue.BrightStarsJ2000V1 or RenderCelestialCatalogue.BrightStarsJ2000V2) &&
+        MathF.Abs(CelestialToPlanet.LengthSquared() - 1) <= 0.0001f &&
         StarRadiance is >= 0 and <= 16 && BackgroundRadiance is >= 0 and <= 4;
 }
 
@@ -23,4 +25,8 @@ public enum RenderCelestialCatalogue : byte
 {
     /// <summary>Bright-star J2000 subset v1 and separately authored galactic-background model v1.</summary>
     BrightStarsJ2000V1 = 1,
+
+    /// <summary>The same bright-star subset with sharper filtering and glare, a seeded fainter star field and
+    /// a separately authored galactic model v2 with dust lanes, star clouds and nebulae.</summary>
+    BrightStarsJ2000V2 = 2,
 }

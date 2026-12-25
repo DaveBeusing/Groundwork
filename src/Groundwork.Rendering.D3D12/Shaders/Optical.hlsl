@@ -337,9 +337,9 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     float3 sourceRay = ray;
 #endif
     // Uniform profile choice and derivatives precede ray-dependent traversal.
+    float celestialPixelRadius = CelestialPixelRadius(sourceRay);
     float3 celestial = 0;
-    if (CelestialStrength.z != 0) celestial = CelestialRadiance(sourceRay);
-    else celestial = Stars(sourceRay) * 1.6;
+    if (CelestialStrength.z == 0) celestial = Stars(sourceRay) * 1.6;
 #if defined(VOLUME_OPTICAL_SKY)
     float rayDiameter = length(fwidth(unitRay));
 #else
@@ -591,6 +591,9 @@ float4 OpticalPS(SkyVertex input) : SV_Target
             float sine = length(cross(sourceRay, SunEnergy.xyz));
             float aa = diskWidth;
             float disk = mu > 0 ? 1 - smoothstep(max(0, UpDisk.w - aa), UpDisk.w + aa, sine) : 0;
+            // The catalogue needs no derivatives. Evaluate it only where the sky is visible.
+            [branch] if (CelestialStrength.z != 0)
+                celestial = CelestialRadiance(sourceRay, celestialPixelRadius).rgb;
             background = celestial * fade + disk * SunEnergy.w;
         }
     }

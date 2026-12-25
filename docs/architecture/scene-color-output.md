@@ -12,7 +12,7 @@ Material inputs, vertex colors, sunlight and fog are linear ([ADR-0009](../adr/A
 2. The sky shaders write linear radiance instead of `x / (1 + x)`.
 3. Fog below a sky is authored to match the display-mapped sky. The renderer applies the inverse of that mapping, bounded to four times reference white. Without a sky, fog stays linear as declared.
 4. The `SceneOutput` pass applies the exposure, one tone curve and the sRGB encode, and writes the back buffer once. The curve is linear up to 0.8 and has a continuous shoulder above it. Midtones keep their material value and hue.
-5. With `SmoothEdges`, the same pass filters high-contrast edges on encoded values. Flat pixels stay exact. This is a spatial filter. It does not recover detail below one pixel.
+5. With `SmoothEdges`, the same pass filters high-contrast edges on encoded values. Flat pixels stay exact. This is a spatial filter. It does not recover detail below one pixel. Stars are exempt: the sky marks them with alpha two, and the pass writes a display alpha of at most one.
 
 `GpuDevice.EncodeSceneColor` is the CPU reference for the curve.
 
