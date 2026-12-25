@@ -55,8 +55,10 @@ float4 SceneOutputPS(SceneOutputVertex input) : SV_Target
     int2 extent = int2(round(1 / InverseExtent));
     float4 source = SceneColor.Load(int3(pixel, 0));
     float3 center = Encode(source.rgb);
-    [branch] if (SmoothEdges == 0)
-        return float4(center, source.a);
+    // The sky marks point sources with alpha two. They are not edges and must stay sharp.
+    float alpha = min(source.a, 1);
+    [branch] if (SmoothEdges == 0 || source.a > 1)
+        return float4(center, alpha);
 
     // Short directional edge filter on encoded values (FXAA family). Flat regions stay exact.
     float middle = Luma(center);
@@ -67,7 +69,7 @@ float4 SceneOutputPS(SceneOutputVertex input) : SV_Target
     float low = min(middle, min(min(northWest, northEast), min(southWest, southEast)));
     float high = max(middle, max(max(northWest, northEast), max(southWest, southEast)));
     [branch] if (high - low < max(1.0 / 24, high * 0.125))
-        return float4(center, source.a);
+        return float4(center, alpha);
 
     float2 direction = float2(southWest + southEast - northWest - northEast,
         northWest + southWest - northEast - southEast);
@@ -77,5 +79,5 @@ float4 SceneOutputPS(SceneOutputVertex input) : SV_Target
     float3 inner = 0.5 * (Filtered(uv - direction / 6) + Filtered(uv + direction / 6));
     float3 wide = 0.5 * inner + 0.25 * (Filtered(uv - 0.5 * direction) + Filtered(uv + 0.5 * direction));
     float wideLuma = Luma(wide);
-    return float4(wideLuma < low || wideLuma > high ? inner : wide, source.a);
+    return float4(wideLuma < low || wideLuma > high ? inner : wide, alpha);
 }

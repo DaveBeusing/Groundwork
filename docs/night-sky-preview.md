@@ -12,6 +12,19 @@ Portable fixtures check every one of the 925 generated shader rows against the p
 
 The Milky Way is a separately authored smooth galactic-plane/bulge/dust approximation in the same J2000 frame, not a photographic panorama. It contains no bright point sources and is combined once with catalogue radiance. Selected observational nebula assets and full astrometric observer simulation remain future work; this pilot does not close #189.
 
+## BrightStarsJ2000V2
+
+`RenderCelestialCatalogue.BrightStarsJ2000V2` selects a richer sky with the same orientation, radiance controls and twilight policy. V1 stays the default and keeps its display output.
+
+- The 925 catalogue stars keep their positions, colours and relative flux. Their filter is sharper, and a fixed share of the flux forms a glare, so only bright stars look larger.
+- A seeded field adds fainter stars down to about magnitude 7.2, denser towards the galactic plane. These stars are authored and do not match real ones.
+- The galactic model has star clouds, reddening dust lanes, a warm bulge, fine points inside the band, six emission nebulae and both Magellanic Clouds. Centres follow real galactic coordinates; shapes are authored noise, not a photograph.
+- The model is evaluated in the pixel shader. It adds no texture, upload, descriptor or root constant. Sky away from the band skips its noise.
+
+With scene color output, the sky marks point sources of both versions with alpha two in the linear target. The edge filter skips these pixels, because it would smear stars into small crosses. Media passes keep this mark, and the display alpha stays one.
+
+GPU time of V2 on hardware is not measured. WYU gameplay, visual acceptance and default activation remain open.
+
 The [existing optical contract](architecture/optical-composition-contract.md) records the exact native boundary: atmospheric RGB transmission and scattering precede one sky tone map; this does not create an opaque-scene HDR pipeline. The existing depth test blocks background celestial light. Catalogue mode excludes legacy procedural-star atlas/fused coverage certificates; legacy inputs retain their original paths.
 
 The renderer package carries attribution, complete CC BY-SA 4.0 data licence, selected rows and provenance manifest under `licenses/celestial/` and embeds the same evidence in its assembly. Adapted catalogue data retains CC BY-SA 4.0; renderer/cooker code retains the repository licence. Use the existing prepared shaders and package provenance path for redistribution.

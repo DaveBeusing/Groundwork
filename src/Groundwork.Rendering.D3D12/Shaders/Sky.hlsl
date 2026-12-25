@@ -272,17 +272,37 @@ float Stars(float3 ray)
 
 #include "CelestialCatalogue.generated.hlsli"
 
-float3 CelestialRadiance(float3 ray)
+#include "NightSkyV2.hlsli"
+
+// Derivatives remain outside coverage branches and use a bounded support.
+float CelestialPixelRadius(float3 ray)
+{
+    return clamp(max(length(ddx(ray)), length(ddy(ray))), 0.00001, 0.03);
+}
+
+// Radiance and the luminance of its point sources alone.
+// Contains no derivatives, so callers may evaluate it in divergent flow.
+float4 CelestialRadiance(float3 ray, float pixelRadius)
 {
     // Inverse unit quaternion: planet-relative direction -> canonical J2000.
     float3 q = -CelestialRotation.xyz;
     float3 celestial = ray + 2 * cross(q, cross(q, ray) + CelestialRotation.w * ray);
+    // The strength's z component carries the catalogue version, uniform for the draw.
+    [branch] if (CelestialStrength.z == 2)
+        return NightSkyV2Radiance(celestial, pixelRadius, CelestialStrength.x, CelestialStrength.y);
     // The prepared catalogue's conservative bins include the entire support.
-    // Derivatives remain outside coverage branches and use a bounded support.
-    float pixelRadius = clamp(max(length(ddx(ray)), length(ddy(ray))), 0.00001, 0.03);
-    return CelestialStrength.x * CatalogueRadiance(celestial, pixelRadius) +
-        CelestialStrength.y * GalacticBackgroundRadiance(celestial);
+    float3 stars = CelestialStrength.x * CatalogueRadiance(celestial, pixelRadius);
+    return float4(stars + CelestialStrength.y * GalacticBackgroundRadiance(celestial),
+        dot(stars, float3(0.2126, 0.7152, 0.0722)));
 }
+
+#if defined(SCENE_COLOR_OUTPUT)
+// Alpha two marks point sources. The edge filter of the scene output would smear them.
+float SceneColorCoverage(float pointLight)
+{
+    return pointLight > 0.0004 ? 2 : 1;
+}
+#endif
 
 #if defined(TWILIGHT_PREVIEW)
 float3 SkyEye()
@@ -604,11 +624,11 @@ float4 SkyPS(SkyVertex input) : SV_Target
     }
 #endif
     float stars = 0;
-    float3 celestial = 0;
+    float4 celestial = 0;
     // Profile selection is uniform for the draw. Keep catalogue traversal off
     // the legacy path instead of permitting eager ternary evaluation.
     [branch] if (CelestialStrength.z != 0)
-        celestial = CelestialRadiance(ray);
+        celestial = CelestialRadiance(ray, CelestialPixelRadius(ray));
     else
         stars = Stars(ray);
     float3 eye = SkyEye();
@@ -630,7 +650,7 @@ float4 SkyPS(SkyVertex input) : SV_Target
     float impact = length(cross(eye, ray));
     ground = Ground(eye, ray, impact);
     float2 viewDepth;
-    bool needsDepth = ground > 1e9 && (stars > 0 || any(celestial > 0) || disk > 0);
+    bool needsDepth = ground > 1e9 && (stars > 0 || any(celestial.rgb > 0) || disk > 0);
     // A zero solar source contributes no scattering or disk radiance. Stars
     // still require view extinction; empty pixels require neither integral.
     [branch] if (SunEnergy.w == 0)
@@ -644,6 +664,7 @@ float4 SkyPS(SkyVertex input) : SV_Target
         IntegrateAtmosphere(eye, ray, mu, ground, needsDepth, impact, light, viewDepth);
 #endif
     light *= SunEnergy.w;
+    float pointLight = 0;
 #ifdef SKY_LOOKUP
     if (ground > 1e9)
 #else
@@ -656,7 +677,8 @@ float4 SkyPS(SkyVertex input) : SV_Target
         float3 transmission = Transmission(viewDepth);
 #endif
         light += transmission * (disk * SunEnergy.w +
-            (CelestialStrength.z != 0 ? celestial * fade : stars * fade * 1.6));
+            (CelestialStrength.z != 0 ? celestial.rgb * fade : stars * fade * 1.6));
+        pointLight = transmission.g * fade * (CelestialStrength.z != 0 ? celestial.a : stars * 1.6);
     }
 #ifdef SKY_LOOKUP
     // Only the idle-guarded internal capture helper sets Star.y. Normal output
@@ -667,7 +689,7 @@ float4 SkyPS(SkyVertex input) : SV_Target
     return float4(light, 1);
 #elif defined(SCENE_COLOR_OUTPUT)
     // The scene output owns the only exposure and tone mapping. Keep half-float storage finite.
-    return float4(min(light, 65504), 1);
+    return float4(min(light, 65504), SceneColorCoverage(pointLight));
 #else
     return float4(light / (1 + light), 1);
 #endif
@@ -687,11 +709,11 @@ float4 SkyPS(SkyVertex input) : SV_Target
     float diskAA = max(length(fwidth(ray)), 0.00001);
     float disk = mu > 0 ? 1 - smoothstep(max(0, UpDisk.w - diskAA), UpDisk.w + diskAA, sine) : 0;
     float stars = 0;
-    float3 celestial = 0;
+    float4 celestial = 0;
     // Profile selection is uniform for the draw. Keep catalogue traversal off
     // the legacy path instead of permitting eager ternary evaluation.
     [branch] if (CelestialStrength.z != 0)
-        celestial = CelestialRadiance(ray);
+        celestial = CelestialRadiance(ray, CelestialPixelRadius(ray));
     else
         stars = Stars(ray);
     float3 eye = EyeOuter.xyz;
@@ -728,17 +750,20 @@ float4 SkyPS(SkyVertex input) : SV_Target
         }
     }
     light *= SunEnergy.w;
+    float pointLight = 0;
     if (ground > 1e9)
     {
         float fade = exp(-8 * dot(light, float3(0.2126, 0.7152, 0.0722)));
-        light += Transmission(viewDepth) * (disk * SunEnergy.w +
-            (CelestialStrength.z != 0 ? celestial * fade : stars * fade * 1.6));
+        float3 transmission = Transmission(viewDepth);
+        light += transmission * (disk * SunEnergy.w +
+            (CelestialStrength.z != 0 ? celestial.rgb * fade : stars * fade * 1.6));
+        pointLight = transmission.g * fade * (CelestialStrength.z != 0 ? celestial.a : stars * 1.6);
     }
 #if defined(VOLUME_OPTICAL_SKY)
     return float4(light, 1);
 #elif defined(SCENE_COLOR_OUTPUT)
     // The scene output owns the only exposure and tone mapping. Keep half-float storage finite.
-    return float4(min(light, 65504), 1);
+    return float4(min(light, 65504), SceneColorCoverage(pointLight));
 #else
     return float4(light / (1 + light), 1);
 #endif

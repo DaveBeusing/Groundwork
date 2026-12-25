@@ -338,6 +338,8 @@ internal sealed unsafe partial class GpuDevice
             pixelShaderName = "SceneColor." + pixelShaderName;
         // Premultiplied media keep the pixels that the pass does not cover.
         var blendsMedia = volumeForegroundOpticalComposite || volumeOpticalComposite && UsesSceneColor;
+        // Scene color alpha carries the point source mark of the sky. Media must not overwrite it.
+        var keepsAlpha = translucent || blendsMedia && UsesSceneColor;
         var pixelShader = depthOnly ? [] : LoadShader(pixelShaderName);
         fixed (byte* vs = vertexShader, ps = pixelShader, position = "POSITION\0"u8, color = "COLOR\0"u8,
             normal = "NORMAL\0"u8, texcoord = "TEXCOORD\0"u8, tangent = "TANGENT\0"u8)
@@ -436,8 +438,8 @@ internal sealed unsafe partial class GpuDevice
                 SrcBlend = translucent ? D3D12_BLEND.D3D12_BLEND_BLEND_FACTOR : D3D12_BLEND.D3D12_BLEND_ONE,
                 DestBlend = blendsMedia ? D3D12_BLEND.D3D12_BLEND_INV_SRC_ALPHA : translucent ? D3D12_BLEND.D3D12_BLEND_INV_BLEND_FACTOR : D3D12_BLEND.D3D12_BLEND_ZERO,
                 BlendOp = D3D12_BLEND_OP.D3D12_BLEND_OP_ADD,
-                SrcBlendAlpha = translucent ? D3D12_BLEND.D3D12_BLEND_ZERO : D3D12_BLEND.D3D12_BLEND_ONE,
-                DestBlendAlpha = blendsMedia ? D3D12_BLEND.D3D12_BLEND_INV_SRC_ALPHA : translucent ? D3D12_BLEND.D3D12_BLEND_ONE : D3D12_BLEND.D3D12_BLEND_ZERO,
+                SrcBlendAlpha = keepsAlpha ? D3D12_BLEND.D3D12_BLEND_ZERO : D3D12_BLEND.D3D12_BLEND_ONE,
+                DestBlendAlpha = keepsAlpha ? D3D12_BLEND.D3D12_BLEND_ONE : blendsMedia ? D3D12_BLEND.D3D12_BLEND_INV_SRC_ALPHA : D3D12_BLEND.D3D12_BLEND_ZERO,
                 BlendOpAlpha = D3D12_BLEND_OP.D3D12_BLEND_OP_ADD,
                 LogicOp = D3D12_LOGIC_OP.D3D12_LOGIC_OP_NOOP,
                 RenderTargetWriteMask = (byte)D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_ALL,

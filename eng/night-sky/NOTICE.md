@@ -38,6 +38,10 @@ sources. The constant rotation uses the conventional ICRS/J2000 matrix discussed
 in Liu et al., *Reconsidering the Galactic coordinate system*, A&A 526 A16 (2011):
 <https://doi.org/10.1051/0004-6361/201014961>. No paper text or source code is copied.
 
+`NightSkyV2.hlsli` (Apache-2.0) uses the same catalogue arrays. Its fainter star field,
+galactic band and nebula shapes are authored procedural content. Only the nebula centres
+follow public galactic coordinates; no image, survey data or upstream code is copied.
+
 ## Reproduce
 
 Run `python eng/night-sky/cook_catalogue.py` with Python 3 (stdlib only).

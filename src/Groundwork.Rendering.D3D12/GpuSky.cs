@@ -231,7 +231,7 @@ internal sealed unsafe partial class GpuDevice
             new(sky.RayleighExtinction * radius, 0),
             new(sky.AerosolExtinction * radius, 0), sky.StarSeed, _skyLookupFallbackMaskForTests ? 1u : 0u, (uint)target.Height, 0,
             new Vector4(rotation.X, rotation.Y, rotation.Z, rotation.W),
-            sky.Celestial is { } strengths ? new Vector4(strengths.StarRadiance, strengths.BackgroundRadiance, 1, 0) : Vector4.Zero,
+            sky.Celestial is { } strengths ? new Vector4(strengths.StarRadiance, strengths.BackgroundRadiance, (float)strengths.Catalogue, 0) : Vector4.Zero,
             new(magnetic.X, magnetic.Y, magnetic.Z, magnetic.W),
             sky.Aurora is { } shell ? new(shell.BaseAltitudeMeters / radius, shell.ThicknessMeters / radius,
                 shell.Activity, shell.EmissionRadiance) : Vector4.Zero,
