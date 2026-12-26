@@ -73,7 +73,8 @@ public sealed partial class PresentationSmokeTests
         {
             var sky = natural with
             {
-                Aurora = null, Clouds = VolumeCloudSky().Clouds, GroundFog = fog,
+                // A bright cloud layer would hide the fog behind the tone curve.
+                Aurora = null, GroundFog = fog,
                 Optical = new(1, quality) { VolumeSky = true, VolumeForeground = true },
             };
             var drawn = await run.Draw(camera with { Sky = sky });
@@ -97,6 +98,7 @@ public sealed partial class PresentationSmokeTests
             foggy++;
             if (Math.Min(atFull, atHalf) < 8) lost++;
         }
+        Console.WriteLine($"Ground fog in front of the sky: {foggy} pixels, {lost} lost.");
         SaveVolumeSeamEvidence(half, full, "ground-fog-samples");
         Assert.IsGreaterThan(0, foggy, "The view must contain fog in front of the sky.");
         Assert.AreEqual(0, lost, $"{lost} of {foggy} sky pixels lose their fog when the sample count changes.");
