@@ -73,8 +73,8 @@ public sealed partial class PresentationSmokeTests
         {
             var sky = natural with
             {
-                // A bright cloud layer would hide the fog behind the tone curve.
-                Aurora = null, GroundFog = fog,
+                // The route needs a medium for the clear frame. Bright clouds would hide the fog.
+                Aurora = null, Clouds = VolumeCloudSky().Clouds!.Value with { Coverage = 0 }, GroundFog = fog,
                 Optical = new(1, quality) { VolumeSky = true, VolumeForeground = true },
             };
             var drawn = await run.Draw(camera with { Sky = sky });
