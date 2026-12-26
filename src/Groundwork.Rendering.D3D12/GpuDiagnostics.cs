@@ -95,8 +95,7 @@ internal sealed unsafe partial class GpuDevice
     }
 
     // No optimized clear value fits every declared background color. The performance advice about it would repeat in every
-    // such frame and push real messages out of the bounded queue. The filter covers one clear only: kept for the life of
-    // the device, a storage filter made volume frames on WARP more than twice as slow.
+    // such frame and push real messages out of the bounded queue. The filter covers this one clear only.
     private ID3D12InfoQueue* MuteClearValueAdvice()
     {
         var queue = OpenDebugQueue();
