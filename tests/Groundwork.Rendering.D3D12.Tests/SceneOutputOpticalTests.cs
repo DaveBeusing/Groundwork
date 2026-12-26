@@ -1,4 +1,5 @@
 using System.Numerics;
+using Groundwork.Voxels;
 
 namespace Groundwork.Rendering.D3D12.Tests;
 
@@ -96,9 +97,48 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, fog.Snapshot.OpticalStatus,
             $"Ground fog refused: {fog.Snapshot.VolumeOpticalReason}.");
         var changed = CompareSceneOutputMedia("ground-fog", clear.Pixels, display, fog.Pixels,
-            linear.OpticalTileWords[fog.Sequence], opaqueMediaAllowed: true);
+            linear.OpticalTileWords[fog.Sequence], opaqueMediaAllowed: true, fogBeforeUnprovedSky: true);
         Assert.IsGreaterThan(0, changed.Opaque);
         SaveVolumeSeamEvidence(display, fog.Pixels, "scene-output-ground-fog");
+    }
+
+    // Close to the horizon neither the sky proof nor the opaque proof holds. The fog is still known there.
+    // Without it, the fog ends in a clear band between the near ground and the sky.
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeGroundFogSceneOutputCoversPixelsWithoutOtherMedia()
+    {
+        var footprint = new NorthGroundFogFootprint(-4.875 / 1024, 13.125 / 1024, -4.875 / 1024, 13.125 / 1024, 4112);
+        await using var run = await VolumeAuroraNativeRun.Start(true, naturalProfile: true, foregroundPreview: true,
+            naturalWidth: 4, naturalSelectionCenter: new(16, 4136.744680851064, 16), preparedGroundFog: footprint,
+            sceneColor: PlainSceneOutput);
+        var camera = run.NaturalCamera(rise: .1f);
+        var sky = run.NaturalSky(rise: .1f) with
+        {
+            Aurora = null, Clouds = VolumeCloudSky().Clouds,
+            Optical = new(1, RenderOpticalQuality.FullResolution128) { VolumeSky = true, VolumeForeground = true },
+        };
+        var plain = (await run.Draw(camera)).Pixels;
+        var clear = await run.Draw(camera with { Sky = sky });
+        var fog = await run.Draw(camera with { Sky = sky with { GroundFog = VisibleGroundFog } });
+        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, clear.Snapshot.OpticalStatus,
+            $"Refused: {clear.Snapshot.VolumeOpticalReason}.");
+        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, fog.Snapshot.OpticalStatus,
+            $"Refused: {fog.Snapshot.VolumeOpticalReason}.");
+        int unproved = 0, covered = 0, changed = 0;
+        for (int y = 0; y < plain.Height; y++)
+        for (int x = 0; x < plain.Width; x++)
+        {
+            bool foggy = !clear.Pixels.ColorAt(x, y).SequenceEqual(fog.Pixels.ColorAt(x, y));
+            if (foggy) changed++;
+            // The clouds and the atmosphere left this pixel alone, so it has no proof for them.
+            if (!plain.ColorAt(x, y).SequenceEqual(clear.Pixels.ColorAt(x, y))) continue;
+            unproved++;
+            if (foggy) covered++;
+        }
+        Console.WriteLine($"Ground fog changed {changed} pixels, {covered} of {unproved} without a proof for other media.");
+        SaveVolumeSeamEvidence(clear.Pixels, fog.Pixels, "scene-output-ground-fog-horizon");
+        Assert.IsGreaterThan(0, unproved, "The view must contain pixels without a proof.");
+        Assert.IsGreaterThan(unproved / 2, covered, "Fog must reach the pixels that keep their scene color otherwise.");
     }
 
     /// <summary>
@@ -106,7 +146,7 @@ public sealed partial class PresentationSmokeTests
     /// Pixels at full weight must hold the same radiance: undo the display mapping, then encode once.
     /// </summary>
     private static (int Sky, int Opaque) CompareSceneOutputMedia(string name, OffscreenFrame baseline, OffscreenFrame display,
-        OffscreenFrame actual, uint[] words, bool opaqueMediaAllowed)
+        OffscreenFrame actual, uint[] words, bool opaqueMediaAllowed, bool fogBeforeUnprovedSky = false)
     {
         int width = actual.Width, height = actual.Height;
         Assert.AreEqual(display.Width, width);
@@ -138,8 +178,8 @@ public sealed partial class PresentationSmokeTests
             var weight = VolumeSeamWeight(words, width, height, x, y);
             if (weight == 0)
             {
-                kept++;
-                Assert.IsTrue(same, $"{name} changed unproved sky pixel {x},{y}.");
+                if (same) kept++;
+                Assert.IsTrue(same || fogBeforeUnprovedSky, $"{name} changed unproved sky pixel {x},{y}.");
                 continue;
             }
             if (!same)
