@@ -405,7 +405,9 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     {
         float oldWeight = VolumeTileCertified(tile) ? transition : 0;
         transition = max(oldWeight, VolumePrefixTransitionWeight(screen));
+#if !defined(SCENE_COLOR_OUTPUT)
         if (transition <= 0) discard;
+#endif
     }
 #elif defined(VOLUME_DIRECT_OUTPUT)
     // Discard keeps the opaque and uncertified pixels that are already in the target.
@@ -443,8 +445,23 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     bool opaque = depth < 1;
     float opaqueDistance;
     float foregroundWeight;
+#if defined(SCENE_COLOR_OUTPUT)
+    if (!TryForegroundOpaqueDistance(depth, eye, ray, opaqueDistance, foregroundWeight)) transition = 0;
+    else if (opaque) transition = foregroundWeight;
+    // Outside the proof only the fog in front of the kept scene color is known. The two
+    // results cross-fade, so the fog has no edge where the proof ends.
+    float4 unprovedFog = 0;
+    [branch] if (transition < 1)
+        unprovedFog = GroundFogCoverage(GroundFogInFront(depth, eye, ray, rayLength), 1 - transition);
+    [branch] if (transition <= 0)
+    {
+        if (!any(unprovedFog > 0)) discard;
+        return unprovedFog;
+    }
+#else
     if (!TryForegroundOpaqueDistance(depth, eye, ray, opaqueDistance, foregroundWeight)) discard;
     if (opaque) transition = foregroundWeight;
+#endif
 #else
     bool opaque = false;
     float opaqueDistance = 1e10;
@@ -531,7 +548,7 @@ float4 OpticalPS(SkyVertex input) : SV_Target
         if (weight > 0) { totalWeight += weight; active++; }
     }
 #if defined(VOLUME_FOREGROUND_OPTICS)
-    // The fog range is a few metres on a ray of kilometres. Its length alone earns no
+    // The fog range is some metres on a ray of kilometres. Its length alone earns no
     // useful share, so it also receives an eighth of the unchanged 64/128 samples.
     float fogWeight = fogOnRay ? totalWeight / (7 * (fogRange.y - fogRange.x)) : 0;
     if (fogOnRay) totalWeight *= 8.0 / 7;
@@ -687,7 +704,9 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     // Premultiplied linear radiance. The scene output owns the only exposure and tone mapping.
     // max(NaN, 0) is zero in HLSL. Keep half-float storage finite.
     radiance = min(max(radiance, 0), 65504) * transition;
-#if defined(VOLUME_CLOUD_OPTICS)
+#if defined(VOLUME_FOREGROUND_OPTICS)
+    return float4(radiance, transition) + unprovedFog;
+#elif defined(VOLUME_CLOUD_OPTICS)
     return float4(radiance, transition);
 #else
     // The target already holds the matching sky. Zero coverage adds the emission to it.

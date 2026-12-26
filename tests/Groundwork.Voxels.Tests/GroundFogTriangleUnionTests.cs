@@ -48,6 +48,19 @@ public sealed class GroundFogTriangleUnionTests
     }
 
     [TestMethod]
+    public void GroundFogTriangleUnionMeasuresTheRadiusAwayFromThePole()
+    {
+        // A flat quad that touches the sphere of radius 100 at U = 1/2. Its Y stays below 92.
+        var normal = Vector3.Normalize(new(.5f, 1, 0));
+        var along = Vector3.Normalize(new(1, -.5f, 0));
+        VolumeVertex P(float s, float t) => new(normal * 100 + along * s + Vector3.UnitZ * t, normal, 1);
+        VolumeTriangle[] quad = [T(P(-4, -4), P(4, -4), P(4, 4)), T(P(-4, -4), P(4, 4), P(-4, 4))];
+        var footprint = new NorthGroundFogFootprint(.49, .51, -.01, .01, 99);
+        foreach (uint word in Cover([Mesh(quad)], footprint)) Assert.AreEqual(uint.MaxValue, word);
+        foreach (uint word in Cover([Mesh(quad)], footprint with { MinimumRadiusMeters = 100.1 })) Assert.AreEqual(0u, word);
+    }
+
+    [TestMethod]
     public void GroundFogTriangleUnionTessellatedRingRetainsHoleAndCoversFarInterior()
     {
         float[] axis = [-2, -.5f, .5f, 2];

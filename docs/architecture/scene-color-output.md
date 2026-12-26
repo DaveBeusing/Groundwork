@@ -23,7 +23,8 @@ The authenticated volume routes of the [finite optical runtime](finite-optical-r
 - The composite writes premultiplied linear radiance over the scene target before the `SceneOutput` pass. It applies no exposure and no tone curve of its own.
 - Clouds and aurora in the sky (`VolumeSky`) blend in place. This route needs no second color target. Aurora without clouds adds only its own emission, so the pass does not integrate the sky a second time.
 - Foreground clouds and ground fog (`VolumeForeground`) keep their separate `R32G32B32A32_FLOAT` target for terrain without fog. It exists only while that route is active.
-- Pixels without a coverage proof keep the exact scene color. The presentation fade at a coverage boundary is linear in radiance instead of display values.
+- Pixels without a coverage proof keep the exact scene color, with one exception: ground fog in front of them still applies. The prepared fog field lies inside the fine terrain box and the depth buffer holds the nearest surface, so this short part of the ray is known without a sky or terrain proof. Without it, the fog would end in a clear band at the horizon. The fog-only result cross-fades with the full result where the proof ends. It uses 12 samples and blends with the mean of the three transmission channels.
+- The presentation fade at a coverage boundary is linear in radiance instead of display values.
 - Opaque materials that emit more than 32,768 select the existing fallback of the foreground route, because the half-float target cannot blend an infinite value.
 
 ## Limits

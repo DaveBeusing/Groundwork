@@ -61,7 +61,7 @@ internal static class GroundFogTriangleUnion
                 !Vertex.TryCreate(mesh.Origin, triangle.B.Position, out var b) ||
                 !Vertex.TryCreate(mesh.Origin, triangle.C.Position, out var c)) return false;
             if (a.Y <= 0 || b.Y <= 0 || c.Y <= 0) return false;
-            if ((new I(Math.Min(a.Y, Math.Min(b.Y, c.Y))) * new I(scale)).Lo <= footprint.MinimumRadiusMeters)
+            if (!StaysAbove(a.Enclosed, b.Enclosed, c.Enclosed, scale, footprint.MinimumRadiusMeters))
                 continue;
             var pa = a.Project(); var pb = b.Project(); var pc = c.Project();
             if (!pa.Valid || !pb.Valid || !pc.Valid) return false;
@@ -158,6 +158,7 @@ internal static class GroundFogTriangleUnion
             int x = X.CompareTo(other.X); if (x != 0) return x;
             int y = Y.CompareTo(other.Y); return y != 0 ? y : Z.CompareTo(other.Z);
         }
+        internal Point Enclosed => new(new(X), new(Y), new(Z));
         internal Projected Project() => new(new I(X) / new I(Y), new I(Z) / new I(Y));
     }
 
@@ -171,6 +172,24 @@ internal static class GroundFogTriangleUnion
             Math.Max(a.U.Hi, Math.Max(b.U.Hi, c.U.Hi)), Math.Min(a.V.Lo, Math.Min(b.V.Lo, c.V.Lo)), Math.Max(a.V.Hi, Math.Max(b.V.Hi, c.V.Hi)));
         internal bool Overlaps(I u0, I u1, I v0, I v1) => !(MaxU < u0.Lo || MinU > u1.Hi || MaxV < v0.Lo || MinV > v1.Hi);
     }
+
+    /// <summary>Whether the whole flat triangle lies outside the sphere of the given radius.</summary>
+    /// <remarks>For any unit vector n, a point is at least dot(point, n) from the centre, and that value is
+    /// smallest at a vertex. Two directions are tried: the chart axis, and the first vertex. The second
+    /// stays tight away from the pole, where Y alone falls below the radius of the ground.</remarks>
+    internal static bool StaysAbove(Point a, Point b, Point c, double scale, double minimumRadius)
+    {
+        var cells = new I(scale);
+        if ((new I(Math.Min(a.Y.Lo, Math.Min(b.Y.Lo, c.Y.Lo))) * cells).Lo > minimumRadius) return true;
+        var square = Dot(a, a);
+        if (!square.Valid || square.Lo <= 0) return false;
+        var length = new I(Math.BitIncrement(Math.Sqrt(square.Hi)));
+        // The scale is positive, so the smaller product decides. Its strict sign rejects rounding doubt.
+        double lowest = Math.Min(square.Lo, Math.Min(Dot(a, b).Lo, Dot(a, c).Lo));
+        return Sign(new I(lowest) * cells - new I(minimumRadius) * length) > 0;
+    }
+    internal readonly record struct Point(I X, I Y, I Z);
+    private static I Dot(Point a, Point b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
     private static I Cross(I ax, I ay, I bx, I by) => ax * by - ay * bx;
     private static int Sign(I value) => !value.Valid ? 0 : value.Lo > 0 ? 1 : value.Hi < 0 ? -1 : 0;
     internal readonly record struct I(double Lo, double Hi)

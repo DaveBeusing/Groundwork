@@ -155,6 +155,8 @@ internal sealed class VolumeGroundFogCoverage
             var radius = Interval.Max(a.Radius, Interval.Max(b.Radius, c.Radius)) * new Interval(optical.Descriptor.CellSizeMeters);
             if (!radius.Valid) return false;
             var altitude = Math.BitIncrement(radius.High - optical.Descriptor.RadiusMeters);
+            bool above = GroundFogTriangleUnion.StaysAbove(a.Enclosed, b.Enclosed, c.Enclosed,
+                optical.Descriptor.CellSizeMeters, footprint.MinimumRadiusMeters);
             for (int y = 0; y < Edge; y++)
             for (int x = 0; x < Edge; x++)
             {
@@ -169,10 +171,8 @@ internal sealed class VolumeGroundFogCoverage
                 if (++visits > MaximumVisits) return false;
                 int index = y * Edge + x;
                 built._heights[index] = Math.Max(built._heights[index], altitude);
-                // A full-cell projected triangle is a witness on every ray. Requiring
-                // minimum Y > rLow is stronger than the necessary plane-distance test.
-                if ((new Interval(Math.Min(a.Y.Low, Math.Min(b.Y.Low, c.Y.Low))) * new Interval(optical.Descriptor.CellSizeMeters)).Low <= footprint.MinimumRadiusMeters ||
-                    !ConeInside(optical, footprint.MinimumRadiusMeters, u0, u1, v0, v1)) continue;
+                // A full-cell projected triangle is a witness on every ray, if it stays above rLow.
+                if (!above || !ConeInside(optical, footprint.MinimumRadiusMeters, u0, u1, v0, v1)) continue;
                 int orientation = Sign(Cross(bx - ax, bz - az, cx - ax, cz - az));
                 if (orientation == 0) continue;
                 bool inside = true;
@@ -240,6 +240,7 @@ internal sealed class VolumeGroundFogCoverage
     private readonly record struct Position(Interval X, Interval Y, Interval Z)
     {
         internal bool Valid => X.Valid && Y.Valid && Z.Valid;
+        internal GroundFogTriangleUnion.Point Enclosed => new(new(X.Low, X.High), new(Y.Low, Y.High), new(Z.Low, Z.High));
         internal Interval Radius => Interval.Sqrt(Interval.Square(X) + Interval.Square(Y) + Interval.Square(Z));
     }
     private static Position Point(PlanetVolumeMesh mesh, System.Numerics.Vector3 point) => new(

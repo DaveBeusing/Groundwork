@@ -156,7 +156,7 @@ The foreground variant clips each ray to the convex region that holds all fog: t
 four chart sides and a sphere above the highest prepared column. The range is widened
 beyond the arithmetic error, so the density is zero outside it and is not evaluated
 there. Its two ends join the sorted boundaries, for at most fourteen boundaries and
-thirteen intervals. The fog range is a few metres on a ray of kilometres. It receives
+thirteen intervals. The fog range is some metres on a ray of kilometres. It receives
 its share by length plus an eighth of the unchanged 64/128 total. Before, shallow rays
 could skip the fog completely, which left a hard edge above the horizon.
 
@@ -166,11 +166,20 @@ margins of its chart position and altitude, now as fixed margins around plain
 arithmetic instead of per-operation intervals. Rays without fog and with a clear depth
 keep their previous result. These changes alone establish no performance acceptance.
 
+The prepared height is the highest ground of a wide cell, so most real ground lies below
+it. The fog keeps its full density down to one profile height below that level and fades
+out over the next one. Scene depth clips the ray at the real ground. The fog also fades
+over one whole prepared cell towards the field edge and towards missing data. The portable
+`GroundFogField` takes the exact terrain height and therefore keeps its zero below ground.
+
 ### Engine-issued terrain-height metadata
 
 One optional 4096-byte lease reservation retains a sparse 16 by 16 North-chart
 upper-height field derived from the installed immutable meshes. A cell needs the
-unchanged radial fine-domain cone proof and projected surface coverage. Besides
+unchanged radial fine-domain cone proof and projected surface coverage. A covering
+triangle must stay outside the requested minimum radius. Its distance from the centre is
+bounded along the chart axis and along its first vertex, because the axis alone rejects
+all ground a few hundred metres away from the pole. Besides
 the original single-triangle witness, a bounded triangle-union proof accepts a
 strict interior witness only when no possible union boundary touches the cell.
 Only exactly shared canonical edges with two robustly opposite-side triangles
