@@ -120,6 +120,7 @@ public sealed partial class PresentationSmokeTests
         Assert.IsTrue(diagnostics.TryRead(out var released));
         Assert.AreEqual(0, released.GetBalance(D3D12ResourceOwner.SceneColor).Live);
         Assert.AreEqual(0, released.GetBalance(D3D12ResourceOwner.SceneColor).Retained);
+        Assert.AreEqual(0UL, gpu.FinalDebugSummary!.Warnings, "Frames without a sky must not fill the debug queue.");
 
         RenderFrame Frame(int index) => new((ulong)index + 1, new(0.2158605f, 0.1f, 0, 1), scene);
     }
