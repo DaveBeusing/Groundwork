@@ -94,6 +94,32 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
+    // No optimized clear value fits every declared background color. The performance advice about it would repeat in every
+    // such frame and push real messages out of the bounded queue. The filter covers one clear only: kept for the life of
+    // the device, a storage filter made volume frames on WARP more than twice as slow.
+    private ID3D12InfoQueue* MuteClearValueAdvice()
+    {
+        var queue = OpenDebugQueue();
+        if (queue == null)
+            return null;
+        var advice = D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_CLEARRENDERTARGETVIEW_MISMATCHINGCLEARVALUE;
+        var filter = new D3D12_INFO_QUEUE_FILTER();
+        filter.DenyList.NumIDs = 1;
+        filter.DenyList.pIDList = &advice;
+        if (queue->PushStorageFilter(&filter) >= 0)
+            return queue;
+        Release(queue);
+        return null;
+    }
+
+    private static void RestoreClearValueAdvice(ID3D12InfoQueue* queue)
+    {
+        if (queue == null)
+            return;
+        queue->PopStorageFilter();
+        Release(queue);
+    }
+
     private ID3D12InfoQueue* OpenDebugQueue()
     {
         if (!DebugLayerEnabled || _device == null)
