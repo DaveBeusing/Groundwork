@@ -78,6 +78,41 @@ public sealed class WindowsAudioOutputTests
     }
 
     [TestMethod]
+    public void StartFailureReleasesEndpointAndPriorityBeforeReopen()
+    {
+        var failed = new FakeDevice
+        {
+            StartError = new System.Runtime.InteropServices.COMException("Endpoint lost during Start", FakeDevice.DeviceLost),
+        };
+        var recovered = new FakeDevice();
+        var priority = new FakePriority();
+        int opens = 0;
+        bool releasedBeforeReopen = false;
+        var output = new WindowsAudioOutput(Mixer(), () =>
+        {
+            if (Interlocked.Increment(ref opens) == 1) return failed;
+            releasedBeforeReopen = failed.Disposed && !priority.Held && priority.Leaves == 1;
+            return recovered;
+        }, priority: priority);
+        try
+        {
+            Assert.IsTrue(recovered.Started.Wait(TimeSpan.FromSeconds(5)));
+            SignalAndAwaitFill(recovered, 2);
+            Assert.AreEqual(WindowsAudioOutputState.Running, output.State);
+            Assert.AreEqual(FakeDevice.DeviceLost, output.LastError);
+            Assert.AreEqual(2, opens);
+            Assert.AreEqual(1, failed.Fills, "Only prefill is allowed on the failed endpoint.");
+            Assert.IsFalse(failed.Started.IsSet);
+            Assert.IsTrue(releasedBeforeReopen);
+            Assert.AreEqual(failed.OwnerThread, failed.DisposalThread);
+        }
+        finally { output.Dispose(); }
+        Assert.IsTrue(recovered.Disposed);
+        Assert.AreEqual(2, priority.Enters);
+        Assert.AreEqual(2, priority.Leaves);
+    }
+
+    [TestMethod]
     public void SlowOpenShutdownIsRetryableAndNeverStartsAfterStop()
     {
         using var entered = new ManualResetEventSlim(false);
@@ -221,11 +256,17 @@ public sealed class WindowsAudioOutputTests
         internal int DisposalThread;
         internal bool Disposed;
         internal bool DisconnectAfterPrefill;
+        internal System.Runtime.InteropServices.COMException? StartError { get; init; }
         internal volatile uint NextQueuedFrames;
         public WaitHandle Ready => ready;
         public double PeriodMicroseconds { get; init; }
         public uint QueuedFrames { get; private set; }
-        public void Start() { OwnerThread = Environment.CurrentManagedThreadId; Started.Set(); }
+        public void Start()
+        {
+            OwnerThread = Environment.CurrentManagedThreadId;
+            if (StartError is { } error) throw error;
+            Started.Set();
+        }
         public void Signal() => ready.Set();
         internal const int DeviceLost = unchecked((int)0x88890004);
         public int Fill(SpatialAudioMixer mixer)
