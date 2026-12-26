@@ -151,7 +151,9 @@ public sealed class CloudFieldTests
         Assert.IsTrue(OpticalComposition.TryIntegrateHomogeneous(
             [new(cloud.ExtinctionPerMeter + emission.ExtinctionPerMeter,
                 cloud.SourceRadiancePerMeter + emission.SourceRadiancePerMeter)], 5, out var summed));
-        Assert.AreEqual(summed, combined);
+        // The reference adds the two sources in single precision, the integrator in double precision.
+        Assert.IsLessThanOrEqualTo(summed.Radiance.Length() * 2.4e-7f, Vector3.Distance(summed.Radiance, combined.Radiance));
+        Assert.AreEqual(summed.Transmittance, combined.Transmittance);
         Assert.IsTrue(combined.IsValid);
         Assert.IsLessThan(1f, combined.Transmittance.X);
     }

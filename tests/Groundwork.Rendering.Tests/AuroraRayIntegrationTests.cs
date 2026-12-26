@@ -8,8 +8,9 @@ public sealed class AuroraRayIntegrationTests
 {
     private const float Radius = 1_000_000;
     private static readonly RenderAurora Profile = new(Quaternion.Identity, 123, 42, 0.8f, 20_000, 30_000, 3);
-    // Analytic oval centre at longitude zero for the fixed seed/time recipe.
-    private static readonly Vector3 Radial = Vector3.Normalize(new(MathF.Sqrt(1 - 0.7675974f * 0.7675974f), 0.7675974f, 0));
+    // Centre of the main sheet at longitude zero for the fixed seed/time recipe.
+    private static readonly float Centre = (float)AuroraField.OvalCentreSine(Profile, 0);
+    private static readonly Vector3 Radial = Vector3.Normalize(new(MathF.Sqrt(1 - Centre * Centre), Centre, 0));
 
     public TestContext TestContext { get; set; } = null!;
 
@@ -133,7 +134,8 @@ public sealed class AuroraRayIntegrationTests
         var error128 = Vector3.Distance(oneTwentyEight.Radiance, reference);
         TestContext.WriteLine($"Aurora radial quadrature L2 error: one={error1:R};64={error64:R};128={error128:R};reference={reference}; steps={work64.SampleCount}/{work128.SampleCount}. Not a performance measurement.");
         Assert.IsLessThan(error1, error64);
-        Assert.IsLessThanOrEqualTo(error64 * 1.1f, error128);
+        // Both sums can already sit at the single-precision floor of a position a million metres from the origin.
+        Assert.IsLessThanOrEqualTo(MathF.Max(error64 * 1.1f, reference.Length() * 0.00002f), error128);
         Assert.IsLessThan(reference.Length() * 0.002f, error64);
         Assert.IsLessThan(reference.Length() * 0.0006f, error128);
     }
