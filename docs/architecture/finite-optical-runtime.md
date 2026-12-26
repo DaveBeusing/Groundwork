@@ -150,6 +150,22 @@ and preserves the zero-allocation assertion for warmed raster capture/publicatio
 These are reference-free inline values; no heap allocation after warmup, GPU
 backing, resource limit or residency budget increase is authorized by this change.
 
+### Foreground sample placement
+
+The foreground variant clips each ray to the convex region that holds all fog: the
+four chart sides and a sphere above the highest prepared column. The range is widened
+beyond the arithmetic error, so the density is zero outside it and is not evaluated
+there. Its two ends join the sorted boundaries, for at most fourteen boundaries and
+thirteen intervals. The fog range is a few metres on a ray of kilometres. It receives
+its share by length plus an eighth of the unchanged 64/128 total. Before, shallow rays
+could skip the fog completely, which left a hard edge above the horizon.
+
+An opaque hit ends inside the fine terrain box and uses a quarter of the samples, at
+least 32. Sky rays keep the full count. The fog density still applies the outward
+margins of its chart position and altitude, now as fixed margins around plain
+arithmetic instead of per-operation intervals. Rays without fog and with a clear depth
+keep their previous result. These changes alone establish no performance acceptance.
+
 ### Engine-issued terrain-height metadata
 
 One optional 4096-byte lease reservation retains a sparse 16 by 16 North-chart
