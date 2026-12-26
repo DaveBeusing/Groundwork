@@ -1,4 +1,5 @@
 using System.Numerics;
+using Groundwork.Voxels;
 
 namespace Groundwork.Rendering.D3D12.Tests;
 
