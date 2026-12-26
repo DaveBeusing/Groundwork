@@ -69,7 +69,8 @@ public static class AuroraRayIntegration
             {
                 var distance = interval.Start + (step + 0.5) * length;
                 var point = eye + direction * distance;
-                if (!AuroraField.TrySample(aurora, planetRadiusMeters, new((float)point.X, (float)point.Y, (float)point.Z), out media[1]) ||
+                if (!AuroraField.TrySampleSegment(aurora, planetRadiusMeters, new((float)point.X, (float)point.Y, (float)point.Z),
+                        new((float)direction.X, (float)direction.Y, (float)direction.Z), length, 0, out media[1]) ||
                     !OpticalComposition.TryIntegrateHomogeneous(media, length, out var local) ||
                     !Accumulate(local, ref accumulator))
                     return false;

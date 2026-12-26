@@ -40,35 +40,29 @@ bool OpticalSphere(float3 eye, float3 direction, float radius, out float2 roots)
 #include "GroundFog.hlsli"
 #endif
 
-// Exact phase mean of ((1 + sin(phase))/2)^8; keep unresolved emission energy, not its peak.
-float AuroraFilteredRayPower(float power, float phaseSpan)
+// Seeded value noise along a closed circle of a power-of-two cell count, 3*u*u per cell. Its mean is one,
+// so an octave below the footprint fades to one and keeps the average emission.
+float AuroraCell(uint cell, uint seed)
 {
-    if (phaseSpan <= 0.5) return power;
-    if (phaseSpan >= 6.28318530718) return 12870.0 / 65536.0;
-    return lerp(power, 12870.0 / 65536.0, smoothstep(0.5, 6.28318530718, phaseSpan));
+    uint hash = seed ^ cell * 0x8da6b343u;
+    hash = (hash ^ (hash >> 16)) * 0x7feb352du;
+    hash = (hash ^ (hash >> 15)) * 0x846ca68bu;
+    float value = ((hash ^ (hash >> 16)) >> 8) / 16777215.0;
+    return 3 * value * value;
+}
+float AuroraOctave(float turns, uint cells, uint seed, float spanTurns, float strength)
+{
+    float weight = strength * (1 - smoothstep(0.5, 1.5, spanTurns * cells));
+    float position = frac(turns) * cells;
+    uint cell = (uint)position;
+    float f = position - cell;
+    f = f * f * (3 - 2 * f);
+    return lerp(1, lerp(AuroraCell(cell & (cells - 1), seed), AuroraCell((cell + 1) & (cells - 1), seed), f), weight);
 }
 
-float AuroraRayPhaseSpan(float3 magneticPosition, float3 magneticRay, float radius, float stepSize, float pixelDiameter)
-{
-    if (stepSize == 0 && pixelDiameter == 0) return 0;
-    float2 p = magneticPosition.xz;
-    float2 d = magneticRay.xz;
-    float speedSquared = dot(d, d);
-    float offset = speedSquared > 0 ? clamp(-dot(p, d) / speedSquared, -stepSize * 0.5, stepSize * 0.5) : 0;
-    float2 closest = p + offset * d;
-    float minimumRadiusSquared = dot(closest, closest);
-    float radiusFloor = radius * 0.000001;
-    if (minimumRadiusSquared <= radiusFloor * radiusFloor) return 6.28318530718;
-    // Constant longitude derivative numerator; a meridional ray does not inherit isotropic step blur.
-    float segmentLongitude = min(6.28318530718, abs(p.x * d.y - p.y * d.x) * stepSize / minimumRadiusSquared);
-    float minimumRadius = sqrt(minimumRadiusSquared);
-    float pixelLongitude = minimumRadius <= pixelDiameter * 0.5 ? 6.28318530718 :
-        min(6.28318530718, pixelDiameter / max(minimumRadius - pixelDiameter * 0.5, radiusFloor));
-    float longitudeSlope = 532.6501 * (1 + 1.040001 * (0.15 + 0.85 * AuroraShell.z));
-    return min(6.28318530718, longitudeSlope * min(6.28318530718, segmentLongitude + pixelLongitude) +
-        4 * (stepSize + pixelDiameter) / AuroraShell.y);
-}
-
+// Optics/AuroraField.TrySampleSegment is the CPU reference. Three thin folded sheets follow the magnetic oval.
+// A sheet thinner than the step or the pixel widens at constant integrated emission. Its rays are read where
+// the view ray meets the sheet, so the step length neither skips the sheet nor smears the rays.
 float3 AuroraSource(float3 position, float3 magneticRay, float stepSize, float pixelDiameter)
 {
     if (AuroraPhase.z == 0 || AuroraShell.z == 0 || AuroraShell.w == 0) return 0;
@@ -78,29 +72,74 @@ float3 AuroraSource(float3 position, float3 magneticRay, float stepSize, float p
     float3 q = -AuroraRotation.xyz;
     float3 direction = position / radius;
     float3 magnetic = direction + 2 * cross(q, cross(q, direction) + AuroraRotation.w * direction);
+    float side = magnetic.y < 0 ? -1 : 1;
+    float offset = magnetic.y * side - (0.72 + 0.07 * AuroraShell.z);
+    // Folds, sheet offsets and three widths stay within 0.09. The rate across a sheet is below eight.
+    if (abs(offset) > 0.09 + 24 * (stepSize + pixelDiameter)) return 0;
     float longitude = atan2(magnetic.z, magnetic.x);
+    float horizontal = max(dot(magnetic.xz, magnetic.xz), 0.000001);
+    float rise = dot(magnetic, magneticRay);
+    float longitudeRate = (magnetic.x * magneticRay.z - magnetic.z * magneticRay.x) / (horizontal * radius);
+    float latitudeRate = side * (magneticRay.y - magnetic.y * rise) / radius;
     float phase = AuroraPhase.x;
     float seed = AuroraPhase.y;
-    float centre = 0.72 + 0.07 * AuroraShell.z + 0.025 * sin(3 * longitude + 127 * phase + seed) +
-        0.02 * sin(7 * longitude - 61 * phase + 2 * seed);
-    float across = (abs(magnetic.y) - centre) / (0.0015 + 0.0035 * AuroraShell.z);
-    float curtain = exp(-across * across);
-    // Skip only source already represented as exactly zero at this sample; no interval or tail threshold.
-    if (curtain == 0) return 0;
+    float2 ovalSine, ovalCosine, foldSine, foldCosine;
+    sincos(float2(3, 7) * longitude + float2(127, -61) * phase + float2(1, 2) * seed, ovalSine, ovalCosine);
+    // The shear leans the folds. It keeps slope above 0.47.
+    sincos(float2(29, 67) * (longitude + 2.2 * offset) + float2(181, -233) * phase + float2(3, 5) * seed, foldSine, foldCosine);
     float motion = 0.15 + 0.85 * AuroraShell.z;
-    float fold = longitude + motion * (0.12 * sin(5 * longitude + 127 * phase + seed) +
-        0.04 * sin(11 * longitude - 61 * phase + 2 * seed));
-    float rayPhase = 313 * fold + 257 * phase + seed + 4 * h +
-        1.6 * sin(67 * fold - 61 * phase + seed) + 0.65 * sin(173 * fold + 127 * phase + 2 * seed);
-    float ray = 0.5 + 0.5 * sin(rayPhase);
-    float squared = ray * ray;
-    float fourth = squared * squared;
-    float phaseSpan = AuroraRayPhaseSpan(magnetic * radius, magneticRay, radius, stepSize, pixelDiameter);
-    float rays = 0.03 + 0.97 * AuroraFilteredRayPower(fourth * fourth, phaseSpan);
-    float envelope = smoothstep(0, 0.15, h) * (1 - smoothstep(0.65, 1, h));
-    float3 colour = lerp(float3(0.18, 1, 0.42), float3(1, 0.12, 0.32), smoothstep(0.5, 0.95, h));
+    float foldSlope = motion * dot(float2(0.1305, 0.1072), foldCosine);
+    float slope = 1 - 2.2 * foldSlope;
+    float distance = (offset - dot(float2(0.025, 0.02), ovalSine) - motion * dot(float2(0.0045, 0.0016), foldSine)) / slope;
+    float rate = latitudeRate - (dot(float2(0.075, 0.14), ovalCosine) + foldSlope) * longitudeRate / slope;
+    float pixel = pixelDiameter / radius;
+    float footprint = max(abs(rate) * stepSize, pixel);
+    float drift = phase / 6.28318530718;
+    float2 shiftWave;
+    sincos(5 * longitude + seed, shiftWave.x, shiftWave.y);
+    float3 emission = 0;
+    [loop] for (uint sheet = 0; sheet < 3; sheet++)
+    {
+        // shift * (1 + 0.35 * sin(5 * longitude + seed + 2 * sheet)), expanded to one shared sincos.
+        float shift = sheet == 0 ? 0 : sheet == 1 ? 0.012 + dot(float2(-0.001747817, 0.003819049), shiftWave) :
+            -0.018 + dot(float2(0.004117955, 0.004767856), shiftWave);
+        float width = sheet == 0 ? 0.0009 : sheet == 1 ? 0.00144 : 0.00216;
+        float filtered = max(width, footprint);
+        float across = distance - shift;
+        float relative = across / filtered;
+        [branch] if (abs(relative) < 3)
+        {
+            // Subtracting exp(-9) ends the profile continuously at three widths.
+            float curtain = max(0, exp(-relative * relative) - 0.0001234098) * width / filtered;
+            float limit = width * width * 10000;
+            float grazing = limit / (rate * rate + limit);
+            float toSheet = -across * rate / (rate * rate + limit);
+            float turns = (longitude + longitudeRate * toSheet) / 6.28318530718 + 0.5;
+            float level = h + rise / AuroraShell.y * toSheet;
+            // The crossing is linearized. A quarter of its distance filters the remaining curvature.
+            float span = (abs(longitudeRate) * (stepSize * grazing + 0.25 * abs(toSheet)) + pixel / sqrt(horizontal)) / 6.28318530718;
+            uint sheetSeed = asuint(seed) + sheet * 0x9e3779b9u;
+            float patch = AuroraOctave(turns + drift, 64, sheetSeed, span, 0.85);
+            float bundle = AuroraOctave(turns - drift, 512, sheetSeed ^ 0x51ed27u, span, 0.45);
+            float broad = AuroraOctave(turns + drift, 2048, sheetSeed ^ 0x2c1b3cu, span, 0.55);
+            float fine = AuroraOctave(turns - drift, 8192, sheetSeed ^ 0x297a2du, span, 0.45);
+            // Bright rays start lower and reach higher.
+            float tall = saturate(0.1 + 0.25 * patch + 0.15 * bundle + 0.15 * broad);
+            float border = 0.10 - 0.05 * saturate(0.5 * patch);
+            float envelope = smoothstep(border - 0.05, border + 0.06, level) *
+                exp(-max(level - border, 0) * (8 - 5.4 * tall)) * (1 - smoothstep(0.5, 1, level));
+            float strength = (sheet == 0 ? 1.8 : sheet == 1 ? 0.9 : 0.54) * curtain * patch * bundle * broad * fine * envelope;
+            emission += strength * lerp(float3(0.12, 1, 0.40), float3(0.80, 0.13, 0.38), smoothstep(0.2, 0.85, level));
+        }
+    }
+    float glowDistance = distance / 0.006;
+    if (abs(glowDistance) < 3)
+        emission += float3(0.12, 1, 0.40) * (0.05 * exp(-glowDistance * glowDistance - 3 * h) *
+            smoothstep(0, 0.2, h) * (1 - smoothstep(0.5, 1, h)));
     // Positions/distance normalized by planet radius: j_per_normalized_metre = j_per_metre * radius.
-    return colour * (curtain * rays * envelope * AuroraShell.z * AuroraShell.w / AuroraShell.y);
+    // One common divisor bounds the source without shifting its hue.
+    float peak = max(emission.r, max(emission.g, emission.b));
+    return emission / max(peak, 1) * (AuroraShell.z * AuroraShell.w / AuroraShell.y);
 }
 
 float2 OpticalDensity(float3 position)
@@ -571,7 +610,7 @@ float4 OpticalPS(SkyVertex input) : SV_Target
 #endif
             // Atmosphere/cloud/fog sigma and local sources enter here once, before integration.
             // The local differential diameter covers the far end of this finite segment.
-            // It only filters ray modulation; the narrow curtain and optical domain are unchanged.
+            // It only widens unresolved Aurora sheets and rays; the optical domain is unchanged.
 #if defined(VOLUME_OPTICAL_SKY) && !defined(VOLUME_CLOUD_OPTICS)
             float physicalStep = stepSize * rayLength;
             float pixelDiameter = (sampleDistance + stepSize * 0.5) * rayLength * rayDiameter;
