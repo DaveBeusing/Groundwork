@@ -28,30 +28,69 @@ float GroundFogSmooth(float value)
     float t = saturate(value);
     return t * t * (3 - 2 * t);
 }
+// Clip the ray to the convex region that holds all fog: the prepared chart, below the
+// highest fog column. The margin exceeds the rounding of this plain arithmetic, so
+// GroundFogDensity is zero outside the returned range.
+bool TryGroundFogRange(float3 eye, float3 ray, float farDistance, out float2 range)
+{
+    range = 0;
+    if (GroundFogRadial.w <= 0) return false;
+    const float margin = 0.00001;
+    float4 heights = max(max(GroundFogHeights0, GroundFogHeights1), max(GroundFogHeights2, GroundFogHeights3));
+    float terrain = max(max(heights.x, heights.y), max(heights.z, heights.w));
+    float2 roots;
+    if (!OpticalSphere(eye, ray, 1 + margin + min(GroundFogRadial.y, terrain + GroundFogRadial.z), roots)) return false;
+    float low = max(0, roots.x);
+    float high = min(farDistance, roots.y);
+    // Each chart side is a plane through the planet centre. Inside values are positive.
+    float4 sides = GroundFogChart + float4(-margin, margin, -margin, margin);
+    float4 atEye = float4(eye.x - sides.x * eye.y, sides.y * eye.y - eye.x,
+        eye.z - sides.z * eye.y, sides.w * eye.y - eye.z);
+    float4 along = float4(ray.x - sides.x * ray.y, sides.y * ray.y - ray.x,
+        ray.z - sides.z * ray.y, sides.w * ray.y - ray.z);
+    [unroll] for (uint side = 0; side < 4; side++)
+    {
+        if (along[side] == 0)
+        {
+            if (atEye[side] <= 0) return false;
+            continue;
+        }
+        float crossing = -atEye[side] / along[side];
+        if (along[side] > 0) low = max(low, crossing);
+        else high = min(high, crossing);
+    }
+    range = float2(low, high);
+    return low < high;
+}
 float GroundFogDensity(float3 position)
 {
     if (GroundFogRadial.w <= 0 || !ForegroundPoint3(position) || position.y <= 0) return 0;
-    float2 u = ForegroundDivide(position.xx, position.yy);
-    float2 v = ForegroundDivide(position.zz, position.yy);
-    float2 uWidth = ForegroundSubtract(GroundFogChart.yy, GroundFogChart.xx);
-    float2 vWidth = ForegroundSubtract(GroundFogChart.ww, GroundFogChart.zz);
-    float2 cu = ForegroundMultiply(ForegroundDivide(ForegroundSubtract(u, GroundFogChart.xx), uWidth), float2(4,4));
-    float2 cv = ForegroundMultiply(ForegroundDivide(ForegroundSubtract(v, GroundFogChart.zz), vWidth), float2(4,4));
-    if (!ForegroundFinite(cu) || !ForegroundFinite(cv) || cu.x <= 0 || cu.y >= 4 || cv.x <= 0 || cv.y >= 4) return 0;
-    float upper = -1;
+    // One plain division per axis with a fixed margin replaces the interval division.
+    // |u| and |v| are at most 1 in the prepared chart. The margin is twice the relative
+    // error SM6 permits for rcp, which a driver may use for the quotient.
+    const float margin = 0.00000095367431640625;
+    float2 uv = position.xz / position.y;
+    float2 origin = GroundFogChart.xz;
+    float2 cellsPerUnit = 4 / (GroundFogChart.yw - origin);
+    float2 centre = (uv - origin) * cellsPerUnit;
+    float2 spread = margin * cellsPerUnit + 0.000002;
+    float2 cu = float2(centre.x - spread.x, centre.x + spread.x);
+    float2 cv = float2(centre.y - spread.y, centre.y + spread.y);
+    if (!all(isfinite(float4(cu, cv))) || cu.x <= 0 || cu.y >= 4 || cv.x <= 0 || cv.y >= 4) return 0;
     float distanceToUnknown = min(min(cu.x, 4 - cu.y), min(cv.x, 4 - cv.y));
-    [unroll] for (uint row = 0; row < 4; row++)
-    [unroll] for (uint column = 0; column < 4; column++)
+    // The sample chart is far smaller than a cell and touches at most two per axis.
+    uint2 firstCell = (uint2)float2(cu.x, cv.x);
+    uint2 lastCell = (uint2)float2(cu.y, cv.y);
+    if (!GroundFogCellKnown(firstCell.x, firstCell.y) || !GroundFogCellKnown(lastCell.x, firstCell.y) ||
+        !GroundFogCellKnown(firstCell.x, lastCell.y) || !GroundFogCellKnown(lastCell.x, lastCell.y)) return 0;
+    float upper = max(max(GroundFogCellUpper(firstCell.x, firstCell.y), GroundFogCellUpper(lastCell.x, firstCell.y)),
+        max(GroundFogCellUpper(firstCell.x, lastCell.y), GroundFogCellUpper(lastCell.x, lastCell.y)));
+    [branch] if (GroundFogSource.w != 65535)
     {
-        bool overlaps = cu.x <= column + 1 && cu.y >= column && cv.x <= row + 1 && cv.y >= row;
-        bool known = GroundFogCellKnown(column, row);
-        if (overlaps)
+        [unroll] for (uint row = 0; row < 4; row++)
+        [unroll] for (uint column = 0; column < 4; column++)
         {
-            if (!known) return 0;
-            upper = max(upper, GroundFogCellUpper(column, row));
-        }
-        if (!known)
-        {
+            if (GroundFogCellKnown(column, row)) continue;
             // Minimum L-infinity distance of the entire uncertain sample chart
             // to this missing rectangle. No cbuffer array/vector indexing.
             float du = max(0, max(column - cu.y, cu.x - (column + 1)));
@@ -60,10 +99,8 @@ float GroundFogDensity(float3 position)
         }
     }
     if (upper <= -1) return 0;
-    precise float2 chart = float2(cu.x * .5 + cu.y * .5, cv.x * .5 + cv.y * .5);
-    chart = clamp(chart, float2(cu.x, cv.x), float2(cu.y, cv.y));
-    uint2 cell = min((uint2)floor(chart), uint2(3,3));
-    float2 fraction = saturate(chart - cell);
+    uint2 cell = min((uint2)centre, uint2(3,3));
+    float2 fraction = saturate(centre - cell);
     // A vertex maximum includes every incident known cell. Neighbouring cells
     // share identical edge endpoints, so the proxy is continuous across them.
     float h00 = GroundFogVertexUpper(int2(cell));
@@ -72,7 +109,9 @@ float GroundFogDensity(float3 position)
     float h11 = GroundFogVertexUpper(int2(cell) + int2(1,1));
     precise float terrainUpper = lerp(lerp(h00, h10, fraction.x), lerp(h01, h11, fraction.x), fraction.y);
     terrainUpper = ForegroundUp(max(terrainUpper, upper));
-    float2 radialAltitude = ForegroundSubtract(ForegroundSqrt(ForegroundDot(position, position)), float2(1,1));
+    // The squared length is below 5 inside the chart. The margin exceeds twelve rounding steps of its root.
+    float altitude = length(position) - 1;
+    float2 radialAltitude = float2(altitude - 0.0000015, altitude + 0.0000015);
     if (!ForegroundFinite(radialAltitude) || radialAltitude.x <= GroundFogRadial.x ||
         radialAltitude.y >= GroundFogRadial.y || radialAltitude.x < terrainUpper) return 0;
     float2 heightAboveTerrain = ForegroundSubtract(radialAltitude, terrainUpper.xx);

@@ -3,7 +3,6 @@
 #include "OpticalComposition.hlsli"
 #if defined(VOLUME_FOREGROUND_OPTICS)
 #include "VolumeForeground.hlsli"
-#include "GroundFog.hlsli"
 #endif
 
 // The scene color route blends sky media over the linear target. It needs no copy of that target.
@@ -36,6 +35,10 @@ bool OpticalSphere(float3 eye, float3 direction, float radius, out float2 roots)
     return Sphere(eye, direction, radius, roots);
 #endif
 }
+
+#if defined(VOLUME_FOREGROUND_OPTICS)
+#include "GroundFog.hlsli"
+#endif
 
 // Exact phase mean of ((1 + sin(phase))/2)^8; keep unresolved emission energy, not its peak.
 float AuroraFilteredRayPower(float power, float phaseSpan)
@@ -120,7 +123,11 @@ float OpticalGround(float3 eye, float3 direction)
 #if defined(VOLUME_OPTICAL_SKY) && !defined(VOLUME_CLOUD_OPTICS)
 #define OPTICAL_BOUNDARY_COUNT 8
 #else
+#if defined(VOLUME_FOREGROUND_OPTICS)
+#define OPTICAL_BOUNDARY_COUNT 14
+#else
 #define OPTICAL_BOUNDARY_COUNT 12
+#endif
 
 float CloudValue(int3 cell, uint seed)
 {
@@ -231,11 +238,6 @@ float IntervalWeight(float3 position, float distance)
     return atmosphere || aurora ? distance * (aurora ? 4 : 1) : 0;
 #else
     bool cloud = CloudIdentity.z != 0 && radius > 1 + CloudShell.x && radius < 1 + CloudShell.x + CloudShell.y;
-#if defined(VOLUME_FOREGROUND_OPTICS)
-    // Fog-only intervals must receive quadrature even outside atmosphere/cloud
-    // shells. This redistributes the same total64/128 samples, without another loop.
-    if (GroundFogRadial.w > 0) return distance * (aurora ? 4 : cloud ? 2 : 1);
-#endif
     return atmosphere || aurora || cloud ? distance * (aurora ? 4 : cloud ? 2 : 1) : 0;
 #endif
 }
@@ -457,6 +459,15 @@ float4 OpticalPS(SkyVertex input) : SV_Target
         AddSphereBoundaries(eye, ray, 1 + CloudShell.x + CloudShell.y, farDistance, boundaries, count);
     }
 #endif
+#if defined(VOLUME_FOREGROUND_OPTICS)
+    float2 fogRange;
+    bool fogOnRay = TryGroundFogRange(eye, ray, farDistance, fogRange);
+    if (fogOnRay)
+    {
+        AddBoundary(fogRange.x, farDistance, boundaries, count);
+        AddBoundary(fogRange.y, farDistance, boundaries, count);
+    }
+#endif
     [loop] for (uint a = 1; a < count; a++)
     {
         float value = boundaries[a];
@@ -473,9 +484,25 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     {
         float distance = boundaries[interval + 1] - boundaries[interval];
         float weight = IntervalWeight(eye + ray * (boundaries[interval] + distance * 0.5), distance);
+#if defined(VOLUME_FOREGROUND_OPTICS)
+        float middle = boundaries[interval] + distance * 0.5;
+        // Fog-only intervals must receive quadrature even outside the other shells.
+        if (fogOnRay && middle > fogRange.x && middle < fogRange.y && weight <= 0) weight = distance;
+#endif
         if (weight > 0) { totalWeight += weight; active++; }
     }
+#if defined(VOLUME_FOREGROUND_OPTICS)
+    // The fog range is a few metres on a ray of kilometres. Its length alone earns no
+    // useful share, so it also receives an eighth of the unchanged 64/128 samples.
+    float fogWeight = fogOnRay ? totalWeight / (7 * (fogRange.y - fogRange.x)) : 0;
+    if (fogOnRay) totalWeight *= 8.0 / 7;
+#endif
     uint budget = clamp((uint)OpticalParameters.w, 64, 128);
+#if defined(VOLUME_FOREGROUND_OPTICS)
+    // An opaque hit lies inside the fine terrain box, while a sky ray crosses every shell.
+    // A quarter of the samples resolves this short prefix. At least 32 cover all intervals.
+    if (opaque) budget = max(budget / 4, 32);
+#endif
     uint remaining = budget - 2 * active;
     uint used = 0;
     uint activeLeft = active;
@@ -489,6 +516,11 @@ float4 OpticalPS(SkyVertex input) : SV_Target
         float start = boundaries[interval];
         float distance = boundaries[interval + 1] - start;
         float weight = IntervalWeight(eye + ray * (start + distance * 0.5), distance);
+#if defined(VOLUME_FOREGROUND_OPTICS)
+        float middle = start + distance * 0.5;
+        bool fog = fogOnRay && middle > fogRange.x && middle < fogRange.y;
+        if (fog) weight = (weight > 0 ? weight : distance) + distance * fogWeight;
+#endif
         if (weight <= 0) continue;
         uint steps = min(2 + (uint)(remaining * weight / totalWeight), budget - used - 2 * (activeLeft - 1));
         activeLeft--;
@@ -549,9 +581,13 @@ float4 OpticalPS(SkyVertex input) : SV_Target
             extinction += cloudDensity * CloudExtinction.rgb;
             float3 cloudSource = CloudLitSource(position, cloudDensity, mu, sunlight);
 #if defined(VOLUME_FOREGROUND_OPTICS)
-            float fogDensity = GroundFogDensity(position);
-            extinction += fogDensity * GroundFogExtinction.rgb;
-            cloudSource += fogDensity * GroundFogSource.rgb;
+            // Interval arithmetic is expensive. The density is zero outside the fog range.
+            [branch] if (fog)
+            {
+                float fogDensity = GroundFogDensity(position);
+                extinction += fogDensity * GroundFogExtinction.rgb;
+                cloudSource += fogDensity * GroundFogSource.rgb;
+            }
 #endif
 #if defined(VOLUME_OPTICAL_SKY)
             float physicalStep = stepSize * rayLength;
