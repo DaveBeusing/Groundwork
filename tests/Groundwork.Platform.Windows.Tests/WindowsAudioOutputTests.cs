@@ -80,10 +80,7 @@ public sealed class WindowsAudioOutputTests
     [TestMethod]
     public void StartFailureReleasesEndpointAndPriorityBeforeReopen()
     {
-        var failed = new FakeDevice
-        {
-            StartError = new System.Runtime.InteropServices.COMException("Endpoint lost during Start", FakeDevice.DeviceLost),
-        };
+        var failed = new FakeDevice { StartResult = FakeDevice.DeviceLost };
         var recovered = new FakeDevice();
         var priority = new FakePriority();
         int opens = 0;
@@ -256,7 +253,7 @@ public sealed class WindowsAudioOutputTests
         internal int DisposalThread;
         internal bool Disposed;
         internal bool DisconnectAfterPrefill;
-        internal System.Runtime.InteropServices.COMException? StartError { get; init; }
+        internal int StartResult { get; init; }
         internal volatile uint NextQueuedFrames;
         public WaitHandle Ready => ready;
         public double PeriodMicroseconds { get; init; }
@@ -264,7 +261,7 @@ public sealed class WindowsAudioOutputTests
         public void Start()
         {
             OwnerThread = Environment.CurrentManagedThreadId;
-            if (StartError is { } error) throw error;
+            System.Runtime.InteropServices.Marshal.ThrowExceptionForHR(StartResult);
             Started.Set();
         }
         public void Signal() => ready.Set();
