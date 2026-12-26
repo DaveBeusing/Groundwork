@@ -954,7 +954,16 @@ internal sealed unsafe partial class GpuDevice
     {
         _retirementHooks?.ColorClearRecorded?.Invoke();
         var bounds = damage.GetValueOrDefault().Rect;
-        commands->ClearRenderTargetView(rtv, (float*)&color, damage.HasValue ? 1u : 0u, damage.HasValue ? &bounds : null);
+        // Only a scene color frame without a sky clears to a color other than the optimized clear value.
+        var debugQueue = UsesSceneColor && color != Vector4.Zero ? MuteClearValueAdvice() : null;
+        try
+        {
+            commands->ClearRenderTargetView(rtv, (float*)&color, damage.HasValue ? 1u : 0u, damage.HasValue ? &bounds : null);
+        }
+        finally
+        {
+            RestoreClearValueAdvice(debugQueue);
+        }
     }
 
     private static void ClearFrameDepth(ID3D12GraphicsCommandList* commands, D3D12_CPU_DESCRIPTOR_HANDLE dsv,

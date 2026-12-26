@@ -1,27 +1,21 @@
 // Local medium only. Missing/uncertain prepared height data contributes ZERO fog;
 // it grants no depth, raster, residency, publication or empty-space authority.
-float GroundFogCellUpper(uint column, uint row)
-{
-    // All root-CBV vector addresses are fixed, including dynamic cell selection.
-    float4 values = row == 0 ? GroundFogHeights0 : row == 1 ? GroundFogHeights1 :
-        row == 2 ? GroundFogHeights2 : GroundFogHeights3;
-    return column == 0 ? values.x : column == 1 ? values.y : column == 2 ? values.z : values.w;
-}
 bool GroundFogCellKnown(uint column, uint row)
 {
     return (((uint)GroundFogSource.w >> (row * 4 + column)) & 1u) != 0;
 }
-float GroundFogVertexUpper(int2 vertex)
+// Heights of a prepared row at the columns before, at and after the given one.
+// -1 marks a missing cell or one outside the prepared field. Real heights are far above it.
+float3 GroundFogRowUpper(int row, uint column)
 {
-    float upper = -1;
-    [unroll] for (int dy = -1; dy <= 0; dy++)
-    [unroll] for (int dx = -1; dx <= 0; dx++)
-    {
-        int2 cell = vertex + int2(dx, dy);
-        if (all(cell >= 0) && all(cell < 4) && GroundFogCellKnown((uint)cell.x, (uint)cell.y))
-            upper = max(upper, GroundFogCellUpper((uint)cell.x, (uint)cell.y));
-    }
-    return upper;
+    if (row < 0 || row > 3) return -1;
+    // All root-CBV vector addresses are fixed, including dynamic cell selection.
+    float4 heights = row == 0 ? GroundFogHeights0 : row == 1 ? GroundFogHeights1 :
+        row == 2 ? GroundFogHeights2 : GroundFogHeights3;
+    bool4 known = (((uint)GroundFogSource.w >> ((uint)row * 4)) & uint4(1, 2, 4, 8)) != 0;
+    heights = select(known, max(heights, -1), float4(-1, -1, -1, -1));
+    return column == 0 ? float3(-1, heights.xy) : column == 1 ? heights.xyz :
+        column == 2 ? heights.yzw : float3(heights.zw, -1);
 }
 float GroundFogSmooth(float value)
 {
@@ -81,14 +75,22 @@ float GroundFogDensity(float3 position)
     // The sample chart is far smaller than a cell and touches at most two per axis.
     uint2 firstCell = (uint2)float2(cu.x, cv.x);
     uint2 lastCell = (uint2)float2(cu.y, cv.y);
-    if (!GroundFogCellKnown(firstCell.x, firstCell.y) || !GroundFogCellKnown(lastCell.x, firstCell.y) ||
-        !GroundFogCellKnown(firstCell.x, lastCell.y) || !GroundFogCellKnown(lastCell.x, lastCell.y)) return 0;
-    float upper = max(max(GroundFogCellUpper(firstCell.x, firstCell.y), GroundFogCellUpper(lastCell.x, firstCell.y)),
-        max(GroundFogCellUpper(firstCell.x, lastCell.y), GroundFogCellUpper(lastCell.x, lastCell.y)));
+    // The touched cells and the four vertices of the cell share these nine heights. Reading each once
+    // keeps the shader small: a driver has to compile this function for every place that samples fog.
+    uint2 cell = min((uint2)centre, uint2(3,3));
+    float3 before = GroundFogRowUpper((int)cell.y - 1, cell.x);
+    float3 middle = GroundFogRowUpper((int)cell.y, cell.x);
+    float3 after = GroundFogRowUpper((int)cell.y + 1, cell.x);
+    float3 firstRow = firstCell.y < cell.y ? before : middle;
+    float3 lastRow = lastCell.y > cell.y ? after : middle;
+    float4 touched = float4(firstCell.x < cell.x ? firstRow.x : firstRow.y, lastCell.x > cell.x ? firstRow.z : firstRow.y,
+        firstCell.x < cell.x ? lastRow.x : lastRow.y, lastCell.x > cell.x ? lastRow.z : lastRow.y);
+    if (any(touched <= -1)) return 0;
+    float upper = max(max(touched.x, touched.y), max(touched.z, touched.w));
     [branch] if (GroundFogSource.w != 65535)
     {
-        [unroll] for (uint row = 0; row < 4; row++)
-        [unroll] for (uint column = 0; column < 4; column++)
+        [loop] for (uint row = 0; row < 4; row++)
+        [loop] for (uint column = 0; column < 4; column++)
         {
             if (GroundFogCellKnown(column, row)) continue;
             // Minimum L-infinity distance of the entire uncertain sample chart
@@ -98,15 +100,13 @@ float GroundFogDensity(float3 position)
             distanceToUnknown = min(distanceToUnknown, max(du, dv));
         }
     }
-    if (upper <= -1) return 0;
-    uint2 cell = min((uint2)centre, uint2(3,3));
     float2 fraction = saturate(centre - cell);
     // A vertex maximum includes every incident known cell. Neighbouring cells
     // share identical edge endpoints, so the proxy is continuous across them.
-    float h00 = GroundFogVertexUpper(int2(cell));
-    float h10 = GroundFogVertexUpper(int2(cell) + int2(1,0));
-    float h01 = GroundFogVertexUpper(int2(cell) + int2(0,1));
-    float h11 = GroundFogVertexUpper(int2(cell) + int2(1,1));
+    float3 lowRow = max(before, middle);
+    float3 highRow = max(middle, after);
+    float h00 = max(lowRow.x, lowRow.y), h10 = max(lowRow.y, lowRow.z);
+    float h01 = max(highRow.x, highRow.y), h11 = max(highRow.y, highRow.z);
     precise float terrainUpper = lerp(lerp(h00, h10, fraction.x), lerp(h01, h11, fraction.x), fraction.y);
     terrainUpper = ForegroundUp(max(terrainUpper, upper));
     // The squared length is below 5 inside the chart. The margin exceeds twelve rounding steps of its root.
