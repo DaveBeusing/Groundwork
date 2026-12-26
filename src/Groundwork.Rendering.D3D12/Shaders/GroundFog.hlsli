@@ -113,27 +113,71 @@ float GroundFogDensity(float3 position)
     float altitude = length(position) - 1;
     float2 radialAltitude = float2(altitude - 0.0000015, altitude + 0.0000015);
     if (!ForegroundFinite(radialAltitude) || radialAltitude.x <= GroundFogRadial.x ||
-        radialAltitude.y >= GroundFogRadial.y || radialAltitude.x < terrainUpper) return 0;
+        radialAltitude.y >= GroundFogRadial.y) return 0;
     float2 heightAboveTerrain = ForegroundSubtract(radialAltitude, terrainUpper.xx);
-    if (!ForegroundFinite(heightAboveTerrain) || heightAboveTerrain.x < 0 ||
-        heightAboveTerrain.y >= GroundFogRadial.z) return 0;
+    if (!ForegroundFinite(heightAboveTerrain) || heightAboveTerrain.y >= GroundFogRadial.z) return 0;
     float radialRange = GroundFogRadial.y - GroundFogRadial.x;
     float radialHeight = (radialAltitude.x - GroundFogRadial.x) / radialRange;
+    // The prepared height is the highest ground of a wide cell, so most real ground lies
+    // below it. Fog keeps its full density down to one profile height below, then fades out
+    // over the next one. Scene depth clips the ray at the real ground.
     float above = heightAboveTerrain.x / GroundFogRadial.z;
-    if (above < 0 || above >= 1) return 0;
+    if (above <= -2 || above >= 1) return 0;
+    float below = 1 - GroundFogSmooth(-1 - above);
+    above = max(above, 0);
     float terrainHeight = saturate((terrainUpper - GroundFogRadial.x) / radialRange);
     float regional = GroundFogExtinction.w == 0 ? 1 - GroundFogSmooth(terrainHeight) : GroundFogSmooth(terrainHeight);
     float vertical = (1 - above) * (1 - above);
     if (GroundFogExtinction.w == 0) vertical *= exp(-4 * above);
     float envelope = GroundFogSmooth(radialHeight * 10) * GroundFogSmooth((1 - radialHeight) * 10);
-    // One eighth of a prepared cell fades inward near the field or missing data.
-    float density = GroundFogRadial.w * regional * vertical * envelope * GroundFogSmooth(distanceToUnknown * 8);
+    // The fog fades over one whole prepared cell near the field edge or missing data.
+    envelope *= below * GroundFogSmooth(distanceToUnknown);
+    float density = GroundFogRadial.w * regional * vertical * envelope;
     if (GroundFogExtinction.w > 0 && GroundFogExtinction.w < 1)
     {
         // Blend complete formations; multiplying blended factors creates cross terms.
         float valley = GroundFogRadial.w * (1 - GroundFogSmooth(terrainHeight)) *
-            (vertical * exp(-4 * above)) * envelope * GroundFogSmooth(distanceToUnknown * 8);
+            (vertical * exp(-4 * above)) * envelope;
         density = (1 - GroundFogExtinction.w) * valley + GroundFogExtinction.w * density;
     }
     return isfinite(density) ? saturate(density) : 0;
 }
+#if defined(SCENE_COLOR_OUTPUT)
+// Fog in front of a pixel that has no proof for the other media. The prepared chart lies
+// inside the fine terrain box and the depth buffer holds the nearest surface, so this short
+// part of the ray needs neither the sky proof nor an opaque hit inside the box.
+// Returns premultiplied radiance and transmission.
+OpticalSegment GroundFogInFront(float depth, float3 eye, float3 ray, float rayLength)
+{
+    OpticalSegment result = OpticalIdentity();
+    if (GroundFogRadial.w <= 0 || VolumeDepthProjection.z != 1 || !(VolumeDepthProjection.y > 0)) return result;
+    float surface = 1e10;
+    if (depth < 1)
+    {
+        float delta = depth - VolumeDepthProjection.x;
+        float2 origin = float2(VolumeDepthOrigin.x + VolumeDepthOrigin.y, VolumeDepthOrigin.z + VolumeDepthOrigin.w) * 0.5;
+        float2 direction = float2(VolumeDepthDirection.x + VolumeDepthDirection.y,
+            VolumeDepthDirection.z + VolumeDepthDirection.w) * 0.5;
+        surface = (origin.x - delta * origin.y) / (delta * direction.y - direction.x) / VolumeDepthProjection.y;
+        if (!(surface > 0)) return result;
+    }
+    float2 range;
+    if (!TryGroundFogRange(eye, ray, surface, range)) return result;
+    const uint steps = 12;
+    float stepSize = (range.y - range.x) / steps;
+    [loop] for (uint sample = 0; sample < steps; sample++)
+    {
+        float density = GroundFogDensity(eye + ray * (range.x + (sample + 0.5) * stepSize));
+        OpticalAccumulate(result, OpticalHomogeneous(density * GroundFogExtinction.rgb,
+            density * GroundFogSource.rgb, stepSize * rayLength));
+    }
+    return result;
+}
+// The blend unit has one coverage, so coloured extinction uses its mean.
+float4 GroundFogCoverage(OpticalSegment fog, float share)
+{
+    float3 radiance = fog.radiance * OpticalParameters.z;
+    if (!all(isfinite(radiance)) || any(radiance < 0)) return 0;
+    return float4(min(radiance, 65504), 1 - dot(fog.transmission, 1.0 / 3)) * share;
+}
+#endif
