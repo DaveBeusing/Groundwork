@@ -65,7 +65,7 @@ public sealed partial class PresentationSmokeTests
         public long? MaskPlanObservedAt, NativeTerrainUploadAt, PublicationObservedAt;
         public JsonElement? Observation, BaselineIdentity;
 
-        internal double? Milliseconds(long? start, long? end) =>
+        internal static double? Milliseconds(long? start, long? end) =>
             start is { } a && a > 0 && end is { } b && b > 0 && b >= a ? (b - a) * 1000d / Stopwatch.Frequency : null;
 
         internal bool HasOrderedMaskReturn()
@@ -152,7 +152,7 @@ public sealed partial class PresentationSmokeTests
     {
         var trace = CompletePhaseTrace();
         Assert.IsTrue(trace.HasOrderedMaskReturn());
-        Assert.AreEqual(0d, trace.Milliseconds(trace.AfterBeginHeldTickAcquisition, trace.AfterBeginHeldTickAwait));
+        Assert.AreEqual(0d, HealthyQueuePhaseTrace.Milliseconds(trace.AfterBeginHeldTickAcquisition, trace.AfterBeginHeldTickAwait));
         using var json = JsonDocument.Parse(trace.Serialize(null));
         Assert.IsTrue(json.RootElement.GetProperty("complete").GetBoolean());
         foreach (var invalid in new long[] { -1, 0 })
@@ -162,9 +162,9 @@ public sealed partial class PresentationSmokeTests
             Assert.IsFalse(trace.HasOrderedMaskReturn());
             using var invalidJson = JsonDocument.Parse(trace.Serialize(null));
             Assert.IsFalse(invalidJson.RootElement.GetProperty("complete").GetBoolean());
-            Assert.IsNull(trace.Milliseconds(invalid, 10));
-            Assert.IsNull(trace.Milliseconds(invalid, invalid));
-            Assert.IsNull(trace.Milliseconds(1, invalid));
+            Assert.IsNull(HealthyQueuePhaseTrace.Milliseconds(invalid, 10));
+            Assert.IsNull(HealthyQueuePhaseTrace.Milliseconds(invalid, invalid));
+            Assert.IsNull(HealthyQueuePhaseTrace.Milliseconds(1, invalid));
         }
         trace = CompletePhaseTrace();
         trace.BeforeMaskApi = 0;
@@ -175,7 +175,7 @@ public sealed partial class PresentationSmokeTests
     public void HealthyQueuePhaseTracePartialFailureCancellationAndRejectedMaskRemainIncomplete()
     {
         var trace = new HealthyQueuePhaseTrace { ProtectedRequestAt = 42, BeforeMaskApi = 43 };
-        Assert.IsNull(trace.Milliseconds(trace.ProtectedRequestAt, trace.AfterMaskApi));
+        Assert.IsNull(HealthyQueuePhaseTrace.Milliseconds(trace.ProtectedRequestAt, trace.AfterMaskApi));
         foreach (var primary in new Exception[] { new InvalidOperationException("failed"), new OperationCanceledException("cancelled") })
         {
             using var json = JsonDocument.Parse(trace.Serialize(primary));
