@@ -393,7 +393,9 @@ public sealed partial class PresentationSmokeTests
                 Assert.IsGreaterThan(0, appliedWidth);
                 Assert.IsGreaterThan(0, appliedHeight);
                 Assert.AreEqual(windowAtSetup.Revision, windowAtRetirement.Revision,
-                    "The window changed before the first edited frame retired.");
+                    $"The window changed before the first edited frame retired. " +
+                    $"Setup: {windowAtSetup}; retirement: {windowAtRetirement}; " +
+                    $"applied client: {appliedWidth}x{appliedHeight}.");
                 Assert.AreEqual(windowAtSetup.ClientWidth, appliedWidth);
                 Assert.AreEqual(windowAtSetup.ClientHeight, appliedHeight);
                 Console.WriteLine("TEX03-MIXED " + JsonSerializer.Serialize(new
