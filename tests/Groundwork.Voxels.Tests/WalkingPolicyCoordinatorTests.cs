@@ -10,7 +10,6 @@ public sealed class WalkingPolicyCoordinatorTests
         new Guid("10213243-5465-7687-98a9-bacbdcedfe0f"), 42, 1, 1, 1, new string('a', 64), 128);
     private static PlanetVector P(double x, double y, double z) => new(x, y, z);
     private static PlanetWalkState Airborne => new(P(0,0,20),P(1,0,0),default);
-    private const VolumeWalkingPolicy Policy = VolumeWalkingPolicy.CertifiedHorizontalBlock;
     private static VolumeSweepResult Clear => new(VolumeQueryStatus.Clear,1,default,default,0);
 
     [TestMethod]
@@ -64,12 +63,14 @@ public sealed class WalkingPolicyCoordinatorTests
     }
 
     [TestMethod]
-    public async Task ExplicitPolicyUsesAdmittedFrameAndPublishesOnlyAtCoreCommit()
+    [DataRow(VolumeWalkingPolicy.CertifiedHorizontalBlock)]
+    [DataRow(VolumeWalkingPolicy.ExactSlide)]
+    public async Task ExplicitPolicyUsesAdmittedFrameAndPublishesOnlyAtCoreCommit(VolumeWalkingPolicy policy)
     {
         using var run=new Run(p=>p.Z-16);await run.Publish();
-        Assert.IsNull(run.Coordinator.TryPlanMovement(Airborne,1,0,Policy,out _));
+        Assert.IsNull(run.Coordinator.TryPlanMovement(Airborne,1,0,policy,out _));
         using var frame=await run.Open();
-        var draft=run.Coordinator.TryPlanMovement(Airborne,1,0,Policy,out var status,new(16_000_000,256));
+        var draft=run.Coordinator.TryPlanMovement(Airborne,1,0,policy,out var status,new(16_000_000,256));
         Assert.IsNotNull(draft);Assert.AreEqual(VolumeQueryStatus.Clear,status);
         Assert.IsNull(((VolumeWorldRoot)run.World.Publication.Committed.Read().Root).Player);
         var cut=await CoreRuntimeFixture.SealAsync(run.World,run.Tick,BarrierKind.CommitResults);
@@ -78,16 +79,18 @@ public sealed class WalkingPolicyCoordinatorTests
         Assert.AreEqual(draft.Result.State,((VolumeWorldRoot)run.World.Publication.Committed.Read().Root).Player);
         CoreRuntimeFixture.PublishObserver(run.World,run.World.Publication.Committed.Read().Stamp,(int)run.Tick);
         await run.Begin();
-        Assert.IsNull(run.Coordinator.TryPlanMovement(Airborne,1,0,Policy,out status));
+        Assert.IsNull(run.Coordinator.TryPlanMovement(Airborne,1,0,policy,out status));
         Assert.AreEqual(VolumeQueryStatus.Invalid,status);
-        var next=run.Coordinator.TryPlanMovement(draft.Result.State,0,0,Policy,out _);Assert.IsNotNull(next);
+        var next=run.Coordinator.TryPlanMovement(draft.Result.State,0,0,policy,out _);Assert.IsNotNull(next);
         cut=await CoreRuntimeFixture.SealAsync(run.World,run.Tick,BarrierKind.CommitResults);
         Assert.IsNull(run.Coordinator.TryPrepareMovement(draft,cut,[]));
         Assert.IsNotNull(run.Coordinator.TryPrepareMovement(next,cut,[]));
     }
 
     [TestMethod]
-    public async Task StaticRefusalMalformedContactAndFinalClearanceNeverCreateDrafts()
+    [DataRow(VolumeWalkingPolicy.CertifiedHorizontalBlock)]
+    [DataRow(VolumeWalkingPolicy.ExactSlide)]
+    public async Task StaticRefusalMalformedContactAndFinalClearanceNeverCreateDrafts(VolumeWalkingPolicy policy)
     {
         using var run=new Run(p=>p.Z-16);await run.Publish();using var frame=await run.Open();
         var root=run.World.Publication.Committed.Read().Root;
@@ -98,19 +101,21 @@ public sealed class WalkingPolicyCoordinatorTests
         {
             var calls=0;
             Assert.IsNull(run.Coordinator.TryPlanMovementWithStaticObstacles(Airborne,1,0,
-                (_,_)=>++calls==3?failure:Clear,Policy,out var status));
+                (_,_)=>++calls==3?failure:Clear,policy,out var status));
             Assert.AreEqual(failure.Status==VolumeQueryStatus.Contact?VolumeQueryStatus.Invalid:failure.Status,status);
             Assert.AreEqual(3,calls);Assert.AreSame(root,run.World.Publication.Committed.Read().Root);
         }
         var finalCalls=0;
         Assert.IsNull(run.Coordinator.TryPlanMovementWithStaticObstacles(Airborne,1,0,
-            (_,_)=>++finalCalls==6?new(VolumeQueryStatus.Contact,0,P(0,0,1),default,0):Clear,Policy,out var finalStatus));
+            (_,_)=>++finalCalls==6?new(VolumeQueryStatus.Contact,0,P(0,0,1),default,0):Clear,policy,out var finalStatus));
         Assert.AreEqual(VolumeQueryStatus.Contact,finalStatus);Assert.AreEqual(6,finalCalls);
         Assert.AreSame(root,run.World.Publication.Committed.Read().Root);
     }
 
     [TestMethod]
-    public async Task SharedAllowanceIsNotRestartedAfterValidation()
+    [DataRow(VolumeWalkingPolicy.CertifiedHorizontalBlock)]
+    [DataRow(VolumeWalkingPolicy.ExactSlide)]
+    public async Task SharedAllowanceIsNotRestartedAfterValidation(VolumeWalkingPolicy policy)
     {
         using var run=new Run(p=>p.Z-16);await run.Publish();using var frame=await run.Open();
         using var read=run.Coordinator.TryRead();Assert.IsNotNull(read);
@@ -118,24 +123,48 @@ public sealed class WalkingPolicyCoordinatorTests
         Assert.AreEqual(VolumeQueryStatus.Clear,validation.Status);Assert.IsGreaterThan(0,validation.TriangleTests);
         var calls=0;var root=run.World.Publication.Committed.Read().Root;
         Assert.IsNull(run.Coordinator.TryPlanMovementWithStaticObstacles(Airborne,1,0,
-            (_,_)=>{calls++;return Clear;},Policy,out var status,new(validation.TriangleTests,64)));
+            (_,_)=>{calls++;return Clear;},policy,out var status,new(validation.TriangleTests,64)));
         Assert.AreEqual(VolumeQueryStatus.BudgetExceeded,status);Assert.AreEqual(1,calls);
         Assert.AreSame(root,run.World.Publication.Committed.Read().Root);
     }
 
     [TestMethod]
-    public async Task StopAndViewChangeRevokeExplicitPolicyPreparedPublication()
+    [DataRow(VolumeWalkingPolicy.CertifiedHorizontalBlock)]
+    [DataRow(VolumeWalkingPolicy.ExactSlide)]
+    public async Task StopAndViewChangeRevokeExplicitPolicyPreparedPublication(VolumeWalkingPolicy policy)
     {
         foreach(var stop in new[]{false,true})
         {
             using var run=new Run(p=>p.Z-16);await run.Publish();using var frame=await run.Open();
-            var draft=run.Coordinator.TryPlanMovement(Airborne,1,0,Policy,out _);Assert.IsNotNull(draft);
+            var draft=run.Coordinator.TryPlanMovement(Airborne,1,0,policy,out _);Assert.IsNotNull(draft);
             var cut=await CoreRuntimeFixture.SealAsync(run.World,run.Tick,BarrierKind.CommitResults);
             var prepared=run.Coordinator.TryPrepareMovement(draft,cut,[]);Assert.IsNotNull(prepared);
             if(stop)run.Coordinator.Stop();else run.Coordinator.ChangeView(PlanetLocalFrame.Create(default),2);
             Assert.AreEqual(BarrierStatus.Unchanged,run.World.Publication.Finalization.TryFinalize(prepared).Status);
             Assert.IsNull(((VolumeWorldRoot)run.World.Publication.Committed.Read().Root).Player);
         }
+    }
+
+    [TestMethod]
+    [DataRow(VolumeWalkingPolicy.CertifiedHorizontalBlock)]
+    [DataRow(VolumeWalkingPolicy.ExactSlide)]
+    public async Task InitialOverlapNeverCreatesOrPublishesAMovementDraft(VolumeWalkingPolicy policy)
+    {
+        using var run=new Run(p=>p.Z-16);await run.Publish();using var frame=await run.Open();
+        var root=run.World.Publication.Committed.Read().Root;
+        var calls=0;
+        Assert.IsNull(run.Coordinator.TryPlanMovementWithStaticObstacles(Airborne,1,0,
+            (_,_)=>{calls++;return new(VolumeQueryStatus.InitialOverlap,0,default,default,0);},policy,out var status));
+        Assert.AreEqual(VolumeQueryStatus.InitialOverlap,status);Assert.AreEqual(1,calls);
+        Assert.AreSame(root,run.World.Publication.Committed.Read().Root);
+
+        // The lower cap penetrates the floor; movement must not bypass initial validation.
+        var overlapping=Airborne with { Position=P(0,0,15.9) };
+        calls=0;
+        Assert.IsNull(run.Coordinator.TryPlanMovementWithStaticObstacles(overlapping,1,0,
+            (_,_)=>{calls++;return Clear;},policy,out status));
+        Assert.AreEqual(VolumeQueryStatus.InitialOverlap,status);Assert.AreEqual(0,calls);
+        Assert.AreSame(root,run.World.Publication.Committed.Read().Root);
     }
 
     private sealed class Source(Func<LatticeCoordinate, long> density) : IPlanetBrickSource
