@@ -13,6 +13,7 @@ public sealed class WindowsAudioOutput : IDisposable
 {
     private readonly SpatialAudioMixer mixer;
     private readonly Func<IWindowsAudioDevice> open;
+    private readonly Func<IWindowsAudioDeviceChanges>? observeChanges;
     private readonly IWindowsAudioThreadPriority? priority;
     private readonly WindowsAudioTimingRecorder timing = new();
     private readonly ManualResetEvent stopping = new(false);
@@ -25,10 +26,10 @@ public sealed class WindowsAudioOutput : IDisposable
     private int lastError;
 
     public WindowsAudioOutput(SpatialAudioMixer mixer)
-        : this(mixer, () => new WindowsAudioDevice(mixer.Options.SampleRate), priority: new WindowsAudioThreadPriority()) { }
+        : this(mixer, () => new WindowsAudioDevice(mixer.Options.SampleRate), priority: new WindowsAudioThreadPriority(), observeChanges: () => new WindowsAudioDeviceChanges()) { }
 
     internal WindowsAudioOutput(SpatialAudioMixer mixer, Func<IWindowsAudioDevice> open, int shutdownTimeoutMilliseconds = 5000,
-        IWindowsAudioThreadPriority? priority = null)
+        IWindowsAudioThreadPriority? priority = null, Func<IWindowsAudioDeviceChanges>? observeChanges = null)
     {
         ArgumentNullException.ThrowIfNull(mixer);
         ArgumentNullException.ThrowIfNull(open);
@@ -38,6 +39,7 @@ public sealed class WindowsAudioOutput : IDisposable
         this.mixer = mixer;
         this.open = open;
         this.priority = priority;
+        this.observeChanges = observeChanges;
         discard = new float[mixer.Options.MaximumBlockFrames * 2];
         thread = new Thread(Run) { IsBackground = true, Name = "Groundwork audio output" };
         thread.SetApartmentState(ApartmentState.STA);
@@ -56,13 +58,18 @@ public sealed class WindowsAudioOutput : IDisposable
 
     private void Run()
     {
+        IWindowsAudioDeviceChanges? changes = null;
         try
         {
             while (!stopping.WaitOne(0))
             {
                 Volatile.Write(ref state, (int)WindowsAudioOutputState.Opening);
+                bool changed = false;
                 try
                 {
+                    changes ??= observeChanges?.Invoke();
+                    // Consume earlier notifications before resolving the current default.
+                    _ = changes?.Changed.WaitOne(0);
                     using var device = open();
                     if (stopping.WaitOne(0)) return;
                     // Only the device session is elevated; opening and the unavailable timeline are not.
@@ -70,7 +77,9 @@ public sealed class WindowsAudioOutput : IDisposable
                     try
                     {
                         timing.BeginSession(device.PeriodMicroseconds, elevated);
-                        if (!RunSession(device)) return;
+                        int result = RunSession(device, changes);
+                        if (result == 0) return;
+                        changed = result == 2;
                     }
                     finally { if (elevated) priority!.Leave(); }
                 }
@@ -80,6 +89,7 @@ public sealed class WindowsAudioOutput : IDisposable
                     Volatile.Write(ref lastError, error.HResult);
                     Volatile.Write(ref state, (int)WindowsAudioOutputState.Unavailable);
                 }
+                if (changed) continue; // Endpoint and priority have settled before replacement.
                 // Continue the bounded audio timeline while unavailable: queued old footsteps
                 // must not replay on reopen, and the world producer must not wait for a device.
                 long began = Stopwatch.GetTimestamp();
@@ -97,14 +107,31 @@ public sealed class WindowsAudioOutput : IDisposable
             }
         }
         catch (Exception error) { Volatile.Write(ref lastError, error.HResult); }
-        finally { Volatile.Write(ref state, (int)WindowsAudioOutputState.Stopped); }
+        finally
+        {
+            // A failed unregister retains exactly one inert registration on this owner.
+            // Shutdown remains retryable; never release callback storage on failure.
+            if (changes is not null)
+                while (true)
+                {
+                    try { changes.Dispose(); break; }
+                    catch (Exception error) when (error is IOException or System.Runtime.InteropServices.COMException or InvalidOperationException)
+                    {
+                        Volatile.Write(ref lastError, error.HResult);
+                        Volatile.Write(ref state, (int)WindowsAudioOutputState.Unavailable);
+                        Thread.Sleep(100);
+                    }
+                }
+            Volatile.Write(ref state, (int)WindowsAudioOutputState.Stopped);
+        }
     }
 
-    /// <summary>Returns false for shutdown and true when the device is lost.</summary>
-    private bool RunSession(IWindowsAudioDevice device)
+    /// <summary>0: shutdown; 1: endpoint fault; 2: default changed.</summary>
+    private int RunSession(IWindowsAudioDevice device, IWindowsAudioDeviceChanges? changes)
     {
-        WaitHandle[] events = [stopping, device.Ready];
-        if (!TryFill(device)) return true;
+        WaitHandle[] events = changes is null ? [stopping, device.Ready] : [stopping, changes.Changed, device.Ready];
+        if (changes?.Changed.WaitOne(0) == true) return 2;
+        if (!TryFill(device)) return 1;
         device.Start();
         Volatile.Write(ref state, (int)WindowsAudioOutputState.Running);
         int timeouts = 0;
@@ -112,14 +139,15 @@ public sealed class WindowsAudioOutput : IDisposable
         {
             int signal = WaitHandle.WaitAny(events, 1000);
             long wake = Stopwatch.GetTimestamp();
-            if (signal == 0) return false;
+            if (signal == 0) return 0;
+            if (changes is not null && signal == 1) return 2;
             if (signal == WaitHandle.WaitTimeout)
             {
                 if (++timeouts >= 3) throw new IOException("Audio endpoint stopped signaling.");
                 continue;
             }
             timeouts = 0;
-            if (!TryFill(device)) return true;
+            if (!TryFill(device)) return 1;
             timing.Record(wake, Stopwatch.GetTimestamp(), device.QueuedFrames);
         }
     }
