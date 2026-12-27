@@ -39,13 +39,15 @@ public sealed partial class PresentationSmokeTests
     }
 
     private static async Task RunVisualEditPressure(bool warp, int sample = 0, bool diagnosticsRequested = true,
-        bool nativeCopyHold = false)
+        bool nativeCopyHold = false, HealthyQueuePhaseTrace? phaseTrace = null)
     {
         const int copyLimit = GpuDevice.MaxTextureCopyBytes;
         const int propCount = 32_768;
         const ulong maskSequence = 5;
         const ulong editSequence = 6;
         var measure = sample != 0;
+        Assert.IsFalse(phaseTrace is not null && (!warp || sample != 1 || diagnosticsRequested || nativeCopyHold),
+            "Phase tracing is restricted to one WARP normal-copy sample with diagnostics disabled.");
         Assert.IsFalse(nativeCopyHold && (measure || !diagnosticsRequested),
             "Native copy holds are diagnostic correctness controls, never healthy-queue measurements.");
         var qualification = nativeCopyHold ? new D3D12TextureCopyQualification() : null;
@@ -218,6 +220,12 @@ public sealed partial class PresentationSmokeTests
             Assert.IsNotNull(original);
             initial = original.Info;
             var cut = Cut(initial);
+            if (phaseTrace is not null)
+                phaseTrace.BaselineIdentity = JsonSerializer.SerializeToElement(new
+                {
+                    world = cut.World, rendererEpoch = cut.View.RendererEpoch,
+                    initial.Generation, initial.TerrainRevision, initial.PlanIdentity,
+                }, JsonSerializerOptions.Web);
             props.Publish(new(cut.World, cut.View.RendererEpoch, cut.TerrainRevision, cut.CoverageGeneration), cells);
             StageProp(cells[0]);
             Assert.AreEqual(MeshReplacementSubmissionResult.Accepted,
@@ -253,6 +261,7 @@ public sealed partial class PresentationSmokeTests
             {
                 windowAtSetup = window.Read();
                 producerArmedAt = Stopwatch.GetTimestamp();
+                if (phaseTrace is not null) phaseTrace.BeforeStartHealthyEdit = Stopwatch.GetTimestamp();
                 edit = StartHealthyEdit();
             }
             resumeFrame.Set();
@@ -488,7 +497,7 @@ public sealed partial class PresentationSmokeTests
                     $"applied client: {appliedWidth}x{appliedHeight}.");
                 Assert.AreEqual(windowAtSetup.ClientWidth, appliedWidth);
                 Assert.AreEqual(windowAtSetup.ClientHeight, appliedHeight);
-                Console.WriteLine("TEX03-MIXED " + JsonSerializer.Serialize(new
+                EmitHealthyObservation(new
                 {
                     schema = 1,
                     fixture = "tex03-wp11-edited-volume-wp16-props-v1",
@@ -527,20 +536,40 @@ public sealed partial class PresentationSmokeTests
                         maskPlanObservedAt, nativeTerrainUploadAt, publicationObservedAt, firstContentRequestAt,
                         resources.DrawTimestamp, resources.PresentTimestamp, resources.RetiredPresentTimestamp, movementOpenedAt },
                     peaks = new { terrain = ResourceVector(peak), texture = texturePeak },
-                }, JsonSerializerOptions.Web));
+                });
             }
         }
         finally
         {
-            heldCopy?.Dispose();
-            resumeFrame.Set();
-            resumeCopy.Set();
-            runtime.StopControl.RequestStop(HostStopReason.ExternalCancellation);
-            if (edit is { IsCompleted: false })
+            try
             {
-                await timeout.CancelAsync();
-                try { await edit; }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+                heldCopy?.Dispose();
+                resumeFrame.Set();
+                resumeCopy.Set();
+                runtime.StopControl.RequestStop(HostStopReason.ExternalCancellation);
+                if (edit is { IsCompleted: false })
+                {
+                    await timeout.CancelAsync();
+                    try { await edit; }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+                }
+            }
+            finally
+            {
+                if (phaseTrace is not null)
+                {
+                    phaseTrace.ProducerArmedAt = producerArmedAt == 0 ? null : producerArmedAt;
+                    phaseTrace.CopyStartedAt = copyStartedAt == 0 ? null : copyStartedAt;
+                    phaseTrace.ProtectedRequestAt = protectedRequestAt == 0 ? null : protectedRequestAt;
+                    phaseTrace.TerrainWorkAdmissionObservedAt = terrainWorkAdmissionObservedAt == 0 ? null : terrainWorkAdmissionObservedAt;
+                    phaseTrace.RendererStageAdmissionObservedAt = rendererStageAdmissionObservedAt == 0 ? null : rendererStageAdmissionObservedAt;
+                    phaseTrace.MaskPlanObservedAt = maskPlanObservedAt == 0 ? null : maskPlanObservedAt;
+                    phaseTrace.NativeTerrainUploadAt = nativeTerrainUploadAt == 0 ? null : nativeTerrainUploadAt;
+                    phaseTrace.PublicationObservedAt = publicationObservedAt == 0 ? null : publicationObservedAt;
+                    phaseTrace.CopyExecutedAt = copyExecutedAt == 0 ? null : copyExecutedAt;
+                    phaseTrace.CopyCompletionObservedAt = copyCompletionObservedAt == 0 ? null : copyCompletionObservedAt;
+                    phaseTrace.MaskAdmissionObservedAt = maskAdmissionObservedAt == 0 ? null : maskAdmissionObservedAt;
+                }
             }
         }
 
@@ -591,13 +620,27 @@ public sealed partial class PresentationSmokeTests
             staging = snapshot.GetBalance(D3D12ResourceOwner.TextureStaging),
         };
 
+        void EmitHealthyObservation<T>(T observation)
+        {
+            if (phaseTrace is null)
+                Console.WriteLine("TEX03-MIXED " + JsonSerializer.Serialize(observation, JsonSerializerOptions.Web));
+            else
+                // Freeze at the original emission point, before disposal mutates resource ledgers.
+                phaseTrace.Observation = JsonSerializer.SerializeToElement(observation, JsonSerializerOptions.Web);
+        }
+
         async Task<VolumeViewIdentity> StartHealthyEdit()
         {
+            if (phaseTrace is not null) phaseTrace.StartHealthyEditEntered = Stopwatch.GetTimestamp();
+            if (phaseTrace is not null) phaseTrace.BeforeCopyIssuedAwait = Stopwatch.GetTimestamp();
             await copyIssued.Task.WaitAsync(token);
+            if (phaseTrace is not null) phaseTrace.AfterCopyIssuedAwait = Stopwatch.GetTimestamp();
             protectedRequestAt = Stopwatch.GetTimestamp();
+            if (phaseTrace is not null) phaseTrace.ProtectedRequestAt = protectedRequestAt;
             optionalAttemptsAtRequest = Volatile.Read(ref optionalAttempts);
+            if (phaseTrace is not null) phaseTrace.BeforeCutFloor = Stopwatch.GetTimestamp();
             var editedView = await run.CutFloor(renderer, token, maskSequence: maskSequence,
-                observeAdmission: ObserveAdmission);
+                observeAdmission: ObserveAdmission, phaseTrace: phaseTrace);
             publicationObservedAt = Stopwatch.GetTimestamp();
             return editedView;
         }
@@ -609,6 +652,7 @@ public sealed partial class PresentationSmokeTests
             {
                 case VolumeRun.EditAdmission.Mask:
                     maskAdmissionObservedAt = observedAt;
+                    if (phaseTrace is not null) phaseTrace.MaskAdmissionObservedAt = observedAt;
                     optionalAttemptsAtMaskAdmission = Volatile.Read(ref optionalAttempts);
                     break;
                 case VolumeRun.EditAdmission.TerrainWork:
