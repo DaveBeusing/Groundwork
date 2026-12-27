@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using Groundwork.Core;
 using Groundwork.Core.Tests;
@@ -789,23 +790,60 @@ public sealed partial class PresentationSmokeTests
 
         internal async Task<VolumeViewIdentity> CutFloor(D3D12Renderer? renderer, CancellationToken token,
             VolumeBrushIntent? brush = null, PlanetVector? rebase = null, ulong maskSequence = 3,
-            Action<EditAdmission>? observeAdmission = null)
+            Action<EditAdmission>? observeAdmission = null, HealthyQueuePhaseTrace? phaseTrace = null)
         {
-            var begin = await BeginHeldTick();
-            Assert.IsTrue(Terrain.BeginTick(begin));
+            if (phaseTrace is not null) phaseTrace.CutFloorEntered = Stopwatch.GetTimestamp();
+            if (phaseTrace is not null) phaseTrace.BeforeBeginHeldTick = Stopwatch.GetTimestamp();
+            var beginTask = BeginHeldTick();
+            if (phaseTrace is not null)
+            {
+                phaseTrace.AfterBeginHeldTickAcquisition = Stopwatch.GetTimestamp();
+                phaseTrace.BeginHeldTickWasCompleted = beginTask.IsCompleted;
+            }
+            var begin = await beginTask;
+            if (phaseTrace is not null) phaseTrace.AfterBeginHeldTickAwait = Stopwatch.GetTimestamp();
+            if (phaseTrace is not null) phaseTrace.BeforeTerrainBeginTick = Stopwatch.GetTimestamp();
+            var began = Terrain.BeginTick(begin);
+            if (phaseTrace is not null) phaseTrace.AfterTerrainBeginTick = Stopwatch.GetTimestamp();
+            Assert.IsTrue(began);
             var edit = brush is { } requested ? requested with { Tick = begin.Tick } :
                 new VolumeBrushIntent(begin.Tick, 1, 1, new(28, 28, -2), new(36, 36, 1), VolumeBrushOperation.Remove);
             var selection = _selection;
             if (_editSource is PlanetGeologyField && VolumeStreamingCoordinator.TryGetEditDependencies(edit, out var footprint))
                 selection = SelectCave(_selection.Descriptor, footprint);
-            Assert.AreEqual(VolumeAdmission.Accepted, Terrain.SealEditTick(begin.Tick, _selection.Descriptor, [edit]));
+            if (phaseTrace is not null) phaseTrace.BeforeSealEditTick = Stopwatch.GetTimestamp();
+            var sealedEdit = Terrain.SealEditTick(begin.Tick, _selection.Descriptor, [edit]);
+            if (phaseTrace is not null)
+            {
+                phaseTrace.AfterSealEditTick = Stopwatch.GetTimestamp();
+                phaseTrace.SealEditResult = sealedEdit;
+            }
+            Assert.AreEqual(VolumeAdmission.Accepted, sealedEdit);
             var view = Terrain.View;
-            Assert.IsTrue(view.Frame.TryRebase(rebase ?? new PlanetVector(32, 32, 0), out var frame));
+            if (phaseTrace is not null) phaseTrace.BeforeTryRebase = Stopwatch.GetTimestamp();
+            var rebased = view.Frame.TryRebase(rebase ?? new PlanetVector(32, 32, 0), out var frame);
+            if (phaseTrace is not null)
+            {
+                phaseTrace.AfterTryRebase = Stopwatch.GetTimestamp();
+                phaseTrace.RebaseResult = rebased;
+            }
+            Assert.IsTrue(rebased);
+            if (phaseTrace is not null) phaseTrace.BeforeChangeView = Stopwatch.GetTimestamp();
             var next = Terrain.ChangeView(frame, view.RendererEpoch);
+            if (phaseTrace is not null) phaseTrace.AfterChangeView = Stopwatch.GetTimestamp();
             if (renderer is null)
                 Assert.IsTrue(Terrain.ConfirmMask(next));
             else
-                Assert.AreEqual(RenderSubmissionResult.Accepted, renderer.TrySubmitVolumeMask(next, maskSequence, Vector4.Zero));
+            {
+                if (phaseTrace is not null) phaseTrace.BeforeMaskApi = Stopwatch.GetTimestamp();
+                var maskResult = renderer.TrySubmitVolumeMask(next, maskSequence, Vector4.Zero);
+                if (phaseTrace is not null)
+                {
+                    phaseTrace.AfterMaskApi = Stopwatch.GetTimestamp();
+                    phaseTrace.MaskResult = maskResult;
+                }
+                Assert.AreEqual(RenderSubmissionResult.Accepted, maskResult);
+            }
             observeAdmission?.Invoke(EditAdmission.Mask);
             Assert.AreEqual(VolumeAdmission.Accepted, Terrain.TryStageEdit(begin.Tick, edit.Id, selection, _meshBytes, _unit, out var work));
             Assert.IsNotNull(work);
