@@ -110,6 +110,43 @@ public sealed class WindowsAudioOutputTests
     }
 
     [TestMethod]
+    public void PrefillFailureSkipsStartAndReleasesEndpointAndPriorityBeforeReopen()
+    {
+        var failed = new FakeDevice { PrefillResult = FakeDevice.DeviceLost };
+        var recovered = new FakeDevice();
+        var priority = new FakePriority();
+        int opens = 0;
+        bool releasedBeforeReopen = false;
+        var output = new WindowsAudioOutput(Mixer(), () =>
+        {
+            if (Interlocked.Increment(ref opens) == 1) return failed;
+            releasedBeforeReopen = failed.Disposed && !priority.Held && priority.Leaves == 1 &&
+                failed.OwnerThread == failed.DisposalThread && failed.OwnerThread == priority.LeaveThread;
+            return recovered;
+        }, priority: priority);
+        try
+        {
+            Assert.IsTrue(recovered.Started.Wait(TimeSpan.FromSeconds(5)));
+            SignalAndAwaitFill(recovered, 2);
+            Assert.AreEqual(WindowsAudioOutputState.Running, output.State);
+            Assert.AreEqual(FakeDevice.DeviceLost, output.LastError);
+            Assert.AreEqual(2, opens);
+            Assert.AreEqual(1, failed.FillAttempts);
+            Assert.AreEqual(0, failed.Fills);
+            Assert.IsFalse(failed.Started.IsSet, "An endpoint with failed prefill must never start.");
+            Assert.AreNotEqual(Environment.CurrentManagedThreadId, failed.OwnerThread);
+            Assert.IsTrue(releasedBeforeReopen);
+        }
+        finally { output.Dispose(); }
+        Assert.IsTrue(recovered.Disposed);
+        Assert.AreEqual(recovered.OwnerThread, recovered.DisposalThread);
+        Assert.AreEqual(2, priority.Enters);
+        Assert.AreEqual(2, priority.Leaves);
+        Assert.IsFalse(priority.Held);
+        Assert.AreEqual(WindowsAudioOutputState.Stopped, output.State);
+    }
+
+    [TestMethod]
     public void SlowOpenShutdownIsRetryableAndNeverStartsAfterStop()
     {
         using var entered = new ManualResetEventSlim(false);
@@ -249,11 +286,13 @@ public sealed class WindowsAudioOutputTests
         private readonly float[] scratch = new float[512];
         internal readonly ManualResetEventSlim Started = new(false);
         internal int Fills;
+        internal int FillAttempts;
         internal int OwnerThread;
         internal int DisposalThread;
         internal bool Disposed;
         internal bool DisconnectAfterPrefill;
         internal int StartResult { get; init; }
+        internal int PrefillResult { get; init; }
         internal volatile uint NextQueuedFrames;
         public WaitHandle Ready => ready;
         public double PeriodMicroseconds { get; init; }
@@ -268,6 +307,9 @@ public sealed class WindowsAudioOutputTests
         internal const int DeviceLost = unchecked((int)0x88890004);
         public int Fill(SpatialAudioMixer mixer)
         {
+            OwnerThread = Environment.CurrentManagedThreadId;
+            FillAttempts++;
+            if (Fills == 0 && PrefillResult < 0) return PrefillResult;
             if (DisconnectAfterPrefill && Fills > 0) return DeviceLost;
             QueuedFrames = NextQueuedFrames;
             mixer.Render(scratch);
