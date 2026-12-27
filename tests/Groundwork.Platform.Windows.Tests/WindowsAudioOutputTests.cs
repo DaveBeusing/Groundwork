@@ -424,18 +424,55 @@ public sealed class WindowsAudioOutputTests
         Assert.IsTrue(changes.Disposed);
     }
 
+    [TestMethod]
+    public void UnregisterAccessDeniedRetainsCustodyAndPreservesNativeErrorUntilRetry()
+    {
+        const int accessDenied = unchecked((int)0x80070005);
+        var error = Assert.ThrowsExactly<IOException>(() => WindowsAudioDeviceChanges.CheckUnregisterResult(accessDenied));
+        Assert.AreEqual(accessDenied, error.HResult);
+        var changes = new FakeChanges { RefuseDisposal = true, DisposalFailureCode = accessDenied };
+        var device = new FakeDevice();
+        var output = new WindowsAudioOutput(Mixer(), () => device, shutdownTimeoutMilliseconds: 20,
+            observeChanges: () => changes);
+        try
+        {
+            Assert.IsTrue(device.Started.Wait(TimeSpan.FromSeconds(5)));
+            Assert.ThrowsExactly<TimeoutException>(() => output.Dispose());
+            Assert.IsTrue(changes.Failed.Wait(TimeSpan.FromSeconds(5)));
+            Assert.IsTrue(SpinWait.SpinUntil(() => output.LastError == accessDenied, 5000));
+            Assert.IsFalse(changes.Disposed);
+            changes.Signal.Notify(0, 0);
+            Assert.IsFalse(changes.Changed.WaitOne(0), "Failed unregister must retain an inert callback.");
+        }
+        finally
+        {
+            changes.RefuseDisposal = false;
+            Assert.IsTrue(SpinWait.SpinUntil(() => output.State == WindowsAudioOutputState.Stopped, 5000));
+            output.Dispose();
+        }
+        Assert.IsTrue(changes.Disposed);
+        Assert.AreEqual(device.OwnerThread, changes.DisposalThread);
+        Assert.AreEqual(accessDenied, output.LastError);
+    }
+
     private sealed class FakeChanges : IWindowsAudioDeviceChanges
     {
         internal readonly WindowsAudioChangeSignal Signal = new();
         internal readonly ManualResetEventSlim Failed = new(false);
         internal volatile bool RefuseDisposal;
+        internal int DisposalFailureCode;
         internal bool Disposed;
         internal int DisposalThread;
         public WaitHandle Changed => Signal.Changed;
         public void Dispose()
         {
             Signal.Deactivate();
-            if (RefuseDisposal) { Failed.Set(); throw new IOException("Owned unregister failure"); }
+            if (RefuseDisposal)
+            {
+                Failed.Set();
+                WindowsAudioDeviceChanges.CheckUnregisterResult(DisposalFailureCode);
+                throw new IOException("Owned unregister failure");
+            }
             DisposalThread = Environment.CurrentManagedThreadId;
             Signal.Dispose(); Disposed = true;
         }

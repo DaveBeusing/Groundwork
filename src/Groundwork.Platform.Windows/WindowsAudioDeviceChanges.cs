@@ -56,7 +56,7 @@ internal sealed unsafe partial class WindowsAudioDeviceChanges : IWindowsAudioDe
         // interface reference and enumerator until successful owner-thread unregister.
         if (registered)
         {
-            Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint, int>)(*(void***)enumerator)[7])(enumerator, callback));
+            CheckUnregisterResult(((delegate* unmanaged[Stdcall]<nint, nint, int>)(*(void***)enumerator)[7])(enumerator, callback));
             registered = false;
         }
         if (callback != 0) { Marshal.Release(callback); callback = 0; }
@@ -64,6 +64,14 @@ internal sealed unsafe partial class WindowsAudioDeviceChanges : IWindowsAudioDe
         signal.Dispose();
         if (initialized) { CoUninitialize(); initialized = false; }
         disposed = true;
+    }
+
+    // Marshal.ThrowExceptionForHR can map HRESULTs to unrelated exception types
+    // (for example UnauthorizedAccessException). Cleanup must always enter the
+    // owner's retained-custody retry path and preserve the original native code.
+    internal static void CheckUnregisterResult(int status)
+    {
+        if (status < 0) throw new IOException("Unable to unregister audio device notifications.", status);
     }
 
     [LibraryImport("ole32.dll")]
