@@ -9,6 +9,50 @@ namespace Groundwork.Rendering.D3D12.Tests;
 public sealed partial class PresentationSmokeTests
 {
     [TestMethod]
+    public async Task VolumeEditAdmissionObserverFailureReleasesWorkCredits()
+    {
+        using var run = new VolumeRun(editable: true, openFloor: true);
+        var view = run.Terrain.View;
+        Assert.IsTrue(run.Terrain.ConfirmMask(view));
+        await run.Publish(1, cut: false);
+        var failure = new InvalidOperationException("Injected terrain-admission observer failure.");
+        var observerCalls = 0;
+        VolumeStreamingStatistics admitted = default, afterFailure = default;
+        using (var original = run.Terrain.TryRead())
+        {
+            Assert.IsNotNull(original);
+            using var frame = run.Terrain.TryRegisterFrame(original.Info.Generation, view, 1);
+            Assert.IsNotNull(frame);
+            Assert.IsTrue(run.Terrain.AcknowledgeFrame(frame));
+            var observed = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() =>
+                run.CutFloor(null, CancellationToken.None, observeAdmission: admission =>
+                {
+                    if (admission != VolumeRun.EditAdmission.TerrainWork)
+                        return;
+                    observerCalls++;
+                    admitted = run.Terrain.Statistics;
+                    throw failure;
+                }));
+            Assert.AreSame(failure, observed);
+            afterFailure = run.Terrain.Statistics;
+        }
+        run.Terrain.Stop();
+        var stopped = run.Terrain.Statistics;
+        Assert.IsTrue(stopped.Stopped);
+        Assert.AreEqual(default(VolumeResources), stopped.Used,
+            "An observer failure must not leave an outstanding reservation after stop.");
+        Assert.AreEqual(0, stopped.Generations);
+        Assert.AreEqual(0, stopped.Readers);
+        Assert.AreEqual(1, observerCalls);
+        Assert.AreEqual(1, admitted.Used.QueueSlots, "The observer must fail after real work admission.");
+        Assert.AreEqual(1, admitted.Used.DensityJobs);
+        Assert.AreEqual(1, admitted.Used.MeshJobs);
+        Assert.AreEqual(0, afterFailure.Used.QueueSlots);
+        Assert.AreEqual(0, afterFailure.Used.DensityJobs);
+        Assert.AreEqual(0, afterFailure.Used.MeshJobs);
+    }
+
+    [TestMethod]
     public async Task WarpVolumeReadbackCoversTransitionAndCavityAcrossRebase() =>
         await VerifyVolumeReadback(true, false);
 
@@ -764,10 +808,10 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(RenderSubmissionResult.Accepted, renderer.TrySubmitVolumeMask(next, maskSequence, Vector4.Zero));
             observeAdmission?.Invoke(EditAdmission.Mask);
             Assert.AreEqual(VolumeAdmission.Accepted, Terrain.TryStageEdit(begin.Tick, edit.Id, selection, _meshBytes, _unit, out var work));
-            observeAdmission?.Invoke(EditAdmission.TerrainWork);
             Assert.IsNotNull(work);
             using (work)
             {
+                observeAdmission?.Invoke(EditAdmission.TerrainWork);
                 Assert.IsTrue(work.Execute(token));
                 if (renderer is not null)
                 {

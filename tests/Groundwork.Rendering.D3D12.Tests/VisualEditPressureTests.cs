@@ -20,6 +20,13 @@ public sealed partial class PresentationSmokeTests
 
     [TestMethod]
     [TestCategory("WindowsDesktopSmoke")]
+    [DataRow(true)]
+    [DataRow(false)]
+    public Task ProtectedEditedGenerationAdmitsDuringNativeMixedCopy(bool warp) =>
+        RunVisualEditPressure(warp, nativeCopyHold: true);
+
+    [TestMethod]
+    [TestCategory("WindowsDesktopSmoke")]
     public async Task Tex03MixedHealthyQueueLatency()
     {
         if (!int.TryParse(Environment.GetEnvironmentVariable("GROUNDWORK_TEX03_MIXED_SAMPLE"), out var sample) || sample < 1)
@@ -31,13 +38,24 @@ public sealed partial class PresentationSmokeTests
         await RunVisualEditPressure(adapter == "Warp", sample, diagnostics == "Enabled");
     }
 
-    private static async Task RunVisualEditPressure(bool warp, int sample = 0, bool diagnosticsRequested = true)
+    private static async Task RunVisualEditPressure(bool warp, int sample = 0, bool diagnosticsRequested = true,
+        bool nativeCopyHold = false)
     {
         const int copyLimit = GpuDevice.MaxTextureCopyBytes;
         const int propCount = 32_768;
         const ulong maskSequence = 5;
         const ulong editSequence = 6;
         var measure = sample != 0;
+        Assert.IsFalse(nativeCopyHold && (measure || !diagnosticsRequested),
+            "Native copy holds are diagnostic correctness controls, never healthy-queue measurements.");
+        var qualification = nativeCopyHold ? new D3D12TextureCopyQualification() : null;
+        D3D12TextureCopyQualification.Hold? heldCopy = null;
+        D3D12TextureCopyQualification.Submission nativeSubmission = default;
+        var nativeAdmissions = nativeCopyHold ? new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) : null;
+        long[] nativeBefore = nativeCopyHold ? new long[3] : [];
+        long[] nativeAfter = nativeCopyHold ? new long[3] : [];
+        D3D12ResourceSnapshot[] nativeBoundaries = nativeCopyHold ? new D3D12ResourceSnapshot[6] : [];
+        long nativeReleasedAt = 0;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var token = timeout.Token;
         using var run = new VolumeRun(editable: true, openFloor: true);
@@ -115,7 +133,7 @@ public sealed partial class PresentationSmokeTests
                 else
                     Assert.IsTrue(gpu.HasReadyPropUploads(scene, initial));
                 copyIssued.TrySetResult(gpu.TextureStatistics);
-                if (!measure)
+                if (!measure && !nativeCopyHold)
                     resumeCopy.Wait(token);
                 return null;
             },
@@ -150,7 +168,7 @@ public sealed partial class PresentationSmokeTests
             } : null);
         var diagnosticsOptions = diagnosticsRequested ? QualificationDiagnostics : default;
         await using var renderer = new D3D12Renderer(window, runtime.RuntimeOwnership, run.Terrain, 1,
-            diagnosticsOptions with { EnableResourceSnapshots = true }, warp, TimeSpan.FromSeconds(20),
+            diagnosticsOptions with { EnableResourceSnapshots = true, TextureCopyQualification = qualification }, warp, TimeSpan.FromSeconds(20),
             TimeSpan.FromSeconds(15), hooks)
         {
             BeforeTextureUploadForTests = (ticket, wake) =>
@@ -242,6 +260,15 @@ public sealed partial class PresentationSmokeTests
             var inFlight = await copyIssued.Task.WaitAsync(token);
             Assert.AreEqual(copyLimit, inFlight.StagingBytes);
             Assert.AreEqual(uploadedBefore + copyLimit, inFlight.UploadedBytes);
+            if (nativeCopyHold)
+            {
+                Assert.IsNotNull(heldCopy);
+                nativeSubmission = await heldCopy.Submitted.WaitAsync(token);
+                Assert.AreEqual(maximumTicket, nativeSubmission.Ticket);
+                Assert.IsTrue(nativeSubmission.WaitQueuedAt > 0 && nativeSubmission.SubmittedAt >= nativeSubmission.WaitQueuedAt);
+                await AwaitStatus(renderer, _ => renderer.TryReadResourceDiagnostics(out var submitted) &&
+                    submitted.TextureCopyFence == nativeSubmission.CopyFence && submitted.SubmittedFence == nativeSubmission.CopyFence, token);
+            }
             if (measure)
             {
                 Assert.IsTrue(textureFirstUseReady, "The maximum copy must compete with another staged first-use texture.");
@@ -257,20 +284,51 @@ public sealed partial class PresentationSmokeTests
                 Assert.IsTrue(textures.HasReady(cut, firstUse: true));
                 Assert.IsTrue(textures.HasReady(cut, firstUse: false));
                 lock (props.Gate)
+                {
                     Assert.AreEqual(PropCellResult.Accepted, props.Admission.ReadStagedLength(waitingProp, out _, out _));
+                    if (nativeCopyHold)
+                    {
+                        propsAtCopy = props.Admission.Usage;
+                        Assert.AreEqual(propCount, propsAtCopy.ResidentInstances);
+                        Assert.AreEqual(propCount, propsAtCopy.PendingInstances);
+                    }
+                }
                 Assert.AreEqual(2, Volatile.Read(ref optionalAttempts));
                 Assert.AreEqual(terrainBefore, run.Terrain.Statistics.Peak);
                 Assert.IsFalse(run.Terrain.TryReadEvent(out _));
 
-                // Admit the edit while the largest copy awaits its deliberately held signal.
-                edit = Task.Run(() => run.CutFloor(renderer, token, maskSequence: maskSequence), token);
-                await AwaitStatus(renderer, state => state.LastAcceptedSequence == maskSequence &&
-                    run.Terrain.Statistics.Used.QueueSlots == 1, token);
+                // The original case holds the CPU signal; the separate native case holds the
+                // submitted GPU copy and proves all three CPU admissions before releasing it.
+                if (nativeCopyHold)
+                    ObserveNativeBoundary(VolumeRun.EditAdmission.Mask, before: true);
+                edit = Task.Run(() => run.CutFloor(renderer, token, maskSequence: maskSequence,
+                    observeAdmission: nativeCopyHold ? ObserveNativeAdmission : null), token);
+                if (nativeCopyHold)
+                {
+                    Assert.IsNotNull(nativeAdmissions);
+                    // Propagate an admission assertion failure without waiting for the watchdog.
+                    if (await Task.WhenAny(nativeAdmissions.Task, edit).WaitAsync(token) == edit)
+                        await edit;
+                    await nativeAdmissions.Task.WaitAsync(token);
+                    Assert.AreEqual(maskSequence, renderer.Read().LastAcceptedSequence);
+                }
+                else
+                    await AwaitStatus(renderer, state => state.LastAcceptedSequence == maskSequence &&
+                        run.Terrain.Statistics.Used.QueueSlots == 1, token);
                 Assert.AreEqual(3UL, renderer.Read().LastPresentedSequence);
                 Assert.AreEqual(1, Volatile.Read(ref terrainUploads));
                 Assert.IsTrue(run.Terrain.Statistics.MovementHeld);
                 Assert.IsFalse(edit.IsCompleted);
-                resumeCopy.Set();
+                if (nativeCopyHold)
+                {
+                    Assert.IsNotNull(heldCopy);
+                    // Release throws if its existing four-second watchdog expired: a stale
+                    // resource snapshot can therefore never turn an expired hold into a pass.
+                    nativeReleasedAt = heldCopy.Release();
+                    Assert.IsGreaterThan(nativeAfter[2], nativeReleasedAt);
+                }
+                else
+                    resumeCopy.Set();
             }
             Assert.IsNotNull(edit);
             var editedView = await edit.WaitAsync(token);
@@ -363,6 +421,38 @@ public sealed partial class PresentationSmokeTests
             else
                 AssertPlanetAdapter(diagnostics.Adapter, warp);
             AssertCleanDiagnostics(diagnostics, diagnosticsRequested);
+            if (nativeCopyHold)
+            {
+                Assert.IsGreaterThan(nativeSubmission.CopyFence, presented.Resources.DrawFence);
+                Assert.IsGreaterThanOrEqualTo(presented.Resources.RetiredPresentFence, presented.Resources.CompletedFence);
+                Console.WriteLine("TEX03-MIXED-NATIVE-HOLD " + JsonSerializer.Serialize(new
+                {
+                    scope = "Functional mixed-work admission during a deliberately held native copy; not healthy-queue latency qualification",
+                    injectedNativeHold = true,
+                    performanceQualification = false,
+                    qpcFrequency = Stopwatch.Frequency,
+                    adapter = diagnostics.Adapter,
+                    maximumTicket,
+                    payloadBytes = inFlight.UploadedBytes - uploadedBefore,
+                    readyFirstUseAtRequest = true, readyRefinementAtRequest = true, propsAtCopy,
+                    nativeSubmission,
+                    nativeReleasedAt,
+                    admissions = Enum.GetValues<VolumeRun.EditAdmission>().Select(admission => new
+                    {
+                        admission = admission.ToString(),
+                        before = nativeBefore[(int)admission], after = nativeAfter[(int)admission],
+                        beforeSnapshot = NativeCopySnapshot(nativeBoundaries[2 * (int)admission]),
+                        afterSnapshot = NativeCopySnapshot(nativeBoundaries[2 * (int)admission + 1]),
+                    }).ToArray(),
+                    firstEditedPresent = new
+                    {
+                        presented.Generation, presented.Resources.FrameSequence, presented.Resources.DrawFence,
+                        presented.Resources.PresentedSequence, presented.Resources.PresentFence,
+                        presented.Resources.RetiredPresentSequence, presented.Resources.RetiredPresentFence,
+                        presented.Resources.CompletedFence, allocations = Balances(presented.Resources),
+                    },
+                }, JsonSerializerOptions.Web));
+            }
             if (measure)
             {
                 var resources = presented.Resources;
@@ -442,6 +532,7 @@ public sealed partial class PresentationSmokeTests
         }
         finally
         {
+            heldCopy?.Dispose();
             resumeFrame.Set();
             resumeCopy.Set();
             runtime.StopControl.RequestStop(HostStopReason.ExternalCancellation);
@@ -455,6 +546,50 @@ public sealed partial class PresentationSmokeTests
 
         D3D12TextureView Cut(VolumePublicationInfo info) =>
             new(run.Terrain.WorldIdentity, info.View, info.TerrainRevision, info.Generation);
+
+        void ObserveNativeBoundary(VolumeRun.EditAdmission admission, bool before)
+        {
+            Assert.IsTrue(renderer.TryReadResourceDiagnostics(out var snapshot));
+            Assert.AreEqual(nativeSubmission.CopyFence, snapshot.TextureCopyFence);
+            Assert.AreEqual(nativeSubmission.CopyFence, snapshot.SubmittedFence);
+            Assert.IsLessThan(nativeSubmission.CopyFence, snapshot.CompletedFence);
+            Assert.AreEqual(D3D12CustodyStatus.None, snapshot.Custody);
+            Assert.IsFalse(snapshot.LedgerOverflowed || snapshot.LedgerHasUnknownSizes);
+            Assert.IsGreaterThanOrEqualTo((ulong)copyLimit, snapshot.GetBalance(D3D12ResourceOwner.Texture).RetainedBytes);
+            Assert.IsGreaterThanOrEqualTo((ulong)copyLimit, snapshot.GetBalance(D3D12ResourceOwner.TextureStaging).RetainedBytes);
+            var index = (int)admission;
+            var timestamp = Stopwatch.GetTimestamp();
+            nativeBoundaries[2 * index + (before ? 0 : 1)] = snapshot;
+            if (before)
+            {
+                nativeBefore[index] = timestamp;
+                Assert.IsGreaterThanOrEqualTo(index == 0 ? nativeSubmission.SubmittedAt : nativeAfter[index - 1], timestamp);
+            }
+            else
+            {
+                nativeAfter[index] = timestamp;
+                Assert.IsGreaterThanOrEqualTo(nativeBefore[index], timestamp);
+            }
+        }
+
+        void ObserveNativeAdmission(VolumeRun.EditAdmission admission)
+        {
+            ObserveNativeBoundary(admission, before: false);
+            if (admission == VolumeRun.EditAdmission.RendererStage)
+                nativeAdmissions!.TrySetResult();
+            else
+                // CutFloor performs the next admission after this observer returns. The
+                // RendererStage interval also includes the intervening protected CPU work.
+                ObserveNativeBoundary((VolumeRun.EditAdmission)((int)admission + 1), before: true);
+        }
+
+        static object NativeCopySnapshot(D3D12ResourceSnapshot snapshot) => new
+        {
+            snapshot.TextureCopyFence, snapshot.SubmittedFence, snapshot.CompletedFence,
+            snapshot.Custody, snapshot.LedgerOverflowed, snapshot.LedgerHasUnknownSizes,
+            texture = snapshot.GetBalance(D3D12ResourceOwner.Texture),
+            staging = snapshot.GetBalance(D3D12ResourceOwner.TextureStaging),
+        };
 
         async Task<VolumeViewIdentity> StartHealthyEdit()
         {
@@ -499,6 +634,12 @@ public sealed partial class PresentationSmokeTests
             D3D12TextureReservation credit)
         {
             Assert.AreEqual(D3D12TextureResult.Accepted, textures.TryRequest(cut, target, credit, out var ticket));
+            if (nativeCopyHold && target == largest)
+            {
+                Assert.IsNull(heldCopy);
+                Assert.IsNotNull(qualification);
+                heldCopy = qualification.Arm(ticket);
+            }
             Assert.AreEqual(D3D12TextureResult.Accepted, textures.TryComplete(ticket, asset));
             return ticket;
         }
