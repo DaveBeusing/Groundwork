@@ -27,3 +27,7 @@ dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --filte
 ```
 
 The BMP hashes identify a particular capture. The test tolerances govern pixel comparisons across drivers. The separate [1080p timing fixture](../../benchmarks/guides/Int01Materials.md) records the measured cost of the legacy and textured paths.
+
+Each exported BMP now has a matching `.depth.f32le` file and `Images[].Depth` manifest entry with its name, exact byte count and SHA-256. Depth is the original native D32_FLOAT readback in top-down, row-major, little-endian IEEE754 float32 order, exactly four bytes per pixel. Values are nonlinear device depth in [0,1], with clear/far depth1; they are neither normalized nor converted into a visualization. The shared extent, fixture/camera/material identity and shader hashes bind color and depth together. Invalid depth or mismatched extents are rejected before files are written. Existing pixel/depth assertions and their tolerances are unchanged.
+
+The four-frame 1080p shared-window fixture above can therefore archive matched near/orbit/near-return/edited-near color and depth without another renderer hook or a package change. It remains a canonical rock/ore source fixture with a standalone presentation lease; it does not supply depth for the separate WYU Pine Bark/Rock01/RocksGround05 desktop RGB captures or prove installed-game acceptance.

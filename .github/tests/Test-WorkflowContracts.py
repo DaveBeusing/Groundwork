@@ -88,7 +88,7 @@ for name, original in before.items():
         assert sum(command.count(new_filter) for command, _ in commands(current)) == 1, (name, "new frame coverage required exactly once")
     if name == "Verify opt-in prop UV materials and native WARP readbacks":
         marker = "FullyQualifiedName~PropMaterialHandoffTests|"
-        extended = marker + "FullyQualifiedName~Int01MaterialHandoffTests|"
+        extended = marker + "FullyQualifiedName~Int01MaterialHandoffTests|FullyQualifiedName~Int01VisualCaptureTests|"
         assert sum(command.count(marker) for command, _ in expected_commands) == 1
         expected_commands = [(command.replace(marker, extended), failure_check)
                              for command, failure_check in expected_commands]
