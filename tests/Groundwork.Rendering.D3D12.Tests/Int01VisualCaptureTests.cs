@@ -14,7 +14,7 @@ public sealed class Int01VisualCaptureTests
         Int01VisualCapture.Write(directory, 2, 2, new { Seed = 42 },
             ("control", new(2, new byte[16], values)));
         var depth = File.ReadAllBytes(Path.Combine(directory, "control.depth.f32le"));
-        Assert.AreEqual(values.Length * sizeof(float), depth.Length);
+        Assert.HasCount(values.Length * sizeof(float), depth);
         for (var i = 0; i < values.Length; i++)
             Assert.AreEqual(BitConverter.SingleToInt32Bits(values[i]),
                 BinaryPrimitives.ReadInt32LittleEndian(depth.AsSpan(i * sizeof(float))));
