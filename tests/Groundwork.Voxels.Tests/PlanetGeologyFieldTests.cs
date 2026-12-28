@@ -38,10 +38,12 @@ public sealed class PlanetGeologyFieldTests
     }
 
     [TestMethod]
-    public void PortalsKeepClearanceFromBothBricksOnAllThreeAxesAndSignedBoundaries()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void PortalsKeepClearanceFromBothBricksOnAllThreeAxesAndSignedBoundaries(bool connected)
     {
         var recipe = Recipe();
-        var field = new PlanetGeologyField(Describe(recipe, 42, 128), recipe);
+        var field = Open(recipe, 128, connected);
         for (var axis = 0; axis < 3; axis++)
         foreach (var plane in new[] { -64, 64 })
         {
@@ -79,12 +81,14 @@ public sealed class PlanetGeologyFieldTests
     }
 
     [TestMethod]
-    public void SharedPortalClosesBothApproachesWhenTheDepthFadeWouldBlockTheAperture()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void SharedPortalClosesBothApproachesWhenTheDepthFadeWouldBlockTheAperture(bool connected)
     {
         var recipe = Recipe();
-        var field = new PlanetGeologyField(Describe(recipe, 42, 188), recipe);
+        var field = Open(recipe, 188, connected);
         var closedRecipe = Recipe(portalChance: 0);
-        var closed = new PlanetGeologyField(Describe(closedRecipe, 42, 188), closedRecipe);
+        var closed = Open(closedRecipe, 188, connected);
         for (var x = 59; x <= 69; x++)
         {
             var point = new LatticeCoordinate(x, 33, 26);
@@ -94,19 +98,24 @@ public sealed class PlanetGeologyFieldTests
     }
 
     [TestMethod]
-    public void SealedChamberAndDesignatedRampRespectTheDepthEnvelope()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void SealedChamberAndDesignatedRampRespectTheDepthEnvelope(bool connected)
     {
         var sealedRecipe = Recipe(portalChance: 0);
-        var sealedField = new PlanetGeologyField(Describe(sealedRecipe, 42, 128), sealedRecipe);
+        var sealedField = Open(sealedRecipe, 128, connected);
         Assert.IsGreaterThan(0L, sealedField.SampleDensity(new(32, 32, 32)));
         Assert.IsLessThan(0L, sealedField.SampleDensity(new(32, 32, 44)));
         Assert.IsLessThan(0L, sealedField.SampleDensity(new(64, 32, 32)));
-        Assert.AreEqual(-128L * PlanetDensityField.UnitsPerCell, sealedField.SampleDensity(default));
-        Assert.AreEqual(0L, sealedField.SampleDensity(new(128, 0, 0)));
+        Assert.AreEqual(sealedField.SampleUncarvedDensity(default), sealedField.SampleDensity(default));
+        if (!connected)
+            Assert.AreEqual(-128L * PlanetDensityField.UnitsPerCell, sealedField.SampleDensity(default));
+        var surface = new LatticeCoordinate(128, 0, 0);
+        Assert.AreEqual(-sealedField.SampleConnectedRelief(surface).Elevation, sealedField.SampleDensity(surface));
 
         var rampRecipe = Recipe(portalChance: 0, shaftChance: 65536);
-        var ramp = new PlanetGeologyField(Describe(rampRecipe, 42, 116), rampRecipe);
-        var closed = new PlanetGeologyField(Describe(sealedRecipe, 42, 116), sealedRecipe);
+        var ramp = Open(rampRecipe, 116, connected);
+        var closed = Open(sealedRecipe, 116, connected);
         for (var t = 0; t <= 4; t++)
             Assert.IsGreaterThan(0L, ramp.SampleDensity(new(96 + 4 * t, 32 + 5 * t, 32)));
         var mouth = new LatticeCoordinate(103, 41, 32);
@@ -182,6 +191,16 @@ public sealed class PlanetGeologyFieldTests
             VolumeStreamingSelection.SelectCave(descriptor, camera, new(-1, 0, 0), body, new(500, 0, 0)));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() =>
             VolumeStreamingSelection.SelectCave(descriptor, camera, new(-1, 0, 0), body, new(double.NaN, 0, 0)));
+    }
+
+    private static PlanetGeologyField Open(PlanetGeologyRecipe geology, double radius, bool connected)
+    {
+        if (!connected)
+            return new(Describe(geology, 42, radius), geology);
+        var recipe = new PlanetConnectedRecipe(geology, 2, 512, 384, 256, 128);
+        return PlanetTerrainGenerator.CreateConnected(new(World, Planet, 42,
+            PlanetGeologyField.ConnectedGeneratorVersion, PlanetDensityField.TerrainSchemaVersion,
+            2, recipe.ParameterSha256, radius), recipe);
     }
 
     private static PlanetGeologyRecipe Recipe(int portalChance = 65536, int shaftChance = 0,

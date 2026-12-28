@@ -118,6 +118,64 @@ public sealed class PlanetConnectedFieldTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => field.SampleLandform(new(1L << 55, 0, 0)));
     }
 
+    [TestMethod]
+    [DataRow(42UL, 1)]
+    [DataRow(20261111UL, 2)]
+    [DataRow(ulong.MaxValue, 4096)]
+    public void WarmedConnectedQueriesAllocateNoManagedBytes(ulong seed, int scale)
+    {
+        var recipe = new PlanetConnectedRecipe(Geology, scale, 65536, 65536, 65536, 65536);
+        var field = PlanetTerrainGenerator.CreateConnected(new(new("00112233-4455-6677-8899-aabbccddeeff"),
+            new("10213243-5465-7687-98a9-bacbdcedfe0f"), seed, 3, 1, 2, recipe.ParameterSha256, 4096), recipe);
+        long checksum = 0;
+        // Warm every public sampling path before measuring the current thread. No
+        // assertion, delegate, collection or formatting belongs in the measured loop.
+        Sample();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Sample();
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.AreEqual(0L, allocated);
+        Assert.AreNotEqual(0L, checksum);
+
+        void Sample()
+        {
+            for (var i = 0; i < 4096; i++)
+            {
+                var vertex = new LatticeCoordinate(i - 2048, 4096 - i % 128, 2048 - i);
+                checksum += field.SampleConnectedRelief(vertex).Elevation;
+                checksum += field.SampleLandform(vertex).Elevation;
+                checksum += field.SampleUncarvedDensity(vertex);
+                checksum += field.SampleDensity(vertex);
+                checksum += field.SampleMaterial(vertex);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void ConnectedBricksRetainTheirPayloadChargeUntilTheLastReaderReleases()
+    {
+        var field = Open(42, 4096);
+        var key = new LatticeBrick(127, -1, 0);
+        var next = key with { X = key.X + 1 };
+        var store = new PlanetBrickStore(field, PlanetBrickStore.BrickPayloadBytes, 1);
+        Assert.IsTrue(store.TryGenerate(key));
+        var lease = store.TryAcquire(key);
+        Assert.IsNotNull(lease);
+        using (lease)
+        {
+            var density = lease.ReadDensity(0, 0, 0);
+            Assert.IsTrue(store.Evict(key));
+            Assert.AreEqual((long)PlanetBrickStore.BrickPayloadBytes, store.ChargedPayloadBytes);
+            Assert.IsFalse(store.TryGenerate(next));
+            Assert.AreEqual(density, lease.ReadDensity(0, 0, 0));
+        }
+        Assert.AreEqual(0L, store.ChargedPayloadBytes);
+        Assert.IsTrue(store.TryGenerate(next));
+        Assert.AreEqual((long)PlanetBrickStore.BrickPayloadBytes, store.ChargedPayloadBytes);
+        Assert.IsTrue(store.Evict(next));
+        Assert.AreEqual(0L, store.ChargedPayloadBytes);
+    }
+
     private static PlanetGeologyField Open(ulong seed, double radius) =>
         PlanetTerrainGenerator.CreateConnected(new(new("00112233-4455-6677-8899-aabbccddeeff"),
             new("10213243-5465-7687-98a9-bacbdcedfe0f"), seed, 3, 1, 2, Recipe.ParameterSha256, radius), Recipe);

@@ -65,3 +65,25 @@ independent visual acceptance, published near collision, the actual installed
 WYU globe composition, new cross-process brick evidence or reference performance.
 Installed fixed visual transects, landing Save/Continue, edit/collision gates
 and paired reference budgets in Groundwork #115 / WYU #45 remain open.
+
+## Portable geology and allocation controls
+
+`PlanetGeologyFieldTests` runs the existing WP12 portal, depth-fade closure,
+sealed-chamber and entrance-ramp cases for both V2 and nonzero V3 relief.
+The V3 fixture uses seed 42, scale 2 and amplitudes 512/384/256/128 with the
+existing WP12 test geology. It checks all three portal axes at signed feature
+boundaries, independently generated neighbour faces and the full positive
+aperture stencil. This exercises canonical density and brick data; it does not
+establish published collision traversal or installed WP12 acceptance.
+
+`PlanetConnectedFieldTests` checks zero managed allocations for warmed relief,
+landform, uncarved density, carved density and material queries. Its three
+seed/scale pairs are 42/1, 20261111/2 and UInt64.MaxValue/4096, with maximum
+accepted amplitudes. A retained-reader case checks that a V3 brick cannot
+release its payload charge or admit a replacement until the last reader ends.
+These controls do not measure the 8 MiB incremental peak across concurrent
+landform jobs, native memory or persistent GPU bytes.
+
+The existing V1/V2/V3 recipe and brick goldens remain unchanged. Reference
+performance, the three-seed installed route and the remaining WP12 mesh,
+collision and persistence gates still belong to Groundwork #115 / WYU #45.
