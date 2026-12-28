@@ -19,9 +19,9 @@ and the composite pass belong to the [finite optical runtime](finite-optical-run
 | Anvil | several cells gather into one tower with an upper shield | cumulonimbus |
 
 The three shape values are continuous. A game morphs between genera by changing numbers, without a switch or a second
-field. Base, thickness, cell size and streaks move the noise pattern or the shell, so keep cell size and streaks fixed for
-a layer; storms cluster several cells on their own. Real heights do not fit a small planet, so the caller compresses altitude and keeps the optical depth. That
-keeps the brightness of a deck and the darkness of a storm base.
+field. Cell size and streaks scale the noise pattern about the planet centre, so keep them fixed for a layer; storms
+gather several cells on their own. Real heights do not fit a small planet, so the caller compresses altitude and keeps
+the optical depth. That keeps the brightness of a deck and the darkness of a storm base.
 
 ## Density
 
@@ -47,7 +47,7 @@ Without this part, a dense deck would be black from below. Its scale of 0.6 is a
 
 `Shaders/CloudLayers.hlsli` repeats `CloudLayerField`. `CloudLayerConstants` holds its 160 bytes of input. The twin
 ran on a software Vulkan device against the CPU field with 65,536 points in three layers: the density differed by at most
-0.0011 (scale 0 to 1), the optical depth towards the sun by at most 3.5 percent and the light by at most 0.5 percent. The
+0.0011 (scale 0 to 1), the optical depth towards the sun by at most 3.5 percent and the light by at most 0.7 percent. The
 larger values come from rounding at cloud edges.
 
 ## Not covered
