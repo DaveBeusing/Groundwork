@@ -16,7 +16,7 @@ Coherent reference inputs bind the existing canonical `PropOrigin`/`PropEye`, in
 
 Coextensive local extinction and source coefficients are summed before the homogeneous exponential step. Front-to-back radiance and RGB transmission accumulate through finite, sorted shell/atmosphere intervals. Aurora is an emission-only local source. It receives eye-to-sample atmospheric attenuation, excluding atmosphere behind the emitter. Opaque depth and the planet clip the integration. No alpha layer or whole-ray attenuation is substituted for this calculation.
 
-The standalone reference profile admits at most twelve boundaries and eleven intervals, including cloud shells. The separate Aurora-only Volume sky profile retains at most eight boundaries and seven intervals; the authenticated cloud variant uses twelve boundaries and eleven intervals. Both retain 64/128 total view samples and four nested atmosphere solar samples per view sample. A mechanical remaining-sample counter preserves the total cap despite floating-point apportionment. There is no transmission-only early exit, unproved skipping, history, reduced-resolution reconstruction or ping-pong target. The reference cloud provider is described below; terrain-relative fog and general current-world foreground cloud/fog admission remain unimplemented and unqualified.
+The standalone reference profile admits at most twelve boundaries and eleven intervals, including cloud shells. The separate Aurora-only Volume sky profile retains at most eight boundaries and seven intervals; the authenticated cloud variant uses twelve boundaries and eleven intervals. Both retain 64/128 total view samples and four nested atmosphere solar samples per view sample. A mechanical remaining-sample counter preserves the total cap despite floating-point apportionment. There is no transmission-only early exit, unproved skipping, history or ping-pong target. Only the opt-in [reduced clouds](#reduced-clouds) reconstruct from a lower resolution. The reference cloud provider is described below; terrain-relative fog and general current-world foreground cloud/fog admission remain unimplemented and unqualified.
 
 The authored seeded field has three thin folded sheets along the evolving magnetic oval, irregular rays from four seeded octaves of closed value noise, a sharp lower border, smooth finite altitude endpoints and independent emission. Bright rays start lower and reach higher. A faint diffuse glow surrounds the main sheet. It is not a measured geomagnetic forecast. Integer temporal harmonics repeat after 4096 simulation seconds; pause repeats the identical input. The reference profile uses a 4096m planet, 64m base and 96m thickness, rather than copying terrestrial kilometre constants. Generic shell limits are validated relative to the selected radius.
 
@@ -25,7 +25,7 @@ The sheets are thinner than many march steps, so the native integrator evaluates
 
 ## Admission and custody
 
-Initial full-frame admission is capped at 2,073,600 pixels. The logical HDR colour uses 16 bytes/pixel; its actual aligned allocation is queried before creation and capped at 36MiB aligned backing; standalone reference upload constants use a 384-byte payload in each 512-byte aligned ring slice. The separate Volume sky profile preserves its original 256-byte prefix and raster extension, with cloud constants at byte432, fog at560 and depth/fine bounds at688. Foreground-only supplementary prefix planes occupy96 bytes at768, ending at864 within1024-byte aligned slices. The current two-frame ring therefore requests2048 logical upload bytes instead of1536; actual aligned backing is queried and charged, without increasing any resource cap or adding a resource. Both retain the existing frame retirement gates. Two permanent SRV slots extend the existing renderer-controlled heap. No second texture/material owner exists. Actual backing, including constant-buffer alignment, is reported in the existing resource ledger under `Optical`; 36MiB is not a claim about total driver or process memory and is not an approved performance budget.
+Initial full-frame admission is capped at 2,073,600 pixels. The logical HDR colour uses 16 bytes/pixel; its actual aligned allocation is queried before creation and capped at 36MiB aligned backing; standalone reference upload constants use a 384-byte payload in each 512-byte aligned ring slice. The separate Volume sky profile preserves its original 256-byte prefix and raster extension, with cloud constants at byte432, fog at560 and depth/fine bounds at688. Foreground-only supplementary prefix planes occupy96 bytes at768, ending at864 within1024-byte aligned slices. The current two-frame ring therefore requests2048 logical upload bytes instead of1536; actual aligned backing is queried and charged, without increasing any resource cap or adding a resource. Both retain the existing frame retirement gates. Five permanent SRV slots extend the existing renderer-controlled heap. No second texture/material owner exists. Actual backing, including constant-buffer alignment, is reported in the existing resource ledger under `Optical`; 36MiB is not a claim about total driver or process memory and is not an approved performance budget.
 
 The admitted opaque emissive limit is 1e30, leaving headroom for the maximum exposure and finite accumulation; normal-map strength is capped at1,000,000 in this optical profile. Values outside this profile choose legacy before recording; the general material API is unchanged. FP32 preserves high finite source radiance before attenuation instead of clipping it to a half-float range.
 
@@ -39,6 +39,28 @@ With `D3D12DiagnosticsOptions.SceneColorOutput`, the two Volume profiles write l
 shared scene target, and the [scene output](scene-color-output.md) applies the only tone curve. The sky
 profile then allocates no RGBA8 color. Statements about RGBA8 endpoints and the local tone map describe
 the default route, whose shaders and resources are unchanged.
+
+### Reduced clouds
+
+`RenderOpticalQuality.ReducedClouds` is an opt-in level for the linear scene output of both Volume profiles. The other
+levels and every other route keep their shaders and resources. Without clouds, without linear scene output, or when a
+reduced resource cannot be prepared, the frame uses `FullResolution128`.
+
+A private draw at the start of `OpticalComposite` integrates clouds and air at a quarter of the width and height, with
+up to 128 samples for each texel. It writes scattered light, the luminance of the air part, RGB transmission and the mean
+transmission in front of the middle of the aurora shell. The composite interpolates these values for clear-depth pixels. Aurora,
+ground fog, stars and the solar disk stay at full resolution, so thin sheets and points keep their shape.
+
+- **Terrain edges:** a texel integrates the ray of a clear pixel. Opaque pixels never read the reduced targets.
+- **Hard edges of the medium:** the composite compares its four texels on a scale close to the display encode. Pixels
+  with a difference above 0.05 integrate at full resolution. The edge of the atmosphere against space needs this.
+- **Ground fog:** clear rays use the short fog integration in front of the other media. The media do not mix inside the
+  fog range, which is some metres deep on a ray of kilometres.
+- **Memory:** two RGBA16F targets take about 2 MiB at 1920x1080. Both together stay below 4 MiB of aligned backing in the
+  `Optical` ledger. They follow the depth target on resize and wait for idle before release. There is no history.
+
+The image limits against `FullResolution128`, in steps of the displayed 8-bit image, are a mean of 0.5 and a 99.9th
+percentile of 4 for each view. The GPU time on hardware is not measured yet, so no time target is claimed.
 
 ## Fine-prefix boundary refinement
 

@@ -281,6 +281,60 @@ float IntervalWeight(float3 position, float distance)
 #endif
 }
 
+void SortBoundaries(inout float boundaries[OPTICAL_BOUNDARY_COUNT], uint count)
+{
+    [loop] for (uint a = 1; a < count; a++)
+    {
+        float value = boundaries[a];
+        uint b = a;
+        [loop] while (b > 0 && boundaries[b - 1] > value)
+        {
+            boundaries[b] = boundaries[b - 1]; b--;
+        }
+        boundaries[b] = value;
+    }
+}
+
+void AirPhases(float mu, out float phaseR, out float phaseM)
+{
+    phaseR = 0.0596831 * (1 + mu * mu);
+    phaseM = 0.0286479 * pow(max(1.64 - 1.6 * mu, 0.04), -1.5);
+}
+
+#if !defined(VOLUME_OPTICAL_SKY) || defined(VOLUME_CLOUD_OPTICS)
+// Local coefficients of clouds and air: total extinction, light scattered by air, light from clouds.
+void SampleCloudAndAir(float3 position, float mu, float phaseR, float phaseM,
+    out float3 extinction, out float3 scattering, out float3 cloudSource)
+{
+    float2 density = OpticalDensity(position);
+    extinction = density.x * RayleighLoss.rgb + density.y * AerosolLoss.rgb;
+    scattering = 0;
+    float cloudDensity = CloudDensity(position, false);
+    float2 solar;
+    float3 sunlight = 0;
+    if (((SunEnergy.w > 0 && any(density > 0)) || (cloudDensity > 0 && CloudIdentity.w > 0 && any(CloudSun.rgb > 0))) &&
+        Sphere(position, SunEnergy.xyz, CloudIdentity.w > 0 && cloudDensity > 0 ?
+            max(EyeOuter.w, 1 + CloudShell.x + CloudShell.y) : EyeOuter.w, solar) &&
+        OpticalGround(position, SunEnergy.xyz) >= solar.y)
+    {
+        float2 solarDepth = 0;
+        float sunStep = solar.y / 4;
+        [unroll] for (uint lightSample = 0; lightSample < 4; lightSample++)
+            solarDepth += OpticalDensity(position + SunEnergy.xyz * ((lightSample + 0.5) * sunStep)) * sunStep;
+        sunlight = Transmission(solarDepth);
+#ifdef TWILIGHT_PREVIEW
+        scattering = sunlight * (density.x * RayleighInverseHeight.rgb * phaseR +
+            density.y * AerosolInverseHeight.rgb * phaseM) * SunEnergy.w;
+#else
+        scattering = sunlight * (density.x * RayleighHeight.rgb * phaseR +
+            density.y * AerosolHeight.rgb * phaseM) * SunEnergy.w;
+#endif
+    }
+    extinction += cloudDensity * CloudExtinction.rgb;
+    cloudSource = CloudLitSource(position, cloudDensity, mu, sunlight);
+}
+#endif
+
 #if defined(VOLUME_OPTICAL_SKY)
 bool VolumeTileCertified(uint2 tile)
 {
@@ -353,6 +407,25 @@ float VolumePrefixTransitionWeight(float2 screen)
     return weight;
 }
 #endif
+#endif
+
+#if !defined(VOLUME_OPTICAL_SKY) || defined(VOLUME_CLOUD_OPTICS)
+// Stars and the solar disk behind all media. Bright air hides the stars.
+float3 SkyBackground(float3 ray, float mu, float diskWidth, float3 celestial, float celestialPixelRadius, float airLuminance)
+{
+    float fade = exp(-8 * airLuminance);
+    float sine = length(cross(ray, SunEnergy.xyz));
+    float aa = diskWidth;
+    float disk = mu > 0 ? 1 - smoothstep(max(0, UpDisk.w - aa), UpDisk.w + aa, sine) : 0;
+    // The catalogue needs no derivatives. Evaluate it only where the sky is visible.
+    [branch] if (CelestialStrength.z != 0)
+        celestial = CelestialRadiance(ray, celestialPixelRadius).rgb;
+    return celestial * fade + disk * SunEnergy.w;
+}
+#endif
+
+#if defined(REDUCED_CLOUD_PASS) || defined(REDUCED_CLOUDS)
+#include "ReducedClouds.hlsli"
 #endif
 
 float4 OpticalPS(SkyVertex input) : SV_Target
@@ -493,6 +566,30 @@ float4 OpticalPS(SkyVertex input) : SV_Target
 #else
     float farDistance = OpticalSphere(eye, ray, outer, outerHit) ? max(0, outerHit.y) : 0;
 #endif
+#if defined(REDUCED_CLOUDS)
+    // Scene color output only. Clear pixels read clouds and air from the reduced pass. Aurora, fog, stars and the
+    // solar disk stay at full resolution. Opaque pixels and hard edges of the medium continue below.
+    float4 media, passed;
+    bool smoothMedia = TryLoadReducedClouds(pixel, media, passed);
+    [branch] if (!opaque && smoothMedia)
+    {
+        float3 toAurora = min(passed.rgb * passed.a / max(dot(passed.rgb, 1.0 / 3), 0.000001), 1);
+        float3 sky = media.rgb + toAurora * AuroraEmission(eye, ray, rayLength, magneticRay, rayDiameter) + passed.rgb *
+            SkyBackground(sourceRay, dot(sourceRay, SunEnergy.xyz), diskWidth, celestial, celestialPixelRadius, media.a);
+#if defined(VOLUME_FOREGROUND_OPTICS)
+        // The fog is at most some hundred metres deep and lies in front of the other media.
+        OpticalSegment groundFog = GroundFogInFront(depth, eye, ray, rayLength);
+        sky = groundFog.radiance + groundFog.transmission * sky;
+#endif
+        sky *= OpticalParameters.z;
+#if defined(VOLUME_FOREGROUND_OPTICS)
+        if (!all(isfinite(sky)) || any(sky < 0)) discard;
+        return float4(min(max(sky, 0), 65504) * transition, transition) + unprovedFog;
+#else
+        return float4(min(max(sky, 0), 65504) * transition, transition);
+#endif
+    }
+#endif
     farDistance = min(farDistance, min(ground, opaqueDistance));
     // Reference-scene admission covers the finite domain; never integrate beyond its canonical projection.
 #if !defined(VOLUME_OPTICAL_SKY)
@@ -524,16 +621,7 @@ float4 OpticalPS(SkyVertex input) : SV_Target
         AddBoundary(fogRange.y, farDistance, boundaries, count);
     }
 #endif
-    [loop] for (uint a = 1; a < count; a++)
-    {
-        float value = boundaries[a];
-        uint b = a;
-        [loop] while (b > 0 && boundaries[b - 1] > value)
-        {
-            boundaries[b] = boundaries[b - 1]; b--;
-        }
-        boundaries[b] = value;
-    }
+    SortBoundaries(boundaries, count);
     float totalWeight = 0;
     uint active = 0;
     [loop] for (uint interval = 0; interval + 1 < count; interval++)
@@ -565,8 +653,8 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     OpticalSegment result = OpticalIdentity();
     float3 atmosphericRadiance = 0;
     float mu = dot(sourceRay, SunEnergy.xyz);
-    float phaseR = 0.0596831 * (1 + mu * mu);
-    float phaseM = 0.0286479 * pow(max(1.64 - 1.6 * mu, 0.04), -1.5);
+    float phaseR, phaseM;
+    AirPhases(mu, phaseR, phaseM);
     [loop] for (uint interval = 0; interval + 1 < count; interval++)
     {
         float start = boundaries[interval];
@@ -596,34 +684,12 @@ float4 OpticalPS(SkyVertex input) : SV_Target
             float3 position = eye + ray * sampleDistance;
 #endif
 #endif
+#if !defined(VOLUME_OPTICAL_SKY) || defined(VOLUME_CLOUD_OPTICS)
+            float3 extinction, scattering, cloudSource;
+            SampleCloudAndAir(position, mu, phaseR, phaseM, extinction, scattering, cloudSource);
+#else
             float2 density = OpticalDensity(position);
             float3 extinction = density.x * RayleighLoss.rgb + density.y * AerosolLoss.rgb;
-            float3 scattering = 0;
-#if !defined(VOLUME_OPTICAL_SKY) || defined(VOLUME_CLOUD_OPTICS)
-            float cloudDensity = CloudDensity(position, false);
-#endif
-            float2 solar;
-#if !defined(VOLUME_OPTICAL_SKY) || defined(VOLUME_CLOUD_OPTICS)
-            float3 sunlight = 0;
-            if (((SunEnergy.w > 0 && any(density > 0)) || (cloudDensity > 0 && CloudIdentity.w > 0 && any(CloudSun.rgb > 0))) &&
-                Sphere(position, SunEnergy.xyz, CloudIdentity.w > 0 && cloudDensity > 0 ?
-                    max(EyeOuter.w, 1 + CloudShell.x + CloudShell.y) : EyeOuter.w, solar) &&
-                OpticalGround(position, SunEnergy.xyz) >= solar.y)
-            {
-                float2 solarDepth = 0;
-                float sunStep = solar.y / 4;
-                [unroll] for (uint lightSample = 0; lightSample < 4; lightSample++)
-                    solarDepth += OpticalDensity(position + SunEnergy.xyz * ((lightSample + 0.5) * sunStep)) * sunStep;
-#ifdef TWILIGHT_PREVIEW
-                sunlight = Transmission(solarDepth);
-                scattering = sunlight * (density.x * RayleighInverseHeight.rgb * phaseR +
-                    density.y * AerosolInverseHeight.rgb * phaseM) * SunEnergy.w;
-#else
-                sunlight = Transmission(solarDepth);
-                scattering = sunlight * (density.x * RayleighHeight.rgb * phaseR +
-                    density.y * AerosolHeight.rgb * phaseM) * SunEnergy.w;
-#endif
-            }
 #endif
             // Atmosphere/cloud/fog sigma and local sources enter here once, before integration.
             // The local differential diameter covers the far end of this finite segment.
@@ -634,8 +700,6 @@ float4 OpticalPS(SkyVertex input) : SV_Target
             OpticalSegment step = OpticalHomogeneous(extinction,
                 AuroraSource(position, magneticRay, physicalStep, pixelDiameter), physicalStep);
 #else
-            extinction += cloudDensity * CloudExtinction.rgb;
-            float3 cloudSource = CloudLitSource(position, cloudDensity, mu, sunlight);
 #if defined(VOLUME_FOREGROUND_OPTICS)
             // Interval arithmetic is expensive. The density is zero outside the fog range.
             [branch] if (fog)
@@ -679,14 +743,8 @@ float4 OpticalPS(SkyVertex input) : SV_Target
         background = 0;
         if (ground > 1e9)
         {
-            float fade = exp(-8 * dot(atmosphericRadiance, float3(0.2126, 0.7152, 0.0722)));
-            float sine = length(cross(sourceRay, SunEnergy.xyz));
-            float aa = diskWidth;
-            float disk = mu > 0 ? 1 - smoothstep(max(0, UpDisk.w - aa), UpDisk.w + aa, sine) : 0;
-            // The catalogue needs no derivatives. Evaluate it only where the sky is visible.
-            [branch] if (CelestialStrength.z != 0)
-                celestial = CelestialRadiance(sourceRay, celestialPixelRadius).rgb;
-            background = celestial * fade + disk * SunEnergy.w;
+            background = SkyBackground(sourceRay, mu, diskWidth, celestial, celestialPixelRadius,
+                dot(atmosphericRadiance, float3(0.2126, 0.7152, 0.0722)));
         }
     }
 #if defined(VOLUME_OPTICAL_SKY)

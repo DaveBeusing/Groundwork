@@ -33,14 +33,25 @@ public sealed class OpticalShaderResourceTests
         var linear = Read("SceneColor." + name);
         Assert.IsTrue(linear.AsSpan().StartsWith("DXBC"u8));
         Assert.IsFalse(display.AsSpan().SequenceEqual(linear), "The linear peer must not apply the display mapping.");
+    }
 
-        static byte[] Read(string resource)
-        {
-            using var stream = typeof(GpuDevice).Assembly.GetManifestResourceStream(resource);
-            Assert.IsNotNull(stream, resource);
-            using var bytes = new MemoryStream();
-            stream.CopyTo(bytes);
-            return bytes.ToArray();
-        }
+    [TestMethod]
+    [DataRow("SceneColor.VolumeCloudOptical")]
+    [DataRow("SceneColor.VolumeForegroundOptical")]
+    public void ReducedCloudsEmbedTheirPassAndEveryComposite(string name)
+    {
+        Assert.IsTrue(Read("SceneColor.ReducedCloud.ps.dxil").AsSpan().StartsWith("DXBC"u8));
+        var reduced = Read(name + "Reduced.ps.dxil");
+        Assert.IsTrue(reduced.AsSpan().StartsWith("DXBC"u8));
+        Assert.IsFalse(Read(name + ".ps.dxil").AsSpan().SequenceEqual(reduced));
+    }
+
+    private static byte[] Read(string resource)
+    {
+        using var stream = typeof(GpuDevice).Assembly.GetManifestResourceStream(resource);
+        Assert.IsNotNull(stream, resource);
+        using var bytes = new MemoryStream();
+        stream.CopyTo(bytes);
+        return bytes.ToArray();
     }
 }

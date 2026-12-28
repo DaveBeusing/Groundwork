@@ -56,7 +56,8 @@ internal sealed unsafe partial class GpuDevice
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
         }
         if (!TryReleaseForegroundColor() ||
-            !TryPrepareVolumeOpticalTarget(target.Width, target.Height, frame.Sky!.Value.Clouds.HasValue))
+            !TryPrepareVolumeOpticalTarget(target.Width, target.Height, frame.Sky!.Value.Clouds.HasValue,
+                RequestsReducedClouds(frame)))
         {
             PublishVolumeOpticalStatus(D3D12OpticalStatus.LegacyFallback, D3D12VolumeOpticalAdmissionReason.OptionalResourcesUnavailable);
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
@@ -77,6 +78,7 @@ internal sealed unsafe partial class GpuDevice
         {
             _recordingOptical = false;
             _recordingVolumeOptical = false;
+            _recordingReducedClouds = false;
             _volumeOpticalAdmission = default;
         }
         if (_volumeOpticalPreparationFailed)
@@ -165,13 +167,14 @@ internal sealed unsafe partial class GpuDevice
         return !_volumeOpticalPreparationFailed;
     }
 
-    private bool TryPrepareVolumeOpticalTarget(int width, int height, bool clouds)
+    private bool TryPrepareVolumeOpticalTarget(int width, int height, bool clouds, bool reducedClouds)
     {
+        _recordingReducedClouds = false;
         if (!_opticalEnabled || width < 1 || height < 1 || (long)width * height > OpticalMaximumPixels)
             return false;
         // Nonzero extents are published only after the complete preparation.
         if (_volumeOpticalWidth == width && _volumeOpticalHeight == height)
-            return !clouds || TryPrepareVolumeCloudOpticalPipeline();
+            return !clouds || TryPrepareVolumeClouds(width, height, reducedClouds);
         if (!IsIdle) return false;
         ReleaseVolumeOpticalTarget();
         try
@@ -184,7 +187,7 @@ internal sealed unsafe partial class GpuDevice
                 WriteTextureSrv(_volumeOpticalColor, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, OpticalFirstDescriptor + 2);
             WriteTextureSrv(_depth, DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT, OpticalFirstDescriptor + 1);
             if (!TryPrepareVolumeOpticalBindings()) return false;
-            if (clouds && !TryPrepareVolumeCloudOpticalPipeline()) return false;
+            if (clouds && !TryPrepareVolumeClouds(width, height, reducedClouds)) return false;
             EnsureSkyPipeline();
             _volumeOpticalWidth = width;
             _volumeOpticalHeight = height;
@@ -245,6 +248,12 @@ internal sealed unsafe partial class GpuDevice
         return _volumeOpticalMapped != null && _volumeOpticalRoot != null && _volumeOpticalPipeline != null;
     }
 
+    private bool TryPrepareVolumeClouds(int width, int height, bool reduced)
+    {
+        _recordingReducedClouds = reduced && TryPrepareReducedClouds(width, height, foreground: false);
+        return _recordingReducedClouds || TryPrepareVolumeCloudOpticalPipeline();
+    }
+
     private bool TryPrepareVolumeCloudOpticalPipeline()
     {
         if (_volumeCloudOpticalPipeline != null) return true;
@@ -262,17 +271,18 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
-    private ID3D12RootSignature* CreateVolumeOpticalRoot()
+    private ID3D12RootSignature* CreateVolumeOpticalRoot(bool reducedClouds = false)
     {
-        D3D12_DESCRIPTOR_RANGE* ranges = stackalloc D3D12_DESCRIPTOR_RANGE[2];
-        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[3];
+        var tables = reducedClouds ? 3u : 2u;
+        D3D12_DESCRIPTOR_RANGE* ranges = stackalloc D3D12_DESCRIPTOR_RANGE[3];
+        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[4];
         parameters[0] = new() { ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_CBV };
-        for (uint index = 0; index < 2; index++)
+        for (uint index = 0; index < tables; index++)
         {
             ranges[index] = new()
             {
                 RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
-                NumDescriptors = 1, BaseShaderRegister = index,
+                NumDescriptors = index == 2 ? 2u : 1u, BaseShaderRegister = index,
             };
             parameters[index + 1] = new()
             {
@@ -281,7 +291,7 @@ internal sealed unsafe partial class GpuDevice
                 ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
             };
         }
-        D3D12_ROOT_SIGNATURE_DESC description = new() { NumParameters = 3, pParameters = parameters };
+        D3D12_ROOT_SIGNATURE_DESC description = new() { NumParameters = tables + 1, pParameters = parameters };
         ID3DBlob* blob = null;
         ID3DBlob* error = null;
         try
@@ -345,22 +355,34 @@ internal sealed unsafe partial class GpuDevice
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         if (!_recordingVolumeForeground && source != null) RecordTransition(commands, target.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
+        var heap = _shadowSrv;
+        commands->SetDescriptorHeaps(1, &heap);
+        var frameConstants = _volumeOpticalConstants->GetGPUVirtualAddress() + (uint)offset;
+        var firstDescriptor = heap->GetGPUDescriptorHandleForHeapStart();
+        var increment = _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        firstDescriptor.ptr += OpticalFirstDescriptor * increment;
+        var depthDescriptor = firstDescriptor;
+        depthDescriptor.ptr += increment;
+        if (_recordingReducedClouds) DrawReducedClouds(commands, frameConstants, depthDescriptor);
         var rtv = target.Rtv;
         BindFrameRaster(commands, target);
         commands->OMSetRenderTargets(1, &rtv, false, null);
-        commands->SetPipelineState(_recordingVolumeForeground ? _volumeForegroundOpticalPipeline :
+        commands->SetPipelineState(_recordingReducedClouds
+            ? _recordingVolumeForeground ? _reducedCloudForegroundPipeline : _reducedCloudSkyPipeline
+            : _recordingVolumeForeground ? _volumeForegroundOpticalPipeline :
             frame.Sky.Value.Clouds.HasValue ? _volumeCloudOpticalPipeline : _volumeOpticalPipeline);
-        commands->SetGraphicsRootSignature(_volumeOpticalRoot);
-        var heap = _shadowSrv;
-        commands->SetDescriptorHeaps(1, &heap);
-        commands->SetGraphicsRootConstantBufferView(0, _volumeOpticalConstants->GetGPUVirtualAddress() + (uint)offset);
-        var descriptor = heap->GetGPUDescriptorHandleForHeapStart();
-        var increment = _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        commands->SetGraphicsRootSignature(_recordingReducedClouds ? _reducedCloudRoot : _volumeOpticalRoot);
+        commands->SetGraphicsRootConstantBufferView(0, frameConstants);
         // The direct route does not read a color. Bind its depth view to keep the shared root complete.
-        descriptor.ptr += (OpticalFirstDescriptor + (_recordingVolumeForeground ? 0u : source != null ? 2u : 1u)) * increment;
+        var descriptor = firstDescriptor;
+        descriptor.ptr += (_recordingVolumeForeground ? 0u : source != null ? 2u : 1u) * increment;
         commands->SetGraphicsRootDescriptorTable(1, descriptor);
-        descriptor.ptr = heap->GetGPUDescriptorHandleForHeapStart().ptr + (OpticalFirstDescriptor + 1) * increment;
-        commands->SetGraphicsRootDescriptorTable(2, descriptor);
+        commands->SetGraphicsRootDescriptorTable(2, depthDescriptor);
+        if (_recordingReducedClouds)
+        {
+            descriptor.ptr = firstDescriptor.ptr + 3 * increment;
+            commands->SetGraphicsRootDescriptorTable(3, descriptor);
+        }
         commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         RecordSkyDraw(commands, 1);
         RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
@@ -369,6 +391,7 @@ internal sealed unsafe partial class GpuDevice
 
     private void ReleaseVolumeOpticalTarget()
     {
+        ReleaseReducedCloudTargets();
         ReleaseObservedResource(_volumeOpticalColor);
         Release(_volumeOpticalRtv);
         _volumeOpticalColor = null;
@@ -383,6 +406,7 @@ internal sealed unsafe partial class GpuDevice
         _volumeOpticalMapped = null;
         ReleaseObservedResource(_volumeOpticalConstants);
         _volumeOpticalConstants = null;
+        ReleaseReducedCloudPipelines();
         Release(_volumeOpticalPipeline);
         Release(_volumeCloudOpticalPipeline);
         Release(_volumeForegroundOpticalPipeline);

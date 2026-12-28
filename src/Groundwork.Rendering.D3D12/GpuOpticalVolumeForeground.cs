@@ -17,8 +17,9 @@ internal sealed unsafe partial class GpuDevice
         return true;
     }
 
-    private bool TryPrepareVolumeForegroundTarget(GpuTarget target)
+    private bool TryPrepareVolumeForegroundTarget(GpuTarget target, bool reducedClouds)
     {
+        _recordingReducedClouds = false;
         if (typeof(GpuDevice).Assembly.GetManifestResourceInfo(UsesSceneColor
                 ? "SceneColor.VolumeForegroundOptical.ps.dxil" : "VolumeForegroundOptical.ps.dxil") is null)
             return false;
@@ -32,7 +33,8 @@ internal sealed unsafe partial class GpuDevice
         try
         {
             if (!TryPrepareVolumeOpticalBindings()) return false;
-            if (_volumeForegroundOpticalPipeline == null)
+            _recordingReducedClouds = reducedClouds && TryPrepareReducedClouds(target.Width, target.Height, foreground: true);
+            if (!_recordingReducedClouds && _volumeForegroundOpticalPipeline == null)
                 _volumeForegroundOpticalPipeline = CreateFramePipeline(_volumeOpticalRoot, sky: true,
                     opticalComposite: true, volumeOpticalComposite: true, volumeForegroundOpticalComposite: true);
             EnsureSkyPipeline();
@@ -59,7 +61,7 @@ internal sealed unsafe partial class GpuDevice
             PublishVolumeOpticalStatus(D3D12OpticalStatus.UnsupportedCoverage, _volumeOpticalReason);
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
         }
-        if (!TryPrepareVolumeForegroundTarget(target))
+        if (!TryPrepareVolumeForegroundTarget(target, RequestsReducedClouds(frame)))
         {
             PublishVolumeOpticalStatus(D3D12OpticalStatus.LegacyFallback,
                 D3D12VolumeOpticalAdmissionReason.OptionalResourcesUnavailable);
@@ -81,6 +83,7 @@ internal sealed unsafe partial class GpuDevice
             SetOpticalPipelineMode(false);
             _recordingForegroundReplay = false;
             _recordingVolumeForeground = false;
+            _recordingReducedClouds = false;
             _recordingVolumeOptical = false;
             _volumeOpticalAdmission = default;
         }
