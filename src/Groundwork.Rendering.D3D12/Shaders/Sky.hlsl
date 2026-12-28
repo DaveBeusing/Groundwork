@@ -1,3 +1,6 @@
+#if defined(LAYERED_CLOUDS)
+#include "CloudLayers.hlsli"
+#endif
 cbuffer Atmosphere : register(b0)
 {
     float4 EyeOuter;
@@ -63,6 +66,12 @@ cbuffer Atmosphere : register(b0)
     // Supplementary conservative clear-depth prefix planes at768, ending at864.
     // The existing tile mask and opaque-depth authority remain independent.
     float4 VolumePrefixPlanes[6];
+#elif defined(LAYERED_CLOUDS)
+    float4 VolumeForegroundUnused[19];
+#endif
+#if defined(LAYERED_CLOUDS)
+    // At864, ending at1024. CloudShell and the formation values above are then unused.
+    CloudLayerConstants CloudStack;
 #endif
 #endif
 };

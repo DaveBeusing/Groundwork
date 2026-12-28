@@ -22,8 +22,9 @@ internal sealed unsafe partial class GpuDevice
     private bool _recordingReducedClouds;
     internal Func<int?>? ReducedCloudFailureForTests;
 
-    private bool RequestsReducedClouds(in RenderFrame frame) => UsesSceneColor &&
-        frame.Sky is { Clouds: not null, Optical: { Quality: RenderOpticalQuality.ReducedClouds } };
+    // CloudLayers always render at full resolution. Their dense edges do not survive the interpolation.
+    private bool RequestsReducedClouds(in RenderSky sky) => UsesSceneColor &&
+        sky is { Clouds: not null, Optical: { Quality: RenderOpticalQuality.ReducedClouds } };
 
     /// <summary>Prepares every resource of the reduced route. On failure the caller keeps the full-resolution route.</summary>
     private bool TryPrepareReducedClouds(int targetWidth, int targetHeight, bool foreground)

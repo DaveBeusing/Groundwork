@@ -46,6 +46,16 @@ public sealed class OpticalShaderResourceTests
         Assert.IsFalse(Read(name + ".ps.dxil").AsSpan().SequenceEqual(reduced));
     }
 
+    [TestMethod]
+    [DataRow("SceneColor.VolumeCloudOptical")]
+    [DataRow("SceneColor.VolumeForegroundOptical")]
+    public void CloudLayersEmbedEveryComposite(string name)
+    {
+        var layered = Read(name + "Layered.ps.dxil");
+        Assert.IsTrue(layered.AsSpan().StartsWith("DXBC"u8));
+        Assert.IsFalse(Read(name + ".ps.dxil").AsSpan().SequenceEqual(layered));
+    }
+
     private static byte[] Read(string resource)
     {
         using var stream = typeof(GpuDevice).Assembly.GetManifestResourceStream(resource);

@@ -42,7 +42,17 @@ float ReducedCloudWeight(float3 position, float distance)
     if (CloudIdentity.z != 0 && radius > 1 + CloudShell.x && radius < 1 + CloudShell.x + CloudShell.y) return 2 * distance;
     return radius < EyeOuter.w ? distance : 0;
 }
+#endif
 
+// First forward crossing of the middle of the aurora shell. It splits the media into a part in front and a part behind.
+float AuroraDistance(float3 eye, float3 ray)
+{
+    float2 hit;
+    if (AuroraPhase.z == 0 || !OpticalSphere(eye, ray, 1 + AuroraShell.x + 0.5 * AuroraShell.y, hit)) return 1e10;
+    return hit.x > 0 ? hit.x : hit.y > 0 ? hit.y : 1e10;
+}
+
+#if defined(REDUCED_CLOUD_PASS)
 ReducedCloudOutput ReducedCloudPS(SkyVertex input)
 {
     ReducedCloudOutput output;
@@ -54,11 +64,11 @@ ReducedCloudOutput ReducedCloudPS(SkyVertex input)
     precise float3 ray = (VolumeForward.xyz + screen.x * VolumeRight.xyz) + screen.y * VolumeUp.xyz;
     precise float3 eye = VolumeEye.xyz * VolumeEye.w;
     float rayLength = sqrt(dot(ray, ray));
+    float auroraDistance = AuroraDistance(eye, ray);
+    float2 hit;
     float mu = dot(ray, SunEnergy.xyz) / rayLength;
     float phaseR, phaseM;
     AirPhases(mu, phaseR, phaseM);
-
-    float2 hit;
     float outer = max(EyeOuter.w, CloudIdentity.z != 0 ? 1 + CloudShell.x + CloudShell.y : 1);
     float farDistance = OpticalSphere(eye, ray, outer, hit) ? max(0, hit.y) : 0;
     float boundaries[OPTICAL_BOUNDARY_COUNT];
@@ -71,10 +81,6 @@ ReducedCloudOutput ReducedCloudPS(SkyVertex input)
         AddSphereBoundaries(eye, ray, 1 + CloudShell.x, farDistance, boundaries, count);
         AddSphereBoundaries(eye, ray, 1 + CloudShell.x + CloudShell.y, farDistance, boundaries, count);
     }
-    // One plane in the middle of the aurora shell splits the media into a part in front of it and a part behind it.
-    float auroraDistance = 1e10;
-    if (AuroraPhase.z != 0 && OpticalSphere(eye, ray, 1 + AuroraShell.x + 0.5 * AuroraShell.y, hit))
-        auroraDistance = hit.x > 0 ? hit.x : hit.y > 0 ? hit.y : 1e10;
     AddBoundary(auroraDistance, farDistance, boundaries, count);
     SortBoundaries(boundaries, count);
 
@@ -152,8 +158,10 @@ bool TryLoadReducedClouds(uint2 pixel, out float4 radiance, out float4 transmiss
     return all(highest - lowest <= 0.05);
 }
 
-// Emission of the aurora shell alone, at full resolution. The caller attenuates it by the media in front.
-float3 AuroraEmission(float3 eye, float3 ray, float rayLength, float3 magneticRay, float rayDiameter)
+#endif
+
+// Emission of the aurora shell alone up to a distance, at full resolution. The caller attenuates it by the media in front.
+float3 AuroraEmission(float3 eye, float3 ray, float rayLength, float3 magneticRay, float rayDiameter, float farDistance)
 {
     if (AuroraPhase.z == 0 || AuroraShell.z == 0 || AuroraShell.w == 0) return 0;
     float2 outer, inner;
@@ -161,6 +169,8 @@ float3 AuroraEmission(float3 eye, float3 ray, float rayLength, float3 magneticRa
     outer.x = max(outer.x, 0);
     // A ray meets the shell in front of the inner sphere, behind it, or both.
     if (!OpticalSphere(eye, ray, 1 + AuroraShell.x, inner)) inner = outer.y;
+    outer.y = min(outer.y, farDistance);
+    if (outer.y <= outer.x) return 0;
     inner = clamp(inner, outer.x, outer.y);
     float total = (inner.x - outer.x) + (outer.y - inner.y);
     if (total <= 0) return 0;
@@ -184,5 +194,4 @@ float3 AuroraEmission(float3 eye, float3 ray, float rayLength, float3 magneticRa
     }
     return emission;
 }
-#endif
 #endif

@@ -293,7 +293,7 @@ internal sealed unsafe partial class GpuDevice
         bool skyAtlasPrefilter = false, bool skyExteriorPrefilter = false, bool skyAdaptiveRate = false,
         bool skyFineTile = false, ID3D12Device2* meshDevice = null, bool skyAdaptiveSingleDraw = false,
         bool fusedSky = false, bool flatFusedSky = false, bool skySunlit = false, bool terrainSingleAxis = false,
-        bool propMaterials = false, bool opticalComposite = false, bool volumeOpticalComposite = false, bool volumeCloudOpticalComposite = false, bool volumeForegroundOpticalComposite = false, bool reducedClouds = false)
+        bool propMaterials = false, bool opticalComposite = false, bool volumeOpticalComposite = false, bool volumeCloudOpticalComposite = false, bool volumeForegroundOpticalComposite = false, bool reducedClouds = false, bool layeredClouds = false)
     {
         var preview = TwilightPreviewEnabledForTests;
         var filteredTerrain = terrainAppearance && TerrainMipTailPreview;
@@ -334,6 +334,7 @@ internal sealed unsafe partial class GpuDevice
         if (volumeOpticalComposite) pixelShaderName = "VolumeOptical.ps.dxil";
         if (volumeCloudOpticalComposite) pixelShaderName = "VolumeCloudOptical.ps.dxil";
         if (volumeForegroundOpticalComposite) pixelShaderName = "VolumeForegroundOptical.ps.dxil";
+        if (layeredClouds) pixelShaderName = pixelShaderName.Replace("Optical.", "OpticalLayered.", StringComparison.Ordinal);
         if (reducedClouds) pixelShaderName = pixelShaderName.Replace("Optical.", "OpticalReduced.", StringComparison.Ordinal);
         if (UsesSceneColor && sky)
             pixelShaderName = "SceneColor." + pixelShaderName;

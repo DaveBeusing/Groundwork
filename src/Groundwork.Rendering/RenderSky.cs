@@ -19,6 +19,20 @@ public readonly record struct RenderSky(Vector3 EyeMeters, Vector3 Forward, Vect
     /// Supplied source is local scene-linear lighting; this does not add a weather or lighting simulation.</summary>
     public CloudProfile? Clouds { get; init; }
 
+    /// <summary>Optional cloud layers in the Volume sky profile, instead of <see cref="Clouds"/>. They need
+    /// <see cref="CloudLighting"/> and a renderer with linear scene color output. Other renderers keep the plain sky.</summary>
+    public CloudLayers? CloudLayers { get; init; }
+
+    internal bool HasClouds => Clouds.HasValue || CloudLayers.HasValue;
+
+    /// <summary>Lowest base and highest top of the requested clouds, in metres from the planet centre.</summary>
+    internal (double Base, double Top) CloudRadiiMeters => Clouds is { } single
+        ? ((double)PlanetRadiusMeters + single.BaseAltitudeMeters,
+            (double)PlanetRadiusMeters + single.BaseAltitudeMeters + single.ThicknessMeters)
+        : CloudLayers is { } layers
+            ? ((double)PlanetRadiusMeters + layers.BaseAltitudeMeters, (double)PlanetRadiusMeters + layers.TopAltitudeMeters)
+            : (double.PositiveInfinity, 0);
+
     /// <summary>Optional terrain-relative fog. Only explicit current-world foreground
     /// optical composition may consume it; the coefficients grant no coverage.</summary>
     public GroundFogProfile? GroundFog { get; init; }
@@ -36,10 +50,13 @@ public readonly record struct RenderSky(Vector3 EyeMeters, Vector3 Forward, Vect
         {
             if (GroundFog is { } fog && (!fog.IsValid(PlanetRadiusMeters) ||
                 Optical is not { VolumeForeground: true, VolumeSky: true, ReferenceBody: false })) return false;
-            if (CloudLighting is { } lighting && (!lighting.IsValid || Clouds is null ||
+            if (CloudLighting is { } lighting && (!lighting.IsValid || !HasClouds ||
                 Vector3.DistanceSquared(lighting.SunDirection, SunDirection) > 0.000001f) || Clouds is { } clouds && (!clouds.IsValid(PlanetRadiusMeters) ||
                 (Optical is not { ReferenceBody: true, VolumeSky: false } &&
                  Optical is not { ReferenceBody: false, VolumeSky: true })) || Optical is { IsValid: false } || Aurora.HasValue && !Optical.HasValue || Celestial is { IsValid: false } || Aurora is { } aurora && !aurora.IsValid(PlanetRadiusMeters) || PlanetRadiusMeters is not (>= 1 and <= 1e9f))
+                return false;
+            if (CloudLayers is { } layers && (Clouds.HasValue || CloudLighting is null || !layers.IsValid(PlanetRadiusMeters) ||
+                Optical is not { ReferenceBody: false, VolumeSky: true }))
                 return false;
             var radius = PlanetRadiusMeters;
             var eye = EyeMeters / radius;

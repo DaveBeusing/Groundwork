@@ -62,6 +62,31 @@ ground fog, stars and the solar disk stay at full resolution, so thin sheets and
 The image limits against `FullResolution128`, in steps of the displayed 8-bit image, are a mean of 0.5 and a 99.9th
 percentile of 4 for each view. The GPU time on hardware is not measured yet, so no time target is claimed.
 
+### Cloud layers
+
+`RenderSky.CloudLayers` draws the [cloud layers](cloud-layers.md) instead of `Clouds`. It is opt-in and needs
+`CloudLighting`, a Volume sky and the linear scene output. Without that output the admission refuses with
+`UnsupportedProfile` and the frame keeps its plain sky. `Clouds` keeps its shaders' results and its resources. Shell
+overlap, near clearance and tile coverage are checked with the lowest base and the highest top of all layers.
+
+Two further composites, `VolumeCloudOpticalLayered` and `VolumeForegroundOpticalLayered`, replace the shared interval
+integration, because equal steps cut dense layers into visible slices:
+
+- **Clear air:** ten steps for each interval between shells.
+- **Clouds:** 64 or 128 density samples for the whole ray. A coarse step is 1.5 percent of the distance, at least a
+  sixteenth of the layer and at most a fifth of a cell. Where a step ends in a cloud, four bisections find the edge, and
+  the march continues from there with half steps. Each later interval keeps four samples in reserve.
+- **End:** the march stops below 0.4 percent transmission. The last 24 samples always reach the end of the interval.
+- **Other media:** aurora, stars and the solar disk are attenuated by the clouds in front of them. Ground fog lies in
+  front of the layers.
+
+The constants take the last 160 bytes of the existing 1024-byte slice. No texture, heap or descriptor is added.
+
+`ReducedClouds` has no effect on layers. A trial at a quarter of the width and height missed the limits above: seven of
+eight views had a 99.9th percentile between 5 and 92, because dense clouds have hard edges everywhere. A stricter
+refinement threshold still missed them and sent up to half of the sky back to full resolution. Half resolution would need
+about 8 MiB, twice the memory cap. The GPU time of layers is not measured yet, so no time target is claimed.
+
 ## Fine-prefix boundary refinement
 
 The foreground preview retains the original32x18 tile mask unchanged and adds
