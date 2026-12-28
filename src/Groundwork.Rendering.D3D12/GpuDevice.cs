@@ -69,6 +69,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         _opticalEnabled = (displayRoutes || volumeOpticalOnly || volumeForegroundOpticalPreview) && (opticalPreview ?? Environment.GetEnvironmentVariable("GROUNDWORK_OPTICAL_PREVIEW") == "1");
         _volumeOpticalOnly = volumeOpticalOnly;
         _volumeForegroundOpticalPreview = volumeForegroundOpticalPreview;
+        _drawsSessionGlobe = sessionOrbitalMeshes;
         PropMipTailPreview = propMipTailPreview;
         TerrainMipTailPreview = terrainMipTailPreview;
         _retirementHooks = retirementHooks;
@@ -418,8 +419,9 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             _opticalPreparationFailed = true;
             return GpuFrameSubmitResult.Rejected;
         }
-        if (_recordingVolumeForeground && (owner is null ||
-            !TryPrepareVolumeForegroundExtras(target, frame, owner, _volumeOpticalAdmission, out _volumeOpticalReason)))
+        if (_recordingVolumeForeground && !(_volumeOpticalAdmission.SessionGlobe
+            ? TryPrepareSessionGlobeExtras(frame, out _volumeOpticalReason)
+            : owner is not null && TryPrepareVolumeForegroundExtras(target, frame, owner, _volumeOpticalAdmission, out _volumeOpticalReason)))
         {
             _volumeOpticalPreparationFailed = true;
             return GpuFrameSubmitResult.Rejected;

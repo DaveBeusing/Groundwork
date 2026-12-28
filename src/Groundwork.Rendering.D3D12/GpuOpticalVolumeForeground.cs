@@ -49,6 +49,14 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
+    private bool TryAdmitForeground(GpuTarget target, in RenderFrame frame, D3D12Renderer? owner, out VolumeOpticalAdmission admission)
+    {
+        // Over the globe only rays outside every medium keep the plain sky, so its approximation does not matter.
+        if (DrawsSessionGlobe(owner)) return TryAdmitSessionGlobe(target, frame, out admission);
+        admission = default;
+        return UsesVolumeLegacySkyProfile(target, frame) && TryAdmitVolumeOptical(target, frame, owner, out admission, foreground: true);
+    }
+
     private GpuFrameSubmitResult TryRenderVolumeForeground(GpuTarget target, in RenderFrame frame,
         RenderScene? subsequent, Readback? readback, D3D12Renderer? owner, bool damageReadbackForTests)
     {
@@ -58,8 +66,7 @@ internal sealed unsafe partial class GpuDevice
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.UnsupportedProfile;
         if (!_volumeForegroundOpticalPreview || !_opticalEnabled || !TwilightPreviewEnabledForTests ||
             SkyLookupPrototypeEnabledForTests || SkySolarTableEnabledForTests || subsequent.HasValue ||
-            damageReadbackForTests || !UsesVolumeLegacySkyProfile(target, frame) ||
-            !TryAdmitVolumeOptical(target, frame, owner, out var admission, foreground: true))
+            damageReadbackForTests || !TryAdmitForeground(target, frame, owner, out var admission))
         {
             PublishVolumeOpticalStatus(D3D12OpticalStatus.UnsupportedCoverage, _volumeOpticalReason);
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);

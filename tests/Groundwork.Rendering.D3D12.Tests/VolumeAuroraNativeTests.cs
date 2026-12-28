@@ -392,7 +392,9 @@ public sealed partial class PresentationSmokeTests
                 SceneColorOutput = sceneColor };
             _session = new(diagnostics, warp);
             Renderer = D3D12Renderer.CreateWithSessionVolumeTerrain(_window, runtime.RuntimeOwnership,
-                Terrain, 1, _session, startupTimeout: TimeSpan.FromSeconds(15), operationTimeout: TimeSpan.FromSeconds(10));
+                // WARP compiles a pipeline for the processor within the first frame that draws it. The largest optical
+                // pipelines took between four and eight seconds there, and more on a busy runner.
+                Terrain, 1, _session, startupTimeout: TimeSpan.FromSeconds(15), operationTimeout: TimeSpan.FromSeconds(warp ? 30 : 10));
             Action<ulong, ulong, OffscreenFrame> readback = (sequence, _, pixels) =>
             {
                 if (_readbacks.TryGetValue(sequence, out var completion)) completion.TrySetResult(pixels);

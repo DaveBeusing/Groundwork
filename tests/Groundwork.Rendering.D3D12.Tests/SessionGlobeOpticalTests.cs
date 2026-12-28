@@ -1,0 +1,212 @@
+using System.Numerics;
+using Groundwork.Rendering.Optics;
+
+namespace Groundwork.Rendering.D3D12.Tests;
+
+[TestClass]
+public sealed class SessionGlobeOpticalTests
+{
+    [TestMethod]
+    public void FarthestTerrainCoversTheHorizonAndFitsTheOrbitFarPlane()
+    {
+        const double radius = 4096, highest = 4178;
+        foreach (var altitude in new[] { 72f, 300, 1250, 4000 })
+        {
+            var eye = radius + altitude;
+            var horizon = Math.Sqrt(eye * eye - radius * radius) + Math.Sqrt(highest * highest - radius * radius);
+            var bound = GpuDevice.FarthestSessionTerrain(new(0, (float)eye, 0), radius, highest);
+            Assert.IsGreaterThan(horizon, bound);
+            Assert.IsLessThan(10_000d, bound);
+        }
+        Assert.IsGreaterThan(10_000d, GpuDevice.FarthestSessionTerrain(new(0, 9000, 0), radius, highest));
+    }
+}
+
+public sealed partial class PresentationSmokeTests
+{
+    private const float GlobeRadius = 4096;
+    private static readonly CloudLayers GlobeDeck = new(42, Vector3.UnitX, new(82, 12, 1, 80, 70, 0, 0, 0), default, default);
+    private static readonly CloudLayers GlobeLayers = new(42, Vector3.Normalize(new(1, 0, .35f)),
+        new(82, 24, .4f, 20, 45, 1, 0, 0), default, new(138, 8, .45f, .5f, 60, 0, 1, 0));
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    [DataRow(26f, .15f, "below")]
+    [DataRow(88f, -.2f, "inside")]
+    [DataRow(125f, -.3f, "above")]
+    [DataRow(300f, -.7f, "orbit")]
+    public void WarpVolumeAuroraSceneOutputSessionGlobeFliesThroughCloudLayers(float altitude, float slope, string name)
+    {
+        using var gpu = SessionGlobeDevice();
+        var frame = SessionGlobeFrame(altitude, slope);
+        var plain = RenderSessionGlobe(gpu, frame, null, D3D12OpticalStatus.UnsupportedCoverage);
+        var broken = RenderSessionGlobe(gpu, frame, GlobeLayers, D3D12OpticalStatus.ReadyRasterForeground);
+        var deck = RenderSessionGlobe(gpu, frame, GlobeDeck, D3D12OpticalStatus.ReadyRasterForeground);
+        SaveVolumeSeamEvidence(broken, deck, "session-globe-" + name);
+        int ground = 0, sky = 0, visibleGround = 0, brokenHidden = 0, deckVisible = 0, skyChanged = 0;
+        for (var y = 0; y < plain.Height; y++)
+        for (var x = 0; x < plain.Width; x++)
+        {
+            Assert.AreEqual(plain.DepthAt(x, y), broken.DepthAt(x, y));
+            Assert.AreEqual(plain.DepthAt(x, y), deck.DepthAt(x, y));
+            if (plain.DepthAt(x, y) < 1)
+            {
+                ground++;
+                if (IsGround(broken.ColorAt(x, y))) visibleGround++;
+                else brokenHidden++;
+                if (IsGround(deck.ColorAt(x, y))) deckVisible++;
+            }
+            else
+            {
+                sky++;
+                if (!plain.ColorAt(x, y).SequenceEqual(deck.ColorAt(x, y))) skyChanged++;
+            }
+        }
+        Console.WriteLine($"SESSION GLOBE {name}: ground={ground}; sky={sky}; brokenGround={visibleGround}; " +
+            $"brokenHidden={brokenHidden}; deckGround={deckVisible}; skyChanged={skyChanged}");
+        Assert.IsGreaterThan(0, ground);
+        Assert.IsGreaterThan(0, sky);
+        Assert.IsGreaterThan(0, skyChanged);
+        Assert.IsGreaterThan(0, visibleGround, "Gaps must show the ground.");
+        if (altitude > 82)
+        {
+            Assert.IsGreaterThan(0, brokenHidden, "Clouds must cover ground that lies behind them.");
+            Assert.IsLessThanOrEqualTo(ground / 50, deckVisible, "A closed deck must hide the ground.");
+        }
+        CloseFilteringDevice(gpu);
+
+        // The mesh is saturated green. Clouds and air are close to grey or blue.
+        static bool IsGround(ReadOnlySpan<byte> color) => color[1] > color[0] + 12 && color[1] > color[2] + 12;
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public void WarpVolumeAuroraSceneOutputSessionGlobeKeepsSpaceOutsideTheAtmosphere()
+    {
+        using var gpu = SessionGlobeDevice();
+        var frame = SessionGlobeFrame(1250, -.9f);
+        var plain = RenderSessionGlobe(gpu, frame, null, D3D12OpticalStatus.UnsupportedCoverage);
+        var deck = RenderSessionGlobe(gpu, frame, GlobeDeck, D3D12OpticalStatus.ReadyRasterForeground);
+        Assert.AreEqual(1f, plain.DepthAt(0, 0));
+        for (var x = 0; x < plain.Width; x++)
+            Assert.IsTrue(plain.ColorAt(x, 0).SequenceEqual(deck.ColorAt(x, 0)), "Rays above the atmosphere meet no medium.");
+        var repeated = RenderSessionGlobe(gpu, frame, GlobeDeck, D3D12OpticalStatus.ReadyRasterForeground);
+        AssertVolumeAuroraSame(deck, repeated);
+        CloseFilteringDevice(gpu);
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public void WarpVolumeAuroraSceneOutputSessionGlobeRefusesWhatItCannotProve()
+    {
+        var frame = SessionGlobeFrame(300, -.7f);
+        var scene = frame.Scene!.Value;
+        var sky = frame.Sky!.Value;
+        using (var gpu = SessionGlobeDevice())
+        {
+            RenderFrame[] refused =
+            [
+                frame with { Scene = scene with { FarPlane = 3000 } },
+                frame with { Sky = sky with { EyeMeters = sky.EyeMeters * 1.01f } },
+                frame with { Scene = scene with { World = Matrix4x4.CreateTranslation(1, 0, 0) } },
+                frame with { Sky = sky with { Optical = sky.Optical!.Value with { SceneOrigin = new(100, 0, 0) } } },
+            ];
+            foreach (var request in refused)
+            {
+                var plain = RenderSessionGlobe(gpu, request, null, D3D12OpticalStatus.UnsupportedCoverage);
+                AssertVolumeAuroraSame(plain, RenderSessionGlobe(gpu, request, GlobeDeck, D3D12OpticalStatus.UnsupportedCoverage));
+            }
+            CloseFilteringDevice(gpu);
+        }
+        // Any other mesh set may be a part of the world only.
+        using var partial = SessionGlobeDevice(session: false);
+        RenderSessionGlobe(partial, frame, GlobeDeck, D3D12OpticalStatus.UnsupportedCoverage);
+        CloseFilteringDevice(partial);
+    }
+
+    [TestMethod]
+    [DataRow(26f, .15f)]
+    [DataRow(88f, -.2f)]
+    [DataRow(125f, -.3f)]
+    [DataRow(300f, -.7f)]
+    [DataRow(1250f, -.9f)]
+    public void OpticalSessionGlobeFixtureIsAValidRequest(float altitude, float slope)
+    {
+        Assert.HasCount(2, SessionGlobeRegion().Instances.ToArray());
+        foreach (var layers in new CloudLayers?[] { null, GlobeLayers, GlobeDeck })
+            Assert.IsTrue(WithGlobeLayers(SessionGlobeFrame(altitude, slope), layers).IsValid);
+    }
+
+    private static RenderFrame WithGlobeLayers(RenderFrame frame, CloudLayers? layers)
+    {
+        var sky = frame.Sky!.Value;
+        return frame with
+        {
+            Sky = sky with { CloudLayers = layers, CloudLighting = layers.HasValue ? sky.CloudLighting : null },
+        };
+    }
+
+    private static OffscreenFrame RenderSessionGlobe(GpuDevice gpu, RenderFrame frame, CloudLayers? layers, D3D12OpticalStatus expected)
+    {
+        var request = WithGlobeLayers(frame, layers);
+        Assert.IsTrue(request.IsValid, "A refusal must come from the renderer, not from an invalid frame.");
+        var pixels = GpuDevice.RenderOffscreen(gpu, 192, 108, request);
+        Assert.AreEqual(expected, gpu.OpticalStatusForTests);
+        return pixels;
+    }
+
+    private static GpuDevice SessionGlobeDevice(bool session = true) =>
+        new(warp: true, enableDebugLayer: true, enableDred: true, region: SessionGlobeRegion(),
+            twilightPreview: true, opticalPreview: true, volumeForegroundOpticalPreview: true, sessionOrbitalMeshes: session,
+            sceneColorOutput: PlainSceneOutput);
+
+    // Two halves, because one mesh of this detail exceeds the index limit.
+    private static RenderMeshRegion SessionGlobeRegion()
+    {
+        const int rings = 96, segments = 192;
+        var positions = new Vector3[(rings + 1) * (segments + 1)];
+        for (var ring = 0; ring <= rings; ring++)
+        for (var segment = 0; segment <= segments; segment++)
+        {
+            var (sine, cosine) = MathF.SinCos(MathF.PI * ring / rings);
+            var (east, north) = MathF.SinCos(2 * MathF.PI * segment / segments);
+            positions[ring * (segments + 1) + segment] = GlobeRadius * new Vector3(sine * north, cosine, sine * east);
+        }
+        var colors = Enumerable.Repeat(0xff20a020u, positions.Length).ToArray();
+        return new([Half(0), Half(rings / 2)]);
+
+        RenderMeshInstance Half(int first)
+        {
+            var indices = new List<uint>();
+            for (var ring = first; ring < first + rings / 2; ring++)
+            for (var segment = 0; segment < segments; segment++)
+            {
+                var a = (uint)(ring * (segments + 1) + segment);
+                var c = a + segments + 1;
+                // The poles hold one triangle for each segment. Both faces, so the test does not depend on the winding.
+                if (ring > 0) indices.AddRange([a, a + 1, c + 1, c + 1, a + 1, a]);
+                if (ring < rings - 1) indices.AddRange([a, c + 1, c, c, c + 1, a]);
+            }
+            return new(RenderMesh.Create(positions, [.. indices], colors), Vector3.Zero);
+        }
+    }
+
+    private static RenderFrame SessionGlobeFrame(float altitude, float slope)
+    {
+        const float field = 1.05f;
+        var up = Vector3.Normalize(new(.2f, 1, .3f));
+        var east = Vector3.Normalize(Vector3.Cross(up, Vector3.UnitZ));
+        var eye = up * (GlobeRadius + altitude);
+        var forward = Vector3.Normalize(east + slope * up);
+        var sun = Vector3.Normalize(new(.4f, .8f, .5f));
+        // The view matrix gets the vertical, as in an orbital flight camera. The sky needs the perpendicular up vector.
+        var skyUp = Vector3.Normalize(up - forward * Vector3.Dot(forward, up));
+        var scene = new RenderScene(Matrix4x4.Identity, Vector4.One, Matrix4x4.CreateLookTo(eye, forward, up), field, 1, 10_000);
+        return new(1, Vector4.UnitW, scene)
+        {
+            Sky = new RenderSky(eye, forward, skyUp, field, GlobeRadius, GlobeRadius + 112, 40, 14, new(.0012f, .0026f, .005f),
+                new(.002f), new(.0014f, .003f, .006f), new(.0024f), sun, 16, .009f, 7)
+            {
+                Optical = new(1, RenderOpticalQuality.FullResolution128) { VolumeSky = true, VolumeForeground = true },
+                CloudLighting = new(sun, new(16), new(.265f), .95f, 40, 4),
+            },
+        };
+    }
+}

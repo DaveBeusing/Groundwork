@@ -17,7 +17,11 @@ public sealed partial class D3D12Renderer : IRenderer
     private readonly ResourceDiagnostics? _resourceDiagnostics;
     // Denial only: a caller-declared reference body cannot authorize current-world optical coverage.
     internal bool RequiresCurrentWorldOpticalCoverage => _volume is not null || _planetTerrain ||
-        _sessionOrbitalMeshes || _admission.MeshRegionReplacement is not null;
+        _sessionOrbitalMeshes || _admission.MeshRegionReplacement is not null ||
+        _sessionOrbitTextureView.IsValid && _diagnosticsOptions.VolumeForegroundOpticalPreview;
+    /// <summary>The immutable meshes of an orbital session are the complete drawn scene.</summary>
+    internal bool DrawsSessionGlobe => _volume is null && !_planetTerrain && _admission.MeshRegionReplacement is null &&
+        (_sessionOrbitalMeshes || _sessionOrbitTextureView.IsValid);
     private int _gpuFaultCustody;
     private GpuDevice? _observedGpu;
     private readonly TimeSpan _startupTimeout;
