@@ -9,10 +9,11 @@ namespace Groundwork.Rendering.Optics;
 /// <param name="Coverage">Share of the area below clouds, 0 to 1. One is a closed deck without a gap.</param>
 /// <param name="OpticalDepth">Vertical optical depth of a column that fills the layer, the quantity satellites
 /// report. Carved and lower columns reach about 40 to 95 percent of it.</param>
-/// <param name="CellSizeMeters">Horizontal distance between neighbouring cells or heaps.</param>
+/// <param name="CellSizeMeters">Horizontal distance between neighbouring cells or heaps. Keep it fixed while the
+/// weather changes: it scales the pattern about the planet centre, so clouds would race sideways.</param>
 /// <param name="Convection">0 is a sheet of even height, 1 is separate heaps with domed tops.</param>
 /// <param name="Streaks">0 is round, 1 is drawn out along the wind axis into thin fibres.</param>
-/// <param name="Anvil">0 is none, 1 spreads the upper part into a shield above a narrower tower.</param>
+/// <param name="Anvil">0 is none, 1 gathers several cells into a tower with a wider shield above.</param>
 public readonly record struct CloudLayer(float BaseAltitudeMeters, float ThicknessMeters, float Coverage,
     float OpticalDepth, float CellSizeMeters, float Convection, float Streaks, float Anvil)
 {

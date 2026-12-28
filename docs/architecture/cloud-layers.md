@@ -16,10 +16,11 @@ and the composite pass belong to the [finite optical runtime](finite-optical-run
 | Cell size | distance between neighbouring heaps or rolls | observed cell spacing |
 | Convection | 0 even sheet, 1 separate heaps with domed tops | stratiform and cumuliform |
 | Streaks | pattern drawn out to eight times its length along the wind | cirriform fibres |
-| Anvil | upper shield above a narrower tower | cumulonimbus |
+| Anvil | several cells gather into one tower with an upper shield | cumulonimbus |
 
 The three shape values are continuous. A game morphs between genera by changing numbers, without a switch or a second
-field. Real heights do not fit a small planet, so the caller compresses altitude and keeps the optical depth. That
+field. Base, thickness, cell size and streaks move the noise pattern or the shell, so keep cell size and streaks fixed for
+a layer; storms cluster several cells on their own. Real heights do not fit a small planet, so the caller compresses altitude and keeps the optical depth. That
 keeps the brightness of a deck and the darkness of a storm base.
 
 ## Density

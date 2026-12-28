@@ -87,7 +87,8 @@ float CloudLayerDensity(CloudLayerConstants stack, uint layer, float3 position, 
     float cells = CloudCells(ground + 0.7 * bend, seed);
     float broad = CloudValues(ground * 0.25, seed ^ 0x6a09e667u).x;
     // Heaps follow the cells. Sheets follow the broad field and keep the cells as a weak relief.
-    float column = lerp(0.62 * broad + 0.38 * cells, 0.35 * broad + 0.65 * cells, convection);
+    // Storms gather several cells into one cluster, so a layer keeps its cell size while a storm builds up.
+    float column = lerp(broad, cells, lerp(lerp(0.38, 0.65, convection), 0.3, anvil));
     column = 1 / (1 + exp(-(column - 0.5) * 12));
     // Carving takes more from heaps than from sheets. The exponent gives that area back.
     float excess = column - 1 + pow(coverage, lerp(0.7, 0.38, convection));

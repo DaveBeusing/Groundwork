@@ -98,7 +98,9 @@ public static class CloudLayerField
         var cells = Cells(ground + 0.7f * bend, seed);
         var broad = Values(ground * 0.25f, seed ^ 0x6a09e667u).X;
         // Heaps follow the cells. Sheets follow the broad field and keep the cells as a weak relief.
-        var column = Uniform(Lerp(0.62f * broad + 0.38f * cells, 0.35f * broad + 0.65f * cells, layer.Convection));
+        // Storms gather several cells into one cluster, so a layer keeps its cell size while a storm builds up.
+        var share = Lerp(Lerp(0.38f, 0.65f, layer.Convection), 0.3f, layer.Anvil);
+        var column = Uniform(Lerp(broad, cells, share));
         // Carving takes more from heaps than from sheets. The exponent gives that area back.
         var excess = column - 1 + MathF.Pow(layer.Coverage, Lerp(0.7f, 0.38f, layer.Convection));
         if (excess <= 0) return 0;
