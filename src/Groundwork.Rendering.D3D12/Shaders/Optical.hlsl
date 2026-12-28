@@ -161,6 +161,9 @@ float OpticalGround(float3 eye, float3 direction)
 
 #if defined(VOLUME_OPTICAL_SKY) && !defined(VOLUME_CLOUD_OPTICS)
 #define OPTICAL_BOUNDARY_COUNT 8
+#elif defined(LAYERED_CLOUDS)
+// Start, end, atmosphere, split and three shells with two crossings of both spheres.
+#define OPTICAL_BOUNDARY_COUNT 17
 #else
 #if defined(VOLUME_FOREGROUND_OPTICS)
 #define OPTICAL_BOUNDARY_COUNT 14
@@ -267,6 +270,7 @@ void AddSphereBoundaries(float3 eye, float3 ray, float radius, float farDistance
         AddBoundary(hit.y, farDistance, boundaries, count);
     }
 }
+#if !defined(LAYERED_CLOUDS)
 float IntervalWeight(float3 position, float distance)
 {
     float radius = length(position);
@@ -280,6 +284,7 @@ float IntervalWeight(float3 position, float distance)
     return atmosphere || aurora || cloud ? distance * (aurora ? 4 : cloud ? 2 : 1) : 0;
 #endif
 }
+#endif
 
 void SortBoundaries(inout float boundaries[OPTICAL_BOUNDARY_COUNT], uint count)
 {
@@ -302,19 +307,14 @@ void AirPhases(float mu, out float phaseR, out float phaseM)
 }
 
 #if !defined(VOLUME_OPTICAL_SKY) || defined(VOLUME_CLOUD_OPTICS)
-// Local coefficients of clouds and air: total extinction, light scattered by air, light from clouds.
-void SampleCloudAndAir(float3 position, float mu, float phaseR, float phaseM,
-    out float3 extinction, out float3 scattering, out float3 cloudSource)
+// Direct sunlight at the position behind the air, and the light that the air there scatters towards the eye.
+float3 SunlitAir(float3 position, float2 density, bool cloudLit, float cloudOuter, float phaseR, float phaseM, out float3 scattering)
 {
-    float2 density = OpticalDensity(position);
-    extinction = density.x * RayleighLoss.rgb + density.y * AerosolLoss.rgb;
     scattering = 0;
-    float cloudDensity = CloudDensity(position, false);
     float2 solar;
     float3 sunlight = 0;
-    if (((SunEnergy.w > 0 && any(density > 0)) || (cloudDensity > 0 && CloudIdentity.w > 0 && any(CloudSun.rgb > 0))) &&
-        Sphere(position, SunEnergy.xyz, CloudIdentity.w > 0 && cloudDensity > 0 ?
-            max(EyeOuter.w, 1 + CloudShell.x + CloudShell.y) : EyeOuter.w, solar) &&
+    if (((SunEnergy.w > 0 && any(density > 0)) || cloudLit) &&
+        Sphere(position, SunEnergy.xyz, cloudOuter, solar) &&
         OpticalGround(position, SunEnergy.xyz) >= solar.y)
     {
         float2 solarDepth = 0;
@@ -330,9 +330,23 @@ void SampleCloudAndAir(float3 position, float mu, float phaseR, float phaseM,
             density.y * AerosolHeight.rgb * phaseM) * SunEnergy.w;
 #endif
     }
+    return sunlight;
+}
+#if !defined(LAYERED_CLOUDS)
+// Local coefficients of clouds and air: total extinction, light scattered by air, light from clouds.
+void SampleCloudAndAir(float3 position, float mu, float phaseR, float phaseM,
+    out float3 extinction, out float3 scattering, out float3 cloudSource)
+{
+    float2 density = OpticalDensity(position);
+    extinction = density.x * RayleighLoss.rgb + density.y * AerosolLoss.rgb;
+    float cloudDensity = CloudDensity(position, false);
+    float3 sunlight = SunlitAir(position, density, cloudDensity > 0 && CloudIdentity.w > 0 && any(CloudSun.rgb > 0),
+        CloudIdentity.w > 0 && cloudDensity > 0 ? max(EyeOuter.w, 1 + CloudShell.x + CloudShell.y) : EyeOuter.w,
+        phaseR, phaseM, scattering);
     extinction += cloudDensity * CloudExtinction.rgb;
     cloudSource = CloudLitSource(position, cloudDensity, mu, sunlight);
 }
+#endif
 #endif
 
 #if defined(VOLUME_OPTICAL_SKY)
@@ -424,7 +438,10 @@ float3 SkyBackground(float3 ray, float mu, float diskWidth, float3 celestial, fl
 }
 #endif
 
-#if defined(REDUCED_CLOUD_PASS) || defined(REDUCED_CLOUDS)
+#if defined(LAYERED_CLOUDS)
+#include "LayeredClouds.hlsli"
+#endif
+#if defined(REDUCED_CLOUD_PASS) || defined(REDUCED_CLOUDS) || defined(LAYERED_CLOUDS)
 #include "ReducedClouds.hlsli"
 #endif
 
@@ -553,7 +570,9 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     float ground = OpticalGround(eye, ray);
 #endif
     float outer = max(EyeOuter.w, AuroraPhase.z != 0 ? 1 + AuroraShell.x + AuroraShell.y : 1);
-#if !defined(VOLUME_OPTICAL_SKY) || defined(VOLUME_CLOUD_OPTICS)
+#if defined(LAYERED_CLOUDS)
+    outer = max(outer, LayeredOuterRadius());
+#elif !defined(VOLUME_OPTICAL_SKY) || defined(VOLUME_CLOUD_OPTICS)
     if (CloudIdentity.z != 0) outer = max(outer, 1 + CloudShell.x + CloudShell.y);
 #endif
 #if defined(VOLUME_FOREGROUND_OPTICS)
@@ -566,30 +585,50 @@ float4 OpticalPS(SkyVertex input) : SV_Target
 #else
     float farDistance = OpticalSphere(eye, ray, outer, outerHit) ? max(0, outerHit.y) : 0;
 #endif
-#if defined(REDUCED_CLOUDS)
-    // Scene color output only. Clear pixels read clouds and air from the reduced pass. Aurora, fog, stars and the
-    // solar disk stay at full resolution. Opaque pixels and hard edges of the medium continue below.
+#if defined(REDUCED_CLOUDS) || defined(LAYERED_CLOUDS)
+    // Scene color output only. Aurora, fog, stars and the solar disk are integrated apart from clouds and air here.
     float4 media, passed;
-    bool smoothMedia = TryLoadReducedClouds(pixel, media, passed);
-    [branch] if (!opaque && smoothMedia)
+    float auroraEnd = farDistance;
+#if defined(REDUCED_CLOUDS)
+    // Clear pixels read clouds and air from the reduced pass. Opaque pixels and hard edges of the medium do not.
+    bool separate = TryLoadReducedClouds(pixel, media, passed) && !opaque;
+#else
+    bool separate = false;
+#endif
+#if defined(LAYERED_CLOUDS)
+    [branch] if (!separate)
+    {
+        auroraEnd = min(farDistance, opaqueDistance);
+        PackLayeredMedia(MarchLayeredClouds(eye, ray, rayLength, auroraEnd, AuroraDistance(eye, ray)), media, passed);
+        separate = true;
+    }
+#endif
+    [branch] if (separate)
     {
         float3 toAurora = min(passed.rgb * passed.a / max(dot(passed.rgb, 1.0 / 3), 0.000001), 1);
-        float3 sky = media.rgb + toAurora * AuroraEmission(eye, ray, rayLength, magneticRay, rayDiameter) + passed.rgb *
-            SkyBackground(sourceRay, dot(sourceRay, SunEnergy.xyz), diskWidth, celestial, celestialPixelRadius, media.a);
+        float3 light = media.rgb + toAurora * AuroraEmission(eye, ray, rayLength, magneticRay, rayDiameter, auroraEnd);
+        if (!opaque)
+            light += passed.rgb * SkyBackground(sourceRay, dot(sourceRay, SunEnergy.xyz), diskWidth, celestial,
+                celestialPixelRadius, media.a);
 #if defined(VOLUME_FOREGROUND_OPTICS)
+        else
+            light += passed.rgb * OpticalScene.Load(int3(pixel, 0)).rgb;
         // The fog is at most some hundred metres deep and lies in front of the other media.
         OpticalSegment groundFog = GroundFogInFront(depth, eye, ray, rayLength);
-        sky = groundFog.radiance + groundFog.transmission * sky;
+        light = groundFog.radiance + groundFog.transmission * light;
 #endif
-        sky *= OpticalParameters.z;
+        light *= OpticalParameters.z;
 #if defined(VOLUME_FOREGROUND_OPTICS)
-        if (!all(isfinite(sky)) || any(sky < 0)) discard;
-        return float4(min(max(sky, 0), 65504) * transition, transition) + unprovedFog;
+        if (!all(isfinite(light)) || any(light < 0)) discard;
+        return float4(min(max(light, 0), 65504) * transition, transition) + unprovedFog;
 #else
-        return float4(min(max(sky, 0), 65504) * transition, transition);
+        return float4(min(max(light, 0), 65504) * transition, transition);
 #endif
     }
 #endif
+#if defined(LAYERED_CLOUDS)
+    return 0;
+#else
     farDistance = min(farDistance, min(ground, opaqueDistance));
     // Reference-scene admission covers the finite domain; never integrate beyond its canonical projection.
 #if !defined(VOLUME_OPTICAL_SKY)
@@ -785,5 +824,6 @@ float4 OpticalPS(SkyVertex input) : SV_Target
 #endif
 #endif
     return display;
+#endif
 #endif
 }

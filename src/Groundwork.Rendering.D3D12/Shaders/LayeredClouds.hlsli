@@ -1,0 +1,152 @@
+// Composition of CloudLayers with air. Only LAYERED_CLOUDS variants include this file.
+//
+// Real cloud layers are dense: light reaches some metres into a heap. Equal steps over a whole shell would cut them into
+// visible slices. This march crosses gaps with coarse steps, then walks into a cloud with fine ones, and stops when no
+// visible light passes any more. Fog, aurora, stars and the solar disk are added by the composite.
+#ifndef GROUNDWORK_LAYERED_CLOUDS
+#define GROUNDWORK_LAYERED_CLOUDS
+static const uint LayeredAirSteps = 10;    // for each interval without clouds
+static const uint LayeredFineSteps = 4;    // in one coarse step
+static const uint LayeredLastSteps = 24;   // of the cloud budget, for whatever remains of the interval
+static const float LayeredOpaque = 0.004;  // transmission, one display step
+
+struct LayeredMedia
+{
+    OpticalSegment whole;
+    float3 toSplit;       // transmission in front of the split distance
+    float airLuminance;   // light from air alone, for the visibility of stars
+};
+
+// Zero when absent.
+float2 LayeredShell(uint layer)
+{
+    return CloudStack.Shell[layer].z > 0
+        ? float2(CloudStack.Shell[layer].x, CloudStack.Shell[layer].x + CloudStack.Shell[layer].y) : 0;
+}
+float LayeredOuterRadius()
+{
+    float radius = EyeOuter.w;
+    [unroll] for (uint layer = 0; layer < CLOUD_LAYER_COUNT; layer++) radius = max(radius, LayeredShell(layer).y);
+    return radius;
+}
+
+void LayeredAccumulate(inout LayeredMedia media, float3 position, float cloud, float mu, float phaseR, float phaseM, float physicalStep)
+{
+    float2 density = OpticalDensity(position);
+    float3 extinction = density.x * RayleighLoss.rgb + density.y * AerosolLoss.rgb;
+    float3 scattering;
+    float3 sunlight = SunlitAir(position, density, cloud > 0 && any(CloudSun.rgb > 0), LayeredOuterRadius(), phaseR, phaseM, scattering);
+    media.airLuminance += dot(media.whole.transmission * OpticalHomogeneous(extinction + cloud, scattering, physicalStep).radiance,
+        float3(0.2126, 0.7152, 0.0722));
+    [branch] if (cloud > 0)
+    {
+        float3 sun = CloudSun.rgb * sunlight;
+        // Without direct sun only the sky light remains. The march towards the sun would change nothing.
+        float depthToSun = 0;
+        [branch] if (any(sun > 0))
+            depthToSun = CloudLayersDepthToSun(CloudStack, position, SunEnergy.xyz, CloudSky.w, clamp(CloudIdentity.w & 255u, 1u, 8u));
+        scattering += cloud * CloudLayersLight(CloudStack, position, mu, depthToSun, sun, CloudSky.rgb, CloudSun.w);
+        extinction += cloud;
+    }
+    OpticalAccumulate(media.whole, OpticalHomogeneous(extinction, scattering, physicalStep));
+}
+
+// Bounded: at most LayeredAirSteps for each of the sixteen intervals and OpticalParameters.w cloud steps for the ray.
+LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float farDistance, float splitDistance)
+{
+    LayeredMedia media;
+    media.whole = OpticalIdentity();
+    media.toSplit = 1;
+    media.airLuminance = 0;
+    float mu = dot(ray, SunEnergy.xyz) / rayLength;
+    float phaseR, phaseM;
+    AirPhases(mu, phaseR, phaseM);
+    float boundaries[OPTICAL_BOUNDARY_COUNT];
+    [unroll] for (uint boundary = 0; boundary < OPTICAL_BOUNDARY_COUNT; boundary++) boundaries[boundary] = 0;
+    boundaries[1] = farDistance;
+    uint count = 2;
+    AddSphereBoundaries(eye, ray, EyeOuter.w, farDistance, boundaries, count);
+    AddBoundary(splitDistance, farDistance, boundaries, count);
+    [unroll] for (uint layer = 0; layer < CLOUD_LAYER_COUNT; layer++)
+    {
+        float2 shell = LayeredShell(layer);
+        if (shell.y > 0)
+        {
+            AddSphereBoundaries(eye, ray, shell.x, farDistance, boundaries, count);
+            AddSphereBoundaries(eye, ray, shell.y, farDistance, boundaries, count);
+        }
+    }
+    SortBoundaries(boundaries, count);
+
+    uint cloudSteps = clamp((uint)OpticalParameters.w, 64, 128);
+    [loop] for (uint interval = 0; interval + 1 < count && any(media.whole.transmission > LayeredOpaque); interval++)
+    {
+        float position = boundaries[interval];
+        float start = position;
+        float end = boundaries[interval + 1];
+        if (!(end > position)) continue;
+        float middle = length(eye + ray * (0.5 * (position + end)));
+        // The thinnest layer and the smallest cells here limit the coarse step.
+        float finest = 1e10;
+        float widest = 1e10;
+        [unroll] for (uint shellIndex = 0; shellIndex < CLOUD_LAYER_COUNT; shellIndex++)
+        {
+            float2 shell = LayeredShell(shellIndex);
+            if (middle > shell.x && middle < shell.y)
+            {
+                finest = min(finest, CloudStack.Shell[shellIndex].y / 16);
+                widest = min(widest, 0.2 / CloudStack.Shell[shellIndex].w);
+            }
+        }
+        bool clouds = finest < 1e9;
+        if (!clouds && middle >= EyeOuter.w) continue;
+        // A steep ray crosses a thin layer in a few metres.
+        widest = max(finest, min(widest, (end - start) * rayLength / 8));
+        // Later intervals keep some steps, so a high layer cannot disappear behind a costly low one.
+        uint reserve = 4 * (count - 2 - interval);
+        uint fineLeft = 0;
+        uint airLeft = LayeredAirSteps;
+        float airStep = (end - position) / LayeredAirSteps;
+        [loop] while (position < end && (clouds ? cloudSteps > reserve : airLeft > 0) && any(media.whole.transmission > LayeredOpaque))
+        {
+            float stepSize = airStep;
+            float cloud = 0;
+            bool advance = true;
+            if (clouds)
+            {
+                // The pixel footprint grows with the distance, and so does the step. The last steps reach the end.
+                float coarse = clamp(position * rayLength * 0.025, finest, widest) / rayLength;
+                stepSize = fineLeft > 0 ? coarse / LayeredFineSteps : coarse;
+                uint usable = cloudSteps - reserve;
+                if (usable <= LayeredLastSteps) stepSize = max(stepSize, (end - position) / usable);
+                stepSize = min(stepSize, end - position);
+                cloudSteps--;
+                // A coarse step looks at its end. A cloud that starts inside it is then walked from the last clear point.
+                float3 probe = eye + ray * (position + (fineLeft > 0 ? 0.5 : 1) * stepSize);
+                cloud = CloudLayersExtinction(CloudStack, probe, false);
+                if (cloud > 0)
+                {
+                    advance = fineLeft > 0;
+                    fineLeft = LayeredFineSteps + 1;
+                }
+                else if (fineLeft > 0) fineLeft--;
+            }
+            else airLeft--;
+            [branch] if (advance)
+            {
+                LayeredAccumulate(media, eye + ray * (position + 0.5 * stepSize), cloud, mu, phaseR, phaseM, stepSize * rayLength);
+                position += stepSize;
+            }
+        }
+        if (start < splitDistance) media.toSplit = media.whole.transmission;
+    }
+    return media;
+}
+
+// The layout of the reduced targets, finite in half floats. The composite applies exposure.
+void PackLayeredMedia(LayeredMedia media, out float4 radiance, out float4 transmission)
+{
+    radiance = min(float4(media.whole.radiance, media.airLuminance), 65504);
+    transmission = float4(media.whole.transmission, dot(media.toSplit, 1.0 / 3));
+}
+#endif
