@@ -23,6 +23,14 @@ public enum D3D12ResourceOwner
 public readonly record struct D3D12ResourceBalance(int Live, ulong LiveBytes, int Retained, ulong RetainedBytes,
     ulong Released, ulong ReleasedBytes);
 
+/// <summary>
+/// Cumulative successful mesh-buffer creations and description.Width bytes, plus Map attempts/successes,
+/// for this owner lifetime. Preserved across recording and release; not attributable to a frame.
+/// Width is not aligned allocation/WDDM usage, bytes written, copies, GPU completion or a phase peak.
+/// </summary>
+public readonly record struct D3D12MeshUploadObservation(ulong SuccessfulMeshBufferCreations,
+    ulong CreatedBufferWidthBytes, ulong MapAttempts, ulong SuccessfulMaps);
+
 /// <summary>Observed transitions and distinct native allocations used by one submitted pass.</summary>
 public readonly record struct D3D12PassObservation(int Barriers, int ResourceUses);
 
@@ -44,6 +52,8 @@ public enum D3D12CustodyStatus
 public struct D3D12ResourceSnapshot
 {
     public ulong FrameSequence { readonly get; internal set; }
+    /// <summary>Cumulative owner-lifetime mesh upload observations, not per-frame work or resident bytes.</summary>
+    public D3D12MeshUploadObservation MeshUploads { readonly get; internal set; }
     /// <summary>Actual optical branch for this submitted frame; diagnostic only, never terrain/fence authority.</summary>
     public D3D12OpticalStatus OpticalStatus { readonly get; internal set; }
     /// <summary>Diagnostic only: the bound reason for this frame's Volume optical selection.</summary>
@@ -69,7 +79,7 @@ public struct D3D12ResourceSnapshot
     public ulong UnassignedFence { readonly get; internal set; }
     public ulong UnassignedFrameSequence { readonly get; internal set; }
     public D3D12CustodyStatus Custody { readonly get; internal set; }
-    /// <summary>At least one allocation was untracked, or a backing total saturated.</summary>
+    /// <summary>At least one allocation was untracked, or a backing total or cumulative counter saturated.</summary>
     public bool LedgerOverflowed { readonly get; internal set; }
     /// <summary>At least one native allocation size was unavailable. Its count is included, and its bytes are omitted.</summary>
     public bool LedgerHasUnknownSizes { readonly get; internal set; }
@@ -250,6 +260,31 @@ internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint obser
         balance = retained
             ? balance with { Retained = balance.Retained - 1, RetainedBytes = balance.RetainedBytes - slot.Bytes }
             : balance with { Live = balance.Live - 1, LiveBytes = balance.LiveBytes - slot.Bytes };
+        PublishSnapshot();
+    }
+
+    internal void RecordMeshBufferCreation(ulong width)
+    {
+        var previous = _state.MeshUploads;
+        _state.MeshUploads = previous with
+        {
+            SuccessfulMeshBufferCreations = AddSaturating(previous.SuccessfulMeshBufferCreations, 1),
+            CreatedBufferWidthBytes = AddSaturating(previous.CreatedBufferWidthBytes, width)
+        };
+        PublishSnapshot();
+    }
+
+    internal void RecordMeshMapAttempt()
+    {
+        var previous = _state.MeshUploads;
+        _state.MeshUploads = previous with { MapAttempts = AddSaturating(previous.MapAttempts, 1) };
+        PublishSnapshot();
+    }
+
+    internal void RecordMeshMapSuccess()
+    {
+        var previous = _state.MeshUploads;
+        _state.MeshUploads = previous with { SuccessfulMaps = AddSaturating(previous.SuccessfulMaps, 1) };
         PublishSnapshot();
     }
 
