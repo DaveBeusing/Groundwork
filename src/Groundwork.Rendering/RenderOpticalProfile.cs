@@ -26,11 +26,17 @@ public readonly record struct RenderOpticalProfile(float Exposure = 1,
     public bool VolumeForeground { get; init; }
 
     internal bool IsValid => !(ReferenceBody && VolumeSky) && (!VolumeForeground || VolumeSky && !ReferenceBody) && (SceneOrigin is null || SceneOrigin.Value.IsValid) && Exposure is >= 0.01f and <= 16 &&
-        Quality is RenderOpticalQuality.FullResolution64 or RenderOpticalQuality.FullResolution128;
+        (Quality is RenderOpticalQuality.FullResolution64 or RenderOpticalQuality.FullResolution128 ||
+            Quality == RenderOpticalQuality.ReducedClouds && VolumeSky);
 }
 
 public enum RenderOpticalQuality : byte
 {
     FullResolution64 = 1,
     FullResolution128 = 2,
+
+    /// <summary>Requires VolumeSky. Clouds and air above clear pixels use a quarter of the width and height, with 128 samples
+    /// each. Terrain, fog, aurora, stars and the solar disk keep full resolution. Without clouds, linear scene color output or
+    /// the extra targets, the result is FullResolution128.</summary>
+    ReducedClouds = 3,
 }

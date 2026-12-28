@@ -114,6 +114,9 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.VolumeOptical.ps.dxil" LogicalName="SceneColor.VolumeOptical.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.VolumeCloudOptical.ps.dxil" LogicalName="SceneColor.VolumeCloudOptical.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.VolumeForegroundOptical.ps.dxil" LogicalName="SceneColor.VolumeForegroundOptical.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.VolumeCloudOpticalReduced.ps.dxil" LogicalName="SceneColor.VolumeCloudOpticalReduced.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.VolumeForegroundOpticalReduced.ps.dxil" LogicalName="SceneColor.VolumeForegroundOpticalReduced.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.ReducedCloud.ps.dxil" LogicalName="SceneColor.ReducedCloud.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneOutput.vs.dxil" LogicalName="SceneOutput.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneOutput.ps.dxil" LogicalName="SceneOutput.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SkyLookup.ps.dxil" LogicalName="SkyLookup.ps.dxil" WithCulture="false" />
