@@ -235,6 +235,20 @@ public sealed partial class D3D12Renderer
                 pendingRetirement = false;
                 if (ShouldStop(target))
                     break;
+                if (_materialReadbackSequence is not 0)
+                {
+                    var captured = _materialReadbackSequence;
+                    _materialReadbackSequence = 0;
+                    D3D12ResourceSnapshot evidence = default;
+                    if (_resourceDiagnostics?.TryRead(out evidence) != true || chain is null)
+                        throw new InvalidOperationException("Material retirement evidence is unavailable.");
+                    // A declined Present still retires its draw, but cannot produce a successful capture.
+                    var targetRevision = target.Read().Revision;
+                    if (ValidateMaterialRetirement(captured, _materialReadbackChain, _materialReadbackTargetRevision,
+                        chain.TraceLifetime, targetRevision, evidence))
+                        _materialReadback!.Complete(captured, gpu.ReadRetiredPresent(), chain.TraceLifetime,
+                            targetRevision, evidence.DrawFence, evidence.PresentFence);
+                }
                 if (volumePresented is { } retired)
                 {
                     var acknowledgedMask = RecordRetiredVolumeFrame(retired);
@@ -852,10 +866,20 @@ public sealed partial class D3D12Renderer
         gpu.AllowPropUploads = allowPropUploads;
         try
         {
-            return frame.Scene.HasValue && (VolumePresentReadbackForTests is not null ||
+            var materialCapture = frame.Scene.HasValue && _materialReadback?.Requests(frame.Sequence, chain.Width, chain.Height) == true;
+            var materialTargetRevision = materialCapture ? target.Read().Revision : 0;
+            var submission = frame.Scene.HasValue && (materialCapture || VolumePresentReadbackForTests is not null ||
                 appearance.HasValue && AppearancePresentReadbackForTests is not null || PlanetAppearanceReadbackForTests is not null)
                 ? gpu.TryRenderWithPresentReadback(chain.CurrentBuffer, frame, this)
                 : gpu.TryRender(chain.CurrentBuffer, frame, this);
+            if (materialCapture && submission == GpuFrameSubmitResult.Submitted)
+            {
+                _materialReadback!.Submitted();
+                _materialReadbackSequence = frame.Sequence;
+                _materialReadbackTargetRevision = materialTargetRevision;
+                _materialReadbackChain = chain.TraceLifetime;
+            }
+            return submission;
         }
         finally
         {
