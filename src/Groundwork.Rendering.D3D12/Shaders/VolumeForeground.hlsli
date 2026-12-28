@@ -99,6 +99,14 @@ bool TryForegroundOpaqueDistance(float depth, float3 eye, float3 ray, out float 
 {
     distance = 1e10;
     supportWeight = 1;
+#if defined(LAYERED_CLOUDS)
+    // The globe of an orbital session is the whole scene. Its depth is every occluder, with nothing left to prove.
+    if (VolumeDepthProjection.z == 2)
+    {
+        if (depth < 1) distance = VolumeDepthProjection.y / (depth + VolumeDepthProjection.x);
+        return distance > 0;
+    }
+#endif
     if (VolumeDepthProjection.z != 1 || !ForegroundPoint(depth) || depth < 0 || depth > 1 ||
         !ForegroundPoint3(eye) || !ForegroundPoint3(ray) ||
         !ForegroundPoint(VolumeDepthProjection.x) || !ForegroundPoint(VolumeDepthProjection.y) ||

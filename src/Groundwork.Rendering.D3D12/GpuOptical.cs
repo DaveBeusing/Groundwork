@@ -150,6 +150,13 @@ internal sealed unsafe partial class GpuDevice
         var eyeLength = Math.Sqrt((double)sky.EyeMeters.X * sky.EyeMeters.X +
             (double)sky.EyeMeters.Y * sky.EyeMeters.Y + (double)sky.EyeMeters.Z * sky.EyeMeters.Z);
         if (scene.FarPlane < eyeLength + outer) return false;
+        return (scene.PropOrigin ?? profile.SceneOrigin) is { } origin &&
+            OpticalViewMatchesSky(scene, sky, origin, scene.PropOrigin.HasValue ? scene.PropEye : null);
+    }
+
+    /// <summary>The sky and the scene must describe one camera. A null eye is taken from the view matrix.</summary>
+    private static bool OpticalViewMatchesSky(in RenderScene scene, in RenderSky sky, PropPoint origin, PropPoint? canonicalEye)
+    {
         var lens = Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView, 1, scene.NearPlane, scene.FarPlane);
         if (!float.IsFinite(lens.M33) || !float.IsFinite(lens.M43) ||
             !(lens.M43 / sky.PlanetRadiusMeters < 0)) return false;
@@ -159,14 +166,12 @@ internal sealed unsafe partial class GpuDevice
             MathF.Abs(scene.VerticalFieldOfView - sky.VerticalFieldOfView) > 0.0001f ||
             Vector3.DistanceSquared(forward, sky.Forward) > 0.000001f ||
             Vector3.DistanceSquared(up, sky.Up) > 0.000001f) return false;
-        var origin = scene.PropOrigin ?? profile.SceneOrigin;
-        if (origin is not { IsValid: true }) return false;
+        if (!origin.IsValid) return false;
         var local = inverse.Translation;
-        var eye = scene.PropOrigin.HasValue ? scene.PropEye :
-            new PropPoint(origin.Value.X + local.X, origin.Value.Y + local.Y, origin.Value.Z + local.Z);
+        var eye = canonicalEye ?? new PropPoint(origin.X + local.X, origin.Y + local.Y, origin.Z + local.Z);
         if (!eye.IsValid) return false;
-        var expectedLocal = new Vector3((float)(eye.X - origin.Value.X), (float)(eye.Y - origin.Value.Y),
-            (float)(eye.Z - origin.Value.Z));
+        var expectedLocal = new Vector3((float)(eye.X - origin.X), (float)(eye.Y - origin.Y),
+            (float)(eye.Z - origin.Z));
         var expectedEye = new Vector3((float)eye.X, (float)eye.Y, (float)eye.Z);
         // Reject unrepresentable or unre-based local views before squared-distance arithmetic.
         var localLimit = 128.0 * sky.PlanetRadiusMeters;
@@ -176,7 +181,7 @@ internal sealed unsafe partial class GpuDevice
             Vector3.DistanceSquared(Vector3.Normalize(sunlight.Direction), sky.SunDirection) > .000001f) return false;
         // Bound inverse-view roundoff to four represented increments; canonical volume eye conversion needs only one.
         var localTolerance = OpticalCoordinateTolerance(expectedLocal);
-        var eyeTolerance = OpticalCoordinateTolerance(expectedEye, scene.PropOrigin.HasValue ? 1 : 4);
+        var eyeTolerance = OpticalCoordinateTolerance(expectedEye, canonicalEye.HasValue ? 1 : 4);
         return MaxAbs(expectedLocal - local) <= localTolerance && MaxAbs(expectedEye - sky.EyeMeters) <= eyeTolerance;
     }
 

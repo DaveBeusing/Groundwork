@@ -11,6 +11,8 @@ internal unsafe struct VolumeOpticalAdmission
     internal VolumeOpticalCoverage Coverage;
     internal D3D12Renderer Owner;
     internal OpticalOpaqueSnapshot? Props;
+    // The immutable globe of the session. Owner, coverage and props stay unset.
+    internal bool SessionGlobe;
     private fixed uint _words[GpuOpticalRasterCoverage.WordCount];
 
     internal void SetTileWords(ReadOnlySpan<uint> words)
@@ -235,6 +237,7 @@ internal sealed unsafe partial class GpuDevice
     {
         if (!_recordingVolumeOptical) return true;
         var admitted = _volumeOpticalAdmission;
+        if (admitted.SessionGlobe) return PropStream is null;
         return admitted.Owner.IsCurrentOpticalCoverage(admitted.Coverage) &&
             (admitted.Props is not { } props || props.Stream.MatchesOpticalSnapshot(props,
                 admitted.Coverage.Descriptor.WorldId, admitted.Coverage.Terrain));
