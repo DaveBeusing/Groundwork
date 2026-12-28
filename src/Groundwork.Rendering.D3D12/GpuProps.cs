@@ -253,7 +253,11 @@ internal sealed unsafe partial class GpuDevice
             _propReportReady = true;
             _propTiming?.TraceAllocationPhase(PropAllocationPhase.SelectionStart);
             int count;
-            if (CompactPropSelection)
+            var packed = stream.Admission.PackedSelectionEnabled;
+            var materialized = !packed && !CompactPropSelection;
+            if (packed)
+                count = SelectPackedProps(stream, scene.PropEye, planes);
+            else if (CompactPropSelection)
                 count = SelectCompactPropReferences(stream, scene.PropEye, origin, planes);
             else if (_propTiming is { } timing)
             {
@@ -266,9 +270,9 @@ internal sealed unsafe partial class GpuDevice
             _propTiming?.TraceAllocationPhase(PropAllocationPhase.SelectionEnd);
             _propTiming?.TraceAllocationPhase(PropAllocationPhase.ReferencesStart);
             var requiredDraw = stream.RequiredDraw;
-            if (!CompactPropSelection)
+            if (materialized)
                 _requiredPropDrawIncluded = requiredDraw is null;
-            for (var i = 0; !CompactPropSelection && i < count; i++)
+            for (var i = 0; materialized && i < count; i++)
             {
                 var visible = _visibleProps![i];
                 _requiredPropDrawIncluded |= visible.Id.Cell == requiredDraw;
@@ -282,7 +286,7 @@ internal sealed unsafe partial class GpuDevice
             }
             _propTiming?.TraceAllocationPhase(PropAllocationPhase.ReferencesEnd);
             _propTiming?.TraceAllocationPhase(PropAllocationPhase.ReferenceWriteStart);
-            var referencesWritten = WritePropReferences(count);
+            var referencesWritten = packed ? WritePackedPropReferences(stream, origin, count) : WritePropReferences(count);
             _propTiming?.TraceAllocationPhase(PropAllocationPhase.ReferenceWriteEnd);
             if (!referencesWritten)
             {
@@ -499,7 +503,7 @@ internal sealed unsafe partial class GpuDevice
         {
             var groupCount = groupCounts[group];
             if (groupCount == 0) continue;
-            var first = CompactPropSelection ? GroupProp(stream, group) : _visibleProps![start];
+            var first = CompactPropSelection || stream.Admission.PackedSelectionEnabled ? GroupProp(stream, group) : _visibleProps![start];
             var end = start + groupCount;
             var asset = FindPropAsset(stream, first);
             if ((_recordingVolumeOptical || _recordingForegroundReplay) && stream.Assets[asset].Transparent)
@@ -856,11 +860,7 @@ internal sealed unsafe partial class GpuDevice
     private int SelectCompactPropReferences(D3D12PropCells stream, PropPoint eye, PropPoint origin,
         ReadOnlySpan<PropFrustumPlane> planes)
     {
-        for (var slot = 0; slot < _propFramePayloads.Length; slot++)
-        {
-            var candidate = _propCandidateBySlot[slot];
-            _propFramePayloads[slot] = candidate >= 0 ? _propUploads[candidate].Payload : _propResidentPayloads[slot];
-        }
+        CollectPropFramePayloads();
         var start = _propTiming is null ? 0 : Stopwatch.GetTimestamp();
         var count = stream.Admission.SelectFrameReferences(eye, planes, origin, _propFramePayloads, stream.RequiredDraw,
             System.Runtime.InteropServices.MemoryMarshal.Cast<PropReference, PropFrameReference>(_propReferences.AsSpan()),
@@ -869,6 +869,45 @@ internal sealed unsafe partial class GpuDevice
         if (_propTiming is { } timing)
             timing.Visibility += (Stopwatch.GetTimestamp() - start) * 1_000_000d / Stopwatch.Frequency;
         return count;
+    }
+
+    private void CollectPropFramePayloads()
+    {
+        for (var slot = 0; slot < _propFramePayloads.Length; slot++)
+        {
+            var candidate = _propCandidateBySlot[slot];
+            _propFramePayloads[slot] = candidate >= 0 ? _propUploads[candidate].Payload : _propResidentPayloads[slot];
+        }
+    }
+
+    // Opt-in WP16 packed selection (#114), enabled per prop stream. Visibility and LOD share one
+    // bracket; building, comparing and writing the references is charged to recording.
+    private int SelectPackedProps(D3D12PropCells stream, PropPoint eye, ReadOnlySpan<PropFrustumPlane> planes)
+    {
+        var start = _propTiming is null ? 0 : Stopwatch.GetTimestamp();
+        var count = stream.Admission.SelectFramePacked(eye, planes, stream.RequiredDraw, out _requiredPropDrawIncluded);
+        if (_propTiming is { } timing)
+            timing.Visibility += (Stopwatch.GetTimestamp() - start) * 1_000_000d / Stopwatch.Frequency;
+        return count;
+    }
+
+    // Same upload charge, refusal and mapped contents as WritePropReferences.
+    private bool WritePackedPropReferences(D3D12PropCells stream, PropPoint origin, int count)
+    {
+        CollectPropFramePayloads();
+        var written = System.Runtime.InteropServices.MemoryMarshal.Cast<PropReference, PropFrameReference>(_propWrittenReferences.AsSpan());
+        var available = D3D12PropCells.MaximumUploadBytes - _propPayloadWritten - _propMetadataWritten;
+        // Only a retried sequence can run short. Count its changes before touching either copy.
+        if (count * sizeof(PropReference) > available &&
+            stream.Admission.WriteFrameReferences(origin, _propFramePayloads, written, _propWrittenReferenceCount, []) *
+            sizeof(PropReference) > available)
+            return false;
+
+        if (count != 0)
+            _propMetadataWritten += sizeof(PropReference) * stream.Admission.WriteFrameReferences(origin, _propFramePayloads,
+                written, _propWrittenReferenceCount, new Span<PropFrameReference>(_propMapped + _propPayloadCapacity, count));
+        _propWrittenReferenceCount = Math.Max(_propWrittenReferenceCount, count);
+        return true;
     }
 
     private static VisibleProp GroupProp(D3D12PropCells stream, int group)
