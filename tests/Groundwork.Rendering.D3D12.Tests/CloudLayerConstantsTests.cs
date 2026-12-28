@@ -21,8 +21,8 @@ public sealed class CloudLayerConstantsTests
         var words = MemoryMarshal.Cast<CloudLayerConstants, float>(new ReadOnlySpan<CloudLayerConstants>(ref constants));
         Assert.AreEqual(1 + 82 / radius, words[0]);
         Assert.AreEqual(0f, words[6], "An absent layer has no extinction.");
-        CollectionAssert.AreEqual(new[] { .4f, 1f, 0f, 0f }, words.Slice(12, 4).ToArray());
-        CollectionAssert.AreEqual(new[] { 1f, 2f, 3f, wind.X }, words.Slice(24, 4).ToArray());
+        Assert.AreEqual(new Vector4(.4f, 1, 0, 0), new Vector4(words.Slice(12, 4)));
+        Assert.AreEqual(new Vector4(1, 2, 3, wind.X), new Vector4(words.Slice(24, 4)));
         Assert.AreEqual(wind.Z, words[35]);
         Assert.AreEqual(7u, constants.Seed);
         Assert.AreEqual(1 + 82 / radius, words[37]);
