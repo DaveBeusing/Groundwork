@@ -3,8 +3,9 @@
 Refs #191 and DaveBeusing/wyu#81. `CloudLayers` describes up to three cloud layers at once with shapes that follow
 real cloud genera. It is opt-in and stands beside `CloudProfile`, whose field, shader and pixels are unchanged.
 
-This contract covers the density field, its lighting and the shader twin. The renderer does not call them yet: admission
-and the composite pass belong to the [finite optical runtime](finite-optical-runtime.md) and follow separately.
+This contract covers the density field, its lighting and the shader twin. The renderer draws layers from
+`RenderSky.CloudLayers`. Admission and integration belong to the
+[finite optical runtime](finite-optical-runtime.md#cloud-layers).
 
 ## What a layer describes
 

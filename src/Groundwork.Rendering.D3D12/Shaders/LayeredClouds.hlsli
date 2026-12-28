@@ -6,7 +6,8 @@
 #ifndef GROUNDWORK_LAYERED_CLOUDS
 #define GROUNDWORK_LAYERED_CLOUDS
 static const uint LayeredAirSteps = 10;    // for each interval without clouds
-static const uint LayeredFineSteps = 4;    // in one coarse step
+static const uint LayeredFineSteps = 2;    // in one coarse step
+static const uint LayeredEdgeSearch = 4;
 static const uint LayeredLastSteps = 24;   // of the cloud budget, for whatever remains of the interval
 static const float LayeredOpaque = 0.004;  // transmission, one display step
 
@@ -105,6 +106,9 @@ LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float f
         // Later intervals keep some steps, so a high layer cannot disappear behind a costly low one.
         uint reserve = 4 * (count - 2 - interval);
         uint fineLeft = 0;
+        uint searchLeft = 0;
+        float edge = 0;
+        float part = 0;
         uint airLeft = LayeredAirSteps;
         float airStep = (end - position) / LayeredAirSteps;
         [loop] while (position < end && (clouds ? cloudSteps > reserve : airLeft > 0) && any(media.whole.transmission > LayeredOpaque))
@@ -115,21 +119,38 @@ LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float f
             if (clouds)
             {
                 // The pixel footprint grows with the distance, and so does the step. The last steps reach the end.
-                float coarse = clamp(position * rayLength * 0.025, finest, widest) / rayLength;
+                float coarse = clamp(position * rayLength * 0.015, finest, widest) / rayLength;
                 stepSize = fineLeft > 0 ? coarse / LayeredFineSteps : coarse;
                 uint usable = cloudSteps - reserve;
-                if (usable <= LayeredLastSteps) stepSize = max(stepSize, (end - position) / usable);
+                bool last = usable <= LayeredLastSteps;
+                bool walk = fineLeft > 0 || last;
+                if (last) stepSize = max(stepSize, (end - position) / usable);
                 stepSize = min(stepSize, end - position);
                 cloudSteps--;
-                // A coarse step looks at its end. A cloud that starts inside it is then walked from the last clear point.
-                float3 probe = eye + ray * (position + (fineLeft > 0 ? 0.5 : 1) * stepSize);
-                cloud = CloudLayersExtinction(CloudStack, probe, false);
-                if (cloud > 0)
+                // A coarse step looks at its end. Its cloud is then walked from the edge, which is found by bisection.
+                // Steps that start on the edge follow its shape. Steps on a fixed grid would show as terraces.
+                // The last steps do not search, so the whole interval is covered. One density call serves all cases and
+                // keeps the shader small.
+                if (searchLeft > 0) part *= 0.5;
+                float ahead = searchLeft > 0 ? edge - part : walk ? 0.5 * stepSize : stepSize;
+                cloud = CloudLayersExtinction(CloudStack, eye + ray * (position + ahead), false);
+                if (searchLeft > 0)
                 {
-                    advance = fineLeft > 0;
-                    fineLeft = LayeredFineSteps + 1;
+                    if (cloud > 0) edge -= part;
+                    searchLeft--;
+                    advance = searchLeft == 0;
+                    // The last clear point. Zero if the cloud starts right here.
+                    stepSize = edge - part;
+                    cloud = 0;
+                    if (advance) fineLeft = LayeredFineSteps + 1;
                 }
-                else if (fineLeft > 0) fineLeft--;
+                else if (walk) fineLeft = cloud > 0 ? LayeredFineSteps + 1 : max(fineLeft, 1u) - 1;
+                else if (cloud > 0)
+                {
+                    advance = false;
+                    searchLeft = LayeredEdgeSearch;
+                    edge = part = stepSize;
+                }
             }
             else airLeft--;
             [branch] if (advance)
@@ -143,7 +164,7 @@ LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float f
     return media;
 }
 
-// The layout of the reduced targets, finite in half floats. The composite applies exposure.
+// The values that the reduced route reads from its targets, finite in half floats. The composite applies exposure.
 void PackLayeredMedia(LayeredMedia media, out float4 radiance, out float4 transmission)
 {
     radiance = min(float4(media.whole.radiance, media.airLuminance), 65504);

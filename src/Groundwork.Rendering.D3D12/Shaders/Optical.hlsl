@@ -588,22 +588,15 @@ float4 OpticalPS(SkyVertex input) : SV_Target
 #if defined(REDUCED_CLOUDS) || defined(LAYERED_CLOUDS)
     // Scene color output only. Aurora, fog, stars and the solar disk are integrated apart from clouds and air here.
     float4 media, passed;
-    float auroraEnd = farDistance;
-#if defined(REDUCED_CLOUDS)
-    // Clear pixels read clouds and air from the reduced pass. Opaque pixels and hard edges of the medium do not.
-    bool separate = TryLoadReducedClouds(pixel, media, passed) && !opaque;
-#else
-    bool separate = false;
-#endif
 #if defined(LAYERED_CLOUDS)
-    [branch] if (!separate)
-    {
-        auroraEnd = min(farDistance, opaqueDistance);
-        PackLayeredMedia(MarchLayeredClouds(eye, ray, rayLength, auroraEnd, AuroraDistance(eye, ray)), media, passed);
-        separate = true;
-    }
+    // No equal steps through dense layers: this march serves every pixel.
+    float auroraEnd = min(farDistance, opaqueDistance);
+    PackLayeredMedia(MarchLayeredClouds(eye, ray, rayLength, auroraEnd, AuroraDistance(eye, ray)), media, passed);
+#else
+    float auroraEnd = farDistance;
+    // Clear pixels read clouds and air from the reduced pass. Opaque pixels and hard edges of the medium do not.
+    [branch] if (TryLoadReducedClouds(pixel, media, passed) && !opaque)
 #endif
-    [branch] if (separate)
     {
         float3 toAurora = min(passed.rgb * passed.a / max(dot(passed.rgb, 1.0 / 3), 0.000001), 1);
         float3 light = media.rgb + toAurora * AuroraEmission(eye, ray, rayLength, magneticRay, rayDiameter, auroraEnd);
@@ -626,9 +619,7 @@ float4 OpticalPS(SkyVertex input) : SV_Target
 #endif
     }
 #endif
-#if defined(LAYERED_CLOUDS)
-    return 0;
-#else
+#if !defined(LAYERED_CLOUDS)
     farDistance = min(farDistance, min(ground, opaqueDistance));
     // Reference-scene admission covers the finite domain; never integrate beyond its canonical projection.
 #if !defined(VOLUME_OPTICAL_SKY)

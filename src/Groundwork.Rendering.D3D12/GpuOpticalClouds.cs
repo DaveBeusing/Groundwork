@@ -13,6 +13,11 @@ internal sealed unsafe partial class GpuDevice
 
     private static CloudConstants PrepareCloudConstants(in RenderSky sky)
     {
+        // Layers bring their own density input. They share the lighting values.
+        if (sky.CloudLayers.HasValue && sky.CloudLighting is { } layered)
+            return new(default, default, default, default, 0, 0, 1, (uint)layered.LightSampleCount,
+                new(layered.SunRadiance, layered.SingleScatteringAlbedo),
+                new(layered.SkyRadiance, layered.LightDistanceMeters / sky.PlanetRadiusMeters), default);
         if (sky.Clouds is not { } cloud) return default;
         // A requested world-cloud shell retains its boundaries and sample apportionment even
         // at zero coverage/source. Weather must not switch the atmosphere quadrature at zero.

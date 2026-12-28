@@ -1,4 +1,5 @@
 using System.Numerics;
+using Groundwork.Rendering.Optics;
 using TerraFX.Interop.DirectX;
 using static Groundwork.Rendering.D3D12.GpuNative;
 using static TerraFX.Interop.Windows.Windows;
@@ -15,6 +16,8 @@ internal sealed unsafe partial class GpuDevice
     private const int VolumeOpticalConstantStride = 1024;
     private const int VolumePrefixPlaneOffset = 768;
     private const int VolumeCloudConstantOffset = 432;
+    // Fills the constant slice up to its end.
+    private const int VolumeCloudLayerOffset = VolumeOpticalConstantStride - CloudLayerConstants.Bytes;
     private readonly bool _volumeOpticalOnly;
     private ID3D12Resource* _volumeOpticalColor;
     private ID3D12DescriptorHeap* _volumeOpticalRtv;
@@ -41,7 +44,7 @@ internal sealed unsafe partial class GpuDevice
         _volumeOpticalOverlapObservation = default;
         _volumeOpticalRasterObservation = default;
         if (frame.Sky is { Aurora: { } dormant } &&
-            (dormant.Activity == 0 || dormant.EmissionRadiance == 0) && frame.Sky.Value.Clouds is null)
+            (dormant.Activity == 0 || dormant.EmissionRadiance == 0) && !frame.Sky.Value.HasClouds)
         {
             PublishVolumeOpticalStatus(D3D12OpticalStatus.Disabled, D3D12VolumeOpticalAdmissionReason.DormantEmission);
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
@@ -56,8 +59,7 @@ internal sealed unsafe partial class GpuDevice
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
         }
         if (!TryReleaseForegroundColor() ||
-            !TryPrepareVolumeOpticalTarget(target.Width, target.Height, frame.Sky!.Value.Clouds.HasValue,
-                RequestsReducedClouds(frame)))
+            !TryPrepareVolumeOpticalTarget(target.Width, target.Height, frame.Sky!.Value))
         {
             PublishVolumeOpticalStatus(D3D12OpticalStatus.LegacyFallback, D3D12VolumeOpticalAdmissionReason.OptionalResourcesUnavailable);
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
@@ -167,14 +169,14 @@ internal sealed unsafe partial class GpuDevice
         return !_volumeOpticalPreparationFailed;
     }
 
-    private bool TryPrepareVolumeOpticalTarget(int width, int height, bool clouds, bool reducedClouds)
+    private bool TryPrepareVolumeOpticalTarget(int width, int height, in RenderSky sky)
     {
         _recordingReducedClouds = false;
         if (!_opticalEnabled || width < 1 || height < 1 || (long)width * height > OpticalMaximumPixels)
             return false;
         // Nonzero extents are published only after the complete preparation.
         if (_volumeOpticalWidth == width && _volumeOpticalHeight == height)
-            return !clouds || TryPrepareVolumeClouds(width, height, reducedClouds);
+            return !sky.HasClouds || TryPrepareVolumeClouds(width, height, sky);
         if (!IsIdle) return false;
         ReleaseVolumeOpticalTarget();
         try
@@ -187,7 +189,7 @@ internal sealed unsafe partial class GpuDevice
                 WriteTextureSrv(_volumeOpticalColor, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, OpticalFirstDescriptor + 2);
             WriteTextureSrv(_depth, DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT, OpticalFirstDescriptor + 1);
             if (!TryPrepareVolumeOpticalBindings()) return false;
-            if (clouds && !TryPrepareVolumeClouds(width, height, reducedClouds)) return false;
+            if (sky.HasClouds && !TryPrepareVolumeClouds(width, height, sky)) return false;
             EnsureSkyPipeline();
             _volumeOpticalWidth = width;
             _volumeOpticalHeight = height;
@@ -248,9 +250,10 @@ internal sealed unsafe partial class GpuDevice
         return _volumeOpticalMapped != null && _volumeOpticalRoot != null && _volumeOpticalPipeline != null;
     }
 
-    private bool TryPrepareVolumeClouds(int width, int height, bool reduced)
+    private bool TryPrepareVolumeClouds(int width, int height, in RenderSky sky)
     {
-        _recordingReducedClouds = reduced && TryPrepareReducedClouds(width, height, foreground: false);
+        if (sky.CloudLayers.HasValue) return TryPrepareLayeredClouds(foreground: false);
+        _recordingReducedClouds = RequestsReducedClouds(sky) && TryPrepareReducedClouds(width, height, foreground: false);
         return _recordingReducedClouds || TryPrepareVolumeCloudOpticalPipeline();
     }
 
@@ -341,7 +344,9 @@ internal sealed unsafe partial class GpuDevice
         ((uint*)(constants + 336))[2] = GpuOpticalRasterCoverage.Columns;
         ((uint*)(constants + 336))[3] = GpuOpticalRasterCoverage.Rows;
         _volumeOpticalAdmission.CopyTileWordsTo(new Span<uint>(constants + 352, GpuOpticalRasterCoverage.WordCount));
-        if (frame.Sky.Value.Clouds.HasValue) *(CloudConstants*)(constants + VolumeCloudConstantOffset) = PrepareCloudConstants(frame.Sky.Value);
+        if (frame.Sky.Value.CloudLayers is { } layers)
+            *(CloudLayerConstants*)(constants + VolumeCloudLayerOffset) = CloudLayerConstants.Create(layers, radius);
+        if (frame.Sky.Value.HasClouds) *(CloudConstants*)(constants + VolumeCloudConstantOffset) = PrepareCloudConstants(frame.Sky.Value);
         ObserveUse(_volumeOpticalConstants);
         // Null while the volume sky blends directly over the linear scene target, which is already bound for writing.
         var source = _recordingVolumeForeground ? _opticalColor : _volumeOpticalColor;
@@ -369,6 +374,7 @@ internal sealed unsafe partial class GpuDevice
         commands->OMSetRenderTargets(1, &rtv, false, null);
         commands->SetPipelineState(_recordingReducedClouds
             ? _recordingVolumeForeground ? _reducedCloudForegroundPipeline : _reducedCloudSkyPipeline
+            : frame.Sky.Value.CloudLayers.HasValue ? _recordingVolumeForeground ? _layeredForegroundPipeline : _layeredSkyPipeline
             : _recordingVolumeForeground ? _volumeForegroundOpticalPipeline :
             frame.Sky.Value.Clouds.HasValue ? _volumeCloudOpticalPipeline : _volumeOpticalPipeline);
         commands->SetGraphicsRootSignature(_recordingReducedClouds ? _reducedCloudRoot : _volumeOpticalRoot);
@@ -407,6 +413,7 @@ internal sealed unsafe partial class GpuDevice
         ReleaseObservedResource(_volumeOpticalConstants);
         _volumeOpticalConstants = null;
         ReleaseReducedCloudPipelines();
+        ReleaseLayeredCloudPipelines();
         Release(_volumeOpticalPipeline);
         Release(_volumeCloudOpticalPipeline);
         Release(_volumeForegroundOpticalPipeline);

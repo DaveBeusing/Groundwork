@@ -36,14 +36,12 @@ bool ReducedCloudPixel(int2 texel, out float2 position)
     return nearest < 1e10;
 }
 
-#if !defined(LAYERED_CLOUDS)
 float ReducedCloudWeight(float3 position, float distance)
 {
     float radius = length(position);
     if (CloudIdentity.z != 0 && radius > 1 + CloudShell.x && radius < 1 + CloudShell.x + CloudShell.y) return 2 * distance;
     return radius < EyeOuter.w ? distance : 0;
 }
-#endif
 #endif
 
 // First forward crossing of the middle of the aurora shell. It splits the media into a part in front and a part behind.
@@ -68,10 +66,6 @@ ReducedCloudOutput ReducedCloudPS(SkyVertex input)
     float rayLength = sqrt(dot(ray, ray));
     float auroraDistance = AuroraDistance(eye, ray);
     float2 hit;
-#if defined(LAYERED_CLOUDS)
-    float exit = OpticalSphere(eye, ray, LayeredOuterRadius(), hit) ? max(0, hit.y) : 0;
-    PackLayeredMedia(MarchLayeredClouds(eye, ray, rayLength, exit, auroraDistance), output.Radiance, output.Transmission);
-#else
     float mu = dot(ray, SunEnergy.xyz) / rayLength;
     float phaseR, phaseM;
     AirPhases(mu, phaseR, phaseM);
@@ -129,7 +123,6 @@ ReducedCloudOutput ReducedCloudPS(SkyVertex input)
     // Finite half-float storage. The composite applies exposure.
     output.Radiance = min(float4(result.radiance, dot(air, float3(0.2126, 0.7152, 0.0722))), 65504);
     output.Transmission = float4(result.transmission, dot(toAurora, 1.0 / 3));
-#endif
     return output;
 }
 #elif defined(REDUCED_CLOUDS)

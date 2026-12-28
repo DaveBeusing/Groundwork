@@ -17,7 +17,7 @@ internal sealed unsafe partial class GpuDevice
         return true;
     }
 
-    private bool TryPrepareVolumeForegroundTarget(GpuTarget target, bool reducedClouds)
+    private bool TryPrepareVolumeForegroundTarget(GpuTarget target, in RenderSky sky)
     {
         _recordingReducedClouds = false;
         if (typeof(GpuDevice).Assembly.GetManifestResourceInfo(UsesSceneColor
@@ -33,8 +33,11 @@ internal sealed unsafe partial class GpuDevice
         try
         {
             if (!TryPrepareVolumeOpticalBindings()) return false;
-            _recordingReducedClouds = reducedClouds && TryPrepareReducedClouds(target.Width, target.Height, foreground: true);
-            if (!_recordingReducedClouds && _volumeForegroundOpticalPipeline == null)
+            var layered = sky.CloudLayers.HasValue;
+            _recordingReducedClouds = RequestsReducedClouds(sky) &&
+                TryPrepareReducedClouds(target.Width, target.Height, foreground: true);
+            if (layered && !TryPrepareLayeredClouds(foreground: true)) return false;
+            if (!_recordingReducedClouds && !layered && _volumeForegroundOpticalPipeline == null)
                 _volumeForegroundOpticalPipeline = CreateFramePipeline(_volumeOpticalRoot, sky: true,
                     opticalComposite: true, volumeOpticalComposite: true, volumeForegroundOpticalComposite: true);
             EnsureSkyPipeline();
@@ -61,7 +64,7 @@ internal sealed unsafe partial class GpuDevice
             PublishVolumeOpticalStatus(D3D12OpticalStatus.UnsupportedCoverage, _volumeOpticalReason);
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
         }
-        if (!TryPrepareVolumeForegroundTarget(target, RequestsReducedClouds(frame)))
+        if (!TryPrepareVolumeForegroundTarget(target, frame.Sky!.Value))
         {
             PublishVolumeOpticalStatus(D3D12OpticalStatus.LegacyFallback,
                 D3D12VolumeOpticalAdmissionReason.OptionalResourcesUnavailable);
