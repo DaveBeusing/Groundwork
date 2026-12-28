@@ -460,12 +460,16 @@ internal sealed unsafe partial class GpuDevice
 
     private void CreateCubeGeometry()
     {
+        var description = Buffer(VertexCount * VertexStride);
         _cubeGeometry = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
-            Buffer(VertexCount * VertexStride), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
+            description, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
+        _resourceDiagnostics?.RecordMeshBufferCreation(description.Width);
         ObserveResource(_cubeGeometry, D3D12ResourceOwner.Terrain);
         var unread = new D3D12_RANGE();
         void* mapped = null;
+        _resourceDiagnostics?.RecordMeshMapAttempt();
         Check(_cubeGeometry->Map(0, &unread, &mapped), "Map cube vertices");
+        _resourceDiagnostics?.RecordMeshMapSuccess();
         try
         {
             ReadOnlySpan<byte> indices =

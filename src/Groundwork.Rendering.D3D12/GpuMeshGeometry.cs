@@ -55,6 +55,7 @@ internal sealed unsafe partial class GpuDevice
             : D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ;
         preparation.Record(GpuVolumePreparationEvent.ResourceCreationStarted);
         var resource = CreateResource(_device, _meshUploadHeap, description, initialState);
+        _resourceDiagnostics?.RecordMeshBufferCreation(description.Width);
         preparation.Record(GpuVolumePreparationEvent.ResourceCreationCompleted);
         ObserveResource(resource, D3D12ResourceOwner.Terrain, allocation.SizeInBytes);
         Interlocked.Add(ref _liveMeshBytes, allocationBytes);
@@ -359,7 +360,9 @@ internal sealed unsafe partial class GpuDevice
             var unread = new D3D12_RANGE();
             void* mapped = null;
             preparation.Record(GpuVolumePreparationEvent.MappingStarted);
+            owner._resourceDiagnostics?.RecordMeshMapAttempt();
             Check(resource->Map(0, &unread, &mapped), "Map mesh geometry");
+            owner._resourceDiagnostics?.RecordMeshMapSuccess();
             preparation.Record(GpuVolumePreparationEvent.MappingCompleted);
             try
             {
