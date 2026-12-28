@@ -133,7 +133,13 @@ public sealed partial class PresentationSmokeTests
         return pixels;
     }
 
-    private static GpuDevice SessionGlobeDevice(bool session = true, bool warp = true, bool diagnostics = true)
+    private static GpuDevice SessionGlobeDevice(bool session = true, bool warp = true, bool diagnostics = true) =>
+        new(warp, enableDebugLayer: diagnostics, enableDred: diagnostics, region: SessionGlobeRegion(),
+            twilightPreview: true, opticalPreview: true, volumeForegroundOpticalPreview: true, sessionOrbitalMeshes: session,
+            sceneColorOutput: PlainSceneOutput);
+
+    // Two halves, because one mesh of this detail exceeds the index limit.
+    private static RenderMeshRegion SessionGlobeRegion()
     {
         const int rings = 96, segments = 192;
         var positions = new Vector3[(rings + 1) * (segments + 1)];
@@ -144,20 +150,23 @@ public sealed partial class PresentationSmokeTests
             var (east, north) = MathF.SinCos(2 * MathF.PI * segment / segments);
             positions[ring * (segments + 1) + segment] = GlobeRadius * new Vector3(sine * north, cosine, sine * east);
         }
-        var indices = new List<uint>();
-        for (var ring = 0; ring < rings; ring++)
-        for (var segment = 0; segment < segments; segment++)
+        var colors = Enumerable.Repeat(0xff20a020u, positions.Length).ToArray();
+        return new([Half(0), Half(rings / 2)]);
+
+        RenderMeshInstance Half(int first)
         {
-            var a = (uint)(ring * (segments + 1) + segment);
-            var c = a + segments + 1;
-            // The poles hold one triangle for each segment. Both faces, so the test does not depend on the winding.
-            if (ring > 0) indices.AddRange([a, a + 1, c + 1, c + 1, a + 1, a]);
-            if (ring < rings - 1) indices.AddRange([a, c + 1, c, c, c + 1, a]);
+            var indices = new List<uint>();
+            for (var ring = first; ring < first + rings / 2; ring++)
+            for (var segment = 0; segment < segments; segment++)
+            {
+                var a = (uint)(ring * (segments + 1) + segment);
+                var c = a + segments + 1;
+                // The poles hold one triangle for each segment. Both faces, so the test does not depend on the winding.
+                if (ring > 0) indices.AddRange([a, a + 1, c + 1, c + 1, a + 1, a]);
+                if (ring < rings - 1) indices.AddRange([a, c + 1, c, c, c + 1, a]);
+            }
+            return new(RenderMesh.Create(positions, [.. indices], colors), Vector3.Zero);
         }
-        var mesh = RenderMesh.Create(positions, [.. indices], Enumerable.Repeat(0xff20a020u, positions.Length).ToArray());
-        return new(warp, enableDebugLayer: diagnostics, enableDred: diagnostics, region: new([new(mesh, Vector3.Zero)]),
-            twilightPreview: true, opticalPreview: true, volumeForegroundOpticalPreview: true, sessionOrbitalMeshes: session,
-            sceneColorOutput: PlainSceneOutput);
     }
 
     private static RenderFrame SessionGlobeFrame(float altitude, float slope)
