@@ -1,0 +1,16 @@
+# GPU time per optical effect
+
+Measures what clouds, cloud layers, the aurora and ground fog each add to the optical composite at 1920×1080. Run it on the designated reference workstation only, with unchanged driver and power settings and no other GPU load.
+
+```powershell
+./benchmarks/Measure-OpticalEffects.ps1 -MachineLabel reference-candidate -OutputDirectory ./artifacts/optical-effects
+```
+
+Each of the three runs starts a fresh test process and records 24 frames per effect. The order of the effects reverses every second frame. The first pass over all effects warms up and is not counted. Debug Layer and DRED are off. The hardware run selects NVIDIA.
+
+- `world-day` and `world-night` use the installed terrain with the foreground route. `air` is the same frame with an empty fog and no other effect, and `aboveAirUs` is the median above it. The effects run one at a time, then `layers-aurora-fog` together.
+- `globe-below`, `globe-inside`, `globe-above` and `globe-orbit` draw broken layers and a closed deck around the orbital globe. They have no air comparator, so only their total counts.
+
+`summary.json` holds the median over the runs of each run's median and p95. The timestamps bracket the `OpticalComposite` pass alone. They leave out the terrain, shadows and scene output.
+
+Stop when a run fails, a frame falls back to another route, or the adapter changes; the script then writes no summary. Do not repeat runs until a limit is met. The limits and the decision for each effect are recorded in the issue that asks for the measurement.

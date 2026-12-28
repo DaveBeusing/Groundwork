@@ -121,10 +121,11 @@ public sealed partial class PresentationSmokeTests
         CloseFilteringDevice(partial);
     }
 
-    private static OffscreenFrame RenderSessionGlobe(GpuDevice gpu, RenderFrame frame, CloudLayers? layers, D3D12OpticalStatus expected)
+    private static OffscreenFrame RenderSessionGlobe(GpuDevice gpu, RenderFrame frame, CloudLayers? layers, D3D12OpticalStatus expected,
+        int width = 192, int height = 108)
     {
         var sky = frame.Sky!.Value;
-        var pixels = GpuDevice.RenderOffscreen(gpu, 192, 108, frame with
+        var pixels = GpuDevice.RenderOffscreen(gpu, width, height, frame with
         {
             Sky = sky with { CloudLayers = layers, CloudLighting = layers.HasValue ? sky.CloudLighting : null },
         });
@@ -132,7 +133,7 @@ public sealed partial class PresentationSmokeTests
         return pixels;
     }
 
-    private static GpuDevice SessionGlobeDevice(bool session = true)
+    private static GpuDevice SessionGlobeDevice(bool session = true, bool warp = true, bool diagnostics = true)
     {
         const int rings = 96, segments = 192;
         var positions = new Vector3[(rings + 1) * (segments + 1)];
@@ -154,7 +155,7 @@ public sealed partial class PresentationSmokeTests
             if (ring < rings - 1) indices.AddRange([a, c + 1, c, c, c + 1, a]);
         }
         var mesh = RenderMesh.Create(positions, [.. indices], Enumerable.Repeat(0xff20a020u, positions.Length).ToArray());
-        return new(warp: true, enableDebugLayer: true, enableDred: true, region: new([new(mesh, Vector3.Zero)]),
+        return new(warp, enableDebugLayer: diagnostics, enableDred: diagnostics, region: new([new(mesh, Vector3.Zero)]),
             twilightPreview: true, opticalPreview: true, volumeForegroundOpticalPreview: true, sessionOrbitalMeshes: session,
             sceneColorOutput: PlainSceneOutput);
     }
