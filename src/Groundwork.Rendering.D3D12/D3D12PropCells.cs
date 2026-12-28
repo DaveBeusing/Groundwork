@@ -48,6 +48,14 @@ public sealed partial class D3D12PropCells
 
     public D3D12PropCells(PropCellLimits limits, int instancesPerCell, ulong seed, uint recipe,
         ReadOnlySpan<D3D12PropAsset> assets)
+        : this(limits, instancesPerCell, seed, recipe, assets,
+            Environment.GetEnvironmentVariable("GROUNDWORK_WP16_PACKED_SELECTION") == "1")
+    {
+    }
+
+    // Packed frame selection (#114) is a diagnostic opt-in. Its additional cell data is charged only when enabled.
+    internal D3D12PropCells(PropCellLimits limits, int instancesPerCell, ulong seed, uint recipe,
+        ReadOnlySpan<D3D12PropAsset> assets, bool packedSelection)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(instancesPerCell);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limits.Cells);
@@ -109,6 +117,7 @@ public sealed partial class D3D12PropCells
         if (meshBytes + attributeSource + attributeHeaders + 128L * limits.PendingInstances + 224L * limits.ResidentInstances + 768L * limits.Cells +
             PropCellAdmission.SelectionOrderUpperBoundBytes(limits, assets.Length) + 32L * limits.Cells + 72 +
             GpuPropPositionProfile.FixedCpuUpperBoundBytes +
+            (packedSelection ? PropCellAdmission.PackedSelectionUpperBoundBytes(limits, assets.Length) : 0) +
             PropOpticalModelBounds.RetainedUpperBoundBytes(assets.Length) > MaximumGpuBytes)
             throw new ArgumentOutOfRangeException(nameof(limits));
         var payloadBytes = (limits.Cells + 1L) * instancesPerCell * PropInstanceData.ByteSize;
@@ -116,6 +125,7 @@ public sealed partial class D3D12PropCells
             throw new ArgumentOutOfRangeException(nameof(limits));
         GeometryBytes = (int)meshBytes;
         Admission = new(limits, seed, recipe, models, opticalOpaqueModelMask, opticalModelBounds);
+        if (packedSelection) Admission.EnablePackedSelection();
         Limits = limits;
         InstancesPerCell = instancesPerCell;
         Assets = copiedAssets;
