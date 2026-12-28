@@ -18,6 +18,9 @@ public sealed partial class PropCellAdmission
         internal double StagedRadius;
         internal Instance[] Instances = [];
         internal bool[] Near = [];
+        // Present only while packed selection is enabled.
+        internal PackedCell? Packed;
+        internal PackedCell? StagedPacked;
     }
 
     private sealed class FrameSelection(PropCellLimits limits)
@@ -29,6 +32,7 @@ public sealed partial class PropCellAdmission
         internal int Residents;
         internal bool Active;
         internal bool Selected;
+        internal bool Packed; // The current selection is the packed one.
     }
 
     private readonly PropCellLimits _limits;
@@ -52,13 +56,16 @@ public sealed partial class PropCellAdmission
         foreach (var cell in _cells)
         {
             if (cell is null) continue;
-            resident += (long)cell.Instances.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<Instance>() + cell.Near.Length;
+            resident += (long)cell.Instances.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<Instance>() + cell.Near.Length +
+                (cell.Packed?.ArrayBytes ?? 0);
             if (cell.Staged is { } staged)
-                pending += (long)staged.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<Instance>() + (cell.StagedNear?.Length ?? 0);
+                pending += (long)staged.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<Instance>() + (cell.StagedNear?.Length ?? 0) +
+                    (cell.StagedPacked?.ArrayBytes ?? 0);
         }
         long scratch = (long)_cells.Length * IntPtr.Size + (long)_models.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<PropModel>() +
             _selectionOrder.OwnedArrayBytes + OpticalReceiptPayloadBytes +
             (long)_opticalModelBounds.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<PropOpticalModelBounds>();
+        scratch += _packed?.ArrayBytes ?? 0;
         if (_frame is { } frame)
             scratch += frame.Replacements.Length + (long)frame.InstallSlots.Length * sizeof(int) + frame.Near.Length;
         return (resident, pending, scratch);
@@ -80,7 +87,10 @@ public sealed partial class PropCellAdmission
             if (cell is null) continue;
             bound += 256 + 2 * 32;
             if (cell.Staged is not null) bound += 2 * 32;
+            if (cell.Packed is not null) bound += 64 + 4 * 32;
+            if (cell.StagedPacked is not null) bound += 64 + 4 * 32;
         }
+        if (_packed is not null) bound += 128 + 5 * 32;
         if (_frame is not null) bound += 128 + 3 * 32;
         return bound;
     }
@@ -275,6 +285,7 @@ public sealed partial class PropCellAdmission
         cell.StagedRadius = radius;
         cell.StagedNear = new bool[instances.Length];
         cell.Staged = instances;
+        cell.StagedPacked = _packed is null ? null : new(instances, _models.Length);
         // Include staged and resident meshes for any later renderer cut.
         MaximumAcceptedScaledRadius = Math.Max(MaximumAcceptedScaledRadius, scaledRadius);
         _workers.Remove(request);
@@ -388,6 +399,7 @@ public sealed partial class PropCellAdmission
         cell.Radius = cell.StagedRadius;
         cell.Instances = instances;
         cell.Near = cell.StagedNear!;
+        cell.Packed = cell.StagedPacked;
         Cancel(cell);
         Usage = Usage with { ResidentInstances = retained + instances.Length };
         Peak = Peak with { ResidentInstances = Math.Max(Peak.ResidentInstances, Usage.ResidentInstances) };
@@ -403,7 +415,9 @@ public sealed partial class PropCellAdmission
     {
         var frame = ActiveFrame();
         var colorChanged = frame.Installs != 0;
-        if (frame.Selected)
+        if (frame.Packed)
+            colorChanged |= CommitPackedNear(frame);
+        else if (frame.Selected)
         {
             var offset = 0;
             for (var slot = 0; slot < _cells.Length; slot++)
@@ -414,6 +428,7 @@ public sealed partial class PropCellAdmission
                 var selected = frame.Near.AsSpan(offset, near.Length);
                 colorChanged = colorChanged || !selected.SequenceEqual(near);
                 selected.CopyTo(near);
+                InvalidatePackedNear(cell);
                 offset += near.Length;
             }
         }
@@ -438,6 +453,7 @@ public sealed partial class PropCellAdmission
             frame.Replacements[frame.InstallSlots[i]] = false;
         frame.Installs = 0;
         frame.Selected = false;
+        frame.Packed = false;
         frame.Active = false;
     }
 
@@ -522,6 +538,8 @@ public sealed partial class PropCellAdmission
             var radius = replacing ? cell.StagedRadius : cell.Radius;
             var cellVisible = Classify(center, radius, frustum, out var planes);
             Span<bool> near = frame is null ? cell.Near : frame.Near.AsSpan(_selectionOrder.NearOffset(slot), instances.Length);
+            if (frame is null)
+                InvalidatePackedNear(cell);
             var (allFar, outOfRange) = CellDistance(center, radius);
             if (allFar)
             {
@@ -695,6 +713,7 @@ public sealed partial class PropCellAdmission
         cell.Reservation = 0;
         cell.Staged = null;
         cell.StagedNear = null;
+        cell.StagedPacked = null;
     }
 
     private void Remove(int slot, Cell cell)

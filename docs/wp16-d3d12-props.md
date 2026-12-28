@@ -9,3 +9,16 @@ The renderer shares geometry across cells and issues one indexed instanced draw 
 Each frame reserves space for all possible visible references within the 2 MiB upload limit. Asset meshes are deferred as units if the remaining space runs out. Cells upload in record-aligned slices into space charged to pending records, alongside the active resident payloads. The owner can record draws for several complete replacements in the same frame. It publishes their bindings, LOD decisions and statistics after the accepted command list executes and its queue signal is assigned. An aborted list preserves the resident view and placement credits. An identical retry of the same sequence can reuse mapped bytes while retaining their original upload charge. If a changed prop cut cannot fit within the retry's remaining upload allowance, the owner defers prop draws and lets authorized terrain submit. Optional native initialization failures on a healthy device disable props for that renderer while terrain rendering continues. Its fixed native arenas are capped at 64 MiB, with a separate conservative admission estimate for CPU storage. The arenas stay in GPU custody until the existing fence retirement or confirmed device-loss path releases them.
 
 The renderer tests cover grouped color and depth, rebase without new mesh or instance payload, residency saturation, asset upload deferral, and pixel readback from the first Present after a live terrain edit. The Windows workflow requires the WARP instancing readback. The full WP16 performance gate, prop-specific resize and device-loss qualification, and the WYU vegetation route remain open.
+
+## Packed selection (opt-in)
+
+`GROUNDWORK_WP16_PACKED_SELECTION=1` enables packed frame selection for prop streams created afterwards. Each staged cell also keeps its translations and scales as columns grouped by model, about 20 bytes per instance. A frame evaluates visibility and LOD four instances at a time and writes only the references that differ from the last frame. Selection, order, LOD state, upload accounting and draws match the default path, which stays active without the variable. The additional memory is charged against the existing CPU limit only when enabled.
+
+The alternating CPU screen compares selection, reference build and change scan for both paths:
+
+```powershell
+$env:GROUNDWORK_WP16_PACKED_SCREEN = '1'
+dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --filter "FullyQualifiedName~OptInPackedSelection" --logger "console;verbosity=detailed"
+```
+
+It is a diagnostic. It does not qualify the 500 µs gate, which covers the native route including draw recording.
