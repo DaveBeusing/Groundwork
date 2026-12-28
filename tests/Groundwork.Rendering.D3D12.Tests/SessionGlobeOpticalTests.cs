@@ -121,14 +121,34 @@ public sealed partial class PresentationSmokeTests
         CloseFilteringDevice(partial);
     }
 
+    [TestMethod]
+    [DataRow(26f, .15f)]
+    [DataRow(88f, -.2f)]
+    [DataRow(125f, -.3f)]
+    [DataRow(300f, -.7f)]
+    [DataRow(1250f, -.9f)]
+    public void OpticalSessionGlobeFixtureIsAValidRequest(float altitude, float slope)
+    {
+        Assert.HasCount(2, SessionGlobeRegion().Instances.ToArray());
+        foreach (var layers in new CloudLayers?[] { null, GlobeLayers, GlobeDeck })
+            Assert.IsTrue(WithGlobeLayers(SessionGlobeFrame(altitude, slope), layers).IsValid);
+    }
+
+    private static RenderFrame WithGlobeLayers(RenderFrame frame, CloudLayers? layers)
+    {
+        var sky = frame.Sky!.Value;
+        return frame with
+        {
+            Sky = sky with { CloudLayers = layers, CloudLighting = layers.HasValue ? sky.CloudLighting : null },
+        };
+    }
+
     private static OffscreenFrame RenderSessionGlobe(GpuDevice gpu, RenderFrame frame, CloudLayers? layers, D3D12OpticalStatus expected,
         int width = 192, int height = 108)
     {
-        var sky = frame.Sky!.Value;
-        var pixels = GpuDevice.RenderOffscreen(gpu, width, height, frame with
-        {
-            Sky = sky with { CloudLayers = layers, CloudLighting = layers.HasValue ? sky.CloudLighting : null },
-        });
+        var request = WithGlobeLayers(frame, layers);
+        Assert.IsTrue(request.IsValid, "A refusal must come from the renderer, not from an invalid frame.");
+        var pixels = GpuDevice.RenderOffscreen(gpu, width, height, request);
         Assert.AreEqual(expected, gpu.OpticalStatusForTests);
         return pixels;
     }
@@ -177,11 +197,12 @@ public sealed partial class PresentationSmokeTests
         var eye = up * (GlobeRadius + altitude);
         var forward = Vector3.Normalize(east + slope * up);
         var sun = Vector3.Normalize(new(.4f, .8f, .5f));
-        // The up vector is not perpendicular to the view, as in an orbital flight camera.
+        // The view matrix gets the vertical, as in an orbital flight camera. The sky needs the perpendicular up vector.
+        var skyUp = Vector3.Normalize(up - forward * Vector3.Dot(forward, up));
         var scene = new RenderScene(Matrix4x4.Identity, Vector4.One, Matrix4x4.CreateLookTo(eye, forward, up), field, 1, 10_000);
         return new(1, Vector4.UnitW, scene)
         {
-            Sky = new RenderSky(eye, forward, up, field, GlobeRadius, GlobeRadius + 112, 40, 14, new(.0012f, .0026f, .005f),
+            Sky = new RenderSky(eye, forward, skyUp, field, GlobeRadius, GlobeRadius + 112, 40, 14, new(.0012f, .0026f, .005f),
                 new(.002f), new(.0014f, .003f, .006f), new(.0024f), sun, 16, .009f, 7)
             {
                 Optical = new(1, RenderOpticalQuality.FullResolution128) { VolumeSky = true, VolumeForeground = true },
