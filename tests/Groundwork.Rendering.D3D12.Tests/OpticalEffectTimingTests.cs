@@ -37,7 +37,7 @@ public sealed partial class PresentationSmokeTests
             await MeasureOpticalEffects(output, 1, 192, 108, warp: true);
             using var report = JsonDocument.Parse(await File.ReadAllBytesAsync(output));
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
-            Assert.AreEqual(2 * 8 + 4 * 2, report.RootElement.GetProperty("timings").GetArrayLength());
+            Assert.AreEqual(8 + 4 * 2, report.RootElement.GetProperty("timings").GetArrayLength());
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -47,7 +47,8 @@ public sealed partial class PresentationSmokeTests
     {
         var timings = new List<OpticalEffectTiming>();
         D3D12AdapterInfo? adapter = null;
-        foreach (var night in new[] { false, true })
+        // Each device compiles every pipeline again, which takes most of the time on WARP. One world view covers the code.
+        foreach (var night in warp ? new[] { true } : [false, true])
         {
             await using var run = await StartGroundFogRun(PlainSceneOutput, warp, measured: !warp);
             if (!warp) await run.ResizeClient(width, height);

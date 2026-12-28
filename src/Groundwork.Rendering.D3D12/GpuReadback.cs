@@ -45,11 +45,13 @@ internal sealed unsafe partial class GpuDevice
                 throw new InvalidOperationException("The offscreen frame could not be recorded and submitted.");
 
             long started = Stopwatch.GetTimestamp();
+            // WARP compiles a pipeline for the processor within the first frame that draws it.
+            var limit = TimeSpan.FromSeconds(gpu.Adapter.IsSoftware ? 30 : 10);
             while (!gpu.IsIdle)
             {
                 if (gpu.IsRemoved)
                     throw new GpuNativeException("Read GPU frame after device removal", gpu.RemovedReason);
-                if (Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(10))
+                if (Stopwatch.GetElapsedTime(started) >= limit)
                     throw new TimeoutException("GPU readback did not retire.");
                 Thread.Sleep(1);
             }
