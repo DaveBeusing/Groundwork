@@ -18,9 +18,9 @@ float2 CloudBounds(CloudLayerConstants stack) { return asfloat(stack.Common.yz);
 
 float CloudSmooth(float value) { float t = saturate(value); return t * t * (3 - 2 * t); }
 
-uint CloudHash(int3 cell, uint seed)
+uint CloudHash(int3 cell, uint seed, uint mask)
 {
-    uint3 wrapped = uint3(cell) & 63u;
+    uint3 wrapped = uint3(cell) & mask;
     uint hash = seed ^ wrapped.x * 0x8da6b343u ^ wrapped.y * 0xd8163841u ^ wrapped.z * 0xcb1ab31fu;
     hash = (hash ^ (hash >> 16)) * 0x7feb352du;
     hash = (hash ^ (hash >> 15)) * 0x846ca68bu;
@@ -30,7 +30,7 @@ uint CloudHash(int3 cell, uint seed)
 float3 CloudPoint(uint hash) { return float3(hash & 1023u, (hash >> 10) & 1023u, (hash >> 20) & 1023u) / 1023.0; }
 
 // Three independent values from one set of eight corners.
-float3 CloudValues(float3 position, uint seed)
+float3 CloudValues(float3 position, uint seed, uint mask)
 {
     int3 cell = int3(floor(position));
     float3 f = position - floor(position);
@@ -40,7 +40,7 @@ float3 CloudValues(float3 position, uint seed)
     {
         uint3 corner = uint3(i & 1u, (i >> 1) & 1u, i >> 2);
         float3 weight = lerp(1 - f, f, float3(corner));
-        sum += CloudPoint(CloudHash(cell + int3(corner), seed)) * (weight.x * weight.y * weight.z);
+        sum += CloudPoint(CloudHash(cell + int3(corner), seed, mask)) * (weight.x * weight.y * weight.z);
     }
     return sum;
 }
@@ -56,7 +56,7 @@ float CloudCells(float3 position, uint seed)
     [unroll] for (uint i = 0; i < 8; i++)
     {
         uint3 corner = uint3(i & 1u, (i >> 1) & 1u, i >> 2);
-        float3 delta = f - (float3(corner) - 0.25 + 0.5 * CloudPoint(CloudHash(cell + int3(corner), seed)));
+        float3 delta = f - (float3(corner) - 0.25 + 0.5 * CloudPoint(CloudHash(cell + int3(corner), seed, 63u)));
         nearest = min(nearest, dot(delta, delta));
     }
     return saturate(1 - sqrt(nearest) / 0.9);
@@ -67,6 +67,12 @@ float3 CloudWave(float3 phase)
 {
     float3 t = abs(2 * (phase - floor(phase)) - 1);
     return 2 * t * t * (3 - 2 * t) - 1;
+}
+
+// Three times as large and turned, in whole numbers.
+float3 CloudTurn(float3 cells)
+{
+    return float3(dot(cells, float3(1, 2, 2)), dot(cells, float3(2, 1, -2)), dot(cells, float3(2, -2, 1)));
 }
 
 // Moves the cells off their grid without a lookup. Both waves repeat after eight cells.
@@ -93,9 +99,11 @@ float CloudLayerDensity(CloudLayerConstants stack, uint layer, float3 position, 
     // The column is read on the layer base, so a cloud stands upright instead of leaning with the 3D noise.
     float3 ground = CloudChart(stack, layer, position * (shell.x / radius) * shell.w);
     // Bending the cells keeps heaps from looking like discs.
-    float3 bend = CloudValues(ground * 2, seed ^ 0x510e527fu) - 0.5;
-    float cells = CloudCells(ground + 0.7 * bend, seed);
-    float broad = CloudValues(ground * 0.25, seed ^ 0x6a09e667u).x;
+    float3 bend = CloudValues(ground * 2, seed ^ 0x510e527fu, 63u) - 0.5;
+    // Noise shows the axes of its grid as rows of heaps and as straight storm walls. Bent cells hide the rows, a turn
+    // hides the walls. One period of the advection moves the turned chart by 32 cells, so its noise repeats after 32.
+    float cells = CloudCells(CloudBend(ground) + 0.7 * bend, seed);
+    float broad = CloudValues(CloudBend(CloudTurn(ground) / 8) + 0.2 * bend, seed ^ 0x6a09e667u, 31u).x;
     // Heaps follow the cells. Sheets follow the broad field and keep the cells as a weak relief.
     // Storms gather several cells into one cluster, so a layer keeps its cell size while a storm builds up.
     // A closed deck loses its cells: rain falls from an even grey sky.
@@ -129,7 +137,7 @@ float CloudLayerDensity(CloudLayerConstants stack, uint layer, float3 position, 
         float3 fine = CloudChart(stack, layer, position * shell.w);
         // Whole-number turns keep the period of the advection. Three axes and bent cells hide the noise grid.
         float3 second = float3(dot(fine, float3(1, 4, 8)), dot(fine, float3(4, 7, -4)), dot(fine, float3(8, -4, 1)));
-        fine = float3(dot(fine, float3(1, 2, 2)), dot(fine, float3(2, 1, -2)), dot(fine, float3(2, -2, 1)));
+        fine = CloudTurn(fine);
         float3 third = float3(dot(fine, float3(2, 3, 6)), dot(fine, float3(3, -6, 2)), dot(fine, float3(6, 2, -3)));
         carve = 1 - (0.5 * CloudCells(CloudBend(fine), seed ^ 0xbb67ae85u) + 0.3 * CloudCells(CloudBend(second), seed ^ 0x3c6ef372u) +
             0.2 * CloudCells(CloudBend(third), seed ^ 0xa54ff53au));

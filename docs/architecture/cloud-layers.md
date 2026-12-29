@@ -28,6 +28,8 @@ the optical depth. That keeps the brightness of a deck and the darkness of a sto
 
 1. A column value on the layer base decides whether a cloud stands there and how high it grows. It mixes cellular
    noise with a broad field. The base is flat, heaps get domed tops.
+   The cells are bent and the broad field is turned as well. Otherwise storms get straight walls along the axes.
+   The broad field repeats after 32 of its cells, 85 cells of the layer, so the advection still ends where it began.
 2. The column is spread to an even distribution, so `Coverage` is the covered share. Tests hold it within 0.1 for
    heaps, rolls, sheets and streaks at 15, 40 and 70 percent. At one, every column keeps at least a tenth of its depth.
    A closed sheet loses its cells and becomes an even deck.
