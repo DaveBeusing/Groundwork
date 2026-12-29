@@ -5,7 +5,7 @@ using System.Runtime.Intrinsics;
 
 namespace Groundwork.Rendering;
 
-// Opt-in WP16 packed frame selection (#114). Each staged cell also keeps its translations and
+// WP16 packed frame selection (#114). Each staged cell also keeps its translations and
 // scales as columns, grouped into one run per model in ordinal order. A frame evaluates four
 // instances at a time in the same double arithmetic as SelectFrame and records one visibility and
 // one near bit per instance, but only for runs whose bounding box crosses a limit. The box decides

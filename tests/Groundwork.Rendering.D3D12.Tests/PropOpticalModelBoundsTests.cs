@@ -90,7 +90,8 @@ public sealed class PropOpticalModelBoundsTests
     [TestMethod]
     public void RetainedGeometryMetadataIsChargedOnceIncludingItsArrayHeader()
     {
-        var stream = Create([new(new(1, 1, 2, 40, 10, 15), SmallMesh(), SmallMesh())]);
+        // Without the packed selection columns, which the plain admission does not have either.
+        var stream = Create([new(new(1, 1, 2, 40, 10, 15), SmallMesh(), SmallMesh())], packedSelection: false);
         var legacy = new PropCellAdmission(new(1, 1, 2, 2, 2), 42, 1, [new(1, 1, 2, 40, 10, 15)], 1);
         var payload = Unsafe.SizeOf<PropOpticalModelBounds>();
         Assert.AreEqual(28, payload, "Retained value layout change requires an explicit accounting review.");
@@ -178,9 +179,9 @@ public sealed class PropOpticalModelBoundsTests
     private static RenderMesh SmallMesh() => RenderMesh.Create(
         [new Vector3(-.1f), new(.1f), new(0, .1f, 0)], [0u, 1u, 2u]);
     private static PropPlacement Placement(uint ordinal) => new(ordinal, 0, Vector3.Zero, Quaternion.Identity, 1, uint.MaxValue);
-    private static D3D12PropCells Create(D3D12PropAsset[] assets)
+    private static D3D12PropCells Create(D3D12PropAsset[] assets, bool packedSelection = true)
     {
-        var stream = new D3D12PropCells(new(1, 1, 2, 2, 2), 2, 42, 1, assets);
+        var stream = new D3D12PropCells(new(1, 1, 2, 2, 2), 2, 42, 1, assets, packedSelection);
         stream.Publish(Publication, [default(PropCellKey)]);
         return stream;
     }

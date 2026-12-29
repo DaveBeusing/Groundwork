@@ -10,9 +10,9 @@ Each frame reserves space for all possible visible references within the 2 MiB u
 
 The renderer tests cover grouped color and depth, rebase without new mesh or instance payload, residency saturation, asset upload deferral, and pixel readback from the first Present after a live terrain edit. The Windows workflow requires the WARP instancing readback. The full WP16 performance gate, prop-specific resize and device-loss qualification, and the WYU vegetation route remain open.
 
-## Packed selection (opt-in)
+## Packed selection
 
-`GROUNDWORK_WP16_PACKED_SELECTION=1` enables packed frame selection for prop streams created afterwards. Each staged cell also keeps its translations and scales as columns grouped by model, about 21 bytes per instance. The bounding box of each cell's instances of one model decides visibility and LOD for all of them at once. Only where that box crosses a frustum plane, the range or an LOD distance does a frame evaluate instances, four at a time. It writes only the references that differ from the last frame and skips cells whose selection, position in the table, payload and offset are unchanged. Selection, order, LOD state, upload accounting and draws match the default path, which stays active without the variable. The additional memory is charged against the existing CPU limit only when enabled.
+Prop streams use packed frame selection. `GROUNDWORK_WP16_PACKED_SELECTION=0` restores the per-instance selection for streams created afterwards. Each staged cell also keeps its translations and scales as columns grouped by model, about 21 bytes per instance. The bounding box of each cell's instances of one model decides visibility and LOD for all of them at once. Only where that box crosses a frustum plane, the range or an LOD distance does a frame evaluate instances, four at a time. It writes only the references that differ from the last frame and skips cells whose selection, position in the table, payload and offset are unchanged. Selection, order, LOD state, upload accounting and draws match the per-instance selection. The additional memory is charged against the existing CPU limit. A stream that fits this limit only without it keeps the per-instance selection.
 
 The alternating CPU screen compares selection, reference build and change scan for both paths:
 
@@ -21,4 +21,4 @@ $env:GROUNDWORK_WP16_PACKED_SCREEN = '1'
 dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --filter "FullyQualifiedName~OptInPackedSelection" --logger "console;verbosity=detailed"
 ```
 
-The dense route screen repeats the cells and camera phases of the installed dense route for the packed path, with retained and with evicted CPU caches. Both are diagnostics. They do not qualify the 500 µs gate, which covers the native route including draw recording.
+The dense route screen repeats the cells and camera phases of the installed dense route for the packed path, with retained and with evicted CPU caches. Both are diagnostics. They do not qualify the 500 µs gate, which covers the native route including draw recording. The packed selection [passed that gate](https://github.com/DaveBeusing/Groundwork/issues/114#issuecomment-8188048239) on the reference machine on 29 December 2026.

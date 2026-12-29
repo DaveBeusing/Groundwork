@@ -49,11 +49,14 @@ public sealed partial class D3D12PropCells
     public D3D12PropCells(PropCellLimits limits, int instancesPerCell, ulong seed, uint recipe,
         ReadOnlySpan<D3D12PropAsset> assets)
         : this(limits, instancesPerCell, seed, recipe, assets,
-            Environment.GetEnvironmentVariable("GROUNDWORK_WP16_PACKED_SELECTION") == "1")
+            IsPackedSelectionRequested(Environment.GetEnvironmentVariable("GROUNDWORK_WP16_PACKED_SELECTION")))
     {
     }
 
-    // Packed frame selection (#114) is a diagnostic opt-in. Its additional cell data is charged only when enabled.
+    internal static bool IsPackedSelectionRequested(string? setting) => setting != "0";
+
+    // Packed frame selection (#114) is the default. Its additional cell data is charged to the same CPU limit.
+    // A stream that fits the limit only without that data keeps the per-instance selection.
     internal D3D12PropCells(PropCellLimits limits, int instancesPerCell, ulong seed, uint recipe,
         ReadOnlySpan<D3D12PropAsset> assets, bool packedSelection)
     {
@@ -114,12 +117,13 @@ public sealed partial class D3D12PropCells
 
         // Include the resident payload and visibility records, both reference tables,
         // provisional indices, stable grouping and LOD scratch. Pending records have no visibility tables.
-        if (meshBytes + attributeSource + attributeHeaders + 128L * limits.PendingInstances + 224L * limits.ResidentInstances + 768L * limits.Cells +
+        var cpuBytes = meshBytes + attributeSource + attributeHeaders + 128L * limits.PendingInstances + 224L * limits.ResidentInstances + 768L * limits.Cells +
             PropCellAdmission.SelectionOrderUpperBoundBytes(limits, assets.Length) + 32L * limits.Cells + 72 +
             GpuPropPositionProfile.FixedCpuUpperBoundBytes +
-            (packedSelection ? PropCellAdmission.PackedSelectionUpperBoundBytes(limits, assets.Length) : 0) +
-            PropOpticalModelBounds.RetainedUpperBoundBytes(assets.Length) > MaximumGpuBytes)
+            PropOpticalModelBounds.RetainedUpperBoundBytes(assets.Length);
+        if (cpuBytes > MaximumGpuBytes)
             throw new ArgumentOutOfRangeException(nameof(limits));
+        packedSelection &= cpuBytes + PropCellAdmission.PackedSelectionUpperBoundBytes(limits, assets.Length) <= MaximumGpuBytes;
         var payloadBytes = (limits.Cells + 1L) * instancesPerCell * PropInstanceData.ByteSize;
         if (meshBytes + payloadBytes + 16L * limits.ResidentInstances + 128 * 1024 > MaximumGpuBytes)
             throw new ArgumentOutOfRangeException(nameof(limits));

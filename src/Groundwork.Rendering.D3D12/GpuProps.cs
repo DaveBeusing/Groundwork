@@ -254,7 +254,7 @@ internal sealed unsafe partial class GpuDevice
             _propReportReady = true;
             _propTiming?.TraceAllocationPhase(PropAllocationPhase.SelectionStart);
             int count;
-            var packed = stream.Admission.PackedSelectionEnabled;
+            var packed = stream.Admission.PackedSelectionEnabled && !CompactPropSelection;
             var materialized = !packed && !CompactPropSelection;
             if (packed)
                 count = SelectPackedProps(stream, scene.PropEye, planes);
@@ -856,7 +856,7 @@ internal sealed unsafe partial class GpuDevice
 
     // Opt-in WP16 compact selection (#114): selection writes the final references directly,
     // so neither VisibleProp records nor a per-instance read-back pass are needed.
-    // Diagnostic opt-in only; the default path is unchanged.
+    // Diagnostic opt-in only. It takes precedence over the packed selection.
     internal bool CompactPropSelection = Environment.GetEnvironmentVariable("GROUNDWORK_WP16_COMPACT_SELECTION") == "1";
     private int[]?[] _propFramePayloads = [];
 
@@ -883,7 +883,7 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
-    // Opt-in WP16 packed selection (#114), enabled per prop stream. Visibility and LOD share one
+    // WP16 packed selection (#114), the default of a prop stream. Visibility and LOD share one
     // bracket; building, comparing and writing the references is charged to recording.
     private int SelectPackedProps(D3D12PropCells stream, PropPoint eye, ReadOnlySpan<PropFrustumPlane> planes)
     {
