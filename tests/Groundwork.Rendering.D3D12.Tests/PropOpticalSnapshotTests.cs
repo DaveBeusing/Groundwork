@@ -154,6 +154,58 @@ public sealed class PropOpticalSnapshotTests
             new PropPrecisePositionContext(default), out _, out var transparent));
         Assert.AreEqual(PropOpticalRefusalReason.UnclassifiedModel, transparent);
     }
+
+    [TestMethod]
+    public void DrawnBoundsFollowWhatTheNextFrameCanDraw()
+    {
+        var stream = Create();
+        var precise = new PropPrecisePositionContext(default);
+        Assert.IsTrue(stream.TryGetDrawnOpaqueBounds(World, Terrain, default, precise, out var missing, out _),
+            "A cell without a result draws nothing.");
+        Assert.AreEqual(0d, missing.OuterRadiusMeters);
+        Assert.AreEqual(PropCellResult.Accepted, stream.TryRequest(Cell, 1, out var request));
+        Assert.IsTrue(stream.TryGetDrawnOpaqueBounds(World, Terrain, default, precise, out var pending, out _));
+        Assert.AreEqual(0d, pending.OuterRadiusMeters);
+        Assert.IsFalse(stream.MatchesOpticalSnapshot(missing, World, Terrain));
+
+        // The next frame may already install and draw a staged cell.
+        Assert.AreEqual(PropCellResult.Accepted, stream.TryStage(request, new(100, 0, 0),
+            [new(0, 0, Vector3.Zero, Quaternion.Identity, 1, uint.MaxValue)]));
+        Assert.IsFalse(stream.MatchesOpticalSnapshot(pending, World, Terrain));
+        Assert.IsTrue(stream.TryGetDrawnOpaqueBounds(World, Terrain, default, precise, out var staged, out _));
+        Assert.IsGreaterThan(102d, staged.OuterRadiusMeters);
+        Assert.IsGreaterThan(102d, staged.VertexExtentMeters);
+        InstallForSnapshot(stream, request);
+        Assert.IsFalse(stream.MatchesOpticalSnapshot(staged, World, Terrain));
+
+        // The camera stands inside the instance.
+        precise = new(new(100, 0, 0));
+        Assert.IsFalse(stream.TryGetPreciseOpticalOpaqueBoundsDiagnostic(World, Terrain, new(100, 0, 0), 0, precise, out _, out var overlap));
+        Assert.AreEqual(PropOpticalRefusalReason.CameraBoundsOverlap, overlap);
+        Assert.IsTrue(stream.TryGetDrawnOpaqueBounds(World, Terrain, new(100, 0, 0), precise, out var inside, out _));
+        Assert.IsGreaterThan(102d, inside.OuterRadiusMeters);
+        Assert.IsTrue(stream.MatchesOpticalSnapshot(inside, World, Terrain));
+
+        Assert.IsFalse(stream.TryGetDrawnOpaqueBounds(Guid.NewGuid(), Terrain, default, precise, out _, out var mismatch));
+        Assert.AreEqual(PropOpticalRefusalReason.PublicationMismatch, mismatch);
+    }
+
+    [TestMethod]
+    public void DrawnBoundsRefuseStagedAndResidentTransparentInstances()
+    {
+        var stream = Create(transparent: true);
+        var precise = new PropPrecisePositionContext(default);
+        Assert.AreEqual(PropCellResult.Accepted, stream.TryRequest(Cell, 1, out var request));
+        Assert.IsTrue(stream.TryGetDrawnOpaqueBounds(World, Terrain, default, precise, out _, out _));
+        Assert.AreEqual(PropCellResult.Accepted, stream.TryStage(request, new(100, 0, 0),
+            [new(0, 0, Vector3.Zero, Quaternion.Identity, 1, uint.MaxValue)]));
+        Assert.IsFalse(stream.TryGetDrawnOpaqueBounds(World, Terrain, default, precise, out _, out var staged));
+        Assert.AreEqual(PropOpticalRefusalReason.UnclassifiedModel, staged);
+        InstallForSnapshot(stream, request);
+        Assert.IsFalse(stream.TryGetDrawnOpaqueBounds(World, Terrain, default, precise, out _, out var resident));
+        Assert.AreEqual(PropOpticalRefusalReason.UnclassifiedModel, resident);
+    }
+
     private static D3D12PropCells Create(bool transparent = false)
     {
         var mesh = RenderMesh.Create([new Vector3(-1, 0, 0), new(1, 0, 0), new(0, 1, 0)], [0u, 1u, 2u]);

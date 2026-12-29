@@ -34,8 +34,9 @@ introduced.
 Near-clip clearance requires positive canonical density throughout incident
 cells of the near-frustum domain, and exclusion of every resident prop or
 construction-instance bound. Pending, missing or unsupported actor coverage
-denies the profile. All opaque actor bounds contribute to the enclosing opaque
-envelope, including offscreen and distance-culled residents.
+denies the profile; the foreground composite is the exception described below.
+All opaque actor bounds contribute to the enclosing opaque envelope, including
+offscreen and distance-culled residents.
 
 A dormant transparent asset descriptor is not a transparent draw. The native
 owner freezes a bounded internal opacity mask from the same copied asset/model
@@ -55,6 +56,16 @@ recording makes the unsubmitted list incomplete and selects Legacy. Ordinary
 transparent rendering outside this profile is unchanged. Current construction
 ghosts use these same versioned cells; an additional or unversioned future draw
 source requires a separate complete binding and otherwise remains unsupported.
+
+The foreground composite reads the depth of each pixel, so it needs less from
+props. A cell without a result draws nothing. A prop that the near plane cuts
+shows the same sky that the canonical raster shows there. Neither denies the
+profile. The outer radius and the vertex bound come from all instances that the
+frame can draw: the resident ones and the staged ones that it may install.
+Transparent, unclassified and invalid instances and a foreign publication still
+deny it. The snapshot keeps its version check through Execute. If props change
+while the frame is recorded, the renderer takes the new cut once and then falls
+back. Near clearance to terrain is unchanged.
 
 The bounded read-only admission reason is diagnostic feedback, not an admission
 receipt, caller override or fence authority.

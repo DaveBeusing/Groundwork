@@ -1,0 +1,67 @@
+using System.Numerics;
+using Groundwork.Rendering.Optics;
+
+namespace Groundwork.Rendering.D3D12.Tests;
+
+public sealed partial class PresentationSmokeTests
+{
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraForegroundKeepsTheLayersAmongPropsAndWhileTheyLoad()
+    {
+        await using var run = await VolumeAuroraNativeRun.Start(true, dormantGhosts: true, foregroundPreview: true,
+            sceneColor: PlainSceneOutput);
+        var props = run.Props!;
+        var camera = run.Camera();
+        var sky = WithCloudLayers(VolumeCloudSky(), ClosedDeck) with
+        {
+            Optical = new(1, RenderOpticalQuality.FullResolution128) { VolumeSky = true, VolumeForeground = true },
+        };
+        var clear = await run.Draw(camera with { Sky = sky });
+        AssertForeground(clear, "without props");
+
+        // Loading: a request without a result.
+        Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(default, 1, out var request));
+        var pending = await run.Draw(camera with { Sky = sky });
+        AssertForeground(pending, "while a cell loads");
+        AssertVolumeAuroraSame(clear.Pixels, pending.Pixels);
+
+        // The frame that installs a prop which reaches around the camera, and the frame after it.
+        var ahead = camera.Forward * 1.5f;
+        Assert.AreEqual(PropCellResult.Accepted, props.TryStage(request, default,
+            [new(0, 0, new Vector3((float)camera.Position.X, (float)camera.Position.Y, (float)camera.Position.Z) + ahead,
+                Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2), 1, uint.MaxValue)]));
+        var installing = await run.Draw(camera with { Sky = sky });
+        AssertForeground(installing, "while a prop is installed");
+        Assert.AreEqual(1, props.ReadStatistics().Draws);
+        var near = await run.Draw(camera with { Sky = sky });
+        AssertForeground(near, "inside the bounds of a prop");
+        AssertVolumeAuroraSame(installing.Pixels, near.Pixels);
+        var plain = await run.Draw(camera);
+        SaveVolumeSeamEvidence(plain.Pixels, near.Pixels, "foreground-props");
+        int covered = 0, changed = 0;
+        for (var y = 0; y < plain.Pixels.Height; y++)
+        for (var x = 0; x < plain.Pixels.Width; x++)
+        {
+            Assert.AreEqual(plain.Pixels.DepthAt(x, y), near.Pixels.DepthAt(x, y));
+            if (clear.Pixels.DepthAt(x, y) != near.Pixels.DepthAt(x, y)) covered++;
+            else if (near.Pixels.DepthAt(x, y) == 1 &&
+                !plain.Pixels.ColorAt(x, y).SequenceEqual(near.Pixels.ColorAt(x, y))) changed++;
+        }
+        Console.WriteLine($"FOREGROUND PROPS covered={covered}; changed sky={changed}");
+        Assert.IsGreaterThan(0, covered, "The prop must really be drawn.");
+        Assert.IsGreaterThan(0, changed, "The deck must stay visible beside the prop.");
+
+        // Transparent instances have no depth, so they still select the original route.
+        var ghost = new PropCellKey(1, 0, 0);
+        Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(ghost, 1, out var ghostRequest));
+        Assert.AreEqual(PropCellResult.Accepted, props.TryStage(ghostRequest, new(152, 10, 0),
+            [new(0, 1, Vector3.Zero, Quaternion.Identity, 1, 0x66ffffff)]));
+        var denied = await run.Draw(camera with { Sky = sky });
+        Assert.AreEqual(D3D12OpticalStatus.UnsupportedCoverage, denied.Snapshot.OpticalStatus);
+        Assert.AreEqual(D3D12VolumeOpticalAdmissionReason.ActorInitialUnclassifiedModel, denied.Snapshot.VolumeOpticalReason);
+
+        static void AssertForeground((ulong Sequence, OffscreenFrame Pixels, D3D12ResourceSnapshot Snapshot) frame, string state) =>
+            Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, frame.Snapshot.OpticalStatus,
+                $"Refused {state}: {frame.Snapshot.VolumeOpticalReason}.");
+    }
+}
