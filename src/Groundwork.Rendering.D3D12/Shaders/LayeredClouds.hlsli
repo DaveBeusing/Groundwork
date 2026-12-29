@@ -7,7 +7,10 @@
 #define GROUNDWORK_LAYERED_CLOUDS
 static const uint LayeredAirSteps = 10;    // for each interval without clouds
 static const uint LayeredFineSteps = 2;    // in one coarse step
+static const float LayeredGrowth = 0.015;   // coarse step for each unit of distance
 static const uint LayeredEdgeSearch = 4;
+static const uint LayeredReserve = 2;      // of the cloud budget, for each later interval with clouds
+static const float LayeredWalkShare = 1.3; // steps inside clouds are shorter than planned
 static const uint LayeredLastSteps = 12;   // of the cloud budget, for whatever remains of the interval
 static const float LayeredOpaque = 0.004;  // transmission, one display step
 static const float LayeredDim = 0.07;      // transmission below which a cloud keeps its last optical depth to the sun
@@ -72,6 +75,37 @@ void LayeredAccumulate(inout LayeredMedia media, float3 position, float cloud, f
 #endif
 }
 
+// Shortest and longest coarse step of an interval in planet radii, or zero without a cloud layer.
+// The thinnest layer and the smallest cells here limit the step.
+float2 LayeredStepRange(float3 eye, float3 ray, float rayLength, float start, float end)
+{
+    float middle = length(eye + ray * (0.5 * (start + end)));
+    float finest = 1e10;
+    float widest = 1e10;
+    [unroll] for (uint layer = 0; layer < CLOUD_LAYER_COUNT; layer++)
+    {
+        float2 shell = LayeredShell(layer);
+        if (middle > shell.x && middle < shell.y)
+        {
+            // A flat ray gains little height in a step, so it need not resolve the thickness of a thin layer.
+            float flat = min((end - start) * rayLength / 20, 0.03 / CloudStack.Shell[layer].w);
+            finest = min(finest, max(CloudStack.Shell[layer].y / 10, flat));
+            widest = min(widest, 0.2 / CloudStack.Shell[layer].w);
+        }
+    }
+    if (finest > 1e9) return 0;
+    // A steep ray crosses a thin layer in a few metres.
+    return float2(finest, max(finest, min(widest, (end - start) * rayLength / 8)));
+}
+
+// Number of coarse steps between two distances in planet radii: the integral over the inverse of the step.
+float LayeredStepCount(float2 range, float from, float to)
+{
+    float2 bend = range / LayeredGrowth;
+    float2 grown = clamp(float2(from, to), bend.x, bend.y);
+    return max(min(to, bend.x) - from, 0) / range.x + log(grown.y / grown.x) / LayeredGrowth + max(to - max(from, bend.y), 0) / range.y;
+}
+
 // Bounded: at most LayeredAirSteps for each of the sixteen intervals and OpticalParameters.w cloud steps for the ray.
 LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float farDistance, float splitDistance)
 {
@@ -103,6 +137,18 @@ LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float f
     }
     SortBoundaries(boundaries, count);
 
+    // All intervals share one budget. Without this plan the first layer would leave only a few steps for the ones behind.
+    float later = 0;
+    uint laterClouds = 0;
+    [loop] for (uint ahead = 0; ahead + 1 < count; ahead++)
+    {
+        float2 range = LayeredStepRange(eye, ray, rayLength, boundaries[ahead], boundaries[ahead + 1]);
+        if (range.x > 0 && boundaries[ahead + 1] > boundaries[ahead])
+        {
+            later += LayeredStepCount(range, boundaries[ahead] * rayLength, boundaries[ahead + 1] * rayLength);
+            laterClouds++;
+        }
+    }
     uint cloudSteps = clamp((uint)OpticalParameters.w, 64, 128);
     [loop] for (uint interval = 0; interval + 1 < count && any(media.whole.transmission > LayeredOpaque); interval++)
     {
@@ -110,25 +156,15 @@ LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float f
         float start = position;
         float end = boundaries[interval + 1];
         if (!(end > position)) continue;
-        float middle = length(eye + ray * (0.5 * (position + end)));
-        // The thinnest layer and the smallest cells here limit the coarse step.
-        float finest = 1e10;
-        float widest = 1e10;
-        [unroll] for (uint shellIndex = 0; shellIndex < CLOUD_LAYER_COUNT; shellIndex++)
+        float2 range = LayeredStepRange(eye, ray, rayLength, start, end);
+        bool clouds = range.x > 0;
+        if (!clouds && length(eye + ray * (0.5 * (start + end))) >= EyeOuter.w) continue;
+        if (clouds)
         {
-            float2 shell = LayeredShell(shellIndex);
-            if (middle > shell.x && middle < shell.y)
-            {
-                finest = min(finest, CloudStack.Shell[shellIndex].y / 10);
-                widest = min(widest, 0.2 / CloudStack.Shell[shellIndex].w);
-            }
+            later -= LayeredStepCount(range, start * rayLength, end * rayLength);
+            laterClouds--;
         }
-        bool clouds = finest < 1e9;
-        if (!clouds && middle >= EyeOuter.w) continue;
-        // A steep ray crosses a thin layer in a few metres.
-        widest = max(finest, min(widest, (end - start) * rayLength / 8));
-        // Later intervals keep some steps, so a high layer cannot disappear behind a costly low one.
-        uint reserve = 4 * (count - 2 - interval);
+        uint reserve = LayeredReserve * laterClouds;
         uint fineLeft = 0;
         uint searchLeft = 0;
         float edge = 0;
@@ -142,12 +178,11 @@ LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float f
             bool advance = true;
             if (clouds)
             {
-                // The pixel footprint grows with the distance, and so does the step. The last steps reach the end.
-                float coarse = clamp(position * rayLength * 0.015, finest, widest) / rayLength;
-                // A long way through a layer needs more growth, so that the search still finds the edges of far clouds.
-                uint planned = max(cloudSteps - reserve, LayeredLastSteps + 1) - LayeredLastSteps;
-                float growing = max(position, finest / (0.015 * rayLength));
-                coarse = max(coarse, growing * (exp2(log2(max(end / growing, 1)) / planned) - 1));
+                // The pixel footprint grows with the distance, and so does the step. When the plan needs more steps than are
+                // left, all steps grow alike, so the search still finds the edges of far clouds.
+                float needed = max(later, 0) + LayeredStepCount(range, position * rayLength, end * rayLength);
+                float coarse = clamp(position * rayLength * LayeredGrowth, range.x, range.y) / rayLength *
+                    max(1, LayeredWalkShare * needed / cloudSteps);
                 stepSize = fineLeft > 0 ? coarse / LayeredFineSteps : coarse;
                 uint usable = cloudSteps - reserve;
                 bool last = usable <= LayeredLastSteps;

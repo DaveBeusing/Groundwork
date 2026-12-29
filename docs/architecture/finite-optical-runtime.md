@@ -75,9 +75,11 @@ integration, because equal steps cut dense layers into visible slices:
 - **Clear air:** ten steps for each interval between shells.
 - **Clouds:** 64 or 128 density samples for the whole ray. A coarse step is 1.5 percent of the distance, at least a
   tenth of the layer and at most a fifth of a cell. Where a step ends in a cloud, four bisections find the edge, and
-  the march continues from there with half steps. Each later interval keeps four samples in reserve.
-  A long way through a layer needs more growth. The step then grows so that the budget lasts to the end of the interval,
-  and the search still finds the edges of far clouds. Without this, clouds showed level steps from inside their layer.
+  the march continues from there with half steps.
+- **Shared budget:** all intervals with clouds share the samples. When the rest of the ray needs more steps than are left,
+  all steps grow alike, so the search still finds the edges of far clouds. Each later interval keeps two samples in
+  reserve. Without this plan a thin layer around the camera took the samples of all clouds behind it, which then showed
+  level steps and blocks. A flat ray gains little height in a step, so it does not resolve the thickness of a thin layer.
 - **Deep inside:** below 7 percent transmission a cloud keeps the optical depth to the sun of its last sample. Below
   3 percent a dense cloud counts as endless and the march ends. Against the full march this changes the mean by at most
   0.2 and the 99.9th percentile by at most 3.4 of 255 display steps in the views checked. It saves 10 to 31 percent of
@@ -116,7 +118,7 @@ pixels:
 A pixel does not trust the last frame blindly:
 
 - In a moving view only the detail comes from the last frame. The mean over the marched neighbours is replaced by their current
-  mean. Otherwise slow changes of light show the two by two blocks as a grid of dots. Cloud edges are left out of this.
+  mean. Otherwise slow changes of light show the two by two blocks as a grid of dots. Hard cloud edges are left out of this.
 - The value stays within the range of the marched neighbours, widened by half of that range.
 - Between two and five pixels of motion in one frame the last frame fades out. Near clouds change their shape too fast.
 - An opaque or outside pixel in the last frame has no value. Without a value and without a marched neighbour the composite
