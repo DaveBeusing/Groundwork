@@ -63,6 +63,7 @@ float AuroraOctave(float turns, uint cells, uint seed, float spanTurns, float st
 // Optics/AuroraField.TrySampleSegment is the CPU reference. Three thin folded sheets follow the magnetic oval.
 // A sheet thinner than the step or the pixel widens at constant integrated emission. Its rays are read where
 // the view ray meets the sheet, so the step length neither skips the sheet nor smears the rays.
+// AuroraWithinReach bounds this shape. Change both together.
 float3 AuroraSource(float3 position, float3 magneticRay, float stepSize, float pixelDiameter)
 {
     if (AuroraPhase.z == 0 || AuroraShell.z == 0 || AuroraShell.w == 0) return 0;

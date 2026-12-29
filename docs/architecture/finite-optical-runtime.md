@@ -79,13 +79,21 @@ integration, because equal steps cut dense layers into visible slices:
 - **End:** the march stops below 0.4 percent transmission. The last 24 samples always reach the end of the interval.
 - **Other media:** aurora, stars and the solar disk are attenuated by the clouds in front of them. Ground fog lies in
   front of the layers.
+- **Aurora:** the samples keep their places. One test for each group of eight samples skips the group if no sheet or glow
+  can lie within reach. The bound uses the rate of the distance to the sheets along the ray and a limit for its change.
+- **Ground fog:** six samples instead of twelve. Against 64 samples the 99.9th percentile stays below two of 255 display
+  steps in the views checked.
 
 The constants take the last 160 bytes of the existing 1024-byte slice. No texture, heap or descriptor is added.
 
 `ReducedClouds` has no effect on layers. A trial at a quarter of the width and height missed the limits above: seven of
 eight views had a 99.9th percentile between 5 and 92, because dense clouds have hard edges everywhere. A stricter
 refinement threshold still missed them and sent up to half of the sky back to full resolution. Half resolution would need
-about 8 MiB, twice the memory cap. The GPU time of layers is not measured yet, so no time target is claimed.
+about 8 MiB, twice the memory cap.
+
+On 29 December 2026 layers cost 4.2 ms by day and 3.0 ms at night above clear air, at 1920×1080 on an RTX PRO 5000 Laptop.
+Aurora and ground fog added 4.1 ms and 3.8 ms to that, before the two savings above. The proposed limit for clouds is
+0.75 ms and is missed.
 
 ### Cloud layers over the orbital globe
 

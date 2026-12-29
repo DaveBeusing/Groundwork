@@ -113,6 +113,50 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraSceneOutputLayersKeepTheWholeAurora()
+    {
+        await using var run = await StartGroundFogRun(PlainSceneOutput);
+        // The magnetic pole lies in the west. The oval stands about 45 degrees high there and is out of view in the east.
+        var camera = run.NaturalCamera(west: true);
+        var natural = run.NaturalSky(west: true) with
+        {
+            GroundFog = VisibleGroundFog with { Density = 0 },
+            Optical = new(1, RenderOpticalQuality.FullResolution128) { VolumeSky = true, VolumeForeground = true },
+        };
+        // Layers without clouds leave air and aurora. This route skips the empty part of the aurora shell, the other one does not.
+        var layered = natural with
+        {
+            CloudLayers = new CloudLayers(42, Vector3.UnitX, new(64, 16, 0, 20, 24, 1, 0, 0), default, default),
+            CloudLighting = new CloudIllumination(natural.SunDirection, Vector3.Zero, new(.02f), .95f, 40, 4),
+        };
+        var expected = await run.Draw(camera with { Sky = natural });
+        var actual = await run.Draw(camera with { Sky = layered });
+        var dark = await run.Draw(camera with { Sky = layered with { Aurora = null } });
+        foreach (var frame in new[] { expected, actual, dark })
+            Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, frame.Snapshot.OpticalStatus, $"Refused: {frame.Snapshot.VolumeOpticalReason}.");
+        SaveVolumeSeamEvidence(expected.Pixels, actual.Pixels, "cloud-layers-aurora");
+        int sky = 0, visible = 0, wrong = 0;
+        for (var y = 0; y < expected.Pixels.Height; y++)
+        for (var x = 0; x < expected.Pixels.Width; x++)
+        {
+            if (expected.Pixels.DepthAt(x, y) < 1) continue;
+            sky++;
+            if (Largest(actual.Pixels, dark.Pixels, x, y) > 20) visible++;
+            if (Largest(expected.Pixels, actual.Pixels, x, y) > 3) wrong++;
+        }
+        Console.WriteLine($"LAYERED AURORA sky={sky}; visible={visible}; wrong={wrong}");
+        Assert.IsGreaterThan(sky / 20, visible);
+        Assert.IsLessThanOrEqualTo(sky / 100, wrong, "A skipped part of the shell must not hold aurora.");
+
+        static int Largest(OffscreenFrame a, OffscreenFrame b, int x, int y)
+        {
+            var first = a.ColorAt(x, y);
+            var second = b.ColorAt(x, y);
+            return Math.Max(Math.Abs(first[0] - second[0]), Math.Max(Math.Abs(first[1] - second[1]), Math.Abs(first[2] - second[2])));
+        }
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task WarpVolumeAuroraCloudLayersWithoutSceneOutputKeepThePlainSky()
     {
         await using var run = await VolumeAuroraNativeRun.Start(true);
