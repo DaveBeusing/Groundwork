@@ -125,6 +125,32 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraWorldForegroundCoversDistantTerrain()
+    {
+        await using var run = await VolumeAuroraNativeRun.Start(true, naturalProfile: true, foregroundPreview: true,
+            naturalWidth: 4, naturalSelectionCenter: new(16, 4136.744680851064, 16), distantRange: 400);
+        var camera = run.NaturalCamera(rise: .3f) with { FarPlane = 450 };
+        var sky = run.NaturalSky(rise: .3f);
+        var baseline = (await run.Draw(camera)).Pixels;
+        var actual = await run.Draw(camera with { Sky = sky with { Aurora = null, Clouds = VolumeCloudSky().Clouds,
+            Optical = sky.Optical!.Value with { VolumeForeground = true } } });
+        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, actual.Snapshot.OpticalStatus,
+            $"Foreground refused: {actual.Snapshot.VolumeOpticalReason}.");
+        int distant = 0, covered = 0;
+        for (var y = 0; y < baseline.Height; y++)
+        for (var x = 0; x < baseline.Width; x++)
+        {
+            var depth = baseline.DepthAt(x, y);
+            Assert.AreEqual(depth, actual.Pixels.DepthAt(x, y), "The composite must not change depth.");
+            if (depth == 1 || run.HeightAboveLandformOutsideWindow(camera, baseline, x, y, depth) is null) continue;
+            distant++;
+            if (!baseline.ColorAt(x, y)[..3].SequenceEqual(actual.Pixels.ColorAt(x, y)[..3])) covered++;
+        }
+        Assert.IsGreaterThan(300, distant, "The view must show terrain outside the near window.");
+        Assert.IsGreaterThan(distant * 95 / 100, covered, $"Only {covered} of {distant} distant pixels lie behind air.");
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task WarpVolumeAuroraWorldForegroundClipsOpaqueAndPreservesUnprovedPixels()
     {
         await using var run = await VolumeAuroraNativeRun.Start(true, foregroundPreview: true);

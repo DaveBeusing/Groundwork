@@ -80,6 +80,8 @@ range. Reuse it for every generation with the same window, including edits.
   managed memory of the sheet.
 - **Authority:** collision, publication, fine coverage and near-clearance proofs do not use the sheet. The optical
   admission includes its bounds. Fewer sky tiles can be certified when distant hills are high.
+- **Air and clouds:** the foreground composite treats drawn hills like near terrain. Haze, clouds, aurora and fog in
+  front of them are shown, so the edge of the near window has no color step.
 
 Measured in a Linux container on 16 places of four V1 planets with 4,096 m radius and a range of 400 m: 13,900 to
 14,800 triangles, 1.8 MB of native vertices with texture data, and 34 ms for one build (median). Between 120 and

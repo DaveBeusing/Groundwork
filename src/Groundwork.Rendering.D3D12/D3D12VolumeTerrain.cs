@@ -75,6 +75,20 @@ public sealed partial class D3D12Renderer
         internal PropPoint Minimum { get; } = new(distant.MinimumMeters.X, distant.MinimumMeters.Y, distant.MinimumMeters.Z);
         internal PropPoint Maximum { get; } = new(distant.MaximumMeters.X, distant.MaximumMeters.Y, distant.MaximumMeters.Z);
         internal double OuterRadiusMeters { get; } = distant.OuterRadiusMeters;
+
+        /// <summary>Extends the box in which the foreground composite may use a stored opaque depth.</summary>
+        /// <remarks>The same registration draws the sheet, so a stored depth is the first drawn surface there too.
+        /// Pixels without a stored depth still need their own proof from the fine box. The margin keeps the edge
+        /// fade of the box away from the outermost hills.</remarks>
+        internal (PropPoint Minimum, PropPoint Maximum) ExpandForegroundSupport(PropPoint fineMinimum, PropPoint fineMaximum,
+            double cellSize)
+        {
+            var margin = 8 * cellSize;
+            return (new(Math.Min(fineMinimum.X, Minimum.X - margin), Math.Min(fineMinimum.Y, Minimum.Y - margin),
+                    Math.Min(fineMinimum.Z, Minimum.Z - margin)),
+                new(Math.Max(fineMaximum.X, Maximum.X + margin), Math.Max(fineMaximum.Y, Maximum.Y + margin),
+                    Math.Max(fineMaximum.Z, Maximum.Z + margin)));
+        }
     }
 
     /// <summary>Creates the WP11 provider for a single streaming authority and renderer epoch.</summary>
