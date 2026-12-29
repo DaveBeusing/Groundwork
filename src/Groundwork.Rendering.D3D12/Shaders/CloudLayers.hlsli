@@ -88,36 +88,42 @@ float CloudLayerDensity(CloudLayerConstants stack, uint layer, float3 position, 
     float broad = CloudValues(ground * 0.25, seed ^ 0x6a09e667u).x;
     // Heaps follow the cells. Sheets follow the broad field and keep the cells as a weak relief.
     // Storms gather several cells into one cluster, so a layer keeps its cell size while a storm builds up.
-    float column = lerp(broad, cells, lerp(lerp(0.38, 0.65, convection), 0.3, anvil));
+    // A closed deck loses its cells: rain falls from an even grey sky.
+    float closed = CloudSmooth((coverage - 0.55) / 0.45);
+    float share = lerp(lerp(0.38, 0.65, convection), 0.3, anvil) * (1 - 0.7 * closed * (1 - convection));
+    float column = lerp(broad, cells, share);
     column = 1 / (1 + exp(-(column - 0.5) * 12));
-    // Carving takes more from heaps than from sheets. The exponent gives that area back.
-    float excess = column - 1 + pow(coverage, lerp(0.7, 0.38, convection));
+    // Carving takes more from heaps than from sheets. Exponent and bump give that area back.
+    float excess = column - 1 + pow(coverage, lerp(0.7, 0.34, convection)) +
+        1.8 * coverage * coverage * (1 - coverage) * (1 - coverage);
     if (excess <= 0) return 0;
     // The margin of a cloud is lower than its middle: domes for heaps, a short bevel for sheets.
-    float body = saturate(excess / lerp(0.25, 0.5, convection));
-    float top = lerp(0.6 + 0.4 * body, 0.25 + 0.75 * sqrt(body), convection);
+    float body = saturate(excess / lerp(0.5, 0.6, convection));
+    float top = lerp(0.6 + 0.4 * body, 0.15 + 0.85 * sqrt(body), convection);
     // A shield spreads wider than its tower: the lower part needs a stronger column.
     float tower = anvil * (1 - CloudSmooth((height - 0.6) / 0.25));
     body = saturate(body - 0.3 * tower * CloudSmooth(height / 0.35));
     top = lerp(top, 0.8 + 0.2 * body, anvil * CloudSmooth(body / 0.25));
     // Margins fill up as the gaps close. A full deck must not thin out where the column is weakest.
-    float closed = CloudSmooth((coverage - 0.55) / 0.45);
-    body = lerp(body, 1, closed);
-    top = max(top, 0.6 * closed);
-    float profile = saturate(height / 0.08) * saturate((top - height) / lerp(0.3, 0.5, convection)) * saturate(body / lerp(0.5, 0.8, convection));
-    if (profile <= 0) return 0;
-    // Heaps bulge outwards above the base and fray into wisps below it.
+    // The last gaps keep rounded margins, so this comes late.
+    float filled = closed * closed * closed;
+    body = lerp(body, 1, filled);
+    top = lerp(top, 0.7 + 0.3 * top, filled);
+    // The envelope rises slowly from the margin to the middle, so the carving moves the surface by metres.
+    float envelope = saturate((top - height) / lerp(0.3, 0.7, convection * (1 - filled))) * saturate(body / 0.7);
+    if (envelope <= 0) return 0;
+    // Bulges of three sizes. The smallest soften the margin.
     float carve = 0.5;
     [branch] if (!lightSample)
     {
         float3 fine = CloudChart(stack, layer, position * shell.w);
-        float billow = 0.55 * CloudCells(fine * 3, seed ^ 0xbb67ae85u) + 0.3 * CloudCells(fine * 7, seed ^ 0x3c6ef372u) +
-            0.15 * CloudCells(fine * 17, seed ^ 0xa54ff53au);
-        carve = lerp(billow, 1 - billow, CloudSmooth(height / 0.2));
+        carve = 1 - (0.5 * CloudCells(fine * 3, seed ^ 0xbb67ae85u) + 0.3 * CloudCells(fine * 8, seed ^ 0x3c6ef372u) +
+            0.2 * CloudCells(fine * 21, seed ^ 0xa54ff53au));
     }
-    float strength = lerp(lerp(0.5, 0.85, convection), 1, streaks);
-    carve = saturate(strength * carve);
-    return saturate((profile - carve) / lerp(0.25, 1, streaks));
+    carve *= lerp(lerp(0.5, 0.85, convection), 1, streaks);
+    // Droplets grow on the way up: a cloud is thin at its base and margin and dense in its upper middle.
+    float inside = saturate((envelope - carve) / lerp(0.5, 1, streaks));
+    return inside * saturate(height / 0.06) * lerp(0.5 + 0.9 * height, 1, streaks);
 }
 
 // Extinction per planet radius, summed over all layers.
@@ -130,17 +136,24 @@ float CloudLayersExtinction(CloudLayerConstants stack, float3 position, bool lig
     return sum;
 }
 
-// Optical depth towards the sun. The light samples leave out the carving and keep its mean.
+// Optical depth towards the sun. Only the first light sample is carved; the others keep the mean of the carving.
+// Short steps near the sample show the folds of its own cloud, long ones the shadow of the others.
 float CloudLayersDepthToSun(CloudLayerConstants stack, float3 position, float3 sun, float maximumDistance, uint samples)
 {
     float b = dot(position, sun);
     float outer = CloudBounds(stack).y;
     float root = b * b - dot(position, position) + outer * outer;
     if (root <= 0) return 0;
-    float stepSize = clamp(-b + sqrt(root), 0, maximumDistance) / samples;
+    float distance = clamp(-b + sqrt(root), 0, maximumDistance);
     float sum = 0;
-    [loop] for (uint index = 0; index < samples; index++)
-        sum += CloudLayersExtinction(stack, position + sun * ((index + 0.5) * stepSize), true) * stepSize;
+    float start = 0;
+    [loop] for (uint index = 1; index <= samples; index++)
+    {
+        float share = (float)index / samples;
+        float end = distance * share * share;
+        sum += CloudLayersExtinction(stack, position + sun * (0.5 * (start + end)), index > 1) * (end - start);
+        start = end;
+    }
     return sum;
 }
 
@@ -148,12 +161,23 @@ float CloudLayersDepthToSun(CloudLayerConstants stack, float3 position, float3 s
 float3 CloudLayersLight(CloudLayerConstants stack, float3 position, float mu, float depthToSun, float3 sunlight,
     float3 skylight, float albedo)
 {
-    float denominator = 1.4225 - 1.3 * mu;
-    float direct = 0.5775 / (denominator * sqrt(denominator)) * exp(-depthToSun);
+    // Each further scattering spreads the light more and lets it reach deeper.
+    float sun = 0;
+    float share = 0.32;
+    float reach = 1;
+    float g = 0.65;
+    [unroll] for (uint order = 0; order < 3; order++)
+    {
+        float denominator = 1 + g * g - 2 * g * mu;
+        sun += share * (1 - g * g) / (denominator * sqrt(denominator)) * exp(-reach * depthToSun);
+        share *= 0.6;
+        reach *= 0.3;
+        g *= 0.5;
+    }
     // Two-stream transmission of a conservative cloud, 0.75 * (1 - 0.85) = 0.1125.
-    float diffuse = 0.6 / (1 + 0.1125 * depthToSun);
+    sun += 0.3 / (1 + 0.1125 * depthToSun);
     float2 bounds = CloudBounds(stack);
     float height = saturate((length(position) - bounds.x) / (bounds.y - bounds.x));
-    return albedo * (sunlight * (direct + diffuse) + skylight * (0.4 + 0.6 * height)) / 12.56637061436;
+    return albedo * (sunlight * sun + skylight * (0.4 + 0.6 * height)) / 12.56637061436;
 }
 #endif
