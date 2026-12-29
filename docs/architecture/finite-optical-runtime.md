@@ -73,6 +73,8 @@ Two further composites, `VolumeCloudOpticalLayered` and `VolumeForegroundOptical
 integration, because equal steps cut dense layers into visible slices:
 
 - **Clear air:** ten steps for each interval between shells.
+- **Layers of an interval:** the radius at a quarter of the interval decides, not the one in the middle. A ray that grazes
+  a shell has its lowest point in the middle. Rounding there could drop all clouds of the ray and leave a dark dot.
 - **Clouds:** 64 or 128 density samples for the whole ray. A coarse step is 1.5 percent of the distance, at least a
   tenth of the layer and at most a fifth of a cell. Where a step ends in a cloud, four bisections find the edge, and
   the march continues from there with half steps.
