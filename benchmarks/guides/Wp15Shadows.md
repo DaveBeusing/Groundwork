@@ -52,3 +52,15 @@ Two pairs with 2,000 frames per variant and phase ran on the same laptop and dri
 | 2 | Quick turns | 15.7 / 31.4 | 16.2 | 33.2 / 34.6 |
 
 The tail of the November run did not recur. The shadow lookup in the terrain shader is unchanged since then. The terrain pass without shadows is also about ten times faster than recorded in November, so the difference is not specific to shadows. Its cause is unknown. The median GPU clock was about 2,600 to 2,700 MHz; the November run recorded no clock.
+
+### Shadow CPU time
+
+Two further pairs ran on the same laptop at commit `932ac953bbb914a159ffdec270cf655c17df498e`, again with 2,000 frames per variant and phase. The values pool both pairs.
+
+| Phase | Shadow CPU p50 / p95 / p99 (µs) | Largest sample (µs) | Largest allocation per frame | Incremental GPU p95 / p99 (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| Midday | 9.6 / 23.1 / 42.1 | 182.3 | 0 bytes | 38.9 / 41.2 |
+| Low sun | 8.7 / 20.2 / 24.1 | 156.3 | 0 bytes | 37.1 / 39.3 |
+| Quick turns | 9.6 / 21.7 / 25.6 | 186.2 | 0 bytes | 32.3 / 34.2 |
+
+Both contract limits, 300 µs at p99 and zero bytes after warm-up, hold in this four-mesh fixture. The laptop received user input during both pairs. This diagnostic run does not replace the five-pair acceptance or the pressure cases. `summary.json` has SHA-256 `7c344b49f65d49fc7faa23c983798fdff2c452e6cc8af6b1749ce408bbc55f90`.
