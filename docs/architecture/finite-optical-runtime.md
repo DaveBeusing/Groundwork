@@ -139,8 +139,13 @@ Trial with these shaders against the full march, 128×72 pixels of a narrow view
 | Wind, 0.45 m for each frame | 0.92 | 14 |
 
 The errors in motion lie on cloud edges. The full march also changes there from frame to frame: its last image, moved in the
-same way, differs from the next one by 1.0 to 1.3 on average in flight and by 4.7 inside a heap. The GPU time of this level is
-not measured yet.
+same way, differs from the next one by 1.0 to 1.3 on average in flight and by 4.7 inside a heap.
+
+On 29 December 2026 three runs on an RTX PRO 5000 Laptop at 1920×1080 compared this level with the full march of the same
+build. It needed 46 to 47 percent of the time by day and 50 to 53 percent at night, and 44 to 54 percent with aurora and
+ground fog. The middle run gave 6.0 against 12.7 ms by day and 4.2 against 8.5 ms at night. Absolute times differed between
+runs by up to a factor of 1.9, so only ratios within one run are reliable. They do not show whether the proposed limit of
+0.75 ms for clouds is met.
 
 ### Cloud layers over the orbital globe
 
