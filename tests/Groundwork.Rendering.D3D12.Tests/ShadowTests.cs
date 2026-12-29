@@ -239,6 +239,71 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
+    public void WarpShadowsLeaveCurvedSunlitTerrainClean() => VerifyCurvedTerrain(true);
+
+    [TestMethod]
+    [TestCategory("WindowsDesktopSmoke")]
+    public void NvidiaShadowsLeaveCurvedSunlitTerrainClean() => VerifyCurvedTerrain(false);
+
+    // Every slope is flatter than the sun is high, so no point of this terrain lies in shadow.
+    private static void VerifyCurvedTerrain(bool warp)
+    {
+        const int cells = 60;
+        const float depth = -40;
+        var positions = new Vector3[(cells + 1) * (cells + 1)];
+        var normals = new uint[positions.Length];
+        var indices = new List<uint>(cells * cells * 6);
+        for (var row = 0; row <= cells; row++)
+        for (var column = 0; column <= cells; column++)
+        {
+            float x = column - cells / 2, y = row - cells / 2;
+            var (broad, broadSlope) = MathF.SinCos(0.7f * x + 0.3f * y);
+            var (fine, fineSlope) = MathF.SinCos(2.1f * y - 1.3f * x);
+            var index = row * (cells + 1) + column;
+            positions[index] = new(x, y, depth + 0.5f * broad + 0.1f * fine);
+            normals[index] = PackedTerrainNormal.Encode(new(-0.35f * broadSlope + 0.13f * fineSlope,
+                -0.15f * broadSlope - 0.21f * fineSlope, 1));
+            if (row == cells || column == cells)
+                continue;
+            var corner = (uint)index;
+            const uint next = cells + 1;
+            indices.AddRange([corner, corner + 1, corner + next + 1, corner, corner + next + 1, corner + next]);
+        }
+
+        var origin = PlanetLocalFrame.Create(default);
+        var region = new RenderMeshRegion([new(RenderMesh.CreateWithTerrainNormals(positions, [.. indices], [], normals),
+            origin.ToLocal(default))]);
+        using var gpu = new GpuDevice(warp, region: region);
+        AssertPlanetAdapter(gpu.Adapter, warp);
+        foreach (var azimuth in new[] { 0f, 0.6f, 2f, 4f })
+        {
+            var (height, across) = MathF.SinCos(40 * MathF.PI / 180);
+            var sun = new Vector3(across * MathF.Cos(azimuth), across * MathF.Sin(azimuth), height);
+            var lit = Read(sun, shadows: false);
+            var shadowed = Read(sun, shadows: true);
+            var darkened = 0;
+            for (var y = 0; y < 96; y++)
+            for (var x = 0; x < 160; x++)
+                if (lit.ColorAt(x, y)[0] > shadowed.ColorAt(x, y)[0] + 8)
+                    darkened++;
+            Assert.IsGreaterThan((byte)60, lit.ColorAt(80, 48)[0], "The terrain must be visible and sunlit.");
+            Assert.IsLessThanOrEqualTo(160 * 96 / 500, darkened, $"Sun azimuth {azimuth}: false shadow pixels.");
+        }
+        Assert.AreEqual(8UL, gpu.RecordedShadowPasses, "Both cascades must be drawn for every sun direction.");
+
+        OffscreenFrame Read(Vector3 sun, bool shadows)
+        {
+            var camera = new VolumeCamera(new(1, 1, origin), default, -Vector3.UnitZ, Vector3.UnitY,
+                0.65f, 0.1f, 100, Vector4.One, Vector4.Zero)
+            {
+                Sunlight = new(sun, new(0.85f), new(0.12f)), TerrainShadows = shadows,
+            };
+            Assert.IsTrue(D3D12Renderer.TryCreateVolumeFrame(camera, 1, out var frame));
+            return GpuDevice.RenderOffscreen(gpu, 160, 96, frame);
+        }
+    }
+
+    [TestMethod]
     public void WarpShadowRecordingAllocatesNothingAfterWarmup()
     {
         const int warmup = 32;

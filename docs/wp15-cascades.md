@@ -13,11 +13,18 @@ a two-texel guard band and canonical light-space snapping with ties to even.
 The fitted XY extent is invariant under turns at a fixed lens. Projected
 batch bounds select resident casters, including batches outside the camera
 frustum. A shared depth range encloses the selected bounds with a metre of
-padding on each side. The filter is a 2-by-2 bilinear depth comparison with
-lit border taps and receiver bias of 0.012 m plus up to 0.04 m for slope.
-Each tap compares depth projected onto the rasterized receiver triangle
-at the texel centre. A receiver plane nearly parallel to the light skips
-comparison because its depth cannot be expressed as a stable XY slope.
+padding on each side. The filter is a tent
+over 4-by-4 depth comparisons (four gathers) with lit border taps and a
+receiver bias of 0.012 m plus up to 0.04 m for slope.
+
+Terrain triangles bend within one shadow texel (0.06 m and 0.15 m at the WYU
+field of view). The comparison therefore lifts the receiver along its
+interpolated normal by one texel times the sine of the light angle. Each tap
+compares depth on the tangent plane of that normal at the texel centre. The
+plane of the rasterized triangle was used before. It put small dark patches
+on 1.5 to 3.5% of the sunlit pixels of a curved surface without any shadow.
+Shadow edges can move by up to one texel. Surfaces with less than 0.003 of
+the direct light skip the comparison.
 
 The renderer records both cascades and the color pass from the same installed
 mesh buffers in one command list. Shadow resources are lazy, surface-size
