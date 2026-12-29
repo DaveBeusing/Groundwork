@@ -32,6 +32,25 @@ The `bricks` mode compares complete bricks through the production `PlanetBrickSt
 - `serial` runs one brick at a time. `concurrent` queues all bricks of a scenario at once for the given workers and reports their wait separately.
 - The exit code is 1 if a scenario exceeds +10 % p95 or +15 % p99.
 
+### Reference result of 29 December 2026
+
+L-KOLDBEUSING, Intel Core Ultra 9 285HX, Windows build 26300, .NET 10.0.16, balanced power plan, commit `3e2d7eb`. Five runs with 2,016 serial and 432 concurrent bricks per scenario and variant. Attempt 1 exceeded the control limit in one concurrent row, so it was repeated once. Attempt 2 exceeded it in two concurrent rows.
+
+V3 against V2 for `generate` over all runs, attempt 1 / attempt 2:
+
+| Scenario | Serial p95 | Serial p99 | Serial control p95 | Concurrent p95 | Concurrent p99 | Concurrent control p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ridge | +6.3 % / +7.0 % | +11.9 % / +5.9 % | -0.3 % / -0.1 % | +4.9 % / +7.2 % | +4.7 % / +0.5 % | -2.0 % / +2.7 % |
+| Main valley | +0.1 % / +0.7 % | +1.5 % / -0.7 % | +0.4 % / +0.7 % | +1.0 % / -0.3 % | -1.0 % / -1.7 % | -0.3 % / -1.6 % |
+| Tributary | +2.5 % / +2.2 % | +1.5 % / +2.2 % | +0.3 % / +0.5 % | +4.0 % / -0.5 % | +4.3 % / +4.6 % | +2.7 % / -5.1 % |
+| Open | +1.6 % / +1.6 % | +1.3 % / +1.0 % | +0.5 % / +0.2 % | -1.1 % / +3.3 % | +6.9 % / -1.4 % | -5.8 % / +1.6 % |
+| Cave entrance | +3.7 % / +3.7 % | +2.4 % / +3.8 % | +0.4 % / +0.7 % | -6.8 % / -1.6 % | -8.5 % / +3.2 % | -0.1 % / +1.3 % |
+| Cave interior | +2.1 % / +1.8 % | +1.7 % / +1.5 % | +0.5 % / +0.1 % | +1.0 % / +14.8 % | +1.1 % / +19.6 % | +1.9 % / +15.7 % |
+
+- **Serial:** all `generate` and `complete` rows meet both limits in both attempts, and the control differs by at most 1.2 %. Ridges are the closest. In attempt 1, three of five single runs exceeded +10 % p95 and one exceeded +15 % p99. In attempt 2, none did.
+- **Concurrent:** no verdict, because the control exceeded 5 % in both attempts. Attempt 2 exited with 1: cave interior missed both limits, but the second V2 arm was slower still (+15.7 % p95, +43.5 % p99). The cause of the disturbance is unknown. Ridges stayed within both limits in both attempts, unlike in the container.
+- **Memory:** 353,432 bytes per brick in both variants and at most 176 more live bytes with V3 for three finished bricks.
+
 ### Preliminary result of 29 December 2026
 
 Linux container, 4 logical processors, .NET 10.0.16. Five runs with 432 serial bricks per scenario and variant after the change, three runs with 216 on master `4105926` before it. This is not reference evidence.
@@ -60,7 +79,7 @@ Concurrent `generate` with three workers on four shared processors:
 
 The queue wait at p95 on ridges is 42.7 ms for V2 and 48.2 ms for V3, for 72 bricks queued at once.
 
-Serial generation meets both limits over all runs. With three workers the ridge does not meet the p95 limit, and serial ridges exceeded it in three of five runs. V3 samples more sub-blocks there, because the raised surface crosses more of them. Only the reference host can decide this limit.
+Serial generation meets both limits over all runs. With three workers the ridge does not meet the p95 limit, and serial ridges exceeded it in three of five runs. V3 samples more sub-blocks there, because the raised surface crosses more of them. The reference result above supersedes this comparison.
 
 Both variants allocate 353,432 bytes for the arrays of a brick and nothing else. Three workers holding a finished brick keep at most 144 bytes more alive with V3, including one field per worker. The scratch of a brick job is about 7 KB on its stack. Landform queries allocate nothing.
 
