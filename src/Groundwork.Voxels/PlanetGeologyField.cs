@@ -1,3 +1,6 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+
 namespace Groundwork.Voxels;
 
 /// <summary>Version 2 planet terrain with bounded local cavities and deterministic rock and ore.</summary>
@@ -10,6 +13,7 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
     private const int Fade = 4 * Unit;
     private const int ChamberRadius = 9;
     private const int PassageRadius = 5;
+    private const long PassageReachSquared = (PassageRadius + Fade / Unit) * (PassageRadius + Fade / Unit);
     private const ulong StrataStream = 0x5354524154410002UL;
     private const ulong OreStream = 0x4F52450000000002UL;
     private const ulong PortalStream = 0x504F5254414C0002UL;
@@ -20,7 +24,6 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
     private readonly long _portalDepthMargin;
     private readonly PlanetConnectedRelief? _relief;
     private readonly long _minimumConnectedElevation;
-    private readonly long _maximumConnectedElevation;
 
     public const uint ConnectedGeneratorVersion = 3;
 
@@ -44,7 +47,6 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
         _relief = connected is null ? null : new(descriptor.Seed, connected);
         _minimumConnectedElevation = connected is null ? 0 :
             -(long)Math.Max(connected.MainValleyAmplitude, connected.TributaryAmplitude) - connected.CutAmplitude;
-        _maximumConnectedElevation = connected?.RidgeAmplitude ?? 0;
         _portalDepthMargin = PortalDepthMargin(recipe.Landform) + (connected?.MaximumReliefVariation ?? 0);
         _landform = new PlanetDensityField(new PlanetDescriptor(descriptor.WorldId, descriptor.PlanetId,
             descriptor.Seed, PlanetDensityField.GeneratorVersion, descriptor.TerrainSchemaVersion,
@@ -89,16 +91,48 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
 
     // The density and material lattice overlap at each cell's lower vertex. Keep the
     // natural density for ore classification even when the caller overlays an edit.
-    internal void SampleDensityRow(LatticeCoordinate origin, Span<long> uncarved, Span<long> density)
+    // The relief row holds SampleReliefRow of the same X and Z, or is empty for V2. The caller
+    // passes the same cleared CaveCell span, of length CaveCell.PerBrick, for every row of a brick.
+    internal void SampleDensityRow(LatticeCoordinate origin, ReadOnlySpan<long> relief, Span<CaveCell> caves,
+        Span<long> uncarved, Span<long> density)
     {
         _landform.SampleDensityRow(origin, uncarved);
+        var (cellY, localY) = PlanetDensityField.Grid(origin.Y, CellEdge);
+        var (cellZ, localZ) = PlanetDensityField.Grid(origin.Z, CellEdge);
+        // At most one cell boundary crosses a row, so its cell and nearby portals rarely change.
+        ref var cell = ref Unsafe.NullRef<CaveCell>();
+        var portals = 0;
         for (var x = 0; x < density.Length; x++)
         {
-            var vertex = origin with { X = origin.X + x };
             if (_relief is not null)
-                uncarved[x] = checked(uncarved[x] - SampleConnectedRelief(vertex).Elevation);
-            density[x] = Carve(vertex, uncarved[x]);
+                uncarved[x] = checked(uncarved[x] - relief[x]);
+            var baseline = uncarved[x];
+            if (!InCaveDepth(baseline))
+            {
+                density[x] = baseline;
+                continue;
+            }
+            var (cellX, localX) = PlanetDensityField.Grid(origin.X + x, CellEdge);
+            if (Unsafe.IsNullRef(ref cell) || cell.Key.X != cellX)
+            {
+                cell = ref caves[(int)(cellX & 1 | (cellY & 1) << 1 | (cellZ & 1) << 2)];
+                var key = new LatticeCoordinate(cellX, cellY, cellZ);
+                if (!cell.Prepared || cell.Key != key)
+                    Prepare(ref cell, key);
+                portals = PortalsNearRow(ref cell, localY, localZ);
+            }
+            density[x] = Carve(new(localX, localY, localZ), ref cell, portals, baseline);
         }
+    }
+
+    internal bool HasConnectedRelief => _relief is not null;
+
+    /// <summary>Samples the V3 relief elevation of one X row. It does not depend on Y.</summary>
+    internal void SampleReliefRow(LatticeCoordinate origin, Span<long> elevation)
+    {
+        PlanetDensityField.ValidateCoordinate(origin);
+        PlanetDensityField.ValidateCoordinate(origin with { X = origin.X + elevation.Length - 1 });
+        _relief!.SampleRow(origin, elevation);
     }
 
     internal void SampleMaterialRow(LatticeCoordinate origin, ReadOnlySpan<long> uncarved,
@@ -110,33 +144,43 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
 
     /// <summary>
     /// Conservatively bounds every carved V2/V3 density sample in an inclusive lattice box. The
-    /// uncarved bound is the V1 local corner bound widened by the V3 relief extrema (ridges in
-    /// [0, RidgeAmplitude], valleys and cuts down to their combined amplitude). Carving never lowers
+    /// uncarved bound is the V1 local corner bound widened by the V3 relief range over the box's X and Z
+    /// (<see cref="PlanetConnectedRelief.Bound"/>). Carving never lowers
     /// density: every blend adds a nonnegative rounded fraction and every union takes a maximum.
-    /// It changes a vertex only inside the cave depth window and within the outer radius of a
-    /// feature of the vertex's own 64-cell geology cell, and the result there is at most
-    /// max(uncarved, ChamberRadius). Features are tested against the box with exact integer box
+    /// It changes a vertex only inside the cave depth window and near a feature of the vertex's own
+    /// 64-cell geology cell. The result is at most max(uncarved, cavity), where the cavity value is the
+    /// feature's radius minus the distance. It is negative beyond the radius, so rock stays rock in the
+    /// blend zone, and at most ChamberRadius elsewhere. Features are tested against the box with exact integer box
     /// distances; hash admission is exact and the portal depth admission is ignored (conservative).
     /// </summary>
     internal PlanetDensityInterval GetLocalDensityInterval(LatticeCoordinate minimum, LatticeCoordinate maximum)
     {
         var natural = _landform.GetLocalDensityInterval(minimum, maximum);
-        var low = checked(natural.Minimum - _maximumConnectedElevation);
-        var high = checked(natural.Maximum - _minimumConnectedElevation);
+        var (lowestRelief, highestRelief) = _relief?.Bound(minimum, maximum) ?? (0, 0);
+        var low = checked(natural.Minimum - highestRelief);
+        var high = checked(natural.Maximum - lowestRelief);
         // Carve returns the baseline when it is at or below -MaximumCaveDepth or at or above Fade.
         if (high <= -(long)_recipe.MaximumCaveDepth * Unit || low >= Fade)
             return new(low, high);
-        // Chambers and portals need interior > 0, i.e. some baseline below -MinimumCaveDepth.
-        var chambers = low < -(long)_recipe.MinimumCaveDepth * Unit;
-        return MayCarve(minimum, maximum, chambers)
+        return MayOpen(minimum, maximum, OpensAt(low, ChamberRadius), OpensAt(low, PassageRadius))
             ? new(low, Math.Max(high, (long)ChamberRadius * Unit))
-            : new(low, high);
+            // Farther than its radius, a feature blends the baseline toward a negative cavity value only.
+            : new(low, Math.Max(high, -1));
+    }
+
+    // Whether a chamber or portal can empty a sample at this baseline or above it. Below the minimum cave
+    // depth the blend weight grows over Fade, and with it the density at the centre of a feature. The first
+    // depths therefore stay rock. One unit covers the rounding of the blend.
+    private bool OpensAt(long baseline, int radius)
+    {
+        var interior = -baseline - (long)_recipe.MinimumCaveDepth * Unit;
+        return interior > 0 && BlendDistance(baseline, 0, radius, interior) >= -1;
     }
 
     // Upper bound of geology cells inspected for one box before the bound gives up.
     internal const int MaximumLocalCaveCells = 64;
 
-    private bool MayCarve(LatticeCoordinate minimum, LatticeCoordinate maximum, bool chambers)
+    private bool MayOpen(LatticeCoordinate minimum, LatticeCoordinate maximum, bool chambers, bool portals)
     {
         var x0 = PlanetDensityField.Grid(minimum.X, CellEdge).Index;
         var y0 = PlanetDensityField.Grid(minimum.Y, CellEdge).Index;
@@ -156,45 +200,51 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
                 Math.Max(minimum.Y - y * CellEdge, 0), Math.Max(minimum.Z - z * CellEdge, 0));
             var high = new LatticeCoordinate(Math.Min(maximum.X - x * CellEdge, CellEdge - 1),
                 Math.Min(maximum.Y - y * CellEdge, CellEdge - 1), Math.Min(maximum.Z - z * CellEdge, CellEdge - 1));
-            if (CellMayCarve(key, low, high, chambers))
+            if (CellMayOpen(key, low, high, chambers, portals))
                 return true;
         }
         return false;
     }
 
-    private bool CellMayCarve(LatticeCoordinate key, LatticeCoordinate low, LatticeCoordinate high, bool chambers)
+    private bool CellMayOpen(LatticeCoordinate key, LatticeCoordinate low, LatticeCoordinate high, bool chambers, bool portals)
     {
-        const long passage = (PassageRadius + Fade / Unit) * (PassageRadius + Fade / Unit);
-        if (chambers)
+        const long passage = PassageRadius * PassageRadius;
+        if (chambers && BoxDistanceSquared(low, high, Hub, Hub) <= ChamberRadius * ChamberRadius)
+            return true;
+        if (portals)
         {
-            const long chamber = (ChamberRadius + Fade / Unit) * (ChamberRadius + Fade / Unit);
-            if (BoxDistanceSquared(low, high, Hub, Hub) < chamber)
-                return true;
             for (var axis = 0; _recipe.PortalChance > 0 && axis < 3; axis++)
             {
                 for (var side = 0; side < 2; side++)
                 {
                     var positive = side == 1;
-                    var owner = positive ? key : WithAxis(key, axis, Axis(key, axis) - 1);
-                    var hash = Hash(owner, PortalStream + (ulong)axis);
+                    var hash = PortalHash(key, axis, positive);
                     if ((hash >> 48) >= (ulong)_recipe.PortalChance)
                         continue;
                     var (face, approach, turn, spine) = PortalPath(axis, positive, hash);
-                    if (BoxDistanceSquared(low, high, face, approach) < passage ||
-                        BoxDistanceSquared(low, high, approach, turn) < passage ||
-                        BoxDistanceSquared(low, high, turn, spine) < passage ||
-                        BoxDistanceSquared(low, high, spine, Hub) < passage)
+                    if (BoxDistanceSquared(low, high, face, approach) <= passage ||
+                        BoxDistanceSquared(low, high, approach, turn) <= passage ||
+                        BoxDistanceSquared(low, high, turn, spine) <= passage ||
+                        BoxDistanceSquared(low, high, spine, Hub) <= passage)
                         return true;
                 }
             }
         }
 
-        if (_recipe.ShaftChance > 0 && (Hash(key, ShaftStream) >> 48) < (ulong)_recipe.ShaftChance)
+        if (HasShaft(key))
         {
-            // The segment's bounding box is no farther than the segment, and a distance of
-            // at least the outer radius rounds to at least the outer radius in density units.
-            if (BoxDistanceSquared(low, high, Hub, ShaftEnd(key)) < passage)
-                return true;
+            // The boxes around quarters of the ramp are no farther than the ramp. Its steps of
+            // 16 and 20 cells divide evenly, so the quarter points are exact lattice points.
+            var end = ShaftEnd(key);
+            var step = new LatticeCoordinate((end.X - Hub.X) / 4, (end.Y - Hub.Y) / 4, (end.Z - Hub.Z) / 4);
+            var from = Hub;
+            for (var quarter = 0; quarter < 4; quarter++)
+            {
+                var to = new LatticeCoordinate(from.X + step.X, from.Y + step.Y, from.Z + step.Z);
+                if (BoxDistanceSquared(low, high, from, to) <= passage)
+                    return true;
+                from = to;
+            }
         }
         return false;
     }
@@ -213,23 +263,138 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
 
     private ushort Material(LatticeCoordinate cell, long baseline, long? naturalDensity)
     {
-        var shift = PlanetDensityField.RoundDivide(
-            (long)_landform.Noise(cell, _recipe.StrataNoiseCells, StrataStream) * _recipe.StrataReliefCells * Unit, 32768);
-        var depth = -baseline + shift;
-        if (depth < (long)_recipe.ShallowBandCells * Unit)
+        // The strata noise moves a band by at most StrataReliefCells. Sample it only where that can matter.
+        var depth = -baseline;
+        var maximumShift = (long)_recipe.StrataReliefCells * Unit;
+        var shallowEnd = (long)_recipe.ShallowBandCells * Unit;
+        var deepStart = (long)_recipe.DeepBandCells * Unit;
+        if (depth + maximumShift >= shallowEnd && depth - maximumShift < shallowEnd ||
+            depth + maximumShift >= deepStart && depth - maximumShift < deepStart)
+            depth += PlanetDensityField.RoundDivide((long)_landform.Noise(cell, _recipe.StrataNoiseCells, StrataStream) *
+                _recipe.StrataReliefCells * Unit, 32768);
+        if (depth < shallowEnd)
             return _recipe.ShallowRock;
-        if (depth >= (long)_recipe.DeepBandCells * Unit)
+        if (depth >= deepStart)
             return _recipe.DeepRock;
 
-        return _landform.Noise(cell, _recipe.OreNoiseCells, OreStream) >= _recipe.OreThreshold &&
+        // A known density is cheaper than the noise, the carved density of a single cell is not.
+        return naturalDensity is null or < 0 &&
+            _landform.Noise(cell, _recipe.OreNoiseCells, OreStream) >= _recipe.OreThreshold &&
             (naturalDensity ?? Carve(cell, baseline)) < 0 ? _recipe.Ore : _recipe.MiddleRock;
     }
+
+    /// <summary>
+    /// Cave features of one 64-cell geology cell, reused by the rows of one brick. They depend only on the
+    /// seed, the recipe and the cell. The portal depth is still tested only once a sample is near the portal.
+    /// </summary>
+    internal struct CaveCell
+    {
+        // A brick's closed vertex range meets at most two geology cells per axis.
+        internal const int PerBrick = 8;
+        internal const int PortalCount = 6;
+        internal bool Prepared, HasShaft;
+        internal LatticeCoordinate Key, ShaftEnd;
+        internal PortalPaths Portals;
+    }
+
+    [InlineArray(CaveCell.PortalCount)]
+    internal struct PortalPaths
+    {
+        private Portal _first;
+    }
+
+    internal enum PortalState : byte { Absent, Untested, Open, Closed }
+
+    internal struct Portal
+    {
+        internal PortalState State;
+        internal LatticeCoordinate Face, Approach, Turn, Spine;
+        internal long MinimumY, MaximumY, MinimumZ, MaximumZ;
+    }
+
+    private void Prepare(ref CaveCell cell, LatticeCoordinate key)
+    {
+        cell.Key = key;
+        cell.Prepared = true;
+        cell.HasShaft = HasShaft(key);
+        cell.ShaftEnd = cell.HasShaft ? ShaftEnd(key) : default;
+        for (var index = 0; index < CaveCell.PortalCount; index++)
+        {
+            ref var portal = ref cell.Portals[index];
+            portal.State = PortalState.Absent;
+            int axis = index >> 1;
+            var positive = (index & 1) != 0;
+            var hash = PortalHash(key, axis, positive);
+            if ((hash >> 48) >= (ulong)_recipe.PortalChance)
+                continue;
+            portal.State = PortalState.Untested;
+            (portal.Face, portal.Approach, portal.Turn, portal.Spine) = PortalPath(axis, positive, hash);
+            // The path box, in the row's Y and Z. The path ends at the hub.
+            portal.MinimumY = Math.Min(Hub.Y, Math.Min(portal.Face.Y, portal.Turn.Y));
+            portal.MaximumY = Math.Max(Hub.Y, Math.Max(portal.Face.Y, portal.Turn.Y));
+            portal.MinimumZ = Math.Min(Hub.Z, Math.Min(portal.Face.Z, portal.Turn.Z));
+            portal.MaximumZ = Math.Max(Hub.Z, Math.Max(portal.Face.Z, portal.Turn.Z));
+        }
+    }
+
+    // The portals whose path box is close enough to an X row to reach any of its samples.
+    private static int PortalsNearRow(ref CaveCell cell, long localY, long localZ)
+    {
+        var portals = 0;
+        for (var index = 0; index < CaveCell.PortalCount; index++)
+        {
+            ref var portal = ref cell.Portals[index];
+            if (portal.State == PortalState.Absent)
+                continue;
+            var y = localY - Math.Clamp(localY, portal.MinimumY, portal.MaximumY);
+            var z = localZ - Math.Clamp(localZ, portal.MinimumZ, portal.MaximumZ);
+            if (y * y + z * z < PassageReachSquared)
+                portals |= 1 << index;
+        }
+        return portals;
+    }
+
+    // The row form of Carve(vertex, baseline), for a baseline inside the cave depth window.
+    private long Carve(LatticeCoordinate local, ref CaveCell cell, int portals, long baseline)
+    {
+        var depth = -baseline;
+        var remainingDepth = (long)_recipe.MaximumCaveDepth * Unit - depth;
+        var interior = Math.Min(remainingDepth, depth - (long)_recipe.MinimumCaveDepth * Unit);
+        var density = baseline;
+        if (interior > 0)
+        {
+            density = Blend(baseline, DistanceSquared(local, Hub, Hub), ChamberRadius, interior);
+            for (; portals != 0; portals &= portals - 1)
+            {
+                ref var portal = ref cell.Portals[BitOperations.TrailingZeroCount(portals)];
+                if (portal.State == PortalState.Closed)
+                    continue;
+                var distance = PathDistanceSquared(local, portal.Face, portal.Approach, portal.Turn, portal.Spine);
+                if (distance >= PassageReachSquared)
+                    continue;
+                if (portal.State == PortalState.Untested)
+                    portal.State = AdmitsPortal(cell.Key, portal.Face) ? PortalState.Open : PortalState.Closed;
+                if (portal.State == PortalState.Open)
+                    density = Math.Max(density, Blend(baseline, distance, PassageRadius, interior));
+            }
+        }
+
+        // The box around the ramp is never farther away than the ramp itself.
+        return cell.HasShaft && DistanceSquared(local, Hub, cell.ShaftEnd) < PassageReachSquared
+            ? Math.Max(density, BlendDistance(baseline, RampDistance(local, cell.ShaftEnd), PassageRadius,
+                Math.Min(remainingDepth, depth + Fade)))
+            : density;
+    }
+
+    // Carving changes nothing at or below the maximum cave depth, or at least Fade above the surface.
+    private bool InCaveDepth(long baseline) =>
+        baseline > -(long)_recipe.MaximumCaveDepth * Unit && baseline < Fade;
 
     private long Carve(LatticeCoordinate vertex, long baseline)
     {
         var depth = -baseline;
         var remainingDepth = (long)_recipe.MaximumCaveDepth * Unit - depth;
-        if (remainingDepth <= 0 || depth <= -Fade)
+        if (!InCaveDepth(baseline))
             return baseline;
 
         var (x, localX) = PlanetDensityField.Grid(vertex.X, CellEdge);
@@ -250,7 +415,7 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
             }
         }
 
-        if (_recipe.ShaftChance > 0 && (Hash(key, ShaftStream) >> 48) < (ulong)_recipe.ShaftChance)
+        if (HasShaft(key))
         {
             density = Math.Max(density, BlendDistance(baseline, RampDistance(local, ShaftEnd(key)),
                 PassageRadius, Math.Min(remainingDepth, depth + Fade)));
@@ -261,26 +426,40 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
     private long PortalDensity(LatticeCoordinate key, LatticeCoordinate local, int axis, bool positive,
         long baseline, long depthWeight)
     {
-        var owner = positive ? key : WithAxis(key, axis, Axis(key, axis) - 1);
-        var hash = Hash(owner, PortalStream + (ulong)axis);
+        var hash = PortalHash(key, axis, positive);
         if ((hash >> 48) >= (ulong)_recipe.PortalChance)
             return baseline;
 
         var (face, approach, turn, spine) = PortalPath(axis, positive, hash);
+        var distance = PathDistanceSquared(local, face, approach, turn, spine);
+        return distance < PassageReachSquared && AdmitsPortal(key, face)
+            ? Blend(baseline, distance, PassageRadius, depthWeight)
+            : baseline;
+    }
+
+    private bool HasShaft(LatticeCoordinate key) =>
+        _recipe.ShaftChance > 0 && (Hash(key, ShaftStream) >> 48) < (ulong)_recipe.ShaftChance;
+
+    // Two neighboring cells share one owner and therefore one hash for the portal between them.
+    private ulong PortalHash(LatticeCoordinate key, int axis, bool positive) =>
+        Hash(positive ? key : WithAxis(key, axis, Axis(key, axis) - 1), PortalStream + (ulong)axis);
+
+    private static long PathDistanceSquared(LatticeCoordinate local, LatticeCoordinate face,
+        LatticeCoordinate approach, LatticeCoordinate turn, LatticeCoordinate spine)
+    {
         var distance = Math.Min(DistanceSquared(local, face, approach), DistanceSquared(local, approach, turn));
         distance = Math.Min(distance, DistanceSquared(local, turn, spine));
-        distance = Math.Min(distance, DistanceSquared(local, spine, Hub));
-        if (distance >= (PassageRadius + Fade / Unit) * (PassageRadius + Fade / Unit))
-            return baseline;
+        return Math.Min(distance, DistanceSquared(local, spine, Hub));
+    }
 
-        // Both halves make the same admission decision before carving their paths.
+    // Both halves make the same admission decision before carving their paths.
+    private bool AdmitsPortal(LatticeCoordinate key, LatticeCoordinate face)
+    {
         var centre = new LatticeCoordinate(key.X * CellEdge + face.X, key.Y * CellEdge + face.Y,
             key.Z * CellEdge + face.Z);
         var depth = -SampleUncarvedDensity(centre);
-        if (depth < (long)_recipe.MinimumCaveDepth * Unit + _portalDepthMargin ||
-            depth > (long)_recipe.MaximumCaveDepth * Unit - _portalDepthMargin)
-            return baseline;
-        return Blend(baseline, distance, PassageRadius, depthWeight);
+        return depth >= (long)_recipe.MinimumCaveDepth * Unit + _portalDepthMargin &&
+            depth <= (long)_recipe.MaximumCaveDepth * Unit - _portalDepthMargin;
     }
 
     // Both sides use the same two lateral offsets and a normal stub. All bends and

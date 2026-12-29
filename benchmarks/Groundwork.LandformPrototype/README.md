@@ -24,6 +24,57 @@ The profile CSV matched bit-for-bit across two fresh processes. A reversed Paral
 | 20261111 | 620c9a6957f881c5c9eed82836a2646ffb3e805eea409a9609ab7ba611164e83 |
 | 18446744073709551615 | ece718f646689905cfea1adfdcbb07592fdb3a6a64030ce9ea20ddb20668e767 |
 
+## Complete V2 and V3 bricks
+
+The `bricks` mode compares complete bricks through the production `PlanetBrickStore`: density, caves, materials and publication. It uses the WYU V2 and V3 cave recipes at radius 4148 and three seeds, with 24 bricks per seed and scenario. V2, V3 and a second V2 arm run in rotating order. The second V2 arm shows the noise of the comparison. Every run is a fresh process. Bricks have no level of detail of their own, so both generators always produce the same finest lattice.
+
+- `generate` samples the sub-blocks without an analytic proof, as streaming does. `complete` samples every value.
+- `serial` runs one brick at a time. `concurrent` queues all bricks of a scenario at once for the given workers and reports their wait separately.
+- The exit code is 1 if a scenario exceeds +10 % p95 or +15 % p99.
+
+### Preliminary result of 29 December 2026
+
+Linux container, 4 logical processors, .NET 10.0.16. Five runs with 432 serial bricks per scenario and variant after the change, three runs with 216 on master `4105926` before it. This is not reference evidence.
+
+Serial `generate`:
+
+| Scenario | V3 p95 before | V2 p95 | V3 p95 | p95 before | p95 | p99 before | p99 | Second V2 arm p95 | Runs over p95 / p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ridge | 11.46 ms | 3.00 ms | 3.22 ms | +36.2 % | +7.1 % | +32.5 % | +6.0 % | -0.3 % | 3 / 0 of 5 |
+| Main valley | 9.51 ms | 2.76 ms | 2.76 ms | +17.3 % | -0.1 % | +15.3 % | -1.0 % | -0.6 % | 0 / 0 of 5 |
+| Tributary | 9.61 ms | 2.80 ms | 2.83 ms | +16.5 % | +1.0 % | +14.4 % | +1.8 % | -0.6 % | 0 / 0 of 5 |
+| Open | 8.53 ms | 2.56 ms | 2.62 ms | +9.9 % | +2.5 % | +13.8 % | +0.4 % | -1.9 % | 0 / 0 of 5 |
+| Cave entrance | 11.13 ms | 2.98 ms | 3.15 ms | +17.6 % | +5.6 % | +13.4 % | +5.2 % | +0.8 % | 0 / 0 of 5 |
+| Cave interior | 13.65 ms | 3.49 ms | 3.53 ms | +10.3 % | +1.1 % | +8.8 % | +1.1 % | +0.1 % | 0 / 0 of 5 |
+
+Concurrent `generate` with three workers on four shared processors:
+
+| Scenario | V3 p95 before | V2 p95 | V3 p95 | p95 before | p95 | p99 before | p99 | Second V2 arm p95 | Runs over p95 / p99 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ridge | 11.14 ms | 3.15 ms | 3.74 ms | +36.0 % | +18.5 % | +42.8 % | +14.3 % | +1.8 % | 3 / 2 of 5 |
+| Main valley | 10.55 ms | 3.12 ms | 3.13 ms | +23.0 % | +0.4 % | +21.6 % | -9.0 % | -2.1 % | 0 / 0 of 5 |
+| Tributary | 10.38 ms | 3.30 ms | 3.51 ms | +18.0 % | +6.5 % | +16.0 % | +6.0 % | +2.9 % | 1 / 2 of 5 |
+| Open | 8.49 ms | 2.68 ms | 2.70 ms | +10.7 % | +0.4 % | +8.0 % | +3.3 % | -12.4 % | 0 / 1 of 5 |
+| Cave entrance | 11.45 ms | 3.46 ms | 3.62 ms | +16.7 % | +4.6 % | +12.1 % | +4.0 % | +6.1 % | 0 / 0 of 5 |
+| Cave interior | 14.66 ms | 3.97 ms | 4.10 ms | +11.5 % | +3.2 % | +9.4 % | +7.6 % | +5.4 % | 1 / 1 of 5 |
+
+The queue wait at p95 on ridges is 42.7 ms for V2 and 48.2 ms for V3, for 72 bricks queued at once.
+
+Serial generation meets both limits over all runs. With three workers the ridge does not meet the p95 limit, and serial ridges exceeded it in three of five runs. V3 samples more sub-blocks there, because the raised surface crosses more of them. Only the reference host can decide this limit.
+
+Both variants allocate 353,432 bytes for the arrays of a brick and nothing else. Three workers holding a finished brick keep at most 144 bytes more alive with V3, including one field per worker. The scratch of a brick job is about 7 KB on its stack. Landform queries allocate nothing.
+
+### Reference command
+
+Run from the repository root in Release on the idle reference host, with the worker count of the table above. It takes about 10 minutes.
+
+```powershell
+dotnet build benchmarks/Groundwork.LandformPrototype -c Release
+artifacts/bin/Groundwork.LandformPrototype/release/Groundwork.LandformPrototype.exe bricks --runs 5 --samples 2016 --workers 3 --processor 12 --output artifacts/landform-bricks
+```
+
+`--processor` pins the serial phases to one logical processor. Processor 12 is a performance core of L-KOLDBEUSING. The limits are +10 % p95 and +15 % p99 for V3 against V2. If the second V2 arm differs by more than 5 % at p95, the host was not idle: discard the attempt and repeat it once. Do not repeat a valid result.
+
 ## Historical workstation measurements
 
 The original fixed-coordinate timings below are retained as historical evidence. The old ridge and junction keys did not reliably contain those features. The feature-derived comparison below supersedes those rows. All current modes use the corrected keys.
@@ -38,7 +89,7 @@ Windows x64 Release, .NET SDK 10.0.403, Intel Core Ultra 9 285HX (24 cores) and 
 
 All timed loops allocated zero managed bytes. Maximum process peak working set was 40,620,032 bytes for baseline, 40,673,280 for linear and 40,706,048 for smooth. Maximum peak paged memory was 19,542,016, 19,496,960 and 19,460,096 bytes respectively. These process totals include the runtime and the common coordinate array and cannot isolate concurrent engine scratch.
 
-Linear is the first candidate to carry forward for optimization. It preserves the control profiles and has lower ridge cost than smooth. Even linear exceeds the target +10% p95 and +15% p99 on the ridge in this exploratory run. Open and junction timings vary with run order and do not demonstrate a speedup. Full V2/V3 brick builds including material and carving, orbital and streaming routes, seam tests and reference-class budgets remain open. WP15 default activation and Groundwork #89 remain open.
+Linear is the first candidate to carry forward for optimization. It preserves the control profiles and has lower ridge cost than smooth. Even linear exceeds the target +10% p95 and +15% p99 on the ridge in this exploratory run. Open and junction timings vary with run order and do not demonstrate a speedup. Orbital and streaming routes and reference-class budgets remain open. Complete bricks are compared above. WP15 default activation and Groundwork #89 remain open.
 
 ## Reproduce
 
