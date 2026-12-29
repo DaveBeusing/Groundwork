@@ -12,7 +12,7 @@ The renderer tests cover grouped color and depth, rebase without new mesh or ins
 
 ## Packed selection (opt-in)
 
-`GROUNDWORK_WP16_PACKED_SELECTION=1` enables packed frame selection for prop streams created afterwards. Each staged cell also keeps its translations and scales as columns grouped by model, about 20 bytes per instance. A frame evaluates visibility and LOD four instances at a time and writes only the references that differ from the last frame. Selection, order, LOD state, upload accounting and draws match the default path, which stays active without the variable. The additional memory is charged against the existing CPU limit only when enabled.
+`GROUNDWORK_WP16_PACKED_SELECTION=1` enables packed frame selection for prop streams created afterwards. Each staged cell also keeps its translations and scales as columns grouped by model, about 21 bytes per instance. The bounding box of each cell's instances of one model decides visibility and LOD for all of them at once. Only where that box crosses a frustum plane, the range or an LOD distance does a frame evaluate instances, four at a time. It writes only the references that differ from the last frame and skips cells whose selection, position in the table, payload and offset are unchanged. Selection, order, LOD state, upload accounting and draws match the default path, which stays active without the variable. The additional memory is charged against the existing CPU limit only when enabled.
 
 The alternating CPU screen compares selection, reference build and change scan for both paths:
 
@@ -21,4 +21,4 @@ $env:GROUNDWORK_WP16_PACKED_SCREEN = '1'
 dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --filter "FullyQualifiedName~OptInPackedSelection" --logger "console;verbosity=detailed"
 ```
 
-It is a diagnostic. It does not qualify the 500 µs gate, which covers the native route including draw recording.
+The dense route screen repeats the cells and camera phases of the installed dense route for the packed path, with retained and with evicted CPU caches. Both are diagnostics. They do not qualify the 500 µs gate, which covers the native route including draw recording.

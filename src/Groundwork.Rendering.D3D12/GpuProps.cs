@@ -42,6 +42,7 @@ internal sealed unsafe partial class GpuDevice
     private PropReference[] _propReferences = [];
     private PropReference[] _propWrittenReferences = [];
     private int _propWrittenReferenceCount;
+    private long _propWrittenReferenceStamp;
     private bool _propUnavailable;
     internal Action? PropInitializationForTests;
     private int _propMeshCursor;
@@ -615,6 +616,7 @@ internal sealed unsafe partial class GpuDevice
         _propMapped = MapProp(_propData);
         _propGeometryMapped = MapProp(_propGeometry);
         _propWrittenReferenceCount = 0;
+        _propWrittenReferenceStamp = 0;
         _propNativeBytes = (long)(dataBytes + geometryBytes);
         _propMeshes = new PackedMesh[stream.Assets.Length * 2];
         _propAttributeViews = stream.HasMaterialAssets ? new D3D12_VERTEX_BUFFER_VIEW[_propMeshes.Length] : null;
@@ -761,6 +763,7 @@ internal sealed unsafe partial class GpuDevice
             _propWrittenReferences[i] = _propReferences[i];
         }
         _propWrittenReferenceCount = Math.Max(_propWrittenReferenceCount, count);
+        _propWrittenReferenceStamp = 0;
         _propMetadataWritten += bytes;
         return true;
     }
@@ -899,13 +902,15 @@ internal sealed unsafe partial class GpuDevice
         var available = D3D12PropCells.MaximumUploadBytes - _propPayloadWritten - _propMetadataWritten;
         // Only a retried sequence can run short. Count its changes before touching either copy.
         if (count * sizeof(PropReference) > available &&
-            stream.Admission.WriteFrameReferences(origin, _propFramePayloads, written, _propWrittenReferenceCount, []) *
+            stream.Admission.WriteFrameReferences(origin, _propFramePayloads, written, _propWrittenReferenceCount, [],
+                ref _propWrittenReferenceStamp) *
             sizeof(PropReference) > available)
             return false;
 
         if (count != 0)
             _propMetadataWritten += sizeof(PropReference) * stream.Admission.WriteFrameReferences(origin, _propFramePayloads,
-                written, _propWrittenReferenceCount, new Span<PropFrameReference>(_propMapped + _propPayloadCapacity, count));
+                written, _propWrittenReferenceCount, new Span<PropFrameReference>(_propMapped + _propPayloadCapacity, count),
+                ref _propWrittenReferenceStamp);
         _propWrittenReferenceCount = Math.Max(_propWrittenReferenceCount, count);
         return true;
     }
@@ -961,6 +966,7 @@ internal sealed unsafe partial class GpuDevice
         _propGeometryMapped = null;
         _propAttributeViews = null;
         _propWrittenReferenceCount = 0;
+        _propWrittenReferenceStamp = 0;
         _propData = null;
         _propGeometry = null;
         _propPipeline = null;
