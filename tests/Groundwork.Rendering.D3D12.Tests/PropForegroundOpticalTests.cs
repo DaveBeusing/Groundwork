@@ -32,7 +32,8 @@ public sealed partial class PresentationSmokeTests
                 Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2), 1, uint.MaxValue)]));
         var installing = await run.Draw(camera with { Sky = sky });
         AssertForeground(installing, "while a prop is installed");
-        Assert.AreEqual(1, props.ReadStatistics().Draws);
+        // The foreground route draws the prop for both of its color targets.
+        Assert.AreEqual(2, props.ReadStatistics().Draws);
         var near = await run.Draw(camera with { Sky = sky });
         AssertForeground(near, "inside the bounds of a prop");
         AssertVolumeAuroraSame(installing.Pixels, near.Pixels);
