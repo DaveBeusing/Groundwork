@@ -116,8 +116,9 @@ public sealed partial class PresentationSmokeTests
     public async Task WarpVolumeAuroraSceneOutputLayersKeepTheWholeAurora()
     {
         await using var run = await StartGroundFogRun(PlainSceneOutput);
-        var camera = run.NaturalCamera(rise: .5f);
-        var natural = run.NaturalSky(rise: .5f) with
+        // The magnetic pole lies in the west. The oval stands about 45 degrees high there and is out of view in the east.
+        var camera = run.NaturalCamera(west: true);
+        var natural = run.NaturalSky(west: true) with
         {
             GroundFog = VisibleGroundFog with { Density = 0 },
             Optical = new(1, RenderOpticalQuality.FullResolution128) { VolumeSky = true, VolumeForeground = true },
