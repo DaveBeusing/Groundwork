@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.CompilerServices;
 
 namespace Groundwork.Voxels;
@@ -142,6 +143,15 @@ internal sealed class VolumeGroundFogCoverage
         // All arithmetic below is interval-enclosed, including canonical origin addition.
         var built = new VolumeGroundFogCoverage(generation, optical, footprint);
         int visits = 0;
+        // The cell sides and the radial proof depend only on the footprint. Evaluate each once.
+        Span<Interval> sideU = stackalloc Interval[Edge + 1], sideV = stackalloc Interval[Edge + 1];
+        for (int n = 0; n <= Edge; n++)
+        {
+            sideU[n] = Boundary(footprint.MinimumU, footprint.MaximumU, n);
+            sideV[n] = Boundary(footprint.MinimumV, footprint.MaximumV, n);
+        }
+        Span<uint> cones = stackalloc uint[8];
+        FillCones(optical, footprint.MinimumRadiusMeters, sideU, sideV, cones);
         foreach (var mesh in artifacts.Meshes)
         foreach (var triangle in mesh.Triangles)
         {
@@ -155,30 +165,27 @@ internal sealed class VolumeGroundFogCoverage
             var radius = Interval.Max(a.Radius, Interval.Max(b.Radius, c.Radius)) * new Interval(optical.Descriptor.CellSizeMeters);
             if (!radius.Valid) return false;
             var altitude = Math.BitIncrement(radius.High - optical.Descriptor.RadiusMeters);
+            // Most triangles lie outside the footprint and only need the checks above.
+            uint columns = Overlaps(sideU, Math.Min(ax.Low, Math.Min(bx.Low, cx.Low)), Math.Max(ax.High, Math.Max(bx.High, cx.High)));
+            if (columns == 0) continue;
+            uint rows = Overlaps(sideV, Math.Min(az.Low, Math.Min(bz.Low, cz.Low)), Math.Max(az.High, Math.Max(bz.High, cz.High)));
+            if (rows == 0) continue;
             bool above = GroundFogTriangleUnion.StaysAbove(a.Enclosed, b.Enclosed, c.Enclosed,
                 optical.Descriptor.CellSizeMeters, footprint.MinimumRadiusMeters);
-            for (int y = 0; y < Edge; y++)
-            for (int x = 0; x < Edge; x++)
+            int orientation = above ? Sign(Cross(bx - ax, bz - az, cx - ax, cz - az)) : 0;
+            for (uint row = rows; row != 0; row &= row - 1)
+            for (uint column = columns; column != 0; column &= column - 1)
             {
-                var u0 = Boundary(footprint.MinimumU, footprint.MaximumU, x);
-                var u1 = Boundary(footprint.MinimumU, footprint.MaximumU, x + 1);
-                var v0 = Boundary(footprint.MinimumV, footprint.MaximumV, y);
-                var v1 = Boundary(footprint.MinimumV, footprint.MaximumV, y + 1);
-                if (Math.Max(ax.High, Math.Max(bx.High, cx.High)) < u0.Low ||
-                    Math.Min(ax.Low, Math.Min(bx.Low, cx.Low)) > u1.High ||
-                    Math.Max(az.High, Math.Max(bz.High, cz.High)) < v0.Low ||
-                    Math.Min(az.Low, Math.Min(bz.Low, cz.Low)) > v1.High) continue;
+                int y = BitOperations.TrailingZeroCount(row), x = BitOperations.TrailingZeroCount(column);
                 if (++visits > MaximumVisits) return false;
                 int index = y * Edge + x;
                 built._heights[index] = Math.Max(built._heights[index], altitude);
                 // A full-cell projected triangle is a witness on every ray, if it stays above rLow.
-                if (!above || !ConeInside(optical, footprint.MinimumRadiusMeters, u0, u1, v0, v1)) continue;
-                int orientation = Sign(Cross(bx - ax, bz - az, cx - ax, cz - az));
-                if (orientation == 0) continue;
+                if (orientation == 0 || (cones[index >> 5] & (1u << (index & 31))) == 0) continue;
                 bool inside = true;
                 for (int corner = 0; corner < 4 && inside; corner++)
                 {
-                    var u = (corner & 1) == 0 ? u0 : u1; var v = (corner & 2) == 0 ? v0 : v1;
+                    var u = sideU[x + (corner & 1)]; var v = sideV[y + (corner >> 1)];
                     inside = Sign(Cross(bx - ax, bz - az, u - ax, v - az)) == orientation &&
                         Sign(Cross(cx - bx, cz - bz, u - bx, v - bz)) == orientation &&
                         Sign(Cross(ax - cx, az - cz, u - cx, v - cz)) == orientation;
@@ -187,13 +194,14 @@ internal sealed class VolumeGroundFogCoverage
             }
         }
         if (scratchOwner is not null && count > 0)
-            built.TryEnhanceUnion(generation, optical, artifacts.Meshes, (int)count, visits, scratchOwner);
+            built.TryEnhanceUnion(generation, optical, artifacts.Meshes, (int)count, visits, cones, scratchOwner);
         if (!built._valid.Any(static word => word != 0)) return false;
         result = built; return true;
     }
 
     private void TryEnhanceUnion(VolumeGeneration generation, VolumeOpticalCoverage optical,
-        ReadOnlySpan<PlanetVolumeMesh> meshes, int triangles, int priorVisits, VolumeStreamingCoordinator owner)
+        ReadOnlySpan<PlanetVolumeMesh> meshes, int triangles, int priorVisits, ReadOnlySpan<uint> cones,
+        VolumeStreamingCoordinator owner)
     {
         // This optional scratch is independent of the retained 4096-byte proof.
         // Tight credits preserve the existing single-triangle results unchanged.
@@ -206,20 +214,10 @@ internal sealed class VolumeGroundFogCoverage
             Span<uint> union = stackalloc uint[8];
             if (!GroundFogTriangleUnion.TryCover(meshes, Footprint, optical.Descriptor.CellSizeMeters,
                     union, scratch, remaining, out _) || !Matches(generation)) return;
-            for (int y = 0; y < Edge; y++)
-            for (int x = 0; x < Edge; x++)
-            {
-                int index = y * Edge + x;
-                if ((union[index >> 5] & (1u << (index & 31))) == 0) continue;
-                var u0 = Boundary(Footprint.MinimumU, Footprint.MaximumU, x);
-                var u1 = Boundary(Footprint.MinimumU, Footprint.MaximumU, x + 1);
-                var v0 = Boundary(Footprint.MinimumV, Footprint.MaximumV, y);
-                var v1 = Boundary(Footprint.MinimumV, Footprint.MaximumV, y + 1);
-                // Union coverage replaces only the geometric witness. The same
-                // radial fine-domain proof and all-triangle upper heights remain.
-                if (ConeInside(optical, Footprint.MinimumRadiusMeters, u0, u1, v0, v1))
-                    _valid[index >> 5] |= 1u << (index & 31);
-            }
+            // Union coverage replaces only the geometric witness. The same
+            // radial fine-domain proof and all-triangle upper heights remain.
+            for (int word = 0; word < _valid.Length; word++)
+                _valid[word] |= union[word] & cones[word];
         }
         catch (OutOfMemoryException)
         {
@@ -235,6 +233,29 @@ internal sealed class VolumeGroundFogCoverage
 
     private static Interval Boundary(double low, double high, int n) =>
         new Interval(low) + (new Interval(high) - new Interval(low)) * new Interval(n / 16d);
+
+    // One bit per cell between consecutive sides. Undecidable NaN bounds overlap every cell.
+    private static uint Overlaps(ReadOnlySpan<Interval> sides, double low, double high)
+    {
+        uint cells = 0;
+        for (int n = 0; n < Edge; n++)
+            if (!(high < sides[n].Low || low > sides[n + 1].High)) cells |= 1u << n;
+        return cells;
+    }
+
+    private static void FillCones(VolumeOpticalCoverage optical, double lowRadius,
+        ReadOnlySpan<Interval> sideU, ReadOnlySpan<Interval> sideV, Span<uint> cones)
+    {
+        cones.Clear();
+        for (int y = 0; y < Edge; y++)
+        for (int x = 0; x < Edge; x++)
+        {
+            int index = y * Edge + x;
+            if (ConeInside(optical, lowRadius, sideU[x], sideU[x + 1], sideV[y], sideV[y + 1]))
+                cones[index >> 5] |= 1u << (index & 31);
+        }
+    }
+
     private static Interval Cross(Interval ax, Interval ay, Interval bx, Interval by) => ax * by - ay * bx;
     private static int Sign(Interval value) => !value.Valid ? 0 : value.Low > 0 ? 1 : value.High < 0 ? -1 : 0;
     private readonly record struct Position(Interval X, Interval Y, Interval Z)

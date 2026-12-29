@@ -61,20 +61,25 @@ internal static class GroundFogTriangleUnion
                 !Vertex.TryCreate(mesh.Origin, triangle.B.Position, out var b) ||
                 !Vertex.TryCreate(mesh.Origin, triangle.C.Position, out var c)) return false;
             if (a.Y <= 0 || b.Y <= 0 || c.Y <= 0) return false;
+            var pa = a.Project(); var pb = b.Project(); var pc = c.Project();
+            bool projected = pa.Valid && pb.Valid && pc.Valid;
+            var box = Bounds.Of(pa, pb, pc);
+            uint columns = box.Columns(u), rows = box.Rows(v);
+            // A decided triangle outside the footprint has no witness, visit or boundary cell.
+            if (projected && (columns == 0 || rows == 0)) continue;
             if (!StaysAbove(a.Enclosed, b.Enclosed, c.Enclosed, scale, footprint.MinimumRadiusMeters))
                 continue;
-            var pa = a.Project(); var pb = b.Project(); var pc = c.Project();
-            if (!pa.Valid || !pb.Valid || !pc.Valid) return false;
+            if (!projected) return false;
             int orientation = Sign(Cross(pb.U - pa.U, pb.V - pa.V, pc.U - pa.U, pc.V - pa.V));
             if (orientation == 0) continue; // Cannot supply either a witness or a cancelling edge.
-            scratch[edges++] = new(a, b, orientation);
-            scratch[edges++] = new(b, c, orientation);
-            scratch[edges++] = new(c, a, orientation);
-            var box = Bounds.Of(pa, pb, pc);
-            for (int y = 0; y < Edge; y++)
-            for (int x = 0; x < Edge; x++)
+            // Equal edges share one box, so an edge outside the footprint has no effect either way.
+            if (Reaches(pa, pb, u, v)) scratch[edges++] = new(a, b, orientation);
+            if (Reaches(pb, pc, u, v)) scratch[edges++] = new(b, c, orientation);
+            if (Reaches(pc, pa, u, v)) scratch[edges++] = new(c, a, orientation);
+            for (uint row = rows; row != 0; row &= row - 1)
+            for (uint column = columns; column != 0; column &= column - 1)
             {
-                if (!box.Overlaps(u[x], u[x + 1], v[y], v[y + 1])) continue;
+                int y = BitOperations.TrailingZeroCount(row), x = BitOperations.TrailingZeroCount(column);
                 if (++visits > maximumVisits) return false;
                 int index = y * Edge + x;
                 if ((witnessed[index >> 5] & (1u << (index & 31))) != 0) continue;
@@ -111,6 +116,12 @@ internal static class GroundFogTriangleUnion
         // caller must still intersect this result with its independent cone proof.
         for (int n = 0; n < words.Length; n++) words[n] = witnessed[n] & ~boundary[n];
         return true;
+    }
+
+    private static bool Reaches(Projected a, Projected b, ReadOnlySpan<I> u, ReadOnlySpan<I> v)
+    {
+        var box = Bounds.Of(a, b);
+        return box.Columns(u) != 0 && box.Rows(v) != 0;
     }
 
     internal readonly struct BoundaryEdge : IComparable<BoundaryEdge>
@@ -170,6 +181,16 @@ internal static class GroundFogTriangleUnion
             Math.Max(a.U.Hi, b.U.Hi), Math.Min(a.V.Lo, b.V.Lo), Math.Max(a.V.Hi, b.V.Hi));
         internal static Bounds Of(Projected a, Projected b, Projected c) => new(Math.Min(a.U.Lo, Math.Min(b.U.Lo, c.U.Lo)),
             Math.Max(a.U.Hi, Math.Max(b.U.Hi, c.U.Hi)), Math.Min(a.V.Lo, Math.Min(b.V.Lo, c.V.Lo)), Math.Max(a.V.Hi, Math.Max(b.V.Hi, c.V.Hi)));
+        internal uint Columns(ReadOnlySpan<I> sides) => Cells(sides, MinU, MaxU);
+        internal uint Rows(ReadOnlySpan<I> sides) => Cells(sides, MinV, MaxV);
+        // One bit per cell between consecutive sides, with the same comparisons as Overlaps.
+        private static uint Cells(ReadOnlySpan<I> sides, double low, double high)
+        {
+            uint cells = 0;
+            for (int n = 0; n < Edge; n++)
+                if (!(high < sides[n].Lo || low > sides[n + 1].Hi)) cells |= 1u << n;
+            return cells;
+        }
         internal bool Overlaps(I u0, I u1, I v0, I v1) => !(MaxU < u0.Lo || MinU > u1.Hi || MaxV < v0.Lo || MinV > v1.Hi);
     }
 

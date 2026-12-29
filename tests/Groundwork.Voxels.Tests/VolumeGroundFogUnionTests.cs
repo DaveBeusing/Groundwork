@@ -39,6 +39,51 @@ public sealed partial class VolumeEditTests
         Assert.AreEqual(baseBytes, run.Coordinator.Statistics.Used.CpuBytes, "Lease disposal releases both retained metadata charges.");
     }
 
+    // Recorded with the exhaustive scan of every triangle against every cell. The footprint only selects
+    // which triangles matter, so any faster selection must reproduce each height, proof bit and visit.
+    [TestMethod]
+    [DataRow(0d, 0d, .02, 120d, "06700fa8 True 1234 060535b9")]
+    [DataRow(.031, -.017, .02, 120d, "1e16b071 True 1105 af961376")]
+    [DataRow(-.05, .04, .004, 124d, "1de2e7be True 578 af961376")]
+    [DataRow(0d, 0d, .3, 110d, "373a239f True 24024 5e125a74")]
+    [DataRow(.01, .02, .00002, 120d, "d177fbc4 True 512 af961376")]
+    [DataRow(.5, .5, .02, 120d, "56203d51 True 893 af961376")]
+    public async Task OpticalGroundFogSelectionMatchesTheExhaustiveScan(double u, double v, double half, double minimumRadius,
+        string expected)
+    {
+        using var run = await UnionNorthRun();
+        using var lease = run.Coordinator.TryRead();
+        Assert.IsNotNull(lease);
+        var footprint = new NorthGroundFogFootprint(u - half, u + half, v - half, v + half, minimumRadius);
+        var generation = FogGeneration(lease);
+        var proof = "none";
+        if (lease.TryGetGroundFogCoverage(footprint, out var coverage) && coverage is not null)
+        {
+            var heights = new double[256];
+            for (int index = 0; index < heights.Length; index++)
+                heights[index] = coverage.TryGetUpperAltitude(generation, index % 16, index / 16, out var altitude) ? altitude : double.NaN;
+            proof = Digest<double>(heights);
+        }
+
+        int triangles = UnionTriangleCount(lease);
+        var cellSize = lease.Meshes[0].Descriptor.CellSizeMeters;
+        var words = new uint[8];
+        var covered = GroundFogTriangleUnion.TryCover(lease.Meshes, footprint, cellSize, words,
+            new GroundFogTriangleUnion.BoundaryEdge[triangles * 3], VolumeGroundFogCoverage.MaximumVisits, out var visits);
+        Assert.AreEqual(expected, $"{proof} {covered} {visits} {Digest<uint>(words)}");
+        // The budget still counts exactly the overlapped cells and fails closed one visit short.
+        if (covered && visits > 0)
+        {
+            Assert.IsTrue(GroundFogTriangleUnion.TryCover(lease.Meshes, footprint, cellSize, words,
+                new GroundFogTriangleUnion.BoundaryEdge[triangles * 3], visits, out _));
+            Assert.IsFalse(GroundFogTriangleUnion.TryCover(lease.Meshes, footprint, cellSize, words,
+                new GroundFogTriangleUnion.BoundaryEdge[triangles * 3], visits - 1, out _));
+        }
+
+        static string Digest<T>(T[] values) where T : struct => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+            System.Runtime.InteropServices.MemoryMarshal.AsBytes(values.AsSpan())))[..8];
+    }
+
     [TestMethod]
     public async Task OpticalGroundFogUnionQuotaRefusalPreservesGenuineSparseTriangleProof()
     {
