@@ -14,6 +14,11 @@ public sealed class VolumePhysicsAllocationTests
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
+    public void AllocationTestsRunWithoutBackgroundCollections() =>
+        Assert.AreEqual(System.Runtime.GCLatencyMode.Batch, System.Runtime.GCSettings.LatencyMode,
+            "A background collection distorts GetAllocatedBytesForCurrentThread. See Directory.Build.props.");
+
+    [TestMethod]
     public void EnvelopeValidationPreservesAllFiveClassesAndRejectsEveryOutOfRangeBoundary()
     {
         var envelopes = CreateEnvelopes();
