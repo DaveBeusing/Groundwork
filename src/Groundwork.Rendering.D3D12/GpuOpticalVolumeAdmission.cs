@@ -54,7 +54,7 @@ internal sealed unsafe partial class GpuDevice
         if (PropStream is not null && !_precisePropPositionVerified) return false;
         var preciseProps = new PropPrecisePositionContext(origin);
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.CurrentSourceUnavailable;
-        if (!owner.TryReadCurrentOpticalCoverage(frame, out var coverage) || coverage is null) return false;
+        if (!owner.TryReadCurrentOpticalCoverage(frame, out var coverage, out var distant) || coverage is null) return false;
         if (sky.PlanetRadiusMeters != coverage.Descriptor.RadiusMeters) return false;
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView,
             (float)target.Width / target.Height, scene.NearPlane, scene.FarPlane);
@@ -78,15 +78,24 @@ internal sealed unsafe partial class GpuDevice
             Math.BitDecrement((planMin.Y - 8d) * scale), Math.BitDecrement((planMin.Z - 8d) * scale));
         var vertexMax = new PropPoint(Math.BitIncrement((planMax.X + 8d) * scale),
             Math.BitIncrement((planMax.Y + 8d) * scale), Math.BitIncrement((planMax.Z + 8d) * scale));
+        var opaqueRadius = coverage.MeshOuterRadiusMeters;
+        if (distant is not null)
+        {
+            // The coarse sheet is drawn outside the authenticated plan. It is opaque and enters every bound.
+            opaqueRadius = Math.Max(opaqueRadius, distant.OuterRadiusMeters);
+            vertexMin = new(Math.Min(vertexMin.X, distant.Minimum.X), Math.Min(vertexMin.Y, distant.Minimum.Y),
+                Math.Min(vertexMin.Z, distant.Minimum.Z));
+            vertexMax = new(Math.Max(vertexMax.X, distant.Maximum.X), Math.Max(vertexMax.Y, distant.Maximum.Y),
+                Math.Max(vertexMax.Z, distant.Maximum.Z));
+        }
         Span<uint> words = stackalloc uint[GpuOpticalRasterCoverage.WordCount];
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.RasterDomainUnsupported;
         // First derive the actual camera. Actor bounds can only enlarge the envelope on the second call.
         if (!GpuOpticalRasterCoverage.TryCreate(scene.View, projection, origin, fineMin, fineMax,
-                coverage.MeshOuterRadiusMeters, target.Width, target.Height, words, out var rays, out var firstRasterTrace,
+                opaqueRadius, target.Width, target.Height, words, out var rays, out var firstRasterTrace,
                 sky.PlanetRadiusMeters, vertexMin, vertexMax))
             return false;
         var eye = new PropPoint(rays.Eye.X, rays.Eye.Y, rays.Eye.Z);
-        var opaqueRadius = coverage.MeshOuterRadiusMeters;
         OpticalOpaqueSnapshot? props = null;
         var propOuterRadius = 0d;
         if (PropStream is { } stream)

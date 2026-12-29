@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using Groundwork.Core;
 using Groundwork.Platform.Windows;
 using Groundwork.Rendering.Materials;
@@ -42,6 +43,8 @@ public sealed partial class D3D12Renderer
     private readonly VolumeReadinessNotification _volumeReadiness = new();
     private bool _volumePacking;
     private VolumeStage? _volumeStage;
+    // Bound to the exact registration, so retry, replacement and rejection need no separate settlement.
+    private readonly ConditionalWeakTable<VolumeFrameRegistration, DistantTerrainBounds> _volumeDistant = [];
     private VolumeFrameRegistration? _volumeStaged;
     private VolumeFrameRegistration? _volumeInstalled;
     private AcknowledgedVolumeView? _acknowledgedVolumeView;
@@ -63,6 +66,15 @@ public sealed partial class D3D12Renderer
         public GpuDevice.MeshGeometry? Native { get; set; }
         public VolumeFrameRegistration? Registration { get; set; }
         public bool Rejected { get; set; }
+        public DistantTerrainBounds? Distant { get; init; }
+    }
+
+    // Keeps the drawn extent of one registration without retaining the sheet itself.
+    internal sealed class DistantTerrainBounds(PlanetDistantTerrain distant)
+    {
+        internal PropPoint Minimum { get; } = new(distant.MinimumMeters.X, distant.MinimumMeters.Y, distant.MinimumMeters.Z);
+        internal PropPoint Maximum { get; } = new(distant.MaximumMeters.X, distant.MaximumMeters.Y, distant.MaximumMeters.Z);
+        internal double OuterRadiusMeters { get; } = distant.OuterRadiusMeters;
     }
 
     /// <summary>Creates the WP11 provider for a single streaming authority and renderer epoch.</summary>
@@ -151,16 +163,31 @@ public sealed partial class D3D12Renderer
 
     /// <summary>Reserves and packs one private candidate, then schedules its native preparation.</summary>
     public MeshReplacementSubmissionResult TryStageVolumeTerrain(ulong generation) =>
-        TryStageVolumeTerrainCore(generation, null);
+        TryStageVolumeTerrainCore(generation, null, null, out _);
 
     /// <summary>Optionally prepares bounded terrain-height metadata on the private candidate before packing.</summary>
     /// <remarks>No owner/frame-recording gate is held during preparation. Missing data or credits leave
     /// fog unavailable and do not prevent ordinary terrain staging.</remarks>
     public MeshReplacementSubmissionResult TryStageVolumeTerrain(ulong generation, NorthGroundFogFootprint groundFog) =>
-        TryStageVolumeTerrainCore(generation, groundFog);
+        TryStageVolumeTerrainCore(generation, groundFog, null, out _);
 
-    private MeshReplacementSubmissionResult TryStageVolumeTerrainCore(ulong generation, NorthGroundFogFootprint? groundFog)
+    /// <summary>Stages the candidate together with an optional coarse sheet around its near window.</summary>
+    /// <param name="distantIncluded">True when the staged geometry draws the sheet. The sheet is left out when it
+    /// surrounds another window, its color is refused, or the generation's remaining credits cannot hold it with
+    /// the same appearance as the near terrain. Near terrain is then staged exactly as without the sheet.</param>
+    /// <remarks>Unqualified opt-in preview. The sheet is drawing data only: collision, publication, fine coverage
+    /// and near-clearance proofs keep using the near meshes. Raise <see cref="VolumeCamera.FarPlane"/> to see it.</remarks>
+    public MeshReplacementSubmissionResult TryStageVolumeTerrain(ulong generation, NorthGroundFogFootprint? groundFog,
+        PlanetDistantTerrain distant, out bool distantIncluded)
     {
+        ArgumentNullException.ThrowIfNull(distant);
+        return TryStageVolumeTerrainCore(generation, groundFog, distant, out distantIncluded);
+    }
+
+    private MeshReplacementSubmissionResult TryStageVolumeTerrainCore(ulong generation, NorthGroundFogFootprint? groundFog,
+        PlanetDistantTerrain? distant, out bool distantIncluded)
+    {
+        distantIncluded = false;
         VolumeStreamingLease? lease;
         VolumeResources credits;
         long packingBytes;
@@ -189,11 +216,21 @@ public sealed partial class D3D12Renderer
                 out var colorRejected, _volumeAppearanceGeometry);
             if (region is null)
                 return colorRejected ? MeshReplacementSubmissionResult.InvalidRegion : MeshReplacementSubmissionResult.Backpressure;
+            var included = false;
+            if (distant is not null && lease.Meshes.Length != 0 &&
+                distant.Surrounds(lease.Meshes[0].Descriptor, lease.Info.Minimum, lease.Info.Width) &&
+                TryAppendDistantTerrain(region, distant.Mesh, lease.Info.View.Frame, nativeLimit, packingBytes,
+                    _volumeColors, out var combined))
+            {
+                region = combined!;
+                included = true;
+            }
             lock (_volumeGate)
             {
                 if (!VolumeAdmissionOpen || !_volume.IsCurrentPresentationCandidate(lease.Info))
                     return MeshReplacementSubmissionResult.StaleGeneration;
-                _volumeStage = new(lease, region, nativeLimit);
+                _volumeStage = new(lease, region, nativeLimit) { Distant = included ? new(distant!) : null };
+                distantIncluded = included;
                 lease = null;
             }
 
@@ -315,6 +352,8 @@ public sealed partial class D3D12Renderer
             if (registration is null)
                 return MeshReplacementSubmissionResult.StaleGeneration;
             stage.Registration = registration;
+            if (stage.Distant is { } drawn)
+                _volumeDistant.Add(registration, drawn);
             Volatile.Write(ref _volumeStaged, registration);
             result = _admission.MeshRegionReplacement!.TrySubmitPairedRegion(generation, stage.Region, frame);
             if (result != MeshReplacementSubmissionResult.Accepted)
@@ -387,6 +426,9 @@ public sealed partial class D3D12Renderer
     private const int VolumeTrianglesPerMesh = RenderMesh.MaximumVertexCount / 3;
     private const int MaximumVolumeTriangles = VolumeTrianglesPerMesh * RenderMeshRegion.MaximumInstanceCount;
 
+    // Position, index, color and normal of one packed vertex.
+    private const int VolumePackingBytes = 12 + sizeof(uint) * 3;
+
     private static bool FitsVolumeGeometry(int triangles, long nativeLimit, int appearanceBytes = 0)
     {
         // D3D12's default buffer alignment. The native allocator also checks the actual charge.
@@ -413,7 +455,7 @@ public sealed partial class D3D12Renderer
         }
 
         // Charge both the immutable vertex/indices and the largest batch copied into them.
-        const int legacyBytes = 12 + sizeof(uint) * 3;
+        const int legacyBytes = VolumePackingBytes;
         var liveVertices = (long)(count + Math.Min(count, VolumeTrianglesPerMesh)) * 3;
         if (!FitsVolumeGeometry(count, nativeLimit) || liveVertices * legacyBytes > packingBytes)
             return null;
@@ -453,9 +495,9 @@ public sealed partial class D3D12Renderer
                     OrderTerrainMaterialTriangle(indices.AsSpan(vertex, 3), (uint)vertex,
                         triangle.A.Material, triangle.B.Material, triangle.C.Material);
                     WriteTerrainAppearance(appearance.AsSpan(vertex, 3),
-                        PlanetTriplanarMapping.FromVolume(mesh.Descriptor, mesh.Origin, triangle.A.Position),
-                        PlanetTriplanarMapping.FromVolume(mesh.Descriptor, mesh.Origin, triangle.B.Position),
-                        PlanetTriplanarMapping.FromVolume(mesh.Descriptor, mesh.Origin, triangle.C.Position),
+                        MapTerrainTexels(mesh, triangle.A.Position),
+                        MapTerrainTexels(mesh, triangle.B.Position),
+                        MapTerrainTexels(mesh, triangle.C.Position),
                         triangle.A.Material, triangle.B.Material, triangle.C.Material);
                 }
 
@@ -492,6 +534,59 @@ public sealed partial class D3D12Renderer
             count -= vertices / 3;
         }
         return new RenderMeshRegion(instances);
+    }
+
+    // A distant sheet reaches past the two-brick neighborhood of a near mesh. Move the whole
+    // neighborhoods into the integer origin, which keeps the mapping continuous across both.
+    private static PlanetTriplanarPoint MapTerrainTexels(PlanetVolumeMesh mesh, Vector3 position)
+    {
+        const float neighborhood = 2 * PlanetDescriptor.BrickEdge;
+        if (Vector3.Clamp(position, Vector3.Zero, new(neighborhood)) == position)
+            return PlanetTriplanarMapping.FromVolume(mesh.Descriptor, mesh.Origin, position);
+        var shift = new Vector3(MathF.Floor(position.X / neighborhood), MathF.Floor(position.Y / neighborhood),
+            MathF.Floor(position.Z / neighborhood)) * neighborhood;
+        return PlanetTriplanarMapping.FromVolume(mesh.Descriptor, new(mesh.Origin.X + (long)shift.X,
+            mesh.Origin.Y + (long)shift.Y, mesh.Origin.Z + (long)shift.Z), position - shift);
+    }
+
+    // The near region keeps its exact meshes. The sheet uses only credits that the near geometry leaves.
+    internal static bool TryAppendDistantTerrain(RenderMeshRegion near, PlanetVolumeMesh distant, PlanetLocalFrame origin,
+        long nativeLimit, long packingBytes, VolumeTerrainColorEvaluator? colorEvaluator, out RenderMeshRegion? combined)
+    {
+        combined = null;
+        long nearVertices = 0;
+        var appearance = false;
+        foreach (var instance in near.Instances)
+        {
+            nearVertices += instance.Mesh.Positions.Length;
+            appearance |= !instance.Mesh.TerrainAppearance.IsEmpty;
+        }
+        var batches = (distant.Triangles.Length + VolumeTrianglesPerMesh - 1) / VolumeTrianglesPerMesh;
+        if (batches == 0 || near.Instances.Length + batches > RenderMeshRegion.MaximumInstanceCount)
+            return false;
+
+        var extra = appearance ? TerrainAppearanceVertex.SizeInBytes : 0;
+        var triangles = checked((int)(nearVertices / 3) + distant.Triangles.Length);
+        if (!FitsVolumeGeometry(triangles, nativeLimit, extra))
+            return false;
+        var remainingPacking = packingBytes - nearVertices * (VolumePackingBytes + extra);
+        PlanetVolumeMesh[] meshes = [distant];
+        // Both checks above already cover the native total. This call charges only the added vertices.
+        RenderMeshRegion? region;
+        try
+        {
+            region = PackVolumeTerrain(meshes, origin, nativeLimit, remainingPacking, colorEvaluator, out _, appearance);
+        }
+        catch (ArgumentException)
+        {
+            // Only the sheet may exceed the float range of this render origin.
+            return false;
+        }
+        if (region is null || appearance && region.Instances[0].Mesh.TerrainAppearance.IsEmpty)
+            return false;
+        RenderMeshInstance[] instances = [.. near.Instances, .. region.Instances];
+        combined = new(instances);
+        return true;
     }
 
     // Integer material identity is flat across the primitive. Anchor it to the majority
