@@ -53,6 +53,59 @@ public sealed class VolumeOpticalDistantTerrainTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void PackingBesideTheNearTerrainGivesTheSameRegion(bool appearance)
+    {
+        var (sheet, frame) = Sheet();
+        var near = Near(sheet, frame, appearance);
+        Assert.IsTrue(D3D12Renderer.TryAppendDistantTerrain(near, sheet, frame, long.MaxValue, long.MaxValue, null, out var expected));
+        var stride = appearance ? 40 : 24;
+        // Near and sheet have the same size here: one live and one copied batch each, or one after the other.
+        var peak = 4 * sheet.Triangles.Length * 3L * stride;
+        foreach (var packing in new[] { long.MaxValue, peak, peak - 1 })
+        {
+            var actual = D3D12Renderer.PackVolumeTerrainWithDistant([sheet], sheet, frame, long.MaxValue, packing, null,
+                out _, out var included, appearance);
+            Assert.IsTrue(included);
+            AssertSame(expected!, actual!);
+        }
+        var alone = D3D12Renderer.PackVolumeTerrainWithDistant([sheet], sheet, frame, long.MaxValue,
+            3 * sheet.Triangles.Length * 3L * stride - 1, null, out _, out var fits, appearance);
+        Assert.IsFalse(fits);
+        AssertSame(near, alone!);
+    }
+
+    [TestMethod]
+    public void RejectedColorsAndFailuresWaitForTheSheet()
+    {
+        var (sheet, frame) = Sheet();
+        var running = 0;
+        uint? Reject(PlanetVector position, ushort material)
+        {
+            Interlocked.Increment(ref running);
+            Thread.Yield();
+            Interlocked.Decrement(ref running);
+            return position.X > 0 ? null : uint.MaxValue;
+        }
+        Assert.IsNull(D3D12Renderer.PackVolumeTerrainWithDistant([sheet], sheet, frame, long.MaxValue, long.MaxValue, Reject,
+            out var rejected, out var included, false));
+        Assert.IsTrue(rejected && !included);
+        Assert.AreEqual(0, Volatile.Read(ref running));
+    }
+
+    private static void AssertSame(RenderMeshRegion expected, RenderMeshRegion actual)
+    {
+        Assert.AreEqual(expected.Instances.Length, actual.Instances.Length);
+        for (var index = 0; index < expected.Instances.Length; index++)
+        {
+            var (first, second) = (expected.Instances[index].Mesh, actual.Instances[index].Mesh);
+            Assert.IsTrue(first.Positions.SequenceEqual(second.Positions) && first.Indices.SequenceEqual(second.Indices) &&
+                first.Colors.SequenceEqual(second.Colors) && first.TerrainAppearance.SequenceEqual(second.TerrainAppearance));
+        }
+    }
+
+    [TestMethod]
     public void ForegroundSupportCoversTheFineBoxAndEveryHill()
     {
         var (field, window, frame) = Source();
