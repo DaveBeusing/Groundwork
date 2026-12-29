@@ -125,7 +125,8 @@ float CloudLayerDensity(CloudLayerConstants stack, uint layer, float3 position, 
     // Margins fill up as the gaps close. A full deck must not thin out where the column is weakest.
     // The last gaps keep rounded margins, so this comes late.
     float filled = closed * closed * closed;
-    body = lerp(body, 1, filled);
+    // Gaps taper off and widen upwards. The taper narrows with the gaps, so a full deck keeps its depth.
+    body = lerp(body, saturate(excess / (1.001 - coverage) - height), filled);
     top = lerp(top, 0.7 + 0.3 * top, filled);
     // The envelope rises slowly from the margin to the middle, so the carving moves the surface by metres.
     float envelope = saturate((top - height) / lerp(0.3, 0.7, convection * (1 - filled))) * saturate(body / 0.7);

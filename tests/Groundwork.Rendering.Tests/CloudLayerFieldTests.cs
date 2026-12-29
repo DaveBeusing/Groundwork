@@ -230,6 +230,33 @@ public sealed class CloudLayerFieldTests
     }
 
     [TestMethod]
+    public void LastGapsOfADeckWidenUpwardsAndHaveSoftMargins()
+    {
+        // Straight walls cover the same area at every height and go from clear to dense at once.
+        var layer = new CloudLayer(82, 43, .92f, 30, 55, .05f, 0, 0);
+        var stack = Stack(layer);
+        int low = 0, high = 0, thin = 0;
+        const int count = 40000;
+        for (var i = 0; i < count; i++)
+        {
+            var direction = Direction(i, count);
+            float Share(float height)
+            {
+                Assert.IsTrue(CloudLayerField.TryExtinction(stack, Radius, direction * (Radius + layer.BaseAltitudeMeters + height * layer.ThicknessMeters), out var extinction));
+                return extinction * layer.ThicknessMeters / layer.OpticalDepth;
+            }
+            if (Share(.1f) == 0) low++;
+            var above = Share(.6f);
+            if (above == 0) high++;
+            else if (above < .5f) thin++;
+        }
+        Assert.IsGreaterThan(0, low);
+        // Straight walls gave 6.75 percent gaps at both heights and no thin margin, tapered ones 11 and 17 percent and 2.7 percent.
+        Assert.IsGreaterThan(1.3 * low, high);
+        Assert.IsGreaterThan(.01 * count, thin);
+    }
+
+    [TestMethod]
     public void SunlitSideShadesGraduallyIntoTheShadow()
     {
         // Light per unit of extinction, sorted by the depth towards the sun. No step from white to grey.
