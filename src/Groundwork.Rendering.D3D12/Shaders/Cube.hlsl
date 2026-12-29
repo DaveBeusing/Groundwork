@@ -185,52 +185,71 @@ float4 VSDepth(float3 position : POSITION) : SV_Position
     return mul(float4(position, 1), WorldViewProjection);
 }
 
-float CompareShadow(Texture2D<float> map, float4 area, float3 receiver, float2 planeSlope, float bias)
+// Weighted comparison of the 2-by-2 texels that start at first. Weights are left, right, top, bottom.
+float CompareShadowQuad(Texture2D<float> map, float2 first, float depth, float2 depthPerTexel, float4 weights)
 {
+    // Sample the exact center of the four-texel footprint. Hardware returns BL, BR, TR, TL.
+    float4 depths = map.Gather(ShadowSampler, (first + 1) / 1024).wzxy;
+    float4 receiver = depth + float4(0, depthPerTexel.x, depthPerTexel.y, depthPerTexel.x + depthPerTexel.y);
+    float4 x = first.x + float4(0, 1, 0, 1);
+    float4 y = first.y + float4(0, 0, 1, 1);
+    float4 inside = step(0, x) * (1 - step(1024, x)) * step(0, y) * (1 - step(1024, y));
+    float4 lit = max(step(receiver, depths), 1 - inside);
+    return dot(lit, weights.xyxy * weights.zzww);
+}
+
+float CompareShadow(Texture2D<float> map, float4 area, float3 local, float3 normal, float normalLight, float bias)
+{
+    // Terrain triangles bend within one shadow texel. Lift the receiver by up to one texel along
+    // its normal, so that a texel sampled on the neighbouring triangle does not shadow this one.
+    float texel = 2 / (1024 * area.z);
+    local += normal * (texel * sqrt(saturate(1 - normalLight * normalLight)));
+    float3 receiver = float3(dot(local, LightX.xyz), dot(local, LightY.xyz),
+        (dot(local, LightZ.xyz) - LightX.w) * LightY.w);
     float2 uv = (receiver.xy - area.xy) * area.z * float2(0.5, -0.5) + 0.5;
     if (any(uv < 0) || any(uv >= 1) || receiver.z <= 0 || receiver.z >= 1)
         return 1;
     float2 pixel = uv * 1024 - 0.5;
     float2 base = floor(pixel);
     float2 weight = pixel - base;
-    float2 depthPerTexel = planeSlope * float2(2, -2) / (1024 * area.z);
-    // Sample the exact center of the four-texel footprint. Hardware returns BL, BR, TR, TL.
-    float4 depths = map.Gather(ShadowSampler, (base + 1) / 1024).wzxy;
-    float topLeft = receiver.z - dot(weight, depthPerTexel);
-    float4 corrected = topLeft + float4(0, depthPerTexel.x, depthPerTexel.y,
-        depthPerTexel.x + depthPerTexel.y);
-    // Match the previous lit-border behavior even if the corrected receiver is beyond the map's depth range.
-    float4 insideX = step(0, base.x + float4(0, 1, 0, 1)) * (1 - step(1024, base.x + float4(0, 1, 0, 1)));
-    float4 insideY = step(0, base.y + float4(0, 0, 1, 1)) * (1 - step(1024, base.y + float4(0, 0, 1, 1)));
-    float4 lit = max(step(corrected - bias, depths), 1 - insideX * insideY);
-    return lerp(lerp(lit.x, lit.y, weight.x), lerp(lit.z, lit.w, weight.x), weight.y);
+    // Depth of the tangent plane per texel. LightZ points away from the sun, so dot(normal, LightZ) is -normalLight.
+    float2 depthPerTexel = float2(dot(normal, LightX.xyz), dot(normal, LightY.xyz)) *
+        (LightY.w / normalLight) * float2(texel, -texel);
+    float depth = receiver.z - bias - dot(weight + 1, depthPerTexel);
+    // A tent over 4 by 4 texels. The weights of each axis add up to one.
+    float4 x = float4(1 - weight.x, 2 - weight.x, 1 + weight.x, weight.x) * 0.25;
+    float4 y = float4(1 - weight.y, 2 - weight.y, 1 + weight.y, weight.y) * 0.25;
+    float2 across = float2(2, 0);
+    return CompareShadowQuad(map, base - 1, depth, depthPerTexel, float4(x.xy, y.xy)) +
+        CompareShadowQuad(map, base - 1 + across, depth + 2 * depthPerTexel.x, depthPerTexel, float4(x.zw, y.xy)) +
+        CompareShadowQuad(map, base - 1 + across.yx, depth + 2 * depthPerTexel.y, depthPerTexel, float4(x.xy, y.zw)) +
+        CompareShadowQuad(map, base + 1, depth + 2 * (depthPerTexel.x + depthPerTexel.y), depthPerTexel, float4(x.zw, y.zw));
 }
 
 float ShadowVisibility(VertexOutput input)
 {
     float depth = input.ViewDepth;
     float visibility = 1;
-    // Use the rasterized triangle plane rather than its smoothed lighting normal.
-    // Derivatives must run before the varying cascade branches.
-    float3 plane = cross(ddx(input.Local), ddy(input.Local));
-    float lightNormal = dot(plane, LightZ.xyz);
-    float normalLight = dot(input.Normal, SunDirection.xyz);
-    if (depth < 64 && normalLight > 0 && lightNormal * lightNormal > 1e-8 * dot(plane, plane))
+    float normalLength = dot(input.Normal, input.Normal);
+    if (depth < 64 && normalLength > 0)
     {
-        float3 p = float3(dot(input.Local, LightX.xyz), dot(input.Local, LightY.xyz),
-            (dot(input.Local, LightZ.xyz) - LightX.w) * LightY.w);
-        float2 planeSlope = -float2(dot(plane, LightX.xyz), dot(plane, LightY.xyz)) * (LightY.w / lightNormal);
-        float slope = 1 - saturate(normalLight);
-        // Receiver bias converts a fixed metre offset and a slope term to shadow depth.
-        float bias = (0.012 + 0.04 * slope) * LightY.w;
-        if (NearShadow.w > 0 && (depth < 26 || FarShadow.w == 0))
-            visibility = CompareShadow(NearDepth, NearShadow, p, planeSlope, bias);
-        if (FarShadow.w > 0 && (depth > 22 || NearShadow.w == 0))
+        // The interpolated normal follows the curvature between triangles, unlike the plane of one triangle.
+        float3 normal = input.Normal / sqrt(normalLength);
+        float normalLight = dot(normal, SunDirection.xyz);
+        // Below this the direct light is under one display step, and the tangent plane has no stable depth slope.
+        if (normalLight > 0.003)
         {
-            float farVisibility = CompareShadow(FarDepth, FarShadow, p, planeSlope, bias);
-            visibility = NearShadow.w > 0 ? lerp(visibility, farVisibility, smoothstep(22, 26, depth)) : farVisibility;
+            // Receiver bias converts a fixed metre offset and a slope term to shadow depth.
+            float bias = (0.012 + 0.04 * (1 - saturate(normalLight))) * LightY.w;
+            if (NearShadow.w > 0 && (depth < 26 || FarShadow.w == 0))
+                visibility = CompareShadow(NearDepth, NearShadow, input.Local, normal, normalLight, bias);
+            if (FarShadow.w > 0 && (depth > 22 || NearShadow.w == 0))
+            {
+                float farVisibility = CompareShadow(FarDepth, FarShadow, input.Local, normal, normalLight, bias);
+                visibility = NearShadow.w > 0 ? lerp(visibility, farVisibility, smoothstep(22, 26, depth)) : farVisibility;
+            }
+            visibility = lerp(visibility, 1, smoothstep(60, 64, depth));
         }
-        visibility = lerp(visibility, 1, smoothstep(60, 64, depth));
     }
     return visibility;
 }
