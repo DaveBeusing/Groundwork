@@ -8,7 +8,7 @@
 static const uint LayeredAirSteps = 10;    // for each interval without clouds
 static const uint LayeredFineSteps = 2;    // in one coarse step
 static const uint LayeredEdgeSearch = 4;
-static const uint LayeredLastSteps = 24;   // of the cloud budget, for whatever remains of the interval
+static const uint LayeredLastSteps = 12;   // of the cloud budget, for whatever remains of the interval
 static const float LayeredOpaque = 0.004;  // transmission, one display step
 static const float LayeredDim = 0.07;      // transmission below which a cloud keeps its last optical depth to the sun
 static const float LayeredFill = 0.03;     // transmission below which a dense cloud counts as endless
@@ -119,7 +119,7 @@ LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float f
             float2 shell = LayeredShell(shellIndex);
             if (middle > shell.x && middle < shell.y)
             {
-                finest = min(finest, CloudStack.Shell[shellIndex].y / 16);
+                finest = min(finest, CloudStack.Shell[shellIndex].y / 10);
                 widest = min(widest, 0.2 / CloudStack.Shell[shellIndex].w);
             }
         }
@@ -144,6 +144,10 @@ LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float f
             {
                 // The pixel footprint grows with the distance, and so does the step. The last steps reach the end.
                 float coarse = clamp(position * rayLength * 0.015, finest, widest) / rayLength;
+                // A long way through a layer needs more growth, so that the search still finds the edges of far clouds.
+                uint planned = max(cloudSteps - reserve, LayeredLastSteps + 1) - LayeredLastSteps;
+                float growing = max(position, finest / (0.015 * rayLength));
+                coarse = max(coarse, growing * (exp2(log2(max(end / growing, 1)) / planned) - 1));
                 stepSize = fineLeft > 0 ? coarse / LayeredFineSteps : coarse;
                 uint usable = cloudSteps - reserve;
                 bool last = usable <= LayeredLastSteps;

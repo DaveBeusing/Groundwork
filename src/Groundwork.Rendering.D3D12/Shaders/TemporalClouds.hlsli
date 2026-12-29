@@ -108,8 +108,13 @@ float4 TemporalCubic(float t)
 }
 
 // Catmull-Rom keeps edges sharp over many frames. Next to a pixel without a value it is bilinear.
-bool TryLoadLastFrame(float2 place, out TemporalCloudValue value)
+// The base is the mean of the last frame at the places of the marched neighbours, one pixel to both sides on each marked axis.
+// Only the detail above this base comes from the last frame. The marched neighbours give the base of the current one, so
+// slow changes of light do not separate marched and other pixels.
+bool TryLoadLastFrame(float2 place, bool2 beside, out TemporalCloudValue value, out TemporalCloudValue base)
 {
+    base.shown = 0;
+    base.transmission = 0;
     value.shown = 0;
     value.transmission = 0;
     int2 extent = int2(VolumeRaster.xy);
@@ -119,6 +124,8 @@ bool TryLoadLastFrame(float2 place, out TemporalCloudValue value)
     float2 share = place - low;
     float4 across = TemporalCubic(share.x);
     float4 down = TemporalCubic(share.y);
+    float4 baseAcross = beside.x ? 0.5 * float4(1 - share.x, share.x, 1 - share.x, share.x) : float4(0, 1 - share.x, share.x, 0);
+    float4 baseDown = beside.y ? 0.5 * float4(1 - share.y, share.y, 1 - share.y, share.y) : float4(0, 1 - share.y, share.y, 0);
     TemporalCloudValue plain = value;
     bool complete = true;
     bool usable = true;
@@ -138,6 +145,9 @@ bool TryLoadLastFrame(float2 place, out TemporalCloudValue value)
         float weight = across[x] * down[y];
         value.shown += shown * weight;
         value.transmission += transmission * weight;
+        weight = baseAcross[x] * baseDown[y];
+        base.shown += shown * weight;
+        base.transmission += transmission * weight;
         if (inner)
         {
             weight = (x == 1 ? 1 - share.x : share.x) * (y == 1 ? 1 - share.y : share.y);
@@ -145,7 +155,7 @@ bool TryLoadLastFrame(float2 place, out TemporalCloudValue value)
             plain.transmission += transmission * weight;
         }
     }
-    if (!complete) value = plain;
+    if (!complete) value = base = plain;
     value.shown = saturate(value.shown);
     value.transmission = saturate(value.transmission);
     return usable;
@@ -220,9 +230,19 @@ TemporalCloudResolved TemporalCloudResolvePS(SkyVertex input)
         float2 place = (view.yz / max(view.x, 1e-20) - VolumeScreen.zw) / VolumeScreen.xy;
         float motion = length(place - (float2(pixel) + 0.5));
         float keep = saturate((TemporalLostMotion - motion) / (TemporalLostMotion - TemporalSharpMotion));
-        TemporalCloudValue history;
-        [branch] if (view.x > 0 && keep > 0 && TryLoadLastFrame(place, history))
+        TemporalCloudValue history, base;
+        [branch] if (view.x > 0 && keep > 0 && TryLoadLastFrame(place, (pixel & 1) != marched, history, base))
         {
+            // Without all neighbours there is no base to exchange. At edges the base says more about their place than about
+            // light, and a still view has nothing to correct.
+            if (weights > 0.99)
+            {
+                float moving = 1 * saturate((motion - TemporalStillMotion) / 0.1);
+                float4 calm = moving * saturate(2 - (highest.shown - lowest.shown) / 0.08);
+                history.shown += calm * (coarse.shown - base.shown);
+                calm = moving * saturate(2 - (highest.transmission - lowest.transmission) / 0.08);
+                history.transmission += calm * (coarse.transmission - base.transmission);
+            }
             // Values that no marched neighbour supports are old. A still image keeps detail between the marched pixels.
             float slack = motion < TemporalStillMotion ? 9 : 1;
             float4 margin = slack * (0.5 * (highest.shown - lowest.shown) + 0.01);

@@ -74,13 +74,15 @@ integration, because equal steps cut dense layers into visible slices:
 
 - **Clear air:** ten steps for each interval between shells.
 - **Clouds:** 64 or 128 density samples for the whole ray. A coarse step is 1.5 percent of the distance, at least a
-  sixteenth of the layer and at most a fifth of a cell. Where a step ends in a cloud, four bisections find the edge, and
+  tenth of the layer and at most a fifth of a cell. Where a step ends in a cloud, four bisections find the edge, and
   the march continues from there with half steps. Each later interval keeps four samples in reserve.
+  A long way through a layer needs more growth. The step then grows so that the budget lasts to the end of the interval,
+  and the search still finds the edges of far clouds. Without this, clouds showed level steps from inside their layer.
 - **Deep inside:** below 7 percent transmission a cloud keeps the optical depth to the sun of its last sample. Below
   3 percent a dense cloud counts as endless and the march ends. Against the full march this changes the mean by at most
   0.2 and the 99.9th percentile by at most 3.4 of 255 display steps in the views checked. It saves 10 to 31 percent of
   the noise corners.
-- **End:** the march stops below 0.4 percent transmission. The last 24 samples always reach the end of the interval.
+- **End:** the march stops below 0.4 percent transmission. The last 12 samples always reach the end of the interval.
 - **Other media:** aurora, stars and the solar disk are attenuated by the clouds in front of them. Ground fog lies in
   front of the layers.
 - **Aurora:** the samples keep their places. One test for each group of eight samples skips the group if no sheet or glow
@@ -113,6 +115,8 @@ pixels:
 
 A pixel does not trust the last frame blindly:
 
+- In a moving view only the detail comes from the last frame. The mean over the marched neighbours is replaced by their current
+  mean. Otherwise slow changes of light show the two by two blocks as a grid of dots. Cloud edges are left out of this.
 - The value stays within the range of the marched neighbours, widened by half of that range.
 - Between two and five pixels of motion in one frame the last frame fades out. Near clouds change their shape too fast.
 - An opaque or outside pixel in the last frame has no value. Without a value and without a marched neighbour the composite
@@ -138,8 +142,9 @@ Trial with these shaders against the full march, 128×72 pixels of a narrow view
 | Flight through a heap | 1.71 | 32 |
 | Wind, 0.45 m for each frame | 0.92 | 14 |
 
-The errors in motion lie on cloud edges. The full march also changes there from frame to frame: its last image, moved in the
-same way, differs from the next one by 1.0 to 1.3 on average in flight and by 4.7 inside a heap.
+The table was taken before the noise of the layers changed and before the exchange of the mean. The errors in motion lie on
+cloud edges. The full march also changes there from frame to frame: its last image, moved in the same way, differs from the
+next one by 1.0 to 1.3 on average in flight and by 4.7 inside a heap.
 
 On 29 December 2026 three runs on an RTX PRO 5000 Laptop at 1920×1080 compared this level with the full march of the same
 build. It needed 46 to 47 percent of the time by day and 50 to 53 percent at night, and 44 to 54 percent with aurora and
