@@ -8,14 +8,21 @@ namespace Groundwork.Rendering;
 // Opt-in WP16 packed frame selection (#114). Each staged cell also keeps its translations and
 // scales as columns, grouped into one run per model in ordinal order. A frame evaluates four
 // instances at a time in the same double arithmetic as SelectFrame and records one visibility and
-// one near bit per instance. WriteFrameReferences then writes each selected reference once, at its
+// one near bit per instance, but only for runs whose bounding box crosses a limit. The box decides
+// every other run as a whole. WriteFrameReferences then writes each selected reference once, at its
 // final model/material/LOD, cell-key, ordinal position, and only where it differs from the last
-// written one. Cell.Near stays authoritative, so the other selection paths can be mixed freely.
+// written one. A cell whose references cannot have changed is skipped. Cell.Near stays authoritative, so the other selection paths can be mixed freely.
 public sealed partial class PropCellAdmission
 {
     private const int Lanes = 4;
 
     private readonly record struct PackedRun(int Model, int Start, int End);
+
+    // Extent of a run's translations and scales. Every value is one of the run's own column values.
+    private readonly record struct PackedBounds(Vector3 Minimum, Vector3 Maximum, float MinimumScale, float MaximumScale);
+
+    // Where a run's near and far references begin in the last written table, and how many there are.
+    private readonly record struct PackedPlacement(int NearStart, int NearCount, int FarStart, int FarCount);
 
     private readonly record struct PackedModel(double Enter, double Exit, double Range, double Radius);
 
@@ -26,8 +33,15 @@ public sealed partial class PropCellAdmission
         internal readonly int Stride;
         internal readonly int[] Index; // Packed position to instance index.
         internal readonly PackedRun[] Runs;
+        internal readonly PackedBounds[] Bounds; // Per run.
         internal readonly ulong[] Near; // Mirrors the cell's near flags in packed order while NearCurrent.
         internal bool NearCurrent;
+        // The inputs of this cell's references in the table that carries WrittenStamp.
+        internal readonly ulong[] WrittenVisible, WrittenNear;
+        internal readonly PackedPlacement[] WrittenPlacements; // Per run.
+        internal long WrittenStamp;
+        internal int[]? WrittenPayload;
+        internal Vector128<uint> WrittenOffset;
 
         internal PackedCell(Instance[] instances, int models)
         {
@@ -35,6 +49,8 @@ public sealed partial class PropCellAdmission
             Columns = new float[4 * Stride];
             Index = new int[instances.Length];
             Near = new ulong[Words(instances.Length)];
+            WrittenVisible = new ulong[Near.Length];
+            WrittenNear = new ulong[Near.Length];
             Span<int> next = stackalloc int[models];
             next.Clear();
             foreach (ref readonly var instance in instances.AsSpan())
@@ -43,6 +59,8 @@ public sealed partial class PropCellAdmission
             foreach (var count in next)
                 if (count != 0) used++;
             Runs = new PackedRun[used];
+            Bounds = new PackedBounds[used];
+            WrittenPlacements = new PackedPlacement[used];
             for (int model = 0, start = 0, run = 0; model < models; model++)
             {
                 var count = next[model];
@@ -62,10 +80,33 @@ public sealed partial class PropCellAdmission
                 Columns[2 * Stride + position] = translation.Z;
                 Columns[3 * Stride + position] = instance.Data.Scale;
             }
+            for (var run = 0; run < used; run++)
+            {
+                var (_, start, end) = Runs[run];
+                var x = Extent(0, start, end);
+                var y = Extent(1, start, end);
+                var z = Extent(2, start, end);
+                var scale = Extent(3, start, end);
+                Bounds[run] = new(new(x.Minimum, y.Minimum, z.Minimum), new(x.Maximum, y.Maximum, z.Maximum),
+                    scale.Minimum, scale.Maximum);
+            }
+        }
+
+        private (float Minimum, float Maximum) Extent(int column, int start, int end)
+        {
+            var values = Columns.AsSpan(column * Stride + start, end - start);
+            float minimum = values[0], maximum = values[0];
+            foreach (var value in values)
+            {
+                minimum = Math.Min(minimum, value);
+                maximum = Math.Max(maximum, value);
+            }
+            return (minimum, maximum);
         }
 
         internal long ArrayBytes => (long)(Columns.Length + Index.Length) * 4 +
-            (long)Runs.Length * Unsafe.SizeOf<PackedRun>() + (long)Near.Length * sizeof(ulong);
+            (long)Runs.Length * (Unsafe.SizeOf<PackedRun>() + Unsafe.SizeOf<PackedBounds>() + Unsafe.SizeOf<PackedPlacement>()) +
+            3L * Near.Length * sizeof(ulong);
 
         internal void LoadNear(bool[] near)
         {
@@ -111,11 +152,11 @@ public sealed partial class PropCellAdmission
         _packed ??= new(_limits, _models);
     }
 
-    // Columns, index and near bits per resident and pending instance, run tables, padding, objects and
-    // array headers per cell, and the frame bit sets.
+    // Columns, index, near and last written bits per resident and pending instance, run tables, padding,
+    // objects and array headers per cell, and the frame bit sets.
     internal static long PackedSelectionUpperBoundBytes(PropCellLimits limits, int models) =>
         21L * ((long)limits.ResidentInstances + limits.PendingInstances) +
-        ((long)limits.Cells + limits.PendingCells) * (12L * models + 384) +
+        ((long)limits.Cells + limits.PendingCells) * (60L * models + 640) +
         limits.ResidentInstances / 4L + 24L * limits.Cells + 32L * models + 512;
 
     private static int Words(int instances) => (instances + 63) >> 6;
@@ -179,9 +220,13 @@ public sealed partial class PropCellAdmission
             else
             {
                 visible.Clear();
-                foreach (ref readonly var run in columns.Runs.AsSpan())
-                    count += EvaluateRun(columns, run, packed.Models[run.Model], center, frustum, planes, cellVisible, allFar,
-                        visible, near, ref _selectionOrder.MutableCounts[_selectionOrder.ModelGroups[run.Model]]);
+                for (var index = 0; index < columns.Runs.Length; index++)
+                {
+                    ref readonly var run = ref columns.Runs[index];
+                    count += SelectRun(columns, run, columns.Bounds[index], packed.Models[run.Model], center, frustum, planes,
+                        cellVisible, allFar, visible, near,
+                        ref _selectionOrder.MutableCounts[_selectionOrder.ModelGroups[run.Model]]);
+                }
             }
             packed.VisibleCounts[slot] = count;
             total += count;
@@ -197,6 +242,80 @@ public sealed partial class PropCellAdmission
     {
         var length = Math.Sqrt(center.LengthSquared);
         return length + radius + (length + radius + 1) * 1e-9 < range;
+    }
+
+    // Decides a whole run from its box, or evaluates its instances if they can differ. Every rounded sum
+    // and product below repeats the instance test on extreme inputs. IEEE rounding is monotone, so the
+    // results bound those of every instance and no tolerance is needed.
+    private static int SelectRun(PackedCell cell, in PackedRun run, in PackedBounds bounds, in PackedModel model,
+        PropPoint center, ReadOnlySpan<PropFrustumPlane> frustum, int planes, bool cellVisible, bool allFar,
+        Span<ulong> visible, Span<ulong> near, ref int counts)
+    {
+        double x0 = center.X + bounds.Minimum.X, x1 = center.X + bounds.Maximum.X;
+        double y0 = center.Y + bounds.Minimum.Y, y1 = center.Y + bounds.Maximum.Y;
+        double z0 = center.Z + bounds.Minimum.Z, z1 = center.Z + bounds.Maximum.Z;
+        var (nearX, farX) = Squares(x0, x1);
+        var (nearY, farY) = Squares(y0, y1);
+        var (nearZ, farZ) = Squares(z0, z1);
+        double nearest = nearX + nearY + nearZ, farthest = farX + farY + farZ;
+
+        allFar |= nearest > model.Exit;
+        var allNear = !allFar && farthest <= model.Enter;
+        var keepsNear = !allFar && nearest > model.Enter && farthest <= model.Exit;
+        var runVisible = cellVisible && nearest <= model.Range;
+        var crossed = 0;
+        for (var rest = runVisible ? planes : 0; rest != 0; rest &= rest - 1)
+        {
+            var index = BitOperations.TrailingZeroCount(rest);
+            ref readonly var plane = ref frustum[index];
+            double normalX = plane.Normal.X, normalY = plane.Normal.Y, normalZ = plane.Normal.Z;
+            var most = (normalX < 0 ? x0 : x1) * normalX + (normalY < 0 ? y0 : y1) * normalY +
+                (normalZ < 0 ? z0 : z1) * normalZ + plane.Offset;
+            if (most < -(bounds.MaximumScale * model.Radius) * 1.0001)
+            {
+                runVisible = false;
+                break;
+            }
+            var least = (normalX < 0 ? x1 : x0) * normalX + (normalY < 0 ? y1 : y0) * normalY +
+                (normalZ < 0 ? z1 : z0) * normalZ + plane.Offset;
+            if (!(least >= -(bounds.MinimumScale * model.Radius) * 1.0001))
+                crossed |= 1 << index;
+        }
+        if (!(allFar || allNear || keepsNear) || runVisible && (crossed != 0 || !(farthest <= model.Range)))
+            return EvaluateRun(cell, run, model, center, frustum, crossed, runVisible, allFar, visible, near, ref counts);
+
+        var nearCount = 0;
+        for (var word = run.Start >> 6; word <= (run.End - 1) >> 6; word++)
+        {
+            var mask = RunMask(run, word);
+            var isNear = allNear ? mask : keepsNear ? cell.Near[word] & mask : 0;
+            near[word] |= isNear;
+            if (!runVisible) continue;
+            visible[word] |= mask;
+            nearCount += BitOperations.PopCount(isNear);
+        }
+        if (!runVisible) return 0;
+        var count = run.End - run.Start;
+        counts += nearCount;
+        Unsafe.Add(ref counts, 1) += count - nearCount;
+        return count;
+    }
+
+    // Smallest and largest square between two ordered coordinates.
+    private static (double Minimum, double Maximum) Squares(double from, double to)
+    {
+        double first = from * from, second = to * to;
+        return (from <= 0 && to >= 0 ? 0 : Math.Min(first, second), Math.Max(first, second));
+    }
+
+    // The run's instances inside one word of the cell's bit sets.
+    private static ulong RunMask(in PackedRun run, int word)
+    {
+        var mask = ulong.MaxValue;
+        var first = word << 6;
+        if (first < run.Start) mask &= ulong.MaxValue << run.Start;
+        if (first + 64 > run.End) mask &= ulong.MaxValue >> -run.End;
+        return mask;
     }
 
     // Same operations and order as the scalar path: widened translation plus cell center, squared length,
@@ -262,9 +381,10 @@ public sealed partial class PropCellAdmission
 
     /// <summary>Compare the selected references with the last written ones and update both copies where they differ.</summary>
     /// <remarks>An empty destination only counts. Entries from writtenCount on have no earlier value and always differ.
-    /// The destination may be write-combined memory: it is never read.</remarks>
+    /// The destination may be write-combined memory: it is never read. The stamp belongs to the written table and its
+    /// destination: zero it whenever anything else changes either of them or the contents of a payload array.</remarks>
     internal int WriteFrameReferences(PropPoint renderOrigin, ReadOnlySpan<int[]?> payloadBySlot,
-        Span<PropFrameReference> written, int writtenCount, Span<PropFrameReference> destination)
+        Span<PropFrameReference> written, int writtenCount, Span<PropFrameReference> destination, ref long stamp)
     {
         var frame = ActiveFrame();
         if (_packed is not { } packed || !frame.Packed)
@@ -281,6 +401,14 @@ public sealed partial class PropCellAdmission
         if (written.Length < count || !destination.IsEmpty && destination.Length < count || payloadBySlot.Length < _cells.Length)
             throw new ArgumentException("Reference storage must fit the selected instances.", nameof(written));
 
+        var store = !destination.IsEmpty;
+        var previous = stamp;
+        var next = 0L;
+        if (store)
+        {
+            next = Interlocked.Increment(ref s_referenceStamp);
+            stamp = 0; // A write that stops half way leaves no cell to skip.
+        }
         var writer = new ReferenceWriter(written, writtenCount, destination);
         foreach (var slot in _selectionOrder.Slots)
         {
@@ -295,27 +423,64 @@ public sealed partial class PropCellAdmission
             var reference = Vector128.Create((float)delta.X, (float)delta.Y, (float)delta.Z, 0).AsUInt32();
             var visible = packed.Visible.AsSpan(packed.WordOffsets[slot], columns.Near.Length);
             var near = packed.Near.AsSpan(packed.WordOffsets[slot], columns.Near.Length);
-            var uniform = packed.VisibleCounts[slot] == columns.Index.Length && !near.ContainsAnyExcept(0UL);
-            foreach (ref readonly var run in columns.Runs.AsSpan())
+            if (previous != 0 && columns.WrittenStamp == previous && ReferenceEquals(columns.WrittenPayload, payload) &&
+                columns.WrittenOffset == reference && TrySkip(columns, visible, near, cursors))
             {
+                // The last write stored these references here, and since then only other cells' positions changed.
+                if (store) columns.WrittenStamp = next;
+                continue;
+            }
+            var uniform = packed.VisibleCounts[slot] == columns.Index.Length && !near.ContainsAnyExcept(0UL);
+            for (var index = 0; index < columns.Runs.Length; index++)
+            {
+                ref readonly var run = ref columns.Runs[index];
                 var group = _selectionOrder.ModelGroups[run.Model];
+                int nearStart = cursors[group], farStart = cursors[group + 1];
                 if (uniform)
-                {
                     writer.Write(columns.Index.AsSpan(run.Start, run.End - run.Start), payload, reference, ref cursors[group + 1]);
-                    continue;
-                }
-                for (var word = run.Start >> 6; word <= (run.End - 1) >> 6; word++)
+                else for (var word = run.Start >> 6; word <= (run.End - 1) >> 6; word++)
                 {
-                    var selected = visible[word];
+                    var selected = visible[word] & RunMask(run, word);
                     var first = word << 6;
-                    if (first < run.Start) selected &= ulong.MaxValue << run.Start;
-                    if (first + 64 > run.End) selected &= ulong.MaxValue >> -run.End;
                     writer.Write(selected & near[word], columns.Index, first, payload, reference, ref cursors[group]);
                     writer.Write(selected & ~near[word], columns.Index, first, payload, reference, ref cursors[group + 1]);
                 }
+                if (store)
+                    columns.WrittenPlacements[index] = new(nearStart, cursors[group] - nearStart, farStart, cursors[group + 1] - farStart);
             }
+            if (!store) continue;
+            visible.CopyTo(columns.WrittenVisible);
+            near.CopyTo(columns.WrittenNear);
+            columns.WrittenPayload = payload;
+            columns.WrittenOffset = reference;
+            columns.WrittenStamp = next;
         }
+        if (store) stamp = next;
         return writer.Changed;
+    }
+
+    // Distinguishes every stored table of every owner.
+    private static long s_referenceStamp;
+
+    // Advances past the cell's references if the last write put the same ones at the same positions.
+    private bool TrySkip(PackedCell cell, ReadOnlySpan<ulong> visible, ReadOnlySpan<ulong> near, Span<int> cursors)
+    {
+        for (var index = 0; index < cell.Runs.Length; index++)
+        {
+            var group = _selectionOrder.ModelGroups[cell.Runs[index].Model];
+            ref readonly var last = ref cell.WrittenPlacements[index];
+            if (last.NearCount != 0 && last.NearStart != cursors[group] || last.FarCount != 0 && last.FarStart != cursors[group + 1])
+                return false;
+        }
+        if (!visible.SequenceEqual(cell.WrittenVisible) || !near.SequenceEqual(cell.WrittenNear))
+            return false;
+        for (var index = 0; index < cell.Runs.Length; index++)
+        {
+            var group = _selectionOrder.ModelGroups[cell.Runs[index].Model];
+            cursors[group] += cell.WrittenPlacements[index].NearCount;
+            cursors[group + 1] += cell.WrittenPlacements[index].FarCount;
+        }
+        return true;
     }
 
     private ref struct ReferenceWriter(Span<PropFrameReference> written, int writtenCount, Span<PropFrameReference> destination)

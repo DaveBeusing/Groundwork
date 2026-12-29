@@ -209,27 +209,53 @@ public sealed class PropPackedSelectionTests
         Assert.ThrowsExactly<InvalidOperationException>(owner.EnablePackedSelection);
         Assert.ThrowsExactly<InvalidOperationException>(() => owner.SelectFramePacked(default, Box, null, out _));
         owner.BeginFrame();
-        Assert.ThrowsExactly<InvalidOperationException>(() => owner.WriteFrameReferences(default, fixture.Payloads, fixture.Lane.Written, 0, []));
+        Assert.ThrowsExactly<InvalidOperationException>(() => owner.WriteFrameReferences(default, fixture.Payloads, fixture.Lane.Written, 0, [], ref fixture.Lane.Stamp));
         Assert.ThrowsExactly<ArgumentException>(() => owner.SelectFramePacked(default, Box.AsSpan(0, 5), null, out _));
         var count = owner.SelectFramePacked(default, Box, null, out _);
         Assert.AreEqual(LargeFixture.Instances, count);
-        Assert.ThrowsExactly<ArgumentException>(() => owner.WriteFrameReferences(default, fixture.Payloads, new PropFrameReference[count - 1], 0, []));
-        Assert.ThrowsExactly<ArgumentException>(() => owner.WriteFrameReferences(default, fixture.Payloads, fixture.Lane.Written, 0, new PropFrameReference[count - 1]));
+        Assert.ThrowsExactly<ArgumentException>(() => owner.WriteFrameReferences(default, fixture.Payloads, new PropFrameReference[count - 1], 0, [], ref fixture.Lane.Stamp));
+        Assert.ThrowsExactly<ArgumentException>(() => owner.WriteFrameReferences(default, fixture.Payloads, fixture.Lane.Written, 0, new PropFrameReference[count - 1], ref fixture.Lane.Stamp));
         // Counting alone reports every pending change and writes nothing.
-        Assert.AreEqual(count, owner.WriteFrameReferences(default, fixture.Payloads, fixture.Lane.Written, 0, []));
+        Assert.AreEqual(count, owner.WriteFrameReferences(default, fixture.Payloads, fixture.Lane.Written, 0, [], ref fixture.Lane.Stamp));
         Assert.IsTrue(fixture.Lane.Written.All(static reference => reference == default));
         // A later selection of another kind retires the packed result.
         owner.SelectFrame(default, Box, fixture.Lane.Visible);
-        Assert.ThrowsExactly<InvalidOperationException>(() => owner.WriteFrameReferences(default, fixture.Payloads, fixture.Lane.Written, 0, []));
+        Assert.ThrowsExactly<InvalidOperationException>(() => owner.WriteFrameReferences(default, fixture.Payloads, fixture.Lane.Written, 0, [], ref fixture.Lane.Stamp));
         var missing = (int[]?[])fixture.Payloads.Clone();
         missing[3] = null;
         owner.SelectFramePacked(default, Box, null, out _);
-        Assert.ThrowsExactly<InvalidOperationException>(() => owner.WriteFrameReferences(default, missing, fixture.Lane.Written, 0, []));
+        Assert.ThrowsExactly<InvalidOperationException>(() => owner.WriteFrameReferences(default, missing, fixture.Lane.Written, 0, [], ref fixture.Lane.Stamp));
         owner.AbortFrame();
         var plain = new LargeFixture(4, packed: false).Lane.Owner;
         plain.BeginFrame();
         Assert.ThrowsExactly<InvalidOperationException>(() => plain.SelectFramePacked(default, Box, null, out _));
         plain.AbortFrame();
+    }
+
+    [TestMethod]
+    public void PackedReferenceWriteRecoversAfterAnInterruptedWrite()
+    {
+        var expected = new LargeFixture(4, packed: false);
+        var actual = new LargeFixture(4, packed: true);
+        var missing = (int[]?[])actual.Payloads.Clone();
+        missing[3] = null;
+        PropFrustumPlane[] half = [new(Vector3.UnitX, -4), .. Box[1..]];
+        foreach (var fixture in new[] { expected, actual }) fixture.Lane.Owner.BeginFrame();
+        Compare(Box);
+        // The other cells' references have already moved over the last cell's when its payload is missed.
+        Assert.ThrowsExactly<InvalidOperationException>(() => actual.Lane.Packed(default, half, default, missing, null));
+        Assert.AreEqual(0, actual.Lane.Stamp);
+        Compare(Box);
+        Compare(half);
+        Compare(Box);
+
+        void Compare(PropFrustumPlane[] planes)
+        {
+            var count = expected.Lane.Default(default, planes, default, expected.Payloads, null).Count;
+            Assert.AreEqual(count, actual.Lane.Packed(default, planes, default, actual.Payloads, null).Count);
+            Assert.IsTrue(expected.Lane.Written.AsSpan(0, count).SequenceEqual(actual.Lane.Written.AsSpan(0, count)));
+            Assert.IsTrue(expected.Lane.Mapped.AsSpan(0, count).SequenceEqual(actual.Lane.Mapped.AsSpan(0, count)));
+        }
     }
 
     // Measures selection, reference build and change scan together. Every frame of the "rebase" case changes
@@ -279,6 +305,71 @@ public sealed class PropPackedSelectionTests
             Assert.AreEqual(LargeFixture.Instances, result.Count);
             return result.Changed;
         }
+    }
+
+    // Small camera moves over the layout of the dense native route: whole runs are decided at once, some cross
+    // a limit, and unchanged cells are skipped. The seeded route above moves too far to repeat cells often.
+    [TestMethod]
+    [DataRow("dense")]
+    [DataRow("rapid-turn")]
+    [DataRow("lod-transition")]
+    public void PackedReferencesMatchDefaultOnTheDenseRoute(string phase)
+    {
+        var expected = new DenseRoute(packed: false);
+        var actual = new DenseRoute(packed: true);
+        int unchanged = 0, changed = 0;
+        for (var frame = 0; frame < 230; frame++)
+        {
+            var wanted = expected.Step(phase, frame, packed: false);
+            Assert.AreEqual(wanted, actual.Step(phase, frame, packed: true), $"Frame {frame}.");
+            Assert.IsTrue(expected.Lane.Written.AsSpan().SequenceEqual(actual.Lane.Written), $"References differ at frame {frame}.");
+            Assert.IsTrue(expected.Lane.Mapped.AsSpan().SequenceEqual(actual.Lane.Mapped), $"Mapped references differ at frame {frame}.");
+            Assert.AreEqual(expected.Lane.Owner.ResidentColorRevision, actual.Lane.Owner.ResidentColorRevision);
+            CollectionAssert.AreEqual(expected.Lane.Owner.SelectedGroupCounts.ToArray(), actual.Lane.Owner.SelectedGroupCounts.ToArray());
+            if (wanted.Changed == 0) unchanged++;
+            else changed++;
+        }
+        Assert.IsGreaterThan(0, unchanged);
+        Assert.IsGreaterThan(0, changed);
+    }
+
+    [TestMethod]
+    [TestCategory("SelectorStageDiagnostic")]
+    public void OptInPackedSelectionDenseRouteScreenEmitsSamples()
+    {
+        var enabled = Environment.GetEnvironmentVariable("GROUNDWORK_WP16_PACKED_SCREEN");
+        if (string.IsNullOrEmpty(enabled)) Assert.Inconclusive("Explicit CPU screening window and opt-in are required.");
+        Assert.AreEqual("1", enabled, "The diagnostic opt-in must be exactly 1.");
+        // Walking this between frames evicts the retained data, as a real frame's other work does.
+        var other = new long[32 * 1024 * 1024 / sizeof(long)];
+        foreach (var cold in new[] { false, true })
+            foreach (var phase in new[] { "dense", "rapid-turn", "lod-transition" })
+            {
+                var route = new DenseRoute(packed: true);
+                for (var i = 0; i < 512; i++)
+                {
+                    if (i % 128 == 127) Thread.Sleep(150); // Lets tiered compilation finish.
+                    route.Step(phase, 0, packed: true);
+                }
+                var durations = new long[cold ? 1000 : 2000];
+                long changed = 0, allocated = 0;
+                for (var i = 0; i < durations.Length; i++)
+                {
+                    if (cold)
+                        for (var j = 0; j < other.Length; j += 8) other[j]++;
+                    var replacing = route.Prepare(phase, i);
+                    var before = GC.GetAllocatedBytesForCurrentThread();
+                    var start = Stopwatch.GetTimestamp();
+                    changed += route.Render(packed: true, replacing).Changed;
+                    durations[i] = Stopwatch.GetTimestamp() - start;
+                    allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+                }
+                Array.Sort(durations);
+                double Us(double quantile) => durations[(int)Math.Ceiling(quantile * durations.Length) - 1] * 1_000_000d / Stopwatch.Frequency;
+                Console.WriteLine($"PROP DENSE ROUTE SCREEN: phase={phase}; caches={(cold ? "cold" : "warm")}; samples={durations.Length}; " +
+                    $"p50Us={Us(.5):F1}; p95Us={Us(.95):F1}; p99Us={Us(.99):F1}; maxUs={Us(1):F1}; changed={changed}; allocated={allocated}; " +
+                    "selection, reference write and commit into ordinary memory, not native recording or installed qualification.");
+            }
     }
 
     [TestMethod]
@@ -363,6 +454,7 @@ public sealed class PropPackedSelectionTests
         internal readonly PropFrameReference[] Mapped = new PropFrameReference[residents];
         private readonly PropFrameReference[] _references = new PropFrameReference[residents];
         private int _writtenCount;
+        internal long Stamp;
 
         // The default renderer path: selection, per-instance read-back, then the two change-scan passes.
         internal FrameResult Default(PropPoint eye, PropFrustumPlane[] planes, PropPoint origin, int[]?[] payloads, PropCellKey? required)
@@ -388,15 +480,100 @@ public sealed class PropPackedSelectionTests
                 Written[i] = _references[i];
             }
             _writtenCount = Math.Max(_writtenCount, count);
+            Stamp = 0;
             return new(count, changed, included);
         }
 
         internal FrameResult Packed(PropPoint eye, PropFrustumPlane[] planes, PropPoint origin, int[]?[] payloads, PropCellKey? required)
         {
             var count = Owner.SelectFramePacked(eye, planes, required, out var included);
-            var changed = Owner.WriteFrameReferences(origin, payloads, Written, _writtenCount, Mapped);
+            var changed = Owner.WriteFrameReferences(origin, payloads, Written, _writtenCount, Mapped, ref Stamp);
             _writtenCount = Math.Max(_writtenCount, count);
             return new(count, changed, included);
+        }
+    }
+
+    // Cells, models, spacing and camera of the installed dense route: 50 grass strips, two boulder cells and one block.
+    private sealed class DenseRoute
+    {
+        private const int Cells = 53, PerCell = 1000, Instances = 52001;
+        private static readonly PropModel[] Models = [new(1, 1, .06f, 128, 20, 24), new(2, 2, 1.35f, 128, 30, 35), new(3, 3, .217f, 128, 30, 35)];
+        private static readonly PropPoint Eye = new(1003.25, 170.5, -2001.75);
+        internal readonly Lane Lane = new(new(new(Cells, Cells, Instances, Instances, 6), 42, 1, Models), Instances);
+        private readonly PropFrustumPlane[] _planes = new PropFrustumPlane[6];
+        private readonly int[]?[] _payloads = new int[]?[Cells];
+        private PropPoint _camera;
+        private PropCellRequest _pending;
+        private int[]? _pendingPayload;
+        private int _coverage = int.MinValue, _nextPayload;
+
+        internal DenseRoute(bool packed)
+        {
+            if (packed) Lane.Owner.EnablePackedSelection();
+            Lane.Owner.Publish(Publication, Keys(0));
+            for (var cell = 0; cell < Cells; cell++)
+            {
+                var request = Stage(Lane.Owner, new(cell, 0, 0), Eye, Placements(cell));
+                Assert.AreEqual(PropCellResult.Accepted, Lane.Owner.ReadStagedLength(request, out var slot, out var count));
+                Assert.AreEqual(PropCellResult.Accepted, Lane.Owner.TryInstall(request));
+                _payloads[slot] = Payload(count);
+            }
+        }
+
+        private static PropPublication Publication => new(Guid.Parse("11111111-1111-1111-1111-111111111111"), 1, 1, 1);
+        private static PropCellKey[] Keys(int first) => Enumerable.Range(0, Cells).Select(i => new PropCellKey(i == 0 ? first : i, 0, 0)).ToArray();
+        private int[] Payload(int count) => Enumerable.Range((_nextPayload += count) - count, count).ToArray();
+
+        private static PropPlacement[] Placements(int cell) => Enumerable.Range(0, cell == 52 ? 1 : PerCell).Select(ordinal =>
+        {
+            var index = cell * PerCell + ordinal;
+            return cell < 50 ? New(0, new((index % 224 - 111.5f) * .09f, -25, (index / 224 - 111.5f) * .09f), 1) :
+                cell < 52 ? New(1, new((ordinal % 40 - 19.5f) * .3f, cell == 50 ? -20 : -40, (ordinal / 40 - 12) * .3f), .1f) :
+                New(2, new(14, -25, 0), 1);
+            PropPlacement New(int model, Vector3 position, float scale) => new((uint)ordinal, model, position, Quaternion.Identity, scale, uint.MaxValue);
+        }).ToArray();
+
+        internal FrameResult Step(string phase, int frame, bool packed) => Render(packed, Prepare(phase, frame));
+
+        // Moves the camera and, when the route crosses a streaming cell, stages the replacement for the first cell.
+        internal bool Prepare(string phase, int frame)
+        {
+            var angle = phase == "rapid-turn" ? MathF.Sin(frame * .12f) * .22f : 0;
+            var transition = phase == "lod-transition";
+            _camera = new(Eye.X + (transition ? 4.1 * Math.Sin(frame * Math.PI / 100) : (frame & 1) == 0 ? .001 : -.001),
+                Eye.Y + (transition ? 12.5 * (1 - Math.Cos(frame * Math.PI / 100)) : 0), Eye.Z);
+            var forward = new Vector3(MathF.Sin(angle), -MathF.Cos(angle), 0);
+            var up = Vector3.UnitZ;
+            var right = Vector3.Cross(forward, up);
+            float vertical = MathF.Tan(.6f), horizontal = vertical * 16 / 9;
+            _planes[0] = new(Vector3.Normalize(forward * horizontal + right), 0);
+            _planes[1] = new(Vector3.Normalize(forward * horizontal - right), 0);
+            _planes[2] = new(Vector3.Normalize(forward * vertical + up), 0);
+            _planes[3] = new(Vector3.Normalize(forward * vertical - up), 0);
+            _planes[4] = new(forward, -.1);
+            _planes[5] = new(-forward, 128);
+            var coverage = (int)Math.Floor(_camera.X / 8);
+            if (!transition || coverage == _coverage) return false;
+            _coverage = coverage;
+            var keys = Keys(10000 + coverage);
+            Lane.Owner.ReviseCoverage([.. keys], []);
+            _pending = Stage(Lane.Owner, keys[0], Eye, Placements(0));
+            _pendingPayload = Payload(PerCell);
+            return true;
+        }
+
+        internal FrameResult Render(bool packed, bool replacing)
+        {
+            Lane.Owner.BeginFrame();
+            if (replacing)
+            {
+                Assert.AreEqual(PropCellResult.Accepted, Lane.Owner.ReadStagedLength(_pending, out var slot, out _));
+                Lane.Owner.PrepareFrameInstall(_pending, slot);
+                _payloads[slot] = _pendingPayload;
+            }
+            var result = packed ? Lane.Packed(_camera, _planes, Eye, _payloads, null) : Lane.Default(_camera, _planes, Eye, _payloads, null);
+            Lane.Owner.CommitFrame();
+            return result;
         }
     }
 

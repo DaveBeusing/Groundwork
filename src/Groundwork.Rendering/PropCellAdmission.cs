@@ -87,8 +87,8 @@ public sealed partial class PropCellAdmission
             if (cell is null) continue;
             bound += 256 + 2 * 32;
             if (cell.Staged is not null) bound += 2 * 32;
-            if (cell.Packed is not null) bound += 64 + 4 * 32;
-            if (cell.StagedPacked is not null) bound += 64 + 4 * 32;
+            if (cell.Packed is not null) bound += 128 + 8 * 32;
+            if (cell.StagedPacked is not null) bound += 128 + 8 * 32;
         }
         if (_packed is not null) bound += 128 + 5 * 32;
         if (_frame is not null) bound += 128 + 3 * 32;
