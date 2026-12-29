@@ -160,6 +160,40 @@ bool TryLoadReducedClouds(uint2 pixel, out float4 radiance, out float4 transmiss
 
 #endif
 
+#if defined(LAYERED_CLOUDS)
+static const uint AuroraCellSteps = 8;
+
+// False only if no sample within reach of the position can meet a sheet or the glow. AuroraSource describes the shape.
+// The distance to the central sheet changes along the ray by its rate, and the rate by a bounded curvature.
+bool AuroraWithinReach(float3 position, float3 magneticRay, float reach, float stepSize, float pixelDiameter)
+{
+    float radius = length(position);
+    float3 q = -AuroraRotation.xyz;
+    float3 direction = position / radius;
+    float3 magnetic = direction + 2 * cross(q, cross(q, direction) + AuroraRotation.w * direction);
+    float side = magnetic.y < 0 ? -1 : 1;
+    float offset = magnetic.y * side - (0.72 + 0.07 * AuroraShell.z);
+    if (abs(offset) > 0.09 + reach + 24 * (stepSize + pixelDiameter)) return false;
+    float longitude = atan2(magnetic.z, magnetic.x);
+    float horizontal = max(dot(magnetic.xz, magnetic.xz), 0.000001);
+    float longitudeRate = (magnetic.x * magneticRay.z - magnetic.z * magneticRay.x) / (horizontal * radius);
+    float latitudeRate = side * (magneticRay.y - magnetic.y * dot(magnetic, magneticRay)) / radius;
+    float2 ovalSine, ovalCosine, foldSine, foldCosine;
+    sincos(float2(3, 7) * longitude + float2(127, -61) * AuroraPhase.x + float2(1, 2) * AuroraPhase.y, ovalSine, ovalCosine);
+    sincos(float2(29, 67) * (longitude + 2.2 * offset) + float2(181, -233) * AuroraPhase.x + float2(3, 5) * AuroraPhase.y,
+        foldSine, foldCosine);
+    float motion = 0.15 + 0.85 * AuroraShell.z;
+    float foldSlope = motion * dot(float2(0.1305, 0.1072), foldCosine);
+    float slope = 1 - 2.2 * foldSlope;
+    float distance = (offset - dot(float2(0.025, 0.02), ovalSine) - motion * dot(float2(0.0045, 0.0016), foldSine)) / slope;
+    float rate = abs(latitudeRate - (dot(float2(0.075, 0.14), ovalCosine) + foldSlope) * longitudeRate / slope);
+    rate += 24 * (1 + longitudeRate * longitudeRate) * reach;
+    // The sheets lie between -0.0243 and 0.0162 of the central one. Three widths of the widest one reach beyond them.
+    float margin = rate * reach + 3 * max(0.00216, max(rate * stepSize, pixelDiameter));
+    return distance > -0.0243 - margin && distance < 0.0162 + margin;
+}
+#endif
+
 // Emission of the aurora shell alone up to a distance, at full resolution. The caller attenuates it by the media in front.
 float3 AuroraEmission(float3 eye, float3 ray, float rayLength, float3 magneticRay, float rayDiameter, float farDistance)
 {
@@ -187,6 +221,20 @@ float3 AuroraEmission(float3 eye, float3 ray, float rayLength, float3 magneticRa
         float physicalStep = stepSize * rayLength;
         [loop] for (uint sample = 0; sample < steps; sample++)
         {
+#if defined(LAYERED_CLOUDS)
+            // Most of the shell holds no sheet. One test at the centre of a cell can skip all its samples.
+            if (sample % AuroraCellSteps == 0)
+            {
+                float reach = 0.5 * AuroraCellSteps * stepSize;
+                float centre = start + sample * stepSize + reach;
+                if (!AuroraWithinReach(eye + ray * centre, magneticRay, reach * rayLength, physicalStep,
+                    (centre + reach) * rayLength * rayDiameter))
+                {
+                    sample += AuroraCellSteps - 1;
+                    continue;
+                }
+            }
+#endif
             float sampleDistance = start + (sample + 0.5) * stepSize;
             float pixelDiameter = (sampleDistance + stepSize * 0.5) * rayLength * rayDiameter;
             emission += AuroraSource(eye + ray * sampleDistance, magneticRay, physicalStep, pixelDiameter) * physicalStep;

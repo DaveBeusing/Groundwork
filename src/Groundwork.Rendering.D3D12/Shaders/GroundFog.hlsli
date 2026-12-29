@@ -163,7 +163,12 @@ OpticalSegment GroundFogInFront(float depth, float3 eye, float3 ray, float rayLe
     }
     float2 range;
     if (!TryGroundFogRange(eye, ray, surface, range)) return result;
+#if defined(LAYERED_CLOUDS)
+    // Six midpoints stay within two display steps of 64 at the 99.9th percentile.
+    const uint steps = 6;
+#else
     const uint steps = 12;
+#endif
     float stepSize = (range.y - range.x) / steps;
     [loop] for (uint sample = 0; sample < steps; sample++)
     {
