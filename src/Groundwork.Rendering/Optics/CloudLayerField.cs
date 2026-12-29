@@ -14,9 +14,9 @@ public static class CloudLayerField
     /// <summary>Mean cosine of scattering by cloud droplets in sunlight. It decides how much light a deck lets through.</summary>
     public const float DropletAsymmetry = 0.85f;
 
-    /// <summary>Share of the sunlight that reaches the eye after many scatterings. Authored against photographs
-    /// of sunlit cumulus, which stay just below a white surface.</summary>
-    public const float DiffuseShare = 0.6f;
+    /// <summary>Share of the sunlight that reaches the eye after many scatterings. Authored by eye with the three
+    /// lower orders, so that a sunlit cumulus stays just below a white surface and keeps its folds.</summary>
+    public const float DiffuseShare = 0.3f;
 
     /// <summary>Extinction per metre at a canonical planet position, summed over all layers.</summary>
     public static bool TryExtinction(in CloudLayers layers, float planetRadiusMeters, Vector3 position, out float extinction)
@@ -28,7 +28,7 @@ public static class CloudLayerField
     }
 
     /// <summary>Optical depth from a position towards the sun, with the bounded sample count of the illumination.
-    /// The light samples leave out the carving and keep its mean.</summary>
+    /// Only the first light sample is carved; the others keep the mean of the carving.</summary>
     public static bool TryOpticalDepthToSun(in CloudLayers layers, float planetRadiusMeters, Vector3 position,
         in CloudIllumination illumination, out float opticalDepth)
     {
@@ -40,16 +40,22 @@ public static class CloudLayerField
         var root = b * b - Vector3.Dot(origin, origin) + outer * outer;
         if (root <= 0) return true;
         var distance = Math.Clamp(-b + MathF.Sqrt(root), 0, illumination.LightDistanceMeters / planetRadiusMeters);
-        var step = distance / illumination.LightSampleCount;
-        for (var index = 0; index < illumination.LightSampleCount; index++)
+        // Short steps near the sample show the folds of its own cloud, long ones the shadow of the others.
+        var near = 0f;
+        for (var index = 1; index <= illumination.LightSampleCount; index++)
+        {
+            var share = (float)index / illumination.LightSampleCount;
+            var far = distance * share * share;
             opticalDepth += Extinction(layers, planetRadiusMeters,
-                origin + illumination.SunDirection * ((index + 0.5f) * step), true) * step;
+                origin + illumination.SunDirection * (0.5f * (near + far)), index > 1) * (far - near);
+            near = far;
+        }
         return true;
     }
 
-    /// <summary>Lit cloud coefficients for the shared integration. The direct part is scattered once. The diffuse
-    /// part uses the two-stream transmission of a conservative cloud, 1 / (1 + 0.75 (1 - g) tau), so a thick deck
-    /// turns grey and a storm base dark, but never black. The view direction points from the camera to the sample.</summary>
+    /// <summary>Lit cloud coefficients for the shared integration. Three orders of scattering reach
+    /// ever deeper. The rest uses the two-stream transmission of a conservative cloud, 1 / (1 + 0.75 (1 - g) tau), so a
+    /// thick deck turns grey and a storm base dark, but never black. The view direction points from the camera to the sample.</summary>
     public static bool TrySample(in CloudLayers layers, float planetRadiusMeters, Vector3 position, Vector3 viewDirection,
         in CloudIllumination illumination, out OpticalMedium medium)
     {
@@ -58,17 +64,27 @@ public static class CloudLayerField
             !TryExtinction(layers, planetRadiusMeters, position, out var extinction)) return false;
         if (extinction == 0) return true;
         if (!TryOpticalDepthToSun(layers, planetRadiusMeters, position, illumination, out var depth)) return false;
-        const float g = CloudLighting.Anisotropy;
-        var cosine = Math.Clamp(Vector3.Dot(viewDirection, illumination.SunDirection), -1, 1);
-        var denominator = 1 + g * g - 2 * g * cosine;
-        var direct = (1 - g * g) / (denominator * MathF.Sqrt(denominator)) * MathF.Exp(-depth);
-        var diffuse = DiffuseShare / (1 + 0.75f * (1 - DropletAsymmetry) * depth);
-        // Deep inside the layers less of the sky is open.
-        var height = Saturate((position.Length() - planetRadiusMeters - layers.BaseAltitudeMeters) /
-            (layers.TopAltitudeMeters - layers.BaseAltitudeMeters));
-        var light = (illumination.SunRadiance * (direct + diffuse) + illumination.SkyRadiance * (0.4f + 0.6f * height)) / (4 * MathF.PI);
+        var light = Light(layers, planetRadiusMeters, position.Length(),
+            Math.Clamp(Vector3.Dot(viewDirection, illumination.SunDirection), -1, 1), depth, illumination);
         medium = new(new(extinction), extinction * illumination.SingleScatteringAlbedo * light);
         return medium.IsValid;
+    }
+
+    // Each further scattering spreads the light more and lets it reach deeper: 60 percent of the light, 30 percent
+    // of the depth, half the asymmetry. The last term is the two-stream transmission of a conservative cloud.
+    private static Vector3 Light(in CloudLayers layers, float radius, float distance, float cosine, float depth, in CloudIllumination illumination)
+    {
+        var sun = 0f;
+        float share = 0.32f, reach = 1, g = CloudLighting.Anisotropy;
+        for (var order = 0; order < 3; order++)
+        {
+            var denominator = 1 + g * g - 2 * g * cosine;
+            sun += share * (1 - g * g) / (denominator * MathF.Sqrt(denominator)) * MathF.Exp(-reach * depth);
+            share *= 0.6f; reach *= 0.3f; g *= 0.5f;
+        }
+        sun += DiffuseShare / (1 + 0.75f * (1 - DropletAsymmetry) * depth);
+        var height = Saturate((distance - radius - layers.BaseAltitudeMeters) / (layers.TopAltitudeMeters - layers.BaseAltitudeMeters));
+        return (illumination.SunRadiance * sun + illumination.SkyRadiance * (0.4f + 0.6f * height)) / (4 * MathF.PI);
     }
 
     // Positions and results are in planet radii, as in the shader.
@@ -99,36 +115,41 @@ public static class CloudLayerField
         var broad = Values(ground * 0.25f, seed ^ 0x6a09e667u).X;
         // Heaps follow the cells. Sheets follow the broad field and keep the cells as a weak relief.
         // Storms gather several cells into one cluster, so a layer keeps its cell size while a storm builds up.
-        var share = Lerp(Lerp(0.38f, 0.65f, layer.Convection), 0.3f, layer.Anvil);
+        // A closed deck loses its cells: rain falls from an even grey sky.
+        var closed = Smooth((layer.Coverage - 0.55f) / 0.45f);
+        var share = Lerp(Lerp(0.38f, 0.65f, layer.Convection), 0.3f, layer.Anvil) * (1 - 0.7f * closed * (1 - layer.Convection));
         var column = Uniform(Lerp(broad, cells, share));
-        // Carving takes more from heaps than from sheets. The exponent gives that area back.
-        var excess = column - 1 + MathF.Pow(layer.Coverage, Lerp(0.7f, 0.38f, layer.Convection));
+        // Carving takes more from heaps than from sheets. Exponent and bump give that area back.
+        var excess = column - 1 + MathF.Pow(layer.Coverage, Lerp(0.7f, 0.34f, layer.Convection)) +
+            1.8f * layer.Coverage * layer.Coverage * (1 - layer.Coverage) * (1 - layer.Coverage);
         if (excess <= 0) return 0;
         // The margin of a cloud is lower than its middle: domes for heaps, a short bevel for sheets.
-        var body = Saturate(excess / Lerp(0.25f, 0.5f, layer.Convection));
-        var top = Lerp(0.6f + 0.4f * body, 0.25f + 0.75f * MathF.Sqrt(body), layer.Convection);
+        var body = Saturate(excess / Lerp(0.5f, 0.6f, layer.Convection));
+        var top = Lerp(0.6f + 0.4f * body, 0.15f + 0.85f * MathF.Sqrt(body), layer.Convection);
         // A shield spreads wider than its tower: the lower part needs a stronger column.
         var tower = layer.Anvil * (1 - Smooth((height - 0.6f) / 0.25f));
         body = Saturate(body - 0.3f * tower * Smooth(height / 0.35f));
         top = Lerp(top, 0.8f + 0.2f * body, layer.Anvil * Smooth(body / 0.25f));
         // Margins fill up as the gaps close. A full deck must not thin out where the column is weakest.
-        var closed = Smooth((layer.Coverage - 0.55f) / 0.45f);
-        body = Lerp(body, 1, closed);
-        top = MathF.Max(top, 0.6f * closed);
-        var profile = Saturate(height / 0.08f) * Saturate((top - height) / Lerp(0.3f, 0.5f, layer.Convection)) * Saturate(body / Lerp(0.5f, 0.8f, layer.Convection));
-        if (profile <= 0) return 0;
-        // Heaps bulge outwards above the base and fray into wisps below it.
+        // The last gaps keep rounded margins, so this comes late.
+        var filled = closed * closed * closed;
+        body = Lerp(body, 1, filled);
+        top = Lerp(top, 0.7f + 0.3f * top, filled);
+        // The envelope rises slowly from the margin to the middle, so the carving moves the surface by metres.
+        var envelope = Saturate((top - height) / Lerp(0.3f, 0.7f, layer.Convection * (1 - filled))) * Saturate(body / 0.7f);
+        if (envelope <= 0) return 0;
+        // Bulges of three sizes. The smallest soften the margin.
         var carve = 0.5f;
         if (!light)
         {
             var fine = Chart(layer, wind, position * (radius / layer.CellSizeMeters));
-            var billow = 0.55f * Cells(fine * 3, seed ^ 0xbb67ae85u) + 0.3f * Cells(fine * 7, seed ^ 0x3c6ef372u) +
-                0.15f * Cells(fine * 17, seed ^ 0xa54ff53au);
-            carve = Lerp(billow, 1 - billow, Smooth(height / 0.2f));
+            carve = 1 - (0.5f * Cells(fine * 3, seed ^ 0xbb67ae85u) + 0.3f * Cells(fine * 8, seed ^ 0x3c6ef372u) +
+                0.2f * Cells(fine * 21, seed ^ 0xa54ff53au));
         }
-        var strength = Lerp(Lerp(0.5f, 0.85f, layer.Convection), 1, layer.Streaks);
-        carve = Saturate(strength * carve);
-        return Saturate((profile - carve) / Lerp(0.25f, 1, layer.Streaks));
+        carve *= Lerp(Lerp(0.5f, 0.85f, layer.Convection), 1, layer.Streaks);
+        // Droplets grow on the way up: a cloud is thin at its base and margin and dense in its upper middle.
+        var inside = Saturate((envelope - carve) / Lerp(0.5f, 1, layer.Streaks));
+        return inside * Saturate(height / 0.06f) * Lerp(0.5f + 0.9f * height, 1, layer.Streaks);
     }
 
     // Streaks draw the pattern out to eight times its length along the wind.

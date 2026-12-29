@@ -30,25 +30,34 @@ the optical depth. That keeps the brightness of a deck and the darkness of a sto
    noise with a broad field. The base is flat, heaps get domed tops.
 2. The column is spread to an even distribution, so `Coverage` is the covered share. Tests hold it within 0.1 for
    heaps, rolls, sheets and streaks at 15, 40 and 70 percent. At one, every column keeps at least a tenth of its depth.
-3. Three octaves of cellular noise carve the volume: bulges outside, wisps at the base. The density ends inside the
+   A closed sheet loses its cells and becomes an even deck.
+3. An envelope rises slowly from the margin to the middle of a cloud. Three octaves of cellular noise carve bulges into
+   it. Because the envelope is wide, the carving moves the surface by metres instead of leaving a smooth shell.
+4. The density starts thin at base and margin and grows upwards, as droplets do in a rising cloud. It ends inside the
    layer, so a camera can stand below, inside or above it.
 
 One view sample costs at most 48 lattice corners per layer it lies in, 24 for the column and 24 for the carving.
-Outside a cloud it stops after 24. Light samples leave out the carving. The existing field costs 16 (8 in the
+Outside a cloud it stops after 24. The first light sample is carved as well, the
+others leave out the carving. The existing field costs 16 (8 in the
 light-only option), so the cost per sample inside clouds is higher. Only a hardware measurement can qualify it.
 
 ## Light
 
-The direct part is scattered once towards the eye, as in `CloudLighting`. A diffuse part stands for all further
-scattering. It uses the two-stream transmission of a cloud that absorbs nothing, `1 / (1 + 0.75 (1 - g) tau)` with
-`g = 0.85` for water droplets. An optical depth of 10 lets 47 percent of that light through and one of 80 lets 10 percent.
-Without this part, a dense deck would be black from below. Its scale of 0.6 is authored by eye.
+Three orders of scattering reach ever deeper into the cloud. Each keeps 60 percent of the light of the one before, sees
+30 percent of its optical depth and half its asymmetry. A last part stands for all further scattering. It uses the
+two-stream transmission of a cloud that absorbs nothing, `1 / (1 + 0.75 (1 - g) tau)` with `g = 0.85` for water droplets.
+An optical depth of 10 lets 47 percent of that light through and one of 80 lets 10 percent. Without this part, a dense
+deck would be black from below. A single order with one diffuse part gave white rims around flat grey bases. The scales
+0.32 and 0.3 are authored by eye.
+
+The light samples lie on a quadratic scale. The short first steps show the folds of the own cloud, the long last ones
+the shadow of the others.
 
 ## Shader twin
 
 `Shaders/CloudLayers.hlsli` repeats `CloudLayerField`. `CloudLayerConstants` holds its 160 bytes of input. The twin
 ran on a software Vulkan device against the CPU field with 65,536 points in three layers: the density differed by at most
-0.0011 (scale 0 to 1), the optical depth towards the sun by at most 3.5 percent and the light by at most 0.7 percent. The
+0.0002 (scale 0 to 1), the optical depth towards the sun by at most 5.5 percent and the light by at most 0.4 percent. The
 larger values come from rounding at cloud edges.
 
 ## Not covered

@@ -146,6 +146,52 @@ public sealed class CloudLayerFieldTests
     }
 
     [TestMethod]
+    public void HeapsHaveSoftMarginsAndGrowDenserUpwards()
+    {
+        var layers = Stack(Heaps);
+        var full = Heaps.OpticalDepth / Heaps.ThicknessMeters;
+        int cloudy = 0, thin = 0;
+        float low = 0, high = 0;
+        for (var index = 0; index < 6000; index++)
+        {
+            var direction = Direction(index, 6000);
+            Assert.IsTrue(CloudLayerField.TryExtinction(layers, Radius, direction * (Radius + 82 + 3), out var bottom));
+            Assert.IsTrue(CloudLayerField.TryExtinction(layers, Radius, direction * (Radius + 82 + 10), out var middle));
+            (low, high) = (MathF.Max(low, bottom), MathF.Max(high, middle));
+            if (middle > 0) cloudy++;
+            if (middle > 0 && middle < .4f * full) thin++;
+        }
+        // Hard shells look like pebbles. The first version of the field reached a share of 0.09, this one 0.33.
+        Assert.IsGreaterThan(.25f, thin / (float)cloudy);
+        Assert.IsGreaterThan(1.2f * low, high);
+    }
+
+    [TestMethod]
+    public void SunlitSideShadesGraduallyIntoTheShadow()
+    {
+        // Light per unit of extinction, sorted by the depth towards the sun. No step from white to grey.
+        var layers = Stack(Heaps);
+        var samples = new List<(float Depth, float Light)>();
+        for (var index = 0; index < 6000; index++)
+        {
+            var point = Direction(index, 6000) * (Radius + 82 + 9);
+            if (!CloudLayerField.TryExtinction(layers, Radius, point, out var extinction) || extinction == 0) continue;
+            Assert.IsTrue(CloudLayerField.TryOpticalDepthToSun(layers, Radius, point, Light, out var depth));
+            // The view across the sun keeps the phase function constant.
+            var across = Vector3.Normalize(Vector3.Cross(Light.SunDirection, new Vector3(1, 0, .3f)));
+            Assert.IsTrue(CloudLayerField.TrySample(layers, Radius, point, across, Light, out var medium));
+            samples.Add((depth, medium.SourceRadiancePerMeter.X / extinction));
+        }
+        samples.Sort((a, b) => a.Depth.CompareTo(b.Depth));
+        Assert.IsGreaterThan(200, samples.Count);
+        for (var index = 1; index < samples.Count; index++)
+            Assert.IsLessThanOrEqualTo(samples[index - 1].Light + .02f, samples[index].Light);
+        var thin = samples.First(sample => sample.Depth > 1).Light;
+        Assert.IsGreaterThan(.35f * samples[0].Light, thin);
+        Assert.IsGreaterThan(thin * 1.0001f, samples[0].Light);
+    }
+
+    [TestMethod]
     public void InvalidInputIsRejectedAndAbsentLayersAreNot()
     {
         var point = new Vector3(0, Radius + 90, 0);
