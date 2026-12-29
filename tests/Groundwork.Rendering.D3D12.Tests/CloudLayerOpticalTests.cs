@@ -79,6 +79,25 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraSceneOutputThinLayerLeavesStepsForTheCloudsAround()
+    {
+        await using var run = await StartGroundFogRun(PlainSceneOutput);
+        var natural = run.NaturalSky(rise: 0);
+        var altitude = natural.EyeMeters.Length() - natural.PlanetRadiusMeters;
+        var heaps = new CloudLayers(42, Vector3.UnitX, new(MathF.Max(0, altitude - 25), 57, .4f, 20, 55, 1, 0, 0), default, default);
+        var sky = LayeredForegroundSky(natural) with { GroundFog = null, Aurora = null, CloudLayers = heaps };
+        // The camera is inside a thin layer that nobody can see. It asks for short steps, which all layers share.
+        var thin = new CloudLayer(MathF.Max(0, altitude - 1.9f), 3.8f, 1, .001f, 60, 0, 0, 0);
+        var alone = await run.Draw(run.NaturalCamera(rise: 0) with { Sky = sky });
+        var both = await run.Draw(run.NaturalCamera(rise: 0) with { Sky = sky with { CloudLayers = heaps with { Middle = thin } } });
+        foreach (var frame in new[] { alone, both })
+            Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, frame.Snapshot.OpticalStatus, $"Refused: {frame.Snapshot.VolumeOpticalReason}.");
+        SaveVolumeSeamEvidence(alone.Pixels, both.Pixels, "cloud-layers-thin");
+        var change = CompareTemporalClouds("thin layer", alone.Pixels, both.Pixels);
+        Assert.IsLessThanOrEqualTo(.7, change.Mean, "The thin layer took the steps of the clouds around it.");
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task WarpVolumeAuroraSceneOutputCloudLayersComposeForegroundAndFog()
     {
         await using var run = await StartGroundFogRun(PlainSceneOutput);
