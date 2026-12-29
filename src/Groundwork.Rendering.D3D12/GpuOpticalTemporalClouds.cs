@@ -1,0 +1,241 @@
+using TerraFX.Interop.DirectX;
+using static Groundwork.Rendering.D3D12.GpuNative;
+using static TerraFX.Interop.Windows.Windows;
+
+namespace Groundwork.Rendering.D3D12;
+
+/// <summary>Cloud layers distributed over four frames, for the Volume routes with linear scene output.</summary>
+internal sealed unsafe partial class GpuDevice
+{
+    internal const int TemporalCloudScale = 2;
+    // All targets together. They need about 58 MiB at the largest admitted extent.
+    internal const ulong TemporalCloudMaximumAlignedBytes = 64 * 1024 * 1024;
+    private const uint TemporalTraceTargets = 3;
+    private const uint TemporalHistoryTargets = 2;
+    private const uint TemporalCloudDescriptors = TemporalTraceTargets + 2 * TemporalHistoryTargets;
+    private const DXGI_FORMAT TemporalRadianceFormat = DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT;
+    private const DXGI_FORMAT TemporalTransmissionFormat = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM;
+    private const DXGI_FORMAT TemporalDistanceFormat = DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT;
+
+    [System.Runtime.CompilerServices.InlineArray((int)TemporalCloudDescriptors)]
+    private struct TemporalCloudResources
+    {
+        private nint _first;
+    }
+
+    // Radiance, transmission and distance of the marched pixels, then radiance and transmission of two images. One image
+    // holds the last submitted frame while the other one is written.
+    private TemporalCloudResources _temporalCloudTargets;
+    private ID3D12DescriptorHeap* _temporalCloudRtv;
+    private ID3D12RootSignature* _temporalCloudRoot;
+    private ID3D12PipelineState* _temporalTracePipeline;
+    private ID3D12PipelineState* _temporalResolvePipeline;
+    private ID3D12PipelineState* _temporalSkyPipeline;
+    private ID3D12PipelineState* _temporalForegroundPipeline;
+    private int _temporalCloudWidth, _temporalCloudHeight;
+    private bool _recordingTemporalClouds;
+    private uint _temporalCloudFrame;
+    private uint _temporalCloudImage;
+    private TemporalCloudView? _temporalCloudLast;
+    private TemporalCloudView? _temporalCloudRecorded;
+    internal Func<int?>? TemporalCloudFailureForTests;
+    internal bool TemporalCloudHistoryUsedForTests { get; private set; }
+
+    private uint TemporalCloudOutput => TemporalTraceTargets + (1 - _temporalCloudImage) * TemporalHistoryTargets;
+    private uint TemporalCloudHistory => TemporalTraceTargets + _temporalCloudImage * TemporalHistoryTargets;
+
+    private bool RequestsTemporalClouds(in RenderSky sky) => UsesSceneColor &&
+        sky is { CloudLayers: not null, CloudLighting: not null, Optical: { Quality: RenderOpticalQuality.TemporalCloudLayers } };
+
+    /// <summary>Prepares every resource of the temporal route. On failure the caller marches every pixel.</summary>
+    private bool TryPrepareTemporalClouds(int width, int height, bool foreground)
+    {
+        _temporalCloudRecorded = null;
+        try
+        {
+            Check(TemporalCloudFailureForTests?.Invoke() ?? 0, "Prepare temporal clouds");
+            if (_temporalCloudWidth != width || _temporalCloudHeight != height)
+            {
+                if (_temporalCloudWidth != 0 && !IsIdle) return false;
+                ReleaseTemporalCloudTargets();
+                if (!TryCreateTemporalCloudTargets(width, height)) return false;
+            }
+            if (_temporalCloudRoot == null) _temporalCloudRoot = CreateVolumeOpticalRoot(temporalClouds: true);
+            if (_temporalTracePipeline == null)
+                _temporalTracePipeline = CreateCloudPassPipeline("SceneColor.TemporalCloudTrace.ps.dxil", _temporalCloudRoot,
+                    [TemporalRadianceFormat, TemporalTransmissionFormat, TemporalDistanceFormat]);
+            if (_temporalResolvePipeline == null)
+                _temporalResolvePipeline = CreateCloudPassPipeline("SceneColor.TemporalCloudResolve.ps.dxil", _temporalCloudRoot,
+                    [TemporalRadianceFormat, TemporalTransmissionFormat]);
+            if (foreground && _temporalForegroundPipeline == null) _temporalForegroundPipeline = CreateComposite();
+            if (!foreground && _temporalSkyPipeline == null) _temporalSkyPipeline = CreateComposite();
+            return true;
+        }
+        catch (GpuNativeException) when (!IsRemoved)
+        {
+            // Targets without a published extent were never recorded.
+            if (_temporalCloudWidth == 0) ReleaseTemporalCloudTargets();
+            return false;
+        }
+
+        ID3D12PipelineState* CreateComposite() => CreateFramePipeline(_temporalCloudRoot, sky: true, opticalComposite: true,
+            volumeOpticalComposite: true, volumeCloudOpticalComposite: !foreground, volumeForegroundOpticalComposite: foreground,
+            temporalClouds: true);
+    }
+
+    private bool TryCreateTemporalCloudTargets(int width, int height)
+    {
+        var descriptions = stackalloc D3D12_RESOURCE_DESC[(int)TemporalCloudDescriptors];
+        var allocations = stackalloc ulong[(int)TemporalCloudDescriptors];
+        ulong total = 0;
+        for (var index = 0; index < TemporalCloudDescriptors; index++)
+        {
+            var scale = index < TemporalTraceTargets ? TemporalCloudScale : 1;
+            descriptions[index] = Texture((width + scale - 1) / scale, (height + scale - 1) / scale, TemporalCloudFormat(index),
+                D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+            allocations[index] = _device->GetResourceAllocationInfo(1, 1, &descriptions[index]).SizeInBytes;
+            // An unsupported description reports the largest value.
+            if (allocations[index] == 0 || allocations[index] > TemporalCloudMaximumAlignedBytes) return false;
+            total += allocations[index];
+        }
+        if (total > TemporalCloudMaximumAlignedBytes) return false;
+        var heapDescription = new D3D12_DESCRIPTOR_HEAP_DESC
+        {
+            Type = D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV, NumDescriptors = TemporalCloudDescriptors,
+        };
+        ID3D12DescriptorHeap* heap = null;
+        Check(_device->CreateDescriptorHeap(&heapDescription, __uuidof<ID3D12DescriptorHeap>(), (void**)&heap),
+            "Create temporal cloud target heap");
+        _temporalCloudRtv = heap;
+        EnsureFrameSrv();
+        for (var index = 0; index < TemporalCloudDescriptors; index++)
+        {
+            var format = TemporalCloudFormat(index);
+            var clear = new D3D12_CLEAR_VALUE { Format = format };
+            var resource = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT, descriptions[index],
+                D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear);
+            _temporalCloudTargets[index] = (nint)resource;
+            ObserveResource(resource, D3D12ResourceOwner.Optical, allocations[index]);
+            _device->CreateRenderTargetView(resource, null, TemporalCloudTargetView((uint)index));
+            WriteTextureSrv(resource, format, OpticalFirstDescriptor + 5 + (uint)index);
+        }
+        _temporalCloudWidth = width;
+        _temporalCloudHeight = height;
+        return true;
+    }
+
+    private static DXGI_FORMAT TemporalCloudFormat(int index) => index switch
+    {
+        0 or 3 or 5 => TemporalRadianceFormat,
+        2 => TemporalDistanceFormat,
+        _ => TemporalTransmissionFormat,
+    };
+
+    private D3D12_CPU_DESCRIPTOR_HANDLE TemporalCloudTargetView(uint index)
+    {
+        var handle = _temporalCloudRtv->GetCPUDescriptorHandleForHeapStart();
+        handle.ptr += index * _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+        return handle;
+    }
+
+    /// <summary>Records inside the optical composite. Depth is readable and the frame constants are written.</summary>
+    private void DrawTemporalClouds(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderSky sky, ulong frameConstants,
+        D3D12_GPU_DESCRIPTOR_HANDLE depth)
+    {
+        var globe = _volumeOpticalAdmission.SessionGlobe;
+        var view = new TemporalCloudView(globe ? default : _volumeOpticalAdmission.Coverage.Descriptor.WorldId, globe,
+            target.Width, target.Height, sky.PlanetRadiusMeters, _volumeOpticalAdmission.Rays,
+            sky.CloudLayers!.Value, sky.CloudLighting!.Value);
+        TemporalCloudConstants constants;
+        if (_temporalCloudLast is { } last) TemporalCloudHistoryUsedForTests = view.TryContinue(last, _temporalCloudFrame, out constants);
+        else
+        {
+            TemporalCloudHistoryUsedForTests = false;
+            constants = TemporalCloudView.WithoutHistory(_temporalCloudFrame);
+        }
+        for (var index = 0; index < TemporalCloudDescriptors; index++)
+            ObserveUse((ID3D12Resource*)_temporalCloudTargets[index]);
+        commands->SetGraphicsRootSignature(_temporalCloudRoot);
+        commands->SetGraphicsRootConstantBufferView(0, frameConstants);
+        commands->SetGraphicsRoot32BitConstants(5, TemporalCloudConstants.Dwords, &constants, 0);
+        // These passes read no scene color. The depth view keeps the shared root complete.
+        commands->SetGraphicsRootDescriptorTable(1, depth);
+        commands->SetGraphicsRootDescriptorTable(2, depth);
+        commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        BindTemporalClouds(commands, TemporalCloudHistory);
+        DrawTemporalCloudPass(commands, _temporalTracePipeline, 0, TemporalTraceTargets, TemporalCloudScale);
+        DrawTemporalCloudPass(commands, _temporalResolvePipeline, TemporalCloudOutput, TemporalHistoryTargets, 1);
+        commands->OMSetRenderTargets(0, null, false, null);
+        _temporalCloudRecorded = view;
+    }
+
+    private void DrawTemporalCloudPass(ID3D12GraphicsCommandList* commands, ID3D12PipelineState* pipeline, uint first, uint count, int scale)
+    {
+        for (var index = first; index < first + count; index++)
+            RecordTransition(commands, (ID3D12Resource*)_temporalCloudTargets[(int)index],
+                D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
+        var width = (_temporalCloudWidth + scale - 1) / scale;
+        var height = (_temporalCloudHeight + scale - 1) / scale;
+        var viewport = new D3D12_VIEWPORT { Width = width, Height = height, MaxDepth = 1 };
+        var scissor = new TerraFX.Interop.Windows.RECT { right = width, bottom = height };
+        commands->RSSetViewports(1, &viewport);
+        commands->RSSetScissorRects(1, &scissor);
+        // The views of one pass are consecutive.
+        var views = TemporalCloudTargetView(first);
+        commands->OMSetRenderTargets(count, &views, true, null);
+        commands->SetPipelineState(pipeline);
+        RecordSkyDraw(commands, 1);
+        for (var index = first; index < first + count; index++)
+            RecordTransition(commands, (ID3D12Resource*)_temporalCloudTargets[(int)index],
+                D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    }
+
+    /// <summary>Binds the marched pixels and one image to the temporal root.</summary>
+    private void BindTemporalClouds(ID3D12GraphicsCommandList* commands, uint image)
+    {
+        var increment = _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        var descriptor = _shadowSrv->GetGPUDescriptorHandleForHeapStart();
+        descriptor.ptr += (OpticalFirstDescriptor + 5) * increment;
+        commands->SetGraphicsRootDescriptorTable(3, descriptor);
+        descriptor.ptr += image * increment;
+        commands->SetGraphicsRootDescriptorTable(4, descriptor);
+    }
+
+    /// <summary>Runs after every accepted submission. A rejected list never ran, so it must not become the last image. A frame
+    /// without this route ends the history.</summary>
+    private void PublishTemporalClouds()
+    {
+        _temporalCloudLast = _recordingTemporalClouds ? _temporalCloudRecorded : null;
+        _temporalCloudRecorded = null;
+        if (_temporalCloudLast is null) return;
+        _temporalCloudImage = 1 - _temporalCloudImage;
+        _temporalCloudFrame++;
+    }
+
+    private void ReleaseTemporalCloudTargets()
+    {
+        for (var index = 0; index < TemporalCloudDescriptors; index++)
+        {
+            ReleaseObservedResource((ID3D12Resource*)_temporalCloudTargets[index]);
+            _temporalCloudTargets[index] = 0;
+        }
+        Release(_temporalCloudRtv);
+        _temporalCloudRtv = null;
+        _temporalCloudWidth = _temporalCloudHeight = 0;
+        _temporalCloudLast = _temporalCloudRecorded = null;
+    }
+
+    private void ReleaseTemporalCloudPipelines()
+    {
+        Release(_temporalTracePipeline);
+        Release(_temporalResolvePipeline);
+        Release(_temporalSkyPipeline);
+        Release(_temporalForegroundPipeline);
+        Release(_temporalCloudRoot);
+        _temporalTracePipeline = null;
+        _temporalResolvePipeline = null;
+        _temporalSkyPipeline = null;
+        _temporalForegroundPipeline = null;
+        _temporalCloudRoot = null;
+    }
+}

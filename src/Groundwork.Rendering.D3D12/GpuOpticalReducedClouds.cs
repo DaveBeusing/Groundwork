@@ -41,7 +41,8 @@ internal sealed unsafe partial class GpuDevice
                 if (!TryCreateReducedCloudTargets(width, height)) return false;
             }
             if (_reducedCloudRoot == null) _reducedCloudRoot = CreateVolumeOpticalRoot(reducedClouds: true);
-            if (_reducedCloudPipeline == null) _reducedCloudPipeline = CreateReducedCloudPipeline();
+            if (_reducedCloudPipeline == null) _reducedCloudPipeline = CreateCloudPassPipeline(
+                "SceneColor.ReducedCloud.ps.dxil", _volumeOpticalRoot, [ReducedCloudFormat, ReducedCloudFormat]);
             if (foreground && _reducedCloudForegroundPipeline == null)
                 _reducedCloudForegroundPipeline = CreateFramePipeline(_reducedCloudRoot, sky: true, opticalComposite: true,
                     volumeOpticalComposite: true, volumeForegroundOpticalComposite: true, reducedClouds: true);
@@ -97,15 +98,16 @@ internal sealed unsafe partial class GpuDevice
         return handle;
     }
 
-    private ID3D12PipelineState* CreateReducedCloudPipeline()
+    private ID3D12PipelineState* CreateCloudPassPipeline(string pixelShaderName, ID3D12RootSignature* root,
+        ReadOnlySpan<DXGI_FORMAT> formats)
     {
         var vertexShader = LoadShader("Preview.Sky.vs.dxil");
-        var pixelShader = LoadShader("SceneColor.ReducedCloud.ps.dxil");
+        var pixelShader = LoadShader(pixelShaderName);
         fixed (byte* vs = vertexShader, ps = pixelShader)
         {
             var description = new D3D12_GRAPHICS_PIPELINE_STATE_DESC
             {
-                pRootSignature = _volumeOpticalRoot,
+                pRootSignature = root,
                 VS = new() { pShaderBytecode = vs, BytecodeLength = (nuint)vertexShader.Length },
                 PS = new() { pShaderBytecode = ps, BytecodeLength = (nuint)pixelShader.Length },
                 SampleMask = uint.MaxValue,
@@ -116,19 +118,19 @@ internal sealed unsafe partial class GpuDevice
                     DepthClipEnable = true,
                 },
                 PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE.D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
-                NumRenderTargets = 2,
+                NumRenderTargets = (uint)formats.Length,
                 SampleDesc = new() { Count = 1 },
             };
-            for (var index = 0; index < 2; index++)
+            for (var index = 0; index < formats.Length; index++)
             {
-                description.RTVFormats[index] = ReducedCloudFormat;
+                description.RTVFormats[index] = formats[index];
                 description.BlendState.RenderTarget[index].RenderTargetWriteMask =
                     (byte)D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_ALL;
             }
             ID3D12PipelineState* pipeline = null;
             var result = _device->CreateGraphicsPipelineState(&description, __uuidof<ID3D12PipelineState>(), (void**)&pipeline);
             if (result.Value < 0) Release(pipeline);
-            Check(result, "Create reduced cloud pipeline");
+            Check(result, "Create cloud pass pipeline");
             return pipeline;
         }
     }

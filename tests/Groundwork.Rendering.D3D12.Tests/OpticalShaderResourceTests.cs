@@ -56,6 +56,18 @@ public sealed class OpticalShaderResourceTests
         Assert.IsFalse(Read(name + ".ps.dxil").AsSpan().SequenceEqual(layered));
     }
 
+    [TestMethod]
+    [DataRow("SceneColor.VolumeCloudOptical")]
+    [DataRow("SceneColor.VolumeForegroundOptical")]
+    public void TemporalCloudsEmbedTheirPassesAndEveryComposite(string name)
+    {
+        Assert.IsTrue(Read("SceneColor.TemporalCloudTrace.ps.dxil").AsSpan().StartsWith("DXBC"u8));
+        Assert.IsTrue(Read("SceneColor.TemporalCloudResolve.ps.dxil").AsSpan().StartsWith("DXBC"u8));
+        var temporal = Read(name + "Temporal.ps.dxil");
+        Assert.IsTrue(temporal.AsSpan().StartsWith("DXBC"u8));
+        Assert.IsFalse(Read(name + "Layered.ps.dxil").AsSpan().SequenceEqual(temporal));
+    }
+
     private static byte[] Read(string resource)
     {
         using var stream = typeof(GpuDevice).Assembly.GetManifestResourceStream(resource);

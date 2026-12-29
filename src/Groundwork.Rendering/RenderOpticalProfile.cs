@@ -2,7 +2,8 @@ namespace Groundwork.Rendering;
 
 /// <summary>Opt-in scene-linear, full-frame optical composition. Quality fixes work before recording.</summary>
 /// <param name="Exposure">Shared exposure applied once, after optical composition.</param>
-/// <param name="Quality">Bounded integration profile; no temporal history or automatic frame-time adaptation.</param>
+/// <param name="Quality">Bounded integration profile without automatic frame-time adaptation. Only TemporalCloudLayers uses
+/// earlier frames.</param>
 public readonly record struct RenderOpticalProfile(float Exposure = 1,
     RenderOpticalQuality Quality = RenderOpticalQuality.FullResolution128)
 {
@@ -27,7 +28,8 @@ public readonly record struct RenderOpticalProfile(float Exposure = 1,
 
     internal bool IsValid => !(ReferenceBody && VolumeSky) && (!VolumeForeground || VolumeSky && !ReferenceBody) && (SceneOrigin is null || SceneOrigin.Value.IsValid) && Exposure is >= 0.01f and <= 16 &&
         (Quality is RenderOpticalQuality.FullResolution64 or RenderOpticalQuality.FullResolution128 ||
-            Quality == RenderOpticalQuality.ReducedClouds && VolumeSky);
+            Quality == RenderOpticalQuality.ReducedClouds && VolumeSky ||
+            Quality == RenderOpticalQuality.TemporalCloudLayers && VolumeSky);
 }
 
 public enum RenderOpticalQuality : byte
@@ -39,4 +41,10 @@ public enum RenderOpticalQuality : byte
     /// each. Terrain, fog, aurora, stars and the solar disk keep full resolution. Without clouds, linear scene color output or
     /// the extra targets, the result is FullResolution128.</summary>
     ReducedClouds = 3,
+
+    /// <summary>Requires VolumeSky. Every frame marches one of four clear pixels through RenderSky.CloudLayers. The others come
+    /// from the last frame, moved with the camera and the wind. A still view reaches the full resolution after four frames.
+    /// After a cut, a resize or a jump of weather or light, clouds are soft for up to four frames. Everything else keeps full
+    /// resolution. Without CloudLayers, linear scene color output or the extra targets, the result is FullResolution128.</summary>
+    TemporalCloudLayers = 4,
 }

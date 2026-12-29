@@ -8,7 +8,7 @@ public sealed partial class PresentationSmokeTests
 {
     private static readonly JsonSerializerOptions OpticalTimingJson = new() { WriteIndented = true };
 
-    private sealed record OpticalEffect(string Name, RenderSky Sky);
+    private sealed record OpticalEffect(string Name, RenderSky Sky, bool KeepsHistory = false);
 
     private sealed record OpticalEffectTiming(string View, string Effect, int Width, int Height, double MedianMicroseconds,
         double P95Microseconds, double MedianAboveAirMicroseconds, double[] Microseconds);
@@ -37,7 +37,7 @@ public sealed partial class PresentationSmokeTests
             await MeasureOpticalEffects(output, 1, 192, 108, warp: true);
             using var report = JsonDocument.Parse(await File.ReadAllBytesAsync(output));
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
-            Assert.AreEqual(8 + 4 * 2, report.RootElement.GetProperty("timings").GetArrayLength());
+            Assert.AreEqual(10 + 4 * 2, report.RootElement.GetProperty("timings").GetArrayLength());
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -67,6 +67,8 @@ public sealed partial class PresentationSmokeTests
             {
                 // Reverse every second pass, so slow drift does not favour one effect.
                 var index = frame % 2 == 0 ? step : effects.Length - 1 - step;
+                // Another effect ends the history. One frame more shows the cost of a running view.
+                if (effects[index].KeepsHistory) await run.Draw(camera with { Sky = effects[index].Sky });
                 var drawn = await run.Draw(camera with { Sky = effects[index].Sky });
                 Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, drawn.Snapshot.OpticalStatus, effects[index].Name);
                 size = (drawn.Pixels.Width, drawn.Pixels.Height);
@@ -153,10 +155,13 @@ public sealed partial class PresentationSmokeTests
             new("clouds", clouds),
             new("clouds-reduced", WithReducedClouds(clouds)),
             new("layers", layers),
+            new("layers-temporal", WithTemporalClouds(layers), KeepsHistory: true),
             new("deck", layers with { CloudLayers = GlobeDeck }),
             new("aurora", air with { Aurora = natural.Aurora }),
             new("fog", air with { GroundFog = VisibleGroundFog }),
             new("layers-aurora-fog", layers with { Aurora = natural.Aurora, GroundFog = VisibleGroundFog }),
+            new("layers-temporal-aurora-fog", WithTemporalClouds(layers with { Aurora = natural.Aurora, GroundFog = VisibleGroundFog }),
+                KeepsHistory: true),
         ];
     }
 }

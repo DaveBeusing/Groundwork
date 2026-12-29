@@ -81,6 +81,7 @@ internal sealed unsafe partial class GpuDevice
             _recordingOptical = false;
             _recordingVolumeOptical = false;
             _recordingReducedClouds = false;
+            _recordingTemporalClouds = false;
             _volumeOpticalAdmission = default;
         }
         if (_volumeOpticalPreparationFailed)
@@ -172,6 +173,7 @@ internal sealed unsafe partial class GpuDevice
     private bool TryPrepareVolumeOpticalTarget(int width, int height, in RenderSky sky)
     {
         _recordingReducedClouds = false;
+        _recordingTemporalClouds = false;
         if (!_opticalEnabled || width < 1 || height < 1 || (long)width * height > OpticalMaximumPixels)
             return false;
         // Nonzero extents are published only after the complete preparation.
@@ -252,7 +254,11 @@ internal sealed unsafe partial class GpuDevice
 
     private bool TryPrepareVolumeClouds(int width, int height, in RenderSky sky)
     {
-        if (sky.CloudLayers.HasValue) return TryPrepareLayeredClouds(foreground: false);
+        if (sky.CloudLayers.HasValue)
+        {
+            _recordingTemporalClouds = RequestsTemporalClouds(sky) && TryPrepareTemporalClouds(width, height, foreground: false);
+            return _recordingTemporalClouds || TryPrepareLayeredClouds(foreground: false);
+        }
         _recordingReducedClouds = RequestsReducedClouds(sky) && TryPrepareReducedClouds(width, height, foreground: false);
         return _recordingReducedClouds || TryPrepareVolumeCloudOpticalPipeline();
     }
@@ -274,18 +280,20 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
-    private ID3D12RootSignature* CreateVolumeOpticalRoot(bool reducedClouds = false)
+    private ID3D12RootSignature* CreateVolumeOpticalRoot(bool reducedClouds = false, bool temporalClouds = false)
     {
-        var tables = reducedClouds ? 3u : 2u;
-        D3D12_DESCRIPTOR_RANGE* ranges = stackalloc D3D12_DESCRIPTOR_RANGE[3];
-        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[4];
+        // The temporal root adds the marched values at t2, the last or current frame at t5 and its own root constants.
+        var tables = temporalClouds ? 4u : reducedClouds ? 3u : 2u;
+        D3D12_DESCRIPTOR_RANGE* ranges = stackalloc D3D12_DESCRIPTOR_RANGE[4];
+        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[6];
         parameters[0] = new() { ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_CBV };
         for (uint index = 0; index < tables; index++)
         {
             ranges[index] = new()
             {
                 RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
-                NumDescriptors = index == 2 ? 2u : 1u, BaseShaderRegister = index,
+                NumDescriptors = index < 2 ? 1 : temporalClouds && index == 2 ? TemporalTraceTargets : 2,
+                BaseShaderRegister = index < 3 ? index : 5,
             };
             parameters[index + 1] = new()
             {
@@ -294,7 +302,14 @@ internal sealed unsafe partial class GpuDevice
                 ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
             };
         }
-        D3D12_ROOT_SIGNATURE_DESC description = new() { NumParameters = tables + 1, pParameters = parameters };
+        if (temporalClouds)
+            parameters[tables + 1] = new()
+            {
+                ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
+                Constants = new() { ShaderRegister = 1, Num32BitValues = TemporalCloudConstants.Dwords },
+                ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+            };
+        D3D12_ROOT_SIGNATURE_DESC description = new() { NumParameters = tables + (temporalClouds ? 2u : 1u), pParameters = parameters };
         ID3DBlob* blob = null;
         ID3DBlob* error = null;
         try
@@ -369,15 +384,18 @@ internal sealed unsafe partial class GpuDevice
         var depthDescriptor = firstDescriptor;
         depthDescriptor.ptr += increment;
         if (_recordingReducedClouds) DrawReducedClouds(commands, frameConstants, depthDescriptor);
+        if (_recordingTemporalClouds) DrawTemporalClouds(commands, target, frame.Sky.Value, frameConstants, depthDescriptor);
         var rtv = target.Rtv;
         BindFrameRaster(commands, target);
         commands->OMSetRenderTargets(1, &rtv, false, null);
         commands->SetPipelineState(_recordingReducedClouds
             ? _recordingVolumeForeground ? _reducedCloudForegroundPipeline : _reducedCloudSkyPipeline
+            : _recordingTemporalClouds ? _recordingVolumeForeground ? _temporalForegroundPipeline : _temporalSkyPipeline
             : frame.Sky.Value.CloudLayers.HasValue ? _recordingVolumeForeground ? _layeredForegroundPipeline : _layeredSkyPipeline
             : _recordingVolumeForeground ? _volumeForegroundOpticalPipeline :
             frame.Sky.Value.Clouds.HasValue ? _volumeCloudOpticalPipeline : _volumeOpticalPipeline);
-        commands->SetGraphicsRootSignature(_recordingReducedClouds ? _reducedCloudRoot : _volumeOpticalRoot);
+        commands->SetGraphicsRootSignature(_recordingReducedClouds ? _reducedCloudRoot :
+            _recordingTemporalClouds ? _temporalCloudRoot : _volumeOpticalRoot);
         commands->SetGraphicsRootConstantBufferView(0, frameConstants);
         // The direct route does not read a color. Bind its depth view to keep the shared root complete.
         var descriptor = firstDescriptor;
@@ -389,6 +407,7 @@ internal sealed unsafe partial class GpuDevice
             descriptor.ptr = firstDescriptor.ptr + 3 * increment;
             commands->SetGraphicsRootDescriptorTable(3, descriptor);
         }
+        if (_recordingTemporalClouds) BindTemporalClouds(commands, TemporalCloudOutput);
         commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         RecordSkyDraw(commands, 1);
         RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
@@ -398,6 +417,7 @@ internal sealed unsafe partial class GpuDevice
     private void ReleaseVolumeOpticalTarget()
     {
         ReleaseReducedCloudTargets();
+        ReleaseTemporalCloudTargets();
         ReleaseObservedResource(_volumeOpticalColor);
         Release(_volumeOpticalRtv);
         _volumeOpticalColor = null;
@@ -414,6 +434,7 @@ internal sealed unsafe partial class GpuDevice
         _volumeOpticalConstants = null;
         ReleaseReducedCloudPipelines();
         ReleaseLayeredCloudPipelines();
+        ReleaseTemporalCloudPipelines();
         Release(_volumeOpticalPipeline);
         Release(_volumeCloudOpticalPipeline);
         Release(_volumeForegroundOpticalPipeline);

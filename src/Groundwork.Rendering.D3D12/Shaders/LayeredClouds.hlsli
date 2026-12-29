@@ -19,6 +19,9 @@ struct LayeredMedia
     float3 toSplit;       // transmission in front of the split distance
     float airLuminance;   // light from air alone, for the visibility of stars
     float depthToSun;     // of the last sample in the current cloud, negative outside
+#if defined(TEMPORAL_CLOUD_TRACE)
+    float2 cloudDistance; // weighted by the light that the cloud takes away, sum of the weights
+#endif
 };
 
 // Zero when absent.
@@ -53,6 +56,9 @@ void LayeredAccumulate(inout LayeredMedia media, float3 position, float cloud, f
         extinction += cloud;
     }
     else media.depthToSun = -1;
+#if defined(TEMPORAL_CLOUD_TRACE)
+    float before = media.whole.transmission.g;
+#endif
     OpticalAccumulate(media.whole, OpticalHomogeneous(extinction, scattering, physicalStep));
     // The rest of a dense cloud adds the light of an endless one like this sample.
     if (cloud * physicalStep > 0.5 && all(media.whole.transmission < LayeredFill))
@@ -60,6 +66,10 @@ void LayeredAccumulate(inout LayeredMedia media, float3 position, float cloud, f
         media.whole.radiance += media.whole.transmission * scattering / extinction;
         media.whole.transmission = 0;
     }
+#if defined(TEMPORAL_CLOUD_TRACE)
+    float taken = cloud > 0 ? before - media.whole.transmission.g : 0;
+    media.cloudDistance += taken * float2(length(position - VolumeEye.xyz * VolumeEye.w), 1);
+#endif
 }
 
 // Bounded: at most LayeredAirSteps for each of the sixteen intervals and OpticalParameters.w cloud steps for the ray.
@@ -70,6 +80,9 @@ LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float f
     media.toSplit = 1;
     media.airLuminance = 0;
     media.depthToSun = -1;
+#if defined(TEMPORAL_CLOUD_TRACE)
+    media.cloudDistance = 0;
+#endif
     float mu = dot(ray, SunEnergy.xyz) / rayLength;
     float phaseR, phaseM;
     AirPhases(mu, phaseR, phaseM);

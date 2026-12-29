@@ -99,6 +99,54 @@ On 29 December 2026 layers cost 4.2 ms by day and 3.0 ms at night above clear ai
 Aurora and ground fog added 4.1 ms and 3.8 ms to that, before the two savings above. The proposed limit for clouds is
 0.75 ms and is missed.
 
+### Cloud layers distributed over four frames
+
+`RenderOpticalQuality.TemporalCloudLayers` is an opt-in level for `RenderSky.CloudLayers`. The other levels never use an
+earlier frame. It needs `VolumeSky` and the linear scene output. Three steps replace the march of the composite for clear
+pixels:
+
+1. **March:** one of four pixels, at half the width and height. The place in each block of two by two changes with every
+   frame. This pass also stores the mean distance of the visible cloud.
+2. **Resolve:** a marched pixel keeps its value. Every other pixel takes its value from the last frame. The distance gives
+   the way back through the motion of the camera, and each layer adds its own wind.
+3. **Composite:** as before. Aurora, fog, stars, the solar disk and terrain keep the current frame and full resolution.
+
+A pixel does not trust the last frame blindly:
+
+- The value stays within the range of the marched neighbours, widened by half of that range.
+- Between two and five pixels of motion in one frame the last frame fades out. Near clouds change their shape too fast.
+- An opaque or outside pixel in the last frame has no value. Without a value and without a marched neighbour the composite
+  marches the pixel itself. Opaque pixels always do that.
+
+The whole last frame is dropped after any submitted frame without this level, and when the world, extent, lens, planet
+radius, seed, wind axis or cell size changes. A turn of more than 30 degrees, travel or wind of more than one cloud cell, and
+a jump of coverage, shape, altitude or light in one frame do the same. Clouds are then soft for up to four frames. A rejected
+command list never becomes the last frame. Terrain edits need no reset, because depth is always the current one.
+
+The level uses seven targets: 58 MiB at 1920×1080, with a cap of 64 MiB. They stay until the extent changes. If they are not
+available, the frame marches every pixel. Views that look down on the ground through clouds gain little, since those pixels
+are opaque.
+
+Trial with these shaders against the full march, 128×72 pixels of a narrow view, steps of the displayed 8-bit image:
+
+| View | Mean | 99th percentile |
+| --- | --- | --- |
+| Still, after four frames | 0.01 | 0 |
+| Slow walk | 0.27 | 3.8 |
+| Turn, 0.05 and 1.5 degrees for each frame | 0.76, 0.54 | 12.5, 8.4 |
+| Flight below, beside and above heaps, 0.8 to 1.5 m for each frame | 0.95 to 1.13 | 16 to 20 |
+| Flight through a heap | 1.71 | 32 |
+| Wind, 0.45 m for each frame | 0.92 | 14 |
+
+The errors in motion lie on cloud edges. The full march also changes there from frame to frame: its last image, moved in the
+same way, differs from the next one by 1.0 to 1.3 on average in flight and by 4.7 inside a heap.
+
+On 29 December 2026 three runs on an RTX PRO 5000 Laptop at 1920×1080 compared this level with the full march of the same
+build. It needed 46 to 47 percent of the time by day and 50 to 53 percent at night, and 44 to 54 percent with aurora and
+ground fog. The middle run gave 6.0 against 12.7 ms by day and 4.2 against 8.5 ms at night. Absolute times differed between
+runs by up to a factor of 1.9, so only ratios within one run are reliable. They do not show whether the proposed limit of
+0.75 ms for clouds is met.
+
 ### Cloud layers over the orbital globe
 
 A session renderer with an immutable globe (`CreateWithSessionMeshes`, `CreateWithSessionFixedOrbitalRegion` and
