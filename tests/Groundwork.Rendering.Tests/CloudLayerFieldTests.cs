@@ -167,6 +167,35 @@ public sealed class CloudLayerFieldTests
     }
 
     [TestMethod]
+    public void FineStructureFollowsNoGrid()
+    {
+        // On a grid, points one spacing apart are more alike than points a little closer or farther apart.
+        var stack = Stack(Heaps with { Coverage = 1 });
+        var spacing = Heaps.CellSizeMeters / 3;
+        double whole = 0, beside = 0;
+        const int count = 60000;
+        for (var i = 0; i < count; i++)
+        {
+            var direction = Direction(i, count);
+            // Along an axis that is nearly level here, so that all points have about the same height.
+            var axis = Math.Abs(direction.X) < .05f ? Vector3.UnitX : Math.Abs(direction.Y) < .05f ? Vector3.UnitY : Vector3.UnitZ;
+            if (Math.Abs(Vector3.Dot(direction, axis)) >= .05f) continue;
+            var point = direction * (Radius + Heaps.BaseAltitudeMeters + .8f * Heaps.ThicknessMeters);
+            float Density(float shift)
+            {
+                Assert.IsTrue(CloudLayerField.TryExtinction(stack, Radius, point + axis * (shift * spacing), out var extinction));
+                return extinction;
+            }
+            float here = Density(0), before = Density(.75f), next = Density(1), after = Density(1.25f);
+            if (here == 0 || before == 0 || next == 0 || after == 0) continue;
+            whole += (here - next) * (here - next);
+            beside += .5 * ((here - before) * (here - before) + (here - after) * (here - after));
+        }
+        // The grid of the first version gave 0.95 times beside, bent and turned cells give 1.03.
+        Assert.IsGreaterThan(beside, whole);
+    }
+
+    [TestMethod]
     public void SunlitSideShadesGraduallyIntoTheShadow()
     {
         // Light per unit of extinction, sorted by the depth towards the sun. No step from white to grey.

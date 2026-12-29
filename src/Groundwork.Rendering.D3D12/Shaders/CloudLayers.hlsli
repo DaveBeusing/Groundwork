@@ -62,6 +62,16 @@ float CloudCells(float3 position, uint seed)
     return saturate(1 - sqrt(nearest) / 0.9);
 }
 
+// Smooth and between minus one and one, with a period of one.
+float3 CloudWave(float3 phase)
+{
+    float3 t = abs(2 * (phase - floor(phase)) - 1);
+    return 2 * t * t * (3 - 2 * t) - 1;
+}
+
+// Moves the cells off their grid without a lookup. Both waves repeat after eight cells.
+float3 CloudBend(float3 cells) { return cells + 0.3 * CloudWave(cells.yzx * 0.375) + 0.15 * CloudWave(cells.zxy * 0.625); }
+
 // Streaks draw the pattern out to eight times its length along the wind.
 float3 CloudChart(CloudLayerConstants stack, uint layer, float3 cells)
 {
@@ -117,8 +127,12 @@ float CloudLayerDensity(CloudLayerConstants stack, uint layer, float3 position, 
     [branch] if (!lightSample)
     {
         float3 fine = CloudChart(stack, layer, position * shell.w);
-        carve = 1 - (0.5 * CloudCells(fine * 3, seed ^ 0xbb67ae85u) + 0.3 * CloudCells(fine * 8, seed ^ 0x3c6ef372u) +
-            0.2 * CloudCells(fine * 21, seed ^ 0xa54ff53au));
+        // Whole-number turns keep the period of the advection. Three axes and bent cells hide the noise grid.
+        float3 second = float3(dot(fine, float3(1, 4, 8)), dot(fine, float3(4, 7, -4)), dot(fine, float3(8, -4, 1)));
+        fine = float3(dot(fine, float3(1, 2, 2)), dot(fine, float3(2, 1, -2)), dot(fine, float3(2, -2, 1)));
+        float3 third = float3(dot(fine, float3(2, 3, 6)), dot(fine, float3(3, -6, 2)), dot(fine, float3(6, 2, -3)));
+        carve = 1 - (0.5 * CloudCells(CloudBend(fine), seed ^ 0xbb67ae85u) + 0.3 * CloudCells(CloudBend(second), seed ^ 0x3c6ef372u) +
+            0.2 * CloudCells(CloudBend(third), seed ^ 0xa54ff53au));
     }
     carve *= lerp(lerp(0.5, 0.85, convection), 1, streaks);
     // Droplets grow on the way up: a cloud is thin at its base and margin and dense in its upper middle.

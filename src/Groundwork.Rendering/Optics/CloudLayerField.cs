@@ -143,8 +143,12 @@ public static class CloudLayerField
         if (!light)
         {
             var fine = Chart(layer, wind, position * (radius / layer.CellSizeMeters));
-            carve = 1 - (0.5f * Cells(fine * 3, seed ^ 0xbb67ae85u) + 0.3f * Cells(fine * 8, seed ^ 0x3c6ef372u) +
-                0.2f * Cells(fine * 21, seed ^ 0xa54ff53au));
+            // Whole-number turns keep the period of the advection. Three axes and bent cells hide the noise grid.
+            var second = new Vector3(Vector3.Dot(fine, new(1, 4, 8)), Vector3.Dot(fine, new(4, 7, -4)), Vector3.Dot(fine, new(8, -4, 1)));
+            fine = new(Vector3.Dot(fine, new(1, 2, 2)), Vector3.Dot(fine, new(2, 1, -2)), Vector3.Dot(fine, new(2, -2, 1)));
+            var third = new Vector3(Vector3.Dot(fine, new(2, 3, 6)), Vector3.Dot(fine, new(3, -6, 2)), Vector3.Dot(fine, new(6, 2, -3)));
+            carve = 1 - (0.5f * Cells(Bend(fine), seed ^ 0xbb67ae85u) + 0.3f * Cells(Bend(second), seed ^ 0x3c6ef372u) +
+                0.2f * Cells(Bend(third), seed ^ 0xa54ff53au));
         }
         carve *= Lerp(Lerp(0.5f, 0.85f, layer.Convection), 1, layer.Streaks);
         // Droplets grow on the way up: a cloud is thin at its base and margin and dense in its upper middle.
@@ -155,6 +159,17 @@ public static class CloudLayerField
     // Streaks draw the pattern out to eight times its length along the wind.
     private static Vector3 Chart(in CloudLayer layer, Vector3 wind, Vector3 cells) =>
         cells - wind * (Vector3.Dot(cells, wind) * 0.875f * layer.Streaks) - layer.AdvectionOffsetCells;
+
+    // Moves the cells off their grid without a lookup. Both waves repeat after eight cells.
+    private static Vector3 Bend(Vector3 cells) =>
+        cells + 0.3f * Wave(new Vector3(cells.Y, cells.Z, cells.X) * 0.375f) + 0.15f * Wave(new Vector3(cells.Z, cells.X, cells.Y) * 0.625f);
+
+    // Smooth and between minus one and one, with a period of one.
+    private static Vector3 Wave(Vector3 phase)
+    {
+        var t = Vector3.Abs(2 * (phase - new Vector3(MathF.Floor(phase.X), MathF.Floor(phase.Y), MathF.Floor(phase.Z))) - Vector3.One);
+        return 2 * t * t * (new Vector3(3) - 2 * t) - Vector3.One;
+    }
 
     private static bool Finite(Vector3 value) => float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z);
     private static float Saturate(float value) => Math.Clamp(value, 0, 1);
