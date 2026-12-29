@@ -40,6 +40,20 @@ public sealed partial class D3D12Renderer
         }
     }
 
+    // Also returns the bounds of a distant sheet that the same registration draws, or null without one.
+    internal bool TryReadCurrentOpticalCoverage(in RenderFrame frame, out VolumeOpticalCoverage? coverage,
+        out DistantTerrainBounds? distant)
+    {
+        lock (_volumeGate)
+        {
+            distant = null;
+            if (!TryReadCurrentOpticalCoverage(frame, out coverage))
+                return false;
+            _volumeDistant.TryGetValue(_volumeInstalled!, out distant);
+            return true;
+        }
+    }
+
     internal bool ProveCurrentOpticalNearClearance(in RenderFrame frame, VolumeOpticalCoverage coverage,
         PropPoint camera, double radius)
     {

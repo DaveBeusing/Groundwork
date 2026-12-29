@@ -60,6 +60,32 @@ Report these separately from `SurfaceFreeBricks` and reuse; changing the mode
 does not imply that canonical samples or mesh work were omitted. This comparison
 option does not introduce a production performance threshold or activation gate.
 
+## Distant terrain preview
+
+`PlanetDistantTerrain.Build` creates an optional coarse sheet around one near window. It is an unqualified
+opt-in preview for drawing only. Terrain staging without the sheet is unchanged.
+
+The host builds the sheet on a worker and passes it to
+`D3D12Renderer.TryStageVolumeTerrain(generation, groundFog, distant, out distantIncluded)`. It then raises
+`VolumeCamera.FarPlane` to the range of the sheet. The result depends only on the source, the window and the
+range. Reuse it for every generation with the same window, including edits.
+
+- **Source:** the uncarved landform of a V1, V2 or V3 field. Caves and edits outside the window are not shown.
+- **Range:** 128 to 1,024 cells, at most half of the planet radius. At the end of the range the ground stops.
+- **Spacing:** 4 cells near the window, then one sixteenth of the distance, at most 20 cells.
+- **Join:** the sheet reaches a few metres under the edge of the window. Cells that touch the window lie one cell
+  below the landform, so near terrain covers them and no gap opens.
+- **Credits:** the renderer adds the sheet only when the staged generation has enough native and packing credits
+  left, with the same appearance as the near terrain. Otherwise it stages the near terrain alone. The host owns the
+  managed memory of the sheet.
+- **Authority:** collision, publication, fine coverage and near-clearance proofs do not use the sheet. The optical
+  admission includes its bounds. Fewer sky tiles can be certified when distant hills are high.
+
+Measured in a Linux container on 16 places of four V1 planets with 4,096 m radius and a range of 400 m: 13,900 to
+14,800 triangles, 1.8 MB of native vertices with texture data, and 34 ms for one build (median). Between 120 and
+400 m, 99 of 100 sampled points are less than 0.17 degrees from the exact landform as seen by the viewer.
+These values are diagnostic and do not qualify a performance budget.
+
 ## Accounting and evidence
 
 CPU credits include brick arrays, plan/request metadata, one validated triangle count per mesh region, mesh references and the reserved mesh payload. Plan validation records counts for the layout that passes the winding check, including recalculation on the all-fine fallback. Native/upload/retirement amounts are admission credits for later provider ownership. They are not measured physical GPU usage. Q01/Q02 establish production limits and reference-hardware qualification.

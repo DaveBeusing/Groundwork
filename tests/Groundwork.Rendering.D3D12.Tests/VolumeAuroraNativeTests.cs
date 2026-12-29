@@ -48,6 +48,41 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraKeepsDistantTerrainOpaqueAndOnTheLandform()
+    {
+        await using var run = await VolumeAuroraNativeRun.Start(true, naturalProfile: true, naturalWidth: 4,
+            naturalSelectionCenter: new(16, 4136.744680851064, 16), distantRange: 400);
+        try
+        {
+            // Straight views prove the admitted sky. The low view contains hills beyond the 128 m window.
+            var admitted = false;
+            var distant = 0;
+            foreach (var rise in new[] { 1f, .3f })
+            {
+                var camera = run.NaturalCamera(rise: rise) with { FarPlane = 450 };
+                var baseline = (await run.Draw(camera)).Pixels;
+                var actual = await run.Draw(camera with { Sky = run.NaturalSky(rise: rise) });
+                admitted |= actual.Snapshot.OpticalStatus == D3D12OpticalStatus.ReadyRasterSky;
+                for (var y = 0; y < baseline.Height; y++)
+                for (var x = 0; x < baseline.Width; x++)
+                {
+                    var depth = baseline.DepthAt(x, y);
+                    Assert.AreEqual(depth, actual.Pixels.DepthAt(x, y));
+                    if (depth == 1) continue;
+                    Assert.IsTrue(baseline.ColorAt(x, y).SequenceEqual(actual.Pixels.ColorAt(x, y)),
+                        "Aurora must not cover near or distant terrain.");
+                    if (run.HeightAboveLandformOutsideWindow(camera, baseline, x, y, depth) is not { } height) continue;
+                    distant++;
+                    Assert.AreEqual(0d, height, 3d, $"Distant pixel ({x},{y}) must lie on the landform.");
+                }
+            }
+            Assert.IsTrue(admitted, "The larger opaque bounds must still admit an optical sky.");
+            Assert.IsGreaterThan(300, distant, "The view must show terrain outside the near window.");
+        }
+        catch (Exception primary) { LogVolumeAuroraPrimaryFailure(primary); throw; }
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task WarpVolumeAuroraNaturalFarHorizonWalkingEyeAdmitsDormantConstructionCatalog()
     {
         await using var run = await VolumeAuroraNativeRun.Start(true, naturalProfile: true, dormantGhosts: true);
@@ -297,6 +332,7 @@ public sealed partial class PresentationSmokeTests
         private readonly bool _naturalProfile;
         private readonly NorthGroundFogFootprint? _preparedGroundFog;
         private readonly bool _dormantGhosts;
+        private readonly double? _distantRange;
         private readonly D3D12TextureHandoff? _precisePropTextures;
         private PlanetVector _naturalEye;
         private const int OverlayRows = 256;
@@ -336,8 +372,9 @@ public sealed partial class PresentationSmokeTests
         private VolumeAuroraNativeRun(bool warp, bool preNearWall, bool attachProps, bool naturalProfile, bool dormantGhosts,
             int naturalWidth, PlanetVector? naturalSelectionCenter, bool preciseMaterialProps, bool foregroundPreview,
             NorthGroundFogFootprint? preparedGroundFog, GpuVolumeUploadTrace? volumeUploadTrace, D3D12SceneColorOutput? sceneColor,
-            bool measured)
+            bool measured, double? distantRange)
         {
+            _distantRange = distantRange;
             _measured = measured;
             _preparedGroundFog = preparedGroundFog;
             _naturalProfile = naturalProfile;
@@ -466,10 +503,10 @@ public sealed partial class PresentationSmokeTests
             bool naturalProfile = false, bool dormantGhosts = false, int naturalWidth = 8,
             PlanetVector? naturalSelectionCenter = null, bool preciseMaterialProps = false, bool foregroundPreview = false,
             NorthGroundFogFootprint? preparedGroundFog = null, GpuVolumeUploadTrace? volumeUploadTrace = null,
-            D3D12SceneColorOutput? sceneColor = null, bool measured = false)
+            D3D12SceneColorOutput? sceneColor = null, bool measured = false, double? distantRange = null)
         {
             var run = new VolumeAuroraNativeRun(warp, preNearWall, attachProps, naturalProfile, dormantGhosts,
-                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview, preparedGroundFog, volumeUploadTrace, sceneColor, measured);
+                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview, preparedGroundFog, volumeUploadTrace, sceneColor, measured, distantRange);
             try { await run.Initialize(); return run; }
             catch (Exception primary)
             {
@@ -514,9 +551,14 @@ public sealed partial class PresentationSmokeTests
                 Phase("CPU geometry ready");
                 await CoreRuntimeFixture.AdvanceEmptyBarrierAsync(World, 1, BarrierKind.BeginTick);
                 var candidates = await CoreRuntimeFixture.SealAsync(World, 1, BarrierKind.CommitResults);
-                Assert.AreEqual(MeshReplacementSubmissionResult.Accepted, _preparedGroundFog is { } fog
+                var distantIncluded = false;
+                Assert.AreEqual(MeshReplacementSubmissionResult.Accepted, _distantRange is { } range
+                    ? Renderer.TryStageVolumeTerrain(work.Generation, _preparedGroundFog,
+                        PlanetDistantTerrain.Build(_source, _selection, range, Token), out distantIncluded)
+                    : _preparedGroundFog is { } fog
                     ? Renderer.TryStageVolumeTerrain(work.Generation, fog)
                     : Renderer.TryStageVolumeTerrain(work.Generation));
+                Assert.AreEqual(_distantRange.HasValue, distantIncluded);
                 Phase("native terrain staged");
                 await AwaitStatus(Renderer, _ => Renderer.IsVolumeTerrainReady(work.Generation), Token);
                 Phase("native terrain ready");
@@ -565,6 +607,22 @@ public sealed partial class PresentationSmokeTests
             var sky = NaturalSky(west, rise);
             return new(Installed.View, _naturalEye, sky.Forward, sky.Up, MathF.PI / 3, .08f, 150, Vector4.One, Vector4.Zero)
                 { Sky = sky with { Optical = null, Aurora = null } };
+        }
+
+        /// <summary>Returns null for a pixel within two metres of the near window.</summary>
+        internal double? HeightAboveLandformOutsideWindow(VolumeCamera camera, OffscreenFrame frame, int x, int y, float depth)
+        {
+            var distance = camera.NearPlane * (double)camera.FarPlane / (camera.FarPlane - depth * (double)(camera.FarPlane - camera.NearPlane));
+            var vertical = MathF.Tan(camera.FieldOfView / 2);
+            var ray = camera.Forward + Vector3.Cross(camera.Forward, camera.Up) * ((x + .5f) / frame.Width * 2 - 1) * vertical * frame.Width / frame.Height +
+                camera.Up * (1 - (y + .5f) / frame.Height * 2) * vertical;
+            double px = camera.Position.X + ray.X * distance, py = camera.Position.Y + ray.Y * distance, pz = camera.Position.Z + ray.Z * distance;
+            var low = Installed.Minimum.Vertex(0, 0, 0);
+            var edge = Installed.Width * 32 + 2;
+            if (px > low.X - 2 && px < low.X + edge && py > low.Y - 2 && py < low.Y + edge && pz > low.Z - 2 && pz < low.Z + edge)
+                return null;
+            return _source.SampleDensity(new LatticeCoordinate((long)Math.Round(px), (long)Math.Round(py), (long)Math.Round(pz))) /
+                (double)PlanetDensityField.UnitsPerCell;
         }
 
         internal RenderSky NaturalSky(bool west = false, float rise = 1)
