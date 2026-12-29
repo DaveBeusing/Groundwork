@@ -79,6 +79,7 @@ public sealed partial class VolumeStreamingTests
         using var target = run.Stage(VolumeWorkClass.Movement, 1, 1, publishingSampler);
         Assert.IsTrue(target.ExecuteDetailedProfiled(donor, out var profile));
         Assert.AreEqual(sameSampler ? donor.Generation : 0UL, profile.ReuseSourceGeneration);
+        Assert.AreEqual(sameSampler, profile.ReusedMeshPlan);
         Assert.IsTrue(profile.Bricks.ToArray().All(brick => brick.Reused == sameSampler));
         Assert.IsTrue(profile.Meshes.ToArray().All(mesh => mesh.Reused == sameSampler));
         VolumeReuseAssertions.SameGeometry(sameSampler ? donorProfile : initialProfile, profile);
@@ -211,6 +212,7 @@ public sealed partial class VolumeStreamingTests
         Assert.HasCount(32, shared);
         CollectionAssert.AreEquivalent(shared, profile.Bricks.ToArray().Where(brick => brick.Reused)
             .Select(brick => brick.Key).ToArray());
+        Assert.IsFalse(profile.ReusedMeshPlan);
         Assert.IsFalse(profile.Meshes.ToArray().Any(mesh => mesh.Reused));
         VolumeReuseAssertions.SameGeometry(expected, profile);
 
