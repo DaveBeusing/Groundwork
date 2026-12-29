@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Numerics;
 using TerraFX.Interop.DirectX;
 using static Groundwork.Rendering.D3D12.GpuNative;
@@ -21,6 +22,8 @@ internal sealed unsafe partial class GpuDevice
     private MeshGeometry? _shadowMesh;
     private ShadowMapKey? _nearShadowKey;
     private ShadowMapKey? _farShadowKey;
+    private long _shadowCpuTicks;
+    private long _shadowCpuAllocated;
     internal ulong RecordedShadowPasses { get; private set; }
 
     private void InitializeShadows()
@@ -185,6 +188,29 @@ internal sealed unsafe partial class GpuDevice
             RecordedShadowPasses++;
         }
     }
+
+    // Only a test hook enables these clocks. One frame sums preparation and both cascades.
+    private (long Started, long Allocated) BeginShadowCpuScope(bool reset = false)
+    {
+        if (_retirementHooks?.AfterShadowRecordMeasured is null)
+            return default;
+        if (reset)
+            (_shadowCpuTicks, _shadowCpuAllocated) = (0, 0);
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
+        return (Stopwatch.GetTimestamp(), allocated);
+    }
+
+    private void EndShadowCpuScope((long Started, long Allocated) scope)
+    {
+        if (scope.Started == 0)
+            return;
+        _shadowCpuTicks += Stopwatch.GetTimestamp() - scope.Started;
+        _shadowCpuAllocated += GC.GetAllocatedBytesForCurrentThread() - scope.Allocated;
+    }
+
+    private void PublishShadowCpuMeasurement(ulong sequence) =>
+        _retirementHooks?.AfterShadowRecordMeasured?.Invoke(sequence,
+            _shadowCpuTicks * 1_000_000d / Stopwatch.Frequency, _shadowCpuAllocated);
 
     private void InvalidateShadowCache()
     {

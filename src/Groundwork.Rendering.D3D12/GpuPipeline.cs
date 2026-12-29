@@ -709,7 +709,9 @@ internal sealed unsafe partial class GpuDevice
                     else
                         timingLayout.FarStart = start;
                 }
+                var shadowCpu = BeginShadowCpuScope();
                 RecordShadowCascade(commands, shadows, near ? 0U : 1U);
+                EndShadowCpuScope(shadowCpu);
                 shadowTiming?.Stamp(commands, ref timingLayout);
             }
             else if (pass == GpuPassPlan.Sky)

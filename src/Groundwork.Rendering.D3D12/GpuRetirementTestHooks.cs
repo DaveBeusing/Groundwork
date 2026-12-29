@@ -45,6 +45,8 @@ internal sealed record GpuRetirementTestHooks(
     internal Func<int?>? SkyPrefilterGraphicsRootCreationFailure { get; init; }
     internal Action? MeshVisibilityPrepared { get; init; }
     internal Action? ShadowDepthPrepared { get; init; }
+    /// <summary>Frame sequence, render-thread microseconds and managed bytes of cascade setup, caster selection and pass recording.</summary>
+    internal Action<ulong, double, long>? AfterShadowRecordMeasured { get; init; }
     internal Action? AfterSkyConstantsPrepared { get; init; }
     internal Action<bool>? AfterTerrainConstantsPrepared { get; init; }
     internal Func<int?>? TerrainSingleAxisPipelineCreationFailure { get; init; }
