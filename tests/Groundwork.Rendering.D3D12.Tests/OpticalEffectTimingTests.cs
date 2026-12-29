@@ -1,0 +1,162 @@
+using System.Numerics;
+using System.Text.Json;
+using Groundwork.Rendering.Optics;
+
+namespace Groundwork.Rendering.D3D12.Tests;
+
+public sealed partial class PresentationSmokeTests
+{
+    private static readonly JsonSerializerOptions OpticalTimingJson = new() { WriteIndented = true };
+
+    private sealed record OpticalEffect(string Name, RenderSky Sky);
+
+    private sealed record OpticalEffectTiming(string View, string Effect, int Width, int Height, double MedianMicroseconds,
+        double P95Microseconds, double MedianAboveAirMicroseconds, double[] Microseconds);
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task OpticalEffectGpuTimings()
+    {
+        var output = Environment.GetEnvironmentVariable("GROUNDWORK_OPTICAL_TIMING_OUTPUT");
+        if (string.IsNullOrEmpty(output))
+        {
+            Assert.Inconclusive("Run benchmarks/Measure-OpticalEffects.ps1 to collect an observation.");
+            return;
+        }
+        Assert.IsTrue(int.TryParse(Environment.GetEnvironmentVariable("GROUNDWORK_OPTICAL_TIMING_FRAMES"), out var frames) &&
+            frames is >= 2 and <= 48);
+        await MeasureOpticalEffects(output, frames, 1920, 1080, warp: false);
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraSceneOutputEffectTimingSeparatesEveryEffect()
+    {
+        var directory = Directory.CreateTempSubdirectory("groundwork-optical-timing-");
+        try
+        {
+            var output = Path.Combine(directory.FullName, "timing.json");
+            await MeasureOpticalEffects(output, 1, 192, 108, warp: true);
+            using var report = JsonDocument.Parse(await File.ReadAllBytesAsync(output));
+            Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
+            Assert.AreEqual(8 + 4 * 2, report.RootElement.GetProperty("timings").GetArrayLength());
+        }
+        finally { directory.Delete(recursive: true); }
+    }
+
+    /// <summary>GPU time of the optical composite alone. World views use the installed terrain; globe views the orbital session.</summary>
+    private static async Task MeasureOpticalEffects(string output, int frames, int width, int height, bool warp)
+    {
+        var timings = new List<OpticalEffectTiming>();
+        D3D12AdapterInfo? adapter = null;
+        // Each device compiles every pipeline again, which takes most of the time on WARP. One world view covers the code.
+        foreach (var night in warp ? new[] { true } : [false, true])
+        {
+            await using var run = await StartGroundFogRun(PlainSceneOutput, warp, measured: !warp);
+            if (!warp) await run.ResizeClient(width, height);
+            var camera = run.NaturalCamera(rise: .1f);
+            var effects = OpticalEffects(run.NaturalSky(rise: .1f), night);
+            var samples = effects.Select(_ => new List<double>()).ToArray();
+            adapter = run.Renderer.ReadDiagnostics().Adapter;
+            // The first pass over all effects creates pipelines and targets.
+            foreach (var effect in effects)
+                Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground,
+                    (await run.Draw(camera with { Sky = effect.Sky })).Snapshot.OpticalStatus, effect.Name);
+            run.Gpu.EnableSkyTimingForTests();
+            var size = (0, 0);
+            for (var frame = 0; frame < frames; frame++)
+            for (var step = 0; step < effects.Length; step++)
+            {
+                // Reverse every second pass, so slow drift does not favour one effect.
+                var index = frame % 2 == 0 ? step : effects.Length - 1 - step;
+                var drawn = await run.Draw(camera with { Sky = effects[index].Sky });
+                Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, drawn.Snapshot.OpticalStatus, effects[index].Name);
+                size = (drawn.Pixels.Width, drawn.Pixels.Height);
+                await run.AwaitIdle();
+                samples[index].Add(run.Gpu.ReadSkyTimingForTests(drawn.Sequence).SkyMicroseconds);
+            }
+            if (!warp) Assert.AreEqual((width, height), size, "The measurement needs the full client area.");
+            AddTimings(night ? "world-night" : "world-day", effects.Select(effect => effect.Name).ToArray(), samples, size);
+        }
+
+        using (var gpu = SessionGlobeDevice(warp: warp, diagnostics: warp))
+        {
+            Assert.AreEqual(adapter, gpu.Adapter, "World and globe views need the same adapter.");
+            gpu.EnableSkyTimingForTests();
+            foreach (var (altitude, slope, name) in new[] { (26f, .15f, "globe-below"), (88f, -.2f, "globe-inside"),
+                (125f, -.3f, "globe-above"), (300f, -.7f, "globe-orbit") })
+            {
+                var request = SessionGlobeFrame(altitude, slope);
+                (string Name, CloudLayers Layers)[] layers = [("layers", GlobeLayers), ("deck", GlobeDeck)];
+                var samples = layers.Select(_ => new List<double>()).ToArray();
+                for (var frame = -1; frame < frames; frame++)
+                for (var step = 0; step < layers.Length; step++)
+                {
+                    var index = (frame & 1) == 0 ? step : layers.Length - 1 - step;
+                    RenderSessionGlobe(gpu, request, layers[index].Layers, D3D12OpticalStatus.ReadyRasterForeground, width, height);
+                    var time = gpu.ReadSkyTimingForTests(request.Sequence).SkyMicroseconds;
+                    if (frame >= 0) samples[index].Add(time);
+                }
+                AddTimings(name, layers.Select(item => item.Name).ToArray(), samples, (width, height));
+            }
+            CloseFilteringDevice(gpu);
+        }
+
+        await File.WriteAllTextAsync(output, JsonSerializer.Serialize(new
+        {
+            schema = 1,
+            adapterKind = warp ? "warp" : "hardware",
+            adapter,
+            frames,
+            debugLayerAndDred = warp,
+            scope = "OpticalComposite pass, GPU timestamps",
+            timings,
+        }, OpticalTimingJson));
+
+        void AddTimings(string view, string[] names, List<double>[] samples, (int Width, int Height) size)
+        {
+            var air = names[0] == "air" ? Percentile(samples[0], .5) : double.NaN;
+            for (var index = 0; index < names.Length; index++)
+            {
+                Assert.IsTrue(samples[index].TrueForAll(value => double.IsFinite(value) && value > 0), names[index]);
+                var median = Percentile(samples[index], .5);
+                var above = double.IsNaN(air) ? 0 : median - air;
+                timings.Add(new(view, names[index], size.Width, size.Height, median, Percentile(samples[index], .95), above, [.. samples[index]]));
+                Console.WriteLine($"OPTICAL EFFECT {view} {names[index]}: {size.Width}x{size.Height}; median={median:0.0} us; " +
+                    $"p95={Percentile(samples[index], .95):0.0} us; aboveAir={above:0.0} us; frames={samples[index].Count}");
+            }
+        }
+
+        static double Percentile(List<double> values, double share)
+        {
+            var sorted = values.Order().ToArray();
+            return sorted[(int)Math.Ceiling(share * sorted.Length) - 1];
+        }
+    }
+
+    // One effect at a time over the same air. An empty fog requests the route without a medium of its own.
+    private static OpticalEffect[] OpticalEffects(RenderSky natural, bool night)
+    {
+        var radial = Vector3.Normalize(natural.EyeMeters);
+        var side = Vector3.Normalize(Vector3.Cross(radial, natural.Forward));
+        var sun = night ? -radial : Vector3.Normalize(radial + .5f * side);
+        var emptyFog = VisibleGroundFog with { Density = 0 };
+        var lighting = new CloudIllumination(sun, new(night ? 0 : 16), new(night ? .02f : .265f), .95f, 40, 4);
+        var air = natural with
+        {
+            SunDirection = sun, Aurora = null, GroundFog = emptyFog,
+            Optical = new(1, RenderOpticalQuality.FullResolution128) { VolumeSky = true, VolumeForeground = true },
+        };
+        var clouds = air with { Clouds = VolumeCloudSky().Clouds, CloudLighting = lighting };
+        var layers = air with { CloudLayers = GlobeLayers, CloudLighting = lighting };
+        return
+        [
+            new("air", air),
+            new("clouds", clouds),
+            new("clouds-reduced", WithReducedClouds(clouds)),
+            new("layers", layers),
+            new("deck", layers with { CloudLayers = GlobeDeck }),
+            new("aurora", air with { Aurora = natural.Aurora }),
+            new("fog", air with { GroundFog = VisibleGroundFog }),
+            new("layers-aurora-fog", layers with { Aurora = natural.Aurora, GroundFog = VisibleGroundFog }),
+        ];
+    }
+}

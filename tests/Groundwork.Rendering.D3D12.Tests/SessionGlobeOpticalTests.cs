@@ -143,17 +143,18 @@ public sealed partial class PresentationSmokeTests
         };
     }
 
-    private static OffscreenFrame RenderSessionGlobe(GpuDevice gpu, RenderFrame frame, CloudLayers? layers, D3D12OpticalStatus expected)
+    private static OffscreenFrame RenderSessionGlobe(GpuDevice gpu, RenderFrame frame, CloudLayers? layers, D3D12OpticalStatus expected,
+        int width = 192, int height = 108)
     {
         var request = WithGlobeLayers(frame, layers);
         Assert.IsTrue(request.IsValid, "A refusal must come from the renderer, not from an invalid frame.");
-        var pixels = GpuDevice.RenderOffscreen(gpu, 192, 108, request);
+        var pixels = GpuDevice.RenderOffscreen(gpu, width, height, request);
         Assert.AreEqual(expected, gpu.OpticalStatusForTests);
         return pixels;
     }
 
-    private static GpuDevice SessionGlobeDevice(bool session = true) =>
-        new(warp: true, enableDebugLayer: true, enableDred: true, region: SessionGlobeRegion(),
+    private static GpuDevice SessionGlobeDevice(bool session = true, bool warp = true, bool diagnostics = true) =>
+        new(warp, enableDebugLayer: diagnostics, enableDred: diagnostics, region: SessionGlobeRegion(),
             twilightPreview: true, opticalPreview: true, volumeForegroundOpticalPreview: true, sessionOrbitalMeshes: session,
             sceneColorOutput: PlainSceneOutput);
 

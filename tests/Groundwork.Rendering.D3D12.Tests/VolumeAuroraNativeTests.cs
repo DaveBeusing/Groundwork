@@ -292,6 +292,8 @@ public sealed partial class PresentationSmokeTests
     private sealed class VolumeAuroraNativeRun : IAsyncDisposable
     {
         private readonly long _meshBytes;
+        // A GPU time measurement runs without the debug layer and DRED.
+        private readonly bool _measured;
         private readonly bool _naturalProfile;
         private readonly NorthGroundFogFootprint? _preparedGroundFog;
         private readonly bool _dormantGhosts;
@@ -333,8 +335,10 @@ public sealed partial class PresentationSmokeTests
 
         private VolumeAuroraNativeRun(bool warp, bool preNearWall, bool attachProps, bool naturalProfile, bool dormantGhosts,
             int naturalWidth, PlanetVector? naturalSelectionCenter, bool preciseMaterialProps, bool foregroundPreview,
-            NorthGroundFogFootprint? preparedGroundFog, GpuVolumeUploadTrace? volumeUploadTrace, D3D12SceneColorOutput? sceneColor)
+            NorthGroundFogFootprint? preparedGroundFog, GpuVolumeUploadTrace? volumeUploadTrace, D3D12SceneColorOutput? sceneColor,
+            bool measured)
         {
+            _measured = measured;
             _preparedGroundFog = preparedGroundFog;
             _naturalProfile = naturalProfile;
             _dormantGhosts = dormantGhosts;
@@ -389,7 +393,7 @@ public sealed partial class PresentationSmokeTests
             _window = new(new WindowsHostOptions(Title, 192, 128, 32),
                 runtime.UiWake, runtime.RuntimeOwnership);
             var diagnostics = QualificationDiagnostics with { EnableResourceSnapshots = true, VolumeAuroraPreview = true, VolumeForegroundOpticalPreview = foregroundPreview,
-                SceneColorOutput = sceneColor };
+                SceneColorOutput = sceneColor, EnableDebugLayer = !measured, EnableDred = !measured };
             _session = new(diagnostics, warp);
             Renderer = D3D12Renderer.CreateWithSessionVolumeTerrain(_window, runtime.RuntimeOwnership,
                 // WARP compiles a pipeline for the processor within the first frame that draws it. The largest optical
@@ -462,10 +466,10 @@ public sealed partial class PresentationSmokeTests
             bool naturalProfile = false, bool dormantGhosts = false, int naturalWidth = 8,
             PlanetVector? naturalSelectionCenter = null, bool preciseMaterialProps = false, bool foregroundPreview = false,
             NorthGroundFogFootprint? preparedGroundFog = null, GpuVolumeUploadTrace? volumeUploadTrace = null,
-            D3D12SceneColorOutput? sceneColor = null)
+            D3D12SceneColorOutput? sceneColor = null, bool measured = false)
         {
             var run = new VolumeAuroraNativeRun(warp, preNearWall, attachProps, naturalProfile, dormantGhosts,
-                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview, preparedGroundFog, volumeUploadTrace, sceneColor);
+                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview, preparedGroundFog, volumeUploadTrace, sceneColor, measured);
             try { await run.Initialize(); return run; }
             catch (Exception primary)
             {
@@ -494,8 +498,8 @@ public sealed partial class PresentationSmokeTests
             _initialized = true;
             Phase("renderer started");
             AssertPlanetAdapter(Renderer.ReadDiagnostics().Adapter, _session.UseWarp);
-            Assert.IsTrue(Renderer.ReadDiagnostics().DebugLayerEnabled);
-            Assert.IsTrue(Renderer.ReadDiagnostics().DredEnabled);
+            Assert.AreEqual(!_measured, Renderer.ReadDiagnostics().DebugLayerEnabled);
+            Assert.AreEqual(!_measured, Renderer.ReadDiagnostics().DredEnabled);
             Assert.AreEqual(RenderSubmissionResult.Accepted, Renderer.TrySubmitVolumeMask(Terrain.View, 1, Vector4.Zero));
             Phase("mask submitted");
             await AwaitStatus(Renderer, state => state.LastPresentedSequence == 1, Token);
@@ -651,6 +655,7 @@ public sealed partial class PresentationSmokeTests
             Phase($"camera {sequence} submitted");
             var pixels = await AwaitReadback(result.Task);
             Phase($"camera {sequence} readback received");
+            _readbacks.TryRemove(sequence, out _);
             await AwaitStatus(Renderer, state => state.LastPresentedSequence == sequence, Token);
             D3D12ResourceSnapshot snapshot;
             while (!Renderer.TryReadResourceDiagnostics(out snapshot) || snapshot.FrameSequence != sequence)
@@ -690,6 +695,24 @@ public sealed partial class PresentationSmokeTests
             Console.WriteLine($"VOLUME AURORA phase={phase}; elapsed={_phaseClock.Elapsed.TotalSeconds:F3}s; " +
                 $"lifecycle={renderer.Lifecycle}; surface={renderer.Surface}; accepted={renderer.LastAcceptedSequence}; " +
                 $"presented={renderer.LastPresentedSequence}; fault={renderer.FirstFault}");
+        }
+
+        /// <summary>Corrects the outer window size once, so the client area gets the requested size.</summary>
+        internal async Task ResizeClient(int width, int height)
+        {
+            await Resize(width, height);
+            var applied = Renderer.Read();
+            if (applied.AppliedWidth != width)
+                await Resize(width + (width - applied.AppliedWidth), height + (height - applied.AppliedHeight));
+        }
+
+        internal async Task AwaitIdle()
+        {
+            while (!Gpu.IsIdle)
+            {
+                ThrowIfOwnerFailed();
+                await Task.Delay(1, Token);
+            }
         }
 
         internal async Task Resize(int width, int height)
@@ -749,7 +772,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(0, released.GetBalance(D3D12ResourceOwner.Optical).Live);
             Assert.AreEqual(0, released.GetBalance(D3D12ResourceOwner.Optical).Retained);
             Assert.IsNotNull(diagnostics);
-            AssertCleanDiagnostics(diagnostics, diagnosticsRequested: true);
+            AssertCleanDiagnostics(diagnostics, diagnosticsRequested: !_measured);
         }
     }
 }

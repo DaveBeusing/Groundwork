@@ -60,9 +60,11 @@ public sealed partial class PresentationSmokeTests
     private static readonly GroundFogProfile VisibleGroundFog = new(GroundFogShape.ValleyMist, 0, 128, 16, .8f,
         new Vector3(.02f), new Vector3(.1f, .15f, .2f));
 
-    private static Task<VolumeAuroraNativeRun> StartGroundFogRun(D3D12SceneColorOutput? sceneColor = null) =>
-        VolumeAuroraNativeRun.Start(true, naturalProfile: true, foregroundPreview: true, naturalWidth: 4,
-            naturalSelectionCenter: new(16, 4136.744680851064, 16), preparedGroundFog: GroundFogFootprint, sceneColor: sceneColor);
+    private static Task<VolumeAuroraNativeRun> StartGroundFogRun(D3D12SceneColorOutput? sceneColor = null,
+        bool warp = true, bool measured = false) =>
+        VolumeAuroraNativeRun.Start(warp, naturalProfile: true, foregroundPreview: true, naturalWidth: 4,
+            naturalSelectionCenter: new(16, 4136.744680851064, 16), preparedGroundFog: GroundFogFootprint, sceneColor: sceneColor,
+            measured: measured);
 
     private static (VolumeCamera Camera, RenderSky Sky) GroundFogView(VolumeAuroraNativeRun run)
     {
