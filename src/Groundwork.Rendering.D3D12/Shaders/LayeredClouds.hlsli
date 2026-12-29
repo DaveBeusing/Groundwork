@@ -75,17 +75,24 @@ void LayeredAccumulate(inout LayeredMedia media, float3 position, float cloud, f
 #endif
 }
 
+// Radius inside an interval, for the choice of its layers. The middle is no safe place: a ray that grazes a shell has its
+// lowest point there, and rounding could put it outside the shell and drop all clouds. A quarter is never that close.
+float LayeredInsideRadius(float3 eye, float3 ray, float start, float end)
+{
+    return max(length(eye + ray * lerp(start, end, 0.25)), length(eye + ray * lerp(start, end, 0.75)));
+}
+
 // Shortest and longest coarse step of an interval in planet radii, or zero without a cloud layer.
 // The thinnest layer and the smallest cells here limit the step.
 float2 LayeredStepRange(float3 eye, float3 ray, float rayLength, float start, float end)
 {
-    float middle = length(eye + ray * (0.5 * (start + end)));
+    float inside = LayeredInsideRadius(eye, ray, start, end);
     float finest = 1e10;
     float widest = 1e10;
     [unroll] for (uint layer = 0; layer < CLOUD_LAYER_COUNT; layer++)
     {
         float2 shell = LayeredShell(layer);
-        if (middle > shell.x && middle < shell.y)
+        if (inside > shell.x && inside < shell.y)
         {
             // A flat ray gains little height in a step, so it need not resolve the thickness of a thin layer.
             float flat = min((end - start) * rayLength / 20, 0.03 / CloudStack.Shell[layer].w);
@@ -158,7 +165,7 @@ LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float f
         if (!(end > position)) continue;
         float2 range = LayeredStepRange(eye, ray, rayLength, start, end);
         bool clouds = range.x > 0;
-        if (!clouds && length(eye + ray * (0.5 * (start + end))) >= EyeOuter.w) continue;
+        if (!clouds && LayeredInsideRadius(eye, ray, start, end) >= EyeOuter.w) continue;
         if (clouds)
         {
             later -= LayeredStepCount(range, start * rayLength, end * rayLength);
