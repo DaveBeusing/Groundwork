@@ -18,11 +18,14 @@ public sealed partial class PresentationSmokeTests
             new(1, (RenderOpticalQuality)0), new(1, (RenderOpticalQuality)255) })
             Assert.IsFalse(new RenderFrame(1, Vector4.Zero) { Sky = basis with { Optical = profile } }.IsValid);
         Assert.IsFalse(new RenderFrame(1, Vector4.Zero) { Sky = basis with { Optical = null } }.IsValid);
-        var reduced = new RenderOpticalProfile(1, RenderOpticalQuality.ReducedClouds);
-        Assert.IsFalse(reduced.IsValid);
-        Assert.IsFalse((reduced with { ReferenceBody = true }).IsValid);
-        Assert.IsTrue((reduced with { VolumeSky = true }).IsValid);
-        Assert.IsTrue((reduced with { VolumeSky = true, VolumeForeground = true }).IsValid);
+        foreach (var quality in new[] { RenderOpticalQuality.ReducedClouds, RenderOpticalQuality.TemporalCloudLayers })
+        {
+            var volume = new RenderOpticalProfile(1, quality);
+            Assert.IsFalse(volume.IsValid);
+            Assert.IsFalse((volume with { ReferenceBody = true }).IsValid);
+            Assert.IsTrue((volume with { VolumeSky = true }).IsValid);
+            Assert.IsTrue((volume with { VolumeSky = true, VolumeForeground = true }).IsValid);
+        }
     }
 
     [TestMethod]
