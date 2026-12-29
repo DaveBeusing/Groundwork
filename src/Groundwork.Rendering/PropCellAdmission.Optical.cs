@@ -87,6 +87,24 @@ public sealed partial class PropCellAdmission
     internal bool TryGetPreciseOpticalOpaqueBoundsDiagnostic(PropPoint camera, double clearanceRadius,
         PropPrecisePositionContext? precise, out double outerRadius, out double vertexExtentMeters,
         out PropOpticalRefusalReason refusal, out uint overlapModel, out PropOpticalOverlapObservation overlapObservation)
+        => TryMeasureOpticalOpaqueBounds(camera, clearanceRadius, precise, drawn: false, out outerRadius,
+            out vertexExtentMeters, out refusal, out overlapModel, out overlapObservation);
+
+    /// <summary>
+    /// Bounds everything the next frame can draw: resident instances and staged ones that it may install.
+    /// </summary>
+    /// <remarks>
+    /// For a composite that reads the depth of each pixel. Work without a result draws nothing and does not refuse,
+    /// and neither does an instance around the camera. It proves no complete scene and no near clearance.
+    /// </remarks>
+    internal bool TryGetDrawnOpaqueBounds(PropPoint camera, PropPrecisePositionContext? precise,
+        out double outerRadius, out double vertexExtentMeters, out PropOpticalRefusalReason refusal)
+        => TryMeasureOpticalOpaqueBounds(camera, 0, precise, drawn: true, out outerRadius, out vertexExtentMeters,
+            out refusal, out _, out _);
+
+    private bool TryMeasureOpticalOpaqueBounds(PropPoint camera, double clearanceRadius,
+        PropPrecisePositionContext? precise, bool drawn, out double outerRadius, out double vertexExtentMeters,
+        out PropOpticalRefusalReason refusal, out uint overlapModel, out PropOpticalOverlapObservation overlapObservation)
     {
         overlapObservation = default;
         overlapModel = 0;
@@ -99,13 +117,14 @@ public sealed partial class PropCellAdmission
             refusal = PropOpticalRefusalReason.InvalidState;
             return false;
         }
-        if (_workers.Count != 0 || Usage.PendingCells != 0 || Usage.PendingInstances != 0)
+        if (!drawn && (_workers.Count != 0 || Usage.PendingCells != 0 || Usage.PendingInstances != 0))
         {
             refusal = PropOpticalRefusalReason.PendingWork;
             return false;
         }
         foreach (var key in _coverage)
         {
+            if (drawn) break;
             if (_slots.TryGetValue(key, out var slot))
             {
                 var cell = _cells[slot];
@@ -123,16 +142,21 @@ public sealed partial class PropCellAdmission
             }
         }
         var boundsCertificates = 0;
-        foreach (var cell in _cells)
+        for (var index = 0; index < (drawn ? 2 : 1) * _cells.Length; index++)
         {
+            var cell = _cells[index % _cells.Length];
             if (cell is null) continue;
-            if (!_coverage.Contains(cell.Key) || cell.Request != 0 || cell.Staged is not null || !cell.Origin.IsValid)
+            if (!_coverage.Contains(cell.Key) || !cell.Origin.IsValid ||
+                !drawn && (cell.Request != 0 || cell.Staged is not null))
             {
                 refusal = PropOpticalRefusalReason.IncompleteResidentCell;
                 return false;
             }
-            var relative = cell.Origin.RelativeTo(camera);
-            foreach (ref readonly var instance in cell.Instances.AsSpan())
+            var staged = index >= _cells.Length;
+            if ((staged ? cell.Staged : cell.Instances) is not { } instances) continue;
+            var origin = staged ? cell.StagedOrigin : cell.Origin;
+            var relative = origin.RelativeTo(camera);
+            foreach (ref readonly var instance in instances.AsSpan())
             {
                 // Dormant descriptors are irrelevant; every actual installed model must
                 // have an immutable classification from the renderer registry, even offscreen.
@@ -158,7 +182,7 @@ public sealed partial class PropCellAdmission
                 var uninflatedRadius = radius;
                 radius = Math.BitIncrement(4 * radius);
                 var geometricRadius = radius;
-                if (precise is { } context && !context.TryRadius(cell.Origin, camera, t, uninflatedRadius, radius, out geometricRadius))
+                if (precise is { } context && !context.TryRadius(origin, camera, t, uninflatedRadius, radius, out geometricRadius))
                 {
                     refusal = PropOpticalRefusalReason.InvalidGeometry;
                     return false;
@@ -185,7 +209,7 @@ public sealed partial class PropCellAdmission
                 // geometry. Successful separation still reaches the original wide envelopes.
                 var separated = false;
                 if (double.IsFinite(distance) &&
-                    distance <= Math.BitIncrement(clearanceRadius + inflated) &&
+                    !drawn && distance <= Math.BitIncrement(clearanceRadius + inflated) &&
                     precise is { } separationContext &&
                     (uint)instance.Model < (uint)_opticalModelBounds.Length &&
                     _opticalModelBounds[instance.Model].Available &&
@@ -193,10 +217,10 @@ public sealed partial class PropCellAdmission
                 {
                     boundsCertificates++;
                     separated = PropPreciseBoundsSeparation.TrySeparate(in _opticalModelBounds[instance.Model],
-                        in separationContext, cell.Origin, camera, in data, clearanceRadius, guard);
+                        in separationContext, origin, camera, in data, clearanceRadius, guard);
                 }
                 if (!double.IsFinite(distance) ||
-                    distance <= Math.BitIncrement(clearanceRadius + inflated) && !separated)
+                    !drawn && distance <= Math.BitIncrement(clearanceRadius + inflated) && !separated)
                 {
                     // This is the existing conservative bounding-volume test, not a geometry collision.
                     refusal = double.IsFinite(distance) ? PropOpticalRefusalReason.CameraBoundsOverlap
@@ -205,14 +229,14 @@ public sealed partial class PropCellAdmission
                     {
                         overlapModel = _models[instance.Model].Model;
                         overlapObservation = new(instance.Id, instance.Model, _models[instance.Model], data,
-                            cell.Origin, camera, precise?.SceneOrigin, _publication, OpticalVersion,
+                            origin, camera, precise?.SceneOrigin, _publication, OpticalVersion,
                             uninflatedRadius, radius, geometricRadius, guard, inflated, clearanceRadius, distance);
                     }
                     return false;
                 }
-                var worldX = cell.Origin.X + t.X;
-                var worldY = cell.Origin.Y + t.Y;
-                var worldZ = cell.Origin.Z + t.Z;
+                var worldX = origin.X + t.X;
+                var worldY = origin.Y + t.Y;
+                var worldZ = origin.Z + t.Z;
                 var worldDistance = Math.Sqrt(worldX * worldX + worldY * worldY + worldZ * worldZ);
                 // Repeated outward steps cover binary64 center additions, squared norm and sqrt.
                 outerRadius = Math.Max(outerRadius, Math.BitIncrement(worldDistance + inflated));

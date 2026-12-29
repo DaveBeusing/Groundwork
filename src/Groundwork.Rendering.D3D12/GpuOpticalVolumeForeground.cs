@@ -58,7 +58,7 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private GpuFrameSubmitResult TryRenderVolumeForeground(GpuTarget target, in RenderFrame frame,
-        RenderScene? subsequent, Readback? readback, D3D12Renderer? owner, bool damageReadbackForTests)
+        RenderScene? subsequent, Readback? readback, D3D12Renderer? owner, bool damageReadbackForTests, bool retry = true)
     {
         _volumeOpticalOverlapModel = 0;
         _volumeOpticalOverlapObservation = default;
@@ -98,6 +98,11 @@ internal sealed unsafe partial class GpuDevice
             _volumeOpticalAdmission = default;
         }
         if (!_volumeOpticalPreparationFailed && !_opticalPreparationFailed) return result;
+        // Props can change while the frame is recorded, above all while they load. Take the new cut once,
+        // so that the sky does not switch for single frames.
+        if (retry && admission.Props is { } props && !props.Stream.MatchesOpticalSnapshot(props,
+                admission.Coverage.Descriptor.WorldId, admission.Coverage.Terrain))
+            return TryRenderVolumeForeground(target, frame, subsequent, readback, owner, damageReadbackForTests, retry: false);
         // Rejected paired lists were never executed. Fallback rebuilds the complete legacy frame.
         PublishVolumeOpticalStatus(D3D12OpticalStatus.LegacyFallback,
             D3D12VolumeOpticalAdmissionReason.OpaqueBindingsUnavailable);

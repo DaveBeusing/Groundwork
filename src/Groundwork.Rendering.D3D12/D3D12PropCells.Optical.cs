@@ -60,6 +60,22 @@ public sealed partial class D3D12PropCells
         }
     }
 
+    // For the foreground composite, which reads the depth of each pixel. See PropCellAdmission.TryGetDrawnOpaqueBounds.
+    internal bool TryGetDrawnOpaqueBounds(Guid world, in VolumePublicationInfo installedTerrain, PropPoint camera,
+        PropPrecisePositionContext? precise, out OpticalOpaqueSnapshot snapshot, out PropOpticalRefusalReason refusal)
+    {
+        lock (Gate)
+        {
+            snapshot = default;
+            refusal = PropOpticalRefusalReason.PublicationMismatch;
+            if (!MatchesOpticalPublication(world, installedTerrain) ||
+                !Admission.TryGetDrawnOpaqueBounds(camera, precise, out var outerRadius, out var vertexExtent, out refusal))
+                return false;
+            snapshot = new(this, Publication, Admission.OpticalVersion, outerRadius, camera, 0, vertexExtent);
+            return true;
+        }
+    }
+
     // Called while the existing Gate is held. No rescan, allocation or independent authority.
     internal bool MatchesOpticalSnapshot(in OpticalOpaqueSnapshot snapshot, Guid world,
         in VolumePublicationInfo installedTerrain)

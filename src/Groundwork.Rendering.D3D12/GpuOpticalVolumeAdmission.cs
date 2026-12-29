@@ -92,8 +92,17 @@ internal sealed unsafe partial class GpuDevice
         if (PropStream is { } stream)
         {
             _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.ActorCoverageUnavailable;
-            if (!stream.TryGetPreciseOpticalOpaqueBoundsDiagnostic(coverage.Descriptor.WorldId, coverage.Terrain,
-                    eye, 0, preciseProps, out var snapshot, out var refusal, out var overlapModel, out var overlapObservation))
+            OpticalOpaqueSnapshot snapshot;
+            PropOpticalRefusalReason refusal;
+            uint overlapModel = 0;
+            PropOpticalOverlapObservation overlapObservation = default;
+            // The foreground composite reads the depth of each pixel. It needs bounds of what this frame can draw,
+            // not a complete scene around a free camera.
+            if (!(foreground
+                    ? stream.TryGetDrawnOpaqueBounds(coverage.Descriptor.WorldId, coverage.Terrain, eye, preciseProps,
+                        out snapshot, out refusal)
+                    : stream.TryGetPreciseOpticalOpaqueBoundsDiagnostic(coverage.Descriptor.WorldId, coverage.Terrain,
+                        eye, 0, preciseProps, out snapshot, out refusal, out overlapModel, out overlapObservation)))
             {
                 _volumeOpticalReason = VolumeActorRefusalReason(refusal, nearClearance: false);
                 _volumeOpticalOverlapModel = refusal == PropOpticalRefusalReason.CameraBoundsOverlap ? overlapModel : 0;
@@ -163,7 +172,7 @@ internal sealed unsafe partial class GpuDevice
         clearance = Math.BitIncrement(clearance + 1d / 16);
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.NearClipCoverageUnavailable;
         if (!owner.ProveCurrentOpticalNearClearance(frame, coverage, eye, clearance)) return false;
-        if (props is { } initial)
+        if (!foreground && props is { } initial)
         {
             _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.ActorCoverageUnavailable;
             if (!initial.Stream.TryGetPreciseOpticalOpaqueBoundsDiagnostic(coverage.Descriptor.WorldId, coverage.Terrain,
