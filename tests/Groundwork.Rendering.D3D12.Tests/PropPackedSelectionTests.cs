@@ -4,7 +4,7 @@ using Groundwork.Voxels;
 
 namespace Groundwork.Rendering.D3D12.Tests;
 
-// Opt-in WP16 packed frame selection with fused reference write (#114): exact parity with the default
+// WP16 packed frame selection with fused reference write (#114): exact parity with the per-instance
 // selection, reference build and change scan, and an unqualified alternating A/B timing screen.
 [TestClass]
 public sealed class PropPackedSelectionTests
@@ -255,6 +255,24 @@ public sealed class PropPackedSelectionTests
             Assert.AreEqual(count, actual.Lane.Packed(default, planes, default, actual.Payloads, null).Count);
             Assert.IsTrue(expected.Lane.Written.AsSpan(0, count).SequenceEqual(actual.Lane.Written.AsSpan(0, count)));
             Assert.IsTrue(expected.Lane.Mapped.AsSpan(0, count).SequenceEqual(actual.Lane.Mapped.AsSpan(0, count)));
+        }
+    }
+
+    [TestMethod]
+    public void PackedSelectionIsTheDefaultAndYieldsToTheMemoryLimit()
+    {
+        Assert.IsTrue(D3D12PropCells.IsPackedSelectionRequested(null));
+        Assert.IsTrue(D3D12PropCells.IsPackedSelectionRequested("1"));
+        Assert.IsFalse(D3D12PropCells.IsPackedSelectionRequested("0"));
+
+        // Many models and pending cells: the stream itself fits the CPU limit, the added columns do not.
+        PropCellLimits limits = new(4096, 4096, 65_536, 65_536, 96);
+        foreach (var (vertices, enabled) in new[] { (3, true), (6000, false) })
+        {
+            var mesh = RenderMesh.Create(new Vector3[vertices], [0, 1, 2]);
+            var assets = Enumerable.Range(0, 48).Select(i => new D3D12PropAsset(new((uint)i + 1, 1, 1, 40, 6, 8), mesh, mesh)).ToArray();
+            Assert.AreEqual(enabled, new D3D12PropCells(limits, 16, 42, 1, assets, packedSelection: true).Admission.PackedSelectionEnabled);
+            Assert.IsFalse(new D3D12PropCells(limits, 16, 42, 1, assets, packedSelection: false).Admission.PackedSelectionEnabled);
         }
     }
 

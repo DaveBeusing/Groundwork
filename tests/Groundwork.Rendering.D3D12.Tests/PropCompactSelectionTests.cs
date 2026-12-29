@@ -151,7 +151,7 @@ public sealed class PropCompactSelectionTests
         foreach (var compact in new[] { false, true })
         {
             var props = new D3D12PropCells(new(2, 2, 16, 16, 4), 8, 42, 1,
-                [new(new(1, 1, 2, 40, 6, 8), near, far), new(new(2, 1, 2, 40, 6, 8), far, near)]);
+                [new(new(1, 1, 2, 40, 6, 8), near, far), new(new(2, 1, 2, 40, 6, 8), far, near)], packedSelection: false);
             props.Publish(new(Guid.Parse("22222222-2222-2222-2222-222222222222"), 1, 1, 1), [default, new(1, 0, 0)]);
             Stage(props, default, new(0, 0, -5), 0);
             Stage(props, new(1, 0, 0), new(0, 0, -12), 1);
