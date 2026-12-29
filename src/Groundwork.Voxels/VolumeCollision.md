@@ -14,6 +14,14 @@ insufficient buffer or work ceiling returns `BudgetExceeded` with Count 0;
 never consume a partial buffer as a complete query. A coplanar ray has no
 isolated crossing and returns no contact. Use a finite shape sweep for movement.
 
+Rays skip whole triangle ranges of the retained collision hierarchy when the
+segment misses their bounds, expanded by 1/64 cell. Skipped triangles keep
+their charge, so hits, their order, `TriangleTests` and budget results match an
+intersection of every triangle. A ray that runs within a triangle's plane is
+the exception: a full scan could report a rounding artifact far from the ray,
+and the bounds exclude it. Meshes without valid collision metadata or with
+bounds outside the plan-local domain are scanned completely.
+
 `Sweep(VolumeCapsule, displacement)` includes the entire capsule axis, not just
 its endpoints. Segment/triangle distances and conservative advancement prevent
 tunnelling through committed walls, overhangs and LOD transitions. The surface

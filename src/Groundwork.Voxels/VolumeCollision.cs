@@ -101,23 +101,45 @@ internal static partial class VolumeCollision
         return RayCore(g, start, end, hits, triangles, limits);
     }
 
-    private static VolumeRayResult RayCore(VolumeGeneration g, PlanetVector start, PlanetVector end,
-        Span<VolumeRayHit> hits, Span<VolumeRayTriangleRef> triangles, VolumeQueryLimits limits)
+    // The exhaustive path is the test oracle: it intersects every triangle.
+    internal static VolumeRayResult RayCore(VolumeGeneration g, PlanetVector start, PlanetVector end,
+        Span<VolumeRayHit> hits, Span<VolumeRayTriangleRef> triangles, VolumeQueryLimits limits, bool exhaustive = false)
     {
         var a = Local(g, start); var b = Local(g, end); var delta = b - a; var length = delta.Length;
         if (!limits.Valid || hits.Length > 256 || !a.Finite || !b.Finite || !double.IsFinite(length) || length <= 0)
             return new(VolumeQueryStatus.Invalid, 0, g.Info, 0);
         if (!Covers(g, Min(a, b), Max(a, b))) return new(VolumeQueryStatus.CoverageUnavailable, 0, g.Info, 0);
         var count = 0; var tests = 0; var captureTriangles = !triangles.IsEmpty;
-        var meshes = g.Artifacts!.Meshes;
+        var artifacts = g.Artifacts!;
+        var meshes = artifacts.Meshes;
+        var ray = new VolumeCollisionRayBounds(a, delta);
         for (var meshIndex = 0; meshIndex < meshes.Length; meshIndex++)
         {
             var mesh = meshes[meshIndex];
+            var offset = MeshOffset(g, mesh);
+            var hierarchy = artifacts.CollisionHierarchy[meshIndex];
+            var nodeIndex = !exhaustive && artifacts.CollisionMetadata[meshIndex].Valid && hierarchy.Length != 0 &&
+                hierarchy[0].Bounds.HasFiniteTranslatedDomain(offset) ? 0 : hierarchy.Length;
             for (var triangleIndex = 0; triangleIndex < mesh.Triangles.Length; triangleIndex++)
             {
-                var t = mesh.Triangles[triangleIndex];
+                var skipped = false;
+                while (nodeIndex < hierarchy.Length && hierarchy[nodeIndex].FirstTriangle == triangleIndex)
+                {
+                    ref readonly var node = ref hierarchy[nodeIndex];
+                    if (!ray.Misses(node.Bounds, offset)) { nodeIndex++; continue; }
+                    // Skipped triangles keep their charge, so budgets and reported tests do not change.
+                    if (node.TriangleCount > limits.TriangleTests - tests)
+                        return new(VolumeQueryStatus.BudgetExceeded, 0, g.Info, limits.TriangleTests);
+                    tests += node.TriangleCount;
+                    triangleIndex += node.TriangleCount - 1;
+                    nodeIndex = node.Escape;
+                    skipped = true;
+                    break;
+                }
+                if (skipped) continue;
+                ref readonly var t = ref mesh.Triangles[triangleIndex];
                 if (++tests > limits.TriangleTests) return new(VolumeQueryStatus.BudgetExceeded, 0, g.Info, tests - 1);
-                var x = Vertex(g, mesh, t.A.Position); var y = Vertex(g, mesh, t.B.Position); var z = Vertex(g, mesh, t.C.Position);
+                var x = Vertex(offset, t.A.Position); var y = Vertex(offset, t.B.Position); var z = Vertex(offset, t.C.Position);
                 if (!Intersect(a, delta, x, y, z, out var fraction)) continue;
                 var distance = fraction * length * g.Selection.Descriptor.CellSizeMeters;
                 var duplicate = false;
