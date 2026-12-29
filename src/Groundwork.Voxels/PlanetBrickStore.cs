@@ -478,12 +478,21 @@ public sealed class PlanetBrickStore
         var setupStart = measure ? Stopwatch.GetTimestamp() : 0;
         Span<int> scratch = reuseRows ? stackalloc int[PlanetDensityField.BrickRows.ScratchLength] : [];
         Span<long> uncarved = geology is null ? [] : stackalloc long[VertexEdge];
+        // The V3 relief depends on X and Z only, so one row serves every Y of a Z plane.
+        Span<long> relief = geology is { HasConnectedRelief: true } ? stackalloc long[VertexEdge] : [];
+        Span<PlanetGeologyField.CaveCell> caves = geology is null ? [] : stackalloc PlanetGeologyField.CaveCell[PlanetGeologyField.CaveCell.PerBrick];
         Span<long> unedited = geology is not null && overlay is not null ? stackalloc long[VertexEdge] : [];
         var brickRows = reuseRows ? new PlanetDensityField.BrickRows(field!, origin, scratch) : default;
         long densityTicks = measure ? Stopwatch.GetTimestamp() - setupStart : 0, materialTicks = 0;
         for (var z = 0; z < VertexEdge; z++)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (!relief.IsEmpty)
+            {
+                var reliefStart = measure ? Stopwatch.GetTimestamp() : 0;
+                geology!.SampleReliefRow(origin with { Z = origin.Z + z }, relief);
+                densityTicks += measure ? Stopwatch.GetTimestamp() - reliefStart : 0;
+            }
             for (var y = 0; y < VertexEdge; y++)
             {
                 // The source is immutable. Group each row by sample type to avoid a timer read for each value.
@@ -493,7 +502,7 @@ public sealed class PlanetBrickStore
                 var naturalDensity = unedited.IsEmpty ? densityRow : unedited;
                 if (geology is not null)
                 {
-                    geology.SampleDensityRow(row, uncarved, naturalDensity);
+                    geology.SampleDensityRow(row, relief, caves, uncarved, naturalDensity);
                     if (overlay is not null)
                     {
                         naturalDensity.CopyTo(densityRow);
@@ -553,12 +562,21 @@ public sealed class PlanetBrickStore
         // Geology materials read the row's uncarved and natural (unedited) densities at each cell's
         // lower vertex. Material segments lie inside the row's density segments, so both are current.
         Span<long> uncarved = geology is null ? [] : stackalloc long[VertexEdge];
+        // The V3 relief depends on X and Z only, so one row serves every Y of a Z plane.
+        Span<long> relief = geology is { HasConnectedRelief: true } ? stackalloc long[VertexEdge] : [];
+        Span<PlanetGeologyField.CaveCell> caves = geology is null ? [] : stackalloc PlanetGeologyField.CaveCell[PlanetGeologyField.CaveCell.PerBrick];
         Span<long> unedited = geology is not null && overlay is not null ? stackalloc long[VertexEdge] : [];
         long densityTicks = 0, materialTicks = 0;
         var bounds = BlockBounds(blocks);
         for (var z = bounds.MinZ; z <= bounds.MaxZ; z++)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (!relief.IsEmpty)
+            {
+                var reliefStart = measure ? Stopwatch.GetTimestamp() : 0;
+                geology!.SampleReliefRow(origin with { Z = origin.Z + z }, relief);
+                densityTicks += measure ? Stopwatch.GetTimestamp() - reliefStart : 0;
+            }
             var zBlocks = ClosedBlocks(z);
             for (var y = bounds.MinY; y <= bounds.MaxY; y++)
             {
@@ -587,7 +605,8 @@ public sealed class PlanetBrickStore
                     if (geology is not null)
                     {
                         var natural = unedited.IsEmpty ? segment : unedited.Slice(start, length);
-                        geology.SampleDensityRow(segmentOrigin, uncarved.Slice(start, length), natural);
+                        geology.SampleDensityRow(segmentOrigin, relief.IsEmpty ? [] : relief.Slice(start, length),
+                            caves, uncarved.Slice(start, length), natural);
                         if (overlay is not null)
                             natural.CopyTo(segment);
                     }

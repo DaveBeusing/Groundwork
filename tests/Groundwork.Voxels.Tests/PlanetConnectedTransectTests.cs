@@ -242,6 +242,43 @@ public sealed class PlanetConnectedTransectTests
         }
     }
 
+    // The same crest, main valley and tributary, read from published bricks instead of the evaluator. Caves are
+    // disabled, because an entrance may open anywhere on a transect.
+    [TestMethod]
+    public void PublishedBricksPlaceEveryTransectWithinOneCellOfTheOrbitalRelief()
+    {
+        int[] z = [64, 96, 128, 160, 192, 224, 256];
+        int[][] lines = [[-124, -108, -92, -100, -108, -116, -124], [0, 12, 24, 12, 0, -12, -24], [64, 65, 67, 44, 21, -1, -24]];
+        var geology = new PlanetGeologyRecipe(Flat, 4, 92, 19, 1, 7, 0, 8, 104, 0, 0, 21, 22, 24, 26);
+        var recipe = new PlanetConnectedRecipe(geology, 2, 512, 384, 256, 128);
+        foreach (var controls in Cases)
+        {
+            var field = PlanetTerrainGenerator.CreateConnected(Describe(controls.Seed, 3, recipe.ParameterSha256), recipe);
+            var store = new PlanetBrickStore(field, 128L * PlanetBrickStore.BrickPayloadBytes, 1);
+            foreach (var line in lines)
+            for (var i = 0; i < z.Length; i++)
+            {
+                var point = Point(controls, line[i], z[i]);
+                var elevation = field.SampleLandform(point).Elevation / (double)Units;
+                var expected = Math.Sqrt(Radius * Radius - (double)point.X * point.X - (double)point.Z * point.Z) + elevation;
+                var surface = point with { Y = (long)Math.Floor(expected) };
+                // Exactly one change from solid to empty within eight cells, next to the orbital height.
+                var changes = Enumerable.Range(-8, 16).Select(offset => surface with { Y = surface.Y + offset })
+                    .Where(vertex => Read(vertex) < 0 && Read(vertex with { Y = vertex.Y + 1 }) >= 0).ToArray();
+                Assert.HasCount(1, changes, $"Seed {controls.Seed}, {point}");
+                Assert.AreEqual(expected, changes[0].Y + 0.5, 1.0, $"Seed {controls.Seed}, {point}");
+            }
+
+            long Read(LatticeCoordinate vertex)
+            {
+                var (brick, x, y, z) = vertex.Locate();
+                Assert.IsTrue(store.TryGenerate(brick));
+                using var lease = store.TryAcquire(brick)!;
+                return lease.ReadDensity(x, y, z);
+            }
+        }
+    }
+
     private static readonly string[] ExpectedProfileDigests =
     [
         "DF10D9FD288FBF70C688BBE22B237BC70E314C9A46832242C8C6D64D142A490D",

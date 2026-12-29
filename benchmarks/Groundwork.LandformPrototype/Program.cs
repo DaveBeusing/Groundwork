@@ -6,6 +6,8 @@ using System.Diagnostics.Tracing;
 using Groundwork.Voxels;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+if (args is ["bricks", ..])
+    return BrickComparison.Run(args[1..]);
 if (args is [var mode, ..] && mode is "profiles" or "baseline" or "linear" or "smooth" or "paired")
 {
     if (mode == "paired" && args.Length >= 3)
@@ -35,7 +37,7 @@ if (args is [var mode, ..] && mode is "profiles" or "baseline" or "linear" or "s
     Console.Error.WriteLine($"process peakWorkingSetBytes={process.PeakWorkingSet64} peakPagedBytes={process.PeakPagedMemorySize64}");
     return 0;
 }
-Console.Error.WriteLine("Specify profiles, baseline, linear, smooth or paired.");
+Console.Error.WriteLine("Specify profiles, baseline, linear, smooth, paired or bricks.");
 return 2;
 
 static void Profiles(PlanetDensityField field, Relief relief)
