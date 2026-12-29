@@ -257,6 +257,35 @@ public sealed class CloudLayerFieldTests
     }
 
     [TestMethod]
+    public void GapsOfADeckCastNoBandsOnTheCloudBesideThem()
+    {
+        // Few light samples with sharp margins print each gap several times. Every copy ends in a step of brightness.
+        var layer = new CloudLayer(87, 52, .8f, 58, 55, .4f, 0, .4f);
+        var layers = Stack(layer);
+        var sun = Vector3.Normalize(new Vector3(0, .34f, -.94f));
+        var light = Light with { SunDirection = sun, LightSampleCount = 4 };
+        int inside = 0, steps = 0;
+        for (var i = 0; i < 20000; i++)
+        {
+            // Near the subsolar line of the test the sun stands 20 degrees high.
+            var direction = Vector3.Normalize(new Vector3(i % 200 * 15 - 1500, Radius, i / 200 * 30 - 1500));
+            var point = direction * (Radius + layer.BaseAltitudeMeters + 8);
+            Assert.IsTrue(CloudLayerField.TryExtinction(layers, Radius, point, out var extinction));
+            if (extinction == 0) continue;
+            inside++;
+            float Diffuse(Vector3 position)
+            {
+                Assert.IsTrue(CloudLayerField.TryOpticalDepthToSun(layers, Radius, position, light, out var depth));
+                return CloudLayerField.DiffuseShare / (1 + .75f * (1 - CloudLayerField.DropletAsymmetry) * depth);
+            }
+            if (MathF.Abs(Diffuse(point) - Diffuse(point + Vector3.UnitZ * .5f)) > .02f) steps++;
+        }
+        Assert.IsGreaterThan(10000, inside);
+        // Sharp margins gave 44 steps among 14,550 points.
+        Assert.IsLessThan(.001 * inside, steps);
+    }
+
+    [TestMethod]
     public void SunlitSideShadesGraduallyIntoTheShadow()
     {
         // Light per unit of extinction, sorted by the depth towards the sun. No step from white to grey.

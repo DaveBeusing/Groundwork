@@ -85,7 +85,7 @@ float3 CloudChart(CloudLayerConstants stack, uint layer, float3 cells)
     return cells - wind * (dot(cells, wind) * 0.875 * stack.Shape[layer].z) - stack.Offset[layer].xyz;
 }
 
-float CloudLayerDensity(CloudLayerConstants stack, uint layer, float3 position, bool lightSample)
+float CloudLayerDensity(CloudLayerConstants stack, uint layer, float3 position, bool lightSample, float level)
 {
     float4 shell = stack.Shell[layer];
     float coverage = stack.Shape[layer].x;
@@ -114,9 +114,13 @@ float CloudLayerDensity(CloudLayerConstants stack, uint layer, float3 position, 
     // Carving takes more from heaps than from sheets. Exponent and bump give that area back.
     float excess = column - 1 + pow(coverage, lerp(0.7, 0.34, convection)) +
         1.8 * coverage * coverage * (1 - coverage) * (1 - coverage);
+    float width = lerp(0.5, 0.6, convection);
+    // A light sample stands for a long way. With sharp margins each sample would print the gaps of a deck once more on
+    // the cloud beside them, as pale bands. A wider margin around the same middle blends the bands.
+    if (lightSample) excess = 0.525 * width + (excess - 0.525 * width) / (1 + 5 * saturate(3 * closed) * level * shell.w);
     if (excess <= 0) return 0;
     // The margin of a cloud is lower than its middle: domes for heaps, a short bevel for sheets.
-    float body = saturate(excess / lerp(0.5, 0.6, convection));
+    float body = saturate(excess / width);
     float top = lerp(0.6 + 0.4 * body, 0.15 + 0.85 * sqrt(body), convection);
     // A shield spreads wider than its tower: the lower part needs a stronger column.
     float tower = anvil * (1 - CloudSmooth((height - 0.6) / 0.25));
@@ -150,16 +154,17 @@ float CloudLayerDensity(CloudLayerConstants stack, uint layer, float3 position, 
 }
 
 // Extinction per planet radius, summed over all layers.
-float CloudLayersExtinction(CloudLayerConstants stack, float3 position, bool lightSample)
+float CloudLayersExtinction(CloudLayerConstants stack, float3 position, bool lightSample, float level)
 {
     float sum = 0;
     [unroll] for (uint layer = 0; layer < CLOUD_LAYER_COUNT; layer++)
         [branch] if (stack.Shell[layer].z > 0)
-            sum += CloudLayerDensity(stack, layer, position, lightSample) * stack.Shell[layer].z;
+            sum += CloudLayerDensity(stack, layer, position, lightSample, level) * stack.Shell[layer].z;
     return sum;
 }
 
-// Optical depth towards the sun. Only the first light sample is carved; the others keep the mean of the carving.
+// Optical depth towards the sun. Only the first light sample is carved; the others keep the mean of the carving and
+// soften the gaps of a deck.
 // Short steps near the sample show the folds of its own cloud, long ones the shadow of the others.
 float CloudLayersDepthToSun(CloudLayerConstants stack, float3 position, float3 sun, float maximumDistance, uint samples)
 {
@@ -168,13 +173,15 @@ float CloudLayersDepthToSun(CloudLayerConstants stack, float3 position, float3 s
     float root = b * b - dot(position, position) + outer * outer;
     if (root <= 0) return 0;
     float distance = clamp(-b + sqrt(root), 0, maximumDistance);
+    // Away from the sample the light crosses the columns only with the level part of its way.
+    float level = sqrt(max(0, 1 - b * b / dot(position, position)));
     float sum = 0;
     float start = 0;
     [loop] for (uint index = 1; index <= samples; index++)
     {
         float share = (float)index / samples;
         float end = distance * share * share;
-        sum += CloudLayersExtinction(stack, position + sun * (0.5 * (start + end)), index > 1) * (end - start);
+        sum += CloudLayersExtinction(stack, position + sun * (0.5 * (start + end)), index > 1, level * (end - start)) * (end - start);
         start = end;
     }
     return sum;

@@ -21,6 +21,9 @@
   </PropertyGroup>
   <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
     <IsTestProject>true</IsTestProject>
+    <!-- With concurrent collections, GetAllocatedBytesForCurrentThread can grow by up to 8 KB although the thread
+         allocates nothing. That makes zero-allocation tests fail at random. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
   <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
     <PackageReference Include="MSTest" Version="[4.0.2]" />
