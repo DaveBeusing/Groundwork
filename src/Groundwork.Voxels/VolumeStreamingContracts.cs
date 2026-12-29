@@ -224,8 +224,12 @@ public sealed class VolumeStreamingWork : IDisposable
                     : null;
             var brickDonor = published?.Store ?? donor?.Store;
             // Matching canonical requests also fix the window bounds used by the shared overlay's Refine.
-            var canReusePublishedPlan = publishedReuse is PublishedReuse.Terrain or PublishedReuse.Rebase && publishedSelection is not null &&
-                _generation.Selection.Requests.SequenceEqual(publishedSelection.Requests);
+            // Without an edit, a private donor shares this overlay instance and target revision, so its plan is equally reusable.
+            var planSource = publishedReuse is PublishedReuse.Terrain or PublishedReuse.Rebase ? published :
+                privateWork is not null && _generation.Edit is null ? donor : null;
+            var planSelection = planSource is null ? null : publishedSelection ?? privateWork!._generation.Selection;
+            var canReusePlan = planSelection is not null &&
+                _generation.Selection.Requests.SequenceEqual(planSelection.Requests);
             var overlay = _generation.Overlay;
             VolumeOreDepletion depletion = default;
             void CheckEditCancellation()
@@ -254,7 +258,7 @@ public sealed class VolumeStreamingWork : IDisposable
             var brickElapsed = captureDetails ? new long[requests.Length] : null;
             var meshElapsed = captureDetails ? new long[_generation.Selection.MeshCount] : null;
             var brickHits = captureDetails && brickDonor is not null ? new bool[requests.Length] : null;
-            var meshHits = captureDetails && (donor is not null || canReusePublishedPlan)
+            var meshHits = captureDetails && (donor is not null || canReusePlan)
                 ? new bool[_generation.Selection.MeshCount] : null;
             var reusedMeshPlan = false;
             try
@@ -275,7 +279,7 @@ public sealed class VolumeStreamingWork : IDisposable
                         continue;
                     }
 
-                    canReusePublishedPlan = false;
+                    canReusePlan = false;
                     if (brickElapsed is not null)
                     {
                         if (!store.TryGenerateProfiled(request.Brick, out var timing, cancellationToken))
@@ -287,8 +291,8 @@ public sealed class VolumeStreamingWork : IDisposable
                         throw new InvalidOperationException("Reserved brick quota is insufficient.");
                 }
                 bricksGenerated = measure ? Stopwatch.GetTimestamp() : 0;
-                if (canReusePublishedPlan)
-                    plan = published!.Plan.TryRebind(store, _generation.TargetRevision, long.MaxValue);
+                if (canReusePlan)
+                    plan = planSource!.Plan.TryRebind(store, _generation.TargetRevision, long.MaxValue);
                 reusedMeshPlan = plan is not null;
                 plan ??= VolumeMeshPlan.TryCreate(store, requests, _generation.TargetRevision, long.MaxValue, overlay?.Digest)
                     ?? throw new InvalidOperationException("Reserved plan leases are unavailable.");
@@ -308,7 +312,7 @@ public sealed class VolumeStreamingWork : IDisposable
                                 !AffectedByEdit(_generation.Edit, minimum.Vertex(0, 0, 0), mesh: true) &&
                                 plan.HasSameMeshLayout(donor.Plan, minimum)))
                             {
-                                var reused = (reusedMeshPlan ? published! : donor!).Meshes[index];
+                                var reused = (reusedMeshPlan ? planSource! : donor!).Meshes[index];
                                 if ((long)reused.Triangles.Length * PlanetVolumeMesher.TrianglePayloadBytes > remaining)
                                     throw new InvalidOperationException("Mesh exceeds the reserved payload.");
                                 mesh = reused.ForPlan(plan);
