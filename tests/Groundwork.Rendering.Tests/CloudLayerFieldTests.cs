@@ -167,6 +167,69 @@ public sealed class CloudLayerFieldTests
     }
 
     [TestMethod]
+    public void FineStructureFollowsNoGrid()
+    {
+        // On a grid, points one spacing apart are more alike than points a little closer or farther apart.
+        var stack = Stack(Heaps with { Coverage = 1 });
+        var spacing = Heaps.CellSizeMeters / 3;
+        double whole = 0, beside = 0;
+        const int count = 60000;
+        for (var i = 0; i < count; i++)
+        {
+            var direction = Direction(i, count);
+            // Along an axis that is nearly level here, so that all points have about the same height.
+            var axis = Math.Abs(direction.X) < .05f ? Vector3.UnitX : Math.Abs(direction.Y) < .05f ? Vector3.UnitY : Vector3.UnitZ;
+            if (Math.Abs(Vector3.Dot(direction, axis)) >= .05f) continue;
+            var point = direction * (Radius + Heaps.BaseAltitudeMeters + .8f * Heaps.ThicknessMeters);
+            float Density(float shift)
+            {
+                Assert.IsTrue(CloudLayerField.TryExtinction(stack, Radius, point + axis * (shift * spacing), out var extinction));
+                return extinction;
+            }
+            float here = Density(0), before = Density(.75f), next = Density(1), after = Density(1.25f);
+            if (here == 0 || before == 0 || next == 0 || after == 0) continue;
+            whole += (here - next) * (here - next);
+            beside += .5 * ((here - before) * (here - before) + (here - after) * (here - after));
+        }
+        // The grid of the first version gave 0.95 times beside, bent and turned cells give 1.03.
+        Assert.IsGreaterThan(beside, whole);
+    }
+
+    [TestMethod]
+    public void StormClustersHaveNoWallsAlongTheAxes()
+    {
+        // Slopes of the covered share over 30 m, which leaves the clusters and drops single heaps. Weighted by the cosine
+        // of four times their direction: one when every edge follows an axis, zero without a preferred direction.
+        const int size = 40, side = 4;
+        var storm = new CloudLayer(90, 40, .6f, 40, 30, 1, 0, 1);
+        double along = 0, all = 0;
+        for (var seed = 700u; seed < 708; seed++)
+        {
+            var stack = new CloudLayers(seed, Vector3.UnitX, storm, default, default);
+            var share = new float[size, size];
+            for (var index = 0; index < size * size * side * side; index++)
+            {
+                int column = index % (size * side), row = index / (size * side);
+                var direction = Vector3.Normalize(new(((float)column / side - size / 2) * 30, Radius, ((float)row / side - size / 2) * 30));
+                Assert.IsTrue(CloudLayerField.TryExtinction(stack, Radius, direction * (Radius + 110), out var extinction));
+                if (extinction > 0) share[row / side, column / side] += 1f / (side * side);
+            }
+            for (var row = 1; row < size - 1; row++)
+                for (var column = 1; column < size - 1; column++)
+                {
+                    double x = share[row, column + 1] - share[row, column - 1], z = share[row + 1, column] - share[row - 1, column];
+                    var square = x * x + z * z;
+                    if (square == 0) continue;
+                    along += (x * x * x * x - 6 * x * x * z * z + z * z * z * z) / square;
+                    all += square;
+                }
+        }
+        Assert.IsGreaterThan(0, all);
+        // Unturned noise gave 0.11 over 16 seeds, turned and bent noise gives -0.06.
+        Assert.IsLessThan(.03, along / all);
+    }
+
+    [TestMethod]
     public void SunlitSideShadesGraduallyIntoTheShadow()
     {
         // Light per unit of extinction, sorted by the depth towards the sun. No step from white to grey.

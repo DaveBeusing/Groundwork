@@ -110,9 +110,11 @@ public static class CloudLayerField
         // The column is read on the layer base, so a cloud stands upright instead of leaning with the 3D noise.
         var ground = Chart(layer, wind, position * (shellBase / length) * (radius / layer.CellSizeMeters));
         // Bending the cells keeps heaps from looking like discs.
-        var bend = Values(ground * 2, seed ^ 0x510e527fu) - new Vector3(0.5f);
-        var cells = Cells(ground + 0.7f * bend, seed);
-        var broad = Values(ground * 0.25f, seed ^ 0x6a09e667u).X;
+        var bend = Values(ground * 2, seed ^ 0x510e527fu, 63) - new Vector3(0.5f);
+        // Noise shows the axes of its grid as rows of heaps and as straight storm walls. Bent cells hide the rows, a turn
+        // hides the walls. One period of the advection moves the turned chart by 32 cells, so its noise repeats after 32.
+        var cells = Cells(Bend(ground) + 0.7f * bend, seed);
+        var broad = Values(Bend(Turn(ground) / 8) + 0.2f * bend, seed ^ 0x6a09e667u, 31).X;
         // Heaps follow the cells. Sheets follow the broad field and keep the cells as a weak relief.
         // Storms gather several cells into one cluster, so a layer keeps its cell size while a storm builds up.
         // A closed deck loses its cells: rain falls from an even grey sky.
@@ -143,8 +145,12 @@ public static class CloudLayerField
         if (!light)
         {
             var fine = Chart(layer, wind, position * (radius / layer.CellSizeMeters));
-            carve = 1 - (0.5f * Cells(fine * 3, seed ^ 0xbb67ae85u) + 0.3f * Cells(fine * 8, seed ^ 0x3c6ef372u) +
-                0.2f * Cells(fine * 21, seed ^ 0xa54ff53au));
+            // Whole-number turns keep the period of the advection. Three axes and bent cells hide the noise grid.
+            var second = new Vector3(Vector3.Dot(fine, new(1, 4, 8)), Vector3.Dot(fine, new(4, 7, -4)), Vector3.Dot(fine, new(8, -4, 1)));
+            fine = Turn(fine);
+            var third = new Vector3(Vector3.Dot(fine, new(2, 3, 6)), Vector3.Dot(fine, new(3, -6, 2)), Vector3.Dot(fine, new(6, 2, -3)));
+            carve = 1 - (0.5f * Cells(Bend(fine), seed ^ 0xbb67ae85u) + 0.3f * Cells(Bend(second), seed ^ 0x3c6ef372u) +
+                0.2f * Cells(Bend(third), seed ^ 0xa54ff53au));
         }
         carve *= Lerp(Lerp(0.5f, 0.85f, layer.Convection), 1, layer.Streaks);
         // Droplets grow on the way up: a cloud is thin at its base and margin and dense in its upper middle.
@@ -156,6 +162,21 @@ public static class CloudLayerField
     private static Vector3 Chart(in CloudLayer layer, Vector3 wind, Vector3 cells) =>
         cells - wind * (Vector3.Dot(cells, wind) * 0.875f * layer.Streaks) - layer.AdvectionOffsetCells;
 
+    // Three times as large and turned, in whole numbers.
+    private static Vector3 Turn(Vector3 cells) =>
+        new(Vector3.Dot(cells, new(1, 2, 2)), Vector3.Dot(cells, new(2, 1, -2)), Vector3.Dot(cells, new(2, -2, 1)));
+
+    // Moves the cells off their grid without a lookup. Both waves repeat after eight cells.
+    private static Vector3 Bend(Vector3 cells) =>
+        cells + 0.3f * Wave(new Vector3(cells.Y, cells.Z, cells.X) * 0.375f) + 0.15f * Wave(new Vector3(cells.Z, cells.X, cells.Y) * 0.625f);
+
+    // Smooth and between minus one and one, with a period of one.
+    private static Vector3 Wave(Vector3 phase)
+    {
+        var t = Vector3.Abs(2 * (phase - new Vector3(MathF.Floor(phase.X), MathF.Floor(phase.Y), MathF.Floor(phase.Z))) - Vector3.One);
+        return 2 * t * t * (new Vector3(3) - 2 * t) - Vector3.One;
+    }
+
     private static bool Finite(Vector3 value) => float.IsFinite(value.X) && float.IsFinite(value.Y) && float.IsFinite(value.Z);
     private static float Saturate(float value) => Math.Clamp(value, 0, 1);
     private static float Lerp(float a, float b, float t) => a + (b - a) * t;
@@ -164,22 +185,22 @@ public static class CloudLayerField
     // Spreads the mixed noise to an even distribution, so Coverage is the covered share of the area.
     private static float Uniform(float value) => 1 / (1 + MathF.Exp(-(value - 0.5f) * 12));
 
-    private static uint Hash(int x, int y, int z, uint seed)
+    private static uint Hash(int x, int y, int z, uint seed, int mask)
     {
-        var hash = unchecked(seed ^ (uint)(x & 63) * 0x8da6b343u ^ (uint)(y & 63) * 0xd8163841u ^ (uint)(z & 63) * 0xcb1ab31fu);
+        var hash = unchecked(seed ^ (uint)(x & mask) * 0x8da6b343u ^ (uint)(y & mask) * 0xd8163841u ^ (uint)(z & mask) * 0xcb1ab31fu);
         hash = unchecked((hash ^ (hash >> 16)) * 0x7feb352du);
         hash = unchecked((hash ^ (hash >> 15)) * 0x846ca68bu);
         return hash ^ (hash >> 16);
     }
 
     // Three independent values from one set of eight corners.
-    private static Vector3 Values(Vector3 p, uint seed)
+    private static Vector3 Values(Vector3 p, uint seed, int mask)
     {
         int x = (int)MathF.Floor(p.X), y = (int)MathF.Floor(p.Y), z = (int)MathF.Floor(p.Z);
         float fx = Smooth(p.X - x), fy = Smooth(p.Y - y), fz = Smooth(p.Z - z);
         var sum = Vector3.Zero;
         for (var i = 0; i < 8; i++)
-            sum += Point(Hash(x + (i & 1), y + (i >> 1 & 1), z + (i >> 2), seed)) *
+            sum += Point(Hash(x + (i & 1), y + (i >> 1 & 1), z + (i >> 2), seed, mask)) *
                 (((i & 1) == 0 ? 1 - fx : fx) * ((i >> 1 & 1) == 0 ? 1 - fy : fy) * (i >> 2 == 0 ? 1 - fz : fz));
         return sum;
     }
@@ -197,7 +218,7 @@ public static class CloudLayerField
         for (var i = 0; i < 8; i++)
         {
             var point = new Vector3(i & 1, i >> 1 & 1, i >> 2) - new Vector3(0.25f) +
-                0.5f * Point(Hash(x + (i & 1), y + (i >> 1 & 1), z + (i >> 2), seed));
+                0.5f * Point(Hash(x + (i & 1), y + (i >> 1 & 1), z + (i >> 2), seed, 63));
             nearest = MathF.Min(nearest, Vector3.DistanceSquared(f, point));
         }
         return Saturate(1 - MathF.Sqrt(nearest) / 0.9f);

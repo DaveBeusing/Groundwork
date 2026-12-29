@@ -28,11 +28,15 @@ the optical depth. That keeps the brightness of a deck and the darkness of a sto
 
 1. A column value on the layer base decides whether a cloud stands there and how high it grows. It mixes cellular
    noise with a broad field. The base is flat, heaps get domed tops.
+   The cells are bent and the broad field is turned as well. Otherwise storms get straight walls along the axes.
+   The broad field repeats after 32 of its cells, 85 cells of the layer, so the advection still ends where it began.
 2. The column is spread to an even distribution, so `Coverage` is the covered share. Tests hold it within 0.1 for
    heaps, rolls, sheets and streaks at 15, 40 and 70 percent. At one, every column keeps at least a tenth of its depth.
    A closed sheet loses its cells and becomes an even deck.
 3. An envelope rises slowly from the margin to the middle of a cloud. Three octaves of cellular noise carve bulges into
    it. Because the envelope is wide, the carving moves the surface by metres instead of leaving a smooth shell.
+   Each octave has its own axes, and smooth waves bend its cells. Otherwise thin clouds show the grid of the noise.
+   The turns use whole numbers, so the pattern still repeats with the period of the advection.
 4. The density starts thin at base and margin and grows upwards, as droplets do in a rising cloud. It ends inside the
    layer, so a camera can stand below, inside or above it.
 
@@ -57,7 +61,7 @@ the shadow of the others.
 
 `Shaders/CloudLayers.hlsli` repeats `CloudLayerField`. `CloudLayerConstants` holds its 160 bytes of input. The twin
 ran on a software Vulkan device against the CPU field with 65,536 points in three layers: the density differed by at most
-0.0002 (scale 0 to 1), the optical depth towards the sun by at most 5.5 percent and the light by at most 0.4 percent. The
+0.0004 (scale 0 to 1), the optical depth towards the sun by at most 5.5 percent and the light by at most 1.7 percent. The
 larger values come from rounding at cloud edges.
 
 ## Not covered
