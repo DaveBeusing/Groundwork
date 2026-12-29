@@ -132,6 +132,60 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraSceneOutputDeclaredSkyCoversClearPixelsAboveTheHorizon()
+    {
+        await using var run = await StartGroundFogRun(PlainSceneOutput);
+        run.CaptureOpticalTiles = true;
+        // The raised eye sees over the top of the fine terrain, so most of the sky has no proof.
+        var natural = run.NaturalSky(rise: .1f);
+        var lift = Vector3.Normalize(natural.EyeMeters) * 24;
+        var eye = natural.EyeMeters + lift;
+        var source = run.NaturalCamera(rise: .1f);
+        var camera = source with
+        {
+            Position = new(source.Position.X + lift.X, source.Position.Y + lift.Y, source.Position.Z + lift.Z),
+        };
+        var sky = LayeredForegroundSky(natural) with { EyeMeters = eye, Aurora = null, GroundFog = null, CloudLayers = ClosedDeck };
+        var declared = sky with { Optical = sky.Optical!.Value with { ClearDepthIsSky = true } };
+        var bare = await run.Draw(camera with { Sky = sky with { CloudLayers = null, CloudLighting = null, Optical = null } });
+        var proved = await run.Draw(camera with { Sky = sky });
+        var covered = await run.Draw(camera with { Sky = declared });
+        foreach (var frame in new[] { proved, covered })
+            Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, frame.Snapshot.OpticalStatus, $"Refused: {frame.Snapshot.VolumeOpticalReason}.");
+        SaveVolumeSeamEvidence(proved.Pixels, covered.Pixels, "cloud-layers-declared-sky");
+        CollectionAssert.AreEqual(run.OpticalTileWords[proved.Sequence], run.OpticalTileWords[covered.Sequence],
+            "The declaration must not change the proof.");
+
+        var radius = eye.Length();
+        var horizon = -MathF.Sqrt(1 - MathF.Pow(natural.PlanetRadiusMeters / radius, 2));
+        var right = Vector3.Normalize(Vector3.Cross(natural.Forward, natural.Up));
+        var vertical = MathF.Tan(natural.VerticalFieldOfView / 2);
+        int width = bare.Pixels.Width, height = bare.Pixels.Height, unproved = 0, missing = 0, below = 0;
+        for (var y = 0; y < height; y++)
+        for (var x = 0; x < width; x++)
+        {
+            Assert.AreEqual(bare.Pixels.DepthAt(x, y), covered.Pixels.DepthAt(x, y));
+            var ray = Vector3.Normalize(natural.Forward + right * (((x + .5f) / width * 2 - 1) * vertical * width / height) +
+                natural.Up * ((1 - (y + .5f) / height * 2) * vertical));
+            var above = Vector3.Dot(eye, ray) / radius - horizon;
+            var same = proved.Pixels.ColorAt(x, y).SequenceEqual(covered.Pixels.ColorAt(x, y));
+            if (covered.Pixels.DepthAt(x, y) < 1 || above < -.001f)
+            {
+                if (covered.Pixels.DepthAt(x, y) == 1) below++;
+                Assert.IsTrue(same, $"The declaration changed a surface or a ray below the horizon at {x},{y}.");
+            }
+            else if (above > .031f && bare.Pixels.ColorAt(x, y).SequenceEqual(proved.Pixels.ColorAt(x, y)))
+            {
+                unproved++;
+                if (same) missing++;
+            }
+        }
+        Console.WriteLine($"DECLARED SKY unproved={unproved}; missing={missing}; clear below the horizon={below}");
+        Assert.IsGreaterThan(width * height / 20, unproved, "The view must contain sky without a proof.");
+        Assert.AreEqual(0, missing, "Every clear pixel above the horizon must show the closed deck.");
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task WarpVolumeAuroraSceneOutputLayersKeepTheWholeAurora()
     {
         await using var run = await StartGroundFogRun(PlainSceneOutput);

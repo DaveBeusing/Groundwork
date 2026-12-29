@@ -25,6 +25,8 @@ public sealed partial class PresentationSmokeTests
             Assert.IsFalse((volume with { ReferenceBody = true }).IsValid);
             Assert.IsTrue((volume with { VolumeSky = true }).IsValid);
             Assert.IsTrue((volume with { VolumeSky = true, VolumeForeground = true }).IsValid);
+            Assert.IsTrue((volume with { VolumeSky = true, VolumeForeground = true, ClearDepthIsSky = true }).IsValid);
+            Assert.IsFalse((volume with { VolumeSky = true, ClearDepthIsSky = true }).IsValid);
         }
     }
 
