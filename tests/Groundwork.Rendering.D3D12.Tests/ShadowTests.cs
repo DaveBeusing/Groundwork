@@ -245,6 +245,13 @@ public sealed partial class PresentationSmokeTests
     [TestCategory("WindowsDesktopSmoke")]
     public void NvidiaShadowsLeaveCurvedSunlitTerrainClean() => VerifyCurvedTerrain(false);
 
+    [TestMethod]
+    public void WarpShadowsLeaveCoarseSunlitDomeClean() => VerifyCoarseDome(true);
+
+    [TestMethod]
+    [TestCategory("WindowsDesktopSmoke")]
+    public void NvidiaShadowsLeaveCoarseSunlitDomeClean() => VerifyCoarseDome(false);
+
     // Every slope is flatter than the sun is high, so no point of this terrain lies in shadow.
     private static void VerifyCurvedTerrain(bool warp)
     {
@@ -270,14 +277,43 @@ public sealed partial class PresentationSmokeTests
             indices.AddRange([corner, corner + 1, corner + next + 1, corner, corner + next + 1, corner + next]);
         }
 
+        VerifySunlit(RenderMesh.CreateWithTerrainNormals(positions, [.. indices], [], normals), 40, warp);
+    }
+
+    // A convex dome of twelve steep segments, like a small stone. Its normals bend by 30 degrees from ring to ring.
+    // Every triangle faces the sun, so no point lies in shadow.
+    private static void VerifyCoarseDome(bool warp)
+    {
+        const int segments = 12;
+        const float radius = 13;
+        var center = new Vector3(0, 0, -53);
+        var directions = new List<Vector3> { Vector3.UnitZ };
+        foreach (var angle in new[] { 30f, 60f })
+        for (var segment = 0; segment < segments; segment++)
+        {
+            var (across, up) = MathF.SinCos(angle * MathF.PI / 180);
+            var (y, x) = MathF.SinCos(2 * MathF.PI * segment / segments);
+            directions.Add(new(across * x, across * y, up));
+        }
+        var indices = new List<uint>(segments * 9);
+        for (uint segment = 0; segment < segments; segment++)
+        {
+            uint inner = 1 + segment, innerNext = 1 + (segment + 1) % segments;
+            uint outer = inner + segments, outerNext = innerNext + segments;
+            indices.AddRange([0, inner, innerNext, inner, outer, outerNext, inner, outerNext, innerNext]);
+        }
+        VerifySunlit(RenderMesh.CreateWithTerrainNormals([.. directions.Select(direction => center + radius * direction)],
+            [.. indices], [], [.. directions.Select(PackedTerrainNormal.Encode)]), 60, warp);
+    }
+
+    private static void VerifySunlit(RenderMesh mesh, float sunDegrees, bool warp)
+    {
         var origin = PlanetLocalFrame.Create(default);
-        var region = new RenderMeshRegion([new(RenderMesh.CreateWithTerrainNormals(positions, [.. indices], [], normals),
-            origin.ToLocal(default))]);
-        using var gpu = new GpuDevice(warp, region: region);
+        using var gpu = new GpuDevice(warp, region: new RenderMeshRegion([new(mesh, origin.ToLocal(default))]));
         AssertPlanetAdapter(gpu.Adapter, warp);
         foreach (var azimuth in new[] { 0f, 0.6f, 2f, 4f })
         {
-            var (height, across) = MathF.SinCos(40 * MathF.PI / 180);
+            var (height, across) = MathF.SinCos(sunDegrees * MathF.PI / 180);
             var sun = new Vector3(across * MathF.Cos(azimuth), across * MathF.Sin(azimuth), height);
             var lit = Read(sun, shadows: false);
             var shadowed = Read(sun, shadows: true);

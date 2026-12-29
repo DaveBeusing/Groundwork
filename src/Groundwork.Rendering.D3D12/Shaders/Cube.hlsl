@@ -198,12 +198,14 @@ float CompareShadowQuad(Texture2D<float> map, float2 first, float depth, float2 
     return dot(lit, weights.xyxy * weights.zzww);
 }
 
-float CompareShadow(Texture2D<float> map, float4 area, float3 local, float3 normal, float normalLight, float bias)
+float CompareShadow(Texture2D<float> map, float4 area, float3 local, float3 normal, float normalLight,
+    float tilt, float bias)
 {
     // Terrain triangles bend within one shadow texel. Lift the receiver by up to one texel along
     // its normal, so that a texel sampled on the neighbouring triangle does not shadow this one.
+    // Coarse steep shapes bend more. The angle between their triangle and the normal adds up to another texel.
     float texel = 2 / (1024 * area.z);
-    local += normal * (texel * sqrt(saturate(1 - normalLight * normalLight)));
+    local += normal * (texel * (sqrt(saturate(1 - normalLight * normalLight)) + min(3 * tilt, 1)));
     float3 receiver = float3(dot(local, LightX.xyz), dot(local, LightY.xyz),
         (dot(local, LightZ.xyz) - LightX.w) * LightY.w);
     float2 uv = (receiver.xy - area.xy) * area.z * float2(0.5, -0.5) + 0.5;
@@ -231,6 +233,8 @@ float ShadowVisibility(VertexOutput input)
     float depth = input.ViewDepth;
     float visibility = 1;
     float normalLength = dot(input.Normal, input.Normal);
+    // Derivatives must run before the varying cascade branches.
+    float3 plane = cross(ddx(input.Local), ddy(input.Local));
     if (depth < 64 && normalLength > 0)
     {
         // The interpolated normal follows the curvature between triangles, unlike the plane of one triangle.
@@ -239,13 +243,16 @@ float ShadowVisibility(VertexOutput input)
         // Below this the direct light is under one display step, and the tangent plane has no stable depth slope.
         if (normalLight > 0.003)
         {
+            // Sine of the angle between the triangle and the interpolated normal, whichever way the triangle faces.
+            float facing = dot(plane, normal);
+            float tilt = sqrt(saturate(1 - facing * facing / max(dot(plane, plane), 1e-20)));
             // Receiver bias converts a fixed metre offset and a slope term to shadow depth.
             float bias = (0.012 + 0.04 * (1 - saturate(normalLight))) * LightY.w;
             if (NearShadow.w > 0 && (depth < 26 || FarShadow.w == 0))
-                visibility = CompareShadow(NearDepth, NearShadow, input.Local, normal, normalLight, bias);
+                visibility = CompareShadow(NearDepth, NearShadow, input.Local, normal, normalLight, tilt, bias);
             if (FarShadow.w > 0 && (depth > 22 || NearShadow.w == 0))
             {
-                float farVisibility = CompareShadow(FarDepth, FarShadow, input.Local, normal, normalLight, bias);
+                float farVisibility = CompareShadow(FarDepth, FarShadow, input.Local, normal, normalLight, tilt, bias);
                 visibility = NearShadow.w > 0 ? lerp(visibility, farVisibility, smoothstep(22, 26, depth)) : farVisibility;
             }
             visibility = lerp(visibility, 1, smoothstep(60, 64, depth));

@@ -23,7 +23,11 @@ interpolated normal by one texel times the sine of the light angle. Each tap
 compares depth on the tangent plane of that normal at the texel centre. The
 plane of the rasterized triangle was used before. It put small dark patches
 on 1.5 to 3.5% of the sunlit pixels of a curved surface without any shadow.
-Shadow edges can move by up to one texel. Surfaces with less than 0.003 of
+Steep shapes with few triangles bend more, which left fine ribs on their sunlit
+side. The angle between the triangle and the interpolated normal therefore adds
+three times its sine to the lift, at most one texel. Flat ground keeps the
+smaller lift, so its shadows stay attached under a low sun. Shadow edges can
+move by up to one texel, on such steep shapes by up to two. Surfaces with less than 0.003 of
 the direct light skip the comparison.
 
 The renderer records both cascades and the color pass from the same installed
