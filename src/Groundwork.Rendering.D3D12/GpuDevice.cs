@@ -355,7 +355,9 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             || _retirementHooks?.RejectPreparedPlan?.Invoke(frame.Sequence) == true)
             return GpuFrameSubmitResult.Rejected;
 
+        var shadowCpu = BeginShadowCpuScope(reset: true);
         var shadows = frame.Scene is { } scene ? PrepareShadows(target, scene) : default;
+        EndShadowCpuScope(shadowCpu);
         var hasProps = frame.Scene is { PropOrigin: not null } && PropTerrain.HasValue && PropStream is not null;
         var terrainAppearance = PrepareFrameTerrainMaterials(frame.Scene is { World.IsIdentity: true }, shadows.Constants.Enabled,
             prepareSingleAxis: frame.Sky is null, props: hasProps);
@@ -558,6 +560,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             target.AtlasColor = propsAreReusable && (reuseColor || _recordedFusedTerrainSky || !frame.Sky.HasValue)
                                 ? reusableColor : null;
                             PublishShadows(shadows);
+                            PublishShadowCpuMeasurement(frame.Sequence);
                             PublishOrbitalCapture(target, next);
                             submitted = true;
                             PublishSkyQualificationForTests(frame.Sequence, next);

@@ -89,6 +89,7 @@ public sealed partial class PresentationSmokeTests
     {
         long recordStart = 0;
         long recordTicks = 0;
+        var shadowCpu = (Sequence: 0UL, Microseconds: 0d, Allocated: 0L);
         var hooks = new GpuRetirementTestHooks(
             RejectPreparedPlan: _ =>
             {
@@ -99,7 +100,8 @@ public sealed partial class PresentationSmokeTests
             {
                 recordTicks = Stopwatch.GetTimestamp() - recordStart;
                 return false;
-            });
+            })
+        { AfterShadowRecordMeasured = (id, microseconds, allocated) => shadowCpu = (id, microseconds, allocated) };
         var diagnostics = new ResourceDiagnostics();
         var gpu = new GpuDevice(warp, retirementHooks: hooks, region: region, resourceDiagnostics: diagnostics);
         var observations = new Wp15Measurement[frames];
@@ -126,6 +128,8 @@ public sealed partial class PresentationSmokeTests
                     var gpuTiming = gpu.ReadShadowTimingForTests(sequence);
                     Assert.AreEqual(shadows ? 2 : 0, gpuTiming.ShadowPassCount, $"{phase} step {index % Wp15RouteSteps}");
                     Assert.IsGreaterThan(0L, recordTicks);
+                    Assert.AreEqual(sequence, shadowCpu.Sequence);
+                    Assert.IsTrue(IsDuration(shadowCpu.Microseconds));
                     Assert.IsGreaterThan(0L, turnTicks);
                     Assert.IsTrue(IsDuration(gpuTiming.FrameMicroseconds));
                     Assert.IsTrue(IsDuration(gpuTiming.TerrainMicroseconds));
@@ -138,7 +142,7 @@ public sealed partial class PresentationSmokeTests
                     }
                     observations[index] = new(index % Wp15RouteSteps, recordTicks, turnTicks, gpuTiming.FrameMicroseconds,
                         gpuTiming.TerrainMicroseconds, gpuTiming.NearShadowMicroseconds, gpuTiming.FarShadowMicroseconds,
-                        gpuTiming.ShadowPassCount);
+                        gpuTiming.ShadowPassCount, shadowCpu.Microseconds, shadowCpu.Allocated);
                 }
 
                 Assert.AreEqual(shadows ? (ulong)frames * 2 : 0UL, gpu.RecordedShadowPasses - before);
@@ -363,7 +367,8 @@ public sealed partial class PresentationSmokeTests
     private sealed record Wp15RouteResult(string Route, int Order, D3D12AdapterInfo Adapter, long GeometryBytes,
         ulong ShadowBackingBytes, Wp15Measurement[] Measurements);
     private readonly record struct Wp15Measurement(int Step, long CpuRecordTicks, long TurnTicks, double FrameMicroseconds,
-        double TerrainMicroseconds, double NearShadowMicroseconds, double FarShadowMicroseconds, int ShadowPassCount);
+        double TerrainMicroseconds, double NearShadowMicroseconds, double FarShadowMicroseconds, int ShadowPassCount,
+        double ShadowCpuMicroseconds, long ShadowAllocatedBytes);
     private readonly record struct Wp15Probe(int Step, int CommonReceiverPixels, int DarkerReceiverPixels,
         float MaximumDepthDelta, int MaximumRedDarkening);
 }

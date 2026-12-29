@@ -48,6 +48,8 @@ function Compare-ShadowRoutes([object[]] $Off, [object[]] $On, [double] $Microse
             gpuFarShadowUs = Measure-Percentiles $On.farShadowMicroseconds
             gpuShadowTotalUs = Measure-Percentiles @($On | ForEach-Object { $_.nearShadowMicroseconds + $_.farShadowMicroseconds })
             cpuRecordUs = Measure-Percentiles @($On | ForEach-Object { $_.cpuRecordTicks * $MicrosecondsPerTick })
+            cpuShadowUs = Measure-Percentiles $On.shadowCpuMicroseconds
+            shadowAllocatedBytesMaximum = ($On.shadowAllocatedBytes | Measure-Object -Maximum).Maximum
         }
         incrementalGpuUs = Measure-Percentiles @($incrementalGpu)
         gpuFrameDeltaPercent = [ordered]@{
@@ -215,7 +217,8 @@ try {
     } | ConvertTo-Json -Depth 14 | Set-Content -LiteralPath (Join-Path $target 'summary.json') -Encoding utf8
     $pooled | Format-Table phase, @{ Name = 'Frames/variant'; Expression = { $_.timing.framesPerVariant } },
         @{ Name = 'Extra GPU p95 us'; Expression = { $_.timing.incrementalGpuUs.p95 } },
-        @{ Name = 'GPU frame p95 delta %'; Expression = { $_.timing.gpuFrameDeltaPercent.p95 } }
+        @{ Name = 'Shadow CPU p99 us'; Expression = { $_.timing.on.cpuShadowUs.p99 } },
+        @{ Name = 'Shadow bytes max'; Expression = { $_.timing.on.shadowAllocatedBytesMaximum } }
 }
 finally {
     foreach ($name in $environmentBefore.Keys) {

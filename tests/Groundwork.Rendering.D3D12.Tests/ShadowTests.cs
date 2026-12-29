@@ -239,6 +239,45 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
+    public void WarpShadowRecordingAllocatesNothingAfterWarmup()
+    {
+        const int warmup = 32;
+        var measured = new (ulong Sequence, double Microseconds, long Allocated)[warmup + 32];
+        var count = 0;
+        var hooks = new GpuRetirementTestHooks
+        {
+            AfterShadowRecordMeasured = (sequence, microseconds, allocated) =>
+                measured[count++] = (sequence, microseconds, allocated),
+        };
+        using var gpu = new GpuDevice(warp: true, retirementHooks: hooks, region: CreateWp15Region());
+        var target = CreateWp15Target(gpu);
+        try
+        {
+            for (var index = 0; index < measured.Length; index++)
+            {
+                // Each step moves the sun, so both cascades are fitted and drawn again.
+                var frame = CreateWp15Frame("midday", index % Wp15RouteSteps, (ulong)index + 1, shadows: true);
+                Assert.AreEqual(GpuFrameSubmitResult.Submitted, gpu.TryRenderWithPresentReadback(target, frame, owner: null!));
+                ObserveWp15Retirement(gpu);
+            }
+            Assert.AreEqual((ulong)measured.Length * 2, gpu.RecordedShadowPasses);
+        }
+        finally
+        {
+            if (gpu.IsIdle || gpu.IsRemoved)
+                target.Dispose();
+        }
+
+        Assert.AreEqual(measured.Length, count);
+        for (var index = warmup; index < measured.Length; index++)
+        {
+            Assert.AreEqual((ulong)index + 1, measured[index].Sequence);
+            Assert.IsGreaterThan(0d, measured[index].Microseconds);
+            Assert.AreEqual(0L, measured[index].Allocated, $"Frame {index + 1}");
+        }
+    }
+
+    [TestMethod]
     public void ShadowCascadeFittingHandlesClippedBandsAndCameraTurns()
     {
         var scene = new RenderScene(Matrix4x4.Identity, Vector4.One, Matrix4x4.Identity, 0.7f, 28, 100)
