@@ -58,7 +58,6 @@ Texture2D<float4> TemporalCloudTransmission : register(t6);
 static const float TemporalSharpMotion = 2;  // pixels. Up to here the last frame counts fully,
 static const float TemporalLostMotion = 5;   // and from here not at all: near clouds change their shape too fast.
 static const float TemporalStillMotion = 0.02;
-static const float TemporalSoftEdge = 0.15;   // range of the neighbours up to which the base is exchanged fully
 
 struct TemporalCloudResolved
 {
@@ -234,15 +233,13 @@ TemporalCloudResolved TemporalCloudResolvePS(SkyVertex input)
         TemporalCloudValue history, base;
         [branch] if (view.x > 0 && keep > 0 && TryLoadLastFrame(place, (pixel & 1) != marched, history, base))
         {
-            // Without all neighbours there is no base to exchange, and a still view has nothing to correct. Soft cloud edges
-            // take part, or dots stay there. At hard edges the base says more about their place than about light.
+            // Without all neighbours there is no base to exchange, and a still view has nothing to correct. All channels take
+            // part alike, at every edge. A share that follows the contrast of a channel leaves coloured dots.
             if (weights > 0.99)
             {
                 float moving = saturate((motion - TemporalStillMotion) / 0.1);
-                float4 soft = moving * saturate(2 - (highest.shown - lowest.shown) / TemporalSoftEdge);
-                history.shown += soft * (coarse.shown - base.shown);
-                soft = moving * saturate(2 - (highest.transmission - lowest.transmission) / TemporalSoftEdge);
-                history.transmission += soft * (coarse.transmission - base.transmission);
+                history.shown += moving * (coarse.shown - base.shown);
+                history.transmission += moving * (coarse.transmission - base.transmission);
             }
             // Values that no marched neighbour supports are old. A still image keeps detail between the marched pixels.
             float slack = motion < TemporalStillMotion ? 9 : 1;
