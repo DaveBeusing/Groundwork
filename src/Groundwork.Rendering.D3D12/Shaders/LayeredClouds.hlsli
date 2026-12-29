@@ -10,12 +10,15 @@ static const uint LayeredFineSteps = 2;    // in one coarse step
 static const uint LayeredEdgeSearch = 4;
 static const uint LayeredLastSteps = 24;   // of the cloud budget, for whatever remains of the interval
 static const float LayeredOpaque = 0.004;  // transmission, one display step
+static const float LayeredDim = 0.07;      // transmission below which a cloud keeps its last optical depth to the sun
+static const float LayeredFill = 0.03;     // transmission below which a dense cloud counts as endless
 
 struct LayeredMedia
 {
     OpticalSegment whole;
     float3 toSplit;       // transmission in front of the split distance
     float airLuminance;   // light from air alone, for the visibility of stars
+    float depthToSun;     // of the last sample in the current cloud, negative outside
 };
 
 // Zero when absent.
@@ -43,13 +46,20 @@ void LayeredAccumulate(inout LayeredMedia media, float3 position, float cloud, f
     {
         float3 sun = CloudSun.rgb * sunlight;
         // Without direct sun only the sky light remains. The march towards the sun would change nothing.
-        float depthToSun = 0;
-        [branch] if (any(sun > 0))
-            depthToSun = CloudLayersDepthToSun(CloudStack, position, SunEnergy.xyz, CloudSky.w, clamp(CloudIdentity.w & 255u, 1u, 8u));
-        scattering += cloud * CloudLayersLight(CloudStack, position, mu, depthToSun, sun, CloudSky.rgb, CloudSun.w);
+        // It is the largest cost of a sample, so the little light from deep inside keeps the last result.
+        [branch] if (any(sun > 0) && (media.depthToSun < 0 || any(media.whole.transmission > LayeredDim)))
+            media.depthToSun = CloudLayersDepthToSun(CloudStack, position, SunEnergy.xyz, CloudSky.w, clamp(CloudIdentity.w & 255u, 1u, 8u));
+        scattering += cloud * CloudLayersLight(CloudStack, position, mu, max(media.depthToSun, 0), sun, CloudSky.rgb, CloudSun.w);
         extinction += cloud;
     }
+    else media.depthToSun = -1;
     OpticalAccumulate(media.whole, OpticalHomogeneous(extinction, scattering, physicalStep));
+    // The rest of a dense cloud adds the light of an endless one like this sample.
+    if (cloud * physicalStep > 0.5 && all(media.whole.transmission < LayeredFill))
+    {
+        media.whole.radiance += media.whole.transmission * scattering / extinction;
+        media.whole.transmission = 0;
+    }
 }
 
 // Bounded: at most LayeredAirSteps for each of the sixteen intervals and OpticalParameters.w cloud steps for the ray.
@@ -59,6 +69,7 @@ LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float f
     media.whole = OpticalIdentity();
     media.toSplit = 1;
     media.airLuminance = 0;
+    media.depthToSun = -1;
     float mu = dot(ray, SunEnergy.xyz) / rayLength;
     float phaseR, phaseM;
     AirPhases(mu, phaseR, phaseM);

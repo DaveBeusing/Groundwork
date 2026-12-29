@@ -76,6 +76,10 @@ integration, because equal steps cut dense layers into visible slices:
 - **Clouds:** 64 or 128 density samples for the whole ray. A coarse step is 1.5 percent of the distance, at least a
   sixteenth of the layer and at most a fifth of a cell. Where a step ends in a cloud, four bisections find the edge, and
   the march continues from there with half steps. Each later interval keeps four samples in reserve.
+- **Deep inside:** below 7 percent transmission a cloud keeps the optical depth to the sun of its last sample. Below
+  3 percent a dense cloud counts as endless and the march ends. Against the full march this changes the mean by at most
+  0.2 and the 99.9th percentile by at most 3.4 of 255 display steps in the views checked. It saves 10 to 31 percent of
+  the noise corners.
 - **End:** the march stops below 0.4 percent transmission. The last 24 samples always reach the end of the interval.
 - **Other media:** aurora, stars and the solar disk are attenuated by the clouds in front of them. Ground fog lies in
   front of the layers.
