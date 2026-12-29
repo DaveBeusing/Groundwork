@@ -135,7 +135,8 @@ public static class CloudLayerField
         // Margins fill up as the gaps close. A full deck must not thin out where the column is weakest.
         // The last gaps keep rounded margins, so this comes late.
         var filled = closed * closed * closed;
-        body = Lerp(body, 1, filled);
+        // Gaps taper off and widen upwards. The taper narrows with the gaps, so a full deck keeps its depth.
+        body = Lerp(body, Saturate(excess / (1.001f - layer.Coverage) - height), filled);
         top = Lerp(top, 0.7f + 0.3f * top, filled);
         // The envelope rises slowly from the margin to the middle, so the carving moves the surface by metres.
         var envelope = Saturate((top - height) / Lerp(0.3f, 0.7f, layer.Convection * (1 - filled))) * Saturate(body / 0.7f);

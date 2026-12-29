@@ -33,6 +33,7 @@ the optical depth. That keeps the brightness of a deck and the darkness of a sto
 2. The column is spread to an even distribution, so `Coverage` is the covered share. Tests hold it within 0.1 for
    heaps, rolls, sheets and streaks at 15, 40 and 70 percent. At one, every column keeps at least a tenth of its depth.
    A closed sheet loses its cells and becomes an even deck.
+   Shortly before that, the last gaps widen upwards and have soft margins. Upright walls would look like cut blocks.
 3. An envelope rises slowly from the margin to the middle of a cloud. Three octaves of cellular noise carve bulges into
    it. Because the envelope is wide, the carving moves the surface by metres instead of leaving a smooth shell.
    Each octave has its own axes, and smooth waves bend its cells. Otherwise thin clouds show the grid of the noise.
