@@ -23,12 +23,12 @@ public static class CloudLayerField
     {
         extinction = 0;
         if (!layers.IsValid(planetRadiusMeters) || !Finite(position)) return false;
-        extinction = Extinction(layers, planetRadiusMeters, position / planetRadiusMeters, false) / planetRadiusMeters;
+        extinction = Extinction(layers, planetRadiusMeters, position / planetRadiusMeters, false, 0) / planetRadiusMeters;
         return true;
     }
 
     /// <summary>Optical depth from a position towards the sun, with the bounded sample count of the illumination.
-    /// Only the first light sample is carved; the others keep the mean of the carving.</summary>
+    /// Only the first light sample is carved; the others keep the mean of the carving and soften the gaps of a deck.</summary>
     public static bool TryOpticalDepthToSun(in CloudLayers layers, float planetRadiusMeters, Vector3 position,
         in CloudIllumination illumination, out float opticalDepth)
     {
@@ -41,13 +41,15 @@ public static class CloudLayerField
         if (root <= 0) return true;
         var distance = Math.Clamp(-b + MathF.Sqrt(root), 0, illumination.LightDistanceMeters / planetRadiusMeters);
         // Short steps near the sample show the folds of its own cloud, long ones the shadow of the others.
+        // Away from the sample the light crosses the columns only with the level part of its way.
+        var level = MathF.Sqrt(MathF.Max(0, 1 - b * b / Vector3.Dot(origin, origin)));
         var near = 0f;
         for (var index = 1; index <= illumination.LightSampleCount; index++)
         {
             var share = (float)index / illumination.LightSampleCount;
             var far = distance * share * share;
             opticalDepth += Extinction(layers, planetRadiusMeters,
-                origin + illumination.SunDirection * (0.5f * (near + far)), index > 1) * (far - near);
+                origin + illumination.SunDirection * (0.5f * (near + far)), index > 1, level * (far - near)) * (far - near);
             near = far;
         }
         return true;
@@ -88,20 +90,20 @@ public static class CloudLayerField
     }
 
     // Positions and results are in planet radii, as in the shader.
-    private static float Extinction(in CloudLayers layers, float radius, Vector3 position, bool light)
+    private static float Extinction(in CloudLayers layers, float radius, Vector3 position, bool light, float level)
     {
         var sum = 0f;
         for (var index = 0; index < CloudLayers.MaximumLayers; index++)
         {
             var layer = layers[index];
             if (layer.IsPresent && layer.Coverage > 0 && layer.OpticalDepth > 0)
-                sum += Density(layer, layers.WindAxis, unchecked(layers.Seed + (uint)index * 0x9e3779b9u), radius, position, light) *
+                sum += Density(layer, layers.WindAxis, unchecked(layers.Seed + (uint)index * 0x9e3779b9u), radius, position, light, level) *
                     (layer.OpticalDepth / (layer.ThicknessMeters / radius));
         }
         return sum;
     }
 
-    private static float Density(in CloudLayer layer, Vector3 wind, uint seed, float radius, Vector3 position, bool light)
+    private static float Density(in CloudLayer layer, Vector3 wind, uint seed, float radius, Vector3 position, bool light, float level)
     {
         var length = position.Length();
         var shellBase = 1 + layer.BaseAltitudeMeters / radius;
@@ -124,9 +126,14 @@ public static class CloudLayerField
         // Carving takes more from heaps than from sheets. Exponent and bump give that area back.
         var excess = column - 1 + MathF.Pow(layer.Coverage, Lerp(0.7f, 0.34f, layer.Convection)) +
             1.8f * layer.Coverage * layer.Coverage * (1 - layer.Coverage) * (1 - layer.Coverage);
+        var width = Lerp(0.5f, 0.6f, layer.Convection);
+        // A light sample stands for a long way. With sharp margins each sample would print the gaps of a deck once more on
+        // the cloud beside them, as pale bands. A wider margin around the same middle blends the bands.
+        if (light)
+            excess = 0.525f * width + (excess - 0.525f * width) / (1 + 5 * Saturate(3 * closed) * level * (radius / layer.CellSizeMeters));
         if (excess <= 0) return 0;
         // The margin of a cloud is lower than its middle: domes for heaps, a short bevel for sheets.
-        var body = Saturate(excess / Lerp(0.5f, 0.6f, layer.Convection));
+        var body = Saturate(excess / width);
         var top = Lerp(0.6f + 0.4f * body, 0.15f + 0.85f * MathF.Sqrt(body), layer.Convection);
         // A shield spreads wider than its tower: the lower part needs a stronger column.
         var tower = layer.Anvil * (1 - Smooth((height - 0.6f) / 0.25f));

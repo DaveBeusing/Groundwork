@@ -56,13 +56,15 @@ deck would be black from below. A single order with one diffuse part gave white 
 0.32 and 0.3 are authored by eye.
 
 The light samples lie on a quadratic scale. The short first steps show the folds of the own cloud, the long last ones
-the shadow of the others.
+the shadow of the others. Each long step stands for many metres. With sharp margins it would print the gaps of a deck
+once more on the cloud beside them, as pale bands with an edge of their own. So the light samples of a closing deck see
+wider margins, by the level part of their step. Single heaps and storms keep sharp margins. The lattice cost is the same.
 
 ## Shader twin
 
 `Shaders/CloudLayers.hlsli` repeats `CloudLayerField`. `CloudLayerConstants` holds its 160 bytes of input. The twin
 ran on a software Vulkan device against the CPU field with 65,536 points in three layers: the density differed by at most
-0.0004 (scale 0 to 1), the optical depth towards the sun by at most 5.5 percent and the light by at most 1.7 percent. The
+0.0003 (scale 0 to 1), the optical depth towards the sun by at most 5.5 percent and the light by at most 0.7 percent. The
 larger values come from rounding at cloud edges.
 
 ## Not covered
