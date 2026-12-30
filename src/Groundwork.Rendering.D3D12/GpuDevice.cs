@@ -217,7 +217,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
     internal GpuTarget Attach(ID3D12Resource* backBuffer, int width, int height, bool preservesColorOnPresent = false)
     {
         RequireColorTarget(backBuffer, width, height);
-        if (_depthWidth != width || _depthHeight != height)
+        var (sceneWidth, sceneHeight) = _sceneColorOutput?.SceneExtent(width, height) ?? (width, height);
+        if (_depthWidth != sceneWidth || _depthHeight != sceneHeight)
         {
             if (!IsIdle)
                 throw new InvalidOperationException("Cannot replace depth while GPU work is outstanding.");
@@ -234,19 +235,19 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             var clear = new D3D12_CLEAR_VALUE { Format = DXGI_FORMAT.DXGI_FORMAT_D32_FLOAT };
             clear.DepthStencil.Depth = 1;
             _depth = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT,
-                Texture(width, height, _opticalEnabled ? DXGI_FORMAT.DXGI_FORMAT_R32_TYPELESS : DXGI_FORMAT.DXGI_FORMAT_D32_FLOAT, D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL),
+                Texture(sceneWidth, sceneHeight, _opticalEnabled ? DXGI_FORMAT.DXGI_FORMAT_R32_TYPELESS : DXGI_FORMAT.DXGI_FORMAT_D32_FLOAT, D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL),
                 D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear);
             ObserveResource(_depth, D3D12ResourceOwner.Depth);
             CreateDepthAttachmentViews();
-            _depthWidth = width;
-            _depthHeight = height;
+            _depthWidth = sceneWidth;
+            _depthHeight = sceneHeight;
             _depthGeneration = checked(_depthGeneration + 1);
         }
 
         if (UsesSceneColor && _sceneColorTarget is null)
-            CreateSceneColorTarget(width, height);
+            CreateSceneColorTarget(sceneWidth, sceneHeight);
         if (_opticalEnabled && !_volumeOpticalOnly && !_volumeForegroundOpticalPreview)
-            TryPrepareOpticalTarget(width, height, referenceBindings: !_volumeForegroundOpticalPreview);
+            TryPrepareOpticalTarget(sceneWidth, sceneHeight, referenceBindings: !_volumeForegroundOpticalPreview);
         return new GpuTarget(this, backBuffer, width, height, _depthGeneration, preservesColorOnPresent);
     }
 
@@ -302,7 +303,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
         }
         if (optical && (!_opticalEnabled || _opticalColor == null || _opticalRoot == null || _opticalMapped == null || _opticalPipeline == null || !_opticalPipelinesAvailable ||
-            _opticalWidth != target.Width || _opticalHeight != target.Height))
+            _opticalWidth != SceneTarget(target).Width || _opticalHeight != SceneTarget(target).Height))
         {
             // Optional resources cannot hold protected terrain readiness. The observer reports this branch.
             _lastOpticalStatus = D3D12OpticalStatus.LegacyFallback;
@@ -348,20 +349,21 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             || _terrainTiming is not null && !_retirement.IsIdle(completed))
             return GpuFrameSubmitResult.Busy;
 
+        var sceneTarget = SceneTarget(target);
         if (_device == null || _queue == null || _depth == null || !target.IsCurrent(this, _depthGeneration)
-            || target.Width != _depthWidth || target.Height != _depthHeight
+            || sceneTarget.Width != _depthWidth || sceneTarget.Height != _depthHeight
             || readback is not null && !readback.Matches(this, target)
             || frame.Scene.HasValue && (ActiveMeshGeometry is { } mesh ? !mesh.HasLiveBinding(this) : _cubeGeometry == null)
             || _retirementHooks?.RejectPreparedPlan?.Invoke(frame.Sequence) == true)
             return GpuFrameSubmitResult.Rejected;
 
         var shadowCpu = BeginShadowCpuScope(reset: true);
-        var shadows = frame.Scene is { } scene ? PrepareShadows(target, scene) : default;
+        var shadows = frame.Scene is { } scene ? PrepareShadows(sceneTarget, scene) : default;
         EndShadowCpuScope(shadowCpu);
         var hasProps = frame.Scene is { PropOrigin: not null } && PropTerrain.HasValue && PropStream is not null;
         var terrainAppearance = PrepareFrameTerrainMaterials(frame.Scene is { World.IsIdentity: true }, shadows.Constants.Enabled,
             prepareSingleAxis: frame.Sky is null, props: hasProps);
-        var shape = new GpuPassShape(target.Width, target.Height,
+        var shape = new GpuPassShape(sceneTarget.Width, sceneTarget.Height,
             frame.Scene.HasValue ? ActiveMeshGeometry?.PackedBytes ?? checked((int)(VertexCount * VertexStride)) : 0,
             frame.Scene.HasValue, frame.Sky.HasValue,
             hasProps,
@@ -374,7 +376,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             SkyInitializesColor: !_recordingOptical && _skyInitializesColor && frame.Scene is null && frame.Sky.HasValue && subsequent is null,
             PropMaterialConstants: hasProps && FramePropMaterialAddress != 0, Optical: _recordingOptical,
             VolumeOptical: _recordingVolumeOptical && !_recordingVolumeForeground, ForegroundReplay: _recordingForegroundReplay,
-            ForegroundWorld: _recordingVolumeForeground, SceneColor: UsesSceneColor);
+            ForegroundWorld: _recordingVolumeForeground, SceneColor: UsesSceneColor,
+            OutputWidth: target.Width, OutputHeight: target.Height);
         var reusableColor = _recordingOptical || UsesSceneColor ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
         // contains the exact output of this scene and its old cascades.
@@ -423,7 +426,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         }
         if (_recordingVolumeForeground && !(_volumeOpticalAdmission.SessionGlobe
             ? TryPrepareSessionGlobeExtras(frame, out _volumeOpticalReason)
-            : owner is not null && TryPrepareVolumeForegroundExtras(target, frame, owner, _volumeOpticalAdmission, out _volumeOpticalReason)))
+            : owner is not null && TryPrepareVolumeForegroundExtras(sceneTarget, frame, owner, _volumeOpticalAdmission, out _volumeOpticalReason)))
         {
             _volumeOpticalPreparationFailed = true;
             return GpuFrameSubmitResult.Rejected;

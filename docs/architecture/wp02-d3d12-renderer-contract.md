@@ -52,7 +52,8 @@ values. A readback test checks known projected positions, color and depth
 using this convention.
 
 One render owner holds the currently drawn frame and one latest-only CPU
-submission may be pending. While suspended, the pending slot can retain the
+submission may be pending. The surface suspends while the window is minimized
+or one side of its client area is larger than 8192 pixels. While suspended, the pending slot can retain the
 newest frame. No sequence repeats or wraps. The owner may redraw the most
 recent accepted value after a surface change, without treating the redraw as
 a new simulation tick. Once stop closes submission, discard pending work and
