@@ -16,6 +16,8 @@ Material inputs, vertex colors, sunlight and fog are linear ([ADR-0009](../adr/A
 
 `GpuDevice.EncodeSceneColor` is the CPU reference for the curve.
 
+Optional [rain](rain.md) blends into the scene target directly before the `SceneOutput` pass.
+
 ## Clouds, aurora and ground fog
 
 The authenticated volume routes of the [finite optical runtime](finite-optical-runtime.md) run with this option. Admission, coverage, sample caps and fallback are unchanged. Only the target and the last step of their shaders differ.

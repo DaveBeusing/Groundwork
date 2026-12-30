@@ -1,0 +1,46 @@
+# Rain
+
+`RenderScene.Rain` and `VolumeCamera.Rain` draw rain around the camera. The host decides when and where it rains and how
+bright a drop is. It is opt-in and needs the [scene color output](scene-color-output.md). Without a value, or with a
+strength of zero, the frame has no extra pass and no extra resource, and its pixels do not change.
+
+## Input
+
+- **Upright frame:** the host picks a fixed point on the ground, a unit axis to the east and one upwards. It gives the
+  position of the camera in that frame. The planet is round, so the host picks a new frame after some distance. All
+  streaks then jump once. As long as the frame stays, they keep their place in the world. The render origin has no part in it.
+- **Time:** the streaks follow from the time of the weather alone and stand still while it does.
+- **Ground:** `RenderRainGround` holds the height at which rain ends for 24 x 24 columns of one square metre. An unknown
+  column stays dry, and so does everything outside the map. Heights are stored in centimetres, 1,152 bytes in all.
+
+## Drawing
+
+The `Rain` pass runs after sky, clouds and fog and before `SceneOutput`. It draws two volumes that move with the camera:
+
+| Volume | Size | Streak | Visible between |
+| --- | ---: | ---: | ---: |
+| near | 8 m | 0.4 m x 4 mm | 0.3 and 4 m |
+| far | 24 m | 0.9 m x 12 mm | 3 and 11 m |
+
+- **No particles:** the vertex shader derives each streak from its number by a hash. The volume repeats, so a streak that
+  leaves on one side enters on the other, where it is invisible. Nothing is kept between frames.
+- **Number:** 16,384 per volume times the square of the strength, so 4,096 at 0.5. The last sixteenth fades in, so a
+  shower grows without single streaks popping up.
+- **Fall:** four speeds from 7 to 10 m/s. The CPU reduces time and position in double precision to a part of the volume.
+- **Width:** at least one pixel. A widened streak is fainter by the same factor.
+- **Depth:** terrain and objects hide rain behind them. The pass writes no depth and leaves the alpha of the scene color
+  alone, which marks the stars.
+
+`RainStreaks` is the CPU reference for the placement. A WARP test compares it with the image.
+
+The first frame with rain creates the pipeline and an upload buffer of 1,536 bytes for each frame in flight, in the
+`SceneColor` ledger. A failure there fails like a failed scene color target.
+
+## Limits
+
+- The proposed GPU limits are 0.3 ms at ordinary and 0.5 ms at full strength in 1920x1080. They are not measured yet.
+  `benchmarks/Measure-OpticalEffects.ps1` reports the pass as `rainUs`.
+- Clouds and fog do not cover the streaks. All of them are within 12 m of the camera.
+- A roof is as exact as its columns. Rain can end up to one metre beside the edge of a roof.
+- No splashes, wet surfaces, wind, snow or shadows.
+- The diagnostic snapshot grows by 8 bytes for the new pass, also without rain.

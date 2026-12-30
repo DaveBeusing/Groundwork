@@ -22,6 +22,7 @@ internal readonly record struct SkyGpuTiming(double FrameMicroseconds, double Sk
 {
     internal SkyGpuComputeEdges ComputeEdges { get; init; }
     internal SkyGpuCloudPasses CloudPasses { get; init; }
+    internal double RainMicroseconds { get; init; }
 }
 
 internal sealed unsafe partial class GpuDevice
@@ -101,6 +102,8 @@ internal sealed unsafe partial class GpuDevice
         internal uint CloudNoiseEnd;
         internal uint CloudTraceEnd;
         internal uint CloudResolveEnd;
+        internal uint RainStart;
+        internal uint RainEnd;
     }
 
     private sealed class TerrainTiming : IDisposable
@@ -126,7 +129,7 @@ internal sealed unsafe partial class GpuDevice
             MeasuresPassEdges = measurePassEdges;
             MeasuresComputeEdges = measureComputeEdges;
 
-            var queryCount = measureSky ? ShadowQueryCount + 6 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
+            var queryCount = measureSky ? ShadowQueryCount + 8 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
             if (measurePassEdges)
                 queryCount += 2;
             if (measureComputeEdges)
@@ -255,6 +258,7 @@ internal sealed unsafe partial class GpuDevice
                     ComputeEdges = MeasuresComputeEdges ? new(
                         OptionalTick(ticks, layout.AtlasDispatchStart), OptionalTick(ticks, layout.AtlasDispatchEnd),
                         OptionalTick(ticks, layout.VrsDispatchStart), OptionalTick(ticks, layout.VrsDispatchEnd)) : default,
+                    RainMicroseconds = layout.RainStart == 0 ? 0 : Microseconds(ticks, layout.RainStart, layout.RainEnd),
                     CloudPasses = layout.CloudNoiseEnd == 0 ? default : new(
                         Microseconds(ticks, layout.SkyStart, layout.CloudNoiseEnd),
                         layout.CloudTraceEnd == 0 ? 0 : Microseconds(ticks, layout.CloudNoiseEnd, layout.CloudTraceEnd),
