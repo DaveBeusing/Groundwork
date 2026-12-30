@@ -178,6 +178,72 @@ public sealed partial class WindowsDesktopSmokeTests
 
     [TestMethod]
     [TestCategory("WindowsDesktopSmoke")]
+    [DataRow(Win32.KeyDown, Win32.KeyUp, 0x79, 0x00440001)] // F10
+    [DataRow(Win32.SystemKeyDown, Win32.SystemKeyUp, 0x12, 0x20380001)] // Alt
+    public async Task MenuKeysAloneStayWithTheGame(uint down, uint up, int key, int flags)
+    {
+        RequireInteractiveDesktop();
+        using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = watchdog.Token;
+        await using var fixture = new HostFixture();
+        await fixture.InitializeAsync(token);
+        await fixture.Host.StartAsync(token);
+        var window = FindWindow(null, fixture.Options.Title);
+        Assert.AreNotEqual(nint.Zero, window);
+        await Task.Run(() => Focus(window, window), token).WaitAsync(token);
+        await AwaitSnapshot(fixture.Host, state => state.Focused, token);
+        fixture.Host.Capture();
+
+        Assert.IsTrue(PostMessage(window, down, (nuint)key, flags));
+        Assert.IsTrue(PostMessage(window, up, (nuint)key, unchecked((int)0xc0000000) | flags));
+        Assert.IsTrue(PostMessage(window, Win32.SystemCommand, Win32.KeyMenu, 0)); // What Windows derives from both keys.
+        Assert.IsTrue(PostMessage(window, Win32.KeyDown, 0x41, 0x001e0001));
+        try
+        {
+            await AwaitCondition(() => fixture.Host.Capture().HeldControls.Contains(InputControl.A), token);
+            await fixture.Host.StopAsync(token);
+            Assert.IsNull(fixture.Host.Failure);
+            Assert.AreEqual(ShutdownSettlement.Released, fixture.Runtime.SettleStop());
+        }
+        finally
+        {
+            PostMessage(window, Win32.CancelMode, 0, 0);
+        }
+    }
+
+    [TestMethod]
+    [TestCategory("WindowsDesktopSmoke")]
+    public async Task ClosesWithoutFailureWhileTheWindowMenuIsOpen()
+    {
+        RequireInteractiveDesktop();
+        using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = watchdog.Token;
+        await using var fixture = new HostFixture();
+        await fixture.InitializeAsync(token);
+        await fixture.Host.StartAsync(token);
+        var window = FindWindow(null, fixture.Options.Title);
+        Assert.AreNotEqual(nint.Zero, window);
+        var thread = GetWindowThreadProcessId(window, 0);
+        await Task.Run(() => Focus(window, window), token).WaitAsync(token);
+
+        Assert.IsTrue(PostMessage(window, Win32.SystemCommand, Win32.KeyMenu, ' '));
+        try
+        {
+            await AwaitCondition(() => HasGuiFlag(thread, 12), token); // GUI_INMENUMODE or GUI_SYSTEMMENUMODE
+            Assert.IsTrue(PostMessage(window, Win32.Close, 0, 0));
+            await AwaitSnapshot(fixture.Host, state => state.Phase == HostWindowPhase.Closed, token);
+            await fixture.Host.StopAsync(token);
+            Assert.IsNull(fixture.Host.Failure);
+            Assert.AreEqual(ShutdownSettlement.Released, fixture.Runtime.SettleStop());
+        }
+        finally
+        {
+            PostMessage(window, Win32.CancelMode, 0, 0);
+        }
+    }
+
+    [TestMethod]
+    [TestCategory("WindowsDesktopSmoke")]
     public async Task CancelledStopWaitLeavesOwnerFreeToFinish()
     {
         RequireInteractiveDesktop();
