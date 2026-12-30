@@ -95,6 +95,59 @@ public sealed class PlanetSeamFieldTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void SolidPointChangesAddUpToTheTerrainDifference(bool geology)
+    {
+        IPlanetBrickSource field = geology ? Open(Recipe, 42) : new FlatField(Describe(1, new string('0', 64), 42));
+        var overlay = new VolumeEditOverlay(field);
+        var random = new Random(geology ? 1 : 2);
+        const int edge = 14;
+        var corner = geology ? new LatticeCoordinate(80, -6, 0) : new LatticeCoordinate(-7, -7, -7);
+        var start = Solid();
+        var sum = 0;
+        var refused = 0;
+        for (ulong tick = 1; tick <= 300; tick++)
+        {
+            var minimum = new LatticeCoordinate(corner.X + random.Next(edge - 3), corner.Y + random.Next(edge - 3), corner.Z + random.Next(edge - 3));
+            var maximum = new LatticeCoordinate(minimum.X + random.Next(4), minimum.Y + random.Next(4), minimum.Z + random.Next(4));
+            var add = random.Next(2) == 0;
+            // The small limit refuses some edits. They must report nothing.
+            var next = overlay.Apply(new(tick, 1, tick, minimum, maximum, add ? VolumeBrushOperation.Add : VolumeBrushOperation.Remove,
+                add ? Geology.ShallowRock : (ushort)0), tick % 10 == 0 ? 8 : 65536, static () => { }, out var depletion);
+            if (next is null)
+            {
+                Assert.AreEqual(default, depletion);
+                refused++;
+                continue;
+            }
+            Assert.IsTrue(add ? depletion.SolidPointChange >= 0 : depletion.SolidPointChange <= 0);
+            sum += depletion.SolidPointChange;
+            overlay = next;
+            Assert.AreEqual(Solid() - start, sum, $"Edit {tick} lost count of the ground.");
+        }
+        Assert.IsGreaterThan(0, refused);
+
+        int Solid()
+        {
+            var solid = 0;
+            for (var z = 0; z < edge; z++)
+            for (var y = 0; y < edge; y++)
+            for (var x = 0; x < edge; x++)
+                solid += overlay.SampleDensity(new(corner.X + x, corner.Y + y, corner.Z + z)) < 0 ? 1 : 0;
+            return solid;
+        }
+    }
+
+    // Solid below y = 0, exactly on the surface at y = 0.
+    private sealed class FlatField(PlanetDescriptor descriptor) : IPlanetBrickSource
+    {
+        public PlanetDescriptor Descriptor => descriptor;
+        public long SampleDensity(LatticeCoordinate vertex) => vertex.Y * PlanetDensityField.UnitsPerCell;
+        public ushort SampleMaterial(LatticeCoordinate cell) => 1;
+    }
+
+    [TestMethod]
     public void RecipeIdentityCoversEveryParameterAndRejectsInvalidValues()
     {
         PlanetSeamRecipe[] recipes =

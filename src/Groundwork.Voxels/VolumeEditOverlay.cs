@@ -16,6 +16,10 @@ public readonly record struct VolumeOreDepletion(VolumeBrushIntent Edit, ushort 
     public ushort SeamMaterial { get; init; }
     /// <summary>Seam cells consumed by the same publication. An edit can consume both materials or only this one.</summary>
     public int SeamDeposits { get; init; }
+    /// <summary>Change of the number of solid lattice points. Negative when the edit removed ground.
+    /// It depends only on the terrain before and after, so filling and digging the same place adds up to zero.</summary>
+    public int SolidPointChange { get; init; }
+    /// <summary>Whether the edit consumed no deposit. The solid points can still have changed.</summary>
     public bool IsEmpty => Deposits == 0 && SeamDeposits == 0;
 }
 
@@ -27,6 +31,9 @@ public interface IVolumeOreInventoryState : Groundwork.Core.IWorldStateRoot
 
     /// <summary>Canonical component written by depletion, including its owning entity.</summary>
     Groundwork.Core.ComponentTarget OreInventoryTarget { get; }
+
+    /// <summary>Whether every edit that changes solid points is staged, on any planet and also without a deposit.</summary>
+    bool TracksSolidPoints => false;
 
     /// <summary>Reads barrier-entry partition membership. Null is unpartitioned. False means unknown.</summary>
     bool TryGetEntityPartition(Groundwork.Core.EntityId entity, out Groundwork.Core.PartitionScope? partition)
@@ -269,6 +276,7 @@ internal sealed class VolumeEditOverlay : IPlanetBrickSource
         depletion = default;
         var deposits = 0;
         var seamDeposits = 0;
+        var solidPointChange = 0;
         var geology = _baseline as PlanetGeologyField;
         var density = new Row[limit];
         var materials = new Row[limit];
@@ -282,9 +290,13 @@ internal sealed class VolumeEditOverlay : IPlanetBrickSource
         var materialCount = Merge(_materials, _materialCount, materials, limit - densityCount, materialMin, max, density: false);
         if (materialCount < 0)
             return null;
-        if (deposits > 0 || seamDeposits > 0)
-            depletion = new(brush, geology!.OreMaterial, deposits)
-                { SeamMaterial = geology.SeamMaterial, SeamDeposits = seamDeposits };
+        if (deposits > 0 || seamDeposits > 0 || solidPointChange != 0)
+            depletion = new(brush, geology?.OreMaterial ?? 0, deposits)
+            {
+                SeamMaterial = geology?.SeamMaterial ?? 0,
+                SeamDeposits = seamDeposits,
+                SolidPointChange = solidPointChange
+            };
         return new VolumeEditOverlay(_baseline, density, densityCount, materials, materialCount, check);
 
         long EditMaterial(LatticeCoordinate key, long baseline, long previous)
@@ -352,7 +364,9 @@ internal sealed class VolumeEditOverlay : IPlanetBrickSource
                 {
                     // Stamp the selected vertices at least half a cell into the intended solid/empty sign.
                     const int strength = PlanetDensityField.UnitsPerCell / 2;
-                    value = brush.Operation == VolumeBrushOperation.Add ? Math.Min(value, -strength) : Math.Max(value, strength);
+                    var changed = brush.Operation == VolumeBrushOperation.Add ? Math.Min(value, -strength) : Math.Max(value, strength);
+                    solidPointChange += (changed < 0 ? 1 : 0) - (value < 0 ? 1 : 0);
+                    value = changed;
                 }
                 else
                     value = EditMaterial(key, baseline, value);
