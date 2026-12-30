@@ -250,9 +250,11 @@ internal static partial class VolumeCollision
         bool projected = projectedContact && pointAxis && !exhaustive && endA is null && endB is null &&
             walkingPolicy==WalkingQueryPolicy.None && !observeOne && scanOutput.Length==0 && blockOutput.Length==0;
         bool pointInitialAxis = !exhaustive && a.X == b.X && a.Y == b.Y && a.Z == b.Z;
-        if (Solid(g, a) || !pointInitialAxis && (Solid(g, b) || Solid(g, (a + b) * 0.5)))
-            return FinishWalkingScan(new(VolumeQueryStatus.InitialOverlap, 0, default, g.Info, 0), "DensityInitialOverlap",trace,traceSweep,scanOutput,in scanState);
-        var speed = Math.Max(da.Length, db.Length); var fraction = initialFraction; var tests = 0;
+        var tests = 0;
+        if (Embedded(g, a, limits, ref tests) || !pointInitialAxis &&
+            (Embedded(g, b, limits, ref tests) || Embedded(g, (a + b) * 0.5, limits, ref tests)))
+            return FinishWalkingScan(new(VolumeQueryStatus.InitialOverlap, 0, default, g.Info, tests), "DensityInitialOverlap",trace,traceSweep,scanOutput,in scanState);
+        var speed = Math.Max(da.Length, db.Length); var fraction = initialFraction;
         const double skin = 1e-4;
         var frontLimit = r - skin;
         var backLimit = -r + skin;
@@ -707,6 +709,83 @@ internal static partial class VolumeCollision
         if (TryFinishSkinContact(g,a,b,da,db,fraction,r,skin,nearestMesh,nearestTriangle,limits,ref tests,ref manifold,out var skinContact,leaves:leaves))
         { result=FinishWalkingScan(skinContact,"StallSkinContactCertificate",trace,traceSweep,none,in scanState); return true; }
         result=default;
+        return false;
+    }
+
+    // Next to very uneven densities the trilinear solid can bulge past the committed mesh by more than a body radius.
+    // The mesh is the surface that bodies touch, so there it decides: a point is outside when a straight segment
+    // reaches an open corner of its mesh cell without crossing a triangle. Without that proof it stays embedded.
+    // The proof runs only for a start that trilinear density rejects. The bounds and triangles it looks at count
+    // against the query's limits.
+    private static bool Embedded(VolumeGeneration g, CollisionVector p, VolumeQueryLimits limits, ref int tests) =>
+        Solid(g, p) && !ReachesOpenCorner(g, p, limits, ref tests);
+
+    private static bool ReachesOpenCorner(VolumeGeneration g, CollisionVector p, VolumeQueryLimits limits, ref int tests)
+    {
+        var plan = g.Artifacts!.Plan;
+        // Coarse meshes know only every second vertex. An open vertex between them can lie inside the mesh.
+        var stride = plan.Stride(plan.BrickAt(new((int)p.X, (int)p.Y, (int)p.Z)));
+        var x = (int)p.X / stride * stride; var y = (int)p.Y / stride * stride; var z = (int)p.Z / stride * stride;
+        for (var corner = 0; corner < 8; corner++)
+        {
+            var i = x + (corner & 1) * stride; var j = y + (corner >> 1 & 1) * stride; var k = z + (corner >> 2) * stride;
+            var open = new CollisionVector(i, j, k);
+            if (((i | j | k) & 1) != 0 && TouchesCoarseBrick(plan, i, j, k)) continue;
+            if (!Covers(g, p, Max(p, open)) || plan.ReadLattice(i, j, k) <= 0) continue;
+            if (limits.TriangleTests <= tests) return false;
+            var crossed = CrossesTriangle(g, p, open, new(limits.TriangleTests - tests, limits.Iterations), out var charged);
+            tests += charged;
+            if (!crossed) return true;
+        }
+        return false;
+    }
+
+    // A fine brick shares its faces with coarse neighbors, and there the mesh follows the coarse vertices.
+    private static bool TouchesCoarseBrick(VolumeMeshPlan plan, int i, int j, int k)
+    {
+        for (var z = Math.Max(0, k - 1) / 32; z <= Math.Min(k / 32, plan.Depth - 1); z++)
+        for (var y = Math.Max(0, j - 1) / 32; y <= Math.Min(j / 32, plan.Height - 1); y++)
+        for (var x = Math.Max(0, i - 1) / 32; x <= Math.Min(i / 32, plan.Width - 1); x++)
+            if (plan.Stride((z * plan.Height + y) * plan.Width + x) != 1) return true;
+        return false;
+    }
+
+    // True also when the budget ends before the whole segment is checked.
+    private static bool CrossesTriangle(VolumeGeneration g, CollisionVector from, CollisionVector to,
+        VolumeQueryLimits limits, out int tests)
+    {
+        tests = 0;
+        var delta = to - from;
+        var ray = new VolumeCollisionRayBounds(from, delta);
+        var artifacts = g.Artifacts!;
+        for (var meshIndex = 0; meshIndex < artifacts.Meshes.Length; meshIndex++)
+        {
+            var mesh = artifacts.Meshes[meshIndex];
+            var offset = MeshOffset(g, mesh);
+            var hierarchy = artifacts.CollisionHierarchy[meshIndex];
+            var nodeIndex = artifacts.CollisionMetadata[meshIndex].Valid && hierarchy.Length != 0 &&
+                hierarchy[0].Bounds.HasFiniteTranslatedDomain(offset) ? 0 : hierarchy.Length;
+            for (var triangleIndex = 0; triangleIndex < mesh.Triangles.Length; triangleIndex++)
+            {
+                var skipped = 0;
+                while (nodeIndex < hierarchy.Length && hierarchy[nodeIndex].FirstTriangle == triangleIndex)
+                {
+                    if (tests >= limits.TriangleTests) return true;
+                    tests++;
+                    ref readonly var node = ref hierarchy[nodeIndex];
+                    if (!ray.Misses(node.Bounds, offset)) { nodeIndex++; continue; }
+                    skipped = node.TriangleCount;
+                    nodeIndex = node.Escape;
+                    break;
+                }
+                if (skipped > 0) { triangleIndex += skipped - 1; continue; }
+                if (tests >= limits.TriangleTests) return true;
+                tests++;
+                ref readonly var triangle = ref mesh.Triangles[triangleIndex];
+                if (Intersect(from, delta, Vertex(offset, triangle.A.Position), Vertex(offset, triangle.B.Position),
+                    Vertex(offset, triangle.C.Position), out _)) return true;
+            }
+        }
         return false;
     }
 
