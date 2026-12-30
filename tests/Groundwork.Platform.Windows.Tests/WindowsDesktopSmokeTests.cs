@@ -83,6 +83,45 @@ public sealed partial class WindowsDesktopSmokeTests
 
     [TestMethod]
     [TestCategory("WindowsDesktopSmoke")]
+    public async Task DisplayScaleChangeAppliesTheSuggestedBounds()
+    {
+        RequireInteractiveDesktop();
+        using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var token = watchdog.Token;
+        await using var fixture = new HostFixture();
+        await fixture.InitializeAsync(token);
+        await fixture.Host.StartAsync(token);
+        var window = FindWindow(null, fixture.Options.Title);
+        Assert.AreNotEqual(nint.Zero, window);
+        var opened = await AwaitSnapshot(fixture.Host, state => state.Phase == HostWindowPhase.Open, token);
+        var before = ReadBounds(window);
+
+        var suggested = new Win32.Rectangle { Left = 30, Top = 40, Right = 630, Bottom = 490 };
+        SendDpiChanged(window, suggested);
+
+        var after = ReadBounds(window);
+        Assert.AreEqual((30, 40, 630, 490), (after.Left, after.Top, after.Right, after.Bottom));
+        var frameWidth = before.Right - before.Left - opened.ClientWidth;
+        var frameHeight = before.Bottom - before.Top - opened.ClientHeight;
+        await AwaitSnapshot(fixture.Host,
+            state => state.ClientWidth == 600 - frameWidth && state.ClientHeight == 450 - frameHeight, token);
+        await fixture.Host.StopAsync(token);
+        Assert.IsNull(fixture.Host.Failure);
+    }
+
+    private static unsafe Win32.Rectangle ReadBounds(nint window)
+    {
+        Win32.Rectangle bounds;
+        Assert.IsTrue(GetWindowRect(window, &bounds));
+        return bounds;
+    }
+
+    // 144 DPI on both axes, as on a display at 150 percent.
+    private static unsafe void SendDpiChanged(nint window, Win32.Rectangle suggested) =>
+        SendMessage(window, Win32.DpiChanged, 144 | 144 << 16, (nint)(&suggested));
+
+    [TestMethod]
+    [TestCategory("WindowsDesktopSmoke")]
     public async Task RetainedRuntimeWakeStopsAnIdleNativePump()
     {
         RequireInteractiveDesktop();
@@ -309,6 +348,13 @@ public sealed partial class WindowsDesktopSmokeTests
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static unsafe partial bool GetWindowRect(nint window, Win32.Rectangle* rectangle);
+
+    [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static partial nint SendMessage(nint window, uint message, nuint wParam, nint lParam);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
