@@ -435,7 +435,7 @@ public sealed partial class D3D12Renderer : IRenderer
                     if (parkedSkyLookup != 0)
                         _deviceSession?.ConfirmParkedSkyLookup(parkedSkyLookup);
                     if (retiredOrbitalPresent != 0)
-                        _deviceSession?.ConfirmRetiredOrbitalPresent(retiredOrbitalPresent);
+                        _deviceSession?.ConfirmRetiredOrbitalPresent(retiredOrbitalPresent, _window);
                 }
                 else if (parkedSkyLookup != 0)
                     _deviceSession?.DiscardParkedSkyLookup(parkedSkyLookup);

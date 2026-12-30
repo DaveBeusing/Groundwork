@@ -31,6 +31,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
     private bool _disposed;
     private ulong _attachmentStamp;
     private ulong _retiredOrbitalPresentStamp;
+    private object? _retiredOrbitalWindow;
 
     public D3D12DeviceSession(D3D12DiagnosticsOptions diagnostics = default, bool useWarp = false)
         : this(diagnostics, useWarp, reuseDirectQueue: false) { }
@@ -355,6 +356,13 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                 _retiredOrbitalPresentStamp == _attachmentStamp - 1;
     }
 
+    // The window keeps the last presented image after its swap chain is released.
+    internal bool FollowsRetiredOrbitalPresent(object window)
+    {
+        lock (_gate)
+            return FollowsRetiredOrbitalPresent() && ReferenceEquals(_retiredOrbitalWindow, window);
+    }
+
     internal ulong CurrentAttachmentStamp
     {
         get
@@ -364,12 +372,15 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         }
     }
 
-    internal void ConfirmRetiredOrbitalPresent(ulong stamp)
+    internal void ConfirmRetiredOrbitalPresent(ulong stamp, object? window = null)
     {
         lock (_gate)
         {
             if (!_attached && !_disposed && stamp == _attachmentStamp)
+            {
                 _retiredOrbitalPresentStamp = stamp;
+                _retiredOrbitalWindow = window;
+            }
         }
     }
 
@@ -559,6 +570,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         lock (_gate)
         {
             _disposed = true;
+            _retiredOrbitalWindow = null;
             _sharedSkyTable?.Release();
             _sharedSkyTable = null;
             ReleaseParkedSkyLookup();
