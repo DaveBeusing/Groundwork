@@ -9,7 +9,7 @@ public enum VolumeBrushOperation { Add = 1, Remove }
 public readonly record struct VolumeBrushIntent(ulong Tick, ulong Id, ulong ExpectedRevision, LatticeCoordinate Minimum,
     LatticeCoordinate Maximum, VolumeBrushOperation Operation, ushort Material = 0);
 
-/// <summary>Natural deposits consumed by one terrain publication.</summary>
+/// <summary>Natural deposits and ground that one terrain publication changed. Material is zero on a planet without ore.</summary>
 public readonly record struct VolumeOreDepletion(VolumeBrushIntent Edit, ushort Material, int Deposits)
 {
     /// <summary>Second deposit material of a V4 planet, or zero.</summary>
