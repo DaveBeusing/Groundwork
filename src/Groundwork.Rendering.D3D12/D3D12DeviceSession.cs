@@ -122,6 +122,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         Classifier,
         PrefilterGraphicsRoot,
         DirectSunlit,
+        TemporalForegroundClouds,
         Count,
     }
 
@@ -259,7 +260,8 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
             {
                 AtlasPipelineSet.Solar or AtlasPipelineSet.FusedColor or AtlasPipelineSet.FusedLitRoot or
                     AtlasPipelineSet.Classifier or AtlasPipelineSet.Rates or AtlasPipelineSet.Prefilter or
-                    AtlasPipelineSet.PrefilterGraphicsRoot or AtlasPipelineSet.DirectSunlit => 1,
+                    AtlasPipelineSet.PrefilterGraphicsRoot or AtlasPipelineSet.DirectSunlit or
+                    AtlasPipelineSet.TemporalForegroundClouds => 1,
                 AtlasPipelineSet.MeshCorrection or AtlasPipelineSet.FusedShadow or AtlasPipelineSet.FusedAppearance or
                     AtlasPipelineSet.FusedAppearanceShadow or AtlasPipelineSet.FusedPbr or AtlasPipelineSet.FusedPbrShadow or
                     AtlasPipelineSet.ParallelChart or AtlasPipelineSet.AirOnlyChart or AtlasPipelineSet.PrefilterGraphics or

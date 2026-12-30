@@ -242,10 +242,40 @@ public sealed partial class PresentationSmokeTests
         return pixels;
     }
 
-    private static GpuDevice SessionGlobeDevice(bool session = true, bool warp = true, bool diagnostics = true) =>
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public void WarpVolumeAuroraSceneOutputSessionGlobeTakesTheCloudPipelinesOfTheLastRenderer()
+    {
+        string[] shared = ["SceneColor.TemporalCloudTrace.ps.dxil", "SceneColor.TemporalCloudResolve.ps.dxil",
+            "SceneColor.VolumeForegroundOpticalTemporal.ps.dxil"];
+        var frame = WithGlobeLayers(SessionGlobeFrame(125, -.3f), GlobeLayers);
+        frame = frame with { Sky = WithTemporalClouds(frame.Sky!.Value) };
+        using var session = new D3D12DeviceSession(QualificationDiagnostics, useWarp: true);
+        var pixels = new OffscreenFrame[2];
+        for (var index = 0; index < pixels.Length; index++)
+        {
+            var trace = new D3D12PipelineTrace();
+            using var gpu = SessionGlobeDevice(deviceSession: session, trace: trace);
+            pixels[index] = RenderSessionGlobe(gpu, frame, D3D12OpticalStatus.ReadyRasterForeground);
+            if (index == 1)
+            {
+                // The renderer owns references of its own, so it still draws after the session has ended.
+                session.Dispose();
+                _ = RenderSessionGlobe(gpu, frame, D3D12OpticalStatus.ReadyRasterForeground);
+            }
+            var records = trace.Read(out var dropped);
+            Assert.AreEqual(0L, dropped);
+            foreach (var shader in shared)
+                Assert.AreEqual(index == 0 ? 1 : 0, records.Count(record => record.Shader == shader), $"{shader} in renderer {index}");
+            if (index == 1) CloseFilteringDevice(gpu);
+        }
+        AssertVolumeAuroraSame(pixels[0], pixels[1]);
+    }
+
+    private static GpuDevice SessionGlobeDevice(bool session = true, bool warp = true, bool diagnostics = true,
+        D3D12DeviceSession? deviceSession = null, D3D12PipelineTrace? trace = null) =>
         new(warp, enableDebugLayer: diagnostics, enableDred: diagnostics, region: SessionGlobeRegion(),
             twilightPreview: true, opticalPreview: true, volumeForegroundOpticalPreview: true, sessionOrbitalMeshes: session,
-            sceneColorOutput: PlainSceneOutput);
+            sceneColorOutput: PlainSceneOutput, session: deviceSession, pipelineTrace: trace);
 
     // Two halves, because one mesh of this detail exceeds the index limit.
     private static RenderMeshRegion SessionGlobeRegion()
