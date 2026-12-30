@@ -482,10 +482,10 @@ public sealed class VolumeCollisionTests
     [TestMethod]
     public async Task RelocationReachesTheFarSideOfThePlanet()
     {
-        // A block whose side face stands upright to the radius three kilometres away.
-        using var run = new Run(p => Math.Max(Math.Abs(p.Z) - 128, Math.Abs(p.X) - 3_000), center: P(0, 0, 128));
+        // A block whose side face stands upright to the radius 8.3 km away, farther than a planet with a radius of 4 km is wide.
+        using var run = new Run(p => Math.Max(Math.Abs(p.Z) - 128, Math.Abs(p.X) - 8_300), center: P(0, 0, 128));
         var source = await CommitRelocationSourceAsync(run);
-        var requested = P(-3_000.4, 0, 0);
+        var requested = P(-8_300.4, 0, 0);
         var request = new VolumeRelocationRequest(source.Terrain, source.Player!.Value, requested);
         var (work, candidates) = await StageRelocationAsync(run, source, requested);
         using (work)
@@ -494,7 +494,7 @@ public sealed class VolumeCollisionTests
                 out var status, out var destination);
             Assert.AreEqual(VolumeRelocationStatus.Prepared, status);
             Assert.IsNotNull(prepared);
-            Assert.AreEqual(-3_000, destination!.Value.Position.X, 0.002);
+            Assert.AreEqual(-8_300, destination!.Value.Position.X, 0.002);
             // The old heading points along X, which is up at this place.
             Assert.AreEqual(P(0, 1, 0), destination.Value.Heading);
             Assert.AreEqual(BarrierStatus.Committed, run.World.Publication.Finalization.TryFinalize(prepared).Status);
