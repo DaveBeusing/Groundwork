@@ -789,7 +789,7 @@ internal sealed unsafe partial class GpuDevice
                 CS = new() { pShaderBytecode = code, BytecodeLength = (nuint)shader.Length },
             };
             ID3D12PipelineState* state = null;
-            Check(_device->CreateComputePipelineState(&pipeline, __uuidof<ID3D12PipelineState>(), (void**)&state),
+            Check(CreateComputeState(&pipeline, &state, resource),
                 "Create sky atlas prefilter compute pipeline");
             return state;
         }

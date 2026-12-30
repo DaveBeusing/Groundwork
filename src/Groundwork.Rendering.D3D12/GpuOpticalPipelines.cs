@@ -14,7 +14,7 @@ internal sealed unsafe partial class GpuDevice
     private bool _opticalPipelinesAvailable = true;
 
     private ID3D12PipelineState* PrepareOpticalPipelinePeer(ID3D12PipelineState* original,
-        D3D12_GRAPHICS_PIPELINE_STATE_DESC description)
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC description, string pixelShader)
     {
         if (!_opticalEnabled || _volumeOpticalOnly || description.NumRenderTargets != 1)
             return original;
@@ -27,7 +27,7 @@ internal sealed unsafe partial class GpuDevice
         ID3D12PipelineState* peer = null;
         var injected = OpticalPipelineCreationFailureForTests?.Invoke();
         var result = injected is { } failure ? new TerraFX.Interop.Windows.HRESULT(failure) :
-            _device->CreateGraphicsPipelineState(&description, __uuidof<ID3D12PipelineState>(), (void**)&peer);
+            CreateGraphicsState(&description, &peer, pixelShader);
         if (result.Value < 0)
         {
             Release(peer);
