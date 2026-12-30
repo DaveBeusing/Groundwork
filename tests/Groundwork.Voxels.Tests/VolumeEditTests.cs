@@ -464,21 +464,28 @@ public sealed partial class VolumeEditTests
         Assert.AreEqual(finalized, denied.Stamp);
     }
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task NaturalOrePublishesWithInventoryAndCannotBeMinedAgainAfterRefill(bool connected)
+    [DataRow(PlanetGeologyField.GeneratorVersion)]
+    [DataRow(PlanetGeologyField.ConnectedGeneratorVersion)]
+    [DataRow(PlanetGeologyField.SeamGeneratorVersion)]
+    public async Task NaturalOrePublishesWithInventoryAndCannotBeMinedAgainAfterRefill(uint version)
     {
         var landform = new PlanetLandformRecipe(61, 0, 0, new(17, 0), new(11, 0), new(5, 0), 13, 7, 19);
         var recipe = new PlanetGeologyRecipe(landform, 12, 100, 19, 0, 7, 0, 8, 112, 65536, 0, 21, 22, 23, 24);
         var relief = new PlanetConnectedRecipe(recipe, 2, 512, 384, 256, 128);
+        var seam = new PlanetSeamRecipe(relief, 5, 0, 12, 25);
+        // The V4 case mines only the seam material, so ore stays zero in the same record.
+        var seamed = version == PlanetGeologyField.SeamGeneratorVersion;
+        var mined = seamed ? seam.Material : recipe.Ore;
         var descriptor = new PlanetDescriptor(new Guid("00112233-4455-6677-8899-aabbccddeeff"),
-            new Guid("10213243-5465-7687-98a9-bacbdcedfe0f"), 42,
-            connected ? PlanetGeologyField.ConnectedGeneratorVersion : PlanetGeologyField.GeneratorVersion,
-            1, 2, connected ? relief.ParameterSha256 : recipe.ParameterSha256, 128);
-        var field = connected ? PlanetTerrainGenerator.CreateConnected(descriptor, relief) : new PlanetGeologyField(descriptor, recipe);
+            new Guid("10213243-5465-7687-98a9-bacbdcedfe0f"), 42, version, 1, 2,
+            seamed ? seam.ParameterSha256 : version == PlanetGeologyField.ConnectedGeneratorVersion
+                ? relief.ParameterSha256 : recipe.ParameterSha256, 128);
+        var field = seamed ? PlanetTerrainGenerator.CreateSeamed(descriptor, seam) :
+            version == PlanetGeologyField.ConnectedGeneratorVersion
+                ? PlanetTerrainGenerator.CreateConnected(descriptor, relief) : new PlanetGeologyField(descriptor, recipe);
         var deposit = Enumerable.Range(45, 8).SelectMany(y => Enumerable.Range(18, 8)
             .Select(z => new LatticeCoordinate(63, y, z)))
-            .First(cell => field.SampleMaterial(cell) == recipe.Ore && Enumerable.Range(-1, 4).All(x =>
+            .First(cell => field.SampleMaterial(cell) == mined && Enumerable.Range(-1, 4).All(x =>
                 Enumerable.Range(-1, 4).All(y => Enumerable.Range(-1, 4).All(z =>
                     field.SampleDensity(new(cell.X + x, cell.Y + y, cell.Z + z)) < 0))));
         var upper = new LatticeCoordinate(deposit.X + 1, deposit.Y + 1, deposit.Z + 1);
@@ -509,7 +516,7 @@ public sealed partial class VolumeEditTests
             var conflict = ordinary is OrdinaryInventoryBatch.Read or OrdinaryInventoryBatch.Write or OrdinaryInventoryBatch.Destroy or OrdinaryInventoryBatch.DestroyPartitionPeer;
             var begin = await run.OpenTick();
             var intent = new VolumeBrushIntent(begin.Tick, 1, revision, deposit, max, operation,
-                operation == VolumeBrushOperation.Add ? recipe.Ore : (ushort)0);
+                operation == VolumeBrushOperation.Add ? mined : (ushort)0);
             var next = intent with { Id = 2 };
             var before = (VolumeWorldRoot)run.World.Publication.Committed.Read().Root;
             Assert.AreEqual(VolumeAdmission.Accepted, run.Coordinator.SealEditTick(begin.Tick, descriptor, [next, intent]));
@@ -570,7 +577,9 @@ public sealed partial class VolumeEditTests
             var after = (VolumeWorldRoot)run.World.Publication.Committed.Read().Root;
             Assert.AreEqual(expectedDeposits, ((OreInventory)after.State).Count);
             Assert.AreEqual(conflict ? revision : revision + 1, after.Terrain.TerrainRevision);
-            Assert.AreEqual(!conflict && revision == 2 ? 1 : 0, after.CommittedOreDepletion?.Deposits ?? 0);
+            var expected = !conflict && revision == 2 ? 1 : 0;
+            Assert.AreEqual(seamed ? 0 : expected, after.CommittedOreDepletion?.Deposits ?? 0);
+            Assert.AreEqual(seamed ? expected : 0, after.CommittedOreDepletion?.SeamDeposits ?? 0);
         }
     }
 
@@ -627,7 +636,7 @@ public sealed partial class VolumeEditTests
         }
 
         public IWorldStateRoot StageOreDepletion(in VolumeOreDepletion depletion) =>
-            this with { OreInventoryRevision = OreInventoryRevision + 1, Count = Count + depletion.Deposits };
+            this with { OreInventoryRevision = OreInventoryRevision + 1, Count = Count + depletion.Deposits + depletion.SeamDeposits };
     }
 
     private static VolumeBrushIntent Brush(ulong tick, ulong id, ulong revision, VolumeBrushOperation operation) =>
@@ -680,7 +689,7 @@ public sealed partial class VolumeEditTests
             _initialRevision = restored is null ? 1UL : restoredRevision;
             Coordinator = restored is null ? new(World, _baseline, limits, limit) :
                 new(World, _baseline, limits, limit, _baseline.Descriptor, _initialRevision, restored,
-                    geology is not null ? static material => material is >= 21 and <= 24 :
+                    geology is not null ? static material => material is >= 21 and <= 25 :
                         density is not null ? static material => material is 7 or 19 : static material => material == 7,
                     geology is null && density is null ? new(new(0, 0, 12), new(1, 0, 0), new(0, 0, -2)) : null);
         }

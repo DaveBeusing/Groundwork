@@ -41,7 +41,7 @@ public sealed class VolumeWorldRoot : IWorldStateRoot
     internal VolumeGeneration Generation { get; }
     public VolumePublicationInfo Terrain => Generation.Info;
     public VolumeBrushIntent? CommittedEdit => Generation.Edit;
-    public VolumeOreDepletion? CommittedOreDepletion => Generation.OreDepletion.Deposits > 0 ? Generation.OreDepletion : null;
+    public VolumeOreDepletion? CommittedOreDepletion => Generation.OreDepletion.IsEmpty ? null : Generation.OreDepletion;
     public VolumeWorldRoot WithState(IWorldStateRoot state)
     {
         ArgumentNullException.ThrowIfNull(state);
