@@ -116,6 +116,7 @@ for name, original in before.items():
 
 sharded = {name for name, step in after.items() if "Invoke-CiDotnetShards" in step}
 assert sharded == {
+    "Verify finite optical reference and animated aurora on WARP",
     "Verify bounded loose-body fleet and collision equivalence",
     "Verify revision-bound solid-core certificates and terrain edits",
     "Verify authenticated Volume Aurora coverage and WARP fallback",
