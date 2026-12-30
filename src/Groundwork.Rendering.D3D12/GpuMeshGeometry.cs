@@ -15,6 +15,7 @@ internal sealed unsafe partial class GpuDevice
     private static readonly ConditionalWeakTable<RenderMesh, object> DamageMeshIdentities = new();
     private long _liveMeshBytes;
 
+    // Counts geometries. A volume geometry can also hold buffers of its predecessor.
     internal int LiveMeshBuffers => Volatile.Read(ref _liveMeshBuffers);
     internal long LiveMeshBytes => Volatile.Read(ref _liveMeshBytes);
 
@@ -77,6 +78,14 @@ internal sealed unsafe partial class GpuDevice
         ReleaseObservedResource(resource);
         Interlocked.Add(ref _liveMeshBytes, -allocationBytes);
         Interlocked.Decrement(ref _liveMeshBuffers);
+    }
+
+    private void ReleaseMeshBuffer(MeshBuffer buffer)
+    {
+        if (--buffer.References != 0)
+            return;
+        ReleaseObservedResource(buffer.Resource);
+        Interlocked.Add(ref _liveMeshBytes, -buffer.AllocationBytes);
     }
 
     private static int AlignIndexBytes(int bytes) => (bytes + sizeof(uint) - 1) & -sizeof(uint);
@@ -182,15 +191,34 @@ internal sealed unsafe partial class GpuDevice
         };
         // The next mesh's float and uint vertex fields require four-byte alignment.
         offset = checked(offset + layout.Size);
+        return WithBounds(new PackedMesh
+        {
+            Vertices = vertexView,
+            Indices = indexView,
+            DrawCount = (uint)indices.Length,
+            SkyTail = skyTail != 0,
+            HasSourceNormals = !normals.IsEmpty,
+            DamageIdentity = trackDamage ? DamageMeshIdentities.GetValue(instance.Mesh, _ => new object()) : null,
+            Translation = instance.Translation,
+            FirstIndex = indexStride == 0 ? 0 : checked((uint)(indexOffset / indexStride)),
+        }, minimum, maximum);
+    }
+
+    private static PackedMesh WithBounds(in PackedMesh mesh, Vector3 minimum, Vector3 maximum)
+    {
         // These inputs depend on the exact uploaded positions, not on the view.
         // Preserve the original extrema separately: TryCreate adds zero, which
         // can change signed zero, while frustum and damage arithmetic stay exact.
-        var clipErrorMagnitude = new Vector4(Vector3.Max(Vector3.Abs(minimum), Vector3.Abs(maximum)), 1);
         OrbitalMeshBounds.TryCreate([minimum, maximum], Vector3.Zero, out var horizonBounds);
-        return new(vertexView, indexView, (uint)indices.Length, (minimum + maximum) * 0.5f, (maximum - minimum) * 0.5f,
-            minimum, maximum, skyTail != 0, !normals.IsEmpty, trackDamage ? DamageMeshIdentities.GetValue(instance.Mesh, _ => new object()) : null,
-            instance.Translation, clipErrorMagnitude, horizonBounds,
-            indexStride == 0 ? 0 : checked((uint)(indexOffset / indexStride)));
+        return mesh with
+        {
+            Center = (minimum + maximum) * 0.5f,
+            Extent = (maximum - minimum) * 0.5f,
+            Minimum = minimum,
+            Maximum = maximum,
+            ClipErrorMagnitude = new Vector4(Vector3.Max(Vector3.Abs(minimum), Vector3.Abs(maximum)), 1),
+            HorizonBounds = horizonBounds,
+        };
     }
 
     private static void DrawMesh(ID3D12GraphicsCommandList* commands, in PackedMesh mesh)
@@ -212,7 +240,7 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
-    private readonly record struct PackedMesh(D3D12_VERTEX_BUFFER_VIEW Vertices, D3D12_INDEX_BUFFER_VIEW Indices,
+    internal readonly record struct PackedMesh(D3D12_VERTEX_BUFFER_VIEW Vertices, D3D12_INDEX_BUFFER_VIEW Indices,
         uint DrawCount, Vector3 Center, Vector3 Extent, Vector3 Minimum, Vector3 Maximum, bool SkyTail, bool HasSourceNormals,
         object? DamageIdentity, Vector3 Translation, Vector4 ClipErrorMagnitude, OrbitalMeshBounds HorizonBounds,
         uint FirstIndex);
@@ -291,14 +319,23 @@ internal sealed unsafe partial class GpuDevice
     {
         private readonly GpuDevice _owner;
         private readonly PackedMesh[] _packed;
-        private readonly long _allocationBytes;
         private readonly (double Inner, double Outer)? _orbitalShell;
         private readonly bool _enableFrustumCulling;
         // Per-group outward normal cones (#212); null when normal-cone rejection is off.
         private readonly OrbitalNormalCone[]? _normalCones;
-        private readonly ulong _indexBufferLocation;
-        private ID3D12Resource* _resource;
-        internal ID3D12Resource* Resource => _resource;
+        // Every buffer that a draw reads, each once. Only a volume geometry can have more than one.
+        private MeshBuffer[] _buffers;
+        // The buffer of each packed mesh, or null when all lie in the first one.
+        private readonly MeshBuffer[]? _drawBuffers;
+        // The complete uploaded meshes that a following volume geometry can take over.
+        private MeshSource[] _sources = [];
+        // The boxes of a full build, so a cut mesh never changes the depth range of a shadow map.
+        private readonly (Vector3 Center, Vector3 Extent)[]? _shadowBoxes;
+        internal ID3D12Resource* Resource => _buffers.Length == 0 ? null : _buffers[0].Resource;
+        /// <summary>Bytes that this geometry wrote itself.</summary>
+        internal int UploadedBytes { get; }
+        /// <summary>Bytes that a full build would have written in addition.</summary>
+        internal long SavedBytes { get; }
         internal int PackedBytes { get; }
         internal bool HasPackedNormals { get; }
         internal bool HasGeneratedOrbitalNormals { get; }
@@ -316,7 +353,7 @@ internal sealed unsafe partial class GpuDevice
         internal double? CaptureOuterRadius => _orbitalShell?.Outer;
 
         internal bool HasLiveBinding(GpuDevice owner) =>
-            ReferenceEquals(_owner, owner) && (PackedBytes == 0 || _resource != null);
+            ReferenceEquals(_owner, owner) && (PackedBytes == 0 || Resource != null);
 
         internal MeshGeometry(GpuDevice owner, ID3D12Resource* resource, long allocationBytes,
             ReadOnlySpan<RenderMeshInstance> meshes, bool sessionOrbitalMeshes = false,
@@ -324,17 +361,17 @@ internal sealed unsafe partial class GpuDevice
             GpuVolumePreparationProbe preparation = default, bool enableNormalConeCulling = false)
         {
             _owner = owner;
-            _resource = resource;
-            _allocationBytes = allocationBytes;
+            _buffers = [];
             _orbitalShell = orbitalShell;
             _enableFrustumCulling = enableFrustumCulling;
-            PackedBytes = resource == null ? 0 : checked((int)resource->GetDesc().Width);
+            PackedBytes = UploadedBytes = resource == null ? 0 : checked((int)resource->GetDesc().Width);
             if (resource == null)
             {
                 _packed = [];
                 return;
             }
 
+            _buffers = [new MeshBuffer(resource, allocationBytes, PackedBytes)];
             _packed = new PackedMesh[meshes.Length];
             if (enableNormalConeCulling && orbitalShell.HasValue)
             {
@@ -367,7 +404,6 @@ internal sealed unsafe partial class GpuDevice
             try
             {
                 var address = resource->GetGPUVirtualAddress();
-                _indexBufferLocation = address;
                 var offset = 0;
                 for (var index = 0; index < meshes.Length; index++)
                 {
@@ -394,9 +430,55 @@ internal sealed unsafe partial class GpuDevice
             HasSingleAxisTerrainNormals = hasTriangles && singleAxis;
         }
 
-        internal static bool HasSingleAxisTerrainTriangles(RenderMesh mesh)
+        /// <summary>Takes ownership of one reference to every buffer.</summary>
+        internal MeshGeometry(GpuDevice owner, MeshBuffer[] buffers, MeshSource[] sources, PackedMesh[] packed, MeshBuffer[] drawBuffers,
+            (Vector3 Center, Vector3 Extent)[] shadowBoxes, int uploadedBytes, long savedBytes, bool singleAxis)
         {
-            var indices = mesh.Indices;
+            _owner = owner;
+            _buffers = buffers;
+            _sources = sources;
+            _packed = packed;
+            _drawBuffers = drawBuffers;
+            _shadowBoxes = shadowBoxes;
+            _enableFrustumCulling = true;
+            UploadedBytes = uploadedBytes;
+            SavedBytes = savedBytes;
+            HasSingleAxisTerrainNormals = singleAxis;
+            HasPackedNormals = HasTerrainAppearance = true;
+            foreach (var buffer in buffers)
+                PackedBytes = checked(PackedBytes + buffer.Width);
+            foreach (ref readonly var mesh in packed.AsSpan())
+            {
+                HasPackedNormals &= mesh.Vertices.StrideInBytes >= NormalVertexStride;
+                HasTerrainAppearance &= mesh.Vertices.StrideInBytes == TerrainAppearanceVertexStride;
+            }
+        }
+
+        /// <summary>Lets a following geometry draw the meshes of this combined buffer.</summary>
+        internal void ShareSources(ReadOnlySpan<RenderMeshInstance> meshes)
+        {
+            if (_buffers.Length != 1 || _sources.Length != 0)
+                return;
+            var sources = new MeshSource[meshes.Length];
+            for (var index = 0; index < meshes.Length; index++)
+                sources[index] = new(meshes[index].Mesh, _packed[index], _buffers[0]);
+            _sources = sources;
+        }
+
+        internal MeshSource? FindSource(RenderMesh mesh)
+        {
+            foreach (var source in _sources)
+                if (ReferenceEquals(source.Mesh, mesh))
+                    return source;
+            return null;
+        }
+
+        internal static bool HasSingleAxisTerrainTriangles(RenderMesh mesh) =>
+            HasSingleAxisTerrainTriangles(mesh, 0, mesh.Indices.Length / 3);
+
+        internal static bool HasSingleAxisTerrainTriangles(RenderMesh mesh, int firstTriangle, int count)
+        {
+            var indices = mesh.Indices.Slice(firstTriangle * 3, count * 3);
             var normals = mesh.PackedNormals;
             var appearance = mesh.TerrainAppearance;
             if (indices.IsEmpty || normals.IsEmpty || appearance.IsEmpty)
@@ -609,6 +691,8 @@ internal sealed unsafe partial class GpuDevice
             // Only this recording owns the binding. Other passes and retries
             // may have left a different resource or a mesh-local view bound.
             var indexFormat = DXGI_FORMAT.DXGI_FORMAT_UNKNOWN;
+            MeshBuffer? indexBuffer = null;
+            ObserveFurtherBuffers();
             var sourceNormals = false;
             _owner._orbitalRecording?.DrawPass(this, shadows, textured, materialPipeline != null);
             for (var index = 0; index < _packed.Length; index++)
@@ -650,7 +734,7 @@ internal sealed unsafe partial class GpuDevice
                         commands->DrawInstanced(background.TerrainVertexCount - prefix + 3, 1, 0, 0);
                     else
                     {
-                        BindSharedIndexBuffer(commands, mesh.Indices.Format, ref indexFormat);
+                        BindSharedIndexBuffer(commands, index, mesh.Indices.Format, ref indexFormat, ref indexBuffer);
                         commands->DrawIndexedInstanced(mesh.DrawCount + 3, 1, mesh.FirstIndex, 0, 0);
                     }
                     _owner._orbitalRecording?.Drawn(this, index,
@@ -683,7 +767,7 @@ internal sealed unsafe partial class GpuDevice
                     commands->DrawInstanced(mesh.DrawCount, 1, 0, 0);
                 else
                 {
-                    BindSharedIndexBuffer(commands, mesh.Indices.Format, ref indexFormat);
+                    BindSharedIndexBuffer(commands, index, mesh.Indices.Format, ref indexFormat, ref indexBuffer);
                     commands->DrawIndexedInstanced(mesh.DrawCount, 1, mesh.FirstIndex, 0, 0);
                 }
                 _owner._orbitalRecording?.Drawn(this, index, mesh.DrawCount, 1, 0);
@@ -691,18 +775,29 @@ internal sealed unsafe partial class GpuDevice
             return fused.HasValue || stride != 0;
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private void BindSharedIndexBuffer(ID3D12GraphicsCommandList* commands, DXGI_FORMAT format,
-            ref DXGI_FORMAT boundFormat)
+        // The callers of a draw observe the first buffer.
+        private void ObserveFurtherBuffers()
         {
-            if (boundFormat == format)
+            if (_owner._resourceDiagnostics is null)
                 return;
+            for (var index = 1; index < _buffers.Length; index++)
+                _owner.ObserveUse(_buffers[index].Resource);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void BindSharedIndexBuffer(ID3D12GraphicsCommandList* commands, int index, DXGI_FORMAT format,
+            ref DXGI_FORMAT boundFormat, ref MeshBuffer? boundBuffer)
+        {
+            var buffer = _drawBuffers is { } buffers ? buffers[index] : _buffers[0];
+            if (boundFormat == format && ReferenceEquals(boundBuffer, buffer))
+                return;
+            boundBuffer = buffer;
             // Packed index sections are four-byte aligned. FirstIndex selects
             // the same bytes from this view, including the optional sky tail.
             var indices = new D3D12_INDEX_BUFFER_VIEW
             {
-                BufferLocation = _indexBufferLocation,
-                SizeInBytes = (uint)PackedBytes,
+                BufferLocation = buffer.Address,
+                SizeInBytes = (uint)buffer.Width,
                 Format = format,
             };
             commands->IASetIndexBuffer(&indices);
@@ -721,10 +816,11 @@ internal sealed unsafe partial class GpuDevice
             var absoluteZ = System.Numerics.Vector3.Abs(basis.Z);
             var nearRadius = 1 / near.Area.Z;
             var farRadius = 1 / far.Area.Z;
-            foreach (ref readonly var mesh in _packed.AsSpan())
+            for (var index = 0; index < (_shadowBoxes?.Length ?? _packed.Length); index++)
             {
-                if (mesh.DrawCount == 0)
+                if (_shadowBoxes is null && _packed[index].DrawCount == 0)
                     continue;
+                var mesh = _shadowBoxes is { } boxes ? boxes[index] : (_packed[index].Center, _packed[index].Extent);
                 // Both cascades use the same light basis. Share projections only
                 // within this depth union; drawing and published-cache custody stay separate.
                 var x = System.Numerics.Vector3.Dot(mesh.Center, basis.X);
@@ -770,6 +866,8 @@ internal sealed unsafe partial class GpuDevice
                 DrawMesh(commands, mesh);
                 drawn = true;
             }
+            if (drawn)
+                ObserveFurtherBuffers();
             return drawn;
         }
 
@@ -777,12 +875,15 @@ internal sealed unsafe partial class GpuDevice
         {
             if (ReferenceEquals(_owner._shadowMesh, this))
                 _owner.InvalidateShadowCache();
-            var resource = _resource;
-            if (resource == null)
+            var buffers = _buffers;
+            if (buffers.Length == 0)
                 return;
 
-            _resource = null;
-            _owner.ReleaseMeshBuffer(resource, _allocationBytes);
+            _buffers = [];
+            _sources = [];
+            foreach (var buffer in buffers)
+                _owner.ReleaseMeshBuffer(buffer);
+            Interlocked.Decrement(ref _owner._liveMeshBuffers);
         }
     }
 }

@@ -46,6 +46,42 @@ view within the same renderer epoch. The host uses the new view to request a
 mask and prepare the same terrain revision through the existing recovery lane.
 Only the replacement's normal Present and retirement can reopen movement.
 
+## Changed triangles only
+
+A generation in the same render origin as the installed one packs and uploads only
+the triangles that differ. The comparison is by content at equal mesh origins, so a
+regenerated window profits as well as one with shared meshes. An edit normally
+leaves the triangles before and behind its cells unchanged. The new geometry draws
+those from the existing buffer and adds one buffer for the rest. Draw order,
+vertices, batch limits for shadow depth and the admission of the textured layout and
+the distant sheet equal the full build.
+
+A shared buffer is written once and is released with the last geometry that draws
+from it. Every held buffer counts in full, with its unused triangles, against the
+native and packing credits of the new generation. A full build takes over when
+
+- the render origin, the vertex layout or the distant sheet changed. With another
+  origin, unchanged triangles keep color, normal and mapping, and only their
+  positions are computed again. Moved copies would round differently,
+- more than half of the triangles changed,
+- the draws exceed 48, the packed meshes 16, or the held vertices 1.5 times the
+  drawn ones,
+- the held buffers do not fit the credits, or
+- the color policy refuses or changes one sampled vertex of an unchanged run.
+
+If the installed buffer is gone before the render owner prepares the candidate, it
+uploads all packed meshes again. `TryReadVolumeTerrainPreparation` reports packed,
+copied and shared triangles and the uploaded and saved bytes of the latest ready
+generation.
+
+`VolumeTerrainReuse` tests compare every drawn vertex, and on WARP every color and
+depth, with the full build. Set `GROUNDWORK_VOLUME_REUSE_MEASURE=1` to print packing
+times of the fixture:
+
+    dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --filter "FullyQualifiedName~VolumeTerrainReuse" --logger "console;verbosity=detailed"
+
+## Buffers and custody
+
 The geometry resource is an upload heap mapped and filled by the CPU. There
 is no separate GPU upload command or staging resource. The provider bounds
 the triangle count and checks the aligned buffer charge against all three C01
