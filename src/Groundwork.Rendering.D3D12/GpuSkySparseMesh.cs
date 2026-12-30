@@ -108,8 +108,8 @@ internal sealed unsafe partial class GpuDevice
         _skyExteriorFineMeshGraphics = null;
     }
 
-    private static ID3D12PipelineState* CreateSkyMeshPipeline(ID3D12Device2* device,
-        in D3D12_GRAPHICS_PIPELINE_STATE_DESC graphics, bool exterior)
+    private ID3D12PipelineState* CreateSkyMeshPipeline(ID3D12Device2* device,
+        in D3D12_GRAPHICS_PIPELINE_STATE_DESC graphics, bool exterior, string pixelShader)
     {
         var shader = LoadShader(exterior ? "Preview.SkySparseExteriorTiles.ms.dxil" : "Preview.SkySparseTiles.ms.dxil");
         fixed (byte* code = shader)
@@ -144,7 +144,9 @@ internal sealed unsafe partial class GpuDevice
                     pPipelineStateSubobjectStream = data,
                 };
                 ID3D12PipelineState* pipeline = null;
+                var started = StartPipeline();
                 var created = device->CreatePipelineState(&description, __uuidof<ID3D12PipelineState>(), (void**)&pipeline);
+                RecordPipeline(pixelShader, started, created);
                 if (created.Value < 0)
                     Release(pipeline);
                 Check(created, "Create sky correction mesh pipeline");

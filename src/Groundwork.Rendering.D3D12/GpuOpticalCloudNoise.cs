@@ -99,7 +99,7 @@ internal sealed unsafe partial class GpuDevice
                 pRootSignature = _cloudNoiseRoot, CS = new() { pShaderBytecode = code, BytecodeLength = (nuint)shader.Length },
             };
             ID3D12PipelineState* pipeline = null;
-            var result = _device->CreateComputePipelineState(&description, __uuidof<ID3D12PipelineState>(), (void**)&pipeline);
+            var result = CreateComputeState(&description, &pipeline, shaderName);
             if (result.Value < 0) Release(pipeline);
             Check(result, "Create cloud noise pipeline");
             return pipeline;

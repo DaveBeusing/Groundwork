@@ -126,7 +126,7 @@ public sealed partial class D3D12Renderer
                 volumeOpticalOnly: RequiresCurrentWorldOpticalCoverage && !_diagnosticsOptions.VolumeForegroundOpticalPreview,
                 propMipTailPreview: _diagnosticsOptions.PropMipTailPreview,
                 terrainMipTailPreview: _diagnosticsOptions.TerrainMipTailPreview,
-                sceneColorOutput: _diagnosticsOptions.SceneColorOutput,
+                sceneColorOutput: _diagnosticsOptions.SceneColorOutput, pipelineTrace: _diagnosticsOptions.PipelineTrace,
                 volumeForegroundOpticalPreview: RequiresCurrentWorldOpticalCoverage && _diagnosticsOptions.VolumeForegroundOpticalPreview);
             if (_diagnosticsOptions.EnablePropMeasurements || _diagnosticsOptions.FrameMeasurements is not null)
                 gpu.EnablePropMeasurements(_volumeEpoch == 0 ? 1UL : _volumeEpoch, _diagnosticsOptions.FrameMeasurements is not null);
