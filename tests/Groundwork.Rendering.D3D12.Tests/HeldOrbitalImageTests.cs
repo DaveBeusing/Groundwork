@@ -115,6 +115,8 @@ public sealed partial class PresentationSmokeTests
             Assert.IsFalse(volume.TryHoldOrbitalImage(next, 5));
             Assert.AreEqual(RenderSubmissionResult.Accepted, volume.TrySubmitVolumeMask(next, 5, maskColor));
             await AwaitStatus(volume, state => state.LastPresentedSequence == 5, token);
+            // The session retains its queue between renderers. End it first, so the last renderer leaves no object.
+            session.Dispose();
             await volume.StopAsync(token);
             AssertCleanDiagnostics(volume.ReadDiagnostics(), diagnosticsRequested: true);
 
