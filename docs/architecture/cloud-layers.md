@@ -33,12 +33,12 @@ the optical depth. That keeps the brightness of a deck and the darkness of a sto
 2. The column is spread to an even distribution, so `Coverage` is the covered share. Tests hold it within 0.1 for
    heaps, rolls, sheets and streaks at 15, 40 and 70 percent. At one, every column keeps at least a tenth of its depth.
    A closed sheet loses its cells and becomes an even deck.
+   Shortly before that, the last gaps widen upwards and have soft margins. Upright walls would look like cut blocks.
    A sheet with gaps gets a second set of cells, a third as large, like altocumulus. Their seams also cross the middle of
    a piece. Without them each piece was a smooth disc: 31 percent of the base points had the same grey as a point 8 m
    away, now it is 3 percent. Heaps, streaks and closed decks have no such cells. From a coverage of a tenth,
    the covered share stays within 0.02 of what it was without them. Sheets between 20 and 70 percent have up to 35 percent
    less mean depth.
-   Shortly before that, the last gaps widen upwards and have soft margins. Upright walls would look like cut blocks.
 3. An envelope rises slowly from the margin to the middle of a cloud. Three octaves of cellular noise carve bulges into
    it. Because the envelope is wide, the carving moves the surface by metres instead of leaving a smooth shell.
    Each octave has its own axes, and smooth waves bend its cells. Otherwise thin clouds show the grid of the noise.
