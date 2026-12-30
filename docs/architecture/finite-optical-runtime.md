@@ -190,6 +190,10 @@ stopped for 1600 ms on the reference machine when it changed from the ground to 
 compile the march and the composite again, although the ground renderer had already compiled both. Targets, noise and history
 still belong to one renderer.
 
+The foreground composite of a single cloud layer and aurora is shared in the same way for linear scene output. With
+`VolumeForegroundOpticalPreview`, a renderer that draws only sky pixels compiles it too, along with its first sky frame. The
+ground can then keep the cheaper pass for sky pixels, and the globe still finds the pipeline ready.
+
 ### Clouds and aurora over the orbital globe
 
 A session renderer with an immutable globe (`CreateWithSessionMeshes`, `CreateWithSessionFixedOrbitalRegion` and

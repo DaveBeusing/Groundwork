@@ -40,15 +40,49 @@ internal sealed unsafe partial class GpuDevice
             _recordingTemporalClouds = RequestsTemporalClouds(sky) &&
                 TryPrepareTemporalClouds(target.Width, target.Height, foreground: true);
             if (layered && !_recordingTemporalClouds && !TryPrepareLayeredClouds(foreground: true)) return false;
-            if (!_recordingReducedClouds && !layered && _volumeForegroundOpticalPipeline == null)
-                _volumeForegroundOpticalPipeline = CreateFramePipeline(_volumeOpticalRoot, sky: true,
-                    opticalComposite: true, volumeOpticalComposite: true, volumeForegroundOpticalComposite: true);
+            if (!_recordingReducedClouds && !layered) PrepareForegroundPipeline();
             EnsureSkyPipeline();
             return _volumeOpticalMapped != null && _opticalPipelinesAvailable;
         }
         catch (GpuNativeException) when (!IsRemoved)
         {
             return false;
+        }
+    }
+
+    // Session pipelines of the foreground target scene color, so that every renderer uses the same description.
+    private D3D12DeviceSession? ForegroundSession => UsesSceneColor && _volumeForegroundOpticalPreview ? _session : null;
+
+    private void AcquireForegroundPipeline()
+    {
+        Span<nint> objects = stackalloc nint[2];
+        if (ForegroundSession?.TryAcquireAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.VolumeForeground, objects) != true)
+            return;
+        _volumeOpticalRoot = (ID3D12RootSignature*)objects[0];
+        _volumeForegroundOpticalPipeline = (ID3D12PipelineState*)objects[1];
+    }
+
+    private void PrepareForegroundPipeline()
+    {
+        if (_volumeForegroundOpticalPipeline != null) return;
+        _volumeForegroundOpticalPipeline = CreateFramePipeline(_volumeOpticalRoot, sky: true,
+            opticalComposite: true, volumeOpticalComposite: true, volumeForegroundOpticalComposite: true);
+        ForegroundSession?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.VolumeForeground,
+            [(nint)_volumeOpticalRoot, (nint)_volumeForegroundOpticalPipeline]);
+    }
+
+    /// <summary>Compiles the foreground pipeline along with the one for sky pixels, while the world loads. Otherwise the
+    /// next renderer of the session, such as the globe in a flight, would stop its first image for it.</summary>
+    private void PrepareForegroundPipelineForSession()
+    {
+        if (ForegroundSession is null) return;
+        try
+        {
+            PrepareForegroundPipeline();
+        }
+        catch (GpuNativeException) when (!IsRemoved)
+        {
+            // This renderer does not need the pipeline. The next one tries again.
         }
     }
 

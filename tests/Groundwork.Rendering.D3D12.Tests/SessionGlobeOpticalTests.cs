@@ -243,12 +243,15 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
-    public void WarpVolumeAuroraSceneOutputSessionGlobeTakesTheCloudPipelinesOfTheLastRenderer()
+    [DataRow(true)]
+    [DataRow(false)]
+    public void WarpVolumeAuroraSceneOutputSessionGlobeTakesTheCloudPipelinesOfTheLastRenderer(bool layers)
     {
-        string[] shared = ["SceneColor.TemporalCloudTrace.ps.dxil", "SceneColor.TemporalCloudResolve.ps.dxil",
-            "SceneColor.VolumeForegroundOpticalTemporal.ps.dxil"];
-        var frame = WithGlobeLayers(SessionGlobeFrame(125, -.3f), GlobeLayers);
-        frame = frame with { Sky = WithTemporalClouds(frame.Sky!.Value) };
+        string[] shared = layers ? ["SceneColor.TemporalCloudTrace.ps.dxil", "SceneColor.TemporalCloudResolve.ps.dxil",
+            "SceneColor.VolumeForegroundOpticalTemporal.ps.dxil"] : ["SceneColor.VolumeForegroundOptical.ps.dxil"];
+        var frame = SessionGlobeFrame(125, -.3f);
+        frame = layers ? WithGlobeLayers(frame, GlobeLayers) : WithGlobeClouds(frame);
+        if (layers) frame = frame with { Sky = WithTemporalClouds(frame.Sky!.Value) };
         using var session = new D3D12DeviceSession(QualificationDiagnostics, useWarp: true);
         var pixels = new OffscreenFrame[2];
         for (var index = 0; index < pixels.Length; index++)

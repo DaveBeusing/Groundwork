@@ -79,6 +79,22 @@ public sealed partial class PresentationSmokeTests
         AssertVolumeAuroraSame(baseline, rejected.Pixels);
     }
 
+    // The globe of a flight needs the foreground pipeline in its first image. The ground must have compiled it before.
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraSceneOutputSkyFramePreparesTheForegroundPipelineForTheSession()
+    {
+        await using var run = await VolumeAuroraNativeRun.Start(true, foregroundPreview: true, sceneColor: PlainSceneOutput);
+        Assert.IsTrue(VolumeForegroundPipelineIsAbsent(run.Gpu));
+        var sky = await run.Draw(run.Camera() with { Sky = VolumeCloudSky() });
+        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterSky, sky.Snapshot.OpticalStatus,
+            $"Sky refused: {sky.Snapshot.VolumeOpticalReason}.");
+        Assert.IsFalse(VolumeForegroundPipelineIsAbsent(run.Gpu));
+    }
+
+    private static unsafe bool VolumeForegroundPipelineIsAbsent(GpuDevice gpu) =>
+        System.Reflection.Pointer.Unbox(typeof(GpuDevice).GetField("_volumeForegroundOpticalPipeline",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(gpu)!) == null;
+
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task WarpVolumeAuroraSceneOutputDrawsGroundFogOverTerrain()
     {
