@@ -125,7 +125,11 @@ columns and not the absolute times with other days. The limit of 0.75 ms stays m
 
 The composite evaluates stars, galaxy and nebulae only where at least 1/524288 of their light comes through clouds and
 air. In three night views this left 52, 78 and 2 percent of the pixels, the last one under a storm. No pixel changed in
-five test views. The GPU time of this step is not measured yet.
+five test views. On the GPU this saves only about 0.02 ms.
+
+The same measurement split `layers` over four frames by day into 0.12 ms for the noise map, 2.31 ms for the march, 0.36 ms
+for the resolve and 1.14 ms for the composite. The GPU clock was low in these views. One run at a higher clock took 2.06 ms
+by day and 1.61 ms at night for the whole pass.
 
 ### Cloud layers distributed over four frames
 
