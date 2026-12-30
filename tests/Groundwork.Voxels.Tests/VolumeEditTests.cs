@@ -583,6 +583,50 @@ public sealed partial class VolumeEditTests
         }
     }
 
+    [TestMethod]
+    public async Task GroundAndInventoryChangeTogetherOrNotAtAll()
+    {
+        using var run = new EditRun(ground: 0);
+        await run.BuildInitial();
+
+        // Ground ends below z = 8, so the brush covers nine solid and 18 empty points.
+        Assert.AreEqual(9, await Edit(VolumeBrushOperation.Remove, 9, committed: true));
+        Assert.AreEqual(9, await Edit(VolumeBrushOperation.Remove, 9, committed: true), "An empty place yielded ground again.");
+        Assert.AreEqual(9, await Edit(VolumeBrushOperation.Add, 9, committed: false), "Filling 27 points must cost 27.");
+        Assert.AreEqual(0, await Edit(VolumeBrushOperation.Add, 7, committed: true), "Refilling must cost what digging gave.");
+
+        async Task<int> Edit(VolumeBrushOperation operation, long top, bool committed)
+        {
+            var before = (VolumeWorldRoot)run.World.Publication.Committed.Read().Root;
+            var begin = await run.OpenTick();
+            var intent = Brush(begin.Tick, 1, before.Terrain.TerrainRevision, operation) with
+                { Minimum = new(-1, -1, 7), Maximum = new(1, 1, top) };
+            Assert.AreEqual(VolumeAdmission.Accepted, run.Coordinator.SealEditTick(begin.Tick, run.Source.Descriptor, [intent]));
+            run.Hold();
+            Assert.AreEqual(VolumeAdmission.Accepted, run.Stage(intent, out var work));
+            using (work)
+            {
+                Assert.IsTrue(work!.Execute());
+                if (committed)
+                    await run.Commit(work, edit: true);
+                else
+                {
+                    await run.CommitUnchanged();
+                    var attempt = await run.Begin();
+                    var cut = await CoreRuntimeFixture.SealAsync(run.World, attempt.Tick, BarrierKind.CommitResults);
+                    Assert.IsNull(run.Coordinator.TryPreparePublication(work.Generation, cut, []));
+                    Assert.AreEqual(VolumeEditStatus.Rejected, run.Status(intent));
+                    run.FinishUnchanged(cut);
+                    Assert.AreSame(before, run.World.Publication.Committed.Read().Root);
+                    await run.StreamAt(run.Center, before.Terrain.TerrainRevision);
+                }
+            }
+            var after = (VolumeWorldRoot)run.World.Publication.Committed.Read().Root;
+            Assert.IsNull(after.CommittedOreDepletion);
+            return ((OreInventory)after.State).Ground!.Value;
+        }
+    }
+
     private enum OrdinaryInventoryBatch { None, Read, Write, Destroy, DestroyPartitionPeer, Disjoint }
 
     private static IJobHandle CompleteOrdinaryBatch(WorldPublicationPorts ports, BarrierStamp stamp,
@@ -635,8 +679,18 @@ public sealed partial class VolumeEditTests
             return entity.World == World && entity.Slot is 1 or 2;
         }
 
-        public IWorldStateRoot StageOreDepletion(in VolumeOreDepletion depletion) =>
-            this with { OreInventoryRevision = OreInventoryRevision + 1, Count = Count + depletion.Deposits + depletion.SeamDeposits };
+        // Ground taken by removals and spent by additions. Null leaves edits without a deposit alone.
+        public int? Ground { get; init; }
+
+        public bool TracksSolidPoints => Ground is not null;
+
+        public IWorldStateRoot? StageOreDepletion(in VolumeOreDepletion depletion) => Ground < depletion.SolidPointChange ? null :
+            this with
+            {
+                OreInventoryRevision = OreInventoryRevision + 1,
+                Count = Count + depletion.Deposits + depletion.SeamDeposits,
+                Ground = Ground - depletion.SolidPointChange
+            };
     }
 
     private static VolumeBrushIntent Brush(ulong tick, ulong id, ulong revision, VolumeBrushOperation operation) =>
@@ -670,14 +724,15 @@ public sealed partial class VolumeEditTests
         private readonly ulong _initialRevision;
         internal EditRun(int limit = 256, int journalRecords = 256, byte[]? restored = null, PlanetGeologyField? geology = null,
             ulong restoredRevision = 2, int restoredOreCount = 0, VolumeStreamingLimits? qualificationLimits = null,
-            PlanetDensityField? density = null)
+            PlanetDensityField? density = null, int? ground = null)
         {
             _tick = restored is null ? 0UL : 21UL;
             World = _fixture.OpenWorld(completedTick: _tick);
             _baseline = (IPlanetBrickSource?)geology ?? density ?? (IPlanetBrickSource)Source;
             Center = geology is not null ? new(64, 33, 26) : density is not null ? new(128, 0, 0) : default;
             _meshBytes = geology is null ? 8_000_000 : 32_000_000;
-            _initialInventory = geology is null ? null : new(World.Publication.Committed.Read().Root.World, 1, restoredOreCount);
+            _initialInventory = geology is null && ground is null ? null :
+                new(World.Publication.Committed.Read().Root.World, 1, restoredOreCount) { Ground = ground };
             Selection = Select(Center);
             _resources = qualificationLimits?.Envelope(VolumeWorkClass.FirstEdit) ??
                 new(VolumeStreamingCoordinator.RequiredCpuBytes(Selection, _meshBytes) + limit * 64L + 4096,

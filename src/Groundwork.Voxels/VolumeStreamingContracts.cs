@@ -41,6 +41,7 @@ public sealed class VolumeWorldRoot : IWorldStateRoot
     internal VolumeGeneration Generation { get; }
     public VolumePublicationInfo Terrain => Generation.Info;
     public VolumeBrushIntent? CommittedEdit => Generation.Edit;
+    /// <summary>Null when the committed edit consumed no deposit, also when it changed solid points.</summary>
     public VolumeOreDepletion? CommittedOreDepletion => Generation.OreDepletion.IsEmpty ? null : Generation.OreDepletion;
     public VolumeWorldRoot WithState(IWorldStateRoot state)
     {
