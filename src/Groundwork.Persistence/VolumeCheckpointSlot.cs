@@ -170,10 +170,23 @@ public sealed class VolumeCheckpointSlot
             var validation = _validate(checkpoint);
             if (validation != SaveGameValidation.Valid)
                 return new(validation == SaveGameValidation.Unsupported ? VolumeSlotStatus.Incompatible : VolumeSlotStatus.InvalidCheckpoint);
-            using var staging = new VolumeNtfsDirectory(Path.Combine(_directory, Staging));
+            using var staging = PinStaging();
             ClearStaging();
             return Publish(directory, scan, checkpoint, bytes, observe, token);
         });
+    }
+
+    // Copying or unpacking a slot can lose the empty directory. The caller holds the lease and pins the parent chain.
+    // A created directory passes the same reparse and type checks as an existing one.
+    private VolumeNtfsDirectory PinStaging()
+    {
+        var path = Path.Combine(_directory, Staging);
+        try { return new(path); }
+        catch (IOException error) when ((error.HResult & 0xffff) == 2)
+        {
+            VolumeNtfsDirectory.Reserve(path);
+            return new(path);
+        }
     }
 
     private void ClearStaging()
