@@ -26,7 +26,13 @@ public readonly record struct RenderOpticalProfile(float Exposure = 1,
     /// Requires VolumeSky; it grants no raster or terrain coverage authority.</summary>
     public bool VolumeForeground { get; init; }
 
-    internal bool IsValid => !(ReferenceBody && VolumeSky) && (!VolumeForeground || VolumeSky && !ReferenceBody) && (SceneOrigin is null || SceneOrigin.Value.IsValid) && Exposure is >= 0.01f and <= 16 &&
+    /// <summary>Requires VolumeForeground. The caller declares that a pixel without a surface shows the sky. The scene then
+    /// has no missing terrain above the horizon of the planet radius, and the far plane does not cut any. Clouds, air and
+    /// aurora then cover every such pixel above that horizon, also where the installed terrain cannot prove it. Below the
+    /// horizon and in front of surfaces nothing changes. It is a statement about the scene, not a proof by the renderer.</summary>
+    public bool ClearDepthIsSky { get; init; }
+
+    internal bool IsValid => (!ClearDepthIsSky || VolumeForeground) && !(ReferenceBody && VolumeSky) && (!VolumeForeground || VolumeSky && !ReferenceBody) && (SceneOrigin is null || SceneOrigin.Value.IsValid) && Exposure is >= 0.01f and <= 16 &&
         (Quality is RenderOpticalQuality.FullResolution64 or RenderOpticalQuality.FullResolution128 ||
             Quality == RenderOpticalQuality.ReducedClouds && VolumeSky ||
             Quality == RenderOpticalQuality.TemporalCloudLayers && VolumeSky);

@@ -421,6 +421,16 @@ float VolumePrefixTransitionWeight(float2 screen)
     }
     return weight;
 }
+
+// The caller vouches for clear depth above the horizon of the planet radius. The renderer proves nothing here.
+// Rays below it could only leave through ground that is not drawn, so they keep their own proof.
+float VolumeDeclaredSkyWeight(float3 eye, float3 unitRay)
+{
+    if (VolumeForward.w <= 0) return 0;
+    float radius = length(eye);
+    float horizon = radius > 1 ? -sqrt(1 - 1 / (radius * radius)) : 0;
+    return smoothstep(horizon, horizon + 0.03, dot(eye, unitRay) / radius);
+}
 #endif
 #endif
 
@@ -498,7 +508,8 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     if (depth == 1)
     {
         float oldWeight = VolumeTileCertified(tile) ? transition : 0;
-        transition = max(oldWeight, VolumePrefixTransitionWeight(screen));
+        transition = max(max(oldWeight, VolumePrefixTransitionWeight(screen)),
+            VolumeDeclaredSkyWeight(VolumeEye.xyz * VolumeEye.w, unitRay));
 #if !defined(SCENE_COLOR_OUTPUT)
         if (transition <= 0) discard;
 #endif

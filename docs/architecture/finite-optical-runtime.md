@@ -208,6 +208,18 @@ old mask is an exact union/fallback, not replaced by a convex approximation.
 Depth, source/currentness, actor/near-clearance, resource ownership, retirement,
 sample caps and terrain-request rules remain unchanged. No history is added.
 
+## Declared sky above the horizon
+
+A raised eye soon looks over the top of the fine terrain box, while the opaque envelope is still higher. Then almost no
+ray proves its prefix, and clouds stay in a few tiles at the edge of the view. `RenderOpticalProfile.ClearDepthIsSky`
+lets the caller vouch for these pixels. It requires `VolumeForeground` and is off by default.
+
+With it, a clear-depth pixel also gets the weight `smoothstep(h, h + 0.03, mu)`. `mu` is the cosine between ray and
+zenith, and `h` the horizon of the planet radius seen from the eye. The final weight is the maximum of this one, the tile
+transition and the prefix fade. Rays below the horizon and pixels with a stored depth keep their own proof. The tile mask,
+the prefix planes, the admission of the frame and all its refusals stay the same. The renderer does not check the
+declaration: terrain that is missing above the horizon, or cut by the far plane, gets clouds drawn in its place.
+
 ## Evidence and remaining gates
 
 Portable field/ray tests, pass declarations, WARP/NVIDIA readbacks and injected preparation failures are recorded at their exact candidate identities. Early native images at 321x181 establish a prototype only. Subsequent 18-case WARP/NVIDIA checks include 1080p readbacks, while the actual source-host interaction demonstrates pause/resume and surface/orbit controls. The corrected host exits with zero debug warnings/errors/corruption and zero live children. These are bounded correctness observations; final review/CI, WYU package integration, combined cloud/fog and installed/reference qualification remain separate gates. Historical Night Sky, E/G/WP15/WP16/R09 results retain their original scope. No default activation or #226/#214 GO is granted.

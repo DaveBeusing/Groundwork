@@ -350,7 +350,7 @@ internal sealed unsafe partial class GpuDevice
         *(OpticalConstants*)constants = new(sky, new(0, 0, profile.Exposure,
             profile.Quality == RenderOpticalQuality.FullResolution64 ? 64 : 128));
         *(Vector4*)(constants + 256) = new(rays.Eye, 1 / radius);
-        *(Vector4*)(constants + 272) = new(rays.Forward, 0);
+        *(Vector4*)(constants + 272) = new(rays.Forward, _recordingVolumeForeground && profile.ClearDepthIsSky ? 1 : 0);
         *(Vector4*)(constants + 288) = new(rays.Right, 0);
         *(Vector4*)(constants + 304) = new(rays.Up, 0);
         *(Vector4*)(constants + 320) = new(rays.ScreenScale.X, rays.ScreenScale.Y, rays.ScreenBias.X, rays.ScreenBias.Y);

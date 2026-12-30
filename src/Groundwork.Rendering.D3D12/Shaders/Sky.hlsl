@@ -29,7 +29,7 @@ cbuffer Atmosphere : register(b0)
     // Separate volume profile: exact raster rays and bounded tile mask follow
     // the original 256-byte optical constant ABI within its own aligned slice.
     float4 VolumeEye;
-    float4 VolumeForward;
+    float4 VolumeForward; // w: the caller declares that clear depth above the horizon is sky
     float4 VolumeRight;
     float4 VolumeUp;
     float4 VolumeScreen;
