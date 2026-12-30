@@ -195,6 +195,126 @@ public sealed partial class VolumeStreamingTests
     }
 
     [TestMethod]
+    [DataRow("same window")]
+    [DataRow("changed strides")]
+    [DataRow("shifted window")]
+    [DataRow("later view")]
+    public async Task AheadWorkStartsFromPublishedTerrainAndHandsItOn(string change)
+    {
+        using var run = new Run();
+        var sampler = new Source();
+        using var initial = run.Stage(VolumeWorkClass.Movement, 0, 1, sampler);
+        Assert.IsTrue(initial.Execute());
+        await run.Publish(initial);
+        var selection = change switch
+        {
+            "shifted window" => VolumeStreamingSelection.Select(Descriptor, new(64, 0, 0), new(1, 0, 0)),
+            "changed strides" => WithOneCoarseBrick(VolumeStreamingSelection.Select(Descriptor, default, new(1, 0, 0), supportCells: 32)),
+            _ => run.Selection
+        };
+        using var ahead = StageAheadOfPublished(run, selection, sampler);
+        var original = run.Coordinator.View;
+        if (change == "later view")
+            run.Coordinator.ChangeView(original.Frame, original.RendererEpoch);
+
+        Assert.IsTrue(ahead.ExecuteDetailedProfiledReusingPublishedAhead(out var profile));
+        Assert.AreEqual(initial.Generation, profile.ReuseSourceGeneration);
+        Assert.AreEqual(change is "same window" or "later view", profile.ReusedMeshPlan);
+        Assert.AreEqual(change == "shifted window" ? 32 : 64, profile.Bricks.ToArray().Count(brick => brick.Reused));
+        var reusedMeshes = profile.Meshes.ToArray().Count(mesh => mesh.Reused);
+        if (change == "changed strides")
+            Assert.IsTrue(reusedMeshes is > 0 and < 8, $"{reusedMeshes} meshes were reused.");
+        else
+            Assert.AreEqual(change == "shifted window" ? 0 : 8, reusedMeshes);
+        Assert.AreEqual(0, run.Coordinator.Statistics.Readers);
+
+        // The load at the new origin takes the donor over and publishes the same terrain as a full build.
+        Assert.IsTrue(original.Frame.TryRebase(new(48, 0, 0), out var frame));
+        run.Coordinator.ChangeView(frame, original.RendererEpoch);
+        Assert.IsTrue(run.Coordinator.ConfirmMask(run.Coordinator.View));
+        using var cold = StagePrivateRecipient(run, VolumeWorkClass.Recovery, selection, sampler, 1);
+        Assert.IsTrue(cold.ExecuteDetailedProfiled(out var expected));
+        VolumeReuseAssertions.SameGeometry(expected, profile);
+        Assert.AreEqual(VolumeAdmission.Accepted, run.Coordinator.TryStage(VolumeWorkClass.Movement, selection, 1, 1,
+            2_000_000, run.Unit, sampler, out var next));
+        Assert.IsNotNull(next);
+        using (next)
+        {
+            Assert.IsTrue(next.ExecuteDetailedProfiled(ahead, out var loaded));
+            Assert.AreEqual(ahead.Generation, loaded.ReuseSourceGeneration);
+            Assert.IsTrue(loaded.ReusedMeshPlan);
+            VolumeReuseAssertions.SameGeometry(expected, loaded);
+            await run.Publish(next);
+        }
+        ahead.Dispose();
+        run.Coordinator.Stop();
+        Assert.AreEqual(default, run.Coordinator.Statistics.Used);
+
+        // One brick keeps another detail, so some meshes match the published ones and some do not.
+        VolumeStreamingSelection WithOneCoarseBrick(VolumeStreamingSelection window)
+        {
+            var strides = run.Selection.Requests.ToArray().Select(static request => request.Stride).ToArray();
+            strides[0] = 3 - strides[0];
+            return window.WithMeshStrides(strides);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("no published terrain")]
+    [DataRow("another epoch")]
+    [DataRow("reader limit")]
+    [DataRow("not staged ahead")]
+    public async Task AheadWorkBuildsEverythingWithoutPublishedTerrain(string unavailable)
+    {
+        using var run = new Run();
+        var sampler = new Source();
+        VolumeStreamingWork target;
+        List<VolumeStreamingLease> readers = [];
+        if (unavailable == "no published terrain")
+            target = StageAhead(run, sampler);
+        else
+        {
+            using var initial = run.Stage(VolumeWorkClass.Movement, 0, 1, sampler);
+            Assert.IsTrue(initial.Execute());
+            await run.Publish(initial);
+            target = unavailable == "not staged ahead"
+                ? StagePrivateRecipient(run, VolumeWorkClass.Speculative, run.Selection, sampler, 1)
+                : StageAheadOfPublished(run, run.Selection, sampler);
+        }
+        using (target)
+        {
+            if (unavailable == "another epoch")
+            {
+                var view = run.Coordinator.View;
+                run.Coordinator.ChangeView(view.Frame, view.RendererEpoch + 1);
+                // The engine cancels work of the old renderer. It must not run on published data either.
+                Assert.IsFalse(target.ExecuteReusingPublishedAhead());
+            }
+            else
+            {
+                while (unavailable == "reader limit" && run.Coordinator.TryRead() is { } reader)
+                    readers.Add(reader);
+                Assert.IsTrue(target.ExecuteDetailedProfiledReusingPublishedAhead(out var profile));
+                Assert.AreEqual(0UL, profile.ReuseSourceGeneration);
+                Assert.IsFalse(profile.Bricks.ToArray().Any(brick => brick.Reused));
+                Assert.IsFalse(profile.Meshes.ToArray().Any(mesh => mesh.Reused));
+            }
+            foreach (var reader in readers)
+                reader.Dispose();
+        }
+        run.Coordinator.Stop();
+        Assert.AreEqual(default, run.Coordinator.Statistics.Used);
+    }
+
+    private static VolumeStreamingWork StageAheadOfPublished(Run run, VolumeStreamingSelection selection, IPlanetBrickSource sampler)
+    {
+        Assert.AreEqual(VolumeAdmission.Accepted, run.Coordinator.TryStagePrivateAhead(VolumeWorkClass.Speculative,
+            selection, 1, 1, 2_000_000, run.Unit, sampler, out var work));
+        Assert.IsNotNull(work);
+        return work;
+    }
+
+    [TestMethod]
     public void ShiftedWindowReusesOverlappingBricksButRebuildsMeshesWithNewClamps()
     {
         using var run = new Run();
@@ -433,6 +553,52 @@ public sealed partial class VolumeEditTests
         {
             var haloNeighbor = cached.Profile.Meshes.ToArray().Single(mesh => mesh.Origin == new LatticeCoordinate(0, 0, 0));
             Assert.IsFalse(haloNeighbor.Reused);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(VolumeBrushOperation.Add)]
+    [DataRow(VolumeBrushOperation.Remove)]
+    public async Task PrivateReuseAheadStartsFromTheEditedGround(VolumeBrushOperation operation)
+    {
+        using var run = new EditRun();
+        await run.BuildInitial();
+        Assert.AreEqual(VolumeAdmission.Accepted, run.StageAheadRecovery(out var before, 1));
+        Assert.IsNotNull(before);
+        using var outdated = before;
+        Assert.IsTrue(before.ExecuteDetailedProfiledReusingPublishedAhead(out var natural));
+        Assert.IsTrue(natural.Bricks.ToArray().All(brick => brick.Reused));
+        before.Dispose();
+
+        var begin = await run.OpenTick();
+        var y = operation == VolumeBrushOperation.Add ? 9 : 6;
+        var brush = new VolumeBrushIntent(begin.Tick, 1, 1, new(-1, y, 8), new(1, y + 1, 9), operation,
+            operation == VolumeBrushOperation.Add ? (ushort)11 : (ushort)0);
+        Assert.AreEqual(VolumeAdmission.Accepted, run.Coordinator.SealEditTick(begin.Tick, run.Source.Descriptor, [brush]));
+        run.Hold();
+        Assert.AreEqual(VolumeAdmission.Accepted, run.Stage(brush, out var edit));
+        Assert.IsNotNull(edit);
+        using (edit)
+        {
+            Assert.IsTrue(edit.Execute());
+            await run.Commit(edit, edit: true);
+        }
+
+        Assert.AreEqual(VolumeAdmission.Accepted, run.StageAheadRecovery(out var cold, 2));
+        Assert.IsNotNull(cold);
+        VolumeStreamingWorkDetailedProfile expected;
+        using (cold)
+            Assert.IsTrue(cold.ExecuteDetailedProfiled(out expected));
+        Assert.AreEqual(VolumeAdmission.Accepted, run.StageAheadRecovery(out var ahead, 2));
+        Assert.IsNotNull(ahead);
+        using (ahead)
+        {
+            Assert.IsTrue(ahead.ExecuteDetailedProfiledReusingPublishedAhead(out var profile));
+            Assert.IsTrue(profile.Bricks.ToArray().All(brick => brick.Reused));
+            Assert.IsTrue(profile.Meshes.ToArray().All(mesh => mesh.Reused));
+            VolumeReuseAssertions.SameGeometry(expected, profile);
+            Assert.IsTrue(natural.Bricks.ToArray().Zip(profile.Bricks.ToArray())
+                .Any(pair => pair.First.DensitySha256 != pair.Second.DensitySha256));
         }
     }
 

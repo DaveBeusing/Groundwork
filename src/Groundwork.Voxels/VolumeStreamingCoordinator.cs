@@ -349,6 +349,32 @@ public sealed partial class VolumeStreamingCoordinator : IDisposable
         }
     }
 
+    // Work staged ahead can outlive its view, so it follows the current base instead of the current view.
+    internal VolumeStreamingLease? TryBorrowPublishedAhead(VolumeGeneration target, out VolumeArtifacts? result,
+        out VolumeStreamingSelection? selection)
+    {
+        lock (_gate)
+        {
+            Refresh();
+            result = null;
+            selection = null;
+            if (_stopped || target.AheadBaseRevision is null || !target.Outstanding || target.Cancelled ||
+                target.Released || target.Retired || Array.IndexOf(_entries, target) < 0 ||
+                !AheadMatchesCurrentBase(target) || target.TargetRevision != CurrentRevision() ||
+                _active is not { Outstanding: false, Cancelled: false, Released: false, Retired: false,
+                    Artifacts: { } artifacts } active || !IsCurrentRoot(active))
+                return null;
+
+            var lease = Acquire(active);
+            if (lease is not null)
+            {
+                result = artifacts;
+                selection = active.Selection;
+            }
+            return lease;
+        }
+    }
+
     internal void CancelPrivate(VolumeGeneration donor)
     {
         lock (_gate)
