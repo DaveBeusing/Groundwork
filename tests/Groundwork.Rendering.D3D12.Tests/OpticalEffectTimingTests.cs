@@ -73,6 +73,7 @@ public sealed partial class PresentationSmokeTests
                 .Where(effect => history is null || effect.KeepsHistory == history).ToArray();
             var samples = effects.Select(_ => new List<SkyGpuTiming>()).ToArray();
             adapter = run.Renderer.ReadDiagnostics().Adapter;
+            if (history == true) await CompileTemporalCloudPasses(run, View(effects[0]));
             // The first pass over all effects creates pipelines and targets.
             foreach (var effect in effects)
                 Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground,
