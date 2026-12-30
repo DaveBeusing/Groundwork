@@ -26,7 +26,8 @@ public sealed partial class PresentationSmokeTests
         {
             var drawn = await run.Draw(run.NaturalCamera(rise: .1f) with { Sky = WithTemporalClouds(sky) });
             Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, drawn.Snapshot.OpticalStatus, $"Refused: {drawn.Snapshot.VolumeOpticalReason}.");
-            Console.WriteLine($"optical bytes {drawn.Snapshot.GetBalance(D3D12ResourceOwner.Optical).LiveBytes}");
+            Console.WriteLine($"optical bytes {drawn.Snapshot.GetBalance(D3D12ResourceOwner.Optical).LiveBytes} pixels {drawn.Pixels.Width}x{drawn.Pixels.Height} history {run.Gpu.TemporalCloudHistoryUsedForTests}");
+            Assert.IsGreaterThan(1920 * 1080, drawn.Pixels.Width * drawn.Pixels.Height, "The window did not exceed the old limit.");
         }
     }
 

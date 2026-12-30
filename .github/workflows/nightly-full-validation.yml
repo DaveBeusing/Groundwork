@@ -32,8 +32,12 @@ jobs:
           }
           Run 'normal' '2073600' 'FullyQualifiedName~SceneOutputTemporalCloud' $true
           Run 'refused' '50000' 'FullyQualifiedName~TemporalCloudsReachTheFullImage' $false
+          Set-DisplayResolution -Width 2560 -Height 1440 -Force -ErrorAction Continue
+          Get-CimInstance Win32_VideoController | Format-List Name,CurrentHorizontalResolution,CurrentVerticalResolution
           Run 'large' '3686400' 'FullyQualifiedName~DiagTemporalClouds' $true
           Copy-Item (Get-ChildItem artifacts/bin/Groundwork.Rendering.D3D12/release/Groundwork.Rendering.D3D12.dll) $out
+          Get-FileHash $out/*.dll | Format-List
+          Get-ChildItem $out/*.csv | ForEach-Object { $_.Name; Get-Content $_ | Select-String '^#'; Get-Content $_ -Tail 6 }
           if ($failed) { throw "Unexpected result: $($failed -join ', ')" }
       - uses: actions/upload-artifact@v4
         if: always()
