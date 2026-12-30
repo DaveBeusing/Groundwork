@@ -116,7 +116,7 @@ internal sealed unsafe partial class GpuDevice
                         pRootSignature = _skyRoot, CS = new() { pShaderBytecode = code, BytecodeLength = (nuint)shader.Length },
                     };
                     fixed (ID3D12PipelineState** state = &_skyLookupCompute)
-                        Check(_device->CreateComputePipelineState(&pipeline, __uuidof<ID3D12PipelineState>(), (void**)state),
+                        Check(CreateComputeState(&pipeline, state, "SkyLookup.cs.dxil"),
                             "Create sky lookup compute pipeline");
                 }
             }

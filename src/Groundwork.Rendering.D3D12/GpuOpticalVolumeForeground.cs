@@ -72,7 +72,16 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private GpuFrameSubmitResult TryRenderVolumeForeground(GpuTarget target, in RenderFrame frame,
-        RenderScene? subsequent, Readback? readback, D3D12Renderer? owner, bool damageReadbackForTests, bool retry = true)
+        RenderScene? subsequent, Readback? readback, D3D12Renderer? owner, bool damageReadbackForTests)
+    {
+        _missesPropMaterials = false;
+        var result = TryRenderVolumeForegroundCore(target, frame, subsequent, readback, owner, damageReadbackForTests, retry: true);
+        _missesPropMaterials = false;
+        return result;
+    }
+
+    private GpuFrameSubmitResult TryRenderVolumeForegroundCore(GpuTarget target, in RenderFrame frame,
+        RenderScene? subsequent, Readback? readback, D3D12Renderer? owner, bool damageReadbackForTests, bool retry)
     {
         _volumeOpticalOverlapModel = 0;
         _volumeOpticalOverlapObservation = default;
@@ -113,11 +122,20 @@ internal sealed unsafe partial class GpuDevice
             _volumeOpticalAdmission = default;
         }
         if (!_volumeOpticalPreparationFailed && !_opticalPreparationFailed) return result;
+        // A new renderer loads the prop materials over several frames. Until then the frame draws no props and keeps
+        // its sky. Nothing is recorded yet, so take a new admission without the bounds of the props.
+        if (_missesPropMaterials && !admission.OmitsProps && _propMaterialLoadFrames > 0)
+        {
+            _propMaterialLoadFrames--;
+            return TryRenderVolumeForegroundCore(target, frame, subsequent, readback, owner, damageReadbackForTests, retry);
+        }
+        // After the last such frame a retry must admit the props again.
+        if (!admission.OmitsProps) _missesPropMaterials = false;
         // Props can change while the frame is recorded, above all while they load. Take the new cut once,
         // so that the sky does not switch for single frames.
         if (retry && (admission.OmitsProps || admission.Props is { } props && !props.Stream.MatchesOpticalSnapshot(props,
                 admission.Coverage.Descriptor.WorldId, admission.Coverage.Terrain)))
-            return TryRenderVolumeForeground(target, frame, subsequent, readback, owner, damageReadbackForTests, retry: false);
+            return TryRenderVolumeForegroundCore(target, frame, subsequent, readback, owner, damageReadbackForTests, retry: false);
         // Rejected paired lists were never executed. Fallback rebuilds the complete legacy frame.
         PublishVolumeOpticalStatus(D3D12OpticalStatus.LegacyFallback,
             D3D12VolumeOpticalAdmissionReason.OpaqueBindingsUnavailable);

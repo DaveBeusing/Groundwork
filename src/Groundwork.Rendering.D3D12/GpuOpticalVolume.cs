@@ -30,6 +30,10 @@ internal sealed unsafe partial class GpuDevice
     private bool _recordingVolumeOptical;
     private bool _volumeOpticalPreparationFailed;
     private VolumeOpticalAdmission _volumeOpticalAdmission;
+    // Loading looks the same as a material that never arrives. This bounds how long one renderer may omit props for it.
+    internal const int MaximumPropMaterialLoadFrames = 60;
+    private int _propMaterialLoadFrames = MaximumPropMaterialLoadFrames;
+    private bool _missesPropMaterials;
     private D3D12VolumeOpticalAdmissionReason _volumeOpticalReason;
     private uint _volumeOpticalOverlapModel;
     private PropOpticalOverlapObservation _volumeOpticalOverlapObservation;
@@ -140,32 +144,38 @@ internal sealed unsafe partial class GpuDevice
             // Without an instance nothing uses the prop materials, which a new renderer loads over several frames.
             // The snapshot keeps its version check through Execute.
             if (_recordingVolumeForeground && admitted.OuterRadiusMeters == 0) return _precisePropPositionVerified;
-            var materials = _frameTerrainMaterials?.PropMaterials;
-            if (stream.HasMaterialAssets && (FramePropMaterialAddress == 0 || materials is null ||
-                !TryPreparePropMaterialPipeline() || _propAttributeViews is null))
-                return false;
-            for (var asset = 0; asset < stream.Assets.Length; asset++)
-            {
-                var descriptor = stream.Assets[asset];
-                // The exact current snapshot proved that no transparent model has
-                // pending/staged/resident instances. Its dormant mesh may remain registered.
-                if (descriptor.Transparent) continue;
-                if (!PropMaterialBindingMatches(descriptor.Model.Material, descriptor.AlphaMaskRequired))
-                    return false;
-                if (descriptor.AlphaMaskRequired)
-                {
-                    if (materials is null || !materials.HasAlphaMask(descriptor.Model.Material) ||
-                        !materials.TryGetAlphaMaskMap(descriptor.Model.Material, out var map) ||
-                        _frameTerrainMaterials is null ||
-                        map.Identity.RendererEpoch != _frameTerrainMaterials.View.View.RendererEpoch ||
-                        FindTexture(map.Identity) is not { Ready: true } ||
-                        _propAttributeViews![asset * 2].SizeInBytes == 0 ||
-                        _propAttributeViews[asset * 2 + 1].SizeInBytes == 0)
-                        return false;
-                }
-            }
-            return _precisePropPositionVerified;
+            _missesPropMaterials = !PropMaterialsAreComplete(stream);
+            return !_missesPropMaterials && _precisePropPositionVerified;
         }
+    }
+
+    private bool PropMaterialsAreComplete(D3D12PropCells stream)
+    {
+        var materials = _frameTerrainMaterials?.PropMaterials;
+        if (stream.HasMaterialAssets && (FramePropMaterialAddress == 0 || materials is null ||
+            !TryPreparePropMaterialPipeline() || _propAttributeViews is null))
+            return false;
+        for (var asset = 0; asset < stream.Assets.Length; asset++)
+        {
+            var descriptor = stream.Assets[asset];
+            // The exact current snapshot proved that no transparent model has
+            // pending/staged/resident instances. Its dormant mesh may remain registered.
+            if (descriptor.Transparent) continue;
+            if (!PropMaterialBindingMatches(descriptor.Model.Material, descriptor.AlphaMaskRequired))
+                return false;
+            if (descriptor.AlphaMaskRequired)
+            {
+                if (materials is null || !materials.HasAlphaMask(descriptor.Model.Material) ||
+                    !materials.TryGetAlphaMaskMap(descriptor.Model.Material, out var map) ||
+                    _frameTerrainMaterials is null ||
+                    map.Identity.RendererEpoch != _frameTerrainMaterials.View.View.RendererEpoch ||
+                    FindTexture(map.Identity) is not { Ready: true } ||
+                    _propAttributeViews![asset * 2].SizeInBytes == 0 ||
+                    _propAttributeViews[asset * 2 + 1].SizeInBytes == 0)
+                    return false;
+            }
+        }
+        return true;
     }
 
     private bool VolumeOpticalOpaqueRecordIsComplete(bool hasProps)

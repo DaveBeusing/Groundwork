@@ -128,7 +128,7 @@ internal sealed unsafe partial class GpuDevice
                     (byte)D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_ALL;
             }
             ID3D12PipelineState* pipeline = null;
-            var result = _device->CreateGraphicsPipelineState(&description, __uuidof<ID3D12PipelineState>(), (void**)&pipeline);
+            var result = CreateGraphicsState(&description, &pipeline, pixelShaderName);
             if (result.Value < 0) Release(pipeline);
             Check(result, "Create cloud pass pipeline");
             return pipeline;

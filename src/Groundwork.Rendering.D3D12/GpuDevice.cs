@@ -54,7 +54,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         bool? flatFusedSky = null, bool sessionOrbitalMeshes = false, bool? skyFallbackAtlas = null,
         bool? parallelSkyChart = null, GpuOrbitalCaptureTrace? orbitalCapture = null, bool? opticalPreview = null,
         bool volumeOpticalOnly = false, bool propMipTailPreview = false, bool volumeForegroundOpticalPreview = false,
-        bool terrainMipTailPreview = false, D3D12SceneColorOutput? sceneColorOutput = null)
+        bool terrainMipTailPreview = false, D3D12SceneColorOutput? sceneColorOutput = null,
+        D3D12PipelineTrace? pipelineTrace = null)
     {
         if (meshes is not null && region is not null)
             throw new ArgumentException("Only one initial mesh set may be supplied.", nameof(region));
@@ -63,6 +64,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             throw new ArgumentOutOfRangeException(nameof(sceneColorOutput));
 
         _sceneColorOutput = sceneColorOutput;
+        _pipelineTrace = pipelineTrace;
         // These routes write display values. Their requests keep the existing reported fallback while
         // the scene output owns the single tone mapping. The volume optical routes write linear radiance.
         var displayRoutes = sceneColorOutput is null;

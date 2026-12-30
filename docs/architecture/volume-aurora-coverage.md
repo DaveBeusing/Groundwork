@@ -65,8 +65,10 @@ frame can draw: the resident ones and the staged ones that it may install.
 Transparent, unclassified and invalid instances still deny it. While no prop can
 be drawn yet, because the cells belong to another terrain cut or because the
 pipeline or the meshes are not loaded, the frame omits props and keeps its sky.
-Its prop pass continues the upload. Missing prop materials deny the profile only
-if there is an instance. The snapshot keeps its version check through Execute. If props change
+Its prop pass continues the upload. Missing prop materials matter only if there
+is an instance. The frame then also omits props, for at most 60 frames of one
+renderer. After that, missing materials deny the profile and the props draw in
+the original route. The snapshot keeps its version check through Execute. If props change
 while the frame is recorded, the renderer takes the new cut once and then falls
 back. Near clearance to terrain is unchanged.
 

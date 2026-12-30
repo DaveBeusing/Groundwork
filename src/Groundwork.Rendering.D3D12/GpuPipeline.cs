@@ -449,16 +449,15 @@ internal sealed unsafe partial class GpuDevice
                 RenderTargetWriteMask = (byte)D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_ALL,
             };
             if (meshDevice != null)
-                return CreateSkyMeshPipeline(meshDevice, in description, skyExteriorPrefilter);
+                return CreateSkyMeshPipeline(meshDevice, in description, skyExteriorPrefilter, pixelShaderName);
 
             ID3D12PipelineState* pipeline = null;
-            var created = _device->CreateGraphicsPipelineState(&description,
-                __uuidof<ID3D12PipelineState>(), (void**)&pipeline);
+            var created = CreateGraphicsState(&description, &pipeline, depthOnly ? "ShadowDepth" : pixelShaderName);
             if (created.Value < 0)
                 Release(pipeline);
             Check(created, "Create graphics pipeline");
             return !sky && !depthOnly && !fusedSky && !flatFusedSky
-                ? PrepareOpticalPipelinePeer(pipeline, description) : pipeline;
+                ? PrepareOpticalPipelinePeer(pipeline, description, pixelShaderName) : pipeline;
         }
     }
 

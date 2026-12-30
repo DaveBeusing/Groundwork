@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Reflection;
 using Groundwork.Rendering.Optics;
 
 namespace Groundwork.Rendering.D3D12.Tests;
@@ -106,5 +107,50 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(0, props.ReadStatistics().Draws);
             AssertVolumeAuroraSame(unpublished.Pixels, frame.Pixels);
         }
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraForegroundKeepsTheLayersWhileTheMaterialsOfAnInstanceLoad()
+    {
+        await using var run = await VolumeAuroraNativeRun.Start(true, dormantGhosts: true, preciseMaterialProps: true,
+            foregroundPreview: true, sceneColor: PlainSceneOutput, lateProps: true);
+        var props = run.Props!;
+        var remaining = typeof(GpuDevice).GetField("_propMaterialLoadFrames", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var camera = run.Camera();
+        var sky = WithCloudLayers(VolumeCloudSky(), ClosedDeck) with
+        {
+            Optical = new(1, RenderOpticalQuality.FullResolution128) { VolumeSky = true, VolumeForeground = true },
+        };
+        var clear = await run.Draw(camera with { Sky = sky });
+        run.PublishPropCells();
+        // These frames load the pipeline and the meshes and install the empty cells.
+        _ = await run.Draw(camera with { Sky = sky });
+        _ = await run.Draw(camera with { Sky = sky });
+        Assert.AreEqual(GpuDevice.MaximumPropMaterialLoadFrames, (int)remaining.GetValue(run.Gpu)!);
+        Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(default, 1, out var request));
+        Assert.AreEqual(PropCellResult.Accepted, props.TryStage(request, default,
+            [new(0, 0, new Vector3((float)camera.Position.X, (float)camera.Position.Y, (float)camera.Position.Z) + camera.Forward * 1.5f,
+                Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2), 1, uint.MaxValue)]));
+        for (var frame = 0; frame < 2; frame++)
+        {
+            var loading = await run.Draw(camera with { Sky = sky });
+            Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, loading.Snapshot.OpticalStatus,
+                $"Refused in frame {frame}: {loading.Snapshot.VolumeOpticalReason}.");
+            Assert.AreEqual(0, props.ReadStatistics().Draws);
+            AssertVolumeAuroraSame(clear.Pixels, loading.Pixels);
+        }
+        Assert.IsLessThan(GpuDevice.MaximumPropMaterialLoadFrames, (int)remaining.GetValue(run.Gpu)!);
+
+        // Materials that never arrive must not hide the props forever.
+        remaining.SetValue(run.Gpu, 0);
+        var expired = await run.Draw(camera with { Sky = sky });
+        Assert.AreEqual(D3D12OpticalStatus.LegacyFallback, expired.Snapshot.OpticalStatus);
+        Assert.AreEqual(D3D12VolumeOpticalAdmissionReason.OpaqueBindingsUnavailable, expired.Snapshot.VolumeOpticalReason);
+        Assert.AreEqual(1, props.ReadStatistics().Draws);
+
+        run.PublishPropMaterials();
+        var drawn = await run.Draw(camera with { Sky = sky });
+        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, drawn.Snapshot.OpticalStatus, $"{drawn.Snapshot.VolumeOpticalReason}");
+        Assert.AreEqual(2, props.ReadStatistics().Draws);
     }
 }
