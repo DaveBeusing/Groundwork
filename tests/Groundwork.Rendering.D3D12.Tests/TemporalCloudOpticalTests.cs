@@ -15,6 +15,18 @@ public sealed partial class PresentationSmokeTests
         Optical = new(1, RenderOpticalQuality.FullResolution128) { VolumeSky = true, VolumeForeground = true },
     };
 
+    // WARP compiles a pipeline at its first draw. The sky route shares the trace and resolve passes, so this frame compiles
+    // them and the first temporal foreground frame has only its composite left. The frame leaves a history behind.
+    private static async Task CompileTemporalCloudPasses(VolumeAuroraNativeRun run, VolumeCamera camera)
+    {
+        var sky = camera.Sky!.Value;
+        var passes = await run.Draw(camera with
+        {
+            Sky = WithTemporalClouds(sky with { GroundFog = null, Optical = sky.Optical!.Value with { VolumeForeground = false } }),
+        });
+        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterSky, passes.Snapshot.OpticalStatus, $"Refused: {passes.Snapshot.VolumeOpticalReason}.");
+    }
+
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task WarpVolumeAuroraSceneOutputTemporalCloudsReachTheFullImageInAStillView()
     {
@@ -24,6 +36,8 @@ public sealed partial class PresentationSmokeTests
         var camera = run.NaturalCamera(rise: .1f);
         var sky = LayeredForegroundSky(run.NaturalSky(rise: .1f));
         var full = await run.Draw(camera with { Sky = sky });
+        await CompileTemporalCloudPasses(run, camera with { Sky = sky });
+        await run.Draw(camera with { Sky = sky });
         var first = await run.Draw(camera with { Sky = WithTemporalClouds(sky) });
         Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, first.Snapshot.OpticalStatus, $"Refused: {first.Snapshot.VolumeOpticalReason}.");
         Assert.AreEqual(1, run.Executions[first.Sequence]);
@@ -50,6 +64,8 @@ public sealed partial class PresentationSmokeTests
     public async Task WarpVolumeAuroraSceneOutputTemporalCloudsFollowTheCameraAndDropACut()
     {
         await using var run = await StartGroundFogRun(PlainSceneOutput);
+        await CompileTemporalCloudPasses(run, Camera(0));
+        await run.Draw(Camera(0, temporal: false));
         var first = (Mean: 0.0, Percentile: 0);
         for (var frame = 0; frame < 6; frame++)
         {
