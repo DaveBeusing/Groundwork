@@ -429,9 +429,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~PropCellOpticalAdmissionTests|FullyQualifiedName~PropPreciseBoundsSeparationTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          # WARP compiles the shaders of each test on one core, so four processes use the runner. Every shard keeps the filter.
-          $shards = @('EffectTiming|SessionGlobe', 'TemporalCloud|KeepsTheLayers', 'SceneOutputCloudLayers|LayersKeep|ThinLayer|DeclaredSky|ReducedCloud')
-          Invoke-CiDotnetShards $shards test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~WarpVolumeAurora|FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition|FullyQualifiedName~SceneOutput" --results-directory "$env:RUNNER_TEMP/volume-aurora-results" --logger "trx;LogFileName=volume-aurora.trx"
+          # WARP compiles the shaders of each test on one core. Two processes match the two physical cores of the runner. More of them
+          # slow the first frame with cloud history beyond its 30 s deadline.
+          $shards = @('EffectTiming|TemporalCloud|SessionGlobe')
+          Invoke-CiDotnetShards $shards test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~WarpVolumeAurora|FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition|FullyQualifiedName~SceneOutput|FullyQualifiedName~HeldOrbitalImage" --results-directory "$env:RUNNER_TEMP/volume-aurora-results" --logger "trx;LogFileName=volume-aurora.trx"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Retain authenticated Volume Aurora test observations
