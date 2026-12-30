@@ -16,6 +16,7 @@ internal static partial class Win32
     internal const uint KeyUp = 0x0101;
     internal const uint SystemKeyDown = 0x0104;
     internal const uint SystemKeyUp = 0x0105;
+    internal const uint SystemCommand = 0x0112;
     internal const uint Timer = 0x0113;
     internal const uint MouseMove = 0x0200;
     internal const uint LeftDown = 0x0201;
@@ -39,6 +40,7 @@ internal static partial class Win32
     internal const uint ExitSizeMove = 0x0232;
     internal const uint DpiChanged = 0x02e0;
     internal const nuint SizeMinimized = 1;
+    internal const nuint KeyMenu = 0xf100;
 
     internal const uint WindowStyle = 0x00cf0000; // WS_OVERLAPPEDWINDOW
     internal const int UseDefault = unchecked((int)0x80000000);
