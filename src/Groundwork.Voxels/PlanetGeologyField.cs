@@ -16,34 +16,45 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
     private const long PassageReachSquared = (PassageRadius + Fade / Unit) * (PassageRadius + Fade / Unit);
     private const ulong StrataStream = 0x5354524154410002UL;
     private const ulong OreStream = 0x4F52450000000002UL;
+    private const ulong SeamStream = 0x5345414D00000004UL;
     private const ulong PortalStream = 0x504F5254414C0002UL;
     private const ulong ShaftStream = 0x5348414654000002UL;
     private static readonly LatticeCoordinate Hub = new(HalfEdge, HalfEdge, HalfEdge);
     private readonly PlanetDensityField _landform;
     private readonly PlanetGeologyRecipe _recipe;
+    private readonly PlanetSeamRecipe? _seam;
     private readonly long _portalDepthMargin;
     private readonly PlanetConnectedRelief? _relief;
     private readonly long _minimumConnectedElevation;
 
     public const uint ConnectedGeneratorVersion = 3;
+    /// <summary>V3 terrain with a second deposit material. Its density is identical to V3.</summary>
+    public const uint SeamGeneratorVersion = 4;
 
     public PlanetGeologyField(PlanetDescriptor descriptor, PlanetGeologyRecipe recipe)
-        : this(descriptor, recipe, null) { }
+        : this(descriptor, recipe, null, null) { }
 
     internal static PlanetGeologyField CreateConnected(PlanetDescriptor descriptor, PlanetConnectedRecipe recipe) =>
-        new(descriptor, recipe.Geology, recipe);
+        new(descriptor, recipe.Geology, recipe, null);
 
-    private PlanetGeologyField(PlanetDescriptor descriptor, PlanetGeologyRecipe recipe, PlanetConnectedRecipe? connected)
+    internal static PlanetGeologyField CreateSeamed(PlanetDescriptor descriptor, PlanetSeamRecipe recipe) =>
+        new(descriptor, recipe.Connected.Geology, recipe.Connected, recipe);
+
+    private PlanetGeologyField(PlanetDescriptor descriptor, PlanetGeologyRecipe recipe, PlanetConnectedRecipe? connected,
+        PlanetSeamRecipe? seam)
     {
         ArgumentNullException.ThrowIfNull(descriptor);
         ArgumentNullException.ThrowIfNull(recipe);
-        if (descriptor.GeneratorVersion != (connected is null ? GeneratorVersion : ConnectedGeneratorVersion) ||
+        var version = seam is not null ? SeamGeneratorVersion :
+            connected is not null ? ConnectedGeneratorVersion : GeneratorVersion;
+        if (descriptor.GeneratorVersion != version ||
             descriptor.TerrainSchemaVersion != PlanetDensityField.TerrainSchemaVersion ||
-            descriptor.ParameterSha256 != (connected?.ParameterSha256 ?? recipe.ParameterSha256))
+            descriptor.ParameterSha256 != (seam?.ParameterSha256 ?? connected?.ParameterSha256 ?? recipe.ParameterSha256))
             throw new ArgumentException("The descriptor does not match the selected geology recipe.", nameof(descriptor));
 
         Descriptor = descriptor;
         _recipe = recipe;
+        _seam = seam;
         _relief = connected is null ? null : new(descriptor.Seed, connected);
         _minimumConnectedElevation = connected is null ? 0 :
             -(long)Math.Max(connected.MainValleyAmplitude, connected.TributaryAmplitude) - connected.CutAmplitude;
@@ -55,7 +66,7 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
     }
 
     internal static bool UsesGeology(uint generatorVersion) =>
-        generatorVersion is GeneratorVersion or ConnectedGeneratorVersion;
+        generatorVersion is GeneratorVersion or ConnectedGeneratorVersion or SeamGeneratorVersion;
 
     public PlanetDescriptor Descriptor { get; }
     // Carve returns the natural negative density unchanged at/under MaximumCaveDepth.
@@ -64,7 +75,12 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
         _minimumConnectedElevation / (double)Unit - _recipe.MaximumCaveDepth;
 
     internal ushort OreMaterial => _recipe.Ore;
+    /// <summary>The V4 seam material, or zero for V2 and V3.</summary>
+    internal ushort SeamMaterial => _seam?.Material ?? 0;
     internal ushort OreHostMaterial => _recipe.MiddleRock;
+
+    /// <summary>Whether a natural material is finite and leaves the host rock behind when it is mined.</summary>
+    internal bool IsDeposit(ushort material) => material == _recipe.Ore || _seam is not null && material == _seam.Material;
 
     /// <summary>Returns the uncarved relief shared by density, geology depth and orbital rendering.</summary>
     public PlanetLandform SampleLandform(LatticeCoordinate vertex)
@@ -87,7 +103,7 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
 
     public long SampleDensity(LatticeCoordinate vertex) => Carve(vertex, SampleUncarvedDensity(vertex));
 
-    public ushort SampleMaterial(LatticeCoordinate cell) => Material(cell, SampleUncarvedDensity(cell), null);
+    public ushort SampleMaterial(LatticeCoordinate cell) => Material(cell, SampleUncarvedDensity(cell));
 
     // The density and material lattice overlap at each cell's lower vertex. Keep the
     // natural density for ore classification even when the caller overlays an edit.
@@ -138,8 +154,36 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
     internal void SampleMaterialRow(LatticeCoordinate origin, ReadOnlySpan<long> uncarved,
         ReadOnlySpan<long> naturalDensity, Span<ushort> materials)
     {
-        for (var x = 0; x < materials.Length; x++)
-            materials[x] = Material(origin with { X = origin.X + x }, uncarved[x], naturalDensity[x]);
+        const int blockSize = 32;
+        Span<int> ore = stackalloc int[blockSize];
+        Span<int> seam = stackalloc int[_seam is null ? 0 : blockSize];
+        for (var start = 0; start < materials.Length; start += blockSize)
+        {
+            var count = Math.Min(blockSize, materials.Length - start);
+            // Most rows of a surface or deep brick need no deposit noise. Fill it from the first cell that does.
+            var filled = count;
+            for (var i = 0; i < count; i++)
+            {
+                var x = start + i;
+                var cell = origin with { X = origin.X + x };
+                var material = Stratum(cell, uncarved[x]);
+                if (material == _recipe.MiddleRock && naturalDensity[x] < 0)
+                {
+                    if (filled == count)
+                    {
+                        filled = i;
+                        _landform.FillNoiseRow(cell, _recipe.OreNoiseCells, OreStream, ore[i..count]);
+                        if (_seam is not null)
+                            _landform.FillNoiseRow(cell, _seam.NoiseCells, SeamStream, seam[i..count]);
+                    }
+                    if (IsSeamDepth(uncarved[x]) && seam[i] >= _seam!.Threshold)
+                        material = _seam.Material;
+                    else if (ore[i] >= _recipe.OreThreshold)
+                        material = _recipe.Ore;
+                }
+                materials[x] = material;
+            }
+        }
     }
 
     /// <summary>
@@ -261,7 +305,24 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
         return x * x + y * y + z * z;
     }
 
-    private ushort Material(LatticeCoordinate cell, long baseline, long? naturalDensity)
+    private ushort Material(LatticeCoordinate cell, long baseline)
+    {
+        var material = Stratum(cell, baseline);
+        if (material != _recipe.MiddleRock)
+            return material;
+        // A seam replaces ore and host rock alike. Its depth ignores the strata noise.
+        if (IsSeamDepth(baseline) && _landform.Noise(cell, _seam!.NoiseCells, SeamStream) >= _seam.Threshold)
+            material = _seam.Material;
+        else if (_landform.Noise(cell, _recipe.OreNoiseCells, OreStream) >= _recipe.OreThreshold)
+            material = _recipe.Ore;
+        // The noise is cheaper than the carved density of a single cell.
+        return material != _recipe.MiddleRock && Carve(cell, baseline) < 0 ? material : _recipe.MiddleRock;
+    }
+
+    private bool IsSeamDepth(long baseline) => _seam is not null && -baseline >= (long)_seam.MinimumDepthCells * Unit;
+
+    // The rock band of a cell, without deposits.
+    private ushort Stratum(LatticeCoordinate cell, long baseline)
     {
         // The strata noise moves a band by at most StrataReliefCells. Sample it only where that can matter.
         var depth = -baseline;
@@ -274,13 +335,7 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
                 _recipe.StrataReliefCells * Unit, 32768);
         if (depth < shallowEnd)
             return _recipe.ShallowRock;
-        if (depth >= deepStart)
-            return _recipe.DeepRock;
-
-        // A known density is cheaper than the noise, the carved density of a single cell is not.
-        return naturalDensity is null or < 0 &&
-            _landform.Noise(cell, _recipe.OreNoiseCells, OreStream) >= _recipe.OreThreshold &&
-            (naturalDensity ?? Carve(cell, baseline)) < 0 ? _recipe.Ore : _recipe.MiddleRock;
+        return depth >= deepStart ? _recipe.DeepRock : _recipe.MiddleRock;
     }
 
     /// <summary>

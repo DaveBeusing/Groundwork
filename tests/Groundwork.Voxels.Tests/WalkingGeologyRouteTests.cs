@@ -72,6 +72,9 @@ public sealed class WalkingGeologyRouteTests
                 }
                 Assert.AreEqual(VolumeQueryStatus.Clear,
                     VolumeWalker.Validate(window.Generation, result.State, Limits).Status, label);
+                // The game can save after every step, and a restored world answers with the default limits.
+                Assert.IsTrue(VolumeWalker.ValidateRestore(window.Generation, result.State, VolumeQueryLimits.Default),
+                    $"{label}: the state cannot be restored.");
                 state = result.State;
             }
             farthest = Math.Max(farthest, Distance(start.Position, state.Position));
@@ -79,6 +82,36 @@ public sealed class WalkingGeologyRouteTests
         TestContext.WriteLine($"V{version} seed {seed} {site}: {exhausted} exhausted and {frozen} frozen of {Inputs.Length * Steps} steps, farthest {farthest:F2} m");
         Assert.IsGreaterThan(1d, farthest, "The route never left its start.");
         Assert.IsGreaterThan(0, exhausted + frozen, "The route no longer covers the exact step.");
+    }
+
+    // Movement needs fine terrain for its downward support probe. The body leans, so close to a coarse brick
+    // the probe reaches into it while the body itself still stays outside.
+    [TestMethod]
+    public void RestoreNeedsFineTerrainForTheSupportProbe()
+    {
+        var above = new PlanetVector(8, Math.Sqrt(Radius * Radius - 8 * 8 - 370 * 370) + 4, -370);
+        using var window = new Window(2, 42, above);
+        var selection = window.Generation.Selection;
+        var origin = selection.Minimum.Vertex(0, 0, 0);
+        var refused = 0;
+        for (var brick = 1; brick <= selection.Width; brick++)
+        {
+            var edge = origin.Z + brick * 32d;
+            // The lower cap is the part that reaches farthest toward +Z here.
+            PlanetWalkState At(double gap) => window.Start with
+            {
+                Position = above with
+                {
+                    Z = (edge - gap - PlanetSurfaceWalker.BodyRadius) / (1 + PlanetSurfaceWalker.BodyRadius / (Radius + 4)),
+                },
+            };
+            if (VolumeWalker.Validate(window.Generation, At(0.0009), VolumeQueryLimits.Default).Status != VolumeQueryStatus.Clear ||
+                VolumeWalker.ValidateRestore(window.Generation, At(0.0009), VolumeQueryLimits.Default))
+                continue;
+            refused++;
+            Assert.IsTrue(VolumeWalker.ValidateRestore(window.Generation, At(0.01), VolumeQueryLimits.Default));
+        }
+        Assert.AreEqual(1, refused, "Exactly one brick face must separate fine from coarse terrain.");
     }
 
     private static double Distance(PlanetVector a, PlanetVector b) =>

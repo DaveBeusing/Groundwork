@@ -22,4 +22,10 @@ public static class PlanetTerrainGenerator
         ArgumentNullException.ThrowIfNull(connected);
         return PlanetGeologyField.CreateConnected(descriptor, connected);
     }
+
+    public static PlanetGeologyField CreateSeamed(PlanetDescriptor descriptor, PlanetSeamRecipe seam)
+    {
+        ArgumentNullException.ThrowIfNull(seam);
+        return PlanetGeologyField.CreateSeamed(descriptor, seam);
+    }
 }

@@ -95,7 +95,7 @@ See the [build and verification guide](docs/build-bootstrap.md), [D3D12 backend 
 | --- | --- |
 | Runtime and architecture | [Architecture](docs/architecture) · [Verified runtime foundation](docs/handovers/wp01-handover.md) · [Architecture decisions](docs/adr) |
 | Volumetric worlds | [Planet contract](docs/architecture/wp11-procedural-planet-contract.md) · [Streaming](src/Groundwork.Voxels/VolumeStreaming.md) · [Collision](src/Groundwork.Voxels/VolumeCollision.md) · [Edits](src/Groundwork.Voxels/VolumeEdits.md) |
-| World detail | [Geology](docs/architecture/wp12-underground-geology-contract.md) · [Biomes](docs/architecture/wp13-biome-rendering-contract.md) · [Landforms](docs/architecture/wp17-landform-contract.md) |
+| World detail | [Geology](docs/architecture/wp12-underground-geology-contract.md) · [Biomes](docs/architecture/wp13-biome-rendering-contract.md) · [Landforms](docs/architecture/wp17-landform-contract.md) · [Second deposit](docs/architecture/wp17-seam-generator-v4.md) |
 | Rendering | [D3D12 contract](docs/architecture/wp02-d3d12-renderer-contract.md) · [Atmosphere](docs/architecture/package-g-atmosphere-contract.md) · [Sunlight and shadows](docs/architecture/wp15-sunlight-shadow-contract.md) · [Instancing](docs/architecture/wp16-instancing-streaming-contract.md) |
 | Materials and resources | [PBR decision](docs/adr/ADR-0009-pbr-material-model.md) · [Texture residency](src/Groundwork.Rendering.D3D12/TextureResidency.md) · [Shared resource and material boundary](docs/architecture/shared-resource-material-contract.md) |
 | Physics and storage | [Bounded solver contract](docs/architecture/bounded-solver-adapter-contract.md) · [Volume checkpoints](docs/architecture/wp11-volume-checkpoints.md) |

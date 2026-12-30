@@ -27,6 +27,10 @@ public sealed class VolumeCheckpointTests
         PlanetGeologyField.ConnectedGeneratorVersion, PlanetV2.TerrainSchemaVersion, PlanetV2.MaterialCatalogVersion,
         Connected.ParameterSha256, PlanetV2.RadiusMeters);
 
+    private static readonly PlanetDescriptor PlanetV4 = new(PlanetV2.WorldId, PlanetV2.PlanetId, PlanetV2.Seed,
+        PlanetGeologyField.SeamGeneratorVersion, PlanetV2.TerrainSchemaVersion, PlanetV2.MaterialCatalogVersion,
+        new PlanetSeamRecipe(Connected, 9, 9000, 10, 27).ParameterSha256, PlanetV2.RadiusMeters);
+
     private const long Depleted = 1L << 16;
     private const long Placed = 1L << 17;
 
@@ -112,6 +116,19 @@ public sealed class VolumeCheckpointTests
         BinaryPrimitives.WriteInt64LittleEndian(overlay.AsSpan(64), 1L << 18);
         Assert.ThrowsExactly<InvalidDataException>(() => new VolumeCheckpoint(loaded.Checkpoint.Operation, Lineage,
             PlanetV3, loaded.Checkpoint.Tick, loaded.Checkpoint.TerrainRevision, overlay, []));
+    }
+
+    [TestMethod]
+    public void V4CodecUsesGeologyLayoutAndDoesNotMixWithV3()
+    {
+        var v3 = VolumeCheckpointCodec.Encode(CreateGeology(2, PlanetV3));
+        var v4 = VolumeCheckpointCodec.Encode(CreateGeology(2, PlanetV4));
+        Assert.IsTrue(v4.AsSpan(0, 8).SequenceEqual("GWVOLCP2"u8));
+        var loaded = VolumeCheckpointCodec.Decode(v4, Slot, Lineage, PlanetV4);
+        Assert.AreEqual(VolumeCheckpointStatus.Valid, loaded.Status);
+        CollectionAssert.AreEqual(v4, VolumeCheckpointCodec.Encode(loaded.Checkpoint!));
+        Assert.AreEqual(VolumeCheckpointStatus.Incompatible, VolumeCheckpointCodec.Decode(v4, Slot, Lineage, PlanetV3).Status);
+        Assert.AreEqual(VolumeCheckpointStatus.Incompatible, VolumeCheckpointCodec.Decode(v3, Slot, Lineage, PlanetV4).Status);
     }
 
     [TestMethod]
