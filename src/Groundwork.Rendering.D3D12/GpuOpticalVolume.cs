@@ -210,7 +210,7 @@ internal sealed unsafe partial class GpuDevice
             if (!TryPrepareVolumeOpticalBindings()) return false;
             if (sky.HasClouds && !TryPrepareVolumeClouds(width, height, sky)) return false;
             EnsureSkyPipeline();
-            if (!sky.CloudLayers.HasValue && !_recordingReducedClouds) PrepareForegroundPipelineForSession();
+            if (!sky.CloudLayers.HasValue) PrepareForegroundPipelineForSession();
             _volumeOpticalWidth = width;
             _volumeOpticalHeight = height;
             return true;
