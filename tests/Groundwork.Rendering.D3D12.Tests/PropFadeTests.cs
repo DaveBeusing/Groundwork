@@ -79,15 +79,14 @@ public sealed partial class PresentationSmokeTests
     public void WarpPropMaterialFadeDissolvesOverDistanceBeforeTheRangeEnds(bool material)
     {
         // Model range 40 and radius 2: the fade runs from 18 to 38 m. The prop stands 5 m in front of the start.
-        using var ordinary = new PropUvFixture(true);
-        using var faded = new PropUvFixture(true, fade: new(default, .5f));
-        foreach (var f in new[] { ordinary, faded })
-            if (material) f.Publish(new(Vector3.One, 0, .8f, 1, Vector3.Zero, 1));
-        foreach (var (eye, share) in new[] { (12d, 1d), (18, .75), (23, .5), (33.5, 0), (12, 1) })
+        (double Eye, double Share)[] route = [(12, 1), (18, .75), (23, .5), (33.5, 0), (12, 1)];
+        var ordinary = Render(default);
+        var faded = Render(new(default, .5f));
+        for (var step = 0; step < route.Length; step++)
         {
-            // A narrow view keeps enough pixels at every distance.
-            var expected = ordinary.Draw(material ? ordinary.Capture() : null, eyeZ: eye, fieldOfView: .1f);
-            var actual = faded.Draw(material ? faded.Capture() : null, eyeZ: eye, fieldOfView: .1f);
+            var (eye, share) = route[step];
+            var expected = ordinary[step];
+            var actual = faded[step];
             var visible = 0;
             var covered = 0;
             for (var y = 0; y < 64; y++)
@@ -103,6 +102,15 @@ public sealed partial class PresentationSmokeTests
             Assert.IsGreaterThan(200, covered);
             Assert.AreEqual(share, visible / (double)covered, .06, $"Eye {eye}");
             if (share == 1) AssertPropUvSamePixels(expected, actual);
+        }
+
+        // One device at a time: the live-object report covers the whole process.
+        OffscreenFrame[] Render(D3D12PropFade fade)
+        {
+            using var f = new PropUvFixture(true, fade: fade);
+            if (material) f.Publish(new(Vector3.One, 0, .8f, 1, Vector3.Zero, 1));
+            // A narrow view keeps enough pixels at every distance.
+            return route.Select(point => f.Draw(material ? f.Capture() : null, eyeZ: point.Eye, fieldOfView: .1f)).ToArray();
         }
     }
 
