@@ -5,12 +5,18 @@ namespace Groundwork.Voxels;
 internal readonly record struct VolumeCollisionRange(VolumeCollisionBlock Bounds, int FirstTriangle, int TriangleCount, int Escape,
     VolumeCollisionPlane Plane = default)
 {
-    internal static VolumeCollisionRange[][] Build(VolumeCollisionBlock[][] blocks, PlanetVolumeMesh[] meshes, LatticeBrick planMinimum = default)
+    internal static VolumeCollisionRange[][] Build(VolumeCollisionBlock[][] blocks, PlanetVolumeMesh[] meshes,
+        LatticeBrick planMinimum = default, VolumeArtifacts? donor = null)
     {
         var result = new VolumeCollisionRange[meshes.Length][];
         var origin = planMinimum.Vertex(0,0,0);
         for (int mesh = 0; mesh < meshes.Length; mesh++)
         {
+            if (donor?.SharesCollision(mesh, meshes[mesh]) == true)
+            {
+                result[mesh] = donor.CollisionHierarchy[mesh];
+                continue;
+            }
             var source = blocks[mesh];
             var nodes = new VolumeCollisionRange[Math.Max(0, 2 * source.Length - 1)];
             var offset = new CollisionVector((double)((Int128)meshes[mesh].Origin.X-origin.X),

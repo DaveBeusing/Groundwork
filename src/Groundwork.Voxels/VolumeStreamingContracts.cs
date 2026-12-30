@@ -53,17 +53,29 @@ public sealed class VolumeWorldRoot : IWorldStateRoot
 
 internal sealed class VolumeArtifacts : IDisposable
 {
-    internal VolumeArtifacts(PlanetBrickStore store, VolumeMeshPlan plan, PlanetVolumeMesh[] meshes)
+    /// <param name="donor">Completed artifacts whose collision data is taken over for every mesh that shares its triangles.</param>
+    internal VolumeArtifacts(PlanetBrickStore store, VolumeMeshPlan plan, PlanetVolumeMesh[] meshes, VolumeArtifacts? donor = null)
     {
         Store = store;
         Plan = plan;
         Meshes = meshes;
         long collisionBuildStart = GC.GetAllocatedBytesForCurrentThread();
-        CollisionMetadata = VolumeCollisionMeshMetadata.Build(meshes);
-        CollisionBlocks = VolumeCollisionBlock.Build(meshes);
-        CollisionHierarchy = VolumeCollisionRange.Build(CollisionBlocks, meshes, plan.Minimum);
+        // The planes of the hierarchy are relative to the plan minimum.
+        if (donor is not null && (donor.Plan.Minimum != plan.Minimum || donor.Meshes.Length != meshes.Length))
+            donor = null;
+        CollisionMetadata = VolumeCollisionMeshMetadata.Build(meshes, donor);
+        CollisionBlocks = VolumeCollisionBlock.Build(meshes, donor);
+        CollisionHierarchy = VolumeCollisionRange.Build(CollisionBlocks, meshes, plan.Minimum, donor);
         foreach (var mesh in meshes) CollisionTriangleCount += mesh.Triangles.Length;
         CollisionBuildAllocatedBytes = GC.GetAllocatedBytesForCurrentThread() - collisionBuildStart;
+    }
+
+    // Metadata, blocks and hierarchy depend only on the immutable triangles, origin, LOD mask, descriptor and plan minimum.
+    internal bool SharesCollision(int index, PlanetVolumeMesh mesh)
+    {
+        var known = Meshes[index];
+        return known.SharesTriangles(mesh) && known.Origin == mesh.Origin && known.LodMask == mesh.LodMask &&
+            known.Descriptor == mesh.Descriptor;
     }
     internal PlanetBrickStore Store { get; }
     public VolumeMeshPlan Plan { get; }
@@ -329,7 +341,7 @@ public sealed class VolumeStreamingWork : IDisposable
                             remaining -= (long)mesh.Triangles.Length * PlanetVolumeMesher.TrianglePayloadBytes;
                             meshes[index++] = mesh;
                         }
-                artifacts = new VolumeArtifacts(store, plan, meshes);
+                artifacts = new VolumeArtifacts(store, plan, meshes, donor ?? planSource);
                 plan = null;
                 meshBuilt = measure ? Stopwatch.GetTimestamp() : 0;
                 if (brickElapsed is not null && meshElapsed is not null)
