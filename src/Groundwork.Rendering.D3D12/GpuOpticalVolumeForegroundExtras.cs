@@ -22,13 +22,15 @@ internal sealed unsafe partial class GpuDevice
             Math.BitIncrement(minimum.Y * scale), Math.BitIncrement(minimum.Z * scale));
         var fineMax = new PropPoint(Math.BitDecrement(maximum.X * scale),
             Math.BitDecrement(maximum.Y * scale), Math.BitDecrement(maximum.Z * scale));
+        reason = D3D12VolumeOpticalAdmissionReason.CurrentSourceUnavailable;
+        if (!owner.TryReadCurrentOpticalCoverage(frame, out var actual, out var distant) ||
+            !ReferenceEquals(actual, coverage)) return false;
+        if (distant is not null)
+            (fineMin, fineMax) = distant.ExpandForegroundSupport(fineMin, fineMax, scale);
         reason = D3D12VolumeOpticalAdmissionReason.RasterDomainUnsupported;
         if (!GpuOpticalRasterCoverage.TryCreateForegroundDepthBounds(admission.Rays, origin,
                 projection, sky.PlanetRadiusMeters, fineMin, fineMax, target.Width, target.Height,
                 out var depth)) return false;
-        reason = D3D12VolumeOpticalAdmissionReason.CurrentSourceUnavailable;
-        if (!owner.TryReadCurrentOpticalCoverage(frame, out var actual) ||
-            !ReferenceEquals(actual, coverage)) return false;
         if (sky.GroundFog is { } requested && !GroundFogNativeConstants.IsEmpty(requested))
         {
             // Metadata only: preparation/triangle scans are never performed here.

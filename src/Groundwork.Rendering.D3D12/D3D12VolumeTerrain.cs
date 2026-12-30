@@ -75,6 +75,20 @@ public sealed partial class D3D12Renderer
         internal PropPoint Minimum { get; } = new(distant.MinimumMeters.X, distant.MinimumMeters.Y, distant.MinimumMeters.Z);
         internal PropPoint Maximum { get; } = new(distant.MaximumMeters.X, distant.MaximumMeters.Y, distant.MaximumMeters.Z);
         internal double OuterRadiusMeters { get; } = distant.OuterRadiusMeters;
+
+        /// <summary>Extends the box in which the foreground composite may use a stored opaque depth.</summary>
+        /// <remarks>The same registration draws the sheet, so a stored depth is the first drawn surface there too.
+        /// Pixels without a stored depth still need their own proof from the fine box. The margin keeps the edge
+        /// fade of the box away from the outermost hills.</remarks>
+        internal (PropPoint Minimum, PropPoint Maximum) ExpandForegroundSupport(PropPoint fineMinimum, PropPoint fineMaximum,
+            double cellSize)
+        {
+            var margin = 8 * cellSize;
+            return (new(Math.Min(fineMinimum.X, Minimum.X - margin), Math.Min(fineMinimum.Y, Minimum.Y - margin),
+                    Math.Min(fineMinimum.Z, Minimum.Z - margin)),
+                new(Math.Max(fineMaximum.X, Maximum.X + margin), Math.Max(fineMaximum.Y, Maximum.Y + margin),
+                    Math.Max(fineMaximum.Z, Maximum.Z + margin)));
+        }
     }
 
     /// <summary>Creates the WP11 provider for a single streaming authority and renderer epoch.</summary>
@@ -212,19 +226,12 @@ public sealed partial class D3D12Renderer
 
             if (groundFog is { } request) _ = lease.TryPrepareGroundFogCoverage(request);
             var nativeLimit = NativeLimit(credits);
-            var region = PackVolumeTerrain(lease.Meshes, lease.Info.View.Frame, nativeLimit, packingBytes, _volumeColors,
-                out var colorRejected, _volumeAppearanceGeometry);
+            var sheet = distant is not null && lease.Meshes.Length != 0 &&
+                distant.Surrounds(lease.Meshes[0].Descriptor, lease.Info.Minimum, lease.Info.Width) ? distant.Mesh : null;
+            var region = PackVolumeTerrainWithDistant(lease.Meshes, sheet, lease.Info.View.Frame, nativeLimit, packingBytes,
+                _volumeColors, out var colorRejected, out var included, _volumeAppearanceGeometry);
             if (region is null)
                 return colorRejected ? MeshReplacementSubmissionResult.InvalidRegion : MeshReplacementSubmissionResult.Backpressure;
-            var included = false;
-            if (distant is not null && lease.Meshes.Length != 0 &&
-                distant.Surrounds(lease.Meshes[0].Descriptor, lease.Info.Minimum, lease.Info.Width) &&
-                TryAppendDistantTerrain(region, distant.Mesh, lease.Info.View.Frame, nativeLimit, packingBytes,
-                    _volumeColors, out var combined))
-            {
-                region = combined!;
-                included = true;
-            }
             lock (_volumeGate)
             {
                 if (!VolumeAdmissionOpen || !_volume.IsCurrentPresentationCandidate(lease.Info))
@@ -549,6 +556,82 @@ public sealed partial class D3D12Renderer
             mesh.Origin.Y + (long)shift.Y, mesh.Origin.Z + (long)shift.Z), position - shift);
     }
 
+    /// <summary>Packs near terrain and, if it fits, the distant sheet. The result does not depend on the thread use.</summary>
+    /// <remarks>The caller waits for this work, so the sheet is packed beside the near terrain when the credits cover
+    /// both at their peak. Otherwise it follows the near terrain within the credits that are left.</remarks>
+    internal static RenderMeshRegion? PackVolumeTerrainWithDistant(ReadOnlySpan<PlanetVolumeMesh> meshes, PlanetVolumeMesh? distant,
+        PlanetLocalFrame origin, long nativeLimit, long packingBytes, VolumeTerrainColorEvaluator? colorEvaluator,
+        out bool colorRejected, out bool distantIncluded, bool includeTerrainAppearance)
+    {
+        distantIncluded = false;
+        var beside = distant is not null && FitsBeside(meshes, distant, nativeLimit, packingBytes, includeTerrainAppearance)
+            ? Task.Run(() => TryPackDistantTerrain(distant, origin, nativeLimit, packingBytes, colorEvaluator, includeTerrainAppearance))
+            : null;
+        RenderMeshRegion? near;
+        RenderMeshRegion? sheet;
+        try
+        {
+            near = PackVolumeTerrain(meshes, origin, nativeLimit, packingBytes, colorEvaluator, out colorRejected, includeTerrainAppearance);
+        }
+        finally
+        {
+            // The sheet must not outlive the packing slot of this call.
+            sheet = beside?.GetAwaiter().GetResult();
+        }
+        if (near is null || distant is null)
+            return near;
+        if (sheet is not null)
+        {
+            distantIncluded = true;
+            return Combine(near, sheet);
+        }
+        if (beside is null && TryAppendDistantTerrain(near, distant, origin, nativeLimit, packingBytes, colorEvaluator, out var combined))
+        {
+            distantIncluded = true;
+            return combined;
+        }
+        return near;
+    }
+
+    private static bool FitsBeside(ReadOnlySpan<PlanetVolumeMesh> meshes, PlanetVolumeMesh distant, long nativeLimit,
+        long packingBytes, bool includeTerrainAppearance)
+    {
+        long near = 0;
+        foreach (var mesh in meshes)
+            near += mesh.Triangles.Length;
+        long sheet = distant.Triangles.Length;
+        if (sheet == 0 || near + sheet > MaximumVolumeTriangles || Batches(near) + Batches(sheet) > RenderMeshRegion.MaximumInstanceCount)
+            return false;
+        var extra = includeTerrainAppearance ? TerrainAppearanceVertex.SizeInBytes : 0;
+        // Each side also holds one batch that is copied into its immutable mesh.
+        var live = near + sheet + Math.Min(near, VolumeTrianglesPerMesh) + Math.Min(sheet, VolumeTrianglesPerMesh);
+        return FitsVolumeGeometry((int)(near + sheet), nativeLimit, extra) && live * 3 * (VolumePackingBytes + extra) <= packingBytes;
+
+        static long Batches(long triangles) => Math.Max(1, (triangles + VolumeTrianglesPerMesh - 1) / VolumeTrianglesPerMesh);
+    }
+
+    private static RenderMeshRegion? TryPackDistantTerrain(PlanetVolumeMesh distant, PlanetLocalFrame origin, long nativeLimit,
+        long packingBytes, VolumeTerrainColorEvaluator? colorEvaluator, bool appearance)
+    {
+        PlanetVolumeMesh[] meshes = [distant];
+        try
+        {
+            var region = PackVolumeTerrain(meshes, origin, nativeLimit, packingBytes, colorEvaluator, out _, appearance);
+            return region is null || appearance && region.Instances[0].Mesh.TerrainAppearance.IsEmpty ? null : region;
+        }
+        catch (ArgumentException)
+        {
+            // Only the sheet may exceed the float range of this render origin.
+            return null;
+        }
+    }
+
+    private static RenderMeshRegion Combine(RenderMeshRegion near, RenderMeshRegion distant)
+    {
+        RenderMeshInstance[] instances = [.. near.Instances, .. distant.Instances];
+        return new(instances);
+    }
+
     // The near region keeps its exact meshes. The sheet uses only credits that the near geometry leaves.
     internal static bool TryAppendDistantTerrain(RenderMeshRegion near, PlanetVolumeMesh distant, PlanetLocalFrame origin,
         long nativeLimit, long packingBytes, VolumeTerrainColorEvaluator? colorEvaluator, out RenderMeshRegion? combined)
@@ -570,22 +653,10 @@ public sealed partial class D3D12Renderer
         if (!FitsVolumeGeometry(triangles, nativeLimit, extra))
             return false;
         var remainingPacking = packingBytes - nearVertices * (VolumePackingBytes + extra);
-        PlanetVolumeMesh[] meshes = [distant];
         // Both checks above already cover the native total. This call charges only the added vertices.
-        RenderMeshRegion? region;
-        try
-        {
-            region = PackVolumeTerrain(meshes, origin, nativeLimit, remainingPacking, colorEvaluator, out _, appearance);
-        }
-        catch (ArgumentException)
-        {
-            // Only the sheet may exceed the float range of this render origin.
+        if (TryPackDistantTerrain(distant, origin, nativeLimit, remainingPacking, colorEvaluator, appearance) is not { } region)
             return false;
-        }
-        if (region is null || appearance && region.Instances[0].Mesh.TerrainAppearance.IsEmpty)
-            return false;
-        RenderMeshInstance[] instances = [.. near.Instances, .. region.Instances];
-        combined = new(instances);
+        combined = Combine(near, region);
         return true;
     }
 

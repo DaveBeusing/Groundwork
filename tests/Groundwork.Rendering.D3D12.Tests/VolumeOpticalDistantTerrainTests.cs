@@ -52,6 +52,87 @@ public sealed class VolumeOpticalDistantTerrainTests
         Assert.IsNull(combined);
     }
 
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void PackingBesideTheNearTerrainGivesTheSameRegion(bool appearance)
+    {
+        var (sheet, frame) = Sheet();
+        var near = Near(sheet, frame, appearance);
+        Assert.IsTrue(D3D12Renderer.TryAppendDistantTerrain(near, sheet, frame, long.MaxValue, long.MaxValue, null, out var expected));
+        var stride = appearance ? 40 : 24;
+        // Near and sheet have the same size here: one live and one copied batch each, or one after the other.
+        var peak = 4 * sheet.Triangles.Length * 3L * stride;
+        foreach (var packing in new[] { long.MaxValue, peak, peak - 1 })
+        {
+            var actual = D3D12Renderer.PackVolumeTerrainWithDistant([sheet], sheet, frame, long.MaxValue, packing, null,
+                out _, out var included, appearance);
+            Assert.IsTrue(included);
+            AssertSame(expected!, actual!);
+        }
+        var alone = D3D12Renderer.PackVolumeTerrainWithDistant([sheet], sheet, frame, long.MaxValue,
+            3 * sheet.Triangles.Length * 3L * stride - 1, null, out _, out var fits, appearance);
+        Assert.IsFalse(fits);
+        AssertSame(near, alone!);
+    }
+
+    [TestMethod]
+    public void RejectedColorsAndFailuresWaitForTheSheet()
+    {
+        var (sheet, frame) = Sheet();
+        var running = 0;
+        uint? Reject(PlanetVector position, ushort material)
+        {
+            Interlocked.Increment(ref running);
+            Thread.Yield();
+            Interlocked.Decrement(ref running);
+            return position.X > 0 ? null : uint.MaxValue;
+        }
+        Assert.IsNull(D3D12Renderer.PackVolumeTerrainWithDistant([sheet], sheet, frame, long.MaxValue, long.MaxValue, Reject,
+            out var rejected, out var included, false));
+        Assert.IsTrue(rejected && !included);
+        Assert.AreEqual(0, Volatile.Read(ref running));
+    }
+
+    private static void AssertSame(RenderMeshRegion expected, RenderMeshRegion actual)
+    {
+        Assert.AreEqual(expected.Instances.Length, actual.Instances.Length);
+        for (var index = 0; index < expected.Instances.Length; index++)
+        {
+            var (first, second) = (expected.Instances[index].Mesh, actual.Instances[index].Mesh);
+            Assert.IsTrue(first.Positions.SequenceEqual(second.Positions) && first.Indices.SequenceEqual(second.Indices) &&
+                first.Colors.SequenceEqual(second.Colors) && first.TerrainAppearance.SequenceEqual(second.TerrainAppearance));
+        }
+    }
+
+    [TestMethod]
+    public void ForegroundSupportCoversTheFineBoxAndEveryHill()
+    {
+        var (field, window, frame) = Source();
+        var sheet = PlanetDistantTerrain.Build(field, window, 800);
+        var low = window.Minimum.Vertex(0, 0, 0);
+        var edge = window.Width * PlanetDescriptor.BrickEdge;
+        PropPoint fineMinimum = new(low.X, low.Y, low.Z), fineMaximum = new(low.X + edge, low.Y + edge, low.Z + edge);
+        var (minimum, maximum) = new D3D12Renderer.DistantTerrainBounds(sheet).ExpandForegroundSupport(fineMinimum, fineMaximum, 1);
+        Assert.IsTrue(minimum.X <= fineMinimum.X && minimum.Y <= fineMinimum.Y && minimum.Z <= fineMinimum.Z);
+        Assert.IsTrue(maximum.X >= fineMaximum.X && maximum.Y >= fineMaximum.Y && maximum.Z >= fineMaximum.Z);
+        // The composite fades within half a metre of the box.
+        Assert.IsTrue(sheet.MinimumMeters.X - minimum.X > 1 && sheet.MinimumMeters.Y - minimum.Y > 1 && sheet.MinimumMeters.Z - minimum.Z > 1);
+        Assert.IsTrue(maximum.X - sheet.MaximumMeters.X > 1 && maximum.Y - sheet.MaximumMeters.Y > 1 && maximum.Z - sheet.MaximumMeters.Z > 1);
+
+        // Low and high flight cameras inside the box keep valid depth bounds at the longer range.
+        foreach (var height in new[] { 2f, 60f })
+        {
+            var view = Matrix4x4.CreateLookTo(new(16, height, 16), Vector3.Normalize(new(1.5f, -1, 0)), Vector3.UnitY);
+            var projection = Matrix4x4.CreatePerspectiveFieldOfView(1.05f, 16f / 9, .08f, 920);
+            PropPoint origin = new(frame.Origin.X, frame.Origin.Y, frame.Origin.Z);
+            Assert.IsTrue(GpuOpticalRasterCoverage.TryCreate(view, projection, origin, fineMinimum, fineMaximum,
+                sheet.OuterRadiusMeters, 2560, 1440, new uint[GpuOpticalRasterCoverage.WordCount], out var rays, 4096, minimum, maximum));
+            Assert.IsTrue(GpuOpticalRasterCoverage.TryCreateForegroundDepthBounds(rays, origin, projection, 4096,
+                minimum, maximum, 2560, 1440, out _));
+        }
+    }
+
     private static RenderMeshRegion Near(PlanetVolumeMesh mesh, PlanetLocalFrame frame, bool appearance)
     {
         var near = D3D12Renderer.PackVolumeTerrain([mesh], frame, long.MaxValue, long.MaxValue, null, out _, appearance);
@@ -61,6 +142,12 @@ public sealed class VolumeOpticalDistantTerrainTests
 
     private static (PlanetVolumeMesh Mesh, PlanetLocalFrame Frame) Sheet()
     {
+        var (field, window, frame) = Source();
+        return (PlanetDistantTerrain.Build(field, window, 200).Mesh, frame);
+    }
+
+    private static (PlanetDensityField Field, VolumeStreamingSelection Window, PlanetLocalFrame Frame) Source()
+    {
         const int unit = PlanetDensityField.UnitsPerCell;
         var recipe = new PlanetLandformRecipe(1024, -24 * unit, 32 * unit,
             new(192, 24 * unit), new(96, 12 * unit), new(24, 2 * unit), 48, 1, 2);
@@ -68,7 +155,6 @@ public sealed class VolumeOpticalDistantTerrainTests
             new("144ad5db-7b9f-48fc-b316-beb39905c48e"), 42, 1, 1, 1, recipe.ParameterSha256, 4096);
         var center = new PlanetVector(0, 4096, 0);
         var window = VolumeStreamingSelection.Select(descriptor, center, new(1, 0, 0));
-        return (PlanetDistantTerrain.Build(new PlanetDensityField(descriptor, recipe), window, 200).Mesh,
-            PlanetLocalFrame.Create(center));
+        return (new PlanetDensityField(descriptor, recipe), window, PlanetLocalFrame.Create(center));
     }
 }
