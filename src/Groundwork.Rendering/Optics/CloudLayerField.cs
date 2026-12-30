@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Groundwork.Rendering.Optics;
 
 /// <summary>Allocation-free CPU reference for layered clouds; Shaders/CloudLayers.hlsli is its twin and must keep
-/// the same arithmetic. A column value on the layer base decides where a cloud stands and how tall it grows,
+/// the same arithmetic. The shader reads the noise from two textures, this type calculates it. A column value on the layer base decides where a cloud stands and how tall it grows,
 /// cellular noise then carves the volume. No terrain query, history or resource is involved.</summary>
 public static class CloudLayerField
 {
@@ -115,7 +115,7 @@ public static class CloudLayerField
         var bend = Values(ground * 2, seed ^ 0x510e527fu, 63) - new Vector3(0.5f);
         // Noise shows the axes of its grid as rows of heaps and as straight storm walls. Bent cells hide the rows, a turn
         // hides the walls. One period of the advection moves the turned chart by 32 cells, so its noise repeats after 32.
-        var cells = Cells(Bend(ground) + 0.7f * bend, seed);
+        var cells = Cells(Bend(ground) + 0.7f * bend, seed, 63);
         var broad = Values(Bend(Turn(ground) / 8) + 0.2f * bend, seed ^ 0x6a09e667u, 31).X;
         // Heaps follow the cells. Sheets follow the broad field and keep the cells as a weak relief.
         // Storms gather several cells into one cluster, so a layer keeps its cell size while a storm builds up.
@@ -157,8 +157,8 @@ public static class CloudLayerField
             var second = new Vector3(Vector3.Dot(fine, new(1, 4, 8)), Vector3.Dot(fine, new(4, 7, -4)), Vector3.Dot(fine, new(8, -4, 1)));
             fine = Turn(fine);
             var third = new Vector3(Vector3.Dot(fine, new(2, 3, 6)), Vector3.Dot(fine, new(3, -6, 2)), Vector3.Dot(fine, new(6, 2, -3)));
-            carve = 1 - (0.5f * Cells(Bend(fine), seed ^ 0xbb67ae85u) + 0.3f * Cells(Bend(second), seed ^ 0x3c6ef372u) +
-                0.2f * Cells(Bend(third), seed ^ 0xa54ff53au));
+            carve = 1 - (0.5f * Bulges(Bend(fine), seed ^ 0xbb67ae85u) + 0.3f * Bulges(Bend(second), seed ^ 0x3c6ef372u) +
+                0.2f * Bulges(Bend(third), seed ^ 0xa54ff53au));
         }
         carve *= Lerp(Lerp(0.5f, 0.85f, layer.Convection), 1, layer.Streaks);
         // Droplets grow on the way up: a cloud is thin at its base and margin and dense in its upper middle.
@@ -215,9 +215,14 @@ public static class CloudLayerField
 
     private static Vector3 Point(uint hash) => new Vector3(hash & 1023, hash >> 10 & 1023, hash >> 20 & 1023) / 1023;
 
+    // One pattern with a period of sixteen cells for all bulges, so the shader can read it from a texture. The seed moves it
+    // by whole cells.
+    private static float Bulges(Vector3 p, uint seed) =>
+        Cells(p + new Vector3(seed & 15, seed >> 4 & 15, seed >> 8 & 15), 0x3c6ef372u, 15);
+
     // Inverted cellular noise: one at a cell centre, zero far from all of them. Points stay within the middle
     // half of their cell, so the eight nearest cells always hold the closest point.
-    private static float Cells(Vector3 p, uint seed)
+    private static float Cells(Vector3 p, uint seed, int mask)
     {
         p -= new Vector3(0.5f);
         int x = (int)MathF.Floor(p.X), y = (int)MathF.Floor(p.Y), z = (int)MathF.Floor(p.Z);
@@ -226,7 +231,7 @@ public static class CloudLayerField
         for (var i = 0; i < 8; i++)
         {
             var point = new Vector3(i & 1, i >> 1 & 1, i >> 2) - new Vector3(0.25f) +
-                0.5f * Point(Hash(x + (i & 1), y + (i >> 1 & 1), z + (i >> 2), seed, 63));
+                0.5f * Point(Hash(x + (i & 1), y + (i >> 1 & 1), z + (i >> 2), seed, mask));
             nearest = MathF.Min(nearest, Vector3.DistanceSquared(f, point));
         }
         return Saturate(1 - MathF.Sqrt(nearest) / 0.9f);

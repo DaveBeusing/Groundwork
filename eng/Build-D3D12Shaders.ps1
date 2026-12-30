@@ -20,6 +20,7 @@ $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPat
 $commonFlags = @('-HV', '2021', '-O3', '-WX', '-Zpr')
 $fusedTerrainShaderDefines = @('-D', 'FUSED_TERRAIN_SKY=1', '-D', 'TWILIGHT_PREVIEW=1',
     '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_ADAPTIVE_RATE_PIXEL=1')
+$cloudNoiseDefines = @('-D', 'VOLUME_OPTICAL_SKY=1', '-D', 'VOLUME_CLOUD_OPTICS=1', '-D', 'TWILIGHT_PREVIEW=1', '-D', 'LAYERED_CLOUDS=1')
 $shaders = @(
     @{ EntryPoint = 'OpticalPS'; Profile = 'ps_6_0'; Output = 'Optical.ps.dxil'; Source = 'Optical.hlsl' },
     @{ EntryPoint = 'OpticalPS'; Profile = 'ps_6_0'; Output = 'VolumeOptical.ps.dxil'; Source = 'Optical.hlsl'; Defines = @('-D', 'VOLUME_OPTICAL_SKY=1', '-D', 'TWILIGHT_PREVIEW=1') },
@@ -88,6 +89,8 @@ $shaders = @(
     @{ EntryPoint = 'OpticalPS'; Profile = 'ps_6_0'; Output = 'SceneColor.VolumeForegroundOpticalTemporal.ps.dxil'; Source = 'Optical.hlsl'; Defines = @('-D', 'VOLUME_OPTICAL_SKY=1', '-D', 'VOLUME_CLOUD_OPTICS=1', '-D', 'VOLUME_FOREGROUND_OPTICS=1', '-D', 'TWILIGHT_PREVIEW=1', '-D', 'SCENE_COLOR_OUTPUT=1', '-D', 'LAYERED_CLOUDS=1', '-D', 'TEMPORAL_CLOUDS=1') },
     @{ EntryPoint = 'TemporalCloudTracePS'; Profile = 'ps_6_0'; Output = 'SceneColor.TemporalCloudTrace.ps.dxil'; Source = 'Optical.hlsl'; Defines = @('-D', 'VOLUME_OPTICAL_SKY=1', '-D', 'VOLUME_CLOUD_OPTICS=1', '-D', 'TWILIGHT_PREVIEW=1', '-D', 'SCENE_COLOR_OUTPUT=1', '-D', 'LAYERED_CLOUDS=1', '-D', 'TEMPORAL_CLOUD_TRACE=1') },
     @{ EntryPoint = 'TemporalCloudResolvePS'; Profile = 'ps_6_0'; Output = 'SceneColor.TemporalCloudResolve.ps.dxil'; Source = 'Optical.hlsl'; Defines = @('-D', 'VOLUME_OPTICAL_SKY=1', '-D', 'VOLUME_CLOUD_OPTICS=1', '-D', 'TWILIGHT_PREVIEW=1', '-D', 'SCENE_COLOR_OUTPUT=1', '-D', 'LAYERED_CLOUDS=1', '-D', 'TEMPORAL_CLOUD_RESOLVE=1') },
+    @{ EntryPoint = 'CloudColumnsCS'; Profile = 'cs_6_0'; Output = 'CloudColumns.cs.dxil'; Source = 'CloudNoise.hlsl'; Defines = $cloudNoiseDefines },
+    @{ EntryPoint = 'CloudBulgesCS'; Profile = 'cs_6_0'; Output = 'CloudBulges.cs.dxil'; Source = 'CloudNoise.hlsl'; Defines = $cloudNoiseDefines },
     @{ EntryPoint = 'SceneOutputVS'; Profile = 'vs_6_0'; Output = 'SceneOutput.vs.dxil'; Source = 'SceneOutput.hlsl' },
     @{ EntryPoint = 'SceneOutputPS'; Profile = 'ps_6_0'; Output = 'SceneOutput.ps.dxil'; Source = 'SceneOutput.hlsl' },
     @{ EntryPoint = 'SkyPS'; Profile = 'ps_6_0'; Output = 'SkyLookup.ps.dxil'; Source = 'Sky.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_LOOKUP=1') },

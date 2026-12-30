@@ -177,6 +177,28 @@ public sealed partial class D3D12Renderer
         return result;
     }
 
+    /// <summary>Keeps the last orbital image in the window instead of a mask while the first terrain is prepared.</summary>
+    /// <param name="view">The held view that the first terrain will publish.</param>
+    /// <param name="sequence">Identifies the hold in the terrain journal. Later frames need a higher sequence.</param>
+    /// <returns>False when there is no such image or this renderer already accepted a frame. Submit a mask then.</returns>
+    /// <remarks>The immediately preceding renderer of the same device session must have presented an orbital scene in
+    /// this window and stopped cleanly. Nothing is presented, so <see cref="RendererSnapshot.LastPresentedSequence"/>
+    /// does not advance. No terrain of an older view can be visible, because this renderer has not drawn any.</remarks>
+    public bool TryHoldOrbitalImage(VolumeViewIdentity view, ulong sequence)
+    {
+        lock (_volumeGate)
+        {
+            if (!VolumeAdmissionOpen || _volume is null || sequence == 0 || view.RendererEpoch != _volumeEpoch ||
+                _volumeMask is not null || _volumeInstalled is not null || _volumeStaged is not null ||
+                Read() is not { Lifecycle: RendererLifecycle.Running, LastAcceptedSequence: 0 } ||
+                _deviceSession?.FollowsRetiredOrbitalPresent(_window) != true || !_volume.CanRequestMask(view) ||
+                !_volume.ConfirmMask(view, _volumeAuthority, sequence))
+                return false;
+            _volumeConfirmedMask = new(view, sequence);
+            return true;
+        }
+    }
+
     /// <summary>Reserves and packs one private candidate, then schedules its native preparation.</summary>
     public MeshReplacementSubmissionResult TryStageVolumeTerrain(ulong generation) =>
         TryStageVolumeTerrainCore(generation, null, null, out _);
@@ -311,7 +333,7 @@ public sealed partial class D3D12Renderer
         }
     }
 
-    /// <summary>Prepares the Core swap after native preparation and a retired mask for that exact view.</summary>
+    /// <summary>Prepares the Core swap after native preparation and a retired mask or held image for that exact view.</summary>
     public PreparedBarrierPublication? TryPrepareVolumePublication(ulong generation, CandidateSet candidates,
         ImmutableArray<BatchDisposition> dispositions, out MeshReplacementSubmissionResult result,
         IWorldStateRoot? composedState = null) =>

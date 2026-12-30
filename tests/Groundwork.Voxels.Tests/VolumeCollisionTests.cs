@@ -1158,6 +1158,150 @@ public sealed class VolumeCollisionTests
             }));
     }
 
+    // The surface is the plane x + y + z = 10. Density falls far faster below it than it rises above it.
+    private static long UnevenPlane(LatticeCoordinate p)
+    {
+        var distance = (long)(p.X + p.Y + p.Z - 10);
+        return distance < 0 ? distance * 20 : distance;
+    }
+
+    [TestMethod]
+    public async Task MeshDecidesWhereUnevenDensityBulgesPastTheSurface()
+    {
+        using var run = new Run(UnevenPlane); await run.Publish(); using var frame = await run.Open();
+        var counts = (Bulging: 0, Solid: 0);
+        Assert.AreEqual(VolumePhysicsReadStatus.Completed, run.Coordinator.ReadPhysicsTick(
+            run.World.Publication.Committed.Read().Stamp, ref counts,
+            static (scoped VolumePhysicsRead read, ref (int Bulging, int Solid) counts) =>
+            {
+                const double radius = 0.25;
+                var normal = 1 / Math.Sqrt(3);
+                var random = new Random(329);
+                for (var sample = 0; sample < 400; sample++)
+                {
+                    // Lowest axis point at a signed height over the plane, the axis along its normal.
+                    var x = random.NextDouble() * 8 - 2; var y = random.NextDouble() * 8 - 2;
+                    var height = random.NextDouble() * 1.2 - 0.6;
+                    var z = 10 - x - y;
+                    PlanetVector At(double distance) => P(x + distance * normal, y + distance * normal, z + distance * normal);
+                    if (Math.Abs(height) < 0.001 || Math.Abs(height - radius) < 0.001) continue;
+                    var body = new VolumeCapsule(At(height), At(height + 1.2), radius);
+                    var rest = read.Sweep(body, default, VolumeQueryLimits.Default);
+                    Assert.AreEqual(read.SweepExhaustive(body, default, VolumeQueryLimits.Default), rest);
+                    var exact = read.SweepImpactDiagnostic(body, default, VolumeQueryLimits.Default, 0, out _);
+                    if (height < radius)
+                    {
+                        Assert.AreEqual(VolumeQueryStatus.InitialOverlap, rest.Status, $"Height {height}");
+                        Assert.AreEqual(VolumeQueryStatus.InitialOverlap, exact.Status, $"Height {height}");
+                        counts.Solid++;
+                        continue;
+                    }
+                    Assert.AreEqual(VolumeQueryStatus.Clear, rest.Status, $"Height {height}");
+                    Assert.AreEqual(VolumeQueryStatus.Clear, exact.Status, $"Height {height}");
+                    if (Trilinear(body.A, UnevenPlane) >= 0) continue;
+                    counts.Bulging++;
+                    // The body can leave, and it still lands on the mesh.
+                    Assert.AreEqual(VolumeQueryStatus.Clear, read.Sweep(body, P(1, 1, 1), VolumeQueryLimits.Default).Status);
+                    var down = read.Sweep(body, P(-normal, -normal, -normal), VolumeQueryLimits.Default);
+                    Assert.AreEqual(VolumeQueryStatus.Contact, down.Status);
+                    Assert.AreEqual(height - radius, down.Fraction, 2e-3);
+                    // Without the budget for the proof the start stays rejected, within the limit.
+                    var starved = read.Sweep(body, default, new(1, 64));
+                    Assert.AreEqual(VolumeQueryStatus.InitialOverlap, starved.Status);
+                    Assert.AreEqual(1, starved.TriangleTests);
+                }
+            }));
+        Assert.IsGreaterThan(10, counts.Bulging);
+        Assert.IsGreaterThan(100, counts.Solid);
+    }
+
+    [TestMethod]
+    public async Task CoarseMeshCornersDecideInCoarseTerrain()
+    {
+        var vertex = VolumeStreamingSelection.Select(Descriptor, default, P(1, 0, 0)).Requests.ToArray()
+            .First(request => request.Stride == 2).Brick.Vertex(8, 8, 8);
+        var corner = P((double)vertex.X, (double)vertex.Y, (double)vertex.Z);
+
+        // One open vertex that the coarse mesh does not know, in otherwise solid ground.
+        var pocket = new LatticeCoordinate(vertex.X + 1, vertex.Y + 1, vertex.Z + 1);
+        using (var solid = new Run(p => p == pocket ? 50 : -100))
+        {
+            await solid.Publish(); using var lease = solid.Coordinator.TryRead(); Assert.IsNotNull(lease);
+            var inside = P(corner.X + 1.45, corner.Y + 1.45, corner.Z + 1.45);
+            Assert.AreEqual(VolumeQueryStatus.InitialOverlap, lease.Sweep(new VolumeCapsule(inside, inside, 0.1), default).Status);
+        }
+
+        // The uneven plane again, now through a coarse cell: its bulge is open ground there too.
+        var level = vertex.X + vertex.Y + vertex.Z;
+        using var uneven = new Run(p =>
+        {
+            var distance = (long)(p.X + p.Y + p.Z - level);
+            return distance < 0 ? distance * 20 : distance;
+        });
+        await uneven.Publish(); using var open = uneven.Coordinator.TryRead(); Assert.IsNotNull(open);
+        foreach (var (height, expected) in new[] { (-0.3, VolumeQueryStatus.InitialOverlap), (0.3, VolumeQueryStatus.Clear) })
+        {
+            // Below and above the plane, both rejected by trilinear density.
+            var offset = height / Math.Sqrt(3);
+            var point = P(corner.X + 0.4 + offset, corner.Y + 0.4 + offset, corner.Z - 0.8 + offset);
+            Assert.AreEqual(expected, open.Sweep(new VolumeCapsule(point, point, 0.25), default).Status, $"Height {height}");
+        }
+    }
+
+    [TestMethod]
+    public async Task SharedFacesOfCoarseBricksNeverOpenSolidGround()
+    {
+        var requests = VolumeStreamingSelection.Select(Descriptor, default, P(1, 0, 0)).Requests.ToArray();
+        var fine = requests.First(request => request.Stride == 1 && requests.Any(other => other.Stride == 2 &&
+            other.Brick == request.Brick with { X = request.Brick.X + 1 })).Brick;
+        var face = fine.Vertex(32, 16, 16);
+
+        // A tunnel through the shared face. Its densities differ widely between neighboring vertices.
+        long Tunnel(LatticeCoordinate p)
+        {
+            var (x, y, z) = ((long)(p.X - face.X), (long)(p.Y - face.Y), (long)(p.Z - face.Z));
+            var shape = 1.5 + Math.Sin(x * 0.35) * 0.4 - (y * y + z * z) / 100.0;
+            var magnitude = Math.Abs(shape) * 1000 * (1 + ((x * 73856093 ^ y * 19349663 ^ z * 83492791) & 0xFFFF) / 65536.0);
+            return shape >= 0 ? (long)magnitude + 1 : -(long)(magnitude * 60) - 1;
+        }
+
+        using var run = new Run(Tunnel); await run.Publish();
+        using var lease = run.Coordinator.TryRead(); Assert.IsNotNull(lease);
+        var random = new Random(329);
+        var buried = 0;
+        var hits = new VolumeRayHit[16];
+        for (var sample = 0; sample < 60_000; sample++)
+        {
+            // A point in the fine cells beside the shared face.
+            var point = P((double)face.X - random.NextDouble(), (double)face.Y + random.NextDouble() * 28 - 14,
+                (double)face.Z + random.NextDouble() * 28 - 14);
+            if (Trilinear(point, Tunnel) >= 0) continue;
+            // Mesh normals point into the open, so a buried point sees the first surface from behind.
+            var toAxis = P(point.X, (double)face.Y, (double)face.Z);
+            var ray = lease.Raycast(point, toAxis, hits);
+            if (ray.Status != VolumeQueryStatus.Contact) continue;
+            var facing = hits[0].Normal.Y * (toAxis.Y - point.Y) + hits[0].Normal.Z * (toAxis.Z - point.Z);
+            if (facing < 0.05 || hits[0].Distance < 0.02) continue;
+            buried++;
+            Assert.AreEqual(VolumeQueryStatus.InitialOverlap,
+                lease.Sweep(new VolumeCapsule(point, point, 0.01), default).Status, $"Inside the mesh at {point}");
+        }
+        Assert.IsGreaterThan(10_000, buried);
+    }
+
+    private static double Trilinear(PlanetVector p, Func<LatticeCoordinate, long> density)
+    {
+        var (x, y, z) = (Math.Floor(p.X), Math.Floor(p.Y), Math.Floor(p.Z));
+        var value = 0d;
+        for (var corner = 0; corner < 8; corner++)
+        {
+            var (i, j, k) = (corner & 1, corner >> 1 & 1, corner >> 2);
+            value += density(new((long)x + i, (long)y + j, (long)z + k)) * (i == 0 ? 1 - p.X + x : p.X - x) *
+                (j == 0 ? 1 - p.Y + y : p.Y - y) * (k == 0 ? 1 - p.Z + z : p.Z - z);
+        }
+        return value;
+    }
+
     private sealed class Source(Func<LatticeCoordinate, long> density, PlanetDescriptor? descriptor = null) : IPlanetBrickSource
     {
         public PlanetDescriptor Descriptor => descriptor ?? VolumeCollisionTests.Descriptor;
