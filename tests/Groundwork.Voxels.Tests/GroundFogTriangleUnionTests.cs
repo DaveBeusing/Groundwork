@@ -48,6 +48,82 @@ public sealed class GroundFogTriangleUnionTests
     }
 
     [TestMethod]
+    public void GroundFogTriangleUnionJoinsWorkerRangesLikeOnePass()
+    {
+        // 80 x 80 quads over the whole footprint fill four ranges. Shared edges cross the range borders.
+        const int side = 80;
+        // The offset keeps the sample points of the cells off the diagonals.
+        const float offset = 1.25f - 1 / 128f;
+        var quads = new VolumeTriangle[side * side][];
+        for (int z = 0; z < side; z++)
+        for (int x = 0; x < side; x++)
+            quads[z * side + x] = Quad(x / 32f - offset, (x + 1) / 32f - offset, z / 32f - 1.25f, (z + 1) / 32f - 1.25f);
+        var triangles = quads.SelectMany(static quad => quad).ToArray();
+        Assert.AreEqual(4, GroundFogTriangles.RangeCount(triangles.Length));
+        foreach (uint word in Cover([Mesh(triangles)])) Assert.AreEqual(uint.MaxValue, word);
+        foreach (uint word in Cover([.. triangles.Chunk(1000).Select(static part => Mesh(part))])) Assert.AreEqual(uint.MaxValue, word);
+
+        // One missing quad opens the same cells as a single pass over the triangles near the footprint.
+        const int hole = side / 2 * side + side / 2;
+        var open = Cover([Mesh([.. quads.Where(static (_, index) => index != hole).SelectMany(static quad => quad)])]);
+        var near = Cover([Mesh([.. quads.Where(static (_, index) => index != hole && Math.Abs(index % side - 39.5) < 35 &&
+            Math.Abs(index / side - 39.5) < 35).SelectMany(static quad => quad).Where(static triangle =>
+                Math.Abs(triangle.A.Position.X) < 1.1f && Math.Abs(triangle.A.Position.Z) < 1.1f)])]);
+        CollectionAssert.AreEqual(near, open);
+        Assert.IsTrue(open.Any(static word => word != uint.MaxValue));
+
+        // A refusal in the last range and one visit too many leave no partial result.
+        var scratch = new GroundFogTriangleUnion.BoundaryEdge[triangles.Length * 3];
+        var words = new uint[8];
+        Assert.IsTrue(GroundFogTriangleUnion.TryCover([Mesh(triangles)], Interior, 1, words, scratch,
+            VolumeGroundFogCoverage.MaximumVisits, out var visits));
+        Assert.IsTrue(GroundFogTriangleUnion.TryCover([Mesh(triangles)], Interior, 1, words, scratch, visits, out _));
+        Assert.IsFalse(GroundFogTriangleUnion.TryCover([Mesh(triangles)], Interior, 1, words, scratch, visits - 1, out _));
+        foreach (uint word in words) Assert.AreEqual(0u, word);
+        triangles[^1] = T(V(0, 0, -1), V(1, 0), V(1, 1));
+        Assert.IsFalse(GroundFogTriangleUnion.TryCover([Mesh(triangles)], Interior, 1, words, scratch,
+            VolumeGroundFogCoverage.MaximumVisits, out _));
+        foreach (uint word in words) Assert.AreEqual(0u, word);
+    }
+
+    [TestMethod]
+    public void GroundFogTriangleOutsideNeverAcceptsAnOverlap()
+    {
+        var outside = new GroundFogTriangles.Outside(-.1, .1, -.1, .1);
+        var random = new Random(42);
+        int accepted = 0;
+        double[] u = new double[3], v = new double[3], y = new double[3];
+        for (int n = 0; n < 200_000; n++)
+        {
+            // Many corners lie on or within a few units in the last place of a side.
+            for (int corner = 0; corner < 3; corner++)
+            {
+                y[corner] = 1 + 1000 * random.NextDouble();
+                u[corner] = Near(random); v[corner] = Near(random);
+            }
+            if (!outside.Contains(u[0] * y[0], y[0], v[0] * y[0], u[1] * y[1], y[1], v[1] * y[1], u[2] * y[2], y[2], v[2] * y[2]))
+                continue;
+            accepted++;
+            Assert.IsTrue(Beside(u) || Beside(v));
+        }
+        Assert.IsGreaterThan(1000, accepted);
+        Assert.IsTrue(outside.Contains(5, 10, 0, 6, 10, 0, 5, 10, 1));
+        Assert.IsFalse(outside.Contains(1, 10, 0, 6, 10, 0, 5, 10, 1), "A corner on the side is no proof.");
+        Assert.IsFalse(outside.Contains(5, .5, 0, 6, 10, 0, 5, 10, 1), "Low corners need the interval test.");
+        Assert.IsFalse(outside.Contains(5, 10, double.NaN, 6, 10, 0, 5, 10, 1));
+        Assert.IsFalse(outside.Contains(double.PositiveInfinity, 10, 0, 6, 10, 0, 5, 10, 1));
+
+        static double Near(Random random) => (random.Next(4), random.Next(2) * 2 - 1) switch
+        {
+            (0, var sign) => sign * .1 * (1 + random.Next(-4, 5) * 1e-16),
+            (1, var sign) => sign * .1 * (1 + 1e-9 * random.NextDouble()),
+            (_, var sign) => sign * .3 * random.NextDouble(),
+        };
+        static bool Beside(double[] values) => values[0] > .1 && values[1] > .1 && values[2] > .1 ||
+            values[0] < -.1 && values[1] < -.1 && values[2] < -.1;
+    }
+
+    [TestMethod]
     public void GroundFogTriangleUnionMeasuresTheRadiusAwayFromThePole()
     {
         // A flat quad that touches the sphere of radius 100 at U = 1/2. Its Y stays below 92.

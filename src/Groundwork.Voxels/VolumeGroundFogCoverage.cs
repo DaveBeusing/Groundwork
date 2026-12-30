@@ -140,23 +140,71 @@ internal sealed class VolumeGroundFogCoverage
             count += mesh.Triangles.Length;
             if (count > MaximumTriangles) return false;
         }
+        int triangles = (int)count;
         // All arithmetic below is interval-enclosed, including canonical origin addition.
         var built = new VolumeGroundFogCoverage(generation, optical, footprint);
-        int visits = 0;
-        // The cell sides and the radial proof depend only on the footprint. Evaluate each once.
-        Span<Interval> sideU = stackalloc Interval[Edge + 1], sideV = stackalloc Interval[Edge + 1];
-        for (int n = 0; n <= Edge; n++)
-        {
-            sideU[n] = Boundary(footprint.MinimumU, footprint.MaximumU, n);
-            sideV[n] = Boundary(footprint.MinimumV, footprint.MaximumV, n);
-        }
+        int visits;
         Span<uint> cones = stackalloc uint[8];
-        FillCones(optical, footprint.MinimumRadiusMeters, sideU, sideV, cones);
-        foreach (var mesh in artifacts.Meshes)
-        foreach (var triangle in mesh.Triangles)
+        FillCones(optical, footprint, cones);
+        if (GroundFogTriangles.UsesWorkers(triangles)
+            ? !TryScanRanges(artifacts.Meshes, triangles, optical, footprint, cones.ToArray(), built, out visits)
+            : !TryScan(artifacts.Meshes, 0, triangles, optical, footprint, cones, built._heights, built._valid, out visits))
+            return false;
+        if (scratchOwner is not null && triangles > 0)
+            built.TryEnhanceUnion(generation, optical, artifacts.Meshes, triangles, visits, cones, scratchOwner);
+        if (!built._valid.Any(static word => word != 0)) return false;
+        result = built; return true;
+    }
+
+    // The highest altitude and the witnesses of a cell do not depend on the order of the triangles.
+    private static bool TryScanRanges(PlanetVolumeMesh[] meshes, int triangles, VolumeOpticalCoverage optical,
+        NorthGroundFogFootprint footprint, uint[] cones, VolumeGroundFogCoverage built, out int visits)
+    {
+        int total = 0;
+        bool complete = true;
+        Parallel.For(0, GroundFogTriangles.RangeCount(triangles), range =>
         {
-            var a = Point(mesh, triangle.A.Position); var b = Point(mesh, triangle.B.Position);
-            var c = Point(mesh, triangle.C.Position);
+            var (first, end) = GroundFogTriangles.Range(range, triangles);
+            Span<double> heights = stackalloc double[Edge * Edge];
+            heights.Fill(double.NegativeInfinity);
+            Span<uint> valid = stackalloc uint[8];
+            valid.Clear();
+            bool scanned = TryScan(meshes, first, end, optical, footprint, cones, heights, valid, out int visited);
+            lock (built)
+            {
+                complete &= scanned;
+                total += visited;
+                for (int n = 0; n < heights.Length; n++) built._heights[n] = Math.Max(built._heights[n], heights[n]);
+                for (int n = 0; n < valid.Length; n++) built._valid[n] |= valid[n];
+            }
+        });
+        visits = total;
+        return complete && total <= MaximumVisits;
+    }
+
+    private static bool TryScan(PlanetVolumeMesh[] meshes, int first, int end, VolumeOpticalCoverage optical,
+        NorthGroundFogFootprint footprint, ReadOnlySpan<uint> cones, Span<double> heights, Span<uint> valid, out int visits)
+    {
+        visits = 0;
+        // The cell sides depend only on the footprint. Evaluate each once.
+        Span<Interval> sideU = stackalloc Interval[Edge + 1], sideV = stackalloc Interval[Edge + 1];
+        FillSides(footprint, sideU, sideV);
+        double minimumU = sideU[0].Low, maximumU = sideU[0].High, minimumV = sideV[0].Low, maximumV = sideV[0].High;
+        for (int n = 1; n <= Edge; n++)
+        {
+            minimumU = Math.Min(minimumU, sideU[n].Low); maximumU = Math.Max(maximumU, sideU[n].High);
+            minimumV = Math.Min(minimumV, sideV[n].Low); maximumV = Math.Max(maximumV, sideV[n].High);
+        }
+        var outside = new GroundFogTriangles.Outside(minimumU, maximumU, minimumV, maximumV);
+        int offset = 0;
+        foreach (var mesh in meshes)
+        foreach (ref readonly var triangle in GroundFogTriangles.Slice(mesh, first, end, ref offset))
+        {
+            double ox = mesh.Origin.X, oy = mesh.Origin.Y, oz = mesh.Origin.Z;
+            System.Numerics.Vector3 pa = triangle.A.Position, pb = triangle.B.Position, pc = triangle.C.Position;
+            if (outside.Contains(ox + pa.X, oy + pa.Y, oz + pa.Z, ox + pb.X, oy + pb.Y, oz + pb.Z, ox + pc.X, oy + pc.Y, oz + pc.Z)) continue;
+            var a = Point(mesh, pa); var b = Point(mesh, pb);
+            var c = Point(mesh, pc);
             if (!a.Valid || !b.Valid || !c.Valid || a.Y.Low <= 0 || b.Y.Low <= 0 || c.Y.Low <= 0)
                 return false;
             var ax = a.X / a.Y; var az = a.Z / a.Y;
@@ -179,7 +227,7 @@ internal sealed class VolumeGroundFogCoverage
                 int y = BitOperations.TrailingZeroCount(row), x = BitOperations.TrailingZeroCount(column);
                 if (++visits > MaximumVisits) return false;
                 int index = y * Edge + x;
-                built._heights[index] = Math.Max(built._heights[index], altitude);
+                heights[index] = Math.Max(heights[index], altitude);
                 // A full-cell projected triangle is a witness on every ray, if it stays above rLow.
                 if (orientation == 0 || (cones[index >> 5] & (1u << (index & 31))) == 0) continue;
                 bool inside = true;
@@ -190,13 +238,19 @@ internal sealed class VolumeGroundFogCoverage
                         Sign(Cross(cx - bx, cz - bz, u - bx, v - bz)) == orientation &&
                         Sign(Cross(ax - cx, az - cz, u - cx, v - cz)) == orientation;
                 }
-                if (inside) built._valid[index >> 5] |= 1u << (index & 31);
+                if (inside) valid[index >> 5] |= 1u << (index & 31);
             }
         }
-        if (scratchOwner is not null && count > 0)
-            built.TryEnhanceUnion(generation, optical, artifacts.Meshes, (int)count, visits, cones, scratchOwner);
-        if (!built._valid.Any(static word => word != 0)) return false;
-        result = built; return true;
+        return true;
+    }
+
+    private static void FillSides(NorthGroundFogFootprint footprint, Span<Interval> sideU, Span<Interval> sideV)
+    {
+        for (int n = 0; n <= Edge; n++)
+        {
+            sideU[n] = Boundary(footprint.MinimumU, footprint.MaximumU, n);
+            sideV[n] = Boundary(footprint.MinimumV, footprint.MaximumV, n);
+        }
     }
 
     private void TryEnhanceUnion(VolumeGeneration generation, VolumeOpticalCoverage optical,
@@ -210,7 +264,8 @@ internal sealed class VolumeGroundFogCoverage
         if (remaining <= 0 || bytes < 0 || !owner.TryChargeGroundFogScratch(generation, bytes)) return;
         try
         {
-            var scratch = new GroundFogTriangleUnion.BoundaryEdge[checked(triangles * 3)];
+            // Only written entries are read. Clearing several megabytes would take longer than the scan.
+            var scratch = GC.AllocateUninitializedArray<GroundFogTriangleUnion.BoundaryEdge>(checked(triangles * 3));
             Span<uint> union = stackalloc uint[8];
             if (!GroundFogTriangleUnion.TryCover(meshes, Footprint, optical.Descriptor.CellSizeMeters,
                     union, scratch, remaining, out _) || !Matches(generation)) return;
@@ -219,7 +274,8 @@ internal sealed class VolumeGroundFogCoverage
             for (int word = 0; word < _valid.Length; word++)
                 _valid[word] |= union[word] & cones[word];
         }
-        catch (OutOfMemoryException)
+        catch (Exception exception) when (exception is OutOfMemoryException ||
+            exception is AggregateException workers && workers.InnerExceptions.All(static inner => inner is OutOfMemoryException))
         {
             // Optional visual preparation cannot invalidate existing sparse data.
         }
@@ -243,15 +299,16 @@ internal sealed class VolumeGroundFogCoverage
         return cells;
     }
 
-    private static void FillCones(VolumeOpticalCoverage optical, double lowRadius,
-        ReadOnlySpan<Interval> sideU, ReadOnlySpan<Interval> sideV, Span<uint> cones)
+    private static void FillCones(VolumeOpticalCoverage optical, NorthGroundFogFootprint footprint, Span<uint> cones)
     {
+        Span<Interval> sideU = stackalloc Interval[Edge + 1], sideV = stackalloc Interval[Edge + 1];
+        FillSides(footprint, sideU, sideV);
         cones.Clear();
         for (int y = 0; y < Edge; y++)
         for (int x = 0; x < Edge; x++)
         {
             int index = y * Edge + x;
-            if (ConeInside(optical, lowRadius, sideU[x], sideU[x + 1], sideV[y], sideV[y + 1]))
+            if (ConeInside(optical, footprint.MinimumRadiusMeters, sideU[x], sideU[x + 1], sideV[y], sideV[y + 1]))
                 cones[index >> 5] |= 1u << (index & 31);
         }
     }

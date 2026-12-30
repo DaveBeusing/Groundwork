@@ -77,6 +77,47 @@ public sealed class VolumeOpticalDistantTerrainTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void VolumePackingInRangesKeepsEveryVertexInPlace(bool appearance)
+    {
+        var (sheet, frame) = Sheet();
+        static uint? Color(PlanetVector position, ushort material) => (uint)(long)(position.X * 64) ^ material;
+        // One sheet is packed in a single pass. Enough copies fill several worker ranges and a second batch.
+        Assert.IsLessThan(8192, sheet.Triangles.Length);
+        PlanetVolumeMesh[] copies = [.. Enumerable.Repeat(sheet, 40_000 / sheet.Triangles.Length + 1)];
+        var single = Pack([sheet]).Instances[0].Mesh;
+        var whole = Pack(copies);
+        Assert.HasCount(2, whole.Instances.ToArray());
+        for (var index = 0; index < copies.Length * single.Positions.Length; index++)
+        {
+            var (batch, place) = Math.DivRem(index, RenderMesh.MaximumVertexCount);
+            var (mesh, vertex) = (whole.Instances[batch].Mesh, index % single.Positions.Length);
+            Assert.IsTrue(single.Positions[vertex] == mesh.Positions[place] && single.Colors[vertex] == mesh.Colors[place] &&
+                single.PackedNormals[vertex] == mesh.PackedNormals[place] &&
+                single.Indices[vertex] % 3 == mesh.Indices[place] % 3 && mesh.Indices[place] / 3 == place / 3 &&
+                (!appearance || single.TerrainAppearance[vertex] == mesh.TerrainAppearance[place]), $"Vertex {index} differs.");
+        }
+
+        Assert.IsNull(D3D12Renderer.PackVolumeTerrain(copies, frame, long.MaxValue, long.MaxValue,
+            static (position, _) => position.X > 0 ? null : 1u, out var refused, appearance));
+        Assert.IsTrue(refused);
+        // An origin too far away fails like in a single pass, not with the exception of a worker group.
+        var remote = PlanetLocalFrame.Create(new(0, 1e60, 0));
+        Assert.AreEqual(Failure([sheet]), Failure(copies));
+
+        RenderMeshRegion Pack(PlanetVolumeMesh[] meshes)
+        {
+            var region = D3D12Renderer.PackVolumeTerrain(meshes, frame, long.MaxValue, long.MaxValue, Color, out var rejected, appearance);
+            Assert.IsFalse(rejected);
+            Assert.IsNotNull(region);
+            return region;
+        }
+        Type Failure(PlanetVolumeMesh[] meshes) => Assert.Throws<ArgumentException>(() => D3D12Renderer.PackVolumeTerrain(meshes,
+            remote, long.MaxValue, long.MaxValue, null, out _, appearance)).GetType();
+    }
+
+    [TestMethod]
     public void RejectedColorsAndFailuresWaitForTheSheet()
     {
         var (sheet, frame) = Sheet();
