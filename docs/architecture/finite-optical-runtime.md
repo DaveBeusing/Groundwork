@@ -94,7 +94,15 @@ integration, because equal steps cut dense layers into visible slices:
 - **Ground fog:** six samples instead of twelve. Against 64 samples the 99.9th percentile stays below two of 255 display
   steps in the views checked.
 
-The constants take the last 160 bytes of the existing 1024-byte slice. No texture, heap or descriptor is added.
+The constants take the last 160 bytes of the existing 1024-byte slice. The place of the column map takes 32 bytes of the
+unused cloud values.
+
+Two textures hold the noise of the [density](cloud-layers.md#noise-textures). Both are prepared with the first frame that
+draws layers, 10 MiB together in the `Optical` ledger, and stay until the renderer closes. If they cannot be prepared, the
+frame keeps its plain sky.
+
+- **Columns:** a compute pass inside `OpticalComposite` writes a map of 1024 x 1024 texels in every frame with layers.
+- **Bulges:** a second pass writes a volume of 128 x 128 x 128 bytes once. A rejected command list does not count.
 
 `ReducedClouds` has no effect on layers. A trial at a quarter of the width and height missed the limits above: seven of
 eight views had a 99.9th percentile between 5 and 92, because dense clouds have hard edges everywhere. A stricter
@@ -103,7 +111,7 @@ about 8 MiB, twice the memory cap.
 
 On 29 December 2026 layers cost 4.2 ms by day and 3.0 ms at night above clear air, at 1920×1080 on an RTX PRO 5000 Laptop.
 Aurora and ground fog added 4.1 ms and 3.8 ms to that, before the two savings above. The proposed limit for clouds is
-0.75 ms and is missed.
+0.75 ms and is missed. These times are from before the noise textures. Their GPU time is not measured yet.
 
 ### Cloud layers distributed over four frames
 

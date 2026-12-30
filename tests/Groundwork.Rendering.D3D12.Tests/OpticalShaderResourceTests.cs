@@ -49,8 +49,10 @@ public sealed class OpticalShaderResourceTests
     [TestMethod]
     [DataRow("SceneColor.VolumeCloudOptical")]
     [DataRow("SceneColor.VolumeForegroundOptical")]
-    public void CloudLayersEmbedEveryComposite(string name)
+    public void CloudLayersEmbedTheirNoisePassesAndEveryComposite(string name)
     {
+        Assert.IsTrue(Read("CloudColumns.cs.dxil").AsSpan().StartsWith("DXBC"u8));
+        Assert.IsTrue(Read("CloudBulges.cs.dxil").AsSpan().StartsWith("DXBC"u8));
         var layered = Read(name + "Layered.ps.dxil");
         Assert.IsTrue(layered.AsSpan().StartsWith("DXBC"u8));
         Assert.IsFalse(Read(name + ".ps.dxil").AsSpan().SequenceEqual(layered));

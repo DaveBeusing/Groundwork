@@ -1,4 +1,5 @@
-// Twin of src/Groundwork.Rendering/Optics/CloudLayerField.cs. Keep both in step.
+// Twin of src/Groundwork.Rendering/Optics/CloudLayerField.cs. Keep both in step. The twin calculates the noise that this
+// file reads from CloudColumnMap and CloudBulgeVolume.
 // Positions, distances and extinction use planet radii. The includer declares CloudLayerConstants as CloudStack.
 #ifndef CLOUD_LAYERS_INCLUDED
 #define CLOUD_LAYERS_INCLUDED
@@ -12,6 +13,14 @@ struct CloudLayerConstants
     float4 Shape[CLOUD_LAYER_COUNT];  // coverage, convection, streaks, anvil
     float4 Offset[CLOUD_LAYER_COUNT]; // advection in cells, wind axis component
     uint4 Common;                     // seed, lowest base radius (float), highest top radius (float), unused
+};
+
+// Map of the columns around the camera, one layer in each channel. Equal areas around a centre that moves in steps, so
+// the texels stay in place on the planet. Their size grows with the distance. The map ends behind the last visible cloud.
+struct CloudColumnView
+{
+    float4 CentreFinest; // direction of the centre, distance at which the texels are twice as large as in the centre
+    float4 AcrossScale;  // direction to the right, inverse of the natural logarithm at the border
 };
 
 float2 CloudBounds(CloudLayerConstants stack) { return asfloat(stack.Common.yz); }
@@ -47,7 +56,7 @@ float3 CloudValues(float3 position, uint seed, uint mask)
 
 // Inverted cellular noise: one at a cell centre, zero far from all of them. Points stay within the middle
 // half of their cell, so the eight nearest cells always hold the closest point.
-float CloudCells(float3 position, uint seed)
+float CloudCells(float3 position, uint seed, uint mask)
 {
     position -= 0.5;
     int3 cell = int3(floor(position));
@@ -56,7 +65,7 @@ float CloudCells(float3 position, uint seed)
     [unroll] for (uint i = 0; i < 8; i++)
     {
         uint3 corner = uint3(i & 1u, (i >> 1) & 1u, i >> 2);
-        float3 delta = f - (float3(corner) - 0.25 + 0.5 * CloudPoint(CloudHash(cell + int3(corner), seed, 63u)));
+        float3 delta = f - (float3(corner) - 0.25 + 0.5 * CloudPoint(CloudHash(cell + int3(corner), seed, mask)));
         nearest = min(nearest, dot(delta, delta));
     }
     return saturate(1 - sqrt(nearest) / 0.9);
@@ -85,7 +94,70 @@ float3 CloudChart(CloudLayerConstants stack, uint layer, float3 cells)
     return cells - wind * (dot(cells, wind) * 0.875 * stack.Shape[layer].z) - stack.Offset[layer].xyz;
 }
 
-float CloudLayerDensity(CloudLayerConstants stack, uint layer, float3 position, bool lightSample, float level)
+// Mixed noise that decides whether a cloud stands in this direction from the planet centre. The most expensive part of
+// the density, and the same for every height. One pass per frame writes it into CloudColumnMap.
+float CloudColumnField(CloudLayerConstants stack, uint layer, float3 direction)
+{
+    float4 shell = stack.Shell[layer];
+    float coverage = stack.Shape[layer].x;
+    float convection = stack.Shape[layer].y;
+    float anvil = stack.Shape[layer].w;
+    uint seed = stack.Common.x + layer * 0x9e3779b9u;
+    // The column is read on the layer base, so a cloud stands upright instead of leaning with the 3D noise.
+    float3 ground = CloudChart(stack, layer, direction * (shell.x * shell.w));
+    // Bending the cells keeps heaps from looking like discs.
+    float3 bend = CloudValues(ground * 2, seed ^ 0x510e527fu, 63u) - 0.5;
+    // Noise shows the axes of its grid as rows of heaps and as straight storm walls. Bent cells hide the rows, a turn
+    // hides the walls. One period of the advection moves the turned chart by 32 cells, so its noise repeats after 32.
+    float cells = CloudCells(CloudBend(ground) + 0.7 * bend, seed, 63u);
+    float broad = CloudValues(CloudBend(CloudTurn(ground) / 8) + 0.2 * bend, seed ^ 0x6a09e667u, 31u).x;
+    // Heaps follow the cells. Sheets follow the broad field and keep the cells as a weak relief.
+    // Storms gather several cells into one cluster, so a layer keeps its cell size while a storm builds up.
+    // A closed deck loses its cells: rain falls from an even grey sky.
+    float closed = CloudSmooth((coverage - 0.55) / 0.45);
+    float share = lerp(lerp(0.38, 0.65, convection), 0.3, anvil) * (1 - 0.7 * closed * (1 - convection));
+    return lerp(broad, cells, share);
+}
+
+#define CLOUD_COLUMN_TEXELS 1024
+
+float3 CloudColumnDirection(CloudColumnView view, float2 place)
+{
+    float2 across = 2 * place - 1;
+    float border = length(across);
+    float chord = min(view.CentreFinest.w * (exp(border / view.AcrossScale.w) - 1), 2);
+    float2 level = across * (chord * sqrt(1 - 0.25 * chord * chord) / max(border, 0.000001));
+    return view.CentreFinest.xyz * (1 - 0.5 * chord * chord) + view.AcrossScale.xyz * level.x +
+        cross(view.CentreFinest.xyz, view.AcrossScale.xyz) * level.y;
+}
+
+float2 CloudColumnPlace(CloudColumnView view, float3 direction)
+{
+    float2 level = float2(dot(direction, view.AcrossScale.xyz), dot(direction, cross(view.CentreFinest.xyz, view.AcrossScale.xyz)));
+    float border = log(1 + length(direction - view.CentreFinest.xyz) / view.CentreFinest.w) * view.AcrossScale.w;
+    return 0.5 + level * (0.5 * border / max(length(level), 0.000001));
+}
+
+// Cellular noise with a period of sixteen cells, eight texels for each. It never changes. All bulges read it.
+// Of fourteen patterns this one follows the axes least, over 24 seeds of the layers.
+#define CLOUD_BULGE_PERIOD 16
+#define CLOUD_BULGE_TEXELS 128
+float CloudBulgeField(float3 cells) { return CloudCells(cells, 0x3c6ef372u, CLOUD_BULGE_PERIOD - 1); }
+
+#if !defined(CLOUD_NOISE_PASS)
+Texture2D<float4> CloudColumnMap : register(t7);
+Texture3D<float> CloudBulgeVolume : register(t8);
+SamplerState CloudColumnSampler : register(s0);
+SamplerState CloudBulgeSampler : register(s1);
+
+// The seed moves the pattern by whole cells.
+float CloudBulges(float3 cells, uint seed)
+{
+    cells += float3(seed & 15u, (seed >> 4) & 15u, (seed >> 8) & 15u);
+    return CloudBulgeVolume.SampleLevel(CloudBulgeSampler, frac(cells / CLOUD_BULGE_PERIOD), 0);
+}
+
+float CloudLayerDensity(CloudLayerConstants stack, CloudColumnView view, uint layer, float3 position, bool lightSample, float level)
 {
     float4 shell = stack.Shell[layer];
     float coverage = stack.Shape[layer].x;
@@ -97,19 +169,8 @@ float CloudLayerDensity(CloudLayerConstants stack, uint layer, float3 position, 
     float height = (radius - shell.x) / shell.y;
     if (height <= 0 || height >= 1) return 0;
     // The column is read on the layer base, so a cloud stands upright instead of leaning with the 3D noise.
-    float3 ground = CloudChart(stack, layer, position * (shell.x / radius) * shell.w);
-    // Bending the cells keeps heaps from looking like discs.
-    float3 bend = CloudValues(ground * 2, seed ^ 0x510e527fu, 63u) - 0.5;
-    // Noise shows the axes of its grid as rows of heaps and as straight storm walls. Bent cells hide the rows, a turn
-    // hides the walls. One period of the advection moves the turned chart by 32 cells, so its noise repeats after 32.
-    float cells = CloudCells(CloudBend(ground) + 0.7 * bend, seed);
-    float broad = CloudValues(CloudBend(CloudTurn(ground) / 8) + 0.2 * bend, seed ^ 0x6a09e667u, 31u).x;
-    // Heaps follow the cells. Sheets follow the broad field and keep the cells as a weak relief.
-    // Storms gather several cells into one cluster, so a layer keeps its cell size while a storm builds up.
-    // A closed deck loses its cells: rain falls from an even grey sky.
+    float column = CloudColumnMap.SampleLevel(CloudColumnSampler, CloudColumnPlace(view, position / radius), 0)[layer];
     float closed = CloudSmooth((coverage - 0.55) / 0.45);
-    float share = lerp(lerp(0.38, 0.65, convection), 0.3, anvil) * (1 - 0.7 * closed * (1 - convection));
-    float column = lerp(broad, cells, share);
     column = 1 / (1 + exp(-(column - 0.5) * 12));
     // Carving takes more from heaps than from sheets. Exponent and bump give that area back.
     float excess = column - 1 + pow(coverage, lerp(0.7, 0.34, convection)) +
@@ -144,8 +205,8 @@ float CloudLayerDensity(CloudLayerConstants stack, uint layer, float3 position, 
         float3 second = float3(dot(fine, float3(1, 4, 8)), dot(fine, float3(4, 7, -4)), dot(fine, float3(8, -4, 1)));
         fine = CloudTurn(fine);
         float3 third = float3(dot(fine, float3(2, 3, 6)), dot(fine, float3(3, -6, 2)), dot(fine, float3(6, 2, -3)));
-        carve = 1 - (0.5 * CloudCells(CloudBend(fine), seed ^ 0xbb67ae85u) + 0.3 * CloudCells(CloudBend(second), seed ^ 0x3c6ef372u) +
-            0.2 * CloudCells(CloudBend(third), seed ^ 0xa54ff53au));
+        carve = 1 - (0.5 * CloudBulges(CloudBend(fine), seed ^ 0xbb67ae85u) + 0.3 * CloudBulges(CloudBend(second), seed ^ 0x3c6ef372u) +
+            0.2 * CloudBulges(CloudBend(third), seed ^ 0xa54ff53au));
     }
     carve *= lerp(lerp(0.5, 0.85, convection), 1, streaks);
     // Droplets grow on the way up: a cloud is thin at its base and margin and dense in its upper middle.
@@ -154,19 +215,19 @@ float CloudLayerDensity(CloudLayerConstants stack, uint layer, float3 position, 
 }
 
 // Extinction per planet radius, summed over all layers.
-float CloudLayersExtinction(CloudLayerConstants stack, float3 position, bool lightSample, float level)
+float CloudLayersExtinction(CloudLayerConstants stack, CloudColumnView view, float3 position, bool lightSample, float level)
 {
     float sum = 0;
     [unroll] for (uint layer = 0; layer < CLOUD_LAYER_COUNT; layer++)
         [branch] if (stack.Shell[layer].z > 0)
-            sum += CloudLayerDensity(stack, layer, position, lightSample, level) * stack.Shell[layer].z;
+            sum += CloudLayerDensity(stack, view, layer, position, lightSample, level) * stack.Shell[layer].z;
     return sum;
 }
 
 // Optical depth towards the sun. Only the first light sample is carved; the others keep the mean of the carving and
 // soften the gaps of a deck.
 // Short steps near the sample show the folds of its own cloud, long ones the shadow of the others.
-float CloudLayersDepthToSun(CloudLayerConstants stack, float3 position, float3 sun, float maximumDistance, uint samples)
+float CloudLayersDepthToSun(CloudLayerConstants stack, CloudColumnView view, float3 position, float3 sun, float maximumDistance, uint samples)
 {
     float b = dot(position, sun);
     float outer = CloudBounds(stack).y;
@@ -181,7 +242,7 @@ float CloudLayersDepthToSun(CloudLayerConstants stack, float3 position, float3 s
     {
         float share = (float)index / samples;
         float end = distance * share * share;
-        sum += CloudLayersExtinction(stack, position + sun * (0.5 * (start + end)), index > 1, level * (end - start)) * (end - start);
+        sum += CloudLayersExtinction(stack, view, position + sun * (0.5 * (start + end)), index > 1, level * (end - start)) * (end - start);
         start = end;
     }
     return sum;
@@ -210,4 +271,5 @@ float3 CloudLayersLight(CloudLayerConstants stack, float3 position, float mu, fl
     float height = saturate((length(position) - bounds.x) / (bounds.y - bounds.x));
     return albedo * (sunlight * sun + skylight * (0.4 + 0.6 * height)) / 12.56637061436;
 }
+#endif
 #endif
