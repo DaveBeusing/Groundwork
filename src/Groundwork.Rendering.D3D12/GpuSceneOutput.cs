@@ -116,7 +116,7 @@ internal sealed unsafe partial class GpuDevice
             description.BlendState.RenderTarget[0].RenderTargetWriteMask =
                 (byte)D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_ALL;
             ID3D12PipelineState* pipeline = null;
-            var created = _device->CreateGraphicsPipelineState(&description, __uuidof<ID3D12PipelineState>(), (void**)&pipeline);
+            var created = CreateGraphicsState(&description, &pipeline, "SceneOutput.ps.dxil");
             if (created.Value < 0)
                 Release(pipeline);
             Check(created, "Create scene output pipeline");
