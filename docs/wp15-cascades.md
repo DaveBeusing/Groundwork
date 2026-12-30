@@ -54,7 +54,8 @@ switches, and both are off by default. `D3D12PropAsset.CastsShadow` marks the
 models, for example trees and boulders but not grass. `VolumeCamera.PropShadows`
 turns the effect on for a frame and works only together with `TerrainShadows`.
 Without them the renderer creates no pipeline and no buffer, and both maps are
-drawn and reused as before. Transparent props cannot cast. Props do not receive
+drawn and reused as before. Once created, these objects stay until the renderer
+ends, also when the switch is turned off again. Transparent props cannot cast. Props do not receive
 shadows.
 
 **Terrain stays identical.** The props are drawn into a map after its terrain.
@@ -75,15 +76,20 @@ evicted cell loses its shadow in the next frame. If a cell is evicted between
 recording and submission, the frame is recorded again without props and without
 their shadows.
 
+With the opt-in mip tail the mask uses the mip level that fits a shadow texel.
+That level is usually smaller than the one on the screen. Textures without
+preserved alpha coverage can then cast thinner crown shadows.
+
 **Bounds.** Each map takes at most 4,096 props. When more qualify, complete
 rings of 1 m around the camera are dropped from the outside until the rest
 fits. The result does not depend on the order of the cells. The covered area
 is that of the two maps, so shadows end at 64 m as for the terrain. The
 additional memory is an upload buffer of 128 KiB per frame in flight and about
-80 KiB of CPU memory.
+80 KiB of CPU memory. The number of triangles has no limit of its own. It depends
+on the meshes of the marked models.
 
 A map is reused as long as terrain, projection, prop cells, meshes and material
-maps are unchanged and no fade is running. `D3D12PropStatistics.ShadowDraws` and
+maps are unchanged and no caster in its light is fading in. `D3D12PropStatistics.ShadowDraws` and
 `ShadowInstances` report the draws of the last frame. They are zero while both
 maps are reused. If the pipelines or the buffer cannot be created, the terrain
 keeps its shadows and props cast none.

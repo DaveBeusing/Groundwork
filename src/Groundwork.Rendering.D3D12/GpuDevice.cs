@@ -482,8 +482,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 else
                 {
                     // The depth certificate and prop recording must see the same staged and resident cut.
-                    // Prop shadows and props read the same payload records.
-                    var propRecordGate = shadows.Props?.Gate ??
+                    // Recorded prop shadows and props read the same payload records.
+                    var propRecordGate = (shadows.DrawsProps ? shadows.Props!.Gate : null) ??
                         (_enableFusedTerrainSky && shape.Props && frame.Sky.HasValue ? PropStream?.Gate : null);
                     if (propRecordGate is not null) Monitor.Enter(propRecordGate);
                     try
@@ -620,6 +620,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 AbortRecordedProps();
                 shadows = shadows with { Props = null };
                 _propShadowDraws = _propShadowInstances = 0;
+                PropShadowTriangles = 0;
                 if (!textureIsCurrent)
                 {
                     reusableColor = null;

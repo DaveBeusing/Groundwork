@@ -24,10 +24,12 @@ internal sealed unsafe partial class GpuDevice
     private PropShadowState _nearShadowProps, _farShadowProps;
     private PropShadowState _recordedNearShadowProps, _recordedFarShadowProps;
     private int _propShadowDraws, _propShadowInstances;
+    /// <summary>Triangles of the prop draws in the shadow maps of the last frame.</summary>
+    internal long PropShadowTriangles { get; private set; }
 
     // Everything besides the terrain key that decides the prop depth of a cascade.
     private readonly record struct PropShadowState(D3D12PropCells? Stream, ulong ViewVersion, ulong ResidentRevision,
-        ulong Casters, GpuPropMaterialSet? Materials, bool Fading);
+        ulong Casters, ulong FadingCasters, GpuPropMaterialSet? Materials, bool Fading);
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct PropShadowConstants(Matrix4x4 LightViewProjection, float AlphaCutoff, Vector3 Padding);
@@ -37,6 +39,7 @@ internal sealed unsafe partial class GpuDevice
     private ShadowWork SelectPropShadows(in ShadowWork work, in RenderScene scene)
     {
         _propShadowDraws = _propShadowInstances = 0;
+        PropShadowTriangles = 0;
         var state = scene.PropShadows && work.Constants.Enabled ? ReadPropShadowState(scene) : default;
         if (state.Stream is null && _nearShadowProps.Stream is null && _farShadowProps.Stream is null)
             return work;
@@ -45,14 +48,30 @@ internal sealed unsafe partial class GpuDevice
             Props = state.Stream,
             PropOrigin = scene.PropOrigin.GetValueOrDefault(),
             PropEye = scene.PropEye,
-            NearKind = Kind(work.NearKind, _nearShadowProps),
-            FarKind = Kind(work.FarKind, _farShadowProps),
+            NearKind = Kind(work.NearKind, WithFade(state, work.Near, scene), _nearShadowProps),
+            FarKind = Kind(work.FarKind, WithFade(state, work.Far, scene), _farShadowProps),
         };
 
         // A fade changes the depth in every frame, and the last faded depth is not the settled one.
-        ShadowPassKind Kind(ShadowPassKind kind, in PropShadowState cached) =>
-            kind == ShadowPassKind.Cached && (state.Fading || state != cached) ? ShadowPassKind.Draw : kind;
+        static ShadowPassKind Kind(ShadowPassKind kind, in PropShadowState current, in PropShadowState cached) =>
+            kind == ShadowPassKind.Cached && (current.Fading || current != cached) ? ShadowPassKind.Draw : kind;
     }
+
+    // Only a running fade inside the light of this map changes its depth.
+    private PropShadowState WithFade(in PropShadowState state, in ShadowMapKey map, in RenderScene scene)
+    {
+        if (state.Stream is not { } stream || state.FadingCasters == 0 || !_propFadeRunning || !map.Cascade.Valid)
+            return state;
+        lock (stream.Gate)
+            return state with
+            {
+                Fading = stream.Admission.HasFadingShadowCaster(scene.PropEye, scene.PropOrigin.GetValueOrDefault(),
+                    PropShadowColumnOf(map), state.FadingCasters, _propFadeProgress),
+            };
+    }
+
+    private static PropShadowColumn PropShadowColumnOf(in ShadowMapKey map) =>
+        new(map.Basis.X, map.Basis.Y, map.Cascade.Area.X, map.Cascade.Area.Y, 1.0 / map.Cascade.Area.Z);
 
     private PropShadowState ReadPropShadowState(in RenderScene scene)
     {
@@ -64,12 +83,15 @@ internal sealed unsafe partial class GpuDevice
         {
             if (!CanDrawProps(stream, terrain) || !TryPreparePropShadows(stream))
                 return default;
-            var casters = 0UL;
+            ulong casters = 0, fading = 0;
             for (var asset = 0; asset < stream.Assets.Length; asset++)
                 if ((stream.ShadowCasters >> asset & 1) != 0 && CanDrawPropShadow(stream.Assets[asset]))
+                {
                     casters |= 1UL << asset;
-            return casters == 0 ? default : new(stream, stream.ViewVersion, stream.Admission.ResidentColorRevision, casters,
-                stream.HasMaskedShadowCasters ? _frameTerrainMaterials?.PropMaterials : null, _propFadeRunning);
+                    if (_propFadeShown && FadesWhenDrawn(stream.Assets[asset])) fading |= 1UL << asset;
+                }
+            return casters == 0 ? default : new(stream, stream.ViewVersion, stream.Admission.ResidentColorRevision, casters, fading,
+                stream.HasMaskedShadowCasters ? _frameTerrainMaterials?.PropMaterials : null, Fading: false);
         }
     }
 
@@ -77,6 +99,10 @@ internal sealed unsafe partial class GpuDevice
     private bool CanDrawPropShadow(in D3D12PropAsset asset) =>
         PropMaterialBindingMatches(asset.Model.Material, asset.AlphaMaskRequired) &&
         (!asset.AlphaMaskRequired || _propShadowMaskPipeline != null && !_propMaterialUnavailable);
+
+    // Without the fade pipeline of its material a prop appears at once, and so does its shadow.
+    private bool FadesWhenDrawn(in D3D12PropAsset asset) =>
+        asset.NearAttributes is null || FramePropMaterialAddress == 0 || _propMaterialUnavailable || _propMaterialFadePipeline != null;
 
     private bool TryPreparePropShadows(D3D12PropCells stream)
     {
@@ -122,17 +148,15 @@ internal sealed unsafe partial class GpuDevice
             var state = ReadPropShadowState(new RenderScene { PropOrigin = work.PropOrigin, PropEye = work.PropEye });
             if (!ReferenceEquals(state.Stream, stream))
                 return;
-            recorded = state;
+            var map = index == 0 ? work.Near : work.Far;
+            recorded = WithFade(state, map, new RenderScene { PropOrigin = work.PropOrigin, PropEye = work.PropEye });
             // The submission must refuse this recording when the cut changes, even if no prop is drawn.
             _propFrameStream = stream;
             _propFrameVersion = stream.ViewVersion;
 
-            var (basis, cascade, _, _) = index == 0 ? work.Near : work.Far;
-            var column = new PropShadowColumn(basis.X, basis.Y, cascade.Area.X, cascade.Area.Y, 1.0 / cascade.Area.Z);
             var selection = _propShadowSelection!;
-            var fades = _propFadeSpans.Length != 0;
-            stream.Admission.SelectShadowCasters(work.PropEye, work.PropOrigin, column, state.Casters, _propResidentPayloads,
-                fades ? _propFadeProgress : [], fades ? stream.Fade.DistanceFraction : 0, selection);
+            stream.Admission.SelectShadowCasters(work.PropEye, work.PropOrigin, PropShadowColumnOf(map), state.Casters,
+                state.FadingCasters, _propResidentPayloads, _propFadeProgress, stream.Fade.DistanceFraction, selection);
             if (selection.Count == 0)
                 return;
             var offset = (_nextFrame * 2 + (int)index) * PropShadowReferenceBytes;
@@ -170,6 +194,7 @@ internal sealed unsafe partial class GpuDevice
                 commands->DrawIndexedInstanced(_propMeshes[group].DrawCount, (uint)counts[group], 0, 0, 0);
                 references += (ulong)counts[group] * (uint)sizeof(PropFrameReference);
                 _propShadowDraws++;
+                PropShadowTriangles += _propMeshes[group].DrawCount / 3L * counts[group];
             }
             _propShadowInstances += selection.Count;
         }

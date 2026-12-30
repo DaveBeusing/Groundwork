@@ -215,7 +215,7 @@ public sealed partial class PresentationSmokeTests
                 f.Upload(target[0], texture);
                 var cut = f.Capture();
                 List<double> near = [], far = [], terrain = [], whole = [], recording = [];
-                long allocated = 0;
+                long allocated = 0, triangles = 0;
                 D3D12PropStatistics statistics = default;
                 for (var i = 0; i < frames + warmup; i++)
                 {
@@ -235,13 +235,14 @@ public sealed partial class PresentationSmokeTests
                     whole.Add(timing.FrameMicroseconds);
                     recording.Add(cpu.Microseconds);
                     allocated = Math.Max(allocated, cpu.Allocated);
+                    triangles = Math.Max(triangles, f.Gpu.PropShadowTriangles);
                     statistics = f.Props.ReadStatistics();
                     Assert.AreEqual(on, statistics.ShadowDraws != 0);
                 }
                 Console.WriteLine("PROP SHADOW SCREEN " + JsonSerializer.Serialize(new
                 {
                     pair, arm = on ? "props" : "terrain", adapter = f.Gpu.Adapter.Description, width, height, samples = near.Count,
-                    statistics.Instances, statistics.ShadowDraws, statistics.ShadowInstances,
+                    statistics.Instances, statistics.ShadowDraws, statistics.ShadowInstances, maximumShadowTriangles = triangles,
                     nearShadowGpuUs = Percentiles(near), farShadowGpuUs = Percentiles(far), terrainGpuUs = Percentiles(terrain),
                     frameGpuUs = Percentiles(whole), shadowCpuUs = Percentiles(recording), shadowAllocatedBytes = allocated,
                 }));

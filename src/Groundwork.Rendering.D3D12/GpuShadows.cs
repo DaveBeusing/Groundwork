@@ -248,6 +248,7 @@ internal sealed unsafe partial class GpuDevice
     {
         /// <summary>Props that cast into the drawn cascades, or null for terrain alone.</summary>
         internal D3D12PropCells? Props { get; init; }
+        internal bool DrawsProps => Props is not null && (NearKind == ShadowPassKind.Draw || FarKind == ShadowPassKind.Draw);
         internal PropPoint PropOrigin { get; init; }
         internal PropPoint PropEye { get; init; }
     }

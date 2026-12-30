@@ -112,32 +112,21 @@ internal sealed class PropShadowSelection
 public sealed partial class PropCellAdmission
 {
     /// <summary>Select the installed props that can cast into the column.</summary>
-    /// <remarks>Bit i of casters admits model i. Progress has one time fade value per cell slot, or is empty.
+    /// <remarks>Bit i of casters admits model i, and bit i of fading lets it fade. Progress has one time fade value per cell slot.
     /// The caller holds the stream gate.</remarks>
-    internal void SelectShadowCasters(PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column, ulong casters,
+    internal void SelectShadowCasters(PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column, ulong casters, ulong fading,
         ReadOnlySpan<int[]?> payloadBySlot, ReadOnlySpan<float> progress, double distanceFraction, PropShadowSelection selection)
     {
         selection.Reset();
         Span<double> begin = stackalloc double[_models.Length], end = stackalloc double[_models.Length];
         for (var model = 0; model < _models.Length; model++)
-            (begin[model], end[model]) = distanceFraction > 0
+            (begin[model], end[model]) = distanceFraction > 0 && (fading >> model & 1) != 0
                 ? ModelFadeDistances(model, distanceFraction) : (double.MaxValue, double.MaxValue);
         for (var slot = 0; slot < _cells.Length; slot++)
         {
             if (_cells[slot] is not { Instances.Length: > 0 } cell || payloadBySlot[slot] is not { } payload)
                 continue;
-            var center = cell.Origin.RelativeTo(eye);
-            if (CellDistance(center, cell.Radius).OutOfRange)
-                continue;
-            var local = cell.Origin.RelativeTo(renderOrigin);
-            var cellX = Along(local, column.X) - column.CenterX;
-            var cellY = Along(local, column.Y) - column.CenterY;
-            // The same allowance for unit axes and rounding as the plane test of the visible selection.
-            var reach = column.Radius + cell.Radius * 1.0001 + 1e-3;
-            if (Math.Abs(cellX) > reach || Math.Abs(cellY) > reach)
-                continue;
-            var time = progress.IsEmpty ? 1f : progress[slot];
-            if (time <= 0)
+            if (!ReachesColumn(cell, eye, renderOrigin, column, out var center, out var local, out var cellX, out var cellY))
                 continue;
             var offset = new Vector3((float)local.X, (float)local.Y, (float)local.Z);
             var instances = cell.Instances;
@@ -147,8 +136,9 @@ public sealed partial class PropCellAdmission
                 var model = instance.Model;
                 if ((casters >> model & 1) == 0)
                     continue;
+                var time = (fading >> model & 1) != 0 ? progress[slot] : 1f;
                 var t = instance.Data.Translation;
-                reach = column.Radius + (double)instance.Data.Scale * _models[model].Radius * 1.0001 + 1e-3;
+                var reach = column.Radius + (double)instance.Data.Scale * _models[model].Radius * 1.0001 + 1e-3;
                 if (Math.Abs(cellX + Vector3.Dot(t, column.X)) > reach || Math.Abs(cellY + Vector3.Dot(t, column.Y)) > reach)
                     continue;
                 double x = center.X + t.X, y = center.Y + t.Y, z = center.Z + t.Z;
@@ -165,6 +155,34 @@ public sealed partial class PropCellAdmission
                     new(offset, (uint)payload[i] | hidden << PropShadowSelection.HiddenShift));
             }
         }
+    }
+
+    /// <summary>Whether a cell that is still fading in can cast into the column. The caller holds the stream gate.</summary>
+    internal bool HasFadingShadowCaster(PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column, ulong fading,
+        ReadOnlySpan<float> progress)
+    {
+        for (var slot = 0; slot < _cells.Length; slot++)
+        {
+            if (progress[slot] >= 1 || _cells[slot] is not { Instances.Length: > 0 } cell ||
+                !ReachesColumn(cell, eye, renderOrigin, column, out _, out _, out _, out _))
+                continue;
+            foreach (ref readonly var instance in cell.Instances.AsSpan())
+                if ((fading >> instance.Model & 1) != 0)
+                    return true;
+        }
+        return false;
+    }
+
+    private bool ReachesColumn(Cell cell, PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column,
+        out PropPoint center, out PropPoint local, out double x, out double y)
+    {
+        center = cell.Origin.RelativeTo(eye);
+        local = cell.Origin.RelativeTo(renderOrigin);
+        x = Along(local, column.X) - column.CenterX;
+        y = Along(local, column.Y) - column.CenterY;
+        // The same allowance for unit axes and rounding as the plane test of the visible selection.
+        var reach = column.Radius + cell.Radius * 1.0001 + 1e-3;
+        return Math.Abs(x) <= reach && Math.Abs(y) <= reach && !CellDistance(center, cell.Radius).OutOfRange;
 
         static double Along(PropPoint value, Vector3 axis) => value.X * axis.X + value.Y * axis.Y + value.Z * axis.Z;
     }
