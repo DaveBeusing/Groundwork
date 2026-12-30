@@ -1,0 +1,180 @@
+diff --git a/src/WorldsYetUnseen.Client/DiagGpu.cs b/src/WorldsYetUnseen.Client/DiagGpu.cs
+new file mode 100644
+index 0000000..c4e0357
+--- /dev/null
++++ b/src/WorldsYetUnseen.Client/DiagGpu.cs
+@@ -0,0 +1,24 @@
++using System.Diagnostics;
++using System.Globalization;
++using Groundwork.Rendering.D3D12;
++
++namespace WorldsYetUnseen.Client;
++
++// LOCAL MEASUREMENT SWITCH, never committed. WYU_DIAG_GPU=<file> writes the GPU time of every frame at the end.
++internal static class DiagGpu
++{
++    private static readonly string? File = Environment.GetEnvironmentVariable("WYU_DIAG_GPU");
++    internal static D3D12FrameMeasurementTrace? Trace { get; } = File is null ? null : new(65_536);
++
++    internal static void Write()
++    {
++        if (Trace is null) return;
++        var start = Process.GetCurrentProcess().StartTime;
++        var origin = Stopwatch.GetTimestamp() - (long)((DateTime.Now - start).TotalSeconds * Stopwatch.Frequency);
++        using var output = new StreamWriter(File!, append: true);
++        output.WriteLine($"seconds;gpu_ms;sequence;status;dropped={Trace.DroppedCount}");
++        while (Trace.TryRead(out var row))
++            output.WriteLine(string.Create(CultureInfo.InvariantCulture,
++                $"{(row.RecordBeginQpc - origin) / (double)Stopwatch.Frequency:F4};{(row.GpuFrequency == 0 || row.FrameEnd <= row.FrameStart ? -1 : (row.FrameEnd - row.FrameStart) * 1000d / row.GpuFrequency):F4};{row.Sequence};{row.Status}"));
++    }
++}
+diff --git a/src/WorldsYetUnseen.Client/ProceduralFlightRendering.cs b/src/WorldsYetUnseen.Client/ProceduralFlightRendering.cs
+index be10888..a4a9b23 100644
+--- a/src/WorldsYetUnseen.Client/ProceduralFlightRendering.cs
++++ b/src/WorldsYetUnseen.Client/ProceduralFlightRendering.cs
+@@ -57,7 +57,7 @@ internal sealed class ProceduralRenderHost(WindowsHostModule window, bool warp,
+                 NativePresentTrace = _nativePresentTrace,
+                 PipelineTrace = _pipelineTrace,
+                 OrbitalCapture = _orbitalCapture?.Trace,
+-                FrameMeasurements = _orbitalCapture?.FullFrameTiming?.Trace,
++                FrameMeasurements = _orbitalCapture?.FullFrameTiming?.Trace ?? DiagGpu.Trace,
+             }, warp, reuseDirectQueue: true);
+             RetentionIdentity = _device.RetentionIdentity;
+             return _device;
+@@ -328,6 +328,7 @@ internal sealed class ProceduralRenderHost(WindowsHostModule window, bool warp,
+     public void Dispose()
+     {
+         EndSession();
++        DiagGpu.Write();
+         BiomeMeasurements.WritePipelines(_pipelineTrace);
+         _orbitalCapture?.Dispose();
+         var trace = Interlocked.Exchange(ref _nativePresentTrace, null);
+diff --git a/src/WorldsYetUnseen.Client/Program.cs b/src/WorldsYetUnseen.Client/Program.cs
+index 674b364..848a0cb 100644
+--- a/src/WorldsYetUnseen.Client/Program.cs
++++ b/src/WorldsYetUnseen.Client/Program.cs
+@@ -126,7 +126,7 @@ internal static class Program
+                 Console.Error.WriteLine(SceneView.Usage);
+                 return 2;
+             }
+-            args = sceneView.Arguments;
++            args = Environment.GetEnvironmentVariable("WYU_DIAG_DISTANT") == "1" ? [.. sceneView.Arguments, "--preview-distant-terrain"] : sceneView.Arguments;
+         }
+         if (args is ["--volume-aurora-contract-proof"])
+             return VolumeAuroraProof.Run();
+diff --git a/src/WorldsYetUnseen.Client/ReferenceSceneColor.cs b/src/WorldsYetUnseen.Client/ReferenceSceneColor.cs
+index 95a6aa7..658e550 100644
+--- a/src/WorldsYetUnseen.Client/ReferenceSceneColor.cs
++++ b/src/WorldsYetUnseen.Client/ReferenceSceneColor.cs
+@@ -8,7 +8,7 @@ internal static class ReferenceSceneColor
+ {
+     private const float MaximumExposure = 64;
+     // Clouds and fog draw up to this size. Larger windows enlarge the scene, so the sky stays complete and GPU time bounded.
+-    private const int MaximumScenePixels = 1920 * 1080;
++    private static readonly int MaximumScenePixels = int.TryParse(Environment.GetEnvironmentVariable("GROUNDWORK_DIAG_SCENE_PIXELS"), out var diag) ? diag : 1920 * 1080; // LOCAL MEASUREMENT SWITCH, never committed.
+     private static readonly Lazy<D3D12SceneColorOutput?> Selected = new(() => Parse(
+         Environment.GetEnvironmentVariable("WYU_SCENE_COLOR"), Environment.GetEnvironmentVariable("WYU_SCENE_EXPOSURE"),
+         Environment.GetEnvironmentVariable("WYU_SCENE_SMOOTH_EDGES"),
+diff --git a/src/WorldsYetUnseen.Client/SkyMeasurements.cs b/src/WorldsYetUnseen.Client/SkyMeasurements.cs
+index 403b6fc..a166d1b 100644
+--- a/src/WorldsYetUnseen.Client/SkyMeasurements.cs
++++ b/src/WorldsYetUnseen.Client/SkyMeasurements.cs
+@@ -518,6 +518,7 @@ internal sealed partial class VolumeExploration
+     // A low view keeps terrain, fog and the galactic band in one measured frame.
+     private void AimAtGalacticPlane(PlanetWalkState player)
+     {
++        if (DiagViews.Length > 0) { DiagLook(); return; }
+         (_yaw, _pitch) = (0, 0);
+         var (tangent, up) = WalkingView(player.Position, player.Heading);
+         var target = ReferenceNightSky.GalacticPlaneView(up, _previewTime ?? _environmentTick, 0.44f);
+diff --git a/src/WorldsYetUnseen.Client/VolumeExplorationDiag.cs b/src/WorldsYetUnseen.Client/VolumeExplorationDiag.cs
+new file mode 100644
+index 0000000..63dcb1d
+--- /dev/null
++++ b/src/WorldsYetUnseen.Client/VolumeExplorationDiag.cs
+@@ -0,0 +1,55 @@
++using System.Diagnostics;
++using System.Globalization;
++using System.Numerics;
++using Groundwork.Voxels;
++
++namespace WorldsYetUnseen.Client;
++
++// LOCAL MEASUREMENT SWITCHES, never committed. Without the variables nothing changes.
++internal sealed partial class VolumeExploration
++{
++    private readonly record struct DiagView(float Yaw, float Pitch, ulong? Tick);
++    private static readonly DiagView[] DiagViews = Views("WYU_DIAG_VIEWS"), DiagFlightViews = Views("WYU_DIAG_FLIGHT_VIEWS");
++    private static readonly double DiagViewSeconds = double.Parse(Environment.GetEnvironmentVariable("WYU_DIAG_VIEW_SECONDS") ?? "3", CultureInfo.InvariantCulture);
++    private static readonly ulong? DiagOrbitTime = ulong.TryParse(Environment.GetEnvironmentVariable("WYU_DIAG_ORBIT_TIME"), out var orbit) ? orbit : null;
++    // "57:6,80:2": stop the flight clock there for that many seconds
++    private static readonly (double Height, double Seconds)[] DiagHolds = (Environment.GetEnvironmentVariable("WYU_DIAG_HOLD") ?? "")
++        .Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Split(':')).Select(x => (Number(x[0]), Number(x[1]))).ToArray();
++    private long _diagStart, _diagHold;
++    private int _diagIndex = -1, _diagHoldIndex;
++
++    private static double Number(string text) => double.Parse(text, CultureInfo.InvariantCulture);
++    private static DiagView[] Views(string name) => (Environment.GetEnvironmentVariable(name) ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)
++        .Select(x => x.Split(',')).Select(x => new DiagView((float)Number(x[0]), (float)Number(x[1]), x.Length > 2 ? ulong.Parse(x[2], CultureInfo.InvariantCulture) : null)).ToArray();
++
++    private void DiagLook()
++    {
++        if (DiagViews.Length == 0) return;
++        if (_diagStart == 0) _diagStart = Stopwatch.GetTimestamp();
++        var index = Math.Min((int)(Stopwatch.GetElapsedTime(_diagStart).TotalSeconds / DiagViewSeconds), DiagViews.Length - 1);
++        var view = DiagViews[index];
++        (_yaw, _pitch) = (view.Yaw, view.Pitch);
++        if (view.Tick is { } tick) _previewTime = tick;
++        if (index != _diagIndex) { _diagIndex = index; Console.WriteLine(FormattableString.Invariant($"DIAG VIEW {index} yaw={view.Yaw} pitch={view.Pitch} tick={view.Tick}")); }
++    }
++
++    private int DiagSteps(int steps, double height)
++    {
++        if (_diagHoldIndex >= DiagHolds.Length || height < DiagHolds[_diagHoldIndex].Height) return steps;
++        if (_diagHold == 0) { _diagHold = Stopwatch.GetTimestamp(); Console.WriteLine(FormattableString.Invariant($"DIAG HOLD {height:F1}")); }
++        if (Stopwatch.GetElapsedTime(_diagHold).TotalSeconds < DiagHolds[_diagHoldIndex].Seconds) return 0;
++        Console.WriteLine(FormattableString.Invariant($"DIAG HOLD END {height:F1}"));
++        _diagHold = 0; _diagHoldIndex++;
++        return steps;
++    }
++
++    private (Vector3, Vector3) DiagFlightLook(PlanetVector position, PlanetVector heading, (Vector3, Vector3) normal)
++    {
++        if (DiagFlightViews.Length == 0) return normal;
++        if (_diagHold == 0 && _diagHoldIndex == 0) _diagStart = Stopwatch.GetTimestamp();
++        var index = (int)(Stopwatch.GetElapsedTime(_diagStart).TotalSeconds / DiagViewSeconds) % DiagFlightViews.Length;
++        if (index != _diagIndex) { _diagIndex = index; Console.WriteLine($"DIAG FLIGHT VIEW {index}"); }
++        (_yaw, _pitch) = (DiagFlightViews[index].Yaw, DiagFlightViews[index].Pitch);
++        return WalkingView(position, heading);
++    }
++}
+diff --git a/src/WorldsYetUnseen.Client/VolumeExplorationFlight.cs b/src/WorldsYetUnseen.Client/VolumeExplorationFlight.cs
+index 938af13..9c0634d 100644
+--- a/src/WorldsYetUnseen.Client/VolumeExplorationFlight.cs
++++ b/src/WorldsYetUnseen.Client/VolumeExplorationFlight.cs
+@@ -152,7 +152,7 @@ internal sealed partial class VolumeExploration
+                     continue;
+                 }
+ 
+-                var steps = scripted && !BiomeMeasurements.Enabled ? 120 : 12;
++                var steps = DiagSteps(scripted && !BiomeMeasurements.Enabled ? 120 : 12, flight.Height);
+                 long transitionStarted = 0;
+                 long acceptedAt = 0;
+                 string? transition = null;
+@@ -304,6 +304,7 @@ internal sealed partial class VolumeExploration
+                     if (flight.Phase != previousPhase)
+                     {
+                         previousPhase = flight.Phase;
++                        if (DiagOrbitTime is { } diag && previousPhase == ProceduralFlightPhase.Orbit) _previewTime = diag;
+                         diagnostics?.Write("flight", FormattableString.Invariant(
+                             $"stage={flight.Phase} tick={flight.Tick} revision={revision}"));
+                         if (scripted)
+@@ -990,7 +991,7 @@ internal sealed partial class VolumeExploration
+             return ApplyAtmosphere(new(view, legacyEye, legacyForward, legacyUp, 0.95f,
+                 0.08f, FlightViewFarPlane, Vector4.One, Sky), Atmosphere(legacyEye, visualClock.Tick, visualClock.Fraction));
+         }
+-        var (forward, up) = ProceduralGlobe.ViewBasis(position, heading);
++        var (forward, up) = DiagFlightLook(position, heading, ProceduralGlobe.ViewBasis(position, heading));
+         var eye = FlightEye(position);
+         var weather = Atmosphere(eye, visualClock.Tick, visualClock.Fraction);
+         return ApplySky(ApplyAtmosphere(new(view, eye, forward, up, ProceduralGlobe.FieldOfView,
