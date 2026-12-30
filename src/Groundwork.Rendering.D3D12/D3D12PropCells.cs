@@ -16,7 +16,8 @@ public readonly record struct D3D12PropStatistics(int UploadBytes, int PayloadBy
     int Instances, int DeferredCells, long NativeBytes);
 
 /// <summary>Opt-in fading of opaque props. The default value turns it off.</summary>
-/// <remarks>A cell that had no instances fades in over Duration once it is resident. A replaced cell keeps its state.
+/// <remarks>A cell that had no instances fades in over Duration once it is resident, unless it was staged without a fade.
+/// A replaced cell keeps its state.
 /// Props also fade out over the last DistanceFraction of their model range. Both dissolve the opaque pixels, so props
 /// need no sorting and keep writing depth. Transparent props do not fade.</remarks>
 public readonly record struct D3D12PropFade(TimeSpan Duration, float DistanceFraction)
@@ -55,7 +56,7 @@ public sealed partial class D3D12PropCells
     internal bool Closed;
     internal D3D12PropStatistics Statistics;
 
-    internal readonly record struct StagedCell(PropCellRequest Request, int[] PayloadIndices);
+    internal readonly record struct StagedCell(PropCellRequest Request, int[] PayloadIndices, bool FadeIn);
 
     public D3D12PropCells(PropCellLimits limits, int instancesPerCell, ulong seed, uint recipe,
         ReadOnlySpan<D3D12PropAsset> assets)
@@ -280,7 +281,9 @@ public sealed partial class D3D12PropCells
     }
 
     /// <summary>Transfer the result after worker exit and terrain lease release.</summary>
-    public PropCellResult TryStage(PropCellRequest request, PropPoint origin, ReadOnlySpan<PropPlacement> instances)
+    /// <param name="fadeIn">False shows a new cell at once, for example because another cell showed its props until now.
+    /// It has no effect on a replacement and on a stream without a fade.</param>
+    public PropCellResult TryStage(PropCellRequest request, PropPoint origin, ReadOnlySpan<PropPlacement> instances, bool fadeIn = true)
     {
         lock (Gate)
         {
@@ -291,7 +294,7 @@ public sealed partial class D3D12PropCells
             {
                 try
                 {
-                    Ready[Array.IndexOf(Ready, default)] = new(request, new int[instances.Length]);
+                    Ready[Array.IndexOf(Ready, default)] = new(request, new int[instances.Length], fadeIn);
                 }
                 catch
                 {

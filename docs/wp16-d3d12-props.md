@@ -27,7 +27,7 @@ The dense route screen repeats the cells and camera phases of the installed dens
 
 `new D3D12PropCells(..., new D3D12PropFade(TimeSpan.FromSeconds(0.4), 0.15f))` makes opaque props appear and disappear gradually. Without this argument there is no fade, no extra pipeline and no extra memory, and the stream draws as before.
 
-- **Time.** A cell that had no instances fades in over `Duration`, starting with the first frame that draws it. A replacement keeps the state of the cell it replaces, so an edit does not hide resident props. An evicted cell disappears at once and fades in again when it returns.
+- **Time.** A cell that had no instances fades in over `Duration`, starting with the first frame that draws it. A replacement keeps the state of the cell it replaces, so an edit does not hide resident props. An evicted cell disappears at once and fades in again when it returns. `TryStage(..., fadeIn: false)` shows a new cell at once. Use it when another cell showed the same props until now, or when an object must not dissolve.
 - **Distance.** Props fade out over the last `DistanceFraction` of their model range. The fade ends one scaled model radius before the range, so every part of an instance is gone before its origin leaves the range. A model that is larger than its range does not fade by distance.
 
 A dissolving pixel shader discards a growing share of the pixels. The remaining pixels are the exact opaque prop with its depth, so props need no sorting. The pattern depends only on the pixel, and the clock is read once per recorded cut, so a foreground replay discards the same pixels.

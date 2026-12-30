@@ -105,10 +105,11 @@ internal sealed unsafe partial class GpuDevice
         for (var slot = 0; slot < _propFadeProgress.Length; slot++)
         {
             var resident = _propResidentPayloads[slot] is { Length: > 0 };
-            var candidate = _propCandidateBySlot[slot] >= 0;
-            // A replacement continues the fade of the instances it replaces.
-            _propFadeFrameStarts[slot] = resident ? _propFadeStarts[slot] : now;
-            var progress = duration <= 0 || !resident && !candidate ? 1f :
+            var candidate = _propCandidateBySlot[slot];
+            // A replacement continues the fade of the instances it replaces. A cell staged without a fade starts at its end.
+            _propFadeFrameStarts[slot] = resident ? _propFadeStarts[slot] :
+                candidate < 0 || stream.Ready[candidate].FadeIn ? now : now - (long)Math.Ceiling(duration);
+            var progress = duration <= 0 || !resident && candidate < 0 ? 1f :
                 (float)Math.Clamp((now - _propFadeFrameStarts[slot]) / duration, 0, 1);
             _propFadeProgress[slot] = progress;
             _propFadeRunning |= progress < 1;
