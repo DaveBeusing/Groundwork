@@ -10,7 +10,7 @@ Night visibility is controlled separately from scene exposure. `CelestialTwiligh
 
 Portable fixtures check every one of the 925 generated shader rows against the pinned selection and the runtime catalogue limits, and check named reference stars and pairs (Dubhe–Merak, Betelgeuse–Rigel, Vega–Altair, Sirius–Betelgeuse, Polaris–Dubhe) against independent J2000 positions within 0.1° across rotated observer frames. A WARP fixture reads Dubhe–Merak and Betelgeuse–Rigel back from rendered pixels. Their positions and separation stay within 0.1° at three latitudes, from the ground to orbit and after a rebase, for both catalogues.
 
-The Milky Way is a separately authored smooth galactic-plane/bulge/dust approximation in the same J2000 frame, not a photographic panorama. It contains no bright point sources and is combined once with catalogue radiance. Selected observational nebula assets and full astrometric observer simulation remain future work; this pilot does not close #189.
+The Milky Way is a separately authored smooth galactic-plane/bulge/dust approximation in the same J2000 frame, not a photographic panorama. It contains no bright point sources and is combined once with catalogue radiance. Observational nebula images and full astrometric observer simulation remain future work; this pilot does not close #189.
 
 ## BrightStarsJ2000V2
 
@@ -23,7 +23,16 @@ The Milky Way is a separately authored smooth galactic-plane/bulge/dust approxim
 
 With scene color output, the sky marks point sources of both versions with alpha two in the linear target. The edge filter skips these pixels, because it would smear stars into small crosses. Media passes keep this mark, and the display alpha stays one.
 
-GPU time of V2 on hardware is not measured. WYU gameplay, visual acceptance and default activation remain open.
+## BrightStarsJ2000V3
+
+`RenderCelestialCatalogue.BrightStarsJ2000V3` keeps the stars, band and Magellanic Clouds of V2. A table of 26 nebulae and galaxies replaces the six emission patches of V2, among them the Orion Nebula with Barnard's Loop, the Rosette, North America, Lagoon and Carina nebulae, the Pleiades and the Andromeda Galaxy.
+
+- `eng/night-sky/source/nebulae.csv` lists real J2000 centres, sizes and position angles. Brightness, colour and the ring columns are authored, and so are all shapes: they are filtered noise, not images.
+- `eng/night-sky/cook_nebulae.py` turns the table into shader constants. One 32-bit mask per cube cell names the objects that can touch it, at most four, so a pixel never walks the whole table. Table and masks take 3,200 bytes.
+- Noise below the pixel size fades to its mean, so the shapes do not flicker while the camera turns.
+- The nebulae follow `BackgroundRadiance` and the twilight factor. They are not marked as point sources.
+
+GPU time of V2 and V3 on hardware is not measured. WYU gameplay, visual acceptance and default activation remain open.
 
 The [existing optical contract](architecture/optical-composition-contract.md) records the exact native boundary: atmospheric RGB transmission and scattering precede one sky tone map; this does not create an opaque-scene HDR pipeline. The existing depth test blocks background celestial light. Catalogue mode excludes legacy procedural-star atlas/fused coverage certificates; legacy inputs retain their original paths.
 

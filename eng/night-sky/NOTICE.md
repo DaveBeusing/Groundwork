@@ -42,7 +42,14 @@ in Liu et al., *Reconsidering the Galactic coordinate system*, A&A 526 A16 (2011
 galactic band and nebula shapes are authored procedural content. Only the nebula centres
 follow public galactic coordinates; no image, survey data or upstream code is copied.
 
+`source/nebulae.csv`, `NightNebulae.hlsli` and its generated table (Apache-2.0) are authored too.
+Centres, sizes and position angles are rounded, commonly published J2000 values. Brightness, colours
+and shapes are authored; no image, survey data or upstream code is copied.
+
 ## Reproduce
+
+Run `python eng/night-sky/cook_nebulae.py` after a change of `source/nebulae.csv`, with `--check`
+to verify only. The rest of this section covers the star catalogue.
 
 Run `python eng/night-sky/cook_catalogue.py` with Python 3 (stdlib only).
 Use `--check` to verify checked-in generated output without modifying it.

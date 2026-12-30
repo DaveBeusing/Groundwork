@@ -17,6 +17,7 @@ public sealed partial class PresentationSmokeTests
     [TestMethod]
     [DataRow(RenderCelestialCatalogue.BrightStarsJ2000V1)]
     [DataRow(RenderCelestialCatalogue.BrightStarsJ2000V2)]
+    [DataRow(RenderCelestialCatalogue.BrightStarsJ2000V3)]
     public void WarpCelestialSkyKeepsKnownStarAnglesAcrossLatitudeAltitudeAndRebase(RenderCelestialCatalogue catalogue)
     {
         const int size = 401;

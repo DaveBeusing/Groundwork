@@ -397,6 +397,8 @@ jobs:
         run: |
           python eng/night-sky/cook_catalogue.py --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python eng/night-sky/cook_nebulae.py --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           git diff --exit-code -- eng/night-sky/manifest.json src/Groundwork.Rendering.D3D12/Shaders/CelestialCatalogue.generated.hlsli
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~Celestial"
