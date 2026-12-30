@@ -145,6 +145,118 @@ public sealed class PropPackedSelectionTests
     }
 
     [TestMethod]
+    [DataRow(1)]
+    [DataRow(2)]
+    public void PackedFadeSpansMatchTheRecordsAndCoverEveryChangingInstance(int seed)
+    {
+        const double fraction = .3;
+        const int cells = 24, perCell = 12, residents = cells * perCell;
+        PropModel[] models = [new(7, 20, .4f, 40, 9, 14), new(1, 3, .1f, 18, 4, 8), new(3, 9, 2, 6, 0, 0)];
+        var random = new Random(seed);
+        var records = new Lane(new(new(cells, cells, residents, residents, 6), 42, 1, models), residents);
+        var packed = new Lane(new(new(cells, cells, residents, residents, 6), 42, 1, models), residents);
+        packed.Owner.EnablePackedSelection();
+        var keys = Enumerable.Range(0, cells).Select(i => new PropCellKey(i * 7 % cells, i % 5, 0)).ToArray();
+        var payloads = new int[cells][];
+        foreach (var lane in new[] { records, packed })
+        {
+            lane.Owner.EnableFade();
+            lane.Owner.Publish(new(Guid.Parse("11111111-1111-1111-1111-111111111111"), 1, 1, 1), keys);
+        }
+        for (var i = 0; i < cells; i++)
+        {
+            var placements = Enumerable.Range(0, random.Next(1, perCell + 1)).Select(ordinal => new PropPlacement((uint)ordinal,
+                random.Next(models.Length), new((float)random.NextDouble() * 8 - 4, 0, (float)random.NextDouble() * 8 - 4),
+                Quaternion.Identity, .5f + (float)random.NextDouble(), uint.MaxValue)).ToArray();
+            foreach (var owner in new[] { records.Owner, packed.Owner })
+            {
+                var request = Stage(owner, keys[i], new(keys[i].X * 3 - 36, 0, i % 3 * 8), placements);
+                Assert.AreEqual(PropCellResult.Accepted, owner.ReadStagedLength(request, out var slot, out var length));
+                Assert.AreEqual(PropCellResult.Accepted, owner.TryInstall(request));
+                payloads[slot] = Enumerable.Range(slot * perCell, length).ToArray();
+            }
+        }
+        var progress = new float[cells];
+        PropFadeSpan[] expected = new PropFadeSpan[residents], actual = new PropFadeSpan[residents];
+        int byTime = 0, byDistance = 0, settled = 0, joined = 0;
+        for (var step = 0; step < 300; step++)
+        {
+            // Some frames have no running fade, and cells that arrived together share their progress.
+            for (var slot = 0; slot < cells; slot++)
+                progress[slot] = step % 3 == 0 || random.Next(2) == 0 ? 1 : random.Next(3) / 4f;
+            var eye = new PropPoint(random.NextDouble() * 80 - 40, random.NextDouble() * 6, random.NextDouble() * 40 - 20);
+            var planes = step % 2 == 0 ? Box : View(random);
+            records.Owner.BeginFrame(); packed.Owner.BeginFrame();
+            var count = records.Default(eye, planes, default, payloads, null).Count;
+            Assert.AreEqual(count, packed.Packed(eye, planes, default, payloads, null).Count);
+            var spans = records.Owner.CollectFadeSpans(records.Visible.AsSpan(0, count), eye, fraction, progress, expected);
+            Assert.AreEqual(spans, packed.Owner.CollectFadeSpans(eye, fraction, progress, actual));
+            CollectionAssert.AreEqual(expected[..spans], actual[..spans], $"Spans differ at step {step}.");
+            if (spans > 1)
+            {
+                Assert.AreEqual(-1, records.Owner.CollectFadeSpans(records.Visible.AsSpan(0, count), eye, fraction, progress, new PropFadeSpan[spans - 1]));
+                Assert.AreEqual(-1, packed.Owner.CollectFadeSpans(eye, fraction, progress, new PropFadeSpan[spans - 1]));
+            }
+            for (int i = 0, span = 0; i < count; i++)
+            {
+                var visible = records.Visible[i];
+                while (span < spans && expected[span].Start + expected[span].Count <= i) span++;
+                var inside = span < spans && expected[span].Start <= i;
+                if (inside)
+                {
+                    Assert.AreEqual(progress[(int)visible.CellSlot], expected[span].Progress);
+                    if (progress[(int)visible.CellSlot] < 1) byTime++; else byDistance++;
+                    if (i > expected[span].Start && records.Visible[i - 1].CellSlot != visible.CellSlot) joined++;
+                    continue;
+                }
+                settled++;
+                Assert.AreEqual(1f, progress[(int)visible.CellSlot]);
+                var model = models.Single(m => m.Model == visible.Model);
+                Assert.IsTrue(records.Owner.TryReadFrame(visible, out var data, out var center));
+                var distance = Math.Sqrt(new PropPoint(center.X + data.Translation.X, center.Y + data.Translation.Y,
+                    center.Z + data.Translation.Z).RelativeTo(eye).LengthSquared);
+                var largest = 0f;
+                for (var j = 0; j < count; j++)
+                    if (records.Visible[j].Model == visible.Model && records.Owner.TryReadFrame(records.Visible[j], out var other, out _))
+                        largest = Math.Max(largest, other.Scale);
+                // The drawn instances bound the recorded radius from below, and with it the begin from above.
+                Assert.IsLessThanOrEqualTo(model.Range * (1 - fraction) - largest * model.Radius, distance + data.Scale * model.Radius);
+            }
+            records.Owner.CommitFrame(); packed.Owner.CommitFrame();
+        }
+        foreach (var covered in new[] { byTime, byDistance, settled, joined }) Assert.IsGreaterThan(0, covered);
+        var warm = GC.GetAllocatedBytesForCurrentThread();
+        packed.Owner.BeginFrame();
+        packed.Packed(default, Box, default, payloads, null);
+        var last = packed.Owner.CollectFadeSpans(default, fraction, progress, actual);
+        packed.Owner.AbortFrame();
+        Assert.AreEqual(warm, GC.GetAllocatedBytesForCurrentThread());
+        Assert.IsGreaterThan(0, last);
+    }
+
+    [TestMethod]
+    public void PackedFadeEndsBeforeAnInstanceLeavesItsRangeAndRejectsInvalidSettings()
+    {
+        var owner = new PropCellAdmission(new(1, 1, 2, 2, 4), 1, 1, [new(1, 1, 2, 40, 10, 15), new(2, 1, 5, 4, 2, 3)]);
+        owner.EnableFade();
+        owner.Publish(new(Guid.NewGuid(), 1, 1, 1), [default]);
+        Stage(owner, default, default, [new(0, 0, default, Quaternion.Identity, 1.5f, 0), new(1, 1, default, Quaternion.Identity, 1, 0)]);
+        Assert.AreEqual((27d, 37d), owner.FadeDistances(0, .25));
+        Assert.AreEqual((27d, 37d), owner.FadeDistances(1, .25));
+        Assert.AreEqual((double.MaxValue, double.MaxValue), owner.FadeDistances(0, 0));
+        Assert.AreEqual((double.MaxValue, double.MaxValue), owner.FadeDistances(2, .25), "A model larger than its range keeps its pixels.");
+        Assert.ThrowsExactly<InvalidOperationException>(owner.EnableFade);
+
+        var mesh = RenderMesh.Create([default, Vector3.UnitX, Vector3.UnitY], [0, 1, 2]);
+        D3D12PropAsset[] assets = [new(new(1, 1, 2, 40, 10, 15), mesh, mesh)];
+        Assert.IsFalse(new D3D12PropCells(new(1, 1, 1, 1, 2), 1, 42, 1, assets).Fade.IsEnabled);
+        Assert.IsTrue(new D3D12PropCells(new(1, 1, 1, 1, 2), 1, 42, 1, assets, new D3D12PropFade(default, .1f)).Fade.IsEnabled);
+        foreach (var invalid in new D3D12PropFade[] { new(TimeSpan.FromTicks(-1), 0), new(TimeSpan.FromHours(1), 0),
+            new(default, 1), new(default, -.1f), new(default, float.NaN) })
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new D3D12PropCells(new(1, 1, 1, 1, 2), 1, 42, 1, assets, invalid));
+    }
+
+    [TestMethod]
     public void PackedSelectionKeepsInclusiveThresholdsAndPlaneLimits()
     {
         // Instances on, one float step inside and one step outside every limit.

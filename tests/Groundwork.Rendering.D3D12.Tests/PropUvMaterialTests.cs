@@ -242,7 +242,7 @@ public sealed partial class PresentationSmokeTests
         private readonly D3D12TextureView _view;
         private readonly uint _key;
         private ulong _revision, _sequence;
-        internal PropUvFixture(bool warp, uint key = 65_537, Quaternion? rotation = null, float handedness = 1, bool alphaMaskRequired = false, bool varyingMaskUvs = false, bool followingOpaque = false, bool includeLeadingMask = true, bool propMipTailPreview = false, float mipUvScale = 1, bool foregroundReference = false, bool transparent = false, GpuRetirementTestHooks? hooks = null, D3D12SceneColorOutput? sceneColorOutput = null)
+        internal PropUvFixture(bool warp, uint key = 65_537, Quaternion? rotation = null, float handedness = 1, bool alphaMaskRequired = false, bool varyingMaskUvs = false, bool followingOpaque = false, bool includeLeadingMask = true, bool propMipTailPreview = false, float mipUvScale = 1, bool foregroundReference = false, bool transparent = false, GpuRetirementTestHooks? hooks = null, D3D12SceneColorOutput? sceneColorOutput = null, D3D12PropFade fade = default)
         {
             _key = key;
             _view = new(Guid.NewGuid(), _identity, 1, 1);
@@ -260,9 +260,9 @@ public sealed partial class PresentationSmokeTests
                 var opaqueMesh = RenderMesh.Create(mesh.Positions, mesh.Indices,
                     [0xffff0000, 0xffff0000, 0xffff0000, 0xffff0000]);
                 Props = new(new(1, 1, 2, 2, 4), 2, 42, 1,
-                    [firstAsset, new(new(2, checked(key + 1), 2, 40, 20, 24), opaqueMesh, opaqueMesh)]);
+                    [firstAsset, new(new(2, checked(key + 1), 2, 40, 20, 24), opaqueMesh, opaqueMesh)], fade);
             }
-            else Props = new(new(1, 1, 1, 1, 2), 1, 42, 1, [firstAsset]);
+            else Props = new(new(1, 1, 1, 1, 2), 1, 42, 1, [firstAsset], fade);
             Props.Publish(new(_view.World, 1, 1, 1), [default]);
             Assert.AreEqual(PropCellResult.Accepted, Props.TryRequest(default, followingOpaque && includeLeadingMask ? 2 : 1, out var request));
             PropPlacement[] placements = followingOpaque

@@ -22,3 +22,25 @@ dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --filter "FullyQua
 ```
 
 The dense route screen repeats the cells and camera phases of the installed dense route for the packed path, with retained and with evicted CPU caches. Both are diagnostics. They do not qualify the 500 µs gate, which covers the native route including draw recording. The packed selection [passed that gate](https://github.com/DaveBeusing/Groundwork/issues/114#issuecomment-8188048239) on the reference machine on 29 December 2026.
+
+## Fading
+
+`new D3D12PropCells(..., new D3D12PropFade(TimeSpan.FromSeconds(0.4), 0.15f))` makes opaque props appear and disappear gradually. Without this argument there is no fade, no extra pipeline and no extra memory, and the stream draws as before.
+
+- **Time.** A cell that had no instances fades in over `Duration`, starting with the first frame that draws it. A replacement keeps the state of the cell it replaces, so an edit does not hide resident props. An evicted cell disappears at once and fades in again when it returns.
+- **Distance.** Props fade out over the last `DistanceFraction` of their model range. The fade ends one scaled model radius before the range, so every part of an instance is gone before its origin leaves the range. A model that is larger than its range does not fade by distance.
+
+A dissolving pixel shader discards a growing share of the pixels. The remaining pixels are the exact opaque prop with its depth, so props need no sorting. The pattern depends only on the pixel, and the clock is read once per recorded cut, so a foreground replay discards the same pixels.
+
+The selected references of a cell are contiguous inside each model, material and LOD group. A fading cell is drawn separately with its own root constants, and neighbouring cells with the same progress share a draw. References, instance payload, upload bytes and vertex shaders do not change. Settled cells inside the full range keep the ordinary pipeline. A cut that would need more than 2,048 separate runs is drawn without a fade. Frames with a running time fade do not preserve their color for reuse. A caller that renders only on demand must keep rendering until the fade has ended.
+
+Transparent props and the diagnostic compact selection do not fade. If a fade pipeline cannot be created for lack of memory, props appear at once.
+
+The opt-in GPU comparison draws 1,024 overlapping props at 1920×1080 with the fade off, settled, half finished in time and spread over the distance. It alternates the order over five pairs of 2,000 frames and prints one JSON line per run:
+
+```powershell
+$env:GROUNDWORK_WP16_FADE_SCREEN = 'Hardware'
+dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --filter "FullyQualifiedName~OptInPropFadeGpuScreen" --logger "console;verbosity=detailed"
+```
+
+`Warp` instead of `Hardware` only checks that the command works. The comparison is a diagnostic and has not been run on the reference machine yet. Use an exclusive measurement window.
