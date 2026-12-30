@@ -80,15 +80,18 @@ public sealed partial class PresentationSmokeTests
     }
 
     // The globe of a flight needs the foreground pipeline in its first image. The ground must have compiled it before.
+    // The ground can draw reduced clouds although the globe draws them at full resolution.
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
-    [DataRow(false)]
-    [DataRow(true)]
-    public async Task WarpVolumeAuroraSceneOutputSkyFramePreparesTheForegroundPipelineForTheSession(bool dormantAurora)
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    public async Task WarpVolumeAuroraSceneOutputSkyFramePreparesTheForegroundPipelineForTheSession(bool dormantAurora, bool reducedClouds)
     {
         await using var run = await VolumeAuroraNativeRun.Start(true, foregroundPreview: true, sceneColor: PlainSceneOutput);
         Assert.IsTrue(VolumeForegroundPipelineIsAbsent(run.Gpu));
         var active = VolumeAuroraNativeRun.Sky();
         var request = dormantAurora ? active with { Aurora = active.Aurora!.Value with { Activity = 0 } } : VolumeCloudSky();
+        if (reducedClouds) request = WithReducedClouds(request);
         var sky = await run.Draw(run.Camera() with { Sky = request });
         Assert.AreEqual(dormantAurora ? D3D12OpticalStatus.Disabled : D3D12OpticalStatus.ReadyRasterSky, sky.Snapshot.OpticalStatus,
             $"Sky refused: {sky.Snapshot.VolumeOpticalReason}.");
