@@ -39,7 +39,8 @@ public sealed partial class PresentationSmokeTests
             using var report = JsonDocument.Parse(await File.ReadAllBytesAsync(output));
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
-            Assert.HasCount(13 + 4 * 2, timings);
+            // Four globe views with layers, deck and layers-temporal.
+            Assert.HasCount(13 + 4 * 3, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
