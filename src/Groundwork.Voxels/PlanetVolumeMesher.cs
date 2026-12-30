@@ -51,6 +51,8 @@ public sealed class PlanetVolumeMesh
     internal PlanetVolumeMesh ForPlan(VolumeMeshPlan plan) =>
         new(plan.Descriptor, Origin, plan.TerrainRevision, LodMask, plan.Identity, _triangles, OuterRadiusCells);
 
+    internal bool SharesTriangles(PlanetVolumeMesh other) => ReferenceEquals(_triangles, other._triangles);
+
     private static double OuterRadius(LatticeCoordinate origin, VolumeTriangle[] triangles)
     {
         var squared = 0d;

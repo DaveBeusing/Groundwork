@@ -202,6 +202,56 @@ public sealed class PlanetLocalDensityIntervalTests
     }
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void PartialImportsShareArraysUntilEitherStoreSamplesMore(bool recipientFirst)
+    {
+        var field = Field(Cohort, 42);
+        var key = new LatticeBrick(3, -1, -1);
+        var donor = Store(field, DensityIntervalMode.ConservativeProof, 1);
+        Assert.IsTrue(donor.TryGenerateProfiled(key, out var timing));
+        Assert.IsTrue(timing.ProvenSubBlocks is > 0 and < 64, $"{timing.ProvenSubBlocks}");
+        var recipient = Store(field, DensityIntervalMode.ConservativeProof, 1);
+        Assert.IsTrue(recipient.TryImport(key, donor));
+        var shared = donor.ReadPayload(key);
+        Assert.AreSame(shared.Density, recipient.ReadPayload(key).Density);
+        Assert.AreSame(shared.Materials, recipient.ReadPayload(key).Materials);
+        var density = (long[])shared.Density!.Clone();
+        var materials = (ushort[])shared.Materials!.Clone();
+
+        var control = Store(field, DensityIntervalMode.FullSignScan, 1);
+        Assert.IsTrue(control.TryGenerate(key));
+        var expected = control.Fingerprint(key);
+        var (first, second) = recipientFirst ? (recipient, donor) : (donor, recipient);
+        Assert.AreEqual(expected, first.Fingerprint(key));
+        Assert.AreNotSame(shared.Density, first.ReadPayload(key).Density);
+        Assert.AreSame(shared.Density, second.ReadPayload(key).Density);
+        Assert.AreEqual(0L, second.DeferredSubBlockSamples);
+        Assert.AreEqual(expected, second.Fingerprint(key));
+        CollectionAssert.AreEqual(density, shared.Density, "Shared arrays must never be written.");
+        CollectionAssert.AreEqual(materials, shared.Materials, "Shared arrays must never be written.");
+    }
+
+    [TestMethod]
+    public void NeighborsSampledAfterAnImportAreStillCompared()
+    {
+        var field = Field(Cohort, 42);
+        var key = new LatticeBrick(3, -1, -1);
+        var neighbor = new LatticeBrick(3, 0, -1);
+        var donor = Store(field, DensityIntervalMode.ConservativeProof, 2);
+        Assert.IsTrue(donor.TryGenerate(key));
+        Assert.IsTrue(donor.TryGenerate(neighbor));
+        var recipient = Store(field, DensityIntervalMode.ConservativeProof, 2);
+        Assert.IsTrue(recipient.TryImport(key, donor));
+        _ = recipient.Fingerprint(key);
+        // The recipient sampled the rest of this brick itself, so its donor never compared these vertices.
+        var own = recipient.ReadPayload(key).Density!;
+        for (var index = 0; index < own.Length; index++)
+            own[index]++;
+        Assert.ThrowsExactly<InvalidOperationException>(() => recipient.TryImport(neighbor, donor));
+    }
+
+    [TestMethod]
     public void CohortMeshesAndPayloadsMatchTheFullSignScanOracle()
     {
         // The portable cold-brick cohort: surface, inside, outside, cube edge and corner windows.

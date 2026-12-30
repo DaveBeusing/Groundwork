@@ -44,6 +44,8 @@ public sealed class PlanetBrickStore
     public const int BrickPayloadBytes = checked(VertexCount * sizeof(long) + CellCount * sizeof(ushort));
 
     private readonly object _gate = new();
+    // Marks imported entries without keeping this store alive.
+    private readonly object _identity = new();
     private readonly Dictionary<LatticeBrick, Entry> _entries = new();
     private readonly IPlanetBrickSource _source;
     private readonly long _payloadLimit;
@@ -126,21 +128,15 @@ public sealed class PlanetBrickStore
             provenAir = source.ProvenAirBlocks;
         }
 
-        // A complete donor payload is immutable and shared. A partial one is still written by the
-        // donor, so copy its sampled blocks under the donor entry's gate; the rest stays deferred.
+        // A complete donor payload is immutable and shared. A partial one is shared as well: from here on, either
+        // store copies the arrays before it samples another block. The unsampled blocks stay deferred.
         if (density is null)
         {
             lock (source.MaterializationGate)
             {
-                var (partialDensity, partialMaterials) = source.Arrays;
                 sampled = source.SampledBlocks;
-                if (partialDensity is not null && sampled != 0)
-                {
-                    density = (long[])partialDensity.Clone();
-                    materials = (ushort[])partialMaterials!.Clone();
-                }
-                else
-                    sampled = 0;
+                if (sampled != 0)
+                    (density, materials) = source.ShareArrays();
             }
         }
 
@@ -149,20 +145,28 @@ public sealed class PlanetBrickStore
             if (_entries.ContainsKey(key) || _payloadLimit - _chargedBytes < BrickPayloadBytes)
                 return false;
             if (density is not null)
-                ValidateSharedVertices(key, density, sampled);
+                ValidateSharedVertices(key, density, sampled, donor._identity);
             var entry = new Entry(key)
             {
                 UniformDensitySign = uniformDensitySign,
                 ProvenSolidBlocks = provenSolid,
                 ProvenAirBlocks = provenAir,
-                Availability = BrickAvailability.Known
+                Availability = BrickAvailability.Known,
+                Donor = donor._identity
             };
             if (density is not null)
-                entry.Publish(density, materials!, sampled);
+                entry.Publish(density, materials!, sampled, shared: sampled != AllBlocks);
             _entries.Add(key, entry);
             _chargedBytes += BrickPayloadBytes;
             return true;
         }
+    }
+
+    /// <summary>The arrays an entry holds right now, for tests of sharing.</summary>
+    internal (long[]? Density, ushort[]? Materials) ReadPayload(LatticeBrick key)
+    {
+        lock (_gate)
+            return _entries[key].Arrays;
     }
 
     private bool TryGenerateCore(LatticeBrick key, bool measure, out VolumeBrickGenerationTiming timing,
@@ -445,6 +449,11 @@ public sealed class PlanetBrickStore
             if (missing == 0)
                 return;
             var (density, materials) = entry.Arrays;
+            if (density is not null && entry.ArraysShared)
+            {
+                density = (long[])density.Clone();
+                materials = (ushort[])materials!.Clone();
+            }
             density ??= new long[VertexCount];
             materials ??= new ushort[CellCount];
             Sample(entry.Key.Vertex(0, 0, 0), density, materials, missing, false, CancellationToken.None);
@@ -453,6 +462,7 @@ public sealed class PlanetBrickStore
             {
                 // Earlier vertices were compared when they were sampled; compare the new ones.
                 ValidateSharedVertices(entry.Key, density, missing);
+                entry.Donor = null;
                 entry.Publish(density, materials, sampled);
             }
             Interlocked.Increment(ref _deferredMaterializations);
@@ -771,7 +781,8 @@ public sealed class PlanetBrickStore
 
     // Compare all intersecting faces, edges and corners against published payloads,
     // including evicted payloads still visible to readers. Concurrent generators publish serially.
-    private void ValidateSharedVertices(LatticeBrick key, long[] density, ulong sampled)
+    // The donor compared all its sampled vertices. Entries that still hold only its samples need no second comparison.
+    private void ValidateSharedVertices(LatticeBrick key, long[] density, ulong sampled, object? donor = null)
     {
         if ((sampled & BoundaryBlocks) == 0)
             return;
@@ -782,7 +793,8 @@ public sealed class PlanetBrickStore
         {
             var neighbor = new LatticeBrick(key.X + dx, key.Y + dy, key.Z + dz);
             // Unsampled vertices on either side are compared when they are sampled.
-            if (neighbor == key || !_entries.TryGetValue(neighbor, out var entry) || entry.Arrays.Density is not { } other)
+            if (neighbor == key || !_entries.TryGetValue(neighbor, out var entry) || entry.Arrays.Density is not { } other ||
+                donor is not null && ReferenceEquals(entry.Donor, donor))
                 continue;
             var otherSampled = entry.SampledBlocks;
             var complete = sampled == AllBlocks && otherSampled == AllBlocks;
@@ -883,11 +895,13 @@ public sealed class PlanetBrickStore
         public ulong ProvenAirBlocks { get; set; }
         public int Readers { get; set; }
         public object MaterializationGate { get; } = new();
+        /// <summary>The store that sampled everything this entry holds. Guarded by the owning store's gate.</summary>
+        public object? Donor { get; set; }
 
         public ulong ProvenBlocks => ProvenSolidBlocks | ProvenAirBlocks;
 
         // One immutable reference publishes the arrays and the blocks whose values they hold.
-        // Arrays are written only for unsampled blocks, under the materialization gate.
+        // Arrays are written only for unsampled blocks, under the materialization gate, and never while shared.
         public ulong SampledBlocks => Volatile.Read(ref _payload)?.Sampled ?? 0;
 
         public (long[]? Density, ushort[]? Materials) Arrays =>
@@ -908,9 +922,20 @@ public sealed class PlanetBrickStore
         private long[]? _completeDensity;
         private ushort[]? _completeMaterials;
 
-        public void Publish(long[] density, ushort[] materials, ulong sampled)
+        public bool ArraysShared => Volatile.Read(ref _payload)?.Shared == true;
+
+        /// <summary>Hands the arrays to another entry. The caller holds the materialization gate.</summary>
+        public (long[] Density, ushort[] Materials) ShareArrays()
         {
-            Volatile.Write(ref _payload, new PayloadArrays(density, materials, sampled));
+            var payload = _payload!;
+            if (!payload.Shared)
+                Volatile.Write(ref _payload, payload with { Shared = true });
+            return (payload.Density, payload.Materials);
+        }
+
+        public void Publish(long[] density, ushort[] materials, ulong sampled, bool shared = false)
+        {
+            Volatile.Write(ref _payload, new PayloadArrays(density, materials, sampled, shared));
             if (sampled == AllBlocks)
             {
                 Volatile.Write(ref _completeMaterials, materials);
@@ -918,7 +943,7 @@ public sealed class PlanetBrickStore
             }
         }
 
-        private sealed record PayloadArrays(long[] Density, ushort[] Materials, ulong Sampled);
+        private sealed record PayloadArrays(long[] Density, ushort[] Materials, ulong Sampled, bool Shared);
     }
 
     /// <summary>

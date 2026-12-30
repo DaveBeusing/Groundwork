@@ -69,6 +69,44 @@ public sealed class VolumeCollisionMetadataTests
         Assert.AreEqual(VolumeQueryStatus.Invalid,read.CopyMeshRegions(new VolumePhysicsMeshRegion[64]).Status);
     }
 
+    [TestMethod]
+    public void HandedOverMeshesTakeTheirCollisionDataAndRebuiltMeshesDoNot()
+    {
+        var source = new Source();
+        var selection = VolumeStreamingSelection.Select(Descriptor, default, new(1, 0, 0));
+        using var donor = Build(null, null);
+        Assert.IsGreaterThan(1, donor.Meshes.Count(static mesh => mesh.Triangles.Length != 0));
+        var rebuilt = Array.FindIndex(donor.Meshes, static mesh => mesh.Triangles.Length != 0);
+        using var cold = Build(null, null);
+        using var warm = Build(donor, rebuilt);
+        CollectionAssert.AreEqual(cold.CollisionMetadata, warm.CollisionMetadata);
+        Assert.AreEqual(cold.CollisionTriangleCount, warm.CollisionTriangleCount);
+        for (var index = 0; index < cold.Meshes.Length; index++)
+        {
+            CollectionAssert.AreEqual(cold.CollisionBlocks[index], warm.CollisionBlocks[index]);
+            CollectionAssert.AreEqual(cold.CollisionHierarchy[index], warm.CollisionHierarchy[index]);
+            Assert.AreEqual(index != rebuilt, ReferenceEquals(donor.CollisionBlocks[index], warm.CollisionBlocks[index]));
+            Assert.AreEqual(index != rebuilt, ReferenceEquals(donor.CollisionHierarchy[index], warm.CollisionHierarchy[index]));
+        }
+
+        VolumeArtifacts Build(VolumeArtifacts? from, int? fresh)
+        {
+            var store = new PlanetBrickStore(source, (long)selection.Requests.Length * PlanetBrickStore.BrickPayloadBytes, selection.Requests.Length);
+            foreach (var request in selection.Requests)
+                Assert.IsTrue(store.TryGenerate(request.Brick));
+            var plan = VolumeMeshPlan.TryCreate(store, selection.Requests, 1, long.MaxValue);
+            Assert.IsNotNull(plan);
+            var meshes = new List<PlanetVolumeMesh>();
+            for (var z = 0; z < plan.Depth; z += 2)
+            for (var y = 0; y < plan.Height; y += 2)
+            for (var x = 0; x < plan.Width; x += 2)
+                meshes.Add(from is not null && meshes.Count != fresh
+                    ? from.Meshes[meshes.Count].ForPlan(plan)
+                    : PlanetVolumeMesher.Build(plan, new(plan.Minimum.X + x, plan.Minimum.Y + y, plan.Minimum.Z + z), long.MaxValue)!);
+            return new(store, plan, [.. meshes], from);
+        }
+    }
+
     private sealed class Source : IPlanetBrickSource
     {
         public PlanetDescriptor Descriptor => VolumeCollisionMetadataTests.Descriptor;

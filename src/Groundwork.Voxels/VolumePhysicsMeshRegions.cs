@@ -45,13 +45,18 @@ internal readonly record struct VolumeCollisionMeshMetadata(VolumePhysicsMeshReg
     internal static long RequiredBytes(int count, long meshBytes) => checked(120L + (long)count * (Unsafe.SizeOf<VolumeCollisionMeshMetadata>() + 2 * IntPtr.Size + 64) +
         (meshBytes / PlanetVolumeMesher.TrianglePayloadBytes / VolumeCollisionBlock.Length + count) * (Unsafe.SizeOf<VolumeCollisionBlock>() + 2 * Unsafe.SizeOf<VolumeCollisionRange>()));
 
-    internal static VolumeCollisionMeshMetadata[] Build(PlanetVolumeMesh[] meshes)
+    internal static VolumeCollisionMeshMetadata[] Build(PlanetVolumeMesh[] meshes, VolumeArtifacts? donor = null)
     {
         if (meshes.Length > VolumePhysicsRead.MaximumMeshRegions) throw new InvalidOperationException("Mesh metadata capacity exceeded.");
         var result = new VolumeCollisionMeshMetadata[meshes.Length];
         Span<byte> digest = stackalloc byte[32];
         for (int i = 0; i < meshes.Length; i++)
         {
+            if (donor?.SharesCollision(i, meshes[i]) == true)
+            {
+                result[i] = donor.CollisionMetadata[i];
+                continue;
+            }
             var mesh = meshes[i]; double cell = mesh.Descriptor.CellSizeMeters;
             var minimum = new PlanetVector(double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
             var maximum = new PlanetVector(double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity);
