@@ -1228,6 +1228,39 @@ public sealed class VolumeCollisionTests
         }
     }
 
+    [TestMethod]
+    public async Task CoarseMeshCornersDecideInCoarseTerrain()
+    {
+        var vertex = VolumeStreamingSelection.Select(Descriptor, default, P(1, 0, 0)).Requests.ToArray()
+            .First(request => request.Stride == 2).Brick.Vertex(8, 8, 8);
+        var corner = P((double)vertex.X, (double)vertex.Y, (double)vertex.Z);
+
+        // One open vertex that the coarse mesh does not know, in otherwise solid ground.
+        var pocket = new LatticeCoordinate(vertex.X + 1, vertex.Y + 1, vertex.Z + 1);
+        using (var solid = new Run(p => p == pocket ? 50 : -100))
+        {
+            await solid.Publish(); using var lease = solid.Coordinator.TryRead(); Assert.IsNotNull(lease);
+            var inside = P(corner.X + 1.45, corner.Y + 1.45, corner.Z + 1.45);
+            Assert.AreEqual(VolumeQueryStatus.InitialOverlap, lease.Sweep(new VolumeCapsule(inside, inside, 0.1), default).Status);
+        }
+
+        // The uneven plane again, now through a coarse cell: its bulge is open ground there too.
+        var level = vertex.X + vertex.Y + vertex.Z;
+        using var uneven = new Run(p =>
+        {
+            var distance = (long)(p.X + p.Y + p.Z - level);
+            return distance < 0 ? distance * 20 : distance;
+        });
+        await uneven.Publish(); using var open = uneven.Coordinator.TryRead(); Assert.IsNotNull(open);
+        foreach (var (height, expected) in new[] { (-0.3, VolumeQueryStatus.InitialOverlap), (0.3, VolumeQueryStatus.Clear) })
+        {
+            // Below and above the plane, both rejected by trilinear density.
+            var offset = height / Math.Sqrt(3);
+            var point = P(corner.X + 0.4 + offset, corner.Y + 0.4 + offset, corner.Z - 0.8 + offset);
+            Assert.AreEqual(expected, open.Sweep(new VolumeCapsule(point, point, 0.25), default).Status, $"Height {height}");
+        }
+    }
+
     private sealed class Source(Func<LatticeCoordinate, long> density, PlanetDescriptor? descriptor = null) : IPlanetBrickSource
     {
         public PlanetDescriptor Descriptor => descriptor ?? VolumeCollisionTests.Descriptor;

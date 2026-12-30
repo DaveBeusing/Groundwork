@@ -714,20 +714,22 @@ internal static partial class VolumeCollision
 
     // Next to very uneven densities the trilinear solid can bulge past the committed mesh by more than a body radius.
     // The mesh is the surface that bodies touch, so there it decides: a point is outside when a straight segment
-    // reaches an open corner of its cell without crossing a triangle. Without that proof it stays embedded.
-    // The proof runs only for a start that trilinear density rejects. Its triangles count against the query's limits.
+    // reaches an open corner of its mesh cell without crossing a triangle. Without that proof it stays embedded.
+    // The proof runs only for a start that trilinear density rejects. The bounds and triangles it looks at count
+    // against the query's limits.
     private static bool Embedded(VolumeGeneration g, CollisionVector p, VolumeQueryLimits limits, ref int tests) =>
         Solid(g, p) && !ReachesOpenCorner(g, p, limits, ref tests);
 
     private static bool ReachesOpenCorner(VolumeGeneration g, CollisionVector p, VolumeQueryLimits limits, ref int tests)
     {
         var plan = g.Artifacts!.Plan;
-        var x = (int)Math.Floor(p.X); var y = (int)Math.Floor(p.Y); var z = (int)Math.Floor(p.Z);
+        // Coarse meshes know only every second vertex. An open vertex between them can lie inside the mesh.
+        var stride = plan.Stride(plan.BrickAt(new((int)p.X, (int)p.Y, (int)p.Z)));
+        var x = (int)p.X / stride * stride; var y = (int)p.Y / stride * stride; var z = (int)p.Z / stride * stride;
         for (var corner = 0; corner < 8; corner++)
         {
-            var i = x + (corner & 1); var j = y + (corner >> 1 & 1); var k = z + (corner >> 2);
+            var i = x + (corner & 1) * stride; var j = y + (corner >> 1 & 1) * stride; var k = z + (corner >> 2) * stride;
             var open = new CollisionVector(i, j, k);
-            // A corner past the window's last vertex has no weight in the trilinear value either.
             if (!Covers(g, p, Max(p, open)) || plan.ReadLattice(i, j, k) <= 0) continue;
             if (limits.TriangleTests <= tests) return false;
             var crossed = CrossesTriangle(g, p, open, new(limits.TriangleTests - tests, limits.Iterations), out var charged);
@@ -757,16 +759,17 @@ internal static partial class VolumeCollision
                 var skipped = 0;
                 while (nodeIndex < hierarchy.Length && hierarchy[nodeIndex].FirstTriangle == triangleIndex)
                 {
+                    if (tests >= limits.TriangleTests) return true;
+                    tests++;
                     ref readonly var node = ref hierarchy[nodeIndex];
                     if (!ray.Misses(node.Bounds, offset)) { nodeIndex++; continue; }
                     skipped = node.TriangleCount;
                     nodeIndex = node.Escape;
                     break;
                 }
-                var charge = Math.Max(1, skipped);
-                if (charge > limits.TriangleTests - tests) { tests = limits.TriangleTests; return true; }
-                tests += charge;
                 if (skipped > 0) { triangleIndex += skipped - 1; continue; }
+                if (tests >= limits.TriangleTests) return true;
+                tests++;
                 ref readonly var triangle = ref mesh.Triangles[triangleIndex];
                 if (Intersect(from, delta, Vertex(offset, triangle.A.Position), Vertex(offset, triangle.B.Position),
                     Vertex(offset, triangle.C.Position), out _)) return true;
