@@ -111,7 +111,25 @@ about 8 MiB, twice the memory cap.
 
 On 29 December 2026 layers cost 4.2 ms by day and 3.0 ms at night above clear air, at 1920×1080 on an RTX PRO 5000 Laptop.
 Aurora and ground fog added 4.1 ms and 3.8 ms to that, before the two savings above. The proposed limit for clouds is
-0.75 ms and is missed. These times are from before the noise textures. Their GPU time is not measured yet.
+0.75 ms and is missed.
+
+On 30 December 2026 the noise textures were measured on the same machine, in three runs before and three after:
+
+| `OpticalComposite`, ms | Day | Night |
+| --- | ---: | ---: |
+| layers | 13.3 to 7.3 | 8.1 to 5.4 |
+| layers over four frames | 7.0 to 3.9 | 4.3 to 3.1 |
+
+From the orbital globe layers take 53 to 61 percent less. The GPU clock dropped during the day views, so compare the
+columns and not the absolute times with other days. The limit of 0.75 ms stays missed.
+
+The composite evaluates stars, galaxy and nebulae only where at least 1/524288 of their light comes through clouds and
+air. In three night views this left 52, 78 and 2 percent of the pixels, the last one under a storm. No pixel changed in
+five test views. On the GPU this saves only about 0.02 ms.
+
+The same measurement split `layers` over four frames by day into 0.12 ms for the noise map, 2.31 ms for the march, 0.36 ms
+for the resolve and 1.14 ms for the composite. The GPU clock was low in these views. One run at a higher clock took 2.06 ms
+by day and 1.61 ms at night for the whole pass.
 
 ### Cloud layers distributed over four frames
 

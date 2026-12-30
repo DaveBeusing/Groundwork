@@ -908,7 +908,7 @@ internal sealed unsafe partial class GpuDevice
                     timingLayout.SkyStart = shadowTiming.Stamp(commands, ref timingLayout);
                 BeginSkyRecordMeasurementForTests();
                 if (_recordingVolumeOptical)
-                    DrawVolumeOpticalComposite(commands, target, frame, ref skyPreparation);
+                    DrawVolumeOpticalComposite(commands, target, frame, ref skyPreparation, ref timingLayout);
                 else
                     DrawOpticalComposite(commands, target, frame, ref skyPreparation);
                 EndSkyRecordMeasurementForTests();
