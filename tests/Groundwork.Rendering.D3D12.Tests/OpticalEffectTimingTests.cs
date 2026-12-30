@@ -60,12 +60,14 @@ public sealed partial class PresentationSmokeTests
         var timings = new List<OpticalEffectTiming>();
         D3D12AdapterInfo? adapter = null;
         // Each device compiles every pipeline again, which takes most of the time on WARP. One world view covers the code.
-        foreach (var night in warp ? new[] { true } : [false, true])
+        // The routes with history compile as long as all others together, so they get their own run and deadline there.
+        foreach (var (night, history) in warp ? new (bool, bool?)[] { (true, false), (true, true) } : [(false, null), (true, null)])
         {
             await using var run = await StartGroundFogRun(PlainSceneOutput, warp, measured: !warp);
             if (!warp) await run.ResizeClient(width, height);
             var camera = run.NaturalCamera(rise: .1f);
-            var effects = OpticalEffects(run.NaturalSky(rise: .1f), night);
+            var effects = OpticalEffects(run.NaturalSky(rise: .1f), night)
+                .Where(effect => history is null || effect.KeepsHistory == history).ToArray();
             var samples = effects.Select(_ => new List<SkyGpuTiming>()).ToArray();
             adapter = run.Renderer.ReadDiagnostics().Adapter;
             // The first pass over all effects creates pipelines and targets.

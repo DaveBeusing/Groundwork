@@ -151,18 +151,18 @@ function Get-CiInvocation([string[]] $Arguments) {
     [pscustomobject]@{ Verb = $verb; Project = $resolved; Forward = $forward.ToArray() }
 }
 
-function Invoke-CiDotnet {
-    # Deliberately no param block: retain normal dotnet CLI argument spelling.
+function Join-CiArguments([object[]] $Tokens) {
     # PowerShell splits an unquoted function argument -p:Name=value at the colon.
     # Reconstitute native CLI property tokens before parsing or passthrough.
-    $native = [Collections.Generic.List[string]]::new()
-    for ($i = 0; $i -lt $args.Count; $i++) {
-        $token = [string]$args[$i]
-        if ($token -in @('-p:','/p:','--property:') -and $i + 1 -lt $args.Count) {
-            $native.Add($token + [string]$args[++$i])
-        } else { $native.Add($token) }
+    for ($i = 0; $i -lt $Tokens.Count; $i++) {
+        $token = [string]$Tokens[$i]
+        if ($token -in @('-p:','/p:','--property:') -and $i + 1 -lt $Tokens.Count) { $token + [string]$Tokens[++$i] } else { $token }
     }
-    $original = $native.ToArray()
+}
+
+function Invoke-CiDotnet {
+    # Deliberately no param block: retain normal dotnet CLI argument spelling.
+    $original = [string[]]@(Join-CiArguments $args)
     # A bare -- is consumed by PowerShell before a simple function sees $args.
     # Require the quoted native delimiter; never guess where application args begin.
     if ($original.Count -gt 0 -and $original[0] -eq 'run' -and $original -notcontains '--') {
@@ -183,6 +183,114 @@ function Invoke-CiDotnet {
     if ($call.Verb -eq 'run') { $invokeArgs += '--project' }
     $invokeArgs += @($call.Project, '-c', 'Release', '--no-build', '--no-restore') + $call.Forward
     Invoke-CiNative $invokeArgs
+}
+
+function Get-CiShardFilters([string] $Filter, [string[]] $Shards) {
+    # Every shard keeps the whole filter. A shard also excludes the names of all earlier shards, and the last one takes
+    # everything else. The shards are therefore disjoint and complete by construction, also for tests added later.
+    $excluded = [Collections.Generic.List[string]]::new()
+    foreach ($shard in $Shards) {
+        $names = @($shard -split '\|')
+        foreach ($name in $names) { if ($name -cnotmatch '^\w+$') { throw "A shard needs plain test name parts: $shard" } }
+        "($Filter)&(" + (($names | ForEach-Object { "FullyQualifiedName~$_" }) -join '|') + ')' + ($excluded -join '')
+        foreach ($name in $names) { $excluded.Add("&FullyQualifiedName!~$name") }
+    }
+    "($Filter)" + ($excluded -join '')
+}
+
+function Read-CiShardResults([string] $Path) {
+    if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { return }
+    [xml]$trx = Get-Content -LiteralPath $Path -Raw
+    foreach ($result in $trx.SelectNodes("//*[local-name()='UnitTestResult' and not(ancestor::*[local-name()='InnerResults'])]")) {
+        [pscustomobject]@{ Id = $result.GetAttribute('testId'); Name = $result.GetAttribute('testName') }
+    }
+}
+
+# Usage: Invoke-CiDotnetShards $shards test <project> -c Release --filter '<filter>' <options>
+# Runs one filter in parallel processes on this machine. Each entry of $shards is a list of test name parts, 'A|B'.
+# Logger file names and results get the number of the shard. Every shard must run tests, and no test may run twice.
+function Invoke-CiDotnetShards {
+    $shards = @($args[0])
+    $arguments = [string[]]@(Join-CiArguments @($args | Select-Object -Skip 1))
+    $call = Get-CiInvocation $arguments
+    if ($null -eq $call -or $call.Verb -cne 'test') { throw 'Shards support an ordinary Release test command only.' }
+    # Processes that run at the same time must not build. A command without --no-build builds or reuses a receipt first.
+    if ($arguments -cnotcontains '--no-build') {
+        Invoke-CiDotnet build $call.Project -c Release
+        if ($global:LASTEXITCODE -ne 0) { return }
+    }
+    $arguments = @('test', $call.Project, '-c', 'Release', '--no-build', '--no-restore') + $call.Forward
+    $at = [Array]::IndexOf($arguments, '--filter')
+    if ($at -lt 0 -or $at + 1 -ge $arguments.Count) { throw 'Shards require a filter.' }
+    $filters = @(Get-CiShardFilters $arguments[$at + 1] $shards)
+    $base = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+    $results = Join-Path $base ('groundwork-ci-shards/' + [guid]::NewGuid().ToString('N'))
+    $directoryAt = [Array]::IndexOf($arguments, '--results-directory')
+    if ($directoryAt -ge 0) { $results = $arguments[$directoryAt + 1] } else { $arguments += @('--results-directory', $results) }
+    $loggerAt = -1
+    for ($i = 1; $i -lt $arguments.Count; $i++) {
+        if ($arguments[$i - 1] -ceq '--logger' -and $arguments[$i] -clike 'trx;LogFileName=*.trx') { $loggerAt = $i }
+    }
+    if ($loggerAt -lt 0) { $arguments += @('--logger', 'trx;LogFileName=shard.trx'); $loggerAt = $arguments.Count - 1 }
+
+    $command = (Get-Command $script:DotnetCommand -ErrorAction Stop)
+    $children = [Collections.Generic.List[object]]::new()
+    $failed = 0
+    $seen = @{}
+    try {
+        for ($i = 0; $i -lt $filters.Count; $i++) {
+            $start = [Diagnostics.ProcessStartInfo]::new()
+            $start.WorkingDirectory = (Get-Location -PSProvider FileSystem).ProviderPath
+            $start.UseShellExecute = $false
+            $start.RedirectStandardOutput = $true
+            $start.RedirectStandardError = $true
+            if ($command.CommandType -eq 'ExternalScript') {
+                $start.FileName = (Get-Process -Id $PID).Path
+                foreach ($argument in @('-NoProfile', '-File', $command.Source)) { $start.ArgumentList.Add($argument) }
+            } else { $start.FileName = $command.Source }
+            $native = @($arguments)
+            $native[$at + 1] = $filters[$i]
+            $native[$loggerAt] = $native[$loggerAt] -creplace '\.trx$', "-$($i + 1).trx"
+            foreach ($argument in $native) { $start.ArgumentList.Add($argument) }
+            $trx = Join-Path $results ($native[$loggerAt] -creplace '^trx;LogFileName=', '')
+            if (Test-Path -LiteralPath $trx) { throw "Fresh shard results required: $trx" }
+            $process = [Diagnostics.Process]::Start($start)
+            $children.Add([pscustomobject]@{ Number = $i + 1; Process = $process; Trx = $trx; Clock = [Diagnostics.Stopwatch]::StartNew()
+                Out = $process.StandardOutput.ReadToEndAsync(); Error = $process.StandardError.ReadToEndAsync() })
+        }
+        $waiting = [Collections.Generic.List[object]]::new($children)
+        while ($waiting.Count) {
+            $done = @($waiting | Where-Object { $_.Process.HasExited })
+            if (!$done.Count) { Start-Sleep -Milliseconds 100; continue }
+            foreach ($child in $done) {
+                [void]$waiting.Remove($child)
+                $child.Process.WaitForExit()
+                Write-Host $child.Out.GetAwaiter().GetResult()
+                Write-Host $child.Error.GetAwaiter().GetResult()
+                $code = $child.Process.ExitCode
+                $tests = @(Read-CiShardResults $child.Trx)
+                Write-Host ("CI shard $($child.Number)/$($filters.Count): exit $code, $($tests.Count) results, " +
+                    "$([int]$child.Clock.Elapsed.TotalSeconds) s; $($filters[$child.Number - 1])")
+                if ($code -ne 0 -and $failed -eq 0) { $failed = $code }
+                if (!$tests.Count) { Write-Host "CI shard $($child.Number) ran no test."; if ($failed -eq 0) { $failed = 1 } }
+                foreach ($test in $tests) {
+                    $key = "$($test.Id) $($test.Name)"
+                    if ($seen.ContainsKey($key) -and $seen[$key] -ne $child.Number) {
+                        Write-Host "CI shards ran a test twice: $($test.Name)"
+                        if ($failed -eq 0) { $failed = 1 }
+                    }
+                    $seen[$key] = $child.Number
+                }
+            }
+        }
+        Write-Host "CI shards: $($seen.Count) results in $($filters.Count) processes"
+    } finally {
+        foreach ($child in $children) {
+            if (!$child.Process.HasExited) { $child.Process.Kill($true) }
+            $child.Process.Dispose()
+        }
+    }
+    $global:LASTEXITCODE = $failed
 }
 
 function Invoke-CiBuildProjects {
@@ -209,4 +317,4 @@ function Invoke-CiBuildProjects {
     } finally { Remove-Item -LiteralPath $solution -ErrorAction SilentlyContinue }
 }
 
-Export-ModuleMember -Function Invoke-CiDotnet, Invoke-CiBuildProjects
+Export-ModuleMember -Function Invoke-CiDotnet, Invoke-CiDotnetShards, Invoke-CiBuildProjects

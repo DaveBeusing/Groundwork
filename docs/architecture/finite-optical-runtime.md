@@ -184,12 +184,14 @@ ground fog. The middle run gave 6.0 against 12.7 ms by day and 4.2 against 8.5 m
 runs by up to a factor of 1.9, so only ratios within one run are reliable. They do not show whether the proposed limit of
 0.75 ms for clouds is met.
 
-### Cloud layers over the orbital globe
+### Clouds and aurora over the orbital globe
 
 A session renderer with an immutable globe (`CreateWithSessionMeshes`, `CreateWithSessionFixedOrbitalRegion` and
-`CreateWithSessionTexturedMeshes`) draws `RenderSky.CloudLayers` too. The camera may stand below, inside or above every
-layer, and layers cover the ground behind them. The request is the same as in the world: `VolumeSky`, `VolumeForeground`,
-linear scene output and the foreground preview option.
+`CreateWithSessionTexturedMeshes`) draws `RenderSky.CloudLayers`, the single layer of `RenderSky.Clouds` and
+`RenderSky.Aurora` too, alone or together. The camera may stand below, inside or above every layer, and clouds cover the
+ground behind them. A game that shows them near the ground can therefore keep them when it changes to the globe. The
+request is the same as in the world: `VolumeSky`, `VolumeForeground`, linear scene output and the foreground preview
+option.
 
 The globe meshes are the complete drawn scene. Its depth buffer therefore holds every occluder, and the route needs
 neither fine terrain coverage nor tile bits. It keeps the ordinary scene behind rays that miss all media. The admission
@@ -199,8 +201,8 @@ refuses, and the frame keeps its plain sky, when:
 - the far plane is nearer than the farthest terrain that the eye can see over 90 percent of the planet radius;
 - props are attached, or the meshes do not belong to such a session.
 
-`Clouds`, aurora without layers and ground fog stay refused or without effect on this route. The caller remains
-responsible for the globe to match the current world, as for the drawn terrain itself.
+Ground fog stays without effect on this route. The far plane test assumes that all terrain lies below the clouds and the
+aurora. The caller remains responsible for the globe to match the current world, as for the drawn terrain itself.
 
 ## Fine-prefix boundary refinement
 

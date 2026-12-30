@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace Groundwork.Rendering.D3D12;
 
-/// <summary>Admission of cloud layers over the immutable globe of an orbital session renderer.
+/// <summary>Admission of clouds and aurora over the immutable globe of an orbital session renderer.
 /// The globe is the whole drawn scene, so its depth buffer holds every occluder and needs no fine coverage proof.</summary>
 internal sealed unsafe partial class GpuDevice
 {
@@ -19,7 +19,9 @@ internal sealed unsafe partial class GpuDevice
         admission = default;
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.UnsupportedProfile;
         if (!frame.IsValid || !UsesSceneColor || PropStream is not null || ActiveMeshGeometry is null ||
-            frame.Sky is not { CloudLayers: not null, Optical: { VolumeSky: true, VolumeForeground: true, Exposure: 1 } profile } sky ||
+            frame.Sky is not { Optical: { VolumeSky: true, VolumeForeground: true, Exposure: 1 } profile } sky ||
+            !sky.HasClouds && sky.Aurora is null ||
+            sky.Clouds is { } cloud && !CloudNativeProfileIsSupported(cloud, sky.PlanetRadiusMeters) ||
             frame.Scene is not { PropOrigin: null } scene || scene.World != Matrix4x4.Identity)
             return false;
         var forward = Vector3.Normalize(sky.Forward);
@@ -29,8 +31,11 @@ internal sealed unsafe partial class GpuDevice
         if (!OpticalViewMatchesSky(scene, sky with { Up = up }, profile.SceneOrigin ?? new PropPoint(0, 0, 0), null))
             return false;
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.RasterDomainUnsupported;
-        // Terrain behind the far plane would look like sky, with clouds behind the planet.
-        if (scene.FarPlane < FarthestSessionTerrain(sky.EyeMeters, (double)sky.PlanetRadiusMeters, sky.CloudRadiiMeters.Base))
+        // Terrain behind the far plane would look like sky, with clouds behind the planet. It stays below every medium.
+        var highest = sky.Aurora is { } aurora
+            ? Math.Min(sky.CloudRadiiMeters.Base, (double)sky.PlanetRadiusMeters + aurora.BaseAltitudeMeters)
+            : sky.CloudRadiiMeters.Base;
+        if (scene.FarPlane < FarthestSessionTerrain(sky.EyeMeters, (double)sky.PlanetRadiusMeters, highest))
             return false;
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView,
             (float)target.Width / target.Height, scene.NearPlane, scene.FarPlane);
@@ -47,7 +52,7 @@ internal sealed unsafe partial class GpuDevice
         return true;
     }
 
-    /// <summary>Longest straight line from the eye over the inner radius to terrain below the clouds.</summary>
+    /// <summary>Longest straight line from the eye over the inner radius to terrain below the media.</summary>
     internal static double FarthestSessionTerrain(Vector3 eye, double planetRadius, double highest)
     {
         var inner = planetRadius * SessionGlobeInnerShare;

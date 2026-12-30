@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $module = Import-Module (Join-Path $PSScriptRoot '../scripts/CiBuild.psm1') -Force -PassThru
 function Assert-Ci([bool]$Condition, [string]$Message) { if (!$Condition) { throw $Message } }
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('groundwork-ci-test-' + [guid]::NewGuid().ToString('N'))
-$keys = @('RUNNER_TEMP','NUGET_PACKAGES','GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT','GITHUB_JOB','CI_FAKE_ROOT','CI_FAKE_FAIL_BUILD','CI_FAKE_FAIL_TEST','Wp18CollisionWorkDiagnostic','PROJECTS','BATCH_PROOF_OUTCOME','ORBIT_VALIDATED','GITHUB_ARTIFACTS','GITHUB_ARTIFACTS_LIST','CI_UNKNOWN_BUILD_INPUT')
+$keys = @('CI_FAKE_SHARD','RUNNER_TEMP','NUGET_PACKAGES','GITHUB_RUN_ID','GITHUB_RUN_ATTEMPT','GITHUB_JOB','CI_FAKE_ROOT','CI_FAKE_FAIL_BUILD','CI_FAKE_FAIL_TEST','Wp18CollisionWorkDiagnostic','PROJECTS','BATCH_PROOF_OUTCOME','ORBIT_VALIDATED','GITHUB_ARTIFACTS','GITHUB_ARTIFACTS_LIST','CI_UNKNOWN_BUILD_INPUT')
 $old = @{}; foreach ($key in $keys) { $old[$key] = [Environment]::GetEnvironmentVariable($key) }
 New-Item -ItemType Directory -Path $fixture | Out-Null
 try {
@@ -28,6 +28,24 @@ try {
         }
         $global:LASTEXITCODE=if ($args[0] -eq 'test' -and $env:CI_FAKE_FAIL_TEST) { 9 } else { 0 }
     }
+    $shardFake = Join-Path $fixture 'fake-shard-dotnet.ps1'
+    {
+        # Writes results for its shard. CI_FAKE_SHARD holds a fault: 'fail', 'empty' or 'twice'.
+        if ($args[0] -eq '--version') { '10.0.fake'; exit 0 }
+        $value = @{}
+        for ($i = 0; $i -lt $args.Count - 1; $i++) { if ($args[$i].StartsWith('--')) { $value[$args[$i]] = $args[$i + 1] } }
+        $name = $value['--logger'] -replace '^trx;LogFileName=', ''
+        New-Item -ItemType Directory -Force $value['--results-directory'] | Out-Null
+        ConvertTo-Json -Compress -InputObject ([string[]]$args) | Set-Content (Join-Path $env:CI_FAKE_ROOT "temp/$name.json")
+        $second = $name.EndsWith('-2.trx')
+        $id = if ($env:CI_FAKE_SHARD -eq 'twice') { 'same' } else { $name }
+        $test = if ($second -and $env:CI_FAKE_SHARD -eq 'empty') { '' } else { "<UnitTestResult testId='$id' testName='T' />" }
+        "<TestRun xmlns='http://microsoft.com/schemas/VisualStudio/TeamTest/2010'><Results>$test</Results></TestRun>" |
+            Set-Content (Join-Path $value['--results-directory'] $name)
+        "output of $name"
+        if ($second -and $env:CI_FAKE_SHARD -eq 'fail') { exit 9 }
+        exit 0
+    }.ToString() | Set-Content -LiteralPath $shardFake
     $fakeBody.ToString() | Set-Content -LiteralPath $fake
     & $module { param($Path) $script:DotnetCommand=$Path } $fake
     Push-Location $fixture
@@ -36,7 +54,7 @@ try {
         '{"sdk":{"version":"10.0.fake"}}' | Set-Content global.json
         "artifacts/`ntemp/`ncalls.jsonl`n" | Set-Content .gitignore
         & git init -q; if ($LASTEXITCODE) { throw 'Fixture git init failed' }
-        & git add A.csproj B.csproj C.csproj global.json .gitignore fake-dotnet.ps1
+        & git add A.csproj B.csproj C.csproj global.json .gitignore fake-dotnet.ps1 fake-shard-dotnet.ps1
         & git -c user.name=CiTest -c user.email=ci-test@example.invalid commit -qm fixture
         if ($LASTEXITCODE) { throw 'Fixture commit failed' }
         function Calls { @(Get-Content calls.jsonl | ForEach-Object { ,(ConvertFrom-Json $_ -NoEnumerate) }) }
@@ -126,6 +144,42 @@ try {
         $rejected=$false
         try { Invoke-CiDotnet run --project C.csproj -c Release -- --verify-only } catch { $rejected=$_.Exception.Message.Contains("quoted '--'") }
         Assert-Ci $rejected 'Bare PowerShell separator must fail clearly rather than drop native args'
+        Invoke-CiDotnet build A.csproj -c Release
+        $prior=Builds
+        $source='Name~X|Name~Y'
+        $filters=@(& $module { param($Filter) Get-CiShardFilters $Filter @('A|B','C') } $source)
+        Assert-Ci ($filters.Count -eq 3 -and $filters[0] -ceq "($source)&(FullyQualifiedName~A|FullyQualifiedName~B)" -and
+            $filters[1] -ceq "($source)&(FullyQualifiedName~C)&FullyQualifiedName!~A&FullyQualifiedName!~B" -and
+            $filters[2] -ceq "($source)&FullyQualifiedName!~A&FullyQualifiedName!~B&FullyQualifiedName!~C") 'Shards must be disjoint and the last one must take the rest'
+        function Shards([string] $Fault) {
+            $env:CI_FAKE_SHARD=$Fault
+            Remove-Item 'temp/shards' -Recurse -Force -ErrorAction SilentlyContinue
+            & $module { param($Path) $script:DotnetCommand=$Path } $shardFake
+            try {
+                @(& { Invoke-CiDotnetShards @('A|B','C') test A.csproj -c Release --no-build --no-restore --filter $source --results-directory (Join-Path $fixture 'temp/shards') --logger 'trx;LogFileName=s.trx' } 6>&1) -join "`n"
+            } finally { & $module { param($Path) $script:DotnetCommand=$Path } $fake; $env:CI_FAKE_SHARD=$null }
+        }
+        $text=Shards ''
+        Assert-Ci ($LASTEXITCODE -eq 0 -and $text.Contains('CI shards: 3 results in 3 processes')) 'Every shard must run and report'
+        for ($i=1; $i -le 3; $i++) {
+            $call=Get-Content "temp/s-$i.trx.json" -Raw | ConvertFrom-Json
+            Assert-Ci ($call[0] -ceq 'test' -and $call -ccontains '--no-build' -and $call -ccontains '--no-restore' -and $call -ccontains $filters[$i-1] -and
+                $text.Contains("output of s-$i.trx")) 'Shards must keep the command and print their output'
+        }
+        [void](Shards 'fail'); Assert-Ci ($LASTEXITCODE -eq 9) 'A failed shard must fail the command'
+        [void](Shards 'empty'); Assert-Ci ($LASTEXITCODE -ne 0) 'A shard without tests must fail'
+        [void](Shards 'twice'); Assert-Ci ($LASTEXITCODE -ne 0) 'A test in two shards must fail'
+        Assert-Ci ((Builds) -eq $prior) 'Shards must not build with --no-build'
+        $env:CI_FAKE_FAIL_BUILD='1'; Add-Content (Join-Path $fixture 'artifacts/bin/A/release/A.dll') 'changed'
+        Invoke-CiDotnetShards @('A') test A.csproj -c Release -p:RestoreLockedMode=true --filter $source
+        Assert-Ci ($LASTEXITCODE -eq 7 -and (Calls)[-1][0] -eq 'build') 'A failed build must not start shards'
+        $env:CI_FAKE_FAIL_BUILD=$null
+        foreach ($wrong in @({ Invoke-CiDotnetShards @('A') run --project A.csproj -c Release '--' x }, { Invoke-CiDotnetShards @('A') test A.csproj -c Release },
+            { Invoke-CiDotnetShards @('A&B') test A.csproj -c Release --no-build --no-restore --filter $source })) {
+            $rejected=$false
+            try { & $wrong } catch { $rejected=$true }
+            Assert-Ci $rejected 'Unsupported shard calls must be refused'
+        }
         'PASSED: build receipts, failures, cache/output/source invalidation, CLI passthrough and direct-project graph'
     } finally { Pop-Location }
 } finally {

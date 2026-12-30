@@ -79,6 +79,60 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    [DataRow(26f, .15f)]
+    [DataRow(100f, -.2f)]
+    [DataRow(300f, -.7f)]
+    public void WarpVolumeAuroraSceneOutputSessionGlobeDrawsTheSingleCloudLayer(float altitude, float slope)
+    {
+        using var gpu = SessionGlobeDevice();
+        var frame = SessionGlobeFrame(altitude, slope);
+        var plain = RenderSessionGlobe(gpu, frame, null, D3D12OpticalStatus.UnsupportedCoverage);
+        var clouds = RenderSessionGlobe(gpu, WithGlobeClouds(frame), D3D12OpticalStatus.ReadyRasterForeground);
+        int ground = 0, groundChanged = 0, skyChanged = 0;
+        for (var y = 0; y < plain.Height; y++)
+        for (var x = 0; x < plain.Width; x++)
+        {
+            Assert.AreEqual(plain.DepthAt(x, y), clouds.DepthAt(x, y));
+            var changed = ColorDistance(plain.ColorAt(x, y), clouds.ColorAt(x, y)) > 12;
+            if (plain.DepthAt(x, y) == 1)
+                skyChanged += changed ? 1 : 0;
+            else
+            {
+                ground++;
+                groundChanged += changed ? 1 : 0;
+            }
+        }
+        Console.WriteLine($"SESSION GLOBE CLOUDS {altitude}: ground={ground}; groundChanged={groundChanged}; skyChanged={skyChanged}");
+        Assert.IsGreaterThan(0, skyChanged, "The layer must stay visible at the horizon.");
+        if (altitude > 122)
+            Assert.IsGreaterThan(ground / 2, groundChanged, "The layer must cover the ground behind it.");
+        AssertVolumeAuroraSame(clouds,
+            RenderSessionGlobe(gpu, WithGlobeClouds(frame), D3D12OpticalStatus.ReadyRasterForeground));
+        CloseFilteringDevice(gpu);
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    [DataRow(26f, .3f)]
+    [DataRow(300f, -.35f)]
+    public void WarpVolumeAuroraSceneOutputSessionGlobeDrawsAuroraWithoutClouds(float altitude, float slope)
+    {
+        using var gpu = SessionGlobeDevice();
+        var frame = SessionGlobeFrame(altitude, slope);
+        var quiet = RenderSessionGlobe(gpu, WithGlobeAurora(frame, 0), D3D12OpticalStatus.ReadyRasterForeground);
+        var active = RenderSessionGlobe(gpu, WithGlobeAurora(frame, 1), D3D12OpticalStatus.ReadyRasterForeground);
+        var brighter = 0;
+        for (var y = 0; y < quiet.Height; y++)
+        for (var x = 0; x < quiet.Width; x++)
+        {
+            Assert.AreEqual(quiet.DepthAt(x, y), active.DepthAt(x, y));
+            if (quiet.DepthAt(x, y) == 1 && active.ColorAt(x, y)[1] > quiet.ColorAt(x, y)[1] + 4) brighter++;
+        }
+        Console.WriteLine($"SESSION GLOBE AURORA {altitude}: brighter={brighter}");
+        Assert.IsGreaterThan(0, brighter, "The aurora must stay visible over the globe.");
+        CloseFilteringDevice(gpu);
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public void WarpVolumeAuroraSceneOutputSessionGlobeKeepsSpaceOutsideTheAtmosphere()
     {
         using var gpu = SessionGlobeDevice();
@@ -132,6 +186,38 @@ public sealed partial class PresentationSmokeTests
         Assert.HasCount(2, SessionGlobeRegion().Instances.ToArray());
         foreach (var layers in new CloudLayers?[] { null, GlobeLayers, GlobeDeck })
             Assert.IsTrue(WithGlobeLayers(SessionGlobeFrame(altitude, slope), layers).IsValid);
+        Assert.IsTrue(WithGlobeClouds(SessionGlobeFrame(altitude, slope)).IsValid);
+        Assert.IsTrue(WithGlobeAurora(SessionGlobeFrame(altitude, slope), 1).IsValid);
+    }
+
+    private static int ColorDistance(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b) =>
+        Math.Max(Math.Abs(a[0] - b[0]), Math.Max(Math.Abs(a[1] - b[1]), Math.Abs(a[2] - b[2])));
+
+    private static RenderFrame WithGlobeClouds(RenderFrame frame) => frame with
+    {
+        Sky = frame.Sky!.Value with
+        {
+            Clouds = new(CloudShape.Stratus, 42, 0, 82, 40, 74, Vector3.Zero, 1, new(.2f), Vector3.Zero),
+        },
+    };
+
+    // Night, with the magnetic pole beside the camera, so that the auroral oval lies in the view.
+    private static RenderFrame WithGlobeAurora(RenderFrame frame, float activity)
+    {
+        var sky = frame.Sky!.Value;
+        var up = Vector3.Normalize(sky.EyeMeters);
+        var east = Vector3.Normalize(Vector3.Cross(up, Vector3.UnitZ));
+        var pole = Vector3.Normalize(.72f * up + .694f * east);
+        var rotation = Quaternion.CreateFromAxisAngle(Vector3.Normalize(Vector3.Cross(Vector3.UnitY, pole)),
+            MathF.Acos(pole.Y));
+        return frame with
+        {
+            Sky = sky with
+            {
+                SunDirection = -up, CloudLighting = null,
+                Aurora = new(rotation, 0, 7, activity, 128, 96, 4),
+            },
+        };
     }
 
     private static RenderFrame WithGlobeLayers(RenderFrame frame, CloudLayers? layers)
@@ -144,9 +230,12 @@ public sealed partial class PresentationSmokeTests
     }
 
     private static OffscreenFrame RenderSessionGlobe(GpuDevice gpu, RenderFrame frame, CloudLayers? layers, D3D12OpticalStatus expected,
+        int width = 192, int height = 108) =>
+        RenderSessionGlobe(gpu, WithGlobeLayers(frame, layers), expected, width, height);
+
+    private static OffscreenFrame RenderSessionGlobe(GpuDevice gpu, RenderFrame request, D3D12OpticalStatus expected,
         int width = 192, int height = 108)
     {
-        var request = WithGlobeLayers(frame, layers);
         Assert.IsTrue(request.IsValid, "A refusal must come from the renderer, not from an invalid frame.");
         var pixels = GpuDevice.RenderOffscreen(gpu, width, height, request);
         Assert.AreEqual(expected, gpu.OpticalStatusForTests);

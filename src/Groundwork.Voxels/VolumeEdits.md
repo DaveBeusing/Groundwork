@@ -99,9 +99,10 @@ Heavy geometry/overlay/hit parity witnesses run only in the unmeasured warmup pa
 
 These are four-pair screening bookends, with no observer-overhead subtraction,
 p95/p99 estimate or production qualification. Baseline-inclusive CPU reductions
-varied from 24.24% to 51.28% per pair. Native GPU upload remains UNKNOWN and the
-uploader still rebuilds the whole window; this does not meet the combined CPU and
-upload acceptance criterion for #339. Runtime/game activation and package pins do
+varied from 24.24% to 51.28% per pair. This screen did not cover the native upload.
+The D3D12 provider packs and uploads only changed triangles of an edit in the same
+render origin, with or without this option. See `VolumeTerrain.md` in
+`Groundwork.Rendering.D3D12`. Runtime/game activation and package pins do
 not change. Raw evidence is retained under
 `artifacts/committed-edit-base-339-20261215/pilot/pilot-report/` in the coordinating
 workspace, with the frozen source, binary/input hashes and owned-run receipt.
