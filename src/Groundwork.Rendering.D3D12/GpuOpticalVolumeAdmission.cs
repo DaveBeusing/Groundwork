@@ -51,7 +51,7 @@ internal sealed unsafe partial class GpuDevice
         if (sky.CloudLayers.HasValue && !UsesSceneColor) return false;
         if (sky.HasClouds && scene.Sunlight is { } sunlight &&
             Vector3.DistanceSquared(Vector3.Normalize(sunlight.Direction), sky.SunDirection) > .000001f) return false;
-        var omitsProps = foreground && PropStream is { } loading && PropsCannotDrawYet(loading);
+        var omitsProps = foreground && PropStream is { } loading && (_missesPropMaterials || PropsCannotDrawYet(loading));
         // A terrain-only frame has no prop position arithmetic to authenticate.
         // Any actual prop stream still requires both exact compiled variants.
         if (PropStream is not null && !omitsProps && !_precisePropPositionVerified) return false;
