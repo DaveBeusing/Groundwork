@@ -133,12 +133,12 @@ public sealed partial class PresentationSmokeTests
         OffscreenFrame native;
         await using (var full = await StartGroundFogRun(PlainSceneOutput))
         {
-            await full.Resize(width, height);
+            await full.ResizeClient(width, height);
             native = (await full.Draw(Camera(full))).Pixels;
         }
 
         await using var run = await StartGroundFogRun(PlainSceneOutput with { MaximumScenePixels = width * height / 4 });
-        await run.Resize(width, height);
+        await run.ResizeClient(width, height);
         var clear = await run.Draw(run.NaturalCamera(rise: .1f));
         var clouds = await run.Draw(Camera(run));
         Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, clouds.Snapshot.OpticalStatus,
