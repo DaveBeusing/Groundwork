@@ -62,8 +62,11 @@ props. A cell without a result draws nothing. A prop that the near plane cuts
 shows the same sky that the canonical raster shows there. Neither denies the
 profile. The outer radius and the vertex bound come from all instances that the
 frame can draw: the resident ones and the staged ones that it may install.
-Transparent, unclassified and invalid instances and a foreign publication still
-deny it. The snapshot keeps its version check through Execute. If props change
+Transparent, unclassified and invalid instances still deny it. While no prop can
+be drawn yet, because the cells belong to another terrain cut or because the
+pipeline or the meshes are not loaded, the frame omits props and keeps its sky.
+Its prop pass continues the upload. Missing prop materials deny the profile only
+if there is an instance. The snapshot keeps its version check through Execute. If props change
 while the frame is recorded, the renderer takes the new cut once and then falls
 back. Near clearance to terrain is unchanged.
 

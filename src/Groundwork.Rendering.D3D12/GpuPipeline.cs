@@ -776,7 +776,7 @@ internal sealed unsafe partial class GpuDevice
                 {
                     preparedForegroundProps = DrawProps(commands, target, frame.Scene.Value, frame.Sequence,
                         deferTransparent: false, prepareForegroundReplay: true);
-                    if (!preparedForegroundProps.HasValue) _opticalPreparationFailed = true;
+                    if (!preparedForegroundProps.HasValue && !_volumeOpticalAdmission.OmitsProps) _opticalPreparationFailed = true;
                 }
             }
             else if (pass == GpuPassPlan.ForegroundLegacySky)
@@ -877,7 +877,7 @@ internal sealed unsafe partial class GpuDevice
                 {
                     if (preparedForegroundProps is { } prepared)
                         DrawPreparedForegroundProps(commands, target, prepared);
-                    else _opticalPreparationFailed = true;
+                    else if (!_volumeOpticalAdmission.OmitsProps) _opticalPreparationFailed = true;
                 }
                 else
                 deferredProps = DrawProps(commands, target, _recordingOptical && (!_recordingVolumeOptical || _recordingVolumeForeground) ? frame.Scene!.Value with { Fog = null } : frame.Scene!.Value, frame.Sequence, hasTransparentPass);

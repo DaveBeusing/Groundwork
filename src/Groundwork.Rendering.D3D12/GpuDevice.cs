@@ -501,7 +501,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 // Hold the recorded prop cut through Execute and Signal. Check the
                 // volume authority immediately before the native submission.
                 var reusedProps = reuseColor ? reusableColor?.Props : null;
-                var propGate = _recordingVolumeOptical ? _volumeOpticalAdmission.Props?.Stream.Gate :
+                var propGate = _recordingVolumeOptical ? _volumeOpticalAdmission.Props?.Stream.Gate ?? _propFrameStream?.Gate :
                     reusedProps?.Stream.Gate ?? _propFrameStream?.Gate;
                 var textureGate = owner?.RecordedTextureGate;
                 if (propGate is not null) Monitor.Enter(propGate);

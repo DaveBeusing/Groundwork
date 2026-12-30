@@ -330,6 +330,8 @@ public sealed partial class PresentationSmokeTests
         // A GPU time measurement runs without the debug layer and DRED.
         private readonly bool _measured;
         private readonly bool _naturalProfile;
+        // The test publishes the prop cells and their materials itself, after the first frames of the renderer.
+        private readonly bool _lateProps;
         private readonly NorthGroundFogFootprint? _preparedGroundFog;
         private readonly bool _dormantGhosts;
         private readonly double? _distantRange;
@@ -372,9 +374,10 @@ public sealed partial class PresentationSmokeTests
         private VolumeAuroraNativeRun(bool warp, bool preNearWall, bool attachProps, bool naturalProfile, bool dormantGhosts,
             int naturalWidth, PlanetVector? naturalSelectionCenter, bool preciseMaterialProps, bool foregroundPreview,
             NorthGroundFogFootprint? preparedGroundFog, GpuVolumeUploadTrace? volumeUploadTrace, D3D12SceneColorOutput? sceneColor,
-            bool measured, double? distantRange)
+            bool measured, double? distantRange, bool lateProps)
         {
             _distantRange = distantRange;
+            _lateProps = lateProps;
             _measured = measured;
             _preparedGroundFog = preparedGroundFog;
             _naturalProfile = naturalProfile;
@@ -503,10 +506,11 @@ public sealed partial class PresentationSmokeTests
             bool naturalProfile = false, bool dormantGhosts = false, int naturalWidth = 8,
             PlanetVector? naturalSelectionCenter = null, bool preciseMaterialProps = false, bool foregroundPreview = false,
             NorthGroundFogFootprint? preparedGroundFog = null, GpuVolumeUploadTrace? volumeUploadTrace = null,
-            D3D12SceneColorOutput? sceneColor = null, bool measured = false, double? distantRange = null)
+            D3D12SceneColorOutput? sceneColor = null, bool measured = false, double? distantRange = null,
+            bool lateProps = false)
         {
             var run = new VolumeAuroraNativeRun(warp, preNearWall, attachProps, naturalProfile, dormantGhosts,
-                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview, preparedGroundFog, volumeUploadTrace, sceneColor, measured, distantRange);
+                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview, preparedGroundFog, volumeUploadTrace, sceneColor, measured, distantRange, lateProps);
             try { await run.Initialize(); return run; }
             catch (Exception primary)
             {
@@ -573,21 +577,9 @@ public sealed partial class PresentationSmokeTests
             using var installed = Terrain.TryRead();
             Assert.IsNotNull(installed);
             Installed = installed.Info;
-            if (_precisePropTextures is { } textures)
-                PublishPrecisePropNativePalette(textures, Terrain.WorldIdentity, Installed);
+            if (!_lateProps) PublishPropMaterials();
             if (_naturalProfile) _naturalEye = FindNaturalWalkingEye(installed);
-            if (Props is { } props)
-            {
-                props.Publish(new(Terrain.WorldIdentity, Installed.View.RendererEpoch, Installed.TerrainRevision, Installed.Generation),
-                    [default, new PropCellKey(1, 0, 0)]);
-                Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(default, 1, out var empty));
-                Assert.AreEqual(PropCellResult.Accepted, props.TryStage(empty, default, []));
-                if (_dormantGhosts)
-                {
-                    Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(new(1, 0, 0), 1, out var second));
-                    Assert.AreEqual(PropCellResult.Accepted, props.TryStage(second, default, []));
-                }
-            }
+            if (!_lateProps) PublishPropCells();
             var first = new TaskCompletionSource<OffscreenFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
             Assert.IsTrue(_readbacks.TryAdd(2, first));
             Assert.AreEqual(MeshReplacementSubmissionResult.Accepted, Renderer.TrySubmitVolumeTerrain(Installed.Generation, 2, Camera()));
@@ -596,6 +588,26 @@ public sealed partial class PresentationSmokeTests
             Phase("first terrain readback received");
             await AwaitStatus(Renderer, state => state.LastPresentedSequence == 2, Token);
             Phase("first terrain presented");
+        }
+
+        internal void PublishPropMaterials()
+        {
+            if (_precisePropTextures is { } textures)
+                PublishPrecisePropNativePalette(textures, Terrain.WorldIdentity, Installed);
+        }
+
+        internal void PublishPropCells()
+        {
+            if (Props is not { } props) return;
+            props.Publish(new(Terrain.WorldIdentity, Installed.View.RendererEpoch, Installed.TerrainRevision, Installed.Generation),
+                [default, new PropCellKey(1, 0, 0)]);
+            Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(default, 1, out var empty));
+            Assert.AreEqual(PropCellResult.Accepted, props.TryStage(empty, default, []));
+            if (_dormantGhosts)
+            {
+                Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(new(1, 0, 0), 1, out var second));
+                Assert.AreEqual(PropCellResult.Accepted, props.TryStage(second, default, []));
+            }
         }
 
         internal VolumeCamera Camera() => _naturalProfile ? NaturalCamera() : new(Installed.View, new(152, 0, 0), Vector3.Normalize(new(-.2f, 1, 0)),
