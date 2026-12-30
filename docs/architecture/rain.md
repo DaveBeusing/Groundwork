@@ -41,7 +41,8 @@ The first frame with rain creates the pipeline and an upload buffer of 1,536 byt
 
 - The proposed GPU limits are 0.3 ms at ordinary and 0.5 ms at full strength in 1920x1080. They are not measured yet.
   `benchmarks/Measure-OpticalEffects.ps1` reports the pass as `rainUs`.
-- The pipeline is created on the render thread in the first frame with rain. The time of that frame is not measured yet.
+- The pipeline is created on the render thread in the first frame with rain. `PipelineTrace` records
+  how long that takes. It is not measured yet.
 - Clouds and fog do not cover the streaks. All of them are within 12 m of the camera.
 - A roof is as exact as its columns. Rain can end up to one metre beside the edge of a roof.
 - No splashes, wet surfaces, wind, snow or shadows.

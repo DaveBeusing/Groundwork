@@ -119,7 +119,7 @@ internal sealed unsafe partial class GpuDevice
                     D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_GREEN | D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_BLUE),
             };
             ID3D12PipelineState* pipeline = null;
-            var created = _device->CreateGraphicsPipelineState(&description, __uuidof<ID3D12PipelineState>(), (void**)&pipeline);
+            var created = CreateGraphicsState(&description, &pipeline, "Rain.ps.dxil");
             if (created.Value < 0)
                 Release(pipeline);
             Check(created, "Create rain pipeline");
