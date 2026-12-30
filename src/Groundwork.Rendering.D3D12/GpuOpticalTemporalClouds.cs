@@ -61,6 +61,7 @@ internal sealed unsafe partial class GpuDevice
                 if (!TryCreateTemporalCloudTargets(width, height)) return false;
             }
             PrepareCloudNoise();
+            if (foreground && _temporalCloudRoot == null) AcquireTemporalForegroundPipelines();
             if (_temporalCloudRoot == null) _temporalCloudRoot = CreateVolumeOpticalRoot(temporalClouds: true, cloudNoise: true);
             if (_temporalTracePipeline == null)
                 _temporalTracePipeline = CreateCloudPassPipeline("SceneColor.TemporalCloudTrace.ps.dxil", _temporalCloudRoot,
@@ -68,7 +69,13 @@ internal sealed unsafe partial class GpuDevice
             if (_temporalResolvePipeline == null)
                 _temporalResolvePipeline = CreateCloudPassPipeline("SceneColor.TemporalCloudResolve.ps.dxil", _temporalCloudRoot,
                     [TemporalRadianceFormat, TemporalTransmissionFormat]);
-            if (foreground && _temporalForegroundPipeline == null) _temporalForegroundPipeline = CreateComposite();
+            if (foreground && _temporalForegroundPipeline == null)
+            {
+                _temporalForegroundPipeline = CreateComposite();
+                _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.TemporalForegroundClouds,
+                    [(nint)_temporalCloudRoot, (nint)_temporalTracePipeline, (nint)_temporalResolvePipeline,
+                        (nint)_temporalForegroundPipeline]);
+            }
             if (!foreground && _temporalSkyPipeline == null) _temporalSkyPipeline = CreateComposite();
             return true;
         }
@@ -82,6 +89,20 @@ internal sealed unsafe partial class GpuDevice
         ID3D12PipelineState* CreateComposite() => CreateFramePipeline(_temporalCloudRoot, sky: true, opticalComposite: true,
             volumeOpticalComposite: true, volumeCloudOpticalComposite: !foreground, volumeForegroundOpticalComposite: foreground,
             temporalClouds: true);
+    }
+
+    /// <summary>Takes the pipelines of the last renderer of the session. A driver can need more than a second to compile
+    /// them again, which would stop the image when a flight changes from the ground to the globe.</summary>
+    private void AcquireTemporalForegroundPipelines()
+    {
+        // This route always targets scene color, so the descriptions are equal for every renderer of a session.
+        Span<nint> objects = stackalloc nint[4];
+        if (_session?.TryAcquireAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.TemporalForegroundClouds, objects) != true)
+            return;
+        _temporalCloudRoot = (ID3D12RootSignature*)objects[0];
+        _temporalTracePipeline = (ID3D12PipelineState*)objects[1];
+        _temporalResolvePipeline = (ID3D12PipelineState*)objects[2];
+        _temporalForegroundPipeline = (ID3D12PipelineState*)objects[3];
     }
 
     private bool TryCreateTemporalCloudTargets(int width, int height)

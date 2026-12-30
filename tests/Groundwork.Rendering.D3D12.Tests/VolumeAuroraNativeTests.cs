@@ -332,6 +332,8 @@ public sealed partial class PresentationSmokeTests
         private readonly bool _naturalProfile;
         // The test publishes the prop cells and their materials itself, after the first frames of the renderer.
         private readonly bool _lateProps;
+        // Replaces the plain sky of the frame that brings the first terrain.
+        private RenderSky? _firstSky;
         private readonly NorthGroundFogFootprint? _preparedGroundFog;
         private readonly bool _dormantGhosts;
         private readonly double? _distantRange;
@@ -507,10 +509,10 @@ public sealed partial class PresentationSmokeTests
             PlanetVector? naturalSelectionCenter = null, bool preciseMaterialProps = false, bool foregroundPreview = false,
             NorthGroundFogFootprint? preparedGroundFog = null, GpuVolumeUploadTrace? volumeUploadTrace = null,
             D3D12SceneColorOutput? sceneColor = null, bool measured = false, double? distantRange = null,
-            bool lateProps = false)
+            bool lateProps = false, RenderSky? firstSky = null)
         {
             var run = new VolumeAuroraNativeRun(warp, preNearWall, attachProps, naturalProfile, dormantGhosts,
-                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview, preparedGroundFog, volumeUploadTrace, sceneColor, measured, distantRange, lateProps);
+                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview, preparedGroundFog, volumeUploadTrace, sceneColor, measured, distantRange, lateProps) { _firstSky = firstSky };
             try { await run.Initialize(); return run; }
             catch (Exception primary)
             {
@@ -582,7 +584,9 @@ public sealed partial class PresentationSmokeTests
             if (!_lateProps) PublishPropCells();
             var first = new TaskCompletionSource<OffscreenFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
             Assert.IsTrue(_readbacks.TryAdd(2, first));
-            Assert.AreEqual(MeshReplacementSubmissionResult.Accepted, Renderer.TrySubmitVolumeTerrain(Installed.Generation, 2, Camera()));
+            var camera = Camera();
+            if (_firstSky is { } sky) camera = camera with { Sky = sky };
+            Assert.AreEqual(MeshReplacementSubmissionResult.Accepted, Renderer.TrySubmitVolumeTerrain(Installed.Generation, 2, camera));
             Phase("first terrain frame submitted");
             FirstPixels = await AwaitReadback(first.Task);
             Phase("first terrain readback received");

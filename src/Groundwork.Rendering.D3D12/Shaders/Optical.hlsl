@@ -561,9 +561,15 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     else if (opaque) transition = foregroundWeight;
     // Outside the proof only the fog in front of the kept scene color is known. The two
     // results cross-fade, so the fog has no edge where the proof ends.
+#if defined(REDUCED_CLOUDS) || defined(LAYERED_CLOUDS)
+    // Every pixel needs this fog. One call for both uses halves the code that a driver has to compile for it.
+    OpticalSegment groundFog = GroundFogInFront(depth, eye, ray, rayLength);
+    float4 unprovedFog = GroundFogCoverage(groundFog, 1 - transition);
+#else
     float4 unprovedFog = 0;
     [branch] if (transition < 1)
         unprovedFog = GroundFogCoverage(GroundFogInFront(depth, eye, ray, rayLength), 1 - transition);
+#endif
     [branch] if (transition <= 0)
     {
         if (!any(unprovedFog > 0)) discard;
@@ -632,7 +638,6 @@ float4 OpticalPS(SkyVertex input) : SV_Target
         else
             light += passed.rgb * OpticalScene.Load(int3(pixel, 0)).rgb;
         // The fog is at most some hundred metres deep and lies in front of the other media.
-        OpticalSegment groundFog = GroundFogInFront(depth, eye, ray, rayLength);
         light = groundFog.radiance + groundFog.transmission * light;
 #endif
         light *= OpticalParameters.z;

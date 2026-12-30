@@ -26,7 +26,9 @@ non-finite vertex denies coverage. Meshes without triangles keep the source boun
 The final prepared mesh plan supplies a complete stride-one rectangle, inset
 from transition seams. The renderer must bind it to its actually installed
 registration, exact source/overlay, publication, renderer epoch and camera frame.
-Existing current-frame authorization remains mandatory immediately before
+New terrain arrives together with its first frame, so its coverage is prepared
+with that submission. The installed terrain keeps its own coverage until the new
+one replaces it. Existing current-frame authorization remains mandatory immediately before
 Execute. Restore, edit, rebase, replacement, cancellation and disposal invalidate
 the corresponding proof. No new reader, commit, retirement or fence authority is
 introduced.

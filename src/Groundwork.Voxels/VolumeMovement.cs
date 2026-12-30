@@ -148,6 +148,8 @@ internal static partial class VolumeWalker
     private const double Dt = PlanetSurfaceWalker.StepSeconds;
     private const double Walkable = 0.7071067811865476;
     private const double SupportReach = 0.02;
+    // A surface within about three degrees of radial is a wall. Anything that leans more still stops a fall.
+    private const double Upright = 0.05;
     private static CollisionVector Up(PlanetVector position)
     {
         var p = new CollisionVector(position); var length = p.Length;
@@ -346,9 +348,24 @@ internal static partial class VolumeWalker
             // Exact support probes take one ordinal pass instead of many conservative iterations.
             var probe=up * -SupportReach;
             var below=pose with { Position=(new CollisionVector(pose.Position)+probe).Planet };
-            return remaining<=0 ? new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,0)
-                : !Valid(below) ? new(VolumeQueryStatus.Invalid,0,default,g.Info,0)
-                : ExactQuery(g,pose,below,probe,limits,ref remaining,sweepStatic);
+            if(remaining<=0)return new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,0);
+            if(!Valid(below))return new(VolumeQueryStatus.Invalid,0,default,g.Info,0);
+            var result=ExactQuery(g,pose,below,probe,limits,ref remaining,sweepStatic);
+            // A wall that the body touches can stop the probe before it reaches the ground, because the wall is
+            // rarely exactly radial. Guide the probe along such walls and ask again.
+            Span<CollisionVector> walls=stackalloc CollisionVector[GuidePasses];
+            for(var pass=0;pass<GuidePasses && result.Status==VolumeQueryStatus.Contact;pass++)
+            {
+                var normal=new CollisionVector(result.Normal);
+                if(CollisionVector.Dot(normal,up)>=Walkable)break;
+                probe=SlideAlong(probe,normal,walls[..pass]);
+                walls[pass]=normal;
+                if(probe.Length<=1e-12)break;
+                if(remaining<=0)return new(VolumeQueryStatus.BudgetExceeded,0,default,g.Info,0);
+                below=pose with { Position=(new CollisionVector(pose.Position)+probe).Planet };
+                result=ExactQuery(g,pose,below,probe,limits,ref remaining,sweepStatic);
+            }
+            return result;
         }
         var support = Support(state,WalkingStageRole.InitialSupport,stages);
         status = support.Status;
@@ -375,7 +392,8 @@ internal static partial class VolumeWalker
         {
             // Each pass sweeps the exact remaining motion; contact stops short and slides along the
             // contact plane. Unproved geometry fails closed through the conservative sweep.
-            var moved = SlideHorizontal(g, state, travel, limits, ref remaining, sweepStatic, out status, out var contacted);
+            var moved = SlideHorizontal(g, state, travel, grounded ? new CollisionVector(support.Normal) : default,
+                limits, ref remaining, sweepStatic, out status, out var contacted);
             if (status != VolumeQueryStatus.Clear) return held;
             if (contacted)
             {
@@ -403,6 +421,7 @@ internal static partial class VolumeWalker
         var radial = CollisionVector.Dot(new CollisionVector(state.Velocity), up);
         var vertical = grounded && radial <= 0 ? 0 : radial - PlanetSurfaceWalker.GravityStrength * Dt;
         VolumeSweepResult fall;
+        CollisionVector? beside = null;
         if (exactSlide)
         {
             // Landing stops outside radius plus skin, so the unchanged final clearance can pass.
@@ -412,12 +431,26 @@ internal static partial class VolumeWalker
                 : !Valid(landing) || CollisionVector.Dot(Up(next.Position), Up(landing.Position)) <= 0
                     ? new(VolumeQueryStatus.Invalid, 0, default, g.Info, 0)
                     : ExactQuery(g, next, landing, drop, limits, ref remaining, sweepStatic);
+            // A wall that leans back a little stops a fall right beside it, and the body would hang there. Fall along it.
+            Span<CollisionVector> walls = stackalloc CollisionVector[GuidePasses];
+            for (var pass = 0; pass < GuidePasses && vertical < 0 && fall.Status == VolumeQueryStatus.Contact; pass++)
+            {
+                var normal = new CollisionVector(fall.Normal);
+                if (Math.Abs(CollisionVector.Dot(normal, up)) >= Upright) break;
+                next = next with { Position = (new CollisionVector(next.Position) + drop * fall.Fraction).Planet };
+                drop = SlideAlong(drop * (1 - fall.Fraction), normal, walls[..pass]);
+                walls[pass] = normal;
+                beside = drop;
+                landing = next with { Position = (new CollisionVector(next.Position) + drop).Planet };
+                fall = remaining <= 0 ? new(VolumeQueryStatus.BudgetExceeded, 0, default, g.Info, 0)
+                    : ExactQuery(g, next, landing, drop, limits, ref remaining, sweepStatic);
+            }
         }
         else fall = Query(next, (up * (vertical * Dt)).Planet,WalkingStageRole.Fall,stages);
         status = fall.Status;
         if (status is not (VolumeQueryStatus.Clear or VolumeQueryStatus.Contact)) return held;
         var fraction = fall.Status == VolumeQueryStatus.Contact ? fall.Fraction : 1;
-        next = next with { Position = (new CollisionVector(next.Position) + up * (vertical * Dt * fraction)).Planet };
+        next = next with { Position = (new CollisionVector(next.Position) + (beside * fraction ?? up * (vertical * Dt * fraction))).Planet };
         if (fall.Status == VolumeQueryStatus.Contact)
         {
             grounded = vertical < 0 && CollisionVector.Dot(new CollisionVector(fall.Normal), up) >= Walkable;
@@ -437,11 +470,15 @@ internal static partial class VolumeWalker
     }
 
     internal const int SlidePasses = 4;
+    // Two walls can meet in a corner. More contacts than that end the probe or the fall.
+    private const int GuidePasses = 2;
     // Stop this far outside radius plus skin, so the unchanged final clearance stays decisive.
     internal const double SlideMargin = 1e-4;
+    // Rise per metre of motion that frees a body from a surface it already moves along, under ten micrometres a pass.
+    private const double SlideLift = 1e-4;
 
     private static CollisionVector SlideHorizontal(VolumeGeneration g, PlanetWalkState state, CollisionVector travel,
-        VolumeQueryLimits limits, ref int remaining, Func<VolumeCapsule, VolumeCapsule, VolumeSweepResult>? sweepStatic,
+        CollisionVector ground, VolumeQueryLimits limits, ref int remaining, Func<VolumeCapsule, VolumeCapsule, VolumeSweepResult>? sweepStatic,
         out VolumeQueryStatus status, out bool contacted)
     {
         contacted = false;
@@ -449,6 +486,8 @@ internal static partial class VolumeWalker
         var start = new CollisionVector(state.Position);
         var position = start;
         var rest = travel;
+        Span<CollisionVector> walls = stackalloc CollisionVector[SlidePasses];
+        var count = 0;
         for (var pass = 0; pass < SlidePasses && rest.Length > 1e-12; pass++)
         {
             if (remaining <= 0) { status = VolumeQueryStatus.BudgetExceeded; return default; }
@@ -465,10 +504,53 @@ internal static partial class VolumeWalker
             position += rest * result.Fraction;
             rest *= 1 - result.Fraction;
             var normal = new CollisionVector(result.Normal);
-            var into = CollisionVector.Dot(rest, normal);
-            if (into < 0) rest -= normal * into;
+            var steep = CollisionVector.Dot(normal, Up(position.Planet)) < Walkable;
+            var parallel = CollisionVector.Dot(rest, normal) >= -1e-9 * rest.Length;
+            if (steep && ground.Length > 0 && !parallel)
+            {
+                // Slide where the wall meets the ground. Removing only the motion into the wall would keep the climb
+                // of the original direction and lift the body off the ground, or press it into a falling slope.
+                var line = CollisionVector.Cross(normal, ground);
+                if (line.Length < 1e-6) break;
+                line /= line.Length;
+                rest = line * CollisionVector.Dot(rest, line);
+                var blocked = false;
+                foreach (var wall in walls[..count]) blocked |= CollisionVector.Dot(rest, wall) < -1e-9 * rest.Length;
+                if (blocked) break;
+            }
+            else
+            {
+                if (!steep) ground = normal;
+                rest = SlideAlong(rest, normal, walls[..count]);
+                // The body turns a little with the radial axis, and a sweep rounds. Either can report a surface that
+                // the body only moves along, on every pass.
+                if (parallel) rest += normal * (rest.Length * SlideLift);
+            }
+            if (steep) walls[count++] = normal;
         }
         return position - start;
+    }
+
+    // Removes the motion into the new contact. When the rest then leads back into an earlier contact, as between a
+    // wall and sloped ground, the only common way is the line where both planes meet.
+    internal static CollisionVector SlideAlong(CollisionVector rest, CollisionVector normal, ReadOnlySpan<CollisionVector> planes)
+    {
+        var into = CollisionVector.Dot(rest, normal);
+        if (into >= 0) return rest;
+        var slide = rest - normal * into;
+        var limit = -1e-9 * rest.Length;
+        foreach (var plane in planes)
+        {
+            if (CollisionVector.Dot(slide, plane) >= limit) continue;
+            var line = CollisionVector.Cross(normal, plane);
+            if (line.Length < 1e-6) return default;
+            line /= line.Length;
+            slide = line * CollisionVector.Dot(rest, line);
+            foreach (var other in planes)
+                if (CollisionVector.Dot(slide, other) < limit) return default;
+            break;
+        }
+        return slide;
     }
 
     // One exact pass; an undecidable triangle falls back to the conservative sweep under the same allowance.

@@ -405,6 +405,8 @@ public sealed partial class D3D12Renderer
             if (stage.Distant is { } drawn)
                 _volumeDistant.Add(registration, drawn);
             Volatile.Write(ref _volumeStaged, registration);
+            if (camera.Sky is { Optical.VolumeSky: true })
+                PrepareNextVolumeOpticalCoverage(registration);
             result = _admission.MeshRegionReplacement!.TrySubmitPairedRegion(generation, stage.Pack.Region, frame);
             if (result != MeshReplacementSubmissionResult.Accepted)
             {

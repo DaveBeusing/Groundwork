@@ -184,6 +184,17 @@ ground fog. The middle run gave 6.0 against 12.7 ms by day and 4.2 against 8.5 m
 runs by up to a factor of 1.9, so only ratios within one run are reliable. They do not show whether the proposed limit of
 0.75 ms for clouds is met.
 
+Consecutive renderers of one `D3D12DeviceSession` share the root signature and the march, resolve and foreground composite
+pipelines of this level. The session keeps them until it ends. On 30 December 2026 the first flight after a fresh build
+stopped for 1600 ms on the reference machine when it changed from the ground to the globe. The driver took 1571 ms of that to
+compile the march and the composite again, although the ground renderer had already compiled both. Targets, noise and history
+still belong to one renderer.
+
+The foreground composite of a single cloud layer and aurora is shared in the same way for linear scene output. With
+`VolumeForegroundOpticalPreview`, a renderer that draws only sky pixels compiles it too, along with its first sky frame, even
+while aurora is dormant by day. The
+ground can then keep the cheaper pass for sky pixels, and the globe still finds the pipeline ready.
+
 ### Clouds and aurora over the orbital globe
 
 A session renderer with an immutable globe (`CreateWithSessionMeshes`, `CreateWithSessionFixedOrbitalRegion` and
