@@ -67,9 +67,11 @@ internal sealed unsafe partial class GpuDevice
         _propFadeFrameStarts = new long[stream.Limits.Cells];
         _propFadeProgress = new float[stream.Limits.Cells];
         _propFadeSpans = new PropFadeSpan[PropFadeSpanCapacity(stream.Limits)];
+        // Published materials can prepare their ordinary pipeline before the first prop frame.
+        if (_propMaterialPipeline != null) PreparePropMaterialFadePipeline();
     }
 
-    // Created with the ordinary material pipeline, so the first fade does not wait for it.
+    // Created as soon as both the fade and the ordinary material pipeline exist, so the first fade does not wait for it.
     private void PreparePropMaterialFadePipeline()
     {
         if (_propFadePipeline == null || _propMaterialFadePipeline != null) return;
