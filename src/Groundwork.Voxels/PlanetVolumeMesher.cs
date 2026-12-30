@@ -166,6 +166,7 @@ public static class PlanetVolumeMesher
         Span<Vector3> samplePositions = stackalloc Vector3[13];
         Span<VolumeVertex> vertices = stackalloc VolumeVertex[12];
         var anchor = plan.BrickPosition(region);
+        var usesGeology = PlanetGeologyField.UsesGeology(plan.Descriptor.GeneratorVersion);
         for (var slot = 0; slot < 8; slot++)
         {
             var corner = Corner(slot);
@@ -178,6 +179,8 @@ public static class PlanetVolumeMesher
 
             var origin = plan.BrickPosition(brickIndex);
             var step = plan.Stride(brickIndex);
+            // V1 is only this sharp at edits, which always refine to stride one. A coarse V1 crease promotes the layout.
+            var allowCrease = usesGeology || step == 1;
             var proven = plan.ProvenBlocks(brickIndex);
             for (var z = 0; z < 32; z += step)
             for (var y = 0; y < 32; y += step)
@@ -230,7 +233,7 @@ public static class PlanetVolumeMesher
 
                         count = Emit(TransvoxelTables.RegularCells[TransvoxelTables.RegularClass[code]],
                             TransvoxelTables.RegularVertices[code], density, positions, samplePositions,
-                            false, vertices, plan, anchor, output, count, ref inverted);
+                            false, vertices, plan, anchor, output, count, ref inverted, allowCrease);
                     }
 
                     density[0] = density[1];
@@ -281,7 +284,7 @@ public static class PlanetVolumeMesher
                     var cellClass = TransvoxelTables.TransitionClass[code];
                     count = Emit(TransvoxelTables.TransitionCells[cellClass & 127],
                         TransvoxelTables.TransitionVertices[code], density, positions, samplePositions,
-                        ((cellClass & 128) != 0) == (direction > 0), vertices, plan, anchor, output, count, ref inverted, transition: true);
+                        ((cellClass & 128) != 0) == (direction > 0), vertices, plan, anchor, output, count, ref inverted, allowCrease: false, transition: true);
                 }
             }
         }
@@ -316,7 +319,7 @@ public static class PlanetVolumeMesher
     private static int Emit(byte[] cell, byte[] edges, ReadOnlySpan<long> density,
         ReadOnlySpan<Vector3> positions, ReadOnlySpan<Vector3> samples, bool reverse,
         Span<VolumeVertex> vertices, VolumeMeshPlan plan, Vector3 anchor,
-        VolumeTriangle[]? output, int count, ref bool inverted, bool transition = false)
+        VolumeTriangle[]? output, int count, ref bool inverted, bool allowCrease, bool transition = false)
     {
         for (var i = 0; i < (cell[0] >> 4); i++)
         {
@@ -359,12 +362,12 @@ public static class PlanetVolumeMesher
                 continue;
             if (Vector3.Dot(face, a.Normal + b.Normal + c.Normal) <= 0)
             {
-                if (transition || !PlanetGeologyField.UsesGeology(plan.Descriptor.GeneratorVersion))
+                if (!allowCrease)
                     inverted = true;
                 else if (output is not null)
                 {
-                    // The regular table supplies solid-to-air winding. At a sharp V2
-                    // union or edit, the wider smoothing stencil can cross another wall.
+                    // The regular table supplies solid-to-air winding. At a sharp
+                    // geology union or edit, the wider smoothing stencil can cross another wall.
                     // Keep the topology and use the oriented face normal at that crease.
                     var normal = Vector3.Normalize(face);
                     a = a with { Normal = normal };
