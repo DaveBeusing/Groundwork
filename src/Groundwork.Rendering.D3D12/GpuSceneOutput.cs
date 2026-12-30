@@ -89,6 +89,9 @@ internal sealed unsafe partial class GpuDevice
                 "Create scene output descriptor heap");
             _sceneColorSrv = heap;
         }
+        if (TryAcquirePipeline(SceneColorSession, _device, D3D12DeviceSession.AtlasPipelineSet.SceneOutput,
+            ref _sceneOutputRoot, ref _sceneOutputPipeline))
+            return;
         if (_sceneOutputRoot == null)
             _sceneOutputRoot = CreateSceneOutputRoot();
 
@@ -122,6 +125,8 @@ internal sealed unsafe partial class GpuDevice
             Check(created, "Create scene output pipeline");
             _sceneOutputPipeline = pipeline;
         }
+        SceneColorSession?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.SceneOutput,
+            [(nint)_sceneOutputRoot, (nint)_sceneOutputPipeline]);
     }
 
     private ID3D12RootSignature* CreateSceneOutputRoot()

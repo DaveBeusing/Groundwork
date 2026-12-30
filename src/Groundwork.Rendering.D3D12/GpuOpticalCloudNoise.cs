@@ -26,9 +26,15 @@ internal sealed unsafe partial class GpuDevice
     /// <summary>Prepares the textures and their passes. Without them no layer is drawn. A failure throws.</summary>
     private void PrepareCloudNoise()
     {
+        if (_cloudNoiseRoot == null) AcquireCloudNoisePipelines();
         if (_cloudNoiseRoot == null) _cloudNoiseRoot = CreateCloudNoiseRoot();
         if (_cloudColumnPipeline == null) _cloudColumnPipeline = CreateCloudNoisePipeline("CloudColumns.cs.dxil");
-        if (_cloudBulgePipeline == null) _cloudBulgePipeline = CreateCloudNoisePipeline("CloudBulges.cs.dxil");
+        if (_cloudBulgePipeline == null)
+        {
+            _cloudBulgePipeline = CreateCloudNoisePipeline("CloudBulges.cs.dxil");
+            ForegroundSession?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.CloudNoise,
+                [(nint)_cloudNoiseRoot, (nint)_cloudColumnPipeline, (nint)_cloudBulgePipeline]);
+        }
         var columns = Texture(CloudColumnView.Texels, CloudColumnView.Texels, CloudColumnFormat,
             D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
         var bulges = Texture(CloudBulgeTexels, CloudBulgeTexels, CloudBulgeFormat,
@@ -37,6 +43,16 @@ internal sealed unsafe partial class GpuDevice
         bulges.DepthOrArraySize = CloudBulgeTexels;
         if (_cloudColumns == null) _cloudColumns = CreateCloudNoiseTexture(columns, 0);
         if (_cloudBulges == null) _cloudBulges = CreateCloudNoiseTexture(bulges, 1);
+    }
+
+    private void AcquireCloudNoisePipelines()
+    {
+        Span<nint> objects = stackalloc nint[3];
+        if (ForegroundSession?.TryAcquireAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.CloudNoise, objects) != true)
+            return;
+        _cloudNoiseRoot = (ID3D12RootSignature*)objects[0];
+        _cloudColumnPipeline = (ID3D12PipelineState*)objects[1];
+        _cloudBulgePipeline = (ID3D12PipelineState*)objects[2];
     }
 
     private ID3D12Resource* CreateCloudNoiseTexture(D3D12_RESOURCE_DESC description, uint index)

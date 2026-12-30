@@ -247,8 +247,10 @@ public sealed partial class PresentationSmokeTests
     [DataRow(false)]
     public void WarpVolumeAuroraSceneOutputSessionGlobeTakesTheCloudPipelinesOfTheLastRenderer(bool layers)
     {
-        string[] shared = layers ? ["SceneColor.TemporalCloudTrace.ps.dxil", "SceneColor.TemporalCloudResolve.ps.dxil",
-            "SceneColor.VolumeForegroundOpticalTemporal.ps.dxil"] : ["SceneColor.VolumeForegroundOptical.ps.dxil"];
+        string[] shared = ["SceneOutput.ps.dxil", "SceneColor.VolumeOptical.ps.dxil", "SceneColor.Preview.Sky.ps.dxil",
+            .. layers ? ["CloudColumns.cs.dxil", "CloudBulges.cs.dxil", "SceneColor.TemporalCloudTrace.ps.dxil",
+                "SceneColor.TemporalCloudResolve.ps.dxil", "SceneColor.VolumeForegroundOpticalTemporal.ps.dxil"]
+                : (string[])["SceneColor.VolumeForegroundOptical.ps.dxil"]];
         var frame = SessionGlobeFrame(125, -.3f);
         frame = layers ? WithGlobeLayers(frame, GlobeLayers) : WithGlobeClouds(frame);
         if (layers) frame = frame with { Sky = WithTemporalClouds(frame.Sky!.Value) };
