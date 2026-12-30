@@ -155,11 +155,25 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual((settled, 0), Draw(4, draws: 2));
         Assert.AreEqual((settled, settled), Draw(6, draws: 1));
 
-        void Stage(PropCellKey key, uint tint)
+        // A cell staged without a fade is complete in its first frame and stays complete.
+        Assert.IsTrue(props.TryEvict(right));
+        Assert.AreEqual((settled, 0), Draw(7, draws: 1));
+        Stage(right, uint.MaxValue, fadeIn: false);
+        Assert.AreEqual((settled, settled), Draw(7, draws: 1));
+        Assert.AreEqual((settled, settled), Draw(7.1, draws: 1));
+
+        // A replacement without a fade does not end a running fade.
+        Assert.IsTrue(props.TryEvict(right));
+        Stage(right, uint.MaxValue);
+        Assert.AreEqual((settled, 0), Draw(8, draws: 2));
+        Stage(right, 0xff0000ff, fadeIn: false);
+        Assert.AreEqual(middle, Draw(8.5, draws: 2));
+
+        void Stage(PropCellKey key, uint tint, bool fadeIn = true)
         {
             Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(key, 1, out var request));
             Assert.AreEqual(PropCellResult.Accepted, props.TryStage(request, new(key.X * 2 - 1, 0, -5),
-                [new(0, 0, Vector3.Zero, Quaternion.Identity, 1, tint)]));
+                [new(0, 0, Vector3.Zero, Quaternion.Identity, 1, tint)], fadeIn));
         }
 
         (int Left, int Right) Draw(double seconds, int draws)
