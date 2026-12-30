@@ -12,7 +12,7 @@ internal readonly record struct GpuPassShape(
     bool TransparentPropsAfterSky = false, bool SkyAfterOpaque = false, bool SkyReplacesColorClear = false,
     bool PreserveColor = false, bool SkyInitializesColor = false, bool PropMaterialConstants = false, bool Optical = false,
     bool VolumeOptical = false, bool ForegroundReplay = false, bool ForegroundWorld = false,
-    bool SceneColor = false, int OutputWidth = 0, int OutputHeight = 0);
+    bool SceneColor = false, int OutputWidth = 0, int OutputHeight = 0, bool Rain = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -27,7 +27,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Copy = new(8);
     internal static readonly RenderPassId Present = new(9);
     internal static readonly RenderPassId Readback = new(10);
-    internal const int LastPassId = 19;
+    internal const int LastPassId = 20;
     internal static readonly RenderPassId TransparentProps = new(11);
     internal static readonly RenderPassId DepthClear = new(12);
     internal static readonly RenderPassId OpaqueWithSky = new(13);
@@ -37,6 +37,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId ForegroundLegacyTerrain = new(17);
     internal static readonly RenderPassId ForegroundLegacySky = new(18);
     internal static readonly RenderPassId SceneOutput = new(19);
+    internal static readonly RenderPassId Rain = new(20);
     private static readonly RenderSubresourceRange Whole = new(0, 1);
     private static readonly RenderResourceId Color = new(1, 1);
     private static readonly RenderResourceId Depth = new(2, 1);
@@ -73,6 +74,7 @@ internal static class GpuPassPlan
             shape.PreserveColor && (!shape.Present || !shape.Scene || shape.FollowOn || shape.Props ||
                 shape.Sky && !shape.SkyReplacesColorClear) ||
             shape.SceneColor && (shape.Optical && !shape.VolumeOptical && !shape.ForegroundWorld || shape.PreserveColor || shape.SkyReplacesColorClear) ||
+            shape.Rain && (!shape.SceneColor || !shape.Scene) ||
             shape.VolumeOptical && (!shape.Optical || !shape.Scene) ||
             shape.ForegroundWorld && (!shape.ForegroundReplay || shape.VolumeOptical) ||
             shape.ForegroundReplay && (!shape.Optical || shape.VolumeOptical || !shape.Scene ||
@@ -249,6 +251,9 @@ internal static class GpuPassPlan
                     blends ? RenderLoadAction.Load : RenderLoadAction.Discard,
                     blends ? RenderWriteCoverage.Partial : RenderWriteCoverage.Complete)]);
         }
+        if (shape.Rain)
+            Add(Rain, [Input(Depth, RenderResourceState.DepthRead)],
+                [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
         if (shape.SceneColor)
             Add(SceneOutput, [Input(SceneColor, RenderResourceState.ShaderRead)],
                 [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Discard, RenderWriteCoverage.Complete)]);

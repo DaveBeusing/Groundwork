@@ -16,6 +16,8 @@ Material inputs, vertex colors, sunlight and fog are linear ([ADR-0009](../adr/A
 
 `GpuDevice.EncodeSceneColor` is the CPU reference for the curve.
 
+Optional [rain](rain.md) blends into the scene target directly before the `SceneOutput` pass.
+
 ## Scene extent
 
 `D3D12SceneColorOutput.MaximumScenePixels` is an opt-in limit for large windows. Null keeps the scene at the size of the

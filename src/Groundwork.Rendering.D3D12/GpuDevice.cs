@@ -379,7 +379,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             PropMaterialConstants: hasProps && FramePropMaterialAddress != 0, Optical: _recordingOptical,
             VolumeOptical: _recordingVolumeOptical && !_recordingVolumeForeground, ForegroundReplay: _recordingForegroundReplay,
             ForegroundWorld: _recordingVolumeForeground, SceneColor: UsesSceneColor,
-            OutputWidth: target.Width, OutputHeight: target.Height);
+            OutputWidth: target.Width, OutputHeight: target.Height, Rain: PrepareRain(frame));
         var reusableColor = _recordingOptical || UsesSceneColor ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
         // contains the exact output of this scene and its old cascades.
@@ -848,6 +848,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         Release(_root);
         ReleaseOpticalResources();
         ReleaseVolumeOpticalResources();
+        ReleaseRain();
         ReleaseSceneOutput();
         Release(_fence);
         Release(_queue);
