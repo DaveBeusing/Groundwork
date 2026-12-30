@@ -288,6 +288,13 @@ when reusing the same committed terrain and origin.
    GPU uploads are fenced. An accepted neutral mask frame for the current view
    and settlement or fencing of preceding submissions are required. Staged
    terrain may render offscreen. It cannot enter the visible swap chain.
+   After a change from an orbital renderer, `TryHoldOrbitalImage` can replace
+   this mask for the first terrain: the preceding renderer of the device session
+   must have presented an orbital scene in the same window and settled, and the
+   new renderer must not have accepted a frame. No terrain of an older view can
+   then be visible. The hold confirms the view without a Present and records no
+   presented frame. Every view change after the first accepted frame requires
+   the mask.
 3. `Committed`: the Core barrier consumes one matching Ready token and swaps
    the root as in C00-1C. Validate the retained pose and contact dependencies
    against the new collision. Reject unknown coverage or penetration. If

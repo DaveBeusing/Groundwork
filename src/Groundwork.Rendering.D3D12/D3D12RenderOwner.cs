@@ -257,6 +257,8 @@ public sealed partial class D3D12Renderer
                         awaitingReturnMask = false;
                         neutralReturnMaskSequence = retired.Sequence;
                     }
+                    // A held orbital image replaces the return mask. Later masks keep their sky.
+                    awaitingReturnMask &= !retired.Scene.HasValue;
                     if (retired.Scene.HasValue && VolumePresentReadbackForTests is { } capture)
                         capture(retired.Sequence, _volumeInstalled!.Info.Generation, gpu.ReadRetiredPresent());
                     volumePresented = null;
