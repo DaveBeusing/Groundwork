@@ -10,6 +10,10 @@ internal readonly record struct ShadowGpuTiming(double FrameMicroseconds, double
 internal readonly record struct SkyGpuPassEdges(ulong TerrainStart, ulong TerrainEnd, ulong DrawStart, ulong DrawEnd);
 internal readonly record struct SkyGpuComputeEdges(ulong AtlasStart, ulong AtlasEnd, ulong VrsStart, ulong VrsEnd);
 
+/// <summary>Parts of the optical composite with cloud layers. Without the temporal route trace and resolve are zero.</summary>
+internal readonly record struct SkyGpuCloudPasses(double NoiseMicroseconds, double TraceMicroseconds, double ResolveMicroseconds,
+    double CompositeMicroseconds);
+
 internal readonly record struct SkyGpuTiming(double FrameMicroseconds, double SkyMicroseconds, bool HasSky,
     ulong FrameStart = 0, ulong FrameEnd = 0, ulong SkyStart = 0, ulong SkyEnd = 0, ulong Frequency = 0,
     bool HasLookupSplit = false, double LookupComputeMicroseconds = 0, double LookupDrawBarrierMicroseconds = 0,
@@ -17,6 +21,7 @@ internal readonly record struct SkyGpuTiming(double FrameMicroseconds, double Sk
     SkyGpuPassEdges PassEdges = default)
 {
     internal SkyGpuComputeEdges ComputeEdges { get; init; }
+    internal SkyGpuCloudPasses CloudPasses { get; init; }
 }
 
 internal sealed unsafe partial class GpuDevice
@@ -93,6 +98,9 @@ internal sealed unsafe partial class GpuDevice
         internal uint AtlasDispatchEnd;
         internal uint VrsDispatchStart;
         internal uint VrsDispatchEnd;
+        internal uint CloudNoiseEnd;
+        internal uint CloudTraceEnd;
+        internal uint CloudResolveEnd;
     }
 
     private sealed class TerrainTiming : IDisposable
@@ -118,7 +126,7 @@ internal sealed unsafe partial class GpuDevice
             MeasuresPassEdges = measurePassEdges;
             MeasuresComputeEdges = measureComputeEdges;
 
-            var queryCount = measureSky ? ShadowQueryCount + 3 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
+            var queryCount = measureSky ? ShadowQueryCount + 6 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
             if (measurePassEdges)
                 queryCount += 2;
             if (measureComputeEdges)
@@ -247,6 +255,11 @@ internal sealed unsafe partial class GpuDevice
                     ComputeEdges = MeasuresComputeEdges ? new(
                         OptionalTick(ticks, layout.AtlasDispatchStart), OptionalTick(ticks, layout.AtlasDispatchEnd),
                         OptionalTick(ticks, layout.VrsDispatchStart), OptionalTick(ticks, layout.VrsDispatchEnd)) : default,
+                    CloudPasses = layout.CloudNoiseEnd == 0 ? default : new(
+                        Microseconds(ticks, layout.SkyStart, layout.CloudNoiseEnd),
+                        layout.CloudTraceEnd == 0 ? 0 : Microseconds(ticks, layout.CloudNoiseEnd, layout.CloudTraceEnd),
+                        layout.CloudResolveEnd == 0 ? 0 : Microseconds(ticks, layout.CloudTraceEnd, layout.CloudResolveEnd),
+                        Microseconds(ticks, Math.Max(layout.CloudNoiseEnd, layout.CloudResolveEnd), layout.SkyEnd)),
                 };
             }
             finally

@@ -74,6 +74,10 @@ try {
             medianUs = Get-Median @($_.Group.MedianMicroseconds)
             p95Us = Get-Median @($_.Group.P95Microseconds)
             aboveAirUs = if ($first.View -like 'world-*') { Get-Median @($_.Group.MedianAboveAirMicroseconds) } else { $null }
+            noiseUs = Get-Median @($_.Group.MedianCloudPasses.NoiseMicroseconds)
+            traceUs = Get-Median @($_.Group.MedianCloudPasses.TraceMicroseconds)
+            resolveUs = Get-Median @($_.Group.MedianCloudPasses.ResolveMicroseconds)
+            compositeUs = Get-Median @($_.Group.MedianCloudPasses.CompositeMicroseconds)
         }
     })
     [ordered]@{ schema = 1; adapter = $adapterKey | ConvertFrom-Json; timings = $summary } | ConvertTo-Json -Depth 6 |

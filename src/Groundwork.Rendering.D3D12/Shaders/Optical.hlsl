@@ -435,16 +435,22 @@ float VolumeDeclaredSkyWeight(float3 eye, float3 unitRay)
 #endif
 
 #if !defined(VOLUME_OPTICAL_SKY) || defined(VOLUME_CLOUD_OPTICS)
-// Stars and the solar disk behind all media. Bright air hides the stars.
-float3 SkyBackground(float3 ray, float mu, float diskWidth, float3 celestial, float celestialPixelRadius, float airLuminance)
+// Below this share even the brightest star changes no display step.
+static const float SkyHiddenShare = 1.0 / 16384;
+
+// Stars and the solar disk behind all media. Bright air hides the stars. passed is the light that comes through the media.
+float3 SkyBackground(float3 ray, float mu, float diskWidth, float3 celestial, float celestialPixelRadius, float airLuminance, float3 passed)
 {
     float fade = exp(-8 * airLuminance);
     float sine = length(cross(ray, SunEnergy.xyz));
     float aa = diskWidth;
     float disk = mu > 0 ? 1 - smoothstep(max(0, UpDisk.w - aa), UpDisk.w + aa, sine) : 0;
-    // The catalogue needs no derivatives. Evaluate it only where the sky is visible.
+    // The catalogue needs no derivatives. Evaluate it only where its light comes through clouds and air.
     [branch] if (CelestialStrength.z != 0)
-        celestial = CelestialRadiance(ray, celestialPixelRadius).rgb;
+    {
+        [branch] if (any(CelestialStrength.xy > 0) && fade * max(passed.r, max(passed.g, passed.b)) > SkyHiddenShare)
+            celestial = CelestialRadiance(ray, celestialPixelRadius).rgb;
+    }
     return celestial * fade + disk * SunEnergy.w;
 }
 #endif
@@ -621,7 +627,7 @@ float4 OpticalPS(SkyVertex input) : SV_Target
         float3 light = media.rgb + toAurora * AuroraEmission(eye, ray, rayLength, magneticRay, rayDiameter, auroraEnd);
         if (!opaque)
             light += passed.rgb * SkyBackground(sourceRay, dot(sourceRay, SunEnergy.xyz), diskWidth, celestial,
-                celestialPixelRadius, media.a);
+                celestialPixelRadius, media.a, passed.rgb);
 #if defined(VOLUME_FOREGROUND_OPTICS)
         else
             light += passed.rgb * OpticalScene.Load(int3(pixel, 0)).rgb;
@@ -793,7 +799,7 @@ float4 OpticalPS(SkyVertex input) : SV_Target
         if (ground > 1e9)
         {
             background = SkyBackground(sourceRay, mu, diskWidth, celestial, celestialPixelRadius,
-                dot(atmosphericRadiance, float3(0.2126, 0.7152, 0.0722)));
+                dot(atmosphericRadiance, float3(0.2126, 0.7152, 0.0722)), result.transmission);
         }
     }
 #if defined(VOLUME_OPTICAL_SKY)
