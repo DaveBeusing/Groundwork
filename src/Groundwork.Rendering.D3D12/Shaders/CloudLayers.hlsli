@@ -87,6 +87,21 @@ float3 CloudTurn(float3 cells)
 // Moves the cells off their grid without a lookup. Both waves repeat after eight cells.
 float3 CloudBend(float3 cells) { return cells + 0.3 * CloudWave(cells.yzx * 0.375) + 0.15 * CloudWave(cells.zxy * 0.625); }
 
+// Share of the small cells that break up a sheet with gaps. Heaps, fibres and closed decks have none.
+float CloudRelief(float4 shape, float closed) { return (1 - closed) * (1 - shape.z) * saturate(2 * (1 - shape.y)); }
+
+// Carving takes more from heaps than from sheets, and small cells take from both. Exponent and bumps give that area back.
+float CloudArea(float4 shape, float relief)
+{
+    float gaps = shape.x * (1 - shape.x);
+    return pow(shape.x, lerp(0.7, 0.34, shape.y)) + 1.8 * gaps * gaps + 0.16 * relief * saturate(9 * shape.x);
+}
+
+float CloudWidth(float4 shape) { return lerp(0.5, 0.6, shape.y); }
+
+// Spreads the mixed noise to an even distribution, so the coverage is the covered share of the area.
+float CloudUniform(float value) { return 1 / (1 + exp(-(value - 0.5) * 12)); }
+
 // Streaks draw the pattern out to eight times its length along the wind.
 float3 CloudChart(CloudLayerConstants stack, uint layer, float3 cells)
 {
@@ -116,7 +131,20 @@ float CloudColumnField(CloudLayerConstants stack, uint layer, float3 direction)
     // A closed deck loses its cells: rain falls from an even grey sky.
     float closed = CloudSmooth((coverage - 0.55) / 0.45);
     float share = lerp(lerp(0.38, 0.65, convection), 0.3, anvil) * (1 - 0.7 * closed * (1 - convection));
-    return lerp(broad, cells, share);
+    float mixed = lerp(broad, cells, share);
+    // A sheet with gaps breaks up into small cells. Without them each piece is a smooth disc with an evenly lit base and a
+    // hard rim. The cells start from the height where the cloud is full, so their seams also cross its middle.
+    float relief = CloudRelief(stack.Shape[layer], closed);
+    [branch] if (relief > 0)
+    {
+        float column = CloudUniform(mixed);
+        column = lerp(column, min(column, 1 - CloudArea(stack.Shape[layer], relief) + CloudWidth(stack.Shape[layer])), relief) -
+            0.5 * relief * (0.7 - CloudCells(CloudBend(CloudTurn(ground)) + 0.7 * bend, seed ^ 0x1f83d9abu, 63u));
+        // The map keeps the value before the spread, between zero and one.
+        column = clamp(column, 0.0025, 0.9975);
+        mixed = 0.5 + log(column / (1 - column)) / 12;
+    }
+    return mixed;
 }
 
 #define CLOUD_COLUMN_TEXELS 1024
@@ -171,11 +199,9 @@ float CloudLayerDensity(CloudLayerConstants stack, CloudColumnView view, uint la
     // The column is read on the layer base, so a cloud stands upright instead of leaning with the 3D noise.
     float column = CloudColumnMap.SampleLevel(CloudColumnSampler, CloudColumnPlace(view, position / radius), 0)[layer];
     float closed = CloudSmooth((coverage - 0.55) / 0.45);
-    column = 1 / (1 + exp(-(column - 0.5) * 12));
-    // Carving takes more from heaps than from sheets. Exponent and bump give that area back.
-    float excess = column - 1 + pow(coverage, lerp(0.7, 0.34, convection)) +
-        1.8 * coverage * coverage * (1 - coverage) * (1 - coverage);
-    float width = lerp(0.5, 0.6, convection);
+    float relief = CloudRelief(stack.Shape[layer], closed);
+    float excess = CloudUniform(column) - 1 + CloudArea(stack.Shape[layer], relief);
+    float width = CloudWidth(stack.Shape[layer]);
     // A light sample stands for a long way. With sharp margins each sample would print the gaps of a deck once more on
     // the cloud beside them, as pale bands. A wider margin around the same middle blends the bands.
     if (lightSample) excess = 0.525 * width + (excess - 0.525 * width) / (1 + 5 * saturate(3 * closed) * level * shell.w);
@@ -194,7 +220,8 @@ float CloudLayerDensity(CloudLayerConstants stack, CloudColumnView view, uint la
     body = lerp(body, saturate(excess / (1.001 - coverage) - height), filled);
     top = lerp(top, 0.7 + 0.3 * top, filled);
     // The envelope rises slowly from the margin to the middle, so the carving moves the surface by metres.
-    float envelope = saturate((top - height) / lerp(0.3, 0.7, convection * (1 - filled))) * saturate(body / 0.7);
+    // Small cells need a wider margin for that.
+    float envelope = saturate((top - height) / lerp(0.3, 0.7, convection * (1 - filled))) * saturate(body / (0.7 + 0.3 * relief));
     if (envelope <= 0) return 0;
     // Bulges of three sizes. The smallest soften the margin.
     float carve = 0.5;

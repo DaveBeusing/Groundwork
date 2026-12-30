@@ -286,6 +286,74 @@ public sealed class CloudLayerFieldTests
     }
 
     [TestMethod]
+    [DataRow(.1f)]
+    [DataRow(.15f)]
+    [DataRow(.2f)]
+    public void SmallCellsDoNotThinOutFairWeatherSheets(float coverage)
+    {
+        // A tenth is too wide for sheets as thin as these. Without its own area each of them lost a third or more.
+        const int count = 6000;
+        foreach (var convection in new[] { 0, .3f })
+        {
+            var layer = new CloudLayer(122, 9.8f, coverage, 9, 80, convection, 0, 0);
+            Assert.AreEqual(coverage, Covered(layer), coverage == .2f ? .06f : .03f);
+        }
+
+        float Covered(CloudLayer layer)
+        {
+            var layers = Stack(layer);
+            return Enumerable.Range(0, count).Count(index => VerticalDepth(layers, layer, Direction(index, count)) > 0) / (float)count;
+        }
+    }
+
+    [TestMethod]
+    public void SmallCellsFadeOutTowardsHeaps()
+    {
+        const int count = 3000;
+        Assert.AreEqual(Depth(1), Depth(.999f), .01f * Depth(1));
+
+        float Depth(float convection)
+        {
+            var layer = new CloudLayer(122, 9.8f, .8f, 9, 80, convection, 0, 0);
+            var layers = Stack(layer);
+            return Enumerable.Range(0, count).Sum(index => VerticalDepth(layers, layer, Direction(index, count))) / count;
+        }
+    }
+
+    [TestMethod]
+    public void BrokenSheetsHaveNoEvenlyLitBase()
+    {
+        // The middle layer of the storm view. Its pieces were smooth discs, whose base had one brightness up to a hard rim.
+        var layer = new CloudLayer(122, 9.8f, .45f, 9, 80, .05f, 0, 0);
+        var layers = Stack(layer);
+        const int count = 20000;
+        const float apart = 8;
+        int inside = 0, even = 0;
+        for (var i = 0; i < count; i++)
+        {
+            var direction = Direction(i, count);
+            var along = Vector3.Normalize(Vector3.Cross(direction, new Vector3(.3f, .5f, .8f)));
+            if (Diffuse(direction) is not { } here ||
+                Diffuse(Vector3.Normalize(direction * Radius + along * apart)) is not { } beside) continue;
+            inside++;
+            // Thin margins are evenly white. Only a grey base looks like a disc.
+            if (here < .7f * CloudLayerField.DiffuseShare && MathF.Abs(here - beside) < .02f * here) even++;
+        }
+        Assert.IsGreaterThan(count / 5, inside);
+        // Without the small cells 31 percent were even, with them 3 percent.
+        Assert.IsLessThan(.1 * inside, even, $"{even} of {inside}");
+
+        float? Diffuse(Vector3 direction)
+        {
+            var point = direction * (Radius + layer.BaseAltitudeMeters + .1f * layer.ThicknessMeters);
+            Assert.IsTrue(CloudLayerField.TryExtinction(layers, Radius, point, out var extinction));
+            if (extinction == 0) return null;
+            Assert.IsTrue(CloudLayerField.TryOpticalDepthToSun(layers, Radius, point, Light with { SunDirection = direction }, out var depth));
+            return CloudLayerField.DiffuseShare / (1 + .75f * (1 - CloudLayerField.DropletAsymmetry) * depth);
+        }
+    }
+
+    [TestMethod]
     public void SunlitSideShadesGraduallyIntoTheShadow()
     {
         // Light per unit of extinction, sorted by the depth towards the sun. No step from white to grey.

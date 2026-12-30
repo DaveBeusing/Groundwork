@@ -7,9 +7,9 @@ namespace Groundwork.Rendering.Optics;
 /// cellular noise then carves the volume. No terrain query, history or resource is involved.</summary>
 public static class CloudLayerField
 {
-    /// <summary>Lattice corners per view sample inside a cloud, and per layer: 24 for the column, 24 for the carving.
-    /// A sample outside every column stops after the first 24.</summary>
-    public const int MaximumLatticeSamplesPerLayer = 48;
+    /// <summary>Lattice corners per view sample inside a cloud, and per layer: up to 32 for the column, 24 for the carving.
+    /// A sample outside every column stops after the column.</summary>
+    public const int MaximumLatticeSamplesPerLayer = 56;
 
     /// <summary>Mean cosine of scattering by cloud droplets in sunlight. It decides how much light a deck lets through.</summary>
     public const float DropletAsymmetry = 0.85f;
@@ -123,10 +123,18 @@ public static class CloudLayerField
         var closed = Smooth((layer.Coverage - 0.55f) / 0.45f);
         var share = Lerp(Lerp(0.38f, 0.65f, layer.Convection), 0.3f, layer.Anvil) * (1 - 0.7f * closed * (1 - layer.Convection));
         var column = Uniform(Lerp(broad, cells, share));
-        // Carving takes more from heaps than from sheets. Exponent and bump give that area back.
-        var excess = column - 1 + MathF.Pow(layer.Coverage, Lerp(0.7f, 0.34f, layer.Convection)) +
-            1.8f * layer.Coverage * layer.Coverage * (1 - layer.Coverage) * (1 - layer.Coverage);
+        // Heaps, fibres and closed decks have no small cells.
+        var relief = (1 - closed) * (1 - layer.Streaks) * Saturate(2 * (1 - layer.Convection));
+        // Carving takes more from heaps than from sheets, and small cells take from both. Exponent and bumps give that area back.
+        var gaps = layer.Coverage * (1 - layer.Coverage);
+        var area = MathF.Pow(layer.Coverage, Lerp(0.7f, 0.34f, layer.Convection)) + 1.8f * gaps * gaps + 0.16f * relief * Saturate(9 * layer.Coverage);
         var width = Lerp(0.5f, 0.6f, layer.Convection);
+        // A sheet with gaps breaks up into small cells. Without them each piece is a smooth disc with an evenly lit base and a
+        // hard rim. The cells start from the height where the cloud is full, so their seams also cross its middle.
+        if (relief > 0)
+            column = Math.Clamp(Lerp(column, MathF.Min(column, 1 - area + width), relief) -
+                0.5f * relief * (0.7f - Cells(Bend(Turn(ground)) + 0.7f * bend, seed ^ 0x1f83d9abu, 63)), 0.0025f, 0.9975f);
+        var excess = column - 1 + area;
         // A light sample stands for a long way. With sharp margins each sample would print the gaps of a deck once more on
         // the cloud beside them, as pale bands. A wider margin around the same middle blends the bands.
         if (light)
@@ -146,7 +154,8 @@ public static class CloudLayerField
         body = Lerp(body, Saturate(excess / (1.001f - layer.Coverage) - height), filled);
         top = Lerp(top, 0.7f + 0.3f * top, filled);
         // The envelope rises slowly from the margin to the middle, so the carving moves the surface by metres.
-        var envelope = Saturate((top - height) / Lerp(0.3f, 0.7f, layer.Convection * (1 - filled))) * Saturate(body / 0.7f);
+        // Small cells need a wider margin for that.
+        var envelope = Saturate((top - height) / Lerp(0.3f, 0.7f, layer.Convection * (1 - filled))) * Saturate(body / (0.7f + 0.3f * relief));
         if (envelope <= 0) return 0;
         // Bulges of three sizes. The smallest soften the margin.
         var carve = 0.5f;
