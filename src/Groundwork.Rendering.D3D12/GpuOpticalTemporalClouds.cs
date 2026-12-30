@@ -9,7 +9,7 @@ internal sealed unsafe partial class GpuDevice
 {
     internal const int TemporalCloudScale = 2;
     // All targets together. They need about 58 MiB at the largest admitted extent.
-    internal const ulong TemporalCloudMaximumAlignedBytes = 64 * 1024 * 1024;
+    internal static readonly ulong TemporalCloudMaximumAlignedBytes = DiagMemoryScale * 64 * 1024 * 1024;
     private const uint TemporalTraceTargets = 3;
     private const uint TemporalHistoryTargets = 2;
     private const uint TemporalCloudDescriptors = TemporalTraceTargets + 2 * TemporalHistoryTargets;
@@ -164,10 +164,13 @@ internal sealed unsafe partial class GpuDevice
         commands->SetGraphicsRootDescriptorTable(2, depth);
         commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         BindTemporalClouds(commands, TemporalCloudHistory);
+        DiagMark(commands, 101);
         DrawTemporalCloudPass(commands, _temporalTracePipeline, 0, TemporalTraceTargets, TemporalCloudScale);
+        DiagMark(commands, 102);
         var timing = _terrainTiming is { MeasuresSky: true } enabled ? enabled : null;
         if (timing is not null) timingLayout.CloudTraceEnd = timing.Stamp(commands, ref timingLayout);
         DrawTemporalCloudPass(commands, _temporalResolvePipeline, TemporalCloudOutput, TemporalHistoryTargets, 1);
+        DiagMark(commands, 103);
         if (timing is not null) timingLayout.CloudResolveEnd = timing.Stamp(commands, ref timingLayout);
         commands->OMSetRenderTargets(0, null, false, null);
         _temporalCloudRecorded = view;

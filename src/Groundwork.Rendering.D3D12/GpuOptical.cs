@@ -18,9 +18,11 @@ internal sealed unsafe partial class GpuDevice
     internal const float OpticalMaximumOpaqueEmission = 1e30f;
     internal const float SceneColorMaximumOpaqueEmission = 32768;
     internal const float OpticalMaximumNormalStrength = 1_000_000;
-    internal const int OpticalMaximumPixels = 1920 * 1080;
+    // LOCAL MEASUREMENT SWITCH, never committed.
+    internal static readonly int OpticalMaximumPixels = int.TryParse(Environment.GetEnvironmentVariable("GROUNDWORK_DIAG_SCENE_PIXELS"), out var diag) ? diag : 1920 * 1080;
+    internal static readonly ulong DiagMemoryScale = (ulong)((OpticalMaximumPixels + 1920 * 1080 - 1) / (1920 * 1080));
     internal const int OpticalConstantStride = 512;
-    private const ulong OpticalMaximumAlignedColorBytes = 36 * 1024 * 1024;
+    private static readonly ulong OpticalMaximumAlignedColorBytes = DiagMemoryScale * 36 * 1024 * 1024;
     private readonly bool _opticalEnabled;
     private ID3D12Resource* _opticalColor;
     private ID3D12Resource* _opticalConstants;

@@ -642,9 +642,11 @@ internal sealed unsafe partial class GpuDevice
                 terrainOverBackground = flatDamage;
         }
         var atlasCopyGoesStraightToPresent = restoreAtlas && emptyDamage.HasValue && readback is null;
+        DiagBegin(frame.Sequence, target, output);
         for (var stage = 0; stage < stageCount; stage++)
         {
             var pass = replacesColorClear ? stages[stage] : plan.Passes[stage].Id;
+            DiagMark(commands, (int)pass.Value);
             if (fusedOutput != null && pass != GpuPassPlan.Props && pass != GpuPassPlan.Sky &&
                 pass != GpuPassPlan.TransparentProps)
                 FinishFusedTerrainOutputPass(commands, ref fusedOutput);
@@ -945,6 +947,7 @@ internal sealed unsafe partial class GpuDevice
         FinishFusedTerrainOutputPass(commands, ref fusedOutput);
         if (shadowTiming is not null && timingLayout.FrameEnd == 0)
             shadowTiming.EndFrame(commands, ref timingLayout);
+        DiagEnd(commands);
     }
 
     private void FinishFusedTerrainOutputPass(ID3D12GraphicsCommandList* commands, ref ID3D12GraphicsCommandList4* output)

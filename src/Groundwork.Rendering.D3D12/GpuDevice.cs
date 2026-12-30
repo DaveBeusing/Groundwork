@@ -550,6 +550,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             _terrainTiming?.Publish(frame.Sequence, frame.Scene.HasValue, timingLayout);
                             _resourceDiagnostics?.Signal(next, draw: true);
                             context.Retirement = next;
+                            DiagSubmit(next);
                             _nextFrame = (_nextFrame + 1) % _frames.Length;
                             PublishTemporalClouds();
                             PublishCloudNoise();

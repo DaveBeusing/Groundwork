@@ -9,7 +9,7 @@ internal sealed unsafe partial class GpuDevice
 {
     internal const int ReducedCloudScale = 4;
     // Both targets together. They need about 2 MiB at the largest admitted extent.
-    internal const ulong ReducedCloudMaximumAlignedBytes = 4 * 1024 * 1024;
+    internal static readonly ulong ReducedCloudMaximumAlignedBytes = DiagMemoryScale * 4 * 1024 * 1024;
     private const DXGI_FORMAT ReducedCloudFormat = DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_FLOAT;
     private ID3D12Resource* _reducedCloudRadiance;
     private ID3D12Resource* _reducedCloudTransmission;

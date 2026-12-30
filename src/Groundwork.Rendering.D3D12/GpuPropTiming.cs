@@ -29,7 +29,7 @@ internal sealed unsafe partial class GpuDevice
     internal void SubmitPropMeasurement(ulong sequence, ulong drawFence) => _propTiming?.Submit(sequence, drawFence);
     internal void MarkPropMeasurementExecuted() => _propTiming?.MarkExecuted();
     internal void AbortPropMeasurement() => _propTiming?.Abort();
-    internal void DisposePropMeasurements() { _propTiming?.Dispose(); _propTiming = null; }
+    internal void DisposePropMeasurements() { DiagDispose(); _propTiming?.Dispose(); _propTiming = null; }
     internal bool TryCollectPropMeasurement(out D3D12PropMeasurement measurement)
         => TryCollectMeasurements(out measurement, out _);
     internal bool TryCollectMeasurements(out D3D12PropMeasurement measurement, out D3D12FrameMeasurement frame)

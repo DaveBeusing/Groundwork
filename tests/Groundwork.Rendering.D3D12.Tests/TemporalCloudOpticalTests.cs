@@ -15,6 +15,21 @@ public sealed partial class PresentationSmokeTests
         Optical = new(1, RenderOpticalQuality.FullResolution128) { VolumeSky = true, VolumeForeground = true },
     };
 
+    // LOCAL MEASUREMENT SWITCH, never merged.
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task DiagTemporalCloudsDrawAboveTheOldLimit()
+    {
+        await using var run = await StartGroundFogRun(PlainSceneOutput);
+        await run.Resize(1950, 1080);
+        var sky = LayeredForegroundSky(run.NaturalSky(rise: .1f));
+        for (var frame = 0; frame < 3; frame++)
+        {
+            var drawn = await run.Draw(run.NaturalCamera(rise: .1f) with { Sky = WithTemporalClouds(sky) });
+            Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, drawn.Snapshot.OpticalStatus, $"Refused: {drawn.Snapshot.VolumeOpticalReason}.");
+            Console.WriteLine($"optical bytes {drawn.Snapshot.GetBalance(D3D12ResourceOwner.Optical).LiveBytes}");
+        }
+    }
+
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task WarpVolumeAuroraSceneOutputTemporalCloudsReachTheFullImageInAStillView()
     {

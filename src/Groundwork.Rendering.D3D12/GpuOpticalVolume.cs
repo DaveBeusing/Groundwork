@@ -12,7 +12,7 @@ internal sealed unsafe partial class GpuDevice
     // Volume owners do not allocate the separate reference HDR target or peers.
     // This RGBA8 backing is at most 9 MiB. Replacement requires idle, so old/new
     // backing never overlaps; all constants remain in the existing owner ledger.
-    private const ulong VolumeOpticalMaximumAlignedColorBytes = 9 * 1024 * 1024;
+    private static readonly ulong VolumeOpticalMaximumAlignedColorBytes = DiagMemoryScale * 9 * 1024 * 1024;
     private const int VolumeOpticalConstantStride = 1024;
     private const int VolumePrefixPlaneOffset = 768;
     private const int VolumeCloudConstantOffset = 432;
