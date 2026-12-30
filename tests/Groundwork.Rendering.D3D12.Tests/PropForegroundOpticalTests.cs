@@ -123,12 +123,15 @@ public sealed partial class PresentationSmokeTests
         };
         var clear = await run.Draw(camera with { Sky = sky });
         run.PublishPropCells();
+        // These frames load the pipeline and the meshes and install the empty cells.
+        _ = await run.Draw(camera with { Sky = sky });
+        _ = await run.Draw(camera with { Sky = sky });
+        Assert.AreEqual(GpuDevice.MaximumPropMaterialLoadFrames, (int)remaining.GetValue(run.Gpu)!);
         Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(default, 1, out var request));
         Assert.AreEqual(PropCellResult.Accepted, props.TryStage(request, default,
             [new(0, 0, new Vector3((float)camera.Position.X, (float)camera.Position.Y, (float)camera.Position.Z) + camera.Forward * 1.5f,
                 Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2), 1, uint.MaxValue)]));
-        // The first frame loads the pipeline and the meshes. The next two wait only for the materials.
-        for (var frame = 0; frame < 3; frame++)
+        for (var frame = 0; frame < 2; frame++)
         {
             var loading = await run.Draw(camera with { Sky = sky });
             Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, loading.Snapshot.OpticalStatus,
