@@ -154,6 +154,17 @@ function Build-Shaders([string]$Directory) {
     }
 }
 
+# Every script that shapes the output, every shader source and the requested check are inputs. The tool package has a fixed hash.
+. (Join-Path $PSScriptRoot 'D3D12ShaderReceipt.ps1')
+$inputs = @($PSCommandPath) + @('D3D12ShaderReceipt.ps1', 'Test-PropPositionCompiledProfile.ps1' | ForEach-Object { Join-Path $PSScriptRoot $_ }) +
+    @(Get-ChildItem -LiteralPath $source -File | Where-Object Extension -In '.hlsl', '.hlsli' | ForEach-Object FullName)
+$packageInput = if ($DxcPackagePath) { (Get-FileHash -LiteralPath $DxcPackagePath -Algorithm SHA256).Hash } else { $expectedHash }
+$inputKey = Get-ShaderInputKey $inputs @("package $packageInput", "determinism $($VerifyDeterminism.IsPresent)")
+if (Test-ShaderReceipt $output $inputKey) {
+    Write-Host "Reused $($shaders.Count) unchanged Groundwork D3D12 shaders. Determinism checked: $($VerifyDeterminism.IsPresent)."
+    return
+}
+
 $tempRoot = [IO.Path]::TrimEndingDirectorySeparator((Resolve-Path -LiteralPath ([IO.Path]::GetTempPath())).ProviderPath)
 $scratch = Join-Path $tempRoot ('groundwork-dxc-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $scratch | Out-Null
@@ -251,6 +262,7 @@ try {
     }
 
     [IO.Directory]::CreateDirectory($output) | Out-Null
+    Remove-ShaderReceipt $output
     [IO.File]::WriteAllBytes((Join-Path $output 'prop-position-profile.bin'), $positionIdentities)
     foreach ($shader in $shaders) {
         Copy-Item -LiteralPath (Join-Path $first $shader.Output) -Destination (Join-Path $output $shader.Output) -Force
@@ -262,6 +274,8 @@ try {
         Copy-Item -LiteralPath (Join-Path $tools $name) -Destination (Join-Path $output "DXC.$name") -Force
     }
     $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $output 'shader-provenance.json') -Encoding utf8NoBOM
+    Write-ShaderReceipt $output $inputKey (@($shaders | ForEach-Object { $_.Output }) + @('prop-position-profile.bin',
+        'Props.vs.dxil.ll', 'PropsMaterial.vs.dxil.ll', 'shader-provenance.json') + @($licenses | ForEach-Object { "DXC.$_" }))
     Write-Host "Validated $($shaders.Count) Groundwork D3D12 shaders. Determinism checked: $($VerifyDeterminism.IsPresent)."
 } finally {
     $resolvedScratch = (Resolve-Path -LiteralPath $scratch).ProviderPath
