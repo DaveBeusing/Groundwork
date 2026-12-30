@@ -50,6 +50,22 @@ public sealed partial class PropMaterialPlanTests
         Assert.AreEqual(opaque.Inputs.Length, opaque.Inputs.Distinct().Count());
     }
 
+    [TestMethod]
+    public void PropShadowsDeclareTheMaterialMapsOnlyOnDrawnShadowPasses()
+    {
+        var shape = Shape(terrain: false, fused: false) with { Near = ShadowPassKind.Draw, Far = ShadowPassKind.Cached };
+        Assert.IsTrue(GpuPassPlan.TryCreate(shape, out var terrainOnly));
+        Assert.IsTrue(terrainOnly!.Passes.Single(pass => pass.Id == GpuPassPlan.NearShadow).Inputs.IsEmpty);
+        Assert.IsTrue(GpuPassPlan.TryCreate(shape with { PropShadows = true }, out var plan));
+        var map = plan!.Resources.Single(resource => resource.Format == RenderResourceFormat.Rgba8UnormSrgb);
+        Assert.AreEqual(map.Id, plan.Passes.Single(pass => pass.Id == GpuPassPlan.NearShadow).Inputs.Single().Resource);
+        Assert.IsFalse(plan.Passes.Any(pass => pass.Id == GpuPassPlan.FarShadow));
+        Assert.IsFalse(GpuPassPlan.TryCreate(shape with
+        {
+            PropShadows = true, Props = false, PropMaterialConstants = false, MaterialMaps = default,
+        }, out _));
+    }
+
     private static GpuPassShape Shape(bool terrain, bool fused) => new(64, 64, 0,
         Scene: true, Sky: fused, Props: true, FollowOn: false,
         ShadowPassKind.Disabled, ShadowPassKind.Disabled, Readback: false, Present: true,

@@ -162,6 +162,7 @@ internal sealed unsafe partial class GpuDevice
         commands->SetGraphicsRoot32BitConstants(0, 16, &transform, 0);
         if (work.Mesh!.DrawShadow(commands, basis, cascade))
             ObserveUse(work.Mesh.Resource);
+        RecordPropShadowCascade(commands, work, index, transform);
         RecordTransition(commands, map, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     }
@@ -180,11 +181,13 @@ internal sealed unsafe partial class GpuDevice
         if (work.NearKind == ShadowPassKind.Draw)
         {
             _nearShadowKey = work.Near;
+            _nearShadowProps = _recordedNearShadowProps;
             RecordedShadowPasses++;
         }
         if (work.FarKind == ShadowPassKind.Draw)
         {
             _farShadowKey = work.Far;
+            _farShadowProps = _recordedFarShadowProps;
             RecordedShadowPasses++;
         }
     }
@@ -216,6 +219,7 @@ internal sealed unsafe partial class GpuDevice
     {
         _shadowMesh = null;
         _nearShadowKey = _farShadowKey = null;
+        _nearShadowProps = _farShadowProps = default;
     }
 
     private void ReleaseShadows()
@@ -240,7 +244,13 @@ internal sealed unsafe partial class GpuDevice
     private readonly record struct ShadowMapKey(ShadowBasis Basis, ShadowCascade Cascade, float Min, float InverseDepth);
 
     private readonly record struct ShadowWork(MeshGeometry? Mesh, ShadowMapKey Near, ShadowMapKey Far,
-        ShadowPassKind NearKind, ShadowPassKind FarKind, ShadowConstants Constants);
+        ShadowPassKind NearKind, ShadowPassKind FarKind, ShadowConstants Constants)
+    {
+        /// <summary>Props that cast into the drawn cascades, or null for terrain alone.</summary>
+        internal D3D12PropCells? Props { get; init; }
+        internal PropPoint PropOrigin { get; init; }
+        internal PropPoint PropEye { get; init; }
+    }
 
     private readonly record struct ShadowConstants(Vector4 LightX, Vector4 LightY, Vector4 LightZ,
         Vector4 Near, Vector4 Far)

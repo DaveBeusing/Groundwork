@@ -241,17 +241,27 @@ public sealed partial class PresentationSmokeTests
         private readonly VolumeViewIdentity _identity = new(1, 1, PlanetLocalFrame.Create(default));
         private readonly D3D12TextureView _view;
         private readonly uint _key;
+        private readonly bool _debug;
         private ulong _revision, _sequence;
-        internal PropUvFixture(bool warp, uint key = 65_537, Quaternion? rotation = null, float handedness = 1, bool alphaMaskRequired = false, bool varyingMaskUvs = false, bool followingOpaque = false, bool includeLeadingMask = true, bool propMipTailPreview = false, float mipUvScale = 1, bool foregroundReference = false, bool transparent = false, GpuRetirementTestHooks? hooks = null, D3D12SceneColorOutput? sceneColorOutput = null, D3D12PropFade fade = default)
+        internal PropUvFixture(bool warp, uint key = 65_537, Quaternion? rotation = null, float handedness = 1, bool alphaMaskRequired = false, bool varyingMaskUvs = false, bool followingOpaque = false, bool includeLeadingMask = true, bool propMipTailPreview = false, float mipUvScale = 1, bool foregroundReference = false, bool transparent = false, GpuRetirementTestHooks? hooks = null, D3D12SceneColorOutput? sceneColorOutput = null, D3D12PropFade fade = default, RenderMeshRegion? terrain = null, bool castsShadow = false, Func<Guid, D3D12PropCells>? cells = null, bool debug = true)
         {
             _key = key;
             _view = new(Guid.NewGuid(), _identity, 1, 1);
+            _debug = debug;
+            if (cells is not null)
+            {
+                Props = cells(_view.World);
+                Gpu = new(warp, region: terrain, retirementHooks: hooks);
+                Gpu.PropStream = Props;
+                return;
+            }
             var mesh = RenderMesh.Create([new(-1, -1, 0), new(1, -1, 0), new(1, 1, 0), new(-1, 1, 0)], [0, 1, 2, 0, 2, 3],
                 [0xff808080, 0xff808080, 0xff808080, 0xff808080]);
             var firstAsset = new D3D12PropAsset(new(1, key, 2, 40, 20, 24), mesh, mesh)
             {
                 AlphaMaskRequired = alphaMaskRequired,
                 Transparent = transparent,
+                CastsShadow = castsShadow,
                 NearAttributes = transparent ? null : varyingMaskUvs ? PropMaskAttributes(false, mipUvScale) : PropUvAttributes(.25f, handedness),
                 FarAttributes = transparent ? null : varyingMaskUvs ? PropMaskAttributes(true, mipUvScale) : PropUvAttributes(.75f, -handedness),
             };
@@ -275,7 +285,7 @@ public sealed partial class PresentationSmokeTests
             Gpu = new(warp, enableDebugLayer: true, enableDred: true,
                 twilightPreview: foregroundReference ? true : null, opticalPreview: foregroundReference ? true : null,
                 skySolarTable: foregroundReference ? false : null, fuseTerrainSky: foregroundReference ? false : null,
-                region: new([new(RenderMesh.Create([], []), Vector3.Zero)]),
+                region: terrain ?? new([new(RenderMesh.Create([], []), Vector3.Zero)]),
                 retirementHooks: hooks ?? new(SignalFailure: (device, _) => { var pending = DuringSignal; DuringSignal = null; pending?.Invoke(device); return null; }),
                 propMipTailPreview: propMipTailPreview, sceneColorOutput: sceneColorOutput);
             AssertPlanetAdapter(Gpu.Adapter, warp);
@@ -316,6 +326,21 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(expectedInstances, Props.ReadStatistics().Instances);
             return image;
         }
+        /// <summary>Draws one sunlit camera with terrain shadows.</summary>
+        internal OffscreenFrame DrawLit(GpuTerrainMaterialSet? cut, Func<VolumeCamera, VolumeCamera> change, int width = 64, int height = 64)
+        {
+            var identity = new VolumeViewIdentity(1, ++_sequence, PlanetLocalFrame.Create(default));
+            Gpu.PropTerrain = new(1, 1, identity, default, 1, "props");
+            var camera = change(new(identity, default, -Vector3.UnitZ, Vector3.UnitY, .8f, .1f, 100, Vector4.One, Vector4.Zero)
+            {
+                Sunlight = new(Vector3.Normalize(new(.5f, 0, 1)), new(.8f), new(.15f)),
+                TerrainShadows = true,
+            });
+            Assert.IsTrue(D3D12Renderer.TryCreateVolumeFrame(camera, _sequence, out var frame));
+            Gpu.SelectTerrainMaterials(cut, Stream);
+            return GpuDevice.RenderOffscreen(Gpu, width, height, frame);
+        }
+        internal ulong Sequence => _sequence;
         internal RenderFrame CreateForegroundReferenceFrame(RenderSky sky)
         {
             var identity = new VolumeViewIdentity(1, ++_sequence, PlanetLocalFrame.Create(new(0, 4396, 0)));
@@ -364,11 +389,11 @@ public sealed partial class PresentationSmokeTests
                 Assert.IsTrue(Gpu.TryReleaseTexture(pair.Value.Identity));
                 Assert.IsTrue(Stream.Release(pair.Key));
             }
-            Assert.IsNull(Gpu.CaptureDred());
+            if (_debug) Assert.IsNull(Gpu.CaptureDred());
             Gpu.Dispose();
             Assert.AreEqual(0L, Props.ReadStatistics().NativeBytes);
             Assert.AreEqual(default, Stream.ReadUsage());
-            AssertCleanDiagnostics(new(Gpu.Adapter, Gpu.DebugLayerEnabled, Gpu.DredEnabled, Gpu.FinalDebugSummary, null), true);
+            if (_debug) AssertCleanDiagnostics(new(Gpu.Adapter, Gpu.DebugLayerEnabled, Gpu.DredEnabled, Gpu.FinalDebugSummary, null), true);
         }
     }
     private static CookedVertexAttributes PropUvAttributes(float uv, float handedness)

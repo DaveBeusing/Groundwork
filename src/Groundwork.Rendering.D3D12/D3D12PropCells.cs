@@ -8,12 +8,21 @@ public readonly record struct D3D12PropAsset(PropModel Model, RenderMesh Near, R
     public bool Transparent { get; init; }
     /// <summary>Require the exact resident prop alpha-mask material. Missing bindings skip the group, never an opaque fallback.</summary>
     public bool AlphaMaskRequired { get; init; }
+    /// <summary>Casts a shadow on the terrain in frames that enable prop shadows. Only opaque props can.</summary>
+    /// <remarks>The shadow uses the mesh, the range and the alpha mask with which the prop was last drawn.</remarks>
+    public bool CastsShadow { get; init; }
     public CookedVertexAttributes? NearAttributes { get; init; }
     public CookedVertexAttributes? FarAttributes { get; init; }
 }
 
 public readonly record struct D3D12PropStatistics(int UploadBytes, int PayloadBytes, int MetadataBytes, int Draws,
-    int Instances, int DeferredCells, long NativeBytes);
+    int Instances, int DeferredCells, long NativeBytes)
+{
+    /// <summary>Draws into the shadow maps. Zero while both maps are reused.</summary>
+    public int ShadowDraws { get; init; }
+    /// <summary>Props in those draws. A prop inside both maps counts twice.</summary>
+    public int ShadowInstances { get; init; }
+}
 
 /// <summary>Opt-in fading of opaque props. The default value turns it off.</summary>
 /// <remarks>A cell that had no instances fades in over Duration once it is resident, unless it was staged without a fade.
@@ -38,6 +47,8 @@ public sealed partial class D3D12PropCells
     internal readonly D3D12PropAsset[] Assets;
     internal readonly bool HasTransparentAssets;
     internal readonly bool HasMaterialAssets;
+    internal readonly ulong ShadowCasters; // One bit per asset.
+    internal readonly bool HasMaskedShadowCasters;
     internal readonly StagedCell[] Ready;
     internal readonly PropCellLimits Limits;
     internal readonly int InstancesPerCell;
@@ -104,6 +115,8 @@ public sealed partial class D3D12PropCells
             if (!asset.Transparent) opticalOpaqueModelMask |= 1UL << i;
             if (asset.Near is null || asset.Far is null)
                 throw new ArgumentException("Both prop LOD meshes are required.", nameof(assets));
+            if (asset.CastsShadow && asset.Transparent)
+                throw new ArgumentException("Transparent props cannot cast shadows.", nameof(assets));
             var hasAttributes = asset.NearAttributes is not null || asset.FarAttributes is not null;
             if (asset.AlphaMaskRequired && !hasAttributes)
                 throw new ArgumentException("Alpha-masked props require complete matching attributes for both LODs.", nameof(assets));
@@ -158,6 +171,12 @@ public sealed partial class D3D12PropCells
         Assets = copiedAssets;
         HasTransparentAssets = Assets.Any(static asset => asset.Transparent);
         HasMaterialAssets = Assets.Any(static asset => asset.NearAttributes is not null);
+        for (var i = 0; i < Assets.Length; i++)
+            if (Assets[i].CastsShadow)
+            {
+                ShadowCasters |= 1UL << i;
+                HasMaskedShadowCasters |= Assets[i].AlphaMaskRequired;
+            }
         Ready = new StagedCell[limits.PendingCells];
     }
 

@@ -1,6 +1,6 @@
 # WP16 · GPU instancing and prop streaming contract
 
-[Groundwork #114](https://github.com/DaveBeusing/Groundwork/issues/114) owns the renderer and bounded cell transport. [WYU #44](https://github.com/DaveBeusing/wyu/issues/44) owns the Far Horizon assets, biome rules, placement and distance policy. Start from WP11 publication and the Package B biome palette. E, G, WP12 and WP15 are optional integrations. WP15 sunlight and terrain shadows retain their opt-in status. Prop collision, moving objects, terrain-shadow casting and prop-shadow receiving are outside WP16.
+[Groundwork #114](https://github.com/DaveBeusing/Groundwork/issues/114) owns the renderer and bounded cell transport. [WYU #44](https://github.com/DaveBeusing/wyu/issues/44) owns the Far Horizon assets, biome rules, placement and distance policy. Start from WP11 publication and the Package B biome palette. E, G, WP12 and WP15 are optional integrations. WP15 sunlight and terrain shadows retain their opt-in status. Prop collision, moving objects and shadow receiving are outside WP16. Shadow casting is an opt-in of the [WP15 cascades](../wp15-cascades.md#prop-casters).
 
 ## Cells, placement and publication
 

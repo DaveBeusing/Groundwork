@@ -25,6 +25,9 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// <summary>Enables near terrain shadow maps for this sunlit camera.</summary>
     public bool TerrainShadows { get; init; }
 
+    /// <summary>Adds the props that cast shadows to the terrain shadow maps. Needs <see cref="TerrainShadows"/>.</summary>
+    public bool PropShadows { get; init; }
+
     /// <summary>Optional rain around the camera. Only the scene color output draws it.</summary>
     public RenderRain? Rain { get; init; }
 
@@ -468,6 +471,7 @@ public sealed partial class D3D12Renderer
             TerrainMaterial = camera.TerrainMaterial,
             ShadowOrigin = camera.TerrainShadows ? new(camera.View.Frame.Origin.X,
                 camera.View.Frame.Origin.Y, camera.View.Frame.Origin.Z) : null,
+            PropShadows = camera.TerrainShadows && camera.PropShadows,
         }) { Sky = camera.Sky };
         return frame.IsValid;
     }
