@@ -4,6 +4,7 @@ cbuffer SceneOutputConstants : register(b0)
     float2 InverseExtent;
     float Exposure;
     uint SmoothEdges;
+    float2 Scale; // scene pixels per output pixel
 };
 Texture2D<float4> SceneColor : register(t0);
 SamplerState LinearClamp : register(s0);
@@ -49,8 +50,68 @@ float3 Filtered(float2 uv) { return Encode(SceneColor.SampleLevel(LinearClamp, u
 
 float Luma(float3 color) { return dot(color, float3(0.299, 0.587, 0.114)); }
 
+// Enlarges a smaller scene on encoded values, so bright pixels do not spread. Catmull-Rom keeps detail sharper than
+// the linear filter. The four nearest texels bound the result, because its negative lobes would ring at edges.
+float4 Enlarged(float2 position)
+{
+    int2 extent = int2(round(1 / InverseExtent));
+    float2 scene = position * Scale;
+    float2 center = floor(scene - 0.5) + 0.5;
+    float2 f = scene - center;
+    int2 corner = int2(center);
+    float4 sources[4];
+    float3 colors[4];
+    float marker = 0;
+    [unroll] for (int index = 0; index < 4; index++)
+    {
+        sources[index] = SceneColor.Load(int3(clamp(corner + int2(index & 1, index >> 1), 0, extent - 1), 0));
+        colors[index] = Encode(sources[index].rgb);
+        marker = max(marker, sources[index].a);
+    }
+    float4 weights = float4((1 - f.x) * (1 - f.y), f.x * (1 - f.y), (1 - f.x) * f.y, f.x * f.y);
+    float alpha = dot(weights, min(float4(sources[0].a, sources[1].a, sources[2].a, sources[3].a), 1));
+    float3 low = min(min(colors[0], colors[1]), min(colors[2], colors[3]));
+    float3 high = max(max(colors[0], colors[1]), max(colors[2], colors[3]));
+    [branch] if (all(high - low < 1.0 / 512))
+        return float4(colors[0] * weights.x + colors[1] * weights.y + colors[2] * weights.z + colors[3] * weights.w, alpha);
+
+    float2 w0 = f * (-0.5 + f * (1 - 0.5 * f));
+    float2 w1 = 1 + f * f * (-2.5 + 1.5 * f);
+    float2 w2 = f * (0.5 + f * (2 - 1.5 * f));
+    float2 w3 = f * f * (-0.5 + 0.5 * f);
+    float2 inner = w1 + w2;
+    float2 uvInner = (center + w2 / inner) * InverseExtent;
+    float2 uvBefore = (center - 1) * InverseExtent;
+    float2 uvAfter = (center + 2) * InverseExtent;
+    // The four corner taps have almost no weight.
+    float3 color = Filtered(uvInner) * (inner.x * inner.y) +
+        Filtered(float2(uvInner.x, uvBefore.y)) * (inner.x * w0.y) + Filtered(float2(uvInner.x, uvAfter.y)) * (inner.x * w3.y) +
+        Filtered(float2(uvBefore.x, uvInner.y)) * (w0.x * inner.y) + Filtered(float2(uvAfter.x, uvInner.y)) * (w3.x * inner.y);
+    float weight = inner.x * inner.y + inner.x * (w0.y + w3.y) + inner.y * (w0.x + w3.x);
+    color = clamp(color / weight, low, high);
+    [branch] if (SmoothEdges == 0 || marker > 1)
+        return float4(color, alpha);
+
+    // The same edge filter as below. The four nearest texels are its corners.
+    float northWest = Luma(colors[0]), northEast = Luma(colors[1]), southWest = Luma(colors[2]), southEast = Luma(colors[3]);
+    float darkest = min(min(northWest, northEast), min(southWest, southEast));
+    float brightest = max(max(northWest, northEast), max(southWest, southEast));
+    [branch] if (brightest - darkest < max(1.0 / 24, brightest * 0.125))
+        return float4(color, alpha);
+    float2 direction = float2(southWest + southEast - northWest - northEast, northWest + southWest - northEast - southEast);
+    float bias = max((northWest + northEast + southWest + southEast) * (0.25 / 8), 1.0 / 128);
+    direction = clamp(direction / (min(abs(direction.x), abs(direction.y)) + bias), -8, 8) * InverseExtent;
+    float2 uv = scene * InverseExtent;
+    float3 narrow = 0.5 * (Filtered(uv - direction / 6) + Filtered(uv + direction / 6));
+    float3 wide = 0.5 * narrow + 0.25 * (Filtered(uv - 0.5 * direction) + Filtered(uv + 0.5 * direction));
+    float wideLuma = Luma(wide);
+    return float4(wideLuma < darkest || wideLuma > brightest ? narrow : wide, alpha);
+}
+
 float4 SceneOutputPS(SceneOutputVertex input) : SV_Target
 {
+    [branch] if (any(Scale != 1))
+        return Enlarged(input.Position.xy);
     int2 pixel = int2(input.Position.xy);
     int2 extent = int2(round(1 / InverseExtent));
     float4 source = SceneColor.Load(int3(pixel, 0));

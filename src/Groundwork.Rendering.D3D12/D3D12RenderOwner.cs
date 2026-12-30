@@ -48,7 +48,8 @@ public sealed partial class D3D12Renderer
         }
     }
 
-    private const int MaximumExtent = 4096;
+    // An ultrawide display has 5120 pixels per row. A window beyond the limit suspends the surface.
+    private const int MaximumExtent = 8192;
     private const int ProgressPollMilliseconds = 10;
     private static readonly TimeSpan OcclusionInterval = TimeSpan.FromMilliseconds(100);
 
@@ -948,7 +949,7 @@ public sealed partial class D3D12Renderer
     private void SetSurface(RenderSurfaceState state, WindowsSwapChain? chain) =>
         _admission.TrySetSurface(state, chain?.Width ?? 0, chain?.Height ?? 0);
 
-    private static bool IsDrawable(HostWindowSnapshot snapshot) => snapshot.Phase == HostWindowPhase.Open &&
+    internal static bool IsDrawable(HostWindowSnapshot snapshot) => snapshot.Phase == HostWindowPhase.Open &&
         snapshot.ClientWidth is > 0 and <= MaximumExtent && snapshot.ClientHeight is > 0 and <= MaximumExtent;
 
     private static bool Matches(HostWindowSnapshot snapshot, WindowsSwapChain chain) =>

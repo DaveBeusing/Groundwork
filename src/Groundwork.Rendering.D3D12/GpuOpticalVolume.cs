@@ -50,16 +50,17 @@ internal sealed unsafe partial class GpuDevice
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
         }
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.UnsupportedProfile;
+        var sceneTarget = SceneTarget(target);
         if (!_opticalEnabled || !TwilightPreviewEnabledForTests || SkyLookupPrototypeEnabledForTests ||
-            SkySolarTableEnabledForTests || !UsesVolumeLegacySkyProfile(target, frame) ||
+            SkySolarTableEnabledForTests || !UsesVolumeLegacySkyProfile(sceneTarget, frame) ||
             subsequent.HasValue || damageReadbackForTests ||
-            !TryAdmitVolumeOptical(target, frame, owner, out var admission))
+            !TryAdmitVolumeOptical(sceneTarget, frame, owner, out var admission))
         {
             PublishVolumeOpticalStatus(D3D12OpticalStatus.UnsupportedCoverage, _volumeOpticalReason);
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
         }
         if (!TryReleaseForegroundColor() ||
-            !TryPrepareVolumeOpticalTarget(target.Width, target.Height, frame.Sky!.Value))
+            !TryPrepareVolumeOpticalTarget(sceneTarget.Width, sceneTarget.Height, frame.Sky!.Value))
         {
             PublishVolumeOpticalStatus(D3D12OpticalStatus.LegacyFallback, D3D12VolumeOpticalAdmissionReason.OptionalResourcesUnavailable);
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
