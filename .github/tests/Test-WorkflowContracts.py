@@ -37,7 +37,9 @@ def commands(step):
     result = []
     lines = step.splitlines()
     for i, line in enumerate(lines):
-        normalized = line.strip().replace("Invoke-CiDotnet ", "dotnet ", 1).replace("'--'", "--")
+        # Shards run the same command and filter in parallel processes, so only the call name differs.
+        normalized = line.strip().replace("Invoke-CiDotnetShards $shards test ", "dotnet test ", 1)
+        normalized = normalized.replace("Invoke-CiDotnet ", "dotnet ", 1).replace("'--'", "--")
         if re.match(r"dotnet (test|run) ", normalized):
             following = lines[i + 1].strip() if i + 1 < len(lines) else ""
             result.append((normalized, following))
@@ -66,7 +68,7 @@ frame_filter_additions = {
     ),
     "Verify authenticated Volume Aurora coverage and WARP fallback": (
         'FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition"',
-        'FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition|FullyQualifiedName~SceneOutput|FullyQualifiedName~HeldOrbitalImage"',
+        'FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition|FullyQualifiedName~SceneOutput|FullyQualifiedName~HeldOrbitalImage|FullyQualifiedName~VolumeTerrainReuse"',
     ),
     "Verify opt-in prop UV materials and native WARP readbacks": (
         'FullyQualifiedName~WarpPropMaterial|FullyQualifiedName~WarpPublicPropMaterialOwner"',
@@ -104,9 +106,24 @@ for name, original in before.items():
         ))
     assert expected_commands == commands(current), (name, "test/run arguments or failure checks changed")
     checks += 2
+    if name == "Retain authenticated Volume Aurora test observations":
+        # Each shard writes its own results.
+        assert original.count("volume-aurora.trx") == 1
+        original = original.replace("volume-aurora.trx", "volume-aurora-*.trx")
     if scalar(original, "uses"):
         assert nonblank(original) == nonblank(current), (name, "action/artifact configuration")
         checks += 1
+
+sharded = {name for name, step in after.items() if "Invoke-CiDotnetShards" in step}
+assert sharded == {
+    "Verify finite optical reference and animated aurora on WARP",
+    "Verify bounded loose-body fleet and collision equivalence",
+    "Verify revision-bound solid-core certificates and terrain edits",
+    "Verify authenticated Volume Aurora coverage and WARP fallback",
+}, "Unexpected sharded step"
+for name in sharded:
+    assert after[name].count("Invoke-CiDotnetShards $shards test ") == after[name].count("          $shards = @(") == 1, name
+    checks += 1
 
 protected = [
     "Verify bounded E0 native compute and persistent metadata on WARP",

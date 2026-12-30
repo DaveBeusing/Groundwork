@@ -25,6 +25,11 @@ cleanup grants no experimental execution or production activation.
   Subsequent test/run commands
   still execute. Native `run` application separators are quoted as `'--'` when
   passed through the PowerShell helper.
+- `Invoke-CiDotnetShards` runs one test command in parallel processes on the same
+  runner. Every shard keeps the full filter, later shards exclude the names of earlier
+  ones and the last shard takes everything else, so a new test always runs once.
+  A failed shard, a shard without tests or a test in two shards fails the step.
+  Add a name to a shard only to balance the times it prints.
 - Diagnostic output, milestone fresh caches/bootstrap, shipping package builds,
   manifest checks and isolated package-consumer probes stay outside ordinary
   build reuse. No receipts are uploaded or reused between jobs.

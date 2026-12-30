@@ -136,14 +136,21 @@ function Build-Shaders([string]$Directory) {
         Copy-Item -LiteralPath $_.FullName -Destination $Directory
     }
 
-    foreach ($shader in $shaders) {
-        $inputFile = Join-Path $Directory ($shader.Source)
-        $compiled = Join-Path $Directory $shader.Output
+    # Every shader has its own compiler process and output, so they compile on all processors at once.
+    $failures = @($shaders | ForEach-Object -ThrottleLimit ([Environment]::ProcessorCount) -Parallel {
+        $shader = $_
+        $inputFile = Join-Path $using:Directory $shader.Source
+        $compiled = Join-Path $using:Directory $shader.Output
+        $flags = $using:commonFlags
         $defines = $shader['Defines'] ?? @()
-        & $compiler -E $shader.EntryPoint -T $shader.Profile @commonFlags @defines -Fo $compiled $inputFile
-        if ($LASTEXITCODE -ne 0) { throw "DXC failed for $($shader.Profile)." }
-        & $validator $compiled
-        if ($LASTEXITCODE -ne 0) { throw "DXV rejected $($shader.Profile)." }
+        & $using:compiler -E $shader.EntryPoint -T $shader.Profile @flags @defines -Fo $compiled $inputFile | Out-Host
+        if ($LASTEXITCODE -ne 0) { "DXC failed for $($shader.Output) ($($shader.Profile))."; return }
+        & $using:validator $compiled | Out-Host
+        if ($LASTEXITCODE -ne 0) { "DXV rejected $($shader.Output) ($($shader.Profile))." }
+    })
+    if ($failures.Count -ne 0) { throw ($failures -join ' ') }
+    foreach ($shader in $shaders) {
+        if (!(Test-Path -LiteralPath (Join-Path $Directory $shader.Output) -PathType Leaf)) { throw "DXC wrote no $($shader.Output)." }
     }
 }
 
