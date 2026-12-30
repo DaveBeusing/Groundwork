@@ -339,6 +339,9 @@ public sealed partial class WindowsHostModule
                 }
 
                 return 0;
+            // Releasing F10 or Alt alone would open the window menu, which then takes all keys. Alt+Space passes a character.
+            case Win32.SystemCommand when (wParam & 0xfff0) == Win32.KeyMenu && lParam == 0:
+                return 0;
             case Win32.Timer when wParam == ModalStopTimer:
                 if (_modalDepth != 0 && ObserveStop())
                 {
@@ -461,9 +464,10 @@ public sealed partial class WindowsHostModule
         ReleaseCaptureIfOwned(window);
     }
 
-    private static void ReleaseCaptureIfOwned(nint window)
+    private void ReleaseCaptureIfOwned(nint window)
     {
-        if (Win32.GetCapture() == window && !Win32.ReleaseCapture())
+        // A native menu loop owns the capture until it ends and refuses to release it.
+        if (_modalDepth == 0 && Win32.GetCapture() == window && !Win32.ReleaseCapture())
         {
             throw Win32.Error(nameof(Win32.ReleaseCapture));
         }
