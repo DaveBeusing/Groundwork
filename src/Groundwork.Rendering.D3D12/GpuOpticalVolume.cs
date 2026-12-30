@@ -50,6 +50,8 @@ internal sealed unsafe partial class GpuDevice
         if (frame.Sky is { Aurora: { } dormant } &&
             (dormant.Activity == 0 || dormant.EmissionRadiance == 0) && !frame.Sky.Value.HasClouds)
         {
+            // Aurora can wake on the night side of the globe, which another renderer draws.
+            PrepareForegroundPipelineForSession();
             PublishVolumeOpticalStatus(D3D12OpticalStatus.Disabled, D3D12VolumeOpticalAdmissionReason.DormantEmission);
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
         }
@@ -208,6 +210,7 @@ internal sealed unsafe partial class GpuDevice
             if (!TryPrepareVolumeOpticalBindings()) return false;
             if (sky.HasClouds && !TryPrepareVolumeClouds(width, height, sky)) return false;
             EnsureSkyPipeline();
+            if (!sky.CloudLayers.HasValue && !_recordingReducedClouds) PrepareForegroundPipelineForSession();
             _volumeOpticalWidth = width;
             _volumeOpticalHeight = height;
             return true;
@@ -222,6 +225,8 @@ internal sealed unsafe partial class GpuDevice
             }
             if (_volumeOpticalRoot != null && _volumeOpticalPipeline == null)
             {
+                Release(_volumeForegroundOpticalPipeline);
+                _volumeForegroundOpticalPipeline = null;
                 Release(_volumeOpticalRoot);
                 _volumeOpticalRoot = null;
             }
@@ -260,6 +265,7 @@ internal sealed unsafe partial class GpuDevice
             Check(_volumeOpticalConstants->Map(0, &unread, &mapped), "Map volume optical constants");
             _volumeOpticalMapped = (byte*)mapped;
         }
+        if (_volumeOpticalRoot == null) AcquireForegroundPipeline();
         if (_volumeOpticalRoot == null) _volumeOpticalRoot = CreateVolumeOpticalRoot();
         if (_volumeOpticalPipeline == null)
             _volumeOpticalPipeline = CreateFramePipeline(_volumeOpticalRoot, sky: true,
