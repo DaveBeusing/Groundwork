@@ -1,8 +1,9 @@
 // Cloud layers distributed over four frames. TemporalCloudTracePS marches one pixel of each block of two by two. The
 // place in the block changes with every frame. TemporalCloudResolvePS keeps the marched pixels and takes the others from
-// the last frame, moved with the camera and the wind. The composite reads the result for clear-depth pixels only.
-// Opaque pixels, and clear pixels without a usable neighbour, march at full resolution as before. These values grant no
-// raster, terrain or depth coverage. A negative fourth component of the radiance marks a pixel without a value.
+// the last frame, moved with the camera and the wind. The composite reads the result for clear-depth pixels and for the
+// ground of an orbital globe. All other opaque pixels, and pixels without a usable neighbour, march at full resolution as
+// before. These values grant no raster, terrain or depth coverage. A negative fourth component of the radiance marks a pixel
+// without a value. Ground stores its distance there, because it shows no stars and needs no luminance of the air.
 #ifndef GROUNDWORK_TEMPORAL_CLOUDS
 #define GROUNDWORK_TEMPORAL_CLOUDS
 static const int TemporalCloudScale = 2;
@@ -16,6 +17,30 @@ cbuffer TemporalCloudFrame : register(b1)
     float4 TemporalLayerMotion[CLOUD_LAYER_COUNT]; // wind since the last frame in planet radii
     uint4 TemporalPlace;         // of the marched pixel in its block
 };
+
+static const float TemporalGround = 2048;        // times one plus the distance in planet radii, exact enough in a half float
+static const float TemporalGroundSpread = 0.2;   // relative difference of the distance up to which ground supports ground
+
+#if defined(TEMPORAL_CLOUD_TRACE) || defined(TEMPORAL_CLOUD_RESOLVE)
+// Length of the ray in ray units up to the ground, or far away for a clear pixel. False for a pixel that marches itself.
+// The ground has to end below every layer. Then all neighbours look through the same layers. A mountain or a craft inside or
+// above them is a hard edge in the clouds.
+bool TryTemporalEnd(float depth, float3 eye, float3 ray, out float end)
+{
+    end = 1e10;
+    if (depth == 1) return true;
+    if (VolumeDepthProjection.z != 2) return false;
+    end = VolumeDepthProjection.y / (depth + VolumeDepthProjection.x);
+    return end > 0 && length(eye + ray * end) < asfloat(CloudStack.Common.y);
+}
+
+// Clear pixels support clear pixels only, and ground supports ground at a similar distance. Zero stands for a clear pixel.
+bool TemporalSupports(float mark, float ground)
+{
+    return ground > 0 ? mark >= TemporalGround && abs(mark / TemporalGround - 1 - ground) <= TemporalGroundSpread * ground
+        : mark >= 0 && mark < TemporalGround;
+}
+#endif
 
 #if defined(TEMPORAL_CLOUD_TRACE)
 struct TemporalCloudOutput
@@ -32,16 +57,19 @@ TemporalCloudOutput TemporalCloudTracePS(SkyVertex input)
     output.Transmission = 1;
     output.Distance = 0;
     int2 pixel = int2(input.Position.xy) * TemporalCloudScale + int2(TemporalPlace.xy);
-    if (any(pixel >= int2(VolumeRaster.xy)) || OpticalDepth.Load(int3(pixel, 0)) != 1) return output;
+    if (any(pixel >= int2(VolumeRaster.xy))) return output;
     precise float2 screen = (float2(pixel) + 0.5) * VolumeScreen.xy + VolumeScreen.zw;
     precise float3 ray = (VolumeForward.xyz + screen.x * VolumeRight.xyz) + screen.y * VolumeUp.xyz;
     precise float3 eye = VolumeEye.xyz * VolumeEye.w;
+    float end;
+    if (!TryTemporalEnd(OpticalDepth.Load(int3(pixel, 0)), eye, ray, end)) return output;
     float rayLength = sqrt(dot(ray, ray));
     float outer = max(LayeredOuterRadius(), AuroraPhase.z != 0 ? 1 + AuroraShell.x + AuroraShell.y : 1);
     float2 hit;
-    float farDistance = OpticalSphere(eye, ray, outer, hit) ? max(0, hit.y) : 0;
+    float farDistance = min(OpticalSphere(eye, ray, outer, hit) ? max(0, hit.y) : 0, end);
     LayeredMedia media = MarchLayeredClouds(eye, ray, rayLength, farDistance, AuroraDistance(eye, ray));
     PackLayeredMedia(media, output.Radiance, output.Transmission);
+    output.Radiance.a = end < 1e9 ? TemporalGround * (1 + end * rayLength) : min(output.Radiance.a, 0.5 * TemporalGround);
     output.Transmission = sqrt(output.Transmission);
     output.Distance = media.cloudDistance.y > 0.001 ? media.cloudDistance.x / media.cloudDistance.y : 0;
     return output;
@@ -112,7 +140,7 @@ float4 TemporalCubic(float t)
 // The base is the mean of the last frame at the places of the marched neighbours, one pixel to both sides on each marked axis.
 // Only the detail above this base comes from the last frame. The marched neighbours give the base of the current one, so
 // slow changes of light do not separate marched and other pixels.
-bool TryLoadLastFrame(float2 place, bool2 beside, out TemporalCloudValue value, out TemporalCloudValue base)
+bool TryLoadLastFrame(float2 place, bool2 beside, float ground, out TemporalCloudValue value, out TemporalCloudValue base)
 {
     base.shown = 0;
     base.transmission = 0;
@@ -138,7 +166,7 @@ bool TryLoadLastFrame(float2 place, bool2 beside, out TemporalCloudValue value, 
         float4 shown = TemporalShown(radiance);
         float4 transmission = TemporalCloudTransmission.Load(texel);
         bool inner = x > 0 && x < 3 && y > 0 && y < 3;
-        if (radiance.a < 0)
+        if (!TemporalSupports(radiance.a, ground))
         {
             complete = false;
             if (inner) usable = false;
@@ -168,7 +196,12 @@ TemporalCloudResolved TemporalCloudResolvePS(SkyVertex input)
     output.Radiance = float4(0, 0, 0, -1);
     output.Transmission = 1;
     int2 pixel = int2(input.Position.xy);
-    if (OpticalDepth.Load(int3(pixel, 0)) != 1) return output;
+    precise float2 screen = (float2(pixel) + 0.5) * VolumeScreen.xy + VolumeScreen.zw;
+    precise float3 ray = (VolumeForward.xyz + screen.x * VolumeRight.xyz) + screen.y * VolumeUp.xyz;
+    precise float3 eye = VolumeEye.xyz * VolumeEye.w;
+    float end;
+    if (!TryTemporalEnd(OpticalDepth.Load(int3(pixel, 0)), eye, ray, end)) return output;
+    float ground = end < 1e9 ? end * length(ray) : 0;
     int2 last = (int2(VolumeRaster.xy) + TemporalCloudScale - 1) / TemporalCloudScale - 1;
     int2 marched = int2(TemporalPlace.xy);
     if (all((pixel & 1) == marched))
@@ -193,7 +226,7 @@ TemporalCloudResolved TemporalCloudResolvePS(SkyVertex input)
     {
         int3 texel = int3(clamp(nearest + int2(x, y), 0, last), 0);
         float4 radiance = TemporalTraceRadiance.Load(texel);
-        if (radiance.a < 0) continue;
+        if (!TemporalSupports(radiance.a, ground)) continue;
         float4 shown = TemporalShown(radiance);
         float4 transmission = TemporalTraceTransmission.Load(texel);
         lowest.shown = min(lowest.shown, shown);
@@ -218,21 +251,19 @@ TemporalCloudResolved TemporalCloudResolvePS(SkyVertex input)
         coarse.shown /= weights;
         coarse.transmission /= weights;
     }
-    if (distance <= 0) distance = closest < 1e9 ? closest : 1;
+    if (distance <= 0) distance = closest < 1e9 ? closest : ground > 0 ? ground : 1;
 
     TemporalCloudValue result = coarse;
     [branch] if (TemporalEyeMotion.w > 0 && highest.shown.a >= 0)
     {
-        precise float2 screen = (float2(pixel) + 0.5) * VolumeScreen.xy + VolumeScreen.zw;
-        precise float3 ray = (VolumeForward.xyz + screen.x * VolumeRight.xyz) + screen.y * VolumeUp.xyz;
         float3 position = ray * (distance / length(ray));
-        position += TemporalEyeMotion.xyz - TemporalWind(VolumeEye.xyz * VolumeEye.w + position);
+        position += TemporalEyeMotion.xyz - TemporalWind(eye + position);
         float3 view = float3(dot(TemporalForward.xyz, position), dot(TemporalRight.xyz, position), dot(TemporalUp.xyz, position));
         float2 place = (view.yz / max(view.x, 1e-20) - VolumeScreen.zw) / VolumeScreen.xy;
         float motion = length(place - (float2(pixel) + 0.5));
         float keep = saturate((TemporalLostMotion - motion) / (TemporalLostMotion - TemporalSharpMotion));
         TemporalCloudValue history, base;
-        [branch] if (view.x > 0 && keep > 0 && TryLoadLastFrame(place, (pixel & 1) != marched, history, base))
+        [branch] if (view.x > 0 && keep > 0 && TryLoadLastFrame(place, (pixel & 1) != marched, ground, history, base))
         {
             // Without all neighbours there is no base to exchange, and a still view has nothing to correct. All channels take
             // part alike, at every edge. A share that follows the contrast of a channel leaves coloured dots.
@@ -261,6 +292,7 @@ TemporalCloudResolved TemporalCloudResolvePS(SkyVertex input)
     }
     if (!known) return output;
     output.Radiance = min(TemporalLinear(result.shown), 65504);
+    if (ground > 0) output.Radiance.a = TemporalGround * (1 + ground);
     output.Transmission = result.transmission;
     return output;
 }

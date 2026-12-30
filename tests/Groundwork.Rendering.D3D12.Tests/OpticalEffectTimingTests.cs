@@ -118,7 +118,18 @@ public sealed partial class PresentationSmokeTests
                     var time = gpu.ReadSkyTimingForTests(request.Sequence);
                     if (frame >= 0) samples[index].Add(time);
                 }
-                AddTimings(name, layers.Select(item => item.Name).ToArray(), samples, (width, height));
+                // This level needs its own history, so it cannot alternate with the others.
+                var kept = new List<SkyGpuTiming>();
+                var temporal = WithGlobeLayers(request, GlobeLayers);
+                temporal = temporal with { Sky = WithTemporalClouds(temporal.Sky!.Value) };
+                for (var frame = -4; frame < frames; frame++)
+                {
+                    RenderSessionGlobe(gpu, temporal, D3D12OpticalStatus.ReadyRasterForeground, width, height);
+                    Assert.AreEqual(frame > -4, gpu.TemporalCloudHistoryUsedForTests);
+                    var time = gpu.ReadSkyTimingForTests(temporal.Sequence);
+                    if (frame >= 0) kept.Add(time);
+                }
+                AddTimings(name, [.. layers.Select(item => item.Name), "layers-temporal"], [.. samples, kept], (width, height));
             }
             CloseFilteringDevice(gpu);
         }
