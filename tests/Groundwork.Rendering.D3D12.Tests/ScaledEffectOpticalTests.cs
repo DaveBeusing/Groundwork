@@ -23,6 +23,17 @@ public sealed partial class PresentationSmokeTests
         var exact = await run.Draw(View(8, temporal: false));
         Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, exact.Snapshot.OpticalStatus, $"Refused: {exact.Snapshot.VolumeOpticalReason}.");
         int width = exact.Pixels.Width, height = exact.Pixels.Height;
+        var plain = await run.Draw(View(8, temporal: false, media: false));
+        int covered = 0, edgeSky = 0;
+        for (var y = 0; y < height; y++)
+        for (var x = 0; x < width; x++)
+        {
+            if (exact.Pixels.DepthAt(x, y) < 1 || !NearEdge(exact.Pixels, x, y)) continue;
+            edgeSky++;
+            if (!plain.Pixels.ColorAt(x, y).SequenceEqual(exact.Pixels.ColorAt(x, y))) covered++;
+        }
+        Console.WriteLine($"SCALED {name} sky at edges={edgeSky}, with media={covered}");
+        Assert.IsGreaterThan(edgeSky / 2, covered, "The media must reach the edges of the mountains, or this test proves nothing.");
         // The current route at full size shows which errors the temporal clouds have on their own.
         var today = exact;
         for (var frame = 0; frame <= 8; frame++) today = await run.Draw(View(frame));
@@ -42,14 +53,17 @@ public sealed partial class PresentationSmokeTests
         var (edge, _) = Report("scaled", exact.Pixels, scaled.Pixels);
         Assert.IsLessThanOrEqualTo(8, edge, "Pixels at mountain edges must not stand out.");
 
-        VolumeCamera View(int frame, bool temporal = true)
+        VolumeCamera View(int frame, bool temporal = true, bool media = true)
         {
             var turn = rise + .0005f * frame;
             var natural = run.NaturalSky(west, turn);
             if (light == "day") natural = natural with { SunDirection = Vector3.Normalize(new Vector3(.5f, .6f, .3f)) };
             var sky = LayeredForegroundSky(natural);
+            // As in the game. Without this the sky right above a far mountain has no proof and shows no clouds.
+            sky = sky with { Optical = sky.Optical!.Value with { ClearDepthIsSky = true } };
             if (light == "day") sky = sky with { CloudLighting = sky.CloudLighting!.Value with { SunRadiance = new(3f, 2.8f, 2.5f) } };
-            return run.NaturalCamera(west, turn) with { FarPlane = 450, Sky = temporal ? WithTemporalClouds(sky) : sky };
+            return run.NaturalCamera(west, turn) with { FarPlane = 450, Sky = !media ? sky with
+                { CloudLayers = null, CloudLighting = null, Optical = null, Aurora = null, GroundFog = null } : temporal ? WithTemporalClouds(sky) : sky };
         }
 
         // Steps of the displayed 8-bit image, apart for pixels within two pixels of an edge in the depth.

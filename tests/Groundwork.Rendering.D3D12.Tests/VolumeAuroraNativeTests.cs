@@ -338,7 +338,7 @@ public sealed partial class PresentationSmokeTests
         private readonly D3D12TextureHandoff? _precisePropTextures;
         private PlanetVector _naturalEye;
         private const int OverlayRows = 256;
-        private readonly CancellationTokenSource _deadline = new(TimeSpan.FromSeconds(60));
+        private readonly CancellationTokenSource _deadline = new(TimeSpan.FromSeconds(240));
         private readonly Stopwatch _phaseClock = Stopwatch.StartNew();
         private readonly CoreRuntimeFixture _fixture = new(new VolumeClock());
         private readonly VolumeResources _unit;

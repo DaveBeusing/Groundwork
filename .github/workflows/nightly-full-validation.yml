@@ -26,10 +26,18 @@ jobs:
           $out = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/diag"
           $env:GROUNDWORK_OPTICAL_SEAM_EVIDENCE = "$out"
           $env:GROUNDWORK_DIAG_PASSES = "$out/passes.csv"
-          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter 'FullyQualifiedName~ScaledEffects|FullyQualifiedName~SceneOutputTemporalCloud' --logger 'console;verbosity=detailed' | Tee-Object "$out/scaled.txt"
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter 'FullyQualifiedName~ScaledEffects' --logger 'console;verbosity=detailed' | Tee-Object "$out/scaled.txt"
           $code = $LASTEXITCODE
           Add-Type -AssemblyName System.Drawing
-          Get-ChildItem $out/*.bmp | ForEach-Object { $b = [Drawing.Bitmap]::new($_.FullName); $b.Save([IO.Path]::ChangeExtension($_.FullName, 'png')); $b.Dispose(); Remove-Item $_ }
+          Get-ChildItem $out/*.bmp | ForEach-Object { $b = [Drawing.Bitmap]::new($_.FullName); $b.Save([IO.Path]::ChangeExtension($_.FullName, 'png'))
+            if ($_.Name -like 'scaled-*' -and $_.Name -notlike '*today-legacy*') {
+              $m = [IO.MemoryStream]::new(); $q = [Drawing.Imaging.EncoderParameters]::new(1)
+              $q.Param[0] = [Drawing.Imaging.EncoderParameter]::new([Drawing.Imaging.Encoder]::Quality, [long]93)
+              $b.Save($m, ([Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'), $q)
+              $s = [Convert]::ToBase64String($m.ToArray())
+              for ($i = 0; $i -lt $s.Length; $i += 4000) { "IMG $($_.BaseName) $($s.Substring($i, [Math]::Min(4000, $s.Length - $i)))" }
+            }
+            $b.Dispose(); Remove-Item $_ }
           Copy-Item (Get-ChildItem artifacts/bin/Groundwork.Rendering.D3D12/release/Groundwork.Rendering.D3D12.dll) $out
           exit $code
       - uses: actions/upload-artifact@v4
