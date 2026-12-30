@@ -66,6 +66,7 @@ public sealed partial class PropCellAdmission
             _selectionOrder.OwnedArrayBytes + OpticalReceiptPayloadBytes +
             (long)_opticalModelBounds.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<PropOpticalModelBounds>();
         scratch += _packed?.ArrayBytes ?? 0;
+        scratch += (_fadeRadius?.Length ?? 0) * (long)sizeof(double);
         if (_frame is { } frame)
             scratch += frame.Replacements.Length + (long)frame.InstallSlots.Length * sizeof(int) + frame.Near.Length;
         return (resident, pending, scratch);
@@ -91,6 +92,7 @@ public sealed partial class PropCellAdmission
             if (cell.StagedPacked is not null) bound += 128 + 8 * 32;
         }
         if (_packed is not null) bound += 128 + 5 * 32;
+        if (_fadeRadius is not null) bound += 32;
         if (_frame is not null) bound += 128 + 3 * 32;
         return bound;
     }
@@ -288,6 +290,7 @@ public sealed partial class PropCellAdmission
         cell.StagedPacked = _packed is null ? null : new(instances, _models.Length);
         // Include staged and resident meshes for any later renderer cut.
         MaximumAcceptedScaledRadius = Math.Max(MaximumAcceptedScaledRadius, scaledRadius);
+        RecordFadeRadius(placements);
         _workers.Remove(request);
         return PropCellResult.Accepted;
     }

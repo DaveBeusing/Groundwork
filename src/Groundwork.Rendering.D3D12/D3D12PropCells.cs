@@ -15,6 +15,17 @@ public readonly record struct D3D12PropAsset(PropModel Model, RenderMesh Near, R
 public readonly record struct D3D12PropStatistics(int UploadBytes, int PayloadBytes, int MetadataBytes, int Draws,
     int Instances, int DeferredCells, long NativeBytes);
 
+/// <summary>Opt-in fading of opaque props. The default value turns it off.</summary>
+/// <remarks>A cell that had no instances fades in over Duration once it is resident, unless it was staged without a fade.
+/// A replaced cell keeps its state.
+/// Props also fade out over the last DistanceFraction of their model range. Both dissolve the opaque pixels, so props
+/// need no sorting and keep writing depth. Transparent props do not fade.</remarks>
+public readonly record struct D3D12PropFade(TimeSpan Duration, float DistanceFraction)
+{
+    public bool IsEnabled => Duration > TimeSpan.Zero || DistanceFraction > 0;
+    internal bool IsValid => Duration >= TimeSpan.Zero && Duration <= TimeSpan.FromMinutes(1) && DistanceFraction is >= 0 and < 1;
+}
+
 /// <summary>Bounded prop input shared by the placement producer and a single D3D12 renderer.</summary>
 public sealed partial class D3D12PropCells
 {
@@ -31,6 +42,7 @@ public sealed partial class D3D12PropCells
     internal readonly PropCellLimits Limits;
     internal readonly int InstancesPerCell;
     internal readonly int GeometryBytes;
+    internal readonly D3D12PropFade Fade;
     internal PropPublication Publication;
     internal ulong ViewVersion;
     private Guid _world;
@@ -44,12 +56,18 @@ public sealed partial class D3D12PropCells
     internal bool Closed;
     internal D3D12PropStatistics Statistics;
 
-    internal readonly record struct StagedCell(PropCellRequest Request, int[] PayloadIndices);
+    internal readonly record struct StagedCell(PropCellRequest Request, int[] PayloadIndices, bool FadeIn);
 
     public D3D12PropCells(PropCellLimits limits, int instancesPerCell, ulong seed, uint recipe,
         ReadOnlySpan<D3D12PropAsset> assets)
+        : this(limits, instancesPerCell, seed, recipe, assets, fade: default)
+    {
+    }
+
+    public D3D12PropCells(PropCellLimits limits, int instancesPerCell, ulong seed, uint recipe,
+        ReadOnlySpan<D3D12PropAsset> assets, D3D12PropFade fade)
         : this(limits, instancesPerCell, seed, recipe, assets,
-            IsPackedSelectionRequested(Environment.GetEnvironmentVariable("GROUNDWORK_WP16_PACKED_SELECTION")))
+            IsPackedSelectionRequested(Environment.GetEnvironmentVariable("GROUNDWORK_WP16_PACKED_SELECTION")), fade)
     {
     }
 
@@ -58,8 +76,10 @@ public sealed partial class D3D12PropCells
     // Packed frame selection (#114) is the default. Its additional cell data is charged to the same CPU limit.
     // A stream that fits the limit only without that data keeps the per-instance selection.
     internal D3D12PropCells(PropCellLimits limits, int instancesPerCell, ulong seed, uint recipe,
-        ReadOnlySpan<D3D12PropAsset> assets, bool packedSelection)
+        ReadOnlySpan<D3D12PropAsset> assets, bool packedSelection, D3D12PropFade fade = default)
     {
+        if (!fade.IsValid)
+            throw new ArgumentOutOfRangeException(nameof(fade));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(instancesPerCell);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limits.Cells);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limits.ResidentInstances);
@@ -120,7 +140,8 @@ public sealed partial class D3D12PropCells
         var cpuBytes = meshBytes + attributeSource + attributeHeaders + 128L * limits.PendingInstances + 224L * limits.ResidentInstances + 768L * limits.Cells +
             PropCellAdmission.SelectionOrderUpperBoundBytes(limits, assets.Length) + 32L * limits.Cells + 72 +
             GpuPropPositionProfile.FixedCpuUpperBoundBytes +
-            PropOpticalModelBounds.RetainedUpperBoundBytes(assets.Length);
+            PropOpticalModelBounds.RetainedUpperBoundBytes(assets.Length) +
+            (fade.IsEnabled ? GpuDevice.PropFadeCpuUpperBoundBytes(limits, assets.Length) : 0);
         if (cpuBytes > MaximumGpuBytes)
             throw new ArgumentOutOfRangeException(nameof(limits));
         packedSelection &= cpuBytes + PropCellAdmission.PackedSelectionUpperBoundBytes(limits, assets.Length) <= MaximumGpuBytes;
@@ -130,6 +151,8 @@ public sealed partial class D3D12PropCells
         GeometryBytes = (int)meshBytes;
         Admission = new(limits, seed, recipe, models, opticalOpaqueModelMask, opticalModelBounds);
         if (packedSelection) Admission.EnablePackedSelection();
+        if (fade.IsEnabled) Admission.EnableFade();
+        Fade = fade;
         Limits = limits;
         InstancesPerCell = instancesPerCell;
         Assets = copiedAssets;
@@ -258,7 +281,9 @@ public sealed partial class D3D12PropCells
     }
 
     /// <summary>Transfer the result after worker exit and terrain lease release.</summary>
-    public PropCellResult TryStage(PropCellRequest request, PropPoint origin, ReadOnlySpan<PropPlacement> instances)
+    /// <param name="fadeIn">False shows a new cell at once, for example because another cell showed its props until now.
+    /// It has no effect on a replacement and on a stream without a fade.</param>
+    public PropCellResult TryStage(PropCellRequest request, PropPoint origin, ReadOnlySpan<PropPlacement> instances, bool fadeIn = true)
     {
         lock (Gate)
         {
@@ -269,7 +294,7 @@ public sealed partial class D3D12PropCells
             {
                 try
                 {
-                    Ready[Array.IndexOf(Ready, default)] = new(request, new int[instances.Length]);
+                    Ready[Array.IndexOf(Ready, default)] = new(request, new int[instances.Length], fadeIn);
                 }
                 catch
                 {

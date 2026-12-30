@@ -42,6 +42,13 @@ cbuffer Frame : register(b0)
     float4 FlatBackgroundClip;
     uint FlatFirstSkyVertex;
 #endif
+#if defined(PROP_FADE)
+    float3 PropFadeEye;
+    float PropFadeProgress;
+    float PropFadeBegin;
+    float PropFadeInverseLength;
+    float2 PropFadePadding;
+#endif
     float4 LightX;
     float4 LightY;
     float4 LightZ;
@@ -737,6 +744,16 @@ float4 PSMain(VertexOutput input) : SV_Target
 {
     return Shade(input, 1, 1);
 }
+
+#if defined(PROP_FADE)
+#include "PropFade.hlsli"
+
+float4 PSPropsFade(VertexOutput input) : SV_Target
+{
+    ClipPropFade(input.Position.xy, input.Local);
+    return PSMain(input);
+}
+#endif
 
 float4 SampleMaterial(VertexOutput input)
 {

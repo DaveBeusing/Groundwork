@@ -27,6 +27,7 @@ internal sealed unsafe partial class GpuDevice
             _propMaterialPipeline = CreateFramePipeline(preparedRoot, sky: false, props: true, propMaterials: true);
             _propMaterialRoot = preparedRoot;
             preparedRoot = null;
+            PreparePropMaterialFadePipeline();
             return true;
         }
         catch (GpuNativeException error) when ((error.HResult == PipelineOutOfMemory || error.HResult == TextureUnsupported) && !IsRemoved)
@@ -71,21 +72,29 @@ internal sealed unsafe partial class GpuDevice
         var constants = new PropMaterialDrawConstants(
             new(projection, scene.Tint, fogColor, fogDepth, direction, direct, ambient),
             HalfEye(scene.View), (uint)materials.FindRow(material));
+        // A group that fades in part binds the fade pipeline afterwards with the same constants.
+        _propFadeMaterialConstants = constants;
         commands->SetPipelineState(_propMaterialPipeline);
         commands->SetGraphicsRootSignature(_propMaterialRoot);
         commands->SetGraphicsRoot32BitConstants(0, PropMaterialConstantCount, &constants, 0);
+        BindPropMaterialInputs(commands, payload, references);
+        ObserveFramePropMaterials();
+        return true;
+    }
+
+    private void BindPropMaterialInputs(ID3D12GraphicsCommandList* commands, ulong payload, ulong references)
+    {
         commands->SetGraphicsRootShaderResourceView(1, payload);
         commands->SetGraphicsRootShaderResourceView(2, references);
         var heap = _shadowSrv;
         commands->SetDescriptorHeaps(1, &heap);
         commands->SetGraphicsRootDescriptorTable(3, TextureGpuDescriptor(0));
         commands->SetGraphicsRootConstantBufferView(4, FramePropMaterialAddress);
-        ObserveFramePropMaterials();
-        return true;
     }
 
     private void ReleasePropMaterialPipeline()
     {
+        ReleasePropMaterialFadePipeline();
         Release(_propMaterialPipeline);
         Release(_propMaterialRoot);
         _propMaterialPipeline = null;

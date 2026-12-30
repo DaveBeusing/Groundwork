@@ -12,7 +12,18 @@ cbuffer PropFrame : register(b0)
     float4 SunAmbient;
     float3 HalfEye;
     uint MaterialRow;
+#if defined(PROP_FADE)
+    float3 PropFadeEye;
+    float PropFadeProgress;
+    float PropFadeBegin;
+    float PropFadeInverseLength;
+    float2 PropFadePadding;
+#endif
 };
+
+#if defined(PROP_FADE)
+#include "PropFade.hlsli"
+#endif
 
 static const uint PropMaterialCapacity = 32;
 static const uint PropTextureCapacity = 32;
@@ -93,6 +104,9 @@ PropMaterialVertex VSPropsMaterial(float3 position : POSITION, float4 color : CO
 }
 float4 PSPropsMaterial(PropMaterialVertex input) : SV_Target
 {
+#if defined(PROP_FADE)
+    ClipPropFade(input.Position.xy, input.Local);
+#endif
     PropMaterialRow surface = MissingPropMaterial;
     if (MaterialRow < min(PropMaterialCount, PropMaterialCapacity))
         surface = PropMaterials[MaterialRow];
@@ -154,6 +168,9 @@ float4 PSPropsMaterialMipTail(PropMaterialVertex input) : SV_Target
     // Derivatives must be evaluated before any material branch or alpha discard.
     float2 uvDx = ddx(input.Uv);
     float2 uvDy = ddy(input.Uv);
+#if defined(PROP_FADE)
+    ClipPropFade(input.Position.xy, input.Local);
+#endif
     PropMaterialRow surface = MissingPropMaterial;
     if (MaterialRow < min(PropMaterialCount, PropMaterialCapacity))
         surface = PropMaterials[MaterialRow];

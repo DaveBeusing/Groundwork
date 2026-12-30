@@ -35,6 +35,9 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/PropsMaterial.vs.dxil" LogicalName="PropsMaterial.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/PropsMaterial.ps.dxil" LogicalName="PropsMaterial.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/PropsMaterialMipTail.ps.dxil" LogicalName="PropsMaterialMipTail.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/PropsMaterialFade.ps.dxil" LogicalName="PropsMaterialFade.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/PropsMaterialMipTailFade.ps.dxil" LogicalName="PropsMaterialMipTailFade.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/PropsFade.ps.dxil" LogicalName="PropsFade.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Props.vs.dxil" LogicalName="Props.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Cube.vs.dxil" LogicalName="Cube.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/TerrainNormals.vs.dxil" LogicalName="TerrainNormals.vs.dxil" WithCulture="false" />

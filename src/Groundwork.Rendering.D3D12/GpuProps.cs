@@ -59,7 +59,7 @@ internal sealed unsafe partial class GpuDevice
 
     private PropColorKey? ReadReusablePropColor()
     {
-        if (_propUnavailable || _propMeshes is null || _propMeshCursor != _propMeshes.Length ||
+        if (_propUnavailable || _propFadeRunning || _propMeshes is null || _propMeshCursor != _propMeshes.Length ||
             PropStream is not { } stream || PropTerrain is not { } terrain)
             return null;
 
@@ -305,6 +305,7 @@ internal sealed unsafe partial class GpuDevice
                 _opticalPreparationFailed = true;
                 return null;
             }
+            PreparePropFade(stream, scene.PropEye, origin, count, packed, materialized);
             DrawConstants replayConstants = default;
             var draws = 0;
             if (count != 0)
@@ -377,7 +378,7 @@ internal sealed unsafe partial class GpuDevice
                 ((_propResidentPayloads.Length + _propFramePayloads.Length) * (long)IntPtr.Size) +
                 _propUploads.Length * (long)Unsafe.SizeOf<PropUpload>() +
                 (_propFreePayloads.Length + _propCandidateBySlot.Length + _propPreparedUploads.Length) * 4L +
-                (_propReferences.Length + _propWrittenReferences.Length) * (long)Unsafe.SizeOf<PropReference>();
+                (_propReferences.Length + _propWrittenReferences.Length) * (long)Unsafe.SizeOf<PropReference>() + PropFadeArrayBytes;
             foreach (var payload in _propResidentPayloads)
                 timing.Resident += (payload?.Length ?? 0) * 4L;
             // Ready payload arrays become resident by ownership transfer; do not count upload aliases twice.
@@ -394,7 +395,7 @@ internal sealed unsafe partial class GpuDevice
                 stream.Assets.Length * (long)Unsafe.SizeOf<D3D12PropAsset>() +
                 stream.Ready.Length * (long)Unsafe.SizeOf<D3D12PropCells.StagedCell>() +
                 stream.Limits.Cells * (long)Unsafe.SizeOf<PropCellKey>() +
-                1024 + 16 * 32 + stream.Assets.Length * 2L * (128 + 5 * 32) +
+                1024 + 16 * 32 + (_propFadeSpans.Length == 0 ? 0 : 4 * 32) + stream.Assets.Length * 2L * (128 + 5 * 32) +
                 (_propResidentPayloads.Length + stream.Ready.Length) * 32L + 32;
         }
     }
@@ -486,7 +487,8 @@ internal sealed unsafe partial class GpuDevice
         in DrawConstants constants)
     {
         commands->SetPipelineState(_transparentPropPipeline);
-        if (stream.HasMaterialAssets)
+        // Opaque groups with a material or a fade leave another root signature bound.
+        if (stream.HasMaterialAssets || stream.Fade.IsEnabled)
             BindPropConstants(commands, constants);
         float* blendFactor = stackalloc float[4] { 0.38f, 0.38f, 0.38f, 1f };
         commands->OMSetBlendFactor(blendFactor);
@@ -557,10 +559,15 @@ internal sealed unsafe partial class GpuDevice
                 }
                 commands->IASetIndexBuffer(&indices);
                 // SV_InstanceID starts at zero for each draw. Point that draw at its own reference range.
-                commands->SetGraphicsRootShaderResourceView(2, referenceAddress);
-                commands->DrawIndexedInstanced(mesh.DrawCount, (uint)(end - start), 0, 0, 0);
+                if (transparent || !TryDrawFadingPropGroup(commands, stream, group, start, end, references, mesh.DrawCount,
+                    useMaterial, constants, ref previousMaterial, out var fadingDraws))
+                {
+                    commands->SetGraphicsRootShaderResourceView(2, referenceAddress);
+                    commands->DrawIndexedInstanced(mesh.DrawCount, (uint)(end - start), 0, 0, 0);
+                    fadingDraws = 1;
+                }
                 diagnostics?.RecordPropDraw(stream.Assets[asset].Model, first.Lod, mesh.DrawCount, end - start);
-                draws++;
+                draws += fadingDraws;
             }
             start = end;
         }
@@ -637,6 +644,7 @@ internal sealed unsafe partial class GpuDevice
         _propPipeline = CreateFramePipeline(_propRoot, sky: false, props: true);
         if (stream.HasTransparentAssets)
             _transparentPropPipeline = CreateFramePipeline(_propRoot, sky: false, props: true, translucent: true);
+        InitializePropFade(stream);
     }
 
     private static byte* MapProp(ID3D12Resource* resource)
@@ -793,6 +801,7 @@ internal sealed unsafe partial class GpuDevice
                     if (_propResidentPayloads[upload.Slot] is { } predecessor)
                         RecyclePropPayload(predecessor);
                     _propResidentPayloads[upload.Slot] = upload.Payload;
+                    CommitPropFade(upload.Slot);
                     stream.Ready[index] = default;
                     _propUploads[index] = default;
                 }
@@ -963,6 +972,7 @@ internal sealed unsafe partial class GpuDevice
         Release(_propPipeline);
         Release(_transparentPropPipeline);
         Release(_propRoot);
+        ReleasePropFade();
         _propMapped = null;
         _propGeometryMapped = null;
         _propAttributeViews = null;
