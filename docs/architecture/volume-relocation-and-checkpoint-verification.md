@@ -4,8 +4,10 @@
 
 A host captures the committed terrain publication and walking pose before
 asking for destination coverage. The destination is expressed in planet-centered
-metres. The requested and settled foot positions must both be within 512 m of
-the source. Settlement checks at most 1 m below the requested foot.
+metres. The requested and settled foot positions must both be within 16,384 m of
+the source, so a host can bring a player back from anywhere on a planet with a
+radius of up to 8 km. The destination always loads its own terrain. A heading
+that would point straight up or down there is replaced by a level one. Settlement checks at most 1 m below the requested foot.
 
 Use the normal fresh-view, generation and mask protocol. After the destination
 terrain is ready, a D3D12 host calls `TryPrepareVolumeRelocation`. An unbound

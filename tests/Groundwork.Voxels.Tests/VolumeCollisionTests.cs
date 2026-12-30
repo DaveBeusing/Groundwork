@@ -480,6 +480,31 @@ public sealed class VolumeCollisionTests
     }
 
     [TestMethod]
+    public async Task RelocationReachesTheFarSideOfThePlanet()
+    {
+        // A block whose side face stands upright to the radius 8.3 km away, farther than a planet with a radius of 4 km is wide.
+        using var run = new Run(p => Math.Max(Math.Abs(p.Z) - 128, Math.Abs(p.X) - 8_300), center: P(0, 0, 128));
+        var source = await CommitRelocationSourceAsync(run);
+        var requested = P(-8_300.4, 0, 0);
+        var request = new VolumeRelocationRequest(source.Terrain, source.Player!.Value, requested);
+        var (work, candidates) = await StageRelocationAsync(run, source, requested);
+        using (work)
+        {
+            var prepared = run.Coordinator.TryPrepareRelocation(work.Generation, candidates, [], request,
+                out var status, out var destination);
+            Assert.AreEqual(VolumeRelocationStatus.Prepared, status);
+            Assert.IsNotNull(prepared);
+            Assert.AreEqual(-8_300, destination!.Value.Position.X, 0.002);
+            // The old heading points along X, which is up at this place.
+            Assert.AreEqual(P(0, 1, 0), destination.Value.Heading);
+            Assert.AreEqual(BarrierStatus.Committed, run.World.Publication.Finalization.TryFinalize(prepared).Status);
+            var moved = (VolumeWorldRoot)run.World.Publication.Committed.Read().Root;
+            Assert.AreEqual(destination, moved.Player);
+            Assert.AreEqual(source.Terrain.TerrainRevision, moved.Terrain.TerrainRevision);
+        }
+    }
+
+    [TestMethod]
     public async Task RelocationRejectsStaleSourceAndUnsafeDestinationsWithoutChangingCoverage()
     {
         using var run = new Run(p => p.Z - 128, center: P(0, 0, 128));
@@ -492,7 +517,7 @@ public sealed class VolumeCollisionTests
             Reject(request with { SourceTerrain = source.Terrain with { Generation = 99 } }, VolumeRelocationStatus.StaleSource);
             Reject(request with { SourcePlayer = source.Player.Value with { Velocity = P(1, 0, 0) } }, VolumeRelocationStatus.StaleSource);
             Reject(request with { Destination = P(double.NaN, 0, 128) }, VolumeRelocationStatus.InvalidDestination);
-            Reject(request with { Destination = P(513, 0, 128) }, VolumeRelocationStatus.InvalidDestination);
+            Reject(request with { Destination = P(16_385, 0, 128) }, VolumeRelocationStatus.InvalidDestination);
             Reject(request with { Destination = default }, VolumeRelocationStatus.InvalidDestination);
             Reject(request with { Destination = P(200, 0, 128) }, VolumeRelocationStatus.Unavailable);
             Reject(request with { Destination = P(4, 0, 127) }, VolumeRelocationStatus.Obstructed);
