@@ -150,6 +150,20 @@ public sealed partial class PresentationSmokeTests
         Assert.IsGreaterThan(distant * 95 / 100, covered, $"Only {covered} of {distant} distant pixels lie behind air.");
     }
 
+    // In a flight this is the first image of the ground after the globe. It must not lose clouds and aurora.
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task WarpVolumeAuroraFirstTerrainFrameKeepsItsSky(bool foreground)
+    {
+        var sky = foreground ? WorldForegroundSky() : VolumeCloudSky();
+        await using var run = await VolumeAuroraNativeRun.Start(true, foregroundPreview: foreground, firstSky: sky);
+        Assert.AreEqual(foreground ? D3D12OpticalStatus.ReadyRasterForeground : D3D12OpticalStatus.ReadyRasterSky,
+            run.Gpu.OpticalStatusForTests);
+        var next = await run.Draw(run.Camera() with { Sky = sky });
+        AssertVolumeAuroraSame(run.FirstPixels, next.Pixels);
+    }
+
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task WarpVolumeAuroraWorldForegroundClipsOpaqueAndPreservesUnprovedPixels()
     {
