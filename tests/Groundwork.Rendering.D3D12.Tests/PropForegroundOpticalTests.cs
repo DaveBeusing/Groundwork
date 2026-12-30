@@ -65,4 +65,46 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, frame.Snapshot.OpticalStatus,
                 $"Refused {state}: {frame.Snapshot.VolumeOpticalReason}.");
     }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraForegroundKeepsTheLayersWhileANewRendererLoadsItsProps()
+    {
+        await using var run = await VolumeAuroraNativeRun.Start(true, dormantGhosts: true, preciseMaterialProps: true,
+            foregroundPreview: true, sceneColor: PlainSceneOutput, lateProps: true);
+        var props = run.Props!;
+        var camera = run.Camera();
+        var sky = WithCloudLayers(VolumeCloudSky(), ClosedDeck) with
+        {
+            Optical = new(1, RenderOpticalQuality.FullResolution128) { VolumeSky = true, VolumeForeground = true },
+        };
+        var unpublished = await run.Draw(camera with { Sky = sky });
+        AssertSky(unpublished, "before the cells of this terrain are published");
+
+        run.PublishPropCells();
+        AssertSky(await run.Draw(camera with { Sky = sky }), "while the pipeline and the meshes load");
+        AssertSky(await run.Draw(camera with { Sky = sky }), "without prop materials and without an instance");
+
+        // The omitted frames must still load everything that the first instance needs.
+        run.PublishPropMaterials();
+        AssertSky(await run.Draw(camera with { Sky = sky }), "with prop materials");
+        Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(default, 1, out var request));
+        Assert.AreEqual(PropCellResult.Accepted, props.TryStage(request, default,
+            [new(0, 0, new Vector3((float)camera.Position.X, (float)camera.Position.Y, (float)camera.Position.Z) + camera.Forward * 1.5f,
+                Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2), 1, uint.MaxValue)]));
+        var drawn = await run.Draw(camera with { Sky = sky });
+        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, drawn.Snapshot.OpticalStatus, $"{drawn.Snapshot.VolumeOpticalReason}");
+        Assert.AreEqual(2, props.ReadStatistics().Draws);
+
+        // Cells of another terrain cut draw nothing until the client publishes the new one.
+        _ = AdvancePreciseFixturePublication(props, [default, new(1, 0, 0)]);
+        AssertSky(await run.Draw(camera with { Sky = sky }), "with cells of another terrain cut");
+
+        void AssertSky((ulong Sequence, OffscreenFrame Pixels, D3D12ResourceSnapshot Snapshot) frame, string state)
+        {
+            Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, frame.Snapshot.OpticalStatus,
+                $"Refused {state}: {frame.Snapshot.VolumeOpticalReason}.");
+            Assert.AreEqual(0, props.ReadStatistics().Draws);
+            AssertVolumeAuroraSame(unpublished.Pixels, frame.Pixels);
+        }
+    }
 }

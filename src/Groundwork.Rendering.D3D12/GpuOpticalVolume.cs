@@ -126,6 +126,7 @@ internal sealed unsafe partial class GpuDevice
         if (!props) return PropStream is null;
         if (scene is not { PropOrigin: not null } || PropStream is not { } stream || PropTerrain is not { } terrain)
             return false;
+        if (_volumeOpticalAdmission.OmitsProps) return true;
         lock (stream.Gate)
         {
             if (_volumeOpticalAdmission.Props is not { } admitted || !ReferenceEquals(admitted.Stream, stream) ||
@@ -135,6 +136,9 @@ internal sealed unsafe partial class GpuDevice
                 _propMeshes is null || _propMeshCursor != _propMeshes.Length ||
                 _propData == null || _propGeometry == null)
                 return false;
+            // Without an instance nothing uses the prop materials, which a new renderer loads over several frames.
+            // The snapshot keeps its version check through Execute.
+            if (_recordingVolumeForeground && admitted.OuterRadiusMeters == 0) return _precisePropPositionVerified;
             var materials = _frameTerrainMaterials?.PropMaterials;
             if (stream.HasMaterialAssets && (FramePropMaterialAddress == 0 || materials is null ||
                 !TryPreparePropMaterialPipeline() || _propAttributeViews is null))
@@ -165,7 +169,7 @@ internal sealed unsafe partial class GpuDevice
 
     private bool VolumeOpticalOpaqueRecordIsComplete(bool hasProps)
     {
-        if (hasProps && (!_propReportReady || !_requiredPropDrawIncluded))
+        if (hasProps && !_volumeOpticalAdmission.OmitsProps && (!_propReportReady || !_requiredPropDrawIncluded))
             _volumeOpticalPreparationFailed = true;
         return !_volumeOpticalPreparationFailed;
     }

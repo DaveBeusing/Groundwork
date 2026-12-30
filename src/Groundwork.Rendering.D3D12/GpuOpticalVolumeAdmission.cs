@@ -11,6 +11,8 @@ internal unsafe struct VolumeOpticalAdmission
     internal VolumeOpticalCoverage Coverage;
     internal D3D12Renderer Owner;
     internal OpticalOpaqueSnapshot? Props;
+    // The foreground frame draws no prop because the props are not ready. Props stays unset.
+    internal bool OmitsProps;
     // The immutable globe of the session. Owner, coverage and props stay unset.
     internal bool SessionGlobe;
     private fixed uint _words[GpuOpticalRasterCoverage.WordCount];
@@ -49,9 +51,10 @@ internal sealed unsafe partial class GpuDevice
         if (sky.CloudLayers.HasValue && !UsesSceneColor) return false;
         if (sky.HasClouds && scene.Sunlight is { } sunlight &&
             Vector3.DistanceSquared(Vector3.Normalize(sunlight.Direction), sky.SunDirection) > .000001f) return false;
+        var omitsProps = foreground && PropStream is { } loading && PropsCannotDrawYet(loading);
         // A terrain-only frame has no prop position arithmetic to authenticate.
         // Any actual prop stream still requires both exact compiled variants.
-        if (PropStream is not null && !_precisePropPositionVerified) return false;
+        if (PropStream is not null && !omitsProps && !_precisePropPositionVerified) return false;
         var preciseProps = new PropPrecisePositionContext(origin);
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.CurrentSourceUnavailable;
         if (!owner.TryReadCurrentOpticalCoverage(frame, out var coverage, out var distant) || coverage is null) return false;
@@ -98,7 +101,7 @@ internal sealed unsafe partial class GpuDevice
         var eye = new PropPoint(rays.Eye.X, rays.Eye.Y, rays.Eye.Z);
         OpticalOpaqueSnapshot? props = null;
         var propOuterRadius = 0d;
-        if (PropStream is { } stream)
+        if (!omitsProps && PropStream is { } stream)
         {
             _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.ActorCoverageUnavailable;
             OpticalOpaqueSnapshot snapshot;
@@ -209,7 +212,7 @@ internal sealed unsafe partial class GpuDevice
             firstRasterTrace, finalRasterTrace, props.HasValue, propOuterRadius);
         if (!any && !foreground) return false;
         admission = new() { Rays = rays, PrefixPlanes = prefixPlanes,
-            Coverage = coverage, Owner = owner, Props = props };
+            Coverage = coverage, Owner = owner, Props = props, OmitsProps = omitsProps };
         admission.SetTileWords(words);
         return true;
 

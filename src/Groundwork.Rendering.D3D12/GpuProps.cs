@@ -229,7 +229,8 @@ internal sealed unsafe partial class GpuDevice
                 Array.Fill(_propCandidateBySlot, -1);
             }
             _propTiming?.TraceAllocationPhase(PropAllocationPhase.UploadEnd);
-            if (_propMeshCursor != _propMeshes!.Length)
+            // An optical frame that omits props has no bounds for them, even if this upload completed the meshes.
+            if (_propMeshCursor != _propMeshes!.Length || _volumeOpticalAdmission.OmitsProps)
             {
                 _propReportPendingWorkers = true;
                 RecordPropStatistics(0, 0);
