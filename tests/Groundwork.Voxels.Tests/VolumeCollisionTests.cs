@@ -1198,7 +1198,7 @@ public sealed class VolumeCollisionTests
                     }
                     Assert.AreEqual(VolumeQueryStatus.Clear, rest.Status, $"Height {height}");
                     Assert.AreEqual(VolumeQueryStatus.Clear, exact.Status, $"Height {height}");
-                    if (Trilinear(body.A) >= 0) continue;
+                    if (Trilinear(body.A, UnevenPlane) >= 0) continue;
                     counts.Bulging++;
                     // The body can leave, and it still lands on the mesh.
                     Assert.AreEqual(VolumeQueryStatus.Clear, read.Sweep(body, P(1, 1, 1), VolumeQueryLimits.Default).Status);
@@ -1213,19 +1213,6 @@ public sealed class VolumeCollisionTests
             }));
         Assert.IsGreaterThan(10, counts.Bulging);
         Assert.IsGreaterThan(100, counts.Solid);
-
-        static double Trilinear(PlanetVector p)
-        {
-            var (x, y, z) = (Math.Floor(p.X), Math.Floor(p.Y), Math.Floor(p.Z));
-            var value = 0d;
-            for (var corner = 0; corner < 8; corner++)
-            {
-                var (i, j, k) = (corner & 1, corner >> 1 & 1, corner >> 2);
-                value += UnevenPlane(new((long)x + i, (long)y + j, (long)z + k)) * (i == 0 ? 1 - p.X + x : p.X - x) *
-                    (j == 0 ? 1 - p.Y + y : p.Y - y) * (k == 0 ? 1 - p.Z + z : p.Z - z);
-            }
-            return value;
-        }
     }
 
     [TestMethod]
@@ -1259,6 +1246,60 @@ public sealed class VolumeCollisionTests
             var point = P(corner.X + 0.4 + offset, corner.Y + 0.4 + offset, corner.Z - 0.8 + offset);
             Assert.AreEqual(expected, open.Sweep(new VolumeCapsule(point, point, 0.25), default).Status, $"Height {height}");
         }
+    }
+
+    [TestMethod]
+    public async Task SharedFacesOfCoarseBricksNeverOpenSolidGround()
+    {
+        var requests = VolumeStreamingSelection.Select(Descriptor, default, P(1, 0, 0)).Requests.ToArray();
+        var fine = requests.First(request => request.Stride == 1 && requests.Any(other => other.Stride == 2 &&
+            other.Brick == request.Brick with { X = request.Brick.X + 1 })).Brick;
+        var face = fine.Vertex(32, 16, 16);
+
+        // A tunnel through the shared face. Its densities differ widely between neighboring vertices.
+        long Tunnel(LatticeCoordinate p)
+        {
+            var (x, y, z) = ((long)(p.X - face.X), (long)(p.Y - face.Y), (long)(p.Z - face.Z));
+            var shape = 1.5 + Math.Sin(x * 0.35) * 0.4 - (y * y + z * z) / 100.0;
+            var magnitude = Math.Abs(shape) * 1000 * (1 + ((x * 73856093 ^ y * 19349663 ^ z * 83492791) & 0xFFFF) / 65536.0);
+            return shape >= 0 ? (long)magnitude + 1 : -(long)(magnitude * 60) - 1;
+        }
+
+        using var run = new Run(Tunnel); await run.Publish();
+        using var lease = run.Coordinator.TryRead(); Assert.IsNotNull(lease);
+        var random = new Random(329);
+        var buried = 0;
+        var hits = new VolumeRayHit[16];
+        for (var sample = 0; sample < 60_000; sample++)
+        {
+            // A point in the fine cells beside the shared face.
+            var point = P((double)face.X - random.NextDouble(), (double)face.Y + random.NextDouble() * 28 - 14,
+                (double)face.Z + random.NextDouble() * 28 - 14);
+            if (Trilinear(point, Tunnel) >= 0) continue;
+            // Mesh normals point into the open, so a buried point sees the first surface from behind.
+            var toAxis = P(point.X, (double)face.Y, (double)face.Z);
+            var ray = lease.Raycast(point, toAxis, hits);
+            if (ray.Status != VolumeQueryStatus.Contact) continue;
+            var facing = hits[0].Normal.Y * (toAxis.Y - point.Y) + hits[0].Normal.Z * (toAxis.Z - point.Z);
+            if (facing < 0.05 || hits[0].Distance < 0.02) continue;
+            buried++;
+            Assert.AreEqual(VolumeQueryStatus.InitialOverlap,
+                lease.Sweep(new VolumeCapsule(point, point, 0.01), default).Status, $"Inside the mesh at {point}");
+        }
+        Assert.IsGreaterThan(10_000, buried);
+    }
+
+    private static double Trilinear(PlanetVector p, Func<LatticeCoordinate, long> density)
+    {
+        var (x, y, z) = (Math.Floor(p.X), Math.Floor(p.Y), Math.Floor(p.Z));
+        var value = 0d;
+        for (var corner = 0; corner < 8; corner++)
+        {
+            var (i, j, k) = (corner & 1, corner >> 1 & 1, corner >> 2);
+            value += density(new((long)x + i, (long)y + j, (long)z + k)) * (i == 0 ? 1 - p.X + x : p.X - x) *
+                (j == 0 ? 1 - p.Y + y : p.Y - y) * (k == 0 ? 1 - p.Z + z : p.Z - z);
+        }
+        return value;
     }
 
     private sealed class Source(Func<LatticeCoordinate, long> density, PlanetDescriptor? descriptor = null) : IPlanetBrickSource

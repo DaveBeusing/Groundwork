@@ -730,12 +730,23 @@ internal static partial class VolumeCollision
         {
             var i = x + (corner & 1) * stride; var j = y + (corner >> 1 & 1) * stride; var k = z + (corner >> 2) * stride;
             var open = new CollisionVector(i, j, k);
+            if (((i | j | k) & 1) != 0 && TouchesCoarseBrick(plan, i, j, k)) continue;
             if (!Covers(g, p, Max(p, open)) || plan.ReadLattice(i, j, k) <= 0) continue;
             if (limits.TriangleTests <= tests) return false;
             var crossed = CrossesTriangle(g, p, open, new(limits.TriangleTests - tests, limits.Iterations), out var charged);
             tests += charged;
             if (!crossed) return true;
         }
+        return false;
+    }
+
+    // A fine brick shares its faces with coarse neighbors, and there the mesh follows the coarse vertices.
+    private static bool TouchesCoarseBrick(VolumeMeshPlan plan, int i, int j, int k)
+    {
+        for (var z = Math.Max(0, k - 1) / 32; z <= Math.Min(k / 32, plan.Depth - 1); z++)
+        for (var y = Math.Max(0, j - 1) / 32; y <= Math.Min(j / 32, plan.Height - 1); y++)
+        for (var x = Math.Max(0, i - 1) / 32; x <= Math.Min(i / 32, plan.Width - 1); x++)
+            if (plan.Stride((z * plan.Height + y) * plan.Width + x) != 1) return true;
         return false;
     }
 
