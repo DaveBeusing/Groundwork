@@ -10,7 +10,14 @@ public readonly record struct VolumeBrushIntent(ulong Tick, ulong Id, ulong Expe
     LatticeCoordinate Maximum, VolumeBrushOperation Operation, ushort Material = 0);
 
 /// <summary>Natural deposits consumed by one terrain publication.</summary>
-public readonly record struct VolumeOreDepletion(VolumeBrushIntent Edit, ushort Material, int Deposits);
+public readonly record struct VolumeOreDepletion(VolumeBrushIntent Edit, ushort Material, int Deposits)
+{
+    /// <summary>Second deposit material of a V4 planet, or zero.</summary>
+    public ushort SeamMaterial { get; init; }
+    /// <summary>Seam cells consumed by the same publication. An edit can consume both materials or only this one.</summary>
+    public int SeamDeposits { get; init; }
+    public bool IsEmpty => Deposits == 0 && SeamDeposits == 0;
+}
 
 /// <summary>Host state that stages the dependent inventory change at the terrain commit cut.</summary>
 public interface IVolumeOreInventoryState : Groundwork.Core.IWorldStateRoot
@@ -129,7 +136,7 @@ internal sealed class VolumeEditOverlay : IPlanetBrickSource
         if (flags == 0)
             return baseline is not PlanetGeologyField && material != natural;
         return baseline is PlanetGeologyField geology && (flags & ~(Depleted | Placed)) == 0 &&
-            ((flags & Depleted) == 0 || natural == geology.OreMaterial) &&
+            ((flags & Depleted) == 0 || geology.IsDeposit(natural)) &&
             ((flags & Placed) != 0 || material == geology.OreHostMaterial);
     }
 
@@ -261,6 +268,7 @@ internal sealed class VolumeEditOverlay : IPlanetBrickSource
     {
         depletion = default;
         var deposits = 0;
+        var seamDeposits = 0;
         var geology = _baseline as PlanetGeologyField;
         var density = new Row[limit];
         var materials = new Row[limit];
@@ -274,8 +282,9 @@ internal sealed class VolumeEditOverlay : IPlanetBrickSource
         var materialCount = Merge(_materials, _materialCount, materials, limit - densityCount, materialMin, max, density: false);
         if (materialCount < 0)
             return null;
-        if (deposits > 0)
-            depletion = new(brush, geology!.OreMaterial, deposits);
+        if (deposits > 0 || seamDeposits > 0)
+            depletion = new(brush, geology!.OreMaterial, deposits)
+                { SeamMaterial = geology.SeamMaterial, SeamDeposits = seamDeposits };
         return new VolumeEditOverlay(_baseline, density, densityCount, materials, materialCount, check);
 
         long EditMaterial(LatticeCoordinate key, long baseline, long previous)
@@ -286,7 +295,7 @@ internal sealed class VolumeEditOverlay : IPlanetBrickSource
             var spent = previous & Depleted;
             if (brush.Operation == VolumeBrushOperation.Add)
                 return brush.Material | spent | Placed;
-            if ((previous & Placed) == 0 && (spent != 0 || baseline != geology.OreMaterial))
+            if ((previous & Placed) == 0 && (spent != 0 || !geology.IsDeposit((ushort)baseline)))
                 return previous;
 
             // A cell depletes only on the transition from any solid corner to all empty.
@@ -304,10 +313,15 @@ internal sealed class VolumeEditOverlay : IPlanetBrickSource
             }
             if (!hadSolid)
                 return previous;
-            if (baseline != geology.OreMaterial)
+            if (!geology.IsDeposit((ushort)baseline))
                 return baseline;
             if ((previous & (Placed | Depleted)) == 0)
-                deposits++;
+            {
+                if (baseline == geology.OreMaterial)
+                    deposits++;
+                else
+                    seamDeposits++;
+            }
             return geology.OreHostMaterial | Depleted;
         }
 

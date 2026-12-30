@@ -537,7 +537,7 @@ public sealed partial class VolumeStreamingCoordinator : IDisposable
                     VolumeWalker.Validate(entry, pose, VolumeQueryLimits.Default).Status != VolumeQueryStatus.Clear)
                     return null;
             }
-            if (entry.OreDepletion.Deposits > 0)
+            if (!entry.OreDepletion.IsEmpty)
             {
                 if (candidates.Request.Entry != committed.Stamp || dispositions.IsDefault ||
                     dispositions.Length != candidates.Batches.Length)
