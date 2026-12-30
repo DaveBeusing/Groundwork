@@ -51,6 +51,9 @@ public sealed partial class VolumeStreamingCoordinator
 
 internal static partial class VolumeWalker
 {
+    // The largest limits that a query accepts. A relocation runs once behind a mask, not in every step.
+    private static readonly VolumeQueryLimits RelocationQueries = new(16_000_000, 256);
+
     internal static VolumeRelocationStatus ValidateRelocation(VolumeGeneration generation, VolumeRelocationRequest request,
         Func<VolumeCapsule, VolumeCapsule, VolumeSweepResult>? sweepStatic, out PlanetWalkState destination)
     {
@@ -75,7 +78,8 @@ internal static partial class VolumeWalker
         }
 
         var start = new PlanetWalkState(foot.Planet, (heading / heading.Length).Planet, default);
-        var limits = VolumeQueryLimits.Default;
+        // One budget covers three sweeps. In a cave they need just over two million tests, the ordinary limit of one query.
+        var limits = RelocationQueries;
         var remaining = limits.TriangleTests;
         var clearance = Query(start, default);
         if (clearance.Status != VolumeQueryStatus.Clear)

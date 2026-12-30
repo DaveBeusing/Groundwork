@@ -505,6 +505,32 @@ public sealed class VolumeCollisionTests
     }
 
     [TestMethod]
+    public async Task RelocationSettlesAmongAsManyTrianglesAsACave()
+    {
+        // Layers below the floor give the window more triangles than a flat world has. Every sweep step is charged for all of them.
+        static long Layered(LatticeCoordinate p)
+        {
+            if (p.X is >= -8 and <= 8 && p.Y is >= -8 and <= 8)
+                return 4 * (p.Z - 128) + Math.Abs(p.X);
+            var gap = Math.Abs(p.X) < 32 && Math.Abs(p.Y) < 32 && p.Z is > 72 and < 128 && (p.Z & 3) < 2;
+            return gap ? 4 : 4 * (p.Z - 128);
+        }
+
+        using var run = new Run(Layered, center: P(0, 0, 128), meshBytes: 32_000_000);
+        var source = await CommitRelocationSourceAsync(run);
+        var requested = P(0.2, 0, 128.6);
+        var (work, candidates) = await StageRelocationAsync(run, source, requested);
+        using (work)
+        {
+            var prepared = run.Coordinator.TryPrepareRelocation(work.Generation, candidates, [],
+                new VolumeRelocationRequest(source.Terrain, source.Player!.Value, requested), out var status, out var destination);
+            Assert.AreEqual(VolumeRelocationStatus.Prepared, status);
+            Assert.IsNotNull(prepared);
+            Assert.IsTrue(destination.HasValue);
+        }
+    }
+
+    [TestMethod]
     public async Task RelocationRejectsStaleSourceAndUnsafeDestinationsWithoutChangingCoverage()
     {
         using var run = new Run(p => p.Z - 128, center: P(0, 0, 128));
@@ -1343,18 +1369,20 @@ public sealed class VolumeCollisionTests
         private readonly Source _source;
         private readonly VolumeStreamingSelection _selection;
         private readonly VolumeResources _unit;
+        private readonly long _meshBytes;
         private ulong _generation;
         private ulong _frame;
         public VolumeStreamingSelection Selection => _selection;
         public VolumeResources Unit => _unit;
-        public Run(Func<LatticeCoordinate, long> density, PlanetVector center = default, int journal = 1024, PlanetVector? forward = null, bool cave = false)
+        public Run(Func<LatticeCoordinate, long> density, PlanetVector center = default, int journal = 1024, PlanetVector? forward = null, bool cave = false, long meshBytes = 10_000_000)
         {
+            _meshBytes = meshBytes;
             World = Fixture.OpenWorld(); _source = new Source(density, cave ? CaveDescriptor : Descriptor);
             var heading = forward ?? P(1, 0, 0);
             _selection = cave
                 ? VolumeStreamingSelection.SelectCave(_source.Descriptor, center, heading, new(center, center, 0.5), default)
                 : VolumeStreamingSelection.Select(_source.Descriptor, center, heading);
-            _unit = new(VolumeStreamingCoordinator.RequiredCpuBytes(_selection, 10_000_000), 100, 20, 100, 1, 1, 1, 64, 1);
+            _unit = new(VolumeStreamingCoordinator.RequiredCpuBytes(_selection, meshBytes), 100, 20, 100, 1, 1, 1, 64, 1);
             var baseline = _unit.Retained + _unit.Retained; baseline = baseline with { LeaseSlots = baseline.LeaseSlots + 16 };
             var limits = new VolumeStreamingLimits(baseline + _unit + _unit + _unit + _unit, baseline, _unit, _unit, _unit, _unit, 16, 16, journal);
             Coordinator = new(World, _source.Descriptor, limits);
@@ -1367,7 +1395,7 @@ public sealed class VolumeCollisionTests
                 var completed = await CoreRuntimeFixture.AdvanceEmptyBarrierAsync(World, Tick, BarrierKind.CommitResults);
                 CoreRuntimeFixture.PublishObserver(World, completed, (int)Tick);
             }
-            Assert.AreEqual(VolumeAdmission.Accepted, Coordinator.TryStage(VolumeWorkClass.Movement, _selection, sourceRevision, targetRevision, 10_000_000, _unit, source ?? _source, out var work));
+            Assert.AreEqual(VolumeAdmission.Accepted, Coordinator.TryStage(VolumeWorkClass.Movement, _selection, sourceRevision, targetRevision, _meshBytes, _unit, source ?? _source, out var work));
             Assert.IsNotNull(work);
             using (work)
             {
@@ -1383,7 +1411,7 @@ public sealed class VolumeCollisionTests
         {
             var selection = VolumeStreamingSelection.Select(_source.Descriptor, center, P(1, 0, 0));
             Assert.AreEqual(VolumeAdmission.Accepted, Coordinator.TryStage(VolumeWorkClass.Movement, selection,
-                revision, revision, 10_000_000, _unit, _source, out var work));
+                revision, revision, _meshBytes, _unit, _source, out var work));
             Assert.IsNotNull(work);
             return work;
         }
