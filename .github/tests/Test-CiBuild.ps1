@@ -180,7 +180,26 @@ try {
             try { & $wrong } catch { $rejected=$true }
             Assert-Ci $rejected 'Unsupported shard calls must be refused'
         }
-        'PASSED: build receipts, failures, cache/output/source invalidation, CLI passthrough and direct-project graph'
+        # Shader receipts reuse only exact inputs and untouched outputs.
+        . (Join-Path $PSScriptRoot '../../eng/D3D12ShaderReceipt.ps1')
+        $shaders = Join-Path $fixture 'shaders'; New-Item -ItemType Directory -Path $shaders | Out-Null
+        $in = Join-Path $fixture 'a.hlsl'; $a = Join-Path $shaders 'a.dxil'; $b = Join-Path $shaders 'b.dxil'
+        'source' | Set-Content $in; 'one' | Set-Content $a; 'two' | Set-Content $b
+        $key = Get-ShaderInputKey @($in) @('determinism True')
+        Assert-Ci (!(Test-ShaderReceipt $shaders $key)) 'Output without a receipt must not be reused'
+        Write-ShaderReceipt $shaders $key @('a.dxil', 'b.dxil')
+        Assert-Ci ((Test-ShaderReceipt $shaders $key) -and $key -ceq (Get-ShaderInputKey @($in) @('determinism True'))) 'Unchanged shaders must be reused'
+        Assert-Ci (!(Test-ShaderReceipt $shaders (Get-ShaderInputKey @($in) @('determinism False')))) 'Another determinism request must rebuild'
+        'changed' | Set-Content $in
+        Assert-Ci (!(Test-ShaderReceipt $shaders (Get-ShaderInputKey @($in) @('determinism True')))) 'A changed source must rebuild'
+        'changed' | Set-Content $b; Assert-Ci (!(Test-ShaderReceipt $shaders $key)) 'A changed output must rebuild'
+        Remove-Item $b; Assert-Ci (!(Test-ShaderReceipt $shaders $key)) 'A missing output must rebuild'
+        'two' | Set-Content $b; Assert-Ci (Test-ShaderReceipt $shaders $key) 'The receipt must follow the content'
+        $receipt = Join-Path $shaders 'shaders.receipt'; Set-Content $receipt $key
+        Assert-Ci (!(Test-ShaderReceipt $shaders $key)) 'A receipt without files must rebuild'
+        Write-ShaderReceipt $shaders $key @('a.dxil', 'b.dxil'); Remove-ShaderReceipt $shaders
+        Assert-Ci (!(Test-ShaderReceipt $shaders $key)) 'A removed receipt must rebuild'
+        'PASSED: build receipts, shader receipts, failures, cache/output/source invalidation, CLI passthrough and direct-project graph'
     } finally { Pop-Location }
 } finally {
     foreach ($key in $keys) { [Environment]::SetEnvironmentVariable($key,$old[$key]) }

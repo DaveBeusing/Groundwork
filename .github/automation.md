@@ -30,6 +30,9 @@ cleanup grants no experimental execution or production activation.
   ones and the last shard takes everything else, so a new test always runs once.
   A failed shard, a shard without tests or a test in two shards fails the step.
   Add a name to a shard only to balance the times it prints.
+- `Build-D3D12Shaders.ps1` reuses its own output when a receipt beside it matches the hash
+  of every script, shader source, setting and output file. Every other case compiles,
+  validates and checks determinism again. Packing uses the same files as the tests.
 - Diagnostic output, milestone fresh caches/bootstrap, shipping package builds,
   manifest checks and isolated package-consumer probes stay outside ordinary
   build reuse. No receipts are uploaded or reused between jobs.
