@@ -13,6 +13,8 @@ public sealed class PlanetOpticalDistantTerrainTests
 
     private static IPlanetBrickSource Field(uint generator, ulong seed = 42)
     {
+        if (generator == PlanetDensityField.LandscapeGeneratorVersion)
+            return PlanetLandscapeTests.Field(seed, radius: 4096);
         var geology = new PlanetGeologyRecipe(Landform, 4, 92, 19, 1, 7, 0, 8, 104, 65536, 65536, 21, 22, 24, 26);
         var connected = new PlanetConnectedRecipe(geology, 2, 512, 384, 256, 128);
         var parameters = generator switch
@@ -65,6 +67,7 @@ public sealed class PlanetOpticalDistantTerrainTests
     [DataRow(1u)]
     [DataRow(2u)]
     [DataRow(3u)]
+    [DataRow(5u)]
     public void SheetFollowsTheLandformOutsideAndStaysBelowItInsideTheWindow(uint generator)
     {
         var source = Field(generator);

@@ -1,0 +1,43 @@
+# Planet generator V5 with continents, sea basins and mountain ranges
+
+Generator 5 gives a planet large landscapes: continents, shelves and basins, beaches, plains, hills and mountain ranges. It replaces the elevation of `PlanetDensityField`. Streaming, meshing, collision, edits, distant terrain and checkpoints work as for generator 1. V1 to V4 keep their generator, recipe digest and output. [#525](https://github.com/DaveBeusing/Groundwork/issues/525)
+
+## Use
+
+Fill a `PlanetLandscapeShape`, construct a `PlanetLandscapeRecipe` with the scale and the IDs of the two materials, create a matching descriptor with `PlanetDensityField.LandscapeGeneratorVersion`, and call `PlanetTerrainGenerator.CreateLandscape`.
+
+- **Sea level:** the reference radius of the planet, elevation 0. The field creates the basins, not the water.
+- **`SeaPermille`:** the part of the planet below the sea level, for every seed.
+- **`MountainPermille`:** the part of the land that ranges may cover. They fade out towards the coast.
+- **`SampleLandform`:** elevation of the exact ground.
+- **`SampleLandscape`:** height, share of mountains and distance from the coast at a place, for climate, plants and maps.
+- **`SampleDistantElevation`:** elevation for drawing from a distance. It costs one control point instead of 64. Over 2,000 places on each of three seeds it differs from the ground by 0.03 cells on average and 2 cells at most.
+
+The radius is limited to 16,777,216 cells. The highest ground is the sum of plain, hill, mountain and detail heights. Hosts need it to place clouds and orbits.
+
+## How the ground is computed
+
+1. **Large forms** depend only on the direction from the planet centre. A ray from the centre therefore meets the ground once. They use gradient noise with bent coordinates: four octaves for continents, two for ranges, four ridged ones for crests, three for hills.
+2. **Control points** lie every eight cells on the canonical lattice. A uniform cubic B-spline joins them, so slopes have no creases. Its weights are positive, so the 64 control points around a box bound the ground in it. Streaming uses this to skip blocks without a surface.
+3. **Fine detail** of 28 and 11 cells is added at the vertex. It is strongest in the mountains and weakest at the shore.
+4. **Calibration:** 3,456 fixed directions set the shoreline and the edge of the ranges once per field, in about 2 ms.
+
+All steps use binary32 and binary64 additions, multiplications, divisions and square roots in a fixed order without fused operations. Scalar, row and partial sampling give the same bits. A change of this order, of a constant or of a noise needs a new generator version.
+
+Each field keeps up to 2,048 tiles of 64 control points, about 1.3 MB. A tile is an immutable value of its key. A new place allocates its tile once, and warmed queries allocate nothing.
+
+## Identity
+
+The canonical recipe is `PLS1`, the eleven values of the shape in declaration order and the material scale as little-endian Int32, then both materials as UInt16. Its SHA-256 is the descriptor's parameter digest. Checkpoints use schema 1 and carry generator 5 in the descriptor, so saves of V1 and V5 are mutually incompatible.
+
+## Cost
+
+Container with four CPUs, one worker, 810 bricks around the surface per row, complete `PlanetBrickStore.TryGenerate` as streaming calls it. Diagnostic, not a reference measurement.
+
+| Generator | Mean (µs) | p50 (µs) | p95 (µs) |
+| --- | ---: | ---: | ---: |
+| V1, Far Horizon recipe | 1,160 to 1,180 | 1,230 to 1,250 | 1,520 to 1,590 |
+| V5, whole planet | 430 to 460 | 300 to 310 | 980 to 1,040 |
+| V5, mountains only | 550 to 560 | 490 to 500 | 1,100 to 1,120 |
+
+24,578 distant elevations, as many as a globe needs, take about 12 ms against 20 ms for V1.

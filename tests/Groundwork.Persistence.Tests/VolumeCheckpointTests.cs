@@ -119,6 +119,23 @@ public sealed class VolumeCheckpointTests
     }
 
     [TestMethod]
+    public void LandscapeCodecUsesTheFirstLayoutAndDoesNotMixWithV1()
+    {
+        var landscape = new PlanetDescriptor(Planet.WorldId, Planet.PlanetId, Planet.Seed, PlanetDensityField.LandscapeGeneratorVersion,
+            Planet.TerrainSchemaVersion, Planet.MaterialCatalogVersion, Planet.ParameterSha256, Planet.RadiusMeters);
+        var v1 = Create(2);
+        var checkpoint = new VolumeCheckpoint(v1.Operation, Lineage, landscape, v1.Tick, v1.TerrainRevision, v1.Overlay.ToArray(), []);
+        var bytes = VolumeCheckpointCodec.Encode(checkpoint);
+        Assert.IsTrue(bytes.AsSpan(0, 8).SequenceEqual("GWVOLCP1"u8));
+        var loaded = VolumeCheckpointCodec.Decode(bytes, Slot, Lineage, landscape);
+        Assert.AreEqual(VolumeCheckpointStatus.Valid, loaded.Status);
+        CollectionAssert.AreEqual(bytes, VolumeCheckpointCodec.Encode(loaded.Checkpoint!));
+        Assert.AreEqual(VolumeCheckpointStatus.Incompatible, VolumeCheckpointCodec.Decode(bytes, Slot, Lineage, Planet).Status);
+        Assert.AreEqual(VolumeCheckpointStatus.Incompatible,
+            VolumeCheckpointCodec.Decode(VolumeCheckpointCodec.Encode(v1), Slot, Lineage, landscape).Status);
+    }
+
+    [TestMethod]
     public void V4CodecUsesGeologyLayoutAndDoesNotMixWithV3()
     {
         var v3 = VolumeCheckpointCodec.Encode(CreateGeology(2, PlanetV3));

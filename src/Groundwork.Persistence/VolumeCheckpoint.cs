@@ -137,7 +137,7 @@ public static class VolumeCheckpointCodec
     private static ushort SchemaFor(PlanetDescriptor planet) =>
         planet.TerrainSchemaVersion != PlanetDensityField.TerrainSchemaVersion ? (ushort)0 : planet.GeneratorVersion switch
         {
-            PlanetDensityField.GeneratorVersion => Schema,
+            PlanetDensityField.GeneratorVersion or PlanetDensityField.LandscapeGeneratorVersion => Schema,
             PlanetGeologyField.GeneratorVersion or PlanetGeologyField.ConnectedGeneratorVersion
                 or PlanetGeologyField.SeamGeneratorVersion => GeologySchema,
             _ => (ushort)0,

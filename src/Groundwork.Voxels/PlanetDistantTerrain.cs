@@ -253,7 +253,8 @@ public sealed class PlanetDistantTerrain
         }
 
         private double Elevation(LatticeCoordinate vertex) =>
-            (double)(_density?.SampleLandform(vertex) ?? _geology!.SampleLandform(vertex)).Elevation / PlanetDensityField.UnitsPerCell;
+            _density?.SampleDistantElevation(vertex) ??
+            _geology!.SampleLandform(vertex).Elevation / (double)PlanetDensityField.UnitsPerCell;
 
         private static LatticeCoordinate Round(Point point) =>
             new((long)Math.Round(point.X), (long)Math.Round(point.Y), (long)Math.Round(point.Z));
