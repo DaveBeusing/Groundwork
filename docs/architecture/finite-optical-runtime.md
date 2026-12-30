@@ -121,6 +121,8 @@ A pixel does not trust the last frame blindly:
 
 - In a moving view only the detail comes from the last frame. The mean over the marched neighbours is replaced by their current
   mean. Otherwise slow changes of light show the two by two blocks as a grid of dots.
+- Where both means differ by more than a twentieth of the display range, the last frame shows another place. It then fades
+  out, because its detail would leave dots around thin far clouds.
 - The value stays within the range of the marched neighbours, widened by half of that range.
 - Between two and five pixels of motion in one frame the last frame fades out. Near clouds change their shape too fast.
 - An opaque or outside pixel in the last frame has no value. Without a value and without a marched neighbour the composite

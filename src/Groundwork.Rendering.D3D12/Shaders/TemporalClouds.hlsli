@@ -58,6 +58,7 @@ Texture2D<float4> TemporalCloudTransmission : register(t6);
 static const float TemporalSharpMotion = 2;  // pixels. Up to here the last frame counts fully,
 static const float TemporalLostMotion = 5;   // and from here not at all: near clouds change their shape too fast.
 static const float TemporalStillMotion = 0.02;
+static const float TemporalMismatch = 0.05;  // difference of the means from which the last frame counts less, zero at twice
 
 struct TemporalCloudResolved
 {
@@ -240,6 +241,11 @@ TemporalCloudResolved TemporalCloudResolvePS(SkyVertex input)
                 float moving = saturate((motion - TemporalStillMotion) / 0.1);
                 history.shown += moving * (coarse.shown - base.shown);
                 history.transmission += moving * (coarse.transmission - base.transmission);
+                // A large exchange means that the last frame shows another place. Its detail would leave dots and frames
+                // around thin far clouds.
+                float4 apart = max(abs(coarse.shown - base.shown), abs(coarse.transmission - base.transmission));
+                float mismatch = max(max(apart.x, apart.y), max(apart.z, apart.w));
+                keep *= lerp(1, saturate(2 - mismatch / TemporalMismatch), moving);
             }
             // Values that no marched neighbour supports are old. A still image keeps detail between the marched pixels.
             float slack = motion < TemporalStillMotion ? 9 : 1;
