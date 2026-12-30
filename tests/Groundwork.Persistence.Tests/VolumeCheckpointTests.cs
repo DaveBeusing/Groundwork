@@ -380,6 +380,33 @@ public sealed class VolumeCheckpointTests
     }
 
     [TestMethod]
+    public void NtfsWriteRestoresMissingStagingDirectoryButRefusesAFileInItsPlace()
+    {
+        if (!OperatingSystem.IsWindows())
+            Assert.Inconclusive("Requires Windows NTFS.");
+        using var fixture = new Fixture();
+        AssertStatus(VolumeSlotStatus.Committed, fixture.Slot.Save(Create(0)));
+        // Unpacking a backup can leave out empty directories.
+        var staging = fixture.Member("staging");
+        Directory.Delete(staging);
+
+        var slot = fixture.Reopen();
+        AssertStatus(VolumeSlotStatus.Loaded, slot.Load());
+        Assert.IsFalse(Directory.Exists(staging), "Reading must not change the slot.");
+        AssertStatus(VolumeSlotStatus.Committed, slot.Save(Create(1)));
+        Assert.IsEmpty(Directory.EnumerateFileSystemEntries(staging));
+        var loaded = fixture.Reopen().Load();
+        AssertStatus(VolumeSlotStatus.Loaded, loaded);
+        CollectionAssert.AreEqual(VolumeCheckpointCodec.Encode(Create(1)), VolumeCheckpointCodec.Encode(loaded.Checkpoint!));
+
+        Directory.Delete(staging);
+        File.WriteAllBytes(staging, [1]);
+        AssertStatus(VolumeSlotStatus.Incompatible, slot.Save(Create(2)));
+        CollectionAssert.AreEqual(new byte[] { 1 }, File.ReadAllBytes(staging));
+        AssertStatus(VolumeSlotStatus.Loaded, slot.Load());
+    }
+
+    [TestMethod]
     public async Task NtfsIntentCloseWaitRetriesSharingViolationsAndKeepsOtherFailuresVisible()
     {
         if (!OperatingSystem.IsWindows())
