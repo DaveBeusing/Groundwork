@@ -54,13 +54,26 @@ internal sealed unsafe partial class GpuDevice
     // Session pipelines of the foreground target scene color, so that every renderer uses the same description.
     private D3D12DeviceSession? ForegroundSession => UsesSceneColor && _volumeForegroundOpticalPreview ? _session : null;
 
-    private void AcquireForegroundPipeline()
+    // The pipelines for the sky, its composite and the scene output also depend on the sky preview.
+    private D3D12DeviceSession? SceneColorSession => TwilightPreviewEnabledForTests ? ForegroundSession : null;
+
+    /// <summary>Takes a root signature and its only pipeline from the last renderer of the session. A root that this renderer
+    /// already owns has the same description and stays.</summary>
+    private static bool TryAcquirePipeline(D3D12DeviceSession? session, ID3D12Device* device,
+        D3D12DeviceSession.AtlasPipelineSet set, ref ID3D12RootSignature* root, ref ID3D12PipelineState* pipeline)
     {
         Span<nint> objects = stackalloc nint[2];
-        if (ForegroundSession?.TryAcquireAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.VolumeForeground, objects) != true)
-            return;
-        _volumeOpticalRoot = (ID3D12RootSignature*)objects[0];
-        _volumeForegroundOpticalPipeline = (ID3D12PipelineState*)objects[1];
+        if (session?.TryAcquireAtlasPipelines(device, set, objects) != true) return false;
+        if (root == null) root = (ID3D12RootSignature*)objects[0];
+        else Release((ID3D12RootSignature*)objects[0]);
+        pipeline = (ID3D12PipelineState*)objects[1];
+        return true;
+    }
+
+    private void AcquireForegroundPipeline()
+    {
+        TryAcquirePipeline(ForegroundSession, _device, D3D12DeviceSession.AtlasPipelineSet.VolumeForeground,
+            ref _volumeOpticalRoot, ref _volumeForegroundOpticalPipeline);
     }
 
     private void PrepareForegroundPipeline()

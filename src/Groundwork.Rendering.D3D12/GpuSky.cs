@@ -109,6 +109,9 @@ internal sealed unsafe partial class GpuDevice
             _skyPipeline = pipeline;
             reused = true;
         }
+        else if (TryAcquirePipeline(SceneColorSession, _device, D3D12DeviceSession.AtlasPipelineSet.SceneColorSky,
+            ref _skyRoot, ref _skyPipeline))
+            reused = true;
         else
         {
             if (_skyRoot == null)
@@ -116,6 +119,8 @@ internal sealed unsafe partial class GpuDevice
             _skyPipeline = CreateFramePipeline(_skyRoot, sky: true, skyLookup: SkyLookupPrototypeEnabledForTests);
             if (TwilightPreviewEnabledForTests && !SkyLookupPrototypeEnabledForTests && !UsesSceneColor)
                 _session?.RetainSkyPipeline(_skyRoot, _skyPipeline);
+            SceneColorSession?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.SceneColorSky,
+                [(nint)_skyRoot, (nint)_skyPipeline]);
         }
         _retirementHooks?.AfterSkyPipelineReady?.Invoke(started, Stopwatch.GetTimestamp(), reused);
     }

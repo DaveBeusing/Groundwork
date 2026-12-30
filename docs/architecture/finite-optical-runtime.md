@@ -195,6 +195,10 @@ The foreground composite of a single cloud layer and aurora is shared in the sam
 while aurora is dormant by day. The
 ground can then keep the cheaper pass for sky pixels, and the globe still finds the pipeline ready.
 
+With the same option and scene output, the session also keeps the pipelines of the scene output, the volume sky composite, the
+sky itself and both cloud noise passes. On the reference machine the globe compiled them again in every flight, for about
+15 ms with a warm driver cache. The terrain pipelines are not shared, because each renderer registers their optical peers.
+
 ### Clouds and aurora over the orbital globe
 
 A session renderer with an immutable globe (`CreateWithSessionMeshes`, `CreateWithSessionFixedOrbitalRegion` and

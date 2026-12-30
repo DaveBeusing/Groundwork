@@ -266,10 +266,15 @@ internal sealed unsafe partial class GpuDevice
             _volumeOpticalMapped = (byte*)mapped;
         }
         if (_volumeOpticalRoot == null) AcquireForegroundPipeline();
-        if (_volumeOpticalRoot == null) _volumeOpticalRoot = CreateVolumeOpticalRoot();
-        if (_volumeOpticalPipeline == null)
+        if (_volumeOpticalPipeline == null && !TryAcquirePipeline(SceneColorSession, _device,
+            D3D12DeviceSession.AtlasPipelineSet.VolumeOptical, ref _volumeOpticalRoot, ref _volumeOpticalPipeline))
+        {
+            if (_volumeOpticalRoot == null) _volumeOpticalRoot = CreateVolumeOpticalRoot();
             _volumeOpticalPipeline = CreateFramePipeline(_volumeOpticalRoot, sky: true,
                 opticalComposite: true, volumeOpticalComposite: true);
+            SceneColorSession?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.VolumeOptical,
+                [(nint)_volumeOpticalRoot, (nint)_volumeOpticalPipeline]);
+        }
         return _volumeOpticalMapped != null && _volumeOpticalRoot != null && _volumeOpticalPipeline != null;
     }
 
