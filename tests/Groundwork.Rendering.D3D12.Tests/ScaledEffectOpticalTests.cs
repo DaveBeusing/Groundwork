@@ -23,12 +23,14 @@ public sealed partial class PresentationSmokeTests
         var exact = await run.Draw(View(8, temporal: false));
         Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, exact.Snapshot.OpticalStatus, $"Refused: {exact.Snapshot.VolumeOpticalReason}.");
         int width = exact.Pixels.Width, height = exact.Pixels.Height;
+        var (small, tall) = ScaledExtent(run.Gpu, width, height);
+        var comparison = new ScaledEffectComparison(name, width, height, small, tall, .08f, 450);
         var plain = await run.Draw(View(8, temporal: false, media: false));
         int covered = 0, edgeSky = 0;
         for (var y = 0; y < height; y++)
         for (var x = 0; x < width; x++)
         {
-            if (exact.Pixels.DepthAt(x, y) < 1 || !NearEdge(exact.Pixels, x, y)) continue;
+            if (exact.Pixels.DepthAt(x, y) < 1 || !comparison.NearEdge(exact.Pixels, x, y)) continue;
             edgeSky++;
             if (!plain.Pixels.ColorAt(x, y).SequenceEqual(exact.Pixels.ColorAt(x, y))) covered++;
         }
@@ -36,22 +38,18 @@ public sealed partial class PresentationSmokeTests
         Assert.IsGreaterThan(edgeSky / 2, covered, "The media must reach the edges of the mountains, or this test proves nothing.");
         // The current route at full size shows which errors the temporal clouds have on their own.
         var today = exact;
+        run.Gpu.EffectMaximumPixels = int.MaxValue;
         for (var frame = 0; frame <= 8; frame++) today = await run.Draw(View(frame));
         // The factor of a maximised window of 5120x2054 over the current limit.
         await run.AwaitIdle();
-        run.Gpu.EffectMaximumPixels = (int)(width * (long)height / 5.07);
+        ScaledExtent(run.Gpu, width, height);
         var scaled = exact;
         for (var frame = 0; frame <= 8; frame++)
         {
             scaled = await run.Draw(View(frame));
             Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, scaled.Snapshot.OpticalStatus, $"Refused: {scaled.Snapshot.VolumeOpticalReason}.");
         }
-        SaveVolumeSeamEvidence(exact.Pixels, scaled.Pixels, name);
-        SaveVolumeSeamEvidence(exact.Pixels, today.Pixels, name + "-today");
-        var (small, tall) = run.Gpu.EffectExtent(width, height);
-        Report("today ", exact.Pixels, today.Pixels);
-        var (edge, _) = Report("scaled", exact.Pixels, scaled.Pixels);
-        Assert.IsLessThanOrEqualTo(8, edge, "Pixels at mountain edges must not stand out.");
+        comparison.Check(exact.Pixels, today.Pixels, scaled.Pixels);
 
         VolumeCamera View(int frame, bool temporal = true, bool media = true)
         {
@@ -65,9 +63,45 @@ public sealed partial class PresentationSmokeTests
             return run.NaturalCamera(west, turn) with { FarPlane = 450, Sky = !media ? sky with
                 { CloudLayers = null, CloudLighting = null, Optical = null, Aurora = null, GroundFog = null } : temporal ? WithTemporalClouds(sky) : sky };
         }
+    }
+
+    private static (int Width, int Height) ScaledExtent(GpuDevice gpu, int width, int height)
+    {
+        gpu.EffectMaximumPixels = (int)(width * (long)height / 5.07);
+        return gpu.EffectExtent(width, height);
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    [DataRow(300f, -.7f, "orbit")]
+    [DataRow(88f, -.2f, "inside")]
+    [DataRow(125f, -.3f, "above")]
+    public void WarpScaledEffectsLeaveNoSeamAtTheLimbOfThePlanet(float altitude, float slope, string name)
+    {
+        const int width = 960, height = 540;
+        using var gpu = SessionGlobeDevice(diagnostics: false);
+        var frame = SessionGlobeFrame(altitude, slope);
+        frame = frame with { Sky = frame.Sky!.Value with { Aurora = WithGlobeAurora(frame, 1).Sky!.Value.Aurora } };
+        var layered = WithGlobeLayers(frame, GlobeLayers);
+        var temporal = layered with { Sky = WithTemporalClouds(layered.Sky!.Value) };
+        gpu.EffectMaximumPixels = int.MaxValue;
+        var exact = RenderSessionGlobe(gpu, layered, D3D12OpticalStatus.ReadyRasterForeground, width, height);
+        var today = exact;
+        for (var index = 0; index < 6; index++) today = RenderSessionGlobe(gpu, temporal, D3D12OpticalStatus.ReadyRasterForeground, width, height);
+        gpu.EffectMaximumPixels = (int)(width * height / 5.07);
+        var scaled = exact;
+        for (var index = 0; index < 6; index++) scaled = RenderSessionGlobe(gpu, temporal, D3D12OpticalStatus.ReadyRasterForeground, width, height);
+        var (small, tall) = gpu.EffectExtent(width, height);
+        var scene = frame.Scene!.Value;
+        new ScaledEffectComparison("scaled-globe-" + name, width, height, small, tall, scene.NearPlane, scene.FarPlane).Check(exact, today, scaled);
+        CloseFilteringDevice(gpu);
+    }
+
+    private sealed class ScaledEffectComparison(string name, int width, int height, int small, int tall, float near, float far)
+    {
+        internal double SeamBias { get; private set; }
 
         // Steps of the displayed 8-bit image, apart for pixels within two pixels of an edge in the depth.
-        (int Edge, int Other) Report(string route, OffscreenFrame full, OffscreenFrame actual)
+        internal (int Edge, int Other) Report(string route, OffscreenFrame full, OffscreenFrame actual)
         {
             var steps = new[] { new long[256], new long[256] };
             long opaque = 0;
@@ -82,7 +116,8 @@ public sealed partial class PresentationSmokeTests
                     error = Math.Max(error, Math.Abs(full.ColorAt(x, y)[channel] - actual.ColorAt(x, y)[channel]));
                 steps[group][error]++;
             }
-            Console.WriteLine($"SCALED {name} {route} {width}x{height} from {small}x{tall}; opaque={(double)opaque / width / height:P1}; " +
+            SeamBias = Bias(full, actual);
+            Console.WriteLine($"SCALED {name} {route} bias={SeamBias:0.00} {width}x{height} from {small}x{tall}; opaque={(double)opaque / width / height:P1}; " +
                 $"edge {Describe(steps[0])}; other {Describe(steps[1])}; own rays={OwnRays(full):P2}");
             return (Percentile(steps[0], .001), Percentile(steps[1], .001));
         }
@@ -100,7 +135,7 @@ public sealed partial class PresentationSmokeTests
             while (step > 0 && (above += steps[step]) <= limit) step--;
             return step;
         }
-        bool NearEdge(OffscreenFrame frame, int x, int y)
+        internal bool NearEdge(OffscreenFrame frame, int x, int y)
         {
             var centre = Distance(frame.DepthAt(x, y));
             for (var dy = -2; dy <= 2; dy++)
@@ -112,7 +147,7 @@ public sealed partial class PresentationSmokeTests
             }
             return false;
         }
-        static double Distance(float depth) => depth == 1 ? 1e9 : .08 * 450 / (450 - depth * (450 - .08));
+        double Distance(float depth) => depth == 1 ? 1e9 : near * (double)far / (far - depth * (double)(far - near));
 
         // Repeats the choice of EffectScale.hlsli: the share of pixels without a usable small pixel.
         double OwnRays(OffscreenFrame frame)
@@ -154,6 +189,32 @@ public sealed partial class PresentationSmokeTests
                 if (weights < .01) own++;
             }
             return (double)own / width / height;
+        }
+
+        // Largest mean error of one kind of pixel along sixteen pixels of an edge.
+        private double Bias(OffscreenFrame full, OffscreenFrame actual)
+        {
+            var sums = new Dictionary<(int, int, bool), (double Sum, int Count)>();
+            for (var y = 0; y < height; y++)
+            for (var x = 0; x < width; x++)
+            {
+                if (!NearEdge(full, x, y)) continue;
+                var key = (x / 16, y / 16, full.DepthAt(x, y) < 1);
+                var (sum, count) = sums.GetValueOrDefault(key);
+                for (var channel = 0; channel < 3; channel++) sum += (actual.ColorAt(x, y)[channel] - full.ColorAt(x, y)[channel]) / 3d;
+                sums[key] = (sum, count + 1);
+            }
+            return sums.Values.Where(value => value.Count >= 16).Select(value => Math.Abs(value.Sum / value.Count)).DefaultIfEmpty().Max();
+        }
+
+        internal void Check(OffscreenFrame exact, OffscreenFrame today, OffscreenFrame scaled)
+        {
+            SaveVolumeSeamEvidence(exact, scaled, name);
+            Report("today ", exact, today);
+            var (edge, other) = Report("scaled", exact, scaled);
+            // A seam is a line of pixels that are all too bright or all too dark. Softer clouds err to both sides, everywhere.
+            Assert.IsLessThanOrEqualTo(3, SeamBias, "A line along the edge is too bright or too dark.");
+            Assert.IsLessThanOrEqualTo(other + 2, edge, "Pixels at edges must not stand out from the sky around.");
         }
     }
 }
