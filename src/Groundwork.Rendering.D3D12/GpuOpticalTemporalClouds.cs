@@ -60,7 +60,8 @@ internal sealed unsafe partial class GpuDevice
                 ReleaseTemporalCloudTargets();
                 if (!TryCreateTemporalCloudTargets(width, height)) return false;
             }
-            if (_temporalCloudRoot == null) _temporalCloudRoot = CreateVolumeOpticalRoot(temporalClouds: true);
+            PrepareCloudNoise();
+            if (_temporalCloudRoot == null) _temporalCloudRoot = CreateVolumeOpticalRoot(temporalClouds: true, cloudNoise: true);
             if (_temporalTracePipeline == null)
                 _temporalTracePipeline = CreateCloudPassPipeline("SceneColor.TemporalCloudTrace.ps.dxil", _temporalCloudRoot,
                     [TemporalRadianceFormat, TemporalTransmissionFormat, TemporalDistanceFormat]);
@@ -190,7 +191,7 @@ internal sealed unsafe partial class GpuDevice
                 D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     }
 
-    /// <summary>Binds the marched pixels and one image to the temporal root.</summary>
+    /// <summary>Binds the marched pixels, one image and the noise to the temporal root.</summary>
     private void BindTemporalClouds(ID3D12GraphicsCommandList* commands, uint image)
     {
         var increment = _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -199,6 +200,7 @@ internal sealed unsafe partial class GpuDevice
         commands->SetGraphicsRootDescriptorTable(3, descriptor);
         descriptor.ptr += image * increment;
         commands->SetGraphicsRootDescriptorTable(4, descriptor);
+        commands->SetGraphicsRootDescriptorTable(6, CloudNoiseTable(0));
     }
 
     /// <summary>Runs after every accepted submission. A rejected list never ran, so it must not become the last image. A frame

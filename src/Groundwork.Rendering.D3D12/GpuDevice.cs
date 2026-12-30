@@ -547,6 +547,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             context.Retirement = next;
                             _nextFrame = (_nextFrame + 1) % _frames.Length;
                             PublishTemporalClouds();
+                            PublishCloudNoise();
                             var recordedProps = _propAdmissionPrepared && _propReportReady && _propFrameStream == reusableColor?.Props?.Stream;
                             var propCpuStart = BeginPropCpuScope();
                             PublishRecordedProps(deferredProps, frame.Sequence);

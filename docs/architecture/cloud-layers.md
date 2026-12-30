@@ -41,10 +41,25 @@ the optical depth. That keeps the brightness of a deck and the darkness of a sto
 4. The density starts thin at base and margin and grows upwards, as droplets do in a rising cloud. It ends inside the
    layer, so a camera can stand below, inside or above it.
 
-One view sample costs at most 48 lattice corners per layer it lies in, 24 for the column and 24 for the carving.
-Outside a cloud it stops after 24. The first light sample is carved as well, the
-others leave out the carving. The existing field costs 16 (8 in the
-light-only option), so the cost per sample inside clouds is higher. Only a hardware measurement can qualify it.
+In the CPU field one view sample costs at most 48 lattice corners per layer it lies in, 24 for the column and 24 for the
+carving. Outside a cloud it stops after 24. The first light sample is carved as well, the others leave out the carving.
+
+### Noise textures
+
+The shader reads this noise from two textures. On a software Vulkan device the march then took 14 to 45 percent of its
+former time, 14 to 25 percent in most of ten views. GPU time needs a hardware measurement.
+
+- **Columns:** the mixed noise depends only on the direction from the planet centre, not on the height. One pass per frame
+  writes it into a map around the camera, one layer in each channel. The size of a texel grows with the distance: about
+  a hundredth of a cell below the camera, less than one percent of the distance far away. The map ends behind the last
+  visible cloud, also from orbit. Its centre and its scale move in steps, so the texels stay in place on the planet
+  while the camera moves.
+- **Bulges:** all octaves and layers of the carving read one cellular pattern with a period of 16 cells and eight texels for
+  each cell. The seed moves it by whole cells. The period divides that of the advection. Three octaves with different
+  axes and sizes, inside different columns, leave no visible repetition. The filter rounds the bulges a little.
+
+The map alone changes the image by a mean of 0.2 to 0.3 of 255 display steps against the exact columns, mostly at small far
+clouds. Both together change it by 0.3 to 2.5 in ten views from the ground to an altitude of 2,000 m, most inside a cloud.
 
 ## Light
 
@@ -62,7 +77,8 @@ wider margins, by the level part of their step. Single heaps and storms keep sha
 
 ## Shader twin
 
-`Shaders/CloudLayers.hlsli` repeats `CloudLayerField`. `CloudLayerConstants` holds its 160 bytes of input. The twin
+`Shaders/CloudLayers.hlsli` repeats `CloudLayerField`. `CloudLayerConstants` holds its 160 bytes of input. The CPU field
+calculates the noise that the shader reads from its textures, so both differ by their filter. Before the textures the twin
 ran on a software Vulkan device against the CPU field with 65,536 points in three layers: the density differed by at most
 0.0003 (scale 0 to 1), the optical depth towards the sun by at most 5.5 percent and the light by at most 0.7 percent. The
 larger values come from rounding at cloud edges.

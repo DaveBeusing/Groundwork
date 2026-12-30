@@ -38,10 +38,15 @@ cbuffer Atmosphere : register(b0)
 #endif
 #if !defined(VOLUME_OPTICAL_SKY) || defined(VOLUME_CLOUD_OPTICS)
     // Reference extension at256; authenticated Volume cloud extension after padded raster constants at432.
+#if defined(LAYERED_CLOUDS)
+    CloudColumnView CloudColumns;
+    float4 CloudFormationUnused[2];
+#else
     float4 CloudShell; // base/radius, thickness/radius, radius/feature, coverage
     float4 CloudOffset; // bounded wind displacement in feature cells
     float4 CloudExtinction;
     float4 CloudSource;
+#endif
     uint4 CloudIdentity; // seed, shape, enabled, low8 bits light samples, bit8 shape-only light density (zero disables lighting)
     float4 CloudSun; // scene-linear incoming sun RGB, single scattering albedo
     float4 CloudSky; // incoming isotropic sky RGB, maximum light distance/radius
@@ -70,7 +75,7 @@ cbuffer Atmosphere : register(b0)
     float4 VolumeForegroundUnused[19];
 #endif
 #if defined(LAYERED_CLOUDS)
-    // At864, ending at1024. CloudShell and the formation values above are then unused.
+    // At864, ending at1024. The formation values above are then unused.
     CloudLayerConstants CloudStack;
 #endif
 #endif

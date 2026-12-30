@@ -54,7 +54,7 @@ void LayeredAccumulate(inout LayeredMedia media, float3 position, float cloud, f
         // Without direct sun only the sky light remains. The march towards the sun would change nothing.
         // It is the largest cost of a sample, so the little light from deep inside keeps the last result.
         [branch] if (any(sun > 0) && (media.depthToSun < 0 || any(media.whole.transmission > LayeredDim)))
-            media.depthToSun = CloudLayersDepthToSun(CloudStack, position, SunEnergy.xyz, CloudSky.w, clamp(CloudIdentity.w & 255u, 1u, 8u));
+            media.depthToSun = CloudLayersDepthToSun(CloudStack, CloudColumns, position, SunEnergy.xyz, CloudSky.w, clamp(CloudIdentity.w & 255u, 1u, 8u));
         scattering += cloud * CloudLayersLight(CloudStack, position, mu, max(media.depthToSun, 0), sun, CloudSky.rgb, CloudSun.w);
         extinction += cloud;
     }
@@ -203,7 +203,7 @@ LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float f
                 // keeps the shader small.
                 if (searchLeft > 0) part *= 0.5;
                 float ahead = searchLeft > 0 ? edge - part : walk ? 0.5 * stepSize : stepSize;
-                cloud = CloudLayersExtinction(CloudStack, eye + ray * (position + ahead), false, 0);
+                cloud = CloudLayersExtinction(CloudStack, CloudColumns, eye + ray * (position + ahead), false, 0);
                 if (searchLeft > 0)
                 {
                     if (cloud > 0) edge -= part;

@@ -284,12 +284,14 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
-    private ID3D12RootSignature* CreateVolumeOpticalRoot(bool reducedClouds = false, bool temporalClouds = false)
+    private ID3D12RootSignature* CreateVolumeOpticalRoot(bool reducedClouds = false, bool temporalClouds = false, bool cloudNoise = false)
     {
         // The temporal root adds the marched values at t2, the last or current frame at t5 and its own root constants.
+        // The roots of cloud layers end with a table of the noise textures at t7 and t8.
         var tables = temporalClouds ? 4u : reducedClouds ? 3u : 2u;
-        D3D12_DESCRIPTOR_RANGE* ranges = stackalloc D3D12_DESCRIPTOR_RANGE[4];
-        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[6];
+        var count = tables + 1;
+        D3D12_DESCRIPTOR_RANGE* ranges = stackalloc D3D12_DESCRIPTOR_RANGE[5];
+        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[7];
         parameters[0] = new() { ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_CBV };
         for (uint index = 0; index < tables; index++)
         {
@@ -307,13 +309,36 @@ internal sealed unsafe partial class GpuDevice
             };
         }
         if (temporalClouds)
-            parameters[tables + 1] = new()
+            parameters[count++] = new()
             {
                 ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
                 Constants = new() { ShaderRegister = 1, Num32BitValues = TemporalCloudConstants.Dwords },
                 ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
             };
-        D3D12_ROOT_SIGNATURE_DESC description = new() { NumParameters = tables + (temporalClouds ? 2u : 1u), pParameters = parameters };
+        D3D12_STATIC_SAMPLER_DESC* samplers = stackalloc D3D12_STATIC_SAMPLER_DESC[(int)CloudNoiseTextures];
+        if (cloudNoise)
+        {
+            ranges[tables] = new()
+            {
+                RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
+                NumDescriptors = CloudNoiseTextures, BaseShaderRegister = 7,
+            };
+            parameters[count++] = new()
+            {
+                ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+                DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &ranges[tables] },
+                ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+            };
+            for (uint index = 0; index < CloudNoiseTextures; index++) samplers[index] = CloudNoiseSampler(index);
+        }
+        return CreateOpticalRoot(new D3D12_ROOT_SIGNATURE_DESC
+        {
+            NumParameters = count, pParameters = parameters, NumStaticSamplers = cloudNoise ? CloudNoiseTextures : 0, pStaticSamplers = samplers,
+        });
+    }
+
+    private ID3D12RootSignature* CreateOpticalRoot(D3D12_ROOT_SIGNATURE_DESC description)
+    {
         ID3DBlob* blob = null;
         ID3DBlob* error = null;
         try
@@ -387,6 +412,8 @@ internal sealed unsafe partial class GpuDevice
         firstDescriptor.ptr += OpticalFirstDescriptor * increment;
         var depthDescriptor = firstDescriptor;
         depthDescriptor.ptr += increment;
+        _cloudBulgesRecorded = false;
+        if (frame.Sky.Value.CloudLayers.HasValue) WriteCloudNoise(commands, frameConstants);
         if (_recordingReducedClouds) DrawReducedClouds(commands, frameConstants, depthDescriptor);
         if (_recordingTemporalClouds) DrawTemporalClouds(commands, target, frame.Sky.Value, frameConstants, depthDescriptor);
         var rtv = target.Rtv;
@@ -399,7 +426,7 @@ internal sealed unsafe partial class GpuDevice
             : _recordingVolumeForeground ? _volumeForegroundOpticalPipeline :
             frame.Sky.Value.Clouds.HasValue ? _volumeCloudOpticalPipeline : _volumeOpticalPipeline);
         commands->SetGraphicsRootSignature(_recordingReducedClouds ? _reducedCloudRoot :
-            _recordingTemporalClouds ? _temporalCloudRoot : _volumeOpticalRoot);
+            _recordingTemporalClouds ? _temporalCloudRoot : frame.Sky.Value.CloudLayers.HasValue ? _layeredCloudRoot : _volumeOpticalRoot);
         commands->SetGraphicsRootConstantBufferView(0, frameConstants);
         // The direct route does not read a color. Bind its depth view to keep the shared root complete.
         var descriptor = firstDescriptor;
@@ -412,6 +439,7 @@ internal sealed unsafe partial class GpuDevice
             commands->SetGraphicsRootDescriptorTable(3, descriptor);
         }
         if (_recordingTemporalClouds) BindTemporalClouds(commands, TemporalCloudOutput);
+        else if (frame.Sky.Value.CloudLayers.HasValue) commands->SetGraphicsRootDescriptorTable(3, CloudNoiseTable(0));
         commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         RecordSkyDraw(commands, 1);
         RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
@@ -439,6 +467,7 @@ internal sealed unsafe partial class GpuDevice
         ReleaseReducedCloudPipelines();
         ReleaseLayeredCloudPipelines();
         ReleaseTemporalCloudPipelines();
+        ReleaseCloudNoise();
         Release(_volumeOpticalPipeline);
         Release(_volumeCloudOpticalPipeline);
         Release(_volumeForegroundOpticalPipeline);
