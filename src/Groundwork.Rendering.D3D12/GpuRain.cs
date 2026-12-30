@@ -13,30 +13,36 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12PipelineState* _rainPipeline;
     private ID3D12Resource* _rainConstants;
     private byte* _rainMapped;
+    private bool _rainUnavailable;
 
     private readonly record struct RainDrawConstants(uint Volume, float Count);
 
     // The first frame with rain creates everything. Frames without rain never reach this.
     private bool PrepareRain(in RenderFrame frame)
     {
-        if (!UsesSceneColor || frame.Scene is not { Rain.Strength: > 0 })
+        if (_rainUnavailable || !UsesSceneColor || frame.Scene is not { Rain.Strength: > 0 })
             return false;
-        if (_rainPipeline == null)
-            CreateRainPipeline();
-        if (_rainMapped == null)
+        if (_rainMapped != null)
+            return true;
+        try
         {
-            if (_rainConstants == null)
-            {
-                _rainConstants = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
-                    Buffer((ulong)(_frames.Length * RainConstantStride)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
-                ObserveResource(_rainConstants, D3D12ResourceOwner.SceneColor);
-            }
+            CreateRainPipeline();
+            _rainConstants = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
+                Buffer((ulong)(_frames.Length * RainConstantStride)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
+            ObserveResource(_rainConstants, D3D12ResourceOwner.SceneColor);
             void* mapped = null;
             var unread = new D3D12_RANGE();
             Check(_rainConstants->Map(0, &unread, &mapped), "Map rain constants");
             _rainMapped = (byte*)mapped;
+            return true;
         }
-        return true;
+        catch (GpuNativeException) when (!IsRemoved)
+        {
+            // Rain is an ornament. The frame stays without it, and later frames do not try again.
+            _rainUnavailable = true;
+            ReleaseRain();
+            return false;
+        }
     }
 
     private void DrawRain(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderScene scene)
@@ -70,8 +76,7 @@ internal sealed unsafe partial class GpuDevice
 
     private void CreateRainPipeline()
     {
-        if (_rainRoot == null)
-            _rainRoot = CreateRainRoot();
+        _rainRoot = CreateRainRoot();
         var vertexShader = LoadShader("Rain.vs.dxil");
         var pixelShader = LoadShader("Rain.ps.dxil");
         fixed (byte* vs = vertexShader, ps = pixelShader)

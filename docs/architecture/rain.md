@@ -11,7 +11,8 @@ strength of zero, the frame has no extra pass and no extra resource, and its pix
   streaks then jump once. As long as the frame stays, they keep their place in the world. The render origin has no part in it.
 - **Time:** the streaks follow from the time of the weather alone and stand still while it does.
 - **Ground:** `RenderRainGround` holds the height at which rain ends for 24 x 24 columns of one square metre. An unknown
-  column stays dry, and so does everything outside the map. Heights are stored in centimetres, 1,152 bytes in all.
+  column stays dry, and so does everything outside the map. Streaks are visible up to 11 m away and the map reaches 12 m,
+  so the host moves it with every column that the camera crosses. Only the new row needs a look at the world. Heights are stored in centimetres, 1,152 bytes in all.
 
 ## Drawing
 
@@ -34,12 +35,13 @@ The `Rain` pass runs after sky, clouds and fog and before `SceneOutput`. It draw
 `RainStreaks` is the CPU reference for the placement. A WARP test compares it with the image.
 
 The first frame with rain creates the pipeline and an upload buffer of 1,536 bytes for each frame in flight, in the
-`SceneColor` ledger. A failure there fails like a failed scene color target.
+`SceneColor` ledger. If that fails, the renderer goes on without rain and does not try again.
 
 ## Limits
 
 - The proposed GPU limits are 0.3 ms at ordinary and 0.5 ms at full strength in 1920x1080. They are not measured yet.
   `benchmarks/Measure-OpticalEffects.ps1` reports the pass as `rainUs`.
+- The pipeline is created on the render thread in the first frame with rain. The time of that frame is not measured yet.
 - Clouds and fog do not cover the streaks. All of them are within 12 m of the camera.
 - A roof is as exact as its columns. Rain can end up to one metre beside the edge of a roof.
 - No splashes, wet surfaces, wind, snow or shadows.
