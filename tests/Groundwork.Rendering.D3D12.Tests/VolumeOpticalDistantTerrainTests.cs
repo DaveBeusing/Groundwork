@@ -124,12 +124,15 @@ public sealed class VolumeOpticalDistantTerrainTests
         foreach (var height in new[] { 2f, 60f })
         {
             var view = Matrix4x4.CreateLookTo(new(16, height, 16), Vector3.Normalize(new(1.5f, -1, 0)), Vector3.UnitY);
-            var projection = Matrix4x4.CreatePerspectiveFieldOfView(1.05f, 16f / 9, .08f, 920);
+            var projection = Matrix4x4.CreatePerspectiveFieldOfView(1.05f, 16f / 9, .08f, 2400);
             PropPoint origin = new(frame.Origin.X, frame.Origin.Y, frame.Origin.Z);
             Assert.IsTrue(GpuOpticalRasterCoverage.TryCreate(view, projection, origin, fineMinimum, fineMaximum,
                 sheet.OuterRadiusMeters, 2560, 1440, new uint[GpuOpticalRasterCoverage.WordCount], out var rays, 4096, minimum, maximum));
             Assert.IsTrue(GpuOpticalRasterCoverage.TryCreateForegroundDepthBounds(rays, origin, projection, 4096,
-                minimum, maximum, 2560, 1440, out _));
+                minimum, maximum, 2560, 1440, out var bounds));
+            // The composite needs W - Z above this rounding ledger. A tight far plane leaves the last hills without haze.
+            var corner = 800 * Math.Sqrt(2) + 120;
+            Assert.IsGreaterThan(1.2 * bounds.FineMaximum.W, .08 * (1 - corner / 2400), "The last hills must pass the far-plane proof.");
         }
     }
 

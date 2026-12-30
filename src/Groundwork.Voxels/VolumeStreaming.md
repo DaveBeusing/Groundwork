@@ -67,7 +67,8 @@ opt-in preview for drawing only. Terrain staging without the sheet is unchanged.
 
 The host builds the sheet on a worker and passes it to
 `D3D12Renderer.TryStageVolumeTerrain(generation, groundFog, distant, out distantIncluded)`. It then raises
-`VolumeCamera.FarPlane` to the range of the sheet. The result depends only on the source, the window and the
+`VolumeCamera.FarPlane` to about three times the range of the sheet. Close to the far plane the foreground composite
+cannot prove a stored depth and leaves the hills without haze. The result depends only on the source, the window and the
 range. Reuse it for every generation with the same window, including edits.
 
 - **Source:** the uncarved landform of a V1, V2 or V3 field. Caves and edits outside the window are not shown.
