@@ -127,23 +127,27 @@ public sealed class VolumeOpticalRasterObservationTests
         const int baselinePassSlots = 15;
         const int foregroundReplayPassSlots = 3;
         const int sceneOutputPassSlots = 1;
+        const int rainPassSlots = 1;
         var passObservationBytes = Unsafe.SizeOf<D3D12PassObservation>();
         Assert.AreEqual(8, passObservationBytes);
         var actualPassSlots = Unsafe.SizeOf<D3D12ResourceSnapshot.PassObservations>() / passObservationBytes;
-        Assert.AreEqual(19, actualPassSlots);
+        Assert.AreEqual(20, actualPassSlots);
         Assert.AreEqual(D3D12ResourceSnapshot.PassObservations.Length, actualPassSlots);
-        Assert.AreEqual(baselinePassSlots + foregroundReplayPassSlots + sceneOutputPassSlots, actualPassSlots);
+        Assert.AreEqual(baselinePassSlots + foregroundReplayPassSlots + sceneOutputPassSlots + rainPassSlots, actualPassSlots);
         var foregroundReplaySnapshotBytes = foregroundReplayPassSlots * passObservationBytes;
         Assert.AreEqual(24, foregroundReplaySnapshotBytes);
         // The optional scene output owns one pass slot and one resource owner balance.
         var sceneOutputSnapshotBytes = sceneOutputPassSlots * passObservationBytes + Unsafe.SizeOf<D3D12ResourceBalance>();
         Assert.AreEqual(56, sceneOutputSnapshotBytes);
+        // Rain keeps its small buffer in the balance of the scene output.
+        var rainSnapshotBytes = rainPassSlots * passObservationBytes;
+        Assert.AreEqual(8, rainSnapshotBytes);
         var meshUploadBytes = Unsafe.SizeOf<D3D12MeshUploadObservation>();
         Assert.AreEqual(32, meshUploadBytes);
         Assert.IsFalse(RuntimeHelpers.IsReferenceOrContainsReferences<D3D12MeshUploadObservation>());
         const int meshUploadSnapshotCopies = 2; // ResourceDiagnostics state and published values.
         Assert.AreEqual(64, meshUploadSnapshotCopies * meshUploadBytes);
-        Assert.AreEqual(baselineSnapshotBytes + observationBytes + foregroundReplaySnapshotBytes + sceneOutputSnapshotBytes + meshUploadBytes,
+        Assert.AreEqual(baselineSnapshotBytes + observationBytes + foregroundReplaySnapshotBytes + sceneOutputSnapshotBytes + rainSnapshotBytes + meshUploadBytes,
             snapshotBytes);
         Assert.AreEqual(typeof(D3D12VolumeOpticalRasterObservation),
             typeof(GpuDevice).GetField("_volumeOpticalRasterObservation", BindingFlags.Instance | BindingFlags.NonPublic)!.FieldType);
@@ -154,7 +158,7 @@ public sealed class VolumeOpticalRasterObservationTests
             "(device pending + diagnostics pending + state + published); " +
             $"foreground replay={foregroundReplayPassSlots} extra inline pass slots * {passObservationBytes}B " +
             $"= {foregroundReplaySnapshotBytes}B per snapshot, {3 * foregroundReplaySnapshotBytes}B retained across " +
-            $"ResourceDiagnostics state/published/passes; scene output adds {sceneOutputSnapshotBytes}B per snapshot. " +
+            $"ResourceDiagnostics state/published/passes; scene output adds {sceneOutputSnapshotBytes}B and rain {rainSnapshotBytes}B per snapshot. " +
             $"Mesh uploads add {meshUploadBytes}B per snapshot, {meshUploadSnapshotCopies * meshUploadBytes}B retained host values. " +
             "Excludes caller value copies, object headers and containing-object padding.");
 
