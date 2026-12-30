@@ -286,6 +286,39 @@ public sealed class CloudLayerFieldTests
     }
 
     [TestMethod]
+    public void BrokenSheetsHaveNoEvenlyLitBase()
+    {
+        // The middle layer of the storm view. Its pieces were smooth discs, whose base had one brightness up to a hard rim.
+        var layer = new CloudLayer(122, 9.8f, .45f, 9, 80, .05f, 0, 0);
+        var layers = Stack(layer);
+        const int count = 20000;
+        const float apart = 8;
+        int inside = 0, even = 0;
+        for (var i = 0; i < count; i++)
+        {
+            var direction = Direction(i, count);
+            var along = Vector3.Normalize(Vector3.Cross(direction, new Vector3(.3f, .5f, .8f)));
+            if (Diffuse(direction) is not { } here ||
+                Diffuse(Vector3.Normalize(direction * Radius + along * apart)) is not { } beside) continue;
+            inside++;
+            // Thin margins are evenly white. Only a grey base looks like a disc.
+            if (here < .7f * CloudLayerField.DiffuseShare && MathF.Abs(here - beside) < .02f * here) even++;
+        }
+        Assert.IsGreaterThan(count / 5, inside);
+        // Without the small cells 31 percent were even, with them 3 percent.
+        Assert.IsLessThan(.1 * inside, even, $"{even} of {inside}");
+
+        float? Diffuse(Vector3 direction)
+        {
+            var point = direction * (Radius + layer.BaseAltitudeMeters + .1f * layer.ThicknessMeters);
+            Assert.IsTrue(CloudLayerField.TryExtinction(layers, Radius, point, out var extinction));
+            if (extinction == 0) return null;
+            Assert.IsTrue(CloudLayerField.TryOpticalDepthToSun(layers, Radius, point, Light with { SunDirection = direction }, out var depth));
+            return CloudLayerField.DiffuseShare / (1 + .75f * (1 - CloudLayerField.DropletAsymmetry) * depth);
+        }
+    }
+
+    [TestMethod]
     public void SunlitSideShadesGraduallyIntoTheShadow()
     {
         // Light per unit of extinction, sorted by the depth towards the sun. No step from white to grey.

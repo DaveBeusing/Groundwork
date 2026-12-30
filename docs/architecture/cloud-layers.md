@@ -33,6 +33,9 @@ the optical depth. That keeps the brightness of a deck and the darkness of a sto
 2. The column is spread to an even distribution, so `Coverage` is the covered share. Tests hold it within 0.1 for
    heaps, rolls, sheets and streaks at 15, 40 and 70 percent. At one, every column keeps at least a tenth of its depth.
    A closed sheet loses its cells and becomes an even deck.
+   A sheet with gaps gets a second set of cells, a third as large, like altocumulus. Their seams also cross the middle of
+   a piece. Without them each piece was a smooth disc: 31 percent of the base points had the same grey as a point 8 m
+   away, now it is 3 percent. Heaps, streaks and closed decks have no such cells.
    Shortly before that, the last gaps widen upwards and have soft margins. Upright walls would look like cut blocks.
 3. An envelope rises slowly from the margin to the middle of a cloud. Three octaves of cellular noise carve bulges into
    it. Because the envelope is wide, the carving moves the surface by metres instead of leaving a smooth shell.
@@ -41,8 +44,8 @@ the optical depth. That keeps the brightness of a deck and the darkness of a sto
 4. The density starts thin at base and margin and grows upwards, as droplets do in a rising cloud. It ends inside the
    layer, so a camera can stand below, inside or above it.
 
-In the CPU field one view sample costs at most 48 lattice corners per layer it lies in, 24 for the column and 24 for the
-carving. Outside a cloud it stops after 24. The first light sample is carved as well, the others leave out the carving.
+In the CPU field one view sample costs at most 56 lattice corners per layer it lies in, up to 32 for the column and 24 for
+the carving. Outside a cloud it stops after the column. The first light sample is carved as well, the others leave out the carving.
 
 ### Noise textures
 
@@ -82,7 +85,10 @@ wider margins, by the level part of their step. Single heaps and storms keep sha
 calculates the noise that the shader reads from its textures, so both differ by their filter. Before the textures the twin
 ran on a software Vulkan device against the CPU field with 65,536 points in three layers: the density differed by at most
 0.0003 (scale 0 to 1), the optical depth towards the sun by at most 5.5 percent and the light by at most 0.7 percent. The
-larger values come from rounding at cloud edges.
+larger values come from rounding at cloud edges. With the small cells and calculated noise the density of the middle
+storm layer differed by at most 0.0006 at 65,536 points. The small cells belong to the column map, so a march sample costs no
+more than before. On that device the pass for the map took 8 to 58 percent longer in three views, the image 0 to 9
+percent, which is within the noise of that device.
 
 ## Not covered
 
