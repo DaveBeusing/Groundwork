@@ -166,8 +166,7 @@ public sealed partial class VolumeEditTests
         Assert.IsNotNull(beforeLease);
         Assert.IsTrue(beforeLease.TryGetOpticalCoverage(out var before));
         Assert.IsNotNull(before);
-        // A supported volumetric addition has an interior large enough for the mesher's
-        // gradient stencil. A lone negative vertex can fail existing outward-winding validation.
+        // A volumetric addition has an interior large enough for the mesher's gradient stencil.
         const int edge = 5;
         var overlay = new byte[8 + 32 * edge * edge * edge];
         BinaryPrimitives.WriteInt32LittleEndian(overlay, edge * edge * edge);
