@@ -222,6 +222,114 @@ public sealed class VolumeCollisionImpactTests
     }
 
     [TestMethod]
+    [DataRow(.1,0)]
+    [DataRow(.1,.002)]
+    [DataRow(.1,-.002)]
+    [DataRow(-.1,0)]
+    [DataRow(-.1,.002)]
+    [DataRow(-.1,-.002)]
+    [DataRow(0,.002)]
+    public void ExactSlideKeepsWalkingAlongAStaticWallOnSlopedGround(double slope,double lean)
+    {
+        // The ground rises or falls towards the wall, and the wall leans a little because it is not exactly radial.
+        using var terrain=new Terrain(slope:slope);
+        var wall=Wall(lean);
+        var state=new PlanetWalkState(new(1,3,2000.02+slope),new(1,0,0),default);
+        for(var i=0;i<120;i++)
+        {
+            var result=VolumeWalker.StepWithExactSlide(terrain.Generation,state,.8,.6,VolumeQueryLimits.Default,out var status,wall);
+            Assert.AreEqual(VolumeQueryStatus.Clear,status,$"step {i}");
+            Assert.AreEqual(VolumeQueryStatus.Clear,VolumeWalker.Validate(terrain.Generation,result.State,VolumeQueryLimits.Default).Status,$"step {i}");
+            Assert.AreEqual(VolumeQueryStatus.Clear,wall(Foot(result.State),Foot(result.State)).Status,$"step {i}");
+            if(i>=60)
+            {
+                Assert.IsTrue(result.Grounded,$"step {i}");
+                Assert.IsGreaterThan(.55*PlanetSurfaceWalker.WalkSpeed*PlanetSurfaceWalker.StepSeconds,
+                    Math.Abs(result.State.Position.Y-state.Position.Y),$"step {i}");
+            }
+            state=result.State;
+        }
+        Assert.AreEqual(1.75,state.Position.X,.01,"The body must stay at the wall.");
+    }
+
+    [TestMethod]
+    [DataRow(0,0)]
+    [DataRow(.002,0)]
+    [DataRow(-.002,0)]
+    [DataRow(.002,1)]
+    [DataRow(-.002,1)]
+    public void ExactSlideFallsBesideAStaticWallThatLeans(double lean,double forward)
+    {
+        using var terrain=new Terrain(slope:0);
+        var wall=Wall(lean);
+        // The body touches the wall one metre above the ground.
+        var foot=new PlanetVector(1.7499,0,2001);
+        foot=foot with { X=foot.X+Math.Min(0,Separation(Foot(new(foot,new(1,0,0),default)),lean)) };
+        var state=new PlanetWalkState(foot,new(1,0,0),default);
+        var grounded=false;
+        for(var i=0;i<60 && !grounded;i++)
+        {
+            var result=VolumeWalker.StepWithExactSlide(terrain.Generation,state,forward,0,VolumeQueryLimits.Default,out var status,wall);
+            Assert.AreEqual(VolumeQueryStatus.Clear,status,$"step {i}");
+            state=result.State;grounded=result.Grounded;
+        }
+        Assert.IsTrue(grounded,"The body must not hang on the wall.");
+        Assert.AreEqual(2000d,state.Position.Z,.03);
+    }
+
+    [TestMethod]
+    public void ExactSlideFallsInACornerOfTwoLeaningStaticWalls()
+    {
+        using var terrain=new Terrain(slope:0);
+        var wall=Wall(.002);
+        VolumeSweepResult Corner(VolumeCapsule start,VolumeCapsule end)
+        {
+            // The second wall is the first one with x and y exchanged.
+            var one=wall(start,end);var two=wall(Swap(start),Swap(end));
+            two=two with { Normal=new(two.Normal.Y,two.Normal.X,two.Normal.Z) };
+            return one.Status==VolumeQueryStatus.Clear||two.Status==VolumeQueryStatus.Contact&&two.Fraction<one.Fraction?two:one;
+        }
+        static VolumeCapsule Swap(VolumeCapsule body)=>new(new(body.A.Y,body.A.X,body.A.Z),new(body.B.Y,body.B.X,body.B.Z),body.Radius);
+        var state=new PlanetWalkState(new(1.745,1.745,2001),new(1,0,0),default);
+        var grounded=false;
+        for(var i=0;i<60 && !grounded;i++)
+        {
+            var result=VolumeWalker.StepWithExactSlide(terrain.Generation,state,1,-1,VolumeQueryLimits.Default,out var status,Corner);
+            Assert.AreEqual(VolumeQueryStatus.Clear,status,$"step {i}");
+            state=result.State;grounded=result.Grounded;
+        }
+        Assert.IsTrue(grounded,"The body must not hang in the corner.");
+        Assert.IsGreaterThan(1.7,Math.Min(state.Position.X,state.Position.Y));
+    }
+
+    // A plane at x = 2 that faces the body. It uses the tolerance and the parallel rule of a host box sweep.
+    private static Func<VolumeCapsule,VolumeCapsule,VolumeSweepResult> Wall(double lean)=>(start,end)=>
+    {
+        const double tolerance=1e-7;
+        var normal=new PlanetVector(-Math.Cos(lean),0,Math.Sin(lean));
+        var from=Separation(start,lean);var to=Separation(end,lean);
+        return from<-tolerance?new(VolumeQueryStatus.InitialOverlap,0,normal,default,0)
+            :to>=-tolerance?new(VolumeQueryStatus.Clear,1,default,default,0)
+            :new(VolumeQueryStatus.Contact,from<=tolerance?0:(from-tolerance/2)/(from-to),normal,default,0);
+    };
+
+    private static double Separation(VolumeCapsule body,double lean)
+    {
+        var normal=new PlanetVector(-Math.Cos(lean),0,Math.Sin(lean));
+        double At(PlanetVector p)=>Dot(new(p.X-2,p.Y,p.Z-2001),normal)-body.Radius;
+        return Math.Min(At(body.A),At(body.B));
+    }
+
+    private static VolumeCapsule Foot(PlanetWalkState state)
+    {
+        var length=Math.Sqrt(Dot(state.Position,state.Position));
+        PlanetVector At(double height)=>new(state.Position.X*(1+height/length),state.Position.Y*(1+height/length),
+            state.Position.Z*(1+height/length));
+        return new(At(PlanetSurfaceWalker.BodyRadius),At(PlanetSurfaceWalker.BodyHeight-PlanetSurfaceWalker.BodyRadius),
+            PlanetSurfaceWalker.BodyRadius);
+    }
+
+    [TestMethod]
     public void ExactSlidePreservesClearStepsBitExactAndAllocatesNothingWarm()
     {
         using var fixture=new WalkingNoPolicyIterationTests.Fixture(WalkingNoPolicyIterationTests.Floor());
@@ -361,7 +469,8 @@ public sealed class VolumeCollisionImpactTests
         internal VolumeGeneration Generation{get;}
         internal double WallX{get;}
         // Bumpy heightfield 2 km from the planet centre: 8,192 triangles, half-cell spacing.
-        internal Terrain(bool wall=false)
+        // A slope replaces the bumps with one plane that rises along x.
+        internal Terrain(bool wall=false,double? slope=null)
         {
             var source=new UniformCollisionTestSource();
             var selection=VolumeStreamingSelection.Select(source.Descriptor,new(0,0,2000),new(-1,0,0));
@@ -371,7 +480,7 @@ public sealed class VolumeCollisionImpactTests
             Assert.IsNotNull(plan);
             var origin=selection.Minimum.Vertex(0,0,0);
             var baseZ=2000f-origin.Z;var cx=(float)-origin.X;var cy=(float)-origin.Y;
-            float Height(float x,float y)=>baseZ+.35f*MathF.Sin((x-cx)*.9f)*MathF.Cos((y-cy)*.7f)+.2f*MathF.Sin((x-cx)*2.3f+(y-cy)*1.7f);
+            float Height(float x,float y)=>slope is {} rise?baseZ+(float)rise*(x-cx):baseZ+.35f*MathF.Sin((x-cx)*.9f)*MathF.Cos((y-cy)*.7f)+.2f*MathF.Sin((x-cx)*2.3f+(y-cy)*1.7f);
             var triangles=new List<VolumeTriangle>();
             const float step=.5f;
             for(var i=0;i<64;i++)for(var j=0;j<64;j++)
