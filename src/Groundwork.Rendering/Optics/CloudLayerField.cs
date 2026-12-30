@@ -127,12 +127,12 @@ public static class CloudLayerField
         var relief = (1 - closed) * (1 - layer.Streaks) * Saturate(2 * (1 - layer.Convection));
         // Carving takes more from heaps than from sheets, and small cells take from both. Exponent and bumps give that area back.
         var gaps = layer.Coverage * (1 - layer.Coverage);
-        var area = MathF.Pow(layer.Coverage, Lerp(0.7f, 0.34f, layer.Convection)) + 1.8f * gaps * gaps + 0.64f * relief * gaps;
+        var area = MathF.Pow(layer.Coverage, Lerp(0.7f, 0.34f, layer.Convection)) + 1.8f * gaps * gaps + 0.16f * relief * Saturate(9 * layer.Coverage);
         var width = Lerp(0.5f, 0.6f, layer.Convection);
         // A sheet with gaps breaks up into small cells. Without them each piece is a smooth disc with an evenly lit base and a
         // hard rim. The cells start from the height where the cloud is full, so their seams also cross its middle.
         if (relief > 0)
-            column = Math.Clamp(MathF.Min(column, 1 - area + width) -
+            column = Math.Clamp(Lerp(column, MathF.Min(column, 1 - area + width), relief) -
                 0.5f * relief * (0.7f - Cells(Bend(Turn(ground)) + 0.7f * bend, seed ^ 0x1f83d9abu, 63)), 0.0025f, 0.9975f);
         var excess = column - 1 + area;
         // A light sample stands for a long way. With sharp margins each sample would print the gaps of a deck once more on

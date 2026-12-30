@@ -94,7 +94,7 @@ float CloudRelief(float4 shape, float closed) { return (1 - closed) * (1 - shape
 float CloudArea(float4 shape, float relief)
 {
     float gaps = shape.x * (1 - shape.x);
-    return pow(shape.x, lerp(0.7, 0.34, shape.y)) + 1.8 * gaps * gaps + 0.64 * relief * gaps;
+    return pow(shape.x, lerp(0.7, 0.34, shape.y)) + 1.8 * gaps * gaps + 0.16 * relief * saturate(9 * shape.x);
 }
 
 float CloudWidth(float4 shape) { return lerp(0.5, 0.6, shape.y); }
@@ -137,7 +137,8 @@ float CloudColumnField(CloudLayerConstants stack, uint layer, float3 direction)
     float relief = CloudRelief(stack.Shape[layer], closed);
     [branch] if (relief > 0)
     {
-        float column = min(CloudUniform(mixed), 1 - CloudArea(stack.Shape[layer], relief) + CloudWidth(stack.Shape[layer])) -
+        float column = CloudUniform(mixed);
+        column = lerp(column, min(column, 1 - CloudArea(stack.Shape[layer], relief) + CloudWidth(stack.Shape[layer])), relief) -
             0.5 * relief * (0.7 - CloudCells(CloudBend(CloudTurn(ground)) + 0.7 * bend, seed ^ 0x1f83d9abu, 63u));
         // The map keeps the value before the spread, between zero and one.
         column = clamp(column, 0.0025, 0.9975);

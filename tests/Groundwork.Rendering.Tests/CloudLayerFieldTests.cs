@@ -286,6 +286,41 @@ public sealed class CloudLayerFieldTests
     }
 
     [TestMethod]
+    [DataRow(.1f)]
+    [DataRow(.15f)]
+    [DataRow(.2f)]
+    public void SmallCellsDoNotThinOutFairWeatherSheets(float coverage)
+    {
+        // A tenth is too wide for sheets as thin as these. Without its own area each of them lost a third or more.
+        const int count = 6000;
+        foreach (var convection in new[] { 0, .3f })
+        {
+            var layer = new CloudLayer(122, 9.8f, coverage, 9, 80, convection, 0, 0);
+            Assert.AreEqual(coverage, Covered(layer), coverage == .2f ? .06f : .03f);
+        }
+
+        float Covered(CloudLayer layer)
+        {
+            var layers = Stack(layer);
+            return Enumerable.Range(0, count).Count(index => VerticalDepth(layers, layer, Direction(index, count)) > 0) / (float)count;
+        }
+    }
+
+    [TestMethod]
+    public void SmallCellsFadeOutTowardsHeaps()
+    {
+        const int count = 3000;
+        Assert.AreEqual(Depth(1), Depth(.999f), .01f * Depth(1));
+
+        float Depth(float convection)
+        {
+            var layer = new CloudLayer(122, 9.8f, .8f, 9, 80, convection, 0, 0);
+            var layers = Stack(layer);
+            return Enumerable.Range(0, count).Sum(index => VerticalDepth(layers, layer, Direction(index, count))) / count;
+        }
+    }
+
+    [TestMethod]
     public void BrokenSheetsHaveNoEvenlyLitBase()
     {
         // The middle layer of the storm view. Its pieces were smooth discs, whose base had one brightness up to a hard rim.

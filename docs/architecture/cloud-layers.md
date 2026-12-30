@@ -35,7 +35,9 @@ the optical depth. That keeps the brightness of a deck and the darkness of a sto
    A closed sheet loses its cells and becomes an even deck.
    A sheet with gaps gets a second set of cells, a third as large, like altocumulus. Their seams also cross the middle of
    a piece. Without them each piece was a smooth disc: 31 percent of the base points had the same grey as a point 8 m
-   away, now it is 3 percent. Heaps, streaks and closed decks have no such cells.
+   away, now it is 3 percent. Heaps, streaks and closed decks have no such cells. From a coverage of a tenth,
+   the covered share stays within 0.02 of what it was without them. Sheets between 20 and 70 percent have up to 35 percent
+   less mean depth.
    Shortly before that, the last gaps widen upwards and have soft margins. Upright walls would look like cut blocks.
 3. An envelope rises slowly from the margin to the middle of a cloud. Three octaves of cellular noise carve bulges into
    it. Because the envelope is wide, the carving moves the surface by metres instead of leaving a smooth shell.
@@ -64,6 +66,8 @@ the whole optical composite got 18 to 61 percent shorter, see [the optical runti
 
 The map alone changes the image by a mean of 0.2 to 0.3 of 255 display steps against the exact columns, mostly at small far
 clouds. Both together change it by 0.3 to 2.5 in ten views from the ground to an altitude of 2,000 m, most inside a cloud.
+Both ranges are from before the small cells of broken sheets. With them, both together change three views by 0.40, 0.44 and
+1.49 steps, against 0.34, 0.40 and 1.47 before.
 
 ## Light
 
