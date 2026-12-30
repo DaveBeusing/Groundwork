@@ -1,6 +1,6 @@
 # WP18 · Loose-object physics contract
 
-Groundwork owns the bounded sphere simulation and the integration with [WP11-C02 terrain collision](../../src/Groundwork.Voxels/VolumeCollision.md). WYU owns the repeatable loose-rock scene, its inputs, and presentation. WP16 instancing is optional. The same planet terrain interfaces apply to supported generators. Body-to-body collision, player interaction, vehicles, fracture and durable body persistence are follow-up work.
+Groundwork owns the bounded sphere simulation and the integration with [WP11-C02 terrain collision](../../src/Groundwork.Voxels/VolumeCollision.md). WYU owns the repeatable loose-rock scene, its inputs, and presentation. WP16 instancing is optional. The same planet terrain interfaces apply to supported generators. Player interaction, vehicles, fracture and durable body persistence are follow-up work. Body-to-body collision is an [opt-in extension](loose-body-fleet-runtime.md#contacts-between-bodies) that keeps every rule and limit below.
 
 ## Step and state
 

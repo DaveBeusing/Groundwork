@@ -30,6 +30,10 @@ public readonly record struct LooseBodyFleetStatistics(int Bodies, int Active, i
 {
     public int CachedHolds { get; init; }
     public int ExecutedSweeps { get; init; }
+    /// <summary>Sphere pairs that met in this step. Zero without body contacts.</summary>
+    public int BodyContacts { get; init; }
+    /// <summary>Close sphere pairs above the fixed contact capacity, which this step did not resolve.</summary>
+    public int DroppedBodyContacts { get; init; }
 }
 
 /// <summary>Bounded sphere proposals. Host serializes lifecycle, terrain, Core commit and adoption.
@@ -174,13 +178,27 @@ public sealed partial class LooseBodyFleet
             using (CollisionWork?.Enter(VolumeCollisionStage.BodyLoop) ?? default)
             {
 #endif
-            int descriptor=0;
+            if (_bodyContacts is not null) SolveBodyContacts(terrain.Terrain.TerrainRevision, ref active, ref sleeping);
+            int descriptor=0, solved=0;
             for (int i = 0; i < Capacity; i++)
             {
                 ref var e = ref _proposal[i];
                 if (!e.Used || e.State.Sleeping) continue;
                 LooseSphereStep result;
-                if(adapter is null) result=StepBody(i, terrain, e.State, e.Settings, queryLimits, ref cachedHolds, ref executedSweeps);
+                if (_bodyContacts is not null)
+                {
+                    ref readonly var body = ref _bodyContacts[solved++];
+                    LooseSphereTerrainContacts met = default;
+                    result = StepBody(i, terrain, body.Touched && !body.Fixed ? LooseBodyContactSolver.Input(body, e.State) : e.State,
+                        e.Settings, queryLimits, ref cachedHolds, ref executedSweeps, new(ref met));
+                    if (!Failed(result.Status))
+                    {
+                        _proposalTerrainContacts[i] = met;
+                        if (body.Touched && !body.Fixed)
+                            result = result with { State = LooseBodyContactSolver.Output(body, result.State, met, e.Settings.Friction) };
+                    }
+                }
+                else if(adapter is null) result=StepBody(i, terrain, e.State, e.Settings, queryLimits, ref cachedHolds, ref executedSweeps);
                 else
                 {
                     var output=adapter.Output(descriptor++);
@@ -197,6 +215,7 @@ public sealed partial class LooseBodyFleet
                 }
                 else held++;
             }
+            if (_bodyContacts is not null) WakeAbandonedSleepers(terrain.Terrain.TerrainRevision);
             _proposalCursor = _cursor;
             int attempts = 0;
             for (int visited = 0; visited < Capacity && rechecks < WakeRechecksPerTick && attempts < WakeAttemptsPerTick; visited++)
@@ -206,13 +225,19 @@ public sealed partial class LooseBodyFleet
                 if (!e.Used || !e.State.Sleeping || !e.Wake) continue;
                 if (active == MaximumActive) break;
                 attempts++;
-                var result = StepBody(i, terrain, e.State with { RestTicks = 0 }, e.Settings, queryLimits, ref cachedHolds, ref executedSweeps);
+                var woken = e.State with { RestTicks = 0 };
+                // A sleeper that leans on another body is rechecked in place. It moves from the next step on, with contacts.
+                bool inPlace = _bodyContacts is not null && TouchesAnotherBody(i);
+                if (inPlace) woken = woken with { Velocity = LooseBodyContactSolver.GravityCompensation(e.State.Position) };
+                LooseSphereTerrainContacts met = default;
+                var result = StepBody(i, terrain, woken, e.Settings, queryLimits, ref cachedHolds, ref executedSweeps, new(ref met));
                 sweeps += result.Sweeps;
                 e.Status = result.Status;
                 _proposalCursor = (i + 1) % Capacity;
                 if (result.Status is not (VolumeQueryStatus.Clear or VolumeQueryStatus.Contact)) { held++; continue; }
                 rechecks++;
                 e.State = result.State;
+                if (_bodyContacts is not null && (!inPlace || met.Count > 0)) _proposalTerrainContacts[i] = met;
                 e.Wake = false;
                 active++; sleeping--;
             }
@@ -229,7 +254,8 @@ public sealed partial class LooseBodyFleet
             int bodies = 0, debt = 0;
             foreach (ref readonly var e in _proposal.AsSpan()) if (e.Used) { bodies++; if (e.Wake) debt++; }
             _proposalStatistics = new(bodies, active, sleeping, debt, rechecks, sweeps, held)
-                { CachedHolds = cachedHolds, ExecutedSweeps = executedSweeps };
+                { CachedHolds = cachedHolds, ExecutedSweeps = executedSweeps,
+                    BodyContacts = _bodyContacts?.LatchedContacts ?? 0, DroppedBodyContacts = _bodyContacts?.Dropped ?? 0 };
             _pending = proposal = new(this, ++_sequence, terrain.Stamp, terrain.Terrain, terrain.CollisionIdentity);
 #if WP18_COLLISION_WORK_DIAGNOSTIC
             WakeAllocationTrace?.Mark(LooseBodyWakeAllocationMark.PrepareReturn);
@@ -258,6 +284,7 @@ public sealed partial class LooseBodyFleet
                 if (_proposalFailedStepTouched[i]) _failedSteps[i] = _proposalFailedSteps[i];
                 if (_proposalCollisionCacheTouched[i]) _collisionCaches[i] = _proposalCollisionCaches[i];
             }
+            if (_bodyContacts is not null) Array.Copy(_proposalTerrainContacts, _terrainContacts, Capacity);
             Array.Clear(_commands);
             CommitTerrainChanges();
             _cursor = _proposalCursor;

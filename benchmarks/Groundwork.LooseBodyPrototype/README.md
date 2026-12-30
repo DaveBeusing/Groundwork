@@ -221,3 +221,11 @@ incomplete capture remains blocked. Even certain Clear permits only a new,
 separately reviewed hypothesis, never automatic recovery or default adoption.
 The existing 128-tick/80-second cooperative/100-second hard-parent bounds,
 fresh output and first-failure-stop requirements remain mandatory.
+
+### Contacts between bodies
+
+`--body-contacts [--output fresh-report.json]` times the opt-in
+[body contacts](../../docs/architecture/loose-body-fleet-runtime.md#contacts-between-bodies). It lets 1,024
+rough spheres come to rest in a heap, drops 128 frictionless ones on it and records 2,000 ticks, three times.
+It fails when the heap does not come to rest, a warmed step allocates or the runs differ. It is a diagnostic,
+not a qualification.

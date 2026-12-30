@@ -160,6 +160,15 @@ if (Array.IndexOf(args, "--region-equality-allocation-controls") >= 0)
     throw new ArgumentException("Usage: --region-equality-allocation-controls --case equal|origin-miss|fingerprint-miss [--output fresh-report.json]; cannot combine with other modes.");
 }
 
+if (Array.IndexOf(args, "--body-contacts") >= 0)
+{
+    string bodyContactOutput = args is ["--body-contacts"]
+        ? "artifacts/loose-body-prototype/body-contacts/report.json"
+        : args is ["--body-contacts", "--output", var explicitBodyContactOutput] ? explicitBodyContactOutput
+        : throw new ArgumentException("Usage: --body-contacts [--output fresh-report.json]; cannot combine modes.");
+    Environment.ExitCode = BodyContactDiagnostic.Run(bodyContactOutput); return;
+}
+
 if (Array.IndexOf(args, "--wake-diagnostic") >= 0)
 {
     if (args is ["--wake-diagnostic"])

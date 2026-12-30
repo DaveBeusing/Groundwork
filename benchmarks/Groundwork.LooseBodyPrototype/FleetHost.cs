@@ -42,11 +42,11 @@ internal sealed partial class FleetHost : IDisposable
     /// GROUNDWORK_WP18_PROJECTED_CONTACT=0 selects the original path. Batch comparisons always use it.</summary>
     public static bool ProjectedContact { get; set; } = true;
 
-    public FleetHost(string scenario, bool enableCoherentCache = true, bool enableValuePublication = true, bool enableBatchExperiment = false, bool batchAllocationPositiveControl = false, bool batchTailOnlyPositiveControl = false, TerrainDependencyObserver? terrainDependencyObserver = null, bool referenceMesh = false, bool originalContact = false)
+    public FleetHost(string scenario, bool enableCoherentCache = true, bool enableValuePublication = true, bool enableBatchExperiment = false, bool batchAllocationPositiveControl = false, bool batchTailOnlyPositiveControl = false, TerrainDependencyObserver? terrainDependencyObserver = null, bool referenceMesh = false, bool originalContact = false, bool bodyContacts = false)
     {
         if(enableBatchExperiment && (!enableValuePublication || Thread.CurrentThread.IsThreadPoolThread))
             throw new InvalidOperationException("Batch experiment requires value publication and a non-ThreadPool owner");
-        Fleet = new LooseBodyFleet(true, enableCoherentCache, ProjectedContact && enableCoherentCache && !enableBatchExperiment && !originalContact);
+        Fleet = bodyContacts ? LooseBodyFleet.CreateWithBodyContacts() : new LooseBodyFleet(true, enableCoherentCache, ProjectedContact && enableCoherentCache && !enableBatchExperiment && !originalContact);
         valuePublication = enableValuePublication;
         _referenceMesh = referenceMesh;
         bool levelGround = scenario != "mixed-lod-slope-wall";
@@ -80,7 +80,7 @@ internal sealed partial class FleetHost : IDisposable
             (long)selection.MeshCount*(sizeof(int)+IntPtr.Size)+10_000_000;
         long metadataPerGeneration=unit.CpuBytes-commonBaseline;
         // This fixture admits two baseline generation credits plus four work-class credits.
-        IncrementalCpuWorstCaseBytes=6*metadataPerGeneration+LooseBodyFleet.FixedStorageBytes+PublicationBackingBytes;
+        IncrementalCpuWorstCaseBytes=6*metadataPerGeneration+LooseBodyFleet.FixedStorageBytes+(bodyContacts?LooseBodyFleet.BodyContactStorageBytes:0)+PublicationBackingBytes;
         MemoryEvidence=new { baselineSource="482c3bc",meshAdmissionBytes=10_000_000,commonBaselinePerGenerationBytes=commonBaseline,
             admittedAccelerationPerGenerationBytes=metadataPerGeneration,
             currentAndRetainedOldAccelerationBytes=2*metadataPerGeneration,
@@ -115,7 +115,7 @@ internal sealed partial class FleetHost : IDisposable
             var artifacts=retained.GetType().GetProperty("Artifacts",flags)!.GetValue(retained)!;
             var cacheArrays=artifacts.GetType().GetProperties(flags).Where(p=>p.Name.StartsWith("Collision",StringComparison.Ordinal)&&p.PropertyType.IsArray).ToArray();
             long cacheBytes=16+cacheArrays.Sum(p=>ArrayBytes((Array)p.GetValue(artifacts)!));
-            ActualStableIncrementalCpuBytes=cacheBytes+LooseBodyFleet.FixedStorageBytes+PublicationBackingBytes;
+            ActualStableIncrementalCpuBytes=cacheBytes+LooseBodyFleet.FixedStorageBytes+(bodyContacts?LooseBodyFleet.BodyContactStorageBytes:0)+PublicationBackingBytes;
             ActualMemoryEvidence=new { generationAccelerationArraysWithConservativeHeadersBytes=cacheBytes,
                 publicationProfile=PublicationProfile,corePublicationBackingBytes=PublicationBackingBytes,
                 fleetAndIndexFixedStorageBytes=LooseBodyFleet.FixedStorageBytes,
@@ -147,6 +147,7 @@ internal sealed partial class FleetHost : IDisposable
             }
             ContactEvidence=new { surfaceSweep=probe,actualTransition,transitionRay,transitionWitness,wall };
         }
+        if (bodyContacts) return; // Its bodies need separate places, so BodyContactDiagnostic adds them.
         // Requested sleep is untrusted: validate and settle the entire sleeping population first.
         double nx=levelGround?0:-1/Math.Sqrt(65), nz=levelGround?1:8/Math.Sqrt(65);
         double distance=levelGround?32:256/Math.Sqrt(65);

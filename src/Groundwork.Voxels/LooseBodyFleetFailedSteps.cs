@@ -45,10 +45,15 @@ public sealed partial class LooseBodyFleet
     /// which supports no other. Trajectories differ from the default fleet.</summary>
     public static LooseBodyFleet CreateWithOriginalContact() => new(true);
 
-    internal LooseBodyFleet(bool enableFailedStepCache, bool enableCoherentCache = true, bool projectedContact = false)
+    internal LooseBodyFleet(bool enableFailedStepCache, bool enableCoherentCache = true, bool projectedContact = false,
+        bool bodyContacts = false)
     {
         _enableFailedStepCache = enableFailedStepCache; _enableCoherentCache = enableCoherentCache;
         _projectedContact = projectedContact && enableCoherentCache;
+        if (!bodyContacts) return;
+        _bodyContacts = new();
+        _terrainContacts = new LooseSphereTerrainContacts[Capacity];
+        _proposalTerrainContacts = new LooseSphereTerrainContacts[Capacity];
     }
 
     /// <summary>WP18 projected contact, the default: separating-plane advancement over the
@@ -57,12 +62,13 @@ public sealed partial class LooseBodyFleet
     public bool ProjectedContact => _projectedContact;
 
     private LooseSphereStep StepBody(int slot, scoped VolumePhysicsRead terrain, LooseSphereState state,
-        LooseSphereSettings settings, VolumeQueryLimits limits, ref int cachedHolds, ref int executedSweeps)
+        LooseSphereSettings settings, VolumeQueryLimits limits, ref int cachedHolds, ref int executedSweeps,
+        scoped Span<LooseSphereTerrainContacts> terrainContacts = default)
     {
         return StepBodyKernel(slot, _proposal[slot].Id, terrain, state, settings, limits,
             _enableFailedStepCache, _enableCoherentCache, _projectedContact, _failedSteps, _proposalFailedSteps, _proposalFailedStepTouched,
             _collisionCaches, _proposalCollisionCaches, _proposalCollisionCacheTouched, HoldTrace,
-            ref cachedHolds, ref executedSweeps
+            ref cachedHolds, ref executedSweeps, terrainContacts
 #if WP18_COLLISION_WORK_DIAGNOSTIC
             , CollisionWork
 #endif
@@ -74,7 +80,8 @@ public sealed partial class LooseBodyFleet
         bool enableFailedStepCache, bool enableCoherentCache, bool projectedContact, FailedStepMemo[] failedSteps, FailedStepMemo[] proposalFailedSteps,
         bool[] proposalFailedStepTouched,
         VolumeCollisionCoherentCache[] collisionCaches, VolumeCollisionCoherentCache[] proposalCollisionCaches,
-        bool[] proposalCollisionCacheTouched, LooseBodyHoldTrace? holdTrace, ref int cachedHolds, ref int executedSweeps
+        bool[] proposalCollisionCacheTouched, LooseBodyHoldTrace? holdTrace, ref int cachedHolds, ref int executedSweeps,
+        scoped Span<LooseSphereTerrainContacts> terrainContacts
 #if WP18_COLLISION_WORK_DIAGNOSTIC
         , VolumeCollisionWorkCounters? work
 #endif
@@ -113,7 +120,7 @@ public sealed partial class LooseBodyFleet
         work?.ActualBody(body);
 #endif
         var result = LooseSpherePhysics.Step(terrain, state, settings, limits, trace, coherentCache: cacheSpan,
-            projectedContact: projectedContact
+            projectedContact: projectedContact, terrainContacts: terrainContacts
 #if WP18_COLLISION_WORK_DIAGNOSTIC
             , work: work
 #endif

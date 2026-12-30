@@ -167,7 +167,7 @@ public sealed partial class LooseBodyFleet
                         int cached=0,executed=0;
                         var result=StepBodyKernel(input.Slot,input.Id,read,input.State,input.Settings,input.Limits,
                             owner._failedCache,owner._coherentCache,false,owner._committedMemos,owner._memos,owner._memoTouched,owner._committedCaches,
-                            owner._caches,owner._touched,null,ref cached,ref executed
+                            owner._caches,owner._touched,null,ref cached,ref executed,default
 #if WP18_COLLISION_WORK_DIAGNOSTIC
                             , null
 #endif
