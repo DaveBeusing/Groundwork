@@ -15,7 +15,7 @@ internal static class GroundFogTriangleUnion
         ? checked(3L * triangles * Unsafe.SizeOf<BoundaryEdge>() + 4096) : -1;
 
     internal static bool TryCover(ReadOnlySpan<PlanetVolumeMesh> meshes, NorthGroundFogFootprint footprint,
-        double scale, Span<uint> words, Span<BoundaryEdge> scratch, int maximumVisits, out int visits)
+        double scale, Span<uint> words, Memory<BoundaryEdge> scratch, int maximumVisits, out int visits)
     {
         visits = 0;
         words.Clear();
@@ -32,12 +32,51 @@ internal static class GroundFogTriangleUnion
             triangles += mesh.Triangles.Length;
         }
         if (scratch.Length < triangles * 3) return false;
+        Span<I> u = stackalloc I[Edge + 1], v = stackalloc I[Edge + 1];
+        Span<I> pointU = stackalloc I[Edge], pointV = stackalloc I[Edge];
+        if (!TryPlaceSides(footprint, u, v, pointU, pointV)) return false;
+
+        Span<uint> witnessed = stackalloc uint[8], boundary = stackalloc uint[8];
+        witnessed.Clear(); boundary.Clear();
+        int edges;
+        if (GroundFogTriangles.UsesWorkers(triangles)
+            ? !TryCollectRanges(meshes, triangles, footprint, scale, scratch, maximumVisits, witnessed, out edges, out visits)
+            : !TryCollect(meshes, 0, triangles, footprint, scale, scratch.Span, maximumVisits, witnessed, out edges, out visits))
+            return false;
+        var grouped = scratch.Span[..edges];
+        grouped.Sort();
+        for (int start = 0; start < edges;)
+        {
+            int end = start + 1;
+            while (end < edges && grouped[start].CompareTo(grouped[end]) == 0) end++;
+            if (end - start != 2 || grouped[start].Side != -grouped[start + 1].Side)
+            {
+                // Every uncertain, unmatched or nonmanifold edge stays a boundary
+                // candidate. A closed AABB intentionally overrejects crossings.
+                var box = Bounds.Of(grouped[start].A.Project(), grouped[start].B.Project());
+                for (int y = 0; y < Edge; y++)
+                for (int x = 0; x < Edge; x++)
+                {
+                    if (!box.Overlaps(u[x], u[x + 1], v[y], v[y + 1])) continue;
+                    if (++visits > maximumVisits) return false;
+                    int index = y * Edge + x;
+                    boundary[index >> 5] |= 1u << (index & 31);
+                }
+            }
+            start = end;
+        }
+        // Publish only after all grouping and boundary checks completed. The
+        // caller must still intersect this result with its independent cone proof.
+        for (int n = 0; n < words.Length; n++) words[n] = witnessed[n] & ~boundary[n];
+        return true;
+    }
+
+    private static bool TryPlaceSides(NorthGroundFogFootprint footprint, Span<I> u, Span<I> v, Span<I> pointU, Span<I> pointV)
+    {
         var uRange = new I(footprint.MaximumU) - new I(footprint.MinimumU);
         var vRange = new I(footprint.MaximumV) - new I(footprint.MinimumV);
         if (!uRange.Valid || !vRange.Valid || !double.IsNormal(uRange.Lo) || !double.IsNormal(vRange.Lo) ||
             uRange.Lo <= 0 || vRange.Lo <= 0) return false;
-        Span<I> u = stackalloc I[Edge + 1], v = stackalloc I[Edge + 1];
-        Span<I> pointU = stackalloc I[Edge], pointV = stackalloc I[Edge];
         for (int n = 0; n <= Edge; n++)
         {
             u[n] = new I(footprint.MinimumU) + uRange * new I(n / (double)Edge);
@@ -50,17 +89,65 @@ internal static class GroundFogTriangleUnion
         }
         for (int n = 0; n < Edge; n++)
             if (pointU[n].Hi >= u[n + 1].Lo || pointV[n].Hi >= v[n + 1].Lo) return false;
+        return true;
+    }
 
-        Span<uint> witnessed = stackalloc uint[8], boundary = stackalloc uint[8];
-        witnessed.Clear(); boundary.Clear();
-        int edges = 0;
+    private readonly record struct Collected(bool Complete, int Edges, int Visits, uint[] Witnessed);
+
+    // Ranges are independent of each other: visits add up, witnesses combine, and the caller sorts all edges.
+    // Each range fills the scratch that belongs to its own triangles.
+    private static bool TryCollectRanges(ReadOnlySpan<PlanetVolumeMesh> meshes, int triangles, NorthGroundFogFootprint footprint,
+        double scale, Memory<BoundaryEdge> scratch, int maximumVisits, Span<uint> witnessed, out int edges, out int visits)
+    {
+        var source = meshes.ToArray();
+        var parts = new Collected[GroundFogTriangles.RangeCount(triangles)];
+        Parallel.For(0, parts.Length, range =>
+        {
+            var (first, end) = GroundFogTriangles.Range(range, triangles);
+            var words = new uint[8];
+            var complete = TryCollect(source, first, end, footprint, scale, scratch.Span[(first * 3)..(end * 3)],
+                maximumVisits, words, out var count, out var visited);
+            parts[range] = new(complete, count, visited, words);
+        });
+        edges = 0;
+        visits = 0;
+        for (var range = 0; range < parts.Length; range++)
+        {
+            var part = parts[range];
+            visits += part.Visits;
+            if (!part.Complete || visits > maximumVisits) return false;
+            var first = GroundFogTriangles.Range(range, triangles).First;
+            scratch.Span.Slice(first * 3, part.Edges).CopyTo(scratch.Span[edges..]);
+            edges += part.Edges;
+            for (var word = 0; word < witnessed.Length; word++) witnessed[word] |= part.Witnessed[word];
+        }
+        return true;
+    }
+
+    private static bool TryCollect(ReadOnlySpan<PlanetVolumeMesh> meshes, int first, int end, NorthGroundFogFootprint footprint,
+        double scale, Span<BoundaryEdge> scratch, int maximumVisits, Span<uint> witnessed, out int edges, out int visits)
+    {
+        edges = 0;
+        visits = 0;
+        Span<I> u = stackalloc I[Edge + 1], v = stackalloc I[Edge + 1];
+        Span<I> pointU = stackalloc I[Edge], pointV = stackalloc I[Edge];
+        if (!TryPlaceSides(footprint, u, v, pointU, pointV)) return false;
+        double minimumU = u[0].Lo, maximumU = u[0].Hi, minimumV = v[0].Lo, maximumV = v[0].Hi;
+        for (int n = 1; n <= Edge; n++)
+        {
+            minimumU = Math.Min(minimumU, u[n].Lo); maximumU = Math.Max(maximumU, u[n].Hi);
+            minimumV = Math.Min(minimumV, v[n].Lo); maximumV = Math.Max(maximumV, v[n].Hi);
+        }
+        var outside = new GroundFogTriangles.Outside(minimumU, maximumU, minimumV, maximumV);
+        int offset = 0;
         foreach (var mesh in meshes)
-        foreach (var triangle in mesh.Triangles)
+        foreach (ref readonly var triangle in GroundFogTriangles.Slice(mesh, first, end, ref offset))
         {
             if (!Vertex.TryCreate(mesh.Origin, triangle.A.Position, out var a) ||
                 !Vertex.TryCreate(mesh.Origin, triangle.B.Position, out var b) ||
                 !Vertex.TryCreate(mesh.Origin, triangle.C.Position, out var c)) return false;
             if (a.Y <= 0 || b.Y <= 0 || c.Y <= 0) return false;
+            if (outside.Contains(a.X, a.Y, a.Z, b.X, b.Y, b.Z, c.X, c.Y, c.Z)) continue;
             var pa = a.Project(); var pb = b.Project(); var pc = c.Project();
             bool projected = pa.Valid && pb.Valid && pc.Valid;
             var box = Bounds.Of(pa, pb, pc);
@@ -90,31 +177,6 @@ internal static class GroundFogTriangleUnion
                     witnessed[index >> 5] |= 1u << (index & 31);
             }
         }
-        var grouped = scratch[..edges];
-        grouped.Sort();
-        for (int start = 0; start < edges;)
-        {
-            int end = start + 1;
-            while (end < edges && grouped[start].CompareTo(grouped[end]) == 0) end++;
-            if (end - start != 2 || grouped[start].Side != -grouped[start + 1].Side)
-            {
-                // Every uncertain, unmatched or nonmanifold edge stays a boundary
-                // candidate. A closed AABB intentionally overrejects crossings.
-                var box = Bounds.Of(grouped[start].A.Project(), grouped[start].B.Project());
-                for (int y = 0; y < Edge; y++)
-                for (int x = 0; x < Edge; x++)
-                {
-                    if (!box.Overlaps(u[x], u[x + 1], v[y], v[y + 1])) continue;
-                    if (++visits > maximumVisits) return false;
-                    int index = y * Edge + x;
-                    boundary[index >> 5] |= 1u << (index & 31);
-                }
-            }
-            start = end;
-        }
-        // Publish only after all grouping and boundary checks completed. The
-        // caller must still intersect this result with its independent cone proof.
-        for (int n = 0; n < words.Length; n++) words[n] = witnessed[n] & ~boundary[n];
         return true;
     }
 

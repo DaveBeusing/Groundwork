@@ -71,6 +71,21 @@ public sealed class RenderMesh
     internal static RenderMesh CreateWithTerrainNormals(ReadOnlySpan<Vector3> positions, ReadOnlySpan<uint> indices,
         ReadOnlySpan<uint> colors, ReadOnlySpan<uint> normals, ReadOnlySpan<TerrainAppearanceVertex> appearance = default)
     {
+        Validate(positions, indices, colors, normals, appearance);
+        return new RenderMesh(positions.ToArray(), indices.ToArray(), colors.ToArray(), normals.ToArray(), appearance.ToArray());
+    }
+
+    /// <summary>Validates the buffers and keeps them without a copy. The caller must not change them afterwards.</summary>
+    internal static RenderMesh AdoptTerrain(Vector3[] positions, uint[] indices, uint[] colors, uint[] normals,
+        TerrainAppearanceVertex[] appearance)
+    {
+        Validate(positions, indices, colors, normals, appearance);
+        return new RenderMesh(positions, indices, colors, normals, appearance);
+    }
+
+    private static void Validate(ReadOnlySpan<Vector3> positions, ReadOnlySpan<uint> indices,
+        ReadOnlySpan<uint> colors, ReadOnlySpan<uint> normals, ReadOnlySpan<TerrainAppearanceVertex> appearance)
+    {
         if (positions.Length > MaximumVertexCount)
         {
             throw new ArgumentException("Too many mesh positions.", nameof(positions));
@@ -112,8 +127,6 @@ public sealed class RenderMesh
                 throw new ArgumentException("Mesh indices must address an existing position.", nameof(indices));
             }
         }
-
-        return new RenderMesh(positions.ToArray(), indices.ToArray(), colors.ToArray(), normals.ToArray(), appearance.ToArray());
     }
 
     internal static bool IsFinite(Vector3 value) =>
