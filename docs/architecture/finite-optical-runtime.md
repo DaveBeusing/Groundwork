@@ -123,9 +123,9 @@ On 30 December 2026 the noise textures were measured on the same machine, in thr
 From the orbital globe layers take 53 to 61 percent less. The GPU clock dropped during the day views, so compare the
 columns and not the absolute times with other days. The limit of 0.75 ms stays missed.
 
-The composite evaluates stars, galaxy and nebulae only where at least 1/16384 of their light comes through clouds and
-air. In three night views this left 52, 78 and 2 percent of the pixels, the last one under a storm. The image stayed the
-same. The GPU time of this step is not measured yet.
+The composite evaluates stars, galaxy and nebulae only where at least 1/524288 of their light comes through clouds and
+air. In three night views this left 52, 78 and 2 percent of the pixels, the last one under a storm. No pixel changed in
+five test views. The GPU time of this step is not measured yet.
 
 ### Cloud layers distributed over four frames
 

@@ -435,8 +435,8 @@ float VolumeDeclaredSkyWeight(float3 eye, float3 unitRay)
 #endif
 
 #if !defined(VOLUME_OPTICAL_SKY) || defined(VOLUME_CLOUD_OPTICS)
-// Below this share even the brightest star changes no display step.
-static const float SkyHiddenShare = 1.0 / 16384;
+// Below this share the brightest star stays under half a display step on black, up to an exposure of two at normal strength.
+static const float SkyHiddenShare = 1.0 / 524288;
 
 // Stars and the solar disk behind all media. Bright air hides the stars. passed is the light that comes through the media.
 float3 SkyBackground(float3 ray, float mu, float diskWidth, float3 celestial, float celestialPixelRadius, float airLuminance, float3 passed)
