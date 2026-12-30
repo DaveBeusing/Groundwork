@@ -112,6 +112,7 @@ public sealed class VolumeCheckpoint
         // The selected generator checks palette IDs and natural deposit eligibility when it restores the overlay.
         const long flags = (1L << 16) | (1L << 17);
         return generatorVersion is PlanetGeologyField.GeneratorVersion or PlanetGeologyField.ConnectedGeneratorVersion
+                or PlanetGeologyField.SeamGeneratorVersion
             ? (value & ushort.MaxValue) != 0 && (value & flags) != 0 && (value & ~(flags | ushort.MaxValue)) == 0
             : value is >= 1 and <= ushort.MaxValue;
     }
@@ -137,7 +138,8 @@ public static class VolumeCheckpointCodec
         planet.TerrainSchemaVersion != PlanetDensityField.TerrainSchemaVersion ? (ushort)0 : planet.GeneratorVersion switch
         {
             PlanetDensityField.GeneratorVersion => Schema,
-            PlanetGeologyField.GeneratorVersion or PlanetGeologyField.ConnectedGeneratorVersion => GeologySchema,
+            PlanetGeologyField.GeneratorVersion or PlanetGeologyField.ConnectedGeneratorVersion
+                or PlanetGeologyField.SeamGeneratorVersion => GeologySchema,
             _ => (ushort)0,
         };
 

@@ -26,11 +26,16 @@ internal readonly record struct VolumeCollisionQueryBounds
 internal readonly record struct VolumeCollisionBlock(CollisionVector Minimum, CollisionVector Maximum)
 {
     internal const int Length = 32;
-    internal static VolumeCollisionBlock[][] Build(PlanetVolumeMesh[] meshes)
+    internal static VolumeCollisionBlock[][] Build(PlanetVolumeMesh[] meshes, VolumeArtifacts? donor = null)
     {
         var result = new VolumeCollisionBlock[meshes.Length][];
         for (int m = 0; m < meshes.Length; m++)
         {
+            if (donor?.SharesCollision(m, meshes[m]) == true)
+            {
+                result[m] = donor.CollisionBlocks[m];
+                continue;
+            }
             var triangles = meshes[m].Triangles;
             var blocks = new VolumeCollisionBlock[(triangles.Length + Length - 1) / Length];
             for (int b = 0; b < blocks.Length; b++)

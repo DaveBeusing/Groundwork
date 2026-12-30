@@ -28,9 +28,8 @@ public sealed class DensityIntervalIntegrationTests
         Compare(distant, new(-1, -1, -1), expectedProofs: 8);
         // A placed sample in air must also widen the interval across zero.
         var placed = Apply(overlay, new(1, 1, 0, new(320, 320, 320), new(320, 320, 320), VolumeBrushOperation.Add, 7));
-        // This isolated far-air point fails the existing outward-winding guard.
-        // The interval path must preserve the same fail-closed outcome.
-        Compare(placed, new(9, 9, 9), expectedProofs: 0, rejected: true);
+        // This isolated far-air point is a sharp crease. Both paths must build the same flat faces.
+        Compare(placed, new(9, 9, 9), expectedProofs: 0);
     }
 
     [TestMethod]
@@ -56,7 +55,7 @@ public sealed class DensityIntervalIntegrationTests
         Assert.AreEqual(0L, store.ChargedPayloadBytes);
     }
 
-    private static void Compare(IPlanetBrickSource source, LatticeBrick minimum, int? expectedProofs = null, bool rejected = false)
+    private static void Compare(IPlanetBrickSource source, LatticeBrick minimum, int? expectedProofs = null)
     {
         var reference = new ScalarSource(source);
         var actual = new PlanetBrickStore(source, 8L * PlanetBrickStore.BrickPayloadBytes, 8);
@@ -90,13 +89,6 @@ public sealed class DensityIntervalIntegrationTests
         if (expectedProofs.HasValue)
             Assert.AreEqual(expectedProofs.Value, proofs);
         Assert.IsLessThanOrEqualTo(skipped, proofs);
-        if (rejected)
-        {
-            Assert.ThrowsExactly<InvalidOperationException>(() => VolumeMeshPlan.TryCreate(actual, requests, 7, long.MaxValue));
-            Assert.ThrowsExactly<InvalidOperationException>(() => VolumeMeshPlan.TryCreate(full, requests, 7, long.MaxValue));
-            Assert.AreEqual(full.ChargedPayloadBytes, actual.ChargedPayloadBytes);
-            return;
-        }
         using var plan = VolumeMeshPlan.TryCreate(actual, requests, 7, long.MaxValue);
         using var baseline = VolumeMeshPlan.TryCreate(full, requests, 7, long.MaxValue);
         Assert.IsNotNull(plan);

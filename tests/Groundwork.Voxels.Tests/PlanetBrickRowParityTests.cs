@@ -49,21 +49,27 @@ public sealed class PlanetBrickRowParityTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void GeologyRowsMatchScalarWithCavesAndIndependentEdits(bool connected)
+    [DataRow(PlanetGeologyField.GeneratorVersion)]
+    [DataRow(PlanetGeologyField.ConnectedGeneratorVersion)]
+    [DataRow(PlanetGeologyField.SeamGeneratorVersion)]
+    public void GeologyRowsMatchScalarWithCavesAndIndependentEdits(uint version)
     {
         var landform = new PlanetLandformRecipe(83, -777, 1253,
             new(61, 901), new(53, 503), new(23, 149), 19, 7, 19);
         var geology = new PlanetGeologyRecipe(landform, 4, 92, 19, 1, 7, 0, 8, 104,
             65536, 65536, 21, 22, 24, 26);
         var relief = new PlanetConnectedRecipe(geology, 59, 5632, 4096, 2560, 1024);
-        var descriptor = new PlanetDescriptor(new Guid("00112233-4455-6677-8899-aabbccddeeff"),
-            new Guid("10213243-5465-7687-98a9-bacbdcedfe0f"), 42,
-            connected ? PlanetGeologyField.ConnectedGeneratorVersion : PlanetGeologyField.GeneratorVersion, 1, 1,
-            connected ? relief.ParameterSha256 : geology.ParameterSha256, 128);
-        var field = connected ? PlanetTerrainGenerator.CreateConnected(descriptor, relief) :
-            PlanetTerrainGenerator.Create(descriptor, geology: geology);
+        var seam = new PlanetSeamRecipe(relief, 5, 4000, 6, 27);
+        PlanetDescriptor Describe(string recipe) => new(new Guid("00112233-4455-6677-8899-aabbccddeeff"),
+            new Guid("10213243-5465-7687-98a9-bacbdcedfe0f"), 42, version, 1, 1, recipe, 128);
+        var field = version switch
+        {
+            PlanetGeologyField.SeamGeneratorVersion =>
+                PlanetTerrainGenerator.CreateSeamed(Describe(seam.ParameterSha256), seam),
+            PlanetGeologyField.ConnectedGeneratorVersion =>
+                PlanetTerrainGenerator.CreateConnected(Describe(relief.ParameterSha256), relief),
+            _ => PlanetTerrainGenerator.Create(Describe(geology.ParameterSha256), geology: geology),
+        };
         var added = Apply(Overlay(field), new VolumeBrushIntent(1, 1, 0,
             new LatticeCoordinate(95, -1, -1), new LatticeCoordinate(97, 1, 1),
             VolumeBrushOperation.Add, 21));

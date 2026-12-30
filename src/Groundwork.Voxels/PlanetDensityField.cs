@@ -782,6 +782,10 @@ public sealed class PlanetDensityField : IPlanetBrickSource
         return RoundDivide((long)layer.Amplitude * ridge, NoiseHalfRange);
     }
 
+    /// <summary>Writes the noise of consecutive X samples, identical to <see cref="Noise"/>.</summary>
+    internal void FillNoiseRow(LatticeCoordinate origin, int scale, ulong stream, Span<int> values) =>
+        new NoiseRow(Descriptor.Seed, origin, scale, stream).Fill(values);
+
     // Version 1 value noise interpolates X, then Y, then Z with Euclidean grid coordinates.
     internal int Noise(LatticeCoordinate vertex, int scale, ulong stream)
     {
