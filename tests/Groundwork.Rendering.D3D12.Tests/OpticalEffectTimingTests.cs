@@ -11,7 +11,7 @@ public sealed partial class PresentationSmokeTests
     private sealed record OpticalEffect(string Name, RenderSky Sky, bool KeepsHistory = false);
 
     private sealed record OpticalEffectTiming(string View, string Effect, int Width, int Height, double MedianMicroseconds,
-        double P95Microseconds, double MedianAboveAirMicroseconds, double[] Microseconds);
+        double P95Microseconds, double MedianAboveAirMicroseconds, double[] Microseconds, SkyGpuCloudPasses MedianCloudPasses);
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task OpticalEffectGpuTimings()
@@ -37,7 +37,19 @@ public sealed partial class PresentationSmokeTests
             await MeasureOpticalEffects(output, 1, 192, 108, warp: true);
             using var report = JsonDocument.Parse(await File.ReadAllBytesAsync(output));
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
-            Assert.AreEqual(10 + 4 * 2, report.RootElement.GetProperty("timings").GetArrayLength());
+            var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
+            Assert.HasCount(11 + 4 * 2, timings);
+            foreach (var timing in timings)
+            {
+                var effect = timing.GetProperty("Effect").GetString()!;
+                var passes = timing.GetProperty("MedianCloudPasses").Deserialize<SkyGpuCloudPasses>();
+                var layered = effect == "deck" || effect.StartsWith("layers", StringComparison.Ordinal);
+                Assert.AreEqual(layered, passes.NoiseMicroseconds > 0 && passes.CompositeMicroseconds > 0, effect);
+                Assert.AreEqual(effect.StartsWith("layers-temporal", StringComparison.Ordinal),
+                    passes.TraceMicroseconds > 0 && passes.ResolveMicroseconds > 0, effect);
+                if (layered) Assert.AreEqual(timing.GetProperty("MedianMicroseconds").GetDouble(), passes.NoiseMicroseconds +
+                    passes.TraceMicroseconds + passes.ResolveMicroseconds + passes.CompositeMicroseconds, .01, effect);
+            }
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -54,7 +66,7 @@ public sealed partial class PresentationSmokeTests
             if (!warp) await run.ResizeClient(width, height);
             var camera = run.NaturalCamera(rise: .1f);
             var effects = OpticalEffects(run.NaturalSky(rise: .1f), night);
-            var samples = effects.Select(_ => new List<double>()).ToArray();
+            var samples = effects.Select(_ => new List<SkyGpuTiming>()).ToArray();
             adapter = run.Renderer.ReadDiagnostics().Adapter;
             // The first pass over all effects creates pipelines and targets.
             foreach (var effect in effects)
@@ -73,7 +85,7 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, drawn.Snapshot.OpticalStatus, effects[index].Name);
                 size = (drawn.Pixels.Width, drawn.Pixels.Height);
                 await run.AwaitIdle();
-                samples[index].Add(run.Gpu.ReadSkyTimingForTests(drawn.Sequence).SkyMicroseconds);
+                samples[index].Add(run.Gpu.ReadSkyTimingForTests(drawn.Sequence));
             }
             if (!warp) Assert.AreEqual((width, height), size, "The measurement needs the full client area.");
             AddTimings(night ? "world-night" : "world-day", effects.Select(effect => effect.Name).ToArray(), samples, size);
@@ -88,13 +100,13 @@ public sealed partial class PresentationSmokeTests
             {
                 var request = SessionGlobeFrame(altitude, slope);
                 (string Name, CloudLayers Layers)[] layers = [("layers", GlobeLayers), ("deck", GlobeDeck)];
-                var samples = layers.Select(_ => new List<double>()).ToArray();
+                var samples = layers.Select(_ => new List<SkyGpuTiming>()).ToArray();
                 for (var frame = -1; frame < frames; frame++)
                 for (var step = 0; step < layers.Length; step++)
                 {
                     var index = (frame & 1) == 0 ? step : layers.Length - 1 - step;
                     RenderSessionGlobe(gpu, request, layers[index].Layers, D3D12OpticalStatus.ReadyRasterForeground, width, height);
-                    var time = gpu.ReadSkyTimingForTests(request.Sequence).SkyMicroseconds;
+                    var time = gpu.ReadSkyTimingForTests(request.Sequence);
                     if (frame >= 0) samples[index].Add(time);
                 }
                 AddTimings(name, layers.Select(item => item.Name).ToArray(), samples, (width, height));
@@ -113,23 +125,30 @@ public sealed partial class PresentationSmokeTests
             timings,
         }, OpticalTimingJson));
 
-        void AddTimings(string view, string[] names, List<double>[] samples, (int Width, int Height) size)
+        void AddTimings(string view, string[] names, List<SkyGpuTiming>[] samples, (int Width, int Height) size)
         {
-            var air = names[0] == "air" ? Percentile(samples[0], .5) : double.NaN;
+            var air = names[0] == "air" ? Percentile(samples[0], .5, Total) : double.NaN;
             for (var index = 0; index < names.Length; index++)
             {
-                Assert.IsTrue(samples[index].TrueForAll(value => double.IsFinite(value) && value > 0), names[index]);
-                var median = Percentile(samples[index], .5);
+                Assert.IsTrue(samples[index].TrueForAll(value => double.IsFinite(Total(value)) && Total(value) > 0), names[index]);
+                var median = Percentile(samples[index], .5, Total);
+                var p95 = Percentile(samples[index], .95, Total);
                 var above = double.IsNaN(air) ? 0 : median - air;
-                timings.Add(new(view, names[index], size.Width, size.Height, median, Percentile(samples[index], .95), above, [.. samples[index]]));
+                timings.Add(new(view, names[index], size.Width, size.Height, median, p95, above,
+                    [.. samples[index].Select(Total)], new(Percentile(samples[index], .5, value => value.CloudPasses.NoiseMicroseconds),
+                        Percentile(samples[index], .5, value => value.CloudPasses.TraceMicroseconds),
+                        Percentile(samples[index], .5, value => value.CloudPasses.ResolveMicroseconds),
+                        Percentile(samples[index], .5, value => value.CloudPasses.CompositeMicroseconds))));
                 Console.WriteLine($"OPTICAL EFFECT {view} {names[index]}: {size.Width}x{size.Height}; median={median:0.0} us; " +
-                    $"p95={Percentile(samples[index], .95):0.0} us; aboveAir={above:0.0} us; frames={samples[index].Count}");
+                    $"p95={p95:0.0} us; aboveAir={above:0.0} us; frames={samples[index].Count}");
             }
         }
 
-        static double Percentile(List<double> values, double share)
+        static double Total(SkyGpuTiming timing) => timing.SkyMicroseconds;
+
+        static double Percentile(List<SkyGpuTiming> values, double share, Func<SkyGpuTiming, double> select)
         {
-            var sorted = values.Order().ToArray();
+            var sorted = values.Select(select).Order().ToArray();
             return sorted[(int)Math.Ceiling(share * sorted.Length) - 1];
         }
     }
@@ -149,13 +168,20 @@ public sealed partial class PresentationSmokeTests
         };
         var clouds = air with { Clouds = VolumeCloudSky().Clouds, CloudLighting = lighting };
         var layers = air with { CloudLayers = GlobeLayers, CloudLighting = lighting };
+        var temporal = WithTemporalClouds(layers);
+        // The other effects keep the first catalogue without light. This one has the full night sky, which is dark by day.
+        var stars = temporal with
+        {
+            Celestial = new(Quaternion.Identity, night ? 1 : 0, night ? 1 : 0, RenderCelestialCatalogue.BrightStarsJ2000V3),
+        };
         return
         [
             new("air", air),
             new("clouds", clouds),
             new("clouds-reduced", WithReducedClouds(clouds)),
             new("layers", layers),
-            new("layers-temporal", WithTemporalClouds(layers), KeepsHistory: true),
+            new("layers-temporal", temporal, KeepsHistory: true),
+            new("layers-temporal-stars", stars, KeepsHistory: true),
             new("deck", layers with { CloudLayers = GlobeDeck }),
             new("aurora", air with { Aurora = natural.Aurora }),
             new("fog", air with { GroundFog = VisibleGroundFog }),

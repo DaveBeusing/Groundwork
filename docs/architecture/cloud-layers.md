@@ -47,7 +47,8 @@ carving. Outside a cloud it stops after 24. The first light sample is carved as 
 ### Noise textures
 
 The shader reads this noise from two textures. On a software Vulkan device the march then took 14 to 45 percent of its
-former time, 14 to 25 percent in most of ten views. GPU time needs a hardware measurement.
+former time, 14 to 25 percent in most of ten views. On an RTX PRO 5000 Laptop
+the whole optical composite got 18 to 61 percent shorter, see [the optical runtime](finite-optical-runtime.md).
 
 - **Columns:** the mixed noise depends only on the direction from the planet centre, not on the height. One pass per frame
   writes it into a map around the camera, one layer in each channel. The size of a texel grows with the distance: about
@@ -85,7 +86,7 @@ larger values come from rounding at cloud edges.
 
 ## Not covered
 
-- GPU time, native D3D12 output and installed game use.
+- Native D3D12 output and installed game use.
 - Shadows of clouds on terrain, rain below a cloud and lightning.
 - Absorption by the drop size and colour of real clouds. All wavelengths have the same extinction.
 

@@ -367,7 +367,7 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private void DrawVolumeOpticalComposite(ID3D12GraphicsCommandList* commands, GpuTarget target,
-        in RenderFrame frame, ref FrameSkyPreparation preparation)
+        in RenderFrame frame, ref FrameSkyPreparation preparation, ref ShadowTimingLayout timingLayout)
     {
         ref readonly var sky = ref preparation.Get(target, frame.Sky!.Value);
         var profile = frame.Sky.Value.Optical!.Value;
@@ -413,9 +413,13 @@ internal sealed unsafe partial class GpuDevice
         var depthDescriptor = firstDescriptor;
         depthDescriptor.ptr += increment;
         _cloudBulgesRecorded = false;
-        if (frame.Sky.Value.CloudLayers.HasValue) WriteCloudNoise(commands, frameConstants);
+        if (frame.Sky.Value.CloudLayers.HasValue)
+        {
+            WriteCloudNoise(commands, frameConstants);
+            if (_terrainTiming is { MeasuresSky: true } timing) timingLayout.CloudNoiseEnd = timing.Stamp(commands, ref timingLayout);
+        }
         if (_recordingReducedClouds) DrawReducedClouds(commands, frameConstants, depthDescriptor);
-        if (_recordingTemporalClouds) DrawTemporalClouds(commands, target, frame.Sky.Value, frameConstants, depthDescriptor);
+        if (_recordingTemporalClouds) DrawTemporalClouds(commands, target, frame.Sky.Value, frameConstants, depthDescriptor, ref timingLayout);
         var rtv = target.Rtv;
         BindFrameRaster(commands, target);
         commands->OMSetRenderTargets(1, &rtv, false, null);
