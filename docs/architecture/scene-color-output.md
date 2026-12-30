@@ -8,7 +8,7 @@ Material inputs, vertex colors, sunlight and fog are linear ([ADR-0009](../adr/A
 
 ## Route
 
-1. Every scene pass writes one `R16G16B16A16_FLOAT` target with the extent of the frame. It takes 8 bytes per pixel, about 16 MiB at 1920 x 1080. Depth, geometry and draw order are unchanged.
+1. Every scene pass writes one `R16G16B16A16_FLOAT` target with the [extent of the scene](#scene-extent). It takes 8 bytes per pixel, about 16 MiB at 1920 x 1080. Depth, geometry and draw order are unchanged.
 2. The sky shaders write linear radiance instead of `x / (1 + x)`.
 3. Fog below a sky is authored to match the display-mapped sky. The renderer applies the inverse of that mapping, bounded to four times reference white. Without a sky, fog stays linear as declared.
 4. The `SceneOutput` pass applies the exposure, one tone curve and the sRGB encode, and writes the back buffer once. The curve is linear up to 0.8 and has a continuous shoulder above it. Midtones keep their material value and hue.
@@ -17,6 +17,23 @@ Material inputs, vertex colors, sunlight and fog are linear ([ADR-0009](../adr/A
 `GpuDevice.EncodeSceneColor` is the CPU reference for the curve.
 
 Optional [rain](rain.md) blends into the scene target directly before the `SceneOutput` pass.
+
+## Scene extent
+
+`D3D12SceneColorOutput.MaximumScenePixels` is an opt-in limit for large windows. Null keeps the scene at the size of the
+window. In a window with more pixels, every scene pass and its depth buffer use a smaller extent with the same aspect
+ratio, and the `SceneOutput` pass enlarges the image. GPU time and target memory of the scene then no longer grow with
+the window. Only the output pass does. A window within the limit keeps its exact pixels and shader path.
+
+Clouds, aurora and ground fog need this. Their targets have a fixed limit of 1920 x 1080 pixels, and a larger scene falls
+back to the plain sky. With a limit up to that size they stay active in every window.
+
+The pass enlarges encoded values with a Catmull-Rom filter. The four nearest scene pixels bound the result, so edges do
+not ring. `SmoothEdges` uses the same four pixels as the corners of its edge filter. The image is softer than a scene at
+full size: at 5120 x 2160 and the limit above, one scene pixel covers about 2.3 x 2.3 pixels of the window. Overlays that
+the host draws in their own windows are not affected.
+
+A readback returns the window size. Its depth repeats the scene depth for the enlarged pixels.
 
 ## Clouds, aurora and ground fog
 

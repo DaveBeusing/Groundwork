@@ -28,7 +28,7 @@ The `Rain` pass runs after sky, clouds and fog and before `SceneOutput`. It draw
 - **Number:** 16,384 per volume times the square of the strength, so 4,096 at 0.5. The last sixteenth fades in, so a
   shower grows without single streaks popping up.
 - **Fall:** four speeds from 7 to 10 m/s. The CPU reduces time and position in double precision to a part of the volume.
-- **Width:** at least one pixel. A widened streak is fainter by the same factor.
+- **Width:** at least one pixel of the scene, also below a limited scene extent. A widened streak is fainter by the same factor.
 - **Depth:** terrain and objects hide rain behind them. The pass writes no depth and leaves the alpha of the scene color
   alone, which marks the stars.
 

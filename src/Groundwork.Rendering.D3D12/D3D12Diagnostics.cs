@@ -46,10 +46,23 @@ public readonly record struct D3D12DiagnosticsOptions(bool EnableDebugLayer = fa
 /// <summary>Startup settings for the opt-in scene color output.</summary>
 /// <param name="Exposure">Linear scale applied before the tone curve, above zero and at most 64.</param>
 /// <param name="SmoothEdges">Filter high-contrast edges in the same output pass.</param>
-public sealed record D3D12SceneColorOutput(float Exposure = 1, bool SmoothEdges = true)
+/// <param name="MaximumScenePixels">Null renders the scene at the size of the window. A larger window then renders at
+/// most this many pixels with the aspect ratio of the window, and the output pass enlarges the image.</param>
+public sealed record D3D12SceneColorOutput(float Exposure = 1, bool SmoothEdges = true, int? MaximumScenePixels = null)
 {
     internal const float MaximumExposure = 64;
-    internal bool IsValid => Exposure is > 0 and <= MaximumExposure;
+    internal const int MinimumScenePixels = 64 * 64;
+    internal bool IsValid => Exposure is > 0 and <= MaximumExposure && MaximumScenePixels is null or >= MinimumScenePixels;
+
+    /// <summary>The extent of every scene pass for a window of the given size.</summary>
+    internal (int Width, int Height) SceneExtent(int width, int height)
+    {
+        if (MaximumScenePixels is not { } limit || (long)width * height <= limit) return (width, height);
+        var scale = Math.Sqrt(limit / ((double)width * height));
+        // Rounding down keeps the limit. A very narrow window keeps at least one pixel per axis.
+        var sceneHeight = Math.Max(1, (int)(height * scale + 1e-6));
+        return (Math.Max(1, (int)Math.Min(width * scale + 1e-6, limit / sceneHeight)), sceneHeight);
+    }
 }
 
 /// <summary>The DXGI adapter selected by the renderer. Driver version is optional.</summary>

@@ -18,7 +18,12 @@ internal sealed unsafe partial class GpuDevice
 
     internal bool UsesSceneColor => _sceneColorOutput is not null;
 
-    private readonly record struct SceneOutputConstants(float InverseWidth, float InverseHeight, float Exposure, uint SmoothEdges);
+    // Every scene pass draws into the linear target if there is one. It can be smaller than the caller's buffer.
+    private GpuTarget SceneTarget(GpuTarget output) => _sceneColorTarget ?? output;
+
+    // Extent of the scene and scene pixels per output pixel. A scale of exactly one keeps the unscaled path.
+    private readonly record struct SceneOutputConstants(float InverseWidth, float InverseHeight, float Exposure, uint SmoothEdges,
+        float ScaleX, float ScaleY);
 
     // Fog must meet the sky at the horizon. The linear sky no longer applies x / (1 + x), so undo it for fog as well.
     private static RenderFrame SceneLinearFrame(in RenderFrame frame) =>
@@ -192,8 +197,10 @@ internal sealed unsafe partial class GpuDevice
         commands->SetGraphicsRootSignature(_sceneOutputRoot);
         var heap = _sceneColorSrv;
         commands->SetDescriptorHeaps(1, &heap);
-        var constants = new SceneOutputConstants(1f / output.Width, 1f / output.Height,
-            _sceneColorOutput!.Exposure, _sceneColorOutput.SmoothEdges ? 1u : 0u);
+        var constants = new SceneOutputConstants(1f / source.Width, 1f / source.Height,
+            _sceneColorOutput!.Exposure, _sceneColorOutput.SmoothEdges ? 1u : 0u,
+            source.Width == output.Width ? 1 : (float)source.Width / output.Width,
+            source.Height == output.Height ? 1 : (float)source.Height / output.Height);
         commands->SetGraphicsRoot32BitConstants(0, (uint)(sizeof(SceneOutputConstants) / sizeof(uint)), &constants, 0);
         commands->SetGraphicsRootDescriptorTable(1, heap->GetGPUDescriptorHandleForHeapStart());
         commands->DrawInstanced(3, 1, 0, 0);

@@ -125,6 +125,8 @@ internal sealed unsafe partial class GpuDevice
         private readonly ulong _depthGeneration;
         private readonly int _width;
         private readonly int _height;
+        private readonly int _depthWidth;
+        private readonly int _depthHeight;
         private ID3D12Resource* _buffer;
         private readonly D3D12_PLACED_SUBRESOURCE_FOOTPRINT _color;
         private readonly D3D12_PLACED_SUBRESOURCE_FOOTPRINT _depth;
@@ -136,6 +138,8 @@ internal sealed unsafe partial class GpuDevice
             _depthGeneration = owner._depthGeneration;
             _width = target.Width;
             _height = target.Height;
+            _depthWidth = owner._depthWidth;
+            _depthHeight = owner._depthHeight;
             var device = owner._device;
             var colorDescription = target.Buffer->GetDesc();
             var depthDescription = owner._depth->GetDesc();
@@ -147,7 +151,7 @@ internal sealed unsafe partial class GpuDevice
             _color = colorFootprint;
             _depth = depthFootprint;
             _bytes = Math.Max(depthOffset + depthBytes, _depth.Offset + (ulong)_depth.Footprint.RowPitch * depthDescription.Height);
-            if (!ContainsLogicalRows(_color, _depth.Offset) || !ContainsLogicalRows(_depth, _bytes))
+            if (!ContainsLogicalRows(_color, _width, _height, _depth.Offset) || !ContainsLogicalRows(_depth, _depthWidth, _depthHeight, _bytes))
                 throw new InvalidOperationException("The native copy footprints do not cover the declared color and depth rows.");
             _buffer = CreateResource(device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_READBACK,
                 Buffer(_bytes), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST);
@@ -158,13 +162,13 @@ internal sealed unsafe partial class GpuDevice
             _buffer != null && ReferenceEquals(_owner, owner) && _depthGeneration == owner._depthGeneration &&
             target.Width == _width && target.Height == _height;
 
-        private bool ContainsLogicalRows(D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint, ulong end)
+        private static bool ContainsLogicalRows(D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint, int width, int height, ulong end)
         {
-            var rowBytes = checked((uint)_width * sizeof(uint));
-            return footprint.Footprint.Width == (uint)_width && footprint.Footprint.Height == (uint)_height &&
+            var rowBytes = checked((uint)width * sizeof(uint));
+            return footprint.Footprint.Width == (uint)width && footprint.Footprint.Height == (uint)height &&
                 footprint.Footprint.Depth == 1 && footprint.Footprint.RowPitch >= rowBytes &&
                 footprint.Offset <= end &&
-                (ulong)(_height - 1) * footprint.Footprint.RowPitch + rowBytes <= end - footprint.Offset;
+                (ulong)(height - 1) * footprint.Footprint.RowPitch + rowBytes <= end - footprint.Offset;
         }
 
         internal void Record(ID3D12GraphicsCommandList* commands, ID3D12Resource* color, ID3D12Resource* depth)
@@ -212,11 +216,16 @@ internal sealed unsafe partial class GpuDevice
                 for (int row = 0; row < height; row++)
                 {
                     var color = (byte*)mapped + _color.Offset + row * _color.Footprint.RowPitch;
-                    var depth = (byte*)mapped + _depth.Offset + row * _depth.Footprint.RowPitch;
+                    // A smaller scene has one depth texel for several pixels of the window.
+                    var depth = (float*)((byte*)mapped + _depth.Offset + (long)row * _depthHeight / height * _depth.Footprint.RowPitch);
                     // The portable readback pass declares packed texels only. Never expose the
                     // bytes between rows, the two planes, or the end of the native resource.
                     new ReadOnlySpan<byte>(color, width * 4).CopyTo(colors.AsSpan(row * width * 4, width * 4));
-                    new ReadOnlySpan<float>(depth, width).CopyTo(depths.AsSpan(row * width, width));
+                    if (_depthWidth == width)
+                        new ReadOnlySpan<float>(depth, width).CopyTo(depths.AsSpan(row * width, width));
+                    else
+                        for (var x = 0; x < width; x++)
+                            depths[row * width + x] = depth[(long)x * _depthWidth / width];
                 }
             }
             finally

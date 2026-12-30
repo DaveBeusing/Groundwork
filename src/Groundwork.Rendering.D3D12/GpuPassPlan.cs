@@ -12,7 +12,7 @@ internal readonly record struct GpuPassShape(
     bool TransparentPropsAfterSky = false, bool SkyAfterOpaque = false, bool SkyReplacesColorClear = false,
     bool PreserveColor = false, bool SkyInitializesColor = false, bool PropMaterialConstants = false, bool Optical = false,
     bool VolumeOptical = false, bool ForegroundReplay = false, bool ForegroundWorld = false,
-    bool SceneColor = false, bool Rain = false);
+    bool SceneColor = false, int OutputWidth = 0, int OutputHeight = 0, bool Rain = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -82,8 +82,16 @@ internal static class GpuPassPlan
             shape.Optical && ((long)shape.Width * shape.Height > GpuDevice.OpticalMaximumPixels ||
                 !shape.Sky || !shape.SkyAfterOpaque || shape.SkyReplacesColorClear ||
                 shape.PreserveColor || shape.SkyInitializesColor || shape.FollowOn || shape.TransparentPropsAfterSky) ||
-            !shape.Readback && !shape.Present ||
-            shape.Readback && (long)shape.Width * shape.Height * (sizeof(uint) + sizeof(float)) > RenderPlanLimits.BufferBytes)
+            !shape.Readback && !shape.Present)
+            return false;
+        // Zero keeps the extent of the scene. Only the output pass of the linear target can change the size.
+        var output = new RenderExtent(RenderExtentClass.FrameTexture,
+            shape.OutputWidth == 0 ? shape.Width : shape.OutputWidth, shape.OutputHeight == 0 ? shape.Height : shape.OutputHeight);
+        var scaled = output.Width != shape.Width || output.Height != shape.Height;
+        var readbackBytes = (long)output.Width * output.Height * sizeof(uint) + (long)shape.Width * shape.Height * sizeof(float);
+        if (scaled && !shape.SceneColor || output.Width is < 1 or > RenderPlanLimits.TextureDimension ||
+            output.Height is < 1 or > RenderPlanLimits.TextureDimension ||
+            shape.Readback && readbackBytes > RenderPlanLimits.BufferBytes)
             return false;
 
         // The linear target blends the volume sky in place, so that route needs no separate legacy color.
@@ -94,11 +102,11 @@ internal static class GpuPassPlan
         var resources = ImmutableArray.CreateBuilder<RenderResourceDescriptor>(8);
         var passes = ImmutableArray.CreateBuilder<RenderPassDescriptor>(11);
         RenderPassId previous = default;
-        var extent = new RenderExtent(RenderExtentClass.FrameTexture, shape.Width, shape.Height);
+        var extent = new RenderExtent(scaled ? RenderExtentClass.FixedTexture : RenderExtentClass.FrameTexture, shape.Width, shape.Height);
         var colorUsage = RenderResourceUsage.ColorAttachment |
             (shape.Present ? RenderResourceUsage.Present : RenderResourceUsage.None) |
             (shape.Readback ? RenderResourceUsage.CopySource : RenderResourceUsage.None);
-        resources.Add(Import(Color, RenderResourceFormat.Rgba8Unorm, extent, colorUsage,
+        resources.Add(Import(Color, RenderResourceFormat.Rgba8Unorm, output, colorUsage,
             shape.Present ? RenderResourceState.Present : RenderResourceState.Common, initialized: shape.PreserveColor));
         if (shape.VolumeOptical && !shape.SceneColor)
             resources.Add(Import(VolumeLegacyColor, RenderResourceFormat.Rgba8Unorm, extent,
@@ -252,8 +260,7 @@ internal static class GpuPassPlan
         if (shape.Readback)
         {
             // One logical packed color/depth footprint, excluding the unread native row/plane padding.
-            var bytes = checked(shape.Width * shape.Height * (sizeof(uint) + sizeof(float)));
-            resources.Add(Import(PackedReadback, RenderResourceFormat.Buffer, new(RenderExtentClass.Buffer, bytes, 1),
+            resources.Add(Import(PackedReadback, RenderResourceFormat.Buffer, new(RenderExtentClass.Buffer, (int)readbackBytes, 1),
                 RenderResourceUsage.CopyDestination | RenderResourceUsage.Readback,
                 RenderResourceState.CopyDestination, initialized: false));
             Add(Copy, [Input(Color, RenderResourceState.CopySource), Input(Depth, RenderResourceState.CopySource)],

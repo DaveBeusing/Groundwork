@@ -80,12 +80,12 @@ internal sealed unsafe partial class GpuDevice
         _volumeOpticalReason = D3D12VolumeOpticalAdmissionReason.UnsupportedProfile;
         if (!_volumeForegroundOpticalPreview || !_opticalEnabled || !TwilightPreviewEnabledForTests ||
             SkyLookupPrototypeEnabledForTests || SkySolarTableEnabledForTests || subsequent.HasValue ||
-            damageReadbackForTests || !TryAdmitForeground(target, frame, owner, out var admission))
+            damageReadbackForTests || !TryAdmitForeground(SceneTarget(target), frame, owner, out var admission))
         {
             PublishVolumeOpticalStatus(D3D12OpticalStatus.UnsupportedCoverage, _volumeOpticalReason);
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
         }
-        if (!TryPrepareVolumeForegroundTarget(target, frame.Sky!.Value))
+        if (!TryPrepareVolumeForegroundTarget(SceneTarget(target), frame.Sky!.Value))
         {
             PublishVolumeOpticalStatus(D3D12OpticalStatus.LegacyFallback,
                 D3D12VolumeOpticalAdmissionReason.OptionalResourcesUnavailable);
