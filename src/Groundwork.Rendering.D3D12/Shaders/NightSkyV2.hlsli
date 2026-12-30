@@ -1,4 +1,4 @@
-// Authored night-sky content for RenderCelestialCatalogue.BrightStarsJ2000V2. Apache-2.0.
+// Authored night-sky content for RenderCelestialCatalogue.BrightStarsJ2000V2 and V3. Apache-2.0.
 // Bright stars come from the generated HYG catalogue. The fainter field, the galactic band and
 // the nebulae below are authored presentation in the same J2000 frame, not observational data.
 #ifndef GROUNDWORK_NIGHT_SKY_V2
@@ -89,6 +89,8 @@ float3 NightCatalogueStars(float3 ray, float sigma, float energy)
     return radiance;
 }
 
+#include "NightNebulae.hlsli"
+
 struct NightCell
 {
     float3 Star;
@@ -164,7 +166,7 @@ float NightEllipse(float3 g, float3 centre, float3 major, float2 inverseSquared)
     return exp(-along * along * inverseSquared.x - across * inverseSquared.y);
 }
 
-float3 NightGalaxy(float3 g)
+float3 NightGalaxy(float3 g, bool emission)
 {
     float latitude = g.z;
     float3 light = 0;
@@ -198,7 +200,7 @@ float3 NightGalaxy(float3 g)
         light *= 1 - smoothstep(0.30, 0.45, abs(latitude));
 
         // Emission nebulae: Lagoon/Eagle, Carina, North America, Rosette and Orion.
-        float glow = 0.8 * NightEllipse(g, float3(0.9943, 0.1045, -0.0209), float3(-0.1045, 0.9945, 0), float2(900, 2600)) +
+        float glow = !emission ? 0 : 0.8 * NightEllipse(g, float3(0.9943, 0.1045, -0.0209), float3(-0.1045, 0.9945, 0), float2(900, 2600)) +
             0.7 * NightEllipse(g, float3(0.9563, 0.2924, 0.0140), float3(0, 0, 1), float2(2200, 3600)) +
             1.4 * NightEllipse(g, float3(0.2985, -0.9544, -0.0105), float3(0.9545, 0.2985, 0), float2(1300, 2400)) +
             0.7 * NightEllipse(g, float3(0.0871, 0.9961, -0.0105), float3(0, 0, 1), float2(900, 1800)) +
@@ -224,7 +226,8 @@ float3 NightGalaxy(float3 g)
     return light;
 }
 
-float4 NightSkyV2Radiance(float3 ray, float pixelRadius, float starStrength, float backgroundStrength)
+// Version 3 replaces the six emission patches of version 2 with the nebula table.
+float4 NightSkyV2Radiance(float3 ray, float pixelRadius, float starStrength, float backgroundStrength, bool nebulae)
 {
     // Sharper than V1 but wide enough that a moving camera does not make stars flicker.
     float sigma = clamp(0.85 * pixelRadius, 0.0005, 0.02);
@@ -237,11 +240,13 @@ float4 NightSkyV2Radiance(float3 ray, float pixelRadius, float starStrength, flo
     float3 background = 0;
     [branch] if (backgroundStrength > 0)
     {
-        background = NightGalaxy(NightGalactic(ray));
+        background = NightGalaxy(NightGalactic(ray), !nebulae);
         // The brightest unresolved stars sparkle inside the band. Dust dims them with the band itself.
         [branch] if (background.g > 0.002)
             background += background * (NightStarDust(ray, sigma, 157, 0x7f4a11u) +
                 NightStarDust(ray, sigma, 211, 0x13c6e9u));
+        [branch] if (nebulae)
+            background += NightNebulae(ray, pixelRadius);
     }
     return float4(stars + backgroundStrength * background, dot(stars, float3(0.2126, 0.7152, 0.0722)));
 }

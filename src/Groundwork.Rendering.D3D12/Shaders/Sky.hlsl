@@ -297,8 +297,8 @@ float4 CelestialRadiance(float3 ray, float pixelRadius)
     float3 q = -CelestialRotation.xyz;
     float3 celestial = ray + 2 * cross(q, cross(q, ray) + CelestialRotation.w * ray);
     // The strength's z component carries the catalogue version, uniform for the draw.
-    [branch] if (CelestialStrength.z == 2)
-        return NightSkyV2Radiance(celestial, pixelRadius, CelestialStrength.x, CelestialStrength.y);
+    [branch] if (CelestialStrength.z >= 2)
+        return NightSkyV2Radiance(celestial, pixelRadius, CelestialStrength.x, CelestialStrength.y, CelestialStrength.z == 3);
     // The prepared catalogue's conservative bins include the entire support.
     float3 stars = CelestialStrength.x * CatalogueRadiance(celestial, pixelRadius);
     return float4(stars + CelestialStrength.y * GalacticBackgroundRadiance(celestial),

@@ -20,6 +20,7 @@ public sealed partial class PresentationSmokeTests
         var sky = SkyFixture() with { Celestial = basis };
         Assert.AreEqual(RenderSubmissionResult.Accepted, admission.TrySubmit(new RenderFrame(1, Vector4.Zero) { Sky = sky }));
         Assert.IsTrue((basis with { Catalogue = RenderCelestialCatalogue.BrightStarsJ2000V2 }).IsValid);
+        Assert.IsTrue((basis with { Catalogue = RenderCelestialCatalogue.BrightStarsJ2000V3 }).IsValid);
         foreach (var invalid in new[]
         {
             basis with { CelestialToPlanet = default },
@@ -35,7 +36,7 @@ public sealed partial class PresentationSmokeTests
             basis with { BackgroundRadiance = -1 },
             basis with { BackgroundRadiance = 4.01f },
             basis with { Catalogue = (RenderCelestialCatalogue)0 },
-            basis with { Catalogue = (RenderCelestialCatalogue)3 },
+            basis with { Catalogue = (RenderCelestialCatalogue)4 },
             basis with { Catalogue = (RenderCelestialCatalogue)255 },
         })
         {
@@ -351,6 +352,7 @@ public sealed partial class PresentationSmokeTests
     [TestMethod]
     [DataRow(RenderCelestialCatalogue.BrightStarsJ2000V1)]
     [DataRow(RenderCelestialCatalogue.BrightStarsJ2000V2)]
+    [DataRow(RenderCelestialCatalogue.BrightStarsJ2000V3)]
     public void WarpCelestialSkySceneColorKeepsPointSourcesSharp(RenderCelestialCatalogue catalogue)
     {
         const int width = 321, height = 181;
