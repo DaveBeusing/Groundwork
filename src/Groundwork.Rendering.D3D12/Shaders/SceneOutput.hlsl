@@ -58,7 +58,7 @@ float4 Enlarged(float2 position)
     float2 scene = position * Scale;
     float2 center = floor(scene - 0.5) + 0.5;
     float2 f = scene - center;
-    int2 corner = int2(center);
+    int2 corner = int2(floor(center)); // -1 before the first texel center
     float4 sources[4];
     float3 colors[4];
     float marker = 0;
@@ -80,11 +80,14 @@ float4 Enlarged(float2 position)
     float2 w2 = f * (0.5 + f * (2 - 1.5 * f));
     float2 w3 = f * f * (-0.5 + 0.5 * f);
     float2 inner = w1 + w2;
-    float2 uvInner = (center + w2 / inner) * InverseExtent;
+    float2 offset = w2 / inner;
+    float2 uvInner = (center + offset) * InverseExtent;
     float2 uvBefore = (center - 1) * InverseExtent;
     float2 uvAfter = (center + 2) * InverseExtent;
+    // The inner tap needs only the four loaded texels. Blending them after encoding keeps a bright edge in place.
     // The four corner taps have almost no weight.
-    float3 color = Filtered(uvInner) * (inner.x * inner.y) +
+    float3 middle = lerp(lerp(colors[0], colors[1], offset.x), lerp(colors[2], colors[3], offset.x), offset.y);
+    float3 color = middle * (inner.x * inner.y) +
         Filtered(float2(uvInner.x, uvBefore.y)) * (inner.x * w0.y) + Filtered(float2(uvInner.x, uvAfter.y)) * (inner.x * w3.y) +
         Filtered(float2(uvBefore.x, uvInner.y)) * (w0.x * inner.y) + Filtered(float2(uvAfter.x, uvInner.y)) * (w3.x * inner.y);
     float weight = inner.x * inner.y + inner.x * (w0.y + w3.y) + inner.y * (w0.x + w3.x);
