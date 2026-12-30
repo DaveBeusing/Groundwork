@@ -250,9 +250,11 @@ internal static partial class VolumeCollision
         bool projected = projectedContact && pointAxis && !exhaustive && endA is null && endB is null &&
             walkingPolicy==WalkingQueryPolicy.None && !observeOne && scanOutput.Length==0 && blockOutput.Length==0;
         bool pointInitialAxis = !exhaustive && a.X == b.X && a.Y == b.Y && a.Z == b.Z;
-        if (Solid(g, a) || !pointInitialAxis && (Solid(g, b) || Solid(g, (a + b) * 0.5)))
-            return FinishWalkingScan(new(VolumeQueryStatus.InitialOverlap, 0, default, g.Info, 0), "DensityInitialOverlap",trace,traceSweep,scanOutput,in scanState);
-        var speed = Math.Max(da.Length, db.Length); var fraction = initialFraction; var tests = 0;
+        var tests = 0;
+        if (Embedded(g, a, limits, ref tests) || !pointInitialAxis &&
+            (Embedded(g, b, limits, ref tests) || Embedded(g, (a + b) * 0.5, limits, ref tests)))
+            return FinishWalkingScan(new(VolumeQueryStatus.InitialOverlap, 0, default, g.Info, tests), "DensityInitialOverlap",trace,traceSweep,scanOutput,in scanState);
+        var speed = Math.Max(da.Length, db.Length); var fraction = initialFraction;
         const double skin = 1e-4;
         var frontLimit = r - skin;
         var backLimit = -r + skin;
@@ -707,6 +709,69 @@ internal static partial class VolumeCollision
         if (TryFinishSkinContact(g,a,b,da,db,fraction,r,skin,nearestMesh,nearestTriangle,limits,ref tests,ref manifold,out var skinContact,leaves:leaves))
         { result=FinishWalkingScan(skinContact,"StallSkinContactCertificate",trace,traceSweep,none,in scanState); return true; }
         result=default;
+        return false;
+    }
+
+    // Next to very uneven densities the trilinear solid can bulge past the committed mesh by more than a body radius.
+    // The mesh is the surface that bodies touch, so there it decides: a point is outside when a straight segment
+    // reaches an open corner of its cell without crossing a triangle. Without that proof it stays embedded.
+    // The proof runs only for a start that trilinear density rejects. Its triangles count against the query's limits.
+    private static bool Embedded(VolumeGeneration g, CollisionVector p, VolumeQueryLimits limits, ref int tests) =>
+        Solid(g, p) && !ReachesOpenCorner(g, p, limits, ref tests);
+
+    private static bool ReachesOpenCorner(VolumeGeneration g, CollisionVector p, VolumeQueryLimits limits, ref int tests)
+    {
+        var plan = g.Artifacts!.Plan;
+        var x = (int)Math.Floor(p.X); var y = (int)Math.Floor(p.Y); var z = (int)Math.Floor(p.Z);
+        for (var corner = 0; corner < 8; corner++)
+        {
+            var i = x + (corner & 1); var j = y + (corner >> 1 & 1); var k = z + (corner >> 2);
+            var open = new CollisionVector(i, j, k);
+            // A corner past the window's last vertex has no weight in the trilinear value either.
+            if (!Covers(g, p, Max(p, open)) || plan.ReadLattice(i, j, k) <= 0) continue;
+            if (limits.TriangleTests <= tests) return false;
+            var crossed = CrossesTriangle(g, p, open, new(limits.TriangleTests - tests, limits.Iterations), out var charged);
+            tests += charged;
+            if (!crossed) return true;
+        }
+        return false;
+    }
+
+    // True also when the budget ends before the whole segment is checked.
+    private static bool CrossesTriangle(VolumeGeneration g, CollisionVector from, CollisionVector to,
+        VolumeQueryLimits limits, out int tests)
+    {
+        tests = 0;
+        var delta = to - from;
+        var ray = new VolumeCollisionRayBounds(from, delta);
+        var artifacts = g.Artifacts!;
+        for (var meshIndex = 0; meshIndex < artifacts.Meshes.Length; meshIndex++)
+        {
+            var mesh = artifacts.Meshes[meshIndex];
+            var offset = MeshOffset(g, mesh);
+            var hierarchy = artifacts.CollisionHierarchy[meshIndex];
+            var nodeIndex = artifacts.CollisionMetadata[meshIndex].Valid && hierarchy.Length != 0 &&
+                hierarchy[0].Bounds.HasFiniteTranslatedDomain(offset) ? 0 : hierarchy.Length;
+            for (var triangleIndex = 0; triangleIndex < mesh.Triangles.Length; triangleIndex++)
+            {
+                var skipped = 0;
+                while (nodeIndex < hierarchy.Length && hierarchy[nodeIndex].FirstTriangle == triangleIndex)
+                {
+                    ref readonly var node = ref hierarchy[nodeIndex];
+                    if (!ray.Misses(node.Bounds, offset)) { nodeIndex++; continue; }
+                    skipped = node.TriangleCount;
+                    nodeIndex = node.Escape;
+                    break;
+                }
+                var charge = Math.Max(1, skipped);
+                if (charge > limits.TriangleTests - tests) { tests = limits.TriangleTests; return true; }
+                tests += charge;
+                if (skipped > 0) { triangleIndex += skipped - 1; continue; }
+                ref readonly var triangle = ref mesh.Triangles[triangleIndex];
+                if (Intersect(from, delta, Vertex(offset, triangle.A.Position), Vertex(offset, triangle.B.Position),
+                    Vertex(offset, triangle.C.Position), out _)) return true;
+            }
+        }
         return false;
     }
 

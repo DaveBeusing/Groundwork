@@ -1158,6 +1158,76 @@ public sealed class VolumeCollisionTests
             }));
     }
 
+    // The surface is the plane x + y + z = 10. Density falls far faster below it than it rises above it.
+    private static long UnevenPlane(LatticeCoordinate p)
+    {
+        var distance = (long)(p.X + p.Y + p.Z - 10);
+        return distance < 0 ? distance * 20 : distance;
+    }
+
+    [TestMethod]
+    public async Task MeshDecidesWhereUnevenDensityBulgesPastTheSurface()
+    {
+        using var run = new Run(UnevenPlane); await run.Publish(); using var frame = await run.Open();
+        var counts = (Bulging: 0, Solid: 0);
+        Assert.AreEqual(VolumePhysicsReadStatus.Completed, run.Coordinator.ReadPhysicsTick(
+            run.World.Publication.Committed.Read().Stamp, ref counts,
+            static (scoped VolumePhysicsRead read, ref (int Bulging, int Solid) counts) =>
+            {
+                const double radius = 0.25;
+                var normal = 1 / Math.Sqrt(3);
+                var random = new Random(329);
+                for (var sample = 0; sample < 400; sample++)
+                {
+                    // Lowest axis point at a signed height over the plane, the axis along its normal.
+                    var x = random.NextDouble() * 8 - 2; var y = random.NextDouble() * 8 - 2;
+                    var height = random.NextDouble() * 1.2 - 0.6;
+                    var z = 10 - x - y;
+                    PlanetVector At(double distance) => P(x + distance * normal, y + distance * normal, z + distance * normal);
+                    if (Math.Abs(height) < 0.001 || Math.Abs(height - radius) < 0.001) continue;
+                    var body = new VolumeCapsule(At(height), At(height + 1.2), radius);
+                    var rest = read.Sweep(body, default, VolumeQueryLimits.Default);
+                    Assert.AreEqual(read.SweepExhaustive(body, default, VolumeQueryLimits.Default), rest);
+                    var exact = read.SweepImpactDiagnostic(body, default, VolumeQueryLimits.Default, 0, out _);
+                    if (height < radius)
+                    {
+                        Assert.AreEqual(VolumeQueryStatus.InitialOverlap, rest.Status, $"Height {height}");
+                        Assert.AreEqual(VolumeQueryStatus.InitialOverlap, exact.Status, $"Height {height}");
+                        counts.Solid++;
+                        continue;
+                    }
+                    Assert.AreEqual(VolumeQueryStatus.Clear, rest.Status, $"Height {height}");
+                    Assert.AreEqual(VolumeQueryStatus.Clear, exact.Status, $"Height {height}");
+                    if (Trilinear(body.A) >= 0) continue;
+                    counts.Bulging++;
+                    // The body can leave, and it still lands on the mesh.
+                    Assert.AreEqual(VolumeQueryStatus.Clear, read.Sweep(body, P(1, 1, 1), VolumeQueryLimits.Default).Status);
+                    var down = read.Sweep(body, P(-normal, -normal, -normal), VolumeQueryLimits.Default);
+                    Assert.AreEqual(VolumeQueryStatus.Contact, down.Status);
+                    Assert.AreEqual(height - radius, down.Fraction, 2e-3);
+                    // Without the budget for the proof the start stays rejected, within the limit.
+                    var starved = read.Sweep(body, default, new(1, 64));
+                    Assert.AreEqual(VolumeQueryStatus.InitialOverlap, starved.Status);
+                    Assert.AreEqual(1, starved.TriangleTests);
+                }
+            }));
+        Assert.IsGreaterThan(10, counts.Bulging);
+        Assert.IsGreaterThan(100, counts.Solid);
+
+        static double Trilinear(PlanetVector p)
+        {
+            var (x, y, z) = (Math.Floor(p.X), Math.Floor(p.Y), Math.Floor(p.Z));
+            var value = 0d;
+            for (var corner = 0; corner < 8; corner++)
+            {
+                var (i, j, k) = (corner & 1, corner >> 1 & 1, corner >> 2);
+                value += UnevenPlane(new((long)x + i, (long)y + j, (long)z + k)) * (i == 0 ? 1 - p.X + x : p.X - x) *
+                    (j == 0 ? 1 - p.Y + y : p.Y - y) * (k == 0 ? 1 - p.Z + z : p.Z - z);
+            }
+            return value;
+        }
+    }
+
     private sealed class Source(Func<LatticeCoordinate, long> density, PlanetDescriptor? descriptor = null) : IPlanetBrickSource
     {
         public PlanetDescriptor Descriptor => descriptor ?? VolumeCollisionTests.Descriptor;

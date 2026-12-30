@@ -165,11 +165,11 @@ internal static partial class VolumeCollision
         var sweptHigh = Max(Max(a, b), Max(lastA, lastB));
         if (!Covers(g, sweptLow - new CollisionVector(r, r, r), sweptHigh + new CollisionVector(r, r, r)))
             return new(VolumeQueryStatus.CoverageUnavailable, 0, default, g.Info, 0);
-        if (Solid(g, a) || Solid(g, b) || Solid(g, (a + b) * 0.5))
-            return new(VolumeQueryStatus.InitialOverlap, 0, default, g.Info, 0);
+        var tests = 0;
+        if (Embedded(g, a, limits, ref tests) || Embedded(g, b, limits, ref tests) || Embedded(g, (a + b) * 0.5, limits, ref tests))
+            return new(VolumeQueryStatus.InitialOverlap, 0, default, g.Info, tests);
         var queryLow = sweptLow - padding; var queryHigh = sweptHigh + padding;
         var frontLimit = r - ImpactSkin; var backLimit = -r + ImpactSkin;
-        var tests = 0;
         var best = double.PositiveInfinity; var bestNormal = default(CollisionVector); var bestTransition = false;
         var artifacts = g.Artifacts!;
         for (var meshIndex = 0; meshIndex < artifacts.Meshes.Length; meshIndex++)

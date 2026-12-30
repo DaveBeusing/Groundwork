@@ -28,7 +28,11 @@ tunnelling through committed walls, overhangs and LOD transitions. The surface
 skin is 0.0001 lattice cells, covering B01's 1/65536-cell quantization. Results
 may stop early by that tolerance. An initially embedded capsule is rejected;
 there is no unchecked depenetration. Density sign is used only for initial
-solid containment, with trilinear samples from the same retained plan.
+solid containment, with trilinear samples from the same retained plan. Where cell
+densities are very uneven, the trilinear solid can bulge past the mesh. A point it
+rejects is accepted when a straight segment to an open corner of its cell crosses
+no triangle; these triangles count against the query budget. Without that proof,
+or with too little budget, the capsule stays rejected.
 
 The entire finite query envelope must lie inside the published window. Unknown
 coverage, invalid/non-finite input, exhausted iterations or triangle-test budget
