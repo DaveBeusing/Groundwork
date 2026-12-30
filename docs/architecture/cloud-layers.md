@@ -37,7 +37,7 @@ the optical depth. That keeps the brightness of a deck and the darkness of a sto
    A sheet with gaps gets a second set of cells, a third as large, like altocumulus. Their seams also cross the middle of
    a piece. Without them each piece was a smooth disc: 31 percent of the base points had the same grey as a point 8 m
    away, now it is 3 percent. Heaps, streaks and closed decks have no such cells. From a coverage of a tenth,
-   the covered share stays within 0.02 of what it was without them. Sheets between 20 and 70 percent have up to 35 percent
+   the covered share stays within 0.03 of what it was without them. Sheets between 20 and 70 percent have up to 36 percent
    less mean depth.
 3. An envelope rises slowly from the margin to the middle of a cloud. Three octaves of cellular noise carve bulges into
    it. Because the envelope is wide, the carving moves the surface by metres instead of leaving a smooth shell.
