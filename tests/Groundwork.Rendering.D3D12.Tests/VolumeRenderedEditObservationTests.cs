@@ -32,6 +32,9 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual(run.Installed.View.RendererEpoch, initialUpload.RendererEpoch);
         Assert.IsTrue(trace.TryReadPreparation(out var initialPreparation));
         Assert.IsTrue(initialPreparation.Valid && initialPreparation.Complete && !initialPreparation.Empty);
+        Assert.IsTrue(renderer.TryReadVolumeTerrainPreparation(out var initialWork));
+        Assert.AreEqual(run.Installed.Generation, initialWork.Generation);
+        Assert.AreEqual(0L, initialWork.SavedBytes);
         while (terrain.TryReadEvent(out _)) { }
         var events = new List<VolumeStreamingEvent>();
         using var old = terrain.TryRead();
@@ -70,6 +73,11 @@ public sealed partial class PresentationSmokeTests
             Assert.IsTrue(trace.TryReadPreparation(out var preparation));
             Assert.IsTrue(preparation.Valid && preparation.Complete && !preparation.Empty);
             var privateAlignedBytes = run.Gpu.LiveMeshBytes;
+            Assert.IsTrue(renderer.TryReadVolumeTerrainPreparation(out var editWork));
+            Assert.AreEqual(work.Generation, editWork.Generation);
+            Assert.IsTrue(editWork.PackedTriangles > 0 && editWork.UploadedBytes > 0);
+            Assert.IsLessThan(0.7 * (editWork.UploadedBytes + editWork.SavedBytes), editWork.UploadedBytes,
+                "A small edit must upload at least 30 percent less than a full build.");
             // Edits first seal their overlay; final geometry is eligible at the following BeginTick.
             var sealedEdit = await CoreRuntimeFixture.SealAsync(run.World, 2, BarrierKind.CommitResults);
             Assert.IsNull(renderer.TryPrepareVolumePublication(work.Generation, sealedEdit, [], out _));
@@ -120,7 +128,7 @@ public sealed partial class PresentationSmokeTests
             {
                 schema = "volume-rendered-edit-observation-v1", adapter = "WARP", oldInfo, published,
                 qpcFrequency = Stopwatch.Frequency, executeStart, executeEnd, packStart, packEnd,
-                initialUpload, initialPreparation, upload, preparation, initialPackedBytes, initialAlignedBytes, privateAlignedBytes,
+                initialUpload, initialPreparation, upload, preparation, initialPackedBytes, initialAlignedBytes, privateAlignedBytes, initialWork, editWork,
                 finalPackedBytes = run.Gpu.ActiveMeshGeometry!.PackedBytes, finalAlignedBytes = run.Gpu.LiveMeshBytes,
                 reusedTriangles, rebuiltTriangles, events, initialResources, finalResources,
                 scope = "One real owner edit. Host QPC and mapped-resource bytes only; no GPU timestamps, bandwidth, savings or qualification. Initial and edit preparation observed through the pre-initialization test hook."

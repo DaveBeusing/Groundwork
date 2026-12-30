@@ -59,10 +59,10 @@ public sealed partial class D3D12Renderer
 
     private readonly record struct AcknowledgedVolumeView(VolumeFrameRegistration Registration, RenderFrame Frame);
 
-    private sealed class VolumeStage(VolumeStreamingLease lease, RenderMeshRegion region, long nativeLimit)
+    private sealed class VolumeStage(VolumeStreamingLease lease, VolumeTerrainPack pack, long nativeLimit)
     {
         public VolumeStreamingLease Lease { get; } = lease;
-        public RenderMeshRegion Region { get; } = region;
+        public VolumeTerrainPack Pack { get; } = pack;
         public long NativeLimit { get; } = nativeLimit;
         // Only the render owner creates, transfers or disposes this handle.
         public GpuDevice.MeshGeometry? Native { get; set; }
@@ -230,6 +230,7 @@ public sealed partial class D3D12Renderer
         VolumeStreamingLease? lease;
         VolumeResources credits;
         long packingBytes;
+        VolumeTerrainPack? installed;
         lock (_volumeGate)
         {
             if (!VolumeAdmissionOpen)
@@ -242,6 +243,7 @@ public sealed partial class D3D12Renderer
             if (lease is null)
                 return MeshReplacementSubmissionResult.StaleGeneration;
             _volumePacking = true;
+            installed = _volumeInstalledPack;
         }
 
         try
@@ -256,25 +258,25 @@ public sealed partial class D3D12Renderer
             // The caller waits for both. They share only the immutable meshes, and the fog heights have their own credits.
             var candidate = lease;
             var fog = groundFog is { } request ? Task.Run(() => candidate.TryPrepareGroundFogCoverage(request)) : null;
-            RenderMeshRegion? region;
+            VolumeTerrainPack? pack;
             bool colorRejected, included;
             try
             {
-                region = PackVolumeTerrainWithDistant(meshes, sheet, candidate.Info.View.Frame, nativeLimit, packingBytes,
-                    _volumeColors, out colorRejected, out included, _volumeAppearanceGeometry);
+                pack = PackVolumeTerrainReusing(meshes, sheet, candidate.Info.View.Frame, nativeLimit, packingBytes,
+                    _volumeColors, out colorRejected, out included, _volumeAppearanceGeometry, installed);
             }
             finally
             {
                 // The preparation must not outlive the lease or the packing slot of this call.
                 _ = fog?.GetAwaiter().GetResult();
             }
-            if (region is null)
+            if (pack is null)
                 return colorRejected ? MeshReplacementSubmissionResult.InvalidRegion : MeshReplacementSubmissionResult.Backpressure;
             lock (_volumeGate)
             {
                 if (!VolumeAdmissionOpen || !_volume.IsCurrentPresentationCandidate(lease.Info))
                     return MeshReplacementSubmissionResult.StaleGeneration;
-                _volumeStage = new(lease, region, nativeLimit) { Distant = included ? new(distant!) : null };
+                _volumeStage = new(lease, pack, nativeLimit) { Distant = included ? new(distant!) : null };
                 distantIncluded = included;
                 lease = null;
             }
@@ -400,7 +402,7 @@ public sealed partial class D3D12Renderer
             if (stage.Distant is { } drawn)
                 _volumeDistant.Add(registration, drawn);
             Volatile.Write(ref _volumeStaged, registration);
-            result = _admission.MeshRegionReplacement!.TrySubmitPairedRegion(generation, stage.Region, frame);
+            result = _admission.MeshRegionReplacement!.TrySubmitPairedRegion(generation, stage.Pack.Region, frame);
             if (result != MeshReplacementSubmissionResult.Accepted)
             {
                 stage.Rejected = true;
@@ -488,7 +490,12 @@ public sealed partial class D3D12Renderer
 
     internal static RenderMeshRegion? PackVolumeTerrain(ReadOnlySpan<PlanetVolumeMesh> meshes,
         PlanetLocalFrame origin, long nativeLimit, long packingBytes, VolumeTerrainColorEvaluator? colorEvaluator,
-        out bool colorRejected, bool includeTerrainAppearance = false)
+        out bool colorRejected, bool includeTerrainAppearance = false) =>
+        PackVolumeBatches(meshes, origin, nativeLimit, packingBytes, colorEvaluator, out colorRejected, includeTerrainAppearance, null);
+
+    private static RenderMeshRegion? PackVolumeBatches(ReadOnlySpan<PlanetVolumeMesh> meshes,
+        PlanetLocalFrame origin, long nativeLimit, long packingBytes, VolumeTerrainColorEvaluator? colorEvaluator,
+        out bool colorRejected, bool includeTerrainAppearance, VolumeTerrainDiff? known)
     {
         colorRejected = false;
         var count = 0;
@@ -499,31 +506,34 @@ public sealed partial class D3D12Renderer
             count += mesh.Triangles.Length;
         }
 
-        // Charge the vertices and one more batch. Packing no longer copies a batch, but the admission stays the same.
-        const int legacyBytes = VolumePackingBytes;
-        var liveVertices = (long)(count + Math.Min(count, VolumeTrianglesPerMesh)) * 3;
-        if (!FitsVolumeGeometry(count, nativeLimit) || liveVertices * legacyBytes > packingBytes)
+        if (!FitsVolumePacking(count, nativeLimit, packingBytes, ref includeTerrainAppearance))
             return null;
-        includeTerrainAppearance &= FitsVolumeGeometry(count, nativeLimit, TerrainAppearanceVertex.SizeInBytes) &&
-            liveVertices * (legacyBytes + TerrainAppearanceVertex.SizeInBytes) <= packingBytes;
 
         var batches = new VolumeBatch[Math.Max(1, (count + VolumeTrianglesPerMesh - 1) / VolumeTrianglesPerMesh)];
         for (var batch = 0; batch < batches.Length; batch++)
             batches[batch] = new(Math.Min(count - batch * VolumeTrianglesPerMesh, VolumeTrianglesPerMesh) * 3, includeTerrainAppearance);
         if (count < 2 * VolumeTrianglesPerRange || Environment.ProcessorCount == 1)
-            colorRejected = !WriteVolumeTriangles(meshes, 0, count, batches, origin, colorEvaluator);
+            colorRejected = !WriteVolumeTriangles(meshes, 0, count, batches, origin, colorEvaluator, known);
         else
-            colorRejected = !WriteVolumeRanges(meshes.ToArray(), count, batches, origin, colorEvaluator);
+            colorRejected = !WriteVolumeRanges(meshes.ToArray(), count, batches, origin, colorEvaluator, known);
         if (colorRejected)
             return null;
 
         var instances = new RenderMeshInstance[batches.Length];
         for (var batch = 0; batch < batches.Length; batch++)
-        {
-            var (positions, indices, colors, normals, appearance) = batches[batch];
-            instances[batch] = new(RenderMesh.AdoptTerrain(positions, indices, colors, normals, appearance), Vector3.Zero);
-        }
+            instances[batch] = new(batches[batch].ToMesh(), Vector3.Zero);
         return new RenderMeshRegion(instances);
+    }
+
+    private static bool FitsVolumePacking(int count, long nativeLimit, long packingBytes, ref bool includeTerrainAppearance)
+    {
+        // Charge the vertices and one more batch. Packing no longer copies a batch, but the admission stays the same.
+        var liveVertices = (long)(count + Math.Min(count, VolumeTrianglesPerMesh)) * 3;
+        if (!FitsVolumeGeometry(count, nativeLimit) || liveVertices * VolumePackingBytes > packingBytes)
+            return false;
+        includeTerrainAppearance &= FitsVolumeGeometry(count, nativeLimit, TerrainAppearanceVertex.SizeInBytes) &&
+            liveVertices * (VolumePackingBytes + TerrainAppearanceVertex.SizeInBytes) <= packingBytes;
+        return true;
     }
 
     // Small enough to balance unequal cores, large enough to hide the cost of a worker.
@@ -534,11 +544,13 @@ public sealed partial class D3D12Renderer
     {
         internal VolumeBatch(int vertices, bool appearance) : this(new Vector3[vertices], new uint[vertices],
             new uint[vertices], new uint[vertices], appearance ? new TerrainAppearanceVertex[vertices] : []) { }
+
+        internal RenderMesh ToMesh() => RenderMesh.AdoptTerrain(Positions, Indices, Colors, Normals, Appearance);
     }
 
     /// <summary>Writes ranges of whole triangles on several threads. Every triangle has a fixed place in its batch.</summary>
     private static bool WriteVolumeRanges(PlanetVolumeMesh[] meshes, int count, VolumeBatch[] batches,
-        PlanetLocalFrame origin, VolumeTerrainColorEvaluator? colorEvaluator)
+        PlanetLocalFrame origin, VolumeTerrainColorEvaluator? colorEvaluator, VolumeTerrainDiff? known)
     {
         var ranges = (count + VolumeTrianglesPerRange - 1) / VolumeTrianglesPerRange;
         var accepted = new bool[ranges];
@@ -549,7 +561,7 @@ public sealed partial class D3D12Renderer
             try
             {
                 accepted[range] = WriteVolumeTriangles(meshes, first, Math.Min(count, first + VolumeTrianglesPerRange),
-                    batches, origin, colorEvaluator);
+                    batches, origin, colorEvaluator, known);
             }
             catch (Exception exception)
             {
@@ -567,9 +579,10 @@ public sealed partial class D3D12Renderer
     }
 
     private static bool WriteVolumeTriangles(ReadOnlySpan<PlanetVolumeMesh> meshes, int first, int end, VolumeBatch[] batches,
-        PlanetLocalFrame origin, VolumeTerrainColorEvaluator? colorEvaluator)
+        PlanetLocalFrame origin, VolumeTerrainColorEvaluator? colorEvaluator, VolumeTerrainDiff? known)
     {
         var meshIndex = 0;
+        var run = 0;
         var triangleIndex = first;
         for (var next = first; next < end; next++)
         {
@@ -577,53 +590,83 @@ public sealed partial class D3D12Renderer
                 triangleIndex -= meshes[meshIndex++].Triangles.Length;
 
             var mesh = meshes[meshIndex];
-            var triangle = mesh.Triangles[triangleIndex++];
-            var (positions, indices, colors, normals, appearance) = batches[next / VolumeTrianglesPerMesh];
+            ref readonly var triangle = ref mesh.Triangles[triangleIndex++];
+            ref readonly var batch = ref batches[next / VolumeTrianglesPerMesh];
             var vertex = next % VolumeTrianglesPerMesh * 3;
-            if (!WriteVertex(triangle.A, vertex) ||
-                !WriteVertex(triangle.B, vertex + 1) ||
-                !WriteVertex(triangle.C, vertex + 2))
+            if (known is not null && known.TryFind(next, ref run, out var packed, out var source))
+                CopyVolumeTriangle(mesh, triangle, packed, source * 3, batch, vertex, origin);
+            else if (!WriteVolumeTriangle(mesh, triangle, batch, vertex, origin, colorEvaluator))
                 return false;
-            if (appearance.Length != 0)
-            {
-                OrderTerrainMaterialTriangle(indices.AsSpan(vertex, 3), (uint)vertex,
-                    triangle.A.Material, triangle.B.Material, triangle.C.Material);
-                WriteTerrainAppearance(appearance.AsSpan(vertex, 3),
-                    MapTerrainTexels(mesh, triangle.A.Position),
-                    MapTerrainTexels(mesh, triangle.B.Position),
-                    MapTerrainTexels(mesh, triangle.C.Position),
-                    triangle.A.Material, triangle.B.Material, triangle.C.Material);
-            }
-
-            bool WriteVertex(VolumeVertex source, int index)
-            {
-                var cell = mesh.Descriptor.CellSizeMeters;
-                var position = new PlanetVector(
-                    (mesh.Origin.X + (double)source.Position.X) * cell,
-                    (mesh.Origin.Y + (double)source.Position.Y) * cell,
-                    (mesh.Origin.Z + (double)source.Position.Z) * cell);
-                positions[index] = origin.ToLocal(position);
-                indices[index] = (uint)index;
-                normals[index] = PackedTerrainNormal.Encode(source.Normal);
-                if (colorEvaluator is null)
-                {
-                    colors[index] = (source.Material % 3) switch
-                    {
-                        0 => 0xff4688b8u,
-                        1 => 0xff50905au,
-                        _ => 0xffa06b63u
-                    };
-                    return true;
-                }
-
-                var evaluated = EvaluateVolumeColor(colorEvaluator, position, source.Material);
-                if (!evaluated.HasValue)
-                    return false;
-                colors[index] = evaluated.Value;
-                return true;
-            }
         }
         return true;
+    }
+
+    private static PlanetVector VolumePosition(PlanetVolumeMesh mesh, in VolumeVertex source)
+    {
+        var cell = mesh.Descriptor.CellSizeMeters;
+        return new((mesh.Origin.X + (double)source.Position.X) * cell,
+            (mesh.Origin.Y + (double)source.Position.Y) * cell,
+            (mesh.Origin.Z + (double)source.Position.Z) * cell);
+    }
+
+    // Color, normal and mapping do not depend on the render origin. Positions do, down to their rounding.
+    private static void CopyVolumeTriangle(PlanetVolumeMesh mesh, in VolumeTriangle triangle, RenderMesh packed, int source,
+        in VolumeBatch batch, int vertex, PlanetLocalFrame origin)
+    {
+        batch.Positions[vertex] = origin.ToLocal(VolumePosition(mesh, triangle.A));
+        batch.Positions[vertex + 1] = origin.ToLocal(VolumePosition(mesh, triangle.B));
+        batch.Positions[vertex + 2] = origin.ToLocal(VolumePosition(mesh, triangle.C));
+        for (var corner = 0; corner < 3; corner++)
+            batch.Indices[vertex + corner] = packed.Indices[source + corner] - (uint)source + (uint)vertex;
+        packed.Colors.Slice(source, 3).CopyTo(batch.Colors.AsSpan(vertex));
+        packed.PackedNormals.Slice(source, 3).CopyTo(batch.Normals.AsSpan(vertex));
+        if (batch.Appearance.Length != 0)
+            packed.TerrainAppearance.Slice(source, 3).CopyTo(batch.Appearance.AsSpan(vertex));
+    }
+
+    private static bool WriteVolumeTriangle(PlanetVolumeMesh mesh, in VolumeTriangle triangle, in VolumeBatch batch, int vertex,
+        PlanetLocalFrame origin, VolumeTerrainColorEvaluator? colorEvaluator)
+    {
+        var (positions, indices, colors, normals, appearance) = batch;
+        if (!WriteVertex(triangle.A, vertex) ||
+            !WriteVertex(triangle.B, vertex + 1) ||
+            !WriteVertex(triangle.C, vertex + 2))
+            return false;
+        if (appearance.Length != 0)
+        {
+            OrderTerrainMaterialTriangle(indices.AsSpan(vertex, 3), (uint)vertex,
+                triangle.A.Material, triangle.B.Material, triangle.C.Material);
+            WriteTerrainAppearance(appearance.AsSpan(vertex, 3),
+                MapTerrainTexels(mesh, triangle.A.Position),
+                MapTerrainTexels(mesh, triangle.B.Position),
+                MapTerrainTexels(mesh, triangle.C.Position),
+                triangle.A.Material, triangle.B.Material, triangle.C.Material);
+        }
+        return true;
+
+        bool WriteVertex(in VolumeVertex source, int index)
+        {
+            var position = VolumePosition(mesh, source);
+            positions[index] = origin.ToLocal(position);
+            indices[index] = (uint)index;
+            normals[index] = PackedTerrainNormal.Encode(source.Normal);
+            if (colorEvaluator is null)
+            {
+                colors[index] = (source.Material % 3) switch
+                {
+                    0 => 0xff4688b8u,
+                    1 => 0xff50905au,
+                    _ => 0xffa06b63u
+                };
+                return true;
+            }
+
+            var evaluated = EvaluateVolumeColor(colorEvaluator, position, source.Material);
+            if (!evaluated.HasValue)
+                return false;
+            colors[index] = evaluated.Value;
+            return true;
+        }
     }
 
     // A distant sheet reaches past the two-brick neighborhood of a near mesh. Move the whole
@@ -644,7 +687,13 @@ public sealed partial class D3D12Renderer
     /// both at their peak. Otherwise it follows the near terrain within the credits that are left.</remarks>
     internal static RenderMeshRegion? PackVolumeTerrainWithDistant(ReadOnlySpan<PlanetVolumeMesh> meshes, PlanetVolumeMesh? distant,
         PlanetLocalFrame origin, long nativeLimit, long packingBytes, VolumeTerrainColorEvaluator? colorEvaluator,
-        out bool colorRejected, out bool distantIncluded, bool includeTerrainAppearance)
+        out bool colorRejected, out bool distantIncluded, bool includeTerrainAppearance) =>
+        PackVolumeTerrainWithDistant(meshes, distant, origin, nativeLimit, packingBytes, colorEvaluator, out colorRejected,
+            out distantIncluded, includeTerrainAppearance, null);
+
+    private static RenderMeshRegion? PackVolumeTerrainWithDistant(ReadOnlySpan<PlanetVolumeMesh> meshes, PlanetVolumeMesh? distant,
+        PlanetLocalFrame origin, long nativeLimit, long packingBytes, VolumeTerrainColorEvaluator? colorEvaluator,
+        out bool colorRejected, out bool distantIncluded, bool includeTerrainAppearance, VolumeTerrainDiff? known)
     {
         distantIncluded = false;
         var beside = distant is not null && FitsBeside(meshes, distant, nativeLimit, packingBytes, includeTerrainAppearance)
@@ -654,7 +703,7 @@ public sealed partial class D3D12Renderer
         RenderMeshRegion? sheet;
         try
         {
-            near = PackVolumeTerrain(meshes, origin, nativeLimit, packingBytes, colorEvaluator, out colorRejected, includeTerrainAppearance);
+            near = PackVolumeBatches(meshes, origin, nativeLimit, packingBytes, colorEvaluator, out colorRejected, includeTerrainAppearance, known);
         }
         finally
         {
@@ -815,8 +864,7 @@ public sealed partial class D3D12Renderer
         var traceGeneration = candidate.Lease.Info.Generation;
         _retirementHooks?.BeforeVolumeUpload?.Invoke(gpu);
         uploadTrace?.Begin(traceEpoch, traceGeneration);
-        var prepared = gpu.PrepareMeshGeometry(candidate.Region, candidate.NativeLimit,
-            preparation: new(uploadTrace, traceEpoch, traceGeneration));
+        var prepared = gpu.PrepareVolumeGeometry(candidate.Pack, candidate.NativeLimit, new(uploadTrace, traceEpoch, traceGeneration));
         uploadTrace?.Record(GpuVolumeUploadTraceEvent.Prepared, traceEpoch, traceGeneration);
         if (!watchdog.Complete())
         {
@@ -832,6 +880,8 @@ public sealed partial class D3D12Renderer
             if (VolumeAdmissionOpen && _volume!.ConfirmPreparedGeometry(_volumeAuthority!, candidate.Lease.Info))
             {
                 candidate.Native = prepared;
+                _volumePreparation = new(traceGeneration, candidate.Pack.PackedTriangles, candidate.Pack.CopiedTriangles,
+                    candidate.Pack.SharedTriangles, prepared.UploadedBytes, prepared.SavedBytes);
                 uploadTrace?.Record(GpuVolumeUploadTraceEvent.NativeReadyWritten, traceEpoch, traceGeneration);
                 _volumeReadiness.Signal();
                 installed = true;
@@ -882,13 +932,15 @@ public sealed partial class D3D12Renderer
         if (_volume is null || retry)
             return;
         VolumeStage? released = null;
+        VolumeTerrainPack? pack = null;
         lock (_volumeGate)
         {
             if (_volumeStage is { } stage && stage.Lease.Info.Generation == generation)
             {
                 if (installed)
                 {
-                    // Both the buffer and the existing reader move to the installed slots.
+                    // The buffer, the packed arrays and the existing reader move to the installed slots.
+                    pack = stage.Pack;
                     stage.Native = null;
                     stage.Registration = null;
                 }
@@ -901,6 +953,7 @@ public sealed partial class D3D12Renderer
                 {
                     _volumeInstalled?.Dispose();
                     _volumeInstalled = staged;
+                    _volumeInstalledPack = pack;
                     _acknowledgedVolumeView = null;
                 }
                 else if (released is null)
@@ -997,6 +1050,7 @@ public sealed partial class D3D12Renderer
             // view never loses authority because a previously rejected frame settled.
             _volume!.TryRequestFrameRecovery(_volumeAuthority!, registration);
             _volumeInstalled = null;
+            _volumeInstalledPack = null;
             _acknowledgedVolumeView = null;
             registration.Dispose();
         }
@@ -1074,6 +1128,7 @@ public sealed partial class D3D12Renderer
             _volumeStaged = null;
             _volumeInstalled?.Dispose();
             _volumeInstalled = null;
+            _volumeInstalledPack = null;
             _acknowledgedVolumeView = null;
         }
     }
