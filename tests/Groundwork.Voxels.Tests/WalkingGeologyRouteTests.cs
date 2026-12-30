@@ -72,6 +72,9 @@ public sealed class WalkingGeologyRouteTests
                 }
                 Assert.AreEqual(VolumeQueryStatus.Clear,
                     VolumeWalker.Validate(window.Generation, result.State, Limits).Status, label);
+                // The game can save after every step, and a restored world answers with the default limits.
+                Assert.IsTrue(VolumeWalker.ValidateRestore(window.Generation, result.State, VolumeQueryLimits.Default),
+                    $"{label}: the state cannot be restored.");
                 state = result.State;
             }
             farthest = Math.Max(farthest, Distance(start.Position, state.Position));

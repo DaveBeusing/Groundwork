@@ -86,8 +86,8 @@ internal static partial class VolumeCollision
         Vertex(MeshOffset(g, m), p);
     private static CollisionVector Vertex(CollisionVector offset, System.Numerics.Vector3 p) =>
         new(offset.X + p.X, offset.Y + p.Y, offset.Z + p.Z);
-    private static CollisionVector Min(CollisionVector a, CollisionVector b) => new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Min(a.Z, b.Z));
-    private static CollisionVector Max(CollisionVector a, CollisionVector b) => new(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y), Math.Max(a.Z, b.Z));
+    internal static CollisionVector Min(CollisionVector a, CollisionVector b) => new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Min(a.Z, b.Z));
+    internal static CollisionVector Max(CollisionVector a, CollisionVector b) => new(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y), Math.Max(a.Z, b.Z));
 
     internal static VolumeRayResult Ray(VolumeGeneration g, PlanetVector start, PlanetVector end,
         Span<VolumeRayHit> hits, VolumeQueryLimits limits) => RayCore(g, start, end, hits, default, limits);

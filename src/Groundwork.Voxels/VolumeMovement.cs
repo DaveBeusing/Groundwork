@@ -171,16 +171,22 @@ internal static partial class VolumeWalker
     }
     internal static bool ValidateRestore(VolumeGeneration generation, PlanetWalkState state, VolumeQueryLimits limits)
     {
-        var clearance = Validate(generation, state, limits);
-        var remaining = limits.TriangleTests - clearance.TriangleTests;
-        if (clearance.Status != VolumeQueryStatus.Clear || remaining <= 0)
+        if (Validate(generation, state, limits).Status != VolumeQueryStatus.Clear)
             return false;
 
-        // Use the same downward support reach as movement. Airborne saves can have clear
-        // space below them, but the support query itself must have admitted fine coverage.
-        var support = VolumeCollision.Sweep(generation, Body(state), (Up(state.Position) * -SupportReach).Planet,
-            new VolumeQueryLimits(remaining, limits.Iterations));
-        return support.Status is VolumeQueryStatus.Clear or VolumeQueryStatus.Contact;
+        // Movement looks this far down for support, so fine terrain must cover it. Whether there is
+        // ground does not matter, since airborne saves are valid. A sweep would only add the risk of
+        // running out of budget close to a surface and refusing a save that is safe to open.
+        var body = Body(state);
+        var a = VolumeCollision.Local(generation, body.A);
+        var b = VolumeCollision.Local(generation, body.B);
+        var cell = generation.Selection.Descriptor.CellSizeMeters;
+        var down = Up(state.Position) * (-SupportReach / cell);
+        var radius = body.Radius / cell;
+        var padding = new CollisionVector(radius, radius, radius);
+        return VolumeCollision.Covers(generation,
+            VolumeCollision.Min(VolumeCollision.Min(a, b), VolumeCollision.Min(a + down, b + down)) - padding,
+            VolumeCollision.Max(VolumeCollision.Max(a, b), VolumeCollision.Max(a + down, b + down)) + padding);
     }
 
     private static bool Valid(PlanetWalkState state) => new CollisionVector(state.Position).Finite &&
