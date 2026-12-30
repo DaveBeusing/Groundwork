@@ -1,6 +1,6 @@
 # Bounded loose-body fleet runtime
 
-Refs #116 and DaveBeusing/wyu#46. This implements the portable WP18 runtime on the existing `LooseSpherePhysics` kernel. It adds no solver, body-to-body contacts, concurrent publication permit or GPU runtime authority. Production, installed and performance qualification remain subject to the existing WP18 limits.
+Refs #116 and DaveBeusing/wyu#46. This implements the portable WP18 runtime on the existing `LooseSpherePhysics` kernel. It adds no concurrent publication permit or GPU runtime authority. Bodies pass through each other unless the host opts in to [contacts between bodies](#contacts-between-bodies). Production, installed and performance qualification remain subject to the existing WP18 limits.
 
 ## Publication and ownership
 
@@ -22,6 +22,44 @@ sets it down on the new ground from half a radius higher, as the
 [contract](wp18-loose-object-physics-contract.md) allows. The step stays within two sweeps and
 reports `Contact`. A buried rock, or one below a ceiling that is too low for the lift, is held as
 before with `InitialOverlap`, and its failed step is remembered until the terrain changes.
+
+## Contacts between bodies
+
+`LooseBodyFleet.CreateWithBodyContacts()` creates a fleet whose spheres also collide with each other.
+It is opt-in, serial and uses projected contact. The default fleet allocates none of its storage and
+moves exactly as before. A body that meets no other one also moves exactly as in the default fleet.
+
+**Terrain stays the authority.** Before the body loop, a bounded solver changes only the velocities of
+active bodies that meet. Each body then takes its ordinary step with at most two terrain sweeps. The
+solver never moves a body itself.
+
+- **Finding pairs.** A pair counts when the straight paths of both spheres come close within the step.
+  The contact normal is the one at the time of impact, so fast spheres neither pass through each other
+  nor stop beside each other. When an impulse sends a body on a new path, the solver adds the pairs on
+  that path and starts again, at most six times.
+- **Response.** Mass grows with the cube of the radius. Impulses follow the restitution and friction
+  rules of the terrain contact. A pair uses the larger restitution and the geometric mean of the
+  friction. Each pass runs at most 12 iterations plus 4 that remove the speed used to separate
+  overlapping bodies, so separation adds no momentum.
+- **Ground reaction.** The terrain normals of the body's previous step predict how the ground carries a
+  loaded body. They are not evidence of terrain. A stale normal can only weaken or strengthen a
+  body contact for one step.
+- **Sleep.** A body also comes to rest on other bodies when their impulses return at least half of its
+  weight. A sleeping body acts as fixed. An approach above 0.35 m/s or an overlap above 2 % of the
+  radii wakes it in the same step, while fewer than 128 bodies are active. A sleeper that touched a body which was
+  removed or moved away is queued for the ordinary bounded recheck.
+- **Limits.** At most 960 pairs per step. `DroppedBodyContacts` reports pairs above that; they can
+  overlap until a later step resolves them. `BodyContactStorageBytes` is the additional fixed storage.
+  A host must add it to its own 8 MiB total.
+
+A body whose terrain step stops earlier than predicted can overlap its neighbor for a few steps. A body
+that is held by failed terrain queries acts as fixed. A checkpoint does not record the choice or the
+predicted ground normals. Restored sleepers are rechecked as before, and overlapping ones from a
+default fleet move apart.
+
+`--body-contacts` of the loose-body benchmark drops 128 frictionless bodies on a heap of 1,024 sleeping
+ones. It reports step time, contacts, overlap and allocations, and fails when three runs differ. It is a
+diagnostic. The WP18 gate has not been run with body contacts.
 
 ## Collision acceleration
 

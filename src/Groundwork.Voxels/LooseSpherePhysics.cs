@@ -17,8 +17,8 @@ public static class LooseSpherePhysics
 {
     public const double StepSeconds = 1d / 60;
     public const int TicksToSleep = 30;
-    private const double RestSpeed = 0.05;
-    private const double BounceThreshold = 0.35;
+    internal const double RestSpeed = 0.05;
+    internal const double BounceThreshold = 0.35;
     private const double GroundResistance = 8;
     private const double MaximumLiftRadii = 0.5;
 
@@ -27,7 +27,8 @@ public static class LooseSpherePhysics
         => Step(terrain, state, settings, limits, null);
 
     internal static LooseSphereStep Step(scoped VolumePhysicsRead terrain, LooseSphereState state,
-        LooseSphereSettings settings, VolumeQueryLimits? limits, LooseBodyHoldTrace? trace, bool exhaustive = false, scoped Span<VolumeCollisionCoherentCache> coherentCache = default, bool projectedContact = false
+        LooseSphereSettings settings, VolumeQueryLimits? limits, LooseBodyHoldTrace? trace, bool exhaustive = false, scoped Span<VolumeCollisionCoherentCache> coherentCache = default, bool projectedContact = false,
+        scoped Span<LooseSphereTerrainContacts> terrainContacts = default
 #if WP18_COLLISION_WORK_DIAGNOSTIC
         , VolumeCollisionWorkCounters? work = null
 #endif
@@ -100,7 +101,7 @@ public static class LooseSpherePhysics
             }
             if (hit.Status == VolumeQueryStatus.InitialOverlap && sweeps == 1)
                 return RecoverOverlap(terrain, state, settings, queryLimits, hit, position, velocity, up, trace,
-                    exhaustive, coherentCache, projectedContact
+                    exhaustive, coherentCache, projectedContact, terrainContacts
 #if WP18_COLLISION_WORK_DIAGNOSTIC
                     , work
 #endif
@@ -113,6 +114,7 @@ public static class LooseSpherePhysics
             remaining *= 1 - hit.Fraction;
             var normal = new CollisionVector(hit.Normal);
             ApplyContactResponse(ref velocity,ref spin,normal,up,settings,ref supported,ref supportNormal);
+            if(!terrainContacts.IsEmpty) terrainContacts[0].Add(normal);
             if(sweeps==1 && manifold.Matches(terrain.CollisionIdentity,terrain.Terrain,body,delta.Planet,queryLimits,hit.Fraction))
             {
                 for(int i=0;i<manifold.Count;i++)
@@ -120,6 +122,7 @@ public static class LooseSpherePhysics
                     var secondary=manifold.Get(i).Normal;
                     if(VolumeCollisionContactManifold.SameDirection(normal,secondary)) continue;
                     ApplyContactResponse(ref velocity,ref spin,secondary,up,settings,ref supported,ref supportNormal);
+                    if(!terrainContacts.IsEmpty) terrainContacts[0].Add(secondary);
                 }
             }
             // Proposals never authorize motion. Only the next ordinary sweep may do so.
@@ -135,11 +138,12 @@ public static class LooseSpherePhysics
         if(!double.IsFinite(velocity.Length) || !double.IsFinite(spin.Length)) return new(state,VolumeQueryStatus.Invalid,sweeps);
         if(remaining>0) return new(state,VolumeQueryStatus.BudgetExceeded,sweeps);
 
+        if (!terrainContacts.IsEmpty) terrainContacts[0].Supported = supported;
         if (supported)
         {
             // Slip friction cannot dissipate pure rolling or spin about the contact normal.
             // Apply ground resistance once per step while preserving normal velocity.
-            var decay = Math.Exp(-GroundResistance * settings.Friction * StepSeconds);
+            var decay = GroundDecay(settings.Friction);
             var normalVelocity = supportNormal * CollisionVector.Dot(velocity, supportNormal);
             velocity = normalVelocity + (velocity - normalVelocity) * decay;
             spin *= decay;
@@ -165,6 +169,8 @@ public static class LooseSpherePhysics
         return new(new(position.Planet, orientation, velocity.Planet, spin.Planet, rest), status, sweeps);
     }
 
+    internal static double GroundDecay(double friction) => Math.Exp(-GroundResistance * friction * StepSeconds);
+
     // New terrain, such as another level of detail, can rise slightly into a resting sphere. Use the step's second
     // sweep to set it down again from a slightly higher pose, or hold it unchanged if that sweep fails. The sweep
     // rejects a lifted pose that touches the surface. As the lift stays below the radius, the lifted sphere contains
@@ -172,7 +178,8 @@ public static class LooseSpherePhysics
     private static LooseSphereStep RecoverOverlap(scoped VolumePhysicsRead terrain, LooseSphereState state,
         LooseSphereSettings settings, VolumeQueryLimits limits, VolumeSweepResult overlap, CollisionVector position,
         CollisionVector velocity, CollisionVector up, LooseBodyHoldTrace? trace, bool exhaustive,
-        scoped Span<VolumeCollisionCoherentCache> coherentCache, bool projectedContact
+        scoped Span<VolumeCollisionCoherentCache> coherentCache, bool projectedContact,
+        scoped Span<LooseSphereTerrainContacts> terrainContacts
 #if WP18_COLLISION_WORK_DIAGNOSTIC
         , VolumeCollisionWorkCounters? work
 #endif
@@ -201,6 +208,7 @@ public static class LooseSpherePhysics
         if (hit.Status != VolumeQueryStatus.Contact) return new(state, VolumeQueryStatus.InitialOverlap, 2);
         // The correction adds no speed. The next tick continues with ordinary motion.
         var normal = new CollisionVector(hit.Normal);
+        if (!terrainContacts.IsEmpty) terrainContacts[0].Add(normal);
         velocity -= normal * Math.Min(0, CollisionVector.Dot(velocity, normal));
         return new(state with
         {
