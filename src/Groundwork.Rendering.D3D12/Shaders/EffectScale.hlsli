@@ -1,7 +1,8 @@
 // Clouds, air, aurora and fog in an image smaller than the scene. EffectDepthPS gives every small pixel the depth of one
 // scene pixel, EFFECT_PASS integrates the media in front of it, and EFFECT_UPSAMPLE puts them over the full scene. A scene
-// pixel only reads small pixels of its own kind: sky from sky, a surface from surfaces at a similar distance. Without such
-// a neighbour it marches its own ray, so no light crosses the edge of a mountain. The background is never scaled.
+// pixel only reads small pixels of its own kind: sky from sky, a surface from surfaces at a similar distance. At an edge
+// too few of them remain to interpolate. Unless they agree, the pixel marches its own ray, so no light crosses the edge of
+// a mountain and no detail of the clouds grows along it. The background is never scaled.
 #ifndef GROUNDWORK_EFFECT_SCALE
 #define GROUNDWORK_EFFECT_SCALE
 #if defined(EFFECT_DEPTH_PASS)
@@ -46,6 +47,9 @@ bool TryLoadEffects(uint2 pixel, float depth, out float4 light, out float4 share
     light = 0;
     share = 0;
     float weights = 0;
+    float4 lowest = 1, highest = 0;
+    float3 lowestShare = 1, highestShare = 0;
+    bool edge = false;
     [unroll] for (int tap = 0; tap < 4; tap++)
     {
         int2 offset = int2(tap & 1, tap >> 1);
@@ -56,11 +60,25 @@ bool TryLoadEffects(uint2 pixel, float depth, out float4 light, out float4 share
         if ((other < 1) != (depth < 1)) weight = 0;
         else if (depth < 1)
             weight *= 1 - smoothstep(0.1, 0.5, abs(log(max(EffectNearness(other), 1e-20) / max(nearness, 1e-20))));
-        light += weight * EffectRadiance.Load(texel);
-        share += weight * EffectShare.Load(texel);
+        float4 tapLight = EffectRadiance.Load(texel);
+        float4 tapShare = EffectShare.Load(texel);
+        light += weight * tapLight;
+        share += weight * tapShare;
         weights += weight;
+        if (weight > 0)
+        {
+            // The square root follows the display encode, which is steep in the dark.
+            float4 shown = sqrt(saturate(float4(tapLight.rgb / (1 + tapLight.rgb), tapShare.a)));
+            lowest = min(lowest, shown);
+            highest = max(highest, shown);
+            lowestShare = min(lowestShare, tapShare.rgb);
+            highestShare = max(highestShare, tapShare.rgb);
+        }
+        else edge = true;
     }
     if (weights < 0.01) return false;
+    // One remaining neighbour shows nothing about the detail between the small pixels.
+    if (edge && (weights < 0.5 || any(highest - lowest > 0.03) || any(highestShare - lowestShare > 0.03))) return false;
     light /= weights;
     share /= weights;
     return true;
