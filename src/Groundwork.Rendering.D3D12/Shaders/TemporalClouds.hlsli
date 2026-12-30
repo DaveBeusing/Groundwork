@@ -136,7 +136,7 @@ float4 TemporalCubic(float t)
     return float4(-0.5 * t + s - 0.5 * c, 1 - 2.5 * s + 1.5 * c, 0.5 * t + 2 * s - 1.5 * c, 0.5 * (c - s));
 }
 
-// Catmull-Rom keeps edges sharp over many frames. Next to a pixel without a value it is bilinear.
+// Catmull-Rom keeps edges sharp over many frames. Next to a pixel without a value it is bilinear over the others.
 // The base is the mean of the last frame at the places of the marched neighbours, one pixel to both sides on each marked axis.
 // Only the detail above this base comes from the last frame. The marched neighbours give the base of the current one, so
 // slow changes of light do not separate marched and other pixels.
@@ -157,7 +157,7 @@ bool TryLoadLastFrame(float2 place, bool2 beside, float ground, out TemporalClou
     float4 baseDown = beside.y ? 0.5 * float4(1 - share.y, share.y, 1 - share.y, share.y) : float4(0, 1 - share.y, share.y, 0);
     TemporalCloudValue plain = value;
     bool complete = true;
-    bool usable = true;
+    float supported = 0;
     [loop] for (int y = 0; y < 4; y++)
     [loop] for (int x = 0; x < 4; x++)
     {
@@ -166,28 +166,32 @@ bool TryLoadLastFrame(float2 place, bool2 beside, float ground, out TemporalClou
         float4 shown = TemporalShown(radiance);
         float4 transmission = TemporalCloudTransmission.Load(texel);
         bool inner = x > 0 && x < 3 && y > 0 && y < 3;
-        if (!TemporalSupports(radiance.a, ground))
-        {
-            complete = false;
-            if (inner) usable = false;
-        }
+        bool supports = TemporalSupports(radiance.a, ground);
+        complete = complete && supports;
         float weight = across[x] * down[y];
         value.shown += shown * weight;
         value.transmission += transmission * weight;
         weight = baseAcross[x] * baseDown[y];
         base.shown += shown * weight;
         base.transmission += transmission * weight;
-        if (inner)
+        if (inner && supports)
         {
             weight = (x == 1 ? 1 - share.x : share.x) * (y == 1 ? 1 - share.y : share.y);
             plain.shown += shown * weight;
             plain.transmission += transmission * weight;
+            supported += weight;
         }
     }
-    if (!complete) value = base = plain;
+    // Beside an edge the texels of the same kind count alone. A still view hits its own texel, up to rounding.
+    if (!complete)
+    {
+        plain.shown /= max(supported, 0.0001);
+        plain.transmission /= max(supported, 0.0001);
+        value = base = plain;
+    }
     value.shown = saturate(value.shown);
     value.transmission = saturate(value.transmission);
-    return usable;
+    return supported > 0.5;
 }
 
 TemporalCloudResolved TemporalCloudResolvePS(SkyVertex input)

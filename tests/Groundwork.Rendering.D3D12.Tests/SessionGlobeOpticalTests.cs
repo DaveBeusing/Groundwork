@@ -242,7 +242,7 @@ public sealed partial class PresentationSmokeTests
         return pixels;
     }
 
-    // The lens gives a pixel the size that it has in a game. Wide pixels skip clouds between the marched ones.
+    // The lens gives a pixel the size that it has in a game.
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     [DataRow(125f, -.32f)]
     [DataRow(300f, -.6f)]

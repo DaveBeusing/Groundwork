@@ -151,8 +151,9 @@ A pixel does not trust the last frame blindly:
   out, because its detail would leave dots around thin far clouds.
 - The value stays within the range of the marched neighbours, widened by half of that range.
 - Between two and five pixels of motion in one frame the last frame fades out. Near clouds change their shape too fast.
-- An opaque or outside pixel in the last frame has no value. Without a value and without a marched neighbour the composite
-  marches the pixel itself. Opaque pixels always do that, with one exception.
+- An opaque or outside pixel in the last frame has no value. Beside an edge the pixels with a value count alone, if they hold
+  more than half of the weight. Without a value and without a marched neighbour the composite marches the pixel itself. Opaque
+  pixels always do that, with one exception.
 - Over the orbital globe, ground that ends below every layer uses the three steps too. A clear pixel then never takes a value
   from ground, and ground only takes one from ground at a similar distance. Mountains and a craft inside or above a layer march
   themselves. A pixel of the craft can never leave a trail, because it stores no value.
@@ -186,14 +187,14 @@ pixels. The first frame without history is given for comparison:
 
 | View | First frame, mean and 99.9th percentile | Fifth or sixth frame |
 | --- | --- | --- |
-| Still, 125 m, 17 degrees down | 0.42, 7.6 | 0.04, 2.5 |
+| Still, 125 m, 17 degrees down | 0.42, 7.6 | 0.03, 0.1 |
 | Still, 300 m, 30 degrees down | 3.29, 61 | 0.03, 0.1 |
+| Still, 300 m, towards the limb | 4.06, 63 | 0.08, 14 |
 | 125 m, 1 m for each frame | 0.32, 7.3 | 0.29, 7.1 |
 | 300 m, 5 cm for each frame | 3.29, 61 | 1.23, 46 |
 | 300 m, 0.7 m for each frame | 2.80, 55 | 2.65, 62 |
 
-Fast flight high above the clouds therefore keeps soft cloud edges, as clear pixels do. Pixels that are ten times wider lose
-clouds between the marched ones, also in a still view: up to 0.26 and 47 for ground.
+Fast flight high above the clouds therefore keeps soft cloud edges, as clear pixels do.
 
 On 29 December 2026 three runs on an RTX PRO 5000 Laptop at 1920×1080 compared this level with the full march of the same
 build. It needed 46 to 47 percent of the time by day and 50 to 53 percent at night, and 44 to 54 percent with aurora and
