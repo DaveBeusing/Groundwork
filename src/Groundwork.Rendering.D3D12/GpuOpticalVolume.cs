@@ -33,6 +33,7 @@ internal sealed unsafe partial class GpuDevice
     // Loading looks the same as a material that never arrives. This bounds how long one renderer may omit props for it.
     internal const int MaximumPropMaterialLoadFrames = 60;
     private int _propMaterialLoadFrames = MaximumPropMaterialLoadFrames;
+    private bool _missesPropMaterials;
     private D3D12VolumeOpticalAdmissionReason _volumeOpticalReason;
     private uint _volumeOpticalOverlapModel;
     private PropOpticalOverlapObservation _volumeOpticalOverlapObservation;
@@ -142,17 +143,8 @@ internal sealed unsafe partial class GpuDevice
             // Without an instance nothing uses the prop materials, which a new renderer loads over several frames.
             // The snapshot keeps its version check through Execute.
             if (_recordingVolumeForeground && admitted.OuterRadiusMeters == 0) return _precisePropPositionVerified;
-            if (!PropMaterialsAreComplete(stream))
-            {
-                // The foreground needs only the depth that this frame draws. While a new renderer still loads the
-                // materials, it draws no props and keeps its sky.
-                if (!_recordingVolumeForeground || _propMaterialLoadFrames == 0) return false;
-                _propMaterialLoadFrames--;
-                _volumeOpticalAdmission.Props = null;
-                _volumeOpticalAdmission.OmitsProps = true;
-                return true;
-            }
-            return _precisePropPositionVerified;
+            _missesPropMaterials = !PropMaterialsAreComplete(stream);
+            return !_missesPropMaterials && _precisePropPositionVerified;
         }
     }
 
