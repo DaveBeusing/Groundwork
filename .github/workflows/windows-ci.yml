@@ -192,7 +192,8 @@ jobs:
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-solid-core == 'true'
         run: |
           Import-Module ./.github/scripts/CiBuild.psm1 -Force
-          Invoke-CiDotnet test tests/Groundwork.Voxels.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~SolidCore|FullyQualifiedName~PlanetDensityInterval|FullyQualifiedName~PlanetConnectedField|FullyQualifiedName~VolumeEditTests|FullyQualifiedName~PlanetConnectedTransect"
+          $shards = @('NaturalOre|PrivateReuse', 'LocalEditReuse', 'OpticalGroundFog')
+          Invoke-CiDotnetShards $shards test tests/Groundwork.Voxels.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~SolidCore|FullyQualifiedName~PlanetDensityInterval|FullyQualifiedName~PlanetConnectedField|FullyQualifiedName~VolumeEditTests|FullyQualifiedName~PlanetConnectedTransect"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify Core publication quotas, values and terminal custody
@@ -217,7 +218,8 @@ jobs:
           BATCH_PROOF_OUTCOME: ${{ steps.batch-proof.outcome }}
         run: |
           Import-Module ./.github/scripts/CiBuild.psm1 -Force
-          dotnet test tests/Groundwork.Voxels.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~LooseBody|FullyQualifiedName~VolumeCollision|FullyQualifiedName~VolumePhysics|FullyQualifiedName~VolumeStreamingMeshStrides|FullyQualifiedName~ManagedSha256|FullyQualifiedName~Walking"
+          $shards = @('ReferenceMeshTests', 'VolumeCollisionTests|CertificateTests|WalkingGeology', 'LooseBody|RayBoundsTests')
+          Invoke-CiDotnetShards $shards test tests/Groundwork.Voxels.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~LooseBody|FullyQualifiedName~VolumeCollision|FullyQualifiedName~VolumePhysics|FullyQualifiedName~VolumeStreamingMeshStrides|FullyQualifiedName~ManagedSha256|FullyQualifiedName~Walking"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Reuse only the successful earlier build in this job; otherwise restore/build normally.
           if ($env:BATCH_PROOF_OUTCOME -eq 'success') {
@@ -427,7 +429,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~PropCellOpticalAdmissionTests|FullyQualifiedName~PropPreciseBoundsSeparationTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~WarpVolumeAurora|FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition|FullyQualifiedName~SceneOutput" --results-directory "$env:RUNNER_TEMP/volume-aurora-results" --logger "trx;LogFileName=volume-aurora.trx"
+          # WARP compiles the shaders of each test on one core, so four processes use the runner. Every shard keeps the filter.
+          $shards = @('EffectTiming|SessionGlobe', 'TemporalCloud|KeepsTheLayers', 'SceneOutputCloudLayers|LayersKeep|ThinLayer|DeclaredSky|ReducedCloud')
+          Invoke-CiDotnetShards $shards test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~WarpVolumeAurora|FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition|FullyQualifiedName~SceneOutput" --results-directory "$env:RUNNER_TEMP/volume-aurora-results" --logger "trx;LogFileName=volume-aurora.trx"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Retain authenticated Volume Aurora test observations
@@ -435,7 +439,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: volume-aurora-test-observations
-          path: ${{ runner.temp }}/volume-aurora-results/volume-aurora.trx
+          path: ${{ runner.temp }}/volume-aurora-results/volume-aurora-*.trx
           if-no-files-found: warn
           retention-days: 7
 
