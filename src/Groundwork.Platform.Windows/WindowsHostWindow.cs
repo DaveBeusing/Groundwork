@@ -360,6 +360,9 @@ public sealed partial class WindowsHostModule
                 _minimized = wParam == Win32.SizeMinimized;
                 UpdateSize(window, _minimized, current.Phase == HostWindowPhase.Starting);
                 break;
+            case Win32.DpiChanged:
+                ApplySuggestedBounds(window, lParam);
+                return 0;
             case Win32.FocusGained:
                 Publish(current.Phase, current.ClientWidth, current.ClientHeight, true);
                 break;
@@ -414,6 +417,18 @@ public sealed partial class WindowsHostModule
         }
 
         return true;
+    }
+
+    // Only a process that is per-monitor DPI aware gets this message. The suggested bounds keep the
+    // window at its visible size and on the new monitor. Windows then reports the size as usual.
+    private static unsafe void ApplySuggestedBounds(nint window, nint suggested)
+    {
+        var bounds = *(Win32.Rectangle*)suggested;
+        if (!Win32.SetWindowPos(window, 0, bounds.Left, bounds.Top, bounds.Right - bounds.Left,
+            bounds.Bottom - bounds.Top, Win32.KeepOrderAndActivation))
+        {
+            throw Win32.Error(nameof(Win32.SetWindowPos));
+        }
     }
 
     private void UpdateSize(nint window, bool minimized, bool starting)

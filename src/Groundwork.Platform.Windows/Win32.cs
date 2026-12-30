@@ -37,11 +37,13 @@ internal static partial class Win32
     internal const uint CaptureChanged = 0x0215;
     internal const uint EnterSizeMove = 0x0231;
     internal const uint ExitSizeMove = 0x0232;
+    internal const uint DpiChanged = 0x02e0;
     internal const nuint SizeMinimized = 1;
 
     internal const uint WindowStyle = 0x00cf0000; // WS_OVERLAPPEDWINDOW
     internal const int UseDefault = unchecked((int)0x80000000);
     internal const int ShowNormal = 1;
+    internal const uint KeepOrderAndActivation = 0x0014; // SWP_NOZORDER | SWP_NOACTIVATE
     internal const uint RemoveMessage = 1;
     internal const uint Infinite = uint.MaxValue;
     internal const uint AllInput = 0x04ff;
@@ -114,6 +116,10 @@ internal static partial class Win32
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool GetClientRect(nint window, out Rectangle rectangle);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
 
     [LibraryImport("user32.dll")]
     internal static partial nint SetCapture(nint window);
