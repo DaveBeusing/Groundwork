@@ -1,7 +1,7 @@
 namespace Groundwork.Rendering.D3D12.Tests;
 
 [TestClass]
-public sealed class PipelineTraceTests
+public sealed class OpticalPipelineTraceTests
 {
     [TestMethod]
     public void PipelineTraceKeepsTheFirstRecordsAndCountsDrops()
