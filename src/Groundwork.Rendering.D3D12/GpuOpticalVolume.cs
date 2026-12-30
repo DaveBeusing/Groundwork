@@ -50,6 +50,8 @@ internal sealed unsafe partial class GpuDevice
         if (frame.Sky is { Aurora: { } dormant } &&
             (dormant.Activity == 0 || dormant.EmissionRadiance == 0) && !frame.Sky.Value.HasClouds)
         {
+            // Aurora can wake on the night side of the globe, which another renderer draws.
+            PrepareForegroundPipelineForSession();
             PublishVolumeOpticalStatus(D3D12OpticalStatus.Disabled, D3D12VolumeOpticalAdmissionReason.DormantEmission);
             return TryRenderCore(target, frame, subsequent, readback, owner, damageReadbackForTests);
         }

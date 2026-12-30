@@ -8,6 +8,7 @@ internal sealed unsafe partial class GpuDevice
     private readonly bool _volumeForegroundOpticalPreview;
     private bool _recordingVolumeForeground;
     private ID3D12PipelineState* _volumeForegroundOpticalPipeline;
+    private bool _foregroundPreparationFailed;
 
     private bool TryReleaseForegroundColor()
     {
@@ -75,14 +76,17 @@ internal sealed unsafe partial class GpuDevice
     /// next renderer of the session, such as the globe in a flight, would stop its first image for it.</summary>
     private void PrepareForegroundPipelineForSession()
     {
-        if (ForegroundSession is null) return;
+        if (ForegroundSession is null || _foregroundPreparationFailed) return;
         try
         {
+            if (_volumeOpticalRoot == null) AcquireForegroundPipeline();
+            if (_volumeOpticalRoot == null) _volumeOpticalRoot = CreateVolumeOpticalRoot();
             PrepareForegroundPipeline();
         }
         catch (GpuNativeException) when (!IsRemoved)
         {
             // This renderer does not need the pipeline. The next one tries again.
+            _foregroundPreparationFailed = true;
         }
     }
 

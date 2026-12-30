@@ -191,7 +191,8 @@ compile the march and the composite again, although the ground renderer had alre
 still belong to one renderer.
 
 The foreground composite of a single cloud layer and aurora is shared in the same way for linear scene output. With
-`VolumeForegroundOpticalPreview`, a renderer that draws only sky pixels compiles it too, along with its first sky frame. The
+`VolumeForegroundOpticalPreview`, a renderer that draws only sky pixels compiles it too, along with its first sky frame, even
+while aurora is dormant by day. The
 ground can then keep the cheaper pass for sky pixels, and the globe still finds the pipeline ready.
 
 ### Clouds and aurora over the orbital globe
