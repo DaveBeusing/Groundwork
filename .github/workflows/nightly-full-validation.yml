@@ -21,24 +21,17 @@ jobs:
           global-json-file: global.json
       - name: Build
         run: dotnet build tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true -p:Version=0.1.0-dev.52796137520.1
-      - name: Pass times and limit
+      - name: Effects in a smaller image
         run: |
           $out = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/diag"
-          $failed = @()
-          function Run($name, $pixels, $filter, $expected) {
-            $env:GROUNDWORK_DIAG_PASSES = "$out/$name.csv"; $env:GROUNDWORK_DIAG_SCENE_PIXELS = $pixels
-            dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter $filter --logger 'console;verbosity=detailed' | Tee-Object "$out/$name.txt"
-            if (($LASTEXITCODE -eq 0) -ne $expected) { $script:failed += $name }
-          }
-          Run 'normal' '2073600' 'FullyQualifiedName~SceneOutputTemporalCloud' $true
-          Run 'refused' '50000' 'FullyQualifiedName~TemporalCloudsReachTheFullImage' $false
-          Set-DisplayResolution -Width 2560 -Height 1440 -Force -ErrorAction Continue
-          Get-CimInstance Win32_VideoController | Format-List Name,CurrentHorizontalResolution,CurrentVerticalResolution
-          Run 'large' '3686400' 'FullyQualifiedName~DiagTemporalClouds' $true
+          $env:GROUNDWORK_OPTICAL_SEAM_EVIDENCE = "$out"
+          $env:GROUNDWORK_DIAG_PASSES = "$out/passes.csv"
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter 'FullyQualifiedName~ScaledEffects|FullyQualifiedName~SceneOutputTemporalCloud' --logger 'console;verbosity=detailed' | Tee-Object "$out/scaled.txt"
+          $code = $LASTEXITCODE
+          Add-Type -AssemblyName System.Drawing
+          Get-ChildItem $out/*.bmp | ForEach-Object { $b = [Drawing.Bitmap]::new($_.FullName); $b.Save([IO.Path]::ChangeExtension($_.FullName, 'png')); $b.Dispose(); Remove-Item $_ }
           Copy-Item (Get-ChildItem artifacts/bin/Groundwork.Rendering.D3D12/release/Groundwork.Rendering.D3D12.dll) $out
-          Get-FileHash $out/*.dll | Format-List
-          Get-ChildItem $out/*.csv | ForEach-Object { $_.Name; Get-Content $_ | Select-String '^#'; Get-Content $_ -Tail 6 }
-          if ($failed) { throw "Unexpected result: $($failed -join ', ')" }
+          exit $code
       - uses: actions/upload-artifact@v4
         if: always()
         with:

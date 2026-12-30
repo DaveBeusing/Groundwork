@@ -140,12 +140,13 @@ internal sealed unsafe partial class GpuDevice
     }
 
     /// <summary>Records inside the optical composite. Depth is readable and the frame constants are written.</summary>
-    private void DrawTemporalClouds(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderSky sky, ulong frameConstants,
+    private void DrawTemporalClouds(ID3D12GraphicsCommandList* commands, int width, int height, in OpticalRasterRays rays,
+        in RenderSky sky, ulong frameConstants,
         D3D12_GPU_DESCRIPTOR_HANDLE depth, ref ShadowTimingLayout timingLayout)
     {
         var globe = _volumeOpticalAdmission.SessionGlobe;
         var view = new TemporalCloudView(globe ? default : _volumeOpticalAdmission.Coverage.Descriptor.WorldId, globe,
-            target.Width, target.Height, sky.PlanetRadiusMeters, _volumeOpticalAdmission.Rays,
+            width, height, sky.PlanetRadiusMeters, rays,
             sky.CloudLayers!.Value, sky.CloudLighting!.Value);
         TemporalCloudConstants constants;
         if (_temporalCloudLast is { } last) TemporalCloudHistoryUsedForTests = view.TryContinue(last, _temporalCloudFrame, out constants);

@@ -249,7 +249,7 @@ internal sealed unsafe partial class GpuDevice
         if (_volumeOpticalConstants == null)
         {
             _volumeOpticalConstants = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
-                Buffer((ulong)(_frames.Length * VolumeOpticalConstantStride)),
+                Buffer((ulong)(2 * _frames.Length * VolumeOpticalConstantStride)),
                 D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
             ObserveResource(_volumeOpticalConstants, D3D12ResourceOwner.Optical);
         }
@@ -430,12 +430,15 @@ internal sealed unsafe partial class GpuDevice
             if (_terrainTiming is { MeasuresSky: true } timing) timingLayout.CloudNoiseEnd = timing.Stamp(commands, ref timingLayout);
         }
         if (_recordingReducedClouds) DrawReducedClouds(commands, frameConstants, depthDescriptor);
-        if (_recordingTemporalClouds) DrawTemporalClouds(commands, target, frame.Sky.Value, frameConstants, depthDescriptor, ref timingLayout);
+        if (_recordingScaledEffects) DrawScaledEffects(commands, frame.Sky.Value, constants, depthDescriptor, ref timingLayout);
+        else if (_recordingTemporalClouds) DrawTemporalClouds(commands, target.Width, target.Height, rays, frame.Sky.Value, frameConstants,
+            depthDescriptor, ref timingLayout);
         var rtv = target.Rtv;
         BindFrameRaster(commands, target);
         commands->OMSetRenderTargets(1, &rtv, false, null);
         commands->SetPipelineState(_recordingReducedClouds
             ? _recordingVolumeForeground ? _reducedCloudForegroundPipeline : _reducedCloudSkyPipeline
+            : _recordingScaledEffects ? _scaledForegroundPipeline
             : _recordingTemporalClouds ? _recordingVolumeForeground ? _temporalForegroundPipeline : _temporalSkyPipeline
             : frame.Sky.Value.CloudLayers.HasValue ? _recordingVolumeForeground ? _layeredForegroundPipeline : _layeredSkyPipeline
             : _recordingVolumeForeground ? _volumeForegroundOpticalPipeline :
@@ -454,8 +457,11 @@ internal sealed unsafe partial class GpuDevice
             commands->SetGraphicsRootDescriptorTable(3, descriptor);
         }
         if (_recordingTemporalClouds) BindTemporalClouds(commands, TemporalCloudOutput);
-        else if (frame.Sky.Value.CloudLayers.HasValue) commands->SetGraphicsRootDescriptorTable(3, CloudNoiseTable(0));
+        // The last pass reads the finished effects where the temporal passes read their marched pixels.
+        if (_recordingScaledEffects) commands->SetGraphicsRootDescriptorTable(3, EffectTable(0));
+        if (!_recordingTemporalClouds && frame.Sky.Value.CloudLayers.HasValue) commands->SetGraphicsRootDescriptorTable(3, CloudNoiseTable(0));
         commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        if (_recordingScaledEffects) DiagMark(commands, 106);
         RecordSkyDraw(commands, 1);
         RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE);
@@ -465,6 +471,7 @@ internal sealed unsafe partial class GpuDevice
     {
         ReleaseReducedCloudTargets();
         ReleaseTemporalCloudTargets();
+        ReleaseEffectTargets();
         ReleaseObservedResource(_volumeOpticalColor);
         Release(_volumeOpticalRtv);
         _volumeOpticalColor = null;
@@ -482,6 +489,7 @@ internal sealed unsafe partial class GpuDevice
         ReleaseReducedCloudPipelines();
         ReleaseLayeredCloudPipelines();
         ReleaseTemporalCloudPipelines();
+        ReleaseEffectPipelines();
         ReleaseCloudNoise();
         Release(_volumeOpticalPipeline);
         Release(_volumeCloudOpticalPipeline);

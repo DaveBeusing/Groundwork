@@ -465,8 +465,19 @@ float3 SkyBackground(float3 ray, float mu, float diskWidth, float3 celestial, fl
 #include "TemporalClouds.hlsli"
 #endif
 
+#if defined(EFFECT_DEPTH_PASS) || defined(EFFECT_UPSAMPLE)
+#include "EffectScale.hlsli"
+#endif
+
+#if defined(EFFECT_PASS)
+float4 OpticalPS(SkyVertex input, out float4 effectShare : SV_Target1) : SV_Target0
+#else
 float4 OpticalPS(SkyVertex input) : SV_Target
+#endif
 {
+#if defined(EFFECT_PASS)
+    effectShare = 0;
+#endif
 #if defined(VOLUME_OPTICAL_SKY)
     uint2 pixel = (uint2)input.Position.xy;
     precise float2 screen = (float2(pixel) + 0.5) * VolumeScreen.xy + VolumeScreen.zw;
@@ -501,6 +512,17 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     float4 fallback = OpticalScene.Load(int3(pixel, 0));
 #endif
     float depth = OpticalDepth.Load(int3(pixel, 0));
+#if defined(EFFECT_UPSAMPLE)
+    float4 scaledLight, scaledShare;
+    [branch] if (TryLoadEffects(pixel, depth, scaledLight, scaledShare))
+    {
+        float3 behind = 0;
+        [branch] if (depth < 1) behind = OpticalScene.Load(int3(pixel, 0)).rgb;
+        else behind = SkyBackground(sourceRay, dot(sourceRay, SunEnergy.xyz), max(rayDiameter, 0.00001), celestial,
+            celestialPixelRadius, scaledLight.a, scaledShare.rgb);
+        return float4(min(max(scaledLight.rgb + scaledShare.rgb * behind * OpticalParameters.z, 0), 65504), scaledShare.a);
+    }
+#endif
     uint2 tile = min(pixel * VolumeRaster.zw / VolumeRaster.xy, VolumeRaster.zw - 1);
     // Evaluate the bounded mask neighbourhood before divergent opaque admission.
     // Keep the existing integration lane mask unchanged; edge presentation does
@@ -567,6 +589,10 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     [branch] if (transition <= 0)
     {
         if (!any(unprovedFog > 0)) discard;
+#if defined(EFFECT_PASS)
+        effectShare.a = unprovedFog.a;
+        return float4(unprovedFog.rgb, 0);
+#endif
         return unprovedFog;
     }
 #else
@@ -625,12 +651,16 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     {
         float3 toAurora = min(passed.rgb * passed.a / max(dot(passed.rgb, 1.0 / 3), 0.000001), 1);
         float3 light = media.rgb + toAurora * AuroraEmission(eye, ray, rayLength, magneticRay, rayDiameter, auroraEnd);
+#if !defined(EFFECT_PASS)
         if (!opaque)
             light += passed.rgb * SkyBackground(sourceRay, dot(sourceRay, SunEnergy.xyz), diskWidth, celestial,
                 celestialPixelRadius, media.a, passed.rgb);
 #if defined(VOLUME_FOREGROUND_OPTICS)
         else
             light += passed.rgb * OpticalScene.Load(int3(pixel, 0)).rgb;
+#endif
+#endif
+#if defined(VOLUME_FOREGROUND_OPTICS)
         // The fog is at most some hundred metres deep and lies in front of the other media.
         OpticalSegment groundFog = GroundFogInFront(depth, eye, ray, rayLength);
         light = groundFog.radiance + groundFog.transmission * light;
@@ -638,6 +668,10 @@ float4 OpticalPS(SkyVertex input) : SV_Target
         light *= OpticalParameters.z;
 #if defined(VOLUME_FOREGROUND_OPTICS)
         if (!all(isfinite(light)) || any(light < 0)) discard;
+#if defined(EFFECT_PASS)
+        effectShare = float4(groundFog.transmission * passed.rgb * transition, transition + unprovedFog.a);
+        return float4(min(max(light, 0), 65504) * transition + unprovedFog.rgb, media.a);
+#endif
         return float4(min(max(light, 0), 65504) * transition, transition) + unprovedFog;
 #else
         return float4(min(max(light, 0), 65504) * transition, transition);

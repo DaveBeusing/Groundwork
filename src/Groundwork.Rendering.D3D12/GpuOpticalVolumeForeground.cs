@@ -21,6 +21,7 @@ internal sealed unsafe partial class GpuDevice
     {
         _recordingReducedClouds = false;
         _recordingTemporalClouds = false;
+        _recordingScaledEffects = false;
         if (typeof(GpuDevice).Assembly.GetManifestResourceInfo(UsesSceneColor
                 ? "SceneColor.VolumeForegroundOptical.ps.dxil" : "VolumeForegroundOptical.ps.dxil") is null)
             return false;
@@ -37,8 +38,11 @@ internal sealed unsafe partial class GpuDevice
             var layered = sky.CloudLayers.HasValue;
             _recordingReducedClouds = RequestsReducedClouds(sky) &&
                 TryPrepareReducedClouds(target.Width, target.Height, foreground: true);
+            var (effectWidth, effectHeight) = EffectExtent(target.Width, target.Height);
             _recordingTemporalClouds = RequestsTemporalClouds(sky) &&
-                TryPrepareTemporalClouds(target.Width, target.Height, foreground: true);
+                TryPrepareTemporalClouds(effectWidth, effectHeight, foreground: true);
+            _recordingScaledEffects = _recordingTemporalClouds && effectWidth != target.Width;
+            if (_recordingScaledEffects && !TryPrepareScaledEffects(effectWidth, effectHeight)) return false;
             if (layered && !_recordingTemporalClouds && !TryPrepareLayeredClouds(foreground: true)) return false;
             if (!_recordingReducedClouds && !layered && _volumeForegroundOpticalPipeline == null)
                 _volumeForegroundOpticalPipeline = CreateFramePipeline(_volumeOpticalRoot, sky: true,
@@ -118,6 +122,7 @@ internal sealed unsafe partial class GpuDevice
             _recordingVolumeForeground = false;
             _recordingReducedClouds = false;
             _recordingTemporalClouds = false;
+            _recordingScaledEffects = false;
             _recordingVolumeOptical = false;
             _volumeOpticalAdmission = default;
         }
