@@ -351,6 +351,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             || _terrainTiming is not null && !_retirement.IsIdle(completed))
             return GpuFrameSubmitResult.Busy;
 
+        BeginSnowGroundFrame();
         var sceneTarget = SceneTarget(target);
         if (_device == null || _queue == null || _depth == null || !target.IsCurrent(this, _depthGeneration)
             || sceneTarget.Width != _depthWidth || sceneTarget.Height != _depthHeight
@@ -865,6 +866,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseOpticalResources();
         ReleaseVolumeOpticalResources();
         ReleaseRain();
+        ReleaseSnowGround();
         ReleaseWater();
         ReleaseSceneOutput();
         Release(_fence);
