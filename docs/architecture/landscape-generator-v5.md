@@ -13,6 +13,8 @@ Fill a `PlanetLandscapeShape`, construct a `PlanetLandscapeRecipe` with the scal
 - **`SampleLandscape`:** height, share of mountains and distance from the coast at a place, for climate, plants and maps.
 - **`SampleDistantElevation`:** elevation for drawing from a distance. It costs one control point instead of 64. It differs from the ground by 0.03 cells on average and by up to 3.2 cells on steep mountains. The [distant terrain](../../src/Groundwork.Voxels/PlanetDistantTerrain.cs) therefore uses the real ground for the vertices below near geometry.
 
+- **Rivers:** `RiverScaleCells`, `RiverWidthCells` and `RiverDepthCells`, or all zero for a planet without them. Their water stands at the sea level, so `SampleLandscape` below zero means water for seas, rivers and lakes alike.
+
 The radius is limited to 16,777,216 cells. The highest ground is the sum of plain, hill, mountain and detail heights. Hosts need it to place clouds and orbits.
 
 ## How the ground is computed
@@ -21,6 +23,7 @@ The radius is limited to 16,777,216 cells. The highest ground is the sum of plai
 2. **Control points** lie every eight cells on the canonical lattice. A uniform cubic B-spline joins them, so slopes have no creases. Its weights are positive, so the 64 control points around a box bound the ground in it. Streaming uses this to skip blocks without a surface.
 3. **Fine detail** of 28 and 11 cells is added at the vertex. It is strongest in the mountains and weakest at the shore.
 4. **Calibration:** 3,456 fixed directions set the shoreline and the edge of the ranges once per field, in about 2 ms.
+5. **Rivers**, if the recipe has them, lower the control points. A river follows the line where a smooth noise is zero. Such a line has no end, so the river runs on until it meets the sea or high ground, where its bed rises out of the water. The value of the noise divided by its slope along the ground gives the distance from the middle. Where the slope is small, the river widens into a lake. It is widest at the coast and narrows to a quarter inland.
 
 All steps use binary32 and binary64 additions, multiplications, divisions and square roots in a fixed order without fused operations. Scalar, row and partial sampling give the same bits. A change of this order, of a constant or of a noise needs a new generator version.
 
@@ -28,7 +31,7 @@ Each field keeps up to 2,048 tiles of 64 control points, about 1.3 MB. A tile is
 
 ## Identity
 
-The canonical recipe is `PLS1`, the eleven values of the shape in declaration order and the material scale as little-endian Int32, then both materials as UInt16. Its SHA-256 is the descriptor's parameter digest. Checkpoints use schema 1 and carry generator 5 in the descriptor, so saves of V1 and V5 are mutually incompatible.
+The canonical recipe is `PLS1`, the eleven values of the shape in declaration order and the material scale as little-endian Int32, then both materials as UInt16. With rivers it is `PLS2`, and their three values follow as Int32. A recipe without rivers keeps its digest and its ground. The SHA-256 is the descriptor's parameter digest. Checkpoints use schema 1 and carry generator 5 in the descriptor, so saves of V1 and V5 are mutually incompatible.
 
 ## Cost
 
@@ -41,3 +44,11 @@ Container with four CPUs, one worker, 810 bricks around the surface per row, com
 | V5, mountains only | 550 to 560 | 490 to 500 | 1,100 to 1,120 |
 
 24,578 distant elevations, as many as a globe needs, take about 12 ms against 20 ms for V1.
+
+Rivers add 5 % to p95 and 11 % to the mean: 2,098 against 1,992 µs and 1,514 against 1,369 µs, 810 bricks on land, median of 8 alternating runs on the same machine under other load than above.
+
+## Limits of rivers
+
+- All water has one level. Lakes in the mountains with a level of their own need a water surface for each lake, which the renderer does not have.
+- Rivers have no current, no falls and no gorges through mountains.
+- With the test recipe on three seeds, 78 to 91 % of the river water is connected with the sea. The rest are lakes of more than a hectare. Now and then a river closes into a ring around an island.
