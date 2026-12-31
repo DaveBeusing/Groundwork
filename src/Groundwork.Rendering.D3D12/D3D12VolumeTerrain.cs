@@ -28,7 +28,8 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// <summary>Adds the props that cast shadows to the terrain shadow maps. Needs <see cref="TerrainShadows"/>.</summary>
     public bool PropShadows { get; init; }
 
-    /// <summary>Adds procedural fine structure to terrain without a material. Needs <see cref="Sunlight"/>.</summary>
+    /// <summary>Adds procedural fine structure to terrain without a material. Needs <see cref="Sunlight"/>.
+    /// The opacity of the vertex color sets its strength: 255 is the full structure, 0 none.</summary>
     public bool TerrainGrain { get; init; }
 
     /// <summary>Optional rain around the camera. Only the scene color output draws it.</summary>
@@ -41,7 +42,8 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     public RenderSky? Sky { get; init; }
 }
 
-/// <summary>Returns packed RGBA8 (red in the low byte), or null to reject the candidate.</summary>
+/// <summary>Returns packed RGBA8 (red in the low byte), or null to reject the candidate. Terrain is always opaque.
+/// The top byte is the strength of <see cref="VolumeCamera.TerrainGrain"/> at this vertex. Use 255 without a reason for less.</summary>
 /// <remarks>Use an immutable, thread-safe policy with deterministic, non-blocking and allocation-free evaluation.
 /// One terrain generation is evaluated on several threads at once.</remarks>
 public delegate uint? VolumeTerrainColorEvaluator(PlanetVector positionMeters, ushort material);
