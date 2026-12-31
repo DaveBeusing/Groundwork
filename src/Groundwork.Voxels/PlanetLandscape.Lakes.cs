@@ -127,15 +127,17 @@ internal sealed partial class PlanetLandscape
             if (distance < shore)
             {
                 var across = distance / shore;
+                var bowl = 1 - across * across;
                 // The bed stays above the sea level, or the surface of the sea would show inside of a low lake.
-                height = lake.Level - Math.Min(_shape.LakeDepthCells, lake.Level - 1) * (1 - across * across);
+                // It starts flat at the shore, so that a body can walk out of a small lake too.
+                height = lake.Level - Math.Min(_shape.LakeDepthCells, lake.Level - 1) * bowl * bowl;
             }
             else
             {
                 var part = Math.Min(1, (distance - shore) / (bank - shore));
                 var slope = Math.Max(0, height - lake.Level) * (.3f * part + .7f * Smooth(part));
                 var ground = distance < bank ? lake.Level + slope : height;
-                var missing = lake.Level + BankCells * Math.Min(1, part * 3) - ground;
+                var missing = lake.Level + BankCells * part - ground;
                 height = missing > 0 ? ground + missing * (1 - Smooth(Math.Clamp((distance - bank) / (rim - bank), 0, 1))) : ground;
             }
             rough *= LakeDetail + (1 - LakeDetail) * Smooth(Math.Clamp((distance - bank) / (rim - bank), 0, 1));

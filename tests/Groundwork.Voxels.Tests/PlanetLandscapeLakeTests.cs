@@ -18,9 +18,12 @@ public sealed class PlanetLandscapeLakeTests
         var field = PlanetLandscapeTests.Field(seed, PlanetLandscapeTests.Lakes);
         var lakes = All(field);
         double lowest = double.MaxValue, high = 0, area = 0;
-        var mountain = 0;
+        var (mountain, fewest) = (0, 48);
         foreach (var lake in lakes)
         {
+            var ways = Enumerable.Range(0, 48).Count(step => LeadsOut(field, lake, step * Math.Tau / 48));
+            Assert.IsGreaterThan(12, ways, $"{lake} has steep banks on all sides.");
+            fewest = Math.Min(fewest, ways);
             var bed = Ground(field, lake, 0, 0);
             Assert.IsLessThan(lake.LevelCells - Math.Min(8, .6 * lake.LevelCells), bed, $"{lake} has no depth.");
             Assert.IsGreaterThan(0, bed, $"{lake} reaches below the sea level.");
@@ -36,12 +39,28 @@ public sealed class PlanetLandscapeLakeTests
             mountain += lake.LevelCells > 60 ? 1 : 0;
             area += Math.PI * lake.RadiusCells * lake.RadiusCells;
         }
-        Console.WriteLine($"{seed}: {lakes.Count} lakes, {mountain} above 60, highest {high}, lowest bank {lowest:F1}, area {area / (4 * Math.PI * Radius * Radius):P2}");
+        Console.WriteLine($"{seed}: {lakes.Count} lakes, {mountain} above 60, highest {high}, lowest bank {lowest:F1}, ways out {fewest} of 48, area {area / (4 * Math.PI * Radius * Radius):P2}");
         Assert.IsTrue(lakes.Count is > 100 and < 400, $"{lakes.Count} lakes.");
         Assert.IsGreaterThan(2, mountain);
         for (var a = 0; a < lakes.Count; a++)
         for (var b = 0; b < a; b++)
             Assert.IsGreaterThan(lakes[a].RadiusCells + lakes[b].RadiusCells, Distance(lakes[a], lakes[b]) * Radius);
+    }
+
+    // From where a body begins to stand, 1.4 cells deep, to two cells above the water. Walking ends at 45 degrees.
+    private static bool LeadsOut(PlanetDensityField field, PlanetLake lake, double angle)
+    {
+        double last = double.NegativeInfinity;
+        for (var distance = lake.RadiusCells * .3; distance < lake.RadiusCells; distance += 2)
+        {
+            var ground = Ground(field, lake, angle, distance) - lake.LevelCells;
+            if (ground > -1.4 && ground - last > 2 * .8)
+                return false;
+            if (ground > 2)
+                return true;
+            last = ground;
+        }
+        return true;
     }
 
     [TestMethod]
@@ -94,8 +113,8 @@ public sealed class PlanetLandscapeLakeTests
     }
 
     [TestMethod]
-    [DataRow(42UL, "fa0e7b0f0853860f14bfc41a41791142dad4ca90f370d4746ed0e021ee5d134e")]
-    [DataRow(ulong.MaxValue, "c322579a1ff31a1a865e645ce317a84c936e42cb2a57584f9eb0567a68a29acc")]
+    [DataRow(42UL, "9f07cfa6e57fa09e93bfd22b67cf7847e0073782a2ffa2f247997c1d797d1e99")]
+    [DataRow(ulong.MaxValue, "5b5865755be5c1491671f68da8765419e3be116bc26fb2b37ff900a11d5f49de")]
     public void LakeBricksMatchScalarSamplesAndStayFrozen(ulong seed, string expected)
     {
         var field = PlanetLandscapeTests.Field(seed, PlanetLandscapeTests.Lakes);
