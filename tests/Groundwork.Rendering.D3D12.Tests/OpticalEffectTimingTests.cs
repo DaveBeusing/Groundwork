@@ -40,7 +40,8 @@ public sealed partial class PresentationSmokeTests
             using var report = JsonDocument.Parse(await File.ReadAllBytesAsync(output));
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
-            Assert.HasCount(18 + 5 * 3 + 2, timings);
+            // Five globe views include temporal layers; closed ice and lake add two rows.
+            Assert.HasCount(18 + 5 * 4 + 2, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -149,7 +150,17 @@ public sealed partial class PresentationSmokeTests
                     AssertWaterCoversTheImage(first["layers"], first["layers-water-lake"]);
                     AssertWaterCoversTheImage(first["layers"], first["layers-water-ice"], first["layers-water"]);
                 }
-                AddTimings(name, layers.Select(item => item.Name).ToArray(), samples, (width, height));
+                // This level needs its own history, so it cannot alternate with the others.
+                var kept = new List<SkyGpuTiming>();
+                var temporal = layered with { Sky = WithTemporalClouds(layered.Sky!.Value) };
+                for (var frame = -4; frame < frames; frame++)
+                {
+                    RenderSessionGlobe(gpu, temporal, D3D12OpticalStatus.ReadyRasterForeground, width, height);
+                    Assert.AreEqual(frame > -4, gpu.TemporalCloudHistoryUsedForTests);
+                    var time = gpu.ReadSkyTimingForTests(temporal.Sequence, includePrepass: true);
+                    if (frame >= 0) kept.Add(time);
+                }
+                AddTimings(name, [.. layers.Select(item => item.Name), "layers-temporal"], [.. samples, kept], (width, height));
             }
             CloseFilteringDevice(gpu);
         }
