@@ -269,6 +269,17 @@ public sealed class PlanetDensityField : IPlanetBrickSource
         return (_landscape ?? throw new InvalidOperationException("Only fields with a landscape recipe have these forms.")).Sample(vertex);
     }
 
+    /// <summary>Finds the lakes above the sea level near the direction of a vertex, the nearest first. If there are more than fit,
+    /// or more than 64, the farthest are left out. Fields without lakes have none.</summary>
+    /// <param name="reachCells">Distance at the sea level from the vertex to the water, up to 65,536 cells.</param>
+    public int FindLakes(LatticeCoordinate vertex, double reachCells, Span<PlanetLake> lakes)
+    {
+        ValidateCoordinate(vertex);
+        if (reachCells is not (>= 0 and <= 65_536))
+            throw new ArgumentOutOfRangeException(nameof(reachCells));
+        return _landscape?.FindLakes(vertex, reachCells, lakes) ?? 0;
+    }
+
     /// <summary>Elevation in cells for drawing from a distance. Equal to <see cref="SampleLandform"/> for version 1. For
     /// version 5 it skips the smoothing of the ground, which costs a fraction and differs by less than a few cells.</summary>
     public double SampleDistantElevation(LatticeCoordinate vertex)
