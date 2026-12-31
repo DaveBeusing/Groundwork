@@ -169,7 +169,9 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
         {
             float3 surface = input.Normal * rsqrt(magnitude);
             float3 normal = surface;
-            color.rgb *= ApplyTerrainGrain(input.Local, float3(FogDepth.w, SunDirect.w, SunAmbient.w), normal);
+            // The opacity of the vertex color carries the strength. It must not reach the opaque scene.
+            color.rgb *= ApplyTerrainGrain(input.Local, float3(FogDepth.w, SunDirect.w, SunAmbient.w), input.Color.a, normal);
+            color.a = 1;
             // A tilted grain normal must not collect sunlight on a face that points away from the sun.
             float facing = saturate(8 * dot(surface, SunDirection.xyz));
             color.rgb *= SunAmbient.rgb + SunDirect.rgb * visibility * facing * saturate(dot(normal, SunDirection.xyz));

@@ -47,13 +47,21 @@ public sealed partial class PresentationSmokeTests
         Assert.IsGreaterThan(3, grainSpread, "Grain must be visible at arm's length.");
         Assert.AreEqual(plainMean, grainMean, 0.12 * plainMean, "Grain must keep the brightness of the terrain.");
 
+        // The opacity of the vertex color scales the structure and stays out of the picture.
+        Replace(Wall(origin, 0x40ffffffu));
+        var weak = Read(origin, 0, true);
+        var (weakMean, weakSpread) = Statistics(weak);
+        Assert.IsTrue(weakSpread > 1 && weakSpread < 0.4 * grainSpread, $"A quarter of the strength gave {weakSpread} of {grainSpread}.");
+        Assert.AreEqual(plainMean, weakMean, 0.04 * plainMean, "Weak grain must keep the brightness of the terrain.");
+        Assert.AreEqual(255, (int)weak.ColorAt(80, 48)[3], "The strength reached the opacity of the scene.");
+        Replace(Wall(origin, 0x00ffffffu));
+        Assert.IsLessThan(1, Statistics(Read(origin, 0, true)).Spread, "Strength 0 must leave the wall flat.");
+
         // The pattern belongs to the planet, not to the local origin or the period.
         foreach (var target in new[] { new PlanetVector(32, -16, 8), new PlanetVector(-300, 500, 40) })
         {
             Assert.IsTrue(origin.TryRebase(target, out var shifted));
-            var old = gpu.ActiveMeshGeometry;
-            gpu.ActiveMeshGeometry = gpu.PrepareMeshGeometry(Wall(shifted));
-            old?.Dispose();
+            Replace(Wall(shifted));
             var moved = Read(shifted, 0, true);
             double difference = 0;
             for (var y = 0; y < 96; y++)
@@ -63,11 +71,16 @@ public sealed partial class PresentationSmokeTests
         }
 
         // From 900 m a pixel covers every layer, so the picture must not flicker between flat and rough.
-        var old2 = gpu.ActiveMeshGeometry;
-        gpu.ActiveMeshGeometry = gpu.PrepareMeshGeometry(Wall(origin));
-        old2?.Dispose();
+        Replace(Wall(origin));
         Assert.IsLessThan(1, Statistics(Read(origin, 900, true)).Spread, "Grain must fade out before it aliases.");
         Assert.IsNull(gpu.CaptureDred());
+
+        void Replace(RenderMeshRegion region)
+        {
+            var old = gpu.ActiveMeshGeometry;
+            gpu.ActiveMeshGeometry = gpu.PrepareMeshGeometry(region);
+            old?.Dispose();
+        }
 
         OffscreenFrame Read(PlanetLocalFrame local, double distance, bool enabled)
         {
@@ -76,12 +89,12 @@ public sealed partial class PresentationSmokeTests
             return GpuDevice.RenderOffscreen(gpu, 160, 96, frame);
         }
 
-        static RenderMeshRegion Wall(PlanetLocalFrame local)
+        static RenderMeshRegion Wall(PlanetLocalFrame local, uint color = uint.MaxValue)
         {
             var normal = PackedTerrainNormal.Encode(Vector3.UnitZ);
             var mesh = RenderMesh.CreateWithTerrainNormals(
                 [new(-900, -900, 0), new(900, -900, 0), new(900, 900, 0), new(-900, 900, 0)],
-                [0, 1, 2, 0, 2, 3], [], [normal, normal, normal, normal]);
+                [0, 1, 2, 0, 2, 3], [color, color, color, color], [normal, normal, normal, normal]);
             return new([new(mesh, local.ToLocal(default))]);
         }
 
