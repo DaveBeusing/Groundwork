@@ -40,7 +40,7 @@ public sealed partial class PresentationSmokeTests
             using var report = JsonDocument.Parse(await File.ReadAllBytesAsync(output));
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
-            Assert.HasCount(18 + 5 * 3, timings);
+            Assert.HasCount(18 + 5 * 3 + 2, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -127,14 +127,24 @@ public sealed partial class PresentationSmokeTests
                 var layered = WithGlobeLayers(request, GlobeLayers);
                 (string Name, RenderFrame Frame)[] layers =
                     [("layers", layered), ("layers-water", WithGlobeWater(layered, 1)), ("deck", WithGlobeLayers(request, GlobeDeck))];
+                if (name == "globe-down")
+                    layers = [.. layers, ("layers-water-ice", WithClosedIce(WithGlobeWater(layered, 1))),
+                        ("layers-water-lake", WithWideLake(WithGlobeWater(layered, -5)))];
+                var first = new Dictionary<string, OffscreenFrame>();
                 var samples = layers.Select(_ => new List<SkyGpuTiming>()).ToArray();
                 for (var frame = -1; frame < frames; frame++)
                 for (var step = 0; step < layers.Length; step++)
                 {
                     var index = (frame & 1) == 0 ? step : layers.Length - 1 - step;
-                    RenderSessionGlobe(gpu, layers[index].Frame, D3D12OpticalStatus.ReadyRasterForeground, width, height);
+                    var pixels = RenderSessionGlobe(gpu, layers[index].Frame, D3D12OpticalStatus.ReadyRasterForeground, width, height);
                     var time = gpu.ReadSkyTimingForTests(request.Sequence, includePrepass: true);
                     if (frame >= 0) samples[index].Add(time);
+                    else first.Add(layers[index].Name, pixels);
+                }
+                if (name == "globe-down")
+                {
+                    AssertWaterCoversTheImage(first["layers"], first["layers-water"], first["layers-water-lake"]);
+                    AssertWaterCoversTheImage(first["layers"], first["layers-water"], first["layers-water-ice"]);
                 }
                 AddTimings(name, layers.Select(item => item.Name).ToArray(), samples, (width, height));
             }
@@ -188,6 +198,20 @@ public sealed partial class PresentationSmokeTests
             Assert.IsGreaterThan(ground / 2, changed);
         }
 
+        // Ground before the surface, or open sea in place of ice or a lake, would show the time of something else.
+        static void AssertWaterCoversTheImage(OffscreenFrame dry, OffscreenFrame sea, OffscreenFrame wet)
+        {
+            int covered = 0, changed = 0;
+            for (var y = 0; y < dry.Height; y++)
+            for (var x = 0; x < dry.Width; x++)
+            {
+                if (wet.DepthAt(x, y) < dry.DepthAt(x, y)) covered++;
+                if (!wet.ColorAt(x, y).SequenceEqual(sea.ColorAt(x, y))) changed++;
+            }
+            Assert.IsGreaterThan(dry.Width * dry.Height * 9 / 10, covered);
+            Assert.IsGreaterThan(dry.Width * dry.Height / 2, changed);
+        }
+
         static double Total(SkyGpuTiming timing) => timing.SkyMicroseconds;
 
         static double Percentile(List<SkyGpuTiming> values, double share, Func<SkyGpuTiming, double> select)
@@ -195,6 +219,29 @@ public sealed partial class PresentationSmokeTests
             var sorted = values.Select(select).Order().ToArray();
             return sorted[(int)Math.Ceiling(share * sorted.Length) - 1];
         }
+    }
+
+    // The camera looks down at the pole, where the ice of the sea has closed.
+    private static RenderFrame WithClosedIce(RenderFrame frame)
+    {
+        Span<float> edges = stackalloc float[RenderIce.Longitudes];
+        edges.Fill(.5f);
+        var sun = new RenderSunlight(frame.Sky!.Value.SunDirection, new(.8f), new(.2f));
+        return WithWater(frame, frame.Scene!.Value.Water!.Value with { Ice = new(BelowTheCamera(frame), edges, edges, .1f), Sunlight = sun });
+    }
+
+    // The ground hides the sea below it, so the row shows a lake and the rejected pixels of the sea.
+    private static RenderFrame WithWideLake(RenderFrame frame) =>
+        WithWater(frame, frame.Scene!.Value.Water!.Value with { Lakes = new([new(BelowTheCamera(frame), 6, 500)]) });
+
+    private static RenderFrame WithWater(RenderFrame frame, RenderWater water) =>
+        frame with { Scene = frame.Scene!.Value with { Water = water } };
+
+    private static PropPoint BelowTheCamera(RenderFrame frame)
+    {
+        var eye = frame.Scene!.Value.Water!.Value.Eye;
+        var length = Math.Sqrt(eye.LengthSquared);
+        return new(eye.X / length, eye.Y / length, eye.Z / length);
     }
 
     // One effect at a time over the same air. An empty fog requests the route without a medium of its own.
