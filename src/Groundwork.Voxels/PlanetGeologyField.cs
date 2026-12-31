@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 namespace Groundwork.Voxels;
 
 /// <summary>Version 2 planet terrain with bounded local cavities and deterministic rock and ore.</summary>
-public sealed class PlanetGeologyField : IPlanetBrickSource
+public sealed class PlanetGeologyField : IPlanetBrickSource, IPlanetDepositSource
 {
     public const uint GeneratorVersion = 2;
     private const int CellEdge = 64;
@@ -74,13 +74,11 @@ public sealed class PlanetGeologyField : IPlanetBrickSource
     internal double SolidCoreRadiusCells => _landform.SolidCoreRadiusCells +
         _minimumConnectedElevation / (double)Unit - _recipe.MaximumCaveDepth;
 
-    internal ushort OreMaterial => _recipe.Ore;
-    /// <summary>The V4 seam material, or zero for V2 and V3.</summary>
-    internal ushort SeamMaterial => _seam?.Material ?? 0;
-    internal ushort OreHostMaterial => _recipe.MiddleRock;
+    ushort IPlanetDepositSource.OreMaterial => _recipe.Ore;
+    ushort IPlanetDepositSource.SeamMaterial => _seam?.Material ?? 0;
+    ushort IPlanetDepositSource.OreHostMaterial => _recipe.MiddleRock;
 
-    /// <summary>Whether a natural material is finite and leaves the host rock behind when it is mined.</summary>
-    internal bool IsDeposit(ushort material) => material == _recipe.Ore || _seam is not null && material == _seam.Material;
+    bool IPlanetDepositSource.IsDeposit(ushort material) => material == _recipe.Ore || _seam is not null && material == _seam.Material;
 
     /// <summary>Returns the uncarved relief shared by density, geology depth and orbital rendering.</summary>
     public PlanetLandform SampleLandform(LatticeCoordinate vertex)
