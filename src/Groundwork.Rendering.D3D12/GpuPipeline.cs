@@ -1163,6 +1163,9 @@ internal sealed unsafe partial class GpuDevice
             sunDirection = new(Vector3.Normalize(sun.Direction), 1);
             sunDirect = new(sun.Direct, 0);
             sunAmbient = new(sun.Ambient, 0);
+            if (scene is { TerrainGrainOffset: { } grain, TerrainMaterial: null })
+                // Unused lanes of the untextured terrain shader. See Shade in Cube.hlsl.
+                (sunDirection.W, fogDepth.W, sunDirect.W, sunAmbient.W) = (2, grain.X, grain.Y, grain.Z);
         }
         return new DrawConstants(scene.World * scene.View * projection, scene.Tint, fogColorOpacity,
             fogDepth, sunDirection, sunDirect, sunAmbient);

@@ -156,13 +156,25 @@ VertexOutput VSTerrainAppearance(float3 position : POSITION, float4 color : COLO
 #endif
 
 #if !defined(TERRAIN_PBR)
+#include "TerrainGrain.hlsli"
+
 float4 Shade(VertexOutput input, float visibility, float4 albedo)
 {
     float4 color = Tint * input.Color * albedo;
     if (SunDirection.w > 0)
     {
         float magnitude = dot(input.Normal, input.Normal);
-        if (magnitude > 0)
+        // Only sunlit terrain frames that ask for grain set this lane above one. The lanes behind it hold the offset.
+        [branch] if (SunDirection.w > 1 && magnitude > 0)
+        {
+            float3 surface = input.Normal * rsqrt(magnitude);
+            float3 normal = surface;
+            color.rgb *= ApplyTerrainGrain(input.Local, float3(FogDepth.w, SunDirect.w, SunAmbient.w), normal);
+            // A tilted grain normal must not collect sunlight on a face that points away from the sun.
+            float facing = saturate(8 * dot(surface, SunDirection.xyz));
+            color.rgb *= SunAmbient.rgb + SunDirect.rgb * visibility * facing * saturate(dot(normal, SunDirection.xyz));
+        }
+        else if (magnitude > 0)
             color.rgb *= SunAmbient.rgb + SunDirect.rgb * visibility *
                 saturate(dot(input.Normal * rsqrt(magnitude), SunDirection.xyz));
         else
