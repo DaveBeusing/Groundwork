@@ -1,0 +1,305 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+
+namespace Groundwork.Voxels.Tests;
+
+[TestClass]
+public sealed class PlanetLandscapeTests
+{
+    internal const int Radius = 8192;
+    private static readonly Guid World = new("00112233-4455-6677-8899-aabbccddeeff");
+    private static readonly Guid Planet = new("10213243-5465-7687-98a9-bacbdcedfe0f");
+    internal static readonly ulong[] Seeds = [42, 20261111, ulong.MaxValue];
+    internal static readonly PlanetLandscapeShape Reference = new()
+    {
+        ContinentScaleCells = 6144, RangeScaleCells = 3072, RidgeScaleCells = 640, HillScaleCells = 320,
+        SeaPermille = 520, MountainPermille = 350,
+        SeaDepthCells = 60, PlainHeightCells = 20, HillHeightCells = 12, MountainHeightCells = 125, DetailHeightCells = 3,
+    };
+
+    [TestMethod]
+    public void BrickRowsPartsAndScalarSamplesAreTheSame()
+    {
+        foreach (var seed in Seeds)
+        {
+            var field = Field(seed);
+            foreach (var key in SurfaceBricks(field).Append(new(0, 0, 0)).Append(new(-1, -1, -1)))
+            {
+                var fresh = Field(seed);
+                var store = new PlanetBrickStore(fresh, PlanetBrickStore.BrickPayloadBytes, 1);
+                using var lease = Generate(store, key);
+                for (var z = 0; z <= 32; z += 3)
+                for (var y = 0; y <= 32; y += 2)
+                for (var x = 0; x <= 32; x++)
+                    Assert.AreEqual(field.SampleDensity(key.Vertex(x, y, z)), lease.ReadDensity(x, y, z), $"{seed} {key} {x},{y},{z}");
+                for (var z = 0; z < 32; z += 5)
+                for (var y = 0; y < 32; y += 5)
+                for (var x = 0; x < 32; x++)
+                    Assert.AreEqual(field.SampleMaterial(key.Vertex(x, y, z)), lease.ReadMaterial(x, y, z));
+            }
+        }
+    }
+
+    [TestMethod]
+    public void RowsMatchScalarAtBothEdgesOfTheDomain()
+    {
+        var field = Field(42);
+        var edge = PlanetDensityField.MaximumCoordinate / PlanetDescriptor.BrickEdge;
+        foreach (var key in new LatticeBrick[] { new(edge - 1, -edge, edge - 1), new(-edge, 0, edge - 1) })
+        {
+            using var lease = Generate(new PlanetBrickStore(Field(42), PlanetBrickStore.BrickPayloadBytes, 1), key);
+            for (var z = 0; z <= 32; z += 8)
+            for (var y = 0; y <= 32; y += 8)
+            for (var x = 0; x <= 32; x++)
+                Assert.AreEqual(field.SampleDensity(key.Vertex(x, y, z)), lease.ReadDensity(x, y, z));
+        }
+    }
+
+    [TestMethod]
+    public void BoundsContainEverySampleAndStayInsideTheEnvelope()
+    {
+        var random = new Random(525);
+        foreach (var field in Fields().Append(Field(7, Small, 128)))
+        {
+            var radius = (int)field.Descriptor.RadiusMeters;
+            for (var i = 0; i < 160; i++)
+            {
+                var surface = Surface(field, Direction(random));
+                var minimum = new LatticeCoordinate(surface.X - random.Next(0, 20), surface.Y - random.Next(0, 20), surface.Z - random.Next(0, 20));
+                if ((i & 1) == 0)
+                    minimum = new(minimum.X & ~7L, minimum.Y & ~7L, minimum.Z & ~7L);
+                var size = (i % 3) switch { 0 => 8, 1 => 32, _ => random.Next(0, 34) };
+                var maximum = new LatticeCoordinate(minimum.X + size, minimum.Y + Math.Min(size, 8), minimum.Z + Math.Min(size, 8));
+                var local = field.GetLocalDensityInterval(minimum, maximum);
+                var global = field.GetDensityInterval(minimum, maximum);
+                Assert.IsTrue(global.Minimum <= local.Minimum && local.Maximum <= global.Maximum);
+                for (var z = minimum.Z; z <= maximum.Z; z++)
+                for (var y = minimum.Y; y <= maximum.Y; y++)
+                for (var x = minimum.X; x <= maximum.X; x++)
+                {
+                    var density = field.SampleDensity(new LatticeCoordinate(x, y, z));
+                    Assert.IsTrue(local.Minimum <= density && density <= local.Maximum, $"{radius} {x},{y},{z}: {density} outside {local}");
+                }
+            }
+            var far = PlanetDensityField.MaximumCoordinate;
+            _ = field.GetLocalDensityInterval(new(far - 32, -far, 0), new(far, -far + 32, 32));
+        }
+    }
+
+    [TestMethod]
+    public void EverySeedHasSeaLandAndHighMountains()
+    {
+        foreach (var seed in Seeds.Concat(Enumerable.Range(0, 24).Select(i => (ulong)i)))
+        {
+            var field = Field(seed);
+            var random = new Random(1);
+            int sea = 0, count = 12_000;
+            double highest = 0, deepest = 0;
+            for (var i = 0; i < count; i++)
+            {
+                var height = field.SampleDistantElevation(At(Direction(random), Radius));
+                sea += height < 0 ? 1 : 0;
+                highest = Math.Max(highest, height);
+                deepest = Math.Min(deepest, height);
+            }
+            Console.WriteLine($"{seed}: sea {100.0 * sea / count:F1} %, highest {highest:F1}, deepest {deepest:F1}");
+            Assert.IsTrue(sea > .35 * count && sea < .65 * count, $"{seed}: sea {sea}");
+            Assert.IsGreaterThanOrEqualTo(Seeds.Contains(seed) ? 120 : 100, highest, $"{seed}: highest {highest}");
+            Assert.IsLessThanOrEqualTo(-45, deepest, $"{seed}: deepest {deepest}");
+        }
+    }
+
+    [TestMethod]
+    public void ARayFromTheCentreMeetsTheGroundOnce()
+    {
+        var random = new Random(3);
+        foreach (var field in Fields())
+        for (var i = 0; i < 400; i++)
+        {
+            var direction = Direction(random);
+            var previous = long.MinValue;
+            var center = field.SampleDistantElevation(At(direction, Radius));
+            for (var height = center - 12; height < center + 12; height += 2)
+            {
+                var density = field.SampleDensity(At(direction, Radius + height));
+                Assert.IsGreaterThan(previous, density, $"{direction} at {height}");
+                previous = density;
+            }
+        }
+    }
+
+    [TestMethod]
+    public void DistantElevationStaysCloseToTheGround()
+    {
+        var random = new Random(4);
+        foreach (var field in Fields())
+        {
+            double worst = 0, sum = 0;
+            for (var i = 0; i < 2000; i++)
+            {
+                var vertex = At(Direction(random), Radius);
+                var ground = field.SampleLandform(vertex).Elevation / (double)PlanetDensityField.UnitsPerCell;
+                var difference = Math.Abs(ground - field.SampleDistantElevation(vertex));
+                worst = Math.Max(worst, difference);
+                sum += difference;
+            }
+            Console.WriteLine($"mean {sum / 2000:F3}, worst {worst:F3}");
+            Assert.IsTrue(sum / 2000 < .25 && worst < 4, $"mean {sum / 2000}, worst {worst}");
+        }
+    }
+
+    [TestMethod]
+    public void ParallelReorderedJobsRepeatTheSerialBricks()
+    {
+        var keys = SurfaceBricks(Field(42)).ToArray();
+        var serial = keys.Select(key => Hash(Field(42), key)).ToArray();
+        var shared = Field(42);
+        var parallel = new string[keys.Length];
+        Parallel.For(0, keys.Length, i => parallel[keys.Length - 1 - i] = Hash(shared, keys[keys.Length - 1 - i]));
+        CollectionAssert.AreEqual(serial, parallel);
+    }
+
+    [TestMethod]
+    public void WarmQueriesDoNotAllocate()
+    {
+        var field = Field(42);
+        var vertex = Surface(field, (.3, .8, .5));
+        var sum = Query();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 1000; i++)
+            sum += Query();
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.AreNotEqual(0, sum);
+
+        long Query() => field.SampleDensity(vertex) + field.SampleMaterial(vertex) + field.SampleLandform(vertex).Elevation +
+            (long)field.SampleLandscape(vertex).Height + (long)field.SampleDistantElevation(vertex) +
+            field.GetLocalDensityInterval(vertex, new(vertex.X + 32, vertex.Y + 32, vertex.Z + 32)).Minimum;
+    }
+
+    [TestMethod]
+    public void RecipeIdentityCoversEveryValueAndRefusesOthers()
+    {
+        var recipe = Recipe(Reference);
+        var others = new[]
+        {
+            Recipe(Reference with { ContinentScaleCells = 6143 }), Recipe(Reference with { RangeScaleCells = 3071 }),
+            Recipe(Reference with { RidgeScaleCells = 641 }), Recipe(Reference with { HillScaleCells = 321 }),
+            Recipe(Reference with { SeaPermille = 521 }), Recipe(Reference with { MountainPermille = 351 }),
+            Recipe(Reference with { SeaDepthCells = 61 }), Recipe(Reference with { PlainHeightCells = 21 }),
+            Recipe(Reference with { HillHeightCells = 13 }), Recipe(Reference with { MountainHeightCells = 126 }),
+            Recipe(Reference with { DetailHeightCells = 2 }), new(Reference, 96, 7, 19), new(Reference, 48, 8, 19), new(Reference, 48, 7, 18),
+            Recipe(Rivers), Recipe(Rivers with { RiverScaleCells = 2561 }), Recipe(Rivers with { RiverWidthCells = 113 }),
+            Recipe(Rivers with { RiverDepthCells = 11 }),
+        };
+        Assert.HasCount(others.Length + 1, others.Append(recipe).Select(value => value.ParameterSha256).ToHashSet());
+        foreach (var other in others)
+            Assert.ThrowsExactly<ArgumentException>(() => new PlanetDensityField(Describe(42, recipe.ParameterSha256, Radius), other));
+        Assert.ThrowsExactly<ArgumentException>(() => new PlanetDensityField(new PlanetDescriptor(World, Planet, 42, 1, 1, 1,
+            recipe.ParameterSha256, Radius), recipe));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Recipe(Reference with { DetailHeightCells = 5 }));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Recipe(Reference with { SeaPermille = 951 }));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new PlanetLandscapeRecipe(Reference, 50, 7, 19));
+        foreach (var rivers in new[] { Rivers with { RiverScaleCells = 1023 }, Rivers with { RiverWidthCells = 95 },
+            Rivers with { RiverWidthCells = 321 }, Rivers with { RiverDepthCells = 3 }, Rivers with { RiverDepthCells = 73 } })
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Recipe(rivers));
+        Assert.ThrowsExactly<ArgumentException>(() => Recipe(Reference with { RiverWidthCells = 112 }));
+        Assert.ThrowsExactly<InvalidOperationException>(() => new PlanetDensityField(new PlanetDescriptor(World, Planet, 42, 1, 1, 1,
+            recipe.Envelope.ParameterSha256, Radius), recipe.Envelope).SampleLandscape(default));
+    }
+
+    // Saved worlds depend on these values. A change needs a new generator version.
+    [TestMethod]
+    [DataRow(42UL, "b502208036cd996f4cb3ec69bfd305585e9cb1c00d883a7c79e70564bb564e6c")]
+    [DataRow(20261111UL, "784c10a3a3531f103d1ea4d186389f98c1b244f80e19d8583b872f4b34d2c3f5")]
+    [DataRow(ulong.MaxValue, "5ef9d574efda9eaf7d3c05cf278f0ff79bbc28bb4809c9ab40eefeddd9483279")]
+    public void GroundOfTheReferenceRecipeIsFrozen(ulong seed, string expected)
+    {
+        var field = Field(seed);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var key in SurfaceBricks(field))
+            hash.AppendData(Convert.FromHexString(Hash(field, key)));
+        var actual = Convert.ToHexStringLower(hash.GetHashAndReset());
+        Assert.AreEqual(expected, actual);
+    }
+
+    private static readonly PlanetLandscapeShape Small = new()
+    {
+        ContinentScaleCells = 256, RangeScaleCells = 256, RidgeScaleCells = 256, HillScaleCells = 64, SeaPermille = 500,
+        MountainPermille = 500, SeaDepthCells = 10, PlainHeightCells = 5, HillHeightCells = 4, MountainHeightCells = 20, DetailHeightCells = 1,
+    };
+
+    internal static readonly PlanetLandscapeShape Rivers = Reference with
+        { RiverScaleCells = 2560, RiverWidthCells = 112, RiverDepthCells = 10 };
+
+    private static IEnumerable<PlanetDensityField> Fields() => Seeds.Select(seed => Field(seed)).Append(Field(42, Rivers));
+
+    internal static PlanetLandscapeRecipe Recipe(PlanetLandscapeShape shape) => new(shape, 48, 7, 19);
+
+    internal static PlanetDensityField Field(ulong seed, PlanetLandscapeShape? shape = null, double radius = Radius)
+    {
+        var recipe = Recipe(shape ?? Reference);
+        return PlanetTerrainGenerator.CreateLandscape(Describe(seed, recipe.ParameterSha256, radius), recipe);
+    }
+
+    private static PlanetDescriptor Describe(ulong seed, string digest, double radius) =>
+        new(World, Planet, seed, PlanetDensityField.LandscapeGeneratorVersion, 1, 1, digest, radius);
+
+    // Ground on the faces, on edges and corners of the cube, and in places without symmetry.
+    private static IEnumerable<LatticeBrick> SurfaceBricks(PlanetDensityField field)
+    {
+        foreach (var direction in new (double, double, double)[]
+        {
+            (0, 1, 0), (1, 0, 0), (0, 0, -1), (1, 1, 0), (-1, 0, 1), (1, 1, 1), (-1, 1, -1), (.3, .8, .5), (-.7, -.2, .6),
+        })
+        {
+            var ground = Surface(field, direction);
+            yield return new(ground.X >> 5, ground.Y >> 5, ground.Z >> 5);
+        }
+        // The highest mountain of a fixed set of places, because the places above may all lie in plains and seas.
+        var random = new Random(9);
+        var peak = Enumerable.Range(0, 500).Select(_ => Direction(random)).MaxBy(d => field.SampleLandscape(At(d, Radius)).Mountain);
+        var top = Surface(field, peak);
+        yield return new(top.X >> 5, top.Y >> 5, top.Z >> 5);
+    }
+
+    private static LatticeCoordinate Surface(PlanetDensityField field, (double X, double Y, double Z) direction) =>
+        At(direction, field.Descriptor.RadiusMeters + field.SampleDistantElevation(At(direction, field.Descriptor.RadiusMeters)));
+
+    internal static LatticeCoordinate At((double X, double Y, double Z) direction, double radius)
+    {
+        var scale = radius / Math.Sqrt(direction.X * direction.X + direction.Y * direction.Y + direction.Z * direction.Z);
+        return new((long)Math.Round(direction.X * scale), (long)Math.Round(direction.Y * scale), (long)Math.Round(direction.Z * scale));
+    }
+
+    internal static (double, double, double) Direction(Random random)
+    {
+        while (true)
+        {
+            double x = random.NextDouble() * 2 - 1, y = random.NextDouble() * 2 - 1, z = random.NextDouble() * 2 - 1;
+            if (x * x + y * y + z * z is > .01 and < 1)
+                return (x, y, z);
+        }
+    }
+
+    internal static string Hash(PlanetDensityField field, LatticeBrick key)
+    {
+        using var lease = Generate(new PlanetBrickStore(field, PlanetBrickStore.BrickPayloadBytes, 1), key);
+        var bytes = new byte[8 * 33 * 33 * 33 + 2 * 32 * 32 * 32];
+        var at = 0;
+        for (var z = 0; z <= 32; z++)
+        for (var y = 0; y <= 32; y++)
+        for (var x = 0; x <= 32; x++, at += 8)
+            BinaryPrimitives.WriteInt64LittleEndian(bytes.AsSpan(at), lease.ReadDensity(x, y, z));
+        for (var z = 0; z < 32; z++)
+        for (var y = 0; y < 32; y++)
+        for (var x = 0; x < 32; x++, at += 2)
+            BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(at), lease.ReadMaterial(x, y, z));
+        return Convert.ToHexStringLower(SHA256.HashData(bytes));
+    }
+
+    internal static PlanetBrickStore.BrickLease Generate(PlanetBrickStore store, LatticeBrick key)
+    {
+        Assert.IsTrue(store.TryGenerate(key));
+        return store.TryAcquire(key)!;
+    }
+}

@@ -13,6 +13,8 @@ public sealed class PlanetOpticalDistantTerrainTests
 
     private static IPlanetBrickSource Field(uint generator, ulong seed = 42)
     {
+        if (generator == PlanetDensityField.LandscapeGeneratorVersion)
+            return PlanetLandscapeTests.Field(seed, radius: 4096);
         var geology = new PlanetGeologyRecipe(Landform, 4, 92, 19, 1, 7, 0, 8, 104, 65536, 65536, 21, 22, 24, 26);
         var connected = new PlanetConnectedRecipe(geology, 2, 512, 384, 256, 128);
         var parameters = generator switch
@@ -38,9 +40,9 @@ public sealed class PlanetOpticalDistantTerrainTests
     private static VolumeStreamingSelection Window(IPlanetBrickSource source, PlanetVector direction, double offset = 0)
     {
         var length = Math.Sqrt(direction.X * direction.X + direction.Y * direction.Y + direction.Z * direction.Z);
-        var radius = 4096d;
+        var radius = source.Descriptor.RadiusMeters;
         for (var iteration = 0; iteration < 12; iteration++)
-            radius = 4096 + Elevation(source, new((long)Math.Round(direction.X / length * radius),
+            radius = source.Descriptor.RadiusMeters + Elevation(source, new((long)Math.Round(direction.X / length * radius),
                 (long)Math.Round(direction.Y / length * radius), (long)Math.Round(direction.Z / length * radius)));
         return VolumeStreamingSelection.Select(source.Descriptor, new(direction.X / length * radius + offset,
             direction.Y / length * radius, direction.Z / length * radius), new(1, 0, 0));
@@ -65,6 +67,7 @@ public sealed class PlanetOpticalDistantTerrainTests
     [DataRow(1u)]
     [DataRow(2u)]
     [DataRow(3u)]
+    [DataRow(5u)]
     public void SheetFollowsTheLandformOutsideAndStaysBelowItInsideTheWindow(uint generator)
     {
         var source = Field(generator);
@@ -98,6 +101,50 @@ public sealed class PlanetOpticalDistantTerrainTests
             errors.Sort();
             Assert.IsLessThan(generator == 3 ? 0.5 : 0.25, errors[errors.Count / 2]);
             Assert.IsLessThan(generator == 3 ? 6 : 2.5, errors[errors.Count * 99 / 100]);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void SheetStaysBelowTheGroundOnTheSteepestMountains(bool rivers)
+    {
+        var source = PlanetLandscapeTests.Field(42, rivers ? PlanetLandscapeTests.Rivers : null);
+        // The steepest of evenly spread places, without two on the same slope.
+        var steepest = Enumerable.Range(0, 6000).Select(index =>
+        {
+            var x = 1 - (2 * index + 1) / 6000d;
+            var (sin, cos) = Math.SinCos(index * 2.399963229728653);
+            var side = Math.Sqrt(1 - x * x);
+            return new PlanetVector(x, side * sin, side * cos);
+        }).OrderByDescending(direction => Math.Abs(Rise(direction, 8, 0)) + Math.Abs(Rise(direction, 0, 8))).Take(6);
+        var inside = 0;
+        foreach (var direction in steepest)
+        {
+            var window = Window(source, direction);
+            var sheet = PlanetDistantTerrain.Build(source, window, Range);
+            var low = window.Minimum.Vertex(0, 0, 0);
+            var edge = window.Width * 32;
+            var origin = sheet.Mesh.Origin;
+            foreach (var triangle in sheet.Mesh.Triangles)
+            foreach (var (b, c) in new[] { (0, 0), (1 / 3f, 1 / 3f), (0.5f, 0.5f), (0.5f, 0), (0, 0.5f) })
+            {
+                var local = triangle.A.Position * (1 - b - c) + triangle.B.Position * b + triangle.C.Position * c;
+                double x = origin.X + (double)local.X, y = origin.Y + (double)local.Y, z = origin.Z + (double)local.Z;
+                if (x < low.X || x > low.X + edge || y < low.Y || y > low.Y + edge || z < low.Z || z > low.Z + edge)
+                    continue;
+                inside++;
+                Assert.IsLessThan(0, Density(source, x, y, z), "Near terrain must cover the overlapping sheet.");
+            }
+        }
+        Assert.IsGreaterThan(5000, inside);
+
+        double Rise(PlanetVector direction, int y, int z)
+        {
+            var radius = source.Descriptor.RadiusMeters;
+            long X(double value) => (long)Math.Round(value * radius);
+            return source.SampleDistantElevation(new(X(direction.X), X(direction.Y) + y, X(direction.Z) + z)) -
+                source.SampleDistantElevation(new(X(direction.X), X(direction.Y) - y, X(direction.Z) - z));
         }
     }
 

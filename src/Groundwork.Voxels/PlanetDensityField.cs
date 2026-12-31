@@ -15,12 +15,14 @@ public readonly record struct PlanetLandform(int ContinentMask, long BaseElevati
 }
 
 /// <summary>
-/// Version 1 planet terrain. Density is sampled at 3D lattice vertices. Materials are sampled
-/// independently at owned cell keys and never determine solidity.
+/// Planet terrain of version 1, and of version 5 with continents, sea basins and mountain ranges. Density is sampled at
+/// 3D lattice vertices. Materials are sampled independently at owned cell keys and never determine solidity.
 /// </summary>
 public sealed class PlanetDensityField : IPlanetBrickSource
 {
     public const uint GeneratorVersion = 1;
+    /// <summary>Version of fields with a <see cref="PlanetLandscapeRecipe"/>.</summary>
+    public const uint LandscapeGeneratorVersion = 5;
     public const uint TerrainSchemaVersion = 1;
     public const int UnitsPerCell = 256;
 
@@ -36,25 +38,47 @@ public sealed class PlanetDensityField : IPlanetBrickSource
     private const ulong MaterialStream = 0x4D4154455249414CUL;
     private readonly PlanetLandformRecipe _recipe;
     private readonly long _radius;
+    private readonly PlanetLandscape? _landscape;
 
     public PlanetDensityField(PlanetDescriptor descriptor, PlanetLandformRecipe recipe)
     {
         ArgumentNullException.ThrowIfNull(descriptor);
         ArgumentNullException.ThrowIfNull(recipe);
-        if (descriptor.GeneratorVersion != GeneratorVersion || descriptor.TerrainSchemaVersion != TerrainSchemaVersion)
-            throw new ArgumentException("Unsupported generator or density schema version.", nameof(descriptor));
-        if (descriptor.ParameterSha256 != recipe.ParameterSha256)
-            throw new ArgumentException("Descriptor parameter digest does not match the recipe.", nameof(recipe));
-
+        Validate(descriptor, GeneratorVersion, recipe.ParameterSha256);
         Descriptor = descriptor;
         _recipe = recipe;
-        // Convert the radius once using binary64 division, exact power-of-two scaling and ties to even.
-        // Sample rounding is integer-exact, including correction of the small square-root estimate.
-        _radius = checked((long)Math.Round(descriptor.RadiusMeters / descriptor.CellSizeMeters * UnitsPerCell,
-            MidpointRounding.ToEven));
+        _radius = QuantizeRadius(descriptor);
     }
 
+    public PlanetDensityField(PlanetDescriptor descriptor, PlanetLandscapeRecipe recipe)
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+        ArgumentNullException.ThrowIfNull(recipe);
+        Validate(descriptor, LandscapeGeneratorVersion, recipe.ParameterSha256);
+        Descriptor = descriptor;
+        Landscape = recipe;
+        _recipe = recipe.Envelope;
+        _radius = QuantizeRadius(descriptor);
+        _landscape = new(descriptor.Seed, descriptor.RadiusMeters / descriptor.CellSizeMeters, recipe.Shape);
+    }
+
+    private static void Validate(PlanetDescriptor descriptor, uint version, string parameterSha256)
+    {
+        if (descriptor.GeneratorVersion != version || descriptor.TerrainSchemaVersion != TerrainSchemaVersion)
+            throw new ArgumentException("Unsupported generator or density schema version.", nameof(descriptor));
+        if (descriptor.ParameterSha256 != parameterSha256)
+            throw new ArgumentException("Descriptor parameter digest does not match the recipe.", nameof(parameterSha256));
+    }
+
+    // Convert the radius once using binary64 division, exact power-of-two scaling and ties to even.
+    // Sample rounding is integer-exact, including correction of the small square-root estimate.
+    private static long QuantizeRadius(PlanetDescriptor descriptor) =>
+        checked((long)Math.Round(descriptor.RadiusMeters / descriptor.CellSizeMeters * UnitsPerCell, MidpointRounding.ToEven));
+
     public PlanetDescriptor Descriptor { get; }
+
+    /// <summary>The recipe of a version 5 field, otherwise null.</summary>
+    public PlanetLandscapeRecipe? Landscape { get; }
 
     /// <summary>
     /// Signed density in 1/256 lattice-cell units. Negative is solid, positive is empty,
@@ -126,6 +150,14 @@ public sealed class PlanetDensityField : IPlanetBrickSource
         var farZ = Far(minimum.Z, maximum.Z);
         var nearest = NearestSquareRoot((Square(nearX) + Square(nearY) + Square(nearZ)) << 16);
         var farthest = NearestSquareRoot((Square(farX) + Square(farY) + Square(farZ)) << 16);
+
+        if (_landscape is not null)
+        {
+            if (!_landscape.TryBound(minimum, maximum, out var lowest, out var highest))
+                return global;
+            return new(Math.Max(checked(nearest - _radius - highest), global.Minimum),
+                Math.Min(checked(farthest - _radius - lowest), global.Maximum));
+        }
 
         const int continentDenominator = 2 * NoiseHalfRange - 1;
         var (continentLow, continentHigh) = NoiseRange(minimum, maximum, _recipe.ContinentScaleCells, ContinentStream);
@@ -216,13 +248,33 @@ public sealed class PlanetDensityField : IPlanetBrickSource
         ValidateCoordinate(vertex);
         var squared = Square(vertex.X) + Square(vertex.Y) + Square(vertex.Z);
         var distance = NearestSquareRoot(squared << 16);
-        return checked(distance - _radius - Landform(vertex).Elevation - relief);
+        return checked(distance - _radius - (_landscape?.Elevation(vertex) ?? Landform(vertex).Elevation) - relief);
     }
 
     public PlanetLandform SampleLandform(LatticeCoordinate vertex)
     {
         ValidateCoordinate(vertex);
-        return Landform(vertex);
+        if (_landscape is null)
+            return Landform(vertex);
+        var elevation = _landscape.Elevation(vertex);
+        var sample = _landscape.Sample(vertex);
+        var mountain = (long)MathF.Round(sample.Mountain * UnitsPerCell, MidpointRounding.ToEven);
+        return new((int)(sample.Inland * ushort.MaxValue), elevation - mountain, mountain, 0, 0);
+    }
+
+    /// <summary>Continental and mountain forms of a version 5 field in the direction of a vertex. For climate, plants and maps.</summary>
+    public PlanetLandscapeSample SampleLandscape(LatticeCoordinate vertex)
+    {
+        ValidateCoordinate(vertex);
+        return (_landscape ?? throw new InvalidOperationException("Only fields with a landscape recipe have these forms.")).Sample(vertex);
+    }
+
+    /// <summary>Elevation in cells for drawing from a distance. Equal to <see cref="SampleLandform"/> for version 1. For
+    /// version 5 it skips the smoothing of the ground, which costs a fraction and differs by less than a few cells.</summary>
+    public double SampleDistantElevation(LatticeCoordinate vertex)
+    {
+        ValidateCoordinate(vertex);
+        return _landscape?.DistantElevation(vertex) ?? Landform(vertex).Elevation / (double)UnitsPerCell;
     }
 
     /// <summary>Samples the base material at the canonical lower corner of an owned cell.</summary>
@@ -239,6 +291,12 @@ public sealed class PlanetDensityField : IPlanetBrickSource
         if (values.IsEmpty)
             return;
         ValidateRow(origin, values.Length);
+        if (_landscape is not null)
+        {
+            for (var index = 0; index < values.Length; index++)
+                values[index] = SampleDensity(origin with { X = origin.X + index }, 0);
+            return;
+        }
         var continent = new NoiseRow(Descriptor.Seed, origin, _recipe.ContinentScaleCells, ContinentStream);
         var mountains = _recipe.Mountains.Amplitude == 0 ? default :
             new NoiseRow(Descriptor.Seed, origin, _recipe.Mountains.ScaleCells, MountainStream);
@@ -320,6 +378,21 @@ public sealed class PlanetDensityField : IPlanetBrickSource
         }
     }
 
+    private void WriteDensityRow(long x, UInt128 squaredYZ, Span<long> values, ReadOnlySpan<int> elevations)
+    {
+        var outerX = Math.Max(Math.Abs(x), Math.Abs(x + values.Length - 1));
+        var fits64 = Square(outerX) + squaredYZ <= (ulong.MaxValue >> 16);
+        var squaredYZ64 = unchecked((ulong)squaredYZ);
+        for (var index = 0; index < values.Length; index++)
+        {
+            var axis = x + index;
+            var distance = fits64
+                ? NearestSquareRoot64(((ulong)(axis * axis) + squaredYZ64) << 16)
+                : NearestSquareRoot((Square(axis) + squaredYZ) << 16);
+            values[index] = distance - _radius - elevations[index];
+        }
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static long RoundNoiseAmplitude(long numerator)
     {
@@ -330,13 +403,13 @@ public sealed class PlanetDensityField : IPlanetBrickSource
         return quotient + ((remainder + (NoiseHalfRange / 2 - 1) + (quotient & 1)) >> NoiseFractionBits);
     }
 
-    internal bool SupportsBrickRowReuse => Vector128.IsHardwareAccelerated &&
+    internal bool SupportsBrickRowReuse => _landscape is not null || Vector128.IsHardwareAccelerated &&
         CanReuse(_recipe.ContinentScaleCells) && CanReuse(_recipe.MaterialScaleCells) &&
         (_recipe.Mountains.Amplitude == 0 || CanReuse(_recipe.Mountains.ScaleCells)) &&
         (_recipe.Valleys.Amplitude == 0 || CanReuse(_recipe.Valleys.ScaleCells)) &&
         (_recipe.Detail.Amplitude == 0 || CanReuse(_recipe.Detail.ScaleCells));
 
-    private static bool CanReuse(int scale) => scale is >= 24 and <= 32768 &&
+    internal static bool CanReuse(int scale) => scale is >= 24 and <= 32768 &&
         (scale >> (int)uint.TrailingZeroCount((uint)scale)) is 1 or 3;
 
     // The caller supplies scratch scoped to one validated, canonical brick. None of the
@@ -345,14 +418,23 @@ public sealed class PlanetDensityField : IPlanetBrickSource
     {
         internal const int ScratchLength = 5 * NoiseBrick.ScratchLength;
         private readonly PlanetDensityField _field;
+        private readonly LatticeCoordinate _origin;
         private NoiseBrick _continent, _mountains, _valleys, _detail, _material;
+        private PlanetLandscape.Brick _landscape;
 
         internal BrickRows(PlanetDensityField field, LatticeCoordinate origin, Span<int> scratch)
         {
             _field = field;
+            _origin = origin;
             var seed = field.Descriptor.Seed;
             var recipe = field._recipe;
             const int length = NoiseBrick.ScratchLength;
+            if (field._landscape is { } landscape)
+            {
+                _landscape = new(landscape, origin, scratch[..PlanetLandscape.Brick.ScratchLength]);
+                _material = new(seed, origin, recipe.MaterialScaleCells, MaterialStream, scratch.Slice(4 * length, length));
+                return;
+            }
             _continent = new(seed, origin, recipe.ContinentScaleCells, ContinentStream, scratch[..length]);
             _mountains = recipe.Mountains.Amplitude == 0 ? default :
                 new(seed, origin, recipe.Mountains.ScaleCells, MountainStream, scratch.Slice(length, length));
@@ -365,6 +447,11 @@ public sealed class PlanetDensityField : IPlanetBrickSource
 
         internal void SampleDensity(LatticeCoordinate row, scoped Span<long> values)
         {
+            if (_field._landscape is not null)
+            {
+                SampleLandscape(row, values, 0);
+                return;
+            }
             Span<int> continental = stackalloc int[NoiseBrick.LineStride];
             Span<int> ridges = stackalloc int[NoiseBrick.LineStride];
             Span<int> cuts = stackalloc int[NoiseBrick.LineStride];
@@ -387,6 +474,11 @@ public sealed class PlanetDensityField : IPlanetBrickSource
                 SampleDensity(row, values);
                 return;
             }
+            if (_field._landscape is not null)
+            {
+                SampleLandscape(row, values.Slice(start, length), start);
+                return;
+            }
             Span<int> continental = stackalloc int[NoiseBrick.LineStride];
             Span<int> ridges = stackalloc int[NoiseBrick.LineStride];
             Span<int> cuts = stackalloc int[NoiseBrick.LineStride];
@@ -400,6 +492,13 @@ public sealed class PlanetDensityField : IPlanetBrickSource
                 _detail.Fill(row, details);
             _field.WriteDensityRow(row.X + start, Square(row.Y) + Square(row.Z), values.Slice(start, length),
                 continental[start..], ridges[start..], cuts[start..], details[start..]);
+        }
+
+        private void SampleLandscape(LatticeCoordinate row, scoped Span<long> values, int start)
+        {
+            Span<int> elevations = stackalloc int[PlanetLandscape.Brick.Stride];
+            _landscape.Fill((int)(row.Y - _origin.Y), (int)(row.Z - _origin.Z), elevations);
+            _field.WriteDensityRow(row.X + start, Square(row.Y) + Square(row.Z), values, elevations[start..]);
         }
 
         internal void SampleMaterial(LatticeCoordinate row, scoped Span<ushort> values, int start, int length)

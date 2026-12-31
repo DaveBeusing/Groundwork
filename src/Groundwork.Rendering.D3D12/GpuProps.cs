@@ -781,7 +781,7 @@ internal sealed unsafe partial class GpuDevice
 
     private D3D12PropStatistics PropStatistics(int draws, int count) =>
         new(_propPayloadWritten + _propMetadataWritten, _propPayloadWritten, _propMetadataWritten,
-            draws, count, 0, _propNativeBytes);
+            draws, count, 0, _propNativeBytes) { ShadowDraws = _propShadowDraws, ShadowInstances = _propShadowInstances };
 
     private bool RecordedPropsAreCurrent() => _propFrameStream is not { } stream || stream.ViewVersion == _propFrameVersion;
 

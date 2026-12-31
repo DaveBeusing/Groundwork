@@ -156,7 +156,8 @@ A pixel does not trust the last frame blindly:
   pixels always do that, with one exception.
 - Over the orbital globe, ground that ends below every layer uses the three steps too. A clear pixel then never takes a value
   from ground, and ground only takes one from ground at a similar distance. Mountains and a craft inside or above a layer march
-  themselves. A pixel of the craft can never leave a trail, because it stores no value.
+  themselves and store no value. A craft below every layer counts as ground, and its distance keeps it apart from the terrain
+  behind it.
 
 The whole last frame is dropped after any submitted frame without this level, and when the world, extent, lens, planet
 radius, seed, wind axis or cell size changes. A turn of more than 30 degrees, travel or wind of more than one cloud cell, and

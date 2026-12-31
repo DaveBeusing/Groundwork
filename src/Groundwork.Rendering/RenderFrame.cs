@@ -36,6 +36,16 @@ public readonly record struct RenderScene(
     /// <summary>Canonical origin for near-terrain shadows. Null selects unshadowed lighting.</summary>
     public RenderShadowOrigin? ShadowOrigin { get; init; }
 
+    /// <summary>Adds the props that cast shadows to the terrain shadow maps. Needs <see cref="ShadowOrigin"/>.</summary>
+    public bool PropShadows { get; init; }
+
+    /// <summary>Adds procedural fine structure to sunlit terrain without a material. Holds the canonical position of the
+    /// local origin modulo <see cref="TerrainGrainPeriod"/>, so the pattern stays in place when the origin moves.</summary>
+    internal Vector3? TerrainGrainOffset { get; init; }
+
+    /// <summary>The grain repeats after this distance in metres along each canonical axis.</summary>
+    internal const int TerrainGrainPeriod = 256;
+
     /// <summary>Disables orbital horizon rejection for this frame when current-world proof is unavailable.
     /// This can only retain more geometry; it cannot enable a region's horizon capability.</summary>
     public bool SuppressOrbitalHorizon { get; init; }
@@ -43,12 +53,15 @@ public readonly record struct RenderScene(
     /// <summary>Optional rain around the camera. Only the scene color output draws it.</summary>
     public RenderRain? Rain { get; init; }
 
+    /// <summary>Optional sea around the planet. Only the scene color output draws it.</summary>
+    public RenderWater? Water { get; init; }
+
     internal PropPoint? PropOrigin { get; init; }
     internal PropPoint PropEye { get; init; }
 
     internal bool IsValid => (TerrainMaterial is null || World.IsIdentity) &&
         (ShadowOrigin is null || (ShadowOrigin.Value.IsValid && Sunlight.HasValue && World.IsIdentity &&
-        VerticalFieldOfView is >= 0.01f and <= 3.13f)) && (Sunlight is null || Sunlight.Value.IsValid) && (Fog is null || Fog.Value.IsValid) && (Rain is null || Rain.Value.IsValid) && IsAffine(World) && IsRigid(View) && RenderFrame.IsColor(Tint) &&
+        VerticalFieldOfView is >= 0.01f and <= 3.13f)) && (Sunlight is null || Sunlight.Value.IsValid) && (Fog is null || Fog.Value.IsValid) && (Rain is null || Rain.Value.IsValid) && (Water is null || Water.Value.IsValid) && IsAffine(World) && IsRigid(View) && RenderFrame.IsColor(Tint) &&
         VerticalFieldOfView > 0 && VerticalFieldOfView < MathF.PI &&
         NearPlane > 0 && FarPlane > NearPlane && float.IsFinite(FarPlane);
 

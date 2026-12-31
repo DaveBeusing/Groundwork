@@ -134,12 +134,14 @@ public sealed class SceneOutputRainStreaksTests
         var valid = Rain(new(1, 2, 3), 5);
         Assert.IsTrue(Frame(valid).IsValid);
         Assert.IsTrue(Frame(valid with { Strength = 0 }).IsValid);
+        Assert.IsTrue(Frame(valid with { Snow = 1 }).IsValid);
         foreach (var invalid in new[]
         {
             default, valid with { Strength = 1.1f }, valid with { Strength = float.NaN }, valid with { Up = new(0, 2, 0) },
             valid with { East = Vector3.UnitY }, valid with { East = new(float.NaN) }, valid with { EyeMeters = new(5000, 0, 0) },
             valid with { EyeMeters = new(float.NaN) }, valid with { Seconds = -1 }, valid with { Seconds = double.PositiveInfinity },
             valid with { Light = new(-1) }, valid with { Light = new(2000) }, valid with { Ground = null! },
+            valid with { Snow = -.1f }, valid with { Snow = 1.1f }, valid with { Snow = float.NaN },
         })
             Assert.IsFalse(Frame(invalid).IsValid, invalid.ToString());
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new RenderRainGround(0, 0, new float[10]));

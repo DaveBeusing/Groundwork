@@ -1,0 +1,189 @@
+using System.Numerics;
+using Groundwork.Rendering.Passes;
+
+namespace Groundwork.Rendering.D3D12.Tests;
+
+public sealed partial class PresentationSmokeTests
+{
+    // Radiance stays below the shoulder of the tone curve, so the display value can be turned back into it.
+    private static RenderWater SceneWater(double altitude, double radius = 4096) => new(radius, new(0, radius + altitude, 0), 12, .4f,
+        new(.35f, .09f, .06f), new(.02f, .08f, .11f), new(.1f, .2f, .45f), new(.4f, .5f, .6f));
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void SceneOutputPlanPutsWaterBehindSkyAndCloudsAndTheMediumInFront(bool foreground)
+    {
+        var shape = new GpuPassShape(163, 97, 4096, Scene: true, Sky: true, Props: true, FollowOn: false,
+            ShadowPassKind.Cached, ShadowPassKind.Draw, Readback: true, Present: true, SkyAfterOpaque: true, SceneColor: true,
+            Optical: foreground, ForegroundReplay: foreground, ForegroundWorld: foreground, Rain: true);
+        Assert.IsTrue(GpuPassPlan.TryCreate(shape, out var dry));
+        Assert.IsTrue(GpuPassPlan.TryCreate(shape with { Water = true }, out var sea));
+        Assert.IsTrue(GpuPassPlan.TryCreate(shape with { Underwater = true }, out var below));
+        Assert.HasCount(dry!.Passes.Length + (foreground ? 4 : 2), sea!.Passes);
+        Assert.HasCount(dry.Passes.Length + 1, below!.Passes);
+
+        var order = sea.Passes.Select(pass => pass.Id).ToArray();
+        AssertOrder(order, GpuPassPlan.Props, GpuPassPlan.Water, GpuPassPlan.WaterDepth,
+            foreground ? GpuPassPlan.OpticalComposite : GpuPassPlan.Sky, GpuPassPlan.Rain, GpuPassPlan.SceneOutput);
+        if (foreground)
+            AssertOrder(order, GpuPassPlan.ForegroundLegacyTerrain, GpuPassPlan.ForegroundLegacyWater,
+                GpuPassPlan.ForegroundLegacyWaterDepth, GpuPassPlan.ForegroundLegacySky, GpuPassPlan.Clear);
+        AssertOrder(below.Passes.Select(pass => pass.Id).ToArray(),
+            foreground ? GpuPassPlan.OpticalComposite : GpuPassPlan.Sky, GpuPassPlan.Underwater, GpuPassPlan.Rain);
+        Assert.AreEqual(RenderResourceState.ShaderRead, sea.Passes.Single(pass => pass.Id == GpuPassPlan.Water).Inputs.Single().State);
+
+        Assert.IsFalse(GpuPassPlan.TryCreate(shape with { Water = true, Underwater = true }, out _));
+        Assert.IsFalse(GpuPassPlan.TryCreate(shape with { Water = true, SceneColor = false, Rain = false }, out _));
+
+        static void AssertOrder(RenderPassId[] order, params RenderPassId[] expected)
+        {
+            for (var index = 1; index < expected.Length; index++)
+                Assert.IsLessThan(Array.IndexOf(order, expected[index]), Array.IndexOf(order, expected[index - 1]));
+            Assert.IsGreaterThanOrEqualTo(0, Array.IndexOf(order, expected[0]));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(.4)]
+    [DataRow(-.4)]
+    public void WarpSceneOutputWaterMatchesTheReference(double altitude)
+    {
+        const int width = 320, height = 192;
+        var diagnostics = new ResourceDiagnostics();
+        // The wall stands four metres away and reaches one metre below the camera.
+        var scene = SceneOutputScene() with { Sunlight = new(Vector3.UnitZ, new(.3f), new(.2f)), Fog = null };
+        using var gpu = SceneOutputDevice(new(1, SmoothEdges: false), diagnostics);
+        ulong sequence = 0;
+        var plain = Render(null);
+        AssertPass(GpuPassPlan.Water, false);
+        AssertPass(GpuPassPlan.Underwater, false);
+        var water = SceneWater(altitude);
+        var wet = Render(water);
+        var above = altitude > 0;
+        AssertPass(GpuPassPlan.Water, above);
+        AssertPass(GpuPassPlan.WaterDepth, above);
+        AssertPass(GpuPassPlan.Underwater, !above);
+        AssertSameImage(wet, Render(water));
+        AssertSameImage(plain, Render(null));
+
+        var constants = WaterSurface.Prepare(water, scene.View, scene.VerticalFieldOfView, width, height,
+            scene.NearPlane, scene.FarPlane, scene.Sunlight, scene.Fog);
+        int covered = 0, shallow = 0, dry = 0;
+        for (var y = 0; y < height; y++)
+        for (var x = 0; x < width; x++)
+        {
+            var depth = plain.DepthAt(x, y);
+            float screenX = 2 * (x + .5f) / width - 1, screenY = 1 - 2 * (y + .5f) / height;
+            var expected = above ? WaterSurface.Above(constants, screenX, screenY, depth) : WaterSurface.Below(constants, screenX, screenY, depth);
+            Assert.AreEqual(plain.ColorAt(x, y)[3], wet.ColorAt(x, y)[3]);
+            if (expected is not { } pixel)
+            {
+                dry++;
+                Assert.IsFalse(Changed(plain, wet, x, y), $"Pixel {x},{y} lies in front of the water.");
+                Assert.AreEqual(depth, wet.DepthAt(x, y));
+                continue;
+            }
+            covered++;
+            if (depth < 1) shallow++;
+            Assert.AreEqual(ViewDepth(pixel.Depth), ViewDepth(wet.DepthAt(x, y)), .002 * ViewDepth(pixel.Depth), $"Depth at {x},{y}.");
+            var behind = plain.ColorAt(x, y);
+            var color = GpuDevice.EncodeSceneColor(pixel.Color + pixel.Keep * new Vector3(Linear(behind[0]), Linear(behind[1]), Linear(behind[2])), 1);
+            var drawn = wet.ColorAt(x, y);
+            // One step of the display value behind the water, and float precision of steep waves.
+            for (var channel = 0; channel < 3; channel++)
+                Assert.AreEqual(255 * color[channel], drawn[channel], 4, $"Color at {x},{y}: {color * 255}.");
+        }
+        Assert.IsGreaterThan(5000, covered);
+        Assert.IsGreaterThan(500, shallow);
+        if (above) Assert.IsGreaterThan(10_000, dry);
+        CloseFilteringDevice(gpu);
+        Assert.IsTrue(diagnostics.TryRead(out var released));
+        Assert.AreEqual(0, released.GetBalance(D3D12ResourceOwner.SceneColor).Live);
+        Assert.AreEqual(0UL, gpu.FinalDebugSummary!.Warnings);
+
+        double ViewDepth(float depth) => (double)scene.NearPlane * scene.FarPlane / (scene.FarPlane - depth * ((double)scene.FarPlane - scene.NearPlane));
+
+        static float Linear(byte value)
+        {
+            var display = value / 255f;
+            return display <= .04045f ? display / 12.92f : MathF.Pow((display + .055f) / 1.055f, 2.4f);
+        }
+
+        OffscreenFrame Render(RenderWater? value) =>
+            GpuDevice.RenderOffscreen(gpu, width, height, new(++sequence, Vector4.UnitW, scene with { Water = value }));
+
+        void AssertPass(RenderPassId id, bool present)
+        {
+            Assert.IsTrue(diagnostics.TryRead(out var snapshot));
+            Assert.AreEqual(present, snapshot.TryGetPass(id, out _));
+        }
+    }
+
+    [TestMethod]
+    public void WarpSceneOutputWithoutLinearColorIgnoresWater()
+    {
+        var scene = SceneOutputScene();
+        using var gpu = SceneOutputDevice(null);
+        var plain = GpuDevice.RenderOffscreen(gpu, 96, 64, new(1, Vector4.UnitW, scene));
+        AssertSameImage(plain, GpuDevice.RenderOffscreen(gpu, 96, 64, new(2, Vector4.UnitW, scene with { Water = SceneWater(.4) })));
+        CloseFilteringDevice(gpu);
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraSceneOutputWaterLiesBelowCloudsAndFog()
+    {
+        await using var run = await StartGroundFogRun(PlainSceneOutput);
+        await run.Resize(640, 360);
+        var camera = run.NaturalCamera(rise: -.15f) with { Sky = LayeredForegroundSky(run.NaturalSky(rise: -.15f)) };
+        var dry = await run.Draw(camera);
+        foreach (var (altitude, name) in new[] { (.5, "water-above"), (-1.0, "water-below") })
+        {
+            var wet = await run.Draw(camera with { Water = NaturalWater(camera, altitude) });
+            SaveVolumeSeamEvidence(dry.Pixels, wet.Pixels, name);
+            Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, dry.Snapshot.OpticalStatus);
+            Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, wet.Snapshot.OpticalStatus);
+            int changed = 0, nearer = 0;
+            for (var y = 0; y < dry.Pixels.Height; y++)
+            for (var x = 0; x < dry.Pixels.Width; x++)
+            {
+                Assert.IsLessThanOrEqualTo(dry.Pixels.DepthAt(x, y), wet.Pixels.DepthAt(x, y));
+                if (wet.Pixels.DepthAt(x, y) < dry.Pixels.DepthAt(x, y)) nearer++;
+                if (Changed(dry.Pixels, wet.Pixels, x, y)) changed++;
+            }
+            Assert.IsGreaterThan(dry.Pixels.Width * dry.Pixels.Height / 20, changed);
+            Assert.AreEqual(altitude > 0, nearer > dry.Pixels.Width * dry.Pixels.Height / 20, $"{nearer} pixels are nearer.");
+        }
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public void WarpVolumeAuroraSceneOutputWaterCoversTheSessionGlobeBelowTheClouds()
+    {
+        using var gpu = SessionGlobeDevice();
+        var request = SessionGlobeFrame(300, -.7f);
+        var sky = request.Sky!.Value;
+        var bare = RenderSessionGlobe(gpu, request, GlobeLayers, D3D12OpticalStatus.ReadyRasterForeground);
+        var water = SceneWater(1) with
+        {
+            RadiusMeters = sky.PlanetRadiusMeters + 10, Eye = new(sky.EyeMeters.X, sky.EyeMeters.Y, sky.EyeMeters.Z),
+        };
+        var sea = RenderSessionGlobe(gpu, request with { Scene = request.Scene!.Value with { Water = water } }, GlobeLayers,
+            D3D12OpticalStatus.ReadyRasterForeground);
+        var nearer = 0;
+        for (var y = 0; y < bare.Height; y++)
+        for (var x = 0; x < bare.Width; x++)
+        {
+            Assert.IsLessThanOrEqualTo(bare.DepthAt(x, y), sea.DepthAt(x, y));
+            if (sea.DepthAt(x, y) < bare.DepthAt(x, y) && Changed(bare, sea, x, y)) nearer++;
+        }
+        Assert.IsGreaterThan(bare.Width * bare.Height / 10, nearer);
+        CloseFilteringDevice(gpu);
+    }
+
+    /// <summary>A sea whose surface lies below the camera by this height.</summary>
+    private static RenderWater NaturalWater(in VolumeCamera camera, double altitude)
+    {
+        var eye = new PropPoint(camera.Position.X, camera.Position.Y, camera.Position.Z);
+        return SceneWater(altitude) with { RadiusMeters = Math.Sqrt(eye.LengthSquared) - altitude, Eye = eye };
+    }
+}

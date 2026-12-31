@@ -237,7 +237,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             var clear = new D3D12_CLEAR_VALUE { Format = DXGI_FORMAT.DXGI_FORMAT_D32_FLOAT };
             clear.DepthStencil.Depth = 1;
             _depth = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT,
-                Texture(sceneWidth, sceneHeight, _opticalEnabled ? DXGI_FORMAT.DXGI_FORMAT_R32_TYPELESS : DXGI_FORMAT.DXGI_FORMAT_D32_FLOAT, D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL),
+                Texture(sceneWidth, sceneHeight, _opticalEnabled || UsesSceneColor ? DXGI_FORMAT.DXGI_FORMAT_R32_TYPELESS : DXGI_FORMAT.DXGI_FORMAT_D32_FLOAT, D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL),
                 D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear);
             ObserveResource(_depth, D3D12ResourceOwner.Depth);
             CreateDepthAttachmentViews();
@@ -365,6 +365,13 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         var hasProps = frame.Scene is { PropOrigin: not null } && PropTerrain.HasValue && PropStream is not null;
         var terrainAppearance = PrepareFrameTerrainMaterials(frame.Scene is { World.IsIdentity: true }, shadows.Constants.Enabled,
             prepareSingleAxis: frame.Sky is null, props: hasProps);
+        var water = PrepareWater(frame);
+        if (frame.Scene is { } propShadowScene)
+        {
+            shadowCpu = BeginShadowCpuScope();
+            shadows = SelectPropShadows(shadows, propShadowScene);
+            EndShadowCpuScope(shadowCpu);
+        }
         var shape = new GpuPassShape(sceneTarget.Width, sceneTarget.Height,
             frame.Scene.HasValue ? ActiveMeshGeometry?.PackedBytes ?? checked((int)(VertexCount * VertexStride)) : 0,
             frame.Scene.HasValue, frame.Sky.HasValue,
@@ -379,7 +386,9 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             PropMaterialConstants: hasProps && FramePropMaterialAddress != 0, Optical: _recordingOptical,
             VolumeOptical: _recordingVolumeOptical && !_recordingVolumeForeground, ForegroundReplay: _recordingForegroundReplay,
             ForegroundWorld: _recordingVolumeForeground, SceneColor: UsesSceneColor,
-            OutputWidth: target.Width, OutputHeight: target.Height, Rain: PrepareRain(frame));
+            OutputWidth: target.Width, OutputHeight: target.Height, Rain: PrepareRain(frame),
+            Water: water == WaterView.Surface, Underwater: water == WaterView.Underwater,
+            PropShadows: shadows.Props is not null);
         var reusableColor = _recordingOptical || UsesSceneColor ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
         // contains the exact output of this scene and its old cascades.
@@ -475,7 +484,9 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 else
                 {
                     // The depth certificate and prop recording must see the same staged and resident cut.
-                    var propRecordGate = _enableFusedTerrainSky && shape.Props && frame.Sky.HasValue ? PropStream?.Gate : null;
+                    // Recorded prop shadows and props read the same payload records.
+                    var propRecordGate = (shadows.DrawsProps ? shadows.Props!.Gate : null) ??
+                        (_enableFusedTerrainSky && shape.Props && frame.Sky.HasValue ? PropStream?.Gate : null);
                     if (propRecordGate is not null) Monitor.Enter(propRecordGate);
                     try
                     {
@@ -609,6 +620,9 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 // A stale texture cut falls back to numeric terrain materials for protected content.
                 deferredProps ??= _propFrameStream;
                 AbortRecordedProps();
+                shadows = shadows with { Props = null };
+                _propShadowDraws = _propShadowInstances = 0;
+                PropShadowTriangles = 0;
                 if (!textureIsCurrent)
                 {
                     reusableColor = null;
@@ -620,7 +634,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 }
                 FramePropMaterialAddress = 0;
                 if (attempt == maxRecordings - 1 || GetPassPlan(shape with
-                    { Props = false, TransparentPropsAfterSky = false, PropMaterialConstants = false,
+                    { Props = false, TransparentPropsAfterSky = false, PropMaterialConstants = false, PropShadows = false,
                         MaterialMaps = terrainAppearance ? _frameTerrainMaterials!.Imports : default }) is not { } terrainPlan)
                     return GpuFrameSubmitResult.Rejected;
                 plan = terrainPlan;
@@ -834,6 +848,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         _skySunlitRoot = null;
         _presentReadback?.Dispose();
         _presentReadback = null;
+        ReleasePropShadows();
         ReleaseProps();
         ReleaseTerrainMaterialConstants();
         ReleaseTextures();
@@ -849,6 +864,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseOpticalResources();
         ReleaseVolumeOpticalResources();
         ReleaseRain();
+        ReleaseWater();
         ReleaseSceneOutput();
         Release(_fence);
         Release(_queue);

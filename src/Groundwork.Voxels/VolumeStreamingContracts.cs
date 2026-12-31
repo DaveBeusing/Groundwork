@@ -9,6 +9,8 @@ public enum VolumeEventKind { Admitted, Backpressure, WorkReady, Discarded, Comm
 public readonly record struct VolumeMovementEvidence(BarrierStamp AttemptStamp, PlanetWalkState Before, double Forward, double Right, PlanetWalkResult Result)
 {
     public PlanetVector? ClimbDisplacement { get; init; }
+    /// <summary>The radial speed that the host chose instead of gravity.</summary>
+    public double? VerticalSpeed { get; init; }
 }
 public readonly record struct VolumeStreamingEvent(ulong Sequence, VolumeEventKind Kind, ulong Generation, BarrierStamp? Stamp,
     VolumeViewIdentity View = default, ulong TerrainRevision = 0, ulong Frame = 0, VolumeMovementEvidence? Movement = null, VolumeBrushIntent? Edit = null, VolumeEditStatus? EditStatus = null)
@@ -200,6 +202,17 @@ public sealed class VolumeStreamingWork : IDisposable
     public bool ExecuteReusingPublishedAtRebase(CancellationToken cancellationToken = default) =>
         ExecuteCore(false, false, null, out _, cancellationToken, PublishedReuse.Rebase);
 
+    /// <summary>Executes work staged ahead using compatible committed bricks, meshes and plans when available.</summary>
+    /// <remarks>Meshes are taken over where their complete layout is unchanged, everything else is rebuilt. The result equals
+    /// a full build and stays a donor. The committed terrain is borrowed until this call returns.</remarks>
+    public bool ExecuteReusingPublishedAhead(CancellationToken cancellationToken = default) =>
+        ExecuteCore(false, false, null, out _, cancellationToken, PublishedReuse.Ahead);
+
+    /// <summary>Profiles <see cref="ExecuteReusingPublishedAhead"/>, including the borrow and the rebuild fallback.</summary>
+    public bool ExecuteDetailedProfiledReusingPublishedAhead(out VolumeStreamingWorkDetailedProfile profile,
+        CancellationToken cancellationToken = default) =>
+        ExecuteCore(true, true, null, out profile, cancellationToken, PublishedReuse.Ahead);
+
     /// <summary>Opt-in local edit build using the exact committed pre-edit base when available.</summary>
     /// <remarks>All existing edit dependency and layout checks apply. Missing authority or reader credits
     /// falls back to the full build. This does not reduce native upload work or activate edit reuse by default.</remarks>
@@ -211,7 +224,7 @@ public sealed class VolumeStreamingWork : IDisposable
         CancellationToken cancellationToken = default) =>
         ExecuteCore(true, true, null, out profile, cancellationToken, PublishedReuse.CommittedEditBase);
 
-    private enum PublishedReuse { None, Bricks, Terrain, Rebase, CommittedEditBase }
+    private enum PublishedReuse { None, Bricks, Terrain, Rebase, CommittedEditBase, Ahead }
 
     private bool ExecuteCore(bool measure, bool captureDetails, VolumeStreamingWork? privateWork,
         out VolumeStreamingWorkDetailedProfile profile,
@@ -230,6 +243,8 @@ public sealed class VolumeStreamingWork : IDisposable
             VolumeStreamingSelection? publishedSelection = null;
             using var borrow = publishedReuse == PublishedReuse.CommittedEditBase
                 ? _owner.TryBorrowCommittedEditBase(_generation, out donor)
+                : publishedReuse == PublishedReuse.Ahead
+                    ? _owner.TryBorrowPublishedAhead(_generation, out donor, out publishedSelection)
                 : publishedReuse != PublishedReuse.None
                     ? _owner.TryBorrowPublished(_generation, publishedReuse == PublishedReuse.Rebase, out published, out publishedSelection)
                 : privateWork is not null && ReferenceEquals(_owner, privateWork._owner)
@@ -239,7 +254,7 @@ public sealed class VolumeStreamingWork : IDisposable
             // Matching canonical requests also fix the window bounds used by the shared overlay's Refine.
             // Without an edit, a private donor shares this overlay instance and target revision, so its plan is equally reusable.
             var planSource = publishedReuse is PublishedReuse.Terrain or PublishedReuse.Rebase ? published :
-                privateWork is not null && _generation.Edit is null ? donor : null;
+                (privateWork is not null || publishedReuse == PublishedReuse.Ahead) && _generation.Edit is null ? donor : null;
             var planSelection = planSource is null ? null : publishedSelection ?? privateWork!._generation.Selection;
             var canReusePlan = planSelection is not null &&
                 _generation.Selection.Requests.SequenceEqual(planSelection.Requests);
