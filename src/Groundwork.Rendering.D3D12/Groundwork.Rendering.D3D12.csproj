@@ -132,6 +132,10 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/Water.ps.dxil" LogicalName="Water.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/WaterDepth.ps.dxil" LogicalName="WaterDepth.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Underwater.ps.dxil" LogicalName="Underwater.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/PropShadow.vs.dxil" LogicalName="PropShadow.vs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/PropShadowFade.ps.dxil" LogicalName="PropShadowFade.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/PropShadowMask.vs.dxil" LogicalName="PropShadowMask.vs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/PropShadowMask.ps.dxil" LogicalName="PropShadowMask.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Rain.vs.dxil" LogicalName="Rain.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Rain.ps.dxil" LogicalName="Rain.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneOutput.vs.dxil" LogicalName="SceneOutput.vs.dxil" WithCulture="false" />

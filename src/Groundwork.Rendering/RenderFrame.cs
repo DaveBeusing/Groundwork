@@ -36,6 +36,9 @@ public readonly record struct RenderScene(
     /// <summary>Canonical origin for near-terrain shadows. Null selects unshadowed lighting.</summary>
     public RenderShadowOrigin? ShadowOrigin { get; init; }
 
+    /// <summary>Adds the props that cast shadows to the terrain shadow maps. Needs <see cref="ShadowOrigin"/>.</summary>
+    public bool PropShadows { get; init; }
+
     /// <summary>Disables orbital horizon rejection for this frame when current-world proof is unavailable.
     /// This can only retain more geometry; it cannot enable a region's horizon capability.</summary>
     public bool SuppressOrbitalHorizon { get; init; }

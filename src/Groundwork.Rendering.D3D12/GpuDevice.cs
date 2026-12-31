@@ -366,6 +366,12 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         var terrainAppearance = PrepareFrameTerrainMaterials(frame.Scene is { World.IsIdentity: true }, shadows.Constants.Enabled,
             prepareSingleAxis: frame.Sky is null, props: hasProps);
         var water = PrepareWater(frame);
+        if (frame.Scene is { } propShadowScene)
+        {
+            shadowCpu = BeginShadowCpuScope();
+            shadows = SelectPropShadows(shadows, propShadowScene);
+            EndShadowCpuScope(shadowCpu);
+        }
         var shape = new GpuPassShape(sceneTarget.Width, sceneTarget.Height,
             frame.Scene.HasValue ? ActiveMeshGeometry?.PackedBytes ?? checked((int)(VertexCount * VertexStride)) : 0,
             frame.Scene.HasValue, frame.Sky.HasValue,
@@ -381,7 +387,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             VolumeOptical: _recordingVolumeOptical && !_recordingVolumeForeground, ForegroundReplay: _recordingForegroundReplay,
             ForegroundWorld: _recordingVolumeForeground, SceneColor: UsesSceneColor,
             OutputWidth: target.Width, OutputHeight: target.Height, Rain: PrepareRain(frame),
-            Water: water == WaterView.Surface, Underwater: water == WaterView.Underwater);
+            Water: water == WaterView.Surface, Underwater: water == WaterView.Underwater,
+            PropShadows: shadows.Props is not null);
         var reusableColor = _recordingOptical || UsesSceneColor ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
         // contains the exact output of this scene and its old cascades.
@@ -477,7 +484,9 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 else
                 {
                     // The depth certificate and prop recording must see the same staged and resident cut.
-                    var propRecordGate = _enableFusedTerrainSky && shape.Props && frame.Sky.HasValue ? PropStream?.Gate : null;
+                    // Recorded prop shadows and props read the same payload records.
+                    var propRecordGate = (shadows.DrawsProps ? shadows.Props!.Gate : null) ??
+                        (_enableFusedTerrainSky && shape.Props && frame.Sky.HasValue ? PropStream?.Gate : null);
                     if (propRecordGate is not null) Monitor.Enter(propRecordGate);
                     try
                     {
@@ -611,6 +620,9 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 // A stale texture cut falls back to numeric terrain materials for protected content.
                 deferredProps ??= _propFrameStream;
                 AbortRecordedProps();
+                shadows = shadows with { Props = null };
+                _propShadowDraws = _propShadowInstances = 0;
+                PropShadowTriangles = 0;
                 if (!textureIsCurrent)
                 {
                     reusableColor = null;
@@ -622,7 +634,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 }
                 FramePropMaterialAddress = 0;
                 if (attempt == maxRecordings - 1 || GetPassPlan(shape with
-                    { Props = false, TransparentPropsAfterSky = false, PropMaterialConstants = false,
+                    { Props = false, TransparentPropsAfterSky = false, PropMaterialConstants = false, PropShadows = false,
                         MaterialMaps = terrainAppearance ? _frameTerrainMaterials!.Imports : default }) is not { } terrainPlan)
                     return GpuFrameSubmitResult.Rejected;
                 plan = terrainPlan;
@@ -836,6 +848,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         _skySunlitRoot = null;
         _presentReadback?.Dispose();
         _presentReadback = null;
+        ReleasePropShadows();
         ReleaseProps();
         ReleaseTerrainMaterialConstants();
         ReleaseTextures();
