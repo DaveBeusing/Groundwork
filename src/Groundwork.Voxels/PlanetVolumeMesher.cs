@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 
 namespace Groundwork.Voxels;
 
@@ -80,7 +81,8 @@ public sealed class PlanetVolumeMesh
 public static class PlanetVolumeMesher
 {
     public static readonly int TrianglePayloadBytes = Unsafe.SizeOf<VolumeTriangle>();
-    private const int Quantization = 65536;
+    private const int QuantizationBits = 16;
+    private const int Quantization = 1 << QuantizationBits;
     private static readonly int[] FaceBits = [0, 1, 2, 5, 8, 7, 6, 3, 4];
 
     /// <summary>
@@ -164,10 +166,12 @@ public static class PlanetVolumeMesher
         inverted = false;
         var count = 0;
         Span<long> density = stackalloc long[13];
-        Span<Vector3> positions = stackalloc Vector3[13];
+        Span<long> endpoint = stackalloc long[7];
+        // Emitted corners in half cells, so that displaced fine positions stay whole numbers.
+        Span<Vector128<int>> positions = stackalloc Vector128<int>[13];
         Span<Vector3> samplePositions = stackalloc Vector3[13];
         Span<VolumeVertex> vertices = stackalloc VolumeVertex[12];
-        var anchor = plan.BrickPosition(region);
+        var anchor = HalfCells(plan.BrickPosition(region));
         var usesGeology = PlanetGeologyField.UsesGeology(plan.Descriptor.GeneratorVersion);
         for (var slot = 0; slot < 8; slot++)
         {
@@ -184,6 +188,7 @@ public static class PlanetVolumeMesher
             // V1 is only this sharp at edits, which always refine to stride one. A coarse V1 crease promotes the layout.
             var allowCrease = usesGeology || step == 1;
             var proven = plan.ProvenBlocks(brickIndex);
+            var nearCoarse = step == 1 && HasCoarseNeighbor(plan, brickIndex);
             for (var z = 0; z < 32; z += step)
             for (var y = 0; y < 32; y += step)
             {
@@ -202,51 +207,44 @@ public static class PlanetVolumeMesher
                 var highY = plan.ReadRegularCellRow(row + new Vector3(0, step, 0), brickIndex, columns);
                 var highZ = plan.ReadRegularCellRow(row + new Vector3(0, 0, step), brickIndex, columns);
                 var highYZ = plan.ReadRegularCellRow(row + new Vector3(0, step, step), brickIndex, columns);
-                var left = 0;
-                var restart = true;
-                for (var x = 0; x < 32; x += step)
+                var signs = new RowSigns(low, highY, highZ, highYZ);
+                if ((columns & 8) != 0)
                 {
-                    if ((rowProven & (1 << (x >> 3))) != 0)
-                    {
-                        // Resume at the next block; its first column is in its own closed range.
-                        x = (x | 7) + 1 - step;
-                        restart = true;
-                        continue;
-                    }
-                    if (restart)
-                    {
-                        left = ReadRegularFace(low, highY, highZ, highYZ, x, density);
-                        restart = false;
-                    }
-                    var column = x + step;
                     // At X=32 the neighboring brick can own the canonical endpoint.
-                    var right = column == 32
-                        ? ReadRegularFace(plan, row + new Vector3(column, 0, 0), step, density[1..])
-                        : ReadRegularFace(low, highY, highZ, highYZ, column, density[1..]);
-                    var code = left | (right << 1);
-                    if (code != 0 && code != 255)
-                    {
-                        for (var i = 0; i < 8; i++)
-                        {
-                            var point = origin + new Vector3(x, y, z) + Corner(i) * step;
-                            samplePositions[i] = point;
-                            positions[i] = step == 1 ? FinePosition(point, brickIndex, plan) : point;
-                        }
+                    signs.AddEndpoint(ReadRegularFace(plan, row + new Vector3(32, 0, 0), step, endpoint));
+                }
 
-                        count = Emit(TransvoxelTables.RegularCells[TransvoxelTables.RegularClass[code]],
-                            TransvoxelTables.RegularVertices[code], density, positions, samplePositions,
-                            false, vertices, plan, anchor, output, count, ref inverted, allowCrease);
+                // Most cells are empty or full. Visit only those that the surface crosses.
+                for (var crossed = signs.CrossedCells(step, columns); crossed != 0; crossed &= crossed - 1)
+                {
+                    var x = BitOperations.TrailingZeroCount(crossed);
+                    var column = x + step;
+                    var code = ReadRegularFace(low, highY, highZ, highYZ, x, density);
+                    if (column == 32)
+                    {
+                        for (var i = 0; i < 8; i += 2)
+                            density[i + 1] = endpoint[i];
+                        code |= RegularFaceMask(density[1..]) << 1;
+                    }
+                    else
+                        code |= ReadRegularFace(low, highY, highZ, highYZ, column, density[1..]) << 1;
+
+                    for (var i = 0; i < 8; i++)
+                    {
+                        var point = origin + new Vector3(x, y, z) + Corner(i) * step;
+                        samplePositions[i] = point;
+                        positions[i] = HalfCells(nearCoarse ? FinePosition(point, brickIndex, plan) : point);
                     }
 
-                    density[0] = density[1];
-                    density[2] = density[3];
-                    density[4] = density[5];
-                    density[6] = density[7];
-                    left = right;
+                    count = Emit(TransvoxelTables.RegularCells[TransvoxelTables.RegularClass[code]],
+                        TransvoxelTables.RegularVertices[code], density, positions, samplePositions,
+                        false, vertices, plan, anchor, output, count, ref inverted, allowCrease);
+                    if (inverted)
+                        return count;
                 }
             }
 
-            if (step != 1)
+            if (!nearCoarse)
                 continue;
             for (var axis = 0; axis < 3; axis++)
             for (var direction = -1; direction <= 1; direction += 2)
@@ -270,13 +268,13 @@ public static class PlanetVolumeMesher
                     for (var i = 0; i < 9; i++)
                     {
                         samplePositions[i] = point + u * (i % 3) + v * (i / 3);
-                        positions[i] = FinePosition(samplePositions[i], brickIndex, plan);
+                        positions[i] = HalfCells(FinePosition(samplePositions[i], brickIndex, plan));
                         density[i] = plan.Read(samplePositions[i]);
                     }
                     for (var i = 0; i < 4; i++)
                     {
                         samplePositions[9 + i] = point + u * ((i & 1) * 2) + v * ((i >> 1) * 2);
-                        positions[9 + i] = samplePositions[9 + i];
+                        positions[9 + i] = HalfCells(samplePositions[9 + i]);
                         density[9 + i] = plan.Read(samplePositions[9 + i]);
                     }
                     var code = 0;
@@ -287,6 +285,8 @@ public static class PlanetVolumeMesher
                     count = Emit(TransvoxelTables.TransitionCells[cellClass & 127],
                         TransvoxelTables.TransitionVertices[code], density, positions, samplePositions,
                         ((cellClass & 128) != 0) == (direction > 0), vertices, plan, anchor, output, count, ref inverted, allowCrease: false, transition: true);
+                    if (inverted)
+                        return count;
                 }
             }
         }
@@ -319,32 +319,33 @@ public static class PlanetVolumeMesher
         (density[4] < 0 ? 16 : 0) | (density[6] < 0 ? 64 : 0);
 
     private static int Emit(byte[] cell, byte[] edges, ReadOnlySpan<long> density,
-        ReadOnlySpan<Vector3> positions, ReadOnlySpan<Vector3> samples, bool reverse,
-        Span<VolumeVertex> vertices, VolumeMeshPlan plan, Vector3 anchor,
+        ReadOnlySpan<Vector128<int>> positions, ReadOnlySpan<Vector3> samples, bool reverse,
+        Span<VolumeVertex> vertices, VolumeMeshPlan plan, Vector128<int> anchor,
         VolumeTriangle[]? output, int count, ref bool inverted, bool allowCrease, bool transition = false)
     {
+        // A count without the check for inverted triangles depends on positions alone.
+        var needsNormals = output is not null || !allowCrease;
+        // The edges of a cell share corners. Bits mark the gradients that are known.
+        Span<Vector3> gradients = stackalloc Vector3[13];
+        var known = 0;
         for (var i = 0; i < (cell[0] >> 4); i++)
         {
             var a = edges[i] >> 4;
             var b = edges[i] & 15;
             if (density[a] >= 0)
                 (a, b) = (b, a);
-            var numerator = -(Int128)density[a];
-            var denominator = (Int128)density[b] - density[a];
-            if (denominator <= 0)
-                throw new InvalidOperationException("Table edge does not cross the isosurface.");
-
             // Keep exact-zero vertices off cell corners with a fixed 1/65536-cell symbolic offset.
-            var weight = (int)Int128.Clamp((numerator * Quantization + denominator / 2) / denominator, 1, Quantization - 1);
-            var position = Vector3.Zero;
-            for (var axis = 0; axis < 3; axis++)
+            var weight = EdgeWeight(density[a], density[b]);
+            // Canonical Q17 arithmetic precedes the neighborhood-relative float conversion. A plan has at
+            // most 8 bricks on each axis, so every value fits 32 bits.
+            var ticks = ((positions[a] - anchor) << QuantizationBits) + (positions[b] - positions[a]) * weight;
+            var position = (Vector128.ConvertToSingle(ticks) * (1f / (2 * Quantization))).AsVector3();
+            if (!needsNormals)
             {
-                // Canonical Q17 arithmetic precedes the neighborhood-relative float conversion.
-                var ticks = (long)(positions[a][axis] * 2) * Quantization +
-                    (long)((positions[b][axis] - positions[a][axis]) * 2) * weight;
-                position[axis] = (ticks - (long)anchor[axis] * (2 * Quantization)) / (float)(2 * Quantization);
+                vertices[i] = new VolumeVertex(position, default, 0);
+                continue;
             }
-            var normal = Vector3.Lerp(plan.Gradient(samples[a]), plan.Gradient(samples[b]),
+            var normal = Vector3.Lerp(Gradient(a, samples, gradients), Gradient(b, samples, gradients),
                 weight / (float)Quantization);
             if (normal.LengthSquared() > 0)
                 normal /= (float)Math.Sqrt((double)normal.X * normal.X + (double)normal.Y * normal.Y + (double)normal.Z * normal.Z);
@@ -362,7 +363,7 @@ public static class PlanetVolumeMesher
             var face = Vector3.Cross(b.Position - a.Position, c.Position - a.Position);
             if (face == Vector3.Zero)
                 continue;
-            if (Vector3.Dot(face, a.Normal + b.Normal + c.Normal) <= 0)
+            if (needsNormals && Vector3.Dot(face, a.Normal + b.Normal + c.Normal) <= 0)
             {
                 if (!allowCrease)
                     inverted = true;
@@ -382,6 +383,80 @@ public static class PlanetVolumeMesher
             count++;
         }
         return count;
+
+        Vector3 Gradient(int corner, ReadOnlySpan<Vector3> samples, Span<Vector3> gradients)
+        {
+            if ((known & (1 << corner)) == 0)
+            {
+                gradients[corner] = plan.Gradient(samples[corner]);
+                known |= 1 << corner;
+            }
+            return gradients[corner];
+        }
+    }
+
+    /// <summary>Place of the surface between a solid and an air sample, in 1/65536 of the edge and never at its ends.</summary>
+    internal static int EdgeWeight(long solid, long air)
+    {
+        // Both products fit 64 bits for every density of a generated planet. An edge that is no crossing takes the exact path.
+        const long narrow = 1L << 46;
+        if (solid is < 0 and > -narrow && air is >= 0 and < narrow)
+        {
+            var width = air - solid;
+            return (int)Math.Clamp((-solid * Quantization + width / 2) / width, 1, Quantization - 1);
+        }
+
+        var numerator = -(Int128)solid;
+        var denominator = (Int128)air - solid;
+        if (denominator <= 0)
+            throw new InvalidOperationException("Table edge does not cross the isosurface.");
+        return (int)Int128.Clamp((numerator * Quantization + denominator / 2) / denominator, 1, Quantization - 1);
+    }
+
+    private static Vector128<int> HalfCells(Vector3 position) => Vector128.ConvertToInt32((position * 2).AsVector128());
+
+    private static bool HasCoarseNeighbor(VolumeMeshPlan plan, int brickIndex)
+    {
+        for (var axis = 0; axis < 3; axis++)
+        for (var direction = -1; direction <= 1; direction += 2)
+            if (plan.Neighbor(brickIndex, axis, direction) is >= 0 and var neighbor && plan.Stride(neighbor) == 2)
+                return true;
+        return false;
+    }
+
+    /// <summary>Signs of the four sample rows at the edges of one row of cells, one bit for each column.</summary>
+    private ref struct RowSigns
+    {
+        private ulong _any;
+        private ulong _all;
+
+        public RowSigns(ReadOnlySpan<long> low, ReadOnlySpan<long> highY, ReadOnlySpan<long> highZ, ReadOnlySpan<long> highYZ)
+        {
+            for (var x = 0; x < 32; x += 4)
+            {
+                var (a, b, c, d) = (Load(low, x), Load(highY, x), Load(highZ, x), Load(highYZ, x));
+                _any |= (ulong)(a | b | c | d).ExtractMostSignificantBits() << x;
+                _all |= (ulong)(a & b & c & d).ExtractMostSignificantBits() << x;
+            }
+
+            static Vector256<long> Load(ReadOnlySpan<long> row, int x) => Vector256.Create(row.Slice(x, 4));
+        }
+
+        public void AddEndpoint(int face)
+        {
+            _any |= face != 0 ? 1UL << 32 : 0;
+            _all |= face == 0b0101_0101 ? 1UL << 32 : 0;
+        }
+
+        /// <summary>First columns of the cells whose eight corners have both signs, only in the given 8-cell blocks.</summary>
+        public readonly uint CrossedCells(int step, int blocks)
+        {
+            // One byte for each block. A block that is not sampled holds no canonical values.
+            var columns = ((uint)blocks & 1) * 0xFF | ((uint)blocks & 2) * 0x7F80 | ((uint)blocks & 4) * 0x3FC000 | ((uint)blocks & 8) * 0x1FE00000;
+            if (step == 2)
+                columns &= 0x5555_5555;
+            return (uint)((_any | _any >> step) & ~(_all & _all >> step)) & columns;
+        }
     }
 
     private static Vector3 FinePosition(Vector3 position, int brickIndex, VolumeMeshPlan plan)

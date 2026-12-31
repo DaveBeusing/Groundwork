@@ -483,6 +483,11 @@ public sealed class VolumeMeshPlan : IDisposable
 
     internal Vector3 Gradient(Vector3 point)
     {
+        var index = BrickAt(point);
+        var local = point - BrickPosition(index);
+        if (_inputs[index].Brick.TryReadInnerGradientInSession((int)local.X, (int)local.Y, (int)local.Z, out var inner))
+            return inner;
+
         var gradient = Vector3.Zero;
         for (var axis = 0; axis < 3; axis++)
         {
