@@ -9,6 +9,8 @@ public enum VolumeEventKind { Admitted, Backpressure, WorkReady, Discarded, Comm
 public readonly record struct VolumeMovementEvidence(BarrierStamp AttemptStamp, PlanetWalkState Before, double Forward, double Right, PlanetWalkResult Result)
 {
     public PlanetVector? ClimbDisplacement { get; init; }
+    /// <summary>The radial speed that the host chose instead of gravity.</summary>
+    public double? VerticalSpeed { get; init; }
 }
 public readonly record struct VolumeStreamingEvent(ulong Sequence, VolumeEventKind Kind, ulong Generation, BarrierStamp? Stamp,
     VolumeViewIdentity View = default, ulong TerrainRevision = 0, ulong Frame = 0, VolumeMovementEvidence? Movement = null, VolumeBrushIntent? Edit = null, VolumeEditStatus? EditStatus = null)
