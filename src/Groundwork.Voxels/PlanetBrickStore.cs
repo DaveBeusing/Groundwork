@@ -913,6 +913,18 @@ public sealed class PlanetBrickStore
         public long[]? DensityIfSampled(ulong block) =>
             Volatile.Read(ref _payload) is { } payload && (payload.Sampled & block) != 0 ? payload.Density : null;
 
+        /// <summary>The densities, if the vertex and its neighbors along the axes are sampled.</summary>
+        public long[]? InnerDensity(int x, int y, int z)
+        {
+            if (CompleteDensity is { } complete)
+                return complete;
+            if (Volatile.Read(ref _payload) is not { } payload)
+                return null;
+            var blocks = VertexBlock(x - 1, y, z) | VertexBlock(x + 1, y, z) | VertexBlock(x, y - 1, z) |
+                VertexBlock(x, y + 1, z) | VertexBlock(x, y, z - 1) | VertexBlock(x, y, z + 1);
+            return (payload.Sampled & blocks) == blocks ? payload.Density : null;
+        }
+
         public ushort[]? MaterialsIfSampled(ulong block) =>
             Volatile.Read(ref _payload) is { } payload && (payload.Sampled & block) != 0 ? payload.Materials : null;
 
@@ -1033,6 +1045,24 @@ public sealed class PlanetBrickStore
             var entry = _entry!;
             return (entry.CompleteDensity ?? entry.DensityIfSampled(VertexBlock(x, y, z)))?[index] ??
                 ReadUnsampledDensityInSession(entry, x, y, z, index);
+        }
+
+        /// <summary>Central differences of a vertex whose six neighbors this brick holds and has sampled.</summary>
+        internal bool TryReadInnerGradientInSession(int x, int y, int z, out Vector3 gradient)
+        {
+            EnsureReadSession();
+            gradient = default;
+            if (x is < 1 or >= CellEdge || y is < 1 or >= CellEdge || z is < 1 or >= CellEdge ||
+                _entry!.InnerDensity(x, y, z) is not { } density)
+                return false;
+
+            var index = Index(x, y, z, VertexEdge);
+            gradient = new(Half(density[index + 1], density[index - 1]),
+                Half(density[index + VertexEdge], density[index - VertexEdge]),
+                Half(density[index + VertexEdge * VertexEdge], density[index - VertexEdge * VertexEdge]));
+            return true;
+
+            static float Half(long high, long low) => (float)(((double)high - low) / 2);
         }
 
         // Any sampled block whose closed range contains the vertex holds its canonical value.
