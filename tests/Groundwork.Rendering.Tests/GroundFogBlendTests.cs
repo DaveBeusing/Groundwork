@@ -45,6 +45,33 @@ public sealed partial class GroundFogFieldTests
     }
 
     [TestMethod]
+    [DataRow(0f)]
+    [DataRow(.25f)]
+    [DataRow(.5f)]
+    [DataRow(.75f)]
+    [DataRow(1f)]
+    public void RepeatedExplicitBlendSamplingDoesNotAllocate(float blend)
+    {
+        var profile = BlendProfile with { MountainHazeBlend = blend };
+        var point = new Vector3(0, 1012, 0);
+        for (var i = 0; i < 128; i++)
+            Assert.IsTrue(GroundFogField.TrySample(profile, 1000, point, Terrain, 17, out _));
+
+        var success = true;
+        var total = 0f;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 1000; i++)
+        {
+            success &= GroundFogField.TrySample(profile, 1000, point, Terrain, 17, out var medium);
+            total += medium.ExtinctionPerMeter.X;
+        }
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.IsTrue(success);
+        Assert.IsGreaterThan(0f, total, "The samples must exercise nonempty fog.");
+        Assert.AreEqual(0L, allocated);
+    }
+
+    [TestMethod]
     public void InvalidBlendFailsClosedAndMissingTerrainRemainsEmpty()
     {
         foreach (float blend in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, -.01f, 1.01f })
