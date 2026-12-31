@@ -60,7 +60,11 @@ public readonly record struct RenderRain(float Strength, Vector3 East, Vector3 U
     /// <summary>Part of the precipitation that is frozen: 0 is rain, 1 is snow and values between are sleet.</summary>
     public float Snow { get; init; }
 
-    internal bool IsValid => Strength is >= 0 and <= 1 && Snow is >= 0 and <= 1 && Ground is not null &&
+    /// <summary>Transient whitening of exposed upward terrain during snowfall, from 0 (off) to 1.
+    /// Uses the measured ground map; it never accumulates or changes world data.</summary>
+    public float GroundSnow { get; init; }
+
+    internal bool IsValid => GroundSnow is >= 0 and <= 1 && Strength is >= 0 and <= 1 && Snow is >= 0 and <= 1 && Ground is not null &&
         Near(East.LengthSquared(), 1) && Near(Up.LengthSquared(), 1) && Near(Vector3.Dot(East, Up), 0) &&
         Within(EyeMeters, -MaximumEyeMeters, MaximumEyeMeters) && Within(Light, 0, MaximumRadiance) &&
         Seconds is >= 0 and <= MaximumSeconds;

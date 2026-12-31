@@ -473,7 +473,7 @@ internal sealed unsafe partial class GpuDevice
         EnsureFrameSrv();
         try
         {
-            _textureRoot = CreateFrameRoot(60, texture: true);
+            _textureRoot = CreateFrameRoot(60, texture: true, snowGround: true);
             _texturePipeline = CreateFramePipeline(_textureRoot, sky: false, texture: true);
             Check(TexturePreparationFailureForTests?.Invoke(GpuTexturePreparationStep.Pipeline) ?? 0,
                 "Prepare texture pipeline");
@@ -495,12 +495,26 @@ internal sealed unsafe partial class GpuDevice
         var description = new D3D12_DESCRIPTOR_HEAP_DESC
         {
             Type = D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
-            NumDescriptors = FirstTextureDescriptor + MaxTextureSlots + (_enableFusedTerrainSky ? AtlasResourceCount + 1u : 0u) + (_opticalEnabled ? 5u + TemporalCloudDescriptors + CloudNoiseDescriptors : 0u),
+            NumDescriptors = SnowGroundFirstDescriptor + (uint)_frames.Length * SnowGroundSceneSlots * SnowGroundDescriptorCount,
             Flags = D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
         };
         ID3D12DescriptorHeap* heap = null;
         Check(_device->CreateDescriptorHeap(&description, __uuidof<ID3D12DescriptorHeap>(), (void**)&heap), "Create frame SRV heap");
+        description.NumDescriptors = SnowGroundDescriptorOffset;
+        description.Flags = D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+        ID3D12DescriptorHeap* source = null;
+        try
+        {
+            Check(_device->CreateDescriptorHeap(&description, __uuidof<ID3D12DescriptorHeap>(), (void**)&source), "Create terrain descriptor source heap");
+        }
+        catch
+        {
+            Release(source);
+            Release(heap);
+            throw;
+        }
         _shadowSrv = heap;
+        _snowGroundSource = source;
         for (uint i = 0; i < ShadowDescriptors; i++)
             WriteTextureSrv(null, DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT, i);
         for (uint i = ShadowDescriptors; i < FirstTextureDescriptor + MaxTextureSlots; i++)
@@ -519,6 +533,12 @@ internal sealed unsafe partial class GpuDevice
         var handle = _shadowSrv->GetCPUDescriptorHandleForHeapStart();
         handle.ptr += index * _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         _device->CreateShaderResourceView(texture, &view, handle);
+        if (index < SnowGroundDescriptorOffset)
+        {
+            handle = _snowGroundSource->GetCPUDescriptorHandleForHeapStart();
+            handle.ptr += index * _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+            _device->CreateShaderResourceView(texture, &view, handle);
+        }
     }
 
     private D3D12_GPU_DESCRIPTOR_HANDLE TextureGpuDescriptor(int index)
