@@ -630,7 +630,10 @@ float4 OpticalPS(SkyVertex input) : SV_Target
 #endif
     {
         float3 toAurora = min(passed.rgb * passed.a / max(dot(passed.rgb, 1.0 / 3), 0.000001), 1);
-        float3 light = media.rgb + toAurora * AuroraEmission(eye, ray, rayLength, magneticRay, rayDiameter, auroraEnd);
+        float3 light = media.rgb;
+        // Dense clouds let no light through. The aurora behind them would add nothing and costs most of a night sky pixel.
+        [branch] if (any(toAurora > 0))
+            light += toAurora * AuroraEmission(eye, ray, rayLength, magneticRay, rayDiameter, auroraEnd);
         if (!opaque)
             light += passed.rgb * SkyBackground(sourceRay, dot(sourceRay, SunEnergy.xyz), diskWidth, celestial,
                 celestialPixelRadius, media.a, passed.rgb);

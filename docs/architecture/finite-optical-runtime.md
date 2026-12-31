@@ -91,6 +91,7 @@ integration, because equal steps cut dense layers into visible slices:
   front of the layers.
 - **Aurora:** the samples keep their places. One test for each group of eight samples skips the group if no sheet or glow
   can lie within reach. The bound uses the rate of the distance to the sheets along the ray and a limit for its change.
+  A pixel whose clouds in front let no light through skips the aurora, which leaves the image exactly as it was.
 - **Ground fog:** six samples instead of twelve. Against 64 samples the 99.9th percentile stays below two of 255 display
   steps in the views checked.
 
