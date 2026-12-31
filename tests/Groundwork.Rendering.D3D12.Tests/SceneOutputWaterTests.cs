@@ -77,10 +77,11 @@ public sealed partial class PresentationSmokeTests
         var diagnostics = new ResourceDiagnostics();
         // The wall stands four metres away and reaches one metre below the camera.
         var scene = SceneOutputScene() with { Sunlight = new(Vector3.UnitZ, new(.3f), new(.2f)), Fog = null };
-        // The sea with ice brings the light that this scene lacks, as over a globe without normals.
+        // The sea with ice brings the light that this scene lacks, as over a globe without normals. The tint keeps the wall
+        // below the shoulder of the display curve, so its linear color can be read back.
         var light = scene.Sunlight;
         if (ice && !lake)
-            scene = scene with { Sunlight = null };
+            scene = scene with { Sunlight = null, Tint = new(.5f, .5f, .5f, 1) };
         using var gpu = SceneOutputDevice(new(1, SmoothEdges: false), diagnostics);
         ulong sequence = 0;
         var plain = Render(null);
