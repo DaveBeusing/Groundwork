@@ -66,7 +66,8 @@ public sealed class VolumeMeshPlan : IDisposable
         TryCreate(store, requests, terrainRevision, metadataByteLimit, null);
 
     internal static VolumeMeshPlan? TryCreate(PlanetBrickStore store, ReadOnlySpan<VolumeMeshRequest> requests,
-        ulong terrainRevision, long metadataByteLimit, byte[]? editDigest, int workers = 1)
+        ulong terrainRevision, long metadataByteLimit, byte[]? editDigest, int workers = 1,
+        VolumeMeshPlan? known = null, Func<LatticeBrick, bool>? unchanged = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentOutOfRangeException.ThrowIfZero(terrainRevision);
@@ -90,7 +91,7 @@ public sealed class VolumeMeshPlan : IDisposable
 
             var counts = RequiredMetadataBytes(requests.Length) <= metadataByteLimit ? new int[requests.Length / 8] : null;
             result = new VolumeMeshPlan(inputs, min, width, height, depth, terrainRevision, ownsLeases: true, counts, editDigest);
-            result.Prepare(workers);
+            result.Prepare(workers, known, unchanged);
             return result;
         }
         catch
@@ -171,7 +172,7 @@ public sealed class VolumeMeshPlan : IDisposable
         }
     }
 
-    private void Prepare(int workers)
+    private void Prepare(int workers, VolumeMeshPlan? known = null, Func<LatticeBrick, bool>? unchanged = null)
     {
         var low = new Vector3(Width, Height, Depth);
         var high = new Vector3(-1);
@@ -191,11 +192,11 @@ public sealed class VolumeMeshPlan : IDisposable
                 _inputs[i] = _inputs[i] with { Stride = 1 };
         }
 
-        if (!PlanetVolumeMesher.TryValidateTriangleCounts(this, _triangleCounts, workers))
+        if (!PlanetVolumeMesher.TryValidateTriangleCounts(this, _triangleCounts, workers, known, unchanged))
         {
             for (var i = 0; i < _inputs.Length; i++)
                 _inputs[i] = _inputs[i] with { Stride = 1 };
-            if (!PlanetVolumeMesher.TryValidateTriangleCounts(this, _triangleCounts, workers))
+            if (!PlanetVolumeMesher.TryValidateTriangleCounts(this, _triangleCounts, workers, known, unchanged))
                 throw new InvalidOperationException("The field cannot produce outward triangles at this resolution.");
         }
         Identity = ComputeIdentity();

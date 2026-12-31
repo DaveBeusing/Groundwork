@@ -145,14 +145,22 @@ public static class PlanetVolumeMesher
         }
     }
 
-    internal static bool TryValidateTriangleCounts(VolumeMeshPlan plan, int[]? counts, int workers)
+    /// <param name="known">A validated plan. Its counts are taken over for every unchanged region with the same mesh layout.</param>
+    /// <param name="unchanged">Whether every sample that the region at this minimum reads equals the one behind <paramref name="known"/>.</param>
+    internal static bool TryValidateTriangleCounts(VolumeMeshPlan plan, int[]? counts, int workers,
+        VolumeMeshPlan? known = null, Func<LatticeBrick, bool>? unchanged = null)
     {
         var failed = false;
         VolumeWorkers.ForEach(plan.RegionCount, workers, index =>
         {
             if (Volatile.Read(ref failed))
                 return;
-            var count = Extract(plan, plan.MeshRegion(index), null, out var inverted);
+            var region = plan.MeshRegion(index);
+            var inverted = false;
+            var minimum = plan.RegionMinimum(index);
+            if (known is null || unchanged?.Invoke(minimum) != true || !plan.HasSameMeshLayout(known, minimum) ||
+                !known.TryGetValidatedTriangleCount(region, out var count))
+                count = Extract(plan, region, null, out inverted);
             if (inverted)
                 Volatile.Write(ref failed, true);
             else if (counts is not null)
