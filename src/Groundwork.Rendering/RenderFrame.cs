@@ -36,6 +36,9 @@ public readonly record struct RenderScene(
     /// <summary>Canonical origin for near-terrain shadows. Null selects unshadowed lighting.</summary>
     public RenderShadowOrigin? ShadowOrigin { get; init; }
 
+    /// <summary>Lights the sides of untextured props by their direction to the sun. Needs <see cref="Sunlight"/>.</summary>
+    public bool PropSunlight { get; init; }
+
     /// <summary>Adds the props that cast shadows to the terrain shadow maps. Needs <see cref="ShadowOrigin"/>.</summary>
     public bool PropShadows { get; init; }
 
