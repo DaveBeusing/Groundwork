@@ -73,11 +73,13 @@ Two further composites, `VolumeCloudOpticalLayered` and `VolumeForegroundOptical
 integration, because equal steps cut dense layers into visible slices:
 
 - **Clear air:** ten steps for each interval between shells.
-- **Terrain below every layer:** most opaque pixels of a view from the ground. They take three to ten steps through air and
-  skip the plan for layers, in the same loop as every other ray. The number follows the change of the density with the
-  height and, by day, the length of the ray. All ten steps stay while the sun is low at either end of the ray, or while
-  the shadow of the planet can cross it. A model of the air with random rays up to 900 m differs by less than one of 255
-  display steps from ten steps. The GPU time is not measured yet.
+- **Terrain below every layer, with history:** most opaque pixels of a view from the ground. They take three to ten
+  steps through air and skip the plan for layers, in the same loop as every other ray. The number follows the change
+  of the density with the height and, by day, the length of the ray. All ten steps stay while the sun is low at either
+  end of the ray, or while the shadow of the planet can cross it. A model of the air with random rays up to 900 m
+  differs by less than one of 255 display steps from ten steps. On the reference machine the ground views take 0.24 ms
+  or 6 to 7 % less. The composite without history keeps the full march, because the same change made it up to 3 %
+  slower over the globe.
 - **Layers of an interval:** the radius at a quarter of the interval decides, not the one in the middle. A ray that grazes
   a shell has its lowest point in the middle. Rounding there could drop all clouds of the ray and leave a dark dot.
 - **Clouds:** 64 or 128 density samples for the whole ray. A coarse step is 1.5 percent of the distance, at least a

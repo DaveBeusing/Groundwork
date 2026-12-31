@@ -307,39 +307,40 @@ public sealed partial class PresentationSmokeTests
         return pixels;
     }
 
-    // Ground below every layer takes fewer steps and no plan. A layer without any water takes no light, but its low base sends
-    // the ground through the full march. With the sun just below the horizon the shadow of the planet crosses the rays.
+    // With history, ground below every layer takes fewer steps and no plan. Without it the same ground takes the full march.
+    // With the sun just below the horizon the shadow of the planet crosses the rays.
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
-    [DataRow(.8f)]
-    [DataRow(.05f)]
-    [DataRow(-.11f)]
-    [DataRow(-.2f)]
-    [DataRow(-.5f)]
-    public void WarpVolumeAuroraSceneOutputSessionGlobeGroundBelowTheLayersKeepsItsAir(float sunHeight)
+    public void WarpVolumeAuroraSceneOutputSessionGlobeGroundBelowTheLayersKeepsItsAir()
     {
+        // One device for all heights: WARP spends most of the time on its pipelines.
         using var gpu = SessionGlobeDevice();
-        var frame = SessionGlobeFrame(26, -.1f);
-        var sky = frame.Sky!.Value;
-        var up = Vector3.Normalize(sky.EyeMeters);
-        var level = Vector3.Normalize(sky.Forward - up * Vector3.Dot(sky.Forward, up));
-        var sun = Vector3.Normalize(up * sunHeight + level * MathF.Sqrt(1 - sunHeight * sunHeight));
-        frame = frame with { Sky = sky with { SunDirection = sun, CloudLighting = sky.CloudLighting!.Value with { SunDirection = sun } } };
-        var plain = RenderSessionGlobe(gpu, frame, null, D3D12OpticalStatus.UnsupportedCoverage);
-        var own = RenderSessionGlobe(gpu, frame, GlobeLayers, D3D12OpticalStatus.ReadyRasterForeground);
-        var full = RenderSessionGlobe(gpu, frame, GlobeLayers with { Middle = new(5, 10, .5f, 0, 45, 0, 0, 0) },
-            D3D12OpticalStatus.ReadyRasterForeground);
-        int ground = 0, veiled = 0;
-        for (var y = 0; y < own.Height; y++)
-        for (var x = 0; x < own.Width; x++)
+        foreach (var sunHeight in new[] { .8f, .05f, -.11f, -.2f, -.5f })
         {
-            if (own.DepthAt(x, y) == 1) continue;
-            ground++;
-            if (!own.ColorAt(x, y).SequenceEqual(plain.ColorAt(x, y))) veiled++;
-            for (var channel = 0; channel < 3; channel++)
-                Assert.AreEqual((int)full.ColorAt(x, y)[channel], (int)own.ColorAt(x, y)[channel], 1, $"Ground at ({x},{y}).");
+            var frame = SessionGlobeFrame(26, -.1f);
+            var sky = frame.Sky!.Value;
+            var up = Vector3.Normalize(sky.EyeMeters);
+            var level = Vector3.Normalize(sky.Forward - up * Vector3.Dot(sky.Forward, up));
+            var sun = Vector3.Normalize(up * sunHeight + level * MathF.Sqrt(1 - sunHeight * sunHeight));
+            frame = frame with { Sky = sky with { SunDirection = sun, CloudLighting = sky.CloudLighting!.Value with { SunDirection = sun } } };
+            var layered = WithGlobeLayers(frame, GlobeLayers);
+            var plain = RenderSessionGlobe(gpu, frame, null, D3D12OpticalStatus.UnsupportedCoverage);
+            var full = RenderSessionGlobe(gpu, layered, D3D12OpticalStatus.ReadyRasterForeground);
+            var own = RenderSessionGlobe(gpu, layered with { Sky = WithTemporalClouds(layered.Sky!.Value) },
+                D3D12OpticalStatus.ReadyRasterForeground);
+            int ground = 0, veiled = 0;
+            for (var y = 0; y < own.Height; y++)
+            for (var x = 0; x < own.Width; x++)
+            {
+                if (own.DepthAt(x, y) == 1) continue;
+                ground++;
+                if (!own.ColorAt(x, y).SequenceEqual(plain.ColorAt(x, y))) veiled++;
+                for (var channel = 0; channel < 3; channel++)
+                    Assert.AreEqual((int)full.ColorAt(x, y)[channel], (int)own.ColorAt(x, y)[channel], 1,
+                        $"Ground at ({x},{y}), sun at {sunHeight}.");
+            }
+            Assert.IsGreaterThan(1000, ground);
+            Assert.IsGreaterThan(ground / 10, veiled, "The air in front of the ground must show.");
         }
-        Assert.IsGreaterThan(1000, ground);
-        Assert.IsGreaterThan(ground / 10, veiled, "The air in front of the ground must show.");
         CloseFilteringDevice(gpu);
     }
 

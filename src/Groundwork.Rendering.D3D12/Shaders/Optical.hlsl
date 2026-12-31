@@ -622,9 +622,13 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     // Clear pixels read clouds and air of the last four frames, where they are known.
     [branch] if (opaque || !TryLoadTemporalClouds(pixel, media, passed))
 #endif
+#if defined(LAYERED_SHORT_AIR)
     // From the ground, most opaque pixels end below every layer.
     PackLayeredMedia(MarchLayeredClouds(eye, ray, rayLength, auroraEnd, AuroraDistance(eye, ray),
         opaque && LayeredBelowClouds(eye, ray, auroraEnd)), media, passed);
+#else
+    PackLayeredMedia(MarchLayeredClouds(eye, ray, rayLength, auroraEnd, AuroraDistance(eye, ray)), media, passed);
+#endif
 #else
     float auroraEnd = farDistance;
     // Clear pixels read clouds and air from the reduced pass. Opaque pixels and hard edges of the medium do not.

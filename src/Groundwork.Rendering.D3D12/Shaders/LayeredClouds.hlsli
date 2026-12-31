@@ -113,6 +113,10 @@ float LayeredStepCount(float2 range, float from, float to)
     return max(min(to, bend.x) - from, 0) / range.x + log(grown.y / grown.x) / LayeredGrowth + max(to - max(from, bend.y), 0) / range.y;
 }
 
+// Only the composite with history tells terrain below the clouds apart. It marches little but terrain, while the slower
+// composite of layers without history lost up to three percent over the globe.
+#if defined(TEMPORAL_CLOUDS) && defined(VOLUME_FOREGROUND_OPTICS)
+#define LAYERED_SHORT_AIR 1
 // Terrain in front of every layer and of the aurora. A straight line inside a sphere ends inside, so both ends decide.
 bool LayeredBelowClouds(float3 eye, float3 ray, float end)
 {
@@ -140,11 +144,16 @@ uint LayeredAirStepCount(float3 eye, float3 ray, float rayLength, float end)
     if (sunlit) needed = max(needed, 4 + 40 * end * rayLength);
     return clamp((uint)ceil(needed), 3u, LayeredAirSteps);
 }
+#endif
 
 // Bounded: at most LayeredAirSteps for each of the sixteen intervals and OpticalParameters.w cloud steps for the ray.
 // A ray that stays below the clouds has one interval of air and needs no plan. It takes the same loop: a march of its own
 // would make the composite much longer to compile.
-LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float farDistance, float splitDistance, bool below = false)
+LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float farDistance, float splitDistance
+#if defined(LAYERED_SHORT_AIR)
+    , bool below
+#endif
+    )
 {
     LayeredMedia media;
     media.whole = OpticalIdentity();
@@ -161,34 +170,42 @@ LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float f
     [unroll] for (uint boundary = 0; boundary < OPTICAL_BOUNDARY_COUNT; boundary++) boundaries[boundary] = 0;
     boundaries[1] = farDistance;
     uint count = 2;
-    // All intervals share one budget. Without this plan the first layer would leave only a few steps for the ones behind.
+#if defined(LAYERED_SHORT_AIR)
     float later = 0;
     uint laterClouds = 0;
     [branch] if (!below)
     {
-        AddSphereBoundaries(eye, ray, EyeOuter.w, farDistance, boundaries, count);
-        AddBoundary(splitDistance, farDistance, boundaries, count);
-        [unroll] for (uint layer = 0; layer < CLOUD_LAYER_COUNT; layer++)
+#endif
+    AddSphereBoundaries(eye, ray, EyeOuter.w, farDistance, boundaries, count);
+    AddBoundary(splitDistance, farDistance, boundaries, count);
+    [unroll] for (uint layer = 0; layer < CLOUD_LAYER_COUNT; layer++)
+    {
+        float2 shell = LayeredShell(layer);
+        if (shell.y > 0)
         {
-            float2 shell = LayeredShell(layer);
-            if (shell.y > 0)
-            {
-                AddSphereBoundaries(eye, ray, shell.x, farDistance, boundaries, count);
-                AddSphereBoundaries(eye, ray, shell.y, farDistance, boundaries, count);
-            }
-        }
-        SortBoundaries(boundaries, count);
-
-        [loop] for (uint ahead = 0; ahead + 1 < count; ahead++)
-        {
-            float2 range = LayeredStepRange(eye, ray, rayLength, boundaries[ahead], boundaries[ahead + 1]);
-            if (range.x > 0 && boundaries[ahead + 1] > boundaries[ahead])
-            {
-                later += LayeredStepCount(range, boundaries[ahead] * rayLength, boundaries[ahead + 1] * rayLength);
-                laterClouds++;
-            }
+            AddSphereBoundaries(eye, ray, shell.x, farDistance, boundaries, count);
+            AddSphereBoundaries(eye, ray, shell.y, farDistance, boundaries, count);
         }
     }
+    SortBoundaries(boundaries, count);
+
+    // All intervals share one budget. Without this plan the first layer would leave only a few steps for the ones behind.
+#if !defined(LAYERED_SHORT_AIR)
+    float later = 0;
+    uint laterClouds = 0;
+#endif
+    [loop] for (uint ahead = 0; ahead + 1 < count; ahead++)
+    {
+        float2 range = LayeredStepRange(eye, ray, rayLength, boundaries[ahead], boundaries[ahead + 1]);
+        if (range.x > 0 && boundaries[ahead + 1] > boundaries[ahead])
+        {
+            later += LayeredStepCount(range, boundaries[ahead] * rayLength, boundaries[ahead + 1] * rayLength);
+            laterClouds++;
+        }
+    }
+#if defined(LAYERED_SHORT_AIR)
+    }
+#endif
     uint cloudSteps = clamp((uint)OpticalParameters.w, 64, 128);
     [loop] for (uint interval = 0; interval + 1 < count && any(media.whole.transmission > LayeredOpaque); interval++)
     {
@@ -196,8 +213,12 @@ LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float f
         float start = position;
         float end = boundaries[interval + 1];
         if (!(end > position)) continue;
+#if defined(LAYERED_SHORT_AIR)
         float2 range = 0;
         [branch] if (!below) range = LayeredStepRange(eye, ray, rayLength, start, end);
+#else
+        float2 range = LayeredStepRange(eye, ray, rayLength, start, end);
+#endif
         bool clouds = range.x > 0;
         if (!clouds && LayeredInsideRadius(eye, ray, start, end) >= EyeOuter.w) continue;
         if (clouds)
@@ -210,7 +231,10 @@ LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float f
         uint searchLeft = 0;
         float edge = 0;
         float part = 0;
-        uint airLeft = below ? LayeredAirStepCount(eye, ray, rayLength, end) : LayeredAirSteps;
+        uint airLeft = LayeredAirSteps;
+#if defined(LAYERED_SHORT_AIR)
+        if (below) airLeft = LayeredAirStepCount(eye, ray, rayLength, end);
+#endif
         float airStep = (end - position) / airLeft;
         [loop] while (position < end && (clouds ? cloudSteps > reserve : airLeft > 0) && any(media.whole.transmission > LayeredOpaque))
         {
