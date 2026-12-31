@@ -13,7 +13,7 @@ internal readonly record struct GpuPassShape(
     bool PreserveColor = false, bool SkyInitializesColor = false, bool PropMaterialConstants = false, bool Optical = false,
     bool VolumeOptical = false, bool ForegroundReplay = false, bool ForegroundWorld = false,
     bool SceneColor = false, int OutputWidth = 0, int OutputHeight = 0, bool Rain = false,
-    bool Water = false, bool Underwater = false,
+    bool Water = false, bool Underwater = false, bool CompositeOwnsOpaque = false,
     bool PropShadows = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
@@ -233,7 +233,7 @@ internal static class GpuPassPlan
                     // One legacy opaque pass declares both terrain and prepared prop reads.
                     var legacyInputs = inputs.ToImmutable().AddRange(propInputs.Where(input => !inputs.Contains(input)));
                     Add(ForegroundLegacyTerrain, legacyInputs, Attachments(RenderLoadAction.Load, worldColor));
-                    if (shape.Water)
+                    if (shape.Water && !shape.CompositeOwnsOpaque)
                         AddWater(ForegroundLegacyWater, ForegroundLegacyWaterDepth, worldColor);
                     Add(ForegroundLegacySky, [Input(Depth, RenderResourceState.DepthRead)],
                         [Output(worldColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);

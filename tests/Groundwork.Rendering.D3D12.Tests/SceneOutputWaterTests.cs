@@ -51,6 +51,11 @@ public sealed partial class PresentationSmokeTests
             foreground ? GpuPassPlan.OpticalComposite : GpuPassPlan.Sky, GpuPassPlan.Underwater, GpuPassPlan.Rain);
         Assert.AreEqual(RenderResourceState.ShaderRead, sea.Passes.Single(pass => pass.Id == GpuPassPlan.Water).Inputs.Single().State);
 
+        // Where the composite covers every opaque pixel, only the optical world needs the water.
+        Assert.IsTrue(GpuPassPlan.TryCreate(shape with { Water = true, CompositeOwnsOpaque = true }, out var owned));
+        Assert.IsTrue(order.Where(pass => pass != GpuPassPlan.ForegroundLegacyWater && pass != GpuPassPlan.ForegroundLegacyWaterDepth)
+            .SequenceEqual(owned!.Passes.Select(pass => pass.Id)));
+
         Assert.IsFalse(GpuPassPlan.TryCreate(shape with { Water = true, Underwater = true }, out _));
         Assert.IsFalse(GpuPassPlan.TryCreate(shape with { Water = true, SceneColor = false, Rain = false }, out _));
 

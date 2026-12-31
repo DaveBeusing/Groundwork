@@ -80,6 +80,7 @@ try {
             compositeUs = Get-Median @($_.Group.MedianCloudPasses.CompositeMicroseconds)
             rainUs = Get-Median @($_.Group.MedianRainMicroseconds)
             waterUs = Get-Median @($_.Group.MedianWaterMicroseconds)
+            terrainUs = Get-Median @($_.Group.MedianTerrainMicroseconds)
         }
     })
     [ordered]@{ schema = 1; adapter = $adapterKey | ConvertFrom-Json; timings = $summary } | ConvertTo-Json -Depth 6 |

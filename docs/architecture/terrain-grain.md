@@ -40,4 +40,7 @@ terrain shader. The root signature, the pipelines and the vertex format stay
 the same. The noise needs no texture and no buffer.
 
 The GPU time on the reference machine is not measured yet. Therefore the
-option stays off by default.
+option stays off by default. The proposed limit at 1920x1080 is 0.15 ms for a
+terrain pass whose ground fills the screen. The foreground route draws the
+terrain twice, so a frame pays it twice. `benchmarks/Measure-OpticalEffects.ps1`
+shows it as `terrainUs` of `ground-grain` minus `ground`.

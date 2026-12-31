@@ -35,6 +35,8 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
 
 - **Order:** after `WaterDepth` the surface counts as opaque. Sky, clouds, ground fog and rain end at it like at terrain.
   The foreground route draws the opaque world twice, so it draws the water twice as well.
+  The globe of an orbital session is the exception: the composite covers every opaque pixel there, so the water in the
+  covered replay is left out.
 - **Ground below:** the pass reads the scene depth. The way through the water, down and back up, gives the color. A second
   shader output holds the part of the scene that stays for each color, so no copy of the scene is needed. Refraction does
   not bend the ground.
@@ -78,7 +80,10 @@ the depth target always allows a shader view.
 ## Limits
 
 - The proposed GPU limits at 1920x1080 on the reference laptop are 0.6 ms with the whole screen covered and 0.2 ms with a
-  coast in view. They are not measured yet. `benchmarks/Measure-OpticalEffects.ps1` reports the passes as `waterUs`.
+  coast in view. They are not measured yet. `benchmarks/Measure-OpticalEffects.ps1` reports the passes as `waterUs`:
+  the view `globe-down` fills the screen, and `layers-water` in `world-day` looks along the beach to the horizon.
+- Up to a height of some hundred metres a pixel near the camera resolves almost all 16 waves, so skipping the others per
+  pixel would save little there. From 4 km up about half of them fade out. The shader computes all of them everywhere.
 - The pipelines are created on the render thread in the first frame with water. How long that takes is not measured yet.
 - The camera is either above or below. There is no line of water across the picture at the moment of crossing.
 - Lakes are round. Their GPU time is not measured yet. [#528](https://github.com/DaveBeusing/Groundwork/issues/528)
