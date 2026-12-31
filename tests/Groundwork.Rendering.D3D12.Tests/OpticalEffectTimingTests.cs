@@ -49,7 +49,7 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(layered, passes.NoiseMicroseconds > 0 && passes.CompositeMicroseconds > 0, effect);
                 Assert.AreEqual(effect.StartsWith("layers-temporal", StringComparison.Ordinal),
                     passes.TraceMicroseconds > 0 && passes.ResolveMicroseconds > 0, effect);
-                Assert.AreEqual(effect.Contains("rain", StringComparison.Ordinal) || effect.Contains("snow", StringComparison.Ordinal),
+                Assert.AreEqual(effect.Contains("-rain", StringComparison.Ordinal) || effect.Contains("snow", StringComparison.Ordinal),
                     timing.GetProperty("MedianRainMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect.Contains("water", StringComparison.Ordinal),
                     timing.GetProperty("MedianWaterMicroseconds").GetDouble() > 0, effect);
