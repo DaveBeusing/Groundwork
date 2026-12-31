@@ -321,6 +321,13 @@ public sealed class PlanetDensityField : IPlanetBrickSource, IPlanetDepositSourc
             if (count != 0 && _deposits.Material(nearby[..count], cell, SampleDensity(cell, 0)) is var deposit and not 0)
                 return deposit;
         }
+        return SampleRock(cell);
+    }
+
+    /// <summary>The material of a cell without deposits.</summary>
+    internal ushort SampleRock(LatticeCoordinate cell)
+    {
+        ValidateCoordinate(cell);
         return Noise(cell, _recipe.MaterialScaleCells, MaterialStream) < 0
             ? _recipe.BaseMaterial : _recipe.AlternateMaterial;
     }

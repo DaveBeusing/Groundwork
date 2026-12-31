@@ -21,6 +21,8 @@ Mining works as in generators 2 to 4: a cell depletes once when its last corner 
 3. A deposit is an ellipsoid around the line from the planet centre through that place. Its height follows the depth below the exact ground of each cell, so it keeps its size and depth on every slope. A hash of each cell makes the edge ragged.
 4. Where ore and seam meet, the ore takes the cell.
 
+The [distant terrain](../../src/Groundwork.Voxels/PlanetDistantTerrain.cs) shows the rock without deposits. Its triangles are much larger than a deposit.
+
 All steps use binary64 additions, multiplications, divisions and square roots in a fixed order without fused operations. Scalar, row and partial sampling give the same materials.
 
 ## Identity

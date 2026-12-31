@@ -121,6 +121,21 @@ public sealed class PlanetDepositTests
     }
 
     [TestMethod]
+    public void DistantTerrainShowsNoDeposits()
+    {
+        // Large deposits at the surface almost everywhere, so that the coarse grid would meet many.
+        var field = Field(42, ore: OreShape with
+            { ScaleCells = 128, LowlandPermille = 1000, FewestCells = 2000, MostCells = 2000, ThicknessCells = 16, LeastDepthCells = 0, GreatestDepthCells = 0 });
+        var plain = PlanetLandscapeTests.Field(42, PlanetLandscapeTests.Lakes);
+        var place = Sample(field, 1)[0];
+        var height = Radius + place.GroundCells;
+        var center = new PlanetVector(place.X * height, place.Y * height, place.Z * height);
+        var sheet = PlanetDistantTerrain.Build(field, VolumeStreamingSelection.Select(field.Descriptor, center, new(1, 0, 0)), 400).Mesh;
+        var expected = PlanetDistantTerrain.Build(plain, VolumeStreamingSelection.Select(plain.Descriptor, center, new(1, 0, 0)), 400).Mesh;
+        CollectionAssert.AreEqual(expected.Triangles.ToArray(), sheet.Triangles.ToArray());
+    }
+
+    [TestMethod]
     public void OrderHistoryAndThreadsDoNotMatter()
     {
         var keys = Sample(Field(42), 24).Select(deposit => Middle(deposit).Locate().Brick).Distinct().ToArray();
