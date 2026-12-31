@@ -9,10 +9,23 @@ public sealed partial class PresentationSmokeTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void WarpSnowGroundBrightensOnlyExposedTerrainAndKeepsDepth(bool pbr)
+    public void WarpSnowGroundBrightensOnlyExposedTerrainAndKeepsDepth(bool pbr) =>
+        VerifySnowGroundBrightensOnlyExposedTerrainAndKeepsDepth(warp: true, pbr);
+
+    [TestMethod]
+    [TestCategory("WindowsDesktopSmoke")]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void HardwareSnowGroundBrightensOnlyExposedTerrainAndKeepsDepth(bool pbr)
+    {
+        RequireHardwareSnowGround();
+        VerifySnowGroundBrightensOnlyExposedTerrainAndKeepsDepth(warp: false, pbr);
+    }
+
+    private static void VerifySnowGroundBrightensOnlyExposedTerrainAndKeepsDepth(bool warp, bool pbr)
     {
         const int width = 128, height = 80;
-        using var gpu = SnowGroundDevice(0xff303030, sceneColor: true);
+        using var gpu = SnowGroundDevice(0xff303030, sceneColor: true, warp);
         var scene = SceneOutputScene() with { Fog = null,
             TerrainMaterial = pbr ? new PbrMaterialDescriptor(new(.15f), 0, .8f, 1, Vector3.Zero, 1) : null };
         ulong sequence = 0;
@@ -47,11 +60,22 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
-    public void WarpSnowGroundNeverDarkensBrightTerrainAndLegacyOutputStaysUnchanged()
+    public void WarpSnowGroundNeverDarkensBrightTerrainAndLegacyOutputStaysUnchanged() =>
+        VerifySnowGroundNeverDarkensBrightTerrainAndLegacyOutputStaysUnchanged(warp: true);
+
+    [TestMethod]
+    [TestCategory("WindowsDesktopSmoke")]
+    public void HardwareSnowGroundNeverDarkensBrightTerrainAndLegacyOutputStaysUnchanged()
+    {
+        RequireHardwareSnowGround();
+        VerifySnowGroundNeverDarkensBrightTerrainAndLegacyOutputStaysUnchanged(warp: false);
+    }
+
+    private static void VerifySnowGroundNeverDarkensBrightTerrainAndLegacyOutputStaysUnchanged(bool warp)
     {
         foreach (var sceneColor in new[] { false, true })
         {
-            using var gpu = SnowGroundDevice(uint.MaxValue, sceneColor);
+            using var gpu = SnowGroundDevice(uint.MaxValue, sceneColor, warp);
             var scene = SceneOutputScene() with { Fog = null };
             var snow = SnowGroundRain(-4);
             var before = GpuDevice.RenderOffscreen(gpu, 96, 64, new(1, Vector4.UnitW, scene with { Rain = snow with { GroundSnow = 0 } }));
@@ -65,7 +89,13 @@ public sealed partial class PresentationSmokeTests
     private static RenderRain SnowGroundRain(float top) => new(1, Vector3.UnitX, Vector3.UnitZ, Vector3.Zero, 2,
         new(.2f), RainGround((_, _) => top)) { Snow = 1, GroundSnow = 1 };
 
-    private static GpuDevice SnowGroundDevice(uint color, bool sceneColor)
+    private static void RequireHardwareSnowGround()
+    {
+        if (Environment.GetEnvironmentVariable("GROUNDWORK_SNOW_GROUND_HARDWARE") != "1")
+            Assert.Inconclusive("NOT RUN: set GROUNDWORK_SNOW_GROUND_HARDWARE=1 in an exclusive NVIDIA validation window.");
+    }
+
+    private static GpuDevice SnowGroundDevice(uint color, bool sceneColor, bool warp)
     {
         Vector3[] positions = [new(-1.6f, -1, -4), new(0, -1, -4), new(-1.6f, 1, -4), new(0, 1, -4),
             new(0, -1, -4), new(1.6f, -1, -4), new(0, 1, -4), new(1.6f, 1, -4)];
@@ -73,7 +103,23 @@ public sealed partial class PresentationSmokeTests
         var averted = PackedTerrainNormal.Encode(-Vector3.UnitZ);
         var mesh = RenderMesh.CreateWithTerrainNormals(positions, [0, 1, 2, 2, 1, 3, 4, 5, 6, 6, 5, 7],
             Enumerable.Repeat(color, 8).ToArray(), [facing, facing, facing, facing, averted, averted, averted, averted]);
-        return new GpuDevice(warp: true, enableDebugLayer: true, enableDred: true,
+        var gpu = new GpuDevice(warp, enableDebugLayer: true, enableDred: true,
             region: new([new(mesh, Vector3.Zero)]), sceneColorOutput: sceneColor ? new(1, SmoothEdges: false) : null);
+        try
+        {
+            AssertPlanetAdapter(gpu.Adapter, warp);
+            if (!warp)
+            {
+                Assert.IsFalse(gpu.Adapter.IsSoftware);
+                Assert.AreEqual(0x10deU, gpu.Adapter.VendorId, "The bounded hardware snow smoke requires NVIDIA.");
+                Console.WriteLine($"Snow ground adapter: {gpu.Adapter.Description}; vendor=0x{gpu.Adapter.VendorId:x}; driver={gpu.Adapter.DriverVersion}");
+            }
+            return gpu;
+        }
+        catch
+        {
+            gpu.Dispose();
+            throw;
+        }
     }
 }
