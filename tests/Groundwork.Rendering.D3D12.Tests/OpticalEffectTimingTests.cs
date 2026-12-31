@@ -41,7 +41,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
             // Five globe views include temporal layers; closed ice and lake add two rows.
-            Assert.HasCount(18 + 5 * 4 + 2, timings);
+            Assert.HasCount(20 + 5 * 4 + 2, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -298,6 +298,8 @@ public sealed partial class PresentationSmokeTests
             new("ground", air, Ground: true),
             new("ground-grain", air, Ground: true, Grain: true),
             new("layers-aurora-fog", layers with { Aurora = natural.Aurora, GroundFog = VisibleGroundFog }),
+            new("layers-temporal-aurora", WithTemporalClouds(layers with { Aurora = natural.Aurora }), KeepsHistory: true),
+            new("layers-temporal-fog", WithTemporalClouds(layers with { GroundFog = VisibleGroundFog }), KeepsHistory: true),
             new("layers-temporal-aurora-fog", WithTemporalClouds(layers with { Aurora = natural.Aurora, GroundFog = VisibleGroundFog }),
                 KeepsHistory: true),
         ];
