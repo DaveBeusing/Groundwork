@@ -7,7 +7,7 @@ Generator 6 puts two kinds of finite deposits into the ground of [generator 5](l
 Construct a `PlanetDepositRecipe` from a `PlanetLandscapeRecipe`, a `PlanetDepositShape` for the ore, one for the seam and the lattice axis through the poles. Create a matching descriptor with `PlanetDensityField.DepositGeneratorVersion` and call `PlanetTerrainGenerator.CreateLandscape`.
 
 - **Where:** `LowlandPermille` applies on the lowest ground that has deposits, `HighlandPermille` from `HighlandCells` up, and the part changes evenly between them. More on high ground suits ore in mountains, more on low ground suits coal below plains. `PolarPermille` is the part that is left at the poles.
-- **Never:** below ground lower than `LowestGroundCells`, so beaches, the sea and rivers stay free, and below lakes.
+- **Never:** below ground lower than `LowestGroundCells`, which is at least 4, so beaches, the sea and rivers stay free, and below lakes.
 - **How much:** `FewestCells` to `MostCells` for each deposit, with `ThicknessCells` for its height.
 - **How deep:** `LeastDepthCells` to `GreatestDepthCells` for the middle. A deposit whose middle is less deep than half of its thickness shows on the surface.
 - **`FindDeposits`** gives material, direction, ground height, depth, radius and size of the deposits near a place, the nearest first. A host can use it to choose a start or to lead the player. It reads the natural ground and knows nothing about mining.
@@ -24,6 +24,8 @@ Mining works as in generators 2 to 4: a cell depletes once when its last corner 
 The [distant terrain](../../src/Groundwork.Voxels/PlanetDistantTerrain.cs) shows the rock without deposits. Its triangles are much larger than a deposit.
 
 All steps use binary64 additions, multiplications, divisions and square roots in a fixed order without fused operations. Scalar, row and partial sampling give the same materials.
+
+Every change of the place, size or edge of deposits needs a new generator version. A save names the cells that were mined, and it is refused if one of them no longer holds a deposit. The recipe digest does not cover the code, so a test pins the bricks of 32 deposits.
 
 ## Identity
 

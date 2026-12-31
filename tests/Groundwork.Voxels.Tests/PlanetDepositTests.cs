@@ -147,6 +147,25 @@ public sealed class PlanetDepositTests
         CollectionAssert.AreEqual(expected, actual);
     }
 
+    /// <summary>A save names mined cells. It loads only while each of them still holds a deposit, so a change here needs a new generator version.</summary>
+    [TestMethod]
+    [DataRow(42UL, Ore, "f79a48f52792cf56e240325d3730264f874cb40c5d78c30727fac558bfd13b77")]
+    [DataRow(42UL, Coal, "ce69cd0a906f3e87915a864f17d599a09503790cf08ac6b0dcd8470e10e5ac8b")]
+    [DataRow(ulong.MaxValue, Ore, "3986c01f7e6b93490d7c694c3a1294991db1f5d468397836c885eba099c21476")]
+    [DataRow(ulong.MaxValue, Coal, "78ad77e7331efd5dce8fa270f40ce6ca005be53706cbce6245bd3e834a347cd8")]
+    public void DepositsKeepTheirPlaces(ulong seed, int material, string expected)
+    {
+        var field = Field(seed);
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        foreach (var deposit in Sample(field, 40).Where(deposit => deposit.Material == material).Take(8))
+        {
+            var key = Middle(deposit).Locate().Brick;
+            hash.AppendData(System.Text.Encoding.ASCII.GetBytes($"{key.X},{key.Y},{key.Z}:{PlanetLandscapeTests.Hash(field, key)}\n"));
+        }
+        var actual = Convert.ToHexStringLower(hash.GetHashAndReset());
+        Assert.AreEqual(expected, actual, $"The deposits have moved: {actual}");
+    }
+
     [TestMethod]
     public void NearDepositsComeFirstAndMatchAWideSearch()
     {
@@ -182,7 +201,7 @@ public sealed class PlanetDepositTests
         Assert.ThrowsExactly<ArgumentException>(() => new PlanetDepositRecipe(landscape, OreShape with { Material = Coal }, CoalShape, 0));
         foreach (var wrong in new[]
         {
-            OreShape with { ScaleCells = 127 }, OreShape with { LowestGroundCells = 0 }, OreShape with { HighlandCells = 4 },
+            OreShape with { ScaleCells = 127 }, OreShape with { LowestGroundCells = 3 }, OreShape with { HighlandCells = 4 },
             OreShape with { LowlandPermille = 1001 }, OreShape with { MostCells = 59 }, OreShape with { MostCells = 4000 },
             OreShape with { GreatestDepthCells = 1 }, OreShape with { ThicknessCells = 1 },
         })

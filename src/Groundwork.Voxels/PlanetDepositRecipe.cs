@@ -9,7 +9,7 @@ public sealed record PlanetDepositShape
     public required ushort Material { get; init; }
     /// <summary>Edge of the grid that places the deposits. Where every place has one, about 1.4 of them lie in a square of this size.</summary>
     public required int ScaleCells { get; init; }
-    /// <summary>Lowest ground above the sea level that has them. It keeps beaches free.</summary>
+    /// <summary>Lowest ground above the sea level that has them, at least 4. It keeps beaches and the ground below water free.</summary>
     public required int LowestGroundCells { get; init; }
     /// <summary>Part of the places on the lowest ground that has a deposit, in thousandths.</summary>
     public required int LowlandPermille { get; init; }
@@ -79,8 +79,8 @@ public sealed class PlanetDepositRecipe
         {
             // A box around a brick then meets at most two cells of the grid per axis.
             Range(shape.ScaleCells, 128, 1 << 20, name);
-            // The water of the sea and of rivers stands at zero.
-            Range(shape.LowestGroundCells, 1, 8192, name);
+            // The water of the sea and of rivers stands at zero, and the ground can fall towards the edge of a wide deposit.
+            Range(shape.LowestGroundCells, 4, 8192, name);
             Range(shape.HighlandCells, shape.LowestGroundCells + 1, 16384, name);
             Range(shape.LowlandPermille, 0, 1000, name);
             Range(shape.HighlandPermille, 0, 1000, name);
