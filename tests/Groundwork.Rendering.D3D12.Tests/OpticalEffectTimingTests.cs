@@ -102,6 +102,8 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, drawn.Snapshot.OpticalStatus, effects[index].Name);
                 size = (drawn.Pixels.Width, drawn.Pixels.Height);
                 await run.AwaitIdle();
+                // Each presented frame leaves an event. A full journal refuses all further frames.
+                while (run.Terrain.TryReadEvent(out _)) { }
                 samples[index].Add(run.Gpu.ReadSkyTimingForTests(drawn.Sequence, includePrepass: true));
             }
             if (!warp) Assert.AreEqual((width, height), size, "The measurement needs the full client area.");

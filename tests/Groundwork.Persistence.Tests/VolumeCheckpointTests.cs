@@ -149,6 +149,23 @@ public sealed class VolumeCheckpointTests
     }
 
     [TestMethod]
+    public void DepositCodecUsesGeologyLayoutAndDoesNotMixWithV5()
+    {
+        PlanetDescriptor Describe(uint generator) => new(PlanetV2.WorldId, PlanetV2.PlanetId, PlanetV2.Seed, generator,
+            PlanetV2.TerrainSchemaVersion, PlanetV2.MaterialCatalogVersion, PlanetV2.ParameterSha256, PlanetV2.RadiusMeters);
+        var planet = Describe(PlanetDensityField.DepositGeneratorVersion);
+        var bytes = VolumeCheckpointCodec.Encode(CreateGeology(2, planet));
+        Assert.IsTrue(bytes.AsSpan(0, 8).SequenceEqual("GWVOLCP2"u8));
+        var loaded = VolumeCheckpointCodec.Decode(bytes, Slot, Lineage, planet);
+        Assert.AreEqual(VolumeCheckpointStatus.Valid, loaded.Status);
+        CollectionAssert.AreEqual(bytes, VolumeCheckpointCodec.Encode(loaded.Checkpoint!));
+        foreach (var other in new[] { PlanetDensityField.LandscapeGeneratorVersion, PlanetGeologyField.SeamGeneratorVersion })
+            Assert.AreEqual(VolumeCheckpointStatus.Incompatible, VolumeCheckpointCodec.Decode(bytes, Slot, Lineage, Describe(other)).Status);
+        // A mined deposit has no place in the layout of a world without deposits.
+        Assert.ThrowsExactly<InvalidDataException>(() => CreateGeology(2, Describe(PlanetDensityField.LandscapeGeneratorVersion)));
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void NtfsGeologyPreservesUnknownSchemaAndDamagedMember(bool connected)

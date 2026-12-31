@@ -97,6 +97,44 @@ public sealed class PlanetBrickRowParityTests
     }
 
     [TestMethod]
+    public void DepositRowsMatchScalarWithEdits()
+    {
+        var field = PlanetDepositTests.Field(42);
+        foreach (var deposit in PlanetDepositTests.Sample(field, 6))
+        {
+            var middle = PlanetDepositTests.Middle(deposit);
+            var key = middle.Locate().Brick;
+            var minimum = new LatticeCoordinate(middle.X - 2, middle.Y - 2, middle.Z - 2);
+            var removed = Apply(Overlay(field), new VolumeBrushIntent(1, 1, 0, minimum, middle, VolumeBrushOperation.Remove));
+            var added = Apply(removed, new VolumeBrushIntent(2, 2, 1, middle, middle, VolumeBrushOperation.Add, 7));
+            AssertPayloadParity(field, key, profiled: true);
+            AssertPayloadParity(removed, key, profiled: false);
+            AssertPayloadParity(added, key, profiled: true);
+            foreach (var partial in new[] { field, removed, added })
+                AssertRowsMatchScalar(partial, minimum);
+        }
+
+        static void AssertRowsMatchScalar(IPlanetBrickSource source, LatticeCoordinate middle)
+        {
+            Span<ushort> materials = stackalloc ushort[24];
+            for (var y = -6; y <= 6; y += 3)
+            {
+                var row = new LatticeCoordinate(middle.X - 12, middle.Y + y, middle.Z);
+                var method = source.GetType().GetMethod(source is PlanetDensityField ? "SampleMaterialRow" : "TrySampleMaterialRow",
+                    BindingFlags.Instance | BindingFlags.NonPublic)!;
+                if (source is PlanetDensityField)
+                    method.CreateDelegate<FieldRowSampler>(source)(row, materials);
+                else
+                    Assert.IsTrue(method.CreateDelegate<MaterialRowSampler>(source)(row, materials));
+                for (var x = 0; x < materials.Length; x++)
+                    Assert.AreEqual(source.SampleMaterial(row with { X = row.X + x }), materials[x]);
+            }
+        }
+    }
+
+    private delegate void FieldRowSampler(LatticeCoordinate origin, Span<ushort> values);
+
+    [TestMethod]
     public void ParallelAdjacentBricksUseIndependentRowsAndKeepScalarSharedFaces()
     {
         var field = Field(0xDEADBEEF12345678UL, 11);

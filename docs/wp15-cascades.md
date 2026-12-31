@@ -105,7 +105,7 @@ dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --filter "FullyQua
 ```
 
 `Warp` instead of `Hardware` only checks that the command works. The comparison
-is a diagnostic and has not been run on the reference machine yet. Use an
+is a diagnostic and has not been run on AEROG yet. Use an
 exclusive measurement window. The WP15 limits for GPU time, CPU time and memory
 also apply with prop casters, and the effect stays off until a measurement there
 shows that they hold.
@@ -125,3 +125,6 @@ The whole GPU frame stayed below the limit for the shadow work, and no frame
 allocated managed memory. Both maps together held 1,839 props with at most
 35,493 triangles. Denser places in a game need their own measurement: the CPU
 time grows with the number of casters and has the smaller reserve.
+The five pairs above are reused evidence; they were not repeated for this
+documentation change. AEROG and the installed game's workload remain **NOT RUN**.
+Prop shadows remain off by default.
