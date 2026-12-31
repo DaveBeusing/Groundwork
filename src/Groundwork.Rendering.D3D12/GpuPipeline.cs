@@ -910,7 +910,7 @@ internal sealed unsafe partial class GpuDevice
                     if (legacy) timingLayout.LegacyWaterStart = start;
                     else timingLayout.WaterStart = start;
                 }
-                if (legacy || !_recordingForegroundReplay)
+                if (legacy || !_recordingForegroundReplay || CompositeOwnsOpaque)
                     WriteWaterConstants(target, frame.Scene!.Value);
                 DrawWater(commands, target, legacy ? target.Rtv : rtv, optical: !legacy && _recordingVolumeForeground);
             }
