@@ -1,4 +1,4 @@
-# Rain
+# Rain and snow
 
 `RenderScene.Rain` and `VolumeCamera.Rain` draw rain around the camera. The host decides when and where it rains and how
 bright a drop is. It is opt-in and needs the [scene color output](scene-color-output.md). Without a value, or with a
@@ -13,6 +13,8 @@ strength of zero, the frame has no extra pass and no extra resource, and its pix
 - **Ground:** `RenderRainGround` holds the height at which rain ends for 24 x 24 columns of one square metre. An unknown
   column stays dry, and so does everything outside the map. Streaks are visible up to 11 m away and the map reaches 12 m,
   so the host moves it with every column that the camera crosses. Only the new row needs a look at the world. Heights are stored in centimetres, 1,152 bytes in all.
+- **Snow:** `RenderRain.Snow` is the frozen part, from 0 for rain to 1 for snow. The host derives it, for example from the
+  temperature of the air at the camera. Everything else keeps its meaning.
 
 ## Drawing
 
@@ -32,18 +34,37 @@ The `Rain` pass runs after sky, clouds and fog and before `SceneOutput`. It draw
 - **Depth:** terrain and objects hide rain behind them. The pass writes no depth and leaves the alpha of the scene color
   alone, which marks the stars.
 
-`RainStreaks` is the CPU reference for the placement. A WARP test compares it with the image.
+## Snow
+
+Flakes run in the same pass, with the same ground, constants and root, but with shaders and a pipeline of their own. The
+shaders of rain are unchanged.
+
+| Volume | Size | Flake | Sway | Visible between |
+| --- | ---: | ---: | ---: | ---: |
+| near | 8 m | 8 to 18 mm | 0.10 m | 0.5 and 3.8 m |
+| far | 24 m | 19 to 45 mm | 0.25 m | 2.8 and 11 m |
+
+- **Number:** two flakes take the place of one streak, because slow flakes stand closer in the air. A flake is one triangle,
+  so the number of vertices stays the same. Sleet with 0.3 keeps 70 % of the streaks. The last sixteenth of each kind
+  fades in, so rain turns to snow without single flakes popping up.
+- **Motion:** four speeds from 0.8 to 1.6 m/s. Each flake also circles about its fall line in 2.9 to 6.1 seconds, half of
+  them backwards. So they sway in the world without a common drift.
+- **Width:** at least one and a half pixels. A widened flake is fainter by the square of the factor.
+- **Ground:** a flake ends when its centre reaches the top of its column. Snow on the ground belongs to the host.
+
+`RainStreaks` and `SnowFlakes` are the CPU references for the placement. WARP tests compare them with the image.
 
 The first frame with rain creates the pipeline and an upload buffer of 1,536 bytes for each frame in flight, in the
 `SceneColor` ledger. If that fails, the renderer goes on without rain and does not try again.
+The first frame with snow creates the second pipeline. If only that fails, frames with snow stay dry.
 
 ## Limits
 
 - The proposed GPU limits are 0.3 ms at ordinary and 0.5 ms at full strength in 1920x1080. They are not measured yet.
-  `benchmarks/Measure-OpticalEffects.ps1` reports the pass as `rainUs`.
+  They hold for snow too. `benchmarks/Measure-OpticalEffects.ps1` reports the pass as `rainUs`.
 - The pipeline is created on the render thread in the first frame with rain. `PipelineTrace` records
   how long that takes. It is not measured yet.
 - Clouds and fog do not cover the streaks. All of them are within 12 m of the camera.
 - A roof is as exact as its columns. Rain can end up to one metre beside the edge of a roof.
-- No splashes, wet surfaces, wind, snow or shadows.
+- No splashes, wet surfaces, wind or shadows.
 - The diagnostic snapshot grows by 8 bytes for the new pass, also without rain.

@@ -1,0 +1,669 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+
+namespace Groundwork.Voxels;
+
+/// <summary>Large forms of the ground at one direction from the planet centre, in cells above the sea level.</summary>
+/// <param name="Height">Height without the fine detail. Negative below the sea level.</param>
+/// <param name="Mountain">Part of the height that belongs to mountains.</param>
+/// <param name="Inland">0 at the coast and over the sea, 1 deep inside a continent.</param>
+public readonly record struct PlanetLandscapeSample(float Height, float Mountain, float Inland);
+
+/// <summary>
+/// Elevation of generator version 5. The large forms depend only on the direction from the planet centre, so a ray from
+/// the centre meets the ground once. They are evaluated at control points every eight cells of the canonical lattice and
+/// joined by a uniform cubic B-spline. All its weights are positive, so the control points around a box bound the ground
+/// in it. Every step uses IEEE 754 binary32 or binary64 additions, multiplications, divisions and square roots in a fixed
+/// order, without fused operations, so scalar and vector code give the same bits.
+/// </summary>
+internal sealed class PlanetLandscape
+{
+    internal const int Spacing = 8;
+    private const int TileEdge = PlanetDescriptor.BrickEdge / Spacing;
+    private const int TileNodes = TileEdge * TileEdge * TileEdge;
+    private const int TileSlots = 2048;
+    private const int CalibrationEdge = 24;
+    // One radius limit keeps every grid index of the direction noise inside Int32.
+    private const double MaximumRadiusCells = 1 << 24;
+    private const int CoarseDetail = 28, FineDetail = 11;
+    private const float CoarseShare = .7f, FineShare = .3f;
+
+    private readonly PlanetLandscapeShape _shape;
+    private readonly double _radius;
+    private readonly uint _continents, _bends, _ranges, _ridges, _hills, _coarse, _fine, _rivers;
+    private readonly float _shore, _inlandScale, _basinScale, _rangeStart, _rangeScale;
+    // Immutable tiles of pure function values. A lost race only repeats work.
+    private readonly Tile?[] _tiles = new Tile?[TileSlots];
+
+    internal PlanetLandscape(ulong seed, double radiusCells, PlanetLandscapeShape shape)
+    {
+        if (!(radiusCells <= MaximumRadiusCells))
+            throw new ArgumentOutOfRangeException(nameof(radiusCells), "The landscape generator supports up to 16,777,216 cells.");
+        _shape = shape;
+        _radius = radiusCells;
+        _continents = Stream(0x434F4E54);
+        _bends = Stream(0x42454E44);
+        _ranges = Stream(0x52414E47);
+        _ridges = Stream(0x52494447);
+        _hills = Stream(0x48494C4C);
+        _coarse = Stream(0x44455431);
+        _fine = Stream(0x44455432);
+        _rivers = Stream(0x52495645);
+
+        // Noise alone would give some seeds a dry planet and others a single sea. Fixed directions, weighted by the
+        // area they stand for, set the shoreline and the edge of the ranges for this seed. Weights are integers, so
+        // equal values cannot make the result depend on the sort.
+        const int count = 6 * CalibrationEdge * CalibrationEdge;
+        var values = new float[count];
+        var ranges = new float[count];
+        var weights = new long[count];
+        for (int face = 0, next = 0; face < 6; face++)
+        for (var v = 0; v < CalibrationEdge; v++)
+        for (var u = 0; u < CalibrationEdge; u++, next++)
+        {
+            double a = (2 * u + 1 - CalibrationEdge) / (double)CalibrationEdge, b = (2 * v + 1 - CalibrationEdge) / (double)CalibrationEdge;
+            var side = (face & 1) == 0 ? 1d : -1d;
+            var (x, y, z) = (face >> 1) switch { 0 => (side, a, b), 1 => (a, side, b), _ => (a, b, side) };
+            var length = Math.Sqrt(x * x + y * y + z * z);
+            weights[next] = (long)(1_000_000 / (length * length * length));
+            Bend(x / length * _radius, y / length * _radius, z / length * _radius, out var px, out var py, out var pz);
+            values[next] = Continents(px, py, pz);
+            ranges[next] = Ranges(px, py, pz);
+        }
+        var order = Order(values);
+        _shore = shape.SeaPermille == 0 ? values[order[0]] - .05f : Quantile(values, order, shape.SeaPermille / 1000d, _ => true);
+        _basinScale = 1 / Math.Max(.02f, _shore - values[order[0]]);
+        _inlandScale = 1 / Math.Max(.02f, values[order[^1]] - _shore);
+        var land = Order(ranges);
+        _rangeStart = shape.MountainPermille == 0 ? 2 : Quantile(ranges, land, 1 - shape.MountainPermille / 1000d, i => values[i] > _shore);
+        _rangeScale = 1 / .22f;
+
+        uint Stream(uint stream) => (uint)(PlanetDensityField.Mix(seed ^ ((ulong)stream << 32)) >> 32);
+
+        static int[] Order(float[] keys)
+        {
+            var sorted = (float[])keys.Clone();
+            var result = Enumerable.Range(0, keys.Length).ToArray();
+            Array.Sort(sorted, result);
+            return result;
+        }
+
+        float Quantile(float[] keys, int[] sorted, double share, Func<int, bool> include)
+        {
+            var total = 0L;
+            foreach (var index in sorted)
+                total += include(index) ? weights[index] : 0;
+            var wanted = (long)(total * share);
+            var sum = 0L;
+            foreach (var index in sorted)
+            {
+                sum += include(index) ? weights[index] : 0;
+                if (sum >= wanted && include(index))
+                    return keys[index];
+            }
+            return keys[sorted[^1]];
+        }
+    }
+
+    /// <summary>The large forms at a vertex, straight from the noise. The ground differs from it by the spline and the detail.</summary>
+    internal PlanetLandscapeSample Sample(LatticeCoordinate vertex)
+    {
+        Evaluate(vertex.X, vertex.Y, vertex.Z, out var height, out var mountain, out var inland, out _);
+        return new(height, mountain, inland);
+    }
+
+    // Costs one control point instead of the 64 around a vertex. For drawing from a distance.
+    internal double DistantElevation(LatticeCoordinate vertex)
+    {
+        Evaluate(vertex.X, vertex.Y, vertex.Z, out var height, out _, out _, out var rough);
+        return height + (double)(rough * Detail(vertex));
+    }
+
+    /// <summary>Elevation in density units, the same bits as in <see cref="Brick"/>.</summary>
+    internal long Elevation(LatticeCoordinate vertex)
+    {
+        var (x, tx) = Node(vertex.X);
+        var (y, ty) = Node(vertex.Y);
+        var (z, tz) = Node(vertex.Z);
+        Span<float> nodes = stackalloc float[2 * 4 * 4 * 4];
+        CopyNodes(x - 1, y - 1, z - 1, 4, 4, 4, nodes);
+        var (x0, x1, x2, x3) = Weights(tx);
+        var (y0, y1, y2, y3) = Weights(ty);
+        var (z0, z1, z2, z3) = Weights(tz);
+        Span<float> result = stackalloc float[2];
+        Span<float> line = stackalloc float[4];
+        for (var channel = 0; channel < 2; channel++)
+        {
+            var part = nodes.Slice(channel * 64, 64);
+            for (var i = 0; i < 4; i++)
+                line[i] = Blend(Column(part, i), Column(part, i + 4), Column(part, i + 8), Column(part, i + 12), y0, y1, y2, y3);
+            result[channel] = Blend(line[0], line[1], line[2], line[3], x0, x1, x2, x3);
+        }
+        return (long)MathF.Round((result[0] + result[1] * Detail(vertex)) * PlanetDensityField.UnitsPerCell, MidpointRounding.ToEven);
+
+        float Column(ReadOnlySpan<float> part, int i) => Blend(part[i], part[i + 16], part[i + 32], part[i + 48], z0, z1, z2, z3);
+    }
+
+    /// <summary>Bounds of the elevation in an inclusive box in density units, or false if the box needs too many control points.</summary>
+    internal bool TryBound(LatticeCoordinate minimum, LatticeCoordinate maximum, out long low, out long high)
+    {
+        low = high = 0;
+        long x0 = Node(minimum.X).Index - 1, y0 = Node(minimum.Y).Index - 1, z0 = Node(minimum.Z).Index - 1;
+        // A vertex on a control plane gives the plane after the next one no weight.
+        long nx = Node(maximum.X - 1).Index + 3 - x0, ny = Node(maximum.Y - 1).Index + 3 - y0, nz = Node(maximum.Z - 1).Index + 3 - z0;
+        if (nx > 8 || ny > 8 || nz > 8)
+            return false;
+        var count = (int)(nx * ny * nz);
+        Span<float> nodes = stackalloc float[2 * 512];
+        CopyNodes(x0, y0, z0, (int)nx, (int)ny, (int)nz, nodes);
+        float lowest = float.PositiveInfinity, highest = float.NegativeInfinity, rough = 0;
+        for (var index = 0; index < count; index++)
+        {
+            lowest = Math.Min(lowest, nodes[index]);
+            highest = Math.Max(highest, nodes[index]);
+            rough = Math.Max(rough, nodes[count + index]);
+        }
+        // Two units cover the rounding of the spline, which is far below one unit for the heights a recipe allows.
+        low = (long)MathF.Floor((lowest - rough) * PlanetDensityField.UnitsPerCell) - 2;
+        high = (long)MathF.Ceiling((highest + rough) * PlanetDensityField.UnitsPerCell) + 2;
+        return true;
+    }
+
+    private static (long Index, int Remainder) Node(long axis) => (axis >> 3, (int)(axis & (Spacing - 1)));
+
+    // Uniform cubic B-spline. The four weights are positive and sum to one except for rounding.
+    private static (float, float, float, float) Weights(int remainder)
+    {
+        var t = remainder / (float)Spacing;
+        var s = 1 - t;
+        return (s * s * s / 6, (4 - 6 * t * t + 3 * t * t * t) / 6, (4 - 6 * s * s + 3 * s * s * s) / 6, t * t * t / 6);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static float Blend(float a, float b, float c, float d, float wa, float wb, float wc, float wd) =>
+        a * wa + b * wb + (c * wc + d * wd);
+
+    // Heights first, then roughness, X fastest.
+    private void CopyNodes(long x, long y, long z, int nx, int ny, int nz, Span<float> nodes)
+    {
+        var count = nx * ny * nz;
+        for (var k = 0; k < nz;)
+        {
+            var (tz, lz) = (z + k >> 2, (int)(z + k & 3));
+            var ez = Math.Min(nz - k, TileEdge - lz);
+            for (var j = 0; j < ny;)
+            {
+                var (ty, ly) = (y + j >> 2, (int)(y + j & 3));
+                var ey = Math.Min(ny - j, TileEdge - ly);
+                for (var i = 0; i < nx;)
+                {
+                    var (tx, lx) = (x + i >> 2, (int)(x + i & 3));
+                    var ex = Math.Min(nx - i, TileEdge - lx);
+                    var values = Read(tx, ty, tz).Values;
+                    for (var c = 0; c < ez; c++)
+                    for (var b = 0; b < ey; b++)
+                    {
+                        var from = lx + TileEdge * (ly + b + TileEdge * (lz + c));
+                        var to = i + nx * (j + b + ny * (k + c));
+                        for (var a = 0; a < ex; a++)
+                        {
+                            nodes[to + a] = values[from + a];
+                            nodes[count + to + a] = values[TileNodes + from + a];
+                        }
+                    }
+                    i += ex;
+                }
+                j += ey;
+            }
+            k += ez;
+        }
+    }
+
+    private Tile Read(long x, long y, long z)
+    {
+        var hash = unchecked((uint)x * 0x8DA6B343u ^ (uint)y * 0xD8163841u ^ (uint)z * 0xCB1AB31Fu);
+        ref var slot = ref _tiles[(hash ^ (hash >> 15)) & (TileSlots - 1)];
+        var tile = Volatile.Read(ref slot);
+        if (tile is not null && tile.X == x && tile.Y == y && tile.Z == z)
+            return tile;
+        var values = new float[2 * TileNodes];
+        for (var index = 0; index < TileNodes; index++)
+        {
+            Evaluate((x * TileEdge + index % TileEdge) * (double)Spacing, (y * TileEdge + index / TileEdge % TileEdge) * (double)Spacing,
+                (z * TileEdge + index / (TileEdge * TileEdge)) * (double)Spacing, out values[index], out _, out _, out values[TileNodes + index]);
+        }
+        tile = new(x, y, z, values);
+        Volatile.Write(ref slot, tile);
+        return tile;
+    }
+
+    private sealed record Tile(long X, long Y, long Z, float[] Values);
+
+    private void Evaluate(double x, double y, double z, out float height, out float mountain, out float inland, out float rough)
+    {
+        var length = Math.Sqrt(x * x + y * y + z * z);
+        // The centre has no direction. It is deep inside the solid core, so any fixed one will do.
+        if (length == 0)
+            (y, length) = (1, 1);
+        Bend(x / length * _radius, y / length * _radius, z / length * _radius, out var px, out var py, out var pz);
+        var level = Continents(px, py, pz) - _shore;
+        inland = Math.Clamp(level * _inlandScale, 0, 1);
+        var basin = Math.Clamp(-level * _basinScale, 0, 1);
+        // Shallow shelves in front of the coast, then the slope into the basin.
+        var ground = level < 0
+            ? -_shape.SeaDepthCells * Smooth(Math.Min(1, basin * 1.6f))
+            : _shape.PlainHeightCells * (inland * (2 - inland));
+
+        // Hills fade out at the shore, so that beaches stay wide. Low hills behind it leave ponds at sea level.
+        var hills = Fractal(px, py, pz, _shape.HillScaleCells, 3, _hills);
+        ground += _shape.HillHeightCells * hills * Smooth(Math.Min(1, (inland + basin) * 8));
+
+        mountain = 0;
+        var range = level <= 0 ? 0 :
+            Smooth(Math.Clamp((Ranges(px, py, pz) - _rangeStart) * _rangeScale, 0, 1)) * Smooth(Math.Min(1, inland * 6));
+        if (range > 0)
+            mountain = _shape.MountainHeightCells * range * (.2f * range + .8f * Ridges(px, py, pz));
+        height = ground + mountain;
+        if (_shape.RiverScaleCells != 0 && height > -_shape.RiverDepthCells)
+            height = Carve(px, py, pz, x / length, y / length, z / length, height, inland, range);
+        rough = _shape.DetailHeightCells * (.25f + .75f * range) * Math.Clamp(Math.Abs(height) * .125f, .15f, 1);
+    }
+
+    // Rivers follow the places where a smooth noise is zero. Such a line never ends, so a river runs on until it meets the
+    // sea or the high ground, where its bed rises out of the water. All of them lie at the sea level. The slope of the
+    // noise along the ground turns its value into a distance. Where the slope is small, the river widens into a lake.
+    private float Carve(double x, double y, double z, double ux, double uy, double uz, float height, float inland, float range)
+    {
+        // 0 at the mouth, 1 at the source.
+        var up = Math.Min(1, Smooth(Math.Clamp((inland - .1f) * (1 / .8f), 0, 1)) + 1.5f * range);
+        var strength = 1 - Smooth(Math.Max(0, up - .8f) * 5);
+        if (!(strength > 0))
+            return height;
+        var half = _shape.RiverWidthCells * .5f * (1 - .75f * up);
+        var reach = half * 4 + 48;
+        var frequency = 1d / _shape.RiverScaleCells;
+        const double winding = 4.1;
+        const float windingShare = .16f;
+        const float steepest = 3, flattest = .35f;
+        var value = Slope(x * frequency, y * frequency, z * frequency, _rivers, out var gx, out var gy, out var gz);
+        // Both noises stay within one, so a high value cannot come back close enough to zero.
+        if (Math.Abs(value) >= windingShare + reach * steepest * (float)frequency)
+            return height;
+        value += windingShare * Slope(x * frequency * winding, y * frequency * winding, z * frequency * winding, _rivers + 7919,
+            out var wx, out var wy, out var wz);
+        const float inner = windingShare * (float)winding;
+        gx += inner * wx;
+        gy += inner * wy;
+        gz += inner * wz;
+        float rx = (float)ux, ry = (float)uy, rz = (float)uz;
+        var radial = gx * rx + gy * ry + gz * rz;
+        gx -= radial * rx;
+        gy -= radial * ry;
+        gz -= radial * rz;
+        var slope = Math.Clamp(MathF.Sqrt(gx * gx + gy * gy + gz * gz), flattest, steepest) * (float)frequency;
+        var distance = Math.Abs(value) / slope;
+        if (distance >= reach)
+            return height;
+        float carved;
+        if (distance < half)
+        {
+            var across = distance / half;
+            carved = -_shape.RiverDepthCells * (1 - .5f * up) * (1 - across * across);
+        }
+        else
+        {
+            var bank = (distance - half) / (reach - half);
+            carved = height * (.3f * bank + .7f * Smooth(bank));
+        }
+        return height + (Math.Min(height, carved) - height) * strength;
+    }
+
+    // Bends the noise space, so that coasts and ranges do not follow the noise grid.
+    private void Bend(double x, double y, double z, out double px, out double py, out double pz)
+    {
+        var scale = 1d / _shape.ContinentScaleCells;
+        double reach = _shape.ContinentScaleCells * .2;
+        px = x + reach * Noise(x * scale * 1.7, y * scale * 1.7, z * scale * 1.7, _bends);
+        py = y + reach * Noise(x * scale * 1.7, y * scale * 1.7, z * scale * 1.7, _bends + 101);
+        pz = z + reach * Noise(x * scale * 1.7, y * scale * 1.7, z * scale * 1.7, _bends + 202);
+    }
+
+    private float Continents(double x, double y, double z) => Fractal(x, y, z, _shape.ContinentScaleCells, 4, _continents);
+
+    private float Ranges(double x, double y, double z) => Fractal(x, y, z, _shape.RangeScaleCells, 2, _ranges);
+
+    private static float Fractal(double x, double y, double z, int scaleCells, int octaves, uint seed)
+    {
+        var frequency = 1d / scaleCells;
+        float sum = 0, weight = 1, total = 0;
+        for (var octave = 0; octave < octaves; octave++)
+        {
+            sum += weight * Noise(x * frequency, y * frequency, z * frequency, seed + (uint)octave * 7919);
+            total += weight;
+            weight *= .5f;
+            frequency *= 2.03;
+        }
+        return sum / total;
+    }
+
+    // Ridged noise. A lower octave opens the way for the next one, so valleys stay smooth and crests get rough.
+    private float Ridges(double x, double y, double z)
+    {
+        var frequency = 1d / _shape.RidgeScaleCells;
+        float sum = 0, weight = .54f, gate = 1;
+        for (var octave = 0; octave < 4; octave++)
+        {
+            var ridge = 1 - Math.Min(1, 1.6f * Math.Abs(Noise(x * frequency, y * frequency, z * frequency, _ridges + (uint)octave * 7919)));
+            ridge *= ridge;
+            sum += weight * ridge * gate;
+            gate = Math.Min(1, ridge * 1.8f);
+            weight *= .5f;
+            frequency *= 2.11;
+        }
+        // The weights add up to 1.0125, so the highest crests are cut by at most that.
+        return Math.Min(1, sum);
+    }
+
+    private static float Smooth(float t) => t * t * (3 - 2 * t);
+
+    // Gradient noise in [-1, 1], usually within half of it.
+    private static float Noise(double x, double y, double z, uint seed)
+    {
+        double fx = Math.Floor(x), fy = Math.Floor(y), fz = Math.Floor(z);
+        float tx = (float)(x - fx), ty = (float)(y - fy), tz = (float)(z - fz);
+        var ones = Vector256<uint>.One;
+        var bx = Vector256.Create(0u, 1, 0, 1, 0, 1, 0, 1);
+        var by = Vector256.Create(0u, 0, 1, 1, 0, 0, 1, 1);
+        var bz = Vector256.Create(0u, 0, 0, 0, 1, 1, 1, 1);
+        var hash = Hash(Vector256.Create((uint)(int)fx) + bx, Vector256.Create((uint)(int)fy) + by, Vector256.Create((uint)(int)fz) + bz, seed);
+        var mask = Vector256.Create(1023u);
+        var half = Vector256.Create(511.5f);
+        var gx = Vector256.ConvertToSingle((hash & mask).AsInt32()) - half;
+        var gy = Vector256.ConvertToSingle(((hash >>> 10) & mask).AsInt32()) - half;
+        var gz = Vector256.ConvertToSingle(((hash >>> 20) & mask).AsInt32()) - half;
+        var dx = Vector256.Create(tx) - Vector256.ConvertToSingle(bx.AsInt32());
+        var dy = Vector256.Create(ty) - Vector256.ConvertToSingle(by.AsInt32());
+        var dz = Vector256.Create(tz) - Vector256.ConvertToSingle(bz.AsInt32());
+        float ux = Fade(tx), uy = Fade(ty), uz = Fade(tz);
+        var wx = Vector256.ConditionalSelect(Vector256.Equals(bx, ones).AsSingle(), Vector256.Create(ux), Vector256.Create(1 - ux));
+        var wy = Vector256.ConditionalSelect(Vector256.Equals(by, ones).AsSingle(), Vector256.Create(uy), Vector256.Create(1 - uy));
+        var wz = Vector256.ConditionalSelect(Vector256.Equals(bz, ones).AsSingle(), Vector256.Create(uz), Vector256.Create(1 - uz));
+        var product = (gx * dx + gy * dy + gz * dz) * (wx * wy * wz);
+        var sum = product.GetLower() + product.GetUpper();
+        var value = sum.GetElement(0) + sum.GetElement(1) + (sum.GetElement(2) + sum.GetElement(3));
+        return Math.Clamp(value * (1.4f / 511.5f), -1, 1);
+
+        static float Fade(float t) => t * t * t * (t * (t * 6 - 15) + 10);
+    }
+
+    // The same noise together with its derivatives, without the limit to one.
+    private static float Slope(double x, double y, double z, uint seed, out float gradientX, out float gradientY, out float gradientZ)
+    {
+        double fx = Math.Floor(x), fy = Math.Floor(y), fz = Math.Floor(z);
+        float tx = (float)(x - fx), ty = (float)(y - fy), tz = (float)(z - fz);
+        var ones = Vector256<uint>.One;
+        var bx = Vector256.Create(0u, 1, 0, 1, 0, 1, 0, 1);
+        var by = Vector256.Create(0u, 0, 1, 1, 0, 0, 1, 1);
+        var bz = Vector256.Create(0u, 0, 0, 0, 1, 1, 1, 1);
+        var hash = Hash(Vector256.Create((uint)(int)fx) + bx, Vector256.Create((uint)(int)fy) + by, Vector256.Create((uint)(int)fz) + bz, seed);
+        var mask = Vector256.Create(1023u);
+        var middle = Vector256.Create(511.5f);
+        var gx = Vector256.ConvertToSingle((hash & mask).AsInt32()) - middle;
+        var gy = Vector256.ConvertToSingle(((hash >>> 10) & mask).AsInt32()) - middle;
+        var gz = Vector256.ConvertToSingle(((hash >>> 20) & mask).AsInt32()) - middle;
+        var product = gx * (Vector256.Create(tx) - Vector256.ConvertToSingle(bx.AsInt32())) +
+            gy * (Vector256.Create(ty) - Vector256.ConvertToSingle(by.AsInt32())) +
+            gz * (Vector256.Create(tz) - Vector256.ConvertToSingle(bz.AsInt32()));
+        var (wx, sx) = Side(tx, Vector256.Equals(bx, ones).AsSingle());
+        var (wy, sy) = Side(ty, Vector256.Equals(by, ones).AsSingle());
+        var (wz, sz) = Side(tz, Vector256.Equals(bz, ones).AsSingle());
+        var weight = wx * wy * wz;
+        const float scale = 1.4f / 511.5f;
+        gradientX = Sum(gx * weight + product * (sx * wy * wz)) * scale;
+        gradientY = Sum(gy * weight + product * (wx * sy * wz)) * scale;
+        gradientZ = Sum(gz * weight + product * (wx * wy * sz)) * scale;
+        return Sum(product * weight) * scale;
+
+        static (Vector256<float> Weight, Vector256<float> Slope) Side(float t, Vector256<float> upper)
+        {
+            var fade = t * t * t * (t * (t * 6 - 15) + 10);
+            var slope = 30 * t * t * (t * (t - 2) + 1);
+            return (Vector256.ConditionalSelect(upper, Vector256.Create(fade), Vector256.Create(1 - fade)),
+                Vector256.ConditionalSelect(upper, Vector256.Create(slope), Vector256.Create(-slope)));
+        }
+
+        static float Sum(Vector256<float> lanes)
+        {
+            var sum = lanes.GetLower() + lanes.GetUpper();
+            return sum.GetElement(0) + sum.GetElement(1) + (sum.GetElement(2) + sum.GetElement(3));
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector256<uint> Hash(Vector256<uint> x, Vector256<uint> y, Vector256<uint> z, uint seed)
+    {
+        var hash = x * 0x8DA6B343u ^ y * 0xD8163841u ^ z * 0xCB1AB31Fu ^ Vector256.Create(seed);
+        hash = (hash ^ (hash >>> 15)) * 0x2C1B3C6Du;
+        hash = (hash ^ (hash >>> 12)) * 0x297A2D39u;
+        return hash ^ (hash >>> 15);
+    }
+
+    // Fine value noise in [-1, 1] at the vertex itself. It varies slowly enough with height to keep one ground per ray.
+    private float Detail(LatticeCoordinate vertex) =>
+        CoarseShare * Value(vertex, CoarseDetail, _coarse) + FineShare * Value(vertex, FineDetail, _fine);
+
+    private static float Value(LatticeCoordinate vertex, int scale, uint seed)
+    {
+        var (x, dx) = PlanetDensityField.Grid(vertex.X, scale);
+        var (y, dy) = PlanetDensityField.Grid(vertex.Y, scale);
+        var (z, dz) = PlanetDensityField.Grid(vertex.Z, scale);
+        float tx = Smooth(dx / (float)scale), ty = Smooth(dy / (float)scale), tz = Smooth(dz / (float)scale);
+        return Mix(Plane(z), Plane(z + 1), tz);
+
+        float Plane(long k) => Mix(
+            Mix(Corner(x, y, k, seed), Corner(x, y + 1, k, seed), ty),
+            Mix(Corner(x + 1, y, k, seed), Corner(x + 1, y + 1, k, seed), ty), tx);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static float Mix(float a, float b, float t) => a + (b - a) * t;
+
+    private static float Corner(long x, long y, long z, uint seed)
+    {
+        var hash = unchecked(Fold(x) * 0x8DA6B343u ^ Fold(y) * 0xD8163841u ^ Fold(z) * 0xCB1AB31Fu ^ seed);
+        hash = unchecked((hash ^ (hash >> 15)) * 0x2C1B3C6Du);
+        hash = unchecked((hash ^ (hash >> 12)) * 0x297A2D39u);
+        hash ^= hash >> 15;
+        return ((int)(hash >> 16) - 32768) * (1f / 32768);
+
+        static uint Fold(long axis) => unchecked((uint)axis ^ (uint)(axis >> 32) * 0x9E3779B9u);
+    }
+
+    /// <summary>Rows of one aligned brick, with the parts that its rows share.</summary>
+    internal ref struct Brick
+    {
+        private const int Edge = 7; // control points per axis, from one before the brick to two after its last cell
+        internal const int Stride = (PlanetBrickStore.VertexEdge + 7) / 8 * 8;
+        // With at least 11 cells per grid step, 33 vertices touch at most five steps and six corners.
+        private const int DetailCorners = 6;
+        private const int DetailLength = DetailCorners * DetailCorners * DetailCorners + 2 * Stride;
+        internal const int ScratchLength = 2 * Edge * Edge * Edge + 2 * Edge * Edge + 2 * DetailLength;
+
+        private readonly PlanetLandscape _landscape;
+        private readonly Span<float> _nodes, _plane;
+        private DetailBrick _coarse, _fine;
+        private int _preparedZ;
+
+        internal Brick(PlanetLandscape landscape, LatticeCoordinate origin, Span<int> scratch)
+        {
+            _landscape = landscape;
+            var memory = MemoryMarshal.Cast<int, float>(scratch);
+            _nodes = memory[..(2 * Edge * Edge * Edge)];
+            _plane = memory.Slice(_nodes.Length, 2 * Edge * Edge);
+            var detail = memory[(_nodes.Length + _plane.Length)..];
+            landscape.CopyNodes((origin.X >> 3) - 1, (origin.Y >> 3) - 1, (origin.Z >> 3) - 1, Edge, Edge, Edge, _nodes);
+            _coarse = new(origin, CoarseDetail, landscape._coarse, detail[..DetailLength]);
+            _fine = new(origin, FineDetail, landscape._fine, detail.Slice(DetailLength, DetailLength));
+            _preparedZ = -1;
+        }
+
+        /// <summary>Elevations in density units for the vertices 0 to 32 of a row. The rest of the 40 values is undefined.</summary>
+        internal void Fill(int y, int z, scoped Span<int> elevations)
+        {
+            if (z != _preparedZ)
+            {
+                PreparePlane(z);
+                _coarse.PreparePlane(z);
+                _fine.PreparePlane(z);
+                _preparedZ = z;
+            }
+            Span<float> lines = stackalloc float[2 * (Edge + 1)];
+            var (w0, w1, w2, w3) = Weights(y & (Spacing - 1));
+            for (var channel = 0; channel < 2; channel++)
+            for (var x = 0; x < Edge; x++)
+            {
+                var at = channel * Edge * Edge + x + Edge * Math.Min(y >> 3, TileEdge - 1);
+                // The last vertex lies on a control plane. It uses the weights of the span that starts there.
+                if (y == PlanetDescriptor.BrickEdge)
+                    at += Edge;
+                var last = at + 3 * Edge < (channel + 1) * Edge * Edge ? _plane[at + 3 * Edge] : 0;
+                lines[channel * (Edge + 1) + x] = Blend(_plane[at], _plane[at + Edge], _plane[at + 2 * Edge], last, w0, w1, w2, w3);
+            }
+            Span<float> coarse = stackalloc float[Stride];
+            Span<float> fine = stackalloc float[Stride];
+            _coarse.Fill(y, coarse);
+            _fine.Fill(y, fine);
+            var units = Vector256.Create((float)PlanetDensityField.UnitsPerCell);
+            var share = Vector256.Create(CoarseShare);
+            var rest = Vector256.Create(FineShare);
+            for (var x = 0; x < Stride; x += Spacing)
+            {
+                var span = x / Spacing;
+                var height = Span8(lines[span..]);
+                var rough = Span8(lines[(Edge + 1 + span)..]);
+                var detail = share * Vector256.LoadUnsafe(ref MemoryMarshal.GetReference(coarse), (nuint)x) +
+                    rest * Vector256.LoadUnsafe(ref MemoryMarshal.GetReference(fine), (nuint)x);
+                Round((height + rough * detail) * units).StoreUnsafe(ref MemoryMarshal.GetReference(elevations), (nuint)x);
+            }
+        }
+
+        private readonly void PreparePlane(int z)
+        {
+            var (w0, w1, w2, w3) = Weights(z & (Spacing - 1));
+            const int layer = Edge * Edge;
+            for (var channel = 0; channel < 2; channel++)
+            for (var index = 0; index < layer; index++)
+            {
+                var at = channel * Edge * layer + index + layer * (z >> 3);
+                var last = z == PlanetDescriptor.BrickEdge ? 0 : _nodes[at + 3 * layer];
+                _plane[channel * layer + index] = Blend(_nodes[at], _nodes[at + layer], _nodes[at + 2 * layer], last, w0, w1, w2, w3);
+            }
+        }
+
+        // Eight vertices between two control planes. Behind the brick only its first lane is read.
+        private static Vector256<float> Span8(ReadOnlySpan<float> nodes)
+        {
+            float a = nodes[0], b = nodes[1], c = nodes[2], d = nodes.Length > 3 ? nodes[3] : 0;
+            return a * WeightA + b * WeightB + (c * WeightC + d * WeightD);
+        }
+
+        private static readonly Vector256<float> WeightA = Lanes(0), WeightB = Lanes(1), WeightC = Lanes(2), WeightD = Lanes(3);
+
+        private static Vector256<float> Lanes(int weight)
+        {
+            Span<float> lanes = stackalloc float[8];
+            for (var lane = 0; lane < 8; lane++)
+            {
+                var (a, b, c, d) = Weights(lane);
+                lanes[lane] = weight switch { 0 => a, 1 => b, 2 => c, _ => d };
+            }
+            return Vector256.Create<float>(lanes);
+        }
+
+        private static Vector256<int> Round(Vector256<float> values) =>
+            Vector256.ConvertToInt32(Vector256.Round(values, MidpointRounding.ToEven));
+    }
+
+    private ref struct DetailBrick
+    {
+        private const int Corners = 6;
+        private readonly Span<float> _corners, _weights;
+        private readonly Span<int> _cells;
+        private readonly LatticeCoordinate _origin;
+        private readonly int _scale;
+        private readonly long _x, _y, _z;
+        private float _tz;
+        private int _k;
+
+        internal DetailBrick(LatticeCoordinate origin, int scale, uint seed, Span<float> scratch)
+        {
+            const int stride = (PlanetBrickStore.VertexEdge + 7) / 8 * 8;
+            _corners = scratch[..(Corners * Corners * Corners)];
+            _weights = scratch.Slice(_corners.Length, stride);
+            _cells = MemoryMarshal.Cast<float, int>(scratch.Slice(_corners.Length + stride, stride));
+            _origin = origin;
+            _scale = scale;
+            _x = PlanetDensityField.Grid(origin.X, scale).Index;
+            _y = PlanetDensityField.Grid(origin.Y, scale).Index;
+            _z = PlanetDensityField.Grid(origin.Z, scale).Index;
+            var (nx, ny, nz) = (Count(origin.X, _x), Count(origin.Y, _y), Count(origin.Z, _z));
+            for (var k = 0; k < nz; k++)
+            for (var j = 0; j < ny; j++)
+            for (var i = 0; i < nx; i++)
+                _corners[i + Corners * (j + Corners * k)] = Corner(_x + i, _y + j, _z + k, seed);
+            for (var x = 0; x < stride; x++)
+            {
+                var (index, remainder) = PlanetDensityField.Grid(origin.X + Math.Min(x, PlanetDescriptor.BrickEdge), scale);
+                _cells[x] = (int)(index - _x);
+                _weights[x] = Smooth(remainder / (float)scale);
+            }
+
+            int Count(long axis, long first) =>
+                (int)(PlanetDensityField.Grid(axis + PlanetDescriptor.BrickEdge, scale).Index - first) + 2;
+        }
+
+        internal void PreparePlane(int z)
+        {
+            var (index, remainder) = PlanetDensityField.Grid(_origin.Z + z, _scale);
+            _k = (int)(index - _z);
+            _tz = Smooth(remainder / (float)_scale);
+        }
+
+        // Same order as the scalar noise: Y between corners, then X, then Z.
+        internal readonly void Fill(int y, scoped Span<float> values)
+        {
+            var (index, remainder) = PlanetDensityField.Grid(_origin.Y + y, _scale);
+            var j = (int)(index - _y);
+            var ty = Smooth(remainder / (float)_scale);
+            var low = Line(_k, j, ty);
+            var high = Line(_k + 1, j, ty);
+            var tz = Vector256.Create(_tz);
+            for (var x = 0; x < values.Length; x += 8)
+            {
+                var cell = Vector256.LoadUnsafe(ref MemoryMarshal.GetReference(_cells), (nuint)x);
+                var tx = Vector256.LoadUnsafe(ref MemoryMarshal.GetReference(_weights), (nuint)x);
+                var below = Across(low, cell, tx);
+                (below + (Across(high, cell, tx) - below) * tz).StoreUnsafe(ref MemoryMarshal.GetReference(values), (nuint)x);
+            }
+
+            static Vector256<float> Across(Vector256<float> line, Vector256<int> cell, Vector256<float> tx)
+            {
+                var left = Vector256.Shuffle(line, cell);
+                return left + (Vector256.Shuffle(line, cell + Vector256<int>.One) - left) * tx;
+            }
+        }
+
+        // All corners of one X line after Y. Six of the eight lanes are in use.
+        private readonly Vector256<float> Line(int k, int j, float ty)
+        {
+            ref var first = ref _corners[Corners * (j + Corners * k)];
+            var a = Load(ref first);
+            var b = Load(ref Unsafe.Add(ref first, Corners));
+            return a + (b - a) * ty;
+
+            static Vector256<float> Load(ref float corners) => Vector256.Create(
+                Vector128.LoadUnsafe(ref corners), Vector128.Create(Vector64.LoadUnsafe(ref corners, 4), Vector64<float>.Zero));
+        }
+    }
+}

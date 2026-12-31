@@ -12,7 +12,9 @@ internal readonly record struct GpuPassShape(
     bool TransparentPropsAfterSky = false, bool SkyAfterOpaque = false, bool SkyReplacesColorClear = false,
     bool PreserveColor = false, bool SkyInitializesColor = false, bool PropMaterialConstants = false, bool Optical = false,
     bool VolumeOptical = false, bool ForegroundReplay = false, bool ForegroundWorld = false,
-    bool SceneColor = false, int OutputWidth = 0, int OutputHeight = 0, bool Rain = false);
+    bool SceneColor = false, int OutputWidth = 0, int OutputHeight = 0, bool Rain = false,
+    bool Water = false, bool Underwater = false,
+    bool PropShadows = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -27,7 +29,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Copy = new(8);
     internal static readonly RenderPassId Present = new(9);
     internal static readonly RenderPassId Readback = new(10);
-    internal const int LastPassId = 20;
+    internal const int LastPassId = 25;
     internal static readonly RenderPassId TransparentProps = new(11);
     internal static readonly RenderPassId DepthClear = new(12);
     internal static readonly RenderPassId OpaqueWithSky = new(13);
@@ -38,6 +40,11 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId ForegroundLegacySky = new(18);
     internal static readonly RenderPassId SceneOutput = new(19);
     internal static readonly RenderPassId Rain = new(20);
+    internal static readonly RenderPassId Water = new(21);
+    internal static readonly RenderPassId WaterDepth = new(22);
+    internal static readonly RenderPassId Underwater = new(23);
+    internal static readonly RenderPassId ForegroundLegacyWater = new(24);
+    internal static readonly RenderPassId ForegroundLegacyWaterDepth = new(25);
     private static readonly RenderSubresourceRange Whole = new(0, 1);
     private static readonly RenderResourceId Color = new(1, 1);
     private static readonly RenderResourceId Depth = new(2, 1);
@@ -64,6 +71,7 @@ internal static class GpuPassPlan
             shape.Texture != default && !IsMaterialTextureFormat(shape.Texture.Format) ||
             (shape.MaterialConstants || shape.PropMaterialConstants) && shape.Texture != default ||
             shape.PropMaterialConstants && !shape.Props ||
+            shape.PropShadows && !shape.Props ||
             !shape.MaterialMaps.IsDefaultOrEmpty && (!(shape.MaterialConstants || shape.PropMaterialConstants) || shape.MaterialMaps.Length > GpuTerrainMaterialSet.Capacity) ||
             !shape.Scene && (shape.Props || shape.FollowOn || shape.GeometryBytes != 0 || shape.Texture != default ||
                 shape.MaterialConstants || shape.PropMaterialConstants || shape.Near != ShadowPassKind.Disabled || shape.Far != ShadowPassKind.Disabled) ||
@@ -74,7 +82,7 @@ internal static class GpuPassPlan
             shape.PreserveColor && (!shape.Present || !shape.Scene || shape.FollowOn || shape.Props ||
                 shape.Sky && !shape.SkyReplacesColorClear) ||
             shape.SceneColor && (shape.Optical && !shape.VolumeOptical && !shape.ForegroundWorld || shape.PreserveColor || shape.SkyReplacesColorClear) ||
-            shape.Rain && (!shape.SceneColor || !shape.Scene) ||
+            (shape.Rain || shape.Water || shape.Underwater) && (!shape.SceneColor || !shape.Scene) || shape.Water && shape.Underwater ||
             shape.VolumeOptical && (!shape.Optical || !shape.Scene) ||
             shape.ForegroundWorld && (!shape.ForegroundReplay || shape.VolumeOptical) ||
             shape.ForegroundReplay && (!shape.Optical || shape.VolumeOptical || !shape.Scene ||
@@ -121,7 +129,7 @@ internal static class GpuPassPlan
                 RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead,
                 RenderResourceState.Common, initialized: false));
         resources.Add(Import(Depth, RenderResourceFormat.Depth32Float, extent,
-            RenderResourceUsage.DepthAttachment | (shape.Optical ? RenderResourceUsage.ShaderRead : RenderResourceUsage.None) |
+            RenderResourceUsage.DepthAttachment | (shape.Optical || shape.Water || shape.Underwater ? RenderResourceUsage.ShaderRead : RenderResourceUsage.None) |
                 (shape.Readback ? RenderResourceUsage.CopySource : RenderResourceUsage.None),
             RenderResourceState.DepthWrite, initialized: false));
         if (shape.GeometryBytes > 0)
@@ -145,6 +153,11 @@ internal static class GpuPassPlan
             Add(ForegroundLegacyClear, [], Attachments(RenderLoadAction.Clear, worldColor));
         var near = shape.Near;
         var far = shape.Far;
+        // Alpha-masked props read their base color in the shadow passes too. The maps are imported with the scene below.
+        var shadowMaps = ImmutableArray<RenderPassInput>.Empty;
+        if (shape.PropShadows && shape.PropMaterialConstants && !shape.MaterialMaps.IsDefaultOrEmpty)
+            shadowMaps = [.. shape.MaterialMaps.Select(static (map, index) => new RenderPassInput(
+                new((uint)(FirstMaterialMap + index), 1), new(0, map.MipLevels), RenderResourceState.ShaderRead))];
         Shadow(NearShadow, NearMap, near);
         Shadow(FarShadow, FarMap, far);
         if (shape.Sky && !shape.SkyAfterOpaque && !shape.Optical)
@@ -220,6 +233,8 @@ internal static class GpuPassPlan
                     // One legacy opaque pass declares both terrain and prepared prop reads.
                     var legacyInputs = inputs.ToImmutable().AddRange(propInputs.Where(input => !inputs.Contains(input)));
                     Add(ForegroundLegacyTerrain, legacyInputs, Attachments(RenderLoadAction.Load, worldColor));
+                    if (shape.Water)
+                        AddWater(ForegroundLegacyWater, ForegroundLegacyWaterDepth, worldColor);
                     Add(ForegroundLegacySky, [Input(Depth, RenderResourceState.DepthRead)],
                         [Output(worldColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
                     // Clear/rebuild depth with the same LESS draws, rather than replaying EQUAL.
@@ -230,6 +245,9 @@ internal static class GpuPassPlan
                     Add(Props, propInputs.ToImmutable(), Attachments(RenderLoadAction.Load, drawColor));
                 if (shape.FollowOn)
                     Add(FollowOn, geometry, Attachments(RenderLoadAction.Load, drawColor));
+                // The surface counts as opaque from here, so sky, clouds, fog and rain end at it.
+                if (shape.Water)
+                    AddWater(Water, WaterDepth, drawColor);
             }
         }
         // Opaque depth rejects hidden background fragments before atmosphere
@@ -251,6 +269,10 @@ internal static class GpuPassPlan
                     blends ? RenderLoadAction.Load : RenderLoadAction.Discard,
                     blends ? RenderWriteCoverage.Partial : RenderWriteCoverage.Complete)]);
         }
+        // The medium around a camera under water lies in front of everything else.
+        if (shape.Underwater)
+            Add(Underwater, [Input(Depth, RenderResourceState.ShaderRead)],
+                [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
         if (shape.Rain)
             Add(Rain, [Input(Depth, RenderResourceState.DepthRead)],
                 [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
@@ -279,6 +301,13 @@ internal static class GpuPassPlan
             previous = id;
         }
 
+        void AddWater(RenderPassId water, RenderPassId depth, RenderResourceId color)
+        {
+            Add(water, [Input(Depth, RenderResourceState.ShaderRead)],
+                [Output(color, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
+            Add(depth, [], [Output(Depth, RenderResourceState.DepthWrite, RenderLoadAction.Load)]);
+        }
+
         void Shadow(RenderPassId id, RenderResourceId resource, ShadowPassKind kind)
         {
             if (kind == ShadowPassKind.Disabled)
@@ -287,7 +316,7 @@ internal static class GpuPassPlan
                 RenderResourceUsage.DepthAttachment | RenderResourceUsage.ShaderRead,
                 RenderResourceState.ShaderRead, initialized: kind == ShadowPassKind.Cached));
             if (kind == ShadowPassKind.Draw)
-                Add(id, geometry, [Output(resource, RenderResourceState.DepthWrite, RenderLoadAction.Clear)]);
+                Add(id, geometry.AddRange(shadowMaps), [Output(resource, RenderResourceState.DepthWrite, RenderLoadAction.Clear)]);
         }
     }
 

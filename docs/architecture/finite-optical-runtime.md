@@ -193,7 +193,8 @@ still belong to one renderer.
 The foreground composite of a single cloud layer and aurora is shared in the same way for linear scene output. With
 `VolumeForegroundOpticalPreview`, a renderer that draws only sky pixels compiles it too, along with its first sky frame, even
 while aurora is dormant by day. The
-ground can then keep the cheaper pass for sky pixels, and the globe still finds the pipeline ready.
+ground can then keep the cheaper pass for sky pixels, and the globe still finds the pipeline ready. This includes a ground that
+draws `ReducedClouds`, because the globe can draw the same clouds with `FullResolution128`.
 
 With the same option and scene output, the session also keeps the pipelines of the scene output, the volume sky composite, the
 sky itself and both cloud noise passes. On the reference machine the globe compiled them again in every flight, for about

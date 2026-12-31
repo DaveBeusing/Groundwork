@@ -1,0 +1,36 @@
+# Terrain grain
+
+`VolumeCamera.TerrainGrain` adds procedural fine structure to terrain that has
+only vertex colors. It is off by default and needs `VolumeCamera.Sunlight`.
+Frames without it take the previous shader path, and their constants and
+pixels stay the same. Terrain with a material or with mapped terrain materials
+ignores it, as do props. The static single-texture test route shares the
+untextured lighting and therefore shows the grain on top of its texture.
+
+**Pattern.** The pixel shader adds four layers of value noise with cells of
+about 67, 17, 4 and 1 cm. Their exact gradients tilt the shading normal, and
+their values change the brightness by at most about 46%. The mean brightness
+stays about the same. The 17 cm layer is ridged, which gives the surface edges.
+The lattice is tilted against the terrain axes, so walls along an axis show no
+squares.
+
+**Fixed place.** The pattern depends on the canonical position alone. The
+renderer passes the origin of the local frame modulo 256 m, and every layer
+repeats after 256 m. A new render origin or a terrain edit therefore does not
+move it. The grain changes no geometry, depth, shadow or collision.
+
+**Distance.** Each layer fades out before its cells become smaller than two
+pixels, measured with the screen derivatives of the position. Distant terrain
+and surfaces at a grazing angle therefore do not flicker, and no layer runs
+where it cannot be seen.
+
+**Light.** Shadows use the untilted normal. Direct light also fades out over
+the last 7 degrees before a face turns away from the sun, so tilted normals
+collect no light there.
+
+**Transport.** The offset uses three unused constants of the untextured
+terrain shader. The root signature, the pipelines and the vertex format stay
+the same. The noise needs no texture and no buffer.
+
+The GPU time on the reference machine is not measured yet. Therefore the
+option stays off by default.

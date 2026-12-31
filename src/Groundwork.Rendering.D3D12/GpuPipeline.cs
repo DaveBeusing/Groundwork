@@ -901,6 +901,38 @@ internal sealed unsafe partial class GpuDevice
                 Draw(commands, target, subsequent!.Value);
             else if (pass == GpuPassPlan.SceneOutput)
                 DrawSceneOutput(commands, target, output);
+            else if (pass == GpuPassPlan.Water || pass == GpuPassPlan.ForegroundLegacyWater)
+            {
+                var legacy = pass == GpuPassPlan.ForegroundLegacyWater;
+                if (shadowTiming is { MeasuresSky: true })
+                {
+                    var start = shadowTiming.Stamp(commands, ref timingLayout);
+                    if (legacy) timingLayout.LegacyWaterStart = start;
+                    else timingLayout.WaterStart = start;
+                }
+                if (legacy || !_recordingForegroundReplay)
+                    WriteWaterConstants(target, frame.Scene!.Value);
+                DrawWater(commands, target, legacy ? target.Rtv : rtv, optical: !legacy && _recordingVolumeForeground);
+            }
+            else if (pass == GpuPassPlan.WaterDepth || pass == GpuPassPlan.ForegroundLegacyWaterDepth)
+            {
+                DrawWaterDepth(commands, target);
+                if (shadowTiming is { MeasuresSky: true })
+                {
+                    var end = shadowTiming.Stamp(commands, ref timingLayout);
+                    if (pass == GpuPassPlan.WaterDepth) timingLayout.WaterEnd = end;
+                    else timingLayout.LegacyWaterEnd = end;
+                }
+            }
+            else if (pass == GpuPassPlan.Underwater)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.WaterStart = shadowTiming.Stamp(commands, ref timingLayout);
+                WriteWaterConstants(target, frame.Scene!.Value);
+                DrawUnderwater(commands, target);
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.WaterEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
             else if (pass == GpuPassPlan.Rain)
             {
                 if (shadowTiming is { MeasuresSky: true })
@@ -1131,6 +1163,9 @@ internal sealed unsafe partial class GpuDevice
             sunDirection = new(Vector3.Normalize(sun.Direction), 1);
             sunDirect = new(sun.Direct, 0);
             sunAmbient = new(sun.Ambient, 0);
+            if (scene is { TerrainGrainOffset: { } grain, TerrainMaterial: null })
+                // Unused lanes of the untextured terrain shader. See Shade in Cube.hlsl.
+                (sunDirection.W, fogDepth.W, sunDirect.W, sunAmbient.W) = (2, grain.X, grain.Y, grain.Z);
         }
         return new DrawConstants(scene.World * scene.View * projection, scene.Tint, fogColorOpacity,
             fogDepth, sunDirection, sunDirect, sunAmbient);

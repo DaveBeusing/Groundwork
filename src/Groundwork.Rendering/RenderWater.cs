@@ -1,0 +1,35 @@
+using System.Numerics;
+
+namespace Groundwork.Rendering;
+
+/// <summary>
+/// A sea around a planet in one frame. Its surface is a sphere, computed for each pixel, so it needs no mesh and no
+/// streaming. Terrain and objects above it hide it, and shallow ground shows through. Only the scene color output draws
+/// water. The axes of the scene must be parallel to the axes of the planet.
+/// </summary>
+/// <param name="RadiusMeters">Distance of the surface from the planet center.</param>
+/// <param name="Eye">The camera relative to the planet center. Below the surface, the view is under water.</param>
+/// <param name="Seconds">Time of the sea. The waves stand still while it does.</param>
+/// <param name="Wind">0 is a calm sea, 0.5 a fresh breeze and 1 a storm. The wind changes the slope of the waves only.
+/// The surface itself stays a sphere.</param>
+/// <param name="Extinction">Part of the light lost per metre of water in red, green and blue.</param>
+/// <param name="Deep">Linear radiance that deep water sends back, in the light of the current time of day.</param>
+/// <param name="Zenith">Linear radiance of the sky above, for the reflection.</param>
+/// <param name="Horizon">Linear radiance of the sky near the horizon, for the reflection.</param>
+/// <remarks>The glint follows <see cref="RenderScene.Sunlight"/>.</remarks>
+public readonly record struct RenderWater(double RadiusMeters, PropPoint Eye, double Seconds, float Wind,
+    Vector3 Extinction, Vector3 Deep, Vector3 Zenith, Vector3 Horizon)
+{
+    public const double MinimumRadiusMeters = 256;
+    public const double MaximumRadiusMeters = 1e8;
+    public const float MaximumRadiance = 1024;
+    public const double MaximumSeconds = 1e9;
+
+    internal bool IsValid => RadiusMeters is >= MinimumRadiusMeters and <= MaximumRadiusMeters &&
+        Eye.IsValid && Eye.LengthSquared > 1 && Seconds is >= 0 and <= MaximumSeconds && Wind is >= 0 and <= 1 &&
+        Within(Extinction, 0.001f, 100) && Within(Deep, 0, MaximumRadiance) &&
+        Within(Zenith, 0, MaximumRadiance) && Within(Horizon, 0, MaximumRadiance);
+
+    private static bool Within(Vector3 value, float low, float high) => value.X >= low && value.X <= high &&
+        value.Y >= low && value.Y <= high && value.Z >= low && value.Z <= high;
+}

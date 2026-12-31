@@ -17,6 +17,9 @@ public static class PlanetTerrainGenerator
         };
     }
 
+    public static PlanetDensityField CreateLandscape(PlanetDescriptor descriptor, PlanetLandscapeRecipe landscape) =>
+        new(descriptor, landscape);
+
     public static PlanetGeologyField CreateConnected(PlanetDescriptor descriptor, PlanetConnectedRecipe connected)
     {
         ArgumentNullException.ThrowIfNull(connected);

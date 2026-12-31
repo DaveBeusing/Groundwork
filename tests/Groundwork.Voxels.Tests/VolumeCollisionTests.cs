@@ -480,6 +480,57 @@ public sealed class VolumeCollisionTests
     }
 
     [TestMethod]
+    public async Task RelocationReachesTheFarSideOfThePlanet()
+    {
+        // A block whose side face stands upright to the radius 8.3 km away, farther than a planet with a radius of 4 km is wide.
+        using var run = new Run(p => Math.Max(Math.Abs(p.Z) - 128, Math.Abs(p.X) - 8_300), center: P(0, 0, 128));
+        var source = await CommitRelocationSourceAsync(run);
+        var requested = P(-8_300.4, 0, 0);
+        var request = new VolumeRelocationRequest(source.Terrain, source.Player!.Value, requested);
+        var (work, candidates) = await StageRelocationAsync(run, source, requested);
+        using (work)
+        {
+            var prepared = run.Coordinator.TryPrepareRelocation(work.Generation, candidates, [], request,
+                out var status, out var destination);
+            Assert.AreEqual(VolumeRelocationStatus.Prepared, status);
+            Assert.IsNotNull(prepared);
+            Assert.AreEqual(-8_300, destination!.Value.Position.X, 0.002);
+            // The old heading points along X, which is up at this place.
+            Assert.AreEqual(P(0, 1, 0), destination.Value.Heading);
+            Assert.AreEqual(BarrierStatus.Committed, run.World.Publication.Finalization.TryFinalize(prepared).Status);
+            var moved = (VolumeWorldRoot)run.World.Publication.Committed.Read().Root;
+            Assert.AreEqual(destination, moved.Player);
+            Assert.AreEqual(source.Terrain.TerrainRevision, moved.Terrain.TerrainRevision);
+        }
+    }
+
+    [TestMethod]
+    public async Task RelocationSettlesAmongAsManyTrianglesAsACave()
+    {
+        // Layers below the floor give the window more triangles than a flat world has. Every sweep step is charged for all of them.
+        static long Layered(LatticeCoordinate p)
+        {
+            if (p.X is >= -8 and <= 8 && p.Y is >= -8 and <= 8)
+                return 4 * (p.Z - 128) + Math.Abs(p.X);
+            var gap = Math.Abs(p.X) < 32 && Math.Abs(p.Y) < 32 && p.Z is > 72 and < 128 && (p.Z & 3) < 2;
+            return gap ? 4 : 4 * (p.Z - 128);
+        }
+
+        using var run = new Run(Layered, center: P(0, 0, 128), meshBytes: 32_000_000);
+        var source = await CommitRelocationSourceAsync(run);
+        var requested = P(0.2, 0, 128.6);
+        var (work, candidates) = await StageRelocationAsync(run, source, requested);
+        using (work)
+        {
+            var prepared = run.Coordinator.TryPrepareRelocation(work.Generation, candidates, [],
+                new VolumeRelocationRequest(source.Terrain, source.Player!.Value, requested), out var status, out var destination);
+            Assert.AreEqual(VolumeRelocationStatus.Prepared, status);
+            Assert.IsNotNull(prepared);
+            Assert.IsTrue(destination.HasValue);
+        }
+    }
+
+    [TestMethod]
     public async Task RelocationRejectsStaleSourceAndUnsafeDestinationsWithoutChangingCoverage()
     {
         using var run = new Run(p => p.Z - 128, center: P(0, 0, 128));
@@ -492,7 +543,7 @@ public sealed class VolumeCollisionTests
             Reject(request with { SourceTerrain = source.Terrain with { Generation = 99 } }, VolumeRelocationStatus.StaleSource);
             Reject(request with { SourcePlayer = source.Player.Value with { Velocity = P(1, 0, 0) } }, VolumeRelocationStatus.StaleSource);
             Reject(request with { Destination = P(double.NaN, 0, 128) }, VolumeRelocationStatus.InvalidDestination);
-            Reject(request with { Destination = P(513, 0, 128) }, VolumeRelocationStatus.InvalidDestination);
+            Reject(request with { Destination = P(16_385, 0, 128) }, VolumeRelocationStatus.InvalidDestination);
             Reject(request with { Destination = default }, VolumeRelocationStatus.InvalidDestination);
             Reject(request with { Destination = P(200, 0, 128) }, VolumeRelocationStatus.Unavailable);
             Reject(request with { Destination = P(4, 0, 127) }, VolumeRelocationStatus.Obstructed);
@@ -785,6 +836,41 @@ public sealed class VolumeCollisionTests
                 return;
             }
         Assert.Fail("Climb movement evidence was not recorded.");
+    }
+
+    [TestMethod]
+    public async Task WaterMovementPublishesTheSpeedOfTheHost()
+    {
+        var state = new PlanetWalkState(P(0, 0, 16.4), P(1, 0, 0), default);
+        using var run = new Run(p => Math.Min(p.Z - 16, 19 - p.Z), state.Position);
+        await run.Publish();
+        using var frame = await run.Open();
+
+        foreach (var invalid in new[] { double.NaN, double.PositiveInfinity, 60.1, -60.1 })
+        {
+            Assert.IsNull(run.Coordinator.TryPlanMovementInWater(state, 0, 0, invalid, out var refused));
+            Assert.AreEqual(VolumeQueryStatus.Invalid, refused);
+        }
+        // The roof stops the rise.
+        var below = run.Coordinator.TryPlanMovementInWater(state, 0, 0, 60, out var status);
+        Assert.AreEqual(VolumeQueryStatus.Clear, status);
+        Assert.IsLessThan(17.35, below!.Result.State.Position.Z);
+        Assert.AreEqual(0d, below.Result.State.Velocity.Z);
+
+        var rise = run.Coordinator.TryPlanMovementInWater(state, 0, 0, 1.5, out status);
+        Assert.AreEqual(VolumeQueryStatus.Clear, status);
+        Assert.AreEqual(16.4 + 1.5 / 60, rise!.Result.State.Position.Z, 1e-9);
+        var cut = await CoreRuntimeFixture.SealAsync(run.World, run.Tick, BarrierKind.CommitResults);
+        var publication = run.Coordinator.TryPrepareMovement(rise, cut, []);
+        Assert.IsNotNull(publication);
+        Assert.AreEqual(BarrierStatus.Committed, run.World.Publication.Finalization.TryFinalize(publication).Status);
+        while (run.Coordinator.TryReadEvent(out var entry))
+            if (entry.Kind == VolumeEventKind.MovementCommit)
+            {
+                Assert.AreEqual(1.5, entry.Movement!.Value.VerticalSpeed);
+                return;
+            }
+        Assert.Fail("Movement evidence was not recorded.");
     }
 
     /// <summary>The fleet's default projected contact with a reused leaf cache, from rolling speed to 20 m per tick.</summary>
@@ -1318,18 +1404,20 @@ public sealed class VolumeCollisionTests
         private readonly Source _source;
         private readonly VolumeStreamingSelection _selection;
         private readonly VolumeResources _unit;
+        private readonly long _meshBytes;
         private ulong _generation;
         private ulong _frame;
         public VolumeStreamingSelection Selection => _selection;
         public VolumeResources Unit => _unit;
-        public Run(Func<LatticeCoordinate, long> density, PlanetVector center = default, int journal = 1024, PlanetVector? forward = null, bool cave = false)
+        public Run(Func<LatticeCoordinate, long> density, PlanetVector center = default, int journal = 1024, PlanetVector? forward = null, bool cave = false, long meshBytes = 10_000_000)
         {
+            _meshBytes = meshBytes;
             World = Fixture.OpenWorld(); _source = new Source(density, cave ? CaveDescriptor : Descriptor);
             var heading = forward ?? P(1, 0, 0);
             _selection = cave
                 ? VolumeStreamingSelection.SelectCave(_source.Descriptor, center, heading, new(center, center, 0.5), default)
                 : VolumeStreamingSelection.Select(_source.Descriptor, center, heading);
-            _unit = new(VolumeStreamingCoordinator.RequiredCpuBytes(_selection, 10_000_000), 100, 20, 100, 1, 1, 1, 64, 1);
+            _unit = new(VolumeStreamingCoordinator.RequiredCpuBytes(_selection, meshBytes), 100, 20, 100, 1, 1, 1, 64, 1);
             var baseline = _unit.Retained + _unit.Retained; baseline = baseline with { LeaseSlots = baseline.LeaseSlots + 16 };
             var limits = new VolumeStreamingLimits(baseline + _unit + _unit + _unit + _unit, baseline, _unit, _unit, _unit, _unit, 16, 16, journal);
             Coordinator = new(World, _source.Descriptor, limits);
@@ -1342,7 +1430,7 @@ public sealed class VolumeCollisionTests
                 var completed = await CoreRuntimeFixture.AdvanceEmptyBarrierAsync(World, Tick, BarrierKind.CommitResults);
                 CoreRuntimeFixture.PublishObserver(World, completed, (int)Tick);
             }
-            Assert.AreEqual(VolumeAdmission.Accepted, Coordinator.TryStage(VolumeWorkClass.Movement, _selection, sourceRevision, targetRevision, 10_000_000, _unit, source ?? _source, out var work));
+            Assert.AreEqual(VolumeAdmission.Accepted, Coordinator.TryStage(VolumeWorkClass.Movement, _selection, sourceRevision, targetRevision, _meshBytes, _unit, source ?? _source, out var work));
             Assert.IsNotNull(work);
             using (work)
             {
@@ -1358,7 +1446,7 @@ public sealed class VolumeCollisionTests
         {
             var selection = VolumeStreamingSelection.Select(_source.Descriptor, center, P(1, 0, 0));
             Assert.AreEqual(VolumeAdmission.Accepted, Coordinator.TryStage(VolumeWorkClass.Movement, selection,
-                revision, revision, 10_000_000, _unit, _source, out var work));
+                revision, revision, _meshBytes, _unit, _source, out var work));
             Assert.IsNotNull(work);
             return work;
         }

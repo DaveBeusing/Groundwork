@@ -82,6 +82,21 @@ public sealed class PlanetBrickRowParityTests
     }
 
     [TestMethod]
+    public void LandscapeRowsMatchScalarWithEdits()
+    {
+        var field = PlanetLandscapeTests.Field(42);
+        var ground = 8192 + (long)field.SampleDistantElevation(new(0, 8192, 0));
+        var key = new LatticeBrick(0, ground >> 5, 0);
+        var minimum = new LatticeCoordinate(3, ground - 2, 5);
+        var maximum = new LatticeCoordinate(6, ground + 1, 7);
+        var added = Apply(Overlay(field), new VolumeBrushIntent(1, 1, 0, minimum, maximum, VolumeBrushOperation.Add, 23));
+        var removed = Apply(added, new VolumeBrushIntent(2, 2, 1, minimum, new(4, ground, 6), VolumeBrushOperation.Remove));
+        AssertPayloadParity(field, key, profiled: true);
+        AssertPayloadParity(added, key, profiled: false);
+        AssertPayloadParity(removed, key, profiled: true);
+    }
+
+    [TestMethod]
     public void ParallelAdjacentBricksUseIndependentRowsAndKeepScalarSharedFaces()
     {
         var field = Field(0xDEADBEEF12345678UL, 11);

@@ -48,7 +48,7 @@ public sealed class RenderRainGround
 /// <param name="Up">Unit axis against the fall of the rain, perpendicular to <paramref name="East"/>.</param>
 /// <param name="EyeMeters">The camera in the upright frame: metres to the east, to the north and upwards.</param>
 /// <param name="Seconds">Time of the weather. The streaks stand still while it does.</param>
-/// <param name="Light">Linear radiance that a drop sends to the camera, such as the mean of sky and clouds around it.</param>
+/// <param name="Light">Linear radiance that a drop or flake sends to the camera, such as the mean of sky and clouds around it.</param>
 /// <param name="Ground">Where the rain ends. Columns outside this map stay dry.</param>
 public readonly record struct RenderRain(float Strength, Vector3 East, Vector3 Up, Vector3 EyeMeters, double Seconds,
     Vector3 Light, RenderRainGround Ground)
@@ -57,7 +57,10 @@ public readonly record struct RenderRain(float Strength, Vector3 East, Vector3 U
     public const float MaximumRadiance = 1024;
     public const double MaximumSeconds = 1e9;
 
-    internal bool IsValid => Strength is >= 0 and <= 1 && Ground is not null &&
+    /// <summary>Part of the precipitation that is frozen: 0 is rain, 1 is snow and values between are sleet.</summary>
+    public float Snow { get; init; }
+
+    internal bool IsValid => Strength is >= 0 and <= 1 && Snow is >= 0 and <= 1 && Ground is not null &&
         Near(East.LengthSquared(), 1) && Near(Up.LengthSquared(), 1) && Near(Vector3.Dot(East, Up), 0) &&
         Within(EyeMeters, -MaximumEyeMeters, MaximumEyeMeters) && Within(Light, 0, MaximumRadiance) &&
         Seconds is >= 0 and <= MaximumSeconds;

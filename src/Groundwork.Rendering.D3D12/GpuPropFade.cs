@@ -28,6 +28,8 @@ internal sealed unsafe partial class GpuDevice
     private Vector3 _propFadeEye;
     // The last recorded frame shows a cell that is still fading in, so its color must not be kept.
     private bool _propFadeRunning;
+    // False when the last recorded frame showed its fading cells at once.
+    private bool _propFadeShown;
     /// <summary>Replaces the fade clock. Timestamps use the frequency of Stopwatch.</summary>
     internal Func<long>? PropFadeClockForTests;
 
@@ -97,7 +99,7 @@ internal sealed unsafe partial class GpuDevice
     private void PreparePropFade(D3D12PropCells stream, PropPoint eye, PropPoint origin, int count, bool packed, bool materialized)
     {
         _propFadeSpanCount = 0;
-        _propFadeRunning = false;
+        _propFadeRunning = _propFadeShown = false;
         if (_propFadeSpans.Length == 0) return;
 
         var now = PropFadeClockForTests?.Invoke() ?? Stopwatch.GetTimestamp();
@@ -115,7 +117,8 @@ internal sealed unsafe partial class GpuDevice
             _propFadeRunning |= progress < 1;
         }
         // The diagnostic compact selection keeps no cell runs.
-        if (count == 0 || !packed && !materialized) return;
+        _propFadeShown = packed || materialized;
+        if (count == 0 || !_propFadeShown) return;
         var relative = eye.RelativeTo(origin);
         _propFadeEye = new((float)relative.X, (float)relative.Y, (float)relative.Z);
         var spans = packed
@@ -123,6 +126,7 @@ internal sealed unsafe partial class GpuDevice
             : stream.Admission.CollectFadeSpans(_visibleProps.AsSpan(0, count), eye, stream.Fade.DistanceFraction, _propFadeProgress, _propFadeSpans);
         // A cut that needs more draws than the bound is shown without a fade.
         _propFadeSpanCount = Math.Max(0, spans);
+        _propFadeShown = spans >= 0;
     }
 
     private void CommitPropFade(int slot)
@@ -203,7 +207,7 @@ internal sealed unsafe partial class GpuDevice
         _propFadeProgress = [];
         _propFadeSpans = [];
         _propFadeSpanCount = 0;
-        _propFadeRunning = false;
+        _propFadeRunning = _propFadeShown = false;
     }
 
     private void ReleasePropMaterialFadePipeline()

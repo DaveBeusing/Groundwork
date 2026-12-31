@@ -10,7 +10,9 @@ namespace Groundwork.Voxels;
 public readonly record struct VolumeRelocationRequest(VolumePublicationInfo SourceTerrain,
     PlanetWalkState SourcePlayer, PlanetVector Destination)
 {
-    public const double MaximumDistanceMeters = 512;
+    /// <summary>Reaches every place on a planet with a radius of up to 8 km. The destination loads its own terrain, so the
+    /// work does not grow with the distance.</summary>
+    public const double MaximumDistanceMeters = 16_384;
     public const double MaximumSettleMeters = 1;
 }
 
@@ -49,6 +51,9 @@ public sealed partial class VolumeStreamingCoordinator
 
 internal static partial class VolumeWalker
 {
+    // The largest limits that a query accepts. A relocation runs once behind a mask, not in every step.
+    private static readonly VolumeQueryLimits RelocationQueries = new(16_000_000, 256);
+
     internal static VolumeRelocationStatus ValidateRelocation(VolumeGeneration generation, VolumeRelocationRequest request,
         Func<VolumeCapsule, VolumeCapsule, VolumeSweepResult>? sweepStatic, out PlanetWalkState destination)
     {
@@ -63,11 +68,18 @@ internal static partial class VolumeWalker
         var up = foot / foot.Length;
         var heading = new CollisionVector(request.SourcePlayer.Heading);
         heading -= up * CollisionVector.Dot(heading, up);
-        if (!double.IsFinite(heading.Length) || heading.Length < 1e-9)
+        if (!double.IsFinite(heading.Length))
             return VolumeRelocationStatus.InvalidDestination;
+        if (heading.Length < 1e-9)
+        {
+            // The old heading points straight up or down here. Any level direction is as good as another.
+            var axis = new CollisionVector(Math.Abs(up.X) < 0.9 ? new PlanetVector(1, 0, 0) : new PlanetVector(0, 1, 0));
+            heading = axis - up * CollisionVector.Dot(axis, up);
+        }
 
         var start = new PlanetWalkState(foot.Planet, (heading / heading.Length).Planet, default);
-        var limits = VolumeQueryLimits.Default;
+        // One budget covers three sweeps. In a cave they need just over two million tests, the ordinary limit of one query.
+        var limits = RelocationQueries;
         var remaining = limits.TriangleTests;
         var clearance = Query(start, default);
         if (clearance.Status != VolumeQueryStatus.Clear)
