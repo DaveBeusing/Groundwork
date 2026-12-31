@@ -213,7 +213,7 @@ public sealed partial class D3D12Renderer
 
         // The color policy is fixed for a renderer. One vertex per run still notices a policy that refuses or changes,
         // so a color taken from the previous pack never hides either.
-        internal bool KeepsColors(PlanetVolumeMesh[] meshes, VolumeTerrainColorEvaluator evaluator)
+        internal bool KeepsColors(PlanetVolumeMesh[] meshes, VolumeTerrainSurfaceEvaluator evaluator)
         {
             int cursor = 0, mesh = 0, first = 0;
             foreach (var run in _runs)
@@ -224,7 +224,7 @@ public sealed partial class D3D12Renderer
                     first += meshes[mesh++].Triangles.Length;
                 var vertex = meshes[mesh].Triangles[run.First - first].A;
                 _ = TryFind(run.First, ref cursor, out var packed, out var source);
-                if (EvaluateVolumeColor(evaluator, VolumePosition(meshes[mesh], vertex), vertex.Material) != packed.Colors[source * 3])
+                if (EvaluateVolumeColor(evaluator, VolumePosition(meshes[mesh], vertex), vertex.Normal, vertex.Material) != packed.Colors[source * 3])
                     return false;
             }
             return true;
@@ -234,7 +234,7 @@ public sealed partial class D3D12Renderer
     /// <summary>Packs the window and takes over what the installed generation already holds.</summary>
     /// <param name="previous">The installed pack, or null for a full build. Both draw the same vertices in the same order.</param>
     internal static VolumeTerrainPack? PackVolumeTerrainReusing(ReadOnlySpan<PlanetVolumeMesh> source, PlanetVolumeMesh? distant,
-        PlanetLocalFrame origin, long nativeLimit, long packingBytes, VolumeTerrainColorEvaluator? colorEvaluator,
+        PlanetLocalFrame origin, long nativeLimit, long packingBytes, VolumeTerrainSurfaceEvaluator? colorEvaluator,
         out bool colorRejected, out bool distantIncluded, bool includeTerrainAppearance, VolumeTerrainPack? previous)
     {
         var meshes = source.ToArray();
@@ -289,7 +289,7 @@ public sealed partial class D3D12Renderer
 
     /// <summary>Packs only the changed triangles. Returns null when a full build must take over.</summary>
     private static VolumeTerrainPack? TryPackChanges(PlanetVolumeMesh[] meshes, int total, PlanetVolumeMesh? distant,
-        PlanetLocalFrame origin, long nativeLimit, long packingBytes, VolumeTerrainColorEvaluator? colorEvaluator, bool appearance,
+        PlanetLocalFrame origin, long nativeLimit, long packingBytes, VolumeTerrainSurfaceEvaluator? colorEvaluator, bool appearance,
         VolumeTerrainDiff diff, out bool colorRejected)
     {
         colorRejected = false;

@@ -58,17 +58,17 @@ public sealed partial class PresentationSmokeTests
 
             // A policy that changes or refuses is noticed although the meshes are unchanged.
             var changed = D3D12Renderer.PackVolumeTerrainReusing(before.Meshes, null, frame, long.MaxValue, long.MaxValue,
-                static (_, _) => 7u, out var rejected, out _, true, first);
+                static (_, _, _) => 7u, out var rejected, out _, true, first);
             Assert.IsFalse(rejected);
             Assert.AreEqual(0, changed!.CopiedTriangles + changed.SharedTriangles);
             Assert.AreEqual(7u, changed.Sources[0].Mesh.Colors[0]);
             Assert.IsNull(D3D12Renderer.PackVolumeTerrainReusing(before.Meshes, null, frame, long.MaxValue, long.MaxValue,
-                static (_, _) => null, out rejected, out _, true, first));
+                static (_, _, _) => null, out rejected, out _, true, first));
             Assert.IsTrue(rejected);
 
             // Reuse never widens the admission.
             Assert.IsNull(D3D12Renderer.PackVolumeTerrainReusing(before.Meshes, null, frame, 65535, long.MaxValue,
-                TestVolumeColor, out rejected, out _, true, first));
+                TestSurfaceColor, out rejected, out _, true, first));
             Assert.IsFalse(rejected);
 
             // Another window finds the meshes it has in common.
@@ -261,7 +261,7 @@ public sealed partial class PresentationSmokeTests
     private static D3D12Renderer.VolumeTerrainPack PackForReuse(ReadOnlySpan<PlanetVolumeMesh> meshes, PlanetLocalFrame frame,
         bool appearance, D3D12Renderer.VolumeTerrainPack? previous)
     {
-        var pack = D3D12Renderer.PackVolumeTerrainReusing(meshes, null, frame, long.MaxValue, long.MaxValue, TestVolumeColor,
+        var pack = D3D12Renderer.PackVolumeTerrainReusing(meshes, null, frame, long.MaxValue, long.MaxValue, TestSurfaceColor,
             out var rejected, out _, appearance, previous);
         Assert.IsFalse(rejected);
         Assert.IsNotNull(pack);
@@ -270,7 +270,7 @@ public sealed partial class PresentationSmokeTests
 
     private static RenderMeshRegion FullPack(ReadOnlySpan<PlanetVolumeMesh> meshes, PlanetLocalFrame frame, bool appearance)
     {
-        var region = D3D12Renderer.PackVolumeTerrain(meshes, frame, long.MaxValue, long.MaxValue, TestVolumeColor, out _, appearance);
+        var region = D3D12Renderer.PackVolumeTerrain(meshes, frame, long.MaxValue, long.MaxValue, TestSurfaceColor, out _, appearance);
         Assert.IsNotNull(region);
         return region;
     }

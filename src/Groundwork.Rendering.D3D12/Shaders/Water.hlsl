@@ -1,5 +1,6 @@
 // A sea around a planet, computed for each pixel. WaterSurface is the CPU reference and explains the steps.
 static const uint WaveCount = 16;
+static const uint IceLongitudes = 16;
 
 cbuffer WaterFrame : register(b0)
 {
@@ -25,8 +26,28 @@ cbuffer WaterFrame : register(b0)
     float Padding;
     float3 Fog;
     float Padding2;
+    // From the camera to the middle of a lake, and how far its surface reaches. A reach of zero is the sea.
+    float3 Middle;
+    float Reach;
     float4 Waves[WaveCount];
     float4 Slopes[WaveCount / 4];
+    // Pole of the ice and the range in which it closes. A cover of zero is open water, below zero the edges decide.
+    float3 IceAxis;
+    float IceWidth;
+    float3 IceEast;
+    float IceCover;
+    // The camera in the lattices of the floes and of the wide fields: whole cell, scale, and place within the cell.
+    int3 FloeCell;
+    float FloeScale;
+    float3 FloePlace;
+    float Padding3;
+    int3 FieldCell;
+    float FieldScale;
+    float3 FieldPlace;
+    float Padding4;
+    float3 IceLight;
+    float Padding5;
+    float4 IceEdges[IceLongitudes / 2];
 };
 cbuffer WaterDraw : register(b1)
 {
@@ -41,6 +62,8 @@ static const float Push = 0.9;
 static const float WaterIndex = 1.33;
 static const float LastDepth = 0.99999994;
 static const float Pi = 3.14159265;
+static const float FieldShare = 0.45;
+static const float FloeEdge = 0.012;
 
 struct WaterVertex
 {
@@ -81,7 +104,8 @@ bool TryHit(float3 direction, out float distance)
         if (!(root >= 0) || !(middle < 0))
             return false;
         distance = rest / (sqrt(root) - middle);
-        return true;
+        float3 aside = direction * distance - Middle;
+        return Reach == 0 || dot(aside, aside) <= Reach * Reach;
     }
     distance = middle > 0 ? -rest / (middle + sqrt(root)) : sqrt(root) - middle;
     return true;
@@ -146,6 +170,148 @@ float3 Glint(float3 direction, float3 normal, float3 surface, float variance)
     return SunLight * (min(fresnel * density / (4 * view), 64) * Smooth(-0.02, 0.04, height));
 }
 
+// Three values from 0 to 1 for a cell, after Jarzynski and Olano 2020 (pcg3d).
+float3 IceHash(int3 cell)
+{
+    uint3 v = uint3(cell) * 1664525u + 1013904223u;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    v ^= v >> 16;
+    v.x += v.y * v.z;
+    v.y += v.z * v.x;
+    v.z += v.x * v.y;
+    return float3(v >> 8) * (1.0 / (1 << 24));
+}
+
+float IceEdge(uint pole, uint longitude)
+{
+    uint index = pole + longitude % IceLongitudes;
+    return IceEdges[index / 4][index % 4];
+}
+
+float IceNoise(int3 origin, float3 place)
+{
+    float3 cell = floor(place);
+    float3 part = place - cell;
+    part = part * part * (3 - 2 * part);
+    float sum = 0;
+    [unroll]
+    for (int corner = 0; corner < 8; corner++)
+    {
+        int3 side = int3(corner & 1, corner >> 1 & 1, corner >> 2);
+        float3 weight = lerp(1 - part, part, float3(side));
+        sum += weight.x * weight.y * weight.z * IceHash(origin + int3(cell) + side).x;
+    }
+    return sum;
+}
+
+// Noise from -1 to 1 with cells of a kilometre and of a third of it.
+float IceField(float3 place)
+{
+    return clamp(1.3 * (IceNoise(FieldCell, place) + IceNoise(3 * FieldCell, 3 * place)) - 1.3, -1, 1);
+}
+
+float FloeBorder(float square, float nearest, float3 middle, float3 other)
+{
+    return (square - nearest) / (2 * max(length(middle - other), 0.001));
+}
+
+// The cover and the color of one place, in units of the lattice of the floes.
+float Floe(float3 place, float share, float footprint, out float3 albedo)
+{
+    // Waves with a whole number of periods in each cell bend the straight borders and fit across all cells.
+    place += 0.045 * sin(2 * Pi * place.yzx) + 0.02 * sin(4 * Pi * place.zxy + 1);
+    float3 cell = floor(place);
+    float3 inside = place - cell;
+    float4 near = 9;
+    float3 a = 0, b = 0, c = 0, d = 0;
+    float2 kind = 0;
+    [loop]
+    for (int index = 0; index < 27; index++)
+    {
+        int3 offset = int3(index % 3, index / 3 % 3, index / 9) - 1;
+        float3 hash = IceHash(FloeCell + int3(cell) + offset);
+        float3 middle = float3(offset) + 0.1 + 0.8 * hash - inside;
+        float square = dot(middle, middle);
+        if (square < near.x)
+        {
+            near = float4(square, near.xyz);
+            d = c;
+            c = b;
+            b = a;
+            a = middle;
+            // The digits below the place are free for other uses.
+            kind = frac(hash.xy * float2(61, 53));
+        }
+        else if (square < near.y)
+        {
+            near.yzw = float3(square, near.yz);
+            d = c;
+            c = b;
+            b = middle;
+        }
+        else if (square < near.z)
+        {
+            near.zw = float2(square, near.z);
+            d = c;
+            c = middle;
+        }
+        else if (square < near.w)
+        {
+            near.w = square;
+            d = middle;
+        }
+    }
+
+    // Distance to the closest border with one of three neighbors. Late floes are small and vanish first.
+    float border = min(FloeBorder(near.y, near.x, b, a), min(FloeBorder(near.z, near.x, c, a), FloeBorder(near.w, near.x, d, a)));
+    float gap = 0.012 + 0.09 * (1 - share) + max(kind.x + 0.25 - 1.25 * share, 0);
+    float rim = 1 - Smooth(gap, gap + 0.16, border);
+    albedo = lerp(float3(0.74, 0.80, 0.85) * (0.9 + 0.1 * kind.y), float3(0.50, 0.68, 0.77), 0.6 * rim);
+    return Smooth(gap - 0.5 * footprint, gap + FloeEdge + 0.5 * footprint, border);
+}
+
+// Part of the surface that ice covers, and its radiance.
+float Ice(float3 direction, float distance, float3 normal, float facing, out float3 color)
+{
+    color = 0;
+    float share = IceCover;
+    if (share == 0)
+        return 0;
+    if (share < 0)
+    {
+        float sine = dot(normal, IceAxis);
+        float around = atan2(dot(normal, cross(IceAxis, IceEast)), dot(normal, IceEast)) * (IceLongitudes / (2 * Pi)) + IceLongitudes;
+        float longitude = floor(around);
+        uint pole = sine < 0 ? IceLongitudes : 0;
+        float edge = lerp(IceEdge(pole, uint(longitude)), IceEdge(pole, uint(longitude) + 1), Smooth(0, 1, around - longitude));
+        share = (abs(sine) - edge) / IceWidth;
+        if (share <= -FieldShare)
+            return 0;
+        share = saturate(share + FieldShare * IceField(FieldPlace + direction * (distance * FieldScale)));
+        if (share == 0)
+            return 0;
+    }
+
+    // A pixel that holds whole floes shows their mean.
+    float footprint = distance * PixelAngle * FloeScale / sqrt(facing);
+    float mean = Smooth(0.2, 0.8, footprint);
+    float cover = share * share * (1.6 - 0.7 * share);
+    float3 albedo = float3(0.70, 0.76, 0.81);
+    [branch]
+    if (mean < 1)
+    {
+        float3 near;
+        float floe = Floe(FloePlace + direction * (distance * FloeScale), share, footprint, near);
+        cover = lerp(floe, cover, mean);
+        albedo = lerp(near, albedo, mean);
+    }
+    color = albedo * (IceLight + SunLight * max(dot(Sun, normal), 0));
+    // The swimmer keeps a hole open.
+    return cover * Smooth(1, 3, distance);
+}
+
 WaterPixel WaterPS(WaterVertex input)
 {
     float3 ray = Forward + input.Screen.x * Right + input.Screen.y * Top;
@@ -174,6 +340,10 @@ WaterPixel WaterPS(WaterVertex input)
     float3 through = depth < 1 ? exp(-Extinction * (way + bottom)) : 0;
     float3 keep = through * (1 - fresnel);
     float3 color = Deep * (1 - through) * (1 - fresnel) + sky * fresnel + Glint(direction, normal, surface, variance) * shore;
+    float3 white;
+    float cover = Ice(direction, distance, normal, facing, white) * shore;
+    color = lerp(color, white, cover);
+    keep *= 1 - cover;
 
     // The scene behind already carries the fog of its own distance, which is close to this one where it shows.
     float fog = FogAmount * FogOpacity * saturate((viewDepth - FogStart) * FogScale);
@@ -205,7 +375,8 @@ WaterPixel UnderwaterPS(WaterVertex input)
     TryHit(direction, distance);
     float3 through = exp(-Extinction * min(behind, distance));
     float3 deep = Deep * (1 + 0.8 * dot(direction, Up));
-    float fresnel = 0;
+    float3 keep = through;
+    float3 color = deep * (1 - through);
     if (behind > distance)
     {
         float3 normal = SurfaceNormal(direction, distance);
@@ -215,10 +386,15 @@ WaterPixel UnderwaterPS(WaterVertex input)
         float cosine = clamp(dot(direction, normalize(normal - slope)), 0.0001, 1);
         // Outside of a cone of 49 degrees the surface is a mirror.
         float outside = 1 - WaterIndex * WaterIndex * (1 - cosine * cosine);
-        fresnel = outside > 0 ? Fresnel(sqrt(max(outside, 0)), variance) : 1;
+        float fresnel = outside > 0 ? Fresnel(sqrt(max(outside, 0)), variance) : 1;
+        // Ice lies on the water without air between, so it is no mirror. A little light comes through it, mostly blue.
+        float3 white;
+        float cover = Ice(direction, distance, normal, facing, white);
+        keep = through * ((1 - fresnel) * (1 - cover));
+        color = deep * (1 - keep - through * cover) + through * cover * white * float3(0.06, 0.14, 0.18);
     }
     WaterPixel pixel;
-    pixel.Color = float4(deep * (1 - through * (1 - fresnel)), 0);
-    pixel.Keep = float4(through * (1 - fresnel), 1);
+    pixel.Color = float4(color, 0);
+    pixel.Keep = float4(keep, 1);
     return pixel;
 }

@@ -17,7 +17,7 @@ public readonly record struct PlanetLandscapeSample(float Height, float Mountain
 /// in it. Every step uses IEEE 754 binary32 or binary64 additions, multiplications, divisions and square roots in a fixed
 /// order, without fused operations, so scalar and vector code give the same bits.
 /// </summary>
-internal sealed class PlanetLandscape
+internal sealed partial class PlanetLandscape
 {
     internal const int Spacing = 8;
     private const int TileEdge = PlanetDescriptor.BrickEdge / Spacing;
@@ -50,6 +50,7 @@ internal sealed class PlanetLandscape
         _coarse = Stream(0x44455431);
         _fine = Stream(0x44455432);
         _rivers = Stream(0x52495645);
+        _lakeSeed = Stream(0x4C414B45);
 
         // Noise alone would give some seeds a dry planet and others a single sea. Fixed directions, weighted by the
         // area they stand for, set the shoreline and the edge of the ranges for this seed. Weights are integers, so
@@ -228,10 +229,12 @@ internal sealed class PlanetLandscape
         if (tile is not null && tile.X == x && tile.Y == y && tile.Z == z)
             return tile;
         var values = new float[2 * TileNodes];
+        Nearest nearest = default;
+        ReadOnlySpan<Lake?> lakes = _shape.LakeScaleCells == 0 ? [] : nearest[..Nearby(x, y, z, nearest)];
         for (var index = 0; index < TileNodes; index++)
         {
             Evaluate((x * TileEdge + index % TileEdge) * (double)Spacing, (y * TileEdge + index / TileEdge % TileEdge) * (double)Spacing,
-                (z * TileEdge + index / (TileEdge * TileEdge)) * (double)Spacing, out values[index], out _, out _, out values[TileNodes + index]);
+                (z * TileEdge + index / (TileEdge * TileEdge)) * (double)Spacing, lakes, out values[index], out _, out _, out values[TileNodes + index]);
         }
         tile = new(x, y, z, values);
         Volatile.Write(ref slot, tile);
@@ -242,10 +245,32 @@ internal sealed class PlanetLandscape
 
     private void Evaluate(double x, double y, double z, out float height, out float mountain, out float inland, out float rough)
     {
+        Nearest nearest = default;
+        Evaluate(x, y, z, _shape.LakeScaleCells == 0 ? [] : nearest[..Nearby(x, y, z, 0, nearest)], out height, out mountain, out inland, out rough);
+    }
+
+    // The lakes must hold each one whose rim covers the direction. More do no harm.
+    private void Evaluate(double x, double y, double z, ReadOnlySpan<Lake?> lakes, out float height, out float mountain, out float inland,
+        out float rough)
+    {
         var length = Math.Sqrt(x * x + y * y + z * z);
         // The centre has no direction. It is deep inside the solid core, so any fixed one will do.
         if (length == 0)
             (y, length) = (1, 1);
+        Raise(x, y, z, length, out height, out mountain, out inland, out rough);
+        if (!lakes.IsEmpty)
+            Fill(lakes, x / length * _radius, y / length * _radius, z / length * _radius, ref height, ref rough);
+    }
+
+    // Height of the ground without lakes.
+    private float Ground(double x, double y, double z)
+    {
+        Raise(x, y, z, Math.Sqrt(x * x + y * y + z * z), out var height, out _, out _, out _);
+        return height;
+    }
+
+    private void Raise(double x, double y, double z, double length, out float height, out float mountain, out float inland, out float rough)
+    {
         Bend(x / length * _radius, y / length * _radius, z / length * _radius, out var px, out var py, out var pz);
         var level = Continents(px, py, pz) - _shore;
         inland = Math.Clamp(level * _inlandScale, 0, 1);

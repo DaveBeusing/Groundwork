@@ -30,6 +30,12 @@ public sealed record PlanetLandscapeShape
     public int RiverWidthCells { get; init; }
     /// <summary>Depth in the middle of a river mouth.</summary>
     public int RiverDepthCells { get; init; }
+    /// <summary>Edge of the grid that places lakes above the sea level, or 0 for a planet without them.</summary>
+    public int LakeScaleCells { get; init; }
+    /// <summary>Width of the largest lakes. The smallest have half of it.</summary>
+    public int LakeWidthCells { get; init; }
+    /// <summary>Depth in the middle of a lake. Low lakes are less deep, because every bed lies above the sea level.</summary>
+    public int LakeDepthCells { get; init; }
 }
 
 /// <summary>Validated and versioned identity of a <see cref="PlanetLandscapeShape"/>.</summary>
@@ -62,6 +68,16 @@ public sealed class PlanetLandscapeRecipe
         }
         else if (shape.RiverWidthCells != 0 || shape.RiverDepthCells != 0)
             throw new ArgumentException("A planet without rivers has no width or depth for them.", nameof(shape));
+        var lakes = shape.LakeScaleCells != 0;
+        if (lakes)
+        {
+            Scale(shape.LakeScaleCells, 384, nameof(shape));
+            // Three control points across the smallest radius. A larger part of the grid would let a lake reach over two cells.
+            Range(shape.LakeWidthCells, 96, shape.LakeScaleCells / 4, nameof(shape));
+            Range(shape.LakeDepthCells, 4, shape.LakeWidthCells / 4, nameof(shape));
+        }
+        else if (shape.LakeWidthCells != 0 || shape.LakeDepthCells != 0)
+            throw new ArgumentException("A planet without lakes has no width or depth for them.", nameof(shape));
         if (!PlanetDensityField.CanReuse(materialScaleCells))
             throw new ArgumentOutOfRangeException(nameof(materialScaleCells), "Expected 24 to 32768 cells, a power of two or three times one.");
 
@@ -73,9 +89,10 @@ public sealed class PlanetLandscapeRecipe
         Envelope = new(ContinentScale, low, high, new(1, 0), new(1, 0), new(1, 0), materialScaleCells, baseMaterial, alternateMaterial);
 
         // PLS1, the eleven values without rivers as signed Int32, material scale, and both materials as UInt16, little endian.
-        // With rivers it is PLS2, and their three values follow at the end.
-        Span<byte> canonical = stackalloc byte[rivers ? 68 : 56];
-        (rivers ? "PLS2"u8 : "PLS1"u8).CopyTo(canonical);
+        // With rivers it is PLS2, and their three values follow at the end. With lakes it is PLS3, and the three values of
+        // the rivers, which may be zero, and of the lakes follow.
+        Span<byte> canonical = stackalloc byte[lakes ? 80 : rivers ? 68 : 56];
+        (lakes ? "PLS3"u8 : rivers ? "PLS2"u8 : "PLS1"u8).CopyTo(canonical);
         ReadOnlySpan<int> values =
         [
             shape.ContinentScaleCells, shape.RangeScaleCells, shape.RidgeScaleCells, shape.HillScaleCells,
@@ -86,11 +103,17 @@ public sealed class PlanetLandscapeRecipe
             BinaryPrimitives.WriteInt32LittleEndian(canonical[(4 + 4 * index)..], values[index]);
         BinaryPrimitives.WriteUInt16LittleEndian(canonical[52..], baseMaterial);
         BinaryPrimitives.WriteUInt16LittleEndian(canonical[54..], alternateMaterial);
-        if (rivers)
+        if (rivers || lakes)
         {
             BinaryPrimitives.WriteInt32LittleEndian(canonical[56..], shape.RiverScaleCells);
             BinaryPrimitives.WriteInt32LittleEndian(canonical[60..], shape.RiverWidthCells);
             BinaryPrimitives.WriteInt32LittleEndian(canonical[64..], shape.RiverDepthCells);
+        }
+        if (lakes)
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(canonical[68..], shape.LakeScaleCells);
+            BinaryPrimitives.WriteInt32LittleEndian(canonical[72..], shape.LakeWidthCells);
+            BinaryPrimitives.WriteInt32LittleEndian(canonical[76..], shape.LakeDepthCells);
         }
         ParameterSha256 = Convert.ToHexStringLower(SHA256.HashData(canonical));
 
