@@ -382,7 +382,7 @@ public sealed partial class PresentationSmokeTests
             if (full.DepthAt(x, y) < 1) ground++;
         Assert.IsGreaterThan(full.Width * full.Height / 4, ground);
         Assert.IsLessThan(full.Width * full.Height * 3 / 4, ground, "The view must cross the limb.");
-        var difference = CompareTemporalClouds("globe ground silhouette", full, settled);
+        var difference = CompareTemporalClouds("globe ground silhouette", full, settled, groundOnly: true);
         Assert.IsLessThanOrEqualTo(.1, difference.Mean);
         Assert.IsLessThanOrEqualTo(4, difference.Percentile);
         SaveVolumeSeamEvidence(full, settled, "session-globe-temporal-silhouette");
