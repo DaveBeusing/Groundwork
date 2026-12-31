@@ -28,21 +28,25 @@ public static class CloudLayerField
     }
 
     /// <summary>Optical depth from a position towards the sun, with the bounded sample count of the illumination.
-    /// Only the first light sample is carved; the others keep the mean of the carving and soften the gaps of a deck.</summary>
+    /// Only the first light sample is carved; the others keep the mean of the carving and soften the gaps of a deck.
+    /// Unrepresentable ray geometry returns false with zero output.</summary>
     public static bool TryOpticalDepthToSun(in CloudLayers layers, float planetRadiusMeters, Vector3 position,
         in CloudIllumination illumination, out float opticalDepth)
     {
         opticalDepth = 0;
         if (!layers.IsValid(planetRadiusMeters) || !Finite(position) || !illumination.IsValid) return false;
         var origin = position / planetRadiusMeters;
+        var radialSquared = Vector3.Dot(origin, origin);
+        if (!float.IsFinite(radialSquared)) return false;
         var outer = 1 + layers.TopAltitudeMeters / planetRadiusMeters;
         var b = Vector3.Dot(origin, illumination.SunDirection);
-        var root = b * b - Vector3.Dot(origin, origin) + outer * outer;
+        var root = b * b - radialSquared + outer * outer;
+        if (!float.IsFinite(root)) return false;
         if (root <= 0) return true;
         var distance = Math.Clamp(-b + MathF.Sqrt(root), 0, illumination.LightDistanceMeters / planetRadiusMeters);
         // Short steps near the sample show the folds of its own cloud, long ones the shadow of the others.
         // Away from the sample the light crosses the columns only with the level part of its way.
-        var level = MathF.Sqrt(MathF.Max(0, 1 - b * b / Vector3.Dot(origin, origin)));
+        var level = radialSquared > 0 ? MathF.Sqrt(MathF.Max(0, 1 - b * b / radialSquared)) : 0;
         var near = 0f;
         for (var index = 1; index <= illumination.LightSampleCount; index++)
         {
