@@ -162,6 +162,8 @@ internal static partial class VolumeWalker
     private const double SupportReach = 0.02;
     // A surface within about three degrees of radial is a wall. Anything that leans more still stops a fall.
     private const double Upright = 0.05;
+    // A body that rises in water also follows an overhang, up to about 26 degrees from a level ceiling.
+    private const double Ceiling = 0.9;
     private static CollisionVector Up(PlanetVector position)
     {
         var p = new CollisionVector(position); var length = p.Length;
@@ -419,7 +421,8 @@ internal static partial class VolumeWalker
         {
             // Each pass sweeps the exact remaining motion; contact stops short and slides along the
             // contact plane. Unproved geometry fails closed through the conservative sweep.
-            var moved = SlideHorizontal(g, state, travel, grounded ? new CollisionVector(support.Normal) : default,
+            // A swimmer slides along a wall at the same depth. Else pushing against an overhang would press the body down.
+            var moved = SlideHorizontal(g, state, travel, grounded ? new CollisionVector(support.Normal) : verticalSpeed is null ? default : up,
                 limits, ref remaining, sweepStatic, out status, out var contacted);
             if (status != VolumeQueryStatus.Clear) return held;
             if (contacted)
@@ -460,11 +463,14 @@ internal static partial class VolumeWalker
                     ? new(VolumeQueryStatus.Invalid, 0, default, g.Info, 0)
                     : ExactQuery(g, next, landing, drop, limits, ref remaining, sweepStatic);
             // A wall that leans back a little stops a fall right beside it, and the body would hang there. Fall along it.
+            // In water the same contact would hold a rising body under water.
+            var rises = verticalSpeed > 0;
+            var steepest = rises ? Ceiling : Upright;
             Span<CollisionVector> walls = stackalloc CollisionVector[GuidePasses];
-            for (var pass = 0; pass < GuidePasses && vertical < 0 && fall.Status == VolumeQueryStatus.Contact; pass++)
+            for (var pass = 0; pass < GuidePasses && (vertical < 0 || rises) && fall.Status == VolumeQueryStatus.Contact; pass++)
             {
                 var normal = new CollisionVector(fall.Normal);
-                if (Math.Abs(CollisionVector.Dot(normal, up)) >= Upright) break;
+                if (Math.Abs(CollisionVector.Dot(normal, up)) >= steepest) break;
                 next = next with { Position = (new CollisionVector(next.Position) + drop * fall.Fraction).Planet };
                 drop = SlideAlong(drop * (1 - fall.Fraction), normal, walls[..pass]);
                 walls[pass] = normal;

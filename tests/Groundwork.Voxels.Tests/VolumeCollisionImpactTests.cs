@@ -389,6 +389,37 @@ public sealed class VolumeCollisionImpactTests
     }
 
     [TestMethod]
+    [DataRow(0,1.45)]
+    [DataRow(-.01,1.45)]
+    [DataRow(-.05,1.45)]
+    [DataRow(-.2,1.35)]
+    [DataRow(-.5,1.1)]
+    [DataRow(-1.2,0)]
+    public void ASwimmerRisesAlongAWallThatLeansOver(double lean,double least)
+    {
+        using var terrain=new Terrain(slope:0);
+        var wall=Wall(lean);
+        foreach(var forward in new[]{0d,1})
+        {
+            // The body touches the wall one metre above the ground.
+            var foot=new PlanetVector(1.7,0,2001);
+            for(var i=0;i<3;i++)foot=foot with { X=foot.X+(Separation(Foot(new(foot,new(1,0,0),default)),lean)-1e-6)/Math.Cos(lean) };
+            var state=new PlanetWalkState(foot,new(1,0,0),default);
+            for(var i=0;i<60;i++)
+            {
+                var result=VolumeWalker.StepInWater(terrain.Generation,state,forward,0,1.5,VolumeQueryLimits.Default,out var status,wall);
+                Assert.AreEqual(VolumeQueryStatus.Clear,status,$"step {i}");
+                Assert.IsGreaterThan(-1e-6,Separation(Foot(result.State),lean),$"step {i}");
+                state=result.State;
+            }
+            Console.WriteLine($"lean {lean}, forward {forward}: {state.Position.Z-2001:F3} m");
+            // A ceiling that is nearly level still holds the body.
+            if(least>0)Assert.IsGreaterThan(least,state.Position.Z-2001,$"forward {forward}");
+            else Assert.IsLessThan(.6,state.Position.Z-2001,$"forward {forward}");
+        }
+    }
+
+    [TestMethod]
     public void ASwimmerSlidesAlongAWall()
     {
         using var terrain=new Terrain(wall:true);
