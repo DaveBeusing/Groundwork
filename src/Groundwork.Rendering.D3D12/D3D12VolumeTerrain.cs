@@ -46,11 +46,15 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
 /// One terrain generation is evaluated on several threads at once.</remarks>
 public delegate uint? VolumeTerrainColorEvaluator(PlanetVector positionMeters, ushort material);
 
+/// <summary>A <see cref="VolumeTerrainColorEvaluator"/> that also knows how the ground lies, for bare rock on steep ground.</summary>
+/// <param name="normal">Outward direction of the ground at this vertex in the axes of the planet, with a length of about one.</param>
+public delegate uint? VolumeTerrainSurfaceEvaluator(PlanetVector positionMeters, Vector3 normal, ushort material);
+
 public sealed partial class D3D12Renderer
 {
     private readonly VolumeStreamingCoordinator? _volume;
     private readonly ulong _volumeEpoch;
-    private readonly VolumeTerrainColorEvaluator? _volumeColors;
+    private readonly VolumeTerrainSurfaceEvaluator? _volumeColors;
     private readonly bool _volumeAppearanceGeometry;
     private readonly VolumeRendererAuthority? _volumeAuthority;
     private readonly Lock _volumeGate = new();
@@ -127,11 +131,16 @@ public sealed partial class D3D12Renderer
     /// </remarks>
     public static D3D12Renderer CreateWithTexturedSessionVolumeTerrain(WindowsHostModule window,
         IRuntimeOwnership ownership, VolumeStreamingCoordinator terrain, ulong rendererEpoch, D3D12DeviceSession session,
-        VolumeTerrainColorEvaluator? colorEvaluator = null, TimeSpan? startupTimeout = null, TimeSpan? operationTimeout = null)
+        VolumeTerrainColorEvaluator? colorEvaluator = null, TimeSpan? startupTimeout = null, TimeSpan? operationTimeout = null) =>
+        OnSession(window, ownership, terrain, rendererEpoch, session, IgnoreNormal(colorEvaluator), startupTimeout, operationTimeout, appearance: true);
+
+    /// <summary>Creates a textured volume renderer on the existing device session, with a color policy that also follows the slope of the ground.</summary>
+    public static D3D12Renderer CreateWithTexturedSessionVolumeTerrain(WindowsHostModule window,
+        IRuntimeOwnership ownership, VolumeStreamingCoordinator terrain, ulong rendererEpoch, D3D12DeviceSession session,
+        VolumeTerrainSurfaceEvaluator surfaceEvaluator, TimeSpan? startupTimeout = null, TimeSpan? operationTimeout = null)
     {
-        ArgumentNullException.ThrowIfNull(session);
-        return new(window, ownership, terrain, rendererEpoch, session.Diagnostics, session.UseWarp,
-            startupTimeout, operationTimeout, null, colorEvaluator, includeTerrainAppearance: true) { _deviceSession = session };
+        ArgumentNullException.ThrowIfNull(surfaceEvaluator);
+        return OnSession(window, ownership, terrain, rendererEpoch, session, surfaceEvaluator, startupTimeout, operationTimeout, appearance: true);
     }
 
     /// <summary>Creates a volume renderer with a fixed terrain color policy.</summary>
@@ -141,13 +150,36 @@ public sealed partial class D3D12Renderer
         TimeSpan? startupTimeout = null, TimeSpan? operationTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(colorEvaluator);
-        return new(window, ownership, terrain, rendererEpoch, diagnostics, useWarp, startupTimeout, operationTimeout, null, colorEvaluator);
+        return CreateWithColoredVolumeTerrain(window, ownership, terrain, rendererEpoch, IgnoreNormal(colorEvaluator)!, diagnostics,
+            useWarp, startupTimeout, operationTimeout);
     }
+
+    /// <summary>Creates a volume renderer with a fixed terrain color policy that also follows the slope of the ground.</summary>
+    public static D3D12Renderer CreateWithColoredVolumeTerrain(WindowsHostModule window, IRuntimeOwnership ownership,
+        VolumeStreamingCoordinator terrain, ulong rendererEpoch, VolumeTerrainSurfaceEvaluator surfaceEvaluator,
+        D3D12DiagnosticsOptions diagnostics = default, bool useWarp = false,
+        TimeSpan? startupTimeout = null, TimeSpan? operationTimeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(surfaceEvaluator);
+        return new(window, ownership, terrain, rendererEpoch, diagnostics, useWarp, startupTimeout, operationTimeout, null, surfaceEvaluator);
+    }
+
+    private static D3D12Renderer OnSession(WindowsHostModule window, IRuntimeOwnership ownership, VolumeStreamingCoordinator terrain,
+        ulong rendererEpoch, D3D12DeviceSession session, VolumeTerrainSurfaceEvaluator? evaluator, TimeSpan? startupTimeout,
+        TimeSpan? operationTimeout, bool appearance)
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        return new(window, ownership, terrain, rendererEpoch, session.Diagnostics, session.UseWarp,
+            startupTimeout, operationTimeout, null, evaluator, appearance) { _deviceSession = session };
+    }
+
+    private static VolumeTerrainSurfaceEvaluator? IgnoreNormal(VolumeTerrainColorEvaluator? evaluator) =>
+        evaluator is null ? null : (position, _, material) => evaluator(position, material);
 
     internal D3D12Renderer(WindowsHostModule window, IRuntimeOwnership ownership,
         VolumeStreamingCoordinator terrain, ulong rendererEpoch, D3D12DiagnosticsOptions diagnostics,
         bool useWarp, TimeSpan? startupTimeout, TimeSpan? operationTimeout, GpuRetirementTestHooks? hooks,
-        VolumeTerrainColorEvaluator? colorEvaluator = null, bool includeTerrainAppearance = false)
+        VolumeTerrainSurfaceEvaluator? colorEvaluator = null, bool includeTerrainAppearance = false)
         : this(diagnostics, window, ownership, useWarp, startupTimeout, operationTimeout)
     {
         ArgumentNullException.ThrowIfNull(terrain);
@@ -519,12 +551,12 @@ public sealed partial class D3D12Renderer
         PackVolumeTerrain(meshes, origin, nativeLimit, packingBytes, null, out _);
 
     internal static RenderMeshRegion? PackVolumeTerrain(ReadOnlySpan<PlanetVolumeMesh> meshes,
-        PlanetLocalFrame origin, long nativeLimit, long packingBytes, VolumeTerrainColorEvaluator? colorEvaluator,
+        PlanetLocalFrame origin, long nativeLimit, long packingBytes, VolumeTerrainSurfaceEvaluator? colorEvaluator,
         out bool colorRejected, bool includeTerrainAppearance = false) =>
         PackVolumeBatches(meshes, origin, nativeLimit, packingBytes, colorEvaluator, out colorRejected, includeTerrainAppearance, null);
 
     private static RenderMeshRegion? PackVolumeBatches(ReadOnlySpan<PlanetVolumeMesh> meshes,
-        PlanetLocalFrame origin, long nativeLimit, long packingBytes, VolumeTerrainColorEvaluator? colorEvaluator,
+        PlanetLocalFrame origin, long nativeLimit, long packingBytes, VolumeTerrainSurfaceEvaluator? colorEvaluator,
         out bool colorRejected, bool includeTerrainAppearance, VolumeTerrainDiff? known)
     {
         colorRejected = false;
@@ -580,7 +612,7 @@ public sealed partial class D3D12Renderer
 
     /// <summary>Writes ranges of whole triangles on several threads. Every triangle has a fixed place in its batch.</summary>
     private static bool WriteVolumeRanges(PlanetVolumeMesh[] meshes, int count, VolumeBatch[] batches,
-        PlanetLocalFrame origin, VolumeTerrainColorEvaluator? colorEvaluator, VolumeTerrainDiff? known)
+        PlanetLocalFrame origin, VolumeTerrainSurfaceEvaluator? colorEvaluator, VolumeTerrainDiff? known)
     {
         var ranges = (count + VolumeTrianglesPerRange - 1) / VolumeTrianglesPerRange;
         var accepted = new bool[ranges];
@@ -609,7 +641,7 @@ public sealed partial class D3D12Renderer
     }
 
     private static bool WriteVolumeTriangles(ReadOnlySpan<PlanetVolumeMesh> meshes, int first, int end, VolumeBatch[] batches,
-        PlanetLocalFrame origin, VolumeTerrainColorEvaluator? colorEvaluator, VolumeTerrainDiff? known)
+        PlanetLocalFrame origin, VolumeTerrainSurfaceEvaluator? colorEvaluator, VolumeTerrainDiff? known)
     {
         var meshIndex = 0;
         var run = 0;
@@ -655,7 +687,7 @@ public sealed partial class D3D12Renderer
     }
 
     private static bool WriteVolumeTriangle(PlanetVolumeMesh mesh, in VolumeTriangle triangle, in VolumeBatch batch, int vertex,
-        PlanetLocalFrame origin, VolumeTerrainColorEvaluator? colorEvaluator)
+        PlanetLocalFrame origin, VolumeTerrainSurfaceEvaluator? colorEvaluator)
     {
         var (positions, indices, colors, normals, appearance) = batch;
         if (!WriteVertex(triangle.A, vertex) ||
@@ -691,7 +723,7 @@ public sealed partial class D3D12Renderer
                 return true;
             }
 
-            var evaluated = EvaluateVolumeColor(colorEvaluator, position, source.Material);
+            var evaluated = EvaluateVolumeColor(colorEvaluator, position, source.Normal, source.Material);
             if (!evaluated.HasValue)
                 return false;
             colors[index] = evaluated.Value;
@@ -716,13 +748,13 @@ public sealed partial class D3D12Renderer
     /// <remarks>The caller waits for this work, so the sheet is packed beside the near terrain when the credits cover
     /// both at their peak. Otherwise it follows the near terrain within the credits that are left.</remarks>
     internal static RenderMeshRegion? PackVolumeTerrainWithDistant(ReadOnlySpan<PlanetVolumeMesh> meshes, PlanetVolumeMesh? distant,
-        PlanetLocalFrame origin, long nativeLimit, long packingBytes, VolumeTerrainColorEvaluator? colorEvaluator,
+        PlanetLocalFrame origin, long nativeLimit, long packingBytes, VolumeTerrainSurfaceEvaluator? colorEvaluator,
         out bool colorRejected, out bool distantIncluded, bool includeTerrainAppearance) =>
         PackVolumeTerrainWithDistant(meshes, distant, origin, nativeLimit, packingBytes, colorEvaluator, out colorRejected,
             out distantIncluded, includeTerrainAppearance, null);
 
     private static RenderMeshRegion? PackVolumeTerrainWithDistant(ReadOnlySpan<PlanetVolumeMesh> meshes, PlanetVolumeMesh? distant,
-        PlanetLocalFrame origin, long nativeLimit, long packingBytes, VolumeTerrainColorEvaluator? colorEvaluator,
+        PlanetLocalFrame origin, long nativeLimit, long packingBytes, VolumeTerrainSurfaceEvaluator? colorEvaluator,
         out bool colorRejected, out bool distantIncluded, bool includeTerrainAppearance, VolumeTerrainDiff? known)
     {
         distantIncluded = false;
@@ -773,7 +805,7 @@ public sealed partial class D3D12Renderer
     }
 
     private static RenderMeshRegion? TryPackDistantTerrain(PlanetVolumeMesh distant, PlanetLocalFrame origin, long nativeLimit,
-        long packingBytes, VolumeTerrainColorEvaluator? colorEvaluator, bool appearance)
+        long packingBytes, VolumeTerrainSurfaceEvaluator? colorEvaluator, bool appearance)
     {
         PlanetVolumeMesh[] meshes = [distant];
         try
@@ -796,7 +828,7 @@ public sealed partial class D3D12Renderer
 
     // The near region keeps its exact meshes. The sheet uses only credits that the near geometry leaves.
     internal static bool TryAppendDistantTerrain(RenderMeshRegion near, PlanetVolumeMesh distant, PlanetLocalFrame origin,
-        long nativeLimit, long packingBytes, VolumeTerrainColorEvaluator? colorEvaluator, out RenderMeshRegion? combined)
+        long nativeLimit, long packingBytes, VolumeTerrainSurfaceEvaluator? colorEvaluator, out RenderMeshRegion? combined)
     {
         combined = null;
         long nearVertices = 0;
@@ -850,11 +882,11 @@ public sealed partial class D3D12Renderer
         output[2] = new(Vector3.Zero, third);
     }
 
-    private static uint? EvaluateVolumeColor(VolumeTerrainColorEvaluator evaluator, PlanetVector position, ushort material)
+    private static uint? EvaluateVolumeColor(VolumeTerrainSurfaceEvaluator evaluator, PlanetVector position, Vector3 normal, ushort material)
     {
         try
         {
-            return evaluator(position, material);
+            return evaluator(position, normal, material);
         }
         catch (Exception)
         {

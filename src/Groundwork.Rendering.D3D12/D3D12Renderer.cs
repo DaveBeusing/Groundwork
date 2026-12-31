@@ -110,11 +110,16 @@ public sealed partial class D3D12Renderer : IRenderer
     /// <summary>Uses the session device for a volume renderer after the preceding renderer has stopped.</summary>
     public static D3D12Renderer CreateWithSessionVolumeTerrain(WindowsHostModule window, IRuntimeOwnership ownership,
         VolumeStreamingCoordinator terrain, ulong rendererEpoch, D3D12DeviceSession session,
-        VolumeTerrainColorEvaluator? colorEvaluator = null, TimeSpan? startupTimeout = null, TimeSpan? operationTimeout = null)
+        VolumeTerrainColorEvaluator? colorEvaluator = null, TimeSpan? startupTimeout = null, TimeSpan? operationTimeout = null) =>
+        OnSession(window, ownership, terrain, rendererEpoch, session, IgnoreNormal(colorEvaluator), startupTimeout, operationTimeout, appearance: false);
+
+    /// <summary>Uses the session device for a volume renderer with a color policy that also follows the slope of the ground.</summary>
+    public static D3D12Renderer CreateWithSessionVolumeTerrain(WindowsHostModule window, IRuntimeOwnership ownership,
+        VolumeStreamingCoordinator terrain, ulong rendererEpoch, D3D12DeviceSession session,
+        VolumeTerrainSurfaceEvaluator surfaceEvaluator, TimeSpan? startupTimeout = null, TimeSpan? operationTimeout = null)
     {
-        ArgumentNullException.ThrowIfNull(session);
-        return new(window, ownership, terrain, rendererEpoch, session.Diagnostics, session.UseWarp,
-            startupTimeout, operationTimeout, null, colorEvaluator) { _deviceSession = session };
+        ArgumentNullException.ThrowIfNull(surfaceEvaluator);
+        return OnSession(window, ownership, terrain, rendererEpoch, session, surfaceEvaluator, startupTimeout, operationTimeout, appearance: false);
     }
     private IRuntimeAdmissionFence? _meshRuntimeFence;
     private readonly Action<GpuDevice>? _beforeMeshInstallation;

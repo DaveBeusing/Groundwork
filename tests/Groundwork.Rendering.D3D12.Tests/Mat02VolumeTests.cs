@@ -45,7 +45,7 @@ public sealed partial class PresentationSmokeTests
         }) : null;
         await using var renderer = new D3D12Renderer(window, runtime.RuntimeOwnership, run.Terrain, 1,
             QualificationDiagnostics with { EnableResourceSnapshots = true }, warp, TimeSpan.FromSeconds(15),
-            null, hooks, (position, material) =>
+            null, hooks, (position, _, material) =>
             {
                 Interlocked.Increment(ref packedVertices);
                 return TestVolumeColor(position, material);
