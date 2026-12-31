@@ -101,6 +101,64 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
+    public void WarpSceneOutputSnowMatchesTheReferenceAndStaysBehindTerrain()
+    {
+        const int width = 320, height = 192;
+        var scene = SceneOutputScene() with { Fog = null };
+        using var gpu = SceneOutputDevice(new(1, SmoothEdges: false));
+        ulong sequence = 0;
+        var plain = Render(null);
+        var rain = SceneRain(1, OpenColumn);
+        var wet = Render(rain);
+        AssertSameImage(plain, Render(SceneRain(1, (_, _) => float.NaN) with { Snow = 1 }));
+
+        var snow = rain with { Snow = 1, Light = new(2) };
+        var white = Render(snow);
+        AssertSameImage(white, Render(snow));
+        // Snow leaves nothing behind that changes rain.
+        AssertSameImage(wet, Render(rain));
+        var constants = RainStreaks.Prepare(snow, scene.View, Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView,
+            (float)width / height, scene.NearPlane, scene.FarPlane), scene.VerticalFieldOfView, height);
+        var flakes = SnowFlakes.Prepare(snow);
+        int expected = 0, found = 0;
+        for (var volume = 0; volume < RainStreaks.Volumes; volume++)
+        for (var index = 0; index < SnowFlakes.Count(snow); index++)
+        {
+            if (!SnowFlakes.TryPlace(constants, flakes, snow.Ground, volume, index, SnowFlakes.Count(snow), out var flake))
+                continue;
+            var clip = Vector4.Transform(new Vector4(flake.Center, 1), constants.ToClip);
+            int x = (int)((clip.X / clip.W * .5f + .5f) * width), y = (int)((.5f - clip.Y / clip.W * .5f) * height);
+            var share = MathF.Min(1, flake.DiameterMeters / (1.5f * constants.PixelTangent * clip.W));
+            if (clip.W < 1 || flake.Opacity * share * share < .06f || x is < 1 or >= width - 1 || y is < 1 or >= height - 1 ||
+                plain.DepthAt(x, y) < 1)
+                continue;
+            expected++;
+            if (Changed(plain, white, x, y)) found++;
+        }
+        Assert.IsGreaterThan(100, expected);
+        Assert.IsGreaterThanOrEqualTo(expected * .99, found, $"{found} of {expected} reference flakes are visible.");
+
+        // The wall stands four metres to the north. It snows only behind it.
+        var behind = Render(SceneRain(1, (_, y) => y >= 5 ? float.NegativeInfinity : float.NaN) with { Snow = 1, Light = new(2) });
+        var changed = 0;
+        for (var y = 0; y < height; y++)
+        for (var x = 0; x < width; x++)
+        {
+            Assert.AreEqual(plain.DepthAt(x, y), white.DepthAt(x, y));
+            Assert.AreEqual(plain.ColorAt(x, y)[3], white.ColorAt(x, y)[3]);
+            if (!Changed(plain, behind, x, y)) continue;
+            changed++;
+            Assert.AreEqual(1f, plain.DepthAt(x, y), $"Snow behind the wall covers it at {x},{y}.");
+        }
+        Assert.IsGreaterThan(200, changed);
+        CloseFilteringDevice(gpu);
+        Assert.AreEqual(0UL, gpu.FinalDebugSummary!.Warnings);
+
+        OffscreenFrame Render(RenderRain? value) =>
+            GpuDevice.RenderOffscreen(gpu, width, height, new(++sequence, Vector4.UnitW, scene with { Rain = value }));
+    }
+
+    [TestMethod]
     public void WarpSceneOutputWithoutLinearColorIgnoresRain()
     {
         var scene = SceneOutputScene();
@@ -118,9 +176,9 @@ public sealed partial class PresentationSmokeTests
         await run.Resize(640, 360);
         var camera = run.NaturalCamera(rise: .1f) with { Sky = LayeredForegroundSky(run.NaturalSky(rise: .1f)) };
         var dry = await run.Draw(camera);
-        foreach (var (strength, name) in new[] { (.5f, "rain-ordinary"), (1f, "rain-heavy") })
+        foreach (var (strength, snow, name) in new[] { (.5f, 0f, "rain-ordinary"), (1f, 0f, "rain-heavy"), (1f, .5f, "sleet-heavy"), (1f, 1f, "snow-heavy") })
         {
-            var wet = await run.Draw(camera with { Rain = NaturalRain(camera, strength) });
+            var wet = await run.Draw(camera with { Rain = NaturalRain(camera, strength) with { Snow = snow } });
             SaveVolumeSeamEvidence(dry.Pixels, wet.Pixels, name);
             Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, dry.Snapshot.OpticalStatus);
             Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, wet.Snapshot.OpticalStatus);

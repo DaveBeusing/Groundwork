@@ -10,6 +10,18 @@ internal readonly record struct RainVolume(float SizeMeters, float StreakMeters,
 /// <summary>A visible streak relative to the camera in the upright frame of the rain.</summary>
 internal readonly record struct RainStreak(Vector3 Bottom, float TopZ, float Opacity);
 
+/// <summary>One of the two volumes of snow. A flake sways inside a circle, so it fades out before the side.</summary>
+internal readonly record struct SnowVolume(float SizeMeters, float FlakeMeters, float SwayMeters,
+    float FadeInStart, float FadeInEnd, float FadeOutStart, float FadeOutEnd);
+
+/// <summary>A visible flake relative to the camera in the upright frame of the rain.</summary>
+internal readonly record struct SnowFlake(Vector3 Center, float DiameterMeters, float Opacity);
+
+/// <summary>Tail of the constant buffer in Rain.hlsl, behind the packed ground.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct SnowConstants(Vector4 NearOffset, Vector4 FarOffset, Vector4 NearFall, Vector4 FarFall,
+    Vector4 Sway);
+
 /// <summary>Head of the constant buffer in Rain.hlsl. The packed ground follows it.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct RainConstants(Matrix4x4 ToClip, Vector3 Light, float PixelTangent,
@@ -35,6 +47,9 @@ internal static class RainStreaks
     internal static float Count(float strength) => MaximumPerVolume * strength * strength;
 
     internal static int VertexCount(float strength) => 6 * (int)MathF.Ceiling(Count(strength));
+
+    /// <summary>Streaks per volume beside the frozen part.</summary>
+    internal static float Count(in RenderRain rain) => Count(rain.Strength) * (1 - rain.Snow);
 
     /// <param name="view">Rotation of the camera. Its translation has no influence.</param>
     internal static RainConstants Prepare(in RenderRain rain, Matrix4x4 view, in Matrix4x4 projection,
@@ -81,30 +96,30 @@ internal static class RainStreaks
     }
 
     private static Vector4 Offset(in RenderRain rain, in RainVolume shape) =>
-        new(Reduce(rain.EyeMeters.X, shape), Reduce(rain.EyeMeters.Y, shape), 0, 0);
+        new(Reduce(rain.EyeMeters.X, shape.SizeMeters), Reduce(rain.EyeMeters.Y, shape.SizeMeters), 0, 0);
 
     // A streak sinks in the world, and the world sinks past a climbing camera.
     private static Vector4 Fall(in RenderRain rain, in RainVolume shape) => new(
-        Reduce(rain.EyeMeters.Z + FallSpeeds[0] * rain.Seconds, shape), Reduce(rain.EyeMeters.Z + FallSpeeds[1] * rain.Seconds, shape),
-        Reduce(rain.EyeMeters.Z + FallSpeeds[2] * rain.Seconds, shape), Reduce(rain.EyeMeters.Z + FallSpeeds[3] * rain.Seconds, shape));
+        Reduce(rain.EyeMeters.Z + FallSpeeds[0] * rain.Seconds, shape.SizeMeters), Reduce(rain.EyeMeters.Z + FallSpeeds[1] * rain.Seconds, shape.SizeMeters),
+        Reduce(rain.EyeMeters.Z + FallSpeeds[2] * rain.Seconds, shape.SizeMeters), Reduce(rain.EyeMeters.Z + FallSpeeds[3] * rain.Seconds, shape.SizeMeters));
 
-    private static float Reduce(double meters, in RainVolume shape)
+    internal static float Reduce(double value, double period)
     {
-        var turns = meters / shape.SizeMeters;
+        var turns = value / period;
         return (float)(turns - Math.Floor(turns));
     }
 
-    private static float Unit(uint value) => (value >> 8) * (1f / (1 << 24));
-    private static float Wrap(float value) => value - MathF.Floor(value);
+    internal static float Unit(uint value) => (value >> 8) * (1f / (1 << 24));
+    internal static float Wrap(float value) => value - MathF.Floor(value);
 
-    private static float Smooth(float low, float high, float value)
+    internal static float Smooth(float low, float high, float value)
     {
         var t = Math.Clamp((value - low) / (high - low), 0, 1);
         return t * t * (3 - 2 * t);
     }
 
     // Jarzynski and Olano, Hash Functions for GPU Rendering, pcg3d.
-    private static (uint X, uint Y, uint Z) Hash(uint x, uint y, uint z)
+    internal static (uint X, uint Y, uint Z) Hash(uint x, uint y, uint z)
     {
         unchecked
         {

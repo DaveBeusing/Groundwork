@@ -138,6 +138,8 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/PropShadowMask.ps.dxil" LogicalName="PropShadowMask.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Rain.vs.dxil" LogicalName="Rain.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Rain.ps.dxil" LogicalName="Rain.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Snow.vs.dxil" LogicalName="Snow.vs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Snow.ps.dxil" LogicalName="Snow.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneOutput.vs.dxil" LogicalName="SceneOutput.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneOutput.ps.dxil" LogicalName="SceneOutput.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SkyLookup.ps.dxil" LogicalName="SkyLookup.ps.dxil" WithCulture="false" />
