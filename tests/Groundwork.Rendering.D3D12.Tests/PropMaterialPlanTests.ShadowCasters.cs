@@ -1,4 +1,5 @@
 using System.Numerics;
+using Groundwork.Voxels;
 
 namespace Groundwork.Rendering.D3D12.Tests;
 
@@ -164,5 +165,27 @@ public sealed partial class PropMaterialPlanTests
         var output = new PropFrameReference[selection.Count];
         selection.Write(output);
         return [.. output.Select(reference => reference.Payload).Order()];
+    }
+
+    /// <summary>The GPU comparison of prop shadows needs both maps drawn in each of its frames. This checks its camera without a GPU.</summary>
+    [TestMethod]
+    public void ShadowScreenCameraMovesBothMapsInEveryFrame()
+    {
+        foreach (var (frames, aspect) in new[] { (2000, 1920f / 1080), (8, 320f / 180) })
+        {
+            (ShadowCascade Near, ShadowCascade Far) previous = default;
+            for (var i = 0; i < frames + PresentationSmokeTests.PropShadowScreenWarmup; i++)
+            {
+                var camera = PresentationSmokeTests.PropShadowScreenCamera(new(new(1, (ulong)i + 1, PlanetLocalFrame.Create(default)), default, -Vector3.UnitZ,
+                    Vector3.UnitY, .8f, .1f, 100, Vector4.One, Vector4.Zero) { TerrainShadows = true }, i);
+                Assert.IsTrue(D3D12Renderer.TryCreateVolumeFrame(camera, (ulong)i + 1, out var frame));
+                var scene = frame.Scene!.Value;
+                var (near, far) = ShadowBasis.Create(scene.Sunlight!.Value.Direction).FitCascades(scene, aspect);
+                Assert.IsTrue(near.Valid && far.Valid);
+                Assert.AreNotEqual(previous.Near, near, $"Frame {i} keeps the near map.");
+                Assert.AreNotEqual(previous.Far, far, $"Frame {i} keeps the far map.");
+                previous = (near, far);
+            }
+        }
     }
 }

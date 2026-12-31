@@ -95,9 +95,9 @@ maps are reused. If the pipelines or the buffer cannot be created, the terrain
 keeps its shadows and props cast none.
 
 The opt-in GPU comparison draws 1,024 props with 96 masked leaf quads per tree
-at 1920×1080. The camera turns, so both maps are redrawn in every frame. It
-alternates terrain shadows without and with props over five pairs of 2,000
-frames and prints one JSON line per run:
+at 1920×1080. The camera turns by equal steps, so both maps are redrawn in
+every frame. It alternates terrain shadows without and with props over five
+pairs of 2,000 frames and prints one JSON line per run:
 
 ```powershell
 $env:GROUNDWORK_WP15_PROP_SHADOW_SCREEN = 'Hardware'
