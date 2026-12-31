@@ -11,7 +11,7 @@ Fill a `PlanetLandscapeShape`, construct a `PlanetLandscapeRecipe` with the scal
 - **`MountainPermille`:** the part of the land that ranges may cover. They fade out towards the coast.
 - **`SampleLandform`:** elevation of the exact ground.
 - **`SampleLandscape`:** height, share of mountains and distance from the coast at a place, for climate, plants and maps.
-- **`SampleDistantElevation`:** elevation for drawing from a distance. It costs one control point instead of 64. Over 2,000 places on each of three seeds it differs from the ground by 0.03 cells on average and 2 cells at most.
+- **`SampleDistantElevation`:** elevation for drawing from a distance. It costs one control point instead of 64. It differs from the ground by 0.03 cells on average and by up to 3.2 cells on steep mountains. The [distant terrain](../../src/Groundwork.Voxels/PlanetDistantTerrain.cs) therefore uses the real ground for the vertices below near geometry.
 
 The radius is limited to 16,777,216 cells. The highest ground is the sum of plain, hill, mountain and detail heights. Hosts need it to place clouds and orbits.
 
