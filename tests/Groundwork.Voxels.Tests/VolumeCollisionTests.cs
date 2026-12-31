@@ -838,6 +838,41 @@ public sealed class VolumeCollisionTests
         Assert.Fail("Climb movement evidence was not recorded.");
     }
 
+    [TestMethod]
+    public async Task WaterMovementPublishesTheSpeedOfTheHost()
+    {
+        var state = new PlanetWalkState(P(0, 0, 16.4), P(1, 0, 0), default);
+        using var run = new Run(p => Math.Min(p.Z - 16, 19 - p.Z), state.Position);
+        await run.Publish();
+        using var frame = await run.Open();
+
+        foreach (var invalid in new[] { double.NaN, double.PositiveInfinity, 60.1, -60.1 })
+        {
+            Assert.IsNull(run.Coordinator.TryPlanMovementInWater(state, 0, 0, invalid, out var refused));
+            Assert.AreEqual(VolumeQueryStatus.Invalid, refused);
+        }
+        // The roof stops the rise.
+        var below = run.Coordinator.TryPlanMovementInWater(state, 0, 0, 60, out var status);
+        Assert.AreEqual(VolumeQueryStatus.Clear, status);
+        Assert.IsLessThan(17.35, below!.Result.State.Position.Z);
+        Assert.AreEqual(0d, below.Result.State.Velocity.Z);
+
+        var rise = run.Coordinator.TryPlanMovementInWater(state, 0, 0, 1.5, out status);
+        Assert.AreEqual(VolumeQueryStatus.Clear, status);
+        Assert.AreEqual(16.4 + 1.5 / 60, rise!.Result.State.Position.Z, 1e-9);
+        var cut = await CoreRuntimeFixture.SealAsync(run.World, run.Tick, BarrierKind.CommitResults);
+        var publication = run.Coordinator.TryPrepareMovement(rise, cut, []);
+        Assert.IsNotNull(publication);
+        Assert.AreEqual(BarrierStatus.Committed, run.World.Publication.Finalization.TryFinalize(publication).Status);
+        while (run.Coordinator.TryReadEvent(out var entry))
+            if (entry.Kind == VolumeEventKind.MovementCommit)
+            {
+                Assert.AreEqual(1.5, entry.Movement!.Value.VerticalSpeed);
+                return;
+            }
+        Assert.Fail("Movement evidence was not recorded.");
+    }
+
     /// <summary>The fleet's default projected contact with a reused leaf cache, from rolling speed to 20 m per tick.</summary>
     [TestMethod]
     public async Task FastSpheresNeverPassAThinWallWithProjectedContact()
