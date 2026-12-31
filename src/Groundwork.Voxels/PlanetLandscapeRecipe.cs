@@ -24,6 +24,12 @@ public sealed record PlanetLandscapeShape
     public required int MountainHeightCells { get; init; }
     /// <summary>Rough ground in the mountains. Plains get a quarter of it and shores less.</summary>
     public required int DetailHeightCells { get; init; }
+    /// <summary>Distance from one river to the next, or 0 for a planet without rivers.</summary>
+    public int RiverScaleCells { get; init; }
+    /// <summary>Width of the water where a river meets the sea. It narrows to a quarter of that inland.</summary>
+    public int RiverWidthCells { get; init; }
+    /// <summary>Depth in the middle of a river mouth.</summary>
+    public int RiverDepthCells { get; init; }
 }
 
 /// <summary>Validated and versioned identity of a <see cref="PlanetLandscapeShape"/>.</summary>
@@ -45,6 +51,17 @@ public sealed class PlanetLandscapeRecipe
         Range(shape.MountainHeightCells, 0, 8192, nameof(shape));
         // More would let the ground lean over, because the detail also varies with height.
         Range(shape.DetailHeightCells, 0, 4, nameof(shape));
+        var rivers = shape.RiverScaleCells != 0;
+        if (rivers)
+        {
+            Scale(shape.RiverScaleCells, 1024, nameof(shape));
+            // The narrow end needs three control points, or the spline would close it.
+            Range(shape.RiverWidthCells, 96, shape.RiverScaleCells / 8, nameof(shape));
+            // The bed stays inside the depth that the sea and its hills can reach.
+            Range(shape.RiverDepthCells, 4, Math.Min(256, shape.SeaDepthCells + shape.HillHeightCells), nameof(shape));
+        }
+        else if (shape.RiverWidthCells != 0 || shape.RiverDepthCells != 0)
+            throw new ArgumentException("A planet without rivers has no width or depth for them.", nameof(shape));
         if (!PlanetDensityField.CanReuse(materialScaleCells))
             throw new ArgumentOutOfRangeException(nameof(materialScaleCells), "Expected 24 to 32768 cells, a power of two or three times one.");
 
@@ -55,9 +72,10 @@ public sealed class PlanetLandscapeRecipe
         // Holds the materials and the outer bounds of the elevation for the shared parts of the field.
         Envelope = new(ContinentScale, low, high, new(1, 0), new(1, 0), new(1, 0), materialScaleCells, baseMaterial, alternateMaterial);
 
-        // PLS1, the shape in declaration order as signed Int32, material scale, and both materials as UInt16, little endian.
-        Span<byte> canonical = stackalloc byte[56];
-        "PLS1"u8.CopyTo(canonical);
+        // PLS1, the eleven values without rivers as signed Int32, material scale, and both materials as UInt16, little endian.
+        // With rivers it is PLS2, and their three values follow at the end.
+        Span<byte> canonical = stackalloc byte[rivers ? 68 : 56];
+        (rivers ? "PLS2"u8 : "PLS1"u8).CopyTo(canonical);
         ReadOnlySpan<int> values =
         [
             shape.ContinentScaleCells, shape.RangeScaleCells, shape.RidgeScaleCells, shape.HillScaleCells,
@@ -68,6 +86,12 @@ public sealed class PlanetLandscapeRecipe
             BinaryPrimitives.WriteInt32LittleEndian(canonical[(4 + 4 * index)..], values[index]);
         BinaryPrimitives.WriteUInt16LittleEndian(canonical[52..], baseMaterial);
         BinaryPrimitives.WriteUInt16LittleEndian(canonical[54..], alternateMaterial);
+        if (rivers)
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(canonical[56..], shape.RiverScaleCells);
+            BinaryPrimitives.WriteInt32LittleEndian(canonical[60..], shape.RiverWidthCells);
+            BinaryPrimitives.WriteInt32LittleEndian(canonical[64..], shape.RiverDepthCells);
+        }
         ParameterSha256 = Convert.ToHexStringLower(SHA256.HashData(canonical));
 
         static void Scale(int value, int minimum, string name) => Range(value, minimum, 1 << 20, name);

@@ -105,9 +105,11 @@ public sealed class PlanetOpticalDistantTerrainTests
     }
 
     [TestMethod]
-    public void SheetStaysBelowTheGroundOnTheSteepestMountains()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void SheetStaysBelowTheGroundOnTheSteepestMountains(bool rivers)
     {
-        var source = PlanetLandscapeTests.Field(42);
+        var source = PlanetLandscapeTests.Field(42, rivers ? PlanetLandscapeTests.Rivers : null);
         // The steepest of evenly spread places, without two on the same slope.
         var steepest = Enumerable.Range(0, 6000).Select(index =>
         {
