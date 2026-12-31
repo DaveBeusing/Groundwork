@@ -197,9 +197,17 @@ public sealed partial class PresentationSmokeTests
         var adapter = Environment.GetEnvironmentVariable("GROUNDWORK_WP15_PROP_SHADOW_SCREEN");
         if (string.IsNullOrEmpty(adapter)) Assert.Inconclusive("An explicit GPU measurement window and opt-in are required.");
         Assert.IsTrue(adapter is "Hardware" or "Warp", "The opt-in must be exactly Hardware or Warp.");
-        var warp = adapter == "Warp";
+        RunPropShadowScreen(adapter == "Warp");
+    }
+
+    /// <summary>A short run of the comparison, so that the command works when a measurement window opens.</summary>
+    [TestMethod]
+    public void WarpPropMaterialShadowScreenRuns() => RunPropShadowScreen(warp: true);
+
+    private static void RunPropShadowScreen(bool warp)
+    {
         var frames = warp ? 8 : 2000;
-        const int warmup = 32;
+        const int warmup = PropShadowScreenWarmup;
         var (width, height) = warp ? (320, 180) : (1920, 1080);
         for (var pair = 0; pair < (warp ? 1 : 5); pair++)
             foreach (var on in new[] { pair % 2 == 1, pair % 2 == 0 })
@@ -219,16 +227,10 @@ public sealed partial class PresentationSmokeTests
                 D3D12PropStatistics statistics = default;
                 for (var i = 0; i < frames + warmup; i++)
                 {
-                    // Turning by one step redraws both maps in every frame.
-                    var angle = .3f * MathF.Sin(i * .1f);
-                    f.DrawLit(cut, camera => camera with
-                    {
-                        Position = new(0, 2, 0), Forward = new(MathF.Sin(angle), 0, -MathF.Cos(angle)), FieldOfView = 1.2f, FarPlane = 200,
-                        Sunlight = new(Vector3.Normalize(new(.6f, .6f, .4f)), new(.8f), new(.15f)), PropShadows = on,
-                    }, width, height);
+                    f.DrawLit(cut, camera => PropShadowScreenCamera(camera, i) with { PropShadows = on }, width, height);
                     if (i < warmup) continue;
                     var timing = f.Gpu.ReadShadowTimingForTests(f.Sequence);
-                    Assert.AreEqual(2, timing.ShadowPassCount);
+                    Assert.AreEqual(2, timing.ShadowPassCount, $"Frame {i} reused a shadow map.");
                     near.Add(timing.NearShadowMicroseconds);
                     far.Add(timing.FarShadowMicroseconds);
                     terrain.Add(timing.TerrainMicroseconds);
@@ -254,6 +256,20 @@ public sealed partial class PresentationSmokeTests
             return [At(.5), At(.95), At(.99)];
             double At(double quantile) => values[(int)Math.Ceiling(quantile * values.Count) - 1];
         }
+    }
+
+    internal const int PropShadowScreenWarmup = 32;
+
+    // The camera turns to and fro by equal steps. A map is reused while it moves by less than one texel, so the turn must
+    // not slow down at its ends.
+    internal static VolumeCamera PropShadowScreenCamera(VolumeCamera camera, int frame)
+    {
+        var angle = .03f * (Math.Abs(frame % 40 - 20) - 10);
+        return camera with
+        {
+            Position = new(0, 2, 0), Forward = new(MathF.Sin(angle), 0, -MathF.Cos(angle)), FieldOfView = 1.2f, FarPlane = 200,
+            Sunlight = new(Vector3.Normalize(new(.6f, .6f, .4f)), new(.8f), new(.15f)),
+        };
     }
 
     // 128 cells with eight props each, as near the ground in the game: masked crowns of 96 leaf quads and opaque rocks.
