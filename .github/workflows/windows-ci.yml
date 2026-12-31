@@ -397,6 +397,8 @@ jobs:
       - name: Verify bounded catalogue sky and native WARP preview
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
         run: |
+          python -B -m unittest discover -s eng/night-sky -p "test_*.py"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python eng/night-sky/cook_catalogue.py --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python eng/night-sky/cook_nebulae.py --check
