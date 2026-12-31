@@ -95,10 +95,29 @@ public sealed class RendererFrameAdmissionTests
         };
         foreach (var invalid in badScenes)
         {
+            Assert.IsFalse(new RenderFrame(2, Vector4.Zero, invalid).IsValid);
             Assert.AreEqual(RenderSubmissionResult.InvalidFrame, queue.TrySubmit(new RenderFrame(2, Vector4.Zero, invalid)));
         }
 
         Assert.AreEqual(RenderSubmissionResult.InvalidFrame, queue.TrySubmit(default));
+        Assert.AreEqual(1UL, queue.Read().LastAcceptedSequence);
+        Assert.AreEqual(0UL, queue.Read().ReplacedFrames);
+        Assert.IsTrue(queue.TryTakeLatest(out var actual));
+        Assert.AreEqual(first, actual);
+    }
+
+    [TestMethod]
+    [DataRow(float.Epsilon, .1f, 100f)]
+    [DataRow(1f, 2e38f, 3e38f)]
+    public void NonfiniteIntrinsicProjectionCannotAdvanceSequenceOrReplacePendingFrame(float fieldOfView, float near, float far)
+    {
+        var queue = Start();
+        var first = new RenderFrame(1, Vector4.Zero, Scene);
+        Assert.AreEqual(RenderSubmissionResult.Accepted, queue.TrySubmit(first));
+        var invalid = new RenderFrame(2, Vector4.Zero,
+            Scene with { VerticalFieldOfView = fieldOfView, NearPlane = near, FarPlane = far });
+        Assert.IsFalse(invalid.IsValid);
+        Assert.AreEqual(RenderSubmissionResult.InvalidFrame, queue.TrySubmit(invalid));
         Assert.AreEqual(1UL, queue.Read().LastAcceptedSequence);
         Assert.AreEqual(0UL, queue.Read().ReplacedFrames);
         Assert.IsTrue(queue.TryTakeLatest(out var actual));
