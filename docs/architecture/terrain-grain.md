@@ -3,8 +3,9 @@
 `VolumeCamera.TerrainGrain` adds procedural fine structure to terrain that has
 only vertex colors. It is off by default and needs `VolumeCamera.Sunlight`.
 Frames without it take the previous shader path, and their constants and
-pixels stay the same. Terrain with a material or with texture maps ignores it,
-as do props.
+pixels stay the same. Terrain with a material or with mapped terrain materials
+ignores it, as do props. The static single-texture test route shares the
+untextured lighting and therefore shows the grain on top of its texture.
 
 **Pattern.** The pixel shader adds four layers of value noise with cells of
 about 67, 17, 4 and 1 cm. Their exact gradients tilt the shading normal, and
