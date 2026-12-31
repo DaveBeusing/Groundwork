@@ -20,6 +20,9 @@ namespace Groundwork.Rendering;
 public readonly record struct RenderWater(double RadiusMeters, PropPoint Eye, double Seconds, float Wind,
     Vector3 Extinction, Vector3 Deep, Vector3 Zenith, Vector3 Horizon)
 {
+    /// <summary>Lakes above the sea, in the same light and wind. They need no order. Null draws the sea alone.</summary>
+    public RenderLakes? Lakes { get; init; }
+
     public const double MinimumRadiusMeters = 256;
     public const double MaximumRadiusMeters = 1e8;
     public const float MaximumRadiance = 1024;

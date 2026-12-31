@@ -3,7 +3,8 @@ using TerraFX.Interop.DirectX;
 namespace Groundwork.Rendering.D3D12;
 
 /// <summary>Retains native resources across consecutive renderers on the same adapter.</summary>
-/// <remarks>Only one renderer can use the session at a time. Each renderer must settle its submissions before detaching.</remarks>
+/// <remarks>Only one renderer can use the session at a time. Each renderer must settle its submissions before detaching.
+/// The first session of a process also compiles the renderer stop in the background.</remarks>
 public sealed unsafe class D3D12DeviceSession : IDisposable
 {
     private readonly Lock _gate = new();
@@ -43,6 +44,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         UseWarp = useWarp;
         if (reuseDirectQueue)
             _queueName = $"Groundwork retained direct queue {Guid.NewGuid():N}";
+        RendererStopPreparation.Start();
     }
 
     internal D3D12DiagnosticsOptions Diagnostics { get; }

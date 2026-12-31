@@ -25,6 +25,9 @@ cbuffer WaterFrame : register(b0)
     float Padding;
     float3 Fog;
     float Padding2;
+    // From the camera to the middle of a lake, and how far its surface reaches. A reach of zero is the sea.
+    float3 Middle;
+    float Reach;
     float4 Waves[WaveCount];
     float4 Slopes[WaveCount / 4];
 };
@@ -81,7 +84,8 @@ bool TryHit(float3 direction, out float distance)
         if (!(root >= 0) || !(middle < 0))
             return false;
         distance = rest / (sqrt(root) - middle);
-        return true;
+        float3 aside = direction * distance - Middle;
+        return Reach == 0 || dot(aside, aside) <= Reach * Reach;
     }
     distance = middle > 0 ? -rest / (middle + sqrt(root)) : sqrt(root) - middle;
     return true;

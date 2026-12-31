@@ -47,11 +47,11 @@ float3 TurnTerrainGrain(float3 value)
         2 * value.x - 2 * value.y + value.z);
 }
 
-void AddTerrainGrain(float3 turned, float footprint, float cellsPerThreeMeters, float slope, float light, bool ridged,
-    inout float4 grain)
+void AddTerrainGrain(float3 turned, float footprint, float strength, float cellsPerThreeMeters, float slope, float light,
+    bool ridged, inout float4 grain)
 {
     // A layer fades out before its cells become smaller than two pixels.
-    float weight = saturate(1.5 - 6 * footprint * cellsPerThreeMeters);
+    float weight = strength * saturate(1.5 - 6 * footprint * cellsPerThreeMeters);
     [branch] if (weight > 0)
     {
         // 256 m hold this whole number of cells.
@@ -62,18 +62,18 @@ void AddTerrainGrain(float3 turned, float footprint, float cellsPerThreeMeters, 
     }
 }
 
-// Returns the brightness factor and tilts the unit normal. Derivatives run before the layer branches.
-float ApplyTerrainGrain(float3 local, float3 offset, inout float3 normal)
+// Returns the brightness factor and tilts the unit normal, both by a strength from 0 to 1. Derivatives run before the layer branches.
+float ApplyTerrainGrain(float3 local, float3 offset, float strength, inout float3 normal)
 {
     float3 across = ddx(local);
     float3 down = ddy(local);
     float footprint = sqrt(max(dot(across, across), dot(down, down)));
     float3 turned = TurnTerrainGrain(local + offset);
     float4 grain = 0;
-    AddTerrainGrain(turned, footprint, 0.5, 0.20, 0.13, false, grain);
-    AddTerrainGrain(turned, footprint, 2, 0.08, 0.09, true, grain);
-    AddTerrainGrain(turned, footprint, 8, 0.20, 0.14, false, grain);
-    AddTerrainGrain(turned, footprint, 32, 0.16, 0.10, false, grain);
+    AddTerrainGrain(turned, footprint, strength, 0.5, 0.20, 0.13, false, grain);
+    AddTerrainGrain(turned, footprint, strength, 2, 0.08, 0.09, true, grain);
+    AddTerrainGrain(turned, footprint, strength, 8, 0.20, 0.14, false, grain);
+    AddTerrainGrain(turned, footprint, strength, 32, 0.16, 0.10, false, grain);
     float3 gradient = TurnTerrainGrain(grain.xyz) / 3;
     normal = normalize(normal - gradient + normal * dot(gradient, normal));
     return max(0.2, 1 + grain.w);
