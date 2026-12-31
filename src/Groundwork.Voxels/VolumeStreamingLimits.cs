@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text;
+
 namespace Groundwork.Voxels;
 
 public enum VolumeWorkClass { Baseline, Movement, FirstEdit, Recovery, Speculative }
@@ -23,6 +26,16 @@ public readonly record struct VolumeResources(long CpuBytes, long NativeBytes, l
         a.CpuBytes - b.CpuBytes, a.NativeBytes - b.NativeBytes, a.UploadBytes - b.UploadBytes,
         a.RetirementBytes - b.RetirementBytes, a.DensityJobs - b.DensityJobs, a.MeshJobs - b.MeshJobs,
         a.QueueSlots - b.QueueSlots, a.LeaseSlots - b.LeaseSlots, a.RetirementSlots - b.RetirementSlots));
+
+    // The generated text would print Retained, which is itself a VolumeResources, without end.
+    private bool PrintMembers(StringBuilder builder)
+    {
+        builder.Append(CultureInfo.InvariantCulture, $"CpuBytes = {CpuBytes}, NativeBytes = {NativeBytes}, ")
+            .Append(CultureInfo.InvariantCulture, $"UploadBytes = {UploadBytes}, RetirementBytes = {RetirementBytes}, ")
+            .Append(CultureInfo.InvariantCulture, $"DensityJobs = {DensityJobs}, MeshJobs = {MeshJobs}, QueueSlots = {QueueSlots}, ")
+            .Append(CultureInfo.InvariantCulture, $"LeaseSlots = {LeaseSlots}, RetirementSlots = {RetirementSlots}");
+        return true;
+    }
 
     public VolumeResources Retained => this with { DensityJobs = 0, MeshJobs = 0, QueueSlots = 0 };
     public static VolumeResources Peak(VolumeResources a, VolumeResources b) => new(
