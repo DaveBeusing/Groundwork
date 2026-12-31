@@ -1,6 +1,6 @@
 # GPU time per optical effect
 
-Measures what clouds, cloud layers, the aurora and ground fog each add to the optical composite, and what rain costs, at 1920×1080. Run it on the designated reference workstation only, with unchanged driver and power settings and no other GPU load.
+Measures what clouds, cloud layers, the aurora and ground fog each add to the optical composite, and what rain and water cost, at 1920×1080. Run it on the designated reference workstation only, with unchanged driver and power settings and no other GPU load.
 
 ```powershell
 ./benchmarks/Measure-OpticalEffects.ps1 -MachineLabel reference-candidate -OutputDirectory ./artifacts/optical-effects
@@ -11,6 +11,6 @@ Each of the three runs starts a fresh test process and records 24 frames per eff
 - `world-day` and `world-night` use the installed terrain with the foreground route. `air` is the same frame with an empty fog and no other effect, and `aboveAirUs` is the median above it. The effects run one at a time, then `layers-aurora-fog` together. `layers-temporal-stars` adds the full night sky, which has no light by day.
 - `globe-below`, `globe-inside`, `globe-above` and `globe-orbit` draw broken layers and a closed deck around the orbital globe. They have no air comparator, so only their total counts.
 
-`summary.json` holds the median over the runs of each run's median and p95. For cloud layers `noiseUs`, `traceUs`, `resolveUs` and `compositeUs` split the total; trace and resolve belong to the temporal route. The timestamps bracket the `OpticalComposite` pass alone. They leave out the terrain, shadows and scene output. `rainUs` is the `Rain` pass on its own. It is not part of the total. Rain is off except in `layers-rain` with ordinary and `layers-rain-heavy` with full strength, both over open ground.
+`summary.json` holds the median over the runs of each run's median and p95. For cloud layers `noiseUs`, `traceUs`, `resolveUs` and `compositeUs` split the total; trace and resolve belong to the temporal route. The timestamps bracket the `OpticalComposite` pass alone. They leave out the terrain, shadows and scene output. `rainUs` is the `Rain` pass on its own. It is not part of the total. Rain is off except in `layers-rain` with ordinary and `layers-rain-heavy` with full strength, both over open ground. `waterUs` adds the color and depth of the water in both opaque passes, also outside of the total. Water is off except in `layers-water`, where it lies half a metre below the camera.
 
 Stop when a run fails, a frame falls back to another route, or the adapter changes; the script then writes no summary. Do not repeat runs until a limit is met. The limits and the decision for each effect are recorded in the issue that asks for the measurement.
