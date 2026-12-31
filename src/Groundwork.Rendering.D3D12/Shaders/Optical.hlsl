@@ -706,6 +706,10 @@ float4 OpticalPS(SkyVertex input) : SV_Target
     // An opaque hit lies inside the fine terrain box, while a sky ray crosses every shell.
     // A quarter of the samples resolves this short prefix. At least 32 cover all intervals.
     if (opaque) budget = max(budget / 4, 32);
+#if defined(REDUCED_CLOUDS)
+    // Without ground fog, terrain below the clouds has one interval of air. Few samples keep up with it.
+    if (opaque && GroundFogRadial.w <= 0) budget = min(budget, ReducedAirSteps(eye, ray, rayLength, farDistance));
+#endif
 #endif
     uint remaining = budget - 2 * active;
     uint used = 0;

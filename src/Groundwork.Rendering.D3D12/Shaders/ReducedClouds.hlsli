@@ -158,6 +158,35 @@ bool TryLoadReducedClouds(uint2 pixel, out float4 radiance, out float4 transmiss
     return all(highest - lowest <= 0.05);
 }
 
+#if defined(VOLUME_FOREGROUND_OPTICS)
+static const uint ReducedAllSamples = 128;
+
+// Samples through air alone, for a ray that ends below the clouds and the aurora. Every other ray keeps all samples, and
+// so does a low sun at either end: its light and the shadow of the planet change too fast along the ray.
+uint ReducedAirSteps(float3 eye, float3 ray, float rayLength, float end)
+{
+    float3 last = eye + ray * end;
+    float2 radius = float2(length(eye), length(last));
+    float lowest = EyeOuter.w;
+    if (CloudIdentity.z != 0) lowest = min(lowest, 1 + CloudShell.x);
+    if (AuroraPhase.z != 0) lowest = min(lowest, 1 + AuroraShell.x);
+    // A straight line inside a sphere ends inside, so both ends decide.
+    if (max(radius.x, radius.y) >= lowest) return ReducedAllSamples;
+    float2 sunHeight = float2(dot(eye, SunEnergy.xyz), dot(last, SunEnergy.xyz)) / radius;
+    // The shadow leaves no sunlight below the clouds once the sun is deeper than this.
+    bool sunlit = SunEnergy.w > 0 && max(sunHeight.x, sunHeight.y) > -0.3;
+    if (sunlit && min(sunHeight.x, sunHeight.y) < 0.2) return ReducedAllSamples;
+    // The number follows the change of the density with the height, weighted by the density itself.
+    float low = length(eye + ray * clamp(-dot(eye, ray) / dot(ray, ray), 0, end));
+    float2 change = sqrt(OpticalDensity(eye * (low / radius.x))) * (max(radius.x, radius.y) - low) *
+        float2(RayleighInverseHeight.w, AerosolInverseHeight.w);
+    float needed = 4 * max(change.x, change.y);
+    // The sun turns along the ray. One sample more for each fortieth of the planet radius keeps up with it.
+    if (sunlit) needed = max(needed, 4 + 40 * end * rayLength);
+    return clamp((uint)ceil(needed), 3u, 32u);
+}
+#endif
+
 #endif
 
 #if defined(LAYERED_CLOUDS)
