@@ -63,7 +63,18 @@ internal sealed unsafe partial class GpuDevice
         try
         {
             // The heap is rewritten only with an idle queue, together with the depth target.
-            _device->CreateShaderResourceView(color, null, _sceneColorSrv->GetCPUDescriptorHandleForHeapStart());
+            var view = _sceneColorSrv->GetCPUDescriptorHandleForHeapStart();
+            _device->CreateShaderResourceView(color, null, view);
+            // Water reads the depth of the scene behind it.
+            var depth = new D3D12_SHADER_RESOURCE_VIEW_DESC
+            {
+                Format = DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT,
+                ViewDimension = D3D12_SRV_DIMENSION.D3D12_SRV_DIMENSION_TEXTURE2D,
+                Shader4ComponentMapping = 5768, // Identity component mapping.
+            };
+            depth.Texture2D.MipLevels = 1;
+            view.ptr += _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+            _device->CreateShaderResourceView(_depth, &depth, view);
             _sceneColorTarget = new GpuTarget(this, color, width, height, _depthGeneration,
                 preservesColorOnPresent: false, D3D12ResourceOwner.SceneColor);
         }
@@ -81,7 +92,7 @@ internal sealed unsafe partial class GpuDevice
             var heapDescription = new D3D12_DESCRIPTOR_HEAP_DESC
             {
                 Type = D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
-                NumDescriptors = 1,
+                NumDescriptors = 2,
                 Flags = D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
             };
             ID3D12DescriptorHeap* heap = null;

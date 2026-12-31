@@ -128,6 +128,10 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.TemporalCloudResolve.ps.dxil" LogicalName="SceneColor.TemporalCloudResolve.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/CloudColumns.cs.dxil" LogicalName="CloudColumns.cs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/CloudBulges.cs.dxil" LogicalName="CloudBulges.cs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Water.vs.dxil" LogicalName="Water.vs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Water.ps.dxil" LogicalName="Water.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/WaterDepth.ps.dxil" LogicalName="WaterDepth.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Underwater.ps.dxil" LogicalName="Underwater.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Rain.vs.dxil" LogicalName="Rain.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Rain.ps.dxil" LogicalName="Rain.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneOutput.vs.dxil" LogicalName="SceneOutput.vs.dxil" WithCulture="false" />

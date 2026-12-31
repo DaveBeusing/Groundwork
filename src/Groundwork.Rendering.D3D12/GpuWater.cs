@@ -1,0 +1,240 @@
+using System.Runtime.InteropServices;
+using TerraFX.Interop.DirectX;
+using static Groundwork.Rendering.D3D12.GpuNative;
+using static TerraFX.Interop.Windows.Windows;
+
+namespace Groundwork.Rendering.D3D12;
+
+internal sealed unsafe partial class GpuDevice
+{
+    private enum WaterView : byte { None, Surface, Underwater }
+
+    private const int WaterConstantStride = 512;
+    private const DXGI_FORMAT OpticalSceneFormat = DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT;
+    private ID3D12RootSignature* _waterRoot;
+    private ID3D12PipelineState* _waterPipeline;
+    private ID3D12PipelineState* _waterOpticalPipeline;
+    private ID3D12PipelineState* _waterDepthPipeline;
+    private ID3D12PipelineState* _underwaterPipeline;
+    private ID3D12Resource* _waterConstants;
+    private byte* _waterMapped;
+    private bool _waterUnavailable;
+
+    // The first frame with water creates everything. Frames without it never reach this.
+    private WaterView PrepareWater(in RenderFrame frame)
+    {
+        if (_waterUnavailable || !UsesSceneColor || frame.Scene is not { Water: { } water })
+            return WaterView.None;
+        try
+        {
+            if (_waterMapped == null)
+            {
+                _waterRoot = CreateWaterRoot();
+                _waterPipeline = CreateWaterPipeline("Water.ps.dxil", SceneColorFormat);
+                _waterDepthPipeline = CreateWaterPipeline("WaterDepth.ps.dxil", DXGI_FORMAT.DXGI_FORMAT_UNKNOWN);
+                _underwaterPipeline = CreateWaterPipeline("Underwater.ps.dxil", SceneColorFormat);
+                _waterConstants = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
+                    Buffer((ulong)(_frames.Length * WaterConstantStride)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
+                ObserveResource(_waterConstants, D3D12ResourceOwner.SceneColor);
+                void* mapped = null;
+                var unread = new D3D12_RANGE();
+                Check(_waterConstants->Map(0, &unread, &mapped), "Map water constants");
+                _waterMapped = (byte*)mapped;
+            }
+            // Clouds in front of terrain keep the world in a target of their own until the composite.
+            if (_recordingVolumeForeground && _waterOpticalPipeline == null)
+                _waterOpticalPipeline = CreateWaterPipeline("Water.ps.dxil", OpticalSceneFormat);
+        }
+        catch (GpuNativeException) when (!IsRemoved)
+        {
+            // The frame stays without water, and later frames do not try again.
+            _waterUnavailable = true;
+            ReleaseWater();
+            return WaterView.None;
+        }
+        return water.Eye.LengthSquared >= water.RadiusMeters * water.RadiusMeters ? WaterView.Surface : WaterView.Underwater;
+    }
+
+    // Once for each frame, before the first water pass.
+    private void WriteWaterConstants(GpuTarget target, in RenderScene scene)
+    {
+        var constants = WaterSurface.Prepare(scene.Water!.Value, scene.View, scene.VerticalFieldOfView, target.Width, target.Height,
+            scene.NearPlane, scene.FarPlane, scene.Sunlight, scene.Fog);
+        MemoryMarshal.Write(new Span<byte>(_waterMapped + _nextFrame * WaterConstantStride, WaterConstantStride), in constants);
+    }
+
+    private void DrawWater(ID3D12GraphicsCommandList* commands, GpuTarget target, D3D12_CPU_DESCRIPTOR_HANDLE rtv, bool optical)
+    {
+        ObserveUse(target.Buffer);
+        if (optical) ObserveUse(_opticalColor);
+        // The composite adds the fog of the optical target later.
+        DrawWaterColor(commands, target, rtv, optical ? _waterOpticalPipeline : _waterPipeline, optical ? 0 : 1);
+    }
+
+    private void DrawUnderwater(ID3D12GraphicsCommandList* commands, GpuTarget target)
+    {
+        ObserveUse(target.Buffer);
+        DrawWaterColor(commands, target, target.Rtv, _underwaterPipeline, 0);
+    }
+
+    private void DrawWaterColor(ID3D12GraphicsCommandList* commands, GpuTarget target, D3D12_CPU_DESCRIPTOR_HANDLE rtv,
+        ID3D12PipelineState* pipeline, float fog)
+    {
+        ObserveUse(_depth);
+        BindFrameRaster(commands, target);
+        commands->OMSetRenderTargets(1, &rtv, false, null);
+        RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE,
+            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        var heap = _sceneColorSrv;
+        commands->SetDescriptorHeaps(1, &heap);
+        BindWater(commands, pipeline);
+        commands->SetGraphicsRoot32BitConstants(1, 1, &fog, 0);
+        var depth = heap->GetGPUDescriptorHandleForHeapStart();
+        depth.ptr += _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        commands->SetGraphicsRootDescriptorTable(2, depth);
+        commands->DrawInstanced(3, 1, 0, 0);
+        RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    }
+
+    private void DrawWaterDepth(ID3D12GraphicsCommandList* commands, GpuTarget target)
+    {
+        ObserveUse(_depth);
+        BindFrameRaster(commands, target);
+        var dsv = _depthHeap->GetCPUDescriptorHandleForHeapStart();
+        commands->OMSetRenderTargets(0, null, false, &dsv);
+        BindWater(commands, _waterDepthPipeline);
+        commands->DrawInstanced(3, 1, 0, 0);
+    }
+
+    private void BindWater(ID3D12GraphicsCommandList* commands, ID3D12PipelineState* pipeline)
+    {
+        ObserveUse(_waterConstants);
+        commands->SetPipelineState(pipeline);
+        commands->SetGraphicsRootSignature(_waterRoot);
+        commands->SetGraphicsRootConstantBufferView(0, _waterConstants->GetGPUVirtualAddress() + (ulong)(_nextFrame * WaterConstantStride));
+    }
+
+    // Without a color format, the pipeline writes the depth of the surface.
+    private ID3D12PipelineState* CreateWaterPipeline(string shader, DXGI_FORMAT color)
+    {
+        var writesDepth = color == DXGI_FORMAT.DXGI_FORMAT_UNKNOWN;
+        var vertexShader = LoadShader("Water.vs.dxil");
+        var pixelShader = LoadShader(shader);
+        fixed (byte* vs = vertexShader, ps = pixelShader)
+        {
+            var description = new D3D12_GRAPHICS_PIPELINE_STATE_DESC
+            {
+                pRootSignature = _waterRoot,
+                VS = new D3D12_SHADER_BYTECODE { pShaderBytecode = vs, BytecodeLength = (nuint)vertexShader.Length },
+                PS = new D3D12_SHADER_BYTECODE { pShaderBytecode = ps, BytecodeLength = (nuint)pixelShader.Length },
+                SampleMask = uint.MaxValue,
+                RasterizerState = new D3D12_RASTERIZER_DESC
+                {
+                    FillMode = D3D12_FILL_MODE.D3D12_FILL_MODE_SOLID,
+                    CullMode = D3D12_CULL_MODE.D3D12_CULL_MODE_NONE,
+                    DepthClipEnable = true,
+                },
+                PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE.D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
+                SampleDesc = new DXGI_SAMPLE_DESC { Count = 1 },
+            };
+            if (writesDepth)
+            {
+                description.DSVFormat = DXGI_FORMAT.DXGI_FORMAT_D32_FLOAT;
+                description.DepthStencilState = new D3D12_DEPTH_STENCIL_DESC
+                {
+                    DepthEnable = true,
+                    DepthWriteMask = D3D12_DEPTH_WRITE_MASK.D3D12_DEPTH_WRITE_MASK_ALL,
+                    DepthFunc = D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_LESS,
+                };
+            }
+            else
+            {
+                description.NumRenderTargets = 1;
+                description.RTVFormats[0] = color;
+                // The second output of the shader is the part of the scene that stays, for each color.
+                description.BlendState.RenderTarget[0] = new D3D12_RENDER_TARGET_BLEND_DESC
+                {
+                    BlendEnable = true,
+                    SrcBlend = D3D12_BLEND.D3D12_BLEND_ONE,
+                    DestBlend = D3D12_BLEND.D3D12_BLEND_SRC1_COLOR,
+                    BlendOp = D3D12_BLEND_OP.D3D12_BLEND_OP_ADD,
+                    SrcBlendAlpha = D3D12_BLEND.D3D12_BLEND_ZERO,
+                    DestBlendAlpha = D3D12_BLEND.D3D12_BLEND_ONE,
+                    BlendOpAlpha = D3D12_BLEND_OP.D3D12_BLEND_OP_ADD,
+                    // Scene color alpha carries the point source mark of the sky.
+                    RenderTargetWriteMask = (byte)(D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_RED |
+                        D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_GREEN | D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_BLUE),
+                };
+            }
+            ID3D12PipelineState* pipeline = null;
+            var created = CreateGraphicsState(&description, &pipeline, shader);
+            if (created.Value < 0)
+                Release(pipeline);
+            Check(created, "Create water pipeline");
+            return pipeline;
+        }
+    }
+
+    private ID3D12RootSignature* CreateWaterRoot()
+    {
+        var range = new D3D12_DESCRIPTOR_RANGE
+        {
+            RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
+            NumDescriptors = 1,
+        };
+        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[3];
+        parameters[0] = new()
+        {
+            ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_CBV,
+            ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+        };
+        parameters[1] = new()
+        {
+            ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
+            Constants = new() { ShaderRegister = 1, Num32BitValues = 1 },
+            ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+        };
+        parameters[2] = new()
+        {
+            ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+            DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &range },
+            ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+        };
+        var description = new D3D12_ROOT_SIGNATURE_DESC { NumParameters = 3, pParameters = parameters };
+        ID3DBlob* blob = null;
+        ID3DBlob* error = null;
+        try
+        {
+            Check(SerializeRootSignature(&description, D3D_ROOT_SIGNATURE_VERSION.D3D_ROOT_SIGNATURE_VERSION_1,
+                &blob, &error), "Serialize water root");
+            ID3D12RootSignature* root = null;
+            var result = _device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(),
+                __uuidof<ID3D12RootSignature>(), (void**)&root);
+            if (result.Value < 0)
+                Release(root);
+            Check(result, "Create water root");
+            return root;
+        }
+        finally
+        {
+            Release(error);
+            Release(blob);
+        }
+    }
+
+    private void ReleaseWater()
+    {
+        if (_waterMapped != null) _waterConstants->Unmap(0, null);
+        ReleaseObservedResource(_waterConstants);
+        Release(_underwaterPipeline);
+        Release(_waterDepthPipeline);
+        Release(_waterOpticalPipeline);
+        Release(_waterPipeline);
+        Release(_waterRoot);
+        _waterConstants = null;
+        _waterMapped = null;
+        _underwaterPipeline = _waterDepthPipeline = _waterOpticalPipeline = _waterPipeline = null;
+        _waterRoot = null;
+    }
+}

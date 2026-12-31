@@ -23,6 +23,8 @@ internal readonly record struct SkyGpuTiming(double FrameMicroseconds, double Sk
     internal SkyGpuComputeEdges ComputeEdges { get; init; }
     internal SkyGpuCloudPasses CloudPasses { get; init; }
     internal double RainMicroseconds { get; init; }
+    /// <summary>Color and depth of the water, in both opaque passes of the foreground route.</summary>
+    internal double WaterMicroseconds { get; init; }
 }
 
 internal sealed unsafe partial class GpuDevice
@@ -104,6 +106,10 @@ internal sealed unsafe partial class GpuDevice
         internal uint CloudResolveEnd;
         internal uint RainStart;
         internal uint RainEnd;
+        internal uint WaterStart;
+        internal uint WaterEnd;
+        internal uint LegacyWaterStart;
+        internal uint LegacyWaterEnd;
     }
 
     private sealed class TerrainTiming : IDisposable
@@ -129,7 +135,7 @@ internal sealed unsafe partial class GpuDevice
             MeasuresPassEdges = measurePassEdges;
             MeasuresComputeEdges = measureComputeEdges;
 
-            var queryCount = measureSky ? ShadowQueryCount + 8 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
+            var queryCount = measureSky ? ShadowQueryCount + 12 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
             if (measurePassEdges)
                 queryCount += 2;
             if (measureComputeEdges)
@@ -259,6 +265,8 @@ internal sealed unsafe partial class GpuDevice
                         OptionalTick(ticks, layout.AtlasDispatchStart), OptionalTick(ticks, layout.AtlasDispatchEnd),
                         OptionalTick(ticks, layout.VrsDispatchStart), OptionalTick(ticks, layout.VrsDispatchEnd)) : default,
                     RainMicroseconds = layout.RainStart == 0 ? 0 : Microseconds(ticks, layout.RainStart, layout.RainEnd),
+                    WaterMicroseconds = (layout.WaterStart == 0 ? 0 : Microseconds(ticks, layout.WaterStart, layout.WaterEnd)) +
+                        (layout.LegacyWaterStart == 0 ? 0 : Microseconds(ticks, layout.LegacyWaterStart, layout.LegacyWaterEnd)),
                     CloudPasses = layout.CloudNoiseEnd == 0 ? default : new(
                         Microseconds(ticks, layout.SkyStart, layout.CloudNoiseEnd),
                         layout.CloudTraceEnd == 0 ? 0 : Microseconds(ticks, layout.CloudNoiseEnd, layout.CloudTraceEnd),
