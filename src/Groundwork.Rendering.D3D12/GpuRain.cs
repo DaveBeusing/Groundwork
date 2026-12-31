@@ -11,14 +11,36 @@ internal sealed unsafe partial class GpuDevice
     private const int RainConstantStride = 1536;
     private ID3D12RootSignature* _rainRoot;
     private ID3D12PipelineState* _rainPipeline;
+    private ID3D12PipelineState* _snowPipeline;
     private ID3D12Resource* _rainConstants;
     private byte* _rainMapped;
     private bool _rainUnavailable;
+    private bool _snowUnavailable;
 
     private readonly record struct RainDrawConstants(uint Volume, float Count);
 
     // The first frame with rain creates everything. Frames without rain never reach this.
-    private bool PrepareRain(in RenderFrame frame)
+    private bool PrepareRain(in RenderFrame frame) => PrepareRainStreaks(frame) &&
+        (frame.Scene!.Value.Rain!.Value.Snow == 0 || PrepareSnow());
+
+    // Snow shares the constants and the root of rain. Without it, its frames stay dry.
+    private bool PrepareSnow()
+    {
+        if (_snowPipeline != null || _snowUnavailable)
+            return !_snowUnavailable;
+        try
+        {
+            _snowPipeline = CreateRainPipeline("Snow.vs.dxil", "Snow.ps.dxil");
+            return true;
+        }
+        catch (GpuNativeException) when (!IsRemoved)
+        {
+            _snowUnavailable = true;
+            return false;
+        }
+    }
+
+    private bool PrepareRainStreaks(in RenderFrame frame)
     {
         if (_rainUnavailable || !UsesSceneColor || frame.Scene is not { Rain.Strength: > 0 })
             return false;
@@ -26,7 +48,8 @@ internal sealed unsafe partial class GpuDevice
             return true;
         try
         {
-            CreateRainPipeline();
+            _rainRoot = CreateRainRoot();
+            _rainPipeline = CreateRainPipeline("Rain.vs.dxil", "Rain.ps.dxil");
             _rainConstants = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
                 Buffer((ulong)(_frames.Length * RainConstantStride)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
             ObserveResource(_rainConstants, D3D12ResourceOwner.SceneColor);
@@ -55,30 +78,41 @@ internal sealed unsafe partial class GpuDevice
         var mapped = new Span<byte>(_rainMapped + offset, RainConstantStride);
         MemoryMarshal.Write(mapped, in constants);
         MemoryMarshal.AsBytes(rain.Ground.Tops).CopyTo(mapped[sizeof(RainConstants)..]);
+        if (rain.Snow > 0)
+        {
+            var snow = SnowFlakes.Prepare(rain);
+            MemoryMarshal.Write(mapped[(sizeof(RainConstants) + RainStreaks.GroundBytes)..], in snow);
+        }
 
         ObserveUse(target.Buffer);
         ObserveUse(_depth);
         ObserveUse(_rainConstants);
         // The pipeline tests the depth and never writes it, so the attachment keeps its state.
         BindFrameTargets(commands, target, target.Rtv, _depthHeap->GetCPUDescriptorHandleForHeapStart());
-        commands->SetPipelineState(_rainPipeline);
         commands->SetGraphicsRootSignature(_rainRoot);
         commands->SetGraphicsRootConstantBufferView(0, _rainConstants->GetGPUVirtualAddress() + (ulong)offset);
-        var vertices = (uint)RainStreaks.VertexCount(rain.Strength);
-        // Far streaks first, because the near ones cover them.
+        // The far volume first, because the near one covers it.
         for (var volume = RainStreaks.Volumes - 1; volume >= 0; volume--)
         {
-            var draw = new RainDrawConstants((uint)volume, RainStreaks.Count(rain.Strength));
+            DrawVolume(_rainPipeline, volume, 6, RainStreaks.Count(rain));
+            DrawVolume(_snowPipeline, volume, SnowFlakes.VerticesPerFlake, SnowFlakes.Count(rain));
+        }
+
+        void DrawVolume(ID3D12PipelineState* pipeline, int volume, int vertices, float count)
+        {
+            if (!(count > 0))
+                return;
+            var draw = new RainDrawConstants((uint)volume, count);
+            commands->SetPipelineState(pipeline);
             commands->SetGraphicsRoot32BitConstants(1, (uint)(sizeof(RainDrawConstants) / sizeof(uint)), &draw, 0);
-            commands->DrawInstanced(vertices, 1, 0, 0);
+            commands->DrawInstanced((uint)(vertices * (int)MathF.Ceiling(count)), 1, 0, 0);
         }
     }
 
-    private void CreateRainPipeline()
+    private ID3D12PipelineState* CreateRainPipeline(string vertexName, string pixelName)
     {
-        _rainRoot = CreateRainRoot();
-        var vertexShader = LoadShader("Rain.vs.dxil");
-        var pixelShader = LoadShader("Rain.ps.dxil");
+        var vertexShader = LoadShader(vertexName);
+        var pixelShader = LoadShader(pixelName);
         fixed (byte* vs = vertexShader, ps = pixelShader)
         {
             var description = new D3D12_GRAPHICS_PIPELINE_STATE_DESC
@@ -119,11 +153,11 @@ internal sealed unsafe partial class GpuDevice
                     D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_GREEN | D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_BLUE),
             };
             ID3D12PipelineState* pipeline = null;
-            var created = CreateGraphicsState(&description, &pipeline, "Rain.ps.dxil");
+            var created = CreateGraphicsState(&description, &pipeline, pixelName);
             if (created.Value < 0)
                 Release(pipeline);
             Check(created, "Create rain pipeline");
-            _rainPipeline = pipeline;
+            return pipeline;
         }
     }
 
@@ -167,11 +201,13 @@ internal sealed unsafe partial class GpuDevice
     {
         if (_rainMapped != null) _rainConstants->Unmap(0, null);
         ReleaseObservedResource(_rainConstants);
+        Release(_snowPipeline);
         Release(_rainPipeline);
         Release(_rainRoot);
         _rainConstants = null;
         _rainMapped = null;
         _rainPipeline = null;
+        _snowPipeline = null;
         _rainRoot = null;
     }
 }
