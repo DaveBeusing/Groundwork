@@ -31,6 +31,9 @@ internal record struct WaterConstants
     internal float Padding;
     internal Vector3 Fog;
     internal float Padding2;
+    // From the camera to the middle of a lake, and how far its surface reaches. A reach of zero is the sea.
+    internal Vector3 Middle;
+    internal float Reach;
     internal WaterWaves Waves;
     internal WaterSlopes Slopes;
 }
@@ -67,6 +70,79 @@ internal static class WaterSurface
     private const float Push = 0.9f;
     private const float WaterIndex = 1.33f;
     internal const float LastDepth = 0.99999994f;
+
+    // Short of the wind that a sea has, lakes stay calmer.
+    private const float LakeWind = 0.4f;
+
+    /// <summary>The lake that the camera is in, below its surface, or -1.</summary>
+    internal static int FindFlooded(in RenderWater water)
+    {
+        var length = Math.Sqrt(water.Eye.LengthSquared);
+        for (var index = 0; index < (water.Lakes?.Count ?? 0); index++)
+        {
+            var lake = water.Lakes![index];
+            if (length >= water.RadiusMeters + lake.LevelMeters)
+                continue;
+            double x = water.Eye.X / length - lake.Axis.X, y = water.Eye.Y / length - lake.Axis.Y, z = water.Eye.Z / length - lake.Axis.Z;
+            if (Math.Sqrt(x * x + y * y + z * z) * water.RadiusMeters < lake.RadiusMeters)
+                return index;
+        }
+        return -1;
+    }
+
+    /// <summary>The constants of one lake, from those inputs that it shares with the sea.</summary>
+    internal static WaterConstants PrepareLake(in RenderWater water, int index, in Matrix4x4 view, float verticalFieldOfView, int width,
+        int height, float near, float far, RenderSunlight? sunlight, RenderFog? fog)
+    {
+        var lake = water.Lakes![index];
+        var radius = water.RadiusMeters + lake.LevelMeters;
+        return Prepare(water with { RadiusMeters = radius, Wind = water.Wind * LakeWind }, view, verticalFieldOfView, width, height, near, far,
+            sunlight, fog) with
+        {
+            Middle = new((float)(lake.Axis.X * radius - water.Eye.X), (float)(lake.Axis.Y * radius - water.Eye.Y),
+                (float)(lake.Axis.Z * radius - water.Eye.Z)),
+            Reach = (float)(lake.RadiusMeters * (radius / water.RadiusMeters)),
+        };
+    }
+
+    /// <summary>Pixels that a surface can cover, or false if it lies outside of the image. The sea can cover all of them.</summary>
+    internal static bool TryCover(in WaterConstants water, int width, int height, out (int Left, int Top, int Right, int Bottom) pixels)
+    {
+        pixels = (0, 0, width, height);
+        if (water.Reach == 0)
+            return true;
+        // From below its level nobody sees the surface of a lake from outside.
+        if (water.Altitude < 0)
+            return false;
+        // A flat box around the round surface, seen in perspective. Its corners hold all of it.
+        var up = Vector3.Normalize(water.Up * (water.Radius + water.Altitude) + water.Middle);
+        var east = Vector3.Normalize(Vector3.Cross(up, MathF.Abs(up.X) < 0.6f ? Vector3.UnitX : Vector3.UnitY)) * water.Reach;
+        var north = Vector3.Cross(up, east);
+        var sag = up * (water.Reach * water.Reach / water.Radius);
+        Vector2 low = new(float.PositiveInfinity), high = new(float.NegativeInfinity);
+        var behind = 0;
+        for (var corner = 0; corner < 8; corner++)
+        {
+            var place = water.Middle + ((corner & 1) == 0 ? east : -east) + ((corner & 2) == 0 ? north : -north) -
+                ((corner & 4) == 0 ? Vector3.Zero : sag);
+            var depth = Vector3.Dot(place, water.Forward);
+            if (depth < 0.01f)
+            {
+                behind++;
+                continue;
+            }
+            var screen = new Vector2(Vector3.Dot(place, water.Right) / water.Right.LengthSquared(),
+                Vector3.Dot(place, water.Top) / water.Top.LengthSquared()) / depth;
+            (low, high) = (Vector2.Min(low, screen), Vector2.Max(high, screen));
+        }
+        if (behind != 0)
+            return behind != 8;
+        pixels = (Pixel(low.X, width) - 1, Pixel(-high.Y, height) - 1, Pixel(high.X, width) + 2, Pixel(-low.Y, height) + 2);
+        pixels = (Math.Max(pixels.Left, 0), Math.Max(pixels.Top, 0), Math.Min(pixels.Right, width), Math.Min(pixels.Bottom, height));
+        return pixels.Left < pixels.Right && pixels.Top < pixels.Bottom;
+
+        static int Pixel(float screen, int size) => (int)MathF.Floor(Math.Clamp((screen + 1) * 0.5f, -1, 2) * size);
+    }
 
     internal static WaterConstants Prepare(in RenderWater water, in Matrix4x4 view, float verticalFieldOfView, int width, int height,
         float near, float far, RenderSunlight? sunlight, RenderFog? fog)
@@ -203,7 +279,7 @@ internal static class WaterSurface
             if (!(root >= 0) || !(half < 0))
                 return false;
             distance = rest / (MathF.Sqrt(root) - half);
-            return true;
+            return water.Reach == 0 || (direction * distance - water.Middle).LengthSquared() <= water.Reach * water.Reach;
         }
         distance = half > 0 ? -rest / (half + MathF.Sqrt(root)) : MathF.Sqrt(root) - half;
         return true;
