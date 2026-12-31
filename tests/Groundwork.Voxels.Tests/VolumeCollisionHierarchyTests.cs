@@ -19,10 +19,10 @@ public sealed class VolumeCollisionHierarchyTests
                 var a = new VolumeVertex(new(i % 64,i / 64,0),Vector3.UnitZ,1);
                 triangles[i] = new(a,a with { Position = a.Position + Vector3.UnitX },a with { Position = a.Position + Vector3.UnitY });
             }
-            var meshes = new[] { new PlanetVolumeMesh(descriptor,default,1,0,"hierarchy",triangles) };
-            var blocks = VolumeCollisionBlock.Build(meshes);
-            var tree = VolumeCollisionRange.Build(blocks,meshes)[0];
-            Assert.HasCount(Math.Max(0,2 * blocks[0].Length - 1),tree);
+            var mesh = new PlanetVolumeMesh(descriptor,default,1,0,"hierarchy",triangles);
+            var blocks = VolumeCollisionBlock.Build(mesh);
+            var tree = VolumeCollisionRange.Build(blocks,mesh);
+            Assert.HasCount(Math.Max(0,2 * blocks.Length - 1),tree);
             if(count == 0) continue;
             Assert.AreEqual(0,tree[0].FirstTriangle);
             Assert.AreEqual(count,tree[0].TriangleCount);
@@ -37,7 +37,7 @@ public sealed class VolumeCollisionHierarchyTests
                 {
                     Assert.AreEqual(leafTriangle,node.FirstTriangle);
                     Assert.IsLessThanOrEqualTo(VolumeCollisionBlock.Length,node.TriangleCount);
-                    Assert.AreEqual(blocks[0][leafTriangle / VolumeCollisionBlock.Length],node.Bounds);
+                    Assert.AreEqual(blocks[leafTriangle / VolumeCollisionBlock.Length],node.Bounds);
                     leafTriangle += node.TriangleCount;
                 }
                 else
@@ -54,7 +54,7 @@ public sealed class VolumeCollisionHierarchyTests
             Assert.AreEqual(count,leafTriangle);
             // Three outer array headers, two per-mesh jagged arrays, value storage and references.
             long backing = 3 * 32L + 2 * 32L + 2 * IntPtr.Size + Unsafe.SizeOf<VolumeCollisionMeshMetadata>() +
-                blocks[0].LongLength * Unsafe.SizeOf<VolumeCollisionBlock>() +
+                blocks.LongLength * Unsafe.SizeOf<VolumeCollisionBlock>() +
                 tree.LongLength * Unsafe.SizeOf<VolumeCollisionRange>();
             Assert.IsGreaterThanOrEqualTo(backing,VolumeCollisionMeshMetadata.RequiredBytes(1,(long)count * PlanetVolumeMesher.TrianglePayloadBytes));
         }
