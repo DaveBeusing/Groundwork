@@ -234,6 +234,47 @@ LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float f
     return media;
 }
 
+// Terrain in front of every layer and of the aurora. A straight line inside a sphere ends inside, so both ends decide.
+bool LayeredBelowClouds(float3 eye, float3 ray, float end)
+{
+    float lowest = min(CloudBounds(CloudStack).x, EyeOuter.w);
+    if (AuroraPhase.z != 0) lowest = min(lowest, 1 + AuroraShell.x);
+    return max(length(eye), length(eye + ray * end)) < lowest;
+}
+
+// Steps through air alone. Their number follows the change of the density with the height, weighted by the density itself.
+// A low sun changes the light along level rays too, so it keeps all steps.
+uint LayeredAirStepCount(float3 eye, float3 ray, float end)
+{
+    if (SunEnergy.w > 0 && abs(dot(eye, SunEnergy.xyz)) < 0.1 * length(eye)) return LayeredAirSteps;
+    float low = length(eye + ray * clamp(-dot(eye, ray) / dot(ray, ray), 0, end));
+    float high = max(length(eye), length(eye + ray * end));
+    float2 change = sqrt(OpticalDensity(eye * (low / length(eye)))) * (high - low) *
+        float2(RayleighInverseHeight.w, AerosolInverseHeight.w);
+    return clamp((uint)ceil(4 * max(change.x, change.y)), 3u, LayeredAirSteps);
+}
+
+// The same air as in MarchLayeredClouds, without the plan for layers that the ray never meets.
+LayeredMedia MarchLayeredAir(float3 eye, float3 ray, float rayLength, float end)
+{
+    LayeredMedia media;
+    media.whole = OpticalIdentity();
+    media.airLuminance = 0;
+    media.depthToSun = -1;
+#if defined(TEMPORAL_CLOUD_TRACE)
+    media.cloudDistance = 0;
+#endif
+    float mu = dot(ray, SunEnergy.xyz) / rayLength;
+    float phaseR, phaseM;
+    AirPhases(mu, phaseR, phaseM);
+    uint steps = LayeredAirStepCount(eye, ray, end);
+    float stepSize = end / steps;
+    [loop] for (uint index = 0; index < steps; index++)
+        LayeredAccumulate(media, eye + ray * ((index + 0.5) * stepSize), 0, mu, phaseR, phaseM, stepSize * rayLength);
+    media.toSplit = media.whole.transmission;
+    return media;
+}
+
 // The values that the reduced route reads from its targets, finite in half floats. The composite applies exposure.
 void PackLayeredMedia(LayeredMedia media, out float4 radiance, out float4 transmission)
 {

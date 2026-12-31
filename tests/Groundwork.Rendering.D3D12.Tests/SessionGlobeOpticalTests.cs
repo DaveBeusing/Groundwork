@@ -242,6 +242,40 @@ public sealed partial class PresentationSmokeTests
         return pixels;
     }
 
+    // Ground below every layer has a march of its own. A layer without any water takes no light, but its low base sends the
+    // ground through the full march.
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    [DataRow(.8f)]
+    [DataRow(.05f)]
+    [DataRow(-.5f)]
+    public void WarpVolumeAuroraSceneOutputSessionGlobeGroundBelowTheLayersKeepsItsAir(float sunHeight)
+    {
+        using var gpu = SessionGlobeDevice();
+        var frame = SessionGlobeFrame(26, -.1f);
+        var sky = frame.Sky!.Value;
+        var up = Vector3.Normalize(sky.EyeMeters);
+        var level = Vector3.Normalize(sky.Forward - up * Vector3.Dot(sky.Forward, up));
+        var sun = Vector3.Normalize(up * sunHeight + level * MathF.Sqrt(1 - sunHeight * sunHeight));
+        frame = frame with { Sky = sky with { SunDirection = sun, CloudLighting = sky.CloudLighting!.Value with { SunDirection = sun } } };
+        var plain = RenderSessionGlobe(gpu, frame, null, D3D12OpticalStatus.UnsupportedCoverage);
+        var own = RenderSessionGlobe(gpu, frame, GlobeLayers, D3D12OpticalStatus.ReadyRasterForeground);
+        var full = RenderSessionGlobe(gpu, frame, GlobeLayers with { Middle = new(5, 10, .5f, 0, 45, 0, 0, 0) },
+            D3D12OpticalStatus.ReadyRasterForeground);
+        int ground = 0, veiled = 0;
+        for (var y = 0; y < own.Height; y++)
+        for (var x = 0; x < own.Width; x++)
+        {
+            if (own.DepthAt(x, y) == 1) continue;
+            ground++;
+            if (!own.ColorAt(x, y).SequenceEqual(plain.ColorAt(x, y))) veiled++;
+            for (var channel = 0; channel < 3; channel++)
+                Assert.AreEqual((int)full.ColorAt(x, y)[channel], (int)own.ColorAt(x, y)[channel], 1, $"Ground at ({x},{y}).");
+        }
+        Assert.IsGreaterThan(1000, ground);
+        Assert.IsGreaterThan(ground / 10, veiled, "The air in front of the ground must show.");
+        CloseFilteringDevice(gpu);
+    }
+
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     [DataRow(true)]
     [DataRow(false)]
