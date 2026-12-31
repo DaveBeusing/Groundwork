@@ -162,7 +162,7 @@ WaterPixel WaterPS(WaterVertex input)
     float facing = max(-dot(direction, normal), 0.0001);
     float way = behind - distance;
     float bottom = way * facing;
-    float shore = Smooth(0, 0.12 + distance * distance * 6e-7, bottom);
+    float shore = Smooth(0, 0.12 + distance * distance * (6e-8 / DepthOffset), bottom);
     float variance;
     float3 slope = Slope(direction, distance, normal, facing, 0.3 + 0.7 * Smooth(0, 3, bottom), variance);
     float3 surface = normalize(normal - slope);

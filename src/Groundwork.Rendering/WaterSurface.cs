@@ -144,7 +144,7 @@ internal static class WaterSurface
         var way = behind - distance;
         // Vertical depth of the ground. The step of the stored depth hides the first centimetres far away.
         var bottom = way * facing;
-        var shore = Smooth(0, 0.12f + distance * distance * 6e-7f, bottom);
+        var shore = Smooth(0, 0.12f + distance * distance * (6e-8f / water.DepthOffset), bottom);
         var (slope, variance) = Slope(water, direction, distance, normal, facing, 0.3f + 0.7f * Smooth(0, 3, bottom));
         var surface = Vector3.Normalize(normal - slope);
         var cosine = Math.Clamp(-Vector3.Dot(direction, surface), 0.0001f, 1);

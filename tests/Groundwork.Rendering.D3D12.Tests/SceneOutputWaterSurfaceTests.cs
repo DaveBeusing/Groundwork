@@ -63,6 +63,22 @@ public sealed class SceneOutputWaterSurfaceTests
     }
 
     [TestMethod]
+    [DataRow(.1f, .9f)]
+    [DataRow(1f, .99f)]
+    public void ShallowWaterKeepsItsSurfaceFromOrbit(float near, float least)
+    {
+        // Straight down on ground five metres below the sea. A larger near plane stores distant depth more exactly.
+        const float altitude = 6000, far = 40_000;
+        var water = WaterSurface.Prepare(Water(altitude), Matrix4x4.CreateLookTo(Vector3.Zero, -Vector3.UnitY, Vector3.UnitZ),
+            FieldOfView, Width, Height, near, far, null, null);
+        float scale = far / (far - near), depth = scale - near * scale / (altitude + 5);
+        var pixel = WaterSurface.Above(water, 0, 0, depth)!.Value;
+        var deep = WaterSurface.Above(water, 0, 0, 1)!.Value;
+        // Even the shallow place shows most of the light that the surface reflects.
+        Assert.IsGreaterThan(least * .5f * deep.Color.Z, pixel.Color.Z, $"{pixel.Color} of {deep.Color}");
+    }
+
+    [TestMethod]
     public void WavesStayInTheWorldWhileTheCameraMoves()
     {
         // The same place of the sea, seen from two cameras 40 m apart and 600 days after the start.

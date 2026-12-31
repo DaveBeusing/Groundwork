@@ -49,7 +49,9 @@ internal sealed unsafe partial class GpuDevice
         {
             // The frame stays without water, and later frames do not try again.
             _waterUnavailable = true;
-            ReleaseWater();
+            // Once the constants are mapped, earlier frames can still use everything on the GPU. The device then releases it.
+            if (_waterMapped == null)
+                ReleaseWater();
             return WaterView.None;
         }
         return water.Eye.LengthSquared >= water.RadiusMeters * water.RadiusMeters ? WaterView.Surface : WaterView.Underwater;

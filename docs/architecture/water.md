@@ -52,5 +52,7 @@ the depth target always allows a shader view.
 - The pipelines are created on the render thread in the first frame with water. How long that takes is not measured yet.
 - The camera is either above or below. There is no line of water across the picture at the moment of crossing.
 - One level for the whole planet. Lakes above the sea follow with [#528](https://github.com/DaveBeusing/Groundwork/issues/528).
+- The depth buffer limits how far shallow water can be told from its ground. With a near plane of 0.08 m, ground 20 m deep
+  counts as dry in some places from 20 km away. Views from that far need a larger near plane, as the globe has.
 - No foam, no caustics, no shadows on the water and no reflection of terrain.
 - The diagnostic snapshot grows by 40 bytes for the new passes, also without water.
