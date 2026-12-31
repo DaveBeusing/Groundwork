@@ -66,19 +66,23 @@ public sealed partial class PresentationSmokeTests
 
     [TestMethod]
     public async Task WarpVolumeColorPolicyReadbackAcrossLodSeamAndRebase() =>
-        await VerifyVolumeReadback(true, false, TestVolumeColor);
+        await VerifyVolumeReadback(true, false, static (position, _, material) => TestVolumeColor(position, material));
 
     [TestMethod]
     [TestCategory("WindowsDesktopSmoke")]
     [DataRow(true)]
     [DataRow(false)]
     public async Task VolumeColorPolicyReadbackWithDebugLayerAndDred(bool warp) =>
-        await VerifyVolumeReadback(warp, true, TestVolumeColor);
+        await VerifyVolumeReadback(warp, true, static (position, _, material) => TestVolumeColor(position, material));
+
+    // Every bit of the packed normal counts, so a kept or copied vertex with another normal shows.
+    private static uint? TestSurfaceColor(PlanetVector position, Vector3 normal, ushort material) =>
+        TestVolumeColor(position, material) ^ PackedTerrainNormal.Encode(normal);
 
     private static uint? TestVolumeColor(PlanetVector position, ushort material) =>
         0xff0000ccu | ((uint)material & 0xff) << 16 | ((uint)Math.Floor(position.X) & 0xff) << 8;
 
-    private static async Task VerifyVolumeReadback(bool warp, bool requireDebug, VolumeTerrainColorEvaluator? colors = null)
+    private static async Task VerifyVolumeReadback(bool warp, bool requireDebug, VolumeTerrainSurfaceEvaluator? colors = null)
     {
         using var run = new VolumeRun();
         var origin = PlanetLocalFrame.Create(default);

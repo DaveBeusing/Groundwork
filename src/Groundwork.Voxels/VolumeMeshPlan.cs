@@ -66,7 +66,7 @@ public sealed class VolumeMeshPlan : IDisposable
         TryCreate(store, requests, terrainRevision, metadataByteLimit, null);
 
     internal static VolumeMeshPlan? TryCreate(PlanetBrickStore store, ReadOnlySpan<VolumeMeshRequest> requests,
-        ulong terrainRevision, long metadataByteLimit, byte[]? editDigest)
+        ulong terrainRevision, long metadataByteLimit, byte[]? editDigest, int workers = 1)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentOutOfRangeException.ThrowIfZero(terrainRevision);
@@ -90,7 +90,7 @@ public sealed class VolumeMeshPlan : IDisposable
 
             var counts = RequiredMetadataBytes(requests.Length) <= metadataByteLimit ? new int[requests.Length / 8] : null;
             result = new VolumeMeshPlan(inputs, min, width, height, depth, terrainRevision, ownsLeases: true, counts, editDigest);
-            result.Prepare();
+            result.Prepare(workers);
             return result;
         }
         catch
@@ -161,7 +161,7 @@ public sealed class VolumeMeshPlan : IDisposable
         var plan = new VolumeMeshPlan(sorted, min, width, height, depth, terrainRevision, ownsLeases: false);
         try
         {
-            plan.Prepare();
+            plan.Prepare(1);
             return plan;
         }
         catch
@@ -171,7 +171,7 @@ public sealed class VolumeMeshPlan : IDisposable
         }
     }
 
-    private void Prepare()
+    private void Prepare(int workers)
     {
         var low = new Vector3(Width, Height, Depth);
         var high = new Vector3(-1);
@@ -191,11 +191,11 @@ public sealed class VolumeMeshPlan : IDisposable
                 _inputs[i] = _inputs[i] with { Stride = 1 };
         }
 
-        if (!PlanetVolumeMesher.TryValidateTriangleCounts(this, _triangleCounts))
+        if (!PlanetVolumeMesher.TryValidateTriangleCounts(this, _triangleCounts, workers))
         {
             for (var i = 0; i < _inputs.Length; i++)
                 _inputs[i] = _inputs[i] with { Stride = 1 };
-            if (!PlanetVolumeMesher.TryValidateTriangleCounts(this, _triangleCounts))
+            if (!PlanetVolumeMesher.TryValidateTriangleCounts(this, _triangleCounts, workers))
                 throw new InvalidOperationException("The field cannot produce outward triangles at this resolution.");
         }
         Identity = ComputeIdentity();
@@ -351,6 +351,22 @@ public sealed class VolumeMeshPlan : IDisposable
         return true;
     }
 
+    /// <summary>The meshes of this plan. Their order is X, then Y, then Z.</summary>
+    internal int RegionCount => _inputs.Length / 8;
+
+    /// <summary>The first brick of the mesh at a position in that order.</summary>
+    internal int MeshRegion(int mesh)
+    {
+        int columns = Width / 2, rows = Height / 2;
+        return 2 * (mesh % columns + Width * (mesh / columns % rows + Height * (mesh / (columns * rows))));
+    }
+
+    internal LatticeBrick RegionMinimum(int mesh)
+    {
+        var region = MeshRegion(mesh);
+        return new(Minimum.X + region % Width, Minimum.Y + region / Width % Height, Minimum.Z + region / (Width * Height));
+    }
+
     internal bool TryGetValidatedTriangleCount(int region, out int count)
     {
         // Standalone builds and tight plan budgets use the on-demand count pass.
@@ -467,6 +483,11 @@ public sealed class VolumeMeshPlan : IDisposable
 
     internal Vector3 Gradient(Vector3 point)
     {
+        var index = BrickAt(point);
+        var local = point - BrickPosition(index);
+        if (_inputs[index].Brick.TryReadInnerGradientInSession((int)local.X, (int)local.Y, (int)local.Z, out var inner))
+            return inner;
+
         var gradient = Vector3.Zero;
         for (var axis = 0; axis < 3; axis++)
         {

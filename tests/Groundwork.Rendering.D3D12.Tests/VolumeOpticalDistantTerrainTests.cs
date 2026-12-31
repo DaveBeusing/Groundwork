@@ -48,7 +48,7 @@ public sealed class VolumeOpticalDistantTerrainTests
         Assert.IsFalse(D3D12Renderer.TryAppendDistantTerrain(near, sheet, frame, native, packing - 1, null, out combined),
             "A textured near region must never receive an untextured sheet.");
         Assert.IsNull(combined);
-        Assert.IsFalse(D3D12Renderer.TryAppendDistantTerrain(near, sheet, frame, native, packing, (_, _) => null, out combined));
+        Assert.IsFalse(D3D12Renderer.TryAppendDistantTerrain(near, sheet, frame, native, packing, (_, _, _) => null, out combined));
         Assert.IsNull(combined);
     }
 
@@ -77,12 +77,28 @@ public sealed class VolumeOpticalDistantTerrainTests
     }
 
     [TestMethod]
+    public void ColorsFollowTheGroundOfTheirOwnVertex()
+    {
+        var (sheet, frame) = Sheet();
+        var mesh = D3D12Renderer.PackVolumeTerrain([sheet], frame, long.MaxValue, long.MaxValue,
+            static (_, normal, _) => PackedTerrainNormal.Encode(normal), out var rejected, false)!.Instances[0].Mesh;
+        Assert.IsFalse(rejected);
+        Assert.IsTrue(mesh.Colors.SequenceEqual(mesh.PackedNormals));
+        Assert.IsGreaterThan(100, mesh.PackedNormals.ToArray().Distinct().Count());
+        // The normal points out of the planet in the axes of the planet.
+        var vertex = sheet.Triangles[0].A;
+        var up = Vector3.Normalize(new Vector3(sheet.Origin.X, sheet.Origin.Y, sheet.Origin.Z) + vertex.Position);
+        Assert.IsGreaterThan(.5f, Vector3.Dot(vertex.Normal, up));
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void VolumePackingInRangesKeepsEveryVertexInPlace(bool appearance)
     {
         var (sheet, frame) = Sheet();
-        static uint? Color(PlanetVector position, ushort material) => (uint)(long)(position.X * 64) ^ material;
+        static uint? Color(PlanetVector position, Vector3 normal, ushort material) =>
+            (uint)(long)(position.X * 64) ^ PackedTerrainNormal.Encode(normal) ^ material;
         // One sheet is packed in a single pass. Enough copies fill several worker ranges and a second batch.
         Assert.IsLessThan(8192, sheet.Triangles.Length);
         PlanetVolumeMesh[] copies = [.. Enumerable.Repeat(sheet, 40_000 / sheet.Triangles.Length + 1)];
@@ -100,7 +116,7 @@ public sealed class VolumeOpticalDistantTerrainTests
         }
 
         Assert.IsNull(D3D12Renderer.PackVolumeTerrain(copies, frame, long.MaxValue, long.MaxValue,
-            static (position, _) => position.X > 0 ? null : 1u, out var refused, appearance));
+            static (position, _, _) => position.X > 0 ? null : 1u, out var refused, appearance));
         Assert.IsTrue(refused);
         // An origin too far away fails like in a single pass, not with the exception of a worker group.
         var remote = PlanetLocalFrame.Create(new(0, 1e60, 0));
@@ -122,7 +138,7 @@ public sealed class VolumeOpticalDistantTerrainTests
     {
         var (sheet, frame) = Sheet();
         var running = 0;
-        uint? Reject(PlanetVector position, ushort material)
+        uint? Reject(PlanetVector position, Vector3 normal, ushort material)
         {
             Interlocked.Increment(ref running);
             Thread.Yield();

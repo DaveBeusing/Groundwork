@@ -190,6 +190,8 @@ public sealed class PlanetLandscapeTests
             Recipe(Reference with { DetailHeightCells = 2 }), new(Reference, 96, 7, 19), new(Reference, 48, 8, 19), new(Reference, 48, 7, 18),
             Recipe(Rivers), Recipe(Rivers with { RiverScaleCells = 2561 }), Recipe(Rivers with { RiverWidthCells = 113 }),
             Recipe(Rivers with { RiverDepthCells = 11 }),
+            Recipe(Lakes), Recipe(Lakes with { LakeScaleCells = 641 }), Recipe(Lakes with { LakeWidthCells = 159 }), Recipe(Lakes with { LakeDepthCells = 15 }),
+            Recipe(Lakes with { RiverScaleCells = 0, RiverWidthCells = 0, RiverDepthCells = 0 }),
         };
         Assert.HasCount(others.Length + 1, others.Append(recipe).Select(value => value.ParameterSha256).ToHashSet());
         foreach (var other in others)
@@ -202,6 +204,10 @@ public sealed class PlanetLandscapeTests
         foreach (var rivers in new[] { Rivers with { RiverScaleCells = 1023 }, Rivers with { RiverWidthCells = 95 },
             Rivers with { RiverWidthCells = 321 }, Rivers with { RiverDepthCells = 3 }, Rivers with { RiverDepthCells = 73 } })
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Recipe(rivers));
+        foreach (var lakes in new[] { Lakes with { LakeScaleCells = 383 }, Lakes with { LakeWidthCells = 95 },
+            Lakes with { LakeWidthCells = 161 }, Lakes with { LakeDepthCells = 3 }, Lakes with { LakeDepthCells = 41 } })
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Recipe(lakes));
+        Assert.ThrowsExactly<ArgumentException>(() => Recipe(Rivers with { LakeWidthCells = 160 }));
         Assert.ThrowsExactly<ArgumentException>(() => Recipe(Reference with { RiverWidthCells = 112 }));
         Assert.ThrowsExactly<InvalidOperationException>(() => new PlanetDensityField(new PlanetDescriptor(World, Planet, 42, 1, 1, 1,
             recipe.Envelope.ParameterSha256, Radius), recipe.Envelope).SampleLandscape(default));
@@ -231,7 +237,10 @@ public sealed class PlanetLandscapeTests
     internal static readonly PlanetLandscapeShape Rivers = Reference with
         { RiverScaleCells = 2560, RiverWidthCells = 112, RiverDepthCells = 10 };
 
-    private static IEnumerable<PlanetDensityField> Fields() => Seeds.Select(seed => Field(seed)).Append(Field(42, Rivers));
+    internal static readonly PlanetLandscapeShape Lakes = Rivers with
+        { LakeScaleCells = 640, LakeWidthCells = 160, LakeDepthCells = 14 };
+
+    private static IEnumerable<PlanetDensityField> Fields() => Seeds.Select(seed => Field(seed)).Append(Field(42, Rivers)).Append(Field(42, Lakes));
 
     internal static PlanetLandscapeRecipe Recipe(PlanetLandscapeShape shape) => new(shape, 48, 7, 19);
 

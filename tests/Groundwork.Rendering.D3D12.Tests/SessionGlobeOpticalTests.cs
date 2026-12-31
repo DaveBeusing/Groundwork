@@ -229,6 +229,71 @@ public sealed partial class PresentationSmokeTests
         };
     }
 
+    /// <summary>A sea at this height above the vertices of the globe.</summary>
+    private static RenderFrame WithGlobeWater(RenderFrame frame, double level)
+    {
+        var eye = frame.Sky!.Value.EyeMeters;
+        return frame with
+        {
+            Scene = frame.Scene!.Value with
+            {
+                Water = SceneWater(0) with { RadiusMeters = GlobeRadius + level, Eye = new(eye.X, eye.Y, eye.Z) },
+            },
+        };
+    }
+
+    // The composite covers the replay of the opaque world, so the water in it cannot show.
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    [DataRow(26f, -.1f)]
+    [DataRow(125f, -.3f)]
+    [DataRow(1250f, -.9f)]
+    public void WarpVolumeAuroraSceneOutputSessionGlobeDrawsWaterOnce(float altitude, float slope)
+    {
+        var resources = new ResourceDiagnostics();
+        using var gpu = SessionGlobeDevice(resources: resources);
+        var frame = SessionGlobeFrame(altitude, slope);
+        // Between the corners and the middle of the triangles, so that land and sea are in view.
+        foreach (var view in new[] { WithGlobeLayers(frame, GlobeLayers), WithGlobeClouds(frame) })
+        {
+            var dry = RenderSessionGlobe(gpu, view, D3D12OpticalStatus.ReadyRasterForeground);
+            var wet = WithGlobeWater(view, -.3);
+            gpu.DrawsHiddenGlobeWaterForTests = true;
+            var twice = RenderSessionGlobe(gpu, wet, D3D12OpticalStatus.ReadyRasterForeground);
+            AssertHiddenWater(true);
+            gpu.DrawsHiddenGlobeWaterForTests = false;
+            var once = RenderSessionGlobe(gpu, wet, D3D12OpticalStatus.ReadyRasterForeground);
+            AssertHiddenWater(false);
+            // Neither the water nor the composite writes alpha. At the horizon, where the sea stands before no ground, the
+            // hidden water kept the sky away and left the clear value. Now the sky writes its alpha there.
+            for (var y = 0; y < once.Height; y++)
+            for (var x = 0; x < once.Width; x++)
+            {
+                Assert.IsTrue(twice.ColorAt(x, y)[..3].SequenceEqual(once.ColorAt(x, y)[..3]), $"Color differs at ({x},{y}).");
+                Assert.AreEqual(twice.DepthAt(x, y), once.DepthAt(x, y), $"Depth differs at ({x},{y}).");
+                Assert.AreEqual(255, once.ColorAt(x, y)[3], $"Alpha at ({x},{y}).");
+            }
+            int sea = 0, land = 0;
+            for (var y = 0; y < dry.Height; y++)
+            for (var x = 0; x < dry.Width; x++)
+            {
+                if (dry.DepthAt(x, y) == 1) continue;
+                if (dry.DepthAt(x, y) == once.DepthAt(x, y)) land++;
+                else sea++;
+            }
+            Console.WriteLine($"SESSION GLOBE WATER {altitude}: sea={sea}; land={land}");
+            Assert.IsGreaterThan(200, sea);
+            Assert.IsGreaterThan(200, land);
+        }
+        CloseFilteringDevice(gpu);
+
+        void AssertHiddenWater(bool present)
+        {
+            Assert.IsTrue(resources.TryRead(out var snapshot));
+            Assert.IsTrue(snapshot.TryGetPass(GpuPassPlan.Water, out _));
+            Assert.AreEqual(present, snapshot.TryGetPass(GpuPassPlan.ForegroundLegacyWater, out _));
+        }
+    }
+
     private static OffscreenFrame RenderSessionGlobe(GpuDevice gpu, RenderFrame frame, CloudLayers? layers, D3D12OpticalStatus expected,
         int width = 192, int height = 108) =>
         RenderSessionGlobe(gpu, WithGlobeLayers(frame, layers), expected, width, height);
@@ -313,10 +378,11 @@ public sealed partial class PresentationSmokeTests
     }
 
     private static GpuDevice SessionGlobeDevice(bool session = true, bool warp = true, bool diagnostics = true,
-        D3D12DeviceSession? deviceSession = null, D3D12PipelineTrace? trace = null) =>
+        D3D12DeviceSession? deviceSession = null, D3D12PipelineTrace? trace = null,
+        ResourceDiagnostics? resources = null) =>
         new(warp, enableDebugLayer: diagnostics, enableDred: diagnostics, region: SessionGlobeRegion(),
             twilightPreview: true, opticalPreview: true, volumeForegroundOpticalPreview: true, sessionOrbitalMeshes: session,
-            sceneColorOutput: PlainSceneOutput, session: deviceSession, pipelineTrace: trace);
+            sceneColorOutput: PlainSceneOutput, session: deviceSession, pipelineTrace: trace, resourceDiagnostics: resources);
 
     // Two halves, because one mesh of this detail exceeds the index limit.
     private static RenderMeshRegion SessionGlobeRegion()

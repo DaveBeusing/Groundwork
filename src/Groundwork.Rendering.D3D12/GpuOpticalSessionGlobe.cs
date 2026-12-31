@@ -12,6 +12,15 @@ internal sealed unsafe partial class GpuDevice
     private const float SessionGlobeDepthMarker = 2;
     private readonly bool _drawsSessionGlobe;
 
+    internal bool DrawsHiddenGlobeWaterForTests { get; set; }
+
+    // Over the globe the composite replaces every opaque pixel completely, because each one has a proven distance.
+    // The replay below it then stays hidden, so it needs no water. Elsewhere pixels outside the proof show the replay.
+    // Only its alpha stays, the mark of point sources. The sea is not higher than the planet radius of the sky, so rays
+    // to it meet no stars.
+    private bool CompositeOwnsOpaque => _recordingVolumeForeground && _volumeOpticalAdmission.SessionGlobe &&
+        !DrawsHiddenGlobeWaterForTests;
+
     private bool DrawsSessionGlobe(D3D12Renderer? owner) => owner?.DrawsSessionGlobe ?? _drawsSessionGlobe;
 
     private bool TryAdmitSessionGlobe(GpuTarget target, in RenderFrame frame, out VolumeOpticalAdmission admission)
