@@ -64,6 +64,8 @@ public sealed class OpticalShaderResourceTests
     public void TemporalCloudsEmbedTheirPassesAndEveryComposite(string name)
     {
         Assert.IsTrue(Read("SceneColor.TemporalCloudTrace.ps.dxil").AsSpan().StartsWith("DXBC"u8));
+        Assert.IsTrue(Read("SceneColor.TemporalCloudTraceGround.ps.dxil").AsSpan().StartsWith("DXBC"u8));
+        Assert.IsFalse(Read("SceneColor.TemporalCloudTrace.ps.dxil").AsSpan().SequenceEqual(Read("SceneColor.TemporalCloudTraceGround.ps.dxil")));
         Assert.IsTrue(Read("SceneColor.TemporalCloudResolve.ps.dxil").AsSpan().StartsWith("DXBC"u8));
         var temporal = Read(name + "Temporal.ps.dxil");
         Assert.IsTrue(temporal.AsSpan().StartsWith("DXBC"u8));

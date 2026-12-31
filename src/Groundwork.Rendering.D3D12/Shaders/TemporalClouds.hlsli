@@ -4,6 +4,8 @@
 // ground of an orbital globe. All other opaque pixels, and pixels without a usable neighbour, march at full resolution as
 // before. These values grant no raster, terrain or depth coverage. A negative fourth component of the radiance marks a pixel
 // without a value. Ground stores its distance there, because it shows no stars and needs no luminance of the air.
+// TEMPORAL_GROUND marches ground as well. It is a shader of its own for a globe camera above the lowest layer base: the
+// same march costs clear pixels a quarter more time with it, although they compute the same.
 #ifndef GROUNDWORK_TEMPORAL_CLOUDS
 #define GROUNDWORK_TEMPORAL_CLOUDS
 static const int TemporalCloudScale = 2;
@@ -21,7 +23,7 @@ cbuffer TemporalCloudFrame : register(b1)
 static const float TemporalGround = 2048;        // times one plus the distance in planet radii, exact enough in a half float
 static const float TemporalGroundSpread = 0.2;   // relative difference of the distance up to which ground supports ground
 
-#if defined(TEMPORAL_CLOUD_TRACE) || defined(TEMPORAL_CLOUD_RESOLVE)
+#if defined(TEMPORAL_GROUND) || defined(TEMPORAL_CLOUD_RESOLVE)
 // Length of the ray in ray units up to the ground, or far away for a clear pixel. False for a pixel that marches itself.
 // The ground has to end below every layer. Then all neighbours look through the same layers. A mountain or a craft inside or
 // above them is a hard edge in the clouds.
@@ -57,19 +59,30 @@ TemporalCloudOutput TemporalCloudTracePS(SkyVertex input)
     output.Transmission = 1;
     output.Distance = 0;
     int2 pixel = int2(input.Position.xy) * TemporalCloudScale + int2(TemporalPlace.xy);
+#if defined(TEMPORAL_GROUND)
     if (any(pixel >= int2(VolumeRaster.xy))) return output;
+#else
+    if (any(pixel >= int2(VolumeRaster.xy)) || OpticalDepth.Load(int3(pixel, 0)) != 1) return output;
+#endif
     precise float2 screen = (float2(pixel) + 0.5) * VolumeScreen.xy + VolumeScreen.zw;
     precise float3 ray = (VolumeForward.xyz + screen.x * VolumeRight.xyz) + screen.y * VolumeUp.xyz;
     precise float3 eye = VolumeEye.xyz * VolumeEye.w;
+#if defined(TEMPORAL_GROUND)
     float end;
     if (!TryTemporalEnd(OpticalDepth.Load(int3(pixel, 0)), eye, ray, end)) return output;
+#endif
     float rayLength = sqrt(dot(ray, ray));
     float outer = max(LayeredOuterRadius(), AuroraPhase.z != 0 ? 1 + AuroraShell.x + AuroraShell.y : 1);
     float2 hit;
-    float farDistance = min(OpticalSphere(eye, ray, outer, hit) ? max(0, hit.y) : 0, end);
+    float farDistance = OpticalSphere(eye, ray, outer, hit) ? max(0, hit.y) : 0;
+#if defined(TEMPORAL_GROUND)
+    farDistance = min(farDistance, end);
+#endif
     LayeredMedia media = MarchLayeredClouds(eye, ray, rayLength, farDistance, AuroraDistance(eye, ray));
     PackLayeredMedia(media, output.Radiance, output.Transmission);
+#if defined(TEMPORAL_GROUND)
     output.Radiance.a = end < 1e9 ? TemporalGround * (1 + end * rayLength) : min(output.Radiance.a, 0.5 * TemporalGround);
+#endif
     output.Transmission = sqrt(output.Transmission);
     output.Distance = media.cloudDistance.y > 0.001 ? media.cloudDistance.x / media.cloudDistance.y : 0;
     return output;

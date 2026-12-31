@@ -271,6 +271,7 @@ public sealed partial class PresentationSmokeTests
             settled = RenderSessionGlobe(gpu, View(0), D3D12OpticalStatus.ReadyRasterForeground);
             Assert.IsTrue(gpu.TemporalCloudHistoryUsedForTests);
         }
+        Assert.IsTrue(gpu.TemporalGroundMarchedForTests);
         SaveVolumeSeamEvidence(first, settled, $"session-globe-temporal-{altitude:0}");
         var start = CompareTemporalClouds($"globe first {altitude}", full, first);
         var exact = CompareTemporalClouds($"globe settled {altitude}", full, settled);
@@ -297,6 +298,43 @@ public sealed partial class PresentationSmokeTests
         }
     }
 
+    // The lowest layer begins at 82 m. Below it the ground marches itself in full.
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public void WarpVolumeAuroraSceneOutputSessionGlobeKeepsItsHistoryThroughTheCloudBase()
+    {
+        using var gpu = SessionGlobeDevice();
+        RenderSessionGlobe(gpu, View(26), D3D12OpticalStatus.ReadyRasterForeground);
+        var below = RenderSessionGlobe(gpu, View(26), D3D12OpticalStatus.ReadyRasterForeground);
+        Assert.IsTrue(gpu.TemporalCloudHistoryUsedForTests);
+        Assert.IsFalse(gpu.TemporalGroundMarchedForTests);
+        var full = RenderSessionGlobe(gpu, View(26, temporal: false), D3D12OpticalStatus.ReadyRasterForeground);
+        var ground = 0;
+        for (var y = 0; y < full.Height; y++)
+        for (var x = 0; x < full.Width; x++)
+        {
+            if (full.DepthAt(x, y) == 1) continue;
+            ground++;
+            for (var channel = 0; channel < 3; channel++)
+                Assert.AreEqual(full.ColorAt(x, y)[channel], below.ColorAt(x, y)[channel], 1, $"Ground at ({x},{y}).");
+        }
+        Assert.IsGreaterThan(1000, ground);
+
+        RenderSessionGlobe(gpu, View(81.9f), D3D12OpticalStatus.ReadyRasterForeground);
+        foreach (var (altitude, marches) in new[] { (81.95f, false), (82.05f, true), (82.1f, true), (81.95f, false) })
+        {
+            RenderSessionGlobe(gpu, View(altitude), D3D12OpticalStatus.ReadyRasterForeground);
+            Assert.IsTrue(gpu.TemporalCloudHistoryUsedForTests, $"{altitude}");
+            Assert.AreEqual(marches, gpu.TemporalGroundMarchedForTests, $"{altitude}");
+        }
+        CloseFilteringDevice(gpu);
+
+        static RenderFrame View(float altitude, bool temporal = true)
+        {
+            var view = WithGlobeLayers(SessionGlobeFrame(altitude, -.1f), GlobeLayers);
+            return temporal ? view with { Sky = WithTemporalClouds(view.Sky!.Value) } : view;
+        }
+    }
+
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     [DataRow(true)]
     [DataRow(false)]
@@ -304,6 +342,7 @@ public sealed partial class PresentationSmokeTests
     {
         string[] shared = ["SceneOutput.ps.dxil", "SceneColor.VolumeOptical.ps.dxil", "SceneColor.Preview.Sky.ps.dxil",
             .. layers ? ["CloudColumns.cs.dxil", "CloudBulges.cs.dxil", "SceneColor.TemporalCloudTrace.ps.dxil",
+                "SceneColor.TemporalCloudTraceGround.ps.dxil",
                 "SceneColor.TemporalCloudResolve.ps.dxil", "SceneColor.VolumeForegroundOpticalTemporal.ps.dxil"]
                 : (string[])["SceneColor.VolumeForegroundOptical.ps.dxil"]];
         var frame = SessionGlobeFrame(125, -.3f);

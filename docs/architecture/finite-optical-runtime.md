@@ -154,7 +154,8 @@ A pixel does not trust the last frame blindly:
 - An opaque or outside pixel in the last frame has no value. Beside an edge the pixels with a value count alone, if they hold
   more than half of the weight. Without a value and without a marched neighbour the composite marches the pixel itself. Opaque
   pixels always do that, with one exception.
-- Over the orbital globe, ground that ends below every layer uses the three steps too. A clear pixel then never takes a value
+- Over the orbital globe, ground that ends below every layer uses the three steps too, if the camera is above the base of the
+  lowest layer. A clear pixel then never takes a value
   from ground, and ground only takes one from ground at a similar distance. Mountains and a craft inside or above a layer march
   themselves and store no value. A craft below every layer counts as ground, and its distance keeps it apart from the terrain
   behind it.
@@ -202,6 +203,23 @@ build. It needed 46 to 47 percent of the time by day and 50 to 53 percent at nig
 ground fog. The middle run gave 6.0 against 12.7 ms by day and 4.2 against 8.5 ms at night. Absolute times differed between
 runs by up to a factor of 1.9, so only ratios within one run are reliable. They do not show whether the proposed limit of
 0.75 ms for clouds is met.
+
+On 31 December 2026 four quiet runs on the same machine (old, new, new, old) measured the step from a full march to the
+three steps for the ground of the globe. The middle values of this level in milliseconds, whole pass and composite alone:
+
+| View | Whole pass | Composite |
+| --- | --- | --- |
+| Globe, inside the layers | 2.73 to 2.10 | 1.51 to 0.30 |
+| Globe, above | 5.70 to 3.34 | 3.72 to 0.32 |
+| Globe, orbit | 6.73 to 2.87 | 5.52 to 0.31 |
+| Globe, below the layers | 2.13 to 2.37 | 0.45 to 0.30 |
+| World, day | 3.94 to 4.57 | 1.11 to 1.13 |
+| World, night | 3.03 to 3.44 | 1.01 to 1.02 |
+
+The losses came from the march, although no pixel of the world marched more. The driver needs about a quarter more time for a
+shader that can also end at ground. That shader is therefore separate now and runs only over the globe above the lowest base.
+Everywhere else the march is the earlier shader again, instruction for instruction. The gain in the other globe views and the
+return to the earlier times are not measured again yet. The resolve keeps about 0.05 to 0.1 ms of the loss.
 
 Consecutive renderers of one `D3D12DeviceSession` share the root signature and the march, resolve and foreground composite
 pipelines of this level. The session keeps them until it ends. On 30 December 2026 the first flight after a fresh build
