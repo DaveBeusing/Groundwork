@@ -85,14 +85,15 @@ def cook(check=False):
     stars, colours = [], []
     seen = set()
     for r in rows:
+        source_id = int(r["id"])
         ra, dec, mag = (float(r[k]) for k in ("ra", "dec", "mag"))
         # Missing B-V is explicit neutral-ish fallback; selected v4.1 currently has none.
         bv = float(r["ci"]) if r["ci"] else .65
         if (not all(math.isfinite(x) for x in (ra, dec, mag, bv)) or
                 not 0 <= ra < 24 or not -90 <= dec <= 90 or not -10 <= mag <= 4.5 or
-                not -.5 <= bv <= 4 or int(r["id"]) <= 0 or r["id"] in seen):
+                not -.5 <= bv <= 4 or not 1 <= source_id <= 0xffffffff or source_id in seen):
             raise ValueError("Malformed or duplicate selected source")
-        seen.add(r["id"])
+        seen.add(source_id)
         stars.append((*direction(ra, dec), 10 ** (-.4 * mag)))
         colours.append((*colour(bv), 0))
     # Conservative angular cell bound: normalized cube centre/corner deviation is
