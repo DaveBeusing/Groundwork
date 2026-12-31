@@ -145,6 +145,15 @@ public sealed class PlanetDistantTerrain
                     lowered[first] = lowered[first + 1] = lowered[first + side] = lowered[first + side + 1] = true;
             }
             token.ThrowIfCancellationRequested();
+            // The quick elevation can lie cells above steep ground. Vertices below near geometry need the real one.
+            if (_density is { Landscape: not null })
+                for (var index = 0; index < lowered.Length; index++)
+                    if (lowered[index])
+                    {
+                        var distance = surface[index].Length;
+                        surface[index] = Solve(surface[index].Unit, ref distance, out gradients[index], ground: true);
+                    }
+            token.ThrowIfCancellationRequested();
 
             var origin = nearby.Minimum.Vertex(0, 0, 0);
             var anchor = new Point(origin.X, origin.Y, origin.Z);
@@ -225,11 +234,11 @@ public sealed class PlanetDistantTerrain
         }
 
         // The landform varies in space, so follow it along the ray and then use its gradient once.
-        private Point Solve(Point direction, ref double distance, out Point gradient)
+        private Point Solve(Point direction, ref double distance, out Point gradient, bool ground = false)
         {
             for (var iteration = 0; iteration < 8; iteration++)
             {
-                var next = radius + Elevation(Round(direction * distance));
+                var next = radius + Elevation(Round(direction * distance), ground);
                 var change = Math.Abs(next - distance);
                 distance = next;
                 if (change < 1)
@@ -238,22 +247,24 @@ public sealed class PlanetDistantTerrain
             var vertex = Round(direction * distance);
             // Four tetrahedral samples give the central gradient of a smooth landform.
             const int step = 2;
-            var a = Elevation(new(vertex.X + step, vertex.Y + step, vertex.Z + step));
-            var b = Elevation(new(vertex.X + step, vertex.Y - step, vertex.Z - step));
-            var c = Elevation(new(vertex.X - step, vertex.Y + step, vertex.Z - step));
-            var d = Elevation(new(vertex.X - step, vertex.Y - step, vertex.Z + step));
+            var a = Elevation(new(vertex.X + step, vertex.Y + step, vertex.Z + step), ground);
+            var b = Elevation(new(vertex.X + step, vertex.Y - step, vertex.Z - step), ground);
+            var c = Elevation(new(vertex.X - step, vertex.Y + step, vertex.Z - step), ground);
+            var d = Elevation(new(vertex.X - step, vertex.Y - step, vertex.Z + step), ground);
             gradient = new Point(a + b - c - d, a - b + c - d, a - b - c + d) * (0.25 / step);
             var slope = Point.Dot(gradient, direction);
             if (Math.Abs(slope) < 0.75)
             {
                 var sample = new Point(vertex.X, vertex.Y, vertex.Z);
-                distance = (radius + Elevation(vertex) - Point.Dot(gradient, sample)) / (1 - slope);
+                distance = (radius + Elevation(vertex, ground) - Point.Dot(gradient, sample)) / (1 - slope);
             }
             return direction * distance;
         }
 
-        private double Elevation(LatticeCoordinate vertex) =>
-            (double)(_density?.SampleLandform(vertex) ?? _geology!.SampleLandform(vertex)).Elevation / PlanetDensityField.UnitsPerCell;
+        private double Elevation(LatticeCoordinate vertex, bool ground) =>
+            (ground ? _density?.SampleLandform(vertex).Elevation / (double)PlanetDensityField.UnitsPerCell
+                : _density?.SampleDistantElevation(vertex)) ??
+            _geology!.SampleLandform(vertex).Elevation / (double)PlanetDensityField.UnitsPerCell;
 
         private static LatticeCoordinate Round(Point point) =>
             new((long)Math.Round(point.X), (long)Math.Round(point.Y), (long)Math.Round(point.Z));
