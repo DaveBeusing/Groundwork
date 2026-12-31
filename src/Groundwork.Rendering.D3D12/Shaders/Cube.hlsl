@@ -164,8 +164,17 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
     if (SunDirection.w > 0)
     {
         float magnitude = dot(input.Normal, input.Normal);
-        // Only sunlit terrain frames that ask for grain set this lane above one. The lanes behind it hold the offset.
-        [branch] if (SunDirection.w > 1 && magnitude > 0)
+        [branch] if (SunDirection.w > 2)
+        {
+            // Only untextured props set this lane to three. Their meshes have no normals, so the drawn triangle gives one.
+            // Across times down points away from the eye, so this order always faces it. Thin leaves need both sides.
+            float3 plane = cross(ddy(input.Local), ddx(input.Local));
+            float size = dot(plane, plane);
+            float light = size > 0 ? saturate(dot(plane, SunDirection.xyz) * rsqrt(size)) : 0;
+            color.rgb *= SunAmbient.rgb + SunDirect.rgb * light;
+        }
+        // Only sunlit terrain frames that ask for grain set this lane to two. The lanes behind it hold the offset.
+        else [branch] if (SunDirection.w > 1 && magnitude > 0)
         {
             float3 surface = input.Normal * rsqrt(magnitude);
             float3 normal = surface;
