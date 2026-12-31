@@ -179,9 +179,67 @@ public sealed class SceneOutputWaterSurfaceTests
     }
 
     [TestMethod]
+    public void ALakeEndsAtItsRadiusAndItsPixelsHoldAllOfIt()
+    {
+        var random = new Random(3);
+        int seen = 0, hidden = 0;
+        double drawn = 0, needed = 0;
+        for (var round = 0; round < 300; round++)
+        {
+            // A lake of 20 to 70 metres, 100 m above the sea, and a camera around and over it.
+            double level = 100, reach = 20 + 50 * random.NextDouble(), away = 400 * random.NextDouble(), turn = random.NextDouble() * Math.Tau;
+            var altitude = .3 + Math.Pow(random.NextDouble(), 3) * 300;
+            const double radius = 8192;
+            double x = Math.Sin(away / radius) * Math.Cos(turn), z = Math.Sin(away / radius) * Math.Sin(turn);
+            var water = Water(level + altitude) with { Lakes = new([new(new(x, Math.Sqrt(1 - x * x - z * z), z), level, reach)]) };
+            var tilt = (float)(random.NextDouble() * 1.8 - 1.4);
+            var lake = WaterSurface.PrepareLake(water, 0, Matrix4x4.CreateLookTo(Vector3.Zero, new(0, MathF.Sin(tilt), -MathF.Cos(tilt)), Vector3.UnitY),
+                FieldOfView, Width, Height, Near, Far, null, null);
+            var visible = WaterSurface.TryCover(lake, Width, Height, out var pixels);
+            var count = 0;
+            for (var py = 1; py < Height; py += 3)
+            for (var px = 1; px < Width; px += 3)
+            {
+                if (WaterSurface.Above(lake, 2 * (px + .5f) / Width - 1, 1 - 2 * (py + .5f) / Height, 1) is null)
+                    continue;
+                count++;
+                Assert.IsTrue(visible && px >= pixels.Left && px < pixels.Right && py >= pixels.Top && py < pixels.Bottom,
+                    $"Round {round}: pixel {px},{py} lies outside of {pixels}.");
+            }
+            (seen, hidden) = count > 0 ? (seen + 1, hidden) : (seen, hidden + (visible ? 0 : 1));
+            if (count == 0 || !visible) continue;
+            needed += 9 * count;
+            drawn += (pixels.Right - pixels.Left) * (double)(pixels.Bottom - pixels.Top);
+        }
+        Console.WriteLine($"{seen} seen, {hidden} skipped, {drawn / needed:F2} pixels drawn for each one covered");
+        Assert.IsGreaterThan(40, seen);
+        Assert.IsGreaterThan(40, hidden);
+        Assert.IsLessThan(3, drawn / needed);
+    }
+
+    [TestMethod]
+    public void OnlyACameraInTheWaterOfALakeIsBelowIt()
+    {
+        var lakes = new RenderLakes([new(new(1, 0, 0), 50, 30), new(new(0, 1, 0), 100, 30)]);
+        int Find(double x, double altitude) => WaterSurface.FindFlooded(Water(altitude) with { Eye = new(x, 8192 + altitude, 0), Lakes = lakes });
+        Assert.AreEqual(1, Find(0, 99.9));
+        Assert.AreEqual(1, Find(-29, 95));
+        Assert.AreEqual(-1, Find(0, 100.1));
+        Assert.AreEqual(-1, Find(31, 95));
+        Assert.AreEqual(-1, WaterSurface.FindFlooded(Water(1)));
+        // From the valley next to it, the surface of a lake is not in view.
+        var beside = WaterSurface.PrepareLake(Water(80) with { Lakes = lakes }, 1, Matrix4x4.Identity, FieldOfView, Width, Height, Near, Far, null, null);
+        Assert.IsFalse(WaterSurface.TryCover(beside, Width, Height, out _));
+
+        foreach (var invalid in new RenderLake[] { default, new(new(0, 2, 0), 1, 1), new(new(0, 1, 0), 0, 1), new(new(0, 1, 0), 1, double.NaN) })
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new RenderLakes([invalid]));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new RenderLakes(new RenderLake[RenderLakes.Maximum + 1]));
+    }
+
+    [TestMethod]
     public void InvalidValuesRejectTheScene()
     {
-        Assert.AreEqual(496, Unsafe.SizeOf<WaterConstants>());
+        Assert.AreEqual(512, Unsafe.SizeOf<WaterConstants>());
         var valid = Water(2);
         Assert.IsTrue(Scene(valid));
         foreach (var water in new[]

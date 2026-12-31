@@ -19,6 +19,10 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12Resource* _waterConstants;
     private byte* _waterMapped;
     private bool _waterUnavailable;
+    // The sea and the lakes of the recorded frame, each with constants of its own.
+    private const int WaterSurfaces = 1 + RenderLakes.Maximum;
+    private readonly (int Slot, TerraFX.Interop.Windows.RECT Area)[] _waterDraws = new (int, TerraFX.Interop.Windows.RECT)[WaterSurfaces];
+    private int _waterDrawCount;
 
     // The first frame with water creates everything. Frames without it never reach this.
     private WaterView PrepareWater(in RenderFrame frame)
@@ -34,7 +38,7 @@ internal sealed unsafe partial class GpuDevice
                 _waterDepthPipeline = CreateWaterPipeline("WaterDepth.ps.dxil", DXGI_FORMAT.DXGI_FORMAT_UNKNOWN);
                 _underwaterPipeline = CreateWaterPipeline("Underwater.ps.dxil", SceneColorFormat);
                 _waterConstants = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
-                    Buffer((ulong)(_frames.Length * WaterConstantStride)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
+                    Buffer((ulong)(_frames.Length * WaterSurfaces * WaterConstantStride)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
                 ObserveResource(_waterConstants, D3D12ResourceOwner.SceneColor);
                 void* mapped = null;
                 var unread = new D3D12_RANGE();
@@ -54,15 +58,42 @@ internal sealed unsafe partial class GpuDevice
                 ReleaseWater();
             return WaterView.None;
         }
-        return water.Eye.LengthSquared >= water.RadiusMeters * water.RadiusMeters ? WaterView.Surface : WaterView.Underwater;
+        return water.Eye.LengthSquared >= water.RadiusMeters * water.RadiusMeters && WaterSurface.FindFlooded(water) < 0
+            ? WaterView.Surface : WaterView.Underwater;
     }
 
     // Once for each frame, before the first water pass.
     private void WriteWaterConstants(GpuTarget target, in RenderScene scene)
     {
-        var constants = WaterSurface.Prepare(scene.Water!.Value, scene.View, scene.VerticalFieldOfView, target.Width, target.Height,
-            scene.NearPlane, scene.FarPlane, scene.Sunlight, scene.Fog);
-        MemoryMarshal.Write(new Span<byte>(_waterMapped + _nextFrame * WaterConstantStride, WaterConstantStride), in constants);
+        var water = scene.Water!.Value;
+        _waterDrawCount = 0;
+        // A camera in a lake sees the water of this lake alone.
+        if (WaterSurface.FindFlooded(water) is >= 0 and var flooded)
+        {
+            Add(Lake(flooded, scene), (0, 0, target.Width, target.Height));
+            return;
+        }
+        Add(WaterSurface.Prepare(water, scene.View, scene.VerticalFieldOfView, target.Width, target.Height,
+            scene.NearPlane, scene.FarPlane, scene.Sunlight, scene.Fog), (0, 0, target.Width, target.Height));
+        // Below the sea there is no lake in view.
+        if (water.Lakes is not { } lakes || water.Eye.LengthSquared < water.RadiusMeters * water.RadiusMeters)
+            return;
+        for (var index = 0; index < lakes.Count; index++)
+        {
+            var lake = Lake(index, scene);
+            if (WaterSurface.TryCover(lake, target.Width, target.Height, out var pixels))
+                Add(lake, pixels);
+        }
+
+        WaterConstants Lake(int index, in RenderScene from) => WaterSurface.PrepareLake(from.Water!.Value, index, from.View,
+            from.VerticalFieldOfView, target.Width, target.Height, from.NearPlane, from.FarPlane, from.Sunlight, from.Fog);
+
+        void Add(in WaterConstants constants, (int Left, int Top, int Right, int Bottom) pixels)
+        {
+            var slot = _nextFrame * WaterSurfaces + _waterDrawCount;
+            MemoryMarshal.Write(new Span<byte>(_waterMapped + slot * WaterConstantStride, WaterConstantStride), in constants);
+            _waterDraws[_waterDrawCount++] = (slot, new() { left = pixels.Left, top = pixels.Top, right = pixels.Right, bottom = pixels.Bottom });
+        }
     }
 
     private void DrawWater(ID3D12GraphicsCommandList* commands, GpuTarget target, D3D12_CPU_DESCRIPTOR_HANDLE rtv, bool optical)
@@ -77,6 +108,22 @@ internal sealed unsafe partial class GpuDevice
     {
         ObserveUse(target.Buffer);
         DrawWaterColor(commands, target, target.Rtv, _underwaterPipeline, 0);
+    }
+
+    // One triangle for each surface, limited to the pixels that it can cover. They never overlap in space.
+    private void DrawWaterSurfaces(ID3D12GraphicsCommandList* commands, GpuTarget target)
+    {
+        for (var index = 0; index < _waterDrawCount; index++)
+        {
+            var (slot, area) = _waterDraws[index];
+            commands->SetGraphicsRootConstantBufferView(0, _waterConstants->GetGPUVirtualAddress() + (ulong)(slot * WaterConstantStride));
+            commands->RSSetScissorRects(1, &area);
+            commands->DrawInstanced(3, 1, 0, 0);
+        }
+        if (_waterDrawCount == 1)
+            return;
+        TerraFX.Interop.Windows.RECT all = new() { right = target.Width, bottom = target.Height };
+        commands->RSSetScissorRects(1, &all);
     }
 
     private void DrawWaterColor(ID3D12GraphicsCommandList* commands, GpuTarget target, D3D12_CPU_DESCRIPTOR_HANDLE rtv,
@@ -94,7 +141,7 @@ internal sealed unsafe partial class GpuDevice
         var depth = heap->GetGPUDescriptorHandleForHeapStart();
         depth.ptr += _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         commands->SetGraphicsRootDescriptorTable(2, depth);
-        commands->DrawInstanced(3, 1, 0, 0);
+        DrawWaterSurfaces(commands, target);
         RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE);
     }
@@ -106,7 +153,7 @@ internal sealed unsafe partial class GpuDevice
         var dsv = _depthHeap->GetCPUDescriptorHandleForHeapStart();
         commands->OMSetRenderTargets(0, null, false, &dsv);
         BindWater(commands, _waterDepthPipeline);
-        commands->DrawInstanced(3, 1, 0, 0);
+        DrawWaterSurfaces(commands, target);
     }
 
     private void BindWater(ID3D12GraphicsCommandList* commands, ID3D12PipelineState* pipeline)
@@ -114,7 +161,6 @@ internal sealed unsafe partial class GpuDevice
         ObserveUse(_waterConstants);
         commands->SetPipelineState(pipeline);
         commands->SetGraphicsRootSignature(_waterRoot);
-        commands->SetGraphicsRootConstantBufferView(0, _waterConstants->GetGPUVirtualAddress() + (ulong)(_nextFrame * WaterConstantStride));
     }
 
     // Without a color format, the pipeline writes the depth of the surface.

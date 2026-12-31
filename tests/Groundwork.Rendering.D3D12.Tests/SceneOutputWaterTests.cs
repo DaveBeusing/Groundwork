@@ -9,6 +9,17 @@ public sealed partial class PresentationSmokeTests
     private static RenderWater SceneWater(double altitude, double radius = 4096) => new(radius, new(0, radius + altitude, 0), 12, .4f,
         new(.35f, .09f, .06f), new(.02f, .08f, .11f), new(.1f, .2f, .45f), new(.4f, .5f, .6f));
 
+    // One lake whose surface lies below the camera by the altitude, and a sea farther down. The camera looks to -Z.
+    private static RenderWater SceneLake(double altitude, double level)
+    {
+        const double radius = 4096, ahead = 1;
+        var length = Math.Sqrt(radius * radius + ahead * ahead);
+        return SceneWater(altitude + level) with
+        {
+            Lakes = new([new(new(0, radius / length, -ahead / length), level, 1.3)]),
+        };
+    }
+
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
@@ -45,9 +56,11 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
-    [DataRow(.4)]
-    [DataRow(-.4)]
-    public void WarpSceneOutputWaterMatchesTheReference(double altitude)
+    [DataRow(.4, false)]
+    [DataRow(-.4, false)]
+    [DataRow(.4, true)]
+    [DataRow(-.4, true)]
+    public void WarpSceneOutputWaterMatchesTheReference(double altitude, bool lake)
     {
         const int width = 320, height = 192;
         var diagnostics = new ResourceDiagnostics();
@@ -58,7 +71,8 @@ public sealed partial class PresentationSmokeTests
         var plain = Render(null);
         AssertPass(GpuPassPlan.Water, false);
         AssertPass(GpuPassPlan.Underwater, false);
-        var water = SceneWater(altitude);
+        // The lake reaches from behind the camera to 2.3 metres in front of it, high above the sea.
+        var water = lake ? SceneLake(altitude, 30) : SceneWater(altitude);
         var wet = Render(water);
         var above = altitude > 0;
         AssertPass(GpuPassPlan.Water, above);
@@ -67,15 +81,24 @@ public sealed partial class PresentationSmokeTests
         AssertSameImage(wet, Render(water));
         AssertSameImage(plain, Render(null));
 
-        var constants = WaterSurface.Prepare(water, scene.View, scene.VerticalFieldOfView, width, height,
+        var sea = WaterSurface.Prepare(water, scene.View, scene.VerticalFieldOfView, width, height,
             scene.NearPlane, scene.FarPlane, scene.Sunlight, scene.Fog);
+        // The lake lies over the sea. A camera in the lake sees no sea.
+        var surfaces = !lake ? [sea] : above ? new[] { sea, Lake() } : [Lake()];
         int covered = 0, shallow = 0, dry = 0;
         for (var y = 0; y < height; y++)
         for (var x = 0; x < width; x++)
         {
             var depth = plain.DepthAt(x, y);
             float screenX = 2 * (x + .5f) / width - 1, screenY = 1 - 2 * (y + .5f) / height;
-            var expected = above ? WaterSurface.Above(constants, screenX, screenY, depth) : WaterSurface.Below(constants, screenX, screenY, depth);
+            WaterPixel? expected = null;
+            foreach (var surface in surfaces)
+            {
+                var hit = above ? WaterSurface.Above(surface, screenX, screenY, depth) : WaterSurface.Below(surface, screenX, screenY, depth);
+                if (hit is { } next)
+                    expected = expected is { } under
+                        ? new(next.Color + next.Keep * under.Color, next.Keep * under.Keep, MathF.Min(next.Depth, under.Depth)) : next;
+            }
             Assert.AreEqual(plain.ColorAt(x, y)[3], wet.ColorAt(x, y)[3]);
             if (expected is not { } pixel)
             {
@@ -95,12 +118,15 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(255 * color[channel], drawn[channel], 4, $"Color at {x},{y}: {color * 255}.");
         }
         Assert.IsGreaterThan(5000, covered);
-        Assert.IsGreaterThan(500, shallow);
-        if (above) Assert.IsGreaterThan(10_000, dry);
+        if (!lake) Assert.IsGreaterThan(500, shallow);
+        if (above && !lake) Assert.IsGreaterThan(10_000, dry);
         CloseFilteringDevice(gpu);
         Assert.IsTrue(diagnostics.TryRead(out var released));
         Assert.AreEqual(0, released.GetBalance(D3D12ResourceOwner.SceneColor).Live);
         Assert.AreEqual(0UL, gpu.FinalDebugSummary!.Warnings);
+
+        WaterConstants Lake() => WaterSurface.PrepareLake(water, 0, scene.View, scene.VerticalFieldOfView, width, height,
+            scene.NearPlane, scene.FarPlane, scene.Sunlight, scene.Fog);
 
         double ViewDepth(float depth) => (double)scene.NearPlane * scene.FarPlane / (scene.FarPlane - depth * ((double)scene.FarPlane - scene.NearPlane));
 
