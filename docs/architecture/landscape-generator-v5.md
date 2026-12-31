@@ -15,6 +15,7 @@ Fill a `PlanetLandscapeShape`, construct a `PlanetLandscapeRecipe` with the scal
 
 - **Rivers:** `RiverScaleCells`, `RiverWidthCells` and `RiverDepthCells`, or all zero for a planet without them. Their water stands at the sea level, so `SampleLandscape` below zero means water for seas and rivers.
 - **Lakes:** `LakeScaleCells`, `LakeWidthCells` and `LakeDepthCells`, or all zero for a planet without them. Each lies above the sea and has a level of its own. `FindLakes` gives axis, level and radius of the lakes near a place. Water stands wherever the direction is within the radius and the ground is below the level.
+- **Deposits:** [generator 6](landscape-deposits-v6.md) puts ore and coal into the same ground.
 
 The radius is limited to 16,777,216 cells. The highest ground is the sum of plain, hill, mountain and detail heights. Hosts need it to place clouds and orbits.
 
