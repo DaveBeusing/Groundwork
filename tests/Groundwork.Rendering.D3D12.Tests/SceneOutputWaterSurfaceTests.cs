@@ -118,7 +118,8 @@ public sealed class SceneOutputWaterSurfaceTests
         foreach (var tilt in new[] { -1.4f, -.4f, 0, .4f })
         foreach (var wind in new[] { 0, 1f })
         {
-            var water = Prepare(Water(altitude, wind: wind), tilt);
+            // Ice covers about half of the sea.
+            var water = Prepare(Water(altitude, wind: wind) with { Ice = Ice(.4f, .4f) }, tilt);
             for (var y = 0; y < Height; y += 15)
             for (var x = 0; x < Width; x += 16)
             foreach (var depth in new[] { DepthAt(.11f), DepthAt(3), DepthAt(900), 1 })
@@ -236,10 +237,172 @@ public sealed class SceneOutputWaterSurfaceTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new RenderLakes(new RenderLake[RenderLakes.Maximum + 1]));
     }
 
+    private static readonly PropPoint Pole = new(0, .6, .8);
+    private static readonly RenderSunlight Day = new(Vector3.Normalize(new(.6f, .7f, .2f)), new(.9f), new(.3f));
+
+    private static RenderIce Ice(float edge, float width = .1f) =>
+        new(Pole, Enumerable.Repeat(edge, 16).ToArray(), Enumerable.Repeat(edge, 16).ToArray(), width);
+
+    // Mean part of the sea below ice in a square around a place, straight down from a height of 60 m.
+    private static float Cover(RenderIce ice, PropPoint up, float reach = 700)
+    {
+        const double radius = 8192, altitude = 60;
+        var eye = new PropPoint(up.X * (radius + altitude), up.Y * (radius + altitude), up.Z * (radius + altitude));
+        var water = Prepare(Water(altitude) with { Eye = eye, Ice = ice }, sun: Day);
+        var middle = new Vector3((float)up.X, (float)up.Y, (float)up.Z);
+        var side = Vector3.Normalize(Vector3.Cross(middle, new(.3f, -.5f, .8f)));
+        var other = Vector3.Cross(middle, side);
+        var random = new Random(5);
+        float sum = 0;
+        const int places = 4000;
+        for (var place = 0; place < places; place++)
+        {
+            var way = side * (reach * (random.NextSingle() - .5f)) + other * (reach * (random.NextSingle() - .5f)) - middle * (float)altitude;
+            var normal = Vector3.Normalize(middle * (float)(radius + altitude) + way);
+            sum += WaterSurface.Ice(water, Vector3.Normalize(way), way.Length(), normal, 1).Cover;
+        }
+        return sum / places;
+    }
+
+    [TestMethod]
+    public void IceStartsAtItsEdgeAndClosesTowardsBothPoles()
+    {
+        foreach (var side in new[] { 1, -1 })
+        {
+            var last = -1f;
+            foreach (var (sine, low, high) in new[] { (.70, 0f, 0f), (.82, .05f, .8f), (.97, .88f, .92f) })
+            {
+                var covers = Enumerable.Range(0, 8).Select(longitude => Cover(Ice(.8f), RenderIce.Direction(Pole, 2 * longitude, side * sine))).ToArray();
+                var mean = covers.Average();
+                Console.WriteLine($"sine {side * sine:F2}: {mean:F3}, from {covers.Min():F3} to {covers.Max():F3}");
+                Assert.IsTrue(mean >= low && mean <= high && mean > last, $"{mean} at {side * sine}");
+                last = mean;
+            }
+        }
+    }
+
+    [TestMethod]
+    public void EveryLongitudeHasAnEdgeOfItsOwn()
+    {
+        for (var longitude = 0; longitude < RenderIce.Longitudes; longitude += 5)
+        foreach (var side in new[] { 1, -1 })
+        {
+            var open = Enumerable.Repeat(1f, 16).ToArray();
+            var frozen = open.ToArray();
+            frozen[longitude] = .3f;
+            var ice = side > 0 ? new RenderIce(Pole, frozen, open, .1f) : new RenderIce(Pole, open, frozen, .1f);
+            Assert.IsGreaterThan(.8f, Cover(ice, RenderIce.Direction(Pole, longitude, side * .7)));
+            Assert.AreEqual(0, Cover(ice, RenderIce.Direction(Pole, longitude + 2, side * .7)));
+            Assert.AreEqual(0, Cover(ice, RenderIce.Direction(Pole, longitude, side * -.7)));
+        }
+    }
+
+    [TestMethod]
+    public void FloesStayInTheWorldAndKeepAHoleAroundTheCamera()
+    {
+        // The same places of the sea from two cameras 90 m apart, so that the whole cells differ.
+        var up = RenderIce.Direction(Pole, 3, .84);
+        var first = Water(2) with { Eye = new(up.X * 8194, up.Y * 8194, up.Z * 8194), Ice = Ice(.8f) };
+        var move = new Vector3(70, -40, 40);
+        var second = first with { Eye = new(first.Eye.X + move.X, first.Eye.Y + move.Y, first.Eye.Z + move.Z) };
+        var random = new Random(8);
+        int ice = 0, open = 0;
+        for (var round = 0; round < 2000; round++)
+        {
+            var way = 120 * new Vector3(random.NextSingle() - .5f, random.NextSingle() - .5f, random.NextSingle() - .5f);
+            float a = At(first, way), b = At(second, way - move);
+            if (way.Length() < 3 || (way - move).Length() < 3)
+                continue;
+            Assert.AreEqual(a, b, .02f, $"Ice moved with the camera at {way}.");
+            (ice, open) = (ice + (a > .9f ? 1 : 0), open + (a < .1f ? 1 : 0));
+        }
+        Assert.IsTrue(ice > 200 && open > 200, $"{ice} on ice and {open} between the floes");
+        for (var reach = .1f; reach < 1; reach += .1f)
+            Assert.AreEqual(0, At(first, Vector3.UnitX * reach));
+
+        static float At(in RenderWater water, Vector3 way)
+        {
+            // No footprint, which depends on the distance.
+            var constants = Prepare(water, sun: Day) with { PixelAngle = 0 };
+            var normal = Vector3.Normalize(new((float)(water.Eye.X + way.X), (float)(water.Eye.Y + way.Y), (float)(water.Eye.Z + way.Z)));
+            return WaterSurface.Ice(constants, Vector3.Normalize(way), way.Length(), normal, 1).Cover;
+        }
+    }
+
+    [TestMethod]
+    public void DistantIceShowsTheMeanOfItsFloes()
+    {
+        var up = new PropPoint(0, 1, 0);
+        foreach (var share in new[] { .1f, .3f, .5f, .7f, .9f, 1 })
+        {
+            var water = Water(150) with { Lakes = new([new(up, 100, 1000) { Ice = share }]) };
+            var lake = WaterSurface.PrepareLake(water, 0, Matrix4x4.Identity, FieldOfView, Width, Height, Near, Far, Day, null);
+            var random = new Random(1);
+            float near = 0;
+            for (var place = 0; place < 20_000; place++)
+            {
+                // The floes are cut at another height at every place of a large sea.
+                var way = new Vector3(600 * random.NextSingle() - 300, -50 - 70 * random.NextSingle(), 600 * random.NextSingle() - 300);
+                near += WaterSurface.Ice(lake with { PixelAngle = 0 }, Vector3.Normalize(way), way.Length(), Vector3.UnitY, 1).Cover / 20_000;
+            }
+            var far = WaterSurface.Ice(lake with { PixelAngle = 1 }, -Vector3.UnitY, 50, Vector3.UnitY, 1).Cover;
+            Console.WriteLine($"share {share:F1}: {near:F3} near, {far:F3} far");
+            Assert.AreEqual(near, far, .04f);
+        }
+    }
+
+    [TestMethod]
+    public void WaterCanBringItsOwnLight()
+    {
+        // The globe of a flight has a tint and no sunlight.
+        var up = RenderIce.Direction(Pole, 3, .99);
+        var lake = new RenderLakes([new(up, 100, 1000) { Ice = 1 }]);
+        var water = Water(150) with { Eye = new(up.X * 8342, up.Y * 8342, up.Z * 8342), Ice = Ice(.8f), Lakes = lake };
+        var lit = water with { Sunlight = Day };
+        Assert.AreEqual(Vector3.Zero, Color(water, null, false));
+        foreach (var frozen in new[] { false, true })
+        {
+            Assert.AreEqual(Color(water, Day, frozen), Color(lit, null, frozen));
+            Assert.AreEqual(Color(water, Day, frozen), Color(lit, new(Vector3.UnitX, Vector3.One, Vector3.One), frozen));
+            Assert.IsGreaterThan(.2f, Color(lit, null, frozen).X);
+        }
+
+        Vector3 Color(RenderWater from, RenderSunlight? scene, bool frozen)
+        {
+            var constants = frozen
+                ? WaterSurface.PrepareLake(from, 0, Matrix4x4.Identity, FieldOfView, Width, Height, Near, Far, scene, null)
+                : Prepare(from, sun: scene);
+            var down = -new Vector3((float)up.X, (float)up.Y, (float)up.Z);
+            return WaterSurface.Ice(constants with { PixelAngle = 1 }, down, frozen ? 50 : 150, -down, 1).Color;
+        }
+    }
+
+    [TestMethod]
+    public void OpenWaterHasNoTraceOfIceAndBadIceIsRefused()
+    {
+        var scene = Water(2) with { Eye = new(0, 8194, 0) };
+        // The ice lies on the other side of the planet.
+        var far = scene with { Ice = new(new(1, 0, 0), Enumerable.Repeat(.9f, 16).ToArray(), Enumerable.Repeat(1f, 16).ToArray(), .1f) };
+        for (var x = -.9f; x < 1; x += .2f)
+            Assert.AreEqual(WaterSurface.Above(Prepare(scene, -.3f, sun: Day), x, 0, 1), WaterSurface.Above(Prepare(far, -.3f, sun: Day), x, 0, 1));
+
+        // An edge at the pole is no ice, also at the pole itself.
+        foreach (var width in new[] { .1f, 1 })
+        foreach (var sine in new[] { 1, .995, -1 })
+            Assert.AreEqual(0, Cover(Ice(1, width), RenderIce.Direction(Pole, 0, sine)));
+
+        var edges = new float[16];
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new RenderIce(new(0, 2, 0), edges, edges, .1f));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new RenderIce(Pole, edges, edges, 0));
+        Assert.ThrowsExactly<ArgumentException>(() => new RenderIce(Pole, edges, edges.AsSpan(1), .1f));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new RenderIce(Pole, edges, [.. edges[1..], float.NaN], .1f));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new RenderLakes([new(new(0, 1, 0), 10, 10) { Ice = 1.1f }]));
+    }
+
     [TestMethod]
     public void InvalidValuesRejectTheScene()
     {
-        Assert.AreEqual(512, Unsafe.SizeOf<WaterConstants>());
+        Assert.AreEqual(752, Unsafe.SizeOf<WaterConstants>());
         var valid = Water(2);
         Assert.IsTrue(Scene(valid));
         foreach (var water in new[]

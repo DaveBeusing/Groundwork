@@ -20,6 +20,13 @@ public sealed partial class PresentationSmokeTests
         };
     }
 
+    // The pole lies ahead below the horizon. Around the camera, floes and open water take turns.
+    private static RenderIce SceneIce()
+    {
+        var edges = Enumerable.Range(0, RenderIce.Longitudes).Select(longitude => .5f + .02f * (longitude % 3)).ToArray();
+        return new(new(0, .8, -.6), edges, edges, .4f);
+    }
+
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
@@ -44,6 +51,11 @@ public sealed partial class PresentationSmokeTests
             foreground ? GpuPassPlan.OpticalComposite : GpuPassPlan.Sky, GpuPassPlan.Underwater, GpuPassPlan.Rain);
         Assert.AreEqual(RenderResourceState.ShaderRead, sea.Passes.Single(pass => pass.Id == GpuPassPlan.Water).Inputs.Single().State);
 
+        // Where the composite covers every opaque pixel, only the optical world needs the water.
+        Assert.IsTrue(GpuPassPlan.TryCreate(shape with { Water = true, CompositeOwnsOpaque = true }, out var owned));
+        Assert.IsTrue(order.Where(pass => pass != GpuPassPlan.ForegroundLegacyWater && pass != GpuPassPlan.ForegroundLegacyWaterDepth)
+            .SequenceEqual(owned!.Passes.Select(pass => pass.Id)));
+
         Assert.IsFalse(GpuPassPlan.TryCreate(shape with { Water = true, Underwater = true }, out _));
         Assert.IsFalse(GpuPassPlan.TryCreate(shape with { Water = true, SceneColor = false, Rain = false }, out _));
 
@@ -56,16 +68,25 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
-    [DataRow(.4, false)]
-    [DataRow(-.4, false)]
-    [DataRow(.4, true)]
-    [DataRow(-.4, true)]
-    public void WarpSceneOutputWaterMatchesTheReference(double altitude, bool lake)
+    [DataRow(.4, false, false)]
+    [DataRow(-.4, false, false)]
+    [DataRow(.4, true, false)]
+    [DataRow(-.4, true, false)]
+    [DataRow(.4, false, true)]
+    [DataRow(-.4, false, true)]
+    [DataRow(.4, true, true)]
+    [DataRow(-.4, true, true)]
+    public void WarpSceneOutputWaterMatchesTheReference(double altitude, bool lake, bool ice)
     {
         const int width = 320, height = 192;
         var diagnostics = new ResourceDiagnostics();
         // The wall stands four metres away and reaches one metre below the camera.
         var scene = SceneOutputScene() with { Sunlight = new(Vector3.UnitZ, new(.3f), new(.2f)), Fog = null };
+        // The sea with ice brings the light that this scene lacks, as over a globe without normals. The tint keeps the wall
+        // below the shoulder of the display curve, so its linear color can be read back.
+        var light = scene.Sunlight;
+        if (ice && !lake)
+            scene = scene with { Sunlight = null, Tint = new(.5f, .5f, .5f, 1) };
         using var gpu = SceneOutputDevice(new(1, SmoothEdges: false), diagnostics);
         ulong sequence = 0;
         var plain = Render(null);
@@ -73,6 +94,8 @@ public sealed partial class PresentationSmokeTests
         AssertPass(GpuPassPlan.Underwater, false);
         // The lake reaches from behind the camera to 2.3 metres in front of it, high above the sea.
         var water = lake ? SceneLake(altitude, 30) : SceneWater(altitude);
+        if (ice)
+            water = water with { Ice = SceneIce(), Lakes = lake ? new([water.Lakes![0] with { Ice = .9f }]) : null, Sunlight = scene.Sunlight is null ? light : null };
         var wet = Render(water);
         var above = altitude > 0;
         AssertPass(GpuPassPlan.Water, above);
