@@ -6,10 +6,10 @@ namespace Groundwork.Voxels.Tests;
 [TestClass]
 public sealed class PlanetLandscapeTests
 {
-    private const int Radius = 8192;
+    internal const int Radius = 8192;
     private static readonly Guid World = new("00112233-4455-6677-8899-aabbccddeeff");
     private static readonly Guid Planet = new("10213243-5465-7687-98a9-bacbdcedfe0f");
-    private static readonly ulong[] Seeds = [42, 20261111, ulong.MaxValue];
+    internal static readonly ulong[] Seeds = [42, 20261111, ulong.MaxValue];
     internal static readonly PlanetLandscapeShape Reference = new()
     {
         ContinentScaleCells = 6144, RangeScaleCells = 3072, RidgeScaleCells = 640, HillScaleCells = 320,
@@ -59,7 +59,7 @@ public sealed class PlanetLandscapeTests
     public void BoundsContainEverySampleAndStayInsideTheEnvelope()
     {
         var random = new Random(525);
-        foreach (var field in Seeds.Select(seed => Field(seed)).Append(Field(7, Small, 128)))
+        foreach (var field in Fields().Append(Field(7, Small, 128)))
         {
             var radius = (int)field.Descriptor.RadiusMeters;
             for (var i = 0; i < 160; i++)
@@ -113,7 +113,7 @@ public sealed class PlanetLandscapeTests
     public void ARayFromTheCentreMeetsTheGroundOnce()
     {
         var random = new Random(3);
-        foreach (var field in Seeds.Select(seed => Field(seed)))
+        foreach (var field in Fields())
         for (var i = 0; i < 400; i++)
         {
             var direction = Direction(random);
@@ -132,7 +132,7 @@ public sealed class PlanetLandscapeTests
     public void DistantElevationStaysCloseToTheGround()
     {
         var random = new Random(4);
-        foreach (var field in Seeds.Select(seed => Field(seed)))
+        foreach (var field in Fields())
         {
             double worst = 0, sum = 0;
             for (var i = 0; i < 2000; i++)
@@ -188,6 +188,8 @@ public sealed class PlanetLandscapeTests
             Recipe(Reference with { SeaDepthCells = 61 }), Recipe(Reference with { PlainHeightCells = 21 }),
             Recipe(Reference with { HillHeightCells = 13 }), Recipe(Reference with { MountainHeightCells = 126 }),
             Recipe(Reference with { DetailHeightCells = 2 }), new(Reference, 96, 7, 19), new(Reference, 48, 8, 19), new(Reference, 48, 7, 18),
+            Recipe(Rivers), Recipe(Rivers with { RiverScaleCells = 2561 }), Recipe(Rivers with { RiverWidthCells = 113 }),
+            Recipe(Rivers with { RiverDepthCells = 11 }),
         };
         Assert.HasCount(others.Length + 1, others.Append(recipe).Select(value => value.ParameterSha256).ToHashSet());
         foreach (var other in others)
@@ -197,6 +199,10 @@ public sealed class PlanetLandscapeTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Recipe(Reference with { DetailHeightCells = 5 }));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Recipe(Reference with { SeaPermille = 951 }));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new PlanetLandscapeRecipe(Reference, 50, 7, 19));
+        foreach (var rivers in new[] { Rivers with { RiverScaleCells = 1023 }, Rivers with { RiverWidthCells = 95 },
+            Rivers with { RiverWidthCells = 321 }, Rivers with { RiverDepthCells = 3 }, Rivers with { RiverDepthCells = 73 } })
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Recipe(rivers));
+        Assert.ThrowsExactly<ArgumentException>(() => Recipe(Reference with { RiverWidthCells = 112 }));
         Assert.ThrowsExactly<InvalidOperationException>(() => new PlanetDensityField(new PlanetDescriptor(World, Planet, 42, 1, 1, 1,
             recipe.Envelope.ParameterSha256, Radius), recipe.Envelope).SampleLandscape(default));
     }
@@ -221,6 +227,11 @@ public sealed class PlanetLandscapeTests
         ContinentScaleCells = 256, RangeScaleCells = 256, RidgeScaleCells = 256, HillScaleCells = 64, SeaPermille = 500,
         MountainPermille = 500, SeaDepthCells = 10, PlainHeightCells = 5, HillHeightCells = 4, MountainHeightCells = 20, DetailHeightCells = 1,
     };
+
+    internal static readonly PlanetLandscapeShape Rivers = Reference with
+        { RiverScaleCells = 2560, RiverWidthCells = 112, RiverDepthCells = 10 };
+
+    private static IEnumerable<PlanetDensityField> Fields() => Seeds.Select(seed => Field(seed)).Append(Field(42, Rivers));
 
     internal static PlanetLandscapeRecipe Recipe(PlanetLandscapeShape shape) => new(shape, 48, 7, 19);
 
@@ -254,13 +265,13 @@ public sealed class PlanetLandscapeTests
     private static LatticeCoordinate Surface(PlanetDensityField field, (double X, double Y, double Z) direction) =>
         At(direction, field.Descriptor.RadiusMeters + field.SampleDistantElevation(At(direction, field.Descriptor.RadiusMeters)));
 
-    private static LatticeCoordinate At((double X, double Y, double Z) direction, double radius)
+    internal static LatticeCoordinate At((double X, double Y, double Z) direction, double radius)
     {
         var scale = radius / Math.Sqrt(direction.X * direction.X + direction.Y * direction.Y + direction.Z * direction.Z);
         return new((long)Math.Round(direction.X * scale), (long)Math.Round(direction.Y * scale), (long)Math.Round(direction.Z * scale));
     }
 
-    private static (double, double, double) Direction(Random random)
+    internal static (double, double, double) Direction(Random random)
     {
         while (true)
         {
@@ -270,7 +281,7 @@ public sealed class PlanetLandscapeTests
         }
     }
 
-    private static string Hash(PlanetDensityField field, LatticeBrick key)
+    internal static string Hash(PlanetDensityField field, LatticeBrick key)
     {
         using var lease = Generate(new PlanetBrickStore(field, PlanetBrickStore.BrickPayloadBytes, 1), key);
         var bytes = new byte[8 * 33 * 33 * 33 + 2 * 32 * 32 * 32];
@@ -286,7 +297,7 @@ public sealed class PlanetLandscapeTests
         return Convert.ToHexStringLower(SHA256.HashData(bytes));
     }
 
-    private static PlanetBrickStore.BrickLease Generate(PlanetBrickStore store, LatticeBrick key)
+    internal static PlanetBrickStore.BrickLease Generate(PlanetBrickStore store, LatticeBrick key)
     {
         Assert.IsTrue(store.TryGenerate(key));
         return store.TryAcquire(key)!;

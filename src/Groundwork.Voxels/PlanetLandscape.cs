@@ -31,7 +31,7 @@ internal sealed class PlanetLandscape
 
     private readonly PlanetLandscapeShape _shape;
     private readonly double _radius;
-    private readonly uint _continents, _bends, _ranges, _ridges, _hills, _coarse, _fine;
+    private readonly uint _continents, _bends, _ranges, _ridges, _hills, _coarse, _fine, _rivers;
     private readonly float _shore, _inlandScale, _basinScale, _rangeStart, _rangeScale;
     // Immutable tiles of pure function values. A lost race only repeats work.
     private readonly Tile?[] _tiles = new Tile?[TileSlots];
@@ -49,6 +49,7 @@ internal sealed class PlanetLandscape
         _hills = Stream(0x48494C4C);
         _coarse = Stream(0x44455431);
         _fine = Stream(0x44455432);
+        _rivers = Stream(0x52495645);
 
         // Noise alone would give some seeds a dry planet and others a single sea. Fixed directions, weighted by the
         // area they stand for, set the shoreline and the edge of the ranges for this seed. Weights are integers, so
@@ -264,7 +265,58 @@ internal sealed class PlanetLandscape
         if (range > 0)
             mountain = _shape.MountainHeightCells * range * (.2f * range + .8f * Ridges(px, py, pz));
         height = ground + mountain;
+        if (_shape.RiverScaleCells != 0 && height > -_shape.RiverDepthCells)
+            height = Carve(px, py, pz, x / length, y / length, z / length, height, inland, range);
         rough = _shape.DetailHeightCells * (.25f + .75f * range) * Math.Clamp(Math.Abs(height) * .125f, .15f, 1);
+    }
+
+    // Rivers follow the places where a smooth noise is zero. Such a line never ends, so a river runs on until it meets the
+    // sea or the high ground, where its bed rises out of the water. All of them lie at the sea level. The slope of the
+    // noise along the ground turns its value into a distance. Where the slope is small, the river widens into a lake.
+    private float Carve(double x, double y, double z, double ux, double uy, double uz, float height, float inland, float range)
+    {
+        // 0 at the mouth, 1 at the source.
+        var up = Math.Min(1, Smooth(Math.Clamp((inland - .1f) * (1 / .8f), 0, 1)) + 1.5f * range);
+        var strength = 1 - Smooth(Math.Max(0, up - .8f) * 5);
+        if (!(strength > 0))
+            return height;
+        var half = _shape.RiverWidthCells * .5f * (1 - .75f * up);
+        var reach = half * 4 + 48;
+        var frequency = 1d / _shape.RiverScaleCells;
+        const double winding = 4.1;
+        const float windingShare = .16f;
+        const float steepest = 3, flattest = .35f;
+        var value = Slope(x * frequency, y * frequency, z * frequency, _rivers, out var gx, out var gy, out var gz);
+        // Both noises stay within one, so a high value cannot come back close enough to zero.
+        if (Math.Abs(value) >= windingShare + reach * steepest * (float)frequency)
+            return height;
+        value += windingShare * Slope(x * frequency * winding, y * frequency * winding, z * frequency * winding, _rivers + 7919,
+            out var wx, out var wy, out var wz);
+        const float inner = windingShare * (float)winding;
+        gx += inner * wx;
+        gy += inner * wy;
+        gz += inner * wz;
+        float rx = (float)ux, ry = (float)uy, rz = (float)uz;
+        var radial = gx * rx + gy * ry + gz * rz;
+        gx -= radial * rx;
+        gy -= radial * ry;
+        gz -= radial * rz;
+        var slope = Math.Clamp(MathF.Sqrt(gx * gx + gy * gy + gz * gz), flattest, steepest) * (float)frequency;
+        var distance = Math.Abs(value) / slope;
+        if (distance >= reach)
+            return height;
+        float carved;
+        if (distance < half)
+        {
+            var across = distance / half;
+            carved = -_shape.RiverDepthCells * (1 - .5f * up) * (1 - across * across);
+        }
+        else
+        {
+            var bank = (distance - half) / (reach - half);
+            carved = height * (.3f * bank + .7f * Smooth(bank));
+        }
+        return height + (Math.Min(height, carved) - height) * strength;
     }
 
     // Bends the noise space, so that coasts and ranges do not follow the noise grid.
@@ -343,6 +395,49 @@ internal sealed class PlanetLandscape
         return Math.Clamp(value * (1.4f / 511.5f), -1, 1);
 
         static float Fade(float t) => t * t * t * (t * (t * 6 - 15) + 10);
+    }
+
+    // The same noise together with its derivatives, without the limit to one.
+    private static float Slope(double x, double y, double z, uint seed, out float gradientX, out float gradientY, out float gradientZ)
+    {
+        double fx = Math.Floor(x), fy = Math.Floor(y), fz = Math.Floor(z);
+        float tx = (float)(x - fx), ty = (float)(y - fy), tz = (float)(z - fz);
+        var ones = Vector256<uint>.One;
+        var bx = Vector256.Create(0u, 1, 0, 1, 0, 1, 0, 1);
+        var by = Vector256.Create(0u, 0, 1, 1, 0, 0, 1, 1);
+        var bz = Vector256.Create(0u, 0, 0, 0, 1, 1, 1, 1);
+        var hash = Hash(Vector256.Create((uint)(int)fx) + bx, Vector256.Create((uint)(int)fy) + by, Vector256.Create((uint)(int)fz) + bz, seed);
+        var mask = Vector256.Create(1023u);
+        var middle = Vector256.Create(511.5f);
+        var gx = Vector256.ConvertToSingle((hash & mask).AsInt32()) - middle;
+        var gy = Vector256.ConvertToSingle(((hash >>> 10) & mask).AsInt32()) - middle;
+        var gz = Vector256.ConvertToSingle(((hash >>> 20) & mask).AsInt32()) - middle;
+        var product = gx * (Vector256.Create(tx) - Vector256.ConvertToSingle(bx.AsInt32())) +
+            gy * (Vector256.Create(ty) - Vector256.ConvertToSingle(by.AsInt32())) +
+            gz * (Vector256.Create(tz) - Vector256.ConvertToSingle(bz.AsInt32()));
+        var (wx, sx) = Side(tx, Vector256.Equals(bx, ones).AsSingle());
+        var (wy, sy) = Side(ty, Vector256.Equals(by, ones).AsSingle());
+        var (wz, sz) = Side(tz, Vector256.Equals(bz, ones).AsSingle());
+        var weight = wx * wy * wz;
+        const float scale = 1.4f / 511.5f;
+        gradientX = Sum(gx * weight + product * (sx * wy * wz)) * scale;
+        gradientY = Sum(gy * weight + product * (wx * sy * wz)) * scale;
+        gradientZ = Sum(gz * weight + product * (wx * wy * sz)) * scale;
+        return Sum(product * weight) * scale;
+
+        static (Vector256<float> Weight, Vector256<float> Slope) Side(float t, Vector256<float> upper)
+        {
+            var fade = t * t * t * (t * (t * 6 - 15) + 10);
+            var slope = 30 * t * t * (t * (t - 2) + 1);
+            return (Vector256.ConditionalSelect(upper, Vector256.Create(fade), Vector256.Create(1 - fade)),
+                Vector256.ConditionalSelect(upper, Vector256.Create(slope), Vector256.Create(-slope)));
+        }
+
+        static float Sum(Vector256<float> lanes)
+        {
+            var sum = lanes.GetLower() + lanes.GetUpper();
+            return sum.GetElement(0) + sum.GetElement(1) + (sum.GetElement(2) + sum.GetElement(3));
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
