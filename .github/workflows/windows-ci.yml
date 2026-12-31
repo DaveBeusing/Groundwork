@@ -108,7 +108,7 @@ jobs:
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
         run: |
           Import-Module ./.github/scripts/CiBuild.psm1 -Force
-          Invoke-CiDotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~OpticalCompositionTests|FullyQualifiedName~CloudFieldTests|FullyQualifiedName~CloudFormationBlendTests|FullyQualifiedName~CloudLightingTests|FullyQualifiedName~CloudLayerFieldTests|FullyQualifiedName~CloudLightRayValidationTests|FullyQualifiedName~RenderIceDirectionTests|FullyQualifiedName~GroundFogFieldTests|FullyQualifiedName~MaterialTangentBasisTests"
+          Invoke-CiDotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~OpticalCompositionTests|FullyQualifiedName~CloudFieldTests|FullyQualifiedName~CloudFormationBlendTests|FullyQualifiedName~CloudLightingTests|FullyQualifiedName~CloudLayerFieldTests|FullyQualifiedName~CloudLightRayValidationTests|FullyQualifiedName~RenderIceDirectionTests|FullyQualifiedName~RendererFrameAdmissionTests|FullyQualifiedName~GroundFogFieldTests|FullyQualifiedName~MaterialTangentBasisTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify portable render-pass declarations and hazards
