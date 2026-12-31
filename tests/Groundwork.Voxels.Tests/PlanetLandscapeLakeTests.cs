@@ -21,8 +21,9 @@ public sealed class PlanetLandscapeLakeTests
         var mountain = 0;
         foreach (var lake in lakes)
         {
-            Assert.IsLessThan(lake.LevelCells - 8, Ground(field, lake, 0, 0), $"{lake} has no depth.");
-            Assert.IsGreaterThan(0, lake.LevelCells);
+            var bed = Ground(field, lake, 0, 0);
+            Assert.IsLessThan(lake.LevelCells - Math.Min(8, .6 * lake.LevelCells), bed, $"{lake} has no depth.");
+            Assert.IsGreaterThan(0, bed, $"{lake} reaches below the sea level.");
             // The whole last tenth of the water circle is dry on the exact ground.
             for (var step = 0; step < 48; step++)
             for (var part = .9; part <= 1; part += .05)
@@ -93,8 +94,8 @@ public sealed class PlanetLandscapeLakeTests
     }
 
     [TestMethod]
-    [DataRow(42UL, "bfce03c1419eb53e732dc39822b48833b8f31a9812c0273c73ac087f1aad00e7")]
-    [DataRow(ulong.MaxValue, "5eb2d976c4528c25db73980ba52b1f1def774e583cb80133fbb9f4f676500142")]
+    [DataRow(42UL, "fa0e7b0f0853860f14bfc41a41791142dad4ca90f370d4746ed0e021ee5d134e")]
+    [DataRow(ulong.MaxValue, "c322579a1ff31a1a865e645ce317a84c936e42cb2a57584f9eb0567a68a29acc")]
     public void LakeBricksMatchScalarSamplesAndStayFrozen(ulong seed, string expected)
     {
         var field = PlanetLandscapeTests.Field(seed, PlanetLandscapeTests.Lakes);

@@ -18,7 +18,7 @@ internal sealed partial class PlanetLandscape
     private const float BankCells = 6;
     private const float LakeDetail = .4f;
     // Lakes keep clear of the sea and of the rivers, which lie at its level.
-    private const int LowestLakeCells = 4;
+    private const int LowestLakeCells = 6;
 
     // A lake leaves its grid cell by less than this part of the scale: a quarter to the sea level and a fifth for its rim.
     private const double LakeReach = .5;
@@ -127,7 +127,8 @@ internal sealed partial class PlanetLandscape
             if (distance < shore)
             {
                 var across = distance / shore;
-                height = lake.Level - _shape.LakeDepthCells * (1 - across * across);
+                // The bed stays above the sea level, or the surface of the sea would show inside of a low lake.
+                height = lake.Level - Math.Min(_shape.LakeDepthCells, lake.Level - 1) * (1 - across * across);
             }
             else
             {
@@ -198,7 +199,6 @@ internal sealed partial class PlanetLandscape
             return none;
         (x, y, z) = (x / length * _radius, y / length * _radius, z / length * _radius);
         var radius = _shape.LakeWidthCells * .5f * (.5f + .5f * (Mix(i, j, k, 4) >> 8) * (1f / (1 << 24)));
-        // The water stays above the sea, but the bed may lie below its level.
         var least = LowestLakeCells + BankCells;
         ReadOnlySpan<double> turn = [1, .92387953, .70710678, .38268343, 0, -.38268343, -.70710678, -.92387953,
             -1, -.92387953, -.70710678, -.38268343, 0, .38268343, .70710678, .92387953];

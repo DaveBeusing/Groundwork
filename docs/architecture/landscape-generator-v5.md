@@ -53,7 +53,7 @@ Lakes cost nothing measurable: 813 against 819 µs at p95 and 296 against 294 µ
 
 ## Limits of lakes
 
-- With a grid of 640 cells and widths up to 160 the test recipe has 147 to 164 lakes on three seeds, 5 to 10 of them higher than 60 cells. They cover about 0.35 % of the planet.
+- With a grid of 640 cells and widths up to 160 the test recipe has 111 to 131 lakes on three seeds, 5 to 10 of them higher than 60 cells. They cover about 0.28 % of the planet. Beds stay above the sea level, so low lakes are less deep.
 - No river leaves or feeds them.
 - The renderer draws one water level so far, so a host has to leave lakes out until it draws several.
 

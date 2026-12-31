@@ -34,7 +34,7 @@ public sealed record PlanetLandscapeShape
     public int LakeScaleCells { get; init; }
     /// <summary>Width of the largest lakes. The smallest have half of it.</summary>
     public int LakeWidthCells { get; init; }
-    /// <summary>Depth in the middle of a lake.</summary>
+    /// <summary>Depth in the middle of a lake. Low lakes are less deep, because every bed lies above the sea level.</summary>
     public int LakeDepthCells { get; init; }
 }
 
@@ -74,8 +74,7 @@ public sealed class PlanetLandscapeRecipe
             Scale(shape.LakeScaleCells, 384, nameof(shape));
             // Three control points across the smallest radius. A larger part of the grid would let a lake reach over two cells.
             Range(shape.LakeWidthCells, 96, shape.LakeScaleCells / 4, nameof(shape));
-            // The lowest lakes reach below the sea level, but never below the depth that the sea can have.
-            Range(shape.LakeDepthCells, 4, Math.Min(shape.LakeWidthCells / 4, shape.SeaDepthCells + shape.HillHeightCells), nameof(shape));
+            Range(shape.LakeDepthCells, 4, shape.LakeWidthCells / 4, nameof(shape));
         }
         else if (shape.LakeWidthCells != 0 || shape.LakeDepthCells != 0)
             throw new ArgumentException("A planet without lakes has no width or depth for them.", nameof(shape));
