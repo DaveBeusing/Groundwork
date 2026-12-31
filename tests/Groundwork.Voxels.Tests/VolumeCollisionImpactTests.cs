@@ -330,6 +330,79 @@ public sealed class VolumeCollisionImpactTests
     }
 
     [TestMethod]
+    public void WaterCarriesTheBodyAtTheSpeedOfTheHost()
+    {
+        using var terrain=new Terrain(slope:0);
+        // An earlier fall does not count, because the host sets the speed of every step.
+        var state=new PlanetWalkState(new(0,0,2002),new(1,0,0),new(0,0,-9));
+        Swim(30,.5,0);
+        Assert.AreEqual(2002,Length(state.Position),1e-4);
+        Assert.AreEqual(1,state.Position.X,1e-3);
+        Swim(30,0,1);
+        Assert.AreEqual(2002.5,Length(state.Position),1e-4);
+        Swim(30,0,-2);
+        Assert.AreEqual(2001.5,Length(state.Position),1e-4);
+        Assert.AreEqual(-2,state.Velocity.Z,.01);
+        var landed=Swim(60,0,-2);
+        Assert.IsTrue(landed.Grounded);
+        Assert.AreEqual(0,Length(state.Velocity));
+        Assert.AreEqual(2000,Length(state.Position),.01);
+        // A rise leaves the ground. A walking step then falls again.
+        Assert.IsFalse(Swim(10,0,2).Grounded);
+        var height=Length(state.Position);
+        var fall=VolumeWalker.StepWithExactSlide(terrain.Generation,state,0,0,VolumeQueryLimits.Default,out _);
+        Assert.AreEqual(2-PlanetSurfaceWalker.GravityStrength/60,(Length(fall.State.Position)-height)*60,1e-3);
+
+        PlanetWalkResult Swim(int steps,double forward,double speed)
+        {
+            PlanetWalkResult result=default;
+            for(var i=0;i<steps;i++)
+            {
+                result=VolumeWalker.StepInWater(terrain.Generation,state,forward,0,speed,VolumeQueryLimits.Default,out var status);
+                Assert.AreEqual(VolumeQueryStatus.Clear,status,$"step {i}");
+                state=result.State;
+            }
+            return result;
+        }
+        static double Length(PlanetVector v)=>Math.Sqrt(v.X*v.X+v.Y*v.Y+v.Z*v.Z);
+    }
+
+    [TestMethod]
+    [DataRow(.3,true)]
+    [DataRow(.9,true)]
+    [DataRow(1.5,false)]
+    public void ASwimmerReachesTheShoreAndNeverEntersIt(double slope,bool walkable)
+    {
+        using var terrain=new Terrain(slope:slope);
+        var state=new PlanetWalkState(new(-1,0,2000.5),new(1,0,0),default);
+        var grounded=false;
+        for(var i=0;i<90;i++)
+        {
+            var result=VolumeWalker.StepInWater(terrain.Generation,state,1,0,0,VolumeQueryLimits.Default,out var status);
+            Assert.AreEqual(VolumeQueryStatus.Clear,status,$"step {i}");
+            Assert.AreEqual(VolumeQueryStatus.Clear,VolumeWalker.Validate(terrain.Generation,result.State,VolumeQueryLimits.Default).Status,$"step {i}");
+            state=result.State;
+            grounded=result.Grounded;
+        }
+        Assert.AreEqual(walkable,grounded);
+        if(walkable)Assert.IsGreaterThan(2001d,state.Position.Z);
+    }
+
+    [TestMethod]
+    public void ASwimmerSlidesAlongAWall()
+    {
+        using var terrain=new Terrain(wall:true);
+        var state=new PlanetWalkState(new(0,0,2001.2),new(1,0,0),default);
+        for(var i=0;i<120;i++)
+        {
+            state=VolumeWalker.StepInWater(terrain.Generation,state,.8,-.6,i<60?.5:-.5,VolumeQueryLimits.Default,out var status).State;
+            Assert.AreEqual(VolumeQueryStatus.Clear,status,$"step {i}");
+            Assert.IsLessThan(terrain.WallX-.25,state.Position.X,$"step {i}");
+        }
+        Assert.IsGreaterThan(1d,Math.Abs(state.Position.Y));
+    }
+
+    [TestMethod]
     public void ExactSlidePreservesClearStepsBitExactAndAllocatesNothingWarm()
     {
         using var fixture=new WalkingNoPolicyIterationTests.Fixture(WalkingNoPolicyIterationTests.Floor());

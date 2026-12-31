@@ -123,6 +123,9 @@ sweep, destination support and gravity/ceiling contact under one shared work
 budget. Walkable contact is within 45 degrees of radial up. Steeper contacts and walls stop the lateral component conservatively while known-covered gravity still integrates. Body endpoints change continuously with
 radial orientation; support-plane transport is included in that finite sweep.
 A movement through the planet center is rejected rather than flipping the body. The final reconstructed capsule is revalidated after a partial contact.
+`TryPlanMovementInWater` replaces gravity with a radial speed that the host sets for the step, up to 60 m/s. Everything
+else is the exact walking step: collision, budget, static obstacles and publication. The record keeps the speed in
+`VerticalSpeed`. The host decides where water is, and works out buoyancy, drag and swimming speed.
 The API does not implement rigid bodies, step climbing, wall sliding or jumping.
 
 A terrain replacement carries the committed player and must pass initial capsule
