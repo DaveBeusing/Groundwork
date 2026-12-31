@@ -237,7 +237,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             var clear = new D3D12_CLEAR_VALUE { Format = DXGI_FORMAT.DXGI_FORMAT_D32_FLOAT };
             clear.DepthStencil.Depth = 1;
             _depth = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT,
-                Texture(sceneWidth, sceneHeight, _opticalEnabled ? DXGI_FORMAT.DXGI_FORMAT_R32_TYPELESS : DXGI_FORMAT.DXGI_FORMAT_D32_FLOAT, D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL),
+                Texture(sceneWidth, sceneHeight, _opticalEnabled || UsesSceneColor ? DXGI_FORMAT.DXGI_FORMAT_R32_TYPELESS : DXGI_FORMAT.DXGI_FORMAT_D32_FLOAT, D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL),
                 D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE, &clear);
             ObserveResource(_depth, D3D12ResourceOwner.Depth);
             CreateDepthAttachmentViews();
@@ -365,6 +365,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         var hasProps = frame.Scene is { PropOrigin: not null } && PropTerrain.HasValue && PropStream is not null;
         var terrainAppearance = PrepareFrameTerrainMaterials(frame.Scene is { World.IsIdentity: true }, shadows.Constants.Enabled,
             prepareSingleAxis: frame.Sky is null, props: hasProps);
+        var water = PrepareWater(frame);
         if (frame.Scene is { } propShadowScene)
         {
             shadowCpu = BeginShadowCpuScope();
@@ -386,6 +387,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             VolumeOptical: _recordingVolumeOptical && !_recordingVolumeForeground, ForegroundReplay: _recordingForegroundReplay,
             ForegroundWorld: _recordingVolumeForeground, SceneColor: UsesSceneColor,
             OutputWidth: target.Width, OutputHeight: target.Height, Rain: PrepareRain(frame),
+            Water: water == WaterView.Surface, Underwater: water == WaterView.Underwater,
             PropShadows: shadows.Props is not null);
         var reusableColor = _recordingOptical || UsesSceneColor ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
@@ -862,6 +864,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseOpticalResources();
         ReleaseVolumeOpticalResources();
         ReleaseRain();
+        ReleaseWater();
         ReleaseSceneOutput();
         Release(_fence);
         Release(_queue);

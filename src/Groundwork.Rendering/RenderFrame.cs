@@ -46,12 +46,15 @@ public readonly record struct RenderScene(
     /// <summary>Optional rain around the camera. Only the scene color output draws it.</summary>
     public RenderRain? Rain { get; init; }
 
+    /// <summary>Optional sea around the planet. Only the scene color output draws it.</summary>
+    public RenderWater? Water { get; init; }
+
     internal PropPoint? PropOrigin { get; init; }
     internal PropPoint PropEye { get; init; }
 
     internal bool IsValid => (TerrainMaterial is null || World.IsIdentity) &&
         (ShadowOrigin is null || (ShadowOrigin.Value.IsValid && Sunlight.HasValue && World.IsIdentity &&
-        VerticalFieldOfView is >= 0.01f and <= 3.13f)) && (Sunlight is null || Sunlight.Value.IsValid) && (Fog is null || Fog.Value.IsValid) && (Rain is null || Rain.Value.IsValid) && IsAffine(World) && IsRigid(View) && RenderFrame.IsColor(Tint) &&
+        VerticalFieldOfView is >= 0.01f and <= 3.13f)) && (Sunlight is null || Sunlight.Value.IsValid) && (Fog is null || Fog.Value.IsValid) && (Rain is null || Rain.Value.IsValid) && (Water is null || Water.Value.IsValid) && IsAffine(World) && IsRigid(View) && RenderFrame.IsColor(Tint) &&
         VerticalFieldOfView > 0 && VerticalFieldOfView < MathF.PI &&
         NearPlane > 0 && FarPlane > NearPlane && float.IsFinite(FarPlane);
 
