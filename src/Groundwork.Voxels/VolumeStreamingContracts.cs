@@ -57,20 +57,39 @@ public sealed class VolumeWorldRoot : IWorldStateRoot
 internal sealed class VolumeArtifacts : IDisposable
 {
     /// <param name="donor">Completed artifacts whose collision data is taken over for every mesh that shares its triangles.</param>
-    internal VolumeArtifacts(PlanetBrickStore store, VolumeMeshPlan plan, PlanetVolumeMesh[] meshes, VolumeArtifacts? donor = null)
+    internal VolumeArtifacts(PlanetBrickStore store, VolumeMeshPlan plan, PlanetVolumeMesh[] meshes, VolumeArtifacts? donor = null,
+        int workers = 1)
     {
         Store = store;
         Plan = plan;
         Meshes = meshes;
-        long collisionBuildStart = GC.GetAllocatedBytesForCurrentThread();
+        long start = GC.GetAllocatedBytesForCurrentThread();
         // The planes of the hierarchy are relative to the plan minimum.
         if (donor is not null && (donor.Plan.Minimum != plan.Minimum || donor.Meshes.Length != meshes.Length))
             donor = null;
-        CollisionMetadata = VolumeCollisionMeshMetadata.Build(meshes, donor);
-        CollisionBlocks = VolumeCollisionBlock.Build(meshes, donor);
-        CollisionHierarchy = VolumeCollisionRange.Build(CollisionBlocks, meshes, plan.Minimum, donor);
+        VolumeCollisionMeshMetadata.RequireCapacity(meshes.Length);
+        CollisionMetadata = new VolumeCollisionMeshMetadata[meshes.Length];
+        CollisionBlocks = new VolumeCollisionBlock[meshes.Length][];
+        CollisionHierarchy = new VolumeCollisionRange[meshes.Length][];
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        VolumeWorkers.ForEach(meshes.Length, workers, index =>
+        {
+            var mesh = meshes[index];
+            if (donor?.SharesCollision(index, mesh) == true)
+            {
+                CollisionMetadata[index] = donor.CollisionMetadata[index];
+                CollisionBlocks[index] = donor.CollisionBlocks[index];
+                CollisionHierarchy[index] = donor.CollisionHierarchy[index];
+                return;
+            }
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            CollisionMetadata[index] = VolumeCollisionMeshMetadata.Build(mesh);
+            CollisionBlocks[index] = VolumeCollisionBlock.Build(mesh);
+            CollisionHierarchy[index] = VolumeCollisionRange.Build(CollisionBlocks[index], mesh, plan.Minimum);
+            Interlocked.Add(ref allocated, GC.GetAllocatedBytesForCurrentThread() - before);
+        });
         foreach (var mesh in meshes) CollisionTriangleCount += mesh.Triangles.Length;
-        CollisionBuildAllocatedBytes = GC.GetAllocatedBytesForCurrentThread() - collisionBuildStart;
+        CollisionBuildAllocatedBytes = allocated;
     }
 
     // Metadata, blocks and hierarchy depend only on the immutable triangles, origin, LOD mask, descriptor and plan minimum.
@@ -340,7 +359,8 @@ public sealed class VolumeStreamingWork : IDisposable
                 if (canReusePlan)
                     plan = planSource!.Plan.TryRebind(store, _generation.TargetRevision, long.MaxValue);
                 reusedMeshPlan = plan is not null;
-                plan ??= VolumeMeshPlan.TryCreate(store, requests, _generation.TargetRevision, long.MaxValue, overlay?.Digest, MaximumWorkers)
+                plan ??= VolumeMeshPlan.TryCreate(store, requests, _generation.TargetRevision, long.MaxValue, overlay?.Digest, MaximumWorkers,
+                    donor?.Plan, minimum => !AffectedByEdit(_generation.Edit, minimum.Vertex(0, 0, 0), mesh: true))
                     ?? throw new InvalidOperationException("Reserved plan leases are unavailable.");
                 planCreated = measure ? Stopwatch.GetTimestamp() : 0;
                 var meshes = new PlanetVolumeMesh[_generation.Selection.MeshCount];
@@ -378,7 +398,7 @@ public sealed class VolumeStreamingWork : IDisposable
                     if (meshElapsed is not null)
                         meshElapsed[index] = Stopwatch.GetTimestamp() - meshStart;
                 });
-                artifacts = new VolumeArtifacts(store, plan, meshes, donor ?? planSource);
+                artifacts = new VolumeArtifacts(store, plan, meshes, donor ?? planSource, MaximumWorkers);
                 plan = null;
                 meshBuilt = measure ? Stopwatch.GetTimestamp() : 0;
                 if (brickElapsed is not null && meshElapsed is not null)

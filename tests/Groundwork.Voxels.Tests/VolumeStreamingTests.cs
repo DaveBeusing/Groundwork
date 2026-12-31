@@ -9,6 +9,18 @@ namespace Groundwork.Voxels.Tests;
 public sealed partial class VolumeStreamingTests
 {
     [TestMethod]
+    public void ResourcesAndStatisticsHaveFiniteText()
+    {
+        var resources = new VolumeResources(1, 2, 3, 4, 5, 6, 7, 8, 9);
+        const string expected = "VolumeResources { CpuBytes = 1, NativeBytes = 2, UploadBytes = 3, RetirementBytes = 4, " +
+            "DensityJobs = 5, MeshJobs = 6, QueueSlots = 7, LeaseSlots = 8, RetirementSlots = 9 }";
+
+        Assert.AreEqual(expected, resources.ToString());
+        StringAssert.Contains(new VolumeStreamingStatistics(resources, resources, 1, 0, false, false).ToString(),
+            $"Used = {expected}, Peak = {expected}", StringComparison.Ordinal);
+    }
+
+    [TestMethod]
     public async Task ProtectedPathsProgressUnderFullSpeculationWhileOldGeometryIsRetained()
     {
         var measure = Environment.GetEnvironmentVariable("GROUNDWORK_Q01_MEASURE") == "1";

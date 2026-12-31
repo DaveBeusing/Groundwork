@@ -12,7 +12,7 @@ public readonly record struct VolumeBrushIntent(ulong Tick, ulong Id, ulong Expe
 /// <summary>Natural deposits and ground that one terrain publication changed. Material is zero on a planet without ore.</summary>
 public readonly record struct VolumeOreDepletion(VolumeBrushIntent Edit, ushort Material, int Deposits)
 {
-    /// <summary>Second deposit material of a V4 planet, or zero.</summary>
+    /// <summary>Second deposit material of a planet of generator 4 or 6, or zero.</summary>
     public ushort SeamMaterial { get; init; }
     /// <summary>Seam cells consumed by the same publication. An edit can consume both materials or only this one.</summary>
     public int SeamDeposits { get; init; }
@@ -141,10 +141,10 @@ internal sealed class VolumeEditOverlay : IPlanetBrickSource
             return false;
         var natural = baseline.SampleMaterial(key);
         if (flags == 0)
-            return baseline is not PlanetGeologyField && material != natural;
-        return baseline is PlanetGeologyField geology && (flags & ~(Depleted | Placed)) == 0 &&
-            ((flags & Depleted) == 0 || geology.IsDeposit(natural)) &&
-            ((flags & Placed) != 0 || material == geology.OreHostMaterial);
+            return DepositsOf(baseline) is null && material != natural;
+        return DepositsOf(baseline) is { } source && (flags & ~(Depleted | Placed)) == 0 &&
+            ((flags & Depleted) == 0 || source.IsDeposit(natural)) &&
+            ((flags & Placed) != 0 || material == source.OreHostMaterial);
     }
 
     public PlanetDescriptor Descriptor => _baseline.Descriptor;
@@ -159,6 +159,10 @@ internal sealed class VolumeEditOverlay : IPlanetBrickSource
 
     internal PlanetDensityField? DensityBaseline => _baseline as PlanetDensityField;
     internal PlanetGeologyField? GeologyBaseline => _baseline as PlanetGeologyField;
+
+    // Worlds with finite deposits remember what was mined and what was placed.
+    private static IPlanetDepositSource? DepositsOf(IPlanetBrickSource baseline) =>
+        baseline is PlanetDensityField { Deposits: null } ? null : baseline as IPlanetDepositSource;
 
     // All final writes, including restored floating additions; removes cannot expand the bound.
     internal double ExpandNegativeVertexRadiusCells(double radius)
@@ -277,7 +281,7 @@ internal sealed class VolumeEditOverlay : IPlanetBrickSource
         var deposits = 0;
         var seamDeposits = 0;
         var solidPointChange = 0;
-        var geology = _baseline as PlanetGeologyField;
+        var source = DepositsOf(_baseline);
         var density = new Row[limit];
         var materials = new Row[limit];
         var min = brush.Minimum;
@@ -291,9 +295,9 @@ internal sealed class VolumeEditOverlay : IPlanetBrickSource
         if (materialCount < 0)
             return null;
         if (deposits > 0 || seamDeposits > 0 || solidPointChange != 0)
-            depletion = new(brush, geology?.OreMaterial ?? 0, deposits)
+            depletion = new(brush, source?.OreMaterial ?? 0, deposits)
             {
-                SeamMaterial = geology?.SeamMaterial ?? 0,
+                SeamMaterial = source?.SeamMaterial ?? 0,
                 SeamDeposits = seamDeposits,
                 SolidPointChange = solidPointChange
             };
@@ -301,13 +305,13 @@ internal sealed class VolumeEditOverlay : IPlanetBrickSource
 
         long EditMaterial(LatticeCoordinate key, long baseline, long previous)
         {
-            if (geology is null)
+            if (source is null)
                 return brush.Operation == VolumeBrushOperation.Add ? brush.Material : baseline;
 
             var spent = previous & Depleted;
             if (brush.Operation == VolumeBrushOperation.Add)
                 return brush.Material | spent | Placed;
-            if ((previous & Placed) == 0 && (spent != 0 || !geology.IsDeposit((ushort)baseline)))
+            if ((previous & Placed) == 0 && (spent != 0 || !source.IsDeposit((ushort)baseline)))
                 return previous;
 
             // A cell depletes only on the transition from any solid corner to all empty.
@@ -325,16 +329,16 @@ internal sealed class VolumeEditOverlay : IPlanetBrickSource
             }
             if (!hadSolid)
                 return previous;
-            if (!geology.IsDeposit((ushort)baseline))
+            if (!source.IsDeposit((ushort)baseline))
                 return baseline;
             if ((previous & (Placed | Depleted)) == 0)
             {
-                if (baseline == geology.OreMaterial)
+                if (baseline == source.OreMaterial)
                     deposits++;
                 else
                     seamDeposits++;
             }
-            return geology.OreHostMaterial | Depleted;
+            return source.OreHostMaterial | Depleted;
         }
 
         int Merge(Row[] previous, int previousCount, Row[] destination, int budget,

@@ -488,8 +488,33 @@ public sealed partial class VolumeEditTests
             .First(cell => field.SampleMaterial(cell) == mined && Enumerable.Range(-1, 4).All(x =>
                 Enumerable.Range(-1, 4).All(y => Enumerable.Range(-1, 4).All(z =>
                     field.SampleDensity(new(cell.X + x, cell.Y + y, cell.Z + z)) < 0))));
+        await MineOnce(field, deposit, mined, seamed);
+    }
+
+    [TestMethod]
+    [DataRow(PlanetDepositTests.Ore)]
+    [DataRow(PlanetDepositTests.Coal)]
+    public async Task DepositsOfALandscapeAreMinedOnceToo(int mined)
+    {
+        var field = PlanetDepositTests.Field(42);
+        var place = PlanetDepositTests.Sample(field, 200).First(deposit => deposit.Material == mined && deposit.DepthCells > 6);
+        var middle = PlanetDepositTests.Middle(place);
+        var deposit = Enumerable.Range(-4, 9).SelectMany(x => Enumerable.Range(-4, 9).SelectMany(y => Enumerable.Range(-4, 9)
+            .Select(z => new LatticeCoordinate(middle.X + x, middle.Y + y, middle.Z + z))))
+            .First(cell => field.SampleMaterial(cell) == mined && Enumerable.Range(-1, 4).All(x =>
+                Enumerable.Range(-1, 4).All(y => Enumerable.Range(-1, 4).All(z =>
+                    field.SampleDensity(new LatticeCoordinate(cell.X + x, cell.Y + y, cell.Z + z)) < 0))));
+        await MineOnce(field, deposit, (ushort)mined, mined == PlanetDepositTests.Coal);
+    }
+
+    private static async Task MineOnce(IPlanetBrickSource field, LatticeCoordinate deposit, ushort mined, bool seamed)
+    {
+        var descriptor = field.Descriptor;
+        var geology = field as PlanetGeologyField;
+        var density = field as PlanetDensityField;
+        PlanetVector? center = density is null ? null : new(deposit.X, deposit.Y, deposit.Z);
         var upper = new LatticeCoordinate(deposit.X + 1, deposit.Y + 1, deposit.Z + 1);
-        using var run = new EditRun(geology: field);
+        using var run = new EditRun(geology: geology, density: density, center: center);
         await run.BuildInitial();
         using var original = run.Coordinator.TryRead();
         Assert.IsNotNull(original);
@@ -503,7 +528,7 @@ public sealed partial class VolumeEditTests
         await Edit(run, 3, VolumeBrushOperation.Add, upper, OrdinaryInventoryBatch.None, expectedDeposits: 1);
         using var filled = run.Coordinator.TryRead();
         Assert.IsNotNull(filled);
-        using var restored = new EditRun(restored: Overlay(filled), geology: field, restoredRevision: 4, restoredOreCount: 1);
+        using var restored = new EditRun(restored: Overlay(filled), geology: geology, density: density, center: center, restoredRevision: 4, restoredOreCount: 1);
         await restored.BuildInitial();
         await Edit(restored, 4, VolumeBrushOperation.Remove, upper, OrdinaryInventoryBatch.None, expectedDeposits: 1);
 
@@ -724,14 +749,14 @@ public sealed partial class VolumeEditTests
         private readonly ulong _initialRevision;
         internal EditRun(int limit = 256, int journalRecords = 256, byte[]? restored = null, PlanetGeologyField? geology = null,
             ulong restoredRevision = 2, int restoredOreCount = 0, VolumeStreamingLimits? qualificationLimits = null,
-            PlanetDensityField? density = null, int? ground = null)
+            PlanetDensityField? density = null, int? ground = null, PlanetVector? center = null)
         {
             _tick = restored is null ? 0UL : 21UL;
             World = _fixture.OpenWorld(completedTick: _tick);
             _baseline = (IPlanetBrickSource?)geology ?? density ?? (IPlanetBrickSource)Source;
-            Center = geology is not null ? new(64, 33, 26) : density is not null ? new(128, 0, 0) : default;
-            _meshBytes = geology is null ? 8_000_000 : 32_000_000;
-            _initialInventory = geology is null && ground is null ? null :
+            Center = center ?? (geology is not null ? new(64, 33, 26) : density is not null ? new(128, 0, 0) : default);
+            _meshBytes = geology is null && center is null ? 8_000_000 : 32_000_000;
+            _initialInventory = geology is null && center is null && ground is null ? null :
                 new(World.Publication.Committed.Read().Root.World, 1, restoredOreCount) { Ground = ground };
             Selection = Select(Center);
             _resources = qualificationLimits?.Envelope(VolumeWorkClass.FirstEdit) ??
@@ -745,7 +770,7 @@ public sealed partial class VolumeEditTests
             Coordinator = restored is null ? new(World, _baseline, limits, limit) :
                 new(World, _baseline, limits, limit, _baseline.Descriptor, _initialRevision, restored,
                     geology is not null ? static material => material is >= 21 and <= 25 :
-                        density is not null ? static material => material is 7 or 19 : static material => material == 7,
+                        density is not null ? static material => material is 7 or 19 or PlanetDepositTests.Ore or PlanetDepositTests.Coal : static material => material == 7,
                     geology is null && density is null ? new(new(0, 0, 12), new(1, 0, 0), new(0, 0, -2)) : null);
         }
 

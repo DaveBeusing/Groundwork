@@ -45,43 +45,37 @@ internal readonly record struct VolumeCollisionMeshMetadata(VolumePhysicsMeshReg
     internal static long RequiredBytes(int count, long meshBytes) => checked(120L + (long)count * (Unsafe.SizeOf<VolumeCollisionMeshMetadata>() + 2 * IntPtr.Size + 64) +
         (meshBytes / PlanetVolumeMesher.TrianglePayloadBytes / VolumeCollisionBlock.Length + count) * (Unsafe.SizeOf<VolumeCollisionBlock>() + 2 * Unsafe.SizeOf<VolumeCollisionRange>()));
 
-    internal static VolumeCollisionMeshMetadata[] Build(PlanetVolumeMesh[] meshes, VolumeArtifacts? donor = null)
+    internal static void RequireCapacity(int count)
     {
-        if (meshes.Length > VolumePhysicsRead.MaximumMeshRegions) throw new InvalidOperationException("Mesh metadata capacity exceeded.");
-        var result = new VolumeCollisionMeshMetadata[meshes.Length];
-        Span<byte> digest = stackalloc byte[32];
-        for (int i = 0; i < meshes.Length; i++)
+        if (count > VolumePhysicsRead.MaximumMeshRegions) throw new InvalidOperationException("Mesh metadata capacity exceeded.");
+    }
+
+    internal static VolumeCollisionMeshMetadata Build(PlanetVolumeMesh mesh)
+    {
+        double cell = mesh.Descriptor.CellSizeMeters;
+        var minimum = new PlanetVector(double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
+        var maximum = new PlanetVector(double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity);
+        bool valid = true;
+        foreach (var triangle in mesh.Triangles)
         {
-            if (donor?.SharesCollision(i, meshes[i]) == true)
-            {
-                result[i] = donor.CollisionMetadata[i];
-                continue;
-            }
-            var mesh = meshes[i]; double cell = mesh.Descriptor.CellSizeMeters;
-            var minimum = new PlanetVector(double.PositiveInfinity, double.PositiveInfinity, double.PositiveInfinity);
-            var maximum = new PlanetVector(double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity);
-            bool valid = true;
-            foreach (var triangle in mesh.Triangles)
-            {
-                var a = Position(triangle.A.Position); var b = Position(triangle.B.Position); var c = Position(triangle.C.Position);
-                var cross = CollisionVector.Cross(new(b.X-a.X,b.Y-a.Y,b.Z-a.Z), new(c.X-a.X,c.Y-a.Y,c.Z-a.Z));
-                valid &= Finite(a) && Finite(b) && Finite(c) && cross.Finite &&
-                    Math.Max(Math.Abs(cross.X), Math.Max(Math.Abs(cross.Y), Math.Abs(cross.Z))) > 0;
-                Include(a); Include(b); Include(c);
-            }
-            if (mesh.Triangles.Length == 0) minimum = maximum = Position(default);
-            VolumeMeshGeometrySha256.Capture(mesh, digest);
-            result[i] = new(new(mesh.Origin, mesh.LodMask, minimum, maximum, mesh.Triangles.Length,
-                new(BinaryPrimitives.ReadUInt64LittleEndian(digest), BinaryPrimitives.ReadUInt64LittleEndian(digest[8..]),
-                    BinaryPrimitives.ReadUInt64LittleEndian(digest[16..]), BinaryPrimitives.ReadUInt64LittleEndian(digest[24..]))), valid);
-            PlanetVector Position(System.Numerics.Vector3 p) => new(mesh.Origin.X*cell+p.X*cell, mesh.Origin.Y*cell+p.Y*cell, mesh.Origin.Z*cell+p.Z*cell);
-            void Include(PlanetVector p)
-            {
-                minimum = new(Math.Min(minimum.X,p.X),Math.Min(minimum.Y,p.Y),Math.Min(minimum.Z,p.Z));
-                maximum = new(Math.Max(maximum.X,p.X),Math.Max(maximum.Y,p.Y),Math.Max(maximum.Z,p.Z));
-            }
+            var a = Position(triangle.A.Position); var b = Position(triangle.B.Position); var c = Position(triangle.C.Position);
+            var cross = CollisionVector.Cross(new(b.X-a.X,b.Y-a.Y,b.Z-a.Z), new(c.X-a.X,c.Y-a.Y,c.Z-a.Z));
+            valid &= Finite(a) && Finite(b) && Finite(c) && cross.Finite &&
+                Math.Max(Math.Abs(cross.X), Math.Max(Math.Abs(cross.Y), Math.Abs(cross.Z))) > 0;
+            Include(a); Include(b); Include(c);
         }
-        return result;
+        if (mesh.Triangles.Length == 0) minimum = maximum = Position(default);
+        Span<byte> digest = stackalloc byte[32];
+        VolumeMeshGeometrySha256.Capture(mesh, digest);
+        return new(new(mesh.Origin, mesh.LodMask, minimum, maximum, mesh.Triangles.Length,
+            new(BinaryPrimitives.ReadUInt64LittleEndian(digest), BinaryPrimitives.ReadUInt64LittleEndian(digest[8..]),
+                BinaryPrimitives.ReadUInt64LittleEndian(digest[16..]), BinaryPrimitives.ReadUInt64LittleEndian(digest[24..]))), valid);
+        PlanetVector Position(System.Numerics.Vector3 p) => new(mesh.Origin.X*cell+p.X*cell, mesh.Origin.Y*cell+p.Y*cell, mesh.Origin.Z*cell+p.Z*cell);
+        void Include(PlanetVector p)
+        {
+            minimum = new(Math.Min(minimum.X,p.X),Math.Min(minimum.Y,p.Y),Math.Min(minimum.Z,p.Z));
+            maximum = new(Math.Max(maximum.X,p.X),Math.Max(maximum.Y,p.Y),Math.Max(maximum.Z,p.Z));
+        }
     }
     private static bool Finite(PlanetVector p) => double.IsFinite(p.X) && double.IsFinite(p.Y) && double.IsFinite(p.Z);
 }
