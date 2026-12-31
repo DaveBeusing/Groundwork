@@ -10,13 +10,18 @@ pixels do not change. [#526](https://github.com/DaveBeusing/Groundwork/issues/52
 - **Surface:** a sphere around the planet center. The renderer needs the position of the camera in the axes of the planet,
   in double precision. The axes of the scene must be parallel to them. The render origin has no part in it.
 - **Light:** the radiance of the sky above and at the horizon for the reflection, and the radiance of deep water. The host
-  derives them from its time of day. The glint follows `RenderScene.Sunlight`.
+  derives them from its time of day. The glint follows `RenderScene.Sunlight`, or
+  `RenderWater.Sunlight` where the scene lights its ground with a tint alone, such as a globe without normals.
 - **Water:** the light lost per metre in red, green and blue. Red fades first in clear water, blue last.
 - **Wind:** changes the slope of the waves. The surface itself stays a sphere, so waves do not lap over the beach.
 
 - **Lakes:** `RenderWater.Lakes` holds up to 16 lakes above the sea, each with an axis from the planet center, a level and a
   radius. The host picks those that matter around the camera. The ground at the edge must be higher than the lake, because
   the surface ends there without a shore of its own.
+
+- **Ice:** `RenderWater.Ice` draws floes around both ends of an axis. The host gives the latitude where they start for 16
+  longitudes at each pole, so the ice can follow its climate. `RenderLake.Ice` freezes a lake by a share. Without a value
+  the water keeps its bits.
 
 ## Drawing
 
@@ -52,9 +57,21 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
 - A camera in a lake sees the water of this lake. The pass `Underwater` then takes its values, and the surfaces of the sea and
   of other lakes are not drawn.
 
+### Ice
+
+- Floes are the cells around scattered points in the space of the planet, 16 m wide on the sea and 7 m on lakes. Bent
+  borders and an own size for each floe hide the lattice. They stay in the world, have no seam and need no texture.
+- The share of ice grows from the edge to the pole. Noise with cells of 1000 and 333 m opens and closes whole fields. A
+  closed cover keeps fine cracks, 90 % ice and 10 % water.
+- A pixel that holds whole floes shows their mean, so ice does not flicker from the air or from orbit. The search for the
+  nearest points is skipped there and wherever no ice lies.
+- Ice is lit by the same sunlight as the glint, as flat matte ground. Without any it is black. It hides the water, its reflection and its glint.
+- It is a picture without height or collision. Within 1 to 3 m of the camera it opens, so a swimmer does not look into it.
+  From below it is a dim blue ceiling and no mirror.
+
 `WaterSurface` is the CPU reference for all of this. A WARP test compares color and depth with the image.
 
-The first frame with water creates the pipelines and an upload buffer of 17 times 512 bytes for each frame in flight, in the
+The first frame with water creates the pipelines and an upload buffer of 17 times 768 bytes for each frame in flight, in the
 `SceneColor` ledger. If that fails, the renderer goes on without water and does not try again. With the scene color output,
 the depth target always allows a shader view.
 
@@ -67,5 +84,6 @@ the depth target always allows a shader view.
 - Lakes are round. Their GPU time is not measured yet. [#528](https://github.com/DaveBeusing/Groundwork/issues/528)
 - The depth buffer limits how far shallow water can be told from its ground. With a near plane of 0.08 m, ground 20 m deep
   counts as dry in some places from 20 km away. Views from that far need a larger near plane, as the globe has.
+- The GPU time of ice is not measured yet. Close floes cost a search over 27 points for each pixel.
 - No foam, no caustics, no shadows on the water and no reflection of terrain.
 - The diagnostic snapshot grows by 40 bytes for the new passes, also without water.
