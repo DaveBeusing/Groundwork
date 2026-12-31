@@ -12,7 +12,8 @@ internal readonly record struct GpuPassShape(
     bool TransparentPropsAfterSky = false, bool SkyAfterOpaque = false, bool SkyReplacesColorClear = false,
     bool PreserveColor = false, bool SkyInitializesColor = false, bool PropMaterialConstants = false, bool Optical = false,
     bool VolumeOptical = false, bool ForegroundReplay = false, bool ForegroundWorld = false,
-    bool SceneColor = false, int OutputWidth = 0, int OutputHeight = 0, bool Rain = false);
+    bool SceneColor = false, int OutputWidth = 0, int OutputHeight = 0, bool Rain = false,
+    bool PropShadows = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -64,6 +65,7 @@ internal static class GpuPassPlan
             shape.Texture != default && !IsMaterialTextureFormat(shape.Texture.Format) ||
             (shape.MaterialConstants || shape.PropMaterialConstants) && shape.Texture != default ||
             shape.PropMaterialConstants && !shape.Props ||
+            shape.PropShadows && !shape.Props ||
             !shape.MaterialMaps.IsDefaultOrEmpty && (!(shape.MaterialConstants || shape.PropMaterialConstants) || shape.MaterialMaps.Length > GpuTerrainMaterialSet.Capacity) ||
             !shape.Scene && (shape.Props || shape.FollowOn || shape.GeometryBytes != 0 || shape.Texture != default ||
                 shape.MaterialConstants || shape.PropMaterialConstants || shape.Near != ShadowPassKind.Disabled || shape.Far != ShadowPassKind.Disabled) ||
@@ -145,6 +147,11 @@ internal static class GpuPassPlan
             Add(ForegroundLegacyClear, [], Attachments(RenderLoadAction.Clear, worldColor));
         var near = shape.Near;
         var far = shape.Far;
+        // Alpha-masked props read their base color in the shadow passes too. The maps are imported with the scene below.
+        var shadowMaps = ImmutableArray<RenderPassInput>.Empty;
+        if (shape.PropShadows && shape.PropMaterialConstants && !shape.MaterialMaps.IsDefaultOrEmpty)
+            shadowMaps = [.. shape.MaterialMaps.Select(static (map, index) => new RenderPassInput(
+                new((uint)(FirstMaterialMap + index), 1), new(0, map.MipLevels), RenderResourceState.ShaderRead))];
         Shadow(NearShadow, NearMap, near);
         Shadow(FarShadow, FarMap, far);
         if (shape.Sky && !shape.SkyAfterOpaque && !shape.Optical)
@@ -287,7 +294,7 @@ internal static class GpuPassPlan
                 RenderResourceUsage.DepthAttachment | RenderResourceUsage.ShaderRead,
                 RenderResourceState.ShaderRead, initialized: kind == ShadowPassKind.Cached));
             if (kind == ShadowPassKind.Draw)
-                Add(id, geometry, [Output(resource, RenderResourceState.DepthWrite, RenderLoadAction.Clear)]);
+                Add(id, geometry.AddRange(shadowMaps), [Output(resource, RenderResourceState.DepthWrite, RenderLoadAction.Clear)]);
         }
     }
 

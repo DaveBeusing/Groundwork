@@ -46,3 +46,66 @@ depth buffers before Present, reads them after successful retirement,
 and checks the submitted sequence and installed generation. The first
 presented edit frame must darken unchanged receivers compared with the
 baseline and with matched shadow-disabled frames.
+
+## Prop casters
+
+Opaque props can add their shadow to the terrain shadow maps. This needs two
+switches, and both are off by default. `D3D12PropAsset.CastsShadow` marks the
+models, for example trees and boulders but not grass. `VolumeCamera.PropShadows`
+turns the effect on for a frame and works only together with `TerrainShadows`.
+Without them the renderer creates no pipeline and no buffer, and both maps are
+drawn and reused as before. Once created, these objects stay until the renderer
+ends, also when the switch is turned off again. Transparent props cannot cast. Props do not receive
+shadows.
+
+**Terrain stays identical.** The props are drawn into a map after its terrain.
+Projection, texel grid and depth range still come from the terrain alone. The
+range is often shorter than a tree is high. The prop pipeline therefore clamps
+depth instead of clipping it, so a crown above the range still shadows all of
+the terrain below. The tests compare every pixel outside the prop shadow with
+the same frame without prop shadows.
+
+**The shadow matches the drawn prop.** Its vertex shader uses the position
+functions of the drawn prop. The caster uses the near or far mesh that was
+selected for the last frame, its model range and its alpha mask with the same
+sampling. A masked prop whose mask is not resident is neither drawn nor casts.
+During a fade the shadow dissolves with the prop. The props come from the
+installed cells, so props outside the camera view cast as well. A new cell, a
+mesh change and a fade step reach the shadow one frame after the prop. An
+evicted cell loses its shadow in the next frame. If a cell is evicted between
+recording and submission, the frame is recorded again without props and without
+their shadows.
+
+With the opt-in mip tail the mask uses the mip level that fits a shadow texel.
+That level is usually smaller than the one on the screen. Textures without
+preserved alpha coverage can then cast thinner crown shadows.
+
+**Bounds.** Each map takes at most 4,096 props. When more qualify, complete
+rings of 1 m around the camera are dropped from the outside until the rest
+fits. The result does not depend on the order of the cells. The covered area
+is that of the two maps, so shadows end at 64 m as for the terrain. The
+additional memory is an upload buffer of 128 KiB per frame in flight and about
+80 KiB of CPU memory. The number of triangles has no limit of its own. It depends
+on the meshes of the marked models.
+
+A map is reused as long as terrain, projection, prop cells, meshes and material
+maps are unchanged and no caster in its light is fading in. `D3D12PropStatistics.ShadowDraws` and
+`ShadowInstances` report the draws of the last frame. They are zero while both
+maps are reused. If the pipelines or the buffer cannot be created, the terrain
+keeps its shadows and props cast none.
+
+The opt-in GPU comparison draws 1,024 props with 96 masked leaf quads per tree
+at 1920×1080. The camera turns, so both maps are redrawn in every frame. It
+alternates terrain shadows without and with props over five pairs of 2,000
+frames and prints one JSON line per run:
+
+```powershell
+$env:GROUNDWORK_WP15_PROP_SHADOW_SCREEN = 'Hardware'
+dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --filter "FullyQualifiedName~OptInPropShadowGpuScreen" --logger "console;verbosity=detailed"
+```
+
+`Warp` instead of `Hardware` only checks that the command works. The comparison
+is a diagnostic and has not been run on the reference machine yet. Use an
+exclusive measurement window. The WP15 limits for GPU time, CPU time and memory
+also apply with prop casters, and the effect stays off until a measurement there
+shows that they hold.
