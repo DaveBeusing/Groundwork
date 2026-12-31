@@ -104,6 +104,8 @@ $shaders = @(
     @{ EntryPoint = 'PSPropShadow'; Profile = 'ps_6_0'; Output = 'PropShadowMask.ps.dxil'; Source = 'PropShadow.hlsl'; Defines = @('-D', 'PROP_SHADOW_MASK=1') },
     @{ EntryPoint = 'RainVS'; Profile = 'vs_6_0'; Output = 'Rain.vs.dxil'; Source = 'Rain.hlsl' },
     @{ EntryPoint = 'RainPS'; Profile = 'ps_6_0'; Output = 'Rain.ps.dxil'; Source = 'Rain.hlsl' },
+    @{ EntryPoint = 'SnowVS'; Profile = 'vs_6_0'; Output = 'Snow.vs.dxil'; Source = 'Rain.hlsl' },
+    @{ EntryPoint = 'SnowPS'; Profile = 'ps_6_0'; Output = 'Snow.ps.dxil'; Source = 'Rain.hlsl' },
     @{ EntryPoint = 'SceneOutputVS'; Profile = 'vs_6_0'; Output = 'SceneOutput.vs.dxil'; Source = 'SceneOutput.hlsl' },
     @{ EntryPoint = 'SceneOutputPS'; Profile = 'ps_6_0'; Output = 'SceneOutput.ps.dxil'; Source = 'SceneOutput.hlsl' },
     @{ EntryPoint = 'SkyPS'; Profile = 'ps_6_0'; Output = 'SkyLookup.ps.dxil'; Source = 'Sky.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_LOOKUP=1') },
