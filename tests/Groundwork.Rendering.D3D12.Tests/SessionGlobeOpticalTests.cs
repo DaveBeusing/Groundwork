@@ -263,7 +263,15 @@ public sealed partial class PresentationSmokeTests
             gpu.DrawsHiddenGlobeWaterForTests = false;
             var once = RenderSessionGlobe(gpu, wet, D3D12OpticalStatus.ReadyRasterForeground);
             AssertHiddenWater(false);
-            AssertVolumeAuroraSame(twice, once);
+            // Neither the water nor the composite writes alpha. At the horizon, where the sea stands before no ground, the
+            // hidden water kept the sky away and left the clear value. Now the sky writes its alpha there.
+            for (var y = 0; y < once.Height; y++)
+            for (var x = 0; x < once.Width; x++)
+            {
+                Assert.IsTrue(twice.ColorAt(x, y)[..3].SequenceEqual(once.ColorAt(x, y)[..3]), $"Color differs at ({x},{y}).");
+                Assert.AreEqual(twice.DepthAt(x, y), once.DepthAt(x, y), $"Depth differs at ({x},{y}).");
+                Assert.AreEqual(255, once.ColorAt(x, y)[3], $"Alpha at ({x},{y}).");
+            }
             int sea = 0, land = 0;
             for (var y = 0; y < dry.Height; y++)
             for (var x = 0; x < dry.Width; x++)

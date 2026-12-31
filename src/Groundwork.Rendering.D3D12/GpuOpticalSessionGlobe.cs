@@ -16,6 +16,8 @@ internal sealed unsafe partial class GpuDevice
 
     // Over the globe the composite replaces every opaque pixel completely, because each one has a proven distance.
     // The replay below it then stays hidden, so it needs no water. Elsewhere pixels outside the proof show the replay.
+    // Only its alpha stays, the mark of point sources. The sea is not higher than the planet radius of the sky, so rays
+    // to it meet no stars.
     private bool CompositeOwnsOpaque => _recordingVolumeForeground && _volumeOpticalAdmission.SessionGlobe &&
         !DrawsHiddenGlobeWaterForTests;
 
