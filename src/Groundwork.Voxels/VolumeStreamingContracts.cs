@@ -148,6 +148,19 @@ public sealed class VolumeStreamingWork : IDisposable
         _overlayLimit = overlayLimit;
     }
     public ulong Generation => _generation.Id;
+
+    /// <summary>The threads that sample bricks and build meshes, including the calling one. The default is 1.</summary>
+    /// <remarks>Set it before the work runs. Terrain, reuse, budgets and failures do not depend on it.</remarks>
+    public int MaximumWorkers
+    {
+        get;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+            field = value;
+        }
+    } = 1;
+
     public bool IsCancellationRequested => _owner.IsCancelled(_generation);
 
     public bool Execute(CancellationToken cancellationToken = default) =>
@@ -291,72 +304,80 @@ public sealed class VolumeStreamingWork : IDisposable
             var reusedMeshPlan = false;
             try
             {
-                for (var requestIndex = 0; requestIndex < requests.Length; requestIndex++)
+                var bricks = requests.ToArray();
+                var brickTimings = captureDetails ? new VolumeBrickGenerationTiming[bricks.Length] : null;
+                var generated = 0;
+                VolumeWorkers.ForEach(bricks.Length, MaximumWorkers, requestIndex =>
                 {
                     Check(cancellationToken);
-                    var request = requests[requestIndex];
+                    var brick = bricks[requestIndex].Brick;
                     var brickStart = brickElapsed is not null ? Stopwatch.GetTimestamp() : 0;
-                    if (brickDonor is not null && !AffectedByEdit(_generation.Edit, request.Brick.Vertex(0, 0, 0), mesh: false) &&
-                        store.TryImport(request.Brick, brickDonor))
+                    if (brickDonor is not null && !AffectedByEdit(_generation.Edit, brick.Vertex(0, 0, 0), mesh: false) &&
+                        store.TryImport(brick, brickDonor))
                     {
                         if (brickHits is not null)
                         {
                             brickHits[requestIndex] = true;
                             brickElapsed![requestIndex] = Stopwatch.GetTimestamp() - brickStart;
                         }
-                        continue;
+                        return;
                     }
 
-                    canReusePlan = false;
+                    Interlocked.Increment(ref generated);
                     if (brickElapsed is not null)
                     {
-                        if (!store.TryGenerateProfiled(request.Brick, out var timing, cancellationToken))
+                        if (!store.TryGenerateProfiled(brick, out brickTimings![requestIndex], cancellationToken))
                             throw new InvalidOperationException("Reserved brick quota is insufficient.");
                         brickElapsed[requestIndex] = Stopwatch.GetTimestamp() - brickStart;
-                        brickTiming += timing;
                     }
-                    else if (!store.TryGenerate(request.Brick, cancellationToken))
+                    else if (!store.TryGenerate(brick, cancellationToken))
                         throw new InvalidOperationException("Reserved brick quota is insufficient.");
-                }
+                });
+                canReusePlan &= generated == 0;
+                foreach (var timing in brickTimings ?? [])
+                    brickTiming += timing;
                 bricksGenerated = measure ? Stopwatch.GetTimestamp() : 0;
                 if (canReusePlan)
                     plan = planSource!.Plan.TryRebind(store, _generation.TargetRevision, long.MaxValue);
                 reusedMeshPlan = plan is not null;
-                plan ??= VolumeMeshPlan.TryCreate(store, requests, _generation.TargetRevision, long.MaxValue, overlay?.Digest)
+                plan ??= VolumeMeshPlan.TryCreate(store, requests, _generation.TargetRevision, long.MaxValue, overlay?.Digest, MaximumWorkers)
                     ?? throw new InvalidOperationException("Reserved plan leases are unavailable.");
                 planCreated = measure ? Stopwatch.GetTimestamp() : 0;
                 var meshes = new PlanetVolumeMesh[_generation.Selection.MeshCount];
+                var sealedPlan = plan;
+                // The plan has counted every triangle, so each mesh knows what the ones before it leave of the payload.
+                var budgets = new long[meshes.Length];
                 long remaining = _generation.MeshLimit;
-                var index = 0;
-                for (var z = 0; z < plan.Depth; z += 2)
-                    for (var y = 0; y < plan.Height; y += 2)
-                        for (var x = 0; x < plan.Width; x += 2)
-                        {
-                            Check(cancellationToken);
-                            var minimum = new LatticeBrick(plan.Minimum.X + x, plan.Minimum.Y + y, plan.Minimum.Z + z);
-                            var meshStart = meshElapsed is not null ? Stopwatch.GetTimestamp() : 0;
-                            PlanetVolumeMesh mesh;
-                            if (reusedMeshPlan || (donor is not null &&
-                                !AffectedByEdit(_generation.Edit, minimum.Vertex(0, 0, 0), mesh: true) &&
-                                plan.HasSameMeshLayout(donor.Plan, minimum)))
-                            {
-                                var reused = (reusedMeshPlan ? planSource! : donor!).Meshes[index];
-                                if ((long)reused.Triangles.Length * PlanetVolumeMesher.TrianglePayloadBytes > remaining)
-                                    throw new InvalidOperationException("Mesh exceeds the reserved payload.");
-                                mesh = reused.ForPlan(plan);
-                                if (meshHits is not null)
-                                    meshHits[index] = true;
-                            }
-                            else
-                            {
-                                mesh = PlanetVolumeMesher.Build(plan, minimum, remaining)
-                                    ?? throw new InvalidOperationException("Mesh exceeds the reserved payload.");
-                            }
-                            if (meshElapsed is not null)
-                                meshElapsed[index] = Stopwatch.GetTimestamp() - meshStart;
-                            remaining -= (long)mesh.Triangles.Length * PlanetVolumeMesher.TrianglePayloadBytes;
-                            meshes[index++] = mesh;
-                        }
+                for (var index = 0; index < budgets.Length; index++)
+                {
+                    budgets[index] = remaining;
+                    if (!plan.TryGetValidatedTriangleCount(plan.MeshRegion(index), out var triangles))
+                        throw new InvalidOperationException("The plan has no triangle counts.");
+                    remaining -= (long)triangles * PlanetVolumeMesher.TrianglePayloadBytes;
+                    if (remaining < 0)
+                        throw new InvalidOperationException("Mesh exceeds the reserved payload.");
+                }
+                VolumeWorkers.ForEach(meshes.Length, MaximumWorkers, index =>
+                {
+                    Check(cancellationToken);
+                    var minimum = sealedPlan.RegionMinimum(index);
+                    var meshStart = meshElapsed is not null ? Stopwatch.GetTimestamp() : 0;
+                    if (reusedMeshPlan || (donor is not null &&
+                        !AffectedByEdit(_generation.Edit, minimum.Vertex(0, 0, 0), mesh: true) &&
+                        sealedPlan.HasSameMeshLayout(donor.Plan, minimum)))
+                    {
+                        meshes[index] = (reusedMeshPlan ? planSource! : donor!).Meshes[index].ForPlan(sealedPlan);
+                        if (meshHits is not null)
+                            meshHits[index] = true;
+                    }
+                    else
+                    {
+                        meshes[index] = PlanetVolumeMesher.Build(sealedPlan, minimum, budgets[index])
+                            ?? throw new InvalidOperationException("Mesh exceeds the reserved payload.");
+                    }
+                    if (meshElapsed is not null)
+                        meshElapsed[index] = Stopwatch.GetTimestamp() - meshStart;
+                });
                 artifacts = new VolumeArtifacts(store, plan, meshes, donor ?? planSource);
                 plan = null;
                 meshBuilt = measure ? Stopwatch.GetTimestamp() : 0;

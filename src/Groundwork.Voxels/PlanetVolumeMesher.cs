@@ -143,20 +143,20 @@ public static class PlanetVolumeMesher
         }
     }
 
-    internal static bool TryValidateTriangleCounts(VolumeMeshPlan plan, Span<int> counts)
+    internal static bool TryValidateTriangleCounts(VolumeMeshPlan plan, int[]? counts, int workers)
     {
-        var regionIndex = 0;
-        for (var z = 0; z < plan.Depth; z += 2)
-        for (var y = 0; y < plan.Height; y += 2)
-        for (var x = 0; x < plan.Width; x += 2)
+        var failed = false;
+        VolumeWorkers.ForEach(plan.RegionCount, workers, index =>
         {
-            var count = Extract(plan, (z * plan.Height + y) * plan.Width + x, null, out var inverted);
+            if (Volatile.Read(ref failed))
+                return;
+            var count = Extract(plan, plan.MeshRegion(index), null, out var inverted);
             if (inverted)
-                return false;
-            if (!counts.IsEmpty)
-                counts[regionIndex++] = count;
-        }
-        return true;
+                Volatile.Write(ref failed, true);
+            else if (counts is not null)
+                counts[index] = count;
+        });
+        return !failed;
     }
 
     private static int Extract(VolumeMeshPlan plan, int region, VolumeTriangle[]? output, out bool inverted)
