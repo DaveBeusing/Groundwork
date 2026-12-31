@@ -50,6 +50,7 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/TerrainAppearance.vs.dxil" LogicalName="TerrainAppearance.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/TerrainAppearance.ps.dxil" LogicalName="TerrainAppearance.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/TerrainAppearanceShadow.ps.dxil" LogicalName="TerrainAppearanceShadow.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/PropsColor.ps.dxil" LogicalName="PropsColor.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Cube.ps.dxil" LogicalName="Cube.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainAtlasSky.vs.dxil" LogicalName="Preview.TerrainAtlasSky.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Preview.TerrainAtlasSky.ps.dxil" LogicalName="Preview.TerrainAtlasSky.ps.dxil" WithCulture="false" />

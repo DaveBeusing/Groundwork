@@ -108,3 +108,11 @@ cases cover draw Signal, Present HRESULT, Present Signal and watchdog expiry. Th
 qualification runs in a fresh process so Debug Layer and DRED can be enabled
 before the first device is created. The mandatory CI fixture is
 `WarpVolumeReadbackCoversTransitionAndCavityAcrossRebase`.
+
+## Transient snow ground color
+
+`RenderRain.GroundSnow` is an explicit 0–1 opt-in, default zero. In scene-color output it blends the existing terrain albedo towards snow before lighting, weighted by `GroundSnow * Strength * Snow`. It does not accumulate, persist, regenerate terrain, alter collision, or recolor props/water. Only identity-world terrain with packed non-orbital normals is supported; other geometry stays unchanged.
+
+The immutable 24-by-24 metre precipitation map bounds the effect. Unknown/open columns, pixels outside the map, downward/steep faces and surfaces more than 0.75 metres from the measured top stay unchanged. Top proximity fades from 0.25 to 0.75 metres, upward slope from 0.5 to 0.9, and the map boundary over two metres. Existing static climate snow remains outside this local effect, including distant terrain and the globe. Inside the map, near and optional distant meshes use the same world-anchored sample frame.
+
+A frame-ring upload packet and disjoint per-scene descriptor blocks follow the existing frame retirement fence. Descriptor sources have a CPU-only mirror; shader-visible descriptors are never used as copy sources. At most two independent terrain/weather scenes are retained per frame slot. Default/dry frames use a null CBV and allocate no snow upload resource. Failed optional precipitation or snow-resource preparation leaves the whitening disabled.
