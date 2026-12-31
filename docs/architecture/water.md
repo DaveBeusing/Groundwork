@@ -10,7 +10,8 @@ pixels do not change. [#526](https://github.com/DaveBeusing/Groundwork/issues/52
 - **Surface:** a sphere around the planet center. The renderer needs the position of the camera in the axes of the planet,
   in double precision. The axes of the scene must be parallel to them. The render origin has no part in it.
 - **Light:** the radiance of the sky above and at the horizon for the reflection, and the radiance of deep water. The host
-  derives them from its time of day. The glint follows `RenderScene.Sunlight`.
+  derives them from its time of day. The glint follows `RenderScene.Sunlight`, or
+  `RenderWater.Sunlight` where the scene lights its ground with a tint alone, such as a globe without normals.
 - **Water:** the light lost per metre in red, green and blue. Red fades first in clear water, blue last.
 - **Wind:** changes the slope of the waves. The surface itself stays a sphere, so waves do not lap over the beach.
 
@@ -64,7 +65,7 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
   closed cover keeps fine cracks, 90 % ice and 10 % water.
 - A pixel that holds whole floes shows their mean, so ice does not flicker from the air or from orbit. The search for the
   nearest points is skipped there and wherever no ice lies.
-- Ice is lit by `RenderScene.Sunlight` as flat matte ground. It hides the water, its reflection and its glint.
+- Ice is lit by the same sunlight as the glint, as flat matte ground. Without any it is black. It hides the water, its reflection and its glint.
 - It is a picture without height or collision. Within 1 to 3 m of the camera it opens, so a swimmer does not look into it.
   From below it is a dim blue ceiling and no mirror.
 

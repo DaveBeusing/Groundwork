@@ -352,6 +352,32 @@ public sealed class SceneOutputWaterSurfaceTests
     }
 
     [TestMethod]
+    public void WaterCanBringItsOwnLight()
+    {
+        // The globe of a flight has a tint and no sunlight.
+        var up = RenderIce.Direction(Pole, 3, .99);
+        var lake = new RenderLakes([new(up, 100, 1000) { Ice = 1 }]);
+        var water = Water(150) with { Eye = new(up.X * 8342, up.Y * 8342, up.Z * 8342), Ice = Ice(.8f), Lakes = lake };
+        var lit = water with { Sunlight = Day };
+        Assert.AreEqual(Vector3.Zero, Color(water, null, false));
+        foreach (var frozen in new[] { false, true })
+        {
+            Assert.AreEqual(Color(water, Day, frozen), Color(lit, null, frozen));
+            Assert.AreEqual(Color(water, Day, frozen), Color(lit, new(Vector3.UnitX, Vector3.One, Vector3.One), frozen));
+            Assert.IsGreaterThan(.2f, Color(lit, null, frozen).X);
+        }
+
+        Vector3 Color(RenderWater from, RenderSunlight? scene, bool frozen)
+        {
+            var constants = frozen
+                ? WaterSurface.PrepareLake(from, 0, Matrix4x4.Identity, FieldOfView, Width, Height, Near, Far, scene, null)
+                : Prepare(from, sun: scene);
+            var down = -new Vector3((float)up.X, (float)up.Y, (float)up.Z);
+            return WaterSurface.Ice(constants with { PixelAngle = 1 }, down, frozen ? 50 : 150, -down, 1).Color;
+        }
+    }
+
+    [TestMethod]
     public void OpenWaterHasNoTraceOfIceAndBadIceIsRefused()
     {
         var scene = Water(2) with { Eye = new(0, 8194, 0) };
@@ -359,6 +385,11 @@ public sealed class SceneOutputWaterSurfaceTests
         var far = scene with { Ice = new(new(1, 0, 0), Enumerable.Repeat(.9f, 16).ToArray(), Enumerable.Repeat(1f, 16).ToArray(), .1f) };
         for (var x = -.9f; x < 1; x += .2f)
             Assert.AreEqual(WaterSurface.Above(Prepare(scene, -.3f, sun: Day), x, 0, 1), WaterSurface.Above(Prepare(far, -.3f, sun: Day), x, 0, 1));
+
+        // An edge at the pole is no ice, also at the pole itself.
+        foreach (var width in new[] { .1f, 1 })
+        foreach (var sine in new[] { 1, .995, -1 })
+            Assert.AreEqual(0, Cover(Ice(1, width), RenderIce.Direction(Pole, 0, sine)));
 
         var edges = new float[16];
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new RenderIce(new(0, 2, 0), edges, edges, .1f));

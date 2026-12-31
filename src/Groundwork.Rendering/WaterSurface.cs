@@ -186,6 +186,7 @@ internal static class WaterSurface
     internal static WaterConstants Prepare(in RenderWater water, in Matrix4x4 view, float verticalFieldOfView, int width, int height,
         float near, float far, RenderSunlight? sunlight, RenderFog? fog)
     {
+        sunlight = water.Sunlight ?? sunlight;
         var length = Math.Sqrt(water.Eye.LengthSquared);
         var tangent = MathF.Tan(verticalFieldOfView / 2);
         var altitude = (float)(length - water.RadiusMeters);

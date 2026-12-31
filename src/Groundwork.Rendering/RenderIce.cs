@@ -7,6 +7,8 @@ public sealed class RenderIce
     /// <summary>Longitudes with an edge of their own, evenly spread. Values between them follow a smooth line.</summary>
     public const int Longitudes = 16;
     private readonly float[] _edges;
+    // Floes drift to about half of the width in front of an edge.
+    private const float Drift = .5f;
 
     /// <param name="axis">Direction of the first pole from the planet center, with a length of one.</param>
     /// <param name="first">For each longitude, the sine of the latitude where the first floes appear around the first pole.
@@ -22,9 +24,14 @@ public sealed class RenderIce
         if (width is not (>= 0.001f and <= 1))
             throw new ArgumentOutOfRangeException(nameof(width));
         _edges = [.. first, .. second];
-        foreach (var edge in _edges)
+        foreach (ref var edge in _edges.AsSpan())
+        {
             if (edge is not (>= 0 and <= 1))
                 throw new ArgumentOutOfRangeException(nameof(first), edge, "An edge is the sine of a latitude from 0 to 1.");
+            // No floe in front of this edge reaches the pole.
+            if (edge == 1)
+                edge += Drift * width;
+        }
         Axis = axis;
         Width = width;
         East = FindEast(axis);
