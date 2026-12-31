@@ -113,8 +113,38 @@ float LayeredStepCount(float2 range, float from, float to)
     return max(min(to, bend.x) - from, 0) / range.x + log(grown.y / grown.x) / LayeredGrowth + max(to - max(from, bend.y), 0) / range.y;
 }
 
+// Terrain in front of every layer and of the aurora. A straight line inside a sphere ends inside, so both ends decide.
+bool LayeredBelowClouds(float3 eye, float3 ray, float end)
+{
+    float lowest = min(CloudBounds(CloudStack).x, EyeOuter.w);
+    if (AuroraPhase.z != 0) lowest = min(lowest, 1 + AuroraShell.x);
+    return max(length(eye), length(eye + ray * end)) < lowest;
+}
+
+// Steps through air alone. Their number follows the change of the density with the height, weighted by the density itself.
+// The sun turns along the ray too. Where it is low at either end, or the shadow of the planet can cross the ray, all
+// steps stay. By day one step more for each fortieth of the planet radius keeps up with it.
+uint LayeredAirStepCount(float3 eye, float3 ray, float rayLength, float end)
+{
+    float3 last = eye + ray * end;
+    float2 sunHeight = float2(dot(eye, SunEnergy.xyz) / length(eye), dot(last, SunEnergy.xyz) / length(last));
+    float lowest = min(sunHeight.x, sunHeight.y);
+    // The shadow leaves no sunlight below the clouds once the sun is deeper than this.
+    bool sunlit = SunEnergy.w > 0 && max(sunHeight.x, sunHeight.y) > -0.3;
+    if (sunlit && lowest < 0.2) return LayeredAirSteps;
+    float low = length(eye + ray * clamp(-dot(eye, ray) / dot(ray, ray), 0, end));
+    float high = max(length(eye), length(last));
+    float2 change = sqrt(OpticalDensity(eye * (low / length(eye)))) * (high - low) *
+        float2(RayleighInverseHeight.w, AerosolInverseHeight.w);
+    float needed = 4 * max(change.x, change.y);
+    if (sunlit) needed = max(needed, 4 + 40 * end * rayLength);
+    return clamp((uint)ceil(needed), 3u, LayeredAirSteps);
+}
+
 // Bounded: at most LayeredAirSteps for each of the sixteen intervals and OpticalParameters.w cloud steps for the ray.
-LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float farDistance, float splitDistance)
+// A ray that stays below the clouds has one interval of air and needs no plan. It takes the same loop: a march of its own
+// would make the composite much longer to compile.
+LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float farDistance, float splitDistance, bool below = false)
 {
     LayeredMedia media;
     media.whole = OpticalIdentity();
@@ -131,29 +161,32 @@ LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float f
     [unroll] for (uint boundary = 0; boundary < OPTICAL_BOUNDARY_COUNT; boundary++) boundaries[boundary] = 0;
     boundaries[1] = farDistance;
     uint count = 2;
-    AddSphereBoundaries(eye, ray, EyeOuter.w, farDistance, boundaries, count);
-    AddBoundary(splitDistance, farDistance, boundaries, count);
-    [unroll] for (uint layer = 0; layer < CLOUD_LAYER_COUNT; layer++)
-    {
-        float2 shell = LayeredShell(layer);
-        if (shell.y > 0)
-        {
-            AddSphereBoundaries(eye, ray, shell.x, farDistance, boundaries, count);
-            AddSphereBoundaries(eye, ray, shell.y, farDistance, boundaries, count);
-        }
-    }
-    SortBoundaries(boundaries, count);
-
     // All intervals share one budget. Without this plan the first layer would leave only a few steps for the ones behind.
     float later = 0;
     uint laterClouds = 0;
-    [loop] for (uint ahead = 0; ahead + 1 < count; ahead++)
+    [branch] if (!below)
     {
-        float2 range = LayeredStepRange(eye, ray, rayLength, boundaries[ahead], boundaries[ahead + 1]);
-        if (range.x > 0 && boundaries[ahead + 1] > boundaries[ahead])
+        AddSphereBoundaries(eye, ray, EyeOuter.w, farDistance, boundaries, count);
+        AddBoundary(splitDistance, farDistance, boundaries, count);
+        [unroll] for (uint layer = 0; layer < CLOUD_LAYER_COUNT; layer++)
         {
-            later += LayeredStepCount(range, boundaries[ahead] * rayLength, boundaries[ahead + 1] * rayLength);
-            laterClouds++;
+            float2 shell = LayeredShell(layer);
+            if (shell.y > 0)
+            {
+                AddSphereBoundaries(eye, ray, shell.x, farDistance, boundaries, count);
+                AddSphereBoundaries(eye, ray, shell.y, farDistance, boundaries, count);
+            }
+        }
+        SortBoundaries(boundaries, count);
+
+        [loop] for (uint ahead = 0; ahead + 1 < count; ahead++)
+        {
+            float2 range = LayeredStepRange(eye, ray, rayLength, boundaries[ahead], boundaries[ahead + 1]);
+            if (range.x > 0 && boundaries[ahead + 1] > boundaries[ahead])
+            {
+                later += LayeredStepCount(range, boundaries[ahead] * rayLength, boundaries[ahead + 1] * rayLength);
+                laterClouds++;
+            }
         }
     }
     uint cloudSteps = clamp((uint)OpticalParameters.w, 64, 128);
@@ -163,7 +196,8 @@ LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float f
         float start = position;
         float end = boundaries[interval + 1];
         if (!(end > position)) continue;
-        float2 range = LayeredStepRange(eye, ray, rayLength, start, end);
+        float2 range = 0;
+        [branch] if (!below) range = LayeredStepRange(eye, ray, rayLength, start, end);
         bool clouds = range.x > 0;
         if (!clouds && LayeredInsideRadius(eye, ray, start, end) >= EyeOuter.w) continue;
         if (clouds)
@@ -176,8 +210,8 @@ LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float f
         uint searchLeft = 0;
         float edge = 0;
         float part = 0;
-        uint airLeft = LayeredAirSteps;
-        float airStep = (end - position) / LayeredAirSteps;
+        uint airLeft = below ? LayeredAirStepCount(eye, ray, rayLength, end) : LayeredAirSteps;
+        float airStep = (end - position) / airLeft;
         [loop] while (position < end && (clouds ? cloudSteps > reserve : airLeft > 0) && any(media.whole.transmission > LayeredOpaque))
         {
             float stepSize = airStep;
@@ -231,47 +265,6 @@ LayeredMedia MarchLayeredClouds(float3 eye, float3 ray, float rayLength, float f
         }
         if (start < splitDistance) media.toSplit = media.whole.transmission;
     }
-    return media;
-}
-
-// Terrain in front of every layer and of the aurora. A straight line inside a sphere ends inside, so both ends decide.
-bool LayeredBelowClouds(float3 eye, float3 ray, float end)
-{
-    float lowest = min(CloudBounds(CloudStack).x, EyeOuter.w);
-    if (AuroraPhase.z != 0) lowest = min(lowest, 1 + AuroraShell.x);
-    return max(length(eye), length(eye + ray * end)) < lowest;
-}
-
-// Steps through air alone. Their number follows the change of the density with the height, weighted by the density itself.
-// A low sun changes the light along level rays too, so it keeps all steps.
-uint LayeredAirStepCount(float3 eye, float3 ray, float end)
-{
-    if (SunEnergy.w > 0 && abs(dot(eye, SunEnergy.xyz)) < 0.1 * length(eye)) return LayeredAirSteps;
-    float low = length(eye + ray * clamp(-dot(eye, ray) / dot(ray, ray), 0, end));
-    float high = max(length(eye), length(eye + ray * end));
-    float2 change = sqrt(OpticalDensity(eye * (low / length(eye)))) * (high - low) *
-        float2(RayleighInverseHeight.w, AerosolInverseHeight.w);
-    return clamp((uint)ceil(4 * max(change.x, change.y)), 3u, LayeredAirSteps);
-}
-
-// The same air as in MarchLayeredClouds, without the plan for layers that the ray never meets.
-LayeredMedia MarchLayeredAir(float3 eye, float3 ray, float rayLength, float end)
-{
-    LayeredMedia media;
-    media.whole = OpticalIdentity();
-    media.airLuminance = 0;
-    media.depthToSun = -1;
-#if defined(TEMPORAL_CLOUD_TRACE)
-    media.cloudDistance = 0;
-#endif
-    float mu = dot(ray, SunEnergy.xyz) / rayLength;
-    float phaseR, phaseM;
-    AirPhases(mu, phaseR, phaseM);
-    uint steps = LayeredAirStepCount(eye, ray, end);
-    float stepSize = end / steps;
-    [loop] for (uint index = 0; index < steps; index++)
-        LayeredAccumulate(media, eye + ray * ((index + 0.5) * stepSize), 0, mu, phaseR, phaseM, stepSize * rayLength);
-    media.toSplit = media.whole.transmission;
     return media;
 }
 

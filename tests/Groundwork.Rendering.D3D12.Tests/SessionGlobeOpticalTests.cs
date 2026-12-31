@@ -242,11 +242,13 @@ public sealed partial class PresentationSmokeTests
         return pixels;
     }
 
-    // Ground below every layer has a march of its own. A layer without any water takes no light, but its low base sends the
-    // ground through the full march.
+    // Ground below every layer takes fewer steps and no plan. A layer without any water takes no light, but its low base sends
+    // the ground through the full march. With the sun just below the horizon the shadow of the planet crosses the rays.
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     [DataRow(.8f)]
     [DataRow(.05f)]
+    [DataRow(-.11f)]
+    [DataRow(-.2f)]
     [DataRow(-.5f)]
     public void WarpVolumeAuroraSceneOutputSessionGlobeGroundBelowTheLayersKeepsItsAir(float sunHeight)
     {
