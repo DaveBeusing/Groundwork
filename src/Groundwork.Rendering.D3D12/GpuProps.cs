@@ -318,9 +318,14 @@ internal sealed unsafe partial class GpuDevice
                 var fogDepth = scene.Fog is { MaxOpacity: > 0 } fog ? GetFogDepthConstants(fog) : Vector4.Zero;
                 var fogColor = scene.Fog is { } f ? new Vector4(f.Color, f.MaxOpacity) : Vector4.Zero;
                 var tint = scene.Tint;
-                if (TwilightPreviewEnabledForTests && scene.Sunlight is { } sunlight)
+                var (sunDirection, sunDirect, sunAmbient) = (Vector4.Zero, Vector4.Zero, Vector4.Zero);
+                if (scene is { PropSunlight: true, Sunlight: { } sun })
+                    // Three selects the light of the drawn triangle. See Shade in Cube.hlsl.
+                    (sunDirection, sunDirect, sunAmbient) =
+                        (new(Vector3.Normalize(sun.Direction), 3), new(sun.Direct, 0), new(sun.Ambient, 0));
+                else if (TwilightPreviewEnabledForTests && scene.Sunlight is { } sunlight)
                     tint *= new Vector4(sunlight.Ambient + sunlight.Direct, 1);
-                var constants = new DrawConstants(projection, tint, fogColor, fogDepth, default, default, default);
+                var constants = new DrawConstants(projection, tint, fogColor, fogDepth, sunDirection, sunDirect, sunAmbient);
                 replayConstants = constants;
                 if (_recordingVolumeOptical && constants.WorldViewProjection != _volumeOpticalAdmission.Rays.ClipUniform)
                 {

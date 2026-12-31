@@ -15,14 +15,16 @@ public readonly record struct PlanetLandform(int ContinentMask, long BaseElevati
 }
 
 /// <summary>
-/// Planet terrain of version 1, and of version 5 with continents, sea basins and mountain ranges. Density is sampled at
+/// Planet terrain of version 1, and of versions 5 and 6 with continents, sea basins and mountain ranges. Density is sampled at
 /// 3D lattice vertices. Materials are sampled independently at owned cell keys and never determine solidity.
 /// </summary>
-public sealed class PlanetDensityField : IPlanetBrickSource
+public sealed class PlanetDensityField : IPlanetBrickSource, IPlanetDepositSource
 {
     public const uint GeneratorVersion = 1;
     /// <summary>Version of fields with a <see cref="PlanetLandscapeRecipe"/>.</summary>
     public const uint LandscapeGeneratorVersion = 5;
+    /// <summary>Version of fields with a <see cref="PlanetDepositRecipe"/>. Their density is identical to version 5.</summary>
+    public const uint DepositGeneratorVersion = 6;
     public const uint TerrainSchemaVersion = 1;
     public const int UnitsPerCell = 256;
 
@@ -39,6 +41,7 @@ public sealed class PlanetDensityField : IPlanetBrickSource
     private readonly PlanetLandformRecipe _recipe;
     private readonly long _radius;
     private readonly PlanetLandscape? _landscape;
+    private readonly PlanetDeposits? _deposits;
 
     public PlanetDensityField(PlanetDescriptor descriptor, PlanetLandformRecipe recipe)
     {
@@ -51,15 +54,25 @@ public sealed class PlanetDensityField : IPlanetBrickSource
     }
 
     public PlanetDensityField(PlanetDescriptor descriptor, PlanetLandscapeRecipe recipe)
+        : this(descriptor, recipe, null) { }
+
+    public PlanetDensityField(PlanetDescriptor descriptor, PlanetDepositRecipe recipe)
+        : this(descriptor, recipe?.Landscape!, recipe) { }
+
+    private PlanetDensityField(PlanetDescriptor descriptor, PlanetLandscapeRecipe recipe, PlanetDepositRecipe? deposits)
     {
         ArgumentNullException.ThrowIfNull(descriptor);
         ArgumentNullException.ThrowIfNull(recipe);
-        Validate(descriptor, LandscapeGeneratorVersion, recipe.ParameterSha256);
+        Validate(descriptor, deposits is null ? LandscapeGeneratorVersion : DepositGeneratorVersion,
+            deposits?.ParameterSha256 ?? recipe.ParameterSha256);
         Descriptor = descriptor;
         Landscape = recipe;
         _recipe = recipe.Envelope;
         _radius = QuantizeRadius(descriptor);
-        _landscape = new(descriptor.Seed, descriptor.RadiusMeters / descriptor.CellSizeMeters, recipe.Shape);
+        var radius = descriptor.RadiusMeters / descriptor.CellSizeMeters;
+        _landscape = new(descriptor.Seed, radius, recipe.Shape);
+        Deposits = deposits;
+        _deposits = deposits is null ? null : new(descriptor.Seed, radius, _landscape, deposits);
     }
 
     private static void Validate(PlanetDescriptor descriptor, uint version, string parameterSha256)
@@ -77,8 +90,17 @@ public sealed class PlanetDensityField : IPlanetBrickSource
 
     public PlanetDescriptor Descriptor { get; }
 
-    /// <summary>The recipe of a version 5 field, otherwise null.</summary>
+    /// <summary>The landscape of a version 5 or 6 field, otherwise null.</summary>
     public PlanetLandscapeRecipe? Landscape { get; }
+
+    /// <summary>The recipe of a version 6 field, otherwise null.</summary>
+    public PlanetDepositRecipe? Deposits { get; }
+
+    ushort IPlanetDepositSource.OreMaterial => Deposits?.Ore.Material ?? 0;
+    ushort IPlanetDepositSource.SeamMaterial => Deposits?.Seam.Material ?? 0;
+    ushort IPlanetDepositSource.OreHostMaterial => _recipe.BaseMaterial;
+    bool IPlanetDepositSource.IsDeposit(ushort material) =>
+        Deposits is not null && (material == Deposits.Ore.Material || material == Deposits.Seam.Material);
 
     /// <summary>
     /// Signed density in 1/256 lattice-cell units. Negative is solid, positive is empty,
@@ -292,8 +314,33 @@ public sealed class PlanetDensityField : IPlanetBrickSource
     public ushort SampleMaterial(LatticeCoordinate cell)
     {
         ValidateCoordinate(cell);
+        if (_deposits is not null)
+        {
+            PlanetDeposits.Nearby nearby = default;
+            var count = _deposits.Find(cell, 0, nearby);
+            if (count != 0 && _deposits.Material(nearby[..count], cell, SampleDensity(cell, 0)) is var deposit and not 0)
+                return deposit;
+        }
+        return SampleRock(cell);
+    }
+
+    /// <summary>The material of a cell without deposits.</summary>
+    internal ushort SampleRock(LatticeCoordinate cell)
+    {
+        ValidateCoordinate(cell);
         return Noise(cell, _recipe.MaterialScaleCells, MaterialStream) < 0
             ? _recipe.BaseMaterial : _recipe.AlternateMaterial;
+    }
+
+    /// <summary>Finds the deposits whose middle is near the place on the ground at a vertex, the nearest first. If there are more
+    /// than fit, or more than 64, the farthest are left out. Fields without deposits have none.</summary>
+    /// <returns>How many deposits were written.</returns>
+    public int FindDeposits(LatticeCoordinate vertex, double reachCells, Span<PlanetDeposit> deposits)
+    {
+        ValidateCoordinate(vertex);
+        if (!(reachCells >= 0) || reachCells > 4096)
+            throw new ArgumentOutOfRangeException(nameof(reachCells), reachCells, "Expected 0 to 4096 cells.");
+        return _deposits?.FindNear(vertex, reachCells, deposits) ?? 0;
     }
 
     // Every row starts from the immutable recipe, without a previous brick or persistent cache.
@@ -355,6 +402,8 @@ public sealed class PlanetDensityField : IPlanetBrickSource
                 values[offset + index] = samples[index] < 0 ? _recipe.BaseMaterial : _recipe.AlternateMaterial;
             offset += count;
         }
+        for (var index = 0; _deposits is not null && index < values.Length; index++)
+            values[index] = SampleMaterial(origin with { X = origin.X + index });
     }
 
     private void WriteDensityRow(long x, UInt128 squaredYZ, Span<long> values,
@@ -432,6 +481,9 @@ public sealed class PlanetDensityField : IPlanetBrickSource
         private readonly LatticeCoordinate _origin;
         private NoiseBrick _continent, _mountains, _valleys, _detail, _material;
         private PlanetLandscape.Brick _landscape;
+        // The deposits that can reach into this brick. Most bricks have none.
+        private PlanetDeposits.Nearby _nearby;
+        private readonly int _nearbyCount;
 
         internal BrickRows(PlanetDensityField field, LatticeCoordinate origin, Span<int> scratch)
         {
@@ -444,6 +496,7 @@ public sealed class PlanetDensityField : IPlanetBrickSource
             {
                 _landscape = new(landscape, origin, scratch[..PlanetLandscape.Brick.ScratchLength]);
                 _material = new(seed, origin, recipe.MaterialScaleCells, MaterialStream, scratch.Slice(4 * length, length));
+                _nearbyCount = field._deposits?.Find(origin, PlanetBrickStore.CellEdge, _nearby) ?? 0;
                 return;
             }
             _continent = new(seed, origin, recipe.ContinentScaleCells, ContinentStream, scratch[..length]);
@@ -519,15 +572,29 @@ public sealed class PlanetDensityField : IPlanetBrickSource
             var recipe = _field._recipe;
             for (var index = start; index < start + length; index++)
                 values[index] = samples[index] < 0 ? recipe.BaseMaterial : recipe.AlternateMaterial;
+            if (_nearbyCount != 0)
+                AddDeposits(row, values, start, start + length);
         }
 
-        internal void SampleMaterial(LatticeCoordinate row, scoped Span<ushort> values)
+        internal void SampleMaterial(LatticeCoordinate row, scoped Span<ushort> values) => SampleMaterial(row, values, 0, values.Length);
+
+        // The caller's row may hold edits. Deposits follow the natural ground, so the few rows with one sample it again.
+        private void AddDeposits(LatticeCoordinate row, scoped Span<ushort> values, int start, int end)
         {
-            Span<int> samples = stackalloc int[NoiseBrick.LineStride];
-            _material.Fill(row, samples);
-            var recipe = _field._recipe;
-            for (var index = 0; index < values.Length; index++)
-                values[index] = samples[index] < 0 ? recipe.BaseMaterial : recipe.AlternateMaterial;
+            var (first, last) = (end, start);
+            foreach (var site in _nearby[.._nearbyCount])
+            {
+                var (from, to) = (start, end);
+                if (site!.TryClip(row.X, row.Y, row.Z, ref from, ref to))
+                    (first, last) = (Math.Min(first, from), Math.Max(last, to));
+            }
+            if (first >= last)
+                return;
+            Span<long> density = stackalloc long[PlanetBrickStore.VertexEdge];
+            SampleLandscape(row, density, 0);
+            for (var index = first; index < last; index++)
+                if (_field._deposits!.Material(_nearby[.._nearbyCount], row with { X = row.X + index }, density[index]) is var deposit and not 0)
+                    values[index] = deposit;
         }
     }
 

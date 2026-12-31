@@ -262,6 +262,9 @@ TemporalCloudResolved TemporalCloudResolvePS(SkyVertex input)
             if (x == 0 && y == 0) distance = cloud;
         }
     }
+    // At a ground silhouette, incomplete support would blend different ray ends.
+    // Leave the value invalid so the composite marches this pixel in full.
+    if (ground > 0 && weights < 0.99) return output;
     bool known = weights > 0.2;
     if (known)
     {
