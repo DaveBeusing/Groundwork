@@ -23,6 +23,9 @@ public readonly record struct RenderWater(double RadiusMeters, PropPoint Eye, do
     /// <summary>Lakes above the sea, in the same light and wind. They need no order. Null draws the sea alone.</summary>
     public RenderLakes? Lakes { get; init; }
 
+    /// <summary>Ice on the sea. Null draws open water. Ice needs <see cref="RenderScene.Sunlight"/> to be bright.</summary>
+    public RenderIce? Ice { get; init; }
+
     public const double MinimumRadiusMeters = 256;
     public const double MaximumRadiusMeters = 1e8;
     public const float MaximumRadiance = 1024;

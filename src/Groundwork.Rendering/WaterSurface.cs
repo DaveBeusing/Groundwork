@@ -36,6 +36,31 @@ internal record struct WaterConstants
     internal float Reach;
     internal WaterWaves Waves;
     internal WaterSlopes Slopes;
+    // Pole of the ice and the range in which it closes. A cover of zero is open water, below zero the edges decide.
+    internal Vector3 IceAxis;
+    internal float IceWidth;
+    internal Vector3 IceEast;
+    internal float IceCover;
+    // The camera in the lattices of the floes and of the wide fields: whole cell, scale, and place within the cell.
+    internal WaterCell FloeCell;
+    internal float FloeScale;
+    internal Vector3 FloePlace;
+    internal float Padding3;
+    internal WaterCell FieldCell;
+    internal float FieldScale;
+    internal Vector3 FieldPlace;
+    internal float Padding4;
+    internal Vector3 IceLight;
+    internal float Padding5;
+    internal WaterIceEdges IceEdges;
+}
+
+internal record struct WaterCell(int X, int Y, int Z);
+
+[InlineArray(RenderIce.Longitudes / 2)]
+internal struct WaterIceEdges
+{
+    private Vector4 _first;
 }
 
 [InlineArray(WaterSurface.WaveCount)]
@@ -71,6 +96,9 @@ internal static class WaterSurface
     private const float WaterIndex = 1.33f;
     internal const float LastDepth = 0.99999994f;
 
+    // Mean size of a floe on the sea and on a lake, and of the fields in which they gather.
+    private const double SeaFloeMeters = 16, LakeFloeMeters = 7, FieldMeters = 1000;
+
     // Short of the wind that a sea has, lakes stay calmer.
     private const float LakeWind = 0.4f;
 
@@ -102,7 +130,18 @@ internal static class WaterSurface
             Middle = new((float)(lake.Axis.X * radius - water.Eye.X), (float)(lake.Axis.Y * radius - water.Eye.Y),
                 (float)(lake.Axis.Z * radius - water.Eye.Z)),
             Reach = (float)(lake.RadiusMeters * (radius / water.RadiusMeters)),
+            IceCover = lake.Ice,
+            FloeCell = Split(water.Eye, LakeFloeMeters, out var place),
+            FloePlace = place,
+            FloeScale = (float)(1 / LakeFloeMeters),
         };
+    }
+
+    private static WaterCell Split(PropPoint eye, double size, out Vector3 place)
+    {
+        double x = Math.Floor(eye.X / size), y = Math.Floor(eye.Y / size), z = Math.Floor(eye.Z / size);
+        place = new((float)(eye.X / size - x), (float)(eye.Y / size - y), (float)(eye.Z / size - z));
+        return new((int)x, (int)y, (int)z);
     }
 
     /// <summary>Pixels that a surface can cover, or false if it lies outside of the image. The sea can cover all of them.</summary>
@@ -175,6 +214,21 @@ internal static class WaterSurface
             FogStart = fog?.StartDepthMeters ?? 0,
             FogScale = fog is { } value ? 1 / (value.EndDepthMeters - value.StartDepthMeters) : 0,
         };
+        if (sunlight is { } light)
+            constants.IceLight = light.Ambient;
+        constants.FloeCell = Split(water.Eye, SeaFloeMeters, out constants.FloePlace);
+        constants.FloeScale = (float)(1 / SeaFloeMeters);
+        if (water.Ice is { } ice)
+        {
+            constants.IceCover = -1;
+            constants.IceAxis = new((float)ice.Axis.X, (float)ice.Axis.Y, (float)ice.Axis.Z);
+            constants.IceEast = new((float)ice.East.X, (float)ice.East.Y, (float)ice.East.Z);
+            constants.IceWidth = ice.Width;
+            constants.FieldCell = Split(water.Eye, FieldMeters, out constants.FieldPlace);
+            constants.FieldScale = (float)(1 / FieldMeters);
+            for (var edge = 0; edge < 2 * RenderIce.Longitudes; edge++)
+                constants.IceEdges[edge / 4][edge % 4] = ice.Edges[edge];
+        }
         for (var wave = 0; wave < WaveCount; wave++)
         {
             var (direction, number, speed) = Wave(wave);
@@ -233,6 +287,10 @@ internal static class WaterSurface
         var keep = through * (1 - fresnel);
         var color = water.Deep * (Vector3.One - through) * (1 - fresnel) + sky * fresnel +
             Glint(water, direction, normal, surface, variance) * shore;
+        var (cover, white) = Ice(water, direction, distance, normal, facing);
+        cover *= shore;
+        color = Vector3.Lerp(color, white, cover);
+        keep *= 1 - cover;
 
         // The scene behind already carries the fog of its own distance, which is close to this one where it shows.
         var fog = water.FogOpacity * Math.Clamp((viewDepth - water.FogStart) * water.FogScale, 0, 1);
@@ -264,7 +322,10 @@ internal static class WaterSurface
         // Outside of a cone of 49 degrees the surface is a mirror.
         var outside = 1 - WaterIndex * WaterIndex * (1 - cosine * cosine);
         var fresnel = outside > 0 ? Fresnel(MathF.Sqrt(outside), variance) : 1;
-        return new(deep * (Vector3.One - through * (1 - fresnel)), through * (1 - fresnel), sceneDepth);
+        // Ice lies on the water without air between, so it is no mirror. A little light comes through it, mostly blue.
+        var (cover, white) = Ice(water, direction, distance, normal, facing);
+        var keep = through * ((1 - fresnel) * (1 - cover));
+        return new(deep * (Vector3.One - keep - through * cover) + through * cover * white * new Vector3(.06f, .14f, .18f), keep, sceneDepth);
     }
 
     // Nearest crossing in front of the camera. This form stays exact close to the surface of a large planet.
@@ -314,6 +375,145 @@ internal static class WaterSurface
         // Two thirds of a direction lie in the surface on average, and half of a squared cosine remains.
         var variance = MathF.Max(water.SlopeVariance - kept / 3, 0);
         return (slope * strength, SmoothVariance + variance * strength * strength);
+    }
+
+    /// <summary>Part of the surface that ice covers, and its radiance.</summary>
+    internal static (float Cover, Vector3 Color) Ice(in WaterConstants water, Vector3 direction, float distance, Vector3 normal, float facing)
+    {
+        if (water.IceCover == 0)
+            return default;
+        var share = water.IceCover;
+        if (share < 0)
+        {
+            var sine = Vector3.Dot(normal, water.IceAxis);
+            var around = MathF.Atan2(Vector3.Dot(normal, Vector3.Cross(water.IceAxis, water.IceEast)), Vector3.Dot(normal, water.IceEast)) *
+                (RenderIce.Longitudes / MathF.Tau) + RenderIce.Longitudes;
+            var step = MathF.Floor(around);
+            var pole = sine < 0 ? RenderIce.Longitudes : 0;
+            var edge = float.Lerp(Edge(water, pole, (int)step), Edge(water, pole, (int)step + 1), Smooth(0, 1, around - step));
+            share = (MathF.Abs(sine) - edge) / water.IceWidth;
+            if (share <= -FieldShare)
+                return default;
+            share = Math.Clamp(share + FieldShare * Field(water, water.FieldPlace + direction * (distance * water.FieldScale)), 0, 1);
+            if (share == 0)
+                return default;
+        }
+
+        // A pixel that holds whole floes shows their mean.
+        var footprint = distance * water.PixelAngle * water.FloeScale / MathF.Sqrt(facing);
+        var mean = Smooth(.2f, .8f, footprint);
+        var cover = MeanCover(share);
+        var albedo = new Vector3(.70f, .76f, .81f);
+        if (mean < 1)
+        {
+            var (floe, color) = Floe(water, water.FloePlace + direction * (distance * water.FloeScale), share, footprint);
+            cover = float.Lerp(floe, cover, mean);
+            albedo = Vector3.Lerp(color, albedo, mean);
+        }
+        // The swimmer keeps a hole open.
+        cover *= Smooth(1, 3, distance);
+        return (cover, albedo * (water.IceLight + water.SunLight * MathF.Max(Vector3.Dot(water.Sun, normal), 0)));
+    }
+
+    private const float FieldShare = .45f;
+    private const float FloeEdge = .012f;
+
+    // The cover and the color of one place, in units of the lattice of the floes.
+    private static (float Cover, Vector3 Albedo) Floe(in WaterConstants water, Vector3 place, float share, float footprint)
+    {
+        // Waves with a whole number of periods in each cell bend the straight borders and fit across all cells.
+        place += .045f * Sin(MathF.Tau * new Vector3(place.Y, place.Z, place.X)) +
+            .02f * Sin(2 * MathF.Tau * new Vector3(place.Z, place.X, place.Y) + Vector3.One);
+        var cell = Floor(place);
+        var inside = place - cell;
+        var near = new Vector4(9);
+        Vector3 a = default, b = default, c = default, d = default;
+        float rank = 0, tone = 0;
+        for (var z = -1; z <= 1; z++)
+        for (var y = -1; y <= 1; y++)
+        for (var x = -1; x <= 1; x++)
+        {
+            var hash = Hash(water.FloeCell, (int)cell.X + x, (int)cell.Y + y, (int)cell.Z + z);
+            var middle = new Vector3(x, y, z) + new Vector3(.1f) + .8f * hash - inside;
+            var square = middle.LengthSquared();
+            if (square < near.X)
+            {
+                (near, d, c, b, a) = (new(square, near.X, near.Y, near.Z), c, b, a, middle);
+                // The digits below the place are free for other uses.
+                (rank, tone) = (Fraction(hash.X * 61), Fraction(hash.Y * 53));
+            }
+            else if (square < near.Y)
+                (near, d, c, b) = (new(near.X, square, near.Y, near.Z), c, b, middle);
+            else if (square < near.Z)
+                (near, d, c) = (new(near.X, near.Y, square, near.Z), c, middle);
+            else if (square < near.W)
+                (near.W, d) = (square, middle);
+        }
+
+        // Distance to the closest border with one of three neighbors. Late floes are small and vanish first.
+        var border = MathF.Min(Border(near.Y, b), MathF.Min(Border(near.Z, c), Border(near.W, d)));
+        var gap = .012f + .09f * (1 - share) + MathF.Max(rank + .25f - 1.25f * share, 0);
+        var rim = 1 - Smooth(gap, gap + .16f, border);
+        return (Smooth(gap - .5f * footprint, gap + FloeEdge + .5f * footprint, border),
+            Vector3.Lerp(new Vector3(.74f, .80f, .85f) * (.9f + .1f * tone), new(.50f, .68f, .77f), .6f * rim));
+
+        float Border(float square, Vector3 middle) => (square - near.X) / (2 * MathF.Max((middle - a).Length(), .001f));
+    }
+
+    private static Vector3 Floor(Vector3 value) => new(MathF.Floor(value.X), MathF.Floor(value.Y), MathF.Floor(value.Z));
+
+    private static Vector3 Sin(Vector3 value) => new(MathF.Sin(value.X), MathF.Sin(value.Y), MathF.Sin(value.Z));
+
+    /// <summary>Mean part of the surface below the floes for one share, measured over many of them.</summary>
+    internal static float MeanCover(float share) => share * share * (1.6f - .7f * share);
+
+    private static float Edge(in WaterConstants water, int pole, int longitude)
+    {
+        var index = pole + longitude % RenderIce.Longitudes;
+        return water.IceEdges[index / 4][index % 4];
+    }
+
+    // Noise from -1 to 1 with cells of a kilometre and of a third of it.
+    private static float Field(in WaterConstants water, Vector3 place)
+    {
+        var wide = Noise(water.FieldCell, place);
+        var fine = Noise(new(3 * water.FieldCell.X, 3 * water.FieldCell.Y, 3 * water.FieldCell.Z), 3 * place);
+        return Math.Clamp(1.3f * (wide + fine) - 1.3f, -1, 1);
+    }
+
+    private static float Noise(WaterCell origin, Vector3 place)
+    {
+        var cell = Floor(place);
+        var part = place - cell;
+        part = part * part * (new Vector3(3) - 2 * part);
+        float sum = 0;
+        for (var corner = 0; corner < 8; corner++)
+        {
+            int x = corner & 1, y = corner >> 1 & 1, z = corner >> 2;
+            var weight = (x == 0 ? 1 - part.X : part.X) * (y == 0 ? 1 - part.Y : part.Y) * (z == 0 ? 1 - part.Z : part.Z);
+            sum += weight * Hash(origin, (int)cell.X + x, (int)cell.Y + y, (int)cell.Z + z).X;
+        }
+        return sum;
+    }
+
+    private static float Fraction(float value) => value - MathF.Floor(value);
+
+    // Three values from 0 to 1 for a cell, after Jarzynski and Olano 2020 (pcg3d).
+    private static Vector3 Hash(WaterCell origin, int cellX, int cellY, int cellZ)
+    {
+        unchecked
+        {
+            uint x = (uint)(origin.X + cellX) * 1664525u + 1013904223u, y = (uint)(origin.Y + cellY) * 1664525u + 1013904223u,
+                z = (uint)(origin.Z + cellZ) * 1664525u + 1013904223u;
+            x += y * z;
+            y += z * x;
+            z += x * y;
+            (x, y, z) = (x ^ x >> 16, y ^ y >> 16, z ^ z >> 16);
+            x += y * z;
+            y += z * x;
+            z += x * y;
+            return new Vector3(x >> 8, y >> 8, z >> 8) * (1f / (1 << 24));
+        }
     }
 
     // Reflection of a rough surface, after Bruneton, Neyret and Holzschuch 2010.

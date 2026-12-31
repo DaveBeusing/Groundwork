@@ -7,7 +7,10 @@ namespace Groundwork.Rendering;
 /// be higher than the water, or the edge shows.</param>
 public readonly record struct RenderLake(PropPoint Axis, double LevelMeters, double RadiusMeters)
 {
-    internal bool IsValid => Axis.IsValid && Math.Abs(Axis.LengthSquared - 1) < 1e-6 && LevelMeters is > 0 and <= 1e6 &&
+    /// <summary>How far the lake is frozen: 0 is open water, 1 a closed cover with fine cracks.</summary>
+    public float Ice { get; init; }
+
+    internal bool IsValid => Ice is >= 0 and <= 1 && Axis.IsValid && Math.Abs(Axis.LengthSquared - 1) < 1e-6 && LevelMeters is > 0 and <= 1e6 &&
         RadiusMeters is > 0 and <= 1e6;
 }
 

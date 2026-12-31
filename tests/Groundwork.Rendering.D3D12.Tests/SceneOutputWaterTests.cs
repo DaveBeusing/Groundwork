@@ -20,6 +20,13 @@ public sealed partial class PresentationSmokeTests
         };
     }
 
+    // The pole lies ahead below the horizon. Around the camera, floes and open water take turns.
+    private static RenderIce SceneIce()
+    {
+        var edges = Enumerable.Range(0, RenderIce.Longitudes).Select(longitude => .5f + .02f * (longitude % 3)).ToArray();
+        return new(new(0, .8, -.6), edges, edges, .4f);
+    }
+
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
@@ -56,11 +63,15 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
-    [DataRow(.4, false)]
-    [DataRow(-.4, false)]
-    [DataRow(.4, true)]
-    [DataRow(-.4, true)]
-    public void WarpSceneOutputWaterMatchesTheReference(double altitude, bool lake)
+    [DataRow(.4, false, false)]
+    [DataRow(-.4, false, false)]
+    [DataRow(.4, true, false)]
+    [DataRow(-.4, true, false)]
+    [DataRow(.4, false, true)]
+    [DataRow(-.4, false, true)]
+    [DataRow(.4, true, true)]
+    [DataRow(-.4, true, true)]
+    public void WarpSceneOutputWaterMatchesTheReference(double altitude, bool lake, bool ice)
     {
         const int width = 320, height = 192;
         var diagnostics = new ResourceDiagnostics();
@@ -73,6 +84,8 @@ public sealed partial class PresentationSmokeTests
         AssertPass(GpuPassPlan.Underwater, false);
         // The lake reaches from behind the camera to 2.3 metres in front of it, high above the sea.
         var water = lake ? SceneLake(altitude, 30) : SceneWater(altitude);
+        if (ice)
+            water = water with { Ice = SceneIce(), Lakes = lake ? new([water.Lakes![0] with { Ice = .9f }]) : null };
         var wet = Render(water);
         var above = altitude > 0;
         AssertPass(GpuPassPlan.Water, above);
