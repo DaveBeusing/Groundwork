@@ -134,14 +134,12 @@ public sealed partial class D3D12Renderer
         VolumeTerrainColorEvaluator? colorEvaluator = null, TimeSpan? startupTimeout = null, TimeSpan? operationTimeout = null) =>
         OnSession(window, ownership, terrain, rendererEpoch, session, IgnoreNormal(colorEvaluator), startupTimeout, operationTimeout, appearance: true);
 
-    /// <summary>Creates a textured volume renderer on the existing device session, with a color policy that also follows the slope of the ground.</summary>
+    /// <summary>Creates a textured volume renderer on the existing device session, with a color policy that also follows the slope of the ground.
+    /// Null keeps the colors of the materials.</summary>
     public static D3D12Renderer CreateWithTexturedSessionVolumeTerrain(WindowsHostModule window,
         IRuntimeOwnership ownership, VolumeStreamingCoordinator terrain, ulong rendererEpoch, D3D12DeviceSession session,
-        VolumeTerrainSurfaceEvaluator surfaceEvaluator, TimeSpan? startupTimeout = null, TimeSpan? operationTimeout = null)
-    {
-        ArgumentNullException.ThrowIfNull(surfaceEvaluator);
-        return OnSession(window, ownership, terrain, rendererEpoch, session, surfaceEvaluator, startupTimeout, operationTimeout, appearance: true);
-    }
+        VolumeTerrainSurfaceEvaluator? surfaceEvaluator, TimeSpan? startupTimeout = null, TimeSpan? operationTimeout = null) =>
+        OnSession(window, ownership, terrain, rendererEpoch, session, surfaceEvaluator, startupTimeout, operationTimeout, appearance: true);
 
     /// <summary>Creates a volume renderer with a fixed terrain color policy.</summary>
     public static D3D12Renderer CreateWithColoredVolumeTerrain(WindowsHostModule window, IRuntimeOwnership ownership,
