@@ -55,8 +55,7 @@ cbuffer WaterFrame : register(b0)
     int3 FieldCell;
     float FieldScale;
     float3 FieldPlace;
-    // The same for the spread of all waves together, which decides how bright the pattern is on average.
-    float LensSpread;
+    float Padding4;
     float3 IceLight;
     // How far crests rise and troughs fall at most. Zero is a smooth sphere.
     float WaveReach;
@@ -539,7 +538,7 @@ float GatherLight(float3 direction, float behind, float3 normal, float facing, f
     float3 aside = cross(normal, along);
     // Far below, the light of many lenses mixes and none of them stays sharp.
     float reach = SeabedFocus * (1 - exp(-bottom));
-    float push = 0, first = 1, second = 1, mixed = 0;
+    float push = 0, first = 1, second = 1, mixed = 0, spread = 0;
     [unroll]
     for (int index = LastLens; index >= FirstLens; index--)
     {
@@ -547,15 +546,17 @@ float GatherLight(float3 direction, float behind, float3 normal, float facing, f
         float sine = sin(wave.w + dot(wave.xyz, place) + push);
         push += LensPush * sine;
         float width = number * pixel / facing;
-        float bend = reach * LensStrength * sine * Slopes[index / 4][index % 4] / number * exp(-0.3 * width * width);
+        float bend = reach * LensStrength * Slopes[index / 4][index % 4] / number * exp(-0.3 * width * width);
+        spread += bend * number * number * (bend * number * number);
+        bend *= sine;
         float x = dot(wave.xyz, along), y = dot(wave.xyz, aside);
         first -= bend * x * x;
         second -= bend * y * y;
         mixed -= bend * x * y;
         number *= NumberRatio;
     }
-    // Measured, so that the ground keeps its brightness on average.
-    float gathered = min(1.43 - 0.85 * reach * LensSpread, 1.1) / (LensBlur + abs(first * second - mixed * mixed));
+    // Measured over the spread of the lenses, so that the ground keeps its brightness on average. Without lenses it is one.
+    float gathered = (1 + LensBlur) * exp(-0.35 * spread) / (LensBlur + abs(first * second - mixed * mixed));
     return 1 + SeabedLight * clear * (gathered - 1);
 }
 

@@ -52,7 +52,7 @@ internal record struct WaterConstants
     internal float FieldScale;
     internal Vector3 FieldPlace;
     // The same for the spread of all waves together, which decides how bright the pattern is on average.
-    internal float LensSpread;
+    internal float Padding4;
     internal Vector3 IceLight;
     // How far crests rise and troughs fall at most, and the spread of the height. Zero is a smooth sphere.
     internal float WaveReach;
@@ -289,7 +289,6 @@ internal static class WaterSurface
                 var straight = Vector3.Dot(light.Direct, Vector3.One) * MathF.Max(Vector3.Dot(constants.Sun, constants.Up), 0);
                 // Calmer water draws its pattern farther below.
                 constants.LensStrength = 0.25f * Math.Clamp(MathF.Sqrt(0.6f / water.Wind), 1, 2);
-                constants.LensSpread = constants.LensStrength * MathF.Sqrt(water.Wind);
                 constants.SeabedLight = straight / MathF.Max(straight + Vector3.Dot(light.Ambient, Vector3.One), 1e-6f);
             }
         }
@@ -744,7 +743,7 @@ internal static class WaterSurface
         var aside = Vector3.Cross(normal, along);
         // Far below, the light of many lenses mixes and none of them stays sharp.
         var reach = SeabedFocus * (1 - MathF.Exp(-bottom));
-        float push = 0, first = 1, second = 1, mixed = 0;
+        float push = 0, first = 1, second = 1, mixed = 0, spread = 0;
         for (var index = LastLens; index >= FirstLens; index--, number *= water.NumberRatio)
         {
             wave = water.Waves[index];
@@ -752,14 +751,16 @@ internal static class WaterSurface
             var sine = MathF.Sin(wave.W + Vector3.Dot(vector, place) + push);
             push += LensPush * sine;
             var width = number * pixel / facing;
-            var bend = reach * water.LensStrength * sine * water.Slopes[index / 4][index % 4] / number * MathF.Exp(-0.3f * width * width);
+            var bend = reach * water.LensStrength * water.Slopes[index / 4][index % 4] / number * MathF.Exp(-0.3f * width * width);
+            spread += bend * number * number * (bend * number * number);
+            bend *= sine;
             float x = Vector3.Dot(vector, along), y = Vector3.Dot(vector, aside);
             first -= bend * x * x;
             second -= bend * y * y;
             mixed -= bend * x * y;
         }
-        // Measured, so that the ground keeps its brightness on average.
-        var gathered = MathF.Min(1.43f - 0.85f * reach * water.LensSpread, 1.1f) / (LensBlur + MathF.Abs(first * second - mixed * mixed));
+        // Measured over the spread of the lenses, so that the ground keeps its brightness on average. Without lenses it is one.
+        var gathered = (1 + LensBlur) * MathF.Exp(-0.35f * spread) / (LensBlur + MathF.Abs(first * second - mixed * mixed));
         return 1 + water.SeabedLight * clear * (gathered - 1);
     }
 

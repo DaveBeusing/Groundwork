@@ -69,7 +69,7 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
   object at that height.
 - **Light on the ground:** with `RenderWater.SeabedLight`, waves gather sunlight into moving lines on ground up to 8 m deep.
   Seven waves from 0.4 to 1.3 m act as lenses above the place where the bent sunlight enters. The ground keeps its brightness
-  on average, in the distance the pattern fades, and it ignores shadows on the ground. A simple sea and a camera below the surface show none.
+  on average, on lakes too, in the distance the pattern fades, and it ignores shadows on the ground. A simple sea and a camera below the surface show none.
 - **Light in crests:** the color of deep water grows with the height of the wave, most against the sun.
 - **Distance:** a wave fades out as soon as a pixel covers more of it than it can show. Its slope then widens the glint
   and lowers the reflection at the horizon, so distant water neither flickers nor turns into a mirror.
