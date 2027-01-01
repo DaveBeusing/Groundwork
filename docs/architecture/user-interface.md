@@ -63,8 +63,8 @@ image by less than 0.045 (root mean square over all touched pixels), and its tot
 ## Lifetime
 
 `D3D12Renderer.SetUserInterface` can be called from any thread at any time. The latest list wins. It belongs to no frame
-sequence and presents nothing by itself: it appears with the next scene, mask or redraw. So publication, mask confirmation
-and `LastPresentedSequence` keep their meaning. A marker that follows something in the world can be one frame apart from it.
+sequence. A marker that follows something in the world can be one frame apart from it. Set the list right before the scene
+it belongs to, and that scene shows it.
 
 - The first frame with a list creates the pipeline, the atlas and one buffer of 448 KiB for both frames in flight, in the
   `UserInterface` ledger. Renderers of one device session share the pipeline.
@@ -78,6 +78,27 @@ and `LastPresentedSequence` keep their meaning. A marker that follows something 
 - `ConfigureMaterialPresentReadback` can leave the interface out of captured frames. Such a frame also appears without it
   in the window.
 
+## Without a new scene
+
+While a terrain change holds the image, a mask stays or the host sends nothing, a changed list gets a frame of its own. It
+needs the [scene color output](scene-color-output.md): its linear target still holds the last scene or mask. The renderer
+encodes that image again and draws the new list over it. No pass of the scene runs.
+
+- **Delay:** the list first waits 16 ms for a scene that brings it along. Further changes do not start that time again.
+  Together with one refresh of a 60 Hz display, a change is meant to appear within 50 ms.
+- **Unchanged lists:** a list with the same quads and the same atlas draws no frame, also when it is a new instance.
+- **Source:** only an image that this renderer has presented. A scene that was drawn but not presented is no source, so
+  nothing can show terrain that the publication withdrew before.
+- **Meaning:** such a frame has no sequence. Publication, mask and hold confirmation, `LastPresentedSequence` and prop
+  reports see nothing of it, and it spends no attempt of a first terrain frame that the renderer tries again. The
+  diagnostic snapshot keeps the sequence of the scene, with the passes and fences of the new frame.
+- **Cost:** at most one frame is queued for the display. A scene that arrives right behind such a frame waits for it, at
+  most one refresh.
+
+There is no such frame without an earlier image, and the list appears with the next scene, mask or redraw: on the default
+route, before the first frame of a new renderer, and after a change of the scene extent until the next scene. A hold of an
+orbital image crosses two renderers, so the interface stands still until the first terrain or a mask.
+
 ## Limits
 
 - The proposed GPU limits for the pass are 0.10 ms at 1920 x 1080 and 0.30 ms at 5120 x 2160 on the reference laptop. They
@@ -86,7 +107,6 @@ and `LastPresentedSequence` keep their meaning. A marker that follows something 
 - The pipeline is created on the render thread in the first frame with a list. `PipelineTrace` records how long that takes.
 - A frame with an interface does not reuse the sky or terrain of a preserved back buffer, because the interface covers it.
   This affects the default route with the precomputed sky. An orbital capture of such a frame is marked as unsupported.
-- While `TryHoldTerrainImage` or `TryHoldOrbitalImage` keeps an image, no frame is drawn and the interface stands still.
 - The proposed limit for the layout of 200 short labels is 0.2 ms at p99. It is not measured on the reference laptop yet.
 - Colors are not dithered, so a faint gradient over a large panel can show steps.
 - The diagnostic snapshot grows by 56 bytes for the new pass and resource owner, also without a list.

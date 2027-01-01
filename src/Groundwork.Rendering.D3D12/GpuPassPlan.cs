@@ -15,7 +15,7 @@ internal readonly record struct GpuPassShape(
     bool SceneColor = false, int OutputWidth = 0, int OutputHeight = 0, bool Rain = false,
     bool Water = false, bool Underwater = false, bool CompositeOwnsOpaque = false,
     bool PropShadows = false, bool ImageExposure = false, bool ImageGlow = false,
-    bool UserInterface = false);
+    bool UserInterface = false, bool PresentedScene = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -91,6 +91,7 @@ internal static class GpuPassPlan
             (shape.Rain || shape.Water || shape.Underwater) && (!shape.SceneColor || !shape.Scene) || shape.Water && shape.Underwater ||
             (shape.ImageExposure || shape.ImageGlow) && !shape.SceneColor ||
             shape.UserInterface && shape.PreserveColor ||
+            shape.PresentedScene && (!shape.SceneColor || shape.Scene || shape.Sky || shape.SkyInitializesColor) ||
             shape.VolumeOptical && (!shape.Optical || !shape.Scene) ||
             shape.ForegroundWorld && (!shape.ForegroundReplay || shape.VolumeOptical) ||
             shape.ForegroundReplay && (!shape.Optical || shape.VolumeOptical || !shape.Scene ||
@@ -135,7 +136,7 @@ internal static class GpuPassPlan
         if (shape.SceneColor)
             resources.Add(Import(SceneColor, RenderResourceFormat.Rgba16Float, extent,
                 RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead,
-                RenderResourceState.Common, initialized: false));
+                RenderResourceState.Common, initialized: shape.PresentedScene));
         // The exposure of the last frame is part of the input, so the buffer counts as written.
         if (shape.ImageExposure)
             resources.Add(Import(AdaptedExposure, RenderResourceFormat.Buffer, new(RenderExtentClass.Buffer, GpuDevice.ImageExposureBytes, 1),
@@ -143,12 +144,14 @@ internal static class GpuPassPlan
         var (glowWidth, glowHeight, glowLevels) = ImageEffects.GlowExtent(shape.Width, shape.Height);
         if (shape.ImageGlow)
             resources.Add(Import(SpreadLight, RenderResourceFormat.Rgba16Float, new(RenderExtentClass.FixedTexture, glowWidth, glowHeight),
-                RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead, RenderResourceState.ShaderRead, initialized: false,
+                RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead, RenderResourceState.ShaderRead, initialized: shape.PresentedScene,
                 mipLevels: glowLevels));
-        resources.Add(Import(Depth, RenderResourceFormat.Depth32Float, extent,
-            RenderResourceUsage.DepthAttachment | (shape.Optical || shape.Water || shape.Underwater ? RenderResourceUsage.ShaderRead : RenderResourceUsage.None) |
-                (shape.Readback ? RenderResourceUsage.CopySource : RenderResourceUsage.None),
-            RenderResourceState.DepthWrite, initialized: false));
+        // The image of a presented scene needs no depth. A readback still copies it.
+        if (!shape.PresentedScene || shape.Readback)
+            resources.Add(Import(Depth, RenderResourceFormat.Depth32Float, extent,
+                RenderResourceUsage.DepthAttachment | (shape.Optical || shape.Water || shape.Underwater ? RenderResourceUsage.ShaderRead : RenderResourceUsage.None) |
+                    (shape.Readback ? RenderResourceUsage.CopySource : RenderResourceUsage.None),
+                RenderResourceState.DepthWrite, initialized: shape.PresentedScene));
         if (shape.GeometryBytes > 0)
         {
             // Packed terrain vertex/index views share one native GENERIC_READ allocation.
@@ -164,7 +167,7 @@ internal static class GpuPassPlan
         else if (shape.PreserveColor)
             Add(Clear, [], [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Load),
                             Output(Depth, RenderResourceState.DepthWrite, RenderLoadAction.Clear)]);
-        else if (!shape.ForegroundReplay)
+        else if (!shape.ForegroundReplay && !shape.PresentedScene)
             Add(Clear, [], Attachments(RenderLoadAction.Clear, drawColor));
         if (shape.ForegroundReplay)
             Add(ForegroundLegacyClear, [], Attachments(RenderLoadAction.Clear, worldColor));
@@ -296,14 +299,17 @@ internal static class GpuPassPlan
         ImmutableArray<RenderPassInput> image = [Input(SceneColor, RenderResourceState.ShaderRead)];
         if (shape.ImageExposure)
         {
-            Add(ImageExposure, image, [Output(AdaptedExposure, RenderResourceState.UnorderedAccess, RenderLoadAction.Load)]);
+            // A presented scene keeps its exposure and its glow. Only the output reads them again.
+            if (!shape.PresentedScene)
+                Add(ImageExposure, image, [Output(AdaptedExposure, RenderResourceState.UnorderedAccess, RenderLoadAction.Load)]);
             image = image.Add(Input(AdaptedExposure, RenderResourceState.ShaderRead));
         }
         if (shape.ImageGlow)
         {
             var levels = new RenderSubresourceRange(0, glowLevels);
-            Add(ImageGlow, image, [new(SpreadLight, levels, RenderResourceState.ColorAttachment, RenderLoadAction.Discard,
-                RenderStoreAction.Store, RenderWriteCoverage.Complete)]);
+            if (!shape.PresentedScene)
+                Add(ImageGlow, image, [new(SpreadLight, levels, RenderResourceState.ColorAttachment, RenderLoadAction.Discard,
+                    RenderStoreAction.Store, RenderWriteCoverage.Complete)]);
             image = image.Add(new(SpreadLight, levels, RenderResourceState.ShaderRead));
         }
         if (shape.SceneColor)

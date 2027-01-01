@@ -351,23 +351,38 @@ public sealed class CloudShadowTests
 
 public sealed partial class PresentationSmokeTests
 {
-    /// <summary>The shaders against the CPU reference, for a color that holds its light and for terrain with sunlight.</summary>
+    /// <summary>The shaders against the CPU reference, for a color that holds its light, for terrain with sunlight and for a
+    /// frozen sea, whose ice has no glint.</summary>
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void WarpVolumeAuroraSceneOutputCloudShadowsFollowTheReference(bool sunlit)
+    [DataRow("color")]
+    [DataRow("sunlit")]
+    [DataRow("ice")]
+    public void WarpVolumeAuroraSceneOutputCloudShadowsFollowTheReference(string ground)
     {
+        var (sunlit, ice) = (ground == "sunlit", ground == "ice");
         using var gpu = SessionGlobeDevice(normals: sunlit);
         // The broken weather of CloudShadowTests: full sunlight, half shade and dark ground in one picture.
         var layers = new CloudLayers(7, Vector3.UnitX, new(86, 28, .7f, 20, 55, .5f, 0, 0), new(122, 6, .5f, 5, 80, .3f, 0, 0), default);
         var frame = WithGlobeLayers(SessionGlobeFrame(40, -.45f), layers);
         var sun = frame.Sky!.Value.SunDirection;
+        if (ice)
+        {
+            var eye = new PropPoint(frame.Sky!.Value.EyeMeters.X, frame.Sky!.Value.EyeMeters.Y, frame.Sky!.Value.EyeMeters.Z);
+            var length = Math.Sqrt(eye.LengthSquared);
+            var edges = new float[RenderIce.Longitudes];
+            frame = WithGlobeWater(frame, 1);
+            frame = frame with { Scene = frame.Scene!.Value with { Water = frame.Scene!.Value.Water!.Value with
+            {
+                // The light in deep water has no dark twin to compare with.
+                Wind = 0, Deep = default, Ice = new(new(eye.X / length, eye.Y / length, eye.Z / length), edges, edges, .1f),
+            } } };
+        }
         // Without direct light, with all of it, and with the share that the clouds let through.
         var dark = Render(0, null);
         var bright = Render(1, null);
         AssertVolumeAuroraSame(bright, Render(1, new(0)));
-        var shaded = Render(1, new(1) { SunlightInColor = sunlit ? default : Vector3.One });
-        AssertVolumeAuroraSame(shaded, Render(1, new(1) { SunlightInColor = sunlit ? default : Vector3.One }));
+        var shaded = Render(1, new(1) { SunlightInColor = ground == "color" ? Vector3.One : default });
+        AssertVolumeAuroraSame(shaded, Render(1, new(1) { SunlightInColor = ground == "color" ? Vector3.One : default }));
 
         var scene = frame.Scene!.Value;
         var projection = scene.View * Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView,
@@ -389,7 +404,7 @@ public sealed partial class PresentationSmokeTests
             errors.Add(MathF.Abs((Green(shaded, x, y) - Green(dark, x, y)) / light - expected));
         }
         errors.Sort();
-        Console.WriteLine($"CLOUD SHADOW sunlit={sunlit}: ground={errors.Count}; lit={lit}; covered={covered}; " +
+        Console.WriteLine($"CLOUD SHADOW {ground}: ground={errors.Count}; lit={lit}; covered={covered}; " +
             $"error mean={errors.Average():0.0000}; p99={errors[errors.Count * 99 / 100]:0.000}; max={errors[^1]:0.000}");
         Assert.IsGreaterThan(5000, errors.Count);
         Assert.IsGreaterThan(200, lit);
@@ -402,8 +417,10 @@ public sealed partial class PresentationSmokeTests
         {
             Scene = frame.Scene!.Value with
             {
-                Tint = new(new Vector3(sunlit ? 1 : direct), 1), CloudShadows = shadows,
+                // Ground that shows through the gaps of the ice must not change with the light of the water.
+                Tint = new(new Vector3(ground == "color" ? direct : 1), 1), CloudShadows = shadows,
                 Sunlight = sunlit ? new RenderSunlight(sun, new(.8f * direct), new(.2f)) : null,
+                Water = ice ? frame.Scene!.Value.Water!.Value with { Sunlight = new(sun, new(.5f * direct), new(.1f)) } : null,
             },
         }, D3D12OpticalStatus.ReadyRasterForeground);
 

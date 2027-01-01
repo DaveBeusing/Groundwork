@@ -39,6 +39,8 @@ internal sealed unsafe partial class GpuDevice
     private ImageExposureConstants _imageExposureConstants;
     // The buffer holds the exposure that belongs to these settings of the last submitted frame.
     private RenderAutoExposure? _imageExposureLast;
+    // The effects in the last submitted image. The interface repeats that image with them.
+    private RenderImage? _imageSubmitted;
     internal Func<int>? ImageEffectsFailureForTests { get; set; }
 
     private bool RecordsImageExposure => _imageRecorded is { AutoExposure: not null };
@@ -107,7 +109,15 @@ internal sealed unsafe partial class GpuDevice
 
     /// <summary>Runs after every accepted submission. A rejected frame never ran, so the next one still counts from the frame
     /// before it. A frame without the exposure ends its history.</summary>
-    private void PublishImageEffects() => _imageExposureLast = _imageRecorded?.AutoExposure;
+    private void PublishImageEffects()
+    {
+        _imageSubmitted = _imageRecorded;
+        _imageExposureLast = _imageRecorded?.AutoExposure;
+    }
+
+    /// <summary>Prepares the output pass for the image that the scene color target still holds. Its exposure and its glow are
+    /// still there, so nothing adapts and nothing spreads again. A frame that was rejected meanwhile does not count.</summary>
+    private void RepeatImageEffects() => _imageRecorded = _imageSubmitted;
 
     private void CreateImageGlow(GpuTarget target)
     {
@@ -388,7 +398,7 @@ internal sealed unsafe partial class GpuDevice
         _imageGlowUpPipeline = _imageGlowDownPipeline = _imageGlowFirstPipeline = null;
         _imageExposurePipeline = _imageHistogramPipeline = _imageOutputPipeline = null;
         _imageComputeRoot = _imageRoot = null;
-        _imageRecorded = null;
+        _imageRecorded = _imageSubmitted = null;
         _imageExposureLast = null;
     }
 }

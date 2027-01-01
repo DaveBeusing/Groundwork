@@ -231,6 +231,20 @@ public sealed class PlanetLandscapeTests
     }
 
     [TestMethod]
+    public void TakingTurnsBetweenLandscapesChangesNoSample()
+    {
+        PlanetDensityField first = Field(42, Eroded), second = Field(43, Eroded);
+        var random = new Random(603);
+        // Places close together, so that both landscapes ask for the same cells of their noises.
+        var places = Enumerable.Range(0, 40).Select(_ => At(Direction(random), Radius))
+            .SelectMany(static place => Enumerable.Range(0, 10).Select(step => place with { X = place.X + step })).ToArray();
+        var turns = places.Select(place => (first.SampleDistantElevation(place), second.SampleDistantElevation(place))).ToArray();
+        var alone = places.Select(first.SampleDistantElevation).ToArray().Zip(places.Select(second.SampleDistantElevation).ToArray()).ToArray();
+        CollectionAssert.AreEqual(alone, turns);
+        Assert.IsTrue(turns.Any(static pair => pair.Item1 != pair.Item2));
+    }
+
+    [TestMethod]
     public void RoughDistantGroundGetsSmallerCellsUpToTheLimit()
     {
         var random = new Random(1);
@@ -512,7 +526,7 @@ public sealed class PlanetLandscapeTests
         yield return new(top.X >> 5, top.Y >> 5, top.Z >> 5);
     }
 
-    private static LatticeCoordinate Surface(PlanetDensityField field, (double X, double Y, double Z) direction) =>
+    internal static LatticeCoordinate Surface(PlanetDensityField field, (double X, double Y, double Z) direction) =>
         At(direction, field.Descriptor.RadiusMeters + field.SampleDistantElevation(At(direction, field.Descriptor.RadiusMeters)));
 
     internal static LatticeCoordinate At((double X, double Y, double Z) direction, double radius)
