@@ -90,6 +90,35 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraSceneOutputCloudDetailDarkensABaseWithoutSunlight()
+    {
+        // The sun is up, but the clouds receive sky light only. The cloud above must still hide the sky.
+        await using var run = await VolumeAuroraNativeRun.Start(true, sceneColor: PlainSceneOutput);
+        var plain = VolumeCloudSky();
+        var sun = Vector3.Normalize(plain.EyeMeters);
+        var sky = WithCloudLayers(plain with
+        {
+            SunDirection = sun, CloudLighting = plain.CloudLighting!.Value with { SunDirection = sun },
+            Optical = new(1, RenderOpticalQuality.FullResolution128) { VolumeSky = true },
+        }, ClosedDeck);
+        var smooth = await run.Draw(run.Camera() with { Sky = sky });
+        var detailed = await run.Draw(run.Camera() with { Sky = WithCloudDetail(sky) });
+        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterSky, detailed.Snapshot.OpticalStatus, $"Refused: {detailed.Snapshot.VolumeOpticalReason}.");
+        SaveVolumeSeamEvidence(smooth.Pixels, detailed.Pixels, "cloud-detail-sky-light");
+        long before = 0, after = 0;
+        for (var y = 0; y < smooth.Pixels.Height; y++)
+        for (var x = 0; x < smooth.Pixels.Width; x++)
+        {
+            if (smooth.Pixels.DepthAt(x, y) < 1) continue;
+            before += smooth.Pixels.ColorAt(x, y)[1];
+            after += detailed.Pixels.ColorAt(x, y)[1];
+        }
+        Console.WriteLine($"CLOUD DETAIL SKY LIGHT green {before} to {after}");
+        Assert.IsGreaterThan(0L, before);
+        Assert.IsLessThan(before, after);
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task WarpVolumeAuroraSceneOutputClosedDeckHidesTheAuroraAbove()
     {
         await using var run = await VolumeAuroraNativeRun.Start(true, sceneColor: PlainSceneOutput);
