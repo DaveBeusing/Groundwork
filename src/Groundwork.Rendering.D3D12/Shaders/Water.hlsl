@@ -87,6 +87,8 @@ static const int WaveSteps = 10;
 static const int CrestSteps = 20;
 // The shortest waves with a height lie within a few pixels of it.
 static const int FirstMarched = 2;
+// Foam follows the longer ones only.
+static const int FirstBreaking = 3;
 static const float GroupPhase = 3.2;
 static const float GroupGain = 0.45;
 static const float3 FoamAlbedo = float3(0.84, 0.87, 0.88);
@@ -201,6 +203,25 @@ float3 WaveGroups(float3 direction, float distance)
     return 2 * sum - 1;
 }
 
+float IceEdge(uint pole, uint longitude)
+{
+    uint index = pole + longitude % IceLongitudes;
+    return IceEdges[index / 4][index % 4];
+}
+
+// Part of the surface that ice covers, before the fields open and close. Open water is below zero, closed ice above one.
+float IceShare(float3 normal)
+{
+    if (IceCover > 0)
+        return IceCover;
+    float sine = dot(normal, IceAxis);
+    float around = atan2(dot(normal, cross(IceAxis, IceEast)), dot(normal, IceEast)) * (IceLongitudes / (2 * Pi)) + IceLongitudes;
+    float longitude = floor(around);
+    uint pole = sine < 0 ? IceLongitudes : 0;
+    float edge = lerp(IceEdge(pole, uint(longitude)), IceEdge(pole, uint(longitude) + 1), Smooth(0, 1, around - longitude));
+    return (abs(sine) - edge) / IceWidth;
+}
+
 // Height of the ray over the waves. Waves shorter than some steps are left out, or they would flicker.
 float WaveGap(float3 direction, float3 groups, float middle, float gain, float at, float step)
 {
@@ -229,7 +250,12 @@ bool TryWaves(float3 direction, float behind, out float distance, out float3 gro
     bool flat = TryHit(direction, distance);
     float middle = (Radius + Altitude) * dot(Up, direction);
     // A view that misses the sphere comes closest to it at this distance.
-    groups = WaveGroups(direction, flat ? distance : max(-middle, 0));
+    float place = flat ? distance : max(-middle, 0);
+    // A calm sea has no waves to group.
+    groups = 0;
+    [branch]
+    if (SlopeVariance != 0)
+        groups = WaveGroups(direction, place);
     if (WaveReach == 0 || (!flat && Altitude >= WaveReach))
         return flat;
     float gain = 1;
@@ -240,6 +266,14 @@ bool TryWaves(float3 direction, float behind, out float distance, out float3 gro
         if (gain == 0)
             return true;
         gain *= 0.25 + 0.75 * Smooth(0, 6 * WaveSpread, (behind - distance) * (-middle / (Radius + Altitude)));
+    }
+    [branch]
+    if (IceCover != 0)
+    {
+        // Ice calms the waves. Under closed ice the surface is smooth.
+        gain *= 1 - Smooth(0, 1 - FieldShare, IceShare(SurfaceNormal(direction, place)));
+        if (gain == 0)
+            return flat;
     }
 
     // The ray can meet the surface between the highest crest and the deepest trough.
@@ -258,14 +292,15 @@ bool TryWaves(float3 direction, float behind, out float distance, out float3 gro
     if (rise >= 0.06)
         return false;
     near = max(max(near, min(0.25, 0.5 * far)), 0.5 * Altitude / (0.06 - rise));
-    if (near >= far)
+    if (near >= min(far, behind))
         return false;
     // Equal ratios give short steps where waves look large. Between the crests the view runs along many waves.
     float steps = clamp((far - near) / 1.2, 2, above > 0 ? WaveSteps : CrestSteps);
     float ratio = pow(far / near, 1 / steps);
-    float last = near, lastGap = WaveGap(direction, groups, middle, gain, near, near * (ratio - 1));
+    float last = near, lastGap = 0;
+    // What lies behind the scene is not seen.
     [loop]
-    for (int index = 0; index < steps; index++)
+    for (int index = 0; index < steps && last < behind; index++)
     {
         float next = last * ratio;
         float step = next - last;
@@ -273,6 +308,9 @@ bool TryWaves(float3 direction, float behind, out float distance, out float3 gro
         if (gap <= 0)
         {
             // The crossing lies between both. Three steps close in on it.
+            [branch]
+            if (index == 0)
+                lastGap = WaveGap(direction, groups, middle, gain, near, step);
             [unroll]
             for (int close = 0; close < 2; close++)
             {
@@ -356,7 +394,7 @@ float WavesBefore(float3 direction, float distance, float seconds, float3 groups
 {
     float height = 0, push = 0;
     [unroll]
-    for (int index = TallWaves - 1; index >= 3; index--)
+    for (int index = TallWaves - 1; index >= FirstBreaking; index--)
     {
         float4 wave = Waves[FirstTall + index];
         float speed = sqrt(Gravity * length(wave.xyz));
@@ -392,9 +430,18 @@ float Foam(float3 direction, float distance, float facing, float height, float b
     float3 place = FoamPlace + direction * (distance * FoamScale);
     float wide = 2.4 * IceNoise(FoamCell, place) - 1.2;
     float amount = Smooth(edge, edge + 1.3, height + wide);
+    // Without a chance for a crest the foam needs no look back.
+    float highest = 0;
     [unroll]
-    for (int age = 1; age <= 3; age++)
-        amount = max(amount, (1 - 0.22 * age) * Smooth(edge, edge + 1.3, WavesBefore(direction, distance, 0.35 * age, groups) + wide));
+    for (int index = FirstBreaking; index < TallWaves; index++)
+        highest += Heights[index / 4][index % 4] * (1 + GroupGain * groups[index % 3]);
+    [branch]
+    if (highest / WaveSpread + wide > edge)
+    {
+        [unroll]
+        for (int age = 1; age <= 3; age++)
+            amount = max(amount, (1 - 0.22 * age) * Smooth(edge, edge + 1.3, WavesBefore(direction, distance, 0.35 * age, groups) + wide));
+    }
     amount = max(amount, shoreline * (0.8 + 0.15 * wide));
     if (amount <= 0)
         return mean * FoamShare;
@@ -425,12 +472,6 @@ float3 Glint(float3 direction, float3 normal, float3 surface, float variance)
     float view = max(-dot(direction, surface), 0.05);
     float fresnel = Normal + (1 - Normal) * pow(1 - saturate(dot(middle, Sun)), 5);
     return SunLight * (min(fresnel * density / (4 * view), 64) * Smooth(-0.02, 0.04, height));
-}
-
-float IceEdge(uint pole, uint longitude)
-{
-    uint index = pole + longitude % IceLongitudes;
-    return IceEdges[index / 4][index % 4];
 }
 
 // Noise from -1 to 1 with cells of a kilometre and of a third of it.
@@ -508,12 +549,7 @@ float Ice(float3 direction, float distance, float3 normal, float facing, out flo
         return 0;
     if (share < 0)
     {
-        float sine = dot(normal, IceAxis);
-        float around = atan2(dot(normal, cross(IceAxis, IceEast)), dot(normal, IceEast)) * (IceLongitudes / (2 * Pi)) + IceLongitudes;
-        float longitude = floor(around);
-        uint pole = sine < 0 ? IceLongitudes : 0;
-        float edge = lerp(IceEdge(pole, uint(longitude)), IceEdge(pole, uint(longitude) + 1), Smooth(0, 1, around - longitude));
-        share = (abs(sine) - edge) / IceWidth;
+        share = IceShare(normal);
         if (share <= -FieldShare)
             return 0;
         // Far behind the edge no field opens.

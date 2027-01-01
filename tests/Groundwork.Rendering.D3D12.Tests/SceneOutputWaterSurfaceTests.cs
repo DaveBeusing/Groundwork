@@ -214,6 +214,39 @@ public sealed class SceneOutputWaterSurfaceTests
     }
 
     [TestMethod]
+    public void ClosedIceLiesStill()
+    {
+        // The camera stands at a sine of 0.6 from the pole. Ice closes from the edge over a tenth.
+        foreach (var (edge, calm) in new[] { (.4f, 1f), (.57f, .3f), (.7f, 0f) })
+        {
+            float still = 0, moving = 0;
+            for (var second = 0; second < 20; second++)
+            {
+                var open = Water(3, seconds: 3.7 * second, wind: .8f);
+                var ice = Prepare(open with { Ice = Ice(edge) }, -.4f, sun: Day);
+                var (wave, sea) = (Prepare(open, -.4f, sun: Day), Prepare(open with { Simple = true }, -.4f, sun: Day));
+                for (var x = -.9f; x < 1; x += .2f)
+                {
+                    var flat = ViewDepth(WaterSurface.Above(sea, x, 0, 1)!.Value.Depth);
+                    still += MathF.Abs(ViewDepth(WaterSurface.Above(ice, x, 0, 1)!.Value.Depth) - flat);
+                    moving += MathF.Abs(ViewDepth(WaterSurface.Above(wave, x, 0, 1)!.Value.Depth) - flat);
+                }
+            }
+            Console.WriteLine($"edge {edge}: {still / moving:F2} of the open waves");
+            if (calm == 1)
+                Assert.AreEqual(0, still);
+            else if (calm == 0)
+                Assert.AreEqual(moving, still);
+            else
+                Assert.IsTrue(still > 0 && still < (1 - calm) * moving);
+        }
+        // A frozen lake, too.
+        var frozen = WaterSurface.PrepareLake(Water(103, wind: 1) with { Lakes = new([new(new(0, 1, 0), 100, 1000) { Ice = 1 }]) }, 0,
+            Matrix4x4.CreateRotationX(.4f), FieldOfView, Width, Height, Near, Far, Day, null);
+        Assert.AreEqual(WaterSurface.Above(frozen with { WaveReach = 0 }, .3f, 0, 1)!.Value.Depth, WaterSurface.Above(frozen, .3f, 0, 1)!.Value.Depth);
+    }
+
+    [TestMethod]
     public void WavesNeverRiseAboveTheCamera()
     {
         foreach (var altitude in new[] { 0, .05, .25, .8, 1.7 })
