@@ -121,9 +121,12 @@ the depth target always allows a shader view.
 - The proposed GPU limits at 1920x1080 on the reference laptop are 0.6 ms with the whole screen covered and 0.2 ms with a
   coast in view. `benchmarks/Measure-OpticalEffects.ps1` reports the passes as `waterUs`:
   the view `globe-down` fills the screen, and `layers-water` in `world-day` looks along the beach to the horizon.
-  `clouds-reduced-water-simple` is the simple sea in the same view, and `clouds-reduced-water-seabed` adds the light on the ground.
+  `clouds-reduced-water-simple` is the simple sea in the same view, and `clouds-reduced-water-sun`
+  adds sunlight with its foam and glint. `clouds-reduced-water-seabed` also has the light on the ground. `clouds-reduced-water-spray`
+  is a storm with flying drops, whose pass counts as `rainUs`.
 - On the reference laptop the full sea took 0.68 ms along the beach and the simple sea 0.20 ms, while the foreground route still
   computed the water twice. It now does so once and copies the result. A new GPU measurement is open.
+  Those views had no sunlight, so the time of foam, glint and the light on the ground is not measured yet.
 - The waves do not follow the coast: without a map of the ground they do not turn towards the beach. They are a picture only.
   `RenderWater.RadiusMeters` stays the level for the game.
 - The pipelines are created on the render thread in the first frame with water. How long that takes is not measured yet.
