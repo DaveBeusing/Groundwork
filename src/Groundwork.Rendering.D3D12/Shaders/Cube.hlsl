@@ -252,7 +252,7 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
         {
             float3 surface = input.Normal * rsqrt(magnitude);
             float3 normal = surface;
-            color.rgb *= ApplyGround(input.Local, float3(FogDepth.w, SunDirect.w, SunAmbient.w), input.GroundLow, input.GroundHigh, normal);
+            ApplyGround(input.Local, float3(FogDepth.w, SunDirect.w, SunAmbient.w), input.GroundLow, input.GroundHigh, rock, color.rgb, normal);
             color.a = 1;
             float facing = saturate(8 * dot(surface, toLight));
             color.rgb *= SunAmbient.rgb + direct * visibility * facing * saturate(dot(normal, toLight));

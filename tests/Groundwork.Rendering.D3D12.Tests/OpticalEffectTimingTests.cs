@@ -44,7 +44,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
             // Five globe views include temporal layers; closed ice and lake add two rows.
-            Assert.HasCount(26 + 5 * 4 + 2, timings);
+            Assert.HasCount(27 + 5 * 4 + 2, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -106,6 +106,7 @@ public sealed partial class PresentationSmokeTests
                 AssertGrainCoversTheImage(first["ground"], first["ground-grain"]);
                 AssertGrainCoversTheImage(first["ground"], first["ground-textures"]);
                 AssertGrainCoversTheImage(first["ground-grain"], first["ground-textures"]);
+                AssertGrainCoversTheImage(first["ground-textures"], first["ground-textures-rock"]);
             }
             run.Gpu.EnableSkyTimingForTests();
             var size = (0, 0);
@@ -340,6 +341,7 @@ public sealed partial class PresentationSmokeTests
             new("ground-grain-shadow", layers, Ground: true, Grain: true, Shadow: true),
             new("ground-rock", air, Ground: true, Grain: true, Rock: true),
             new("ground-textures", air, Ground: true, Grain: true, Textures: true),
+            new("ground-textures-rock", air, Ground: true, Grain: true, Textures: true, Rock: true),
             new("layers-aurora-fog", layers with { Aurora = natural.Aurora, GroundFog = VisibleGroundFog }),
             new("layers-temporal-aurora", WithTemporalClouds(layers with { Aurora = natural.Aurora }), KeepsHistory: true),
             new("layers-temporal-fog", WithTemporalClouds(layers with { GroundFog = VisibleGroundFog }), KeepsHistory: true),

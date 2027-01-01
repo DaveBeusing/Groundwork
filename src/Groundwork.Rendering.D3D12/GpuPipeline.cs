@@ -1296,7 +1296,7 @@ internal sealed unsafe partial class GpuDevice
             if (scene is { TerrainGrainOffset: { } grain, TerrainMaterial: null })
                 // Unused lanes of the untextured terrain shader. See Shade in Cube.hlsl.
                 (sunDirection, fogDepth.W, sunDirect.W, sunAmbient.W) =
-                    (PackLight(scene, sun, groundTextures && scene.GroundTextures ? 4 : scene.TerrainRock ? 10 : 2), grain.X, grain.Y, grain.Z);
+                    (PackLight(scene, sun, (groundTextures && scene.GroundTextures ? 4 : 2) + (scene.TerrainRock ? 8 : 0)), grain.X, grain.Y, grain.Z);
         }
         return new DrawConstants(scene.World * scene.View * projection, scene.Tint, fogColorOpacity,
             fogDepth, sunDirection, sunDirect, sunAmbient);
