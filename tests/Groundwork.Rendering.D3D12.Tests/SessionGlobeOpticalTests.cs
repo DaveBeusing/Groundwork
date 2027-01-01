@@ -343,13 +343,13 @@ public sealed partial class PresentationSmokeTests
 
     private static GpuDevice SessionGlobeDevice(bool session = true, bool warp = true, bool diagnostics = true,
         D3D12DeviceSession? deviceSession = null, D3D12PipelineTrace? trace = null,
-        ResourceDiagnostics? resources = null) =>
-        new(warp, enableDebugLayer: diagnostics, enableDred: diagnostics, region: SessionGlobeRegion(),
+        ResourceDiagnostics? resources = null, bool normals = false) =>
+        new(warp, enableDebugLayer: diagnostics, enableDred: diagnostics, region: SessionGlobeRegion(normals),
             twilightPreview: true, opticalPreview: true, volumeForegroundOpticalPreview: true, sessionOrbitalMeshes: session,
             sceneColorOutput: PlainSceneOutput, session: deviceSession, pipelineTrace: trace, resourceDiagnostics: resources);
 
     // Two halves, because one mesh of this detail exceeds the index limit.
-    private static RenderMeshRegion SessionGlobeRegion()
+    private static RenderMeshRegion SessionGlobeRegion(bool withNormals = false)
     {
         const int rings = 96, segments = 192;
         var positions = new Vector3[(rings + 1) * (segments + 1)];
@@ -361,7 +361,12 @@ public sealed partial class PresentationSmokeTests
             positions[ring * (segments + 1) + segment] = GlobeRadius * new Vector3(sine * north, cosine, sine * east);
         }
         var colors = Enumerable.Repeat(0xff20a020u, positions.Length).ToArray();
+        // Ten bits for each axis, as the vertex shader unpacks them.
+        var normals = withNormals ? positions.Select(position => Pack(position / GlobeRadius)).ToArray() : [];
         return new([Half(0), Half(rings / 2)]);
+
+        static uint Pack(Vector3 normal) => Bits(normal.X) | Bits(normal.Y) << 10 | Bits(normal.Z) << 20;
+        static uint Bits(float value) => (uint)(int)MathF.Round(value * 511) & 1023;
 
         RenderMeshInstance Half(int first)
         {
@@ -375,7 +380,7 @@ public sealed partial class PresentationSmokeTests
                 if (ring > 0) indices.AddRange([a, a + 1, c + 1, c + 1, a + 1, a]);
                 if (ring < rings - 1) indices.AddRange([a, c + 1, c, c, c + 1, a]);
             }
-            return new(RenderMesh.Create(positions, [.. indices], colors), Vector3.Zero);
+            return new(RenderMesh.CreateWithTerrainNormals(positions, [.. indices], colors, normals), Vector3.Zero);
         }
     }
 

@@ -47,7 +47,8 @@ cbuffer Frame : register(b0)
     float PropFadeProgress;
     float PropFadeBegin;
     float PropFadeInverseLength;
-    float2 PropFadePadding;
+    float PropFadeLower;
+    float PropFadeUpper;
 #endif
 #if defined(PROP_SHADOWS)
 #if !defined(PROP_FADE)
@@ -165,6 +166,7 @@ VertexOutput VSTerrainAppearance(float3 position : POSITION, float4 color : COLO
 }
 #endif
 
+#include "CloudShadow.hlsli"
 #if !defined(NO_GROUND_SNOW)
 #include "SnowGround.hlsli"
 #else
@@ -202,7 +204,12 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
 {
     float4 color = Tint * input.Color * albedo;
     color.rgb = SnowGroundColor(color.rgb, input.Local, input.Normal);
-    if (SunDirection.w > 0)
+    float sunlight = CloudSunlight(input.Local);
+    visibility *= sunlight;
+    // A color without separate sunlight holds it already.
+    if (SunDirection.w <= 0)
+        color.rgb *= 1 - CloudShadowLight.rgb * (1 - sunlight);
+    else
     {
         float magnitude = dot(input.Normal, input.Normal);
         [branch] if (SunDirection.w > 2)
@@ -713,6 +720,7 @@ float3 DirectBrdf(float3 normal, float3 view, float normalLight, float normalVie
 #if defined(TWILIGHT_PREVIEW)
 float4 ShadeTerrainPbr(VertexOutput input, float shadow)
 {
+    shadow *= CloudSunlight(input.Local);
     // The final cascade visibility already includes PCF, blends and distance fade.
     // Ambient/emissive/fog do not consume the direct BRDF or its material maps.
     float3 geometricNormal = UnitOrZero(input.Normal);
@@ -764,6 +772,7 @@ float4 ShadeTerrainPbr(VertexOutput input, float shadow)
 #else
 float4 ShadeTerrainPbr(VertexOutput input, float shadow)
 {
+    shadow *= CloudSunlight(input.Local);
 #if defined(TERRAIN_APPEARANCE)
     float3 normal = UnitOrZero(input.Normal);
     float3 geometricNormal = normal;

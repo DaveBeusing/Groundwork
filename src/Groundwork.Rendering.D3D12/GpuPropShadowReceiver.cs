@@ -12,6 +12,8 @@ internal sealed unsafe partial class GpuDevice
     private const uint PropReceiverConstantCount = 8;
     private const uint PropReceiverOffset = FrameConstantCount + PropFadeConstantCount;
     private const uint PropReceiverTable = 3;
+    // The cloud shadow follows the last parameter of each prop root.
+    private uint PropCloudTable => _propsReceive ? PropReceiverTable + 1 : PropReceiverTable;
     // The range of the terrain can end below the top of a tree. Props need their own shadow there as well.
     private const float PropShadowHeadroomMeters = 40;
     private ID3D12RootSignature* _propReceiverRoot;

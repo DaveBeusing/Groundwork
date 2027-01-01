@@ -11,13 +11,15 @@ public sealed class PlanetLandscapeRiverTests
     private const int Edge = 1280;
 
     [TestMethod]
-    [DataRow(42UL)]
-    [DataRow(20261111UL)]
-    [DataRow(ulong.MaxValue)]
-    public void RiversReachTheSeaOrALake(ulong seed)
+    [DataRow(42UL, false)]
+    [DataRow(20261111UL, false)]
+    [DataRow(ulong.MaxValue, false)]
+    [DataRow(42UL, true)]
+    public void RiversReachTheSeaOrALake(ulong seed, bool eroded)
     {
-        var field = PlanetLandscapeTests.Field(seed, PlanetLandscapeTests.Rivers);
-        var dry = PlanetLandscapeTests.Field(seed);
+        var (gully, ledge) = eroded ? (PlanetLandscapeTests.Eroded.GullyDepthCells, PlanetLandscapeTests.Eroded.LedgeHeightCells) : (0, 0);
+        var field = PlanetLandscapeTests.Field(seed, PlanetLandscapeTests.Rivers with { GullyDepthCells = gully, LedgeHeightCells = ledge });
+        var dry = PlanetLandscapeTests.Field(seed, PlanetLandscapeTests.Reference with { GullyDepthCells = gully, LedgeHeightCells = ledge });
         const byte water = 1, river = 2, sea = 3;
         var cells = new byte[6 * Edge * Edge];
         int filled = 0, risen = 0;

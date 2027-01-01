@@ -8,12 +8,15 @@ frames and camera updates.
 1. Close coverage with `ChangeView`. Submit a neutral mask for that identity via
    `TrySubmitVolumeMask`. The provider confirms the mask after a successful
    normal Present and both queue fences. Stale, busy, occluded and test-only
-   presentations cannot confirm it.
+   presentations cannot confirm it. While terrain is the last image, a nearby
+   change can use `TryHoldTerrainImage` instead: the image stays in the window,
+   nothing is presented, and the provider confirms the view once the preceding
+   submission has settled.
 2. Complete private C01 terrain work and call `TryStageVolumeTerrain`. The
    provider reserves the generation's remaining CPU packing credits and native
    buffer credits. The render owner allocates and fills the private upload heap.
    Poll `IsVolumeTerrainReady` and use `TryPrepareVolumePublication` at the sealed
-   CommitResults barrier after both preparation and the matching retired mask.
+   CommitResults barrier after both preparation and the matching retired mask or confirmed hold.
    A capacity or preparation failure leaves the old root authoritative.
 3. Submit the committed generation via `TrySubmitVolumeTerrain`. The camera is
    supplied in authoritative planet coordinates and carries the exact view and
@@ -25,7 +28,8 @@ frames and camera updates.
    acknowledged the registered frame. The acknowledgement follows successful
    Present and proven draw and Present fence retirement. After presentation,
    `TrySubmitVolumeCamera` updates the camera for that generation in its existing
-   origin. Each camera sequence is registered at draw admission. A new origin uses the full held-view sequence.
+   origin. Each camera sequence is registered at draw admission. A new origin uses the full held-view sequence,
+   with the mask or the held image.
 
 The owner admits a portable plan for the selected fixed pass sequence. Cached
 topologies use symbolic resource slots. The owner rechecks live pointers and

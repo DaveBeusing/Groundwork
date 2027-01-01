@@ -329,7 +329,7 @@ internal sealed unsafe partial class GpuDevice
                 // The opacity of transparent props is no leaf, so they keep the plain sunlight.
                 var transparentConstants = constants;
                 if (scene is { PropSunlight: true, Sunlight: { } light, PropGroundReflectance: { } reflectance } && scene.PropEye.LengthSquared > 0)
-                    constants = WithPropSkyLight(constants, scene.PropEye, reflectance, light);
+                    constants = WithPropSkyLight(constants, scene.PropEye, reflectance, BelowClouds(light, scene));
                 replayConstants = constants;
                 if (_recordingVolumeOptical && constants.WorldViewProjection != _volumeOpticalAdmission.Rays.ClipUniform)
                 {
@@ -516,6 +516,7 @@ internal sealed unsafe partial class GpuDevice
             commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, data, 0);
         var address = _propData->GetGPUVirtualAddress();
         commands->SetGraphicsRootShaderResourceView(1, address);
+        BindPropCloudShadow(commands, PropCloudTable);
         return address + (uint)_propPayloadCapacity;
     }
 
@@ -934,7 +935,8 @@ internal sealed unsafe partial class GpuDevice
     private int SelectPackedProps(D3D12PropCells stream, PropPoint eye, ReadOnlySpan<PropFrustumPlane> planes)
     {
         var start = _propTiming is null ? 0 : Stopwatch.GetTimestamp();
-        var count = stream.Admission.SelectFramePacked(eye, planes, stream.RequiredDraw, out _requiredPropDrawIncluded);
+        var count = stream.Admission.SelectFramePacked(eye, planes, stream.RequiredDraw, out _requiredPropDrawIncluded,
+            FrameMeshBlends(stream));
         if (_propTiming is { } timing)
             timing.Visibility += (Stopwatch.GetTimestamp() - start) * 1_000_000d / Stopwatch.Frequency;
         return count;
