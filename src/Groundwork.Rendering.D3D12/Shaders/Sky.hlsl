@@ -250,6 +250,10 @@ uint Hash(uint v)
     return v ^ (v >> 16);
 }
 
+// The simple stars carry no brightness of their own, so the air alone has to hide them. A clear day sky has a luminance of
+// 0.1 and more, which leaves nothing of them, and the night has next to none.
+static const float SimpleStarFade = -200;
+
 float Stars(float3 ray)
 {
     // Cube chart selection gives stable canonical directions without longitude singularities.
@@ -686,7 +690,7 @@ float4 SkyPS(SkyVertex input) : SV_Target
     [branch] if (needsDepth)
 #endif
     {
-        float fade = exp(-8 * dot(light, float3(0.2126, 0.7152, 0.0722)));
+        float fade = exp((CelestialStrength.z != 0 ? -8 : SimpleStarFade) * dot(light, float3(0.2126, 0.7152, 0.0722)));
 #ifndef SKY_LOOKUP
         float3 transmission = Transmission(viewDepth);
 #endif
@@ -767,7 +771,7 @@ float4 SkyPS(SkyVertex input) : SV_Target
     float pointLight = 0;
     if (ground > 1e9)
     {
-        float fade = exp(-8 * dot(light, float3(0.2126, 0.7152, 0.0722)));
+        float fade = exp((CelestialStrength.z != 0 ? -8 : SimpleStarFade) * dot(light, float3(0.2126, 0.7152, 0.0722)));
         float3 transmission = Transmission(viewDepth);
         light += transmission * (disk * SunEnergy.w +
             (CelestialStrength.z != 0 ? celestial.rgb * fade : stars * fade * 1.6));
