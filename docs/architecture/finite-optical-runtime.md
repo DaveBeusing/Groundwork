@@ -54,7 +54,9 @@ ground fog, stars and the solar disk stay at full resolution, so thin sheets and
 - **Terrain edges:** a texel integrates the ray of a clear pixel. Opaque pixels never read the reduced targets.
 - **Terrain below the clouds:** without ground fog, an opaque pixel in front of the clouds and the aurora takes 3 to 32
   samples through air, as many as the change of the density along the ray needs. A low sun at either end keeps 32. The
-  result stays within one display step of 32 samples. Every other opaque pixel keeps them.
+  result stays within one display step of 32 samples for an atmosphere up to 0.048 planet radii high and rays up to 0.2
+  radii long. Beyond that, a deep sun or bright ground at night can differ by up to three steps. Every other opaque pixel
+  keeps 32 samples.
 - **Hard edges of the medium:** the composite compares its four texels on a scale close to the display encode. Pixels
   with a difference above 0.05 integrate at full resolution. The edge of the atmosphere against space needs this.
 - **Ground fog:** clear rays use the short fog integration in front of the other media. The media do not mix inside the

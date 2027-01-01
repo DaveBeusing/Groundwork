@@ -173,7 +173,7 @@ uint ReducedAirSteps(float3 eye, float3 ray, float rayLength, float end)
     // A straight line inside a sphere ends inside, so both ends decide.
     if (max(radius.x, radius.y) >= lowest) return ReducedAllSamples;
     float2 sunHeight = float2(dot(eye, SunEnergy.xyz), dot(last, SunEnergy.xyz)) / radius;
-    // The shadow leaves no sunlight below the clouds once the sun is deeper than this.
+    // Once the sun is deeper than this, the shadow leaves no sunlight up to 1.048 planet radii.
     bool sunlit = SunEnergy.w > 0 && max(sunHeight.x, sunHeight.y) > -0.3;
     if (sunlit && min(sunHeight.x, sunHeight.y) < 0.2) return ReducedAllSamples;
     // The number follows the change of the density with the height, weighted by the density itself.
