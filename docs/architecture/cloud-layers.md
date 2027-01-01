@@ -89,6 +89,8 @@ wider margins, by the level part of their step. Single heaps and storms keep sha
 
 `CloudShadow.hlsl` writes one map in each frame, 640 KiB in five squares of 256 × 256 texels. Each square has texels twice as large as the one inside it. A texel stands for a place on the lowest cloud base and holds `exp(-(1 - g²) τ)` along the light through all layers, with the asymmetry g = 0.85 of the droplets: light that they turn by a small angle still counts as direct. Every layer takes 12 to 40 samples, 16 for each cell that the light crosses. Ground inside the layers fades towards full light at the highest top.
 
+The pass leaves out every texel that no ground in the image can read. Ground reads the place where its light passes the lowest base, so a texel serves the line from there along the light down to the lowest ground, and the ground above it inside the layers. If this triangle lies outside of one side of the image, the texel keeps its old value. The border of the last square is always written, because mountains behind it read it. This needs no state between frames and changes no visible pixel. A margin covers the filter and the middle of spray.
+
 All texels lie on a grid that is fixed to the planet, in powers of two of its radius. A moving camera adds texels at the border and never changes one in use. Neighbouring squares blend, and the finest one fades out before the texel size doubles, so neither a walk nor a climb shows a step. Only when the centre of the map crosses to another of the six charts, one around each planet axis, do all texels change at once. The centre lies where the light of the ground below the camera passes the clouds, so a low sun finds fine texels too.
 
 ## Shader twin
