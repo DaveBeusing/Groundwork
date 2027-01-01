@@ -293,8 +293,18 @@ when reusing the same committed terrain and origin.
    must have presented an orbital scene in the same window and settled, and the
    new renderer must not have accepted a frame. No terrain of an older view can
    then be visible. The hold confirms the view without a Present and records no
-   presented frame. Every view change after the first accepted frame requires
-   the mask.
+   presented frame.
+   While terrain is the last image of a renderer, `TryHoldTerrainImage` can replace
+   the mask of a view change in the same way. The window keeps the pixels of
+   the previous view until the next registered content frame. They are only an
+   image: the view change has already revoked the old view, so no frame of it can
+   be submitted, and the affected actions stay held. The render owner confirms
+   the hold only after the preceding submission has settled. Unlike a mask, a
+   hold is also confirmed while the window is minimized, so the commit can come
+   before the window shows anything again. Movement still waits for the accepted
+   content frame. A confirmed view accepts no mask: change the view again to show
+   one. A resize clears the kept pixels. Use the mask when the old image would
+   mislead, such as for a distant destination.
 3. `Committed`: the Core barrier consumes one matching Ready token and swaps
    the root as in C00-1C. Validate the retained pose and contact dependencies
    against the new collision. Reject unknown coverage or penetration. If

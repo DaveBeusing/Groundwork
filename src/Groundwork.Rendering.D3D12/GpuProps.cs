@@ -485,6 +485,7 @@ internal sealed unsafe partial class GpuDevice
             commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, data, 0);
         var address = _propData->GetGPUVirtualAddress();
         commands->SetGraphicsRootShaderResourceView(1, address);
+        BindPropCloudShadow(commands, 3);
         return address + (uint)_propPayloadCapacity;
     }
 
@@ -903,7 +904,8 @@ internal sealed unsafe partial class GpuDevice
     private int SelectPackedProps(D3D12PropCells stream, PropPoint eye, ReadOnlySpan<PropFrustumPlane> planes)
     {
         var start = _propTiming is null ? 0 : Stopwatch.GetTimestamp();
-        var count = stream.Admission.SelectFramePacked(eye, planes, stream.RequiredDraw, out _requiredPropDrawIncluded);
+        var count = stream.Admission.SelectFramePacked(eye, planes, stream.RequiredDraw, out _requiredPropDrawIncluded,
+            FrameMeshBlends(stream));
         if (_propTiming is { } timing)
             timing.Visibility += (Stopwatch.GetTimestamp() - start) * 1_000_000d / Stopwatch.Frequency;
         return count;

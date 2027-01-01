@@ -8,7 +8,7 @@ namespace Groundwork.Rendering.D3D12;
 internal sealed unsafe partial class GpuDevice
 {
     private const uint SnowGroundDescriptorOffset = FirstTextureDescriptor + MaxTextureSlots;
-    private const uint SnowGroundDescriptorCount = SnowGroundDescriptorOffset + 1;
+    private const uint SnowGroundDescriptorCount = SnowGroundDescriptorOffset + 3; // snow, then constants and map of the cloud shadow
     private const uint SnowGroundSceneSlots = 2;
     private const int SnowGroundConstantStride = 1280;
     private uint SnowGroundFirstDescriptor => FirstTextureDescriptor + MaxTextureSlots +
@@ -39,7 +39,7 @@ internal sealed unsafe partial class GpuDevice
         for (var n = 0; n < _snowGroundPrepared; n++)
         {
             // Fog replay can change fog constants but retains this geometric/weather frame.
-            if (_snowGroundScenes[n] is { } known && known.View == scene.View && known.World == scene.World && known.Rain == scene.Rain &&
+            if (_snowGroundScenes[n] is { } known && known.View == scene.View && known.World == scene.World && known.Rain == scene.Rain && known.CloudShadows == scene.CloudShadows &&
                 ReferenceEquals(_snowGroundGeometry[n], ActiveMeshGeometry) && ReferenceEquals(_snowGroundMaterials[n], _frameTerrainMaterials))
             {
                 _snowGroundSlot = (uint)n;
@@ -79,6 +79,8 @@ internal sealed unsafe partial class GpuDevice
         }
         // A null CBV reads as zero: dry/default frames allocate no snow upload resource.
         _device->CreateConstantBufferView(descriptor, destination);
+        destination.ptr += increment;
+        WriteCloudShadowDescriptors(scene, destination);
         BindSnowGroundTable(commands, rootIndex);
     }
 
