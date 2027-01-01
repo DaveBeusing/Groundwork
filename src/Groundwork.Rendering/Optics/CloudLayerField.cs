@@ -18,6 +18,9 @@ public static class CloudLayerField
     /// lower orders, so that a sunlit cumulus stays just below a white surface and keeps its folds.</summary>
     public const float DiffuseShare = 0.3f;
 
+    // Mean of the bulges, so that deeper folds keep the size of a cloud.
+    private const float BulgeMean = 0.453f;
+
     /// <summary>Extinction per metre at a canonical planet position, summed over all layers.</summary>
     public static bool TryExtinction(in CloudLayers layers, float planetRadiusMeters, Vector3 position, out float extinction)
     {
@@ -70,7 +73,7 @@ public static class CloudLayerField
             !TryExtinction(layers, planetRadiusMeters, position, out var extinction)) return false;
         if (extinction == 0) return true;
         if (!TryOpticalDepthToSun(layers, planetRadiusMeters, position, illumination, out var depth)) return false;
-        var light = Light(layers, planetRadiusMeters, position.Length(),
+        var light = Light(layers, planetRadiusMeters, position,
             Math.Clamp(Vector3.Dot(viewDirection, illumination.SunDirection), -1, 1), depth, illumination);
         medium = new(new(extinction), extinction * illumination.SingleScatteringAlbedo * light);
         return medium.IsValid;
@@ -85,7 +88,8 @@ public static class CloudLayerField
     private const float DarkDepth = 24;
 
     /// <summary>Share of the direct sunlight that passes all layers on its way to a position in planet radii. Light that
-    /// droplets turn by a small angle still counts as direct. Shaders/CloudShadow.hlsl is the twin.</summary>
+    /// droplets turn by a small angle still counts as direct. The shade ignores the detail of the clouds.
+    /// Shaders/CloudShadow.hlsl is the twin.</summary>
     internal static float SunlightThroughLayers(in CloudLayers layers, float planetRadiusMeters, Vector3 position, Vector3 sun,
         int referenceSamples = 0)
     {
@@ -107,7 +111,7 @@ public static class CloudLayerField
             for (var from = 0f; way - from > 1e-3f * step && depth < DarkDepth; from += step)
             {
                 var length = MathF.Min(step, way - from);
-                depth += Density(layer, layers.WindAxis, unchecked(layers.Seed + (uint)index * 0x9e3779b9u), planetRadiusMeters,
+                depth += Density(layer, layers.WindAxis, 0, unchecked(layers.Seed + (uint)index * 0x9e3779b9u), planetRadiusMeters,
                     position + sun * (start + from + 0.5f * length), true, level * step) * (layer.OpticalDepth / thickness) * length;
             }
         }
@@ -119,7 +123,7 @@ public static class CloudLayerField
 
     // Each further scattering spreads the light more and lets it reach deeper: 60 percent of the light, 30 percent
     // of the depth, half the asymmetry. The last term is the two-stream transmission of a conservative cloud.
-    private static Vector3 Light(in CloudLayers layers, float radius, float distance, float cosine, float depth, in CloudIllumination illumination)
+    private static Vector3 Light(in CloudLayers layers, float radius, Vector3 position, float cosine, float depth, in CloudIllumination illumination)
     {
         var sun = 0f;
         float share = 0.32f, reach = 1, g = CloudLighting.Anisotropy;
@@ -130,8 +134,13 @@ public static class CloudLayerField
             share *= 0.6f; reach *= 0.3f; g *= 0.5f;
         }
         sun += DiffuseShare / (1 + 0.75f * (1 - DropletAsymmetry) * depth);
+        var distance = position.Length();
         var height = Saturate((distance - radius - layers.BaseAltitudeMeters) / (layers.TopAltitudeMeters - layers.BaseAltitudeMeters));
-        return (illumination.SunRadiance * sun + illumination.SkyRadiance * (0.4f + 0.6f * height)) / (4 * MathF.PI);
+        var sky = 0.4f + 0.6f * height;
+        // The own cloud hides the sky as well. The way to the sun tells how much of it lies above, once the sun is up.
+        var rise = Vector3.Dot(position, illumination.SunDirection) / distance;
+        sky = Lerp(sky, 0.25f + 0.75f / (1 + 0.3f * depth * MathF.Max(rise, 0)), layers.Detail * Smooth(rise / 0.2f));
+        return (illumination.SunRadiance * sun + illumination.SkyRadiance * sky) / (4 * MathF.PI);
     }
 
     // Positions and results are in planet radii, as in the shader.
@@ -142,20 +151,28 @@ public static class CloudLayerField
         {
             var layer = layers[index];
             if (layer.IsPresent && layer.Coverage > 0 && layer.OpticalDepth > 0)
-                sum += Density(layer, layers.WindAxis, unchecked(layers.Seed + (uint)index * 0x9e3779b9u), radius, position, light, level) *
+                sum += Density(layer, layers.WindAxis, layers.Detail, unchecked(layers.Seed + (uint)index * 0x9e3779b9u), radius, position, light, level) *
                     (layer.OpticalDepth / (layer.ThicknessMeters / radius));
         }
         return sum;
     }
 
-    private static float Density(in CloudLayer layer, Vector3 wind, uint seed, float radius, Vector3 position, bool light, float level)
+    private static float Density(in CloudLayer layer, Vector3 wind, float detail, uint seed, float radius, Vector3 position, bool light, float level)
     {
         var length = position.Length();
         var shellBase = 1 + layer.BaseAltitudeMeters / radius;
         var height = (length - shellBase) / (layer.ThicknessMeters / radius);
         if (height is <= 0 or >= 1) return 0;
         // The column is read on the layer base, so a cloud stands upright instead of leaning with the 3D noise.
-        var ground = Chart(layer, wind, position * (shellBase / length) * (radius / layer.CellSizeMeters));
+        detail *= 1 - layer.Streaks;
+        var chart = Chart(layer, wind, position * (radius / layer.CellSizeMeters));
+        var direction = position / length;
+        // A lean that changes with the height turns upright walls into overhangs and notches. Whole numbers of waves keep the
+        // period of the advection.
+        if (detail > 0)
+            direction = Vector3.Normalize(direction + detail * layer.CellSizeMeters / (radius * length) *
+                (0.07f * Wave(new Vector3(chart.Y, chart.Z, chart.X) * 2) + 0.035f * Wave(new Vector3(chart.Z, chart.X, chart.Y) * 5)));
+        var ground = Chart(layer, wind, direction * shellBase * (radius / layer.CellSizeMeters));
         // Bending the cells keeps heaps from looking like discs.
         var bend = Values(ground * 2, seed ^ 0x510e527fu, 63) - new Vector3(0.5f);
         // Noise shows the axes of its grid as rows of heaps and as straight storm walls. Bent cells hide the rows, a turn
@@ -202,17 +219,25 @@ public static class CloudLayerField
         // Small cells need a wider margin for that.
         var envelope = Saturate((top - height) / Lerp(0.3f, 0.7f, layer.Convection * (1 - filled))) * Saturate(body / (0.7f + 0.3f * relief));
         if (envelope <= 0) return 0;
+        // The same rise above the base lets the carving shape the underside too.
+        // The low margins of a storm are too thin for all of it.
+        envelope *= Lerp(1, Saturate(0.35f + height / 0.25f), detail * (1 - 0.5f * layer.Anvil));
         // Bulges of three sizes. The smallest soften the margin.
         var carve = 0.5f;
+        // The largest bulges also shade each other.
+        if (light && detail > 0)
+            carve += 0.9f * detail * (BulgeMean - Bulges(Bend(Turn(chart)), seed ^ 0xbb67ae85u));
         if (!light)
         {
-            var fine = Chart(layer, wind, position * (radius / layer.CellSizeMeters));
+            var fine = chart;
             // Whole-number turns keep the period of the advection. Three axes and bent cells hide the noise grid.
             var second = new Vector3(Vector3.Dot(fine, new(1, 4, 8)), Vector3.Dot(fine, new(4, 7, -4)), Vector3.Dot(fine, new(8, -4, 1)));
             fine = Turn(fine);
             var third = new Vector3(Vector3.Dot(fine, new(2, 3, 6)), Vector3.Dot(fine, new(3, -6, 2)), Vector3.Dot(fine, new(6, 2, -3)));
             carve = 1 - (0.5f * Bulges(Bend(fine), seed ^ 0xbb67ae85u) + 0.3f * Bulges(Bend(second), seed ^ 0x3c6ef372u) +
-                0.2f * Bulges(Bend(third), seed ^ 0xa54ff53au));
+                Lerp(0.2f, 0.1f, detail) * Bulges(Bend(third), seed ^ 0xa54ff53au));
+            // Deeper folds around the same mean. Weaker small bulges keep the margins steady while the camera moves.
+            carve = Lerp(carve, 0.5f + 1.3f * (carve - 1 + 0.9f * BulgeMean), detail);
         }
         carve *= Lerp(Lerp(0.5f, 0.85f, layer.Convection), 1, layer.Streaks);
         // Droplets grow on the way up: a cloud is thin at its base and margin and dense in its upper middle.

@@ -101,6 +101,7 @@ public sealed class TemporalCloudOpticalHistoryTests
             ("turn", View(yaw: 1)),
             ("travel", View(new(61, 0, 0))),
             ("seed", last with { Layers = layers with { Seed = 8 } }),
+            ("detail", last with { Layers = layers with { Detail = 1 } }),
             ("wind axis", last with { Layers = layers with { WindAxis = Vector3.UnitX } }),
             ("wind", last with { Layers = layers with { Low = Heaps with { AdvectionOffsetCells = new(4, 2, 3) } } }),
             ("cells", last with { Layers = layers with { Low = Heaps with { CellSizeMeters = 46 } } }),
