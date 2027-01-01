@@ -141,9 +141,11 @@ public sealed partial class PresentationSmokeTests
             Assert.IsTrue(ledger.TryRead(out var taken));
             Assert.IsGreaterThan(0UL, taken.GetBalance(D3D12ResourceOwner.SceneColor).LiveBytes + taken.GetBalance(D3D12ResourceOwner.SceneColor).RetainedBytes);
             next.KeepInheritedSceneImage();
-            AssertSameImage(plain, GpuDevice.RenderInterfaceOffscreen(next, width, height));
+            // Only the color moved. The depth of the new device has no scene yet.
+            var kept = GpuDevice.RenderInterfaceOffscreen(next, width, height);
+            AssertSameImage(plain, kept);
             next.CurrentInterface = list;
-            AssertReference(plain, GpuDevice.RenderInterfaceOffscreen(next, width, height), list);
+            AssertReference(kept, GpuDevice.RenderInterfaceOffscreen(next, width, height), list);
             // A scene of the new renderer ends it.
             GpuDevice.RenderOffscreen(next, width, height, new(1, Vector4.UnitW));
             next.KeepInheritedSceneImage();
