@@ -19,6 +19,9 @@ public sealed class PlanetDistantTerrain
     private const double SpacingPerDistance = 1d / 16;
     // Cells that touch the window lie this far below the landform, so near geometry always covers them.
     internal const double OverlapDepthCells = 1;
+    // Close to a water level they lie less deep. Otherwise dry, flat beaches would sink below the water around the window.
+    private const double ShoreDepthPerHeight = 0.5;
+    private const double ShoreDepthCells = 0.1;
     private const int CancellationRows = 8;
 
     private PlanetDistantTerrain(VolumeStreamingSelection nearby, double rangeMeters, PlanetVolumeMesh mesh,
@@ -201,7 +204,7 @@ public sealed class PlanetDistantTerrain
                 var normal = (direction - gradients[index]).Unit;
                 var below = Round(point - direction);
                 if (lowered[index])
-                    point -= direction * OverlapDepthCells;
+                    point -= direction * OverlapDepth(point);
                 var local = point - anchor;
                 var position = new Vector3((float)local.X, (float)local.Y, (float)local.Z);
                 // Bound the stored float, not the exact point.
@@ -213,6 +216,17 @@ public sealed class PlanetDistantTerrain
                     // A deposit of a few cells would color a whole coarse triangle and come and go with the grid.
                     _density?.SampleRock(below) ?? source.SampleMaterial(below));
             }
+        }
+
+        private double OverlapDepth(Point point)
+        {
+            if (_density is not { Landscape: not null } field)
+                return OverlapDepthCells;
+            var height = point.Length - radius;
+            Span<PlanetLake> lakes = stackalloc PlanetLake[1];
+            if (field.FindLakes(Round(point), 0, lakes) != 0)
+                height -= lakes[0].LevelCells;
+            return Math.Clamp(Math.Abs(height) * ShoreDepthPerHeight, ShoreDepthCells, OverlapDepthCells);
         }
 
         private static double[] Lines(double range)
