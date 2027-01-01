@@ -75,24 +75,24 @@ public sealed class SceneOutputWaterSurfaceTests
     [DataRow(1.7, 6_371_000)]
     [DataRow(.2, 8192)]
     [DataRow(300, 4096)]
-    public void SurfaceLiesOnTheSphereUpToTheHorizon(double altitude, double radius)
+    public void CalmSurfaceLiesOnTheSphereUpToTheHorizon(double altitude, double radius)
     {
-        var straight = Prepare(Water(altitude, radius), -1.5f);
+        var straight = Prepare(Water(altitude, radius, wind: 0), -1.5f);
         var down = WaterSurface.Above(straight, 0, 0, 1);
         Assert.IsNotNull(down);
         Assert.AreEqual(altitude / Math.Sin(1.5), ViewDepth(down.Value.Depth), altitude * .001 + 1e-6);
 
         // The line to the horizon falls by this angle below the horizontal.
         var dip = (float)Math.Acos(radius / (radius + altitude));
-        Assert.IsNull(WaterSurface.Above(Prepare(Water(altitude, radius), -dip * .98f), 0, 0, 1));
-        Assert.IsNotNull(WaterSurface.Above(Prepare(Water(altitude, radius), -dip * 1.02f), 0, 0, 1));
-        Assert.IsNull(WaterSurface.Above(Prepare(Water(altitude, radius), .3f), 0, 0, 1));
+        Assert.IsNull(WaterSurface.Above(Prepare(Water(altitude, radius, wind: 0), -dip * .98f), 0, 0, 1));
+        Assert.IsNotNull(WaterSurface.Above(Prepare(Water(altitude, radius, wind: 0), -dip * 1.02f), 0, 0, 1));
+        Assert.IsNull(WaterSurface.Above(Prepare(Water(altitude, radius, wind: 0), .3f), 0, 0, 1));
     }
 
     [TestMethod]
     public void GroundInFrontHidesTheWaterAndShallowGroundShowsThrough()
     {
-        var water = Prepare(Water(2), -.5f);
+        var water = Prepare(Water(2, wind: 0), -.5f);
         var surface = ViewDepth(WaterSurface.Above(water, 0, 0, 1)!.Value.Depth);
         Assert.IsNull(WaterSurface.Above(water, 0, 0, DepthAt(surface * .99f)));
 
@@ -133,11 +133,22 @@ public sealed class SceneOutputWaterSurfaceTests
         var place = new Vector3(30, 0, -20);
         var first = Prepare(Water(2, seconds: 5e7));
         var second = Prepare(Water(2, seconds: 5e7) with { Eye = new(40, 8194, -10) });
+        var kept = 0;
         for (var wave = 0; wave < WaterSurface.WaveCount; wave++)
         {
+            if (first.Waves[wave].X != second.Waves[wave].X)
+            {
+                // A wave that changes its direction between both places is hardly there.
+                var mean = MathF.Sqrt(2 * first.SlopeVariance / WaterSurface.WaveCount);
+                Assert.IsLessThan(.3f * mean, first.Slopes[wave / 4][wave % 4]);
+                Assert.IsLessThan(.3f * mean, second.Slopes[wave / 4][wave % 4]);
+                continue;
+            }
+            kept++;
             double a = Phase(first.Waves[wave], place), b = Phase(second.Waves[wave], place - new Vector3(40, 0, -10));
             Assert.AreEqual(0, Math.IEEERemainder(a - b, Math.Tau), .001, $"Wave {wave} moved with the camera.");
         }
+        Assert.IsGreaterThan(WaterSurface.WaveCount * 3 / 4, kept);
 
         static double Phase(Vector4 wave, Vector3 at) => wave.W + Vector3.Dot(new(wave.X, wave.Y, wave.Z), at);
     }
@@ -148,14 +159,139 @@ public sealed class SceneOutputWaterSurfaceTests
         double last = 0;
         for (var wave = 0; wave < WaterSurface.WaveCount; wave++)
         {
-            var (direction, number, speed) = WaterSurface.Wave(wave);
-            Assert.AreEqual(1, direction.X * direction.X + direction.Y * direction.Y + direction.Z * direction.Z, 1e-12);
+            var (number, speed) = WaterSurface.Wave(wave);
             Assert.IsGreaterThan(last, speed / number);
             last = speed / number;
         }
         Assert.AreEqual(WaterSurface.Above(Prepare(Water(2), -.3f), .2f, 0, 1), WaterSurface.Above(Prepare(Water(2), -.3f), .2f, 0, 1));
         Assert.AreNotEqual(WaterSurface.Above(Prepare(Water(2), -.3f), .2f, 0, 1),
             WaterSurface.Above(Prepare(Water(2, seconds: 12.1), -.3f), .2f, 0, 1));
+    }
+
+    [TestMethod]
+    [DataRow(.2f)]
+    [DataRow(.5f)]
+    [DataRow(1f)]
+    public void WavesRiseAndFallAroundTheSphereByTheirSpread(float wind)
+    {
+        // Straight down from 40 m, many places and times.
+        double sum = 0, square = 0, skew = 0;
+        const int count = 4000;
+        var random = new Random(5);
+        for (var index = 0; index < count; index++)
+        {
+            double x = 4000 * random.NextDouble() - 2000, z = 4000 * random.NextDouble() - 2000;
+            var y = Math.Sqrt(8232.0 * 8232 - x * x - z * z);
+            var water = WaterSurface.Prepare(Water(0, seconds: 9000 * random.NextDouble(), wind: wind) with { Eye = new(x, y, z) },
+                Matrix4x4.CreateLookTo(Vector3.Zero, Vector3.Normalize(-new Vector3((float)x, (float)y, (float)z)), Vector3.UnitZ),
+                FieldOfView, 1920, 1080, 1, 100, null, null);
+            Assert.IsLessThanOrEqualTo(3.01f * water.WaveSpread, water.WaveReach);
+            var depth = WaterSurface.Above(water, 0, 0, 1)!.Value.Depth;
+            var height = (40 - 100 / (100 - depth * 99.0)) / water.WaveSpread;
+            Assert.IsLessThanOrEqualTo(3.05, Math.Abs(height));
+            (sum, square, skew) = (sum + height, square + height * height, skew + height * height * height);
+        }
+        Console.WriteLine($"mean {sum / count:F3}, spread {Math.Sqrt(square / count):F3}, skew {skew / count:F3}");
+        Assert.AreEqual(0, sum / count, .1);
+        // Two short waves are left out of the shape.
+        Assert.AreEqual(1, Math.Sqrt(square / count), .15);
+        // Crests stand higher than troughs lie deep.
+        Assert.IsGreaterThan(.1, skew / count);
+    }
+
+    [TestMethod]
+    public void WavesNeverRiseAboveTheCamera()
+    {
+        foreach (var altitude in new[] { 0, .05, .25, .8, 1.7 })
+        for (var second = 0; second < 40; second++)
+        {
+            var water = Prepare(Water(altitude, seconds: 3.7 * second, wind: 1));
+            for (var turn = 0; turn < 24; turn++)
+            {
+                // The steepest waves cannot reach a view that rises by more than three and a half degrees.
+                var (sin, cos) = MathF.SinCos(turn * MathF.Tau / 24);
+                var up = Prepare(Water(altitude, seconds: 3.7 * second, wind: 1)) with { Forward = new(cos, .065f, sin), Right = default, Top = default };
+                Assert.IsNull(WaterSurface.Above(up, 0, 0, 1));
+                var down = water with { Forward = new(cos, -.4f, sin), Right = default, Top = default };
+                if (altitude > 0)
+                    Assert.IsTrue(WaterSurface.Above(down, 0, 0, 1) is { } pixel && ViewDepth(pixel.Depth) > .3 * altitude);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void WavesRunWithTheWindAndKeepTheirSlope()
+    {
+        Span<Vector3> directions = stackalloc Vector3[WaterSurface.WaveCount];
+        Span<float> shares = stackalloc float[WaterSurface.WaveCount];
+        Span<float> next = stackalloc float[WaterSurface.WaveCount];
+        var random = new Random(7);
+        for (var round = 0; round < 200; round++)
+        {
+            var up = Vector3.Normalize(new(random.NextSingle() - .5f, random.NextSingle() - .5f, random.NextSingle() - .5f));
+            var wind = Vector3.Normalize(Vector3.Cross(up, new(random.NextSingle(), 1, -random.NextSingle())));
+            WaterSurface.ChooseDirections(up, wind, directions, shares);
+            float slope = 0, along = 0;
+            for (var wave = 0; wave < WaterSurface.WaveCount; wave++)
+            {
+                Assert.AreEqual(1, directions[wave].Length(), 1e-5);
+                var rise = Vector3.Dot(directions[wave], up);
+                slope += shares[wave] * (1 - rise * rise);
+                along += shares[wave] * Vector3.Dot(directions[wave], wind);
+            }
+            Assert.AreEqual(1, slope, 1e-4);
+            Assert.IsGreaterThan(.55f, along);
+            // Half a metre farther no wave gains or loses much.
+            WaterSurface.ChooseDirections(Vector3.Normalize(up + wind * (.5f / 8192)), wind, directions, next);
+            for (var wave = 0; wave < WaterSurface.WaveCount; wave++)
+                Assert.IsLessThan(.004f, MathF.Abs(next[wave] - shares[wave]));
+        }
+        // Without a wind, and where the steady one has its pole, there is still a direction.
+        foreach (var up in new[] { Vector3.UnitY, Vector3.Normalize(new(.36f, .48f, .8f)) })
+        {
+            WaterSurface.ChooseDirections(up, default, directions, shares);
+            Assert.IsTrue(float.IsFinite(shares[0]) && shares.ContainsAnyExceptInRange(0, 0));
+        }
+    }
+
+    [TestMethod]
+    public void FoamNeedsWindAndGathersAtTheShore()
+    {
+        var sun = new RenderSunlight(Vector3.UnitY, new(.5f), new(.3f));
+        float Foam(float wind, float depth, RenderSunlight? light)
+        {
+            // Dark water without a sky. Only foam is bright.
+            float sum = 0;
+            for (var second = 0; second < 60; second++)
+            {
+                var water = Prepare(Water(6, seconds: 7.3 * second, wind: wind) with { Deep = default, Zenith = default, Horizon = default },
+                    -1.2f, sun: light) with { Sun = -Vector3.UnitY };
+                for (var x = -.9f; x < 1; x += .2f)
+                {
+                    var deep = WaterSurface.Above(water, x, 0, 1)!.Value;
+                    var pixel = depth == 0 ? deep : WaterSurface.Above(water, x, 0, DepthAt(6 / MathF.Sin(1.2f) * (1 + depth / 6)));
+                    sum += pixel?.Color.X ?? 0;
+                }
+            }
+            return sum / 600;
+        }
+        Assert.AreEqual(0, Foam(0, 0, sun));
+        Assert.AreEqual(0, Foam(1, 0, null));
+        float calm = Foam(.25f, 0, sun), fresh = Foam(.6f, 0, sun), storm = Foam(1, 0, sun), shore = Foam(.6f, .3f, sun);
+        Console.WriteLine($"{calm} {fresh} {storm} {shore}");
+        Assert.IsTrue(calm <= fresh && fresh < storm && fresh > 0, $"{calm}, {fresh}, {storm}");
+        Assert.IsGreaterThan(3 * fresh, shore);
+    }
+
+    [TestMethod]
+    public void GroundJustAboveTheWaterIsWet()
+    {
+        var water = Prepare(Water(2), -1.5f);
+        float Keep(float height) => WaterSurface.Above(water, 0, 0, DepthAt((2 - height) / MathF.Sin(1.5f))) is { } pixel ? pixel.Keep.X : 1;
+        Assert.IsLessThan(.7f, Keep(.05f));
+        Assert.AreEqual(1, Keep(.6f));
+        water = Prepare(Water(2, wind: 0), -1.5f);
+        Assert.AreEqual(1, Keep(.1f));
     }
 
     [TestMethod]
@@ -193,13 +329,19 @@ public sealed class SceneOutputWaterSurfaceTests
         // Without a limit for the footprint, waves of half a metre flicker 60 m away.
         var water = Prepare(Water(4, wind: 1));
         float largest = 0;
+        var same = 0;
         for (var x = 1; x < Width; x++)
         {
             var left = WaterSurface.Above(water, 2 * (x - .5f) / Width - 1, -.09f, 1)!.Value;
             var right = WaterSurface.Above(water, 2 * (x + .5f) / Width - 1, -.09f, 1)!.Value;
             Assert.IsGreaterThan(50, ViewDepth(left.Depth));
+            // The crest of a wave hides what lies behind it. That edge is no flicker.
+            if (MathF.Abs(ViewDepth(left.Depth) - ViewDepth(right.Depth)) > 3)
+                continue;
+            same++;
             largest = MathF.Max(largest, Vector3.Distance(left.Color, right.Color));
         }
+        Assert.IsGreaterThan(Width * 9 / 10, same);
         Assert.IsLessThan(.06f, largest);
     }
 
@@ -450,7 +592,7 @@ public sealed class SceneOutputWaterSurfaceTests
     [TestMethod]
     public void InvalidValuesRejectTheScene()
     {
-        Assert.AreEqual(752, Unsafe.SizeOf<WaterConstants>());
+        Assert.AreEqual(1024, Unsafe.SizeOf<WaterConstants>());
         var valid = Water(2);
         Assert.IsTrue(Scene(valid));
         foreach (var water in new[]
