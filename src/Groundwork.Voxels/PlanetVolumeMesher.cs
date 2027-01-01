@@ -219,7 +219,7 @@ public static class PlanetVolumeMesher
                 if ((columns & 8) != 0)
                 {
                     // At X=32 the neighboring brick can own the canonical endpoint.
-                    signs.AddEndpoint(ReadRegularFace(plan, row + new Vector3(32, 0, 0), step, endpoint));
+                    signs.AddEndpoint(ReadRegularEndFace(plan, row + new Vector3(32, 0, 0), brickIndex, step, endpoint));
                 }
 
                 // Most cells are empty or full. Visit only those that the surface crosses.
@@ -303,12 +303,12 @@ public static class PlanetVolumeMesher
 
     // Bit positions and sample slots use the even (left) corners of a regular cube.
     // Slicing by one and shifting the mask gives the matching odd (right) corners.
-    private static int ReadRegularFace(VolumeMeshPlan plan, Vector3 corner, int step, Span<long> density)
+    private static int ReadRegularEndFace(VolumeMeshPlan plan, Vector3 corner, int cellBrick, int step, Span<long> density)
     {
-        density[0] = plan.Read(corner);
-        density[2] = plan.Read(corner + new Vector3(0, step, 0));
-        density[4] = plan.Read(corner + new Vector3(0, 0, step));
-        density[6] = plan.Read(corner + new Vector3(0, step, step));
+        density[0] = plan.ReadRegularCellEnd(corner, cellBrick);
+        density[2] = plan.ReadRegularCellEnd(corner + new Vector3(0, step, 0), cellBrick);
+        density[4] = plan.ReadRegularCellEnd(corner + new Vector3(0, 0, step), cellBrick);
+        density[6] = plan.ReadRegularCellEnd(corner + new Vector3(0, step, step), cellBrick);
         return RegularFaceMask(density);
     }
 
