@@ -140,7 +140,7 @@ internal sealed unsafe partial class GpuDevice
             Array.Clear(volume.Textures);
             return -1;
         }
-        _propVolumeBytes += bytes;
+        ChargePropVolumes(_propVolumeBytes + bytes);
         WritePropVolumeConstants(volume.Source, (PropVolumeConstants*)(_propVolumeMapped + index * PropVolumeConstantStride));
         return index;
     }
@@ -319,6 +319,12 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
+    private void ChargePropVolumes(ulong bytes)
+    {
+        _propNativeBytes += (long)bytes - (long)_propVolumeBytes;
+        _propVolumeBytes = bytes;
+    }
+
     private void CreatePropVolumePipeline()
     {
         EnsureFrameSrv();
@@ -330,7 +336,7 @@ internal sealed unsafe partial class GpuDevice
             ObserveResource(_propVolumeConstants, D3D12ResourceOwner.Props);
             _propVolumeMapped = MapProp(_propVolumeConstants);
             // One texture of four bytes per cell with its levels and aligned rows needs less than this.
-            _propVolumeBytes = 64 * 1024 + 1024 * 1024;
+            ChargePropVolumes(64 * 1024 + 1024 * 1024);
         }
         var vertexShader = LoadShader("PropVolume.vs.dxil");
         var pixelShader = LoadShader("PropVolume.ps.dxil");
@@ -449,6 +455,6 @@ internal sealed unsafe partial class GpuDevice
         _propVolumeConstants = _propVolumeStaging = null;
         _propVolumePipeline = null;
         _propVolumeRoot = null;
-        _propVolumeBytes = 0;
+        ChargePropVolumes(0);
     }
 }

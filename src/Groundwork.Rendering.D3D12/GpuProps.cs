@@ -793,11 +793,12 @@ internal sealed unsafe partial class GpuDevice
         return true;
     }
 
-    private void RecordPropStatistics(int draws, int count) => _propFrameStatistics = PropStatistics(draws, count);
+    private void RecordPropStatistics(int draws, int count) => _propFrameStatistics =
+        PropStatistics(draws, count) with { FarVolumes = ReadyPropVolumes };
 
     private D3D12PropStatistics PropStatistics(int draws, int count) =>
         new(_propPayloadWritten + _propMetadataWritten, _propPayloadWritten, _propMetadataWritten,
-            draws, count, 0, _propNativeBytes + (long)_propVolumeBytes) { FarVolumes = ReadyPropVolumes, ShadowDraws = _propShadowDraws, ShadowInstances = _propShadowInstances };
+            draws, count, 0, _propNativeBytes) { ShadowDraws = _propShadowDraws, ShadowInstances = _propShadowInstances };
 
     private bool RecordedPropsAreCurrent() => _propFrameStream is not { } stream || stream.ViewVersion == _propFrameVersion;
 

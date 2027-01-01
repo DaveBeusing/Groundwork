@@ -25,12 +25,12 @@ public readonly record struct D3D12PropAsset(PropModel Model, RenderMesh Near, R
 public readonly record struct D3D12PropStatistics(int UploadBytes, int PayloadBytes, int MetadataBytes, int Draws,
     int Instances, int DeferredCells, long NativeBytes)
 {
-    /// <summary>Models whose far props are drawn as volumes.</summary>
-    public int FarVolumes { get; init; }
     /// <summary>Draws into the shadow maps. Zero while both maps are reused.</summary>
     public int ShadowDraws { get; init; }
     /// <summary>Props in those draws. A prop inside both maps counts twice.</summary>
     public int ShadowInstances { get; init; }
+    /// <summary>Models whose far props are drawn as volumes.</summary>
+    public int FarVolumes { get; init; }
 }
 
 /// <summary>Opt-in fading of opaque props. The default value turns it off.</summary>
