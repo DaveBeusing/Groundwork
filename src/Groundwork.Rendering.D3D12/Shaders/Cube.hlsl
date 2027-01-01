@@ -184,7 +184,7 @@ float2 SplitPropPair(float value)
     return float2(high, value - high * 4096);
 }
 
-float3 PropSkyLight(float3 normal, float leaf, float visibility)
+float3 PropSkyLight(float3 normal, float leaf, float3 toLight, float3 direct, bool lamp)
 {
     float2 flat = (SplitPropPair(FogDepth.w) - 2047) / 2047;
     float3 up = float3(flat, 1 - abs(flat.x) - abs(flat.y));
@@ -193,11 +193,12 @@ float3 PropSkyLight(float3 normal, float leaf, float visibility)
     up = normalize(up);
     float3 root = float3(SplitPropPair(SunDirect.w), SunAmbient.w) / 4095;
     float3 ambient = lerp(8 * root * root, SunAmbient.rgb, 0.5 + 0.5 * dot(normal, up));
-    float facing = dot(normal, SunDirection.xyz);
+    float facing = dot(normal, toLight);
     float3 front = saturate(facing);
-    float spread = 0.6 * saturate(dot(up, SunDirection.xyz));
+    // A lamp at the eye lights only the seen side, so leaves share as much of it as that side takes.
+    float spread = 0.6 * (lamp ? saturate(facing) : saturate(dot(up, toLight)));
     float3 through = spread + 0.4 * front + float3(0.48, 0.52, 0.20) * ((1 - spread) * saturate(-facing));
-    return ambient + SunDirect.rgb * visibility * lerp(front, through, leaf);
+    return ambient + direct * lerp(front, through, leaf);
 }
 
 float4 Shade(VertexOutput input, float visibility, float4 albedo)
@@ -211,40 +212,54 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
         color.rgb *= 1 - CloudShadowLight.rgb * (1 - sunlight);
     else
     {
+        // The lane holds the route from one to three, plus 8 for rock, plus 16 for each metre of an eye light's range.
+        float range = floor(SunDirection.w / 16);
+        float route = SunDirection.w - 16 * range;
+        bool rock = route >= 8;
+        route -= rock ? 8 : 0;
+        float3 toLight = SunDirection.xyz;
+        float3 direct = SunDirect.rgb;
+        [branch] if (range > 0)
+        {
+            // The other lanes then hold the place of the light instead of a direction.
+            toLight -= input.Local;
+            float squared = dot(toLight, toLight);
+            toLight *= rsqrt(max(squared, 0.000001));
+            direct *= range * range / (range * range + squared);
+        }
         float magnitude = dot(input.Normal, input.Normal);
-        [branch] if (SunDirection.w > 2)
+        [branch] if (route > 2)
         {
             // Only untextured props set this lane to three or more. Their meshes have no normals, so the drawn triangle gives one.
             // Across times down points away from the eye, so this order always faces it. Thin leaves need both sides.
             float3 plane = cross(ddy(input.Local), ddx(input.Local));
             float size = dot(plane, plane);
-            [branch] if (SunDirection.w > 4)
+            [branch] if (route > 4)
             {
                 // Opaque props that take light from sky and ground set the lane to seven. Their opacity marks leaves.
-                color.rgb *= PropSkyLight(size > 0 ? plane * rsqrt(size) : 0, 1 - color.a, visibility);
+                color.rgb *= PropSkyLight(size > 0 ? plane * rsqrt(size) : 0, 1 - color.a, toLight, direct * visibility, range > 0);
                 color.a = 1;
             }
             else
             {
-                float light = size > 0 ? saturate(dot(plane, SunDirection.xyz) * rsqrt(size)) : 0;
-                color.rgb *= SunAmbient.rgb + SunDirect.rgb * visibility * light;
+                float light = size > 0 ? saturate(dot(plane, toLight) * rsqrt(size)) : 0;
+                color.rgb *= SunAmbient.rgb + direct * visibility * light;
             }
         }
         // Only sunlit terrain frames that ask for grain set this lane to two. The lanes behind it hold the offset.
-        else [branch] if (SunDirection.w > 1 && magnitude > 0)
+        else [branch] if (route > 1 && magnitude > 0)
         {
             float3 surface = input.Normal * rsqrt(magnitude);
             float3 normal = surface;
             // The opacity of the vertex color carries the strength. It must not reach the opaque scene.
-            color.rgb *= ApplyTerrainGrain(input.Local, float3(FogDepth.w, SunDirect.w, SunAmbient.w), input.Color.a, normal);
+            ApplyTerrainGrain(input.Local, float3(FogDepth.w, SunDirect.w, SunAmbient.w), input.Color.a, rock, color.rgb, normal);
             color.a = 1;
             // A tilted grain normal must not collect sunlight on a face that points away from the sun.
-            float facing = saturate(8 * dot(surface, SunDirection.xyz));
-            color.rgb *= SunAmbient.rgb + SunDirect.rgb * visibility * facing * saturate(dot(normal, SunDirection.xyz));
+            float facing = saturate(8 * dot(surface, toLight));
+            color.rgb *= SunAmbient.rgb + direct * visibility * facing * saturate(dot(normal, toLight));
         }
         else if (magnitude > 0)
-            color.rgb *= SunAmbient.rgb + SunDirect.rgb * visibility *
-                saturate(dot(input.Normal * rsqrt(magnitude), SunDirection.xyz));
+            color.rgb *= SunAmbient.rgb + direct * visibility * saturate(dot(input.Normal * rsqrt(magnitude), toLight));
         else
             color.rgb *= SunAmbient.rgb;
     }

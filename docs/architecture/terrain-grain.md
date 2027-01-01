@@ -7,12 +7,22 @@ pixels stay the same. Terrain with a material or with mapped terrain materials
 ignores it, as do props. The static single-texture test route shares the
 untextured lighting and therefore shows the grain on top of its texture.
 
-**Pattern.** The pixel shader adds four layers of value noise with cells of
+**Pattern.** The pixel shader adds four layers of gradient noise with cells of
 about 67, 17, 4 and 1 cm. Their exact gradients tilt the shading normal, and
 their values change the brightness by at most about 46%. The mean brightness
-stays about the same. The 17 cm layer is ridged, which gives the surface edges.
+stays about the same. The 17 cm layer has rounded ridges, which give the surface edges without hard lines.
 The lattice is tilted against the terrain axes, so walls along an axis show no
 squares.
+
+**Rock.** `VolumeCamera.TerrainRock` adds three structures. Beds of 50 and 12 cm
+differ in tone and end in narrow ledges. They lie across the canonical X axis with
+a dip of 19 degrees and bend with the coarse grain. Cracks follow the zero surface
+of a slow noise, with a width of 1 to 5 cm. Ground along a bed shows neither. Strong
+vertex colors count as mineral: they break up into veins and specks in gray host
+rock, and weak colors stay as they are. The strength of the vertex color scales all
+of it, and it fades with distance like the grain. Ledges fade earlier than the tone of
+their beds, and veins turn into their mean color. It repeats after 256 m too. The
+code stands alone in `TerrainRock.hlsli`.
 
 **Strength.** The opacity of the vertex color scales the tilt and the brightness
 of all layers. 255 gives the full structure, 0 leaves the surface smooth and
@@ -35,12 +45,20 @@ where it cannot be seen.
 the last 7 degrees before a face turns away from the sun, so tilted normals
 collect no light there.
 
-**Transport.** The offset uses three unused constants of the untextured
-terrain shader. The root signature, the pipelines and the vertex format stay
-the same. The noise needs no texture and no buffer.
+**Light at the eye.** `RenderSunlight.EyeRangeMeters` turns the direct light into a
+head lamp 25 cm to the right of the eye and 30 cm above it. Every pixel takes its
+own direction to the lamp, and at the range half of the light is left:
+`range² / (range² + distance²)`. It lights untextured terrain and untextured props.
+It has no shadows. Materials take it as parallel light against the view.
+
+**Transport.** The lane that selects the route also carries the rock option and
+the range in whole metres. With a range, the direction holds the place of the
+lamp. The offset uses three unused constants of the untextured terrain shader.
+The root signature, the pipelines and the vertex format stay the same. The noise needs no texture and no buffer.
 
 The GPU time on the reference machine is not measured yet. Therefore the
 option stays off by default. The proposed limit at 1920x1080 is 0.15 ms for a
 terrain pass whose ground fills the screen. The foreground route draws the
 terrain twice, so a frame pays it twice. `benchmarks/Measure-OpticalEffects.ps1`
-shows it as `terrainUs` of `ground-grain` minus `ground`.
+shows it as `terrainUs` of `ground-grain` minus `ground`. `ground-rock` adds beds,
+cracks and veins. Its proposed limit is 0.30 ms for the same pass, grain included.

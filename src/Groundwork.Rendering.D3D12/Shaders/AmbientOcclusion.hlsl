@@ -17,6 +17,7 @@ cbuffer OcclusionFrame : register(b0)
     float FogOpacity;
     int2 Size;
     float2 InverseSize;
+    float EyeRange; // 0 for the sun
 };
 Texture2D<float> SceneDepth : register(t0);
 Texture2D<float> Visibility : register(t1);
@@ -105,6 +106,8 @@ float OcclusionPS(float4 position : SV_Position) : SV_Target
         sum += max(1 - squared / (Radius * Radius), 0) * max(dot(toward, normal) - bias, 0) / sqrt(squared + 1e-4);
     }
     float direct = DirectLight * saturate(dot(normal, Sun));
+    if (EyeRange > 0)
+        direct *= EyeRange * EyeRange / (EyeRange * EyeRange + dot(middle, middle));
     float ambient = AmbientLight / max(AmbientLight + direct, 1e-6);
     float fog = FogOpacity * saturate((middle.z - FogStart) * FogScale);
     return 1 - saturate(sum * (Gain / Samples)) * Strength * lerp(SunlitShare, 1, ambient) *

@@ -29,6 +29,8 @@ internal record struct AmbientOcclusionConstants
     internal int Height;
     internal float InverseWidth;
     internal float InverseHeight;
+    // Distance at which a light at the eye has lost half, or zero for the sun.
+    internal float EyeRange;
 }
 
 /// <summary>
@@ -76,6 +78,7 @@ internal static class AmbientOcclusion
             Height = height,
             InverseWidth = 1f / width,
             InverseHeight = 1f / height,
+            EyeRange = sunlight?.EyeRangeMeters ?? 0,
         };
     }
 
@@ -108,6 +111,8 @@ internal static class AmbientOcclusion
                 MathF.Sqrt(squared + 1e-4f);
         }
         var direct = c.DirectLight * Math.Clamp(Vector3.Dot(normal, c.Sun), 0, 1);
+        if (c.EyeRange > 0)
+            direct *= c.EyeRange * c.EyeRange / (c.EyeRange * c.EyeRange + middle.LengthSquared());
         var ambient = c.AmbientLight / MathF.Max(c.AmbientLight + direct, 1e-6f);
         var fog = c.FogOpacity * Math.Clamp((middle.Z - c.FogStart) * c.FogScale, 0, 1);
         return 1 - Math.Clamp(sum * (Gain / Samples), 0, 1) * c.Strength * (SunlitShare + (1 - SunlitShare) * ambient) *

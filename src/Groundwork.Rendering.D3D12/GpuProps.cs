@@ -322,7 +322,7 @@ internal sealed unsafe partial class GpuDevice
                 if (scene is { PropSunlight: true, Sunlight: { } sun })
                     // Three selects the light of the drawn triangle. See Shade in Cube.hlsl.
                     (sunDirection, sunDirect, sunAmbient) =
-                        (new(Vector3.Normalize(sun.Direction), 3), new(sun.Direct, 0), new(sun.Ambient, 0));
+                        (PackLight(scene, sun, 3), new(sun.Direct, 0), new(sun.Ambient, 0));
                 else if (TwilightPreviewEnabledForTests && scene.Sunlight is { } sunlight)
                     tint *= new Vector4(sunlight.Ambient + sunlight.Direct, 1);
                 var constants = new DrawConstants(projection, tint, fogColor, fogDepth, sunDirection, sunDirect, sunAmbient);
