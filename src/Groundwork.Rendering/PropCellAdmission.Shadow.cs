@@ -11,7 +11,7 @@ internal readonly record struct PropShadowColumn(Vector3 X, Vector3 Y, double Ce
 internal sealed class PropShadowSelection
 {
     internal const int Capacity = 4096;
-    /// <summary>The upper byte of a caster's payload index holds the part of it that a fade hides, from 0 to 254.</summary>
+    /// <summary>The upper byte of a caster's payload index holds the part of it that a fade or the other mesh hides, from 0 to 254.</summary>
     internal const int HiddenShift = 24;
     internal const uint MaximumPayload = (1u << HiddenShift) - 1;
     private const int Rings = 256;
@@ -108,14 +108,16 @@ internal sealed class PropShadowSelection
 }
 
 // Opt-in prop shadows (#113). A light sees other props than the camera, so the casters are selected on their own
-// from the installed cells. Mesh and range are those of the last drawn frame.
+// from the installed cells. Mesh and range are those of the last drawn frame. A blended model needs no such state:
+// its two meshes share the map in the proportion that the same distance gives in the picture.
 public sealed partial class PropCellAdmission
 {
     /// <summary>Select the installed props that can cast into the column.</summary>
-    /// <remarks>Bit i of casters admits model i, and bit i of fading lets it fade. Progress has one time fade value per cell slot.
+    /// <remarks>Bit i of casters admits model i, bit i of fading lets it fade and bit i of blended lets it cast with both
+    /// meshes between its distances. Progress has one time fade value per cell slot.
     /// The caller holds the stream gate.</remarks>
     internal void SelectShadowCasters(PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column, ulong casters, ulong fading,
-        ReadOnlySpan<int[]?> payloadBySlot, ReadOnlySpan<float> progress, double distanceFraction, PropShadowSelection selection)
+        ReadOnlySpan<int[]?> payloadBySlot, ReadOnlySpan<float> progress, double distanceFraction, PropShadowSelection selection, ulong blended = 0)
     {
         selection.Reset();
         Span<double> begin = stackalloc double[_models.Length], end = stackalloc double[_models.Length];
@@ -151,8 +153,22 @@ public sealed partial class PropCellAdmission
                 var hidden = (uint)Math.Ceiling((1 - shown) * 255);
                 if (hidden >= 255)
                     continue;
-                selection.Add(distance, model * 2 + (cell.Near[i] ? 0 : 1),
-                    new(offset, (uint)payload[i] | hidden << PropShadowSelection.HiddenShift));
+                if ((blended >> model & 1) == 0)
+                {
+                    Add(cell.Near[i] ? 0 : 1, 255 - hidden);
+                    continue;
+                }
+                // Both parts add up to the whole, so the two patterns of the shader leave no gap between the meshes.
+                var near = (uint)Math.Round(NearMeshShare(_models[model], distance) * (255 - hidden));
+                Add(0, near);
+                Add(1, 255 - hidden - near);
+
+                void Add(int lod, uint part)
+                {
+                    if (part != 0)
+                        selection.Add(distance, model * 2 + lod,
+                            new(offset, (uint)payload[i] | (255 - part) << PropShadowSelection.HiddenShift));
+                }
             }
         }
     }

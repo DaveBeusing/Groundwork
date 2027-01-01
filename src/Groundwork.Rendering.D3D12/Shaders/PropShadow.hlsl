@@ -1,16 +1,18 @@
 // Depth of props in a sunlight shadow map. The positions use the same operations as the drawn props.
 #include "PropPosition.hlsli"
+#include "PropFade.hlsli"
 
 cbuffer PropShadow : register(b0)
 {
     row_major float4x4 LightViewProjection;
     float AlphaCutoff;
-    float3 PropShadowPadding;
+    float PropShadowFarMesh; // One for the far mesh of a model.
+    float2 PropShadowPadding;
 };
 struct PropReference
 {
     float3 CellOffset;
-    uint Payload; // The upper byte holds the part of the prop that a fade hides.
+    uint Payload; // The upper byte holds the part of the prop that a fade or its other mesh hides.
 };
 ByteAddressBuffer PropPayloads : register(t2);
 StructuredBuffer<PropReference> PropReferences : register(t3);
@@ -57,6 +59,7 @@ void PSPropShadow(PropShadowVertex input)
     clip(PropBaseColor.Sample(PropSampler, input.Uv).a - AlphaCutoff);
 #endif
     // The dissolve of PropFade.hlsli in shadow texels. The filter of the receiver turns it into a lighter shadow.
-    float threshold = frac(52.9829189 * frac(dot(floor(input.Position.xy), float2(0.06711056, 0.00583715))));
-    clip(1 - input.Hidden > threshold ? 1 : -1);
+    // The near mesh keeps the lowest thresholds and the far mesh the highest, so a blended prop leaves no gap.
+    float threshold = PropFadeThreshold(input.Position.xy);
+    clip((PropShadowFarMesh != 0 ? threshold >= input.Hidden : 1 - input.Hidden > threshold) ? 1 : -1);
 }
