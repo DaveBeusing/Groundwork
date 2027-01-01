@@ -3,7 +3,7 @@
 
 // Ribs, ledges and broken faces of distant rock walls. See docs/architecture/terrain-grain.md.
 
-// Every pattern repeats after this distance in metres.
+// The noise and the broken faces repeat after this distance in metres.
 static const float TerrainCliffPeriod = 2048;
 
 struct TerrainWall
@@ -63,10 +63,16 @@ float4 TerrainCliffFaces(TerrainWall wall, float stretch, uint count, float3 ben
     return float4(TerrainCliffSlope(wall, stretch, tilt), tilt.x);
 }
 
-// A structure fades out before it becomes smaller than two pixels.
+// Half of a smooth structure is left when it is two pixels wide, and nothing at four thirds of a pixel.
 float FadeTerrainCliff(float footprint, float size)
 {
     return saturate(1.5 - 2 * footprint / size);
+}
+
+// Hard edges flicker earlier, so the broken faces are gone at two pixels.
+float FadeTerrainFaces(float footprint, float size)
+{
+    return saturate(2 - 4 * footprint / size);
 }
 
 // Changes the color and tilts the unit normal of steep ground. Place is the canonical position in metres, and footprint
@@ -107,9 +113,9 @@ void ApplyTerrainCliffs(float3 place, float radius, float footprint, float stren
             float4 bump = TerrainCliffNoise(wall, 0.6, 1.0 / 16);
             bend += bump.xyz;
             rock += bumps * bump * float4(0.16, 0.16, 0.16, 0.10);
-            rock += FadeTerrainCliff(footprint, 7) * TerrainCliffFaces(wall, 0.55, 80, 0.16 * bend) *
+            rock += FadeTerrainFaces(footprint, 7) * TerrainCliffFaces(wall, 0.55, 80, 0.16 * bend) *
                 float4(0.42, 0.42, 0.42, 0.12);
-            rock += FadeTerrainCliff(footprint, 2.5) * TerrainCliffFaces(wall, 0.7, 256, 0.3 * bend) *
+            rock += FadeTerrainFaces(footprint, 2.5) * TerrainCliffFaces(wall, 0.7, 256, 0.3 * bend) *
                 float4(0.34, 0.34, 0.34, 0.13);
         }
         rock *= strength;

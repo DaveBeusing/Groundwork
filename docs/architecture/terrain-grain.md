@@ -38,7 +38,9 @@ radius of the planet at the foot of its mountains. Zero, the default, adds nothi
 
 The structure begins where the surface is 32 degrees steep and is complete at 57 degrees. Level
 ground stays as it is and costs one comparison. The strength of the vertex color scales
-it like the grain. Every part fades out before it becomes smaller than two pixels. It repeats after 2,048 m.
+it like the grain. Ribs and ledges fade out between four and 1.3
+pixels, and the broken faces with their hard edges between four and two. The ribs and faces repeat after 2,048 m,
+and the tones of the beds after 128 beds.
 The normal and the tone change, but no outline, shadow or collision. A light at the eye shows no cliffs.
 A planet may have a radius of at most 65,536 m, because the shader needs the distance
 to its center in single precision. The code stands alone in `TerrainCliffs.hlsli`. A caller with a
