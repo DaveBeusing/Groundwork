@@ -126,7 +126,7 @@ internal static class WaterSurface
     // Half the refractive index step of water, and the smallest spread of the glint.
     private const float Normal = 0.02f, SmoothVariance = 0.0006f;
     // Ripples shorter than all waves. Single ones would sparkle from frame to frame, so they only roughen the surface.
-    private const float RippleVariance = 0.014f;
+    private const float RippleVariance = 0.029f;
     // The simple sea leaves out the shortest waves.
     private const int SimpleFirstWave = 6;
     // Suppress unstable half-vector orientations within 32 FP32 unit roundoffs (2^-19).
@@ -482,6 +482,8 @@ internal static class WaterSurface
     private const int WaveSteps = 10, CrestSteps = 20;
     // The shortest waves with a height lie within a few pixels of it.
     private const int FirstMarched = 2;
+    // Foam follows the longer ones only.
+    private const int FirstBreaking = 3;
     private const float GroupPhase = 3.2f, GroupGain = 0.45f;
 
     // Three slow fields from -1 to 1. They bend the crests and gather high waves in groups, so that no pattern repeats.
@@ -507,7 +509,9 @@ internal static class WaterSurface
         var flat = TryHit(water, direction, out distance);
         var half = (water.Radius + water.Altitude) * Vector3.Dot(water.Up, direction);
         // A view that misses the sphere comes closest to it at this distance.
-        groups = Groups(water, direction, flat ? distance : MathF.Max(-half, 0));
+        var place = flat ? distance : MathF.Max(-half, 0);
+        // A calm sea has no waves to group.
+        groups = water.SlopeVariance == 0 ? Vector3.Zero : Groups(water, direction, place);
         if (water.WaveReach == 0 || !flat && water.Altitude >= water.WaveReach)
             return flat;
         var gain = 1f;
@@ -519,6 +523,14 @@ internal static class WaterSurface
                 return true;
             var facing = -half / (water.Radius + water.Altitude);
             gain *= 0.25f + 0.75f * Smooth(0, 6 * water.WaveSpread, (behind - distance) * facing);
+        }
+        if (water.IceCover != 0)
+        {
+            // Ice calms the waves. Under closed ice the surface is smooth.
+            var share = IceShare(water, Vector3.Normalize(water.Up * (water.Radius + water.Altitude) + direction * place));
+            gain *= 1 - Smooth(0, 1 - FieldShare, share);
+            if (gain == 0)
+                return flat;
         }
 
         // The ray can meet the surface between the highest crest and the deepest trough.
@@ -538,14 +550,15 @@ internal static class WaterSurface
         if (rise >= 0.06f)
             return false;
         near = MathF.Max(MathF.Max(near, MathF.Min(0.25f, 0.5f * far)), 0.5f * water.Altitude / (0.06f - rise));
-        if (near >= far)
+        if (near >= MathF.Min(far, behind))
             return false;
         // Equal ratios give short steps where waves look large.
         // Between the crests the view runs along many waves.
         var steps = Math.Clamp((far - near) / 1.2f, 2, above > 0 ? WaveSteps : CrestSteps);
         var ratio = MathF.Pow(far / near, 1f / steps);
-        float last = near, lastGap = Gap(water, groups, near, near * (ratio - 1));
-        for (var index = 0; index < steps; index++)
+        float last = near, lastGap = 0;
+        // What lies behind the scene is not seen.
+        for (var index = 0; index < steps && last < behind; index++)
         {
             var next = last * ratio;
             var gap = Gap(water, groups, next, next - last);
@@ -553,6 +566,8 @@ internal static class WaterSurface
             {
                 // The crossing lies between both. Three steps close in on it.
                 var step = next - last;
+                if (index == 0)
+                    lastGap = Gap(water, groups, near, step);
                 for (var close = 0; ; close++)
                 {
                     distance = last + (next - last) * lastGap / MathF.Max(lastGap - gap, 1e-6f);
@@ -630,7 +645,11 @@ internal static class WaterSurface
         var size = pixel * water.FoamScale;
         var wide = 2.4f * Noise(water.FoamCell, place) - 1.2f;
         var amount = Smooth(edge, edge + 1.3f, height + wide);
-        for (var age = 1; age <= 3; age++)
+        // Without a chance for a crest the foam needs no look back.
+        float highest = 0;
+        for (var index = FirstBreaking; index < TallWaves; index++)
+            highest += water.Heights[index / 4][index % 4] * (1 + GroupGain * groups[index % 3]);
+        for (var age = 1; age <= 3 && highest / water.WaveSpread + wide > edge; age++)
             amount = MathF.Max(amount, (1 - .22f * age) * Smooth(edge, edge + 1.3f, Before(water, direction, distance, .35f * age, groups) + wide));
         amount = MathF.Max(amount, line * (.8f + .15f * wide));
         if (amount <= 0)
@@ -653,7 +672,7 @@ internal static class WaterSurface
     private static float Before(in WaterConstants water, Vector3 direction, float distance, float seconds, Vector3 groups)
     {
         float height = 0, push = 0;
-        for (var index = TallWaves - 1; index >= 3; index--)
+        for (var index = TallWaves - 1; index >= FirstBreaking; index--)
         {
             var wave = water.Waves[FirstTall + index];
             var vector = new Vector3(wave.X, wave.Y, wave.Z);
@@ -727,13 +746,7 @@ internal static class WaterSurface
         var share = water.IceCover;
         if (share < 0)
         {
-            var sine = Vector3.Dot(normal, water.IceAxis);
-            var around = MathF.Atan2(Vector3.Dot(normal, Vector3.Cross(water.IceAxis, water.IceEast)), Vector3.Dot(normal, water.IceEast)) *
-                (RenderIce.Longitudes / MathF.Tau) + RenderIce.Longitudes;
-            var step = MathF.Floor(around);
-            var pole = sine < 0 ? RenderIce.Longitudes : 0;
-            var edge = float.Lerp(Edge(water, pole, (int)step), Edge(water, pole, (int)step + 1), Smooth(0, 1, around - step));
-            share = (MathF.Abs(sine) - edge) / water.IceWidth;
+            share = IceShare(water, normal);
             if (share <= -FieldShare)
                 return default;
             share = Math.Clamp(share + FieldShare * Field(water, water.FieldPlace + direction * (distance * water.FieldScale)), 0, 1);
@@ -755,6 +768,20 @@ internal static class WaterSurface
         // The swimmer keeps a hole open.
         cover *= Smooth(1, 3, distance);
         return (cover, albedo * (water.IceLight + water.SunLight * MathF.Max(Vector3.Dot(water.Sun, normal), 0)));
+    }
+
+    // Part of the surface that ice covers, before the fields open and close. Open water is below zero, closed ice above one.
+    private static float IceShare(in WaterConstants water, Vector3 normal)
+    {
+        if (water.IceCover > 0)
+            return water.IceCover;
+        var sine = Vector3.Dot(normal, water.IceAxis);
+        var around = MathF.Atan2(Vector3.Dot(normal, Vector3.Cross(water.IceAxis, water.IceEast)), Vector3.Dot(normal, water.IceEast)) *
+            (RenderIce.Longitudes / MathF.Tau) + RenderIce.Longitudes;
+        var step = MathF.Floor(around);
+        var pole = sine < 0 ? RenderIce.Longitudes : 0;
+        var edge = float.Lerp(Edge(water, pole, (int)step), Edge(water, pole, (int)step + 1), Smooth(0, 1, around - step));
+        return (MathF.Abs(sine) - edge) / water.IceWidth;
     }
 
     private const float FieldShare = .45f;
