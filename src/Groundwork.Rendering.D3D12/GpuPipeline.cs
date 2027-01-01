@@ -718,6 +718,7 @@ internal sealed unsafe partial class GpuDevice
                 terrainOverBackground = flatDamage;
         }
         var atlasCopyGoesStraightToPresent = restoreAtlas && emptyDamage.HasValue && readback is null;
+        PreparePropVolumes(commands);
         for (var stage = 0; stage < stageCount; stage++)
         {
             var pass = replacesColorClear ? stages[stage] : plan.Passes[stage].Id;

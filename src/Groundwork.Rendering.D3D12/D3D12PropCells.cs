@@ -39,6 +39,8 @@ public readonly record struct D3D12PropStatistics(int UploadBytes, int PayloadBy
     public int ShadowDraws { get; init; }
     /// <summary>Props in those draws. A prop inside both maps counts twice.</summary>
     public int ShadowInstances { get; init; }
+    /// <summary>Models whose far props are drawn as volumes.</summary>
+    public int FarVolumes { get; init; }
 }
 
 /// <summary>Opt-in fading of opaque props. The default value turns it off.</summary>
@@ -68,6 +70,8 @@ public sealed partial class D3D12PropCells
     internal readonly ulong ShadowCasters; // One bit per asset.
     internal readonly bool HasMaskedShadowCasters;
     internal readonly ulong MeshBlends; // One bit per asset.
+    internal readonly RenderPropVolume?[] FarVolumes; // One per asset.
+    internal bool HasFarVolumes { get; private set; }
     internal readonly StagedCell[] Ready;
     private int _nextReady;
     internal readonly PropCellLimits Limits;
@@ -215,11 +219,45 @@ public sealed partial class D3D12PropCells
         for (var i = 0; i < Assets.Length; i++)
             if (Assets[i].BlendsMeshes && packedSelection) MeshBlends |= 1UL << i;
         Ready = new StagedCell[limits.PendingCells];
+        FarVolumes = new RenderPropVolume?[Assets.Length];
     }
 
     private static bool HasCompleteAttributes(CookedVertexAttributes? attributes, int count) =>
         attributes is not null && attributes.VertexCount == count && attributes.Normals.Length == count &&
         attributes.TexCoord0.Length == count && attributes.Tangents.Length == count;
+
+    /// <summary>Draws the far props of a model as a small volume instead of its far mesh.</summary>
+    /// <remarks>Most triangles of a far crown are narrower than a pixel and flicker. The volume holds their mean coverage,
+    /// color and direction. Create it in the background and call this from any thread, once per model. The far mesh stays
+    /// until the volume is on the device, which takes three frames, and for good if the device has no room for it. All
+    /// volumes together may take 16 MiB there. Distances, fades and blends stay as they are, and shadows keep the far mesh. A model keeps its far mesh too once it has an
+    /// instance so large that the eye could be inside of its bounds at NearEnter.</remarks>
+    /// <exception cref="ArgumentException">The stream has no such model, its near mesh is not the source of the volume, it is
+    /// transparent or has vertex attributes, or its near mesh ends closer than two radii.</exception>
+    public void SetFarVolume(uint model, uint material, RenderPropVolume volume)
+    {
+        ArgumentNullException.ThrowIfNull(volume);
+        var index = Array.FindIndex(Assets, asset => asset.Model.Model == model && asset.Model.Material == material);
+        if (index < 0)
+            throw new ArgumentException("The prop stream has no such model.", nameof(model));
+        ref readonly var target = ref Assets[index];
+        if (!ReferenceEquals(target.Near, volume.Source))
+            throw new ArgumentException("The prop volume belongs to another near mesh.", nameof(volume));
+        if (target.Transparent || target.AlphaMaskRequired || target.NearAttributes is not null)
+            throw new ArgumentException("Only opaque props without vertex attributes can be drawn as a volume.", nameof(model));
+        // The volume is drawn through the sides of its bounds that face the eye, so the eye must stay outside.
+        if (target.Model.NearEnter < 2 * target.Model.Radius)
+            throw new ArgumentException("A prop volume must begin at least two radii away.", nameof(model));
+        lock (Gate)
+        {
+            if (Closed)
+                return;
+            if (FarVolumes[index] is not null)
+                throw new InvalidOperationException("The model has a volume already.");
+            FarVolumes[index] = volume;
+            HasFarVolumes = true;
+        }
+    }
 
     public void Publish(PropPublication publication, ReadOnlySpan<PropCellKey> coverage, IReadOnlySet<PropCellKey>? invalidated = null)
     {

@@ -49,6 +49,8 @@ Transparent props and the diagnostic compact selection do not fade or blend. If 
 
 A CPU model of this rule used the tree meshes of WYU 1fde00a at 1080p, walking at 4.5 m/s and 60 Hz. In the frame of the hard change, 55 % of the pixels of a conifer and 59 % of a broadleaf tree changed visibly. With blending no frame changed more than 5.4 %, and the walk alone reaches 4.7 %. In the two densest known places, at most 21 props in view were in their range. These are not GPU times or native images.
 
+Far meshes can be replaced by [volumes](architecture/prop-far-volume.md), which keep the blend and the fade.
+
 ## Fade measurement
 
 The opt-in GPU comparison draws 1,024 overlapping props at 1920×1080 with the fade off, settled, half finished in time and spread over the distance. It alternates the order over five pairs of 2,000 frames and prints one JSON line per run:

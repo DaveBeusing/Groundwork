@@ -57,7 +57,7 @@ internal sealed unsafe partial class GpuDevice
     private readonly record struct SubmittedPropScene(D3D12PropCells Stream, PropPublication Publication,
         ulong Revision, ulong ViewVersion, ulong Sequence);
 
-    internal readonly record struct PropColorKey(D3D12PropCells Stream, ulong ViewVersion, ulong ResidentRevision);
+    internal readonly record struct PropColorKey(D3D12PropCells Stream, ulong ViewVersion, ulong ResidentRevision, int Volumes);
 
     private PropColorKey? ReadReusablePropColor()
     {
@@ -66,8 +66,8 @@ internal sealed unsafe partial class GpuDevice
             return null;
 
         lock (stream.Gate)
-            return CanDrawProps(stream, terrain) && stream.CanReuseColor
-                ? new(stream, stream.ViewVersion, stream.Admission.ResidentColorRevision)
+            return CanDrawProps(stream, terrain) && stream.CanReuseColor && !HasWaitingPropVolumes(stream)
+                ? new(stream, stream.ViewVersion, stream.Admission.ResidentColorRevision, ReadyPropVolumes)
                 : null;
     }
 
@@ -309,6 +309,7 @@ internal sealed unsafe partial class GpuDevice
                 return null;
             }
             PreparePropFade(stream, scene.PropEye, origin, count, packed, materialized);
+            PreparePropVolumeView(scene, origin, target.Height);
             DrawConstants replayConstants = default, replayTransparentConstants = default;
             var draws = 0;
             if (count != 0)
@@ -603,6 +604,15 @@ internal sealed unsafe partial class GpuDevice
                     start = end;
                     continue;
                 }
+                if (!transparent && first.Lod == 1 && TryDrawPropVolumes(commands, stream, asset, group, start, end, references,
+                    constants, out var volumeDraws))
+                {
+                    diagnostics?.RecordPropDraw(stream.Assets[asset].Model, first.Lod, PropVolumeVertices, groupCount);
+                    previousMaterial = true; // The next group binds the ordinary pipeline and root again.
+                    draws += volumeDraws;
+                    start = end;
+                    continue;
+                }
                 var mesh = _propMeshes![asset * 2 + first.Lod];
                 var referenceAddress = references + (ulong)start * (uint)sizeof(PropReference);
                 // A model names a texture or a material, never both. Without the texture it stays plain.
@@ -855,7 +865,8 @@ internal sealed unsafe partial class GpuDevice
         return true;
     }
 
-    private void RecordPropStatistics(int draws, int count) => _propFrameStatistics = PropStatistics(draws, count);
+    private void RecordPropStatistics(int draws, int count) => _propFrameStatistics =
+        PropStatistics(draws, count) with { FarVolumes = ReadyPropVolumes };
 
     private D3D12PropStatistics PropStatistics(int draws, int count) =>
         new(_propPayloadWritten + _propMetadataWritten, _propPayloadWritten, _propMetadataWritten,
@@ -871,6 +882,7 @@ internal sealed unsafe partial class GpuDevice
     private void PublishRecordedProps(D3D12PropCells? deferredProps, ulong sequence)
     {
         _submittedPropScene = null;
+        PublishPropVolumeCopy();
         if (_propFrameStream is { } stream && RecordedPropsAreCurrent())
         {
             if (_propAdmissionPrepared)
@@ -928,6 +940,7 @@ internal sealed unsafe partial class GpuDevice
 
     private void AbortRecordedProps()
     {
+        AbortPropVolumeCopy();
         if (_propAdmissionPrepared)
             _propFrameStream!.Admission.AbortFrame();
         _propAdmissionPrepared = false;
@@ -1066,6 +1079,7 @@ internal sealed unsafe partial class GpuDevice
         ReleasePropFade();
         ReleasePropSurfaces();
         ReleasePropReceiver();
+        ReleasePropVolumes();
         _propMapped = null;
         _propGeometryMapped = null;
         _propAttributeViews = null;
