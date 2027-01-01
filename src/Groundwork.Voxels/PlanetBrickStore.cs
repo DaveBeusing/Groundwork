@@ -548,11 +548,8 @@ public sealed class PlanetBrickStore
                 }
                 else
                     SampleMaterialRow(row, materialRow);
-                foreach (var material in materialRow)
-                {
-                    if (material == 0)
-                        throw new InvalidOperationException("A generated cell must have a nonzero material identifier.");
-                }
+                if (materialRow.Contains((ushort)0))
+                    throw new InvalidOperationException("A generated cell must have a nonzero material identifier.");
                 materialTicks += measure ? Stopwatch.GetTimestamp() - densityEnd : 0;
             }
         }

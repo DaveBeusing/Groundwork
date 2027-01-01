@@ -112,11 +112,15 @@ internal static class WaterSpray
         return count;
     }
 
-    /// <summary>Radiance of the drops: the light of foam, and sunlight from all sides, because it passes through them.</summary>
-    internal static Vector3 Light(in WaterConstants sea)
+    /// <summary>
+    /// Radiance of the drops: the light of foam, and sunlight from all sides, because it passes through them. Clouds dim the
+    /// second part alone.
+    /// </summary>
+    internal static (Vector3 Sky, Vector3 Sun) Light(in WaterConstants sea)
     {
         var height = Vector3.Dot(sea.Sun, sea.Up);
-        return new Vector3(.86f, .89f, .90f) * (sea.IceLight + sea.SunLight * (Smooth(-0.02f, 0.1f, height) * (0.45f + 0.45f * MathF.Max(height, 0))));
+        var albedo = new Vector3(.86f, .89f, .90f);
+        return (albedo * sea.IceLight, albedo * sea.SunLight * (Smooth(-0.02f, 0.1f, height) * (0.45f + 0.45f * MathF.Max(height, 0))));
     }
 
     // A lake has waves too small for spray, and no drop of the sea flies over it.

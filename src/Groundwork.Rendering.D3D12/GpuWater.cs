@@ -38,7 +38,7 @@ internal sealed unsafe partial class GpuDevice
                 _waterDepthPipeline = CreateWaterPipeline("WaterDepth.ps.dxil", DXGI_FORMAT.DXGI_FORMAT_UNKNOWN);
                 _underwaterPipeline = CreateWaterPipeline("Underwater.ps.dxil", SceneColorFormat);
                 _waterConstants = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
-                    Buffer((ulong)(_frames.Length * WaterSurfaces * WaterConstantStride)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
+                    Buffer((ulong)((_frames.Length * WaterSurfaces + 1) * WaterConstantStride)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
                 ObserveResource(_waterConstants, D3D12ResourceOwner.SceneColor);
                 void* mapped = null;
                 var unread = new D3D12_RANGE();
@@ -67,6 +67,7 @@ internal sealed unsafe partial class GpuDevice
     {
         var water = scene.Water!.Value;
         _waterDrawCount = 0;
+        WriteWaterCloudShadow(scene);
         // A camera in a lake sees the water of this lake alone.
         if (WaterSurface.FindFlooded(water) is >= 0 and var flooded)
         {
@@ -141,6 +142,7 @@ internal sealed unsafe partial class GpuDevice
         var depth = heap->GetGPUDescriptorHandleForHeapStart();
         depth.ptr += _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         commands->SetGraphicsRootDescriptorTable(2, depth);
+        BindWaterCloudShadow(commands, 3);
         DrawWaterSurfaces(commands, target);
         RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE);
@@ -231,7 +233,7 @@ internal sealed unsafe partial class GpuDevice
             RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
             NumDescriptors = 1,
         };
-        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[3];
+        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[5];
         parameters[0] = new()
         {
             ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_CBV,
@@ -249,7 +251,22 @@ internal sealed unsafe partial class GpuDevice
             DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &range },
             ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
         };
-        var description = new D3D12_ROOT_SIGNATURE_DESC { NumParameters = 3, pParameters = parameters };
+        var cloudShadow = new D3D12_DESCRIPTOR_RANGE
+        {
+            RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV, NumDescriptors = 1, RegisterSpace = 2,
+        };
+        parameters[3] = new()
+        {
+            ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_CBV, Descriptor = new() { ShaderRegister = 3 },
+            ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+        };
+        parameters[4] = new()
+        {
+            ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+            DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &cloudShadow },
+            ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+        };
+        var description = new D3D12_ROOT_SIGNATURE_DESC { NumParameters = 5, pParameters = parameters };
         ID3DBlob* blob = null;
         ID3DBlob* error = null;
         try

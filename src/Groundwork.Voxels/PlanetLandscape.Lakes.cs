@@ -113,7 +113,7 @@ internal sealed partial class PlanetLandscape
 
     // A lake is a bowl in the ground. Its level lies below the lowest place on a ring around it, so the ground holds the
     // water on every side. Banks above the ring slope down to the shore, and lower ground between the samples is filled.
-    private void Fill(ReadOnlySpan<Lake?> lakes, double x, double y, double z, ref float height, ref float rough)
+    private void Fill(ReadOnlySpan<Lake?> lakes, double x, double y, double z, ref Cell cell, ref float height, ref float rough)
     {
         foreach (var lake in lakes)
         {
@@ -122,7 +122,7 @@ internal sealed partial class PlanetLandscape
             if (distance >= rim)
                 continue;
             var frequency = 1.6d / lake.Radius;
-            var shore = lake.Radius * Math.Clamp(.85f + .45f * Noise(x * frequency, y * frequency, z * frequency, _lakeSeed + 1), NearestShore, FarthestShore);
+            var shore = lake.Radius * Math.Clamp(.85f + .45f * Noise(x * frequency, y * frequency, z * frequency, _lakeSeed + 1, ref cell), NearestShore, FarthestShore);
             var bank = lake.Radius * BankPart;
             if (distance < shore)
             {

@@ -9,7 +9,7 @@ namespace Groundwork.Rendering.D3D12;
 internal sealed unsafe partial class GpuDevice
 {
     // The head of the constant buffer and all clouds, rounded up to the alignment of a view.
-    private const int SprayConstantStride = (80 + WaterSpray.Maximum * 32 + 255) & ~255;
+    private const int SprayConstantStride = (96 + WaterSpray.Maximum * 32 + 255) & ~255;
     private readonly SprayPuff[] _sprayPuffs = new SprayPuff[WaterSpray.Maximum];
     private int _sprayCount;
     private SprayConstants _sprayHead;
@@ -21,7 +21,7 @@ internal sealed unsafe partial class GpuDevice
 
     /// <summary>Head of the constant buffer in Spray.hlsl. The clouds follow it.</summary>
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct SprayConstants(Matrix4x4 ToClip, Vector3 Light, float PixelTangent);
+    private readonly record struct SprayConstants(Matrix4x4 ToClip, Vector3 SkyLight, float PixelTangent, Vector4 Sunlight);
 
     // Most frames have no wave that breaks close to the camera. They need no pass.
     private bool PrepareSpray(in RenderFrame frame, GpuTarget target)
@@ -36,8 +36,9 @@ internal sealed unsafe partial class GpuDevice
             return false;
         var view = scene.View;
         view.Translation = Vector3.Zero;
+        var (sky, sun) = WaterSpray.Light(sea);
         _sprayHead = new(view * Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView,
-            (float)target.Width / target.Height, scene.NearPlane, scene.FarPlane), WaterSpray.Light(sea), sea.PixelAngle);
+            (float)target.Width / target.Height, scene.NearPlane, scene.FarPlane), sky, sea.PixelAngle, new(sun, 0));
         if (_sprayMapped != null)
             return true;
         try
@@ -76,6 +77,10 @@ internal sealed unsafe partial class GpuDevice
         commands->SetPipelineState(_sprayPipeline);
         commands->SetGraphicsRootSignature(_sprayRoot);
         commands->SetGraphicsRootConstantBufferView(0, _sprayConstants->GetGPUVirtualAddress() + (ulong)offset);
+        var heap = _sceneColorSrv;
+        commands->SetDescriptorHeaps(1, &heap);
+        // Spray belongs to a surface in view, whose pass prepared the shade of this frame.
+        BindWaterCloudShadow(commands, 1);
         commands->DrawInstanced((uint)(3 * _sprayCount), 1, 0, 0);
     }
 
@@ -133,12 +138,28 @@ internal sealed unsafe partial class GpuDevice
 
     private ID3D12RootSignature* CreateSprayRoot()
     {
-        var parameter = new D3D12_ROOT_PARAMETER
+        var cloudShadow = new D3D12_DESCRIPTOR_RANGE
+        {
+            RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV, NumDescriptors = 1, RegisterSpace = 2,
+        };
+        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[3];
+        parameters[0] = new()
         {
             ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_CBV,
             ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_VERTEX,
         };
-        var description = new D3D12_ROOT_SIGNATURE_DESC { NumParameters = 1, pParameters = &parameter };
+        parameters[1] = new()
+        {
+            ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_CBV, Descriptor = new() { ShaderRegister = 3 },
+            ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_VERTEX,
+        };
+        parameters[2] = new()
+        {
+            ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+            DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &cloudShadow },
+            ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_VERTEX,
+        };
+        var description = new D3D12_ROOT_SIGNATURE_DESC { NumParameters = 3, pParameters = parameters };
         ID3DBlob* blob = null;
         ID3DBlob* error = null;
         try

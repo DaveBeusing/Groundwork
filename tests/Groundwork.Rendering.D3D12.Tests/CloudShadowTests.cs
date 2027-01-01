@@ -351,23 +351,122 @@ public sealed class CloudShadowTests
 
 public sealed partial class PresentationSmokeTests
 {
-    /// <summary>The shaders against the CPU reference, for a color that holds its light and for terrain with sunlight.</summary>
-    [TestMethod, TestCategory("WindowsDesktopSmoke")]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void WarpVolumeAuroraSceneOutputCloudShadowsFollowTheReference(bool sunlit)
+    // Large enough that the drops in the distance cover many pixels.
+    private const int SprayWidth = 384, SprayHeight = 216;
+
+    private static RenderFrame SprayBelowADeck(out int count)
     {
+        var frame = WithGlobeWater(WithGlobeLayers(SessionGlobeFrame(12, -.25f), ClosedDeck), 1);
+        var eye = frame.Sky!.Value.EyeMeters;
+        var up = Vector3.Normalize(new((float)eye.X, (float)eye.Y, (float)eye.Z));
+        var ground = up * (GlobeRadius + 1);
+        var scene = frame.Scene!.Value;
+        // The light in deep water has no dark twin to compare with.
+        var water = scene.Water!.Value with
+        {
+            Wind = .9f, Deep = default, Sunlight = new(frame.Sky!.Value.SunDirection, new(.5f), new(.1f)),
+            Shore = new(new(ground.X, ground.Y, ground.Z), Vector3.Normalize(Vector3.Cross(up, Vector3.UnitZ)), 64, 2,
+                Enumerable.Repeat(-.4f, 64 * 64).ToArray()),
+        };
+        var puffs = new SprayPuff[WaterSpray.Maximum];
+        count = 0;
+        for (var second = 0; second < 60 && count < 150; second++)
+        {
+            water = water with { Seconds = 1.7 * second };
+            count = WaterSpray.Fill(water, WaterSurface.Prepare(water, scene.View, scene.VerticalFieldOfView, SprayWidth, SprayHeight,
+                scene.NearPlane, scene.FarPlane, water.Sunlight, null), puffs);
+        }
+        foreach (var puff in puffs.AsSpan(0, count))
+            Assert.IsLessThan(.01f, CloudLayerField.SunlightThroughLayers(ClosedDeck, GlobeRadius,
+                (puff.Position + new Vector3((float)eye.X, (float)eye.Y, (float)eye.Z)) / GlobeRadius, frame.Sky!.Value.SunDirection));
+        return frame with { Scene = scene with { Water = water } };
+    }
+
+    [TestMethod]
+    public void TheSprayOfTheShadeCheckFliesBelowAClosedDeck()
+    {
+        _ = SprayBelowADeck(out var count);
+        Assert.IsGreaterThan(149, count);
+    }
+
+    /// <summary>Below a closed deck, water and spray look as without direct sunlight.</summary>
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public void WarpVolumeAuroraSceneOutputCloudShadowsReachTheSpray()
+    {
+        var diagnostics = new ResourceDiagnostics();
+        using var gpu = SessionGlobeDevice(resources: diagnostics);
+        var frame = SprayBelowADeck(out _);
+        var calm = Render(1, null, spray: false);
+        var bright = Render(1, null);
+        var shaded = Render(1, new(1));
+        var dark = Render(0, null);
+        int drops = 0, dimmed = 0, worst = 0;
+        for (var y = 0; y < bright.Height; y++)
+        for (var x = 0; x < bright.Width; x++)
+        {
+            for (var channel = 0; channel < 3; channel++)
+                worst = Math.Max(worst, Math.Abs(shaded.ColorAt(x, y)[channel] - dark.ColorAt(x, y)[channel]));
+            if (bright.ColorAt(x, y)[1] - calm.ColorAt(x, y)[1] < 8) continue;
+            drops++;
+            if (bright.ColorAt(x, y)[1] - shaded.ColorAt(x, y)[1] > 4) dimmed++;
+        }
+        Console.WriteLine($"SPRAY SHADE drops={drops}; dimmed={dimmed}; worst difference to no sunlight={worst}");
+        Assert.IsGreaterThan(50, drops);
+        Assert.IsGreaterThan(drops * 9 / 10, dimmed);
+        Assert.IsLessThanOrEqualTo(3, worst);
+        CloseFilteringDevice(gpu);
+        Assert.AreEqual(0UL, gpu.FinalDebugSummary!.Warnings);
+
+        OffscreenFrame Render(float direct, RenderCloudShadows? shadows, bool spray = true)
+        {
+            var scene = frame.Scene!.Value;
+            var water = scene.Water!.Value;
+            var image = RenderSessionGlobe(gpu, frame with
+            {
+                Scene = scene with
+                {
+                    CloudShadows = shadows,
+                    Water = water with { Shore = spray ? water.Shore : null, Sunlight = water.Sunlight!.Value with { Direct = new(.5f * direct) } },
+                },
+            }, D3D12OpticalStatus.ReadyRasterForeground, SprayWidth, SprayHeight);
+            Assert.IsTrue(diagnostics.TryRead(out var snapshot));
+            if (spray) Assert.IsTrue(snapshot.TryGetPass(GpuPassPlan.Spray, out _));
+            return image;
+        }
+    }
+
+    /// <summary>The shaders against the CPU reference, for a color that holds its light, for terrain with sunlight and for a
+    /// frozen sea, whose ice has no glint.</summary>
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    [DataRow("color")]
+    [DataRow("sunlit")]
+    [DataRow("ice")]
+    public void WarpVolumeAuroraSceneOutputCloudShadowsFollowTheReference(string ground)
+    {
+        var (sunlit, ice) = (ground == "sunlit", ground == "ice");
         using var gpu = SessionGlobeDevice(normals: sunlit);
         // The broken weather of CloudShadowTests: full sunlight, half shade and dark ground in one picture.
         var layers = new CloudLayers(7, Vector3.UnitX, new(86, 28, .7f, 20, 55, .5f, 0, 0), new(122, 6, .5f, 5, 80, .3f, 0, 0), default);
         var frame = WithGlobeLayers(SessionGlobeFrame(40, -.45f), layers);
         var sun = frame.Sky!.Value.SunDirection;
+        if (ice)
+        {
+            var eye = new PropPoint(frame.Sky!.Value.EyeMeters.X, frame.Sky!.Value.EyeMeters.Y, frame.Sky!.Value.EyeMeters.Z);
+            var length = Math.Sqrt(eye.LengthSquared);
+            var edges = new float[RenderIce.Longitudes];
+            frame = WithGlobeWater(frame, 1);
+            frame = frame with { Scene = frame.Scene!.Value with { Water = frame.Scene!.Value.Water!.Value with
+            {
+                // The light in deep water has no dark twin to compare with.
+                Wind = 0, Deep = default, Ice = new(new(eye.X / length, eye.Y / length, eye.Z / length), edges, edges, .1f),
+            } } };
+        }
         // Without direct light, with all of it, and with the share that the clouds let through.
         var dark = Render(0, null);
         var bright = Render(1, null);
         AssertVolumeAuroraSame(bright, Render(1, new(0)));
-        var shaded = Render(1, new(1) { SunlightInColor = sunlit ? default : Vector3.One });
-        AssertVolumeAuroraSame(shaded, Render(1, new(1) { SunlightInColor = sunlit ? default : Vector3.One }));
+        var shaded = Render(1, new(1) { SunlightInColor = ground == "color" ? Vector3.One : default });
+        AssertVolumeAuroraSame(shaded, Render(1, new(1) { SunlightInColor = ground == "color" ? Vector3.One : default }));
 
         var scene = frame.Scene!.Value;
         var projection = scene.View * Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView,
@@ -389,7 +488,7 @@ public sealed partial class PresentationSmokeTests
             errors.Add(MathF.Abs((Green(shaded, x, y) - Green(dark, x, y)) / light - expected));
         }
         errors.Sort();
-        Console.WriteLine($"CLOUD SHADOW sunlit={sunlit}: ground={errors.Count}; lit={lit}; covered={covered}; " +
+        Console.WriteLine($"CLOUD SHADOW {ground}: ground={errors.Count}; lit={lit}; covered={covered}; " +
             $"error mean={errors.Average():0.0000}; p99={errors[errors.Count * 99 / 100]:0.000}; max={errors[^1]:0.000}");
         Assert.IsGreaterThan(5000, errors.Count);
         Assert.IsGreaterThan(200, lit);
@@ -402,8 +501,10 @@ public sealed partial class PresentationSmokeTests
         {
             Scene = frame.Scene!.Value with
             {
-                Tint = new(new Vector3(sunlit ? 1 : direct), 1), CloudShadows = shadows,
+                // Ground that shows through the gaps of the ice must not change with the light of the water.
+                Tint = new(new Vector3(ground == "color" ? direct : 1), 1), CloudShadows = shadows,
                 Sunlight = sunlit ? new RenderSunlight(sun, new(.8f * direct), new(.2f)) : null,
+                Water = ice ? frame.Scene!.Value.Water!.Value with { Sunlight = new(sun, new(.5f * direct), new(.1f)) } : null,
             },
         }, D3D12OpticalStatus.ReadyRasterForeground);
 

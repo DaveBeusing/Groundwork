@@ -57,6 +57,8 @@ Lakes cost nothing measurable: 813 against 819 µs at p95 and 296 against 294 µ
 
 Channels and ledges cost time in the mountains only. With the recipe of a game, ridges 300 cells apart, 24 and 16, and 24 places on each of two seeds, all bricks around a place together take 16 to 27 % longer in the mountains, 1,041 to 1,274 against 898 to 1,001 ms. That includes 1 to 4 % more bricks, because the bounds are wider. Elsewhere the number of bricks is the same and the time differs by 4 to 6 %, about the noise of the shared machine. Distant elevations take about 5 % longer.
 
+Each thread keeps the gradients of the last cell of each noise, about 2.7 kB, because most control points of a tile share their cells. Rows take the distances from the centre four at a time. In the same mountains, with 20 and 16, a brick takes 0.38 instead of 0.50 ms, and 0.29 instead of 0.37 ms on plains. That is less than the 0.44 ms of mountains without channels and ledges before. Measured over 911 and 573 bricks in two alternating runs, for each brick the fastest of nine times, with the same bits before and after.
+
 The distant terrain of a recipe with channels takes the slope of a vertex over half of its cell, which is 2 to 10 cells to each side, and over two cells for other recipes. Channels are narrower than its cells, and a slope at one point would show a random side of them. On two seeds the normals then lie 5.9 degrees off the triangles instead of 7.4 to 7.5, and rock covers 16.4 to 20.3 % in the distance and 16.6 to 20.4 % on the ground.
 
 ## Limits of channels and ledges
