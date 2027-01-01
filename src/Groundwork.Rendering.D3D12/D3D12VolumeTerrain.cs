@@ -45,6 +45,9 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// Needs <see cref="PropSunlight"/> and a device with these textures. Other props stay as they are.</summary>
     public bool PropSurfaces { get; init; }
 
+    /// <summary>Optional wind in the props that have <see cref="D3D12PropAsset.NearWind"/>. Without it every prop stands still.</summary>
+    public RenderWind? PropWind { get; init; }
+
     /// <summary>Adds procedural fine structure to terrain without a material. Needs <see cref="Sunlight"/>.
     /// The opacity of the vertex color sets its strength: 255 is the full structure, 0 none.</summary>
     public bool TerrainGrain { get; init; }
@@ -618,6 +621,7 @@ public sealed partial class D3D12Renderer
             PropSunlight = camera.PropSunlight,
             PropSurfaces = camera.PropSurfaces,
             PropGroundReflectance = camera.PropGroundReflectance,
+            PropWind = camera.PropWind,
             TerrainGrainOffset = camera is { TerrainGrain: true, Sunlight: not null, TerrainMaterial: null }
                 ? GrainOffset(camera.View.Frame.Origin) : null,
             TerrainRock = camera.TerrainRock,

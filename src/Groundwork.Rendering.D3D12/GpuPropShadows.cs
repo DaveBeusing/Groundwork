@@ -29,7 +29,8 @@ internal sealed unsafe partial class GpuDevice
 
     // Everything besides the terrain key that decides the prop depth of a cascade.
     private readonly record struct PropShadowState(D3D12PropCells? Stream, ulong ViewVersion, ulong ResidentRevision,
-        ulong Casters, ulong FadingCasters, ulong BlendedCasters, PropPoint BlendEye, GpuPropMaterialSet? Materials, bool Fading);
+        ulong Casters, ulong FadingCasters, ulong BlendedCasters, PropPoint BlendEye, GpuPropMaterialSet? Materials, bool Fading,
+        PropWindState Wind);
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct PropShadowConstants(Matrix4x4 LightViewProjection, float AlphaCutoff, float Complements, Vector2 Padding);
@@ -48,8 +49,8 @@ internal sealed unsafe partial class GpuDevice
             Props = state.Stream,
             PropOrigin = scene.PropOrigin.GetValueOrDefault(),
             PropEye = scene.PropEye,
-            NearKind = Kind(work.NearKind, WithFade(state, work.Near, scene), _nearShadowProps),
-            FarKind = Kind(work.FarKind, WithFade(state, work.Far, scene), _farShadowProps),
+            NearKind = Kind(work.NearKind, WithMotion(state, work.Near, scene), _nearShadowProps),
+            FarKind = Kind(work.FarKind, WithMotion(state, work.Far, scene), _farShadowProps),
         };
 
         // A fade changes the depth in every frame, and the last faded depth is not the settled one.
@@ -57,16 +58,22 @@ internal sealed unsafe partial class GpuDevice
             kind == ShadowPassKind.Cached && (current.Fading || current != cached) ? ShadowPassKind.Draw : kind;
     }
 
-    // Only a running fade inside the light of this map changes its depth.
-    private PropShadowState WithFade(in PropShadowState state, in ShadowMapKey map, in RenderScene scene)
+    // Only a running fade or a plant that the wind moves inside the light of this map changes its depth.
+    private PropShadowState WithMotion(in PropShadowState state, in ShadowMapKey map, in RenderScene scene)
     {
-        if (state.Stream is not { } stream || state.FadingCasters == 0 || !_propFadeRunning || !map.Cascade.Valid)
+        if (state.Stream is not { } stream || !map.Cascade.Valid)
             return state;
+        var fading = _propFadeRunning ? state.FadingCasters : 0;
+        var swaying = _propWindFrame.Moving ? state.Casters & stream.WindModels : 0;
+        if ((fading | swaying) == 0)
+            return state;
+        var origin = scene.PropOrigin.GetValueOrDefault();
+        var column = PropShadowColumnOf(map);
         lock (stream.Gate)
             return state with
             {
-                Fading = stream.Admission.HasFadingShadowCaster(scene.PropEye, scene.PropOrigin.GetValueOrDefault(),
-                    PropShadowColumnOf(map), state.FadingCasters, _propFadeProgress),
+                Fading = fading != 0 && stream.Admission.HasFadingShadowCaster(scene.PropEye, origin, column, fading, _propFadeProgress),
+                Wind = swaying != 0 && stream.Admission.HasSwayingShadowCaster(scene.PropEye, origin, column, swaying) ? _propWindFrame : default,
             };
     }
 
@@ -95,7 +102,7 @@ internal sealed unsafe partial class GpuDevice
             var eye = blended == 0 ? default : new PropPoint(Math.Round(scene.PropEye.X * 4) / 4,
                 Math.Round(scene.PropEye.Y * 4) / 4, Math.Round(scene.PropEye.Z * 4) / 4);
             return casters == 0 ? default : new(stream, stream.ViewVersion, stream.Admission.ResidentColorRevision, casters, fading, blended, eye,
-                stream.HasMaskedShadowCasters ? _frameTerrainMaterials?.PropMaterials : null, Fading: false);
+                stream.HasMaskedShadowCasters ? _frameTerrainMaterials?.PropMaterials : null, Fading: false, Wind: default);
         }
     }
 
@@ -117,8 +124,14 @@ internal sealed unsafe partial class GpuDevice
         try
         {
             EnsureFrameSrv();
-            _propShadowRoot = CreatePropShadowRoot();
+            _propShadowRoot = CreatePropShadowRoot(wind: stream.WindModels != 0);
             _propShadowPipeline = CreatePropShadowPipeline("PropShadow.vs.dxil", null);
+            if (stream.WindModels != 0)
+            {
+                _propWindShadowPipeline = CreatePropShadowPipeline("PropShadowWind.vs.dxil", null);
+                if (_propFadeSpans.Length != 0)
+                    _propWindShadowFadePipeline = CreatePropShadowPipeline("PropShadowWind.vs.dxil", "PropShadowFade.ps.dxil");
+            }
             if (_propFadeSpans.Length != 0)
                 _propShadowFadePipeline = CreatePropShadowPipeline("PropShadow.vs.dxil", "PropShadowFade.ps.dxil");
             if (stream.HasMaskedShadowCasters)
@@ -153,7 +166,7 @@ internal sealed unsafe partial class GpuDevice
             if (!ReferenceEquals(state.Stream, stream))
                 return;
             var map = index == 0 ? work.Near : work.Far;
-            recorded = WithFade(state, map, new RenderScene { PropOrigin = work.PropOrigin, PropEye = work.PropEye });
+            recorded = WithMotion(state, map, new RenderScene { PropOrigin = work.PropOrigin, PropEye = work.PropEye });
             // The submission must refuse this recording when the cut changes, even if no prop is drawn.
             _propFrameStream = stream;
             _propFrameVersion = stream.ViewVersion;
@@ -181,7 +194,9 @@ internal sealed unsafe partial class GpuDevice
                 if (counts[group] == 0)
                     continue;
                 ref readonly var asset = ref stream.Assets[group / 2];
-                var pipeline = asset.AlphaMaskRequired ? _propShadowMaskPipeline :
+                var moving = (group & 1) == 0 && MovesInWind(group / 2);
+                var pipeline = moving ? selection.Fading[group] ? _propWindShadowFadePipeline : _propWindShadowPipeline :
+                    asset.AlphaMaskRequired ? _propShadowMaskPipeline :
                     selection.Fading[group] ? _propShadowFadePipeline : _propShadowPipeline;
                 if (pipeline != bound)
                 {
@@ -193,6 +208,8 @@ internal sealed unsafe partial class GpuDevice
                 commands->SetGraphicsRoot32BitConstant(0, complements, 17);
                 if (asset.AlphaMaskRequired)
                     BindPropShadowMask(commands, asset.Model.Material, group);
+                if (moving)
+                    BindPropWindInputs(commands, group / 2, rootParameter: 4);
                 var vertices = _propMeshes![group].Vertices;
                 var indices = _propMeshes[group].Indices;
                 commands->IASetVertexBuffers(0, 1, &vertices);
@@ -227,7 +244,7 @@ internal sealed unsafe partial class GpuDevice
         var vertexShader = LoadShader(vertexName);
         var pixelShader = pixelName is null ? [] : LoadShader(pixelName);
         var masked = pixelName == "PropShadowMask.ps.dxil";
-        fixed (byte* vs = vertexShader, ps = pixelShader, position = "POSITION\0"u8, texcoord = "TEXCOORD\0"u8)
+        fixed (byte* vs = vertexShader, ps = pixelShader, position = "POSITION\0"u8, texcoord = "TEXCOORD\0"u8, wind = "WIND\0"u8)
         {
             D3D12_INPUT_ELEMENT_DESC* elements = stackalloc D3D12_INPUT_ELEMENT_DESC[2]
             {
@@ -235,12 +252,15 @@ internal sealed unsafe partial class GpuDevice
                 // Texture coordinates follow the normal in the attribute stream.
                 new() { SemanticName = (sbyte*)texcoord, Format = DXGI_FORMAT.DXGI_FORMAT_R32G32_FLOAT, InputSlot = 1, AlignedByteOffset = 12 },
             };
+            var moving = vertexName == "PropShadowWind.vs.dxil";
+            if (moving)
+                elements[1] = PropWindElement((sbyte*)wind);
             var description = new D3D12_GRAPHICS_PIPELINE_STATE_DESC
             {
                 pRootSignature = _propShadowRoot,
                 VS = new D3D12_SHADER_BYTECODE { pShaderBytecode = vs, BytecodeLength = (nuint)vertexShader.Length },
                 PS = new D3D12_SHADER_BYTECODE { pShaderBytecode = ps, BytecodeLength = (nuint)pixelShader.Length },
-                InputLayout = new D3D12_INPUT_LAYOUT_DESC { pInputElementDescs = elements, NumElements = masked ? 2u : 1u },
+                InputLayout = new D3D12_INPUT_LAYOUT_DESC { pInputElementDescs = elements, NumElements = masked || moving ? 2u : 1u },
                 SampleMask = uint.MaxValue,
                 RasterizerState = new D3D12_RASTERIZER_DESC
                 {
@@ -269,7 +289,7 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
-    private ID3D12RootSignature* CreatePropShadowRoot()
+    private ID3D12RootSignature* CreatePropShadowRoot(bool wind)
     {
         var map = new D3D12_DESCRIPTOR_RANGE
         {
@@ -277,7 +297,7 @@ internal sealed unsafe partial class GpuDevice
             NumDescriptors = 1,
             BaseShaderRegister = 4,
         };
-        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[4];
+        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[5];
         parameters[0] = new()
         {
             ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
@@ -296,6 +316,7 @@ internal sealed unsafe partial class GpuDevice
             ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
             DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &map },
         };
+        parameters[4] = PropWindParameter;
         // The filter of the drawn props, so the mask has the same edge.
         var sampler = new D3D12_STATIC_SAMPLER_DESC
         {
@@ -310,7 +331,7 @@ internal sealed unsafe partial class GpuDevice
         };
         var description = new D3D12_ROOT_SIGNATURE_DESC
         {
-            NumParameters = 4,
+            NumParameters = wind ? 5u : 4u,
             pParameters = parameters,
             NumStaticSamplers = 1,
             pStaticSamplers = &sampler,
@@ -342,6 +363,9 @@ internal sealed unsafe partial class GpuDevice
         if (_propShadowMapped != null) _propShadowReferences->Unmap(0, null);
         ReleaseObservedResource(_propShadowReferences);
         Release(_propShadowMaskPipeline);
+        Release(_propWindShadowPipeline);
+        Release(_propWindShadowFadePipeline);
+        _propWindShadowPipeline = _propWindShadowFadePipeline = null;
         Release(_propShadowFadePipeline);
         Release(_propShadowPipeline);
         Release(_propShadowRoot);

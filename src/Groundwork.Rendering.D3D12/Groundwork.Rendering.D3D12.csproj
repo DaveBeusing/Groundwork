@@ -45,6 +45,8 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/PropsSurfaceShadowed.ps.dxil" LogicalName="PropsSurfaceShadowed.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/PropsSurfaceShadowedFade.ps.dxil" LogicalName="PropsSurfaceShadowedFade.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Props.vs.dxil" LogicalName="Props.vs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/PropsWind.vs.dxil" LogicalName="PropsWind.vs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/PropShadowWind.vs.dxil" LogicalName="PropShadowWind.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Cube.vs.dxil" LogicalName="Cube.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/TerrainNormals.vs.dxil" LogicalName="TerrainNormals.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/ShadowDepth.vs.dxil" LogicalName="ShadowDepth.vs.dxil" WithCulture="false" />

@@ -61,3 +61,7 @@ dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --filter "FullyQua
 ```
 
 `Warp` instead of `Hardware` only checks that the command works. The comparison is a diagnostic and has not been run on the reference machine yet. Use an exclusive measurement window.
+
+## Wind
+
+`D3D12PropAsset.NearWind` and `VolumeCamera.PropWind` let the near meshes of plants sway with their shadows. Without both nothing changes. See [plants in the wind](architecture/prop-wind.md).

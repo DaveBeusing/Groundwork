@@ -26,6 +26,10 @@ public readonly record struct D3D12PropAsset(PropModel Model, RenderMesh Near, R
     public int? Surface { get; init; }
     public CookedVertexAttributes? NearAttributes { get; init; }
     public CookedVertexAttributes? FarAttributes { get; init; }
+    /// <summary>Lets the near mesh move in frames with <see cref="VolumeCamera.PropWind"/>. Only opaque props without attributes can.</summary>
+    /// <remarks>The radius of the model grows to <see cref="PropWindWeights.Radius"/>, so a moving plant is never culled too early.
+    /// The movement ends at NearEnter of the model, because the far mesh stands still.</remarks>
+    public PropWindWeights? NearWind { get; init; }
 }
 
 public readonly record struct D3D12PropStatistics(int UploadBytes, int PayloadBytes, int MetadataBytes, int Draws,
@@ -67,6 +71,7 @@ public sealed partial class D3D12PropCells
     internal readonly bool HasTransparentAssets;
     internal readonly bool HasMaterialAssets;
     internal readonly bool HasSurfaceAssets;
+    internal readonly ulong WindModels; // One bit per asset.
     internal readonly ulong ShadowCasters; // One bit per asset.
     internal readonly bool HasMaskedShadowCasters;
     internal readonly ulong MeshBlends; // One bit per asset.
@@ -152,7 +157,12 @@ public sealed partial class D3D12PropCells
                 !HasCompleteAttributes(asset.NearAttributes, asset.Near.Positions.Length) ||
                 !HasCompleteAttributes(asset.FarAttributes, asset.Far.Positions.Length)))
                 throw new ArgumentException("Opaque material props require complete matching attributes for both LODs.", nameof(assets));
-            models[i] = asset.Model;
+            if (asset.NearWind is { } wind)
+            {
+                if (asset.Transparent || hasAttributes || !ReferenceEquals(wind.Mesh, asset.Near) || !asset.Near.PackedNormals.IsEmpty)
+                    throw new ArgumentException("Wind weights must belong to the near mesh of an opaque prop without attributes.", nameof(assets));
+                WindModels |= 1UL << i;
+            }
             for (var lod = 0; lod < 2; lod++)
             {
                 var mesh = lod == 0 ? asset.Near : asset.Far;
@@ -163,7 +173,8 @@ public sealed partial class D3D12PropCells
                 foreach (var vertex in mesh.Positions)
                     if ((double)vertex.X * vertex.X + (double)vertex.Y * vertex.Y + (double)vertex.Z * vertex.Z > radius * radius)
                         throw new ArgumentException("Prop radius must enclose both LOD meshes.", nameof(assets));
-                var bytes = (long)mesh.Positions.Length * (mesh.PackedNormals.IsEmpty ? 16 : 20) + 4L * mesh.Indices.Length +
+                var bytes = (lod == 0 ? GpuDevice.PropWindBytes(asset.NearWind) : 0) +
+                    (long)mesh.Positions.Length * (mesh.PackedNormals.IsEmpty ? 16 : 20) + 4L * mesh.Indices.Length +
                     (attributes is null ? 0 : (long)attributes.VertexCount * GpuDevice.PropAttributeVertexStride);
                 meshBytes += bytes;
                 if (bytes > MaximumUploadBytes - 16L * limits.ResidentInstances)
@@ -172,6 +183,12 @@ public sealed partial class D3D12PropCells
             // Geometry is immutable RenderMesh-owned data, not caller descriptors.
             if (!PropOpticalModelBounds.TryCreate(asset.Near, asset.Far, out opticalModelBounds[i]))
                 throw new ArgumentException("Both prop LODs require finite geometry bounds.", nameof(assets));
+            if (asset.NearWind is { } moving)
+            {
+                copiedAssets[i] = asset with { Model = asset.Model with { Radius = Math.Max(asset.Model.Radius, moving.Radius) } };
+                opticalModelBounds[i] = opticalModelBounds[i].Enclosing(moving.Radius);
+            }
+            models[i] = copiedAssets[i].Model;
         }
 
         GpuDevice.MeasurePropAttributeCpuMemory(assets, out var attributeSource, out var attributeHeaders);

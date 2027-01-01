@@ -155,10 +155,10 @@ internal sealed unsafe partial class GpuDevice
 
     // Draws one bound group whose references have fading runs. Settled runs come first with the bound pipeline.
     private bool TryDrawFadingPropGroup(ID3D12GraphicsCommandList* commands, D3D12PropCells stream, int group, int start, int end,
-        ulong references, uint indexCount, bool useMaterial, bool useSurface, in DrawConstants constants, ref bool previousMaterial, out int draws)
+        ulong references, uint indexCount, bool useMaterial, bool useSurface, int windAsset, in DrawConstants constants, ref bool previousMaterial, out int draws)
     {
         draws = 0;
-        var pipeline = useMaterial ? _propMaterialFadePipeline : useSurface ? OpaquePropSurfaceFadePipeline : OpaquePropFadePipeline;
+        var pipeline = useMaterial ? _propMaterialFadePipeline : windAsset >= 0 ? _propWindFadePipeline : useSurface ? OpaquePropSurfaceFadePipeline : OpaquePropFadePipeline;
         if (_propFadeSpanCount == 0 || pipeline == null) return false;
         var spans = PropFadeSpansOf(start, end);
         if (spans.IsEmpty) return false;
@@ -180,7 +180,7 @@ internal sealed unsafe partial class GpuDevice
                 commands->SetGraphicsRoot32BitConstants(0, PropMaterialConstantCount, data, 0);
             BindPropMaterialInputs(commands, payload, references);
         }
-        else
+        else if (windAsset < 0) // The fade pipeline of moving props shares their root.
         {
             if (_propsReceive)
                 BindPropReceiver(commands);

@@ -393,6 +393,8 @@ internal sealed unsafe partial class GpuDevice
             }
             MeasurePropAttributeCpuMemory(stream.Assets, out var attributeSource, out var attributeHeaders);
             timing.Source += attributeSource;
+            foreach (ref readonly var asset in stream.Assets.AsSpan())
+                timing.Source += PropWindBytes(asset.NearWind);
             timing.Scratch += (_propAttributeViews?.Length ?? 0) * (long)Unsafe.SizeOf<D3D12_VERTEX_BUFFER_VIEW>();
             timing.Scratch += (_propMeshes?.Length ?? 0) * (long)Unsafe.SizeOf<PackedMesh>() +
                 (_visibleProps?.Length ?? 0) * (long)Unsafe.SizeOf<VisibleProp>() +
@@ -559,8 +561,8 @@ internal sealed unsafe partial class GpuDevice
         in DrawConstants constants)
     {
         commands->SetPipelineState(_transparentPropPipeline);
-        // Opaque groups with a material or a fade leave another root signature bound.
-        if (stream.HasMaterialAssets || stream.HasSurfaceAssets || stream.Fade.IsEnabled)
+        // Opaque groups with a material, a fade or wind leave another root signature bound.
+        if (stream.HasMaterialAssets || stream.HasSurfaceAssets || stream.Fade.IsEnabled || _propWindFrame.Moving)
             BindPropConstants(commands, constants);
         float* blendFactor = stackalloc float[4] { 0.38f, 0.38f, 0.38f, 1f };
         commands->OMSetBlendFactor(blendFactor);
@@ -636,7 +638,8 @@ internal sealed unsafe partial class GpuDevice
                     BindPropConstants(commands, constants);
                 }
                 if (useSurface) commands->SetPipelineState(OpaquePropSurfacePipeline);
-                previousMaterial = useMaterial || useSurface;
+                var moving = !transparent && first.Lod == 0 && BindPropWindGroup(commands, asset, constants);
+                previousMaterial = useMaterial || useSurface || moving;
                 var vertices = mesh.Vertices;
                 var indices = mesh.Indices;
                 commands->IASetVertexBuffers(0, 1, &vertices);
@@ -648,7 +651,7 @@ internal sealed unsafe partial class GpuDevice
                 commands->IASetIndexBuffer(&indices);
                 // SV_InstanceID starts at zero for each draw. Point that draw at its own reference range.
                 if (transparent || !TryDrawFadingPropGroup(commands, stream, group, start, end, references, mesh.DrawCount,
-                    useMaterial, useSurface, constants, ref previousMaterial, out var fadingDraws))
+                    useMaterial, useSurface, moving ? asset : -1, constants, ref previousMaterial, out var fadingDraws))
                 {
                     commands->SetGraphicsRootShaderResourceView(2, referenceAddress);
                     commands->DrawIndexedInstanced(mesh.DrawCount, (uint)(end - start), 0, 0, 0);
@@ -715,6 +718,7 @@ internal sealed unsafe partial class GpuDevice
         _propWrittenReferenceStamp = 0;
         _propNativeBytes = (long)(dataBytes + geometryBytes);
         _propMeshes = new PackedMesh[stream.Assets.Length * 2];
+        _propWindViews = stream.WindModels != 0 ? new D3D12_VERTEX_BUFFER_VIEW[stream.Assets.Length] : null;
         _propAttributeViews = stream.HasMaterialAssets || stream.HasSurfaceAssets ? new D3D12_VERTEX_BUFFER_VIEW[_propMeshes.Length] : null;
         _visibleProps = new VisibleProp[stream.Limits.ResidentInstances];
         _propResidentPayloads = new int[stream.Limits.Cells][];
@@ -770,10 +774,12 @@ internal sealed unsafe partial class GpuDevice
             var mesh = (_propMeshCursor & 1) == 0 ? asset.Near : asset.Far;
             var layout = GetMeshLayout(mesh, indexFree: false);
             var attributes = (_propMeshCursor & 1) == 0 ? asset.NearAttributes : asset.FarAttributes;
-            var bytes = checked(layout.Size + (attributes is null ? 0 : attributes.VertexCount * PropAttributeVertexStride));
+            var wind = (_propMeshCursor & 1) == 0 ? asset.NearWind : null;
+            var bytes = checked(layout.Size + (attributes is null ? 0 : attributes.VertexCount * PropAttributeVertexStride) + PropWindBytes(wind));
             if (bytes > available - _propPayloadWritten)
                 return;
             _propMeshes[_propMeshCursor] = PackPropMesh(mesh, attributes, layout, _propMeshCursor, stream.Assets[_propMeshCursor / 2].Surface);
+            if (wind is not null) PackPropWind(wind, _propMeshCursor / 2);
             _propMeshCursor++;
             _propPayloadWritten += bytes;
         }
@@ -1073,6 +1079,7 @@ internal sealed unsafe partial class GpuDevice
             _propGeometry->Unmap(0, null);
         ReleaseObservedResource(_propData);
         ReleaseObservedResource(_propGeometry);
+        ReleasePropWind();
         Release(_propPipeline);
         Release(_transparentPropPipeline);
         Release(_propRoot);
