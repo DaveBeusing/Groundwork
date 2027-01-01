@@ -75,6 +75,9 @@ float4 SprayPS(SprayVertex input) : SV_Target
     float inside = saturate(1 - dot(input.Corner, input.Corner));
     // The cloud fades towards the water, or the surface would cut it along a line.
     float water = Smooth(0.05, 0.9, input.Shape.z + input.Corner.y);
+    // Much of the triangle lies outside of the disc or below the water.
+    if (inside * water <= 0)
+        discard;
     // Each cloud is turned in its own way, so the lattice of the noise does not show.
     float2 turn;
     sincos(6.2831853 * input.Shape.y, turn.x, turn.y);

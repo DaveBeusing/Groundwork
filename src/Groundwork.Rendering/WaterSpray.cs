@@ -17,10 +17,15 @@ internal readonly record struct SprayPuff(Vector3 Position, float Radius, float 
 /// </summary>
 internal static class WaterSpray
 {
-    internal const int Maximum = 512, DropsPerBurst = 7;
+    internal const int Maximum = 512;
     private const double SiteMeters = 2.5;
     private const int Reach = 22;
     private const float PeriodSeconds = 5, LifeSeconds = 1.6f;
+    // From the middle outwards. If there are more clouds than fit, the farthest are missing.
+    private static readonly (sbyte X, sbyte Y)[] Sites = [.. Enumerable.Range(0, (2 * Reach + 1) * (2 * Reach + 1))
+        .Select(index => (X: index % (2 * Reach + 1) - Reach, Y: index / (2 * Reach + 1) - Reach))
+        .Where(site => site.X * site.X + site.Y * site.Y <= Reach * Reach)
+        .OrderBy(site => site.X * site.X + site.Y * site.Y).Select(site => ((sbyte)site.X, (sbyte)site.Y))];
     // Camera heights from which no drop can be told apart.
     internal const float MaximumAltitude = 60;
 
@@ -42,11 +47,9 @@ internal static class WaterSpray
             _ => (water.Eye.X, water.Eye.Y, water.Eye.Z) };
         var scale = water.RadiusMeters / Math.Abs(c);
         int middleX = (int)Math.Floor(a * scale / SiteMeters), middleY = (int)Math.Floor(b * scale / SiteMeters);
-        for (var y = middleY - Reach; y <= middleY + Reach; y++)
-        for (var x = middleX - Reach; x <= middleX + Reach; x++)
+        foreach (var site in Sites)
         {
-            if ((x - middleX) * (x - middleX) + (y - middleY) * (y - middleY) > Reach * Reach)
-                continue;
+            int x = middleX + site.X, y = middleY + site.Y;
             var hash = Hash((uint)x, (uint)y, (uint)side + (c < 0 ? 3u : 0));
             var turn = water.Seconds / PeriodSeconds + Unit(hash.X);
             var index = Math.Floor(turn);
@@ -65,7 +68,7 @@ internal static class WaterSpray
             if (Vector3.Dot(place, sea.Forward) < -4 ||
                 MathF.Abs(Vector3.Dot(place, sea.Right)) > (ahead * width + 5 * MathF.Sqrt(1 + width * width)) * width)
                 continue;
-            var near = Smooth(1, 2.5f, distance) * (1 - Smooth(38, 54, distance));
+            var near = Smooth(2.5f, 6, distance) * (1 - Smooth(38, 54, distance));
             if (!(near > 0) || InLake(water, px, py, pz))
                 continue;
 
@@ -88,7 +91,9 @@ internal static class WaterSpray
             var force = MathF.Sqrt(sea.WaveSpread / 0.3f) * (0.6f + 0.6f * strength);
             // The clouds stand side by side along the crest.
             var along = Vector3.Cross(up, wind);
-            for (var drop = 0; drop < DropsPerBurst && count < puffs.Length; drop++)
+            // Close clouds fill the image, and far ones are small. Both need fewer. The last one fades, so none jumps.
+            var drops = 2.5f + 4.5f * Smooth(2, 10, distance) * (1 - 0.7f * Smooth(14, 45, distance));
+            for (var drop = 0; drop < drops && count < puffs.Length; drop++)
             {
                 hash = Hash(hash.Z, hash.X, (uint)drop);
                 float rise = (1.2f + 2 * Unit(hash.X)) * force, blown = (1.2f + 3.5f * water.Wind) * (0.5f + Unit(hash.Y));
@@ -100,7 +105,7 @@ internal static class WaterSpray
                     continue;
                 var faded = 1 - age / LifeSeconds;
                 puffs[count++] = new(place + up * over + wind * (blown * age) + along * (aside * (2 + age)), radius,
-                    0.8f * strength * near * faded * Smooth(0, 0.12f, age), age / LifeSeconds, Unit(hash.Y * 17), over - 0.3f * start);
+                    0.8f * MathF.Min(drops - drop, 1) * strength * near * faded * Smooth(0, 0.12f, age), age / LifeSeconds, Unit(hash.Y * 17), over - 0.3f * start);
             }
         }
         puffs[..count].Sort(static (left, right) => right.Position.LengthSquared().CompareTo(left.Position.LengthSquared()));

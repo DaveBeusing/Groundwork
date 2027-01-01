@@ -66,10 +66,11 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
 - **Light in crests:** the color of deep water grows with the height of the wave, most against the sun.
 - **Distance:** a wave fades out as soon as a pixel covers more of it than it can show. Its slope then widens the glint
   and lowers the reflection at the horizon, so distant water neither flickers nor turns into a mirror.
-- **Spray:** places on a grid of 2.5 m ask in turn, every five seconds, whether a crest breaks there. If so, seven small clouds
-  fly from it with the wind for 1.6 s. Everything follows from place and time, without a state. The CPU places at most 512
-  clouds up to 54 m away, and a frame without one has no `Spray` pass. Close to the camera the mist shows single drops. It ends
-  at terrain and at the surface. There is none on lakes, under ice, in the simple sea, below a wind of 0.15 or above 60 m.
+- **Spray:** places on a grid of 2.5 m ask in turn, every five seconds, whether a crest breaks there. If so, up to seven small
+  clouds fly from it with the wind for 1.6 s, fewer of them close to the camera and far away. Everything follows from place
+  and time, without a state. The CPU places at most 512 clouds up to 54 m away and leaves out the farthest if there are more.
+  A frame without one has no `Spray` pass. Close to the camera the mist shows single drops. It ends at terrain and at the
+  surface. There is none on lakes, under ice, in the simple sea, below a wind of 0.15 or above 60 m.
 - **Coast:** `RenderWater.Shore` is a small grid with the height of the ground around the camera. Where it is shallow, more waves
   break into spray, and land has none. Without it only the crests of the open sea spray.
 - **Fog:** the distance fog of the scene covers water as it covers terrain.

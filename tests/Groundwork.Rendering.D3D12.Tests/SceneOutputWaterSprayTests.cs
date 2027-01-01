@@ -79,6 +79,29 @@ public sealed class SceneOutputWaterSprayTests
     }
 
     [TestMethod]
+    public void TooManyCloudsLoseTheFarthest()
+    {
+        var all = new SprayPuff[WaterSpray.Maximum];
+        var few = new SprayPuff[40];
+        var checkedImages = 0;
+        for (var second = 0; second < 30; second++)
+        {
+            var water = Water(1.7 * second, 1) with { Shore = Shore(-.4f) };
+            var sea = WaterSurface.Prepare(water, Matrix4x4.Identity, 1, 1920, 1080, .1f, 1000, Day, null);
+            var count = WaterSpray.Fill(water, sea, all);
+            if (count is < 100 or WaterSpray.Maximum)
+                continue;
+            checkedImages++;
+            Assert.AreEqual(few.Length, WaterSpray.Fill(water, sea, few));
+            // The wind carries the clouds of a burst some metres away, so the order of the bursts is not quite theirs.
+            Assert.IsLessThan(.75f * all[..count].Average(puff => puff.Position.Length()), few.Average(puff => puff.Position.Length()));
+            foreach (var puff in few)
+                CollectionAssert.Contains(all, puff);
+        }
+        Assert.IsGreaterThan(5, checkedImages);
+    }
+
+    [TestMethod]
     public void CloudsStayInTheWorldWhileTheCameraMovesAndFlyWithTime()
     {
         const double step = .35;
@@ -90,8 +113,8 @@ public sealed class SceneOutputWaterSprayTests
             var moved = Fill(Water(1.7 * second, east: step) with { Shore = Shore(-.4f) }).ToDictionary(puff => puff.Seed);
             foreach (var puff in Fill(water))
             {
-                // Clouds at the edge of the image come and go.
-                if (puff.Position.Length() is < 4 or > 35 || MathF.Abs(puff.Position.X) > -.6f * puff.Position.Z)
+                // Clouds at the edge of the image come and go, and the last one of a burst fades with the distance.
+                if (puff.Opacity < .05f || puff.Position.Length() is < 4 or > 35 || MathF.Abs(puff.Position.X) > -.6f * puff.Position.Z)
                     continue;
                 all++;
                 if (moved.TryGetValue(puff.Seed, out var other) && Vector3.Distance(puff.Position, other.Position + new Vector3((float)step, 0, 0)) < .01f)
