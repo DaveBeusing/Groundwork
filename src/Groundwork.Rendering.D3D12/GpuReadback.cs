@@ -21,7 +21,14 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
-    internal static OffscreenFrame RenderOffscreen(GpuDevice gpu, int width, int height, in RenderFrame frame, RenderScene? subsequent = null)
+    internal static OffscreenFrame RenderOffscreen(GpuDevice gpu, int width, int height, in RenderFrame frame, RenderScene? subsequent = null) =>
+        RenderOffscreen(gpu, width, height, (RenderFrame?)frame, subsequent);
+
+    /// <summary>Draws the current interface over the image of the last offscreen frame, as the owner does without a new scene.</summary>
+    internal static OffscreenFrame RenderInterfaceOffscreen(GpuDevice gpu, int width, int height) =>
+        RenderOffscreen(gpu, width, height, null, null);
+
+    private static OffscreenFrame RenderOffscreen(GpuDevice gpu, int width, int height, RenderFrame? scene, RenderScene? subsequent)
     {
         ID3D12Resource* color = null;
         GpuTarget? target = null;
@@ -31,17 +38,20 @@ internal sealed unsafe partial class GpuDevice
             // This helper owns its test target; match its optimized clear metadata to
             // the actual legacy clear, without suppressing Debug Layer diagnostics.
             var optimizedClear = new D3D12_CLEAR_VALUE { Format = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM };
-            optimizedClear.Color[0] = frame.ClearColor.X;
-            optimizedClear.Color[1] = frame.ClearColor.Y;
-            optimizedClear.Color[2] = frame.ClearColor.Z;
-            optimizedClear.Color[3] = frame.ClearColor.W;
+            var clear = scene?.ClearColor ?? default;
+            optimizedClear.Color[0] = clear.X;
+            optimizedClear.Color[1] = clear.Y;
+            optimizedClear.Color[2] = clear.Z;
+            optimizedClear.Color[3] = clear.W;
             color = CreateResource(gpu._device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT,
                 Texture(width, height, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET),
                 D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON, &optimizedClear);
             target = gpu.Attach(color, width, height);
             color = null;
             readback = new Readback(gpu, target);
-            if (gpu.TryRender(target, frame, subsequent, readback, owner: null) != GpuFrameSubmitResult.Submitted)
+            var submission = scene is { } frame ? gpu.TryRender(target, frame, subsequent, readback, owner: null) :
+                gpu.TryRenderInterface(target, readback, present: false);
+            if (submission != GpuFrameSubmitResult.Submitted)
                 throw new InvalidOperationException("The offscreen frame could not be recorded and submitted.");
 
             long started = Stopwatch.GetTimestamp();
