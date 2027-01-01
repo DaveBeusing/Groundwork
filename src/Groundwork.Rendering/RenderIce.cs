@@ -48,6 +48,8 @@ public sealed class RenderIce
     {
         if (!IsAxis(axis))
             throw new ArgumentOutOfRangeException(nameof(axis));
+        if (sine is not (>= -1 and <= 1))
+            throw new ArgumentOutOfRangeException(nameof(sine));
         var east = FindEast(axis);
         var north = Cross(axis, east);
         var (y, x) = Math.SinCos(longitude * Math.Tau / Longitudes);

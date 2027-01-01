@@ -155,12 +155,19 @@ VertexOutput VSTerrainAppearance(float3 position : POSITION, float4 color : COLO
 }
 #endif
 
+#if !defined(NO_GROUND_SNOW)
+#include "SnowGround.hlsli"
+#else
+float3 SnowGroundColor(float3 color, float3 local, float3 normal) { return color; }
+#endif
+
 #if !defined(TERRAIN_PBR)
 #include "TerrainGrain.hlsli"
 
 float4 Shade(VertexOutput input, float visibility, float4 albedo)
 {
     float4 color = Tint * input.Color * albedo;
+    color.rgb = SnowGroundColor(color.rgb, input.Local, input.Normal);
     if (SunDirection.w > 0)
     {
         float magnitude = dot(input.Normal, input.Normal);
@@ -646,16 +653,18 @@ TerrainMaterialRow ReadTerrainSurface(VertexOutput input, inout float3 normal)
 float3 DirectBrdf(float3 normal, float3 view, float normalLight, float normalView
 #if defined(TERRAIN_APPEARANCE)
     , TerrainMaterialRow surface
+#else
+    , float3 groundBaseColor
 #endif
 )
 {
 #if defined(TERRAIN_APPEARANCE)
-    float3 PbrBaseColor = surface.BaseColorMetallic.rgb;
+    float3 groundBaseColor = surface.BaseColorMetallic.rgb;
     float PbrMetallic = surface.BaseColorMetallic.a;
     float PbrRoughness = surface.Roughness;
 #endif
     return EvaluateDirectBrdf(normal, view, normalLight, normalView,
-        PbrBaseColor, PbrMetallic, PbrRoughness, SunDirection);
+        groundBaseColor, PbrMetallic, PbrRoughness, SunDirection);
 }
 
 #if defined(TWILIGHT_PREVIEW)
@@ -663,6 +672,7 @@ float4 ShadeTerrainPbr(VertexOutput input, float shadow)
 {
     // The final cascade visibility already includes PCF, blends and distance fade.
     // Ambient/emissive/fog do not consume the direct BRDF or its material maps.
+    float3 geometricNormal = UnitOrZero(input.Normal);
     bool evaluateDirect = shadow != 0 && any(SunDirect > 0);
     float3 view = 0;
     [branch] if (evaluateDirect)
@@ -674,12 +684,14 @@ float4 ShadeTerrainPbr(VertexOutput input, float shadow)
     // hemisphere to direct light. Check this before reading its maps.
     evaluateDirect = evaluateDirect && dot(normal, SunDirection) > 0 && dot(normal, view) > 0;
     TerrainMaterialRow surface = ReadTerrainSurface(input, normal, evaluateDirect);
+    surface.BaseColorMetallic.rgb = SnowGroundColor(surface.BaseColorMetallic.rgb, input.Local, geometricNormal);
     float3 color = surface.BaseColorMetallic.rgb * (1 - surface.BaseColorMetallic.a) *
         surface.EmissiveOcclusion.a * SunAmbient + surface.EmissiveOcclusion.rgb;
 #else
     // Ambient is a diffuse approximation. AO acts here only. The specular
     // lobe comes from the directional light; there is no environment specular input.
-    float3 color = PbrBaseColor * (1 - PbrMetallic) * PbrOcclusion * SunAmbient +
+    float3 groundBaseColor = SnowGroundColor(PbrBaseColor, input.Local, input.Normal);
+    float3 color = groundBaseColor * (1 - PbrMetallic) * PbrOcclusion * SunAmbient +
         float3(PbrEmissiveRed, PbrEmissiveGreen, PbrEmissiveBlue);
 #endif
     [branch] if (evaluateDirect)
@@ -693,7 +705,7 @@ float4 ShadeTerrainPbr(VertexOutput input, float shadow)
 #if defined(TERRAIN_APPEARANCE)
             color += DirectBrdf(normal, view, normalLight, normalView, surface) * SunDirect * (normalLight * shadow);
 #else
-            color += DirectBrdf(normal, view, normalLight, normalView) * SunDirect * (normalLight * shadow);
+            color += DirectBrdf(normal, view, normalLight, normalView, groundBaseColor) * SunDirect * (normalLight * shadow);
 #endif
         }
     }
@@ -713,12 +725,14 @@ float4 ShadeTerrainPbr(VertexOutput input, float shadow)
     float3 normal = UnitOrZero(input.Normal);
     float3 geometricNormal = normal;
     TerrainMaterialRow surface = ReadTerrainSurface(input, normal);
+    surface.BaseColorMetallic.rgb = SnowGroundColor(surface.BaseColorMetallic.rgb, input.Local, geometricNormal);
     float3 color = surface.BaseColorMetallic.rgb * (1 - surface.BaseColorMetallic.a) *
         surface.EmissiveOcclusion.a * SunAmbient + surface.EmissiveOcclusion.rgb;
 #else
     // Ambient is a diffuse approximation. AO acts here only. The specular
     // lobe comes from the directional light; there is no environment specular input.
-    float3 color = PbrBaseColor * (1 - PbrMetallic) * PbrOcclusion * SunAmbient +
+    float3 groundBaseColor = SnowGroundColor(PbrBaseColor, input.Local, input.Normal);
+    float3 color = groundBaseColor * (1 - PbrMetallic) * PbrOcclusion * SunAmbient +
         float3(PbrEmissiveRed, PbrEmissiveGreen, PbrEmissiveBlue);
     float3 normal = UnitOrZero(input.Normal);
 #endif
@@ -733,7 +747,7 @@ float4 ShadeTerrainPbr(VertexOutput input, float shadow)
         color += DirectBrdf(normal, view, normalLight, normalView, surface) * SunDirect * (normalLight * shadow);
 #else
     if (normalLight > 0 && normalView > 0)
-        color += DirectBrdf(normal, view, normalLight, normalView) * SunDirect * (normalLight * shadow);
+        color += DirectBrdf(normal, view, normalLight, normalView, groundBaseColor) * SunDirect * (normalLight * shadow);
 #endif
     if (FogColorOpacity.a > 0)
     {

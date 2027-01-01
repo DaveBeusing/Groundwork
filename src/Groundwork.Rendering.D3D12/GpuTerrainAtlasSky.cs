@@ -198,6 +198,7 @@ internal sealed unsafe partial class GpuDevice
             commands->SetGraphicsRootSignature(_root);
             commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, &terrain, 0);
         }
+        BindSnowGround(commands, scene, 1);
         var rtv = target.Rtv;
         output = BeginFusedTerrainOutputPass(commands, rtv, dsv, preserveDepth, damage);
         if (output == null)
@@ -328,6 +329,7 @@ internal sealed unsafe partial class GpuDevice
             commands->SetGraphicsRootConstantBufferView(2, IsFusedAppearance(background.Style) ? FrameTerrainMaterialAddress : frame);
             commands->SetGraphicsRootDescriptorTable(3, atlasDescriptors);
             commands->SetGraphicsRootConstantBufferView(4, background.Atmosphere);
+            BindSnowGroundTable(commands, 1);
             return;
         }
         commands->SetPipelineState(!_flatFusedSky && _recordedSkyExteriorPrefilter
@@ -335,6 +337,7 @@ internal sealed unsafe partial class GpuDevice
         commands->SetGraphicsRootSignature(_fusedTerrainSkyRoot);
         var terrain = background.Terrain;
         commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, &terrain, 0);
+        BindSnowGroundTable(commands, _flatFusedSky ? 1u : 3u);
         if (_flatFusedSky)
         {
             var flat = background.Flat;
@@ -363,7 +366,7 @@ internal sealed unsafe partial class GpuDevice
                 _fusedLitTerrainSkyRoot = (ID3D12RootSignature*)root[0];
             else
             {
-                _fusedLitTerrainSkyRoot = CreateFrameRoot(0, terrainAppearance: true, fusedSky: true);
+                _fusedLitTerrainSkyRoot = CreateFrameRoot(0, terrainAppearance: true, fusedSky: true, snowGround: true);
                 FusedPipelineCreationsForTests++;
                 session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.FusedLitRoot,
                     [(nint)_fusedLitTerrainSkyRoot]);
@@ -490,8 +493,8 @@ internal sealed unsafe partial class GpuDevice
                 if (!_flatFusedSky)
                     PrepareFusedColorPipelines(exterior);
                 if (_fusedTerrainSkyRoot == null)
-                    _fusedTerrainSkyRoot = _flatFusedSky ? CreateFrameRoot(FrameConstantCount + FlatBackgroundConstantCount) :
-                        CreateFrameRoot(FrameConstantCount, fusedSky: true);
+                    _fusedTerrainSkyRoot = _flatFusedSky ? CreateFrameRoot(FrameConstantCount + FlatBackgroundConstantCount, snowGround: true) :
+                        CreateFrameRoot(FrameConstantCount, fusedSky: true, snowGround: true);
                 ref var pipeline = ref (exterior ? ref _fusedTerrainSkyExterior : ref _fusedTerrainSkyInterior);
                 if (pipeline == null)
                     pipeline = CreateFramePipeline(_fusedTerrainSkyRoot, sky: false, normals: true,
@@ -593,7 +596,7 @@ internal sealed unsafe partial class GpuDevice
         }
         if (_fusedTerrainSkyRoot == null)
         {
-            _fusedTerrainSkyRoot = CreateFrameRoot(FrameConstantCount, fusedSky: true);
+            _fusedTerrainSkyRoot = CreateFrameRoot(FrameConstantCount, fusedSky: true, snowGround: true);
             FusedPipelineCreationsForTests++;
         }
         ref var required = ref (exterior ? ref _fusedTerrainSkyExterior : ref _fusedTerrainSkyInterior);

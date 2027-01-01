@@ -28,6 +28,58 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
+    [DataRow(0f)]
+    [DataRow(1f)]
+    public void WarpSceneOutputTwilightWaterMatchesFiniteReference(float wind)
+    {
+        const int width = 161, height = 97, x = width / 2, y = height / 2;
+        const float tilt = -.01f;
+        var view = Matrix4x4.CreateLookTo(Vector3.Zero, new(0, MathF.Sin(tilt), -MathF.Cos(tilt)), Vector3.UnitY);
+        var forward = -new Vector3(view.M13, view.M23, view.M33);
+        var scene = SceneOutputScene() with
+        {
+            View = view, Tint = new(.1f, .1f, .1f, 1), Fog = null,
+            Sunlight = new(forward / forward.Length(), new(.3f), new(.1f)),
+        };
+        var water = SceneWater(.005) with { Wind = wind };
+        var diagnostics = new ResourceDiagnostics();
+        using var gpu = SceneOutputDevice(new(1, SmoothEdges: false), diagnostics);
+        var plain = GpuDevice.RenderOffscreen(gpu, width, height, new(1, Vector4.UnitW, scene));
+        var wet = GpuDevice.RenderOffscreen(gpu, width, height, new(2, Vector4.UnitW, scene with { Water = water }));
+        var withoutGlint = GpuDevice.RenderOffscreen(gpu, width, height, new(3, Vector4.UnitW, scene with
+        {
+            Water = water with { Sunlight = scene.Sunlight!.Value with { Direct = Vector3.Zero } },
+        }));
+        var constants = WaterSurface.Prepare(water, scene.View, scene.VerticalFieldOfView, width, height,
+            scene.NearPlane, scene.FarPlane, scene.Sunlight, scene.Fog);
+        var expected = WaterSurface.Above(constants, 0, 0, plain.DepthAt(x, y));
+        Assert.IsNotNull(expected);
+        var behind = plain.ColorAt(x, y);
+        var linear = new Vector3(Linear(behind[0]), Linear(behind[1]), Linear(behind[2]));
+        var color = GpuDevice.EncodeSceneColor(expected.Value.Color + expected.Value.Keep * linear, 1);
+        var drawn = wet.ColorAt(x, y);
+        for (var channel = 0; channel < 3; channel++)
+        {
+            Assert.IsTrue(float.IsFinite(color[channel]));
+            Assert.AreEqual(withoutGlint.ColorAt(x, y)[channel], drawn[channel], 4,
+                $"Twilight glint control, channel {channel}.");
+            Assert.AreEqual(255 * color[channel], drawn[channel], 4, $"Twilight channel {channel}.");
+        }
+        Assert.IsTrue(Changed(plain, wet, x, y));
+        Assert.AreEqual(expected.Value.Depth, wet.DepthAt(x, y), .00001f);
+        CloseFilteringDevice(gpu);
+        Assert.IsTrue(diagnostics.TryRead(out var released));
+        Assert.AreEqual(0, released.GetBalance(D3D12ResourceOwner.SceneColor).Live);
+        Assert.AreEqual(0UL, gpu.FinalDebugSummary!.Warnings);
+
+        static float Linear(byte value)
+        {
+            var display = value / 255f;
+            return display <= .04045f ? display / 12.92f : MathF.Pow((display + .055f) / 1.055f, 2.4f);
+        }
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void SceneOutputPlanPutsWaterBehindSkyAndCloudsAndTheMediumInFront(bool foreground)
