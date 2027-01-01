@@ -413,6 +413,10 @@ public sealed partial class D3D12Renderer
                 }
             }
 
+            // With this hold the image of the orbital renderer is the one in the window, as if this renderer had drawn it.
+            if (Volatile.Read(ref _holdsOrbitalImage))
+                gpu.KeepInheritedSceneImage();
+
             // Only a wake for the scene can change the answer to a rejected frame. The interface wakes the owner as well.
             var sceneRejected = retry.HasValue && rejectedWakes == Volatile.Read(ref _wakes);
             // No scene can follow now, so a changed interface gets a frame of its own. It repeats the image in the window.
@@ -814,7 +818,10 @@ public sealed partial class D3D12Renderer
             ulong retiredOrbitalPresent = 0;
             if (_presentedSessionOrbitalScene && gpu is { IsRemoved: false, IsIdle: true } &&
                 Read() is { FirstFault: null, FirstCleanupFault: null, IncompleteCleanup: false })
+            {
                 retiredOrbitalPresent = _deviceSession?.CurrentAttachmentStamp ?? 0;
+                gpu.ParkOrbitalSceneImage();
+            }
             if (gpu?.SkyLookupResourceReuseEnabledForTests == true && _startupSucceeded &&
                 Read() is { FirstFault: null, FirstCleanupFault: null, IncompleteCleanup: false })
                 parkedSkyLookup = gpu.DisposeAfterHealthyStop();

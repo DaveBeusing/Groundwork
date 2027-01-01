@@ -28,10 +28,11 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
-    [DataRow(true, true)]
-    [DataRow(true, false)]
-    [DataRow(false, true)]
-    public async Task WarpHeldOrbitalImageLeavesNoFrameWithoutGround(bool presentScene, bool hold)
+    [DataRow(true, true, false)]
+    [DataRow(true, false, false)]
+    [DataRow(false, true, false)]
+    [DataRow(true, true, true)]
+    public async Task WarpHeldOrbitalImageLeavesNoFrameWithoutGround(bool presentScene, bool hold, bool changeInterface)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
         var token = timeout.Token;
@@ -42,7 +43,11 @@ public sealed partial class PresentationSmokeTests
         var orbitRuntime = CreateRuntime(timing);
         var orbitContext = new EngineModuleContext(TimeProvider.System, timing, orbitRuntime.Reporter, orbitRuntime.StopControl);
         var presents = new D3D12NativePresentTrace(16);
-        var diagnostics = QualificationDiagnostics with { NativePresentTrace = presents };
+        var diagnostics = QualificationDiagnostics with
+        {
+            NativePresentTrace = presents,
+            SceneColorOutput = changeInterface ? PlainSceneOutput : null,
+        };
         using var session = new D3D12DeviceSession(diagnostics, useWarp: true, reuseDirectQueue: true);
         var title = $"Groundwork held image {Guid.NewGuid():N}";
         await using var window = new WindowsHostModule(new WindowsHostOptions(title, 360, 280, 32),
@@ -56,6 +61,13 @@ public sealed partial class PresentationSmokeTests
             Assert.AreNotEqual(nint.Zero, hwnd);
             Assert.IsTrue(SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0013)); // Topmost, unchanged extent and focus.
             var orbitColor = new Vector4(1, 0, 0, 1);
+            var orbitPixel = 0x0000ffu;
+            if (changeInterface)
+            {
+                // The tone curve of the output stays out of this color.
+                orbitColor = new(0.25f, 0, 0, 1);
+                orbitPixel = (uint)MathF.Round(GpuDevice.EncodeSceneColor(new(0.25f, 0, 0), 1).X * 255);
+            }
             var mesh = new RenderMeshInstance(RenderMesh.Create(
                 [new(-2, -2, 8), new(2, -2, 8), new(0, 2, 8)], [0, 1, 2]), Vector3.Zero);
             var empty = new RenderMeshInstance(RenderMesh.Create([], []), Vector3.Zero);
@@ -68,7 +80,7 @@ public sealed partial class PresentationSmokeTests
                     ? new(Matrix4x4.Identity, Vector4.One, Matrix4x4.Identity, MathF.PI / 3, 0.1f, 100) : null;
                 Assert.AreEqual(RenderSubmissionResult.Accepted, orbit.TrySubmit(new RenderFrame(1, orbitColor, scene)));
                 await AwaitStatus(orbit, state => state.LastPresentedSequence == 1, token);
-                await AwaitScreen(0x0000ff);
+                await AwaitScreen(orbitPixel);
                 await orbit.StopAsync(token);
             }
 
@@ -95,13 +107,29 @@ public sealed partial class PresentationSmokeTests
                 Assert.IsFalse(volume.TryHoldOrbitalImage(view, 3), "This renderer has already presented.");
             }
 
+            if (changeInterface)
+            {
+                // The image of the preceding renderer stays below an interface of this one. Nothing else is drawn.
+                volume.SetUserInterface(InterfacePanel(Vector3.UnitY));
+                await AwaitScreen(0x00ff00);
+                volume.SetUserInterface(InterfacePanel(Vector3.UnitZ));
+                await AwaitScreen(0xff0000);
+                volume.SetUserInterface(null);
+                await AwaitScreen(orbitPixel);
+                var drawn = presents.Read(out _).Length;
+                Assert.AreEqual(orbitPresents + 3, drawn);
+                orbitPresents = drawn;
+                Assert.AreEqual(0UL, volume.Read().LastAcceptedSequence);
+                Assert.IsFalse(run.Terrain.CanRequestMask(view), "The hold stays confirmed.");
+            }
+
             await run.Publish(1, cut: false, volume);
             Assert.IsTrue(run.Terrain.Statistics.MovementHeld);
             var held = hold && presentScene;
             Assert.AreEqual(held ? 0UL : 2UL, volume.Read().LastPresentedSequence);
             Assert.HasCount(orbitPresents + (held ? 0 : 1), presents.Read(out _));
             // The window shows the globe until the ground arrives. The mask replaces it with a frame without ground.
-            await AwaitScreen(held ? 0x0000ffu : 0xff0000u);
+            await AwaitScreen(held ? orbitPixel : 0xff0000u);
 
             var generation = ((VolumeWorldRoot)run.World.Publication.Committed.Read().Root).Terrain.Generation;
             Assert.AreEqual(MeshReplacementSubmissionResult.Accepted, volume.TrySubmitVolumeTerrain(generation, 4,

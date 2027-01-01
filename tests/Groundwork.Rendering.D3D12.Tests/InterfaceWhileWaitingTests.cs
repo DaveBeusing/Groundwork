@@ -120,6 +120,83 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual(0UL, gpu.FinalDebugSummary!.Warnings);
     }
 
+    [TestMethod]
+    public void WarpSceneOutputInterfaceContinuesOverTheImageOfAnOrbitalPredecessor()
+    {
+        const int width = 96, height = 64;
+        var output = new D3D12SceneColorOutput(2, SmoothEdges: true);
+        using var session = new D3D12DeviceSession(QualificationDiagnostics, useWarp: true);
+        var list = InterfaceTestList(InterfaceTestAtlas());
+        var ledger = new ResourceDiagnostics();
+        var plain = Leave(confirm: true, ledger);
+        Assert.IsTrue(ledger.TryRead(out var left));
+        var balance = left.GetBalance(D3D12ResourceOwner.SceneColor);
+        Assert.AreEqual(0UL, balance.LiveBytes + balance.RetainedBytes + balance.ReleasedBytes, "The image moved without a release.");
+        ledger = new();
+        using (var next = Open(output, ledger))
+        {
+            // The device has the image, but only the hold makes it the one in the window.
+            Assert.ThrowsExactly<InvalidOperationException>(() => GpuDevice.RenderInterfaceOffscreen(next, width, height));
+            Assert.IsFalse(next.HasPresentedSceneImage);
+            Assert.IsTrue(ledger.TryRead(out var taken));
+            Assert.IsGreaterThan(0UL, taken.GetBalance(D3D12ResourceOwner.SceneColor).LiveBytes + taken.GetBalance(D3D12ResourceOwner.SceneColor).RetainedBytes);
+            next.KeepInheritedSceneImage();
+            AssertSameImage(plain, GpuDevice.RenderInterfaceOffscreen(next, width, height));
+            next.CurrentInterface = list;
+            AssertReference(plain, GpuDevice.RenderInterfaceOffscreen(next, width, height), list);
+            // A scene of the new renderer ends it.
+            GpuDevice.RenderOffscreen(next, width, height, new(1, Vector4.UnitW));
+            next.KeepInheritedSceneImage();
+            Assert.IsFalse(next.HasPresentedSceneImage);
+        }
+
+        // Another size, another output, an unconfirmed stop or a renderer in between leave no image.
+        Leave(confirm: true);
+        AssertNoImage(output, 2 * width);
+        Leave(confirm: true);
+        AssertNoImage(output with { Exposure = 1 }, width);
+        Leave(confirm: false);
+        AssertNoImage(output, width);
+        Leave(confirm: true);
+        using (Open(null)) { }
+        AssertNoImage(output, width);
+        Leave(confirm: true);
+        using (Open(output)) { } // Never had a surface.
+        AssertNoImage(output, width);
+
+        // The session releases an image that no renderer takes.
+        Leave(confirm: true);
+        using var last = Open(output);
+        session.Dispose();
+        CloseFilteringDevice(last);
+
+        GpuDevice Open(D3D12SceneColorOutput? scene, ResourceDiagnostics? diagnostics = null) => new(warp: true, enableDebugLayer: true,
+            enableDred: true, session: session, resourceDiagnostics: diagnostics, twilightPreview: false, skyLookupPrototype: false,
+            skySolarTable: false, sceneColorOutput: scene);
+
+        OffscreenFrame Leave(bool confirm, ResourceDiagnostics? diagnostics = null)
+        {
+            using var gpu = Open(output, diagnostics);
+            var image = GpuDevice.RenderOffscreen(gpu, width, height, new(1, new(.5f, .25f, .75f, 1)));
+            gpu.KeepPresentedSceneImage();
+            var stamp = session.CurrentAttachmentStamp;
+            gpu.ParkOrbitalSceneImage();
+            Assert.IsFalse(gpu.HasPresentedSceneImage);
+            gpu.Dispose();
+            if (confirm)
+                session.ConfirmRetiredOrbitalPresent(stamp);
+            return image;
+        }
+
+        void AssertNoImage(D3D12SceneColorOutput scene, int expectedWidth)
+        {
+            using var gpu = Open(scene);
+            Assert.ThrowsExactly<InvalidOperationException>(() => GpuDevice.RenderInterfaceOffscreen(gpu, expectedWidth, height));
+            gpu.KeepInheritedSceneImage();
+            Assert.IsFalse(gpu.HasPresentedSceneImage);
+        }
+    }
+
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task WarpVolumeAuroraSceneOutputInterfaceMovesWithoutANewScene()
     {

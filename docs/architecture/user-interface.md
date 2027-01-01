@@ -96,8 +96,12 @@ encodes that image again and draws the new list over it. No pass of the scene ru
   most one refresh.
 
 There is no such frame without an earlier image, and the list appears with the next scene, mask or redraw: on the default
-route, before the first frame of a new renderer, and after a change of the scene extent until the next scene. A hold of an
-orbital image crosses two renderers, so the interface stands still until the first terrain or a mask.
+route, before the first frame of a new renderer, and after a change of the scene extent until the next scene.
+
+A hold of an orbital image crosses two renderers. The orbital renderer leaves its linear image to the device session when it
+stops cleanly, and the next renderer takes it over instead of creating its own target. After `TryHoldOrbitalImage` the
+interface moves over that image as well. Without the hold, or with another scene extent or output, the image is not used and
+the interface waits for the first terrain or a mask. Until the new renderer gets an interface, the window keeps the old one.
 
 ## Limits
 
