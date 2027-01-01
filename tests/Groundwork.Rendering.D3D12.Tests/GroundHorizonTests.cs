@@ -95,7 +95,8 @@ public sealed class GroundHorizonTests
     public void AnEditThatOpensTheViewShowsThePlantsWithTheSameMesh()
     {
         var field = GroundHorizonScene.Field(42, false);
-        var (place, target, scene) = FindHidden(field);
+        var covers = new GroundCoverBuilder(static work => work());
+        var (place, target, scene) = FindHidden(field, covers);
         var eye = new PropPoint(place.X, place.Y, place.Z);
         var local = Local(scene, target);
         var box = (Minimum: Vector(local.RelativeTo(Local(scene, place))) - new Vector3(1), Maximum: Vector(local.RelativeTo(Local(scene, place))) + new Vector3(1));
@@ -104,7 +105,7 @@ public sealed class GroundHorizonTests
         Assert.IsTrue(horizon.Hides(box.Minimum, box.Maximum));
 
         // A tunnel along the line of sight. The pack of the edit keeps the sheet and most near triangles.
-        var dug = new GroundHorizonScene(new GroundHorizonScene.Dug(field, (place, target, 4)), field, place, scene.Pack);
+        var dug = new GroundHorizonScene(new GroundHorizonScene.Dug(field, (place, target, 4)), field, place, scene.Pack, covers);
         Assert.IsGreaterThan(0, dug.Pack.SharedTriangles + dug.Pack.CopiedTriangles);
         Assert.IsFalse(dug.IsBlocked(Local(dug, place), local));
         horizon.Begin(dug.Cover, eye);
@@ -114,6 +115,60 @@ public sealed class GroundHorizonTests
         var full = new GroundHorizonScene(new GroundHorizonScene.Dug(field, (place, target, 4)), field, place);
         for (var level = 0; level < GroundCover.Levels; level++)
             Assert.IsTrue(dug.Cover.Heights(level).SequenceEqual(full.Cover.Heights(level)));
+    }
+
+    [TestMethod]
+    public void CoversAreBuiltOneAtATimeAndNobodyWaits()
+    {
+        var started = new List<Action>();
+        var builder = new GroundCoverBuilder(started.Add);
+        var ridge = GroundHorizonScene.Ridge(default).Cover;
+        var before = new List<GroundCover?>();
+        GroundCoverSource Source(Func<GroundCover> create) => new(builder, previous =>
+        {
+            before.Add(previous);
+            return create();
+        });
+        GroundCoverSource first = Source(() => ridge), second = Source(() => throw new ArgumentException("ground")), third = Source(() => ridge);
+
+        Assert.IsNull(first.Read());
+        Assert.IsNull(first.Read());
+        Assert.IsNull(second.Read());
+        Assert.HasCount(1, started);
+        started[0]();
+        Assert.AreSame(ridge, first.Read());
+        Assert.HasCount(1, started, "A finished cover starts nothing.");
+
+        // A ground without a cover hides nothing, is not tried again and does not stop the next one.
+        Assert.IsNull(second.Read());
+        started[1]();
+        Assert.IsNull(second.Read());
+        Assert.IsTrue(second.IsSettled);
+        Assert.HasCount(2, started);
+        Assert.IsNull(third.Read());
+        started[2]();
+        Assert.AreSame(ridge, third.Read());
+        Assert.IsTrue(before.SequenceEqual([null, ridge, ridge]));
+    }
+
+    [TestMethod]
+    public void ACoverIsBuiltOnAnotherThread()
+    {
+        var caller = Environment.CurrentManagedThreadId;
+        var ridge = GroundHorizonScene.Ridge(default).Cover;
+        using var release = new ManualResetEventSlim();
+        var builder = 0;
+        var source = new GroundCoverSource(new(), _ =>
+        {
+            builder = Environment.CurrentManagedThreadId;
+            release.Wait(TimeSpan.FromSeconds(30));
+            return ridge;
+        });
+        Assert.IsNull(source.Read());
+        release.Set();
+        Assert.IsTrue(SpinWait.SpinUntil(() => source.IsSettled, TimeSpan.FromSeconds(30)));
+        Assert.AreSame(ridge, source.Read());
+        Assert.AreNotEqual(caller, builder);
     }
 
     [TestMethod]
@@ -169,14 +224,14 @@ public sealed class GroundHorizonTests
         Assert.AreEqual(0, allocated);
     }
 
-    private static (PlanetVector Eye, PlanetVector Target, GroundHorizonScene Scene) FindHidden(PlanetDensityField field)
+    private static (PlanetVector Eye, PlanetVector Target, GroundHorizonScene Scene) FindHidden(PlanetDensityField field, GroundCoverBuilder covers)
     {
         var random = new Random(5);
         for (var attempt = 0; attempt < 20; attempt++)
         {
             var ground = Ground(field, Direction(field, random, false));
             var place = Scale(ground, 1 + 1.8 / Length(ground));
-            var scene = new GroundHorizonScene(field, field, place);
+            var scene = new GroundHorizonScene(field, field, place, covers: covers);
             var horizon = new GroundHorizon();
             horizon.Begin(scene.Cover, new(place.X, place.Y, place.Z));
             for (var turn = 0; turn < 32; turn++)

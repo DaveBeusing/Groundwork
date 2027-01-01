@@ -102,31 +102,10 @@ internal sealed class GroundCover
         }
     }
 
-    // The caller waits for the result, so a large ground is split into bands of rows. The split changes nothing else.
     private static Layer[] Fill(ReadOnlySpan<Part> parts, GroundFrame frame)
     {
-        var layers = new Layer[Stride(0) * Stride(0)];
-        var triangles = 0;
-        foreach (var part in parts)
-            triangles += part.Triangles;
-        if (triangles < 1024)
-        {
-            Fill(parts, frame, layers, 1, Stride(0) - 2);
-            return layers;
-        }
-        const int bands = 8;
-        var all = parts.ToArray();
-        Parallel.For(0, bands, new ParallelOptions { MaxDegreeOfParallelism = 4 }, band =>
-        {
-            var rows = (Stride(0) - 2) / bands;
-            Fill(all, frame, layers, band * rows + 1, (band + 1) * rows);
-        });
-        return layers;
-    }
-
-    private static void Fill(ReadOnlySpan<Part> parts, GroundFrame frame, Layer[] layers, int lowest, int highest)
-    {
         var stride = Stride(0);
+        var layers = new Layer[stride * stride];
         const double scale = 1d / FinestTile;
         const double middle = Reach * scale + 1;
         Span<Corner> row = stackalloc Corner[8], cut = stackalloc Corner[8], spare = stackalloc Corner[8];
@@ -138,7 +117,7 @@ internal sealed class GroundCover
                 Corner a = Project(positions[first]), b = Project(positions[first + 1]), c = Project(positions[first + 2]);
                 int left = Floor(Math.Min(a.X, Math.Min(b.X, c.X))), right = Floor(Math.Max(a.X, Math.Max(b.X, c.X)));
                 int bottom = Floor(Math.Min(a.Y, Math.Min(b.Y, c.Y))), top = Floor(Math.Max(a.Y, Math.Max(b.Y, c.Y)));
-                if (right < 1 || top < lowest || left > stride - 2 || bottom > highest)
+                if (right < 1 || top < 1 || left > stride - 2 || bottom > stride - 2)
                     continue;
                 if (left == right && bottom == top)
                 {
@@ -146,7 +125,7 @@ internal sealed class GroundCover
                         Math.Min(a.Z, Math.Min(b.Z, c.Z)));
                     continue;
                 }
-                for (var y = Math.Max(bottom, lowest); y <= Math.Min(top, highest); y++)
+                for (var y = Math.Max(bottom, 1); y <= Math.Min(top, stride - 2); y++)
                 {
                     (row[0], row[1], row[2]) = (a, b, c);
                     var count = Cut(row, 3, spare, y, 1, true);
@@ -170,6 +149,8 @@ internal sealed class GroundCover
                 }
             }
         }
+
+        return layers;
 
         Corner Project(Vector3 position) => new(Vector3.Dot(position, frame.East) * scale + middle,
             Vector3.Dot(position, frame.North) * scale + middle, Vector3.Dot(position, frame.Up));

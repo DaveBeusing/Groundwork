@@ -369,7 +369,7 @@ public sealed partial class D3D12Renderer
                 _ = fog?.GetAwaiter().GetResult();
             }
             if (pack is not null && _diagnosticsOptions.SkipHiddenProps)
-                pack.AddCover(candidate.Info, meshes[0].Descriptor.CellSizeMeters, installed);
+                pack.AddCover(candidate.Info, meshes[0].Descriptor.CellSizeMeters, _groundCovers);
             if (pack is null)
                 return colorRejected ? MeshReplacementSubmissionResult.InvalidRegion : MeshReplacementSubmissionResult.Backpressure;
             lock (_volumeGate)

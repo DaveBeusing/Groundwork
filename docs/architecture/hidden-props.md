@@ -16,7 +16,11 @@ An eye outside the terrain window has no horizon. A cell that a tracked scene re
 
 ## When it changes
 
-The cover belongs to the native terrain geometry. An edit that opens a view installs its mesh and its cover in the same publication. The horizon is built for the eye of each frame on the CPU. There is no read back and no result of an earlier frame, so nothing appears late after a turn or a jump.
+The cover belongs to the native terrain geometry. An edit installs a mesh with a cover of its own, and the cover of an older mesh never serves a newer one. A view that an edit opens is therefore open in the same publication.
+
+`GroundCoverBuilder` measures the cover on one background thread. The work starts when the terrain is submitted, and the submission does not wait for it. Until the cover is ready nothing is hidden, so a frame costs as much as without the option. One cover is built at a time and none waits in a queue. If the builder is busy, the drawn ground asks again with its next frame.
+
+The horizon is built for the eye of each frame on the CPU. There is no read back and no result of an earlier frame, so nothing appears late after a turn or a jump.
 
 Hidden cells keep changing between their near and far meshes, like cells outside the view. Shadow casters have their own selection and keep their shadows.
 
@@ -27,8 +31,8 @@ Hidden cells keep changing between their near and far meshes, like cells outside
 | Part | Measured on a cloud CPU |
 | --- | --- |
 | Horizon and tests of one view, limit 50 µs | 32 to 54 µs, single samples |
-| Cover after an edit, on the caller of the terrain submission | 3 to 8 ms |
-| Cover for a new terrain window | 7 to 20 ms with up to four threads |
+| Cover after an edit, background thread | 2 to 7 ms |
+| Cover for a new terrain window, background thread | 14 to 37 ms |
 | Memory | 0.33 MB for the heights, 1.1 MB for the tiles of the sheet, 0.1 MB for the horizon |
 
 A terrain window turns the axes of the boxes. At most about 8192 props are measured again per frame. Cells that wait stay visible.

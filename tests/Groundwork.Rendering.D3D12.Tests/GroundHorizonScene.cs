@@ -12,7 +12,7 @@ internal sealed class GroundHorizonScene
     private readonly GroundFrame _frame;
 
     internal GroundHorizonScene(IPlanetBrickSource source, IPlanetBrickSource canonical, PlanetVector place,
-        D3D12Renderer.VolumeTerrainPack? previous = null, bool sheet = true)
+        D3D12Renderer.VolumeTerrainPack? previous = null, GroundCoverBuilder? covers = null, bool sheet = true)
     {
         var window = VolumeStreamingSelection.Select(source.Descriptor, place, new(1, 0, 0));
         var store = new PlanetBrickStore(source, (long)window.Requests.Length * PlanetBrickStore.BrickPayloadBytes, window.Requests.Length);
@@ -31,8 +31,8 @@ internal sealed class GroundHorizonScene
         Assert.IsNotNull(pack);
         Assert.AreEqual(sheet, included);
         Pack = pack;
-        pack.AddCover(new(1, 1, default, window.Minimum, window.Width, ""), source.Descriptor.CellSizeMeters, previous);
-        Cover = pack.Cover!;
+        pack.AddCover(new(1, 1, default, window.Minimum, window.Width, ""), source.Descriptor.CellSizeMeters, covers ?? new(static work => work()));
+        Cover = pack.Cover!.Read()!;
         _frame = new(Cover.Origin);
         foreach (var slice in pack.Slices)
         {

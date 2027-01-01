@@ -914,8 +914,9 @@ internal sealed unsafe partial class GpuDevice
     {
         var start = _propTiming is null ? 0 : Stopwatch.GetTimestamp();
         // The cover belongs to the mesh of this frame, so an edit opens the view together with the ground.
+        // While it is being measured nothing is hidden.
         if (ActiveMeshGeometry?.Cover is { } cover)
-            (_propHorizon ??= new()).Begin(cover, eye);
+            (_propHorizon ??= new()).Begin(cover.Read(), eye);
         else
             _propHorizon = null;
         var count = stream.Admission.SelectFramePacked(eye, planes, stream.RequiredDraw, out _requiredPropDrawIncluded,

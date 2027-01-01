@@ -149,7 +149,7 @@ public sealed partial class PropPackedSelectionTests
             StageCell(keys[1], new(90, 2, 0));
             StageCell(keys[2], new(60, 78, 0));
             using var gpu = new GpuDevice(true, enableDebugLayer: true, region: new([new(ridge, Vector3.Zero)]));
-            if (skip) gpu.ActiveMeshGeometry!.Cover = cover;
+            if (skip) gpu.ActiveMeshGeometry!.Cover = new(cover);
             gpu.PropStream = props;
             var view = new VolumeViewIdentity(1, 1, PlanetLocalFrame.Create(default));
             gpu.PropTerrain = new(1, 1, view, default, 1, "props");
