@@ -118,6 +118,7 @@ internal sealed unsafe partial class GpuDevice
         const D3D12_RESOURCE_STATES pixel = D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
         const D3D12_RESOURCE_STATES compute = D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
         const D3D12_RESOURCE_STATES write = D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+        // The bulges stay readable by pixels alone: light samples leave them out, so this pass never reads them.
         RecordTransition(commands, _cloudColumns, pixel, compute);
         RecordTransition(commands, _cloudShadow, pixel, write);
         commands->SetPipelineState(_cloudShadowPipeline);
