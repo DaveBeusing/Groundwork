@@ -1,3 +1,6 @@
+using System.Numerics;
+using Groundwork.Rendering.Optics;
+
 namespace Groundwork.Rendering.D3D12.Tests;
 
 public sealed partial class PresentationSmokeTests
@@ -59,6 +62,51 @@ public sealed partial class PresentationSmokeTests
         SaveVolumeSeamEvidence(full.Pixels, reduced.Pixels, "reduced-foreground");
         AssertReducedClouds("foreground", full.Pixels, reduced.Pixels, (x, y) => full.Pixels.DepthAt(x, y) < 1);
         AssertReducedCloudBytes(full.Snapshot, reduced.Snapshot);
+    }
+
+    /// <summary>Terrain below the clouds takes few samples through air. They must show what all samples show.</summary>
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraSceneOutputReducedCloudsKeepTheAirInFrontOfTerrain()
+    {
+        await using var run = await StartGroundFogRun(PlainSceneOutput);
+        await run.Resize(577, 386);
+        var camera = run.NaturalCamera(rise: .1f);
+        var natural = run.NaturalSky(rise: .1f);
+        var up = Vector3.Normalize(natural.EyeMeters);
+        var side = Vector3.Normalize(Vector3.Cross(up, Vector3.UnitZ));
+        foreach (var height in new[] { .8f, .25f, .05f, -.11f, -.5f })
+        {
+            var sun = Vector3.Normalize(up * height + side * MathF.Sqrt(1 - height * height));
+            var sky = natural with
+            {
+                Aurora = null, GroundFog = null, SunDirection = sun, Clouds = VolumeCloudSky().Clouds,
+                CloudLighting = new CloudIllumination(sun, new(8), new(.2f, .3f, .4f), .9f, 64, 4),
+                Optical = new(1, RenderOpticalQuality.FullResolution128) { VolumeSky = true, VolumeForeground = true },
+            };
+            var full = await run.Draw(camera with { Sky = sky });
+            var reduced = await run.Draw(camera with { Sky = WithReducedClouds(sky) });
+            foreach (var frame in new[] { full, reduced })
+                Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, frame.Snapshot.OpticalStatus,
+                    $"Refused: {frame.Snapshot.VolumeOpticalReason}.");
+            int opaque = 0, changed = 0, highest = 0;
+            for (var y = 0; y < full.Pixels.Height; y++)
+            for (var x = 0; x < full.Pixels.Width; x++)
+            {
+                Assert.AreEqual(full.Pixels.DepthAt(x, y), reduced.Pixels.DepthAt(x, y));
+                if (full.Pixels.DepthAt(x, y) == 1) continue;
+                opaque++;
+                var expected = full.Pixels.ColorAt(x, y);
+                var actual = reduced.Pixels.ColorAt(x, y);
+                var error = 0;
+                for (var channel = 0; channel < 3; channel++)
+                    error = Math.Max(error, Math.Abs(expected[channel] - actual[channel]));
+                if (error > 0) changed++;
+                highest = Math.Max(highest, error);
+            }
+            Console.WriteLine($"REDUCED AIR sun={height}: opaque={opaque}; changed={changed}; max={highest}");
+            Assert.IsGreaterThan(0, opaque);
+            Assert.IsLessThanOrEqualTo(1, highest, $"The air in front of terrain changed with the sun at {height}.");
+        }
     }
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
