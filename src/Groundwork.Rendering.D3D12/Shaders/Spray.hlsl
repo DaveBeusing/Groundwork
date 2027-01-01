@@ -1,12 +1,17 @@
 // Drops that breaking waves throw up. WaterSpray places the clouds on the CPU.
+#include "CloudShadow.hlsli"
+
 static const uint MaximumPuffs = 512;
 
 cbuffer SprayFrame : register(b0)
 {
     float4x4 ToClip;
-    float3 Light;
+    // The part of the sky, then the part of the sun without a cloud in front of it.
+    float3 SkyLight;
     // Size of a pixel at a distance of one.
     float PixelTangent;
+    float3 Sunlight;
+    float Padding;
     // Position and radius, then opacity, age, seed and the height of the middle over the water.
     float4 Puffs[2 * MaximumPuffs];
 };
@@ -37,7 +42,8 @@ SprayVertex SprayVS(uint id : SV_VertexID)
     vertex.Position = mul(float4(place.xyz, 1), ToClip);
     float pixels = place.w / (PixelTangent * max(vertex.Position.w, 0.01));
     vertex.Shape = float4(puff.y, puff.z, puff.w / place.w, Smooth(25, 70, pixels));
-    vertex.Color = float4(Light, 1) * puff.x;
+    // A cloud of drops is small, so its middle answers for all of it. These coordinates start at the camera as those of water.
+    vertex.Color = float4(SkyLight + Sunlight * CloudSunlight(place.xyz), 1) * puff.x;
     vertex.Position.xy += vertex.Corner * place.w * float2(length(float3(ToClip[0].x, ToClip[1].x, ToClip[2].x)),
         length(float3(ToClip[0].y, ToClip[1].y, ToClip[2].y)));
     return vertex;

@@ -70,7 +70,7 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
   clouds fly from it with the wind for 1.6 s, fewer of them close to the camera and far away. Everything follows from place
   and time, without a state. The CPU places at most 512 clouds up to 54 m away and leaves out the farthest if there are more.
   A frame without one has no `Spray` pass. Close to the camera the mist shows single drops. It ends at terrain and at the
-  surface. There is none on lakes, under ice, in the simple sea, below a wind of 0.15 or above 60 m.
+  surface. Cloud layers dim the sunlight of each small cloud at its middle. There is none on lakes, under ice, in the simple sea, below a wind of 0.15 or above 60 m.
 - **Coast:** `RenderWater.Shore` is a small grid with the height of the ground around the camera. Where it is shallow, more waves
   break into spray, and land has none. Without it only the crests of the open sea spray.
 - **Fog:** the distance fog of the scene covers water as it covers terrain.
