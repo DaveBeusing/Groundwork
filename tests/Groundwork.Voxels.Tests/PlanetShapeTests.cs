@@ -398,6 +398,29 @@ public sealed class PlanetShapeTests
             (long)field.SampleDistantElevation(vertex) + field.GetLocalDensityInterval(vertex, vertex).Minimum;
     }
 
+    /// <summary>A coarse cell is 3.47 cells from corner to corner. Its surface is right only if both ends of an edge are.</summary>
+    [TestMethod]
+    [DataRow(0d)]
+    [DataRow(2d)]
+    [DataRow(6d)]
+    public void VerticesBesideASurfaceHaveTheirExactDistance(double blend)
+    {
+        var place = new Place((.3, .8, -.5));
+        var (high, low) = (place.At(0, 0, 40), place.At(200, 0, -40));
+        var field = Field([PlanetShape.Sphere(1, true, high, 8, blend), PlanetShape.Sphere(2, false, low, 8, blend)]);
+        for (var x = -12; x <= 12; x++)
+        for (var y = -12; y <= 12; y++)
+        for (var z = -12; z <= 12; z++)
+            foreach (var (center, sign) in new[] { (high, 1), (low, -1) })
+            {
+                var middle = Vertex(center);
+                var vertex = new LatticeCoordinate(middle.X + x, middle.Y + y, middle.Z + z);
+                var distance = Distance(new(vertex.X, vertex.Y, vertex.Z), center) - 8;
+                if (Math.Abs(distance) <= 3.47)
+                    Assert.AreEqual(distance * 256 * sign, field.SampleDensity(vertex), 1.1, $"{vertex}");
+            }
+    }
+
     /// <summary>The meshes of a whole window, with the joins of fine and coarse blocks, before and after a player digs into shapes.</summary>
     [TestMethod]
     [DataRow(1)]
@@ -470,6 +493,6 @@ public sealed class PlanetShapeTests
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var place in places)
             hash.AppendData(Convert.FromHexString(PlanetLandscapeTests.Hash(field, place.Vertex(0, 0, 0).Locate().Brick)));
-        Assert.AreEqual("c4b75bc21d8b20bccfc1b913c11c083224ac4aa67d056b1c0978ca69c9b176a7", Convert.ToHexStringLower(hash.GetHashAndReset()));
+        Assert.AreEqual("8ff21488ea90110719ab1520c2f78af8f3b62647341159b222d464862ef09511", Convert.ToHexStringLower(hash.GetHashAndReset()));
     }
 }

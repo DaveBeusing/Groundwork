@@ -145,8 +145,11 @@ public sealed class PlanetShape
         _ => FadeEnd,
     });
 
-    // From here on a solid leaves the density alone. Between half of it and the end its effect, which has no surface there, fades.
-    internal double FadeEnd => 2 * Blend + 4;
+    // From here on a solid leaves the density alone. In the last cell before it, where the join moves no surface, the effect fades.
+    internal double FadeEnd => Math.Max(Blend, EdgeCells) + FadeCells;
+    internal const double FadeCells = 1;
+    /// <summary>More than the diagonal of a coarse mesh cell. Up to here the vertices beside a surface have its exact distance.</summary>
+    internal const double EdgeCells = 3.5;
 
     /// <summary>Radius of a sphere around the shape itself.</summary>
     internal double Radius => Kind switch

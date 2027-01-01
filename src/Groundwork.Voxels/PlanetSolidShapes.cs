@@ -5,8 +5,9 @@ namespace Groundwork.Voxels;
 
 /// <summary>
 /// Solids that add rock to a density field or remove ground from it. Each has the exact distance to its surface, which joins the
-/// density with a smooth minimum. It changes no vertex beyond a fixed distance. Every step uses binary64 additions, multiplications,
-/// divisions and square roots in a fixed order and rounds to density units after each shape, so a vertex alone and a row agree.
+/// density with a smooth minimum. It changes no vertex beyond a fixed distance. Every step uses additions, multiplications and square
+/// roots in a fixed order and rounds to density units after each shape, so a vertex alone and a row agree. Places are relative to
+/// the solid in binary32, which is exact for the lattice and off by less than a tenth of a density unit for the distance.
 /// </summary>
 internal sealed class PlanetSolidShapes
 {
@@ -16,62 +17,149 @@ internal sealed class PlanetSolidShapes
     private readonly PlanetShapeIndex _places, _directions;
     private readonly double _radius;
 
-    private readonly record struct Solid(PlanetShapeKind Kind, bool Adds, double Ax, double Ay, double Az, double Bx, double By, double Bz,
-        double Cx, double Cy, double Cz, double First, double Second, double Third, double Blend, double Inverse,
-        double X, double Y, double Z, double Around)
+    private readonly struct Solid
     {
-        internal double End => 2 * Blend + 4;
+        internal readonly PlanetShapeKind Kind;
+        internal readonly bool Adds;
+        internal readonly double X, Y, Z, Around, Blend, End;
+        internal readonly Joint Joint;
+        // Places are relative to a lattice vertex beside the first point. Step is B per length, or the third side of a box.
+        private readonly double _originX, _originY, _originZ;
+        internal readonly float Ax, Ay, Az, Bx, By, Bz, Cx, Cy, Cz, StepX, StepY, StepZ, First, Second, Third, Axis, Slant;
 
-        internal double Distance(double x, double y, double z) => Distance(Vector256.Create(x), Vector256.Create(y), Vector256.Create(z))[0];
-
-        /// <summary>Distances to the surface, negative inside. They change by at most the way.</summary>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal Vector256<double> Distance(Vector256<double> x, Vector256<double> y, Vector256<double> z)
+        internal Solid(PlanetShape shape)
         {
-            var (zero, one) = (Vector256<double>.Zero, Vector256<double>.One);
-            var (px, py, pz) = (x - Vector256.Create(Ax), y - Vector256.Create(Ay), z - Vector256.Create(Az));
-            switch (Kind)
+            var (a, b, c) = (shape.A, shape.B, shape.C);
+            (Kind, Adds, Around, Blend, End, Joint) = (shape.Kind, shape.Adds, shape.Radius, shape.Blend, shape.FadeEnd, new(shape));
+            (X, Y, Z) = (shape.Center.X, shape.Center.Y, shape.Center.Z);
+            (_originX, _originY, _originZ) = (Math.Floor(a.X), Math.Floor(a.Y), Math.Floor(a.Z));
+            (Ax, Ay, Az) = ((float)(a.X - _originX), (float)(a.Y - _originY), (float)(a.Z - _originZ));
+            if (Kind is PlanetShapeKind.Capsule or PlanetShapeKind.Cone)
             {
-                case PlanetShapeKind.Sphere:
-                    return Vector256.Sqrt(px * px + py * py + pz * pz) - Vector256.Create(First);
-                case PlanetShapeKind.Capsule:
-                {
-                    var along = Vector256.Min(Vector256.Max((px * Bx + py * By + pz * Bz) * Inverse, zero), one);
-                    (px, py, pz) = (px - along * Bx, py - along * By, pz - along * Bz);
-                    return Vector256.Sqrt(px * px + py * py + pz * pz) - Vector256.Create(First);
-                }
-                case PlanetShapeKind.Box:
-                {
-                    // The third side is across the other two.
-                    double sx = By * Cz - Bz * Cy, sy = Bz * Cx - Bx * Cz, sz = Bx * Cy - By * Cx;
-                    var a = Vector256.Abs(px * Bx + py * By + pz * Bz) - Vector256.Create(First);
-                    var b = Vector256.Abs(px * Cx + py * Cy + pz * Cz) - Vector256.Create(Second);
-                    var c = Vector256.Abs(px * sx + py * sy + pz * sz) - Vector256.Create(Third);
-                    var (oa, ob, oc) = (Vector256.Max(a, zero), Vector256.Max(b, zero), Vector256.Max(c, zero));
-                    return Vector256.Sqrt(oa * oa + ob * ob + oc * oc) + Vector256.Min(Vector256.Max(a, Vector256.Max(b, c)), zero);
-                }
-                case PlanetShapeKind.Cone:
-                {
-                    // In the plane through the axis, with the way along it as a part of its length.
-                    var (first, second, half) = (Vector256.Create(First), Vector256.Create(Second), Vector256.Create(.5));
-                    var square = Bx * Bx + By * By + Bz * Bz;
-                    var along = (px * Bx + py * By + pz * Bz) * Inverse;
-                    var across = Vector256.Sqrt(Vector256.Max(zero, px * px + py * py + pz * pz - along * along * square));
-                    var change = Second - First;
-                    var overEnd = Vector256.Max(zero, across - Vector256.ConditionalSelect(Vector256.LessThan(along, half), first, second));
-                    var behind = Vector256.Abs(along - half) - half;
-                    var part = Vector256.Min(Vector256.Max(((across - first) * change + along * square) / Vector256.Create(change * change + square), zero), one);
-                    var (side, rest) = (across - first - part * change, along - part);
-                    var nearest = Vector256.Sqrt(Vector256.Min(overEnd * overEnd + behind * behind * square, side * side + rest * rest * square));
-                    return Vector256.ConditionalSelect(Vector256.LessThan(side, zero) & Vector256.LessThan(behind, zero), -nearest, nearest);
-                }
-                default:
-                {
-                    var height = px * Bx + py * By + pz * Bz;
-                    var across = Vector256.Sqrt(Vector256.Max(zero, px * px + py * py + pz * pz - height * height)) - Vector256.Create(First);
-                    return Vector256.Sqrt(across * across + height * height) - Vector256.Create(Second);
-                }
+                b = new(b.X - a.X, b.Y - a.Y, b.Z - a.Z);
+                var square = b.X * b.X + b.Y * b.Y + b.Z * b.Z;
+                var inverse = square == 0 ? 0 : 1 / square;
+                (StepX, StepY, StepZ) = ((float)(b.X * inverse), (float)(b.Y * inverse), (float)(b.Z * inverse));
+                var change = shape.Second - shape.First;
+                (Axis, Slant) = ((float)square, Kind == PlanetShapeKind.Cone ? (float)(1 / (change * change + square)) : 0);
             }
+            else if (Kind == PlanetShapeKind.Box)
+                (StepX, StepY, StepZ) = ((float)(b.Y * c.Z - b.Z * c.Y), (float)(b.Z * c.X - b.X * c.Z), (float)(b.X * c.Y - b.Y * c.X));
+            (Bx, By, Bz, Cx, Cy, Cz) = ((float)b.X, (float)b.Y, (float)b.Z, (float)c.X, (float)c.Y, (float)c.Z);
+            (First, Second, Third) = ((float)shape.First, (float)shape.Second, (float)shape.Third);
+        }
+
+        /// <summary>A place relative to the solid. Exact for a lattice vertex.</summary>
+        internal float AlongX(double x) => (float)(x - _originX);
+        internal float AlongY(double y) => (float)(y - _originY) - Ay;
+        internal float AlongZ(double z) => (float)(z - _originZ) - Az;
+
+        /// <summary>Distance to the surface, negative inside. It changes by at most the way, apart from <see cref="Slack"/>.</summary>
+        internal double Distance(double x, double y, double z) => Distance(Vector256.Create(AlongX(x)), y, z)[0];
+
+        /// <param name="x">Places from <see cref="AlongX"/>.</param>
+        internal Vector256<float> Distance(Vector256<float> x, double y, double z) => Kind switch
+        {
+            PlanetShapeKind.Sphere => new SphereRow(this, AlongY(y), AlongZ(z)).Distance(x),
+            PlanetShapeKind.Capsule => new CapsuleRow(this, AlongY(y), AlongZ(z)).Distance(x),
+            PlanetShapeKind.Box => new BoxRow(this, AlongY(y), AlongZ(z)).Distance(x),
+            PlanetShapeKind.Cone => new ConeRow(this, AlongY(y), AlongZ(z)).Distance(x),
+            _ => new RingRow(this, AlongY(y), AlongZ(z)).Distance(x),
+        };
+    }
+
+    // Covers the rounding of distances.
+    private const double Slack = .01;
+
+    // One solid seen from a row of vertices, with everything that does not change along the row.
+    private interface IRow
+    {
+        Vector256<float> Distance(Vector256<float> x);
+    }
+
+    private readonly struct SphereRow(in Solid solid, float y, float z) : IRow
+    {
+        private readonly float _x = solid.Ax, _square = y * y + z * z, _radius = solid.First;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Vector256<float> Distance(Vector256<float> x)
+        {
+            var px = x - Vector256.Create(_x);
+            return Vector256.Sqrt(px * px + Vector256.Create(_square)) - Vector256.Create(_radius);
+        }
+    }
+
+    private readonly struct CapsuleRow(in Solid solid, float y, float z) : IRow
+    {
+        private readonly float _x = solid.Ax, _y = y, _z = z, _bx = solid.Bx, _by = solid.By, _bz = solid.Bz, _step = solid.StepX,
+            _along = y * solid.StepY + z * solid.StepZ, _radius = solid.First;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Vector256<float> Distance(Vector256<float> x)
+        {
+            var px = x - Vector256.Create(_x);
+            var along = Vector256.MinNative(Vector256.MaxNative(px * _step + Vector256.Create(_along), Vector256<float>.Zero), Vector256<float>.One);
+            var (qx, qy, qz) = (px - along * _bx, Vector256.Create(_y) - along * _by, Vector256.Create(_z) - along * _bz);
+            return Vector256.Sqrt(qx * qx + qy * qy + qz * qz) - Vector256.Create(_radius);
+        }
+    }
+
+    private readonly struct BoxRow(in Solid solid, float y, float z) : IRow
+    {
+        private readonly float _x = solid.Ax, _bx = solid.Bx, _cx = solid.Cx, _sx = solid.StepX, _b = y * solid.By + z * solid.Bz,
+            _c = y * solid.Cy + z * solid.Cz, _s = y * solid.StepY + z * solid.StepZ, _first = solid.First, _second = solid.Second, _third = solid.Third;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Vector256<float> Distance(Vector256<float> x)
+        {
+            var zero = Vector256<float>.Zero;
+            var px = x - Vector256.Create(_x);
+            var a = Vector256.Abs(px * _bx + Vector256.Create(_b)) - Vector256.Create(_first);
+            var b = Vector256.Abs(px * _cx + Vector256.Create(_c)) - Vector256.Create(_second);
+            var c = Vector256.Abs(px * _sx + Vector256.Create(_s)) - Vector256.Create(_third);
+            var (oa, ob, oc) = (Vector256.MaxNative(a, zero), Vector256.MaxNative(b, zero), Vector256.MaxNative(c, zero));
+            return Vector256.Sqrt(oa * oa + ob * ob + oc * oc) + Vector256.MinNative(Vector256.MaxNative(a, Vector256.MaxNative(b, c)), zero);
+        }
+    }
+
+    private readonly struct ConeRow(in Solid solid, float y, float z) : IRow
+    {
+        private readonly float _x = solid.Ax, _y = y, _z = z, _bx = solid.Bx, _by = solid.By, _bz = solid.Bz, _step = solid.StepX,
+            _along = y * solid.StepY + z * solid.StepZ, _axis = solid.Axis, _first = solid.First, _second = solid.Second,
+            _change = solid.Second - solid.First, _slant = solid.Slant;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Vector256<float> Distance(Vector256<float> x)
+        {
+            // In the plane through the axis, with the way along it as a part of its length.
+            var (zero, one, half) = (Vector256<float>.Zero, Vector256<float>.One, Vector256.Create(.5f));
+            var (first, axis) = (Vector256.Create(_first), Vector256.Create(_axis));
+            var px = x - Vector256.Create(_x);
+            var along = px * _step + Vector256.Create(_along);
+            var (qx, qy, qz) = (px - along * _bx, Vector256.Create(_y) - along * _by, Vector256.Create(_z) - along * _bz);
+            var across = Vector256.Sqrt(qx * qx + qy * qy + qz * qz);
+            var overEnd = Vector256.MaxNative(zero, across - Vector256.ConditionalSelect(Vector256.LessThan(along, half), first, Vector256.Create(_second)));
+            var behind = Vector256.Abs(along - half) - half;
+            var part = Vector256.MinNative(Vector256.MaxNative(((across - first) * _change + along * axis) * _slant, zero), one);
+            var (side, rest) = (across - first - part * _change, along - part);
+            var nearest = Vector256.Sqrt(Vector256.MinNative(overEnd * overEnd + behind * behind * axis, side * side + rest * rest * axis));
+            return Vector256.ConditionalSelect(Vector256.LessThan(side, zero) & Vector256.LessThan(behind, zero), -nearest, nearest);
+        }
+    }
+
+    private readonly struct RingRow(in Solid solid, float y, float z) : IRow
+    {
+        private readonly float _x = solid.Ax, _y = y, _z = z, _bx = solid.Bx, _by = solid.By, _bz = solid.Bz,
+            _height = y * solid.By + z * solid.Bz, _radius = solid.First, _thickness = solid.Second;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public Vector256<float> Distance(Vector256<float> x)
+        {
+            var px = x - Vector256.Create(_x);
+            var height = px * _bx + Vector256.Create(_height);
+            var (qx, qy, qz) = (px - height * _bx, Vector256.Create(_y) - height * _by, Vector256.Create(_z) - height * _bz);
+            var across = Vector256.Sqrt(qx * qx + qy * qy + qz * qz) - Vector256.Create(_radius);
+            return Vector256.Sqrt(across * across + height * height) - Vector256.Create(_thickness);
         }
     }
 
@@ -85,18 +173,10 @@ internal sealed class PlanetSolidShapes
         for (var index = 0; index < shapes.Length; index++)
         {
             var shape = shapes[index];
-            var (center, b) = (shape.Center, shape.B);
-            var inverse = 0d;
-            if (shape.Kind is PlanetShapeKind.Capsule or PlanetShapeKind.Cone)
-            {
-                b = new(b.X - shape.A.X, b.Y - shape.A.Y, b.Z - shape.A.Z);
-                var square = b.X * b.X + b.Y * b.Y + b.Z * b.Z;
-                inverse = square == 0 ? 0 : 1 / square;
-            }
+            var center = shape.Center;
             var around = shape.Radius;
             var reach = around + shape.FadeEnd;
-            _solids[index] = new(shape.Kind, shape.Adds, shape.A.X, shape.A.Y, shape.A.Z, b.X, b.Y, b.Z, shape.C.X, shape.C.Y, shape.C.Z,
-                shape.First, shape.Second, shape.Third, shape.Blend, inverse, center.X, center.Y, center.Z, around);
+            _solids[index] = new(shape);
             var length = Math.Sqrt(center.X * center.X + center.Y * center.Y + center.Z * center.Z);
             if (length - reach < radiusCells * .5 || length + reach > radiusCells * 1.5)
                 throw new ArgumentException($"Shape {shape.Id} is too far from the surface of the planet.");
@@ -143,32 +223,61 @@ internal sealed class PlanetSolidShapes
     private const double Whole = 6755399441055744;
     private const long WholeBits = 0x4338_0000_0000_0000;
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector256<long> Join(in Solid solid, Vector256<long> density, Vector256<double> distance)
+    // This deep inside of ground or a solid the exact density decides nothing. Ground there stays as it is, and a solid has
+    // this density.
+    private const float Deep = 4;
+
+    // A join lowers a value by at most a quarter of its width. Where ground and solid are both farther away than this, there is
+    // air before and after, so the ground stays as it is.
+    private static double Open(double blend) => blend * .25 + PlanetShape.EdgeCells;
+
+    /// <summary>The smooth minimum of ground and solid. Removing ground is adding air.</summary>
+    private readonly struct Joint(PlanetShape shape)
     {
-        // Removing ground is adding air.
-        var sign = Vector256.Create(solid.Adds ? 1 / Units : -1 / Units);
-        var ground = ((density + Vector256.Create(WholeBits)).AsDouble() - Vector256.Create(Whole)) * sign;
-        var (end, blend) = (Vector256.Create(solid.End), Vector256.Create(solid.Blend));
-        var joins = Vector256.LessThan(distance, end) & Vector256.LessThan(distance - ground, blend);
-        if (joins == Vector256<double>.Zero)
-            return density;
-        // The smaller of both values, less where they are closer than the width.
-        var least = Vector256.Min(ground, distance);
-        var rest = blend - Vector256.Abs(ground - distance);
-        var close = Vector256.GreaterThan(rest, Vector256<double>.Zero);
-        var joined = close == Vector256<double>.Zero ? least : Vector256.ConditionalSelect(close, least - rest * rest / (4 * blend), least);
-        var half = end * .5;
-        // Farther out both values are positive or the smaller one is the ground, so the fade moves no surface.
-        var far = Vector256.GreaterThan(distance, half);
-        if (far != Vector256<double>.Zero)
+        private const float WholeFloat = 12582912;
+        private const int WholeFloatBits = 0x4B40_0000;
+        private readonly float _sign = (shape.Adds ? 1 : -1) / (float)Units, _units = (shape.Adds ? 1 : -1) * (float)Units,
+            _end = (float)shape.FadeEnd, _blend = (float)shape.Blend, _width = shape.Blend > 0 ? (float)(1 / (4 * shape.Blend)) : 0,
+            _outer = 1 / (float)PlanetShape.FadeCells,
+            _open = (float)Open(shape.Blend);
+
+        /// <summary>The density of eight vertices in cells. It is exact wherever a solid can change it.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal Vector256<float> Ground(Vector256<long> low, Vector256<long> high)
         {
-            var share = (end - distance) / half;
-            var faded = ground + (joined - ground) * (share * share * (Vector256.Create(3d) - 2 * share));
-            joined = Vector256.ConditionalSelect(far, faded, joined);
+            var (bits, whole) = (Vector256.Create(WholeBits), Vector256.Create(Whole));
+            return Vector256.Narrow((low + bits).AsDouble() - whole, (high + bits).AsDouble() - whole) * _sign;
         }
-        var units = (joined * (sign * (Units * Units)) + Vector256.Create(Whole)).AsInt64() - Vector256.Create(WholeBits);
-        return Vector256.ConditionalSelect(joins.AsInt64(), units, density);
+
+        /// <summary>Whether the solid leaves ground of these values alone.</summary>
+        /// <param name="near">Whether the distance can be less than <see cref="Open"/>.</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal bool Leaves(Vector256<float> ground, bool near)
+        {
+            var joins = Vector256.LessThan(Vector256.Create(-Deep), ground);
+            if (!near)
+                joins &= Vector256.LessThan(ground, Vector256.Create(_open));
+            return joins == Vector256<float>.Zero;
+        }
+
+        /// <returns>The changed densities in units, and which of them changed.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal (Vector256<int> Units, Vector256<int> Joins) Join(Vector256<float> ground, Vector256<float> distance)
+        {
+            var (end, blend, deep) = (Vector256.Create(_end), Vector256.Create(_blend), Vector256.Create(-Deep));
+            distance = Vector256.MaxNative(distance, deep);
+            var apart = distance - ground;
+            var joins = Vector256.LessThan(distance, end) & Vector256.LessThan(apart, blend) & Vector256.LessThan(deep, ground) &
+                Vector256.LessThan(Vector256.MinNative(distance, ground), Vector256.Create(_open));
+            // The smaller of both values, less where they are closer than the width.
+            var rest = Vector256.MaxNative(blend - Vector256.Abs(apart), Vector256<float>.Zero);
+            var joined = Vector256.MinNative(ground, distance) - rest * rest * _width;
+            // Farther out both values are positive or the smaller one is the ground, so the fade moves no surface.
+            var share = Vector256.MinNative((end - distance) * _outer, Vector256<float>.One);
+            share = share * share * (Vector256.Create(3f) - (share + share));
+            joined = ground * (Vector256<float>.One - share) + joined * share;
+            return ((joined * _units + Vector256.Create(WholeFloat)).AsInt32() - Vector256.Create(WholeFloatBits), joins.AsInt32());
+        }
     }
 
     internal long Apply(LatticeCoordinate vertex, long density)
@@ -176,7 +285,10 @@ internal sealed class PlanetSolidShapes
         foreach (var index in _places.At(vertex.X, vertex.Y, vertex.Z))
         {
             ref readonly var solid = ref _solids[index];
-            density = Join(solid, Vector256.Create(density), solid.Distance(Vector256.Create((double)vertex.X), Vector256.Create((double)vertex.Y), Vector256.Create((double)vertex.Z)))[0];
+            var (joint, all) = (solid.Joint, Vector256.Create(density));
+            var (units, joins) = joint.Join(joint.Ground(all, all), solid.Distance(Vector256.Create(solid.AlongX(vertex.X)), vertex.Y, vertex.Z));
+            if (joins[0] != 0)
+                density = units[0];
         }
         return density;
     }
@@ -184,33 +296,51 @@ internal sealed class PlanetSolidShapes
     // The solids that can change a vertex of an inclusive box of up to 64 cells.
     private int Find(LatticeCoordinate minimum, int edge, Span<int> found) => _places.Find(minimum, edge, found);
 
-    /// <summary>A solid near a brick, with a bit for each of the 64 blocks of eight cells that it can reach.</summary>
-    internal readonly record struct Nearby(int Index, ulong Blocks);
+    /// <summary>A solid near a brick. For each bar of 8 x 4 x 4 cells a bit says whether the solid can change it, and another
+    /// whether its surface is close.</summary>
+    internal struct Nearby
+    {
+        internal int Index;
+        internal Bars Reached, Near;
+    }
+
+    /// <summary>Four bits for the bars of each line along X, by Y and Z.</summary>
+    [InlineArray(Lines * Lines)]
+    internal struct Bars
+    {
+        private byte _first;
+    }
 
     /// <summary>The solids that can change a vertex of a brick.</summary>
     internal int Find(LatticeCoordinate brick, Span<Nearby> nearby)
     {
-        const double half = Block * .5, around = half * 1.7321;
+        // From the middle to the corner of a bar.
+        const double around = 4.899 + Slack;
         Span<int> found = stackalloc int[PlanetShapeRecipe.MaximumNearbyShapes];
         var count = 0;
         foreach (var index in found[..Find(brick, PlanetDescriptor.BrickEdge, found)])
         {
             ref readonly var solid = ref _solids[index];
-            var limit = Vector256.Create(solid.End + around);
-            var x = Vector256.Create(brick.X + half) + Vector256.Create(0d, Block, 2 * Block, 3 * Block);
-            var blocks = 0UL;
-            for (var block = 0; block < 16; block++)
+            ref var entry = ref nearby[count];
+            entry.Index = index;
+            var (end, open) = (Vector256.Create((float)(solid.End + around)), Vector256.Create((float)(Open(solid.Blend) + around)));
+            var x = Vector256.Create(solid.AlongX(brick.X + Block * .5)) + Vector256.Create(0f, Block, 2 * Block, 3 * Block, 0, 0, 0, 0);
+            var any = 0;
+            for (var line = 0; line < Lines * Lines; line++)
             {
-                var distance = solid.Distance(x, Vector256.Create(brick.Y + Block * (block & 3) + half), Vector256.Create(brick.Z + Block * (block >> 2) + half));
-                blocks |= (ulong)Vector256.LessThan(distance, limit).ExtractMostSignificantBits() << (4 * block);
+                var distance = solid.Distance(x, brick.Y + Bar * (line % Lines) + Bar * .5, brick.Z + Bar * (line / Lines) + Bar * .5);
+                var reached = (int)Vector256.LessThan(distance, end).ExtractMostSignificantBits() & 15;
+                any |= reached;
+                entry.Reached[line] = (byte)reached;
+                entry.Near[line] = (byte)(Vector256.LessThan(distance, open).ExtractMostSignificantBits() & 15);
             }
-            if (blocks != 0)
-                nearby[count++] = new(index, blocks);
+            if (any != 0)
+                count++;
         }
         return count;
     }
 
-    private const int Block = 8;
+    private const int Block = 8, Bar = 4, Lines = PlanetBrickStore.CellEdge / Bar;
 
     /// <summary>The same values as <see cref="Apply(LatticeCoordinate, long)"/> for a part of a row of a brick.</summary>
     /// <param name="row">The first vertex of the whole row.</param>
@@ -218,30 +348,72 @@ internal sealed class PlanetSolidShapes
     internal void Apply(ReadOnlySpan<Nearby> nearby, LatticeCoordinate brick, LatticeCoordinate row, int start, Span<long> values)
     {
         // The last vertices of a brick count to the block before them.
-        var line = 4 * (Math.Min((int)(row.Y - brick.Y) / Block, 3) + 4 * Math.Min((int)(row.Z - brick.Z) / Block, 3));
-        var (y, z) = (Vector256.Create((double)row.Y), Vector256.Create((double)row.Z));
-        foreach (var (index, blocks) in nearby)
+        var line = Math.Min((int)(row.Y - brick.Y) / Bar, Lines - 1) + Lines * Math.Min((int)(row.Z - brick.Z) / Bar, Lines - 1);
+        foreach (ref readonly var entry in nearby)
         {
-            ref readonly var solid = ref _solids[index];
-            var reached = (int)(blocks >> line) & 15;
-            for (var column = start / Block; column < 4 && (column * Block - start) < values.Length; column++)
+            int reached = entry.Reached[line], near = entry.Near[line];
+            if (reached == 0)
+                continue;
+            ref readonly var solid = ref _solids[entry.Index];
+            switch (solid.Kind)
             {
-                if ((reached & 1 << column) == 0)
-                    continue;
-                var first = column * Block - start;
-                var block = values.Slice(first, Math.Min(column == 3 ? Block + 1 : Block, values.Length - first));
-                for (var at = 0; at < block.Length; at += 4)
+                case PlanetShapeKind.Sphere:
+                    Apply(new SphereRow(solid, solid.AlongY(row.Y), solid.AlongZ(row.Z)), solid, reached, near, row.X, start, values);
+                    break;
+                case PlanetShapeKind.Capsule:
+                    Apply(new CapsuleRow(solid, solid.AlongY(row.Y), solid.AlongZ(row.Z)), solid, reached, near, row.X, start, values);
+                    break;
+                case PlanetShapeKind.Box:
+                    Apply(new BoxRow(solid, solid.AlongY(row.Y), solid.AlongZ(row.Z)), solid, reached, near, row.X, start, values);
+                    break;
+                case PlanetShapeKind.Cone:
+                    Apply(new ConeRow(solid, solid.AlongY(row.Y), solid.AlongZ(row.Z)), solid, reached, near, row.X, start, values);
+                    break;
+                default:
+                    Apply(new RingRow(solid, solid.AlongY(row.Y), solid.AlongZ(row.Z)), solid, reached, near, row.X, start, values);
+                    break;
+            }
+        }
+    }
+
+    private static void Apply<TRow>(in TRow shape, in Solid solid, int reached, int near, long rowX, int start, Span<long> values) where TRow : struct, IRow
+    {
+        ref readonly var joint = ref solid.Joint;
+        for (var column = start / Block; column < 4; column++)
+        {
+            var at = column * Block - start;
+            if (at >= values.Length)
+                break;
+            if ((reached & 1 << column) == 0)
+                continue;
+            var close = (near & 1 << column) != 0;
+            var x = Vector256.Create(solid.AlongX(rowX + column * Block)) + Vector256.Create(0f, 1, 2, 3, 4, 5, 6, 7);
+            if (values.Length - at >= Block)
+            {
+                ref var first = ref values[at];
+                var (low, high) = (Vector256.LoadUnsafe(ref first), Vector256.LoadUnsafe(ref first, 4));
+                var ground = joint.Ground(low, high);
+                if (!joint.Leaves(ground, close))
                 {
-                    var x = Vector256.Create((double)(row.X + start + first + at)) + Vector256.Create(0d, 1, 2, 3);
-                    if (block.Length - at >= 4)
-                    {
-                        Join(solid, Vector256.Create<long>(block.Slice(at, 4)), solid.Distance(x, y, z)).CopyTo(block[at..]);
-                        continue;
-                    }
-                    // The same value in all lanes of a vertex alone.
-                    for (; at < block.Length; at++)
-                        block[at] = Join(solid, Vector256.Create(block[at]), solid.Distance(Vector256.Create((double)(row.X + start + first + at)), y, z))[0];
+                    var (units, joins) = joint.Join(ground, shape.Distance(x));
+                    Vector256.ConditionalSelect(Vector256.WidenLower(joins), Vector256.WidenLower(units), low).StoreUnsafe(ref first);
+                    Vector256.ConditionalSelect(Vector256.WidenUpper(joins), Vector256.WidenUpper(units), high).StoreUnsafe(ref first, 4);
                 }
+                // The last vertex of a row counts to the block before it.
+                at += Block;
+                if (column != 3 || at >= values.Length)
+                    continue;
+                x += Vector256.Create((float)Block);
+            }
+            for (; at < values.Length; at++, x += Vector256<float>.One)
+            {
+                var density = Vector256.Create(values[at]);
+                var ground = joint.Ground(density, density);
+                if (joint.Leaves(ground, close))
+                    continue;
+                var (units, joins) = joint.Join(ground, shape.Distance(x));
+                if (joins[0] != 0)
+                    values[at] = units[0];
             }
         }
     }
@@ -258,14 +430,14 @@ internal sealed class PlanetSolidShapes
         {
             ref readonly var solid = ref _solids[index];
             var distance = solid.Distance(x, y, z);
-            double near = distance - around, far = distance + around;
+            double near = Math.Max(distance - around - Slack, -Deep), far = Math.Max(distance + around + Slack, -Deep);
             if (near >= solid.End)
                 continue;
             var (least, most) = solid.Adds ? (low, high) : (-high, -low);
             // The join grows with both values. Where it fades, it lies between the ground and the whole join.
             var joined = (long)Math.Floor(SmoothMinimum(least / Units, near, solid.Blend) * Units) - 1;
-            if (far <= solid.End * .5)
-                most = Math.Min(most, (long)Math.Ceiling(SmoothMinimum(most / Units, far, solid.Blend) * Units) + 1);
+            if (far <= Math.Min(solid.End - PlanetShape.FadeCells, Open(solid.Blend)))
+                most = Math.Min(most, Math.Max((long)(-Deep * Units), (long)Math.Ceiling(SmoothMinimum(most / Units, far, solid.Blend) * Units) + 1));
             least = Math.Min(least, joined);
             (low, high) = solid.Adds ? (least, most) : (-most, -least);
         }
