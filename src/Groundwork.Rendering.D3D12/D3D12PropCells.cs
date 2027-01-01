@@ -160,6 +160,13 @@ public sealed partial class D3D12PropCells
         GpuDevice.MeasurePropAttributeCpuMemory(assets, out var attributeSource, out var attributeHeaders);
 
         var blends = copiedAssets.Any(static asset => asset.BlendsMeshes);
+        for (var i = 0; i < copiedAssets.Length; i++)
+            if (copiedAssets[i].CastsShadow)
+            {
+                ShadowCasters |= 1UL << i;
+                HasMaskedShadowCasters |= copiedAssets[i].AlphaMaskRequired;
+            }
+
         // Include the resident payload and visibility records, both reference tables,
         // provisional indices, stable grouping and LOD scratch. Pending records have no visibility tables.
         var cpuBytes = meshBytes + attributeSource + attributeHeaders + 128L * limits.PendingInstances + 224L * limits.ResidentInstances + 768L * limits.Cells +
@@ -169,8 +176,12 @@ public sealed partial class D3D12PropCells
             (fade.IsEnabled ? GpuDevice.PropFadeCpuUpperBoundBytes(limits, assets.Length, blends) : 0);
         if (cpuBytes > MaximumGpuBytes)
             throw new ArgumentOutOfRangeException(nameof(limits));
-        packedSelection &= cpuBytes + PropCellAdmission.PackedSelectionUpperBoundBytes(limits, assets.Length) +
-            (blends ? PropCellAdmission.MeshBlendUpperBoundBytes(limits) : 0) <= MaximumGpuBytes;
+        var packedBytes = PropCellAdmission.PackedSelectionUpperBoundBytes(limits, assets.Length) +
+            (blends ? PropCellAdmission.MeshBlendUpperBoundBytes(limits) : 0);
+        packedSelection &= cpuBytes + packedBytes <= MaximumGpuBytes;
+        if (packedSelection) cpuBytes += packedBytes;
+        // Without the table the casters are found instance by instance, which takes longer and gives the same shadows.
+        var shadowTable = ShadowCasters != 0 && cpuBytes + PropCellAdmission.ShadowTableUpperBoundBytes(limits) <= MaximumGpuBytes;
         var payloadBytes = (limits.Cells + 1L) * instancesPerCell * PropInstanceData.ByteSize;
         if (meshBytes + payloadBytes + 16L * limits.ResidentInstances + 128 * 1024 > MaximumGpuBytes)
             throw new ArgumentOutOfRangeException(nameof(limits));
@@ -179,6 +190,7 @@ public sealed partial class D3D12PropCells
         if (packedSelection) Admission.EnablePackedSelection();
         if (fade.IsEnabled) Admission.EnableFade();
         if (packedSelection && blends) Admission.EnableMeshBlend(); // The per-instance selection changes meshes at once.
+        if (shadowTable) Admission.EnableShadowTable(ShadowCasters);
         Fade = fade;
         Limits = limits;
         InstancesPerCell = instancesPerCell;
@@ -186,14 +198,7 @@ public sealed partial class D3D12PropCells
         HasTransparentAssets = Assets.Any(static asset => asset.Transparent);
         HasMaterialAssets = Assets.Any(static asset => asset.NearAttributes is not null);
         for (var i = 0; i < Assets.Length; i++)
-        {
             if (Assets[i].BlendsMeshes && packedSelection) MeshBlends |= 1UL << i;
-            if (Assets[i].CastsShadow)
-            {
-                ShadowCasters |= 1UL << i;
-                HasMaskedShadowCasters |= Assets[i].AlphaMaskRequired;
-            }
-        }
         Ready = new StagedCell[limits.PendingCells];
     }
 

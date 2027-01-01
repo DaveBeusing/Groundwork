@@ -1,4 +1,6 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
 
 namespace Groundwork.Rendering;
 
@@ -15,95 +17,161 @@ internal sealed class PropShadowSelection
     internal const int HiddenShift = 24;
     internal const uint MaximumPayload = (1u << HiddenShift) - 1;
     private const int Rings = 256;
-    private const double RingMetres = 1;
-    private readonly PropFrameReference[] _references = new PropFrameReference[Capacity];
-    private readonly byte[] _groups = new byte[Capacity];
-    private readonly short[] _next = new short[Capacity];
-    private readonly short[] _rings = new short[Rings];
+    // More casters than fit are kept until the storage is full. Removing the outer rings then frees at least half of it,
+    // so this costs little per caster however many qualify.
+    private const int Storage = 2 * Capacity;
+    // Per caster the payload, and the group, the ring and the cell in the lower byte, the next byte and the upper half.
+    private readonly uint[] _payloads = new uint[Storage];
+    private readonly uint[] _places = new uint[Storage];
+    // One render-origin offset per cell with a caster. The last one belongs to the current cell.
+    private readonly Vector128<uint>[] _offsets = new Vector128<uint>[Storage + 1];
+    private readonly PropFrameReference[] _ordered = new PropFrameReference[Capacity];
     private readonly int[] _counts;
     private readonly bool[] _fading;
-    private short _free;
     private int _used;
-    private int _limit;
+    private int _limit = Rings; // Rings from here on have been dropped.
+    private int _settled; // Casters after the last drop.
+    private int _cell;
+    private int _cellStart;
 
     internal PropShadowSelection(int models)
     {
         _counts = new int[models * 2];
         _fading = new bool[models * 2];
-        Reset();
     }
 
-    /// <summary>Casters per group. A group is twice the model index, plus one for the far mesh.</summary>
+    /// <summary>Casters per group after Write. A group is twice the model index, plus one for the far mesh.</summary>
     internal ReadOnlySpan<int> Counts => _counts;
-    /// <summary>Groups with at least one partly hidden caster.</summary>
+    /// <summary>Groups with at least one partly hidden caster, after Write.</summary>
     internal ReadOnlySpan<bool> Fading => _fading;
-    internal int Count { get; private set; }
+    internal int Count
+    {
+        get
+        {
+            // Casters of a dropped ring can follow its drop.
+            if (_used > Capacity || _limit < Rings && _used != _settled) DropOuterRings();
+            return _used;
+        }
+    }
 
     internal void Reset()
     {
-        Array.Fill(_rings, (short)-1);
         Array.Clear(_counts);
         Array.Clear(_fading);
-        _free = -1;
-        _used = Count = 0;
+        _used = _cell = _cellStart = _settled = 0;
         _limit = Rings;
+        _offsets[0] = default;
     }
 
-    internal void Add(double distance, int group, PropFrameReference reference)
+    /// <summary>Rings are one metre wide. The last one has no outer end.</summary>
+    internal static int Ring(float distance) => (int)Math.Min(distance, Rings - 1);
+
+    /// <summary>The casters that follow stand at this offset from the render origin.</summary>
+    internal void BeginCell(Vector3 offset)
     {
-        var ring = (int)Math.Min(distance / RingMetres, Rings - 1);
-        if (ring >= _limit)
-            return;
-        if (Count == Capacity)
-        {
-            var outer = _limit - 1;
-            while (outer > ring && _rings[outer] < 0) outer--;
-            DropRing(outer);
-            if (ring >= _limit)
-                return;
-        }
-        int index = _free;
-        if (index >= 0) _free = _next[index];
-        else index = _used++;
-        _references[index] = reference;
-        _groups[index] = (byte)group;
-        _next[index] = _rings[ring];
-        _rings[ring] = (short)index;
-        Count++;
+        // A cell without a caster gives up its place, so there are never more cells than casters.
+        if (_used != _cellStart) _cell++;
+        _cellStart = _used;
+        _offsets[_cell] = Vector128.Create(offset.X, offset.Y, offset.Z, 0).AsUInt32();
     }
 
-    private void DropRing(int ring)
+    internal void Add(float distance, int group, PropFrameReference reference)
     {
-        _limit = ring;
-        for (int index = _rings[ring]; index >= 0;)
-        {
-            int next = _next[index];
-            _next[index] = _free;
-            _free = (short)index;
-            Count--;
-            index = next;
-        }
-        _rings[ring] = -1;
+        if (_offsets[_cell].AsSingle().AsVector3() != reference.Offset) BeginCell(reference.Offset);
+        AddToCell(distance, group, reference.Payload);
     }
 
-    /// <summary>Write the casters ordered by group. The output is only written, so it can be upload memory.</summary>
+    internal void AddToCell(float distance, int group, uint payload)
+    {
+        if (_used == Storage) DropOuterRings();
+        _payloads[_used] = payload;
+        _places[_used++] = (uint)group | (uint)Ring(distance) << 8 | (uint)_cell << 16;
+    }
+
+    /// <summary>Add the selected ones of eight neighbouring instances.</summary>
+    internal void Add(uint selected, Vector256<float> distances, Vector256<int> groups, Vector256<int> payloads)
+    {
+        if (_used > Storage - Vector256<int>.Count) DropOuterRings();
+        var rings = Vector256.ConvertToInt32(Vector256.Min(distances, Vector256.Create((float)(Rings - 1))));
+        var places = groups | rings << 8 | Vector256.Create(_cell << 16);
+        if (selected != 0xff)
+        {
+            // Move the selected lanes to the front. The next casters overwrite the rest.
+            var order = Vector256.LoadUnsafe(ref s_laneOrders[selected * 8]);
+            places = Vector256.ShuffleNative(places, order);
+            payloads = Vector256.ShuffleNative(payloads, order);
+        }
+        places.AsUInt32().StoreUnsafe(ref _places[_used]);
+        payloads.AsUInt32().StoreUnsafe(ref _payloads[_used]);
+        _used += BitOperations.PopCount(selected);
+    }
+
+    private static readonly int[] s_laneOrders = CreateLaneOrders();
+
+    private static int[] CreateLaneOrders()
+    {
+        var result = new int[256 * 8];
+        for (var selected = 0; selected < 256; selected++)
+            for (int lane = 0, next = selected * 8; lane < 8; lane++)
+                if ((selected >> lane & 1) != 0) result[next++] = lane;
+        return result;
+    }
+
+    // Keeps the largest number of complete rings that fits. More casters can only lower that number, so dropping
+    // early never removes a caster of the final set. A dropped ring has lost its count and must never come back.
+    private void DropOuterRings()
+    {
+        Span<int> sizes = stackalloc int[Rings];
+        sizes.Clear();
+        foreach (var place in _places.AsSpan(0, _used))
+            sizes[(byte)(place >> 8)]++;
+        int limit = 0, sum = 0;
+        while (limit < _limit && sum + sizes[limit] <= Capacity)
+            sum += sizes[limit++];
+        // The offsets move up with their casters.
+        int kept = 0, cells = 0, last = -1;
+        for (var index = 0; index < _used; index++)
+        {
+            var place = _places[index];
+            if ((byte)(place >> 8) >= limit)
+                continue;
+            var cell = (int)(place >> 16);
+            if (cell != last)
+            {
+                _offsets[cells++] = _offsets[cell];
+                last = cell;
+            }
+            _payloads[kept] = _payloads[index];
+            _places[kept++] = (ushort)place | (uint)(cells - 1) << 16;
+        }
+        _offsets[cells] = _offsets[_cell];
+        (_used, _cell, _cellStart) = (kept, cells, kept);
+        (_limit, _settled) = (limit, kept);
+    }
+
+    /// <summary>Write the casters ordered by group. The output is only written, from front to back, so it can be upload memory.</summary>
     internal void Write(Span<PropFrameReference> output)
     {
-        Span<int> starts = stackalloc int[_counts.Length];
-        foreach (var head in _rings.AsSpan(0, _limit))
-            for (int index = head; index >= 0; index = _next[index])
-            {
-                _counts[_groups[index]]++;
-                _fading[_groups[index]] |= _references[index].Payload > MaximumPayload;
-            }
-        for (int group = 0, start = 0; group < starts.Length; group++)
+        var places = _places.AsSpan(0, Count);
+        Array.Clear(_counts);
+        foreach (var place in places)
+            _counts[(byte)place]++;
+        Span<int> next = stackalloc int[_counts.Length];
+        for (int group = 0, start = 0; group < next.Length; group++)
         {
-            starts[group] = start;
+            next[group] = start;
             start += _counts[group];
         }
-        foreach (var head in _rings.AsSpan(0, _limit))
-            for (int index = head; index >= 0; index = _next[index])
-                output[starts[_groups[index]]++] = _references[index];
+        for (var index = 0; index < places.Length; index++)
+        {
+            var place = places[index];
+            var payload = _payloads[index];
+            if (payload > MaximumPayload) _fading[(byte)place] = true;
+            // One store of the whole reference, so the copy below does not wait for two.
+            Unsafe.As<PropFrameReference, Vector128<uint>>(ref _ordered[next[(byte)place]++]) =
+                _offsets[place >> 16].WithElement(3, payload);
+        }
+        _ordered.AsSpan(0, places.Length).CopyTo(output);
     }
 }
 
@@ -124,6 +192,11 @@ public sealed partial class PropCellAdmission
         for (var model = 0; model < _models.Length; model++)
             (begin[model], end[model]) = distanceFraction > 0 && (fading >> model & 1) != 0
                 ? ModelFadeDistances(model, distanceFraction) : (double.MaxValue, double.MaxValue);
+        if (_shadowTable is { } table)
+        {
+            SelectShadowCasters(table, eye, renderOrigin, column, casters, fading, blended, payloadBySlot, progress, begin, end, selection);
+            return;
+        }
         for (var slot = 0; slot < _cells.Length; slot++)
         {
             if (_cells[slot] is not { Instances.Length: > 0 } cell || payloadBySlot[slot] is not { } payload)
@@ -131,6 +204,7 @@ public sealed partial class PropCellAdmission
             if (!ReachesColumn(cell, eye, renderOrigin, column, out var center, out var local, out var cellX, out var cellY))
                 continue;
             var offset = new Vector3((float)local.X, (float)local.Y, (float)local.Z);
+            selection.BeginCell(offset);
             var instances = cell.Instances;
             for (var i = 0; i < instances.Length; i++)
             {
@@ -140,38 +214,45 @@ public sealed partial class PropCellAdmission
                     continue;
                 var time = (fading >> model & 1) != 0 ? progress[slot] : 1f;
                 var t = instance.Data.Translation;
-                var reach = column.Radius + (double)instance.Data.Scale * _models[model].Radius * 1.0001 + 1e-3;
-                if (Math.Abs(cellX + Vector3.Dot(t, column.X)) > reach || Math.Abs(cellY + Vector3.Dot(t, column.Y)) > reach)
+                var reach = (float)column.Radius + ShadowReach(instance.Data.Scale, _models[model]);
+                if (MathF.Abs((float)cellX + (t.X * column.X.X + t.Y * column.X.Y + t.Z * column.X.Z)) > reach ||
+                    MathF.Abs((float)cellY + (t.X * column.Y.X + t.Y * column.Y.Y + t.Z * column.Y.Z)) > reach)
                     continue;
                 double x = center.X + t.X, y = center.Y + t.Y, z = center.Z + t.Z;
                 var squared = x * x + y * y + z * z;
                 if (squared > (double)_models[model].Range * _models[model].Range)
                     continue;
                 var distance = Math.Sqrt(squared);
-                var shown = distance <= begin[model] ? time :
-                    time * Math.Clamp((end[model] - distance) / (end[model] - begin[model]), 0, 1);
-                var hidden = (uint)Math.Ceiling((1 - shown) * 255);
+                var hidden = HiddenPart(distance, time, begin[model], end[model]);
                 if (hidden >= 255)
                     continue;
-                if ((blended >> model & 1) == 0)
-                {
-                    Add(cell.Near[i] ? 0 : 1, 255 - hidden);
-                    continue;
-                }
-                // Both parts add up to the whole, so the two patterns of the shader leave no gap between the meshes.
-                var near = (uint)Math.Round(NearMeshShare(_models[model], distance) * (255 - hidden));
-                Add(0, near);
-                Add(1, 255 - hidden - near);
-
-                void Add(int lod, uint part)
-                {
-                    if (part != 0)
-                        selection.Add(distance, model * 2 + lod,
-                            new(offset, (uint)payload[i] | (255 - part) << PropShadowSelection.HiddenShift));
-                }
+                float nearX = (float)center.X + t.X, nearY = (float)center.Y + t.Y, nearZ = (float)center.Z + t.Z;
+                AddShadowCaster(selection, MathF.Sqrt(nearX * nearX + nearY * nearY + nearZ * nearZ), distance,
+                    model * 2 + (cell.Near[i] ? 0 : 1), (uint)payload[i], hidden, (blended >> model & 1) != 0);
             }
         }
     }
+
+    // Both meshes of a blended model add up to the whole, so the two patterns of the shader leave no gap between them.
+    private void AddShadowCaster(PropShadowSelection selection, float ringDistance, double distance, int group, uint payload,
+        uint hidden, bool blended)
+    {
+        var shown = 255 - hidden;
+        var near = blended ? (uint)Math.Round(NearMeshShare(_models[group >> 1], distance) * shown) : (group & 1) == 0 ? shown : 0;
+        if (near != 0)
+            selection.AddToCell(ringDistance, group & ~1, payload | (255 - near) << PropShadowSelection.HiddenShift);
+        if (near != shown)
+            selection.AddToCell(ringDistance, group | 1, payload | (255 - (shown - near)) << PropShadowSelection.HiddenShift);
+    }
+
+    private static uint HiddenPart(double distance, float time, double begin, double end)
+    {
+        var shown = distance <= begin ? time : time * Math.Clamp((end - distance) / (end - begin), 0, 1);
+        return (uint)Math.Ceiling((1 - shown) * 255);
+    }
+
+    // The millimetre also covers the rounding of the column test in single precision.
+    private static float ShadowReach(float scale, in PropModel model) => (float)((double)scale * model.Radius * 1.0001 + 1e-3);
 
     /// <summary>Whether a cell that is still fading in can cast into the column. The caller holds the stream gate.</summary>
     internal bool HasFadingShadowCaster(PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column, ulong fading,
@@ -199,7 +280,7 @@ public sealed partial class PropCellAdmission
         // The same allowance for unit axes and rounding as the plane test of the visible selection.
         var reach = column.Radius + cell.Radius * 1.0001 + 1e-3;
         return Math.Abs(x) <= reach && Math.Abs(y) <= reach && !CellDistance(center, cell.Radius).OutOfRange;
-
-        static double Along(PropPoint value, Vector3 axis) => value.X * axis.X + value.Y * axis.Y + value.Z * axis.Z;
     }
+
+    private static double Along(PropPoint value, Vector3 axis) => value.X * axis.X + value.Y * axis.Y + value.Z * axis.Z;
 }
