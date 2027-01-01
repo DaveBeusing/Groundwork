@@ -155,7 +155,7 @@ A pixel does not trust the last frame blindly:
 - Where both means differ by more than a twentieth of the display range, the last frame shows another place. It then fades
   out, because its detail would leave dots around thin far clouds.
 - The value stays within the range of the marched neighbours, widened by half of that range. In a still view, ground keeps its
-  value without this limit.
+  value without this limit, for at most three frames. A change of light too small to drop the last frame can show for that long.
 - Between two and five pixels of motion in one frame the last frame fades out. Near clouds change their shape too fast.
 - An opaque or outside pixel in the last frame has no value. Beside an edge the pixels with a value count alone, if they hold
   more than half of the weight. Without a value and without a marched neighbour the composite marches the pixel itself. Opaque
