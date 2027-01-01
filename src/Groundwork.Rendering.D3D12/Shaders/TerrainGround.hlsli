@@ -162,6 +162,8 @@ float3 ApplyGround(float3 local, float3 offset, float3 low, float3 high, inout f
 
     // Coarse structure from the grain hides that a texture repeats.
     float3 turned = TurnTerrainGrain(position);
+    // The noise takes places within one period.
+    turned -= GroundPeriod * floor(turned / GroundPeriod);
     float4 grain = 0;
     AddTerrainGrain(turned, footprint, structure, 0.0625, 0, 0.14, false, grain);
     AddTerrainGrain(turned, footprint, structure, 0.5, 0.08, 0.10, false, grain);
