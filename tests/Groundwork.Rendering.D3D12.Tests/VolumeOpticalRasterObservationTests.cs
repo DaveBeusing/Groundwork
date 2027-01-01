@@ -133,7 +133,7 @@ public sealed class VolumeOpticalRasterObservationTests
         var passObservationBytes = Unsafe.SizeOf<D3D12PassObservation>();
         Assert.AreEqual(8, passObservationBytes);
         var actualPassSlots = Unsafe.SizeOf<D3D12ResourceSnapshot.PassObservations>() / passObservationBytes;
-        Assert.AreEqual(26, actualPassSlots);
+        Assert.AreEqual(27, actualPassSlots);
         Assert.AreEqual(D3D12ResourceSnapshot.PassObservations.Length, actualPassSlots);
         Assert.AreEqual(baselinePassSlots + foregroundReplayPassSlots + sceneOutputPassSlots + rainPassSlots + waterPassSlots + interfacePassSlots, actualPassSlots);
         var foregroundReplaySnapshotBytes = foregroundReplayPassSlots * passObservationBytes;
