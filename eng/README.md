@@ -12,6 +12,7 @@ Use [scripts/](../scripts/) for repository maintenance and
 | Verified consumption | `Stage-VerifiedPackages.ps1`, `Test-PackageIntegrity.ps1`, `Test-IsolatedNuGetConsumer.ps1`, `Test-SolverPackageManifest.ps1` |
 | Material/profile checks | `Test-PropPositionCompiledProfile.ps1`, `prop-position-reviewed-profile.json` |
 | Static assets | [StaticGlbCooker](StaticGlbCooker/README.md), `Test-StaticGlbCooker.py`, `Test-StaticGlbFixtures.py`, [fixtures](fixtures/static-glb/README.md) |
+| Interface fonts and icons | [InterfaceAtlasCooker](InterfaceAtlasCooker/README.md) |
 | Sky assets | [night-sky](night-sky/NOTICE.md), `pack_hybrid_scattering_atlas.py` |
 | Native visual preview | [AuroraPreview](AuroraPreview/README.md) |
 | Offline design vectors | `python -B eng/tests/test_shared_gpu_contract.py` |
