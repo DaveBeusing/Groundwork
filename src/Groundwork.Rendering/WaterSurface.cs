@@ -417,7 +417,7 @@ internal static class WaterSurface
         var direction = ray / length;
         var behind = sceneDepth < 1 ? water.DepthOffset / (water.DepthScale - sceneDepth) * length : float.PositiveInfinity;
         if (!TryWaves(water, direction, behind, out var distance, out var groups) || behind <= distance)
-            return sceneDepth < 1 ? Wet(water, direction, behind, sceneDepth) : null;
+            return sceneDepth < 1 && water.Simple == 0 ? Wet(water, direction, behind, sceneDepth) : null;
 
         var viewDepth = distance / length;
         var normal = Vector3.Normalize(water.Up * (water.Radius + water.Altitude) + direction * distance);
