@@ -183,7 +183,8 @@ float3 PropSkyLight(float3 normal, float leaf)
     float3 ambient = lerp(8 * root * root, SunAmbient.rgb, 0.5 + 0.5 * dot(normal, up));
     float facing = dot(normal, SunDirection.xyz);
     float3 front = saturate(facing);
-    float3 through = 0.6 * saturate(dot(up, SunDirection.xyz)) + 0.4 * front + float3(0.48, 0.52, 0.20) * saturate(-facing);
+    float spread = 0.6 * saturate(dot(up, SunDirection.xyz));
+    float3 through = spread + 0.4 * front + float3(0.48, 0.52, 0.20) * ((1 - spread) * saturate(-facing));
     return ambient + SunDirect.rgb * lerp(front, through, leaf);
 }
 
