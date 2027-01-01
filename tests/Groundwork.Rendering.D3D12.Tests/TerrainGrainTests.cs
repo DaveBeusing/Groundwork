@@ -176,7 +176,8 @@ public sealed partial class PresentationSmokeTests
         plain = Warmth(Read(false));
         rock = Warmth(Read(true));
         Assert.IsLessThan(0.02, plain.Spread, "Grain alone keeps the color.");
-        Assert.IsGreaterThan(0.1, rock.Spread, "Strong colors must break up into veins.");
+        Assert.IsGreaterThan(0.05, rock.Spread, "Strong colors must break up into veins.");
+        Assert.IsLessThan(0.2, rock.Spread, "Veins must stay soft and not become patches of two colors.");
 
         // Strength zero switches everything off.
         Replace(orange & 0xffffff);

@@ -55,13 +55,14 @@ float4 TerrainRock(float3 place, float3 turned, float footprint, float strength,
         rock.w -= 0.45 * open * (1 - smoothstep(0.3 * width, width + footprint, away));
         rock.xyz -= slope * (0.5 * open * sign(value) * (1 - smoothstep(0, 2 * width, away)) / max(steep, 0.0001));
 
-        float vein = 1 - smoothstep(0.02, 0.22, abs(0.9 * value + 0.35 * layers.x + 0.25 * layers.y));
-        float speck = 0.85 * smoothstep(0.12, 0.3, layers.y + 0.35 * layers.z);
+        float vein = 1 - smoothstep(0, 0.4, abs(0.9 * value + 0.35 * layers.x + 0.25 * layers.y));
+        float speck = 0.85 * smoothstep(-0.15, 0.6, 0.7 * layers.y + 0.8 * layers.z);
         // Far away the pattern turns into its mean, so the color of the wall stays.
-        float share = lerp(0.45, max(vein, speck), saturate(1.5 - 6 * footprint));
-        float3 host = float3(0.95, 1, 1.05) * (1.25 * dot(color, float3(0.2126, 0.7152, 0.0722)));
-        color = lerp(color, lerp(host, 1.25 * color, share), mineral);
-        rock.w += 0.12 * share * mineral;
+        float share = lerp(0.57, max(vein, speck), saturate(1.5 - 6 * footprint));
+        // Weathered ore stains the rock around it, so the host keeps nearly half of the color and no edge is hard.
+        float3 host = lerp(float3(0.95, 1, 1.05) * dot(color, float3(0.2126, 0.7152, 0.0722)), color, 0.45);
+        color = lerp(color, lerp(host, 1.12 * color, share), mineral);
+        rock.w += 0.06 * share * mineral;
     }
     return rock;
 }
