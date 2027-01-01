@@ -58,6 +58,28 @@ The first frame with rain creates the pipeline and an upload buffer of 1,536 byt
 `SceneColor` ledger. If that fails, the renderer goes on without rain and does not try again.
 The first frame with snow creates the second pipeline. If only that fails, frames with snow stay dry.
 
+## Wet ground
+
+`RenderRain.GroundWet` says how wet exposed terrain is, from 0 to 1. It is opt-in and adds no pass, texture or draw. It works
+at strength zero too, so the host can let the ground dry after the rain. Without it, constants and pixels do not change.
+
+- **Where:** the ground map decides within 12 m. Ground below a roof and unknown columns stay dry. Ground up to 0.5 m below the
+  top of its column is wet, and up to 2 m on steep slopes, because one height stands for a whole square metre. The last 2 m
+  of the map blend into the ground outside, where all ground counts as exposed. Faces that point down stay dry.
+- **Darker:** dark earth loses up to 45 % of its reflectance, snow almost nothing.
+- **Reflection:** water reflects 2 % from above and much more at a flat angle. Wet ground shows `RenderRain.Light` as the
+  color of the sky, and the sun as a wide glint. Shadows and clouds take the sun away. This needs `Sunlight`.
+- **Puddles:** they stand where the coarse layer of the [fine structure](terrain-grain.md) is low, and only up to about 10
+  degrees of slope. They cover about a sixth of flat ground, are level and mirror more. Like that layer, they keep their place when the render origin
+  moves and fade out before they flicker. They need `TerrainGrain`.
+
+`WetGround` is the CPU reference, and WARP tests compare the image. The constants fill the free end of the block for white
+ground. The proposed GPU limit is 0.1 ms more for a terrain pass whose ground fills the screen in 1920x1080. It is not
+measured yet. `benchmarks/Measure-OpticalEffects.ps1` shows it as `terrainUs` of `ground-wet` minus `ground-grain`.
+
+Terrain with a material, props and the globe stay dry. Ground in a cave more than 12 m from the camera gets wet, unless the
+host sets the value to zero there. Puddles show one color of the sky and no scene.
+
 ## Limits
 
 - The proposed GPU limits are 0.3 ms at ordinary and 0.5 ms at full strength in 1920x1080. They are not measured yet.
@@ -66,5 +88,5 @@ The first frame with snow creates the second pipeline. If only that fails, frame
   how long that takes. It is not measured yet.
 - Clouds and fog do not cover the streaks. All of them are within 12 m of the camera.
 - A roof is as exact as its columns. Rain can end up to one metre beside the edge of a roof.
-- No splashes, wet surfaces, wind or shadows.
+- No splashes, ripples, wind or shadows.
 - The diagnostic snapshot grows by 8 bytes for the new pass, also without rain.

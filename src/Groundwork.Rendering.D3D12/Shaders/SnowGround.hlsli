@@ -6,6 +6,9 @@ cbuffer SnowGround : register(b2)
     float4 SnowGroundUpMinimum;
     float4 SnowGroundOrigin;
     uint4 SnowGroundTops[72];
+    // Place of the eye and how wet the ground is, then the light of the sky in a reflection. See WetGround.hlsli.
+    float4 WetGroundEye;
+    float4 WetGroundSky;
 };
 float SnowGroundWeight(float3 local, float3 normal)
 {

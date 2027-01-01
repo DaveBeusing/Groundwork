@@ -10,7 +10,7 @@ public sealed partial class PresentationSmokeTests
 
     private sealed record OpticalEffect(string Name, RenderSky Sky, bool KeepsHistory = false, float Rain = 0, float Snow = 0, bool Water = false,
         bool SimpleWater = false, bool Ground = false, bool Grain = false, bool Occlusion = false, bool Temporal = false, bool Shadow = false,
-        bool Rock = false, bool Textures = false);
+        bool Rock = false, bool Textures = false, bool Wet = false);
 
     private sealed record OpticalEffectTiming(string View, string Effect, int Width, int Height, double MedianMicroseconds,
         double P95Microseconds, double MedianAboveAirMicroseconds, double[] Microseconds, SkyGpuCloudPasses MedianCloudPasses,
@@ -45,7 +45,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
             // Five globe views include temporal layers; closed ice and lake add two rows.
-            Assert.HasCount(28 + 5 * 4 + 2, timings);
+            Assert.HasCount(30 + 5 * 4 + 2, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -108,6 +108,8 @@ public sealed partial class PresentationSmokeTests
                 AssertGrainCoversTheImage(first["ground"], first["ground-textures"]);
                 AssertGrainCoversTheImage(first["ground-grain"], first["ground-textures"]);
                 AssertGrainCoversTheImage(first["ground-textures"], first["ground-textures-rock"]);
+                AssertGrainCoversTheImage(first["ground-grain"], first["ground-wet"]);
+                AssertGrainCoversTheImage(first["ground-textures"], first["ground-textures-wet"]);
             }
             run.Gpu.EnableSkyTimingForTests();
             var size = (0, 0);
@@ -133,6 +135,7 @@ public sealed partial class PresentationSmokeTests
             VolumeCamera View(OpticalEffect effect) => effect.Ground
                 ? down with { TerrainGrain = effect.Grain, TerrainRock = effect.Rock, GroundTextures = effect.Textures, AmbientOcclusion = effect.Occlusion ? FullOcclusion : null,
                     CloudShadows = effect.Shadow ? new(1) : null,
+                    Rain = effect.Wet ? NaturalRain(down, 0) with { GroundWet = 1 } : null,
                     // Clouds are drawn only when the sun of the sky lights the scene too.
                     Sunlight = effect.Shadow ? down.Sunlight!.Value with { Direction = effect.Sky.SunDirection } : down.Sunlight,
                     Sky = effect.Sky with { Forward = down.Forward, Up = down.Up } }
@@ -345,6 +348,8 @@ public sealed partial class PresentationSmokeTests
             new("ground-rock", air, Ground: true, Grain: true, Rock: true),
             new("ground-textures", air, Ground: true, Grain: true, Textures: true),
             new("ground-textures-rock", air, Ground: true, Grain: true, Textures: true, Rock: true),
+            new("ground-wet", air, Ground: true, Grain: true, Wet: true),
+            new("ground-textures-wet", air, Ground: true, Grain: true, Textures: true, Wet: true),
             new("layers-aurora-fog", layers with { Aurora = natural.Aurora, GroundFog = VisibleGroundFog }),
             new("layers-temporal-aurora", WithTemporalClouds(layers with { Aurora = natural.Aurora }), KeepsHistory: true),
             new("layers-temporal-fog", WithTemporalClouds(layers with { GroundFog = VisibleGroundFog }), KeepsHistory: true),
