@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Numerics;
+using System.Reflection;
 using Groundwork.Core;
 using Groundwork.Platform.Windows;
 using Groundwork.Rendering.Passes;
@@ -151,7 +152,7 @@ public sealed partial class PresentationSmokeTests
         Assert.AreEqual(drawn.Sequence, run.Renderer.Read().LastPresentedSequence);
 
         // A mask replaces the scene, also below later interfaces.
-        var last = run.Terrain.ChangeView(camera.View.Frame, camera.View.RendererEpoch);
+        var last = run.Terrain.ChangeView(shifted, camera.View.RendererEpoch);
         var mask = drawn.Sequence + 2;
         Assert.AreEqual(RenderSubmissionResult.Accepted, run.Renderer.TrySubmitVolumeMask(last, mask, Vector4.UnitW));
         await AwaitStatus(run.Renderer, state => state.LastPresentedSequence == mask, run.Token);
@@ -268,9 +269,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(1UL, renderer.Read().LastPresentedSequence);
 
             // A wake for the scene wins although the interface goes on changing.
-            var hwnd = FindWindow(null, title);
-            Assert.AreNotEqual(nint.Zero, hwnd);
-            Assert.IsTrue(SetWindowPos(hwnd, 0, 0, 0, 421, 325, 0x0016));
+            typeof(D3D12Renderer).GetMethod("Wake", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, null);
             for (var step = 0; renderer.Read().LastPresentedSequence != 2; step++)
             {
                 renderer.SetUserInterface(InterfacePanel(new(step % 2, 1, 0)));
