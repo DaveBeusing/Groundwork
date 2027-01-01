@@ -129,8 +129,13 @@ public sealed class PlanetHorizonTests
             CollectionAssert.AreEqual(plain, triangles[..plain.Length].ToArray());
             var beyond = triangles.Length - plain.Length;
             Assert.IsLessThanOrEqualTo(budget, beyond);
+            Assert.AreEqual(budget > 0, whole.ReachesHorizon);
             Assert.IsGreaterThan(previous, beyond + (budget == 0 ? 1 : 0));
             previous = beyond;
+            // Too little for the whole view gives nothing, and the sheet says so.
+            var least = PlanetDistantTerrain.Build(horizon, window, Range, 0, 1_000);
+            Assert.IsFalse(least.ReachesHorizon);
+            Assert.AreEqual(plain.Length, least.Mesh.Triangles.Length);
             var origin = whole.Mesh.Origin;
             foreach (ref readonly var triangle in triangles)
             {

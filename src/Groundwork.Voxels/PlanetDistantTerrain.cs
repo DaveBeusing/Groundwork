@@ -29,8 +29,9 @@ public sealed class PlanetDistantTerrain
     private const double NarrowestSplit = 6;
 
     private PlanetDistantTerrain(VolumeStreamingSelection nearby, double rangeMeters, PlanetVolumeMesh mesh,
-        PlanetVector minimum, PlanetVector maximum)
+        PlanetVector minimum, PlanetVector maximum, bool reachesHorizon)
     {
+        ReachesHorizon = reachesHorizon;
         Descriptor = nearby.Descriptor;
         Minimum = nearby.Minimum;
         Width = nearby.Width;
@@ -47,6 +48,8 @@ public sealed class PlanetDistantTerrain
     /// <summary>Width of that near window in bricks.</summary>
     public int Width { get; }
     public double RangeMeters { get; }
+    /// <summary>Whether the ground continues to the horizon, so that near window and sheet together are all visible ground.</summary>
+    public bool ReachesHorizon { get; }
     /// <summary>Coarse triangles with positions relative to the mesh origin, in cells.</summary>
     public PlanetVolumeMesh Mesh { get; }
     /// <summary>Outward planet-centred bounds of every vertex, in metres.</summary>
@@ -79,7 +82,8 @@ public sealed class PlanetDistantTerrain
     /// <param name="horizon">The patches of the same field.</param>
     /// <param name="rangeMeters">Radius of the fine sheet around the window.</param>
     /// <param name="maximumTriangles">Most triangles of the fine sheet, as in the other overloads.</param>
-    /// <param name="horizonTriangles">Most triangles beyond it. They go to rough ground first.</param>
+    /// <param name="horizonTriangles">Most triangles beyond it. They go to rough ground first. The coarsest view needs up to 25,000 on a
+    /// planet with 8 km radius and up to 67,500 with 65 km. With fewer the ground ends with the sheet, see <see cref="ReachesHorizon"/>.</param>
     public static PlanetDistantTerrain Build(PlanetHorizon horizon, VolumeStreamingSelection nearby, double rangeMeters,
         int maximumTriangles, int horizonTriangles, CancellationToken token = default)
     {
@@ -256,6 +260,7 @@ public sealed class PlanetDistantTerrain
                 }
             }
 
+            var whole = false;
             if (horizon is not null)
             {
                 // Every cell of the sheet has its middle in range, so the sheet is whole up to half a cell diagonal before it.
@@ -267,12 +272,13 @@ public sealed class PlanetDistantTerrain
                     Include(triangle.C.Position);
                 }
                 triangles = [.. triangles, .. beyond];
+                whole = beyond.Length > 0;
             }
             var mesh = new PlanetVolumeMesh(source.Descriptor, origin, 1, 0, "distant", triangles);
             var cell = source.Descriptor.CellSizeMeters;
             return new(nearby, rangeMeters, mesh,
                 new(Math.BitDecrement(low.X * cell), Math.BitDecrement(low.Y * cell), Math.BitDecrement(low.Z * cell)),
-                new(Math.BitIncrement(high.X * cell), Math.BitIncrement(high.Y * cell), Math.BitIncrement(high.Z * cell)));
+                new(Math.BitIncrement(high.X * cell), Math.BitIncrement(high.Y * cell), Math.BitIncrement(high.Z * cell)), whole);
 
             // Channels are narrower than the far cells. A slope over half a cell shows their mean instead of a random side.
             int Step(int row, int column, int stride) => _density?.Landscape is { Shape.GullyDepthCells: > 0 }

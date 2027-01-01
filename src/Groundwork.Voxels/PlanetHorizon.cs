@@ -27,7 +27,7 @@ public sealed class PlanetHorizon
     private readonly IPlanetBrickSource _source;
     private readonly PlanetDensityField? _density;
     private readonly PlanetGeologyField? _geology;
-    private readonly double _radius, _lowest;
+    private readonly double _radius, _lowest, _highest;
     private readonly bool _hasSea;
     private readonly int _deepest;
     private readonly ConcurrentDictionary<Key, Patch> _patches = new();
@@ -48,6 +48,10 @@ public sealed class PlanetHorizon
         _hasSea = hasSea;
         _lowest = hasSea ? 0 : Math.Min(0, _density?.Landscape is { } landscape
             ? -(double)(landscape.Shape.SeaDepthCells + landscape.Shape.HillHeightCells + landscape.Shape.DetailHeightCells) : -_radius / 64);
+        // No ground is higher, or unknown.
+        _highest = _density?.Landscape is { Shape: var shape }
+            ? shape.PlainHeightCells + shape.HillHeightCells + shape.MountainHeightCells + shape.LedgeHeightCells + shape.DetailHeightCells + 8
+            : double.PositiveInfinity;
         _deepest = CoarsestLevel;
         while (_deepest < 20 && Width(_deepest + 1) / Edge >= NarrowestCell)
             _deepest++;
@@ -73,7 +77,7 @@ public sealed class PlanetHorizon
 
     private double Width(int level) => _radius * (Math.PI / 2) / (1 << level);
 
-    /// <summary>All triangles between the sheet and the horizon.</summary>
+    /// <summary>All triangles between the sheet and the horizon, or none if even the coarsest patches need more than the budget.</summary>
     /// <param name="x">Middle of the window, like the other two in cells from the planet centre.</param>
     /// <param name="inner">The sheet reaches this far along the plane that touches the planet below the window.</param>
     /// <param name="budget">Most triangles. Less detail is taken until they suffice.</param>
@@ -108,20 +112,49 @@ public sealed class PlanetHorizon
         void Choose(Key key)
         {
             token.ThrowIfCancellationRequested();
+            // Most of the planet lies behind its curve, whatever stands there. Its ground is not computed.
+            if (Hides(key))
+                return;
+            if (key.Level < CoarsestLevel)
+            {
+                Split(key);
+                return;
+            }
             var patch = Read(key);
             Volatile.Write(ref patch.Used, use);
             var distance = Distance(patch);
-            if (key.Level >= CoarsestLevel && (_hasSea && patch.Highest < -SeaMargin || !Rises(distance - patch.Reach, patch.Highest)) || Covered(patch))
+            if (_hasSea && patch.Highest < -SeaMargin || !Rises(distance - patch.Reach, patch.Highest) || Covered(patch))
                 return;
             var near = Math.Max(inner, distance - patch.Reach);
-            if (key.Level < CoarsestLevel || key.Level < _deepest && (Width(key.Level) > near || patch.Error > limit * near))
-            {
-                for (var part = 0; part < 4; part++)
-                    Choose(new(key.Face, key.Level + 1, 2 * key.I + (part & 1), 2 * key.J + (part >> 1)));
-                return;
-            }
-            chosen.Add(patch);
+            if (key.Level < _deepest && (Width(key.Level) > near || patch.Error > limit * near))
+                Split(key);
+            else
+                chosen.Add(patch);
         }
+
+        void Split(Key key)
+        {
+            for (var part = 0; part < 4; part++)
+                Choose(new(key.Face, key.Level + 1, 2 * key.I + (part & 1), 2 * key.J + (part >> 1)));
+        }
+
+        // The corners of a side of the cube lie farthest from its middle, and ground is at most as far from the sphere as it is high or low.
+        bool Hides(Key key)
+        {
+            if (double.IsInfinity(_highest))
+                return false;
+            var middle = Direction(key, Edge / 2, Edge / 2);
+            double reach = 0;
+            for (var corner = 0; corner < 4; corner++)
+            {
+                var (cx, cy, cz) = Direction(key, (corner & 1) * Edge, (corner >> 1) * Edge);
+                reach = Math.Max(reach, Away(cx - middle.X, cy - middle.Y, cz - middle.Z) * _radius);
+            }
+            var distance = Away(middle.X * _radius - x, middle.Y * _radius - y, middle.Z * _radius - z);
+            return !Rises(distance - reach - _highest, _highest);
+        }
+
+        static double Away(double dx, double dy, double dz) => Math.Sqrt(dx * dx + dy * dy + dz * dz);
 
         double Distance(Patch patch)
         {

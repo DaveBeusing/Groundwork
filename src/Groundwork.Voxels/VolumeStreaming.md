@@ -80,7 +80,9 @@ range. Reuse it for every generation with the same window, including edits.
   limit never removes triangles of the plain sheet. Without it the sheet is the same to the last bit as before.
 - **To the horizon:** the overload with a `PlanetHorizon` continues the sheet with patches of 16 by 16 cells on the six sides of
   a cube that is blown up to a sphere. A patch is halved while its error, seen from the window, is larger than one limit for
-  the whole view. The limit starts at 0.002 and grows until the patches fit `horizonTriangles`. Patches below the curve of
+  the whole view. The limit starts at 0.002 and grows until the patches fit `horizonTriangles`. The coarsest view needs 12,500
+  to 25,000 triangles on a planet with 8 km radius and 50,000 to 67,500 with 65 km. With fewer there is no ground beyond the
+  sheet and `ReachesHorizon` is false. Patches below the curve of
   the planet are left out, and with `hasSea` also those below the sea. Strips hang down from their edges and close the gaps
   between levels, and the first cells lie below the edge of the sheet. Patches do not depend on the window. Keep one
   `PlanetHorizon` for each field, and the next window reuses them. Without it nothing changes. The far plane has to reach
@@ -95,6 +97,7 @@ range. Reuse it for every generation with the same window, including edits.
   managed memory of the sheet.
 - **Authority:** collision, publication, fine coverage and near-clearance proofs do not use the sheet. The optical
   admission includes its bounds. Fewer sky tiles can be certified when distant hills are high.
+- **One mesh:** ground to the horizon is part of the sheet. If the credits do not suffice for both, both are left out.
 - **Air and clouds:** the foreground composite treats drawn hills like near terrain. Haze, clouds, aurora and fog in
   front of them are shown, so the edge of the near window has no color step.
 
@@ -104,8 +107,8 @@ Measured in a Linux container on 16 places of four V1 planets with 4,096 m radiu
 These values are diagnostic and do not qualify a performance budget.
 
 The way to the horizon, measured in a container with four shared CPUs on a V5 planet with 8,192 m radius and massifs up to
-800 m, seeds 42, 7 and 3, sheet 1,024 m, `horizonTriangles` 120,000: the first window takes 0.45 to 0.7 s and computes 1,300 to 1,800
-patches. Later ones take about 30 ms more than the sheet alone, 105 to 138 against 82 to 129 ms, with 0 to 84 new patches after 64 m.
+800 m, seeds 42, 7 and 3, sheet 1,024 m, `horizonTriangles` 120,000: the first window takes about half a second (seed 42: 0.45 and 0.53 s from
+2 and 300 m) and computes 1,000 to 1,400 patches. Later ones take about 30 ms more than the sheet alone, 105 to 138 against 82 to 129 ms, with 0 to 84 new patches after 64 m.
 The farthest vertices lie 4 to 8 km away, and the error limit ends near 0.008. Software images from 100 and 300 m above
 the ground have no hole.
 

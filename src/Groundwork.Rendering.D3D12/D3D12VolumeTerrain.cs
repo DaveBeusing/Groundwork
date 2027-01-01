@@ -105,6 +105,20 @@ public sealed partial class D3D12Renderer
         internal PropPoint Minimum { get; } = new(distant.MinimumMeters.X, distant.MinimumMeters.Y, distant.MinimumMeters.Z);
         internal PropPoint Maximum { get; } = new(distant.MaximumMeters.X, distant.MaximumMeters.Y, distant.MaximumMeters.Z);
         internal double OuterRadiusMeters { get; } = distant.OuterRadiusMeters;
+        private readonly bool _reachesHorizon = distant.ReachesHorizon;
+
+        /// <summary>With ground to the horizon the stored depth holds every occluder of the scene, like the globe of an orbital
+        /// session. Bounds of several kilometres leave no room for the rounding ledger of the exact proof, which then would
+        /// refuse every pixel. A far plane in front of the last ground would show sky there, so it keeps the exact proof.</summary>
+        internal bool CompletesScene(PropPoint eye, double farPlaneMeters)
+        {
+            if (!_reachesHorizon)
+                return false;
+            double x = Math.Max(Math.Abs(eye.X - Minimum.X), Math.Abs(eye.X - Maximum.X)),
+                y = Math.Max(Math.Abs(eye.Y - Minimum.Y), Math.Abs(eye.Y - Maximum.Y)),
+                z = Math.Max(Math.Abs(eye.Z - Minimum.Z), Math.Abs(eye.Z - Maximum.Z));
+            return x * x + y * y + z * z < farPlaneMeters * farPlaneMeters;
+        }
 
         /// <summary>Extends the box in which the foreground composite may use a stored opaque depth.</summary>
         /// <remarks>The same registration draws the sheet, so a stored depth is the first drawn surface there too.

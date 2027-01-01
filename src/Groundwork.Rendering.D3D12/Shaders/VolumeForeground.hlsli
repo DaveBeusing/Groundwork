@@ -99,8 +99,9 @@ bool TryForegroundOpaqueDistance(float depth, float3 eye, float3 ray, out float 
 {
     distance = 1e10;
     supportWeight = 1;
-    // The globe of an orbital session is the whole scene. Its depth is every occluder, with nothing left to prove.
-    if (VolumeDepthProjection.z == 2)
+    // The globe of an orbital session (2) and terrain with ground to the horizon (3) are the whole scene.
+    // Their depth is every occluder, with nothing left to prove.
+    if (VolumeDepthProjection.z >= 2)
     {
         if (depth < 1) distance = VolumeDepthProjection.y / (depth + VolumeDepthProjection.x);
         return distance > 0;

@@ -193,6 +193,24 @@ public sealed class VolumeOpticalDistantTerrainTests
         }
     }
 
+    [TestMethod]
+    public void OnlyGroundToTheHorizonCompletesTheScene()
+    {
+        var (field, window, _) = Source();
+        PropPoint eye = new(16, 4140, 16);
+        var sheet = new D3D12Renderer.DistantTerrainBounds(PlanetDistantTerrain.Build(field, window, 400));
+        Assert.IsFalse(sheet.CompletesScene(eye, 100_000), "Ground beyond the sheet is missing.");
+        var ground = PlanetDistantTerrain.Build(new PlanetHorizon(field), window, 400, 0, 20_000);
+        var whole = new D3D12Renderer.DistantTerrainBounds(ground);
+        Assert.IsTrue(whole.CompletesScene(eye, 100_000));
+        // The far plane must lie behind every vertex.
+        var (low, high) = (ground.MinimumMeters, ground.MaximumMeters);
+        var farthest = new[] { low.X, high.X }.SelectMany(x => new[] { low.Z, high.Z }.Select(z =>
+            Math.Sqrt((x - eye.X) * (x - eye.X) + (low.Y - eye.Y) * (low.Y - eye.Y) + (z - eye.Z) * (z - eye.Z)))).Max();
+        Assert.IsTrue(whole.CompletesScene(eye, farthest + 1));
+        Assert.IsFalse(whole.CompletesScene(eye, farthest - 1));
+    }
+
     private static RenderMeshRegion Near(PlanetVolumeMesh mesh, PlanetLocalFrame frame, bool appearance)
     {
         var near = D3D12Renderer.PackVolumeTerrain([mesh], frame, long.MaxValue, long.MaxValue, null, out _, appearance);
