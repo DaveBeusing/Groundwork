@@ -137,10 +137,13 @@ internal static class WaterSurface
     private const float Normal = 0.02f, SmoothVariance = 0.0006f;
     // Ripples shorter than all waves. Single ones would sparkle from frame to frame, so they only roughen the surface.
     private const float RippleVariance = 0.029f;
-    // The simple sea has fewer waves of the same range of lengths, in the places of the longer ones.
+    // The simple sea has fewer waves, in the places of the longer ones.
     private const int SimpleFirstWave = 8;
     // Fewer waves show a lattice, unless they spread wider and push each other further.
-    private const float SimplePush = 1, SimpleAngle = 1.5f;
+    private const float SimplePush = .8f, SimpleAngle = 1.5f;
+    // Longer shortest waves and fewer ripples keep the glitter of the sun as narrow as it was before waves had a height.
+    private const double SimpleShortest = 0.45;
+    private const float SimpleRipples = .25f;
     // Suppress unstable half-vector orientations within 32 FP32 unit roundoffs (2^-19).
     private const float MinimumHalfVectorLengthSquared = 1f / (1L << 38);
     // Flatter waves are lost in the rounding of the search, which would leave holes in the water.
@@ -317,7 +320,7 @@ internal static class WaterSurface
         constants.LongNumber = (float)Wave(WaveCount - 1, longest).Number;
         constants.NumberRatio = (float)(Wave(first, longest, first).Number / Wave(first + 1, longest, first).Number);
         constants.WaveReach = 3 * constants.WaveSpread;
-        constants.Ripples = SmoothVariance + RippleVariance * water.Wind;
+        constants.Ripples = SmoothVariance + RippleVariance * water.Wind * (water.Simple ? SimpleRipples : 1);
         constants.Simple = water.Simple ? 1 : 0;
         constants.FoamCell = Split(water.Eye, FoamMeters, out constants.FoamPlace);
         constants.FoamScale = (float)(1 / FoamMeters);
@@ -398,7 +401,8 @@ internal static class WaterSurface
     /// <summary>Wave number and angular speed in deep water.</summary>
     internal static (double Number, double Speed) Wave(int index, double longest = 1, int first = 0)
     {
-        var number = Math.Tau / (ShortestWave * Math.Pow(LongestWave * longest / ShortestWave, (index - first) / (WaveCount - 1.0 - first)));
+        var shortest = first == 0 ? ShortestWave : SimpleShortest;
+        var number = Math.Tau / (shortest * Math.Pow(LongestWave * longest / shortest, (index - first) / (WaveCount - 1.0 - first)));
         return (number, Math.Sqrt(Gravity * number));
     }
 

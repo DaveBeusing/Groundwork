@@ -90,7 +90,7 @@ static const float MinimumHalfVectorLengthSquared = 1.0 / 274877906944.0;
 // Flatter waves are lost in the rounding of the search, which would leave holes in the water.
 static const float LeastGain = 0.01;
 static const float Push = 0.6;
-static const float SimplePush = 1;
+static const float SimplePush = 0.8;
 // Crests are steeper than troughs.
 static const float Skew = 0.12;
 static const int WaveSteps = 10;
