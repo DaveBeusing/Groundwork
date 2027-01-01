@@ -65,12 +65,15 @@ public readonly record struct RenderScene(
     /// <summary>Optional shade of the cloud layers of the sky on terrain and props.</summary>
     public RenderCloudShadows? CloudShadows { get; init; }
 
+    /// <summary>Optional wind in the props that have weights for it.</summary>
+    public RenderWind? PropWind { get; init; }
+
     internal PropPoint? PropOrigin { get; init; }
     internal PropPoint PropEye { get; init; }
 
     internal bool IsValid => (TerrainMaterial is null || World.IsIdentity) &&
         (ShadowOrigin is null || (ShadowOrigin.Value.IsValid && Sunlight.HasValue && World.IsIdentity &&
-        Sunlight.Value.EyeRangeMeters == 0 && VerticalFieldOfView is >= 0.01f and <= 3.13f)) && (World.IsIdentity || Sunlight is not { EyeRangeMeters: > 0 }) && (Sunlight is null || Sunlight.Value.IsValid) && (Fog is null || Fog.Value.IsValid) && (Rain is null || Rain.Value.IsValid) && (CloudShadows is null || CloudShadows.Value.IsValid) && (Water is null || Water.Value.IsValid) && IsAffine(World) && IsRigid(View) && RenderFrame.IsColor(Tint) &&
+        Sunlight.Value.EyeRangeMeters == 0 && VerticalFieldOfView is >= 0.01f and <= 3.13f)) && (World.IsIdentity || Sunlight is not { EyeRangeMeters: > 0 }) && (Sunlight is null || Sunlight.Value.IsValid) && (Fog is null || Fog.Value.IsValid) && (Rain is null || Rain.Value.IsValid) && (CloudShadows is null || CloudShadows.Value.IsValid) && (Water is null || Water.Value.IsValid) && (PropWind is null || PropWind.Value.IsValid) && IsAffine(World) && IsRigid(View) && RenderFrame.IsColor(Tint) &&
         VerticalFieldOfView > 0 && VerticalFieldOfView < MathF.PI &&
         NearPlane > 0 && FarPlane > NearPlane && float.IsFinite(FarPlane) && HasFiniteProjection();
 
