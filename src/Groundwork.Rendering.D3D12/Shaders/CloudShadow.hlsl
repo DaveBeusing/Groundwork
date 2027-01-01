@@ -22,16 +22,17 @@ float LightExit(float b, float squared, float radius)
 // Whether the image can show ground that reads this texel. CloudShadowView.Sees is the twin and explains the steps.
 bool Seen(float3 position, float b, float squared, float size)
 {
-    float rest = b * b - squared + CloudShadowRange.x * CloudShadowRange.x;
-    float way = max(0, rest > 0 ? b - sqrt(rest) : 2 * b);
+    float passing = squared - b * b;
+    float way = max(0, passing < CloudShadowRange.z ? b - sqrt(max(0, CloudShadowRange.x * CloudShadowRange.x - passing)) : 2 * b);
     float3 near = position - CloudShadowEye.xyz;
     float3 far = near - CloudShadowSun.xyz * way;
     float3 above = near + position * CloudShadowRange.y;
+    float3 beyond = far + (position - CloudShadowSun.xyz * way) * CloudShadowRange.y;
     bool seen = true;
     [unroll] for (uint side = 0; side < 4; side++)
     {
         float3 normal = CloudShadowSides[side].xyz;
-        seen = seen && max(max(dot(normal, near), dot(normal, far)), dot(normal, above)) >= -CloudShadowEye.w - 3 * size;
+        seen = seen && max(max(dot(normal, near), dot(normal, far)), max(dot(normal, above), dot(normal, beyond))) >= -CloudShadowEye.w - 3 * size;
     }
     return seen;
 }
