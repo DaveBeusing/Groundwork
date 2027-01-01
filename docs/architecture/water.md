@@ -86,9 +86,9 @@ the depth target always allows a shader view.
   pixel would save little there. From 4 km up about half of them fade out. The shader computes all of them everywhere.
 - The pipelines are created on the render thread in the first frame with water. How long that takes is not measured yet.
 - The camera is either above or below. There is no line of water across the picture at the moment of crossing.
-- Lakes are round. Their GPU time is not measured yet. [#528](https://github.com/DaveBeusing/Groundwork/issues/528)
+- Lakes are round. Their GPU time is not measured yet; `layers-water-lake` in `globe-down` reports a lake across the screen. [#528](https://github.com/DaveBeusing/Groundwork/issues/528)
 - The depth buffer limits how far shallow water can be told from its ground. With a near plane of 0.08 m, ground 20 m deep
   counts as dry in some places from 20 km away. Views from that far need a larger near plane, as the globe has.
-- The GPU time of ice is not measured yet. Close floes cost a search over 27 points for each pixel.
+- The GPU time of ice is not measured yet; `layers-water-ice` in `globe-down` reports closed ice across the screen. Close floes cost a search over 27 points for each pixel.
 - No foam, no caustics, no shadows on the water and no reflection of terrain.
 - The diagnostic snapshot grows by 40 bytes for the new passes, also without water.

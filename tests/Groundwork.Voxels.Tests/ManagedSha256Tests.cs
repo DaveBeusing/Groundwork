@@ -101,7 +101,7 @@ public sealed class ManagedSha256Tests
                 Convert.FromHexString(legacy.GeometrySha256,expected,out _,out _);
                 VolumeMeshGeometrySha256.Capture(mesh,actual);
                 Assert.IsTrue(actual.SequenceEqual(expected));
-                var metadata = VolumeCollisionMeshMetadata.Build([mesh])[0].Region.Fingerprint;
+                var metadata = VolumeCollisionMeshMetadata.Build(mesh).Region.Fingerprint;
                 Assert.AreEqual(new VolumePhysicsMeshFingerprint(BinaryPrimitives.ReadUInt64LittleEndian(expected),
                     BinaryPrimitives.ReadUInt64LittleEndian(expected[8..]),BinaryPrimitives.ReadUInt64LittleEndian(expected[16..]),
                     BinaryPrimitives.ReadUInt64LittleEndian(expected[24..])),metadata);

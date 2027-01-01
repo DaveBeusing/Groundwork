@@ -70,26 +70,31 @@ public sealed class VolumeCollisionMetadataTests
     }
 
     [TestMethod]
-    public void HandedOverMeshesTakeTheirCollisionDataAndRebuiltMeshesDoNot()
+    [DataRow(1)]
+    [DataRow(4)]
+    public void HandedOverMeshesTakeTheirCollisionDataAndRebuiltMeshesDoNot(int workers)
     {
         var source = new Source();
         var selection = VolumeStreamingSelection.Select(Descriptor, default, new(1, 0, 0));
-        using var donor = Build(null, null);
+        using var donor = Build(null, null, workers);
         Assert.IsGreaterThan(1, donor.Meshes.Count(static mesh => mesh.Triangles.Length != 0));
         var rebuilt = Array.FindIndex(donor.Meshes, static mesh => mesh.Triangles.Length != 0);
-        using var cold = Build(null, null);
-        using var warm = Build(donor, rebuilt);
+        using var cold = Build(null, null, 1);
+        using var warm = Build(donor, rebuilt, workers);
         CollectionAssert.AreEqual(cold.CollisionMetadata, warm.CollisionMetadata);
         Assert.AreEqual(cold.CollisionTriangleCount, warm.CollisionTriangleCount);
+        CollectionAssert.AreEqual(cold.CollisionMetadata, donor.CollisionMetadata);
         for (var index = 0; index < cold.Meshes.Length; index++)
         {
+            CollectionAssert.AreEqual(cold.CollisionBlocks[index], donor.CollisionBlocks[index]);
+            CollectionAssert.AreEqual(cold.CollisionHierarchy[index], donor.CollisionHierarchy[index]);
             CollectionAssert.AreEqual(cold.CollisionBlocks[index], warm.CollisionBlocks[index]);
             CollectionAssert.AreEqual(cold.CollisionHierarchy[index], warm.CollisionHierarchy[index]);
             Assert.AreEqual(index != rebuilt, ReferenceEquals(donor.CollisionBlocks[index], warm.CollisionBlocks[index]));
             Assert.AreEqual(index != rebuilt, ReferenceEquals(donor.CollisionHierarchy[index], warm.CollisionHierarchy[index]));
         }
 
-        VolumeArtifacts Build(VolumeArtifacts? from, int? fresh)
+        VolumeArtifacts Build(VolumeArtifacts? from, int? fresh, int threads)
         {
             var store = new PlanetBrickStore(source, (long)selection.Requests.Length * PlanetBrickStore.BrickPayloadBytes, selection.Requests.Length);
             foreach (var request in selection.Requests)
@@ -103,7 +108,7 @@ public sealed class VolumeCollisionMetadataTests
                 meshes.Add(from is not null && meshes.Count != fresh
                     ? from.Meshes[meshes.Count].ForPlan(plan)
                     : PlanetVolumeMesher.Build(plan, new(plan.Minimum.X + x, plan.Minimum.Y + y, plan.Minimum.Z + z), long.MaxValue)!);
-            return new(store, plan, [.. meshes], from);
+            return new(store, plan, [.. meshes], from, threads);
         }
     }
 
@@ -115,5 +120,5 @@ public sealed class VolumeCollisionMetadataTests
     }
 
     private static VolumeCollisionMeshMetadata Capture(VolumeTriangle[] triangles, ulong revision=1) =>
-        VolumeCollisionMeshMetadata.Build([new PlanetVolumeMesh(Descriptor,default,revision,0,"plan",triangles)])[0];
+        VolumeCollisionMeshMetadata.Build(new PlanetVolumeMesh(Descriptor,default,revision,0,"plan",triangles));
 }

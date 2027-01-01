@@ -37,6 +37,34 @@ public sealed class CelestialCatalogueTests
     }
 
     [TestMethod]
+    [DataRow(.99991f)]
+    [DataRow(1.00009f)]
+    public void AcceptedRotationRoundoffKeepsDirectionsUsableForTheNextTransform(float squaredLength)
+    {
+        var component = MathF.Sqrt(squaredLength / 2);
+        var rotation = new Quaternion(0, 0, component, component);
+        Assert.IsLessThanOrEqualTo(.0001f, MathF.Abs(rotation.LengthSquared() - 1));
+        foreach (var direction in new[] { Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ })
+        {
+            Assert.IsTrue(CelestialCoordinates.TryToPlanet(direction, rotation, out var planet));
+            Assert.IsTrue(CelestialCoordinates.TryToGalactic(planet, out var galactic));
+            Assert.AreEqual(1f, planet.LengthSquared(), .000001f);
+            Assert.AreEqual(1f, galactic.LengthSquared(), .000001f);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(.99991f)]
+    [DataRow(1.00009f)]
+    public void AcceptedDirectionRoundoffProducesAUnitDirection(float squaredLength)
+    {
+        var direction = Vector3.UnitX * MathF.Sqrt(squaredLength);
+        Assert.IsTrue(CelestialCoordinates.TryToPlanet(direction, Quaternion.Identity, out var planet));
+        Near(Vector3.UnitX, planet);
+        Assert.IsTrue(CelestialCoordinates.TryToGalactic(planet, out _));
+    }
+
+    [TestMethod]
     public void OrientationPreservesAngularPatternsAndHasNoTranslation()
     {
         Assert.IsTrue(CelestialCoordinates.TryDirection(5.242298, -8.20164, out var rigel));

@@ -26,7 +26,8 @@ public sealed partial class PresentationSmokeTests
         }
         Assert.IsTrue(int.TryParse(Environment.GetEnvironmentVariable("GROUNDWORK_OPTICAL_TIMING_FRAMES"), out var frames) &&
             frames is >= 2 and <= 48);
-        await MeasureOpticalEffects(output, frames, 1920, 1080, warp: false);
+        await MeasureOpticalEffects(output, frames, 1920, 1080, warp: false,
+            stableClock: Environment.GetEnvironmentVariable("GROUNDWORK_OPTICAL_TIMING_STABLE_CLOCK") == "1");
     }
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
@@ -40,7 +41,8 @@ public sealed partial class PresentationSmokeTests
             using var report = JsonDocument.Parse(await File.ReadAllBytesAsync(output));
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
-            Assert.HasCount(18 + 5 * 3, timings);
+            // Five globe views include temporal layers; closed ice and lake add two rows.
+            Assert.HasCount(20 + 5 * 4 + 2, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -62,7 +64,8 @@ public sealed partial class PresentationSmokeTests
     }
 
     /// <summary>GPU time of the optical composite, and of the rain, water and terrain passes on their own. World views use the installed terrain; globe views the orbital session.</summary>
-    private static async Task MeasureOpticalEffects(string output, int frames, int width, int height, bool warp)
+    private static async Task MeasureOpticalEffects(string output, int frames, int width, int height, bool warp,
+        bool stableClock = false)
     {
         var timings = new List<OpticalEffectTiming>();
         D3D12AdapterInfo? adapter = null;
@@ -72,6 +75,7 @@ public sealed partial class PresentationSmokeTests
         {
             await using var run = await StartGroundFogRun(PlainSceneOutput, warp, measured: !warp);
             if (!warp) await run.ResizeClient(width, height);
+            if (stableClock) HoldStableClock(run.Gpu);
             var camera = run.NaturalCamera(rise: .1f);
             // Straight ahead and down, so that near ground fills the image.
             var down = run.NaturalCamera(rise: -1) with { Sunlight = new(Vector3.Normalize(camera.Up + camera.Forward), new(.8f), new(.2f)) };
@@ -119,6 +123,7 @@ public sealed partial class PresentationSmokeTests
         using (var gpu = SessionGlobeDevice(warp: warp, diagnostics: warp))
         {
             Assert.AreEqual(adapter, gpu.Adapter, "World and globe views need the same adapter.");
+            if (stableClock) HoldStableClock(gpu);
             gpu.EnableSkyTimingForTests();
             foreach (var (altitude, slope, name) in new[] { (26f, .15f, "globe-below"), (88f, -.2f, "globe-inside"),
                 (125f, -.3f, "globe-above"), (300f, -.7f, "globe-orbit"),
@@ -129,16 +134,37 @@ public sealed partial class PresentationSmokeTests
                 var layered = WithGlobeLayers(request, GlobeLayers);
                 (string Name, RenderFrame Frame)[] layers =
                     [("layers", layered), ("layers-water", WithGlobeWater(layered, 1)), ("deck", WithGlobeLayers(request, GlobeDeck))];
+                if (name == "globe-down")
+                    layers = [.. layers, ("layers-water-ice", WithClosedIce(WithGlobeWater(layered, 1))),
+                        ("layers-water-lake", WithWideLake(WithGlobeWater(layered, -5)))];
+                var first = new Dictionary<string, OffscreenFrame>();
                 var samples = layers.Select(_ => new List<SkyGpuTiming>()).ToArray();
                 for (var frame = -1; frame < frames; frame++)
                 for (var step = 0; step < layers.Length; step++)
                 {
                     var index = (frame & 1) == 0 ? step : layers.Length - 1 - step;
-                    RenderSessionGlobe(gpu, layers[index].Frame, D3D12OpticalStatus.ReadyRasterForeground, width, height);
+                    var pixels = RenderSessionGlobe(gpu, layers[index].Frame, D3D12OpticalStatus.ReadyRasterForeground, width, height);
                     var time = gpu.ReadSkyTimingForTests(request.Sequence, includePrepass: true);
                     if (frame >= 0) samples[index].Add(time);
+                    else first.Add(layers[index].Name, pixels);
                 }
-                AddTimings(name, layers.Select(item => item.Name).ToArray(), samples, (width, height));
+                if (name == "globe-down")
+                {
+                    // The sea of the lake lies below the ground, so only the lake can cover it. It looks like the sea at its level.
+                    AssertWaterCoversTheImage(first["layers"], first["layers-water-lake"]);
+                    AssertWaterCoversTheImage(first["layers"], first["layers-water-ice"], first["layers-water"]);
+                }
+                // This level needs its own history, so it cannot alternate with the others.
+                var kept = new List<SkyGpuTiming>();
+                var temporal = layered with { Sky = WithTemporalClouds(layered.Sky!.Value) };
+                for (var frame = -4; frame < frames; frame++)
+                {
+                    RenderSessionGlobe(gpu, temporal, D3D12OpticalStatus.ReadyRasterForeground, width, height);
+                    Assert.AreEqual(frame > -4, gpu.TemporalCloudHistoryUsedForTests);
+                    var time = gpu.ReadSkyTimingForTests(temporal.Sequence, includePrepass: true);
+                    if (frame >= 0) kept.Add(time);
+                }
+                AddTimings(name, [.. layers.Select(item => item.Name), "layers-temporal"], [.. samples, kept], (width, height));
             }
             CloseFilteringDevice(gpu);
         }
@@ -150,6 +176,7 @@ public sealed partial class PresentationSmokeTests
             adapter,
             frames,
             debugLayerAndDred = warp,
+            stableClock,
             scope = "OpticalComposite pass, Rain pass, water passes and last terrain pass, GPU timestamps",
             timings,
         }, OpticalTimingJson));
@@ -190,6 +217,20 @@ public sealed partial class PresentationSmokeTests
             Assert.IsGreaterThan(ground / 2, changed);
         }
 
+        // Ground before the surface, or open sea in place of ice, would show the time of something else.
+        static void AssertWaterCoversTheImage(OffscreenFrame dry, OffscreenFrame wet, OffscreenFrame? sea = null)
+        {
+            int covered = 0, changed = 0;
+            for (var y = 0; y < dry.Height; y++)
+            for (var x = 0; x < dry.Width; x++)
+            {
+                if (wet.DepthAt(x, y) < dry.DepthAt(x, y)) covered++;
+                if (sea is null || !wet.ColorAt(x, y).SequenceEqual(sea.ColorAt(x, y))) changed++;
+            }
+            Assert.IsGreaterThan(dry.Width * dry.Height * 9 / 10, covered);
+            Assert.IsGreaterThan(dry.Width * dry.Height / 2, changed);
+        }
+
         static double Total(SkyGpuTiming timing) => timing.SkyMicroseconds;
 
         static double Percentile(List<SkyGpuTiming> values, double share, Func<SkyGpuTiming, double> select)
@@ -197,6 +238,39 @@ public sealed partial class PresentationSmokeTests
             var sorted = values.Select(select).Order().ToArray();
             return sorted[(int)Math.Ceiling(share * sorted.Length) - 1];
         }
+    }
+
+    // The driver otherwise changes the clock with load and heat, by up to a factor of two between two runs. The fixed clock
+    // is below the boost clock, so these times compare builds and do not show the speed in use. It ends with the device.
+    // Windows removes the device when developer mode is off.
+    private static unsafe void HoldStableClock(GpuDevice gpu)
+    {
+        var result = gpu.Device->SetStablePowerState(true);
+        if (result >= 0) result = gpu.Device->GetDeviceRemovedReason();
+        Assert.IsTrue(result >= 0, $"The stable clock needs the developer mode of Windows: 0x{(int)result:X8}.");
+    }
+
+    // The camera looks down at the pole, where the ice of the sea has closed.
+    private static RenderFrame WithClosedIce(RenderFrame frame)
+    {
+        Span<float> edges = stackalloc float[RenderIce.Longitudes];
+        edges.Fill(.5f);
+        var sun = new RenderSunlight(frame.Sky!.Value.SunDirection, new(.8f), new(.2f));
+        return WithWater(frame, frame.Scene!.Value.Water!.Value with { Ice = new(BelowTheCamera(frame), edges, edges, .1f), Sunlight = sun });
+    }
+
+    // The ground hides the sea below it, so the row shows a lake and the rejected pixels of the sea.
+    private static RenderFrame WithWideLake(RenderFrame frame) =>
+        WithWater(frame, frame.Scene!.Value.Water!.Value with { Lakes = new([new(BelowTheCamera(frame), 6, 500)]) });
+
+    private static RenderFrame WithWater(RenderFrame frame, RenderWater water) =>
+        frame with { Scene = frame.Scene!.Value with { Water = water } };
+
+    private static PropPoint BelowTheCamera(RenderFrame frame)
+    {
+        var eye = frame.Scene!.Value.Water!.Value.Eye;
+        var length = Math.Sqrt(eye.LengthSquared);
+        return new(eye.X / length, eye.Y / length, eye.Z / length);
     }
 
     // One effect at a time over the same air. An empty fog requests the route without a medium of its own.
@@ -239,6 +313,8 @@ public sealed partial class PresentationSmokeTests
             new("ground", air, Ground: true),
             new("ground-grain", air, Ground: true, Grain: true),
             new("layers-aurora-fog", layers with { Aurora = natural.Aurora, GroundFog = VisibleGroundFog }),
+            new("layers-temporal-aurora", WithTemporalClouds(layers with { Aurora = natural.Aurora }), KeepsHistory: true),
+            new("layers-temporal-fog", WithTemporalClouds(layers with { GroundFog = VisibleGroundFog }), KeepsHistory: true),
             new("layers-temporal-aurora-fog", WithTemporalClouds(layers with { Aurora = natural.Aurora, GroundFog = VisibleGroundFog }),
                 KeepsHistory: true),
         ];
