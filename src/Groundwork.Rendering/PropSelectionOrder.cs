@@ -70,7 +70,11 @@ public sealed partial class PropCellAdmission
         internal void Prepare(FrameSelection? frame)
         {
             Array.Clear(_counts);
-            if (frame is not null) frame.Packed = false; // Every selection starts here; the packed one sets it when complete.
+            if (frame is not null)
+            {
+                frame.Packed = false; // Every selection starts here; the packed one sets it when complete.
+                _owner._blend?.Begin(0);
+            }
             var offset = 0;
             if (_dirty) _slotCount = 0;
             for (var slot = 0; slot < _owner._cells.Length; slot++)

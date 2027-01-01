@@ -69,7 +69,7 @@ public sealed partial class PropCellAdmission
         long scratch = (long)_cells.Length * IntPtr.Size + (long)_models.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<PropModel>() +
             _selectionOrder.OwnedArrayBytes + OpticalReceiptPayloadBytes +
             (long)_opticalModelBounds.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<PropOpticalModelBounds>();
-        scratch += (_packed?.ArrayBytes ?? 0) + (_shadowTable?.ArrayBytes ?? 0);
+        scratch += (_packed?.ArrayBytes ?? 0) + (_blend?.ArrayBytes ?? 0) + (_shadowTable?.ArrayBytes ?? 0);
         scratch += (_fadeRadius?.Length ?? 0) * (long)sizeof(double);
         if (_frame is { } frame)
             scratch += frame.Replacements.Length + (long)frame.InstallSlots.Length * sizeof(int) + frame.Near.Length;
@@ -92,12 +92,13 @@ public sealed partial class PropCellAdmission
             if (cell is null) continue;
             bound += 256 + 2 * 32;
             if (cell.Staged is not null) bound += 2 * 32;
-            if (cell.Packed is not null) bound += 128 + 8 * 32;
-            if (cell.StagedPacked is not null) bound += 128 + 8 * 32;
+            if (cell.Packed is not null) bound += 128 + 9 * 32;
+            if (cell.StagedPacked is not null) bound += 128 + 9 * 32;
             if (cell.Shadow is not null) bound += 64 + 32;
             if (cell.StagedShadow is not null) bound += 64 + 32;
         }
         if (_packed is not null) bound += 128 + 5 * 32;
+        if (_blend is not null) bound += 64 + 32;
         if (_shadowTable is not null) bound += 128 + 7 * 32;
         if (_fadeRadius is not null) bound += 32;
         if (_frame is not null) bound += 128 + 3 * 32;
@@ -299,7 +300,7 @@ public sealed partial class PropCellAdmission
         cell.StagedRadius = radius;
         cell.StagedNear = new bool[instances.Length];
         cell.Staged = instances;
-        cell.StagedPacked = _packed is null ? null : new(instances, _models.Length);
+        cell.StagedPacked = _packed is null ? null : new(instances, _models.Length, _blend is not null);
         cell.StagedShadow = _shadowTable?.Pack(instances, _models);
         // Include staged and resident meshes for any later renderer cut.
         MaximumAcceptedScaledRadius = Math.Max(MaximumAcceptedScaledRadius, scaledRadius);

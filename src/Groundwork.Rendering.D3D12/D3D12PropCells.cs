@@ -9,8 +9,15 @@ public readonly record struct D3D12PropAsset(PropModel Model, RenderMesh Near, R
     /// <summary>Require the exact resident prop alpha-mask material. Missing bindings skip the group, never an opaque fallback.</summary>
     public bool AlphaMaskRequired { get; init; }
     /// <summary>Casts a shadow on the terrain in frames that enable prop shadows. Only opaque props can.</summary>
-    /// <remarks>The shadow uses the mesh, the range and the alpha mask with which the prop was last drawn.</remarks>
+    /// <remarks>The shadow uses the mesh, the range and the alpha mask with which the prop was last drawn.
+    /// Props that blend their meshes cast with both.</remarks>
     public bool CastsShadow { get; init; }
+    /// <summary>Changes gradually between the near and the far mesh while the distance goes from NearEnter to NearExit
+    /// of the model. Only opaque props of a stream with a fade can.</summary>
+    /// <remarks>Both meshes are drawn in that range, and every pixel shows one of them. The same distance decides their
+    /// shares in the shadow. Each such prop costs two draws and counts twice in the statistics, so keep the range short
+    /// for models that stand close together. A frame with more than 256 of them changes the models with the most at once.</remarks>
+    public bool BlendsMeshes { get; init; }
     public CookedVertexAttributes? NearAttributes { get; init; }
     public CookedVertexAttributes? FarAttributes { get; init; }
 }
@@ -49,6 +56,7 @@ public sealed partial class D3D12PropCells
     internal readonly bool HasMaterialAssets;
     internal readonly ulong ShadowCasters; // One bit per asset.
     internal readonly bool HasMaskedShadowCasters;
+    internal readonly ulong MeshBlends; // One bit per asset.
     internal readonly StagedCell[] Ready;
     private int _nextReady;
     internal readonly PropCellLimits Limits;
@@ -118,6 +126,8 @@ public sealed partial class D3D12PropCells
                 throw new ArgumentException("Both prop LOD meshes are required.", nameof(assets));
             if (asset.CastsShadow && asset.Transparent)
                 throw new ArgumentException("Transparent props cannot cast shadows.", nameof(assets));
+            if (asset.BlendsMeshes && (asset.Transparent || !fade.IsEnabled))
+                throw new ArgumentException("Only opaque props of a stream with a fade can blend their meshes.", nameof(assets));
             var hasAttributes = asset.NearAttributes is not null || asset.FarAttributes is not null;
             if (asset.AlphaMaskRequired && !hasAttributes)
                 throw new ArgumentException("Alpha-masked props require complete matching attributes for both LODs.", nameof(assets));
@@ -149,6 +159,7 @@ public sealed partial class D3D12PropCells
 
         GpuDevice.MeasurePropAttributeCpuMemory(assets, out var attributeSource, out var attributeHeaders);
 
+        var blends = copiedAssets.Any(static asset => asset.BlendsMeshes);
         for (var i = 0; i < copiedAssets.Length; i++)
             if (copiedAssets[i].CastsShadow)
             {
@@ -162,11 +173,14 @@ public sealed partial class D3D12PropCells
             PropCellAdmission.SelectionOrderUpperBoundBytes(limits, assets.Length) + 32L * limits.Cells + 72 +
             GpuPropPositionProfile.FixedCpuUpperBoundBytes +
             PropOpticalModelBounds.RetainedUpperBoundBytes(assets.Length) +
-            (fade.IsEnabled ? GpuDevice.PropFadeCpuUpperBoundBytes(limits, assets.Length) : 0);
+            (fade.IsEnabled ? GpuDevice.PropFadeCpuUpperBoundBytes(limits, assets.Length, blends) : 0);
         if (cpuBytes > MaximumGpuBytes)
             throw new ArgumentOutOfRangeException(nameof(limits));
-        packedSelection &= cpuBytes + PropCellAdmission.PackedSelectionUpperBoundBytes(limits, assets.Length) <= MaximumGpuBytes;
-        if (packedSelection) cpuBytes += PropCellAdmission.PackedSelectionUpperBoundBytes(limits, assets.Length);
+        // Keeping the casters together is the last choice, so the blend of the meshes counts before it.
+        var packedBytes = PropCellAdmission.PackedSelectionUpperBoundBytes(limits, assets.Length) +
+            (blends ? PropCellAdmission.MeshBlendUpperBoundBytes(limits) : 0);
+        packedSelection &= cpuBytes + packedBytes <= MaximumGpuBytes;
+        if (packedSelection) cpuBytes += packedBytes;
         // Without the table the casters are found instance by instance, which takes longer and gives the same shadows.
         var shadowTable = ShadowCasters != 0 && cpuBytes + PropCellAdmission.ShadowTableUpperBoundBytes(limits) <= MaximumGpuBytes;
         var payloadBytes = (limits.Cells + 1L) * instancesPerCell * PropInstanceData.ByteSize;
@@ -176,6 +190,7 @@ public sealed partial class D3D12PropCells
         Admission = new(limits, seed, recipe, models, opticalOpaqueModelMask, opticalModelBounds);
         if (packedSelection) Admission.EnablePackedSelection();
         if (fade.IsEnabled) Admission.EnableFade();
+        if (packedSelection && blends) Admission.EnableMeshBlend(); // The per-instance selection changes meshes at once.
         if (shadowTable) Admission.EnableShadowTable(ShadowCasters);
         Fade = fade;
         Limits = limits;
@@ -183,6 +198,8 @@ public sealed partial class D3D12PropCells
         Assets = copiedAssets;
         HasTransparentAssets = Assets.Any(static asset => asset.Transparent);
         HasMaterialAssets = Assets.Any(static asset => asset.NearAttributes is not null);
+        for (var i = 0; i < Assets.Length; i++)
+            if (Assets[i].BlendsMeshes && packedSelection) MeshBlends |= 1UL << i;
         Ready = new StagedCell[limits.PendingCells];
     }
 

@@ -75,7 +75,10 @@ selected for the last frame, its model range and its alpha mask with the same
 sampling. A masked prop whose mask is not resident is neither drawn nor casts.
 During a fade the shadow dissolves with the prop. The props come from the
 installed cells, so props outside the camera view cast as well. A new cell, a
-mesh change and a fade step reach the shadow one frame after the prop. An
+mesh change and a fade step reach the shadow one frame after the prop. Models
+that [blend their meshes](wp16-d3d12-props.md#blending-between-the-meshes) need
+no such step: both shares come from the distance in the same frame. Inside that
+range a prop takes two of the places below. An
 evicted cell loses its shadow in the next frame. If a cell is evicted between
 recording and submission, the frame is recorded again without props and without
 their shadows.
@@ -94,7 +97,8 @@ the block that keeps the casters of a cell together. The number of triangles has
 no limit of its own. It depends on the meshes of the marked models.
 
 A map is reused as long as terrain, projection, prop cells, meshes and material
-maps are unchanged and no caster in its light is fading in. `D3D12PropStatistics.ShadowDraws` and
+maps are unchanged and no caster in its light is fading in. With blended casters
+the eye must also stay within the same 0.25 m. `D3D12PropStatistics.ShadowDraws` and
 `ShadowInstances` report the draws of the last frame. They are zero while both
 maps are reused. If the pipelines or the buffer cannot be created, the terrain
 keeps its shadows and props cast none.

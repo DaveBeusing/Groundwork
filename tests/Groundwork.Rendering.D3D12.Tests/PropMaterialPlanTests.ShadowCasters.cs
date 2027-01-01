@@ -12,6 +12,36 @@ public sealed partial class PropMaterialPlanTests
     private static readonly PropModel Rock = new(2, 1, 1, 12, 8, 9);
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void BlendedCastersShareTheMapInTheProportionOfThePicture(bool table)
+    {
+        var model = new PropModel(1, 1, .5f, 40, 10, 20);
+        var owner = new PropCellAdmission(new(1, 1, 1, 1, 2), 1, 1, [model]);
+        owner.EnableFade();
+        if (table) owner.EnableShadowTable(1);
+        owner.Publish(new(Guid.NewGuid(), 1, 1, 1), [default]);
+        Assert.AreEqual(PropCellResult.Accepted, owner.TryRequest(default, 1, out var request));
+        Assert.AreEqual(PropCellResult.Accepted, owner.TryStage(request, default, [new(0, 0, default, Quaternion.Identity, 1, 0)]));
+        Assert.AreEqual(PropCellResult.Accepted, owner.TryInstall(request));
+        var selection = new PropShadowSelection(1);
+        var written = new PropFrameReference[2];
+        foreach (var (distance, progress, near, far) in new (double, float, uint, uint)[] { (9.99, 1, 255, 0), (10, 1, 255, 0), (12, 1, 204, 51), (17.5, 1, 64, 191),
+            (20, 1, 0, 255), (30, 1, 0, 255), (12, .5f, 102, 25), (15, 0, 0, 0) })
+        {
+            owner.SelectShadowCasters(new(0, distance, 0), default, Column, 1, 1, [[7]], [progress], 0, selection, blended: 1);
+            selection.Write(written);
+            Assert.AreEqual((near != 0 ? 1 : 0, far != 0 ? 1 : 0), (selection.Counts[0], selection.Counts[1]), $"{distance} m");
+            if (near != 0) Assert.AreEqual(7u | (255 - near) << 24, written[0].Payload);
+            if (far != 0) Assert.AreEqual(7u | (255 - far) << 24, written[selection.Counts[0]].Payload);
+            Assert.AreEqual(near is not 0 and not 255, selection.Fading[0]);
+            Assert.AreEqual(far is not 0 and not 255, selection.Fading[1]);
+            // The same share as the drawn prop, up to the 255 steps of a caster.
+            if (progress == 1) Assert.AreEqual(PropCellAdmission.NearMeshShare(model, distance), near / 255.0, .5 / 255 + 1e-9);
+        }
+    }
+
+    [TestMethod]
     public void ShadowCastersAreTheMarkedInstancesInsideTheColumnAndTheirRange()
     {
         var owner = Owner([new(0, 0, 0)], [
@@ -250,11 +280,14 @@ public sealed partial class PropMaterialPlanTests
                     else owner.SelectFramePacked(eye, all, null, out _);
                     owner.CommitFrame();
                 }
+                // The meshes are those of the last frame, and the light can already see them from elsewhere.
+                if (frame % 2 == 1) eye = eye with { X = eye.X + 45 };
                 var x = Vector3.Normalize(new(random.NextSingle() + .1f, random.NextSingle() - .5f, random.NextSingle() - .5f));
                 var y = Vector3.Normalize(Vector3.Cross(x, new(.2f, 1, .3f)));
                 var origin = new PropPoint(eye.X + random.NextDouble(), 0, eye.Z + random.NextDouble());
                 var column = new PropShadowColumn(x, y, random.NextDouble() * 30 - 15, random.NextDouble() * 30 - 15, world == 5 ? 150 : 5 + random.NextDouble() * 50);
-                foreach (var (casters, fading, fraction) in new[] { (stageMasks, 0UL, 0d), (stageMasks, stageMasks, .25), (0b0101UL, 0b0001UL, .5) })
+                foreach (var (casters, fading, fraction, blended) in new[] { (stageMasks, 0UL, 0d, 0UL), (stageMasks, stageMasks, .25, 0UL),
+                    (0b0101UL, 0b0001UL, .5, 0UL), (stageMasks, 0UL, 0d, 0b0101UL), (stageMasks, stageMasks, .25, 0b0111UL) })
                 {
                     var (expected, actual) = (Cast(owners[0]), Cast(owners[1]));
                     CollectionAssert.AreEqual(expected, actual, $"World {world}, frame {frame}.");
@@ -262,7 +295,7 @@ public sealed partial class PropMaterialPlanTests
                     string[] Cast(PropCellAdmission owner)
                     {
                         var selection = new PropShadowSelection(models.Length);
-                        owner.SelectShadowCasters(eye, origin, column, casters, fading, payloads, progress, fraction, selection);
+                        owner.SelectShadowCasters(eye, origin, column, casters, fading, payloads, progress, fraction, selection, blended);
                         var output = new PropFrameReference[selection.Count];
                         selection.Write(output);
                         dropped |= world == 5 && selection.Count is > 4000 and < PropShadowSelection.Capacity;
