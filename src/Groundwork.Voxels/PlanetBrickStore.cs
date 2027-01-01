@@ -375,6 +375,10 @@ public sealed class PlanetBrickStore
     // proven sub-block that no reader has sampled. The scalar source path is bit-identical
     // to the row path (PlanetBrickRowParityTests), so such a value is sampled on its own
     // instead of sampling the whole 9^3-vertex block for it. Nothing is cached or charged.
+    // Flat ground on a brick boundary needs a whole face of them, each several times. From the
+    // vertex count of one block on, a brick therefore samples the blocks that it is asked for.
+    internal const int MaximumHaloReads = (BlockEdge + 1) * (BlockEdge + 1) * (BlockEdge + 1);
+
     private long SampleHaloDensity(LatticeCoordinate vertex)
     {
         Interlocked.Increment(ref _haloPointSamples);
@@ -894,11 +898,24 @@ public sealed class PlanetBrickStore
         public ulong ProvenSolidBlocks { get; set; }
         public ulong ProvenAirBlocks { get; set; }
         public int Readers { get; set; }
+        private int _haloReads;
         public object MaterializationGate { get; } = new();
         /// <summary>The store that sampled everything this entry holds. Guarded by the owning store's gate.</summary>
         public object? Donor { get; set; }
 
         public ulong ProvenBlocks => ProvenSolidBlocks | ProvenAirBlocks;
+
+        /// <summary>
+        /// Whether one more value of a proven sub-block is sampled on its own. Parallel readers may lose
+        /// a count. That moves only the change to whole blocks, never a value.
+        /// </summary>
+        public bool TryCountHaloRead()
+        {
+            if (_haloReads >= MaximumHaloReads)
+                return false;
+            _haloReads++;
+            return true;
+        }
 
         // One immutable reference publishes the arrays and the blocks whose values they hold.
         // Arrays are written only for unsampled blocks, under the materialization gate, and never while shared.
@@ -1074,9 +1091,13 @@ public sealed class PlanetBrickStore
             if (entry.DensityIfSampled(blocks) is { } density)
                 return density[index];
             var unproven = blocks & ~entry.ProvenBlocks;
-            return unproven == 0
-                ? _store.SampleHaloDensity(Key.Vertex(x, y, z))
-                : DensityPayload(unproven & (0 - unproven))[index];
+            if (unproven == 0)
+            {
+                if (entry.TryCountHaloRead())
+                    return _store.SampleHaloDensity(Key.Vertex(x, y, z));
+                unproven = blocks;
+            }
+            return DensityPayload(unproven & (0 - unproven))[index];
         }
 
         internal ReadOnlySpan<long> ReadRegularDensityRowInSession(int y, int z)
@@ -1099,7 +1120,7 @@ public sealed class PlanetBrickStore
             var block = VertexBlock(x, y, z);
             if (entry.MaterialsIfSampled(block) is { } materials)
                 return materials[index];
-            return (entry.ProvenBlocks & block) != 0
+            return (entry.ProvenBlocks & block) != 0 && entry.TryCountHaloRead()
                 ? _store.SampleHaloMaterial(Key.Vertex(x, y, z))
                 : MaterialPayload(block)[index];
         }

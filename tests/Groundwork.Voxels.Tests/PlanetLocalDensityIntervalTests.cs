@@ -318,6 +318,30 @@ public sealed class PlanetLocalDensityIntervalTests
     }
 
     [TestMethod]
+    public void FlatGroundOnABrickFaceSamplesItsHaloInBlocks()
+    {
+        // At the pole of a smooth sphere the surface lies just below the face X = 8192 of proven air bricks.
+        var recipe = new PlanetLandformRecipe(1, 0, 0, new(1, 0), new(1, 0), new(1, 0), 1, 7, 19);
+        var field = new PlanetDensityField(new PlanetDescriptor(World, Planet, 42, PlanetDensityField.GeneratorVersion,
+            PlanetDensityField.TerrainSchemaVersion, 1, recipe.ParameterSha256, 8192), recipe);
+        var minimum = new LatticeBrick(255, -1, -1);
+        var requests = new VolumeMeshRequest[8];
+        for (var i = 0; i < requests.Length; i++)
+            requests[i] = new(new(minimum.X + (i & 1), minimum.Y + ((i >> 1) & 1), minimum.Z + (i >> 2)), 1);
+        var proof = Mesh(field, DensityIntervalMode.ConservativeProof, requests, minimum, out var proofStore, out var deferred, out _);
+        var control = Mesh(field, DensityIntervalMode.FullSignScan, requests, minimum, out var controlStore, out _, out _);
+
+        Assert.AreEqual(4, deferred, "The four bricks above the ground are proven air.");
+        Assert.HasCount(8192, control);
+        CollectionAssert.AreEqual(control, proof);
+        Assert.IsLessThanOrEqualTo(8L * PlanetBrickStore.MaximumHaloReads, proofStore.HaloPointSamples);
+        // Only the lowest layer of the four bricks is read.
+        Assert.AreEqual(4L * 16, proofStore.DeferredSubBlockSamples);
+        foreach (var request in requests)
+            Assert.AreEqual(controlStore.Fingerprint(request.Brick), proofStore.Fingerprint(request.Brick));
+    }
+
+    [TestMethod]
     public void AllProvenWindowsMeshWithoutSamplingAnyPayload()
     {
         var field = Field(Cohort, 42);
