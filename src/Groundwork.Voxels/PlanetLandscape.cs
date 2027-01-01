@@ -22,7 +22,7 @@ internal sealed partial class PlanetLandscape
     internal const int Spacing = 8;
     private const int TileEdge = PlanetDescriptor.BrickEdge / Spacing;
     private const int TileNodes = TileEdge * TileEdge * TileEdge;
-    private const int TileSlots = 2048;
+    internal const int TileSlots = 2048;
     private const int CalibrationEdge = 24;
     // One radius limit keeps every grid index of the direction noise inside Int32.
     private const double MaximumRadiusCells = 1 << 24;
@@ -221,10 +221,13 @@ internal sealed partial class PlanetLandscape
         }
     }
 
+    // Any 16 x 16 x 8 tiles side by side have slots of their own. One vertex reads up to eight tiles, and if two of them
+    // shared a slot, they would replace each other for every single vertex.
+    internal static int TileSlot(long x, long y, long z) => (int)(x & 15 | (y & 15) << 4 | (z & 7) << 8);
+
     private Tile Read(long x, long y, long z)
     {
-        var hash = unchecked((uint)x * 0x8DA6B343u ^ (uint)y * 0xD8163841u ^ (uint)z * 0xCB1AB31Fu);
-        ref var slot = ref _tiles[(hash ^ (hash >> 15)) & (TileSlots - 1)];
+        ref var slot = ref _tiles[TileSlot(x, y, z)];
         var tile = Volatile.Read(ref slot);
         if (tile is not null && tile.X == x && tile.Y == y && tile.Z == z)
             return tile;
