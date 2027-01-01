@@ -160,6 +160,12 @@
         "dependencies": {
           "Groundwork.Core": "[0.1.0, )"
         }
+      },
+      "interfaceatlascooker": {
+        "type": "Project",
+        "dependencies": {
+          "Groundwork.Rendering": "[0.1.0, )"
+        }
       }
     }
   }
