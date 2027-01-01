@@ -26,7 +26,8 @@ public sealed partial class PresentationSmokeTests
         }
         Assert.IsTrue(int.TryParse(Environment.GetEnvironmentVariable("GROUNDWORK_OPTICAL_TIMING_FRAMES"), out var frames) &&
             frames is >= 2 and <= 48);
-        await MeasureOpticalEffects(output, frames, 1920, 1080, warp: false);
+        await MeasureOpticalEffects(output, frames, 1920, 1080, warp: false,
+            stableClock: Environment.GetEnvironmentVariable("GROUNDWORK_OPTICAL_TIMING_STABLE_CLOCK") == "1");
     }
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
@@ -63,7 +64,8 @@ public sealed partial class PresentationSmokeTests
     }
 
     /// <summary>GPU time of the optical composite, and of the rain, water and terrain passes on their own. World views use the installed terrain; globe views the orbital session.</summary>
-    private static async Task MeasureOpticalEffects(string output, int frames, int width, int height, bool warp)
+    private static async Task MeasureOpticalEffects(string output, int frames, int width, int height, bool warp,
+        bool stableClock = false)
     {
         var timings = new List<OpticalEffectTiming>();
         D3D12AdapterInfo? adapter = null;
@@ -73,6 +75,7 @@ public sealed partial class PresentationSmokeTests
         {
             await using var run = await StartGroundFogRun(PlainSceneOutput, warp, measured: !warp);
             if (!warp) await run.ResizeClient(width, height);
+            if (stableClock) HoldStableClock(run.Gpu);
             var camera = run.NaturalCamera(rise: .1f);
             // Straight ahead and down, so that near ground fills the image.
             var down = run.NaturalCamera(rise: -1) with { Sunlight = new(Vector3.Normalize(camera.Up + camera.Forward), new(.8f), new(.2f)) };
@@ -120,6 +123,7 @@ public sealed partial class PresentationSmokeTests
         using (var gpu = SessionGlobeDevice(warp: warp, diagnostics: warp))
         {
             Assert.AreEqual(adapter, gpu.Adapter, "World and globe views need the same adapter.");
+            if (stableClock) HoldStableClock(gpu);
             gpu.EnableSkyTimingForTests();
             foreach (var (altitude, slope, name) in new[] { (26f, .15f, "globe-below"), (88f, -.2f, "globe-inside"),
                 (125f, -.3f, "globe-above"), (300f, -.7f, "globe-orbit"),
@@ -172,6 +176,7 @@ public sealed partial class PresentationSmokeTests
             adapter,
             frames,
             debugLayerAndDred = warp,
+            stableClock,
             scope = "OpticalComposite pass, Rain pass, water passes and last terrain pass, GPU timestamps",
             timings,
         }, OpticalTimingJson));
@@ -233,6 +238,16 @@ public sealed partial class PresentationSmokeTests
             var sorted = values.Select(select).Order().ToArray();
             return sorted[(int)Math.Ceiling(share * sorted.Length) - 1];
         }
+    }
+
+    // The driver otherwise changes the clock with load and heat, by up to a factor of two between two runs. The fixed clock
+    // is below the boost clock, so these times compare builds and do not show the speed in use. It ends with the device.
+    // Windows removes the device when developer mode is off.
+    private static unsafe void HoldStableClock(GpuDevice gpu)
+    {
+        var result = gpu.Device->SetStablePowerState(true);
+        if (result >= 0) result = gpu.Device->GetDeviceRemovedReason();
+        Assert.IsTrue(result >= 0, $"The stable clock needs the developer mode of Windows: 0x{(int)result:X8}.");
     }
 
     // The camera looks down at the pole, where the ice of the sea has closed.
