@@ -121,10 +121,10 @@ public sealed partial class PresentationSmokeTests
         var scene = BouncedLightScene.Gorge();
         var eye = new Vector3(31.2f, 24, 20.6f);
         var view = Matrix4x4.CreateLookTo(eye, Vector3.Normalize(new(0.35f, 1, 0.3f)), Vector3.UnitZ);
-        RenderMeshRegion before = new([new(scene.Mesh(), Vector3.Zero)]);
-        scene.Fill((31, 34, 18), (32, 35, 19), true);
-        var mesh = scene.Mesh();
-        RenderMeshRegion after = new([new(mesh, Vector3.Zero)]);
+        // The edit changes one small mesh in the middle of the view.
+        var ground = scene.Mesh();
+        RenderMeshRegion before = new([new(ground, Vector3.Zero), new(Stone(0.2f), Vector3.Zero)]);
+        RenderMeshRegion after = new([new(ground, Vector3.Zero), new(Stone(0.3f), Vector3.Zero)]);
         var drawn = new RenderScene(Matrix4x4.Identity, Vector4.One, view, 1.2f, 0.1f, 200)
         {
             Sunlight = new(Vector3.Normalize(new(0.35f, -0.6f, 0.72f)), new(0.9f), new(0.4f)),
@@ -134,12 +134,20 @@ public sealed partial class PresentationSmokeTests
         Assert.IsNotNull(Damage(null));
         Assert.IsNull(Damage(new(1)));
 
+        RenderMesh Stone(float size)
+        {
+            var middle = eye + 4 * Vector3.Normalize(new(0.35f, 1, 0.3f));
+            var normal = PackedTerrainNormal.Encode(Vector3.UnitZ);
+            return RenderMesh.CreateWithTerrainNormals([middle, middle + new Vector3(size, 0, 0), middle + new Vector3(0, 0, size)], [0, 1, 2],
+                [0xFF808080, 0xFF808080, 0xFF808080], [normal, normal, normal]);
+        }
+
         GpuDevice.ScreenDamage? Damage(RenderBouncedLight? light)
         {
             using var gpu = new GpuDevice(true, region: before);
             var frame = new RenderFrame(1, Vector4.Zero, drawn with { BouncedLight = light });
             using var target = gpu.CreateSkyTimingTargetForTests(96, 64, preservesColor: true);
-            gpu.ActiveMeshGeometry!.BouncedSurface = scene.Surface(mesh);
+            gpu.ActiveMeshGeometry!.BouncedSurface = scene.Surface(ground);
             gpu.RenderDamageReadbackForTests(target, frame, out _);
             var old = gpu.ActiveMeshGeometry;
             gpu.ActiveMeshGeometry = gpu.PrepareMeshGeometry(after);
