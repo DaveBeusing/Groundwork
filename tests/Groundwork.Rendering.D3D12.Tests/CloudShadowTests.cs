@@ -212,7 +212,9 @@ public sealed partial class PresentationSmokeTests
     public void WarpVolumeAuroraSceneOutputCloudShadowsFollowTheReference(bool sunlit)
     {
         using var gpu = SessionGlobeDevice(normals: sunlit);
-        var frame = WithGlobeLayers(SessionGlobeFrame(40, -.45f), GlobeLayers);
+        // The broken weather of CloudShadowTests: full sunlight, half shade and dark ground in one picture.
+        var layers = new CloudLayers(7, Vector3.UnitX, new(86, 28, .7f, 20, 55, .5f, 0, 0), new(122, 6, .5f, 5, 80, .3f, 0, 0), default);
+        var frame = WithGlobeLayers(SessionGlobeFrame(40, -.45f), layers);
         var sun = frame.Sky!.Value.SunDirection;
         // Without direct light, with all of it, and with the share that the clouds let through.
         var dark = Render(0, null);
@@ -235,7 +237,7 @@ public sealed partial class PresentationSmokeTests
             if (shaded.DepthAt(x, y) == 1 || light < .1f) continue;
             var clip = Vector4.Transform(new Vector4((x + .5f) * 2 / shaded.Width - 1, 1 - (y + .5f) * 2 / shaded.Height, shaded.DepthAt(x, y), 1), inverse);
             var position = new Vector3(clip.X, clip.Y, clip.Z) / clip.W;
-            var expected = CloudLayerField.SunlightThroughLayers(GlobeLayers, GlobeRadius, position / GlobeRadius, sun);
+            var expected = CloudLayerField.SunlightThroughLayers(layers, GlobeRadius, position / GlobeRadius, sun);
             if (expected > .95f) lit++;
             if (expected < .05f) covered++;
             errors.Add(MathF.Abs((Green(shaded, x, y) - Green(dark, x, y)) / light - expected));
@@ -246,8 +248,8 @@ public sealed partial class PresentationSmokeTests
         Assert.IsGreaterThan(5000, errors.Count);
         Assert.IsGreaterThan(200, lit);
         Assert.IsGreaterThan(200, covered);
-        Assert.IsLessThan(.03f, errors.Average());
-        Assert.IsLessThan(.15f, errors[errors.Count * 99 / 100]);
+        Assert.IsLessThan(.02f, errors.Average());
+        Assert.IsLessThan(.1f, errors[errors.Count * 99 / 100]);
         CloseFilteringDevice(gpu);
 
         OffscreenFrame Render(float direct, RenderCloudShadows? shadows) => RenderSessionGlobe(gpu, frame with

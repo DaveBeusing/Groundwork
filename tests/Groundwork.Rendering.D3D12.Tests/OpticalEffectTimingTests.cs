@@ -130,7 +130,10 @@ public sealed partial class PresentationSmokeTests
 
             VolumeCamera View(OpticalEffect effect) => effect.Ground
                 ? down with { TerrainGrain = effect.Grain, TerrainRock = effect.Rock, GroundTextures = effect.Textures, AmbientOcclusion = effect.Occlusion ? FullOcclusion : null,
-                    CloudShadows = effect.Shadow ? new(1) : null, Sky = effect.Sky with { Forward = down.Forward, Up = down.Up } }
+                    CloudShadows = effect.Shadow ? new(1) : null,
+                    // Clouds are drawn only when the sun of the sky lights the scene too.
+                    Sunlight = effect.Shadow ? down.Sunlight!.Value with { Direction = effect.Sky.SunDirection } : down.Sunlight,
+                    Sky = effect.Sky with { Forward = down.Forward, Up = down.Up } }
                 : camera with
                 { Sky = effect.Sky, Rain = effect.Rain > 0 ? NaturalRain(camera, effect.Rain) with { Snow = effect.Snow } : null,
                     Water = effect.Water ? NaturalWater(camera, .5) : null, CloudShadows = effect.Shadow ? new(1) : null };
