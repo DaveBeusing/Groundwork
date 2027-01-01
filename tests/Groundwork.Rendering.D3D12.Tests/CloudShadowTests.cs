@@ -271,7 +271,8 @@ public sealed partial class PresentationSmokeTests
         {
             Scene = frame.Scene!.Value with
             {
-                Tint = new(new Vector3(sunlit ? 1 : direct), 1), CloudShadows = shadows,
+                // Ground that shows through the gaps of the ice must not change with the light of the water.
+                Tint = new(new Vector3(ground == "color" ? direct : 1), 1), CloudShadows = shadows,
                 Sunlight = sunlit ? new RenderSunlight(sun, new(.8f * direct), new(.2f)) : null,
                 Water = ice ? frame.Scene!.Value.Water!.Value with { Sunlight = new(sun, new(.5f * direct), new(.1f)) } : null,
             },
