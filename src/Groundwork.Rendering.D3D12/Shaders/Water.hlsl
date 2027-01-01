@@ -354,7 +354,9 @@ float3 Slope(float3 direction, float distance, float3 normal, float facing, floa
     [loop]
     for (int index = WaveCount - 1; index >= (int)FirstWave; index--)
     {
-        float4 wave = Waves[index];
+        // A compiler may load before it asks whether the loop goes on. Each index therefore stays inside of its array.
+        uint slot = min(uint(index), WaveCount - 1);
+        float4 wave = Waves[slot];
         float number = sqrt(dot(wave.xyz, wave.xyz));
         // All further waves are shorter, and a pixel shows none of them.
         if (number * pixel > 5)
@@ -364,7 +366,7 @@ float3 Slope(float3 direction, float distance, float3 normal, float facing, floa
         float footprint = pixel * pixel * (dot(flat, flat) + view * view * stretch);
         float group = index >= FirstTall ? groups[uint(index - FirstTall) % 3] : 0;
         float fade = exp(-0.35 * footprint) * (1 + GroupGain * group);
-        float weight = fade * Slopes[uint(index) / 4][uint(index) % 4];
+        float weight = fade * Slopes[slot / 4][slot % 4];
         float phase = wave.w + dot(wave.xyz, direction) * distance + push + GroupPhase * group;
         float sine, cosine;
         sincos(phase, sine, cosine);
@@ -372,8 +374,7 @@ float3 Slope(float3 direction, float distance, float3 normal, float facing, floa
         push += Push * sine;
         if (index >= FirstTall)
         {
-            // The index stays inside of the array for short waves too, because a compiler may load it before it asks for the branch.
-            float tall = fade * Heights[uint(index) / 4 % (TallWaves / 4)][uint(index) % 4];
+            float tall = fade * Heights[slot / 4 % (TallWaves / 4)][slot % 4];
             height += tall * sine;
             // Where a tall wave turns away from the view, a pixel covers more of its back.
             float rate = dot(wave.xyz, direction) + pushRate;
