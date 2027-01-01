@@ -281,6 +281,30 @@ public sealed class PlanetLocalDensityIntervalTests
     }
 
     [TestMethod]
+    public void CountingTrianglesEvaluatesNoSingleVertexOfAProvenNeighbor()
+    {
+        foreach (var seed in new[] { 0UL, 42UL, ulong.MaxValue })
+        {
+            var field = Field(Cohort, seed);
+            foreach (var minimum in new LatticeBrick[] { new(3, -1, -1), new(-1, -1, -1), new(2, 2, -1), new(1, 1, 1) })
+            {
+                var store = Store(field, DensityIntervalMode.ConservativeProof, 8);
+                var requests = new VolumeMeshRequest[8];
+                for (var i = 0; i < requests.Length; i++)
+                {
+                    requests[i] = new(new(minimum.X + (i & 1), minimum.Y + ((i >> 1) & 1), minimum.Z + (i >> 2)), 1);
+                    Assert.IsTrue(store.TryGenerate(requests[i].Brick));
+                }
+                using var plan = VolumeMeshPlan.TryCreate(store, requests, 1, 1_000_000);
+                Assert.IsNotNull(plan);
+                // Every cell brick holds its closed range, also the face that the next brick owns.
+                Assert.AreEqual(0L, store.HaloPointSamples, $"{seed} {minimum}");
+                Assert.AreEqual(0L, store.DeferredSubBlockSamples, $"{seed} {minimum}");
+            }
+        }
+    }
+
+    [TestMethod]
     public void EditedSubBlocksMeshIdenticallyToTheFullSignScanOracle()
     {
         // Carve and fill boxes that cross block and brick boundaries near the surface,
