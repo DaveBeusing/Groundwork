@@ -21,7 +21,7 @@ cbuffer CloudShadow : register(b3)
     // CloudShadowView in CloudShadowConstants.cs: what the image can show.
     float4 CloudShadowEye;    // the camera, how far outside of the image ground still counts
     float4 CloudShadowSides[4]; // inner normals of the planes through the eye
-    float4 CloudShadowRange;  // radius of the lowest ground, height of all layers as a share of the lowest base
+    float4 CloudShadowRange;  // radius of the lowest ground, height of all layers as a share of the lowest base, square of the radius that stops the light
 #endif
 };
 

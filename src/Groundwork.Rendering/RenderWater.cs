@@ -38,8 +38,7 @@ public readonly record struct RenderWater(double RadiusMeters, PropPoint Eye, do
     /// spray.</summary>
     public RenderShore? Shore { get; init; }
 
-    /// <summary>A cheaper sea on the smooth sphere. It keeps foam and the slope of all but the shortest waves, but no wave
-    /// has a height.</summary>
+    /// <summary>A cheaper sea on the smooth sphere. It has fewer waves, which only change the slope, and no foam.</summary>
     public bool Simple { get; init; }
 
     public const double MinimumRadiusMeters = 256;
