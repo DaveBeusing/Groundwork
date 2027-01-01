@@ -110,7 +110,7 @@ internal sealed unsafe partial class GpuDevice
 
     /// <summary>Records before the first pass that reads the map. The composite writes the constants of the frame later, but
     /// before the list runs. It finds the columns of the clouds ready.</summary>
-    private void WriteCloudShadow(ID3D12GraphicsCommandList* commands, in RenderScene scene)
+    private void WriteCloudShadow(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderScene scene)
     {
         var heap = _shadowSrv;
         commands->SetDescriptorHeaps(1, &heap);
@@ -130,6 +130,8 @@ internal sealed unsafe partial class GpuDevice
         commands->SetComputeRootDescriptorTable(1, CloudNoiseTable(0));
         commands->SetComputeRootDescriptorTable(2, CloudNoiseTable(CloudShadowUavDescriptor));
         commands->SetComputeRootConstantBufferView(3, WriteCloudShadowConstants(scene, CloudShadowSlots - 1));
+        *(CloudShadowView*)(_cloudShadowMapped + (_nextFrame * CloudShadowSlots + CloudShadowSlots - 1) * CloudShadowConstantStride +
+            sizeof(CloudShadowConstants)) = CloudShadowView.Create(scene, _cloudShadowSky, (float)target.Width / target.Height);
         commands->Dispatch(CloudShadowChart.Texels / 8, CloudShadowChart.Texels * CloudShadowChart.Levels / 8, 1);
         RecordTransition(commands, _cloudShadow, write, pixel);
         RecordTransition(commands, _cloudColumns, compute, pixel);

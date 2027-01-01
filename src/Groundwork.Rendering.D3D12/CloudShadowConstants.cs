@@ -29,6 +29,56 @@ internal readonly record struct CloudShadowConstants(Vector4 X, Vector4 Y, Vecto
     }
 }
 
+/// <summary>What the image can show, for the pass that writes the map. It follows <see cref="CloudShadowConstants"/> in the
+/// same buffer and has the same axes and lengths. A side is the inner normal of a plane through the eye.</summary>
+/// <param name="Eye">The camera, and how far outside of the image ground can still count: for the middle of spray.</param>
+/// <param name="Range">Radius of the lowest ground, highest top of the layers over the lowest base as a share of its radius.</param>
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct CloudShadowView(Vector4 Eye, Vector4 Left, Vector4 Right, Vector4 Bottom, Vector4 Top, Vector4 Range)
+{
+    private const float MarginMeters = 4;
+    // Far below valleys. Deeper ground counts from the eye, for a camera in a cave.
+    private const float LowestGround = .98f;
+
+    internal static CloudShadowView Create(in RenderScene scene, in RenderSky sky, float aspect)
+    {
+        var layers = sky.CloudLayers!.Value;
+        var radius = sky.PlanetRadiusMeters;
+        var forward = Vector3.Normalize(sky.Forward);
+        var right = Vector3.Normalize(Vector3.Cross(forward, sky.Up));
+        var up = Vector3.Cross(right, forward);
+        var high = MathF.Tan(scene.VerticalFieldOfView / 2);
+        var wide = high * aspect;
+        var eye = sky.EyeMeters / radius;
+        return new(new(eye, MarginMeters / radius), Side(right, wide), Side(-right, wide), Side(up, high), Side(-up, high),
+            new(MathF.Min(LowestGround, eye.Length() + LowestGround - 1),
+                (layers.TopAltitudeMeters - layers.BaseAltitudeMeters) / (radius + layers.BaseAltitudeMeters), 0, 0));
+
+        Vector4 Side(Vector3 aside, float tangent) => new(Vector3.Normalize(aside + forward * tangent), 0);
+    }
+
+    /// <summary>Whether the image can show ground that reads this texel. The twin is CloudShadow.hlsl.</summary>
+    /// <param name="position">The texel on the lowest cloud base.</param>
+    /// <param name="size">Side of the texel.</param>
+    internal bool Sees(Vector3 position, Vector3 sun, float size)
+    {
+        // The light goes on to the lowest ground or leaves the base again. Ground inside the layers lies above the texel.
+        var b = Vector3.Dot(position, sun);
+        var rest = b * b - position.LengthSquared() + Range.X * Range.X;
+        var way = MathF.Max(0, rest > 0 ? b - MathF.Sqrt(rest) : 2 * b);
+        var near = position - new Vector3(Eye.X, Eye.Y, Eye.Z);
+        var (far, above) = (near - sun * way, near + position * Range.Y);
+        var margin = -Eye.W - 3 * size;
+        return Inside(Left) && Inside(Right) && Inside(Bottom) && Inside(Top);
+
+        bool Inside(Vector4 side)
+        {
+            var normal = new Vector3(side.X, side.Y, side.Z);
+            return MathF.Max(MathF.Max(Vector3.Dot(normal, near), Vector3.Dot(normal, far)), Vector3.Dot(normal, above)) >= margin;
+        }
+    }
+}
+
 /// <summary>Nested squares around the place where the light of the ground below the camera passes the clouds. Each has texels
 /// twice as large as the one inside it. All texels lie on a grid that is fixed to the planet: a moving camera adds new ones at
 /// the border and never changes one in use. The shade of resting clouds therefore rests too. The twin is CloudShadow.hlsli.</summary>
