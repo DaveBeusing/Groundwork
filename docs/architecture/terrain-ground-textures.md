@@ -11,7 +11,8 @@ terrain materials and props ignore it.
 **The color stays with the terrain.** A texture holds no color of its own. It
 holds the slope of the surface, a lightness and a height, all linear RGBA8.
 The lightness scales the vertex color, separately for red, green and blue. The
-mean of slope and lightness must be zero. `GroundTextureSet` checks that, so
+mean of slope and lightness must be zero. `GroundTextureSet` checks that, and
+the renderer takes out what rounding has left in the smallest mip, so
 distant ground keeps the exact color of the terrain and the globe.
 
 **Choice of the kind.** The opacity of the vertex color names two kinds and the
@@ -42,6 +43,7 @@ reads them together.
 **Memory and upload.** All textures share one array. Six textures of 512 texels
 with their mips take 8.4 MB. The device uploads them once, before its first
 frame, and a `D3D12DeviceSession` keeps them for its next renderers.
+Such a session shows one set for its life and refuses another one.
 
 **Cost.** A pixel samples one or two projections, and twice as many where two
 kinds meet or where a larger copy takes over. The GPU time on the

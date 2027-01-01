@@ -17,6 +17,8 @@ cbuffer GroundSet : register(b0, space2)
     float4 GroundTone[GroundKinds];
     // Strength of the coarse structure, the repeats in one period, then how many times larger the far copy is.
     float4 GroundShape[GroundKinds];
+    // Mean of slope and lightness that rounding left in the smallest mip.
+    float4 GroundMean[GroundKinds];
 };
 
 // A byte names two kinds and the share of the second one in sixteenths. 255 names none. Interpolated weights
@@ -56,7 +58,7 @@ void AddGroundPlane(uint kind, uint axis, float weight, float3 position, float3 
         float2 dx = axis == 0 ? across.yz : axis == 1 ? across.zx : across.xy;
         float2 dy = axis == 0 ? down.yz : axis == 1 ? down.zx : down.xy;
         float4 texel = GroundLayers.SampleGrad(GroundSampler, float3(uv, kind), dx, dy);
-        float3 value = GroundSigned(texel.rgb);
+        float3 value = GroundSigned(texel.rgb) - GroundMean[kind].xyz;
         float3 slope = axis == 0 ? float3(0, value.xy) : axis == 1 ? float3(value.y, 0, value.x) : float3(value.xy, 0);
         slopeLight += weight * float4(slope, value.z);
         height += weight * texel.a;

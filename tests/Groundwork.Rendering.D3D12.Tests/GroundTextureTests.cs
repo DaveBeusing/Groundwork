@@ -93,6 +93,19 @@ public sealed partial class PresentationSmokeTests
                     Assert.IsTrue(first.ColorAt(x, y).SequenceEqual(second.ColorAt(x, y)), "The shared textures look different.");
         }
 
+        Assert.ThrowsExactly<InvalidOperationException>(() => new GpuDevice(warp: true, region: GroundWall(origin, kinds), session: session,
+            groundTextures: GroundSquares()).Dispose(), "The session would show the textures of another set.");
+
+        // The slope of this set has a mean of two steps, at its full strength. Ground far away must still have its plain color.
+        using (var tilted = new GpuDevice(warp: true, region: GroundWall(origin, GroundTextureSet.Plain), groundTextures: GroundSquares(mean: 130)))
+        {
+            var plain = GroundStatistics(ReadGround(tilted, origin, 900, false)).Mean;
+            var old = tilted.ActiveMeshGeometry;
+            tilted.ActiveMeshGeometry = tilted.PrepareMeshGeometry(GroundWall(origin, GroundTextureSet.Blend(4, 5, 0)));
+            old?.Dispose();
+            Assert.AreEqual(plain, GroundStatistics(ReadGround(tilted, origin, 900, false)).Mean, 1.01, "A mean slope tilted the distant ground.");
+        }
+
         // A device without textures reads the byte as the strength of the grain, here none.
         using var bare = new GpuDevice(warp: true, region: GroundWall(origin, 0));
         Assert.IsLessThan(1, GroundStatistics(ReadGround(bare, origin, 0, false)).Spread);
@@ -117,7 +130,7 @@ public sealed partial class PresentationSmokeTests
         return new([new(mesh, local.ToLocal(default))]);
     }
 
-    private static GroundTextureSet GroundSquares(int size = 32)
+    private static GroundTextureSet GroundSquares(int size = 32, byte mean = 128)
     {
         var source = new byte[18 + size * size * 4];
         (source[2], source[16], source[17]) = (2, 32, 0x28);
@@ -127,7 +140,7 @@ public sealed partial class PresentationSmokeTests
         var squares = Cook(source, 120);
         GroundTexture flat = new(even, Vector3.Zero, 0, 0, 512);
         GroundTexture strong = flat with { Texture = squares, Tone = new(.6f) };
-        return new([strong, flat, strong with { Larger = 16 }, strong with { Tone = new(.3f) }, flat, strong with { Slope = 1, Structure = 1 }]);
+        return new([strong, flat, strong with { Larger = 16 }, strong with { Tone = new(.3f) }, flat with { Slope = 4 }, strong with { Slope = 1, Structure = 1 }]);
 
         CookedTexture Cook(byte[] source, int contrast)
         {
@@ -137,7 +150,8 @@ public sealed partial class PresentationSmokeTests
                     var texel = source.AsSpan(18 + (y * size + x) * 4, 4);
                     // Blue, green, red, alpha.
                     texel[0] = (byte)(128 + (((x ^ y) & size / 4) != 0 ? contrast : -contrast));
-                    texel[1] = texel[2] = texel[3] = 128;
+                    texel[1] = texel[2] = mean;
+                    texel[3] = 128;
                 }
             Assert.AreEqual(TextureCookError.None, TextureCooker.CookTga32(source, new(TextureColorSpace.Linear, TextureSemantic.Data,
                 BitOperations.Log2((uint)size) + 1), new(1 << 21, 1 << 21, 1 << 21, size, 10), out var texture));
