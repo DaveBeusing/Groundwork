@@ -14,7 +14,7 @@ internal readonly record struct GpuPassShape(
     bool VolumeOptical = false, bool ForegroundReplay = false, bool ForegroundWorld = false,
     bool SceneColor = false, int OutputWidth = 0, int OutputHeight = 0, bool Rain = false,
     bool Water = false, bool Underwater = false, bool CompositeOwnsOpaque = false,
-    bool PropShadows = false);
+    bool PropShadows = false, bool AmbientOcclusion = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -29,7 +29,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Copy = new(8);
     internal static readonly RenderPassId Present = new(9);
     internal static readonly RenderPassId Readback = new(10);
-    internal const int LastPassId = 25;
+    internal const int LastPassId = 28;
     internal static readonly RenderPassId TransparentProps = new(11);
     internal static readonly RenderPassId DepthClear = new(12);
     internal static readonly RenderPassId OpaqueWithSky = new(13);
@@ -45,6 +45,9 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Underwater = new(23);
     internal static readonly RenderPassId ForegroundLegacyWater = new(24);
     internal static readonly RenderPassId ForegroundLegacyWaterDepth = new(25);
+    internal static readonly RenderPassId AmbientOcclusion = new(26);
+    internal static readonly RenderPassId AmbientOcclusionApply = new(27);
+    internal static readonly RenderPassId ForegroundLegacyAmbientOcclusionApply = new(28);
     private static readonly RenderSubresourceRange Whole = new(0, 1);
     private static readonly RenderResourceId Color = new(1, 1);
     private static readonly RenderResourceId Depth = new(2, 1);
@@ -60,6 +63,7 @@ internal static class GpuPassPlan
     private static readonly RenderResourceId OpticalColor = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 2, 1);
     private static readonly RenderResourceId VolumeLegacyColor = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 3, 1);
     private static readonly RenderResourceId SceneColor = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 4, 1);
+    private static readonly RenderResourceId Occlusion = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 5, 1);
 
     internal static bool TryCreate(in GpuPassShape shape, out ValidatedRenderPlan? plan)
     {
@@ -82,7 +86,7 @@ internal static class GpuPassPlan
             shape.PreserveColor && (!shape.Present || !shape.Scene || shape.FollowOn || shape.Props ||
                 shape.Sky && !shape.SkyReplacesColorClear) ||
             shape.SceneColor && (shape.Optical && !shape.VolumeOptical && !shape.ForegroundWorld || shape.PreserveColor || shape.SkyReplacesColorClear) ||
-            (shape.Rain || shape.Water || shape.Underwater) && (!shape.SceneColor || !shape.Scene) || shape.Water && shape.Underwater ||
+            (shape.Rain || shape.Water || shape.Underwater || shape.AmbientOcclusion) && (!shape.SceneColor || !shape.Scene) || shape.Water && shape.Underwater ||
             shape.VolumeOptical && (!shape.Optical || !shape.Scene) ||
             shape.ForegroundWorld && (!shape.ForegroundReplay || shape.VolumeOptical) ||
             shape.ForegroundReplay && (!shape.Optical || shape.VolumeOptical || !shape.Scene ||
@@ -128,8 +132,12 @@ internal static class GpuPassPlan
             resources.Add(Import(SceneColor, RenderResourceFormat.Rgba16Float, extent,
                 RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead,
                 RenderResourceState.Common, initialized: false));
+        if (shape.AmbientOcclusion)
+            resources.Add(Import(Occlusion, RenderResourceFormat.R8Unorm, extent,
+                RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead,
+                RenderResourceState.ShaderRead, initialized: false));
         resources.Add(Import(Depth, RenderResourceFormat.Depth32Float, extent,
-            RenderResourceUsage.DepthAttachment | (shape.Optical || shape.Water || shape.Underwater ? RenderResourceUsage.ShaderRead : RenderResourceUsage.None) |
+            RenderResourceUsage.DepthAttachment | (shape.Optical || shape.Water || shape.Underwater || shape.AmbientOcclusion ? RenderResourceUsage.ShaderRead : RenderResourceUsage.None) |
                 (shape.Readback ? RenderResourceUsage.CopySource : RenderResourceUsage.None),
             RenderResourceState.DepthWrite, initialized: false));
         if (shape.GeometryBytes > 0)
@@ -233,6 +241,11 @@ internal static class GpuPassPlan
                     // One legacy opaque pass declares both terrain and prepared prop reads.
                     var legacyInputs = inputs.ToImmutable().AddRange(propInputs.Where(input => !inputs.Contains(input)));
                     Add(ForegroundLegacyTerrain, legacyInputs, Attachments(RenderLoadAction.Load, worldColor));
+                    if (shape.AmbientOcclusion && !shape.CompositeOwnsOpaque)
+                    {
+                        AddOcclusion();
+                        ApplyOcclusion(ForegroundLegacyAmbientOcclusionApply, worldColor);
+                    }
                     if (shape.Water && !shape.CompositeOwnsOpaque)
                         AddWater(ForegroundLegacyWater, ForegroundLegacyWaterDepth, worldColor);
                     Add(ForegroundLegacySky, [Input(Depth, RenderResourceState.DepthRead)],
@@ -245,6 +258,13 @@ internal static class GpuPassPlan
                     Add(Props, propInputs.ToImmutable(), Attachments(RenderLoadAction.Load, drawColor));
                 if (shape.FollowOn)
                     Add(FollowOn, geometry, Attachments(RenderLoadAction.Load, drawColor));
+                if (shape.AmbientOcclusion)
+                {
+                    // Both opaque passes of the foreground route end at the same depth, so one result serves them.
+                    if (!shape.ForegroundReplay || shape.CompositeOwnsOpaque)
+                        AddOcclusion();
+                    ApplyOcclusion(AmbientOcclusionApply, drawColor);
+                }
                 // The surface counts as opaque from here, so sky, clouds, fog and rain end at it.
                 if (shape.Water)
                     AddWater(Water, WaterDepth, drawColor);
@@ -300,6 +320,13 @@ internal static class GpuPassPlan
             passes.Add(new(id, previous == default ? [] : [previous], inputs, outputs));
             previous = id;
         }
+
+        void AddOcclusion() => Add(AmbientOcclusion, [Input(Depth, RenderResourceState.ShaderRead)],
+            [Output(Occlusion, RenderResourceState.ColorAttachment, RenderLoadAction.Discard, RenderWriteCoverage.Complete)]);
+
+        void ApplyOcclusion(RenderPassId id, RenderResourceId color) =>
+            Add(id, [Input(Occlusion, RenderResourceState.ShaderRead), Input(Depth, RenderResourceState.ShaderRead)],
+                [Output(color, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
 
         void AddWater(RenderPassId water, RenderPassId depth, RenderResourceId color)
         {

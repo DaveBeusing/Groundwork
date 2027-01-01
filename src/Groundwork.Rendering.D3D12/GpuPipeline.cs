@@ -929,6 +929,28 @@ internal sealed unsafe partial class GpuDevice
                 Draw(commands, target, subsequent!.Value);
             else if (pass == GpuPassPlan.SceneOutput)
                 DrawSceneOutput(commands, target, output);
+            else if (pass == GpuPassPlan.AmbientOcclusion)
+            {
+                // The application follows at once, so both share one pair of time stamps.
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.OcclusionStart = shadowTiming.Stamp(commands, ref timingLayout);
+                DrawAmbientOcclusion(commands, target, frame.Scene!.Value);
+            }
+            else if (pass == GpuPassPlan.AmbientOcclusionApply || pass == GpuPassPlan.ForegroundLegacyAmbientOcclusionApply)
+            {
+                var legacy = pass == GpuPassPlan.ForegroundLegacyAmbientOcclusionApply;
+                var replay = !legacy && timingLayout.OcclusionEnd != 0;
+                if (replay)
+                    timingLayout.OcclusionReplayStart = shadowTiming!.Stamp(commands, ref timingLayout);
+                ApplyAmbientOcclusion(commands, target, legacy ? target.Rtv : rtv, frame.Scene!.Value,
+                    optical: !legacy && _recordingVolumeForeground);
+                if (shadowTiming is { MeasuresSky: true })
+                {
+                    var end = shadowTiming.Stamp(commands, ref timingLayout);
+                    if (replay) timingLayout.OcclusionReplayEnd = end;
+                    else timingLayout.OcclusionEnd = end;
+                }
+            }
             else if (pass == GpuPassPlan.Water || pass == GpuPassPlan.ForegroundLegacyWater)
             {
                 var legacy = pass == GpuPassPlan.ForegroundLegacyWater;
