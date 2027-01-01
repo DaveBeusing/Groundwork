@@ -91,6 +91,7 @@ try {
             rainUs = Get-Median @($_.Group.MedianRainMicroseconds)
             waterUs = Get-Median @($_.Group.MedianWaterMicroseconds)
             terrainUs = Get-Median @($_.Group.MedianTerrainMicroseconds)
+            occlusionUs = Get-Median @($_.Group.MedianOcclusionMicroseconds)
         }
     })
     [ordered]@{ schema = 1; stableClock = [bool] $StableClock; adapter = $adapterKey | ConvertFrom-Json; timings = $summary } | ConvertTo-Json -Depth 6 |
