@@ -730,7 +730,7 @@ internal static class WaterSurface
         var pixel = behind * water.PixelAngle;
         var number = water.LongNumber * MathF.Pow(water.NumberRatio, WaveCount - 1 - LastLens);
         var clear = (1 - Smooth(0.5f * SeabedDepth, SeabedDepth, bottom)) * Smooth(0, 0.3f, bottom) *
-            (1 - Smooth(0.5f, 2, pixel * number / facing));
+            (1 - Smooth(0.25f, 1, pixel * number / facing));
         if (clear <= 0)
             return 1;
         // Back from the ground to the surface, along the light that the water has bent.
