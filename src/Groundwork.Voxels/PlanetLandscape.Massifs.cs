@@ -53,6 +53,9 @@ internal sealed partial class PlanetLandscape
                 whole += (spur - .35f) * SpurPart * Smooth(Math.Min(1, (1 - whole) * 3)) * Math.Min(1, whole * 4);
                 whole = Math.Clamp(whole, 0, 1);
                 height -= _shape.MountainHeightCells * (1 - whole);
+                // A map that is high at its edge would still end in a step, as the fallen rock starts below the plain.
+                if (height > -foot)
+                    height = (height + foot) * Math.Min(1, (1 - part) * 12) - foot;
             }
             highest = Math.Max(highest, height);
         }

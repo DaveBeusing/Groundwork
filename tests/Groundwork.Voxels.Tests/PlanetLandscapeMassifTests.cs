@@ -107,6 +107,38 @@ public sealed class PlanetLandscapeMassifTests
         Assert.IsGreaterThan(100, rays);
     }
 
+    // A map that is high everywhere has no foot of its own, so only the edge of the massif can bring it down.
+    [TestMethod]
+    public void AHighMapEndsWithoutAStep()
+    {
+        var heights = new ushort[Edge * Edge];
+        Array.Fill(heights, ushort.MaxValue);
+        var field = Field(42, Massifs with { Reliefs = [new(Edge, 8, heights)] });
+        var random = new Random(7);
+        var edges = 0;
+        for (var route = 0; route < 4000; route++)
+        {
+            (double X, double Y, double Z) start = Direction(random);
+            (double X, double Y, double Z) end = Direction(random);
+            var previous = -1f;
+            for (var step = 0; step < 400; step++)
+            {
+                // Half a cell at a time.
+                var t = step * .5 / Radius;
+                var place = (X: start.X + end.X * t, Y: start.Y + end.Y * t, Z: start.Z + end.Z * t);
+                var length = Math.Sqrt(place.X * place.X + place.Y * place.Y + place.Z * place.Z);
+                var mountain = field.SampleLandscape(At((place.X / length, place.Y / length, place.Z / length), Radius)).Mountain;
+                if (previous >= 0 && previous == 0 != (mountain == 0))
+                {
+                    edges++;
+                    Assert.IsLessThan(4, Math.Max(previous, mountain), $"route {route}, step {step}");
+                }
+                previous = mountain;
+            }
+        }
+        Assert.IsGreaterThan(20, edges);
+    }
+
     [TestMethod]
     public void DistantElevationStaysCloseToTheGround()
     {
