@@ -64,7 +64,7 @@ frame_filter_additions = {
     ),
     "Verify fixed-orbit CPU reference and conservative visibility": (
         'FullyQualifiedName~GpuOrbitalCaptureTraceTests"',
-        'FullyQualifiedName~GpuOrbitalCaptureTraceTests|FullyQualifiedName~FrameMeasurementTraceTests|FullyQualifiedName~VolumeReadinessNotificationTests"',
+        'FullyQualifiedName~GpuOrbitalCaptureTraceTests|FullyQualifiedName~FrameMeasurementTraceTests|FullyQualifiedName~VolumeReadinessNotificationTests|FullyQualifiedName~ShadowGridTests"',
     ),
     "Verify opt-in native orbital command records on WARP": (
         'FullyQualifiedName~WarpNativeOrbitalCapture"',
