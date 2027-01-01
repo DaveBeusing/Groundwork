@@ -34,13 +34,15 @@ internal sealed unsafe partial class GpuDevice
     internal Func<long>? PropFadeClockForTests;
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct PropFadeConstants(Vector3 Eye, float Progress, float Begin, float InverseLength, Vector2 Padding);
+    private readonly record struct PropFadeConstants(Vector3 Eye, float Progress, float Begin, float InverseLength, float Lower, float Upper);
 
-    private static int PropFadeSpanCapacity(PropCellLimits limits) =>
-        (int)Math.Min(MaximumPropFadeSpans, (long)limits.Groups * limits.Cells);
+    // A blended instance is one run per mesh and can split the run around it in each of them.
+    private static int PropFadeSpanCapacity(PropCellLimits limits, bool blends) =>
+        (int)Math.Min(MaximumPropFadeSpans, (long)limits.Groups * limits.Cells +
+            (blends ? 4 * Math.Min(PropCellAdmission.MaximumBlendedInstances, limits.ResidentInstances) : 0));
 
-    internal static long PropFadeCpuUpperBoundBytes(PropCellLimits limits, int models) =>
-        (long)PropFadeSpanCapacity(limits) * Unsafe.SizeOf<PropFadeSpan>() +
+    internal static long PropFadeCpuUpperBoundBytes(PropCellLimits limits, int models, bool blends) =>
+        (long)PropFadeSpanCapacity(limits, blends) * Unsafe.SizeOf<PropFadeSpan>() +
         limits.Cells * (2L * sizeof(long) + sizeof(float)) + models * (long)sizeof(double) + 5 * 32;
 
     private long PropFadeArrayBytes => _propFadeSpans.Length * (long)Unsafe.SizeOf<PropFadeSpan>() +
@@ -68,7 +70,7 @@ internal sealed unsafe partial class GpuDevice
         _propFadeStarts = new long[stream.Limits.Cells];
         _propFadeFrameStarts = new long[stream.Limits.Cells];
         _propFadeProgress = new float[stream.Limits.Cells];
-        _propFadeSpans = new PropFadeSpan[PropFadeSpanCapacity(stream.Limits)];
+        _propFadeSpans = new PropFadeSpan[PropFadeSpanCapacity(stream.Limits, stream.MeshBlends != 0)];
         // Published materials can prepare their ordinary pipeline before the first prop frame.
         if (_propMaterialPipeline != null) PreparePropMaterialFadePipeline();
     }
@@ -124,9 +126,26 @@ internal sealed unsafe partial class GpuDevice
         var spans = packed
             ? stream.Admission.CollectFadeSpans(eye, stream.Fade.DistanceFraction, _propFadeProgress, _propFadeSpans)
             : stream.Admission.CollectFadeSpans(_visibleProps.AsSpan(0, count), eye, stream.Fade.DistanceFraction, _propFadeProgress, _propFadeSpans);
-        // A cut that needs more draws than the bound is shown without a fade.
-        _propFadeSpanCount = Math.Max(0, spans);
         _propFadeShown = spans >= 0;
+        // A cut that needs more draws than the bound is shown without a fade. Its blended props still need their runs,
+        // because both of their meshes are selected.
+        if (spans < 0)
+            spans = stream.Admission.BlendedModels == 0 ? 0 :
+                stream.Admission.CollectFadeSpans(eye, 0, _propFadeProgress, _propFadeSpans, fade: false);
+        _propFadeSpanCount = spans;
+    }
+
+    // Without the fade pipeline of its material a model changes its mesh at once.
+    private ulong FrameMeshBlends(D3D12PropCells stream)
+    {
+        if (_propFadePipeline == null) return 0;
+        var blends = stream.MeshBlends;
+        for (var rest = blends; rest != 0; rest &= rest - 1)
+        {
+            var asset = BitOperations.TrailingZeroCount(rest);
+            if (!FadesWhenDrawn(stream.Assets[asset])) blends &= ~(1UL << asset);
+        }
+        return blends;
     }
 
     private void CommitPropFade(int slot)
@@ -178,11 +197,11 @@ internal sealed unsafe partial class GpuDevice
             commands->SetGraphicsRootShaderResourceView(1, payload);
         }
         var (begin, finish) = stream.Admission.FadeDistances(group, stream.Fade.DistanceFraction);
-        var limited = finish < float.MaxValue;
+        var limited = _propFadeShown && finish < float.MaxValue;
         foreach (ref readonly var span in spans)
         {
             var fade = new PropFadeConstants(_propFadeEye, span.Progress, limited ? (float)begin : 0,
-                limited ? (float)(1 / (finish - begin)) : 0, default);
+                limited ? (float)(1 / (finish - begin)) : 0, span.Lower, span.Upper);
             commands->SetGraphicsRoot32BitConstants(0, PropFadeConstantCount, &fade,
                 useMaterial ? PropMaterialConstantCount : FrameConstantCount);
             Draw(span.Start, span.Count, ref draws);
