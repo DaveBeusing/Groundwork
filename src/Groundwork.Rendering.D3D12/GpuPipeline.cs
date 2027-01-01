@@ -1026,6 +1026,14 @@ internal sealed unsafe partial class GpuDevice
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.RainEnd = shadowTiming.Stamp(commands, ref timingLayout);
             }
+            else if (pass == GpuPassPlan.UserInterface)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.InterfaceStart = shadowTiming.Stamp(commands, ref timingLayout);
+                DrawInterface(commands, output);
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.InterfaceEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
             else if (pass == GpuPassPlan.OpticalComposite)
             {
                 // Reuse the retired diagnostic query pair; the pass identity remains OpticalComposite.
@@ -1246,16 +1254,35 @@ internal sealed unsafe partial class GpuDevice
         var sunAmbient = Vector4.Zero;
         if (scene.Sunlight is { } sun)
         {
-            sunDirection = new(Vector3.Normalize(sun.Direction), 1);
+            sunDirection = PackLight(scene, sun, 1);
             sunDirect = new(sun.Direct, 0);
             sunAmbient = new(sun.Ambient, 0);
             if (scene is { TerrainGrainOffset: { } grain, TerrainMaterial: null })
                 // Unused lanes of the untextured terrain shader. See Shade in Cube.hlsl.
-                (sunDirection.W, fogDepth.W, sunDirect.W, sunAmbient.W) = (2, grain.X, grain.Y, grain.Z);
+                (sunDirection, fogDepth.W, sunDirect.W, sunAmbient.W) =
+                    (PackLight(scene, sun, scene.TerrainRock ? 10 : 2), grain.X, grain.Y, grain.Z);
         }
         return new DrawConstants(scene.World * scene.View * projection, scene.Tint, fogColorOpacity,
             fogDepth, sunDirection, sunDirect, sunAmbient);
     }
+
+    private const int EyeLightLane = 16;
+
+    // Shade in Cube.hlsl reads the route and the range from one lane. With a range the others hold the place of the light.
+    private static Vector4 PackLight(in RenderScene scene, in RenderSunlight sun, int route)
+    {
+        var range = (int)MathF.Round(sun.EyeRangeMeters);
+        if (range == 0)
+            return new(Vector3.Normalize(sun.Direction), route);
+        var view = scene.View;
+        var lamp = 2 * HalfEye(view) + RenderSunlight.EyeOffset.X * new Vector3(view.M11, view.M21, view.M31) +
+            RenderSunlight.EyeOffset.Y * new Vector3(view.M12, view.M22, view.M32);
+        return new(lamp, route + EyeLightLane * range);
+    }
+
+    // Materials have no light at the eye. They take it as parallel light along the view.
+    private static Vector4 ParallelLight(in DrawConstants lighting, in Matrix4x4 view) =>
+        lighting.SunDirection.W < EyeLightLane ? lighting.SunDirection : new(view.M13, view.M23, view.M33, 1);
 
     private void BindShadowTerrain(ID3D12GraphicsCommandList* commands, DrawConstants constants, ShadowConstants shadows)
     {
@@ -1277,7 +1304,7 @@ internal sealed unsafe partial class GpuDevice
         commands->SetGraphicsRootConstantBufferView(2, FrameTerrainMaterialAddress);
 
         // This shader reads the frame's half-scaled world eye from the unused tint register.
-        var constants = lighting with { Tint = new(HalfEye(view), 0) };
+        var constants = lighting with { Tint = new(HalfEye(view), 0), SunDirection = ParallelLight(lighting, view) };
         commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, &constants, 0);
         if (shadows.Enabled)
             commands->SetGraphicsRoot32BitConstants(0, ShadowConstantCount, &shadows, FrameConstantCount);
@@ -1301,7 +1328,7 @@ internal sealed unsafe partial class GpuDevice
             commands->SetGraphicsRootDescriptorTable(1, heap->GetGPUDescriptorHandleForHeapStart());
         }
 
-        var constants = PreparePbrDrawConstants(lighting, material);
+        var constants = PreparePbrDrawConstants(lighting, view, material);
         var shadowData = shadows with { LightZ = shadows.LightZ with { W = material.Emissive.Z } };
         var halfEye = HalfEye(view);
         commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, &constants, 0);
@@ -1311,12 +1338,12 @@ internal sealed unsafe partial class GpuDevice
     }
 
     // Match the TERRAIN_PBR cbuffer layout, including the reused tint and padding lanes.
-    private static DrawConstants PreparePbrDrawConstants(in DrawConstants lighting, PbrMaterialDescriptor material) =>
+    private static DrawConstants PreparePbrDrawConstants(in DrawConstants lighting, in Matrix4x4 view, PbrMaterialDescriptor material) =>
         lighting with
         {
             Tint = new(material.BaseColor, material.Metallic),
             FogDepth = lighting.FogDepth with { W = material.AmbientOcclusion },
-            SunDirection = lighting.SunDirection with { W = material.Roughness },
+            SunDirection = ParallelLight(lighting, view) with { W = material.Roughness },
             SunDirect = lighting.SunDirect with { W = material.Emissive.X },
             SunAmbient = lighting.SunAmbient with { W = material.Emissive.Y },
         };

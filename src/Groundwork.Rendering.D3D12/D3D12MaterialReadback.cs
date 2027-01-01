@@ -37,8 +37,13 @@ public sealed partial class D3D12Renderer
     /// Both callbacks run synchronously on the render owner and must not block or reenter the renderer.
     /// Callback failures fault the renderer. Captures add copy/readback work and cannot qualify performance.
     /// The completion owns managed copies and exposes no native resource or mapped memory.</remarks>
+    /// <param name="frameLimit">Number of captures, from 1 to 21.</param>
+    /// <param name="requested">Returns true for each frame sequence to capture.</param>
+    /// <param name="completed">Receives each capture.</param>
+    /// <param name="includeUserInterface">False leaves the <see cref="SetUserInterface">interface</see> out of captured
+    /// frames. Such a frame also appears without it in the window.</param>
     public void ConfigureMaterialPresentReadback(int frameLimit, Func<ulong, bool> requested,
-        Action<D3D12MaterialFrame> completed)
+        Action<D3D12MaterialFrame> completed, bool includeUserInterface = true)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(frameLimit, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(frameLimit, 21);
@@ -50,7 +55,7 @@ public sealed partial class D3D12Renderer
                 !_diagnosticsOptions.EnableDebugLayer || !_diagnosticsOptions.EnableDred ||
                 !_diagnosticsOptions.EnableResourceSnapshots || _diagnosticsOptions.NativePresentTrace is null)
                 throw new InvalidOperationException("Configure material readback once before starting a diagnostic volume renderer.");
-            _materialReadback = new(frameLimit, requested, completed);
+            _materialReadback = new(frameLimit, requested, completed) { IncludesUserInterface = includeUserInterface };
         }
     }
 
@@ -60,6 +65,8 @@ public sealed partial class D3D12Renderer
         private readonly long _owner = Interlocked.Increment(ref _nextOwner);
         private int _attempts;
         private ulong _lastCompleted;
+
+        internal bool IncludesUserInterface { get; init; } = true;
 
         internal bool Requests(ulong sequence, int width, int height)
         {

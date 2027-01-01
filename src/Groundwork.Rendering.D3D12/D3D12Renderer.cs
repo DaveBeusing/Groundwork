@@ -126,6 +126,7 @@ public sealed partial class D3D12Renderer : IRenderer
     private D3D12DiagnosticsSnapshot _diagnostics = new(null, false, false, null, null);
     private EngineModuleContext? _context;
     private AutoResetEvent? _wake;
+    private int _wakes;
     private ExceptionDispatchInfo? _primary;
     private IncompleteCleanupException? _incomplete;
     private RenderCustody? _custody;
@@ -414,6 +415,7 @@ public sealed partial class D3D12Renderer : IRenderer
 
     private void Wake()
     {
+        Interlocked.Increment(ref _wakes);
         lock (_lifecycle)
             _wake?.Set();
     }

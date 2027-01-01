@@ -60,6 +60,7 @@ public sealed partial class WindowsHostModule
             }
 
             UpdateSize(_window, _minimized, starting: false);
+            OpenInputModes(_window);
             _presentation.Open(_window, Read());
             _ready.TrySetResult();
             Pump(wake.DangerousGetHandle());
@@ -92,7 +93,7 @@ public sealed partial class WindowsHostModule
     private static unsafe ushort RegisterWindowClass(nint instance)
     {
         var className = $"Groundwork.Host.{Guid.NewGuid():N}";
-        var cursor = Win32.LoadCursor(0, 32512); // IDC_ARROW, a shared system resource
+        var cursor = Win32.LoadCursor(0, Win32.Arrow);
         if (cursor == 0)
         {
             throw Win32.Error(nameof(Win32.LoadCursor));
@@ -288,6 +289,7 @@ public sealed partial class WindowsHostModule
     {
         if (message == Win32.NonClientDestroy)
         {
+            CloseInputModes();
             if (_window == window)
             {
                 _window = 0;
@@ -330,12 +332,14 @@ public sealed partial class WindowsHostModule
                     throw error;
                 }
 
+                ApplyCursor(window);
                 return 0;
             case Win32.ExitMenuLoop:
             case Win32.ExitSizeMove:
                 if (_modalDepth > 0 && --_modalDepth == 0)
                 {
                     Win32.KillTimer(window, ModalStopTimer);
+                    ApplyCursor(window);
                 }
 
                 return 0;
@@ -359,15 +363,29 @@ public sealed partial class WindowsHostModule
         var current = Read();
         switch (message)
         {
+            case Win32.InputModesChanged:
+                ApplyInputModes(window);
+                return 0;
             case Win32.Size:
                 _minimized = wParam == Win32.SizeMinimized;
                 UpdateSize(window, _minimized, current.Phase == HostWindowPhase.Starting);
+                ApplyCursor(window);
                 break;
+            case Win32.Moved:
+                ApplyCursor(window);
+                break;
+            // A press on the frame that also focuses the window must reach the frame before the cursor is held.
+            case Win32.MouseActivate when Win32.HitTest(lParam) != Win32.ClientHit:
+                _framePressed = true;
+                break;
+            case Win32.FrameLeftDown:
+                return PressFrame(window, message, wParam, lParam);
             case Win32.DpiChanged:
                 ApplySuggestedBounds(window, lParam);
                 return 0;
             case Win32.FocusGained:
                 Publish(current.Phase, current.ClientWidth, current.ClientHeight, true);
+                ApplyCursor(window);
                 break;
             case Win32.FocusLost:
                 ClearFocus(window);
@@ -377,7 +395,32 @@ public sealed partial class WindowsHostModule
                 Input.Change(InputDevice.Keyboard, WindowsInputTranslation.Key(wParam, lParam),
                     message is Win32.KeyDown or Win32.SystemKeyDown, SampleTimestamp());
                 break;
+            case Win32.Character when current.Focused:
+                if (_characters.Translate(wParam, lParam, out var character) is > 0 and var count)
+                {
+                    Input.Type(character, count, SampleTimestamp());
+                }
+
+                break;
+            case Win32.RawInput:
+                ReadRawMouse(lParam);
+                break;
+            case Win32.CursorShape when _cursor != CursorMode.Free && Win32.HitTest(lParam) == Win32.ClientHit:
+                Win32.SetCursor(0);
+                return 1;
             case Win32.MouseMove:
+                _framePressed = false;
+                if (_cursor != _wantedCursor)
+                {
+                    ApplyCursor(window); // Windows refused it before, or a press on the frame has ended.
+                }
+
+                if (_cursor == CursorMode.Captured)
+                {
+                    KeepPinned(window, WindowsInputTranslation.Position(lParam));
+                    break;
+                }
+
                 Input.Move(WindowsInputTranslation.Position(lParam), SampleTimestamp());
                 break;
             case Win32.VerticalWheel or Win32.HorizontalWheel:
@@ -398,6 +441,22 @@ public sealed partial class WindowsHostModule
         }
 
         return Win32.DefWindowProc(window, message, wParam, lParam);
+    }
+
+    // Windows returns from this only after the press, a drag or the click on a button of the frame has ended.
+    private nint PressFrame(nint window, uint message, nuint wParam, nint lParam)
+    {
+        _framePressed = true;
+        ApplyCursor(window);
+        try
+        {
+            return Win32.DefWindowProc(window, message, wParam, lParam);
+        }
+        finally
+        {
+            _framePressed = false;
+            ApplyCursor(window);
+        }
     }
 
     private bool HandleMouseButton(nint window, uint message, nuint parameter)
@@ -454,12 +513,16 @@ public sealed partial class WindowsHostModule
             return;
         }
 
+        CloseInputModes();
         ClearFocus(window);
         Publish(HostWindowPhase.Closing, current.ClientWidth, current.ClientHeight, false);
     }
 
     private void ClearFocus(nint window)
     {
+        _framePressed = false;
+        ChangeCursor(window, CursorMode.Free);
+        _characters.Reset();
         Input.ClearFocus(Volatile.Read(ref _lastClockTimestamp));
         ReleaseCaptureIfOwned(window);
     }

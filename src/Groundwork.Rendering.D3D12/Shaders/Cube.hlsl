@@ -177,31 +177,45 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
         color.rgb *= 1 - CloudShadowLight.rgb * (1 - sunlight);
     else
     {
+        // The lane holds the route from one to three, plus 8 for rock, plus 16 for each metre of an eye light's range.
+        float range = floor(SunDirection.w / 16);
+        float route = SunDirection.w - 16 * range;
+        bool rock = route >= 8;
+        route -= rock ? 8 : 0;
+        float3 toLight = SunDirection.xyz;
+        float3 direct = SunDirect.rgb;
+        [branch] if (range > 0)
+        {
+            // The other lanes then hold the place of the light instead of a direction.
+            toLight -= input.Local;
+            float squared = dot(toLight, toLight);
+            toLight *= rsqrt(max(squared, 0.000001));
+            direct *= range * range / (range * range + squared);
+        }
         float magnitude = dot(input.Normal, input.Normal);
-        [branch] if (SunDirection.w > 2)
+        [branch] if (route > 2)
         {
             // Only untextured props set this lane to three. Their meshes have no normals, so the drawn triangle gives one.
             // Across times down points away from the eye, so this order always faces it. Thin leaves need both sides.
             float3 plane = cross(ddy(input.Local), ddx(input.Local));
             float size = dot(plane, plane);
-            float light = size > 0 ? saturate(dot(plane, SunDirection.xyz) * rsqrt(size)) : 0;
-            color.rgb *= SunAmbient.rgb + SunDirect.rgb * (light * sunlight);
+            float light = size > 0 ? saturate(dot(plane, toLight) * rsqrt(size)) : 0;
+            color.rgb *= SunAmbient.rgb + direct * (light * sunlight);
         }
         // Only sunlit terrain frames that ask for grain set this lane to two. The lanes behind it hold the offset.
-        else [branch] if (SunDirection.w > 1 && magnitude > 0)
+        else [branch] if (route > 1 && magnitude > 0)
         {
             float3 surface = input.Normal * rsqrt(magnitude);
             float3 normal = surface;
             // The opacity of the vertex color carries the strength. It must not reach the opaque scene.
-            color.rgb *= ApplyTerrainGrain(input.Local, float3(FogDepth.w, SunDirect.w, SunAmbient.w), input.Color.a, normal);
+            ApplyTerrainGrain(input.Local, float3(FogDepth.w, SunDirect.w, SunAmbient.w), input.Color.a, rock, color.rgb, normal);
             color.a = 1;
             // A tilted grain normal must not collect sunlight on a face that points away from the sun.
-            float facing = saturate(8 * dot(surface, SunDirection.xyz));
-            color.rgb *= SunAmbient.rgb + SunDirect.rgb * visibility * facing * saturate(dot(normal, SunDirection.xyz));
+            float facing = saturate(8 * dot(surface, toLight));
+            color.rgb *= SunAmbient.rgb + direct * visibility * facing * saturate(dot(normal, toLight));
         }
         else if (magnitude > 0)
-            color.rgb *= SunAmbient.rgb + SunDirect.rgb * visibility *
-                saturate(dot(input.Normal * rsqrt(magnitude), SunDirection.xyz));
+            color.rgb *= SunAmbient.rgb + direct * visibility * saturate(dot(input.Normal * rsqrt(magnitude), toLight));
         else
             color.rgb *= SunAmbient.rgb;
     }
