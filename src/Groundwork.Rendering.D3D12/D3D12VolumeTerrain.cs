@@ -74,6 +74,8 @@ public sealed partial class D3D12Renderer
     private AcknowledgedVolumeView? _acknowledgedVolumeView;
     private VolumeMask? _volumeMask;
     private VolumeMask? _volumeConfirmedMask;
+    // Waits until the render owner has settled the preceding submission.
+    private VolumeMask? _volumeRequestedHold;
     private int _volumeClosed;
     private bool VolumeAdmissionOpen => Volatile.Read(ref _volumeClosed) == 0 && _meshRuntimeFence is { IsOpen: true };
 
@@ -218,6 +220,8 @@ public sealed partial class D3D12Renderer
             result = _admission.TrySubmitPairedMask(new(sequence, clearColor) { Sky = sky });
             if (result is not (RenderSubmissionResult.Accepted or RenderSubmissionResult.Replaced))
                 _volumeMask = previous;
+            else
+                _volumeRequestedHold = null;
         }
 
         if (result is RenderSubmissionResult.Accepted or RenderSubmissionResult.Replaced)
@@ -244,6 +248,43 @@ public sealed partial class D3D12Renderer
                 return false;
             _volumeConfirmedMask = new(view, sequence);
             return true;
+        }
+    }
+
+    /// <summary>Keeps the last presented image in the window instead of a mask until the terrain of a new view replaces it.</summary>
+    /// <param name="view">The held view that the next terrain will publish.</param>
+    /// <param name="sequence">Identifies the hold in the terrain journal. Later frames need a higher sequence.</param>
+    /// <returns>False when this renderer has not presented terrain yet, or a mask or hold for this view exists. Submit a mask then.</returns>
+    /// <remarks>Nothing is presented, so do not wait for <paramref name="sequence"/>. The renderer confirms the view after
+    /// the preceding submission has settled and before it reports terrain staged after this call as ready. The image
+    /// shows the previous view while movement is held. Use a mask where that would mislead, such as for a distant destination.</remarks>
+    public bool TryHoldTerrainImage(VolumeViewIdentity view, ulong sequence)
+    {
+        lock (_volumeGate)
+        {
+            if (!VolumeAdmissionOpen || _volume is null || view.RendererEpoch != _volumeEpoch ||
+                _volumeMask?.View == view || _volumeRequestedHold?.View == view || _volumeInstalled is not { } installed ||
+                Read() is not { Lifecycle: RendererLifecycle.Running } status || sequence <= status.LastAcceptedSequence ||
+                status.LastPresentedSequence < installed.Frame || !_volume.CanRequestMask(view))
+                return false;
+            _volumeRequestedHold = new(view, sequence);
+        }
+
+        Wake();
+        return true;
+    }
+
+    // The render owner calls this only while no submission is in flight.
+    private void ConfirmVolumeHold()
+    {
+        if (_volumeRequestedHold is not { } hold)
+            return;
+        _volumeRequestedHold = null;
+        if (VolumeAdmissionOpen && _volume!.CanRequestMask(hold.View) &&
+            _volume.ConfirmMask(hold.View, _volumeAuthority, hold.Sequence))
+        {
+            _volumeConfirmedMask = hold;
+            _acknowledgedVolumeView = null;
         }
     }
 
@@ -909,6 +950,8 @@ public sealed partial class D3D12Renderer
         VolumeStage? candidate = null;
         lock (_volumeGate)
         {
+            // One lock covers both, so a candidate never becomes ready before the hold requested ahead of it.
+            ConfirmVolumeHold();
             if (_volumeStage is { } pending)
             {
                 if (!VolumeAdmissionOpen)
