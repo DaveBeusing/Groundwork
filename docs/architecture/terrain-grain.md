@@ -20,7 +20,8 @@ a dip of 19 degrees and bend with the coarse grain. Cracks follow the zero surfa
 of a slow noise, with a width of 1 to 5 cm. Ground along a bed shows neither. Strong
 vertex colors count as mineral: they break up into veins and specks in gray host
 rock, and weak colors stay as they are. The strength of the vertex color scales all
-of it, and it fades with distance like the grain. It repeats after 256 m too. The
+of it, and it fades with distance like the grain. Ledges fade earlier than the tone of
+their beds, and veins turn into their mean color. It repeats after 256 m too. The
 code stands alone in `TerrainRock.hlsli`.
 
 **Strength.** The opacity of the vertex color scales the tilt and the brightness
