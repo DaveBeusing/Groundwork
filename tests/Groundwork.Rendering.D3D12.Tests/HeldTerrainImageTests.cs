@@ -20,8 +20,6 @@ public sealed partial class PresentationSmokeTests
         var timing = new RuntimeTimingLimits(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
         var context = new EngineModuleContext(run.Fixture.Clock, timing, runtime.Reporter, runtime.StopControl);
         var presents = new D3D12NativePresentTrace(16);
-        using var session = new D3D12DeviceSession(QualificationDiagnostics with { NativePresentTrace = presents },
-            useWarp: true, reuseDirectQueue: true);
         var title = $"Groundwork held terrain {Guid.NewGuid():N}";
         await using var window = new WindowsHostModule(new WindowsHostOptions(title, 360, 280, 32),
             runtime.UiWake, runtime.RuntimeOwnership);
@@ -35,8 +33,8 @@ public sealed partial class PresentationSmokeTests
             var hwnd = FindWindow(null, title);
             Assert.AreNotEqual(nint.Zero, hwnd);
             Assert.IsTrue(SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x0013)); // Topmost, unchanged extent and focus.
-            await using var volume = D3D12Renderer.CreateWithSessionVolumeTerrain(window, runtime.RuntimeOwnership,
-                run.Terrain, view.RendererEpoch, session);
+            await using var volume = D3D12Renderer.CreateWithVolumeTerrain(window, runtime.RuntimeOwnership,
+                run.Terrain, view.RendererEpoch, QualificationDiagnostics with { NativePresentTrace = presents }, useWarp: true);
             Assert.IsFalse(volume.TryHoldTerrainImage(view, 1), "The renderer is not running yet.");
             await volume.InitializeAsync(context, token);
             await volume.StartAsync(token);
