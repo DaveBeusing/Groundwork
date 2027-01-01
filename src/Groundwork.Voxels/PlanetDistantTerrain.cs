@@ -71,7 +71,25 @@ public sealed class PlanetDistantTerrain
     /// <param name="maximumTriangles">Cells are halved until the sheet has this many triangles, those that look roughest from the
     /// window first. Level ground keeps its cells. A limit below the size of the plain sheet gives the plain sheet.</param>
     public static PlanetDistantTerrain Build(IPlanetBrickSource source, VolumeStreamingSelection nearby,
-        double rangeMeters, int maximumTriangles, CancellationToken token = default)
+        double rangeMeters, int maximumTriangles, CancellationToken token = default) =>
+        Build(source, nearby, rangeMeters, maximumTriangles, null, 0, token);
+
+    /// <summary>Builds the sheet and continues it to the horizon, so that far mountains rise behind the curve of the planet.
+    /// Call it on a worker, outside protected frame work. The first window computes a few hundred patches, the next ones only new ones.</summary>
+    /// <param name="horizon">The patches of the same field.</param>
+    /// <param name="rangeMeters">Radius of the fine sheet around the window.</param>
+    /// <param name="maximumTriangles">Most triangles of the fine sheet, as in the other overloads.</param>
+    /// <param name="horizonTriangles">Most triangles beyond it. They go to rough ground first.</param>
+    public static PlanetDistantTerrain Build(PlanetHorizon horizon, VolumeStreamingSelection nearby, double rangeMeters,
+        int maximumTriangles, int horizonTriangles, CancellationToken token = default)
+    {
+        ArgumentNullException.ThrowIfNull(horizon);
+        ArgumentOutOfRangeException.ThrowIfNegative(horizonTriangles);
+        return Build(horizon.Source, nearby, rangeMeters, maximumTriangles, horizon, horizonTriangles, token);
+    }
+
+    private static PlanetDistantTerrain Build(IPlanetBrickSource source, VolumeStreamingSelection nearby,
+        double rangeMeters, int maximumTriangles, PlanetHorizon? horizon, int horizonTriangles, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(nearby);
@@ -92,7 +110,7 @@ public sealed class PlanetDistantTerrain
         var center = new Point(low.X + edge / 2, low.Y + edge / 2, low.Z + edge / 2);
         if (center.Length < radius / 2)
             throw new ArgumentException("The near window must lie near the planet surface.", nameof(nearby));
-        return new Builder(source, nearby, center, edge / 2, radius, range, maximumTriangles).Build(rangeMeters, token);
+        return new Builder(source, nearby, center, edge / 2, radius, range, maximumTriangles, horizon, horizonTriangles).Build(rangeMeters, token);
     }
 
     private readonly record struct Point(double X, double Y, double Z)
@@ -108,7 +126,7 @@ public sealed class PlanetDistantTerrain
     }
 
     private sealed class Builder(IPlanetBrickSource source, VolumeStreamingSelection nearby, Point center,
-        double halfEdge, double radius, double range, int maximumTriangles)
+        double halfEdge, double radius, double range, int maximumTriangles, PlanetHorizon? horizon, int horizonTriangles)
     {
         private readonly PlanetDensityField? _density = source as PlanetDensityField;
         private readonly PlanetGeologyField? _geology = source as PlanetGeologyField;
@@ -238,6 +256,18 @@ public sealed class PlanetDistantTerrain
                 }
             }
 
+            if (horizon is not null)
+            {
+                // Every cell of the sheet has its middle in range, so the sheet is whole up to half a cell diagonal before it.
+                var beyond = horizon.Build(center.X, center.Y, center.Z, range - CoarsestSpacing * Math.Sqrt(0.5) - 1, origin, horizonTriangles, token);
+                foreach (ref readonly var triangle in beyond.AsSpan())
+                {
+                    Include(triangle.A.Position);
+                    Include(triangle.B.Position);
+                    Include(triangle.C.Position);
+                }
+                triangles = [.. triangles, .. beyond];
+            }
             var mesh = new PlanetVolumeMesh(source.Descriptor, origin, 1, 0, "distant", triangles);
             var cell = source.Descriptor.CellSizeMeters;
             return new(nearby, rangeMeters, mesh,
@@ -330,6 +360,14 @@ public sealed class PlanetDistantTerrain
                 return Math.Max(Math.Max((a - c).Length, (b - d).Length), Math.Abs(middle - mean) * 4 / width);
             }
 
+            // Bounds the stored float, not the exact point.
+            void Include(Vector3 position)
+            {
+                var stored = new Point(origin.X + (double)position.X, origin.Y + (double)position.Y, origin.Z + (double)position.Z);
+                low = new(Math.Min(low.X, stored.X), Math.Min(low.Y, stored.Y), Math.Min(low.Z, stored.Z));
+                high = new(Math.Max(high.X, stored.X), Math.Max(high.Y, stored.Y), Math.Max(high.Z, stored.Z));
+            }
+
             VolumeVertex Vertex(int index)
             {
                 if (ready[index])
@@ -342,10 +380,7 @@ public sealed class PlanetDistantTerrain
                     point -= direction * OverlapDepth(point);
                 var local = point - anchor;
                 var position = new Vector3((float)local.X, (float)local.Y, (float)local.Z);
-                // Bound the stored float, not the exact point.
-                var stored = new Point(origin.X + (double)position.X, origin.Y + (double)position.Y, origin.Z + (double)position.Z);
-                low = new(Math.Min(low.X, stored.X), Math.Min(low.Y, stored.Y), Math.Min(low.Z, stored.Z));
-                high = new(Math.Max(high.X, stored.X), Math.Max(high.Y, stored.Y), Math.Max(high.Z, stored.Z));
+                Include(position);
                 ready[index] = true;
                 return vertices[index] = new(position, new((float)normal.X, (float)normal.Y, (float)normal.Z),
                     // A deposit of a few cells would color a whole coarse triangle and come and go with the grid.
