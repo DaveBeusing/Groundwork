@@ -159,6 +159,25 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
+    public void WarpSceneOutputInterfaceRepeatsATemporalImageExactly()
+    {
+        const int width = 160, height = 96;
+        using var gpu = SceneOutputDevice(TemporalSceneOutput with { SmoothEdges = true }, tilted: true);
+        var scene = SceneOutputScene(tilted: true);
+        for (ulong sequence = 1; sequence <= 4; sequence++)
+        {
+            var drawn = GpuDevice.RenderOffscreen(gpu, width, height, new(sequence, Vector4.UnitW, scene));
+            Assert.AreEqual(sequence > 1, gpu.TemporalHistoryUsedForTests);
+            gpu.KeepPresentedSceneImage();
+            // The first image has the edge filter and the later ones do not. A frame without a scene keeps that choice.
+            AssertSameImage(drawn, GpuDevice.RenderInterfaceOffscreen(gpu, width, height));
+            AssertSameImage(drawn, GpuDevice.RenderInterfaceOffscreen(gpu, width, height));
+        }
+        CloseFilteringDevice(gpu);
+        Assert.AreEqual(0UL, gpu.FinalDebugSummary!.Warnings);
+    }
+
+    [TestMethod]
     public void WarpSceneOutputContinuesWithoutTemporalAntialiasingAfterAFailure()
     {
         OffscreenFrame expected;

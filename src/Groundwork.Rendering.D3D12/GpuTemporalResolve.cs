@@ -28,6 +28,8 @@ internal sealed unsafe partial class GpuDevice
     private Vector2 _temporalOffset;
     // A second filter would only make the mean of many samples softer. The first frame still needs it.
     private bool TemporalSmoothsEdges => _temporalRecorded is not null && _temporalConstants.UsesHistory != 0;
+    // The same choice for the last submitted image, which an interface can show again without its scene.
+    private bool _keptImageSmoothed;
     internal bool TemporalAntialiasingEnabledForTests { get; set; }
     internal bool TemporalHistoryUsedForTests { get; private set; }
     internal bool DropsTemporalHistoryForTests { get; set; }
@@ -196,7 +198,7 @@ internal sealed unsafe partial class GpuDevice
     /// without the effect ends the history.</summary>
     private void PublishTemporalAntialiasing()
     {
-        TemporalHistoryUsedForTests = _temporalRecorded is not null && _temporalConstants.UsesHistory != 0;
+        TemporalHistoryUsedForTests = _keptImageSmoothed = TemporalSmoothsEdges;
         _temporalLast = _temporalRecorded;
         _temporalRecorded = null;
         if (_temporalLast is null)

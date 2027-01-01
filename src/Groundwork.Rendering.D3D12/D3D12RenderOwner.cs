@@ -208,6 +208,8 @@ public sealed partial class D3D12Renderer
         var awaitingReturnMask = _volume is not null && gpu.UseNeutralAtlasReturnMask &&
             _deviceSession?.FollowsRetiredOrbitalPresent() == true;
         var neutralReturnMaskSequence = 0UL;
+        var interfaces = new InterfaceSchedule();
+        int? rejectedWakes = null;
 
         while (!ShouldStop(target))
         {
@@ -344,6 +346,7 @@ public sealed partial class D3D12Renderer
 
                 occluded = false;
                 redraw |= current.HasValue;
+                rejectedWakes = null;
             }
 
             if (ShouldStop(target))
@@ -368,6 +371,7 @@ public sealed partial class D3D12Renderer
                 if (occluded)
                     continue;
                 redraw |= current.HasValue;
+                rejectedWakes = null;
             }
 
             SetSurface(RenderSurfaceState.Drawable, chain);
@@ -409,6 +413,57 @@ public sealed partial class D3D12Renderer
                 }
             }
 
+            // Only a wake for the scene can change the answer to a rejected frame. The interface wakes the owner as well.
+            var sceneRejected = retry.HasValue && rejectedWakes == Volatile.Read(ref _wakes);
+            // No scene can follow now, so a changed interface gets a frame of its own. It repeats the image in the window.
+            // Sequences, confirmations and a hold see nothing of it. A scene that can be drawn always goes first, because
+            // on a slow display an interface that changes all the time would take every frame.
+            if ((!redraw || sceneRejected) && gpu.HasPresentedSceneImage && !gpu.InterfaceUnavailable &&
+                Volatile.Read(ref _userInterface) is var changed && interfaces.IsDue(changed, Stopwatch.GetTimestamp()))
+            {
+                if (!chain!.CanBeginFrame())
+                {
+                    WaitForFrame(ProgressPollMilliseconds, chain);
+                    continue;
+                }
+                stage = RendererStage.Submit;
+                frameSequence = null;
+                if (!watchdog.Begin(stage, null, _operationTimeout))
+                    break;
+                var drawn = TrySubmitInterface(gpu, target, chain, watchdog, changed);
+                if (drawn != GpuFrameSubmitResult.Submitted)
+                {
+                    if (!watchdog.Complete())
+                        break;
+                    if (drawn == GpuFrameSubmitResult.Rejected)
+                        interfaces.Show(changed); // The next scene or the next change brings it.
+                    else
+                        WaitForFrame(ProgressPollMilliseconds);
+                    continue;
+                }
+                pendingRetirement = true;
+                stage = RendererStage.Present;
+                var shown = TryPresent(target, chain, watchdog, testOnly: false);
+                if (!watchdog.TryAdvance(RendererStage.Retire))
+                    break;
+                gpu.WakeOnQueueRetirement(_wake!);
+                if (shown == PresentResult.Presented)
+                    interfaces.Show(changed);
+                else if (shown == PresentResult.Occluded)
+                {
+                    occluded = true;
+                    lastProbe = Stopwatch.GetTimestamp();
+                }
+                continue;
+            }
+
+            if (sceneRejected)
+            {
+                WaitForFrame(InterfaceWait());
+                continue;
+            }
+            rejectedWakes = null;
+
             var normalFrame = redraw ? current : null;
             var latestTakenSequence = current?.Sequence ?? 0;
             var appearanceView = normalFrame is null && appearancePending && !retry.HasValue
@@ -425,7 +480,7 @@ public sealed partial class D3D12Renderer
                 if (spentTurn)
                     visualArbitration.Consume(work, propsEligible: false);
                 WaitForFrame(_textureOwner is { HasSubmittedCopy: true }
-                    ? ProgressPollMilliseconds : Timeout.Infinite);
+                    ? ProgressPollMilliseconds : InterfaceWait());
                 continue;
             }
 
@@ -495,6 +550,7 @@ public sealed partial class D3D12Renderer
             // uses its submitted clear color through the first acknowledgement and any redraw.
             if (frame.Scene is null && (awaitingReturnMask || frame.Sequence == neutralReturnMaskSequence))
                 frame = frame with { Sky = null };
+            var wakes = Volatile.Read(ref _wakes);
             GpuFrameSubmitResult submission;
             if (_diagnosticsOptions.FrameMeasurements is not null)
             {
@@ -512,7 +568,7 @@ public sealed partial class D3D12Renderer
                     // Keep one coalesced invalidation. A native busy result polls
                     // for GPU availability; a rejected cut waits for producer work.
                     WaitForFrame(submission == GpuFrameSubmitResult.Busy
-                        ? ProgressPollMilliseconds : Timeout.Infinite);
+                        ? ProgressPollMilliseconds : InterfaceWait());
                     continue;
                 }
                 _admission.RecordSkipped();
@@ -527,7 +583,8 @@ public sealed partial class D3D12Renderer
                             continue;
                         // Retry on a real owner wake or settle on the monotonic deadline. Avoid
                         // a normal progress poll that would run the rejected plan repeatedly.
-                        WaitForFrame();
+                        rejectedWakes = wakes;
+                        WaitForFrame(InterfaceWait());
                     }
                     else
                     {
@@ -562,6 +619,8 @@ public sealed partial class D3D12Renderer
             gpu.WakeOnQueueRetirement(_wake!);
             if (result == PresentResult.Presented)
             {
+                gpu.KeepPresentedSceneImage();
+                interfaces.Show(gpu.CurrentInterface);
                 _presentedSessionOrbitalScene |= frame.Scene.HasValue && (_sessionOrbitalMeshes || _sessionOrbitTextureView.IsValid);
                 gpu.ConfirmPropPresentation(frame.Sequence);
                 if (refinementYield is { } yieldedView)
@@ -619,6 +678,11 @@ public sealed partial class D3D12Renderer
             else
                 waitingChain.WaitForFrameSlot(timeout);
         }
+
+        // The time until a changed interface is due, where the owner could draw it.
+        int InterfaceWait() => gpu.HasPresentedSceneImage && !gpu.InterfaceUnavailable &&
+            interfaces.Remaining(Volatile.Read(ref _userInterface), Stopwatch.GetTimestamp()) is { } remaining
+            ? (int)Math.Ceiling(remaining.TotalMilliseconds) : Timeout.Infinite;
 
         // A newer neutral mask may submit while the old registration still holds its
         // native mesh and reader. Keep that retry until its registration settles at idle.
@@ -870,11 +934,14 @@ public sealed partial class D3D12Renderer
         try
         {
             var materialCapture = frame.Scene.HasValue && _materialReadback?.Requests(frame.Sequence, chain.Width, chain.Height) == true;
+            gpu.CurrentInterface = materialCapture && !_materialReadback!.IncludesUserInterface ? null : Volatile.Read(ref _userInterface);
             var materialTargetRevision = materialCapture ? target.Read().Revision : 0;
             var submission = frame.Scene.HasValue && (materialCapture || VolumePresentReadbackForTests is not null ||
                 appearance.HasValue && AppearancePresentReadbackForTests is not null || PlanetAppearanceReadbackForTests is not null)
                 ? gpu.TryRenderWithPresentReadback(chain.CurrentBuffer, frame, this)
                 : gpu.TryRender(chain.CurrentBuffer, frame, this);
+            if (gpu.InterfaceUnavailable)
+                Volatile.Write(ref _userInterfaceUnavailable, true);
             if (materialCapture && submission == GpuFrameSubmitResult.Submitted)
             {
                 _materialReadback!.Submitted();

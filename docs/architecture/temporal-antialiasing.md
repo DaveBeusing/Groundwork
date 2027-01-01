@@ -23,6 +23,7 @@ and water move, through the origin of their viewport. Projection, culling, shado
 - **Old places:** mean and deviation of the 3 x 3 neighbours bound what the last image can contribute. Ground that appears
   behind a trunk, animated waves and moving objects then lose their old color.
 - **Sharpness:** a Catmull-Rom filter reads the last image. Where there is one, `SceneOutput` leaves out its edge filter.
+  An [interface](user-interface.md) that moves without a new scene shows the last image with the same choice.
 - **Stars** keep their exact value, because they are smaller than a pixel and the sky does not move its samples.
 - **Rain** follows after the copy. Streaks never enter the history, which would wipe them out.
 

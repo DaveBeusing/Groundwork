@@ -12,9 +12,10 @@ internal readonly record struct GpuPassShape(
     bool TransparentPropsAfterSky = false, bool SkyAfterOpaque = false, bool SkyReplacesColorClear = false,
     bool PreserveColor = false, bool SkyInitializesColor = false, bool PropMaterialConstants = false, bool Optical = false,
     bool VolumeOptical = false, bool ForegroundReplay = false, bool ForegroundWorld = false,
-    bool SceneColor = false, int OutputWidth = 0, int OutputHeight = 0, bool Rain = false,
+    bool SceneColor = false, bool AmbientOcclusion = false, int OutputWidth = 0, int OutputHeight = 0, bool Rain = false,
     bool Water = false, bool Underwater = false, bool CompositeOwnsOpaque = false,
-    bool PropShadows = false, bool AmbientOcclusion = false, bool TemporalAntialiasing = false);
+    bool PropShadows = false, bool TemporalAntialiasing = false, bool UserInterface = false,
+    bool PresentedScene = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -29,7 +30,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Copy = new(8);
     internal static readonly RenderPassId Present = new(9);
     internal static readonly RenderPassId Readback = new(10);
-    internal const int LastPassId = 30;
+    internal const int LastPassId = 31;
     internal static readonly RenderPassId TransparentProps = new(11);
     internal static readonly RenderPassId DepthClear = new(12);
     internal static readonly RenderPassId OpaqueWithSky = new(13);
@@ -45,11 +46,12 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Underwater = new(23);
     internal static readonly RenderPassId ForegroundLegacyWater = new(24);
     internal static readonly RenderPassId ForegroundLegacyWaterDepth = new(25);
-    internal static readonly RenderPassId AmbientOcclusion = new(26);
-    internal static readonly RenderPassId AmbientOcclusionApply = new(27);
-    internal static readonly RenderPassId ForegroundLegacyAmbientOcclusionApply = new(28);
-    internal static readonly RenderPassId TemporalResolve = new(29);
-    internal static readonly RenderPassId TemporalCopy = new(30);
+    internal static readonly RenderPassId UserInterface = new(26);
+    internal static readonly RenderPassId AmbientOcclusion = new(27);
+    internal static readonly RenderPassId AmbientOcclusionApply = new(28);
+    internal static readonly RenderPassId ForegroundLegacyAmbientOcclusionApply = new(29);
+    internal static readonly RenderPassId TemporalResolve = new(30);
+    internal static readonly RenderPassId TemporalCopy = new(31);
     private static readonly RenderSubresourceRange Whole = new(0, 1);
     private static readonly RenderResourceId Color = new(1, 1);
     private static readonly RenderResourceId Depth = new(2, 1);
@@ -92,6 +94,8 @@ internal static class GpuPassPlan
             shape.SceneColor && (shape.Optical && !shape.VolumeOptical && !shape.ForegroundWorld || shape.PreserveColor || shape.SkyReplacesColorClear) ||
             (shape.Rain || shape.Water || shape.Underwater || shape.AmbientOcclusion || shape.TemporalAntialiasing) && (!shape.SceneColor || !shape.Scene) || shape.Water && shape.Underwater ||
             shape.TemporalAntialiasing && shape.FollowOn ||
+            shape.UserInterface && shape.PreserveColor ||
+            shape.PresentedScene && (!shape.SceneColor || shape.Scene || shape.Sky || shape.SkyInitializesColor) ||
             shape.VolumeOptical && (!shape.Optical || !shape.Scene) ||
             shape.ForegroundWorld && (!shape.ForegroundReplay || shape.VolumeOptical) ||
             shape.ForegroundReplay && (!shape.Optical || shape.VolumeOptical || !shape.Scene ||
@@ -117,7 +121,7 @@ internal static class GpuPassPlan
         var drawColor = volumeOverSceneColor ? SceneColor : shape.VolumeOptical ? VolumeLegacyColor :
             shape.Optical ? OpticalColor : worldColor;
         var resources = ImmutableArray.CreateBuilder<RenderResourceDescriptor>(8);
-        var passes = ImmutableArray.CreateBuilder<RenderPassDescriptor>(11);
+        var passes = ImmutableArray.CreateBuilder<RenderPassDescriptor>(12);
         RenderPassId previous = default;
         var extent = new RenderExtent(scaled ? RenderExtentClass.FixedTexture : RenderExtentClass.FrameTexture, shape.Width, shape.Height);
         var colorUsage = RenderResourceUsage.ColorAttachment |
@@ -137,7 +141,7 @@ internal static class GpuPassPlan
             resources.Add(Import(SceneColor, RenderResourceFormat.Rgba16Float, extent,
                 RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead |
                     (shape.TemporalAntialiasing ? RenderResourceUsage.CopyDestination : RenderResourceUsage.None),
-                RenderResourceState.Common, initialized: false));
+                RenderResourceState.Common, initialized: shape.PresentedScene));
         if (shape.AmbientOcclusion)
             resources.Add(Import(Occlusion, RenderResourceFormat.Rg16Float,
                 new(RenderExtentClass.FixedTexture, (shape.Width + 1) / 2, (shape.Height + 1) / 2),
@@ -152,11 +156,13 @@ internal static class GpuPassPlan
                 RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead | RenderResourceUsage.CopySource,
                 RenderResourceState.ShaderRead, initialized: false));
         }
-        resources.Add(Import(Depth, RenderResourceFormat.Depth32Float, extent,
-            RenderResourceUsage.DepthAttachment | (shape.Optical || shape.Water || shape.Underwater || shape.AmbientOcclusion ||
-                shape.TemporalAntialiasing ? RenderResourceUsage.ShaderRead : RenderResourceUsage.None) |
-                (shape.Readback ? RenderResourceUsage.CopySource : RenderResourceUsage.None),
-            RenderResourceState.DepthWrite, initialized: false));
+        // The image of a presented scene needs no depth. A readback still copies it.
+        if (!shape.PresentedScene || shape.Readback)
+            resources.Add(Import(Depth, RenderResourceFormat.Depth32Float, extent,
+                RenderResourceUsage.DepthAttachment | (shape.Optical || shape.Water || shape.Underwater || shape.AmbientOcclusion ||
+                    shape.TemporalAntialiasing ? RenderResourceUsage.ShaderRead : RenderResourceUsage.None) |
+                    (shape.Readback ? RenderResourceUsage.CopySource : RenderResourceUsage.None),
+                RenderResourceState.DepthWrite, initialized: shape.PresentedScene));
         if (shape.GeometryBytes > 0)
         {
             // Packed terrain vertex/index views share one native GENERIC_READ allocation.
@@ -172,7 +178,7 @@ internal static class GpuPassPlan
         else if (shape.PreserveColor)
             Add(Clear, [], [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Load),
                             Output(Depth, RenderResourceState.DepthWrite, RenderLoadAction.Clear)]);
-        else if (!shape.ForegroundReplay)
+        else if (!shape.ForegroundReplay && !shape.PresentedScene)
             Add(Clear, [], Attachments(RenderLoadAction.Clear, drawColor));
         if (shape.ForegroundReplay)
             Add(ForegroundLegacyClear, [], Attachments(RenderLoadAction.Clear, worldColor));
@@ -324,6 +330,9 @@ internal static class GpuPassPlan
         if (shape.SceneColor)
             Add(SceneOutput, [Input(SceneColor, RenderResourceState.ShaderRead)],
                 [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Discard, RenderWriteCoverage.Complete)]);
+        // The finished image in the size of the window. Nothing of the scene follows.
+        if (shape.UserInterface)
+            Add(UserInterface, [], [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
         if (shape.Readback)
         {
             // One logical packed color/depth footprint, excluding the unread native row/plane padding.

@@ -123,7 +123,8 @@ internal sealed unsafe partial class GpuDevice
         commands->SetPipelineState(pipeline);
         commands->SetGraphicsRootSignature(_occlusionRoot);
         var constants = AmbientOcclusion.Prepare(scene.AmbientOcclusion!.Value, scene.View, scene.VerticalFieldOfView,
-            target.Width, target.Height, scene.NearPlane, scene.FarPlane, scene.Sunlight, scene.Fog);
+            target.Width, target.Height, scene.NearPlane, scene.FarPlane,
+            scene.Sunlight is { } sun ? BelowClouds(sun, scene) : null, scene.Fog);
         commands->SetGraphicsRoot32BitConstants(0, (uint)(sizeof(AmbientOcclusionConstants) / sizeof(uint)), &constants, 0);
         var view = heap->GetGPUDescriptorHandleForHeapStart();
         commands->SetGraphicsRootDescriptorTable(1, view);

@@ -443,7 +443,20 @@ public sealed class PlanetDensityField : IPlanetBrickSource, IPlanetDepositSourc
         var outerX = Math.Max(Math.Abs(x), Math.Abs(x + values.Length - 1));
         var fits64 = Square(outerX) + squaredYZ <= (ulong.MaxValue >> 16);
         var squaredYZ64 = unchecked((ulong)squaredYZ);
-        for (var index = 0; index < values.Length; index++)
+        var index = 0;
+        if (Avx2.IsSupported && Square(outerX) + squaredYZ < (1UL << 47))
+        {
+            var radius = Vector256.Create(_radius);
+            var yz = Vector256.Create((long)squaredYZ64);
+            for (; index <= values.Length - 4; index += 4)
+            {
+                var axis = (Vector256.Create(x + index) + Vector256.Create(0L, 1, 2, 3)).AsInt32();
+                var distance = NearestRoot16(Avx2.Multiply(axis, axis) + yz);
+                var elevation = Avx2.ConvertToVector256Int64(Vector128.Create<int>(elevations.Slice(index, 4)));
+                (distance - radius - elevation).CopyTo(values[index..]);
+            }
+        }
+        for (; index < values.Length; index++)
         {
             var axis = x + index;
             var distance = fits64
@@ -1055,6 +1068,21 @@ public sealed class PlanetDensityField : IPlanetBrickSource, IPlanetDepositSourc
         while (root < uint.MaxValue && (root + 1) * (root + 1) <= squared)
             root++;
         return (long)(squared - root * root > root ? root + 1 : root);
+    }
+
+    // The same roots as NearestSquareRoot64(squared << 16), for squares below 2^47. Binary64 holds each of them exactly, so
+    // the rounded root is the nearest whole number or, close to the middle between two, the one beside it. Integers decide.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static Vector256<long> NearestRoot16(Vector256<long> squared)
+    {
+        // Adding 2^52 puts a whole number below it into the low bits of a binary64 value, and the other way round.
+        var whole = Vector256.Create((double)(1L << 52));
+        var wide = Vector256.BitwiseOr(squared, whole.AsInt64()).AsDouble() - whole;
+        var root = (Vector256.Sqrt(wide * 65536d) + whole).AsInt64() ^ whole.AsInt64();
+        var rest = (squared << 16) - Avx2.Multiply(root.AsUInt32(), root.AsUInt32()).AsInt64();
+        // A true comparison is -1. Nothing lies below the root zero.
+        var below = Vector256.LessThanOrEqual(rest, -root) & Vector256.GreaterThan(root, Vector256<long>.Zero);
+        return root - Vector256.GreaterThan(rest, root) + below;
     }
 
     internal static void ValidateCoordinate(LatticeCoordinate coordinate)
