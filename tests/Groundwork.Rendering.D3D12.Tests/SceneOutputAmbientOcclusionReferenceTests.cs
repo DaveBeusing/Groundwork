@@ -106,7 +106,7 @@ public sealed class SceneOutputAmbientOcclusionReferenceTests
     [TestMethod]
     public void SceneOutputAmbientOcclusionRejectsInvalidInput()
     {
-        Assert.AreEqual(20 * sizeof(float), Unsafe.SizeOf<AmbientOcclusionConstants>());
+        Assert.AreEqual(21 * sizeof(float), Unsafe.SizeOf<AmbientOcclusionConstants>());
         foreach (var valid in new RenderAmbientOcclusion[] { new(.05f, 0), new(8, 1), Full })
             Assert.IsTrue(Frame(valid).IsValid);
         foreach (var invalid in new RenderAmbientOcclusion[] { default, new(9, 1), new(1, 1.1f), new(1, -.1f), new(float.NaN, 1), new(1, float.NaN) })
