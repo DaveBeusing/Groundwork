@@ -53,11 +53,27 @@ float3 UnpackBounced(uint light)
     return float3(light & 511, light >> 9 & 511, light >> 18 & 511) * asfloat(((light >> 27) + 103) << 23);
 }
 
+// The light for a surface that faces between the six sides. BouncedLightProbes.Toward explains it.
+float3 TowardBounced(float3 above[3], float3 below[3], float3 sides)
+{
+    float3 squares = 0;
+    float3 cosines = 0;
+    float3 even = 0;
+    [unroll] for (uint axis = 0; axis < 3; axis++)
+    {
+        float3 toward = sides[axis] < 0 ? below[axis] : above[axis];
+        squares += sides[axis] * sides[axis] * toward;
+        cosines += abs(sides[axis]) * toward;
+        even += (above[axis] + below[axis]) / 6 + (above[axis] - below[axis]) * (sides[axis] * 0.5);
+    }
+    float slope = min(4 * sides.z * sides.z * (1 - sides.z * sides.z), 1);
+    return lerp(squares, min(cosines, max(squares, even)), slope);
+}
+
 // Light from all sides except straight from the sun or the lamp. Light that no probe knows is the even one.
 float3 SampleBounced(float3 local, float3 normal, float3 even)
 {
     float3 sides = float3(dot(normal, BouncedEast.xyz), dot(normal, BouncedNorth.xyz), dot(normal, BouncedUp.xyz));
-    float3 squares = sides * sides;
     float3 light = 0;
     float open = 1;
     [loop] for (uint cascade = 0; cascade < 3 && open > 0.01; cascade++)
@@ -73,7 +89,9 @@ float3 SampleBounced(float3 local, float3 normal, float3 even)
             continue;
         float3 corner = floor(lifted);
         float3 part = lifted - corner;
-        float3 sum = 0;
+        // Light from above and below along east, north and up.
+        float3 above[3] = { (float3)0, (float3)0, (float3)0 };
+        float3 below[3] = { (float3)0, (float3)0, (float3)0 };
         float weights = 0;
         [loop] for (uint index = 0; index < 8; index++)
         {
@@ -99,14 +117,18 @@ float3 SampleBounced(float3 local, float3 normal, float3 even)
             if (weight <= 0)
                 continue;
             uint4 low = BouncedProbes.Load4(address);
-            sum += weight * (squares.x * UnpackBounced(sides.x < 0 ? low.y : low.x) +
-                squares.y * UnpackBounced(sides.y < 0 ? low.w : low.z) + squares.z * UnpackBounced(sides.z < 0 ? last.y : last.x));
+            above[0] += weight * UnpackBounced(low.x);
+            below[0] += weight * UnpackBounced(low.y);
+            above[1] += weight * UnpackBounced(low.z);
+            below[1] += weight * UnpackBounced(low.w);
+            above[2] += weight * UnpackBounced(last.x);
+            below[2] += weight * UnpackBounced(last.y);
             weights += weight;
         }
         if (weights <= 0)
             continue;
         float known = open * inside * saturate(weights * 20);
-        light += sum * (known / weights);
+        light += TowardBounced(above, below, sides) * (known / weights);
         open -= known;
     }
     return light + even * open;
@@ -115,7 +137,8 @@ float3 SampleBounced(float3 local, float3 normal, float3 even)
 // The even light of the scene, or the light of the probes.
 float3 BouncedAmbient(float3 local, float3 normal, float3 even)
 {
-    [branch] if (BouncedStrength > 0)
+    // A surface without a direction keeps the even light.
+    [branch] if (BouncedStrength > 0 && any(normal != 0))
         even = lerp(even, SampleBounced(local, normal, even), BouncedStrength);
     return even;
 }

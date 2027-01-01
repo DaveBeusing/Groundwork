@@ -21,7 +21,7 @@ internal sealed class BouncedLightProbes
     private const float OffsetScale = 1f / 16;
     // Behind the mean plane of a cell by less than this, a ray still passes. Ground that bends would else shade itself.
     private const float PlaneTolerance = 0.08f;
-    private const float Clearance = 0.4f;
+    private const float Clearance = 0.2f;
     // A ray from a surface starts this far above it.
     private const float SurfaceLift = 0.25f;
     private const int BuriedRays = Rays / 8;
@@ -115,8 +115,25 @@ internal sealed class BouncedLightProbes
     /// <summary>Moves a probe that lies in rock or close to it into the air beside it, by less than half a step.</summary>
     private static GridPoint Place(BouncedLightSurface surface, Vector3 grid, int cascade)
     {
-        var cell = GridPoint.Floor(grid);
-        var reach = cascade == 2 ? 2 : 1;
+        var place = grid;
+        // In a corner every wall moves the probe once.
+        for (var round = 0; round < 3; round++)
+        {
+            var move = Away(surface, place, cascade == 2 ? 2 : 1);
+            if (move == Vector3.Zero)
+                break;
+            place += move;
+        }
+        var steps = (place - grid) / (OffsetScale * (1 << cascade));
+        return new(Step(steps.X), Step(steps.Y), Step(steps.Z));
+
+        static int Step(float value) => Math.Clamp((int)MathF.Floor(value + 0.5f), -OffsetSteps, OffsetSteps);
+    }
+
+    // The way from the closest surface to the clearance before it.
+    private static Vector3 Away(BouncedLightSurface surface, Vector3 place, int reach)
+    {
+        var cell = GridPoint.Floor(place);
         var best = float.MaxValue;
         var move = Vector3.Zero;
         for (var z = -reach; z <= reach; z++)
@@ -130,7 +147,7 @@ internal sealed class BouncedLightProbes
                         continue;
                     var plane = BouncedLightSurface.UnpackPlane(surface.Words[found + 1]);
                     var normal = new Vector3(plane.X, plane.Y, plane.Z);
-                    var away = grid - near.ToVector() - new Vector3(0.5f);
+                    var away = place - near.ToVector() - new Vector3(0.5f);
                     var height = Vector3.Dot(away, normal) - plane.W;
                     // The closest point of this piece of surface.
                     var on = Vector3.Clamp(away - normal * height, new(-0.5f), new(0.5f));
@@ -138,14 +155,11 @@ internal sealed class BouncedLightProbes
                     if (distance >= best)
                         continue;
                     best = distance;
-                    move = height < Clearance ? normal * (Clearance - height) : Vector3.Zero;
+                    move = height < Clearance - 0.01f ? normal * (Clearance - height) : Vector3.Zero;
                 }
             }
         }
-        var steps = move / (OffsetScale * (1 << cascade));
-        return new(Step(steps.X), Step(steps.Y), Step(steps.Z));
-
-        static int Step(float value) => Math.Clamp((int)MathF.Floor(value + 0.5f), -OffsetSteps, OffsetSteps);
+        return move;
     }
 
     private static bool Inside(GridPoint cell) => (uint)cell.X < BouncedLightSurface.WindowCells &&
@@ -163,8 +177,10 @@ internal sealed class BouncedLightProbes
         var inverse = new Vector3(Inverse(direction.X), Inverse(direction.Y), Inverse(direction.Z));
         var first = GridPoint.Floor(start);
         float distance = 0;
-        // The cell where the ray came below the surface by less than the tolerance, or -1.
-        var below = -1;
+        // The cell before this one, if its surface faces the ray.
+        var previous = -1;
+        // The cell before this one, if it knows that rock lies here.
+        var rock = -1;
         for (var step = 0; step < MaximumSteps; step++)
         {
             // A little ahead, so that a place on a border belongs to the cell behind it.
@@ -176,10 +192,11 @@ internal sealed class BouncedLightProbes
             var side = (corner + Vector3.Max(new Vector3(Sign(direction.X), Sign(direction.Y), Sign(direction.Z)), Vector3.Zero) * size - start) * inverse;
             var next = MathF.Max(MathF.Min(side.X, MathF.Min(side.Y, side.Z)), distance);
             var found = size == 1 ? surface.FindCell(cell) : -1;
-            // No surface follows, so there is rock.
-            if (found < 0 && below >= 0)
-                return new(below, distance, false, false);
-            if (found >= 0 && !(leave && cell == first))
+            if (found < 0 && rock >= 0)
+                return new(rock, distance, false, false);
+            if (found < 0 || leave && cell == first)
+                previous = rock = -1;
+            else
             {
                 if ((surface.Words[found] & BouncedLightSurface.SolidCell) != 0)
                     return new(found, distance, false, false);
@@ -191,9 +208,15 @@ internal sealed class BouncedLightProbes
                 if (MathF.Min(entry, exit) < -PlaneTolerance)
                 {
                     var behind = entry < 0 && facing > 0;
+                    // The ray went through the surface between the two cells.
+                    if (behind && previous >= 0)
+                        return new(previous, distance, false, false);
                     return new(found, entry <= 0 ? distance : MathF.Min(-height / facing, next), behind, false);
                 }
-                below = facing < 0 && exit < 0 ? found : -1;
+                var way = side.X <= side.Y && side.X <= side.Z ? direction.X < 0 ? 0 : 1 : side.Y <= side.Z ? direction.Y < 0 ? 2 : 3 :
+                    direction.Z < 0 ? 4 : 5;
+                rock = (surface.Words[found] >> BouncedLightSurface.RockShift + way & 1) != 0 ? found : -1;
+                previous = facing < 0 ? found : -1;
             }
             distance = next;
         }
@@ -241,9 +264,12 @@ internal sealed class BouncedLightProbes
     /// <param name="even">Takes the place of light that no probe knows.</param>
     internal Vector3 Sample(in BouncedLightConstants constants, Vector3 local, Vector3 normal, Vector3 even)
     {
+        // A surface without a direction keeps the even light.
+        if (normal == Vector3.Zero)
+            return even;
         var sides = new Vector3(Vector3.Dot(normal, constants.East), Vector3.Dot(normal, constants.North), Vector3.Dot(normal, constants.Up));
-        var squares = sides * sides;
         var light = Vector3.Zero;
+        Span<Vector3> faces = stackalloc Vector3[6];
         float open = 1;
         for (var cascade = 0; cascade < Cascades && open > 0.01f; cascade++)
         {
@@ -258,7 +284,7 @@ internal sealed class BouncedLightProbes
                 continue;
             var corner = GridPoint.Floor(lifted);
             var part = lifted - corner.ToVector();
-            var sum = Vector3.Zero;
+            faces.Clear();
             float weights = 0;
             for (var index = 0; index < 8; index++)
             {
@@ -288,17 +314,38 @@ internal sealed class BouncedLightProbes
                     ((index & 4) == 0 ? 1 - part.Z : part.Z) * seen * front;
                 if (weight <= 0)
                     continue;
-                sum += weight * (squares.X * UnpackLight(words[sides.X < 0 ? 1 : 0]) + squares.Y * UnpackLight(words[sides.Y < 0 ? 3 : 2]) +
-                    squares.Z * UnpackLight(words[sides.Z < 0 ? 5 : 4]));
+                for (var side = 0; side < 6; side++)
+                    faces[side] += weight * UnpackLight(words[side]);
                 weights += weight;
             }
             if (weights <= 0)
                 continue;
             var known = open * inside * Math.Clamp(weights * 20, 0, 1);
-            light += sum * (known / weights);
+            light += Toward(faces, sides) * (known / weights);
             open -= known;
         }
         return light + even * open;
+    }
+
+    /// <summary>The light for a surface that faces between the six sides.</summary>
+    /// <remarks>
+    /// The squares of a direction blend even light exactly, but lose light on a slope, where every side sees some ground.
+    /// The mean with its slope is exact there and for all light that changes evenly. The plain cosines are exact for
+    /// light straight from one side, and no light can give more.
+    /// </remarks>
+    private static Vector3 Toward(ReadOnlySpan<Vector3> faces, Vector3 sides)
+    {
+        Vector3 squares = Vector3.Zero, cosines = Vector3.Zero, even = Vector3.Zero;
+        for (var axis = 0; axis < 3; axis++)
+        {
+            Vector3 up = faces[2 * axis], down = faces[2 * axis + 1], toward = sides[axis] < 0 ? down : up;
+            squares += sides[axis] * sides[axis] * toward;
+            cosines += MathF.Abs(sides[axis]) * toward;
+            even += (up + down) / 6 + (up - down) * (sides[axis] * 0.5f);
+        }
+        // Walls and level ground need no correction. Bright sky above would else shine on walls.
+        var slope = MathF.Min(4 * sides.Z * sides.Z * (1 - sides.Z * sides.Z), 1);
+        return Vector3.Lerp(squares, Vector3.Min(cosines, Vector3.Max(squares, even)), slope);
     }
 
     /// <summary>Three numbers of nine bits with one exponent of five bits.</summary>

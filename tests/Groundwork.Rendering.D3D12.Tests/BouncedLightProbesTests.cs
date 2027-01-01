@@ -167,16 +167,22 @@ public sealed class BouncedLightProbesTests
         var first = new HashSet<uint>();
         var frames = 0;
         for (; first.Count < wanted.Length && frames < 200; frames++)
+        {
             foreach (var entry in schedule.Next(surface, constants, anchor))
                 first.Add(entry);
+            schedule.Confirm();
+        }
         Assert.AreEqual(wanted.Length, schedule.ActiveProbes);
         Assert.IsTrue(first.SetEquals(wanted));
         Assert.IsLessThanOrEqualTo(wanted.Length / (BouncedLightSchedule.ProbesPerFrame * 3 / 4) + 1, frames);
         // Later every probe comes back about as often.
         var turns = new Dictionary<uint, int>();
         for (var frame = 0; frame < 120; frame++)
+        {
             foreach (var entry in schedule.Next(surface, constants, anchor))
                 turns[entry] = turns.GetValueOrDefault(entry) + 1;
+            schedule.Confirm();
+        }
         Assert.HasCount(wanted.Length, turns);
         Console.WriteLine($"BOUNCED LIGHT probes={wanted.Length}; first round={frames} frames; longest wait={120f / turns.Values.Min():0} frames");
         Assert.IsGreaterThan(3, turns.Values.Min());
@@ -194,7 +200,9 @@ public sealed class BouncedLightProbesTests
         var cell = GridPoint.Floor(place);
         var found = surface.FindCell(cell);
         Assert.IsGreaterThan(0, found);
-        Assert.AreEqual(51u | 102u << 8 | 204u << 16, surface.Words[found]);
+        Assert.AreEqual(51u | 102u << 8 | 204u << 16, surface.Words[found] & 0xFFFFFF);
+        // Rock lies below this cell and nowhere else around it.
+        Assert.AreEqual(1u << BouncedLightSurface.RockShift + 4, surface.Words[found] & ~0xFFFFFFu);
         var plane = BouncedLightSurface.UnpackPlane(surface.Words[found + 1]);
         Assert.AreEqual(1, plane.Z, 1e-4f);
         Assert.AreEqual(place.Z - cell.Z - 0.5f, plane.W, 1e-3f);
@@ -247,6 +255,7 @@ public sealed class BouncedLightProbesTests
     {
         var constants = scene.Constants(surface, sun, eye);
         probes.Update(surface, constants, schedule.Next(surface, constants, GridPoint.Floor(scene.Origin.X, scene.Origin.Y, scene.Origin.Z)));
+        schedule.Confirm();
         return constants;
     }
 
