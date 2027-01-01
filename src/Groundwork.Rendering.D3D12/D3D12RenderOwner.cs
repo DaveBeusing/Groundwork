@@ -870,11 +870,14 @@ public sealed partial class D3D12Renderer
         try
         {
             var materialCapture = frame.Scene.HasValue && _materialReadback?.Requests(frame.Sequence, chain.Width, chain.Height) == true;
+            gpu.CurrentInterface = materialCapture && !_materialReadback!.IncludesUserInterface ? null : Volatile.Read(ref _userInterface);
             var materialTargetRevision = materialCapture ? target.Read().Revision : 0;
             var submission = frame.Scene.HasValue && (materialCapture || VolumePresentReadbackForTests is not null ||
                 appearance.HasValue && AppearancePresentReadbackForTests is not null || PlanetAppearanceReadbackForTests is not null)
                 ? gpu.TryRenderWithPresentReadback(chain.CurrentBuffer, frame, this)
                 : gpu.TryRender(chain.CurrentBuffer, frame, this);
+            if (gpu.InterfaceUnavailable)
+                Volatile.Write(ref _userInterfaceUnavailable, true);
             if (materialCapture && submission == GpuFrameSubmitResult.Submitted)
             {
                 _materialReadback!.Submitted();
