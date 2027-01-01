@@ -51,7 +51,6 @@ internal record struct WaterConstants
     internal WaterCell FieldCell;
     internal float FieldScale;
     internal Vector3 FieldPlace;
-    // The same for the spread of all waves together, which decides how bright the pattern is on average.
     internal float Padding4;
     internal Vector3 IceLight;
     // How far crests rise and troughs fall at most, and the spread of the height. Zero is a smooth sphere.
