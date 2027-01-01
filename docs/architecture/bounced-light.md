@@ -71,6 +71,9 @@ light has reached 72 % after 10 frames and 97 % after 30.
 
 ## Limits
 
+- **Closed rooms with walls of one metre seen from far away:** single faces can be much too bright. With the eye 22 m away, 22 of
+  60 random rooms had at least one face above 5 % of the sky light, 71 of 17,280 faces in all. The brightest reached about 95 %.
+  From 8 m or from inside it was 3 rooms and at most 12 %. About half of these faces see no known probe and take the even light.
 - **Cascades:** the issue proposed 32 x 16 x 32 probes at 1, 4 and 16 m. Up is not an axis of the grid on a planet, so all
   axes have the same size, and the surface ends at 64 m anyway.
 - Beyond the window a ray sees the sky or, below the horizon, even ground. The far side of a hill does not darken anything.
