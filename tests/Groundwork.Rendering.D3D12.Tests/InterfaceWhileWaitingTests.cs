@@ -123,7 +123,7 @@ public sealed partial class PresentationSmokeTests
     [TestMethod]
     public void WarpSceneOutputInterfaceContinuesOverTheImageOfAnOrbitalPredecessor()
     {
-        const int width = 96, height = 64;
+        const int width = 192, height = 96; // The size of InterfaceTestList.
         var output = new D3D12SceneColorOutput(2, SmoothEdges: true);
         using var session = new D3D12DeviceSession(QualificationDiagnostics, useWarp: true);
         var list = InterfaceTestList(InterfaceTestAtlas());
