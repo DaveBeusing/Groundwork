@@ -13,7 +13,8 @@ pixels do not change. [#526](https://github.com/DaveBeusing/Groundwork/issues/52
   derives them from its time of day. The glint follows `RenderScene.Sunlight`, or
   `RenderWater.Sunlight` where the scene lights its ground with a tint alone, such as a globe without normals.
 - **Water:** the light lost per metre in red, green and blue. Red fades first in clear water, blue last.
-- **Wind:** changes the slope of the waves. The surface itself stays a sphere, so waves do not lap over the beach.
+- **Wind:** changes slope and height of the waves and how many of them break. `RenderWater.WindDirection` says where they run
+  to. Without it a steady wind blows around the planet. At a wind of 0 the surface is a smooth sphere.
 
 - **Lakes:** `RenderWater.Lakes` holds up to 16 lakes above the sea, each with an axis from the planet center, a level and a
   radius. The host picks those that matter around the camera. The ground at the edge must be higher than the lake, because
@@ -25,7 +26,7 @@ pixels do not change. [#526](https://github.com/DaveBeusing/Groundwork/issues/52
 
 ## Drawing
 
-No mesh, no streaming and no state between frames. A triangle covers the screen, and each pixel cuts its ray with the sphere.
+No mesh, no streaming and no state between frames. A triangle covers the screen, and each pixel cuts its ray with the waves.
 
 | Pass | Runs after | Writes |
 | --- | --- | --- |
@@ -42,9 +43,24 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
   not bend the ground.
 - **Shore:** reflection and glint fade in over the first 12 cm of water. Far away the limit grows with the step of the
   stored depth.
-- **Waves:** 16 plane waves through the space of the planet, from 0.45 to 31 m, cut by the surface. They have no seam and
-  no chart, and they move with the speed of real waves of their length. Long waves push short ones, which breaks up the
-  regular pattern. The CPU reduces their phase in double precision.
+- **Waves:** 24 plane waves through the space of the planet, from 0.1 to 31 m, cut by the surface. They have no seam and
+  no chart, and they move with the speed of real waves of their length. Long waves push short ones. The CPU reduces their
+  phase in double precision.
+- **Direction:** a plane wave cannot turn without a jump. Each one therefore takes the direction closest to its place beside
+  the wind from a fixed set of 96, and fades out where the next direction takes over. Long waves keep closer to the wind.
+- **Height:** the eight longest waves, from 5 m, have a height: a spread of 0.3 m in a fresh breeze and 0.4 m in a storm, at
+  most three times that. Each pixel searches for the first crossing of its ray in up to 10 steps, 20 for a camera between the
+  crests. Crests are steeper than troughs. Three slow noise fields bend the crests and gather high waves in groups.
+- **Limits of the height:** waves flatten to a quarter over shallow ground, which lets them lap at the beach, and close to a
+  low camera, so they never cover it. Where the height is less than half a pixel the surface is the sphere.
+- **Depth:** `WaterDepth` writes the smooth sphere, and the shape of the waves only where crests rise above its horizon for a
+  low camera. Sky, clouds, fog and rain do not need more.
+- **Foam:** crests above a height break. In a storm their foam covers a tenth of the open sea, below a wind of 0.15 there is none. It stays
+  behind for about a second, tears into bands and becomes its mean far away. Over shallow ground more crests break, and the
+  edge of the water has foam of its own. Foam is lit as the ice is, and needs sunlight.
+- **Wet ground:** ground just above the water, as high as the waves reach there, is darker up to 160 m away. This includes any other
+  object at that height.
+- **Light in crests:** the color of deep water grows with the height of the wave, most against the sun.
 - **Distance:** a wave fades out as soon as a pixel covers more of it than it can show. Its slope then widens the glint
   and lowers the reflection at the horizon, so distant water neither flickers nor turns into a mirror.
 - **Fog:** the distance fog of the scene covers water as it covers terrain.
@@ -54,6 +70,7 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
 
 - Each lake is a sphere of its own, cut off at its radius, with the same shader, light and phases of its own waves. Its wind
   is 0.4 of the wind at sea.
+- Lakes have waves of at most 9 m and no wet ground.
 - The passes draw one more triangle for each lake, after the sea. A box around the lake limits it to the pixels that it can
   cover. Lakes outside of the image or above the camera are left out.
 - A camera in a lake sees the water of this lake. The pass `Underwater` then takes its values, and the surfaces of the sea and
@@ -75,7 +92,7 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
 
 `WaterSurface` is the CPU reference for all of this. A WARP test compares color and depth with the image.
 
-The first frame with water creates the pipelines and an upload buffer of 17 times 768 bytes for each frame in flight, in the
+The first frame with water creates the pipelines and an upload buffer of 17 times 1024 bytes for each frame in flight, in the
 `SceneColor` ledger. If that fails, the renderer goes on without water and does not try again. With the scene color output,
 the depth target always allows a shader view.
 
@@ -84,13 +101,15 @@ the depth target always allows a shader view.
 - The proposed GPU limits at 1920x1080 on the reference laptop are 0.6 ms with the whole screen covered and 0.2 ms with a
   coast in view. They are not measured yet. `benchmarks/Measure-OpticalEffects.ps1` reports the passes as `waterUs`:
   the view `globe-down` fills the screen, and `layers-water` in `world-day` looks along the beach to the horizon.
-- Up to a height of some hundred metres a pixel near the camera resolves almost all 16 waves, so skipping the others per
-  pixel would save little there. From 4 km up about half of them fade out. The shader computes all of them everywhere.
+- On a software device the passes take three to four times as long as with the smooth sphere, which took up to 0.19 ms on the
+  reference laptop. A new GPU measurement against the limit of 0.6 ms is open.
+- The waves do not follow the coast: without a map of the ground they do not turn towards the beach. They are a picture only.
+  `RenderWater.RadiusMeters` stays the level for the game.
 - The pipelines are created on the render thread in the first frame with water. How long that takes is not measured yet.
 - The camera is either above or below. There is no line of water across the picture at the moment of crossing.
 - Lakes are round. Their GPU time is not measured yet; `layers-water-lake` in `globe-down` reports a lake across the screen. [#528](https://github.com/DaveBeusing/Groundwork/issues/528)
 - The depth buffer limits how far shallow water can be told from its ground. With a near plane of 0.08 m, ground 20 m deep
   counts as dry in some places from 20 km away. Views from that far need a larger near plane, as the globe has.
 - The GPU time of ice is not measured yet; `layers-water-ice` in `globe-down` reports closed ice across the screen. Close floes cost a search over 27 points for each pixel.
-- No foam, no caustics, no shadows on the water and no reflection of terrain.
+- No flying spray, no caustics, no shadows on the water and no reflection of terrain.
 - The diagnostic snapshot grows by 40 bytes for the new passes, also without water.
