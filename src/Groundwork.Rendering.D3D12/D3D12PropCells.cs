@@ -50,6 +50,7 @@ public sealed partial class D3D12PropCells
     internal readonly ulong ShadowCasters; // One bit per asset.
     internal readonly bool HasMaskedShadowCasters;
     internal readonly StagedCell[] Ready;
+    private int _nextReady;
     internal readonly PropCellLimits Limits;
     internal readonly int InstancesPerCell;
     internal readonly int GeometryBytes;
@@ -313,7 +314,12 @@ public sealed partial class D3D12PropCells
             {
                 try
                 {
-                    Ready[Array.IndexOf(Ready, default)] = new(request, new int[instances.Length], fadeIn);
+                    // Continue behind the last staged cell. A search from the start would pass the whole batch for each cell.
+                    var slot = Array.IndexOf(Ready, default, _nextReady);
+                    if (slot < 0)
+                        slot = Array.IndexOf(Ready, default, 0, _nextReady);
+                    Ready[slot] = new(request, new int[instances.Length], fadeIn);
+                    _nextReady = slot + 1;
                 }
                 catch
                 {
