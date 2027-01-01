@@ -294,7 +294,11 @@ float Ice(float3 direction, float distance, float3 normal, float facing, out flo
         share = (abs(sine) - edge) / IceWidth;
         if (share <= -FieldShare)
             return 0;
-        share = saturate(share + FieldShare * IceField(FieldPlace + direction * (distance * FieldScale)));
+        // Far behind the edge no field opens.
+        [branch]
+        if (share < 1 + FieldShare)
+            share += FieldShare * IceField(FieldPlace + direction * (distance * FieldScale));
+        share = saturate(share);
         if (share == 0)
             return 0;
     }
@@ -334,21 +338,28 @@ WaterPixel WaterPS(WaterVertex input)
     float way = behind - distance;
     float bottom = way * facing;
     float shore = Smooth(0, 0.12 + distance * distance * (6e-8 / DepthOffset), bottom);
-    float variance;
-    float3 slope = Slope(direction, distance, normal, facing, 0.3 + 0.7 * Smooth(0, 3, bottom), variance);
-    float3 surface = normalize(normal - slope);
-    float cosine = clamp(-dot(direction, surface), 0.0001, 1);
-    float fresnel = Fresnel(cosine, variance) * shore;
-
-    float3 reflected = direction + 2 * cosine * surface;
-    float3 sky = lerp(Horizon, Zenith, sqrt(saturate(dot(reflected, normal))));
-    float3 through = depth < 1 ? exp(-Extinction * (way + bottom)) : 0;
-    float3 keep = through * (1 - fresnel);
-    float3 color = Deep * (1 - through) * (1 - fresnel) + sky * fresnel + Glint(direction, normal, surface, variance) * shore;
     float3 white;
     float cover = Ice(direction, distance, normal, facing, white) * shore;
-    color = lerp(color, white, cover);
-    keep *= 1 - cover;
+    float3 color = white;
+    float3 keep = 0;
+    // Closed ice hides the water, its waves and the ground below.
+    [branch]
+    if (cover < 1)
+    {
+        float variance;
+        float3 slope = Slope(direction, distance, normal, facing, 0.3 + 0.7 * Smooth(0, 3, bottom), variance);
+        float3 surface = normalize(normal - slope);
+        float cosine = clamp(-dot(direction, surface), 0.0001, 1);
+        float fresnel = Fresnel(cosine, variance) * shore;
+
+        float3 reflected = direction + 2 * cosine * surface;
+        float3 sky = lerp(Horizon, Zenith, sqrt(saturate(dot(reflected, normal))));
+        float3 through = depth < 1 ? exp(-Extinction * (way + bottom)) : 0;
+        keep = through * (1 - fresnel);
+        color = Deep * (1 - through) * (1 - fresnel) + sky * fresnel + Glint(direction, normal, surface, variance) * shore;
+        color = lerp(color, white, cover);
+        keep *= 1 - cover;
+    }
 
     // The scene behind already carries the fog of its own distance, which is close to this one where it shows.
     float fog = FogAmount * FogOpacity * saturate((viewDepth - FogStart) * FogScale);
