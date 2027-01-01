@@ -264,13 +264,21 @@ internal sealed unsafe partial class GpuDevice
         _propVolumePixel = 2 * MathF.Tan(scene.VerticalFieldOfView / 2) / height;
     }
 
+    // An eye inside the bounds sees no side of them, and the plant would vanish. The distance of the change does not grow
+    // with the scale of a plant, but its bounds do.
+    private static bool StaysOutside(D3D12PropCells stream, int asset, RenderPropVolume volume)
+    {
+        var model = stream.Assets[asset].Model;
+        return volume.Reach * 1.01 * stream.Admission.LargestScaledRadius(asset) < (double)model.NearEnter * model.Radius;
+    }
+
     // Draws the references of one far group. The caller binds the ordinary pipeline again.
     private bool TryDrawPropVolumes(ID3D12GraphicsCommandList* commands, D3D12PropCells stream, int asset, int group, int start, int end,
         ulong references, in DrawConstants constants, out int draws)
     {
         draws = 0;
         var index = _propVolumes.Length == 0 ? -1 : Array.FindIndex(_propVolumes, volume => volume.Asset == asset);
-        if (index < 0 || !_propVolumes[index].IsReady) return false;
+        if (index < 0 || !_propVolumes[index].IsReady || !StaysOutside(stream, asset, _propVolumes[index].Source)) return false;
         foreach (var texture in _propVolumes[index].Textures) ObserveUse((ID3D12Resource*)texture);
         ObserveUse(_propVolumeConstants);
         commands->SetPipelineState(_propVolumePipeline);

@@ -29,7 +29,8 @@ Cells do not know whether their surfaces hide each other or fill each other's ga
 ## Limits
 
 - Only opaque models without vertex attributes, whose near mesh ends at least two radii away.
-- At most 16 models and 16 MiB for all volumes of a device, including a staging buffer and padding. A model beyond that keeps its far mesh, and so does one whose textures cannot be created. If the pipeline cannot be created, all models keep their far mesh.
+- `NearEnter` does not grow with the scale of a plant. Once a stream has accepted an instance whose bounds could reach the eye at that distance, its whole model is drawn with the far mesh. A stream without a fade uses the largest instance of all models for this.
+- At most 16 models and 16 MiB for all volumes of a device, including a staging buffer and padding. A model beyond that keeps its far mesh, and so does one whose textures cannot be created. If the pipeline or the staging buffer cannot be created, all models keep their far mesh.
 - One texture is copied per frame, at most 0.8 MB. A model is drawn as a volume when all three are on the device. Until then the far mesh stays, and a preserved image is not reused.
 
 ## Evidence

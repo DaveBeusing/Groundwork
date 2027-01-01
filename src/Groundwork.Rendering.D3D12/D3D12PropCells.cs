@@ -216,7 +216,8 @@ public sealed partial class D3D12PropCells
     /// <remarks>Most triangles of a far crown are narrower than a pixel and flicker. The volume holds their mean coverage,
     /// color and direction. Create it in the background and call this from any thread, once per model. The far mesh stays
     /// until the volume is on the device, which takes three frames, and for good if the device has no room for it. All
-    /// volumes together may take 16 MiB there. Distances, fades and blends stay as they are, and shadows keep the far mesh.</remarks>
+    /// volumes together may take 16 MiB there. Distances, fades and blends stay as they are, and shadows keep the far mesh. A model keeps its far mesh too once it has an
+    /// instance so large that the eye could be inside of its bounds at NearEnter.</remarks>
     /// <exception cref="ArgumentException">The stream has no such model, its near mesh is not the source of the volume, it is
     /// transparent or has vertex attributes, or its near mesh ends closer than two radii.</exception>
     public void SetFarVolume(uint model, uint material, RenderPropVolume volume)

@@ -132,6 +132,18 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
+    public void WarpPropVolumeKeepsTheFarMeshOfPlantsThatCouldEncloseTheEye()
+    {
+        // The change stays ten meters away, and the bounds of this tree reach farther.
+        using var f = VolumeFixture(blend: false, 10, 10, new(0, 0, Vector3.Zero, Quaternion.Identity, 3, uint.MaxValue));
+        f.Props.SetFarVolume(1, 65_537, VolumeTree.Value.Volume);
+        OffscreenFrame image = null!;
+        for (var frame = 0; frame < 4; frame++) image = f.DrawLit(null, static camera => camera with { Position = new(0, 4, 7), FieldOfView = 1 });
+        Assert.AreEqual((1, 1), (f.Props.ReadStatistics().FarVolumes, f.Props.ReadStatistics().Draws));
+        Assert.IsGreaterThan(100, Count(image, static (x, y, picture) => picture.ColorAt(x, y)[2] > picture.ColorAt(x, y)[1] + 40));
+    }
+
+    [TestMethod]
     public void WarpPropVolumeWithoutMemoryKeepsTheFarMesh()
     {
         var ordinary = Render(f => { });

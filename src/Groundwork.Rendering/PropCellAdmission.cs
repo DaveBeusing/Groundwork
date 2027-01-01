@@ -110,6 +110,8 @@ public sealed partial class PropCellAdmission
     internal double MaximumModelRange { get; }
     private readonly double _maximumNearExit;
     internal double MaximumAcceptedScaledRadius { get; private set; }
+    /// <summary>No accepted instance of the model is larger. Streams without a fade know only the largest one of all models.</summary>
+    internal double LargestScaledRadius(int model) => _fadeRadius?[model] ?? MaximumAcceptedScaledRadius;
     internal ulong ResidentColorRevision { get; private set; }
 
     /// <summary>Most models of one stream. Opaque models, shadow casters and fading models are sets of 64 bits.</summary>

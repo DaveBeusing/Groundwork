@@ -56,6 +56,8 @@ public sealed partial class RenderPropVolume
     /// <summary>The bounds of the mesh. Nothing is drawn outside of them.</summary>
     internal Vector3 Minimum { get; }
     internal Vector3 Maximum { get; }
+    /// <summary>Distance from the origin of the mesh to the farthest corner of the bounds.</summary>
+    internal float Reach => Vector3.Max(Vector3.Abs(Minimum), Vector3.Abs(Maximum)).Length();
     /// <summary>The corner of the first cell.</summary>
     internal Vector3 Origin { get; }
     internal float CellSize { get; }
