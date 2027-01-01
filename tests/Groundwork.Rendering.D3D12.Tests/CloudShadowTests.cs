@@ -130,6 +130,148 @@ public sealed class CloudShadowTests
         Assert.IsLessThan(.02f, errors.Average());
     }
 
+    // Ground in the image must never read a texel that the pass leaves out.
+    [TestMethod]
+    [DataRow("fair")]
+    [DataRow("storm")]
+    public void EveryTexelThatTheImageReadsIsWritten(string weather)
+    {
+        var layers = Weather(weather);
+        var random = new Random(5);
+        int read = 0, high = 0, deep = 0, border = 0, night = 0;
+        var kept = new List<float>();
+        for (var view = 0; view < 400; view++)
+        {
+            var altitude = (view % 5) switch { 0 => -60f, 1 => 2, 2 => 60, 3 => 250, _ => 3000 };
+            var up = Direction();
+            var eye = up * (Radius + altitude);
+            var forward = Vector3.Normalize(Vector3.Normalize(Vector3.Cross(up, Direction())) - up * (altitude > 1000 ? 2 : random.NextSingle() * 1.4f - .3f));
+            var skyUp = Vector3.Normalize(up - forward * Vector3.Dot(forward, up));
+            var right = Vector3.Cross(forward, skyUp);
+            var sun = Vector3.Normalize(up * (.05f + random.NextSingle()) + .8f * Direction());
+            if (Vector3.Dot(sun, up) < .05f) continue;
+            var sky = Sky(layers, eye, forward, skyUp, sun);
+            const float aspect = 16f / 9;
+            var scene = new RenderScene(Matrix4x4.Identity, Vector4.One, Matrix4x4.CreateLookTo(eye, forward, skyUp), 1, 1, 5000);
+            var constants = CloudShadowConstants.Create(scene, sky, new(1));
+            var image = CloudShadowView.Create(scene, sky, aspect);
+            var chart = constants.Chart;
+            kept.Add(Share(chart, image, constants.Sun.W, sun));
+            for (var pixel = 0; pixel < 60; pixel++)
+            {
+                var ray = Vector3.Normalize(forward + MathF.Tan(.5f) * ((2 * random.NextSingle() - 1) * aspect * right + (2 * random.NextSingle() - 1) * skyUp));
+                // Ground from the sea floor up to the layers, at the distance where this ray meets it.
+                var ground = Radius + random.Next(3) switch { 0 => -100f * random.NextSingle(), 1 => 0, _ => layers.TopAltitudeMeters * random.NextSingle() };
+                var middle = Vector3.Dot(eye, ray);
+                var root = middle * middle - eye.LengthSquared() + ground * ground;
+                if (root < 0) continue;
+                var distance = -middle - MathF.Sqrt(root) is > 0 and var front ? front : MathF.Sqrt(root) - middle;
+                // The planet hides what lies behind its lowest valleys.
+                var lowest = middle < -distance ? distance : MathF.Max(0, -middle);
+                if (distance <= 0 || distance > 5000 || (eye + ray * lowest).Length() < Radius - 101) continue;
+                var place = (eye + ray * distance) / Radius;
+                // Where the sun stands far below the horizon, its light would come through the planet.
+                var rise = Vector3.Dot(place, sun);
+                if (rise < 0 && place.LengthSquared() - rise * rise < .98f * .98f)
+                {
+                    night++;
+                    continue;
+                }
+                if (ground > Radius * constants.Sun.W) high++;
+                if (ground < Radius - 60) deep++;
+                foreach (var (column, row, size) in TexelsOf(chart, constants.Sun.W, sun, place))
+                {
+                    read++;
+                    // The pass always writes the border of the last square, which also serves all ground behind it.
+                    var inside = new Vector2(column, row) - First(new(chart.Centre.X, chart.Centre.Y), size);
+                    if (size == chart.Centre.Z * 16 && (MathF.Min(inside.X, inside.Y) < 2 || MathF.Max(inside.X, inside.Y) >= CloudShadowChart.Texels - 2))
+                    {
+                        border++;
+                        continue;
+                    }
+                    Assert.IsTrue(image.Sees(chart.Direction(new Vector2(column, row) * size) * constants.Sun.W, sun, size),
+                        $"View {view} at {altitude} m reads a texel of {size * Radius:0.0} m at {distance:0} m that is not written.");
+                }
+            }
+        }
+        Console.WriteLine($"CLOUD SHADOW TEXELS {weather}: read={read}; border={border}; night={night}; high={high}; deep={deep}; written mean={kept.Average():0.00}; max={kept.Max():0.00}");
+        Assert.IsGreaterThan(20000, read - border);
+        Assert.IsGreaterThan(500, high);
+        Assert.IsGreaterThan(500, deep);
+
+        Vector3 Direction() => Vector3.Normalize(new(random.NextSingle() - .5f, random.NextSingle() - .5f, random.NextSingle() - .5f));
+    }
+
+    // A walk and a flight that look at the horizon in the middle of the day, the views that the time limit counts.
+    [TestMethod]
+    [DataRow(2f, 0f)]
+    [DataRow(2f, -.3f)]
+    [DataRow(60f, -.3f)]
+    public void ALookOverTheGroundNeedsASmallPartOfTheMap(float altitude, float slope)
+    {
+        var (eye, sun) = (new Vector3(0, Radius + altitude, 0), Sun(45));
+        var shares = Enumerable.Range(0, 12).Select(turn =>
+        {
+            var (sine, cosine) = MathF.SinCos(turn * MathF.PI / 6);
+            var forward = Vector3.Normalize(new(cosine, slope, sine));
+            var up = Vector3.Normalize(Vector3.UnitY - forward * forward.Y);
+            var sky = Sky(Fair, eye, forward, up, sun);
+            var scene = new RenderScene(Matrix4x4.Identity, Vector4.One, Matrix4x4.CreateLookTo(eye, forward, up), 1, 1, 5000);
+            var constants = CloudShadowConstants.Create(scene, sky, new(1));
+            return Share(constants.Chart, CloudShadowView.Create(scene, sky, 16f / 9), constants.Sun.W, sun);
+        }).ToArray();
+        Console.WriteLine($"CLOUD SHADOW WRITTEN {altitude} m, slope {slope}: mean={shares.Average():0.00}; max={shares.Max():0.00}");
+        Assert.IsLessThan(.6f, shares.Max());
+    }
+
+    // Part of the texels that were written before, without the middles that a finer square serves.
+    private static float Share(in CloudShadowChart chart, in CloudShadowView image, float low, Vector3 sun)
+    {
+        int all = 0, seen = 0;
+        for (var square = 0; square < CloudShadowChart.Levels; square++)
+        {
+            var size = chart.Centre.Z * (1 << square);
+            var centre = new Vector2(chart.Centre.X, chart.Centre.Y);
+            var first = First(centre, size);
+            for (var y = 0; y < CloudShadowChart.Texels; y += 4)
+            for (var x = 0; x < CloudShadowChart.Texels; x += 4)
+            {
+                var place = (first + new Vector2(x, y)) * size;
+                var away = Vector2.Abs(place - centre);
+                if (Level(chart, MathF.Max(away.X, away.Y) + 2 * size) < square - .25f) continue;
+                all++;
+                if (image.Sees(chart.Direction(place) * low, sun, size)) seen++;
+            }
+        }
+        return (float)seen / all;
+    }
+
+    private static Vector2 First(Vector2 centre, float size) =>
+        new Vector2(MathF.Floor(centre.X / size + .5f), MathF.Floor(centre.Y / size + .5f)) - new Vector2(CloudShadowChart.Texels / 2);
+
+    private static float Level(in CloudShadowChart chart, float distance) =>
+        MathF.Max(MathF.Log2(MathF.Max(distance, 1e-9f) / (chart.Centre.Z * 63)), chart.Centre.W);
+
+    // The texels that CloudSunlight reads for a place in radii.
+    private static IEnumerable<(float Column, float Row, float Size)> TexelsOf(CloudShadowChart chart, float low, Vector3 sun, Vector3 position)
+    {
+        position *= MathF.Min(1, low / position.Length());
+        var b = Vector3.Dot(position, sun);
+        var way = MathF.Sqrt(MathF.Max(0, b * b - position.LengthSquared() + low * low)) - b;
+        var place = chart.Place(Vector3.Normalize(position + sun * way));
+        var centre = new Vector2(chart.Centre.X, chart.Centre.Y);
+        var away = Vector2.Abs(place - centre);
+        var level = MathF.Min(Level(chart, MathF.Max(away.X, away.Y)), CloudShadowChart.Levels - 1);
+        for (var square = (int)level; square <= (level - MathF.Floor(level) > .75f ? (int)level + 1 : (int)level); square++)
+        {
+            var size = chart.Centre.Z * (1 << square);
+            var first = First(centre, size);
+            var texel = Vector2.Clamp(place / size - first, Vector2.Zero, new(CloudShadowChart.Texels - 1.001f));
+            for (var corner = 0; corner < 4; corner++)
+                yield return (first.X + MathF.Floor(texel.X) + (corner & 1), first.Y + MathF.Floor(texel.Y) + (corner >> 1), size);
+        }
+    }
+
     [TestMethod]
     public void EveryDirectionHasOnePlaceOnItsChart()
     {

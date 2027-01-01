@@ -19,12 +19,30 @@ float LightExit(float b, float squared, float radius)
     return max(0, sqrt(max(0, b * b - squared + radius * radius)) - b);
 }
 
+// Whether the image can show ground that reads this texel. CloudShadowView.Sees is the twin and explains the steps.
+bool Seen(float3 position, float b, float squared, float size)
+{
+    float rest = b * b - squared + CloudShadowRange.x * CloudShadowRange.x;
+    float way = max(0, rest > 0 ? b - sqrt(rest) : 2 * b);
+    float3 near = position - CloudShadowEye.xyz;
+    float3 far = near - CloudShadowSun.xyz * way;
+    float3 above = near + position * CloudShadowRange.y;
+    bool seen = true;
+    [unroll] for (uint side = 0; side < 4; side++)
+    {
+        float3 normal = CloudShadowSides[side].xyz;
+        seen = seen && max(max(dot(normal, near), dot(normal, far)), dot(normal, above)) >= -CloudShadowEye.w - 3 * size;
+    }
+    return seen;
+}
+
 [numthreads(8, 8, 1)]
 void CloudShadowCS(uint2 texel : SV_DispatchThreadID)
 {
     uint square = texel.y / CLOUD_SHADOW_TEXELS;
     float size = CloudShadowCentre.z * (1u << square);
-    float2 place = (CloudShadowFirst(size) + float2(texel.x, texel.y % CLOUD_SHADOW_TEXELS)) * size;
+    uint2 inside = uint2(texel.x, texel.y % CLOUD_SHADOW_TEXELS);
+    float2 place = (CloudShadowFirst(size) + inside) * size;
     // Nothing reads the middle of a square where a finer one serves. Two texels are left for the filter.
     float2 away = abs(place - CloudShadowCentre.xy);
     [branch] if (CloudShadowLevel(max(away.x, away.y) + 2 * size) < square - 0.25) return;
@@ -32,6 +50,10 @@ void CloudShadowCS(uint2 texel : SV_DispatchThreadID)
     float3 position = CloudShadowDirection(place) * CloudShadowSun.w;
     float b = dot(position, sun);
     float squared = dot(position, position);
+    // Mountains far behind the last square read its border, wherever they lie.
+    bool border = square == CLOUD_SHADOW_LEVELS - 1 && (any(inside < 2) || any(inside >= CLOUD_SHADOW_TEXELS - 2));
+    // Every other texel out of sight keeps an old value that nothing reads.
+    [branch] if (!border && !Seen(position, b, squared, size)) return;
     float level = sqrt(max(0, 1 - b * b / squared));
     float depth = 0;
     [unroll] for (uint layer = 0; layer < CLOUD_LAYER_COUNT; layer++)

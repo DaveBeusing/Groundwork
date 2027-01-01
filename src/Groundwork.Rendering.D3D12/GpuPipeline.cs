@@ -722,7 +722,7 @@ internal sealed unsafe partial class GpuDevice
             {
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.CloudShadowStart = shadowTiming.Stamp(commands, ref timingLayout);
-                WriteCloudShadow(commands, frame.Scene!.Value);
+                WriteCloudShadow(commands, target, frame.Scene!.Value);
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.CloudShadowEnd = shadowTiming.Stamp(commands, ref timingLayout);
             }
