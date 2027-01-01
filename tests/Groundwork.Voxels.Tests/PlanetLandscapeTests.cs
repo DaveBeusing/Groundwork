@@ -18,6 +18,25 @@ public sealed class PlanetLandscapeTests
     };
 
     [TestMethod]
+    public void TilesSideBySideNeverShareASlot()
+    {
+        var random = new Random(191);
+        for (var round = 0; round < 50; round++)
+        {
+            long x = random.Next(-100_000, 100_000), y = random.Next(-100_000, 100_000), z = random.Next(-100_000, 100_000);
+            var slots = new HashSet<int>();
+            for (var c = 0; c < 8; c++)
+            for (var b = 0; b < 16; b++)
+            for (var a = 0; a < 16; a++)
+            {
+                var slot = PlanetLandscape.TileSlot(x + a, y + b, z + c);
+                Assert.IsInRange(0, PlanetLandscape.TileSlots - 1, slot);
+                Assert.IsTrue(slots.Add(slot), $"({x + a}, {y + b}, {z + c}) takes the slot of a tile beside it.");
+            }
+        }
+    }
+
+    [TestMethod]
     public void BrickRowsPartsAndScalarSamplesAreTheSame()
     {
         foreach (var seed in Seeds)

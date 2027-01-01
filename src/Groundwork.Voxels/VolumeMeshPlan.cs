@@ -482,6 +482,17 @@ public sealed class VolumeMeshPlan : IDisposable
         static ulong Spread(int mask) => (ulong)(mask & 0xF);
     }
 
+    /// <summary>The sample behind a cell row, on the upper X face of the cell brick.</summary>
+    internal long ReadRegularCellEnd(Vector3 point, int cellBrick)
+    {
+        if (!_sharedFacesValidated)
+            return Read(point);
+        // As for the upper rows above, the cell brick has sampled this vertex with its ensured blocks. The owner may not
+        // need its proven block at all, and then evaluates the field for every single vertex.
+        var own = point - BrickPosition(cellBrick);
+        return _inputs[cellBrick].Brick.ReadDensityInSession((int)own.X, (int)own.Y, (int)own.Z);
+    }
+
     internal Vector3 Gradient(Vector3 point)
     {
         var index = BrickAt(point);

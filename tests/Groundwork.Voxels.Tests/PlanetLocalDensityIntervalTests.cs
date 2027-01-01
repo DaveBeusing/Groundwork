@@ -281,6 +281,30 @@ public sealed class PlanetLocalDensityIntervalTests
     }
 
     [TestMethod]
+    public void CountingTrianglesEvaluatesNoSingleVertexOfAProvenNeighbor()
+    {
+        foreach (var seed in new[] { 0UL, 42UL, ulong.MaxValue })
+        {
+            var field = Field(Cohort, seed);
+            foreach (var minimum in new LatticeBrick[] { new(3, -1, -1), new(-1, -1, -1), new(2, 2, -1), new(1, 1, 1) })
+            {
+                var store = Store(field, DensityIntervalMode.ConservativeProof, 8);
+                var requests = new VolumeMeshRequest[8];
+                for (var i = 0; i < requests.Length; i++)
+                {
+                    requests[i] = new(new(minimum.X + (i & 1), minimum.Y + ((i >> 1) & 1), minimum.Z + (i >> 2)), 1);
+                    Assert.IsTrue(store.TryGenerate(requests[i].Brick));
+                }
+                using var plan = VolumeMeshPlan.TryCreate(store, requests, 1, 1_000_000);
+                Assert.IsNotNull(plan);
+                // Every cell brick holds its closed range, also the face that the next brick owns.
+                Assert.AreEqual(0L, store.HaloPointSamples, $"{seed} {minimum}");
+                Assert.AreEqual(0L, store.DeferredSubBlockSamples, $"{seed} {minimum}");
+            }
+        }
+    }
+
+    [TestMethod]
     public void EditedSubBlocksMeshIdenticallyToTheFullSignScanOracle()
     {
         // Carve and fill boxes that cross block and brick boundaries near the surface,
@@ -313,6 +337,30 @@ public sealed class PlanetLocalDensityIntervalTests
         Assert.HasCount(control.Length, proof);
         for (var i = 0; i < proof.Length; i++)
             Assert.AreEqual(control[i], proof[i], $"triangle {i}");
+        foreach (var request in requests)
+            Assert.AreEqual(controlStore.Fingerprint(request.Brick), proofStore.Fingerprint(request.Brick));
+    }
+
+    [TestMethod]
+    public void FlatGroundOnABrickFaceSamplesItsHaloInBlocks()
+    {
+        // At the pole of a smooth sphere the surface lies just below the face X = 8192 of proven air bricks.
+        var recipe = new PlanetLandformRecipe(1, 0, 0, new(1, 0), new(1, 0), new(1, 0), 1, 7, 19);
+        var field = new PlanetDensityField(new PlanetDescriptor(World, Planet, 42, PlanetDensityField.GeneratorVersion,
+            PlanetDensityField.TerrainSchemaVersion, 1, recipe.ParameterSha256, 8192), recipe);
+        var minimum = new LatticeBrick(255, -1, -1);
+        var requests = new VolumeMeshRequest[8];
+        for (var i = 0; i < requests.Length; i++)
+            requests[i] = new(new(minimum.X + (i & 1), minimum.Y + ((i >> 1) & 1), minimum.Z + (i >> 2)), 1);
+        var proof = Mesh(field, DensityIntervalMode.ConservativeProof, requests, minimum, out var proofStore, out var deferred, out _);
+        var control = Mesh(field, DensityIntervalMode.FullSignScan, requests, minimum, out var controlStore, out _, out _);
+
+        Assert.AreEqual(4, deferred, "The four bricks above the ground are proven air.");
+        Assert.HasCount(8192, control);
+        CollectionAssert.AreEqual(control, proof);
+        Assert.IsLessThanOrEqualTo(8L * PlanetBrickStore.MaximumHaloReads, proofStore.HaloPointSamples);
+        // Only the lowest layer of the four bricks is read.
+        Assert.AreEqual(4L * 16, proofStore.DeferredSubBlockSamples);
         foreach (var request in requests)
             Assert.AreEqual(controlStore.Fingerprint(request.Brick), proofStore.Fingerprint(request.Brick));
     }

@@ -67,6 +67,8 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
   closed cover keeps fine cracks, 90 % ice and 10 % water.
 - A pixel that holds whole floes shows their mean, so ice does not flicker from the air or from orbit. The search for the
   nearest points is skipped there and wherever no ice lies.
+- Closed ice skips the waves of the water below it, and ice far behind the edge skips the noise of the fields. Neither changes
+  the image.
 - Ice is lit by the same sunlight as the glint, as flat matte ground. Without any it is black. It hides the water, its reflection and its glint.
 - It is a picture without height or collision. Within 1 to 3 m of the camera it opens, so a swimmer does not look into it.
   From below it is a dim blue ceiling and no mirror.

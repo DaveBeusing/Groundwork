@@ -42,6 +42,7 @@ public sealed partial class PropCellAdmission
     private readonly PropOpticalModelBounds[] _opticalModelBounds = [];
     private readonly Cell?[] _cells;
     private readonly Dictionary<PropCellKey, int> _slots;
+    private int _firstFree; // No slot below it is free.
     private readonly HashSet<PropCellKey> _coverage = [];
     private readonly Dictionary<PropCellRequest, int> _workers = new();
     private ulong _generation;
@@ -226,7 +227,8 @@ public sealed partial class PropCellAdmission
         var generation = checked(++_generation);
         if (!exists)
         {
-            slot = Array.IndexOf(_cells, null);
+            slot = Array.IndexOf(_cells, null, _firstFree);
+            _firstFree = slot + 1;
             _cells[slot] = new Cell { Key = key };
             _selectionOrder.Invalidate();
             _slots.Add(key, slot);
@@ -722,6 +724,7 @@ public sealed partial class PropCellAdmission
     private void Remove(int slot, Cell cell)
     {
         _cells[slot] = null;
+        _firstFree = Math.Min(_firstFree, slot);
         _selectionOrder.Invalidate();
         _slots.Remove(cell.Key);
         Usage = Usage with { Cells = _slots.Count, ResidentInstances = Usage.ResidentInstances - cell.Instances.Length };
