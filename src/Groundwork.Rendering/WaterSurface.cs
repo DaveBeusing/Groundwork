@@ -46,11 +46,13 @@ internal record struct WaterConstants
     internal WaterCell FloeCell;
     internal float FloeScale;
     internal Vector3 FloePlace;
-    internal float Padding3;
+    // How strongly the waves bend the light that draws the pattern.
+    internal float LensStrength;
     internal WaterCell FieldCell;
     internal float FieldScale;
     internal Vector3 FieldPlace;
-    internal float Padding4;
+    // The same for the spread of all waves together, which decides how bright the pattern is on average.
+    internal float LensSpread;
     internal Vector3 IceLight;
     // How far crests rise and troughs fall at most, and the spread of the height. Zero is a smooth sphere.
     internal float WaveReach;
@@ -73,7 +75,8 @@ internal record struct WaterConstants
     internal WaterCell GroupCell;
     internal float GroupScale;
     internal Vector3 GroupPlace;
-    internal float Padding7;
+    // Part of the light on the ground that comes straight from the sun and that waves gather. Zero shows no pattern.
+    internal float SeabedLight;
     // How far each breaking wave turns in the 0.35 seconds between two looks back: cosine and sine, for two waves each.
     internal WaterTurns Turns;
 }
@@ -151,6 +154,9 @@ internal static class WaterSurface
     private const float LeastGain = 0.01f;
     private const float Push = 0.6f;
     private const float WaterIndex = 1.33f;
+    // Light of the sun on shallow ground. Waves from 0.4 to 1.3 m are its lenses.
+    private const int FirstLens = 2, LastLens = 8;
+    private const float SeabedDepth = 8, SeabedFocus = 3, LensPush = 1, LensBlur = 0.25f;
     internal const float LastDepth = 0.99999994f;
 
     // Mean size of a floe on the sea and on a lake, and of the fields in which they gather.
@@ -276,7 +282,17 @@ internal static class WaterSurface
             FogScale = fog is { } value ? 1 / (value.EndDepthMeters - value.StartDepthMeters) : 0,
         };
         if (sunlight is { } light)
+        {
             constants.IceLight = light.Ambient;
+            if (water.SeabedLight && !water.Simple && water.Wind > 0)
+            {
+                var straight = Vector3.Dot(light.Direct, Vector3.One) * MathF.Max(Vector3.Dot(constants.Sun, constants.Up), 0);
+                // Calmer water draws its pattern farther below.
+                constants.LensStrength = 0.25f * Math.Clamp(MathF.Sqrt(0.6f / water.Wind), 1, 2);
+                constants.LensSpread = constants.LensStrength * MathF.Sqrt(water.Wind);
+                constants.SeabedLight = straight / MathF.Max(straight + Vector3.Dot(light.Ambient, Vector3.One), 1e-6f);
+            }
+        }
         constants.FloeCell = Split(water.Eye, SeaFloeMeters, out constants.FloePlace);
         constants.FloeScale = (float)(1 / SeaFloeMeters);
         if (water.Ice is { } ice)
@@ -437,6 +453,8 @@ internal static class WaterSurface
         // Down and back up through the water.
         var through = sceneDepth < 1 ? Exp(-water.Extinction * (way + bottom)) : Vector3.Zero;
         var keep = through * (1 - fresnel);
+        if (sceneDepth < 1)
+            keep *= GatherLight(water, direction, behind, normal, facing, bottom);
         // Crests are thin. Light passes them, most against the sun.
         var against = MathF.Max(Vector3.Dot(direction, water.Sun), 0);
         var deep = water.Deep * (1 + Math.Clamp(height, -0.6f, 2.5f) * (0.35f + 0.9f * against * against * against));
@@ -703,6 +721,46 @@ internal static class WaterSurface
         return float.Lerp(foam, water.FoamShare, mean);
 
         static float Band(float noise, float size) => float.Lerp(1 - MathF.Abs(2 * noise - 1), .62f, Smooth(.3f, 1, size));
+    }
+
+    // How much the waves above gather the light of the sun on the ground, one on average. Each wave is a lens, and the
+    // determinant of all lenses together says how far the light between neighboring rays is drawn together.
+    private static float GatherLight(in WaterConstants water, Vector3 direction, float behind, Vector3 normal, float facing, float bottom)
+    {
+        if (water.SeabedLight == 0 || bottom >= SeabedDepth)
+            return 1;
+        var pixel = behind * water.PixelAngle;
+        var number = water.LongNumber * MathF.Pow(water.NumberRatio, WaveCount - 1 - LastLens);
+        var clear = (1 - Smooth(0.5f * SeabedDepth, SeabedDepth, bottom)) * Smooth(0, 0.3f, bottom) *
+            (1 - Smooth(0.5f, 2, pixel * number / facing));
+        if (clear <= 0)
+            return 1;
+        // Back from the ground to the surface, along the light that the water has bent.
+        var side = (water.Sun - normal * Vector3.Dot(water.Sun, normal)) / WaterIndex;
+        var place = direction * behind + (normal + side / MathF.Sqrt(1 - side.LengthSquared())) * bottom;
+        var wave = water.Waves[WaveCount - 1];
+        var along = new Vector3(wave.X, wave.Y, wave.Z);
+        along = Vector3.Normalize(along - normal * Vector3.Dot(along, normal));
+        var aside = Vector3.Cross(normal, along);
+        // Far below, the light of many lenses mixes and none of them stays sharp.
+        var reach = SeabedFocus * (1 - MathF.Exp(-bottom));
+        float push = 0, first = 1, second = 1, mixed = 0;
+        for (var index = LastLens; index >= FirstLens; index--, number *= water.NumberRatio)
+        {
+            wave = water.Waves[index];
+            var vector = new Vector3(wave.X, wave.Y, wave.Z);
+            var sine = MathF.Sin(wave.W + Vector3.Dot(vector, place) + push);
+            push += LensPush * sine;
+            var width = number * pixel / facing;
+            var bend = reach * water.LensStrength * sine * water.Slopes[index / 4][index % 4] / number * MathF.Exp(-0.3f * width * width);
+            float x = Vector3.Dot(vector, along), y = Vector3.Dot(vector, aside);
+            first -= bend * x * x;
+            second -= bend * y * y;
+            mixed -= bend * x * y;
+        }
+        // Measured, so that the ground keeps its brightness on average.
+        var gathered = MathF.Min(1.43f - 0.85f * reach * water.LensSpread, 1.1f) / (LensBlur + MathF.Abs(first * second - mixed * mixed));
+        return 1 + water.SeabedLight * clear * (gathered - 1);
     }
 
     private static WaterCell Times(WaterCell cell, int factor) => unchecked(new(factor * cell.X, factor * cell.Y, factor * cell.Z));

@@ -67,6 +67,9 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
   edge of the water has foam of its own, most as a wave runs up. Foam is off-white, so bright sun does not burn it out. Foam is lit as the ice is, and needs sunlight.
 - **Wet ground:** ground just above the water, as high as the waves reach there, is darker up to 160 m away. This includes any other
   object at that height.
+- **Light on the ground:** with `RenderWater.SeabedLight`, waves gather sunlight into moving lines on ground up to 8 m deep.
+  Seven waves from 0.4 to 1.3 m act as lenses above the place where the bent sunlight enters. The ground keeps its brightness
+  on average, in the distance the pattern fades, and it ignores shadows on the ground. A simple sea and a camera below the surface show none.
 - **Light in crests:** the color of deep water grows with the height of the wave, most against the sun.
 - **Distance:** a wave fades out as soon as a pixel covers more of it than it can show. Its slope then widens the glint
   and lowers the reflection at the horizon, so distant water neither flickers nor turns into a mirror.
@@ -116,7 +119,7 @@ the depth target always allows a shader view.
 - The proposed GPU limits at 1920x1080 on the reference laptop are 0.6 ms with the whole screen covered and 0.2 ms with a
   coast in view. `benchmarks/Measure-OpticalEffects.ps1` reports the passes as `waterUs`:
   the view `globe-down` fills the screen, and `layers-water` in `world-day` looks along the beach to the horizon.
-  `clouds-reduced-water-simple` is the simple sea in the same view.
+  `clouds-reduced-water-simple` is the simple sea in the same view, and `clouds-reduced-water-seabed` adds the light on the ground.
 - On the reference laptop the first waves with height took 0.72 ms along the beach and 0.58 ms in `globe-down`. On a software
   device the shader now needs 28 to 37 % less, which gives about 0.5 ms. The simple sea takes as long there as the sea before
   waves had a height. A new GPU measurement is open.

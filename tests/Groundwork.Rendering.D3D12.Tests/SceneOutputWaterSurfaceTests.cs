@@ -398,6 +398,50 @@ public sealed class SceneOutputWaterSurfaceTests
     }
 
     [TestMethod]
+    public void WavesGatherSunlightOnShallowGroundAndKeepItsMean()
+    {
+        var sun = new RenderSunlight(Vector3.Normalize(new(.3f, 1, .2f)), new(.9f), new(.1f));
+        // The ground with the pattern against the same ground without it: mean and spread of the light.
+        (double Mean, double Spread) Light(float depth, float wind, RenderSunlight? light, bool simple = false)
+        {
+            double sum = 0, square = 0;
+            var count = 0;
+            for (var second = 0; second < 60; second++)
+            {
+                var water = Water(3, seconds: 7.3 * second, wind: wind) with { Simple = simple };
+                var (plain, lit) = (Prepare(water, -1.2f, sun: light), Prepare(water with { SeabedLight = true }, -1.2f, sun: light));
+                for (var x = -.95f; x < 1; x += .1f)
+                for (var y = -.9f; y < 1; y += .2f)
+                {
+                    var ground = DepthAt((3 + depth) / MathF.Sin(1.2f));
+                    if (WaterSurface.Above(plain, x, y, ground) is not { Keep.X: > 0 } before)
+                        continue;
+                    var ratio = WaterSurface.Above(lit, x, y, ground)!.Value.Keep.X / before.Keep.X;
+                    sum += ratio;
+                    square += ratio * ratio;
+                    count++;
+                }
+            }
+            var mean = sum / count;
+            return (mean, Math.Sqrt(Math.Max(square / count - mean * mean, 0)));
+        }
+        foreach (var (depth, wind) in new[] { (.5f, .6f), (1f, .2f), (1f, .6f), (1f, 1f), (2f, .6f), (4f, .6f) })
+        {
+            var (mean, spread) = Light(depth, wind, sun);
+            Console.WriteLine($"{depth} m, wind {wind}: {mean:F2} +- {spread:F2}");
+            Assert.AreEqual(1, mean, .1);
+            Assert.IsGreaterThan(.1, spread);
+        }
+        // No pattern far below, without the sun, on a simple sea and on calm water.
+        foreach (var (mean, spread) in new[] { Light(15, .6f, sun), Light(1, .6f, null), Light(1, .6f, sun with { Direction = -sun.Direction }),
+            Light(1, .6f, sun, simple: true), Light(1, 0, sun) })
+        {
+            Assert.AreEqual(1, mean, 1e-5);
+            Assert.AreEqual(0, spread, 1e-3);
+        }
+    }
+
+    [TestMethod]
     public void GroundJustAboveTheWaterIsWet()
     {
         var water = Prepare(Water(2), -1.5f);

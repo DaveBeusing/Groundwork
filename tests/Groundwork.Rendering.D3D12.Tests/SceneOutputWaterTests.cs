@@ -159,7 +159,7 @@ public sealed partial class PresentationSmokeTests
         AssertPass(GpuPassPlan.Water, false);
         AssertPass(GpuPassPlan.Underwater, false);
         // The lake reaches from behind the camera to 2.3 metres in front of it, high above the sea.
-        var water = (lake ? SceneLake(altitude, 30) : SceneWater(altitude)) with { Simple = simple };
+        var water = (lake ? SceneLake(altitude, 30) : SceneWater(altitude)) with { Simple = simple, SeabedLight = !ice };
         if (ice)
             water = water with { Ice = SceneIce(), Lakes = lake ? new([water.Lakes![0] with { Ice = .9f }]) : null, Sunlight = scene.Sunlight is null ? light : null };
         var wet = Render(water);
