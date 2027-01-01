@@ -7,7 +7,7 @@ namespace Groundwork.Rendering.D3D12.Tests;
 // WP16 packed frame selection with fused reference write (#114): exact parity with the per-instance
 // selection, reference build and change scan, and an unqualified alternating A/B timing screen.
 [TestClass]
-public sealed class PropPackedSelectionTests
+public sealed partial class PropPackedSelectionTests
 {
     private static readonly PropFrustumPlane[] Box = [new(Vector3.UnitX, 64), new(-Vector3.UnitX, 64),
         new(Vector3.UnitY, 64), new(-Vector3.UnitY, 64), new(Vector3.UnitZ, 64), new(-Vector3.UnitZ, 64)];

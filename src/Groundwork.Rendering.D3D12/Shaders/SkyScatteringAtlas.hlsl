@@ -224,6 +224,10 @@ float2 SolarDepth(float3 position, float distance)
 }
 #endif
 
+// The simple stars carry no brightness of their own, so the air alone has to hide them. A clear day sky has a luminance of
+// 0.1 and more, which leaves nothing of them, and the night has next to none.
+static const float SimpleStarFade = -200;
+
 uint Hash(uint v)
 {
     v = (v ^ (v >> 16)) * 0x7feb352du;
@@ -651,7 +655,7 @@ float4 SkyPS(SkyVertex input) : SV_Target
     light *= SunEnergy.w;
     if (ground > 1e9)
     {
-        float fade = exp(-8 * dot(light, float3(0.2126, 0.7152, 0.0722)));
+        float fade = exp(SimpleStarFade * dot(light, float3(0.2126, 0.7152, 0.0722)));
 #ifndef SKY_LOOKUP
         float3 transmission = Transmission(viewDepth);
 #endif
@@ -711,7 +715,7 @@ float4 SkyPS(SkyVertex input) : SV_Target
     light *= SunEnergy.w;
     if (ground > 1e9)
     {
-        float fade = exp(-8 * dot(light, float3(0.2126, 0.7152, 0.0722)));
+        float fade = exp(SimpleStarFade * dot(light, float3(0.2126, 0.7152, 0.0722)));
         light += Transmission(viewDepth) * (disk * SunEnergy.w + stars * fade * 1.6);
     }
     return float4(light / (1 + light), 1);
@@ -2315,7 +2319,7 @@ float4 ShadeOriginalGroundLimb(float3 eye, float3 ray, float3 rayDx, float3 rayD
         float starAA = clamp(max(length(rayDx), length(rayDy)) * 64, 0.01, 0.1);
         float stars = StarIntensity(ray, starAA);
 #endif
-        float fade = exp(-8 * dot(light, float3(0.2126, 0.7152, 0.0722)));
+        float fade = exp(SimpleStarFade * dot(light, float3(0.2126, 0.7152, 0.0722)));
         light += Transmission(viewDepth) * (disk * SunEnergy.w + stars * fade * 1.6);
     }
     return float4(light / (1 + light), 1);
@@ -2678,7 +2682,7 @@ float4 SkyScatteringAtlasPS(
         float starEnergy = 0;
         [branch] if (stars > 0)
         {
-            float fade = exp(-8 * dot(light, float3(0.2126, 0.7152, 0.0722)));
+            float fade = exp(SimpleStarFade * dot(light, float3(0.2126, 0.7152, 0.0722)));
             starEnergy = stars * fade * 1.6;
         }
         light += transmission * (disk * SunEnergy.w + starEnergy);

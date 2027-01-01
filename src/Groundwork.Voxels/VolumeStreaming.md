@@ -74,6 +74,10 @@ range. Reuse it for every generation with the same window, including edits.
 - **Source:** the uncarved landform of a V1, V2 or V3 field. Caves and edits outside the window are not shown.
 - **Range:** 128 to 1,024 cells, at most half of the planet radius. At the end of the range the ground stops.
 - **Spacing:** 4 cells near the window, then one sixteenth of the distance, at most 20 cells.
+- **Rough ground:** an overload takes the largest number of triangles. It halves cells in which the slope changes by more
+  than 0.5, those that look roughest from the window first, until the sheet has that many. Cells beside them meet the new
+  vertices, so no gap opens. Level ground, cells narrower than 6 cells and cells at the window stay as they are. The
+  limit never removes triangles of the plain sheet. Without it the sheet is the same to the last bit as before.
 - **Join:** the sheet reaches a few metres under the edge of the window. Cells that touch the window lie one cell
   below the landform, so near terrain covers them and no gap opens.
   Within two cells of the height of the sea or a lake they lie only half that height below it, and at least a tenth of a
@@ -90,6 +94,21 @@ Measured in a Linux container on 16 places of four V1 planets with 4,096 m radiu
 14,800 triangles, 1.8 MB of native vertices with texture data, and 34 ms for one build (median). Between 120 and
 400 m, 99 of 100 sampled points are less than 0.17 degrees from the exact landform as seen by the viewer.
 These values are diagnostic and do not qualify a performance budget.
+
+Measured in the same way on 12 mountain places of two V5 planets with 8,192 m radius, channels and ledges. The errors are
+means over the triangles, weighted by their size as seen from the window:
+
+| Range | Limit | Triangles, mean / most | Build, median | Allocated | Normals off | Height off |
+| --- | --- | --- | --- | --- | --- | --- |
+| 400 m | none, plain | 14,600 / 15,100 | 54 ms | 2.1 MB | 9.8 degrees | 0.89 m |
+| 400 m | 60,000 | 36,600 / 44,100 | 147 ms | 7.1 MB | 7.4 degrees | 0.54 m |
+| 1,024 m | none, plain | 42,100 / 42,600 | 137 ms | 5.8 MB | 10.5 degrees | 1.05 m |
+| 1,024 m | 60,000 | 59,900 / 60,000 | 217 ms | 13.8 MB | 9.0 degrees | 0.77 m |
+| 1,024 m | 80,000 | 78,000 / 80,000 | 298 ms | 15.6 MB | 8.1 degrees | 0.65 m |
+| 1,024 m | 1,000,000 | 95,300 / 115,600 | 356 ms | 18.7 MB | 7.7 degrees | 0.60 m |
+
+On plains a sheet of 1,024 m has 46,700 triangles on average with any of the two larger limits. Each triangle takes up to
+about 126 bytes of the native credits. If the near terrain leaves too few, the renderer draws no sheet at all, so choose the limit to fit.
 
 ## Accounting and evidence
 

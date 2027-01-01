@@ -8,7 +8,7 @@ namespace Groundwork.Rendering.D3D12;
 internal sealed unsafe partial class GpuDevice
 {
     internal const uint PropMaterialConstantCount = FrameConstantCount + 4;
-    internal const uint PropMaterialRootDwords = PropMaterialConstantCount + 2 + 2 + 1 + 2;
+    internal const uint PropMaterialRootDwords = PropMaterialConstantCount + 2 + 2 + 1 + 2 + 1;
     private ID3D12RootSignature* _propMaterialRoot;
     private ID3D12PipelineState* _propMaterialPipeline;
     private bool _propMaterialUnavailable;
@@ -90,6 +90,7 @@ internal sealed unsafe partial class GpuDevice
         commands->SetDescriptorHeaps(1, &heap);
         commands->SetGraphicsRootDescriptorTable(3, TextureGpuDescriptor(0));
         commands->SetGraphicsRootConstantBufferView(4, FramePropMaterialAddress);
+        BindPropCloudShadow(commands, 5);
     }
 
     private void ReleasePropMaterialPipeline()

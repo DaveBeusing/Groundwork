@@ -291,6 +291,7 @@ public sealed class PlanetOpticalDistantTerrainTests
         foreach (var range in new[] { double.NaN, 0, PlanetDistantTerrain.MinimumRangeCells - 1, PlanetDistantTerrain.MaximumRangeCells + 1 })
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => PlanetDistantTerrain.Build(source, window, range));
         Assert.ThrowsExactly<ArgumentException>(() => PlanetDistantTerrain.Build(Field(1, 43), window, Range));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => PlanetDistantTerrain.Build(source, window, Range, -1));
         Assert.ThrowsExactly<ArgumentException>(() => PlanetDistantTerrain.Build(new CustomSource(source.Descriptor), window, Range));
         var deep = VolumeStreamingSelection.Select(source.Descriptor, new(0, 100, 0), new(1, 0, 0));
         Assert.ThrowsExactly<ArgumentException>(() => PlanetDistantTerrain.Build(source, deep, Range));
