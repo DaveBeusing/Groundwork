@@ -80,7 +80,7 @@ frame_filter_additions = {
     ),
     "Verify opt-in prop UV materials and native WARP readbacks": (
         'FullyQualifiedName~WarpPropMaterial|FullyQualifiedName~WarpPublicPropMaterialOwner"',
-        'FullyQualifiedName~WarpPropMaterial|FullyQualifiedName~WarpPublicPropMaterialOwner|FullyQualifiedName~WarpFilteredTerrain|FullyQualifiedName~TerrainMipTailPreview|FullyQualifiedName~PropSunlight"',
+        'FullyQualifiedName~WarpPropMaterial|FullyQualifiedName~WarpPublicPropMaterialOwner|FullyQualifiedName~WarpFilteredTerrain|FullyQualifiedName~TerrainMipTailPreview|FullyQualifiedName~PropSunlight|FullyQualifiedName~PropVolume"',
     ),
 }
 for name, original in before.items():
