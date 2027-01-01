@@ -136,13 +136,15 @@ public static class VolumeCheckpointCodec
     private static ushort SchemaFor(PlanetDescriptor planet) =>
         planet.TerrainSchemaVersion != PlanetDensityField.TerrainSchemaVersion ? (ushort)0 : planet.GeneratorVersion switch
         {
-            PlanetDensityField.GeneratorVersion or PlanetDensityField.LandscapeGeneratorVersion => Schema,
+            PlanetDensityField.GeneratorVersion or PlanetDensityField.LandscapeGeneratorVersion
+                or PlanetDensityField.ShapeGeneratorVersion => Schema,
             _ => KeepsDeposits(planet.GeneratorVersion) ? GeologySchema : (ushort)0,
         };
 
     internal static bool KeepsDeposits(uint generatorVersion) =>
         generatorVersion is PlanetGeologyField.GeneratorVersion or PlanetGeologyField.ConnectedGeneratorVersion
-            or PlanetGeologyField.SeamGeneratorVersion or PlanetDensityField.DepositGeneratorVersion;
+            or PlanetGeologyField.SeamGeneratorVersion or PlanetDensityField.DepositGeneratorVersion
+            or PlanetDensityField.ShapeDepositGeneratorVersion;
 
     private static ReadOnlySpan<byte> Magic(ushort schema) =>
         schema == Schema ? "GWVOLCP1"u8 : "GWVOLCP2"u8;
