@@ -31,24 +31,33 @@ public sealed partial class PresentationSmokeTests
     public void WarpSceneOutputTemporalResolveMatchesTheReference()
     {
         const int width = 160, height = 96, frames = 12;
+        // Sideways, forward and turning at once.
+        var requests = Enumerable.Range(0, frames).Select(frame => new RenderFrame((ulong)frame + 1, Vector4.UnitW, SceneOutputScene(tilted: true) with
+        {
+            View = Matrix4x4.CreateLookTo(new(.03f * frame, .01f * frame, -.05f * frame), new(-.01f * frame, .004f * frame, -1), Vector3.UnitY),
+        })).ToArray();
+        // Renderers on WARP share one native device, so the first one closes before the next starts.
+        var sources = new OffscreenFrame[frames];
+        using (var single = SceneOutputDevice(TemporalSceneOutput, tilted: true))
+        {
+            single.DropsTemporalHistoryForTests = true;
+            for (var frame = 0; frame < frames; frame++)
+            {
+                sources[frame] = GpuDevice.RenderOffscreen(single, width, height, requests[frame]);
+                Assert.IsFalse(single.TemporalHistoryUsedForTests);
+            }
+            CloseFilteringDevice(single);
+        }
         using var gpu = SceneOutputDevice(TemporalSceneOutput, tilted: true);
-        using var single = SceneOutputDevice(TemporalSceneOutput, tilted: true);
-        single.DropsTemporalHistoryForTests = true;
         var history = new Vector4[width * height];
         TemporalCamera last = default;
         int different = 0, blended = 0;
         for (var frame = 0; frame < frames; frame++)
         {
-            // Sideways, forward and turning at once.
-            var request = new RenderFrame((ulong)frame + 1, Vector4.UnitW, SceneOutputScene(tilted: true) with
-            {
-                View = Matrix4x4.CreateLookTo(new(.03f * frame, .01f * frame, -.05f * frame), new(-.01f * frame, .004f * frame, -1), Vector3.UnitY),
-            });
-            var drawn = GpuDevice.RenderOffscreen(gpu, width, height, request);
-            var source = GpuDevice.RenderOffscreen(single, width, height, request);
+            var drawn = GpuDevice.RenderOffscreen(gpu, width, height, requests[frame]);
+            var source = sources[frame];
             Assert.AreEqual(frame > 0, gpu.TemporalHistoryUsedForTests);
-            Assert.IsFalse(single.TemporalHistoryUsedForTests);
-            var camera = TemporalCamera.Create(request.Scene!.Value, width, height);
+            var camera = TemporalCamera.Create(requests[frame].Scene!.Value, width, height);
             if (frame == 0 || !camera.TryContinue(last, 1, out var constants))
             {
                 Assert.AreEqual(0, frame);
@@ -77,7 +86,6 @@ public sealed partial class PresentationSmokeTests
         Assert.IsLessThan(width * height * frames / 500, different);
         Assert.IsGreaterThan(100, blended);
         CloseFilteringDevice(gpu);
-        CloseFilteringDevice(single);
         Assert.AreEqual(0UL, gpu.FinalDebugSummary!.Warnings);
 
         static Vector4 Linear(ReadOnlySpan<byte> color)
@@ -153,16 +161,19 @@ public sealed partial class PresentationSmokeTests
     [TestMethod]
     public void WarpSceneOutputContinuesWithoutTemporalAntialiasingAfterAFailure()
     {
-        using var reference = SceneOutputDevice(new(1, SmoothEdges: false), tilted: true);
+        OffscreenFrame expected;
+        using (var reference = SceneOutputDevice(new(1, SmoothEdges: false), tilted: true))
+        {
+            expected = GpuDevice.RenderOffscreen(reference, 96, 64, new(1, Vector4.UnitW, SceneOutputScene(tilted: true)));
+            CloseFilteringDevice(reference);
+        }
         using var gpu = SceneOutputDevice(TemporalSceneOutput, tilted: true);
         var attempts = 0;
         gpu.TemporalAntialiasingFailureForTests = () => { attempts++; return unchecked((int)0x8007000E); };
-        var expected = GpuDevice.RenderOffscreen(reference, 96, 64, new(1, Vector4.UnitW, SceneOutputScene(tilted: true)));
         for (ulong sequence = 1; sequence <= 2; sequence++)
             AssertSameImage(expected, GpuDevice.RenderOffscreen(gpu, 96, 64, new(sequence, Vector4.UnitW, SceneOutputScene(tilted: true))));
         Assert.AreEqual(1, attempts);
         CloseFilteringDevice(gpu);
-        CloseFilteringDevice(reference);
     }
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
