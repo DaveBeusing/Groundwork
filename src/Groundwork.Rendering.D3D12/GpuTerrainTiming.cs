@@ -27,6 +27,8 @@ internal readonly record struct SkyGpuTiming(double FrameMicroseconds, double Sk
     internal double CloudShadowMicroseconds { get; init; }
     /// <summary>Color and depth of the water, in both opaque passes of the foreground route.</summary>
     internal double WaterMicroseconds { get; init; }
+    /// <summary>The output pass with the exposure and glow before it.</summary>
+    internal double ImageMicroseconds { get; init; }
 }
 
 internal sealed unsafe partial class GpuDevice
@@ -114,6 +116,8 @@ internal sealed unsafe partial class GpuDevice
         internal uint WaterEnd;
         internal uint LegacyWaterStart;
         internal uint LegacyWaterEnd;
+        internal uint ImageStart;
+        internal uint ImageEnd;
     }
 
     private sealed class TerrainTiming : IDisposable
@@ -139,7 +143,7 @@ internal sealed unsafe partial class GpuDevice
             MeasuresPassEdges = measurePassEdges;
             MeasuresComputeEdges = measureComputeEdges;
 
-            var queryCount = measureSky ? ShadowQueryCount + 14 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
+            var queryCount = measureSky ? ShadowQueryCount + 16 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
             if (measurePassEdges)
                 queryCount += 2;
             if (measureComputeEdges)
@@ -269,6 +273,7 @@ internal sealed unsafe partial class GpuDevice
                         OptionalTick(ticks, layout.AtlasDispatchStart), OptionalTick(ticks, layout.AtlasDispatchEnd),
                         OptionalTick(ticks, layout.VrsDispatchStart), OptionalTick(ticks, layout.VrsDispatchEnd)) : default,
                     RainMicroseconds = layout.RainStart == 0 ? 0 : Microseconds(ticks, layout.RainStart, layout.RainEnd),
+                    ImageMicroseconds = layout.ImageStart == 0 ? 0 : Microseconds(ticks, layout.ImageStart, layout.ImageEnd),
                     CloudShadowMicroseconds = layout.CloudShadowStart == 0 ? 0 : Microseconds(ticks, layout.CloudShadowStart, layout.CloudShadowEnd),
                     WaterMicroseconds = (layout.WaterStart == 0 ? 0 : Microseconds(ticks, layout.WaterStart, layout.WaterEnd)) +
                         (layout.LegacyWaterStart == 0 ? 0 : Microseconds(ticks, layout.LegacyWaterStart, layout.LegacyWaterEnd)),

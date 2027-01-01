@@ -368,6 +368,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             prepareSingleAxis: frame.Sky is null, props: hasProps);
         var water = PrepareWater(frame);
         _recordingCloudShadow = PrepareCloudShadow(frame);
+        PrepareImageEffects(sceneTarget, frame);
         if (frame.Scene is { } propShadowScene)
         {
             shadowCpu = BeginShadowCpuScope();
@@ -391,7 +392,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             OutputWidth: target.Width, OutputHeight: target.Height, Rain: PrepareRain(frame),
             Water: water == WaterView.Surface, Underwater: water == WaterView.Underwater,
             CompositeOwnsOpaque: CompositeOwnsOpaque,
-            PropShadows: shadows.Props is not null);
+            PropShadows: shadows.Props is not null,
+            ImageExposure: RecordsImageExposure, ImageGlow: RecordsImageGlow);
         var reusableColor = _recordingOptical || UsesSceneColor ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
         // contains the exact output of this scene and its old cascades.
@@ -566,6 +568,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             context.Retirement = next;
                             _nextFrame = (_nextFrame + 1) % _frames.Length;
                             PublishTemporalClouds();
+                            PublishImageEffects();
                             PublishCloudNoise();
                             var recordedProps = _propAdmissionPrepared && _propReportReady && _propFrameStream == reusableColor?.Props?.Stream;
                             var propCpuStart = BeginPropCpuScope();

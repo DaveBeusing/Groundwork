@@ -47,6 +47,9 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
 
     /// <summary>Optional canonical sky for this volume view.</summary>
     public RenderSky? Sky { get; init; }
+
+    /// <summary>Optional last steps before the display. Only the scene color output runs them.</summary>
+    public RenderImage? Image { get; init; }
 }
 
 /// <summary>Returns packed RGBA8 (red in the low byte), or null to reject the candidate. Terrain is always opaque.
@@ -569,7 +572,7 @@ public sealed partial class D3D12Renderer
             PropSunlight = camera.PropSunlight,
             TerrainGrainOffset = camera is { TerrainGrain: true, Sunlight: not null, TerrainMaterial: null }
                 ? GrainOffset(camera.View.Frame.Origin) : null,
-        }) { Sky = camera.Sky };
+        }) { Sky = camera.Sky, Image = camera.Image };
         return frame.IsValid;
     }
 

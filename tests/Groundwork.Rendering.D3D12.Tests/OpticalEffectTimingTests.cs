@@ -9,11 +9,12 @@ public sealed partial class PresentationSmokeTests
     private static readonly JsonSerializerOptions OpticalTimingJson = new() { WriteIndented = true };
 
     private sealed record OpticalEffect(string Name, RenderSky Sky, bool KeepsHistory = false, float Rain = 0, float Snow = 0, bool Water = false,
-        bool Ground = false, bool Grain = false, bool Shadow = false);
+        bool Ground = false, bool Grain = false, bool Shadow = false, RenderImage? Image = null);
 
     private sealed record OpticalEffectTiming(string View, string Effect, int Width, int Height, double MedianMicroseconds,
         double P95Microseconds, double MedianAboveAirMicroseconds, double[] Microseconds, SkyGpuCloudPasses MedianCloudPasses,
-        double MedianRainMicroseconds, double MedianWaterMicroseconds, double MedianTerrainMicroseconds, double MedianCloudShadowMicroseconds);
+        double MedianRainMicroseconds, double MedianWaterMicroseconds, double MedianTerrainMicroseconds, double MedianCloudShadowMicroseconds,
+        double MedianImageMicroseconds);
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task OpticalEffectGpuTimings()
@@ -42,7 +43,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
             // Five globe views include temporal layers; closed ice and lake add two rows.
-            Assert.HasCount(22 + 5 * 4 + 2, timings);
+            Assert.HasCount(25 + 5 * 4 + 2, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -60,6 +61,7 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(effect.Contains("water", StringComparison.Ordinal),
                     timing.GetProperty("MedianWaterMicroseconds").GetDouble() > 0, effect);
                 Assert.IsGreaterThan(0, timing.GetProperty("MedianTerrainMicroseconds").GetDouble(), effect);
+                Assert.IsGreaterThan(0, timing.GetProperty("MedianImageMicroseconds").GetDouble(), effect);
                 if (layered) Assert.AreEqual(timing.GetProperty("MedianMicroseconds").GetDouble(), passes.NoiseMicroseconds +
                     passes.TraceMicroseconds + passes.ResolveMicroseconds + passes.CompositeMicroseconds, .01, effect);
             }
@@ -117,7 +119,9 @@ public sealed partial class PresentationSmokeTests
             if (!warp) Assert.AreEqual((width, height), size, "The measurement needs the full client area.");
             AddTimings(night ? "world-night" : "world-day", effects.Select(effect => effect.Name).ToArray(), samples, size);
 
-            VolumeCamera View(OpticalEffect effect) => effect.Ground
+            VolumeCamera View(OpticalEffect effect) => Scene(effect) with { Image = effect.Image };
+
+            VolumeCamera Scene(OpticalEffect effect) => effect.Ground
                 ? down with { TerrainGrain = effect.Grain, CloudShadows = effect.Shadow ? new(1) : null,
                     // Clouds are drawn only when the sun of the sky lights the scene too.
                     Sunlight = effect.Shadow ? down.Sunlight!.Value with { Direction = effect.Sky.SunDirection } : down.Sunlight,
@@ -184,7 +188,7 @@ public sealed partial class PresentationSmokeTests
             frames,
             debugLayerAndDred = warp,
             stableClock,
-            scope = "OpticalComposite pass, Rain pass, water passes and last terrain pass, GPU timestamps",
+            scope = "OpticalComposite pass, Rain pass, water passes, output pass with its image steps and last terrain pass, GPU timestamps",
             timings,
         }, OpticalTimingJson));
 
@@ -205,7 +209,8 @@ public sealed partial class PresentationSmokeTests
                     Percentile(samples[index], .5, value => value.RainMicroseconds),
                     Percentile(samples[index], .5, value => value.WaterMicroseconds),
                     Percentile(samples[index], .5, value => value.TerrainMicroseconds),
-                    Percentile(samples[index], .5, value => value.CloudShadowMicroseconds)));
+                    Percentile(samples[index], .5, value => value.CloudShadowMicroseconds),
+                    Percentile(samples[index], .5, value => value.ImageMicroseconds)));
                 Console.WriteLine($"OPTICAL EFFECT {view} {names[index]}: {size.Width}x{size.Height}; median={median:0.0} us; " +
                     $"p95={p95:0.0} us; aboveAir={above:0.0} us; frames={samples[index].Count}");
             }
@@ -305,6 +310,10 @@ public sealed partial class PresentationSmokeTests
         return
         [
             new("air", air),
+            // The image time of these rows minus that of the first one is the cost of each step.
+            new("image-exposure", air, Image: new() { AutoExposure = new(1f / 60) }),
+            new("image-glow", air, Image: new() { Glow = .05f }),
+            new("image", air, Image: new() { AutoExposure = new(1f / 60), Glow = .05f, Dither = true }),
             new("clouds", clouds),
             new("clouds-reduced", WithReducedClouds(clouds)),
             new("clouds-reduced-water", WithReducedClouds(clouds), Water: true),
