@@ -194,6 +194,7 @@ float3 SnowGroundColor(float3 color, float3 local, float3 normal) { return color
 
 #if !defined(TERRAIN_PBR)
 #include "TerrainGrain.hlsli"
+#include "WetGround.hlsli"
 
 // Light of the sky above, of the ground below and through leaves. The class PropSkyLight is the CPU reference and explains
 // the steps and the packed constants.
@@ -229,6 +230,14 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
     float4 color = Tint * input.Color * albedo;
 #endif
     color.rgb = SnowGroundColor(color.rgb, input.Local, input.Normal);
+#if defined(TERRAIN_GROUND)
+    float wet = WetGroundWeight(input.Local, input.Normal);
+    // Derivatives run before every branch that depends on the pixel.
+    float3 wetAcross = ddx(input.Local);
+    float3 wetDown = ddy(input.Local);
+    [branch] if (wet > 0)
+        color.rgb = WetGroundColor(color.rgb, wet);
+#endif
     float sunlight = CloudSunlight(input.Local);
     visibility *= sunlight;
     // A color without separate sunlight holds it already.
@@ -252,12 +261,15 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             direct *= range * range / (range * range + squared);
         }
         float magnitude = dot(input.Normal, input.Normal);
+        // Normal with the fine structure of the ground, for the reflection of wet ground.
+        float3 detail = input.Normal;
 #if defined(TERRAIN_GROUND)
         [branch] if (route > 3 && magnitude > 0)
         {
             float3 surface = input.Normal * rsqrt(magnitude);
             float3 normal = surface;
             ApplyGround(input.Local, float3(FogDepth.w, SunDirect.w, SunAmbient.w), input.GroundLow, input.GroundHigh, rock, color.rgb, normal);
+            detail = normal;
             color.a = 1;
             float facing = saturate(8 * dot(surface, toLight));
             color.rgb *= SunAmbient.rgb + direct * visibility * facing * saturate(dot(normal, toLight));
@@ -302,6 +314,7 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             float3 normal = surface;
             // The opacity of the vertex color carries the strength. It must not reach the opaque scene.
             ApplyTerrainGrain(input.Local, float3(FogDepth.w, SunDirect.w, SunAmbient.w), input.Color.a, rock, color.rgb, normal);
+            detail = normal;
             color.a = 1;
             // A tilted grain normal must not collect sunlight on a face that points away from the sun.
             float facing = saturate(8 * dot(surface, toLight));
@@ -311,6 +324,12 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             color.rgb *= SunAmbient.rgb + direct * visibility * saturate(dot(input.Normal * rsqrt(magnitude), toLight));
         else
             color.rgb *= SunAmbient.rgb;
+#if defined(TERRAIN_GROUND)
+        // The fine structure moves with the render origin through the same lanes. Without it the ground has no puddles.
+        [branch] if (wet > 0)
+            color.rgb = WetGroundLight(color.rgb, input.Local, float3(FogDepth.w, SunDirect.w, SunAmbient.w),
+                sqrt(max(dot(wetAcross, wetAcross), dot(wetDown, wetDown))), route > 1, input.Normal, detail, wet, toLight, direct * visibility);
+#endif
     }
     if (FogColorOpacity.a > 0.0)
     {
