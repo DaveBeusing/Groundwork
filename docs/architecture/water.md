@@ -132,5 +132,5 @@ the depth target always allows a shader view.
   counts as dry in some places from 20 km away. Views from that far need a larger near plane, as the globe has.
 - The GPU time of ice is not measured yet; `layers-water-ice` in `globe-down` reports closed ice across the screen. Close floes cost a search over 27 points for each pixel.
 - Spray takes no distance fog, because it ends after 54 m. It meets solid objects with a hard edge.
-- No caustics, no shadows on the water and no reflection of terrain.
+- The light on the ground comes from the full sea alone. Terrain neither shades the water nor shows in its reflection.
 - The diagnostic snapshot grows by 40 bytes for the new passes, also without water.
