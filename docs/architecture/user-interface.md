@@ -51,6 +51,7 @@ and `LastPresentedSequence` keep their meaning. A marker that follows something 
 - Each frame in flight keeps its list. An unchanged list is neither copied nor allocated again.
 - A new atlas replaces the old one. The old one is released after the last frame that uses it. The copy for the upload
   goes as soon as its frame has finished.
+- Removing the list keeps the buffer and the atlas, at most 16 MiB, until the renderer ends, so showing it again is cheap.
 - A resize keeps everything. A new renderer, also after a lost device, starts without a list and uploads the atlas again.
 - If the device cannot create these resources, the scene goes on without an interface and the renderer does not try again.
   `UserInterfaceUnavailable` tells the host, which should then offer another way to read and leave the game.
