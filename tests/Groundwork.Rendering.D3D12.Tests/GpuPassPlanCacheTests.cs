@@ -132,6 +132,7 @@ public sealed class GpuPassPlanCacheTests
         yield return (shape with { Texture = texture }, shape with { Texture = texture with { Height = 8 } });
         yield return (shape with { Texture = texture }, shape with
             { Texture = texture with { Format = RenderResourceFormat.Rgba8UnormSrgb } });
+        yield return (shape, shape with { UserInterface = true });
         yield return (shape, shape with { MaterialConstants = true });
         var material = shape with { MaterialConstants = true };
         yield return (material, material with { MaterialMaps = [texture] });
