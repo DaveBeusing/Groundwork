@@ -16,7 +16,8 @@ Material inputs, vertex colors, sunlight and fog are linear ([ADR-0009](../adr/A
 
 `GpuDevice.EncodeSceneColor` is the CPU reference for the curve.
 
-Optional [rain](rain.md) blends into the scene target directly before the `SceneOutput` pass. Optional [water](water.md) follows the opaque passes.
+Optional [rain](rain.md) blends into the scene target directly before the `SceneOutput` pass. Optional [water](water.md) follows the opaque passes. The optional
+[user interface](user-interface.md) follows this pass at the size of the window.
 
 ## Scene extent
 
