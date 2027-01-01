@@ -59,6 +59,10 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
+    // Ground and water read the map for each pixel, spray for each vertex.
+    private const D3D12_RESOURCE_STATES CloudShadowRead = D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE |
+        D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+
     private ID3D12Resource* CreateCloudShadowMap()
     {
         var description = Texture(CloudShadowChart.Texels, CloudShadowChart.Texels * CloudShadowChart.Levels, CloudShadowFormat,
@@ -66,7 +70,7 @@ internal sealed unsafe partial class GpuDevice
         var allocation = _device->GetResourceAllocationInfo(1, 1, &description).SizeInBytes;
         EnsureFrameSrv();
         var resource = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT, description,
-            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            CloudShadowRead);
         ObserveResource(resource, D3D12ResourceOwner.Optical, allocation);
         var write = new D3D12_UNORDERED_ACCESS_VIEW_DESC
         {
@@ -123,7 +127,7 @@ internal sealed unsafe partial class GpuDevice
         const D3D12_RESOURCE_STATES write = D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         // The bulges stay readable by pixels alone: light samples leave them out, so this pass never reads them.
         RecordTransition(commands, _cloudColumns, pixel, compute);
-        RecordTransition(commands, _cloudShadow, pixel, write);
+        RecordTransition(commands, _cloudShadow, CloudShadowRead, write);
         commands->SetPipelineState(_cloudShadowPipeline);
         commands->SetComputeRootSignature(_cloudShadowRoot);
         commands->SetComputeRootConstantBufferView(0, frameConstants);
@@ -133,7 +137,7 @@ internal sealed unsafe partial class GpuDevice
         *(CloudShadowView*)(_cloudShadowMapped + (_nextFrame * CloudShadowSlots + CloudShadowSlots - 1) * CloudShadowConstantStride +
             sizeof(CloudShadowConstants)) = CloudShadowView.Create(scene, _cloudShadowSky, (float)target.Width / target.Height);
         commands->Dispatch(CloudShadowChart.Texels / 8, CloudShadowChart.Texels * CloudShadowChart.Levels / 8, 1);
-        RecordTransition(commands, _cloudShadow, write, pixel);
+        RecordTransition(commands, _cloudShadow, write, CloudShadowRead);
         RecordTransition(commands, _cloudColumns, compute, pixel);
         commands->SetPipelineState(_pipeline);
     }
@@ -200,15 +204,16 @@ internal sealed unsafe partial class GpuDevice
         _waterCloudShadow = WriteCloudShadowConstants(scene with { World = System.Numerics.Matrix4x4.Identity, View = turn }, CloudShadowSlots - 2);
     }
 
-    private void BindWaterCloudShadow(ID3D12GraphicsCommandList* commands)
+    // The constants at this root parameter and the map at the next one.
+    private void BindWaterCloudShadow(ID3D12GraphicsCommandList* commands, uint rootIndex)
     {
         var shaded = _recordingCloudShadow;
         if (shaded) ObserveUse(_cloudShadow);
-        commands->SetGraphicsRootConstantBufferView(3, _waterCloudShadow);
+        commands->SetGraphicsRootConstantBufferView(rootIndex, _waterCloudShadow);
         var map = _sceneColorSrv->GetGPUDescriptorHandleForHeapStart();
         map.ptr += (ulong)(shaded ? WaterCloudShadow : WaterNoCloudShadow) *
             _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        commands->SetGraphicsRootDescriptorTable(4, map);
+        commands->SetGraphicsRootDescriptorTable(rootIndex + 1, map);
     }
 
     /// <summary>Props share the shade of the terrain that was drawn last.</summary>

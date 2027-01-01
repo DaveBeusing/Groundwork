@@ -142,7 +142,7 @@ internal sealed unsafe partial class GpuDevice
         var depth = heap->GetGPUDescriptorHandleForHeapStart();
         depth.ptr += _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         commands->SetGraphicsRootDescriptorTable(2, depth);
-        BindWaterCloudShadow(commands);
+        BindWaterCloudShadow(commands, 3);
         DrawWaterSurfaces(commands, target);
         RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE);
