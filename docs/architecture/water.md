@@ -53,13 +53,13 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
   the wind from a fixed set of 96, and fades out where the next direction takes over. Long waves keep closer to the wind.
 - **Height:** the eight longest waves, from 5 m, have a height: a spread of 0.3 m in a fresh breeze and 0.4 m in a storm, at
   most three times that. Each pixel searches for the first crossing of its ray in up to 10 steps, 20 for a camera between the
-  crests. Crests are steeper than troughs. Three slow noise fields bend the crests and gather high waves in groups.
+  crests, and a curve through three heights gives the exact place. Crests are steeper than troughs. Three slow noise fields bend the crests and gather high waves in groups.
 - **Limits of the height:** waves flatten to a quarter over shallow ground, which lets them lap at the beach, and close to a
   low camera, so they never cover it. Ice calms them, and closed ice lies still. Where the height is less than half a pixel the surface is the sphere.
 - **Depth:** `WaterDepth` writes the smooth sphere, and the shape of the waves only where crests rise above its horizon for a
   low camera. Sky, clouds, fog and rain do not need more.
 - **Foam:** crests above a height break. In a storm their foam covers a tenth of the open sea, below a wind of 0.15 there is none. It stays
-  behind for about a second, tears into bands and becomes its mean far away. Over shallow ground more crests break, and the
+  behind for about a second, for which the longest waves turn back three times, tears into bands and becomes its mean far away. Over shallow ground more crests break, and the
   edge of the water has foam of its own. Foam is lit as the ice is, and needs sunlight.
 - **Wet ground:** ground just above the water, as high as the waves reach there, is darker up to 160 m away. This includes any other
   object at that height.
@@ -112,7 +112,7 @@ the depth target always allows a shader view.
 - The proposed GPU limits at 1920x1080 on the reference laptop are 0.6 ms with the whole screen covered and 0.2 ms with a
   coast in view. They are not measured yet. `benchmarks/Measure-OpticalEffects.ps1` reports the passes as `waterUs`:
   the view `globe-down` fills the screen, and `layers-water` in `world-day` looks along the beach to the horizon.
-- On a software device the passes take 3.5 to 4 times as long as before waves had a height, and the simple sea 2 to 2.4 times.
+- On a software device the passes take 2.5 to 3 times as long as before waves had a height, and the simple sea 1.6 to 2 times.
   Before, they took up to 0.19 ms on the reference laptop. A new GPU measurement against the limit of 0.6 ms is open.
 - The waves do not follow the coast: without a map of the ground they do not turn towards the beach. They are a picture only.
   `RenderWater.RadiusMeters` stays the level for the game.

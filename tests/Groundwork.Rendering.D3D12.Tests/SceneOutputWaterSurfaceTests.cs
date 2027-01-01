@@ -154,6 +154,22 @@ public sealed class SceneOutputWaterSurfaceTests
     }
 
     [TestMethod]
+    public void ThreeHeightsFindTheCrossingOfACurvedWave()
+    {
+        // The ray falls faster and faster towards the wave and crosses it at 7 m.
+        static float Gap(float at) => 49 - at * at;
+        foreach (var between in new[] { 6.2f, 7.9f })
+        {
+            var found = WaterSurface.FindCrossing(5, Gap(5), between, Gap(between), 9, Gap(9));
+            // A line alone is 0.1 m off.
+            Assert.AreEqual(7, found, .05f, $"Third point at {between} m.");
+        }
+        // A third point above the first or below the last leaves the line between the two closest sides.
+        Assert.IsInRange(6f, 9f, WaterSurface.FindCrossing(5, 1, 6, 2, 9, -1));
+        Assert.IsInRange(5f, 6f, WaterSurface.FindCrossing(5, 1, 6, -2, 9, -1));
+    }
+
+    [TestMethod]
     public void LongWavesAreFasterAndTheSeaStandsStillWithoutTime()
     {
         double last = 0;
