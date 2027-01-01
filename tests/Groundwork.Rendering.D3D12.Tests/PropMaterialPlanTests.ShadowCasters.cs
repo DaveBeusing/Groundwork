@@ -12,11 +12,14 @@ public sealed partial class PropMaterialPlanTests
     private static readonly PropModel Rock = new(2, 1, 1, 12, 8, 9);
 
     [TestMethod]
-    public void BlendedCastersShareTheMapInTheProportionOfThePicture()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void BlendedCastersShareTheMapInTheProportionOfThePicture(bool table)
     {
         var model = new PropModel(1, 1, .5f, 40, 10, 20);
         var owner = new PropCellAdmission(new(1, 1, 1, 1, 2), 1, 1, [model]);
         owner.EnableFade();
+        if (table) owner.EnableShadowTable(1);
         owner.Publish(new(Guid.NewGuid(), 1, 1, 1), [default]);
         Assert.AreEqual(PropCellResult.Accepted, owner.TryRequest(default, 1, out var request));
         Assert.AreEqual(PropCellResult.Accepted, owner.TryStage(request, default, [new(0, 0, default, Quaternion.Identity, 1, 0)]));
@@ -277,12 +280,14 @@ public sealed partial class PropMaterialPlanTests
                     else owner.SelectFramePacked(eye, all, null, out _);
                     owner.CommitFrame();
                 }
+                // The meshes are those of the last frame, and the light can already see them from elsewhere.
+                if (frame % 2 == 1) eye = eye with { X = eye.X + 45 };
                 var x = Vector3.Normalize(new(random.NextSingle() + .1f, random.NextSingle() - .5f, random.NextSingle() - .5f));
                 var y = Vector3.Normalize(Vector3.Cross(x, new(.2f, 1, .3f)));
                 var origin = new PropPoint(eye.X + random.NextDouble(), 0, eye.Z + random.NextDouble());
                 var column = new PropShadowColumn(x, y, random.NextDouble() * 30 - 15, random.NextDouble() * 30 - 15, world == 5 ? 150 : 5 + random.NextDouble() * 50);
                 foreach (var (casters, fading, fraction, blended) in new[] { (stageMasks, 0UL, 0d, 0UL), (stageMasks, stageMasks, .25, 0UL),
-                    (0b0101UL, 0b0001UL, .5, 0UL), (stageMasks, 0b0001UL, .25, 0b0011UL) })
+                    (0b0101UL, 0b0001UL, .5, 0UL), (stageMasks, 0UL, 0d, 0b0101UL), (stageMasks, stageMasks, .25, 0b0111UL) })
                 {
                     var (expected, actual) = (Cast(owners[0]), Cast(owners[1]));
                     CollectionAssert.AreEqual(expected, actual, $"World {world}, frame {frame}.");

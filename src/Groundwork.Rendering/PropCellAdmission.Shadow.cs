@@ -194,7 +194,7 @@ public sealed partial class PropCellAdmission
                 ? ModelFadeDistances(model, distanceFraction) : (double.MaxValue, double.MaxValue);
         if (_shadowTable is { } table)
         {
-            SelectShadowCasters(table, eye, renderOrigin, column, casters, fading, blended, payloadBySlot, progress, begin, end, selection);
+            SelectShadowCasters(table, eye, renderOrigin, column, casters, fading, payloadBySlot, progress, begin, end, blended, selection);
             return;
         }
         for (var slot = 0; slot < _cells.Length; slot++)
@@ -203,8 +203,7 @@ public sealed partial class PropCellAdmission
                 continue;
             if (!ReachesColumn(cell, eye, renderOrigin, column, out var center, out var local, out var cellX, out var cellY))
                 continue;
-            var offset = new Vector3((float)local.X, (float)local.Y, (float)local.Z);
-            selection.BeginCell(offset);
+            selection.BeginCell(new((float)local.X, (float)local.Y, (float)local.Z));
             var instances = cell.Instances;
             for (var i = 0; i < instances.Length; i++)
             {
@@ -222,27 +221,32 @@ public sealed partial class PropCellAdmission
                 var squared = x * x + y * y + z * z;
                 if (squared > (double)_models[model].Range * _models[model].Range)
                     continue;
-                var distance = Math.Sqrt(squared);
-                var hidden = HiddenPart(distance, time, begin[model], end[model]);
+                var hidden = HiddenPart(Math.Sqrt(squared), time, begin[model], end[model]);
                 if (hidden >= 255)
                     continue;
                 float nearX = (float)center.X + t.X, nearY = (float)center.Y + t.Y, nearZ = (float)center.Z + t.Z;
-                AddShadowCaster(selection, MathF.Sqrt(nearX * nearX + nearY * nearY + nearZ * nearZ), distance,
-                    model * 2 + (cell.Near[i] ? 0 : 1), (uint)payload[i], hidden, (blended >> model & 1) != 0);
+                var ringDistance = MathF.Sqrt(nearX * nearX + nearY * nearY + nearZ * nearZ);
+                if ((blended >> model & 1) != 0)
+                    AddBlendedCaster(model, Math.Sqrt(squared), hidden, ringDistance, (uint)payload[i], selection);
+                else
+                    selection.AddToCell(ringDistance, model * 2 + (cell.Near[i] ? 0 : 1),
+                        (uint)payload[i] | hidden << PropShadowSelection.HiddenShift);
             }
         }
     }
 
-    // Both meshes of a blended model add up to the whole, so the two patterns of the shader leave no gap between them.
-    private void AddShadowCaster(PropShadowSelection selection, float ringDistance, double distance, int group, uint payload,
-        uint hidden, bool blended)
+    // Both parts add up to the whole, so the two patterns of the shader leave no gap between the meshes.
+    private void AddBlendedCaster(int model, double distance, uint hidden, float ringDistance, uint payload, PropShadowSelection selection)
     {
-        var shown = 255 - hidden;
-        var near = blended ? (uint)Math.Round(NearMeshShare(_models[group >> 1], distance) * shown) : (group & 1) == 0 ? shown : 0;
-        if (near != 0)
-            selection.AddToCell(ringDistance, group & ~1, payload | (255 - near) << PropShadowSelection.HiddenShift);
-        if (near != shown)
-            selection.AddToCell(ringDistance, group | 1, payload | (255 - (shown - near)) << PropShadowSelection.HiddenShift);
+        var near = (uint)Math.Round(NearMeshShare(_models[model], distance) * (255 - hidden));
+        Add(0, near);
+        Add(1, 255 - hidden - near);
+
+        void Add(int lod, uint part)
+        {
+            if (part != 0)
+                selection.AddToCell(ringDistance, model * 2 + lod, payload | (255 - part) << PropShadowSelection.HiddenShift);
+        }
     }
 
     private static uint HiddenPart(double distance, float time, double begin, double end)

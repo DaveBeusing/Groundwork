@@ -185,6 +185,7 @@ public sealed partial class D3D12PropCells
             (fade.IsEnabled ? GpuDevice.PropFadeCpuUpperBoundBytes(limits, assets.Length, blends) : 0);
         if (cpuBytes > MaximumGpuBytes)
             throw new ArgumentOutOfRangeException(nameof(limits));
+        // Keeping the casters together is the last choice, so the blend of the meshes counts before it.
         var packedBytes = PropCellAdmission.PackedSelectionUpperBoundBytes(limits, assets.Length) +
             (blends ? PropCellAdmission.MeshBlendUpperBoundBytes(limits) : 0);
         packedSelection &= cpuBytes + packedBytes <= MaximumGpuBytes;
