@@ -50,11 +50,13 @@ cbuffer WaterFrame : register(b0)
     int3 FloeCell;
     float FloeScale;
     float3 FloePlace;
-    float Padding3;
+    // How strongly the waves bend the light that draws the pattern on the ground.
+    float LensStrength;
     int3 FieldCell;
     float FieldScale;
     float3 FieldPlace;
-    float Padding4;
+    // The same for the spread of all waves together, which decides how bright the pattern is on average.
+    float LensSpread;
     float3 IceLight;
     // How far crests rise and troughs fall at most. Zero is a smooth sphere.
     float WaveReach;
@@ -75,7 +77,8 @@ cbuffer WaterFrame : register(b0)
     int3 GroupCell;
     float GroupScale;
     float3 GroupPlace;
-    float Padding7;
+    // Part of the light on the ground that comes straight from the sun and that waves gather. Zero shows no pattern.
+    float SeabedLight;
     // How far each breaking wave turns in the 0.35 seconds between two looks back: cosine and sine, for two waves each.
     float4 Turns[(TallWaves - FirstBreaking + 1) / 2];
 };
@@ -109,6 +112,13 @@ static const float GroupPhase = 3.2;
 static const float GroupGain = 0.45;
 static const float3 FoamAlbedo = float3(0.72, 0.75, 0.76);
 static const float WaterIndex = 1.33;
+// Light of the sun on shallow ground. Waves from 0.4 to 1.3 m are its lenses.
+static const int FirstLens = 2;
+static const int LastLens = 8;
+static const float SeabedDepth = 8;
+static const float SeabedFocus = 3;
+static const float LensPush = 1;
+static const float LensBlur = 0.25;
 static const float LastDepth = 0.99999994;
 static const float Pi = 3.14159265;
 static const float FieldShare = 0.45;
@@ -511,6 +521,44 @@ float Foam(float3 direction, float distance, float facing, float height, float3 
     return lerp(foam, FoamShare, mean);
 }
 
+// How much the waves above gather the light of the sun on the ground, one on average. Each wave is a lens, and the
+// determinant of all lenses together says how far the light between neighboring rays is drawn together.
+float GatherLight(float3 direction, float behind, float3 normal, float facing, float bottom)
+{
+    float pixel = behind * PixelAngle;
+    float number = LongNumber * pow(NumberRatio, WaveCount - 1 - LastLens);
+    float clear = (1 - Smooth(0.5 * SeabedDepth, SeabedDepth, bottom)) * Smooth(0, 0.3, bottom) *
+        (1 - Smooth(0.5, 2, pixel * number / facing));
+    [branch]
+    if (clear <= 0)
+        return 1;
+    // Back from the ground to the surface, along the light that the water has bent.
+    float3 side = (Sun - normal * dot(Sun, normal)) / WaterIndex;
+    float3 place = direction * behind + (normal + side / sqrt(1 - dot(side, side))) * bottom;
+    float3 along = normalize(Waves[WaveCount - 1].xyz - normal * dot(Waves[WaveCount - 1].xyz, normal));
+    float3 aside = cross(normal, along);
+    // Far below, the light of many lenses mixes and none of them stays sharp.
+    float reach = SeabedFocus * (1 - exp(-bottom));
+    float push = 0, first = 1, second = 1, mixed = 0;
+    [unroll]
+    for (int index = LastLens; index >= FirstLens; index--)
+    {
+        float4 wave = Waves[index];
+        float sine = sin(wave.w + dot(wave.xyz, place) + push);
+        push += LensPush * sine;
+        float width = number * pixel / facing;
+        float bend = reach * LensStrength * sine * Slopes[index / 4][index % 4] / number * exp(-0.3 * width * width);
+        float x = dot(wave.xyz, along), y = dot(wave.xyz, aside);
+        first -= bend * x * x;
+        second -= bend * y * y;
+        mixed -= bend * x * y;
+        number *= NumberRatio;
+    }
+    // Measured, so that the ground keeps its brightness on average.
+    float gathered = min(1.43 - 0.85 * reach * LensSpread, 1.1) / (LensBlur + abs(first * second - mixed * mixed));
+    return 1 + SeabedLight * clear * (gathered - 1);
+}
+
 float Fresnel(float cosine, float variance)
 {
     float deviation = sqrt(variance);
@@ -708,6 +756,9 @@ WaterPixel Above(WaterVertex input, bool simple)
         float3 sky = lerp(Horizon, Zenith, sqrt(saturate(dot(reflected, normal))));
         float3 through = depth < 1 ? exp(-Extinction * (way + bottom)) : 0;
         keep = through * (1 - fresnel);
+        [branch]
+        if (!simple && SeabedLight != 0 && depth < 1 && bottom < SeabedDepth)
+            keep *= GatherLight(direction, behind, normal, facing, bottom);
         float3 deep = Deep;
         if (!simple)
         {

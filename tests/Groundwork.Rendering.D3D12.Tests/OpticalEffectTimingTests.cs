@@ -9,7 +9,7 @@ public sealed partial class PresentationSmokeTests
     private static readonly JsonSerializerOptions OpticalTimingJson = new() { WriteIndented = true };
 
     private sealed record OpticalEffect(string Name, RenderSky Sky, bool KeepsHistory = false, float Rain = 0, float Snow = 0, bool Water = false,
-        bool SimpleWater = false, bool Ground = false, bool Grain = false, bool Occlusion = false, bool Temporal = false, bool Shadow = false,
+        bool SimpleWater = false, bool SeabedLight = false, bool Ground = false, bool Grain = false, bool Occlusion = false, bool Temporal = false, bool Shadow = false,
         bool Rock = false, bool Textures = false);
 
     private sealed record OpticalEffectTiming(string View, string Effect, int Width, int Height, double MedianMicroseconds,
@@ -45,7 +45,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
             // Five globe views include temporal layers; closed ice and lake add two rows.
-            Assert.HasCount(28 + 5 * 4 + 2, timings);
+            Assert.HasCount(29 + 5 * 4 + 2, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -138,7 +138,7 @@ public sealed partial class PresentationSmokeTests
                     Sky = effect.Sky with { Forward = down.Forward, Up = down.Up } }
                 : camera with
                 { Sky = effect.Sky, Rain = effect.Rain > 0 ? NaturalRain(camera, effect.Rain) with { Snow = effect.Snow } : null,
-                    Water = effect.Water ? NaturalWater(camera, .5) with { Simple = effect.SimpleWater } : null,
+                    Water = effect.Water ? NaturalWater(camera, .5) with { Simple = effect.SimpleWater, SeabedLight = effect.SeabedLight } : null,
                     CloudShadows = effect.Shadow ? new(1) : null };
         }
 
@@ -325,6 +325,7 @@ public sealed partial class PresentationSmokeTests
             new("clouds", clouds),
             new("clouds-reduced", WithReducedClouds(clouds)),
             new("clouds-reduced-water", WithReducedClouds(clouds), Water: true),
+            new("clouds-reduced-water-seabed", WithReducedClouds(clouds), Water: true, SeabedLight: true),
             new("clouds-reduced-water-simple", WithReducedClouds(clouds), Water: true, SimpleWater: true),
             new("layers", layers),
             new("layers-water", layers, Water: true),
