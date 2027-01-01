@@ -1004,6 +1004,14 @@ internal sealed unsafe partial class GpuDevice
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.RainEnd = shadowTiming.Stamp(commands, ref timingLayout);
             }
+            else if (pass == GpuPassPlan.UserInterface)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.InterfaceStart = shadowTiming.Stamp(commands, ref timingLayout);
+                DrawInterface(commands, output);
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.InterfaceEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
             else if (pass == GpuPassPlan.OpticalComposite)
             {
                 // Reuse the retired diagnostic query pair; the pass identity remains OpticalComposite.

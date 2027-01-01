@@ -85,7 +85,7 @@ wider margins, by the level part of their step. Single heaps and storms keep sha
 
 ## Shade on the ground
 
-`RenderScene.CloudShadows` is off by default. With it, terrain and props receive only the share of the direct sunlight that the layers let through. `Strength` scales the effect. Ambient light stays as the caller sets it, so a caller that already dims its sunlight for an overcast sky must not count the clouds twice. A terrain color without separate sunlight holds its light already: `SunlightInColor` tells which share of it is direct. Without `CloudLayers` and `CloudLighting` in the sky, or without the optical volume, the ground keeps its full light.
+`RenderScene.CloudShadows` is off by default. With it, terrain, props, water and ice receive only the share of the direct sunlight that the layers let through. `Strength` scales the effect. Ambient light stays as the caller sets it, so a caller that already dims its sunlight for an overcast sky must not count the clouds twice. A terrain color without separate sunlight holds its light already: `SunlightInColor` tells which share of it is direct. Glint, foam and ice follow the sunlight of the water. The light that deep water sends back loses the part that the sun has in it. A view below the surface has no shade. Without `CloudLayers` and `CloudLighting` in the sky, or without the optical volume, the ground keeps its full light.
 
 `CloudShadow.hlsl` writes one map in each frame, 1.25 MiB in five squares of 256 × 256 texels. Each square has texels twice as large as the one inside it. A texel stands for a place on the lowest cloud base and holds `exp(-(1 - g²) τ)` along the light through all layers, with the asymmetry g = 0.85 of the droplets: light that they turn by a small angle still counts as direct. Every layer takes 12 to 40 samples, 16 for each cell that the light crosses. A second channel holds the same for the upper two layers alone. Ground above the lowest base keeps of each layer the part of its height that is left overhead, so a peak above a closed deck stands in the sun. The upper two share one channel and count by their cover times optical depth.
 
@@ -107,7 +107,7 @@ percent, which is within the noise of that device.
 ## Not covered
 
 - Native D3D12 output and installed game use.
-- Shadows of clouds on water, shafts of light, softer ambient light below a deck, rain below a cloud and lightning.
+- Shafts of light, softer ambient light below a deck, rain below a cloud and lightning.
 - Absorption by the drop size and colour of real clouds. All wavelengths have the same extinction.
 
 ## Sources

@@ -1,0 +1,22 @@
+{
+  "texelsPerEm": 48,
+  "distanceRange": 6,
+  "width": 512,
+  "fonts": [
+    {
+      "name": "body",
+      "file": "Barlow-Medium.ttf",
+      "source": "https://github.com/google/fonts/tree/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/barlow",
+      "license": "OFL-1.1",
+      "characters": ["0020-007E", "00A0", "00B0", "00B7", "00C4", "00D6", "00DC", "00DF", "00E4", "00F6", "00FC", "2013", "201C", "201E", "20AC", "2212"],
+      "symbols": [
+        { "name": "21E7", "path": "M12 3 L21 13 H16 V21 H8 V13 H3 Z", "box": 24, "source": "Groundwork", "license": "Apache-2.0" }
+      ]
+    }
+  ],
+  "icons": [
+    { "name": "square", "path": "M4 4 H20 V20 H4 Z", "box": 24, "source": "Groundwork", "license": "Apache-2.0" },
+    { "name": "disc", "path": "M2 12 a10 10 0 1 0 20 0 a10 10 0 1 0 -20 0 Z", "box": 24, "source": "Groundwork", "license": "Apache-2.0" },
+    { "name": "check", "path": "M4 12 L10 18 L20 6", "box": 24, "stroke": 2.5, "source": "Groundwork", "license": "Apache-2.0" }
+  ]
+}
