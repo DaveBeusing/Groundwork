@@ -13,7 +13,7 @@ the winding of a mesh does not matter. Blocks and stones get flat faces.
 **Light.** The color is `ambient + direct * max(0, normal · sun)`, the same rule
 as for terrain. A prop is therefore as bright as the ground beside it, and darker
 than before where it turns away from the sun. Colors that already contain a light
-from one side add to it. Props receive no shadows.
+from one side add to it. Shadows are a [separate option](#shadows-on-props).
 
 **Transport.** The option fills three constants that untextured props left at
 zero. The vertex shader, the vertex format, the root signature, the pipelines and
@@ -35,6 +35,24 @@ of its light that the ground gives back. [#586](https://github.com/DaveBeusing/G
   No new draw, pipeline or vertex format. `PropSkyLight` is the CPU reference, and a WARP test compares the image.
 - **Limits:** the ground counts as sunlit everywhere, so undersides in deep shade are a little too bright. Terrain and props
   with a material keep one ambient light from every side.
+
+## Shadows on props
+
+`VolumeCamera.PropReceiveShadows` puts the shadows of terrain and of casting props on opaque props without a material. It is
+off by default and needs `PropSunlight` and `TerrainShadows`. Without it no pipeline is created and no pixel changes.
+[#590](https://github.com/DaveBeusing/Groundwork/issues/590)
+
+- **Maps:** the two [terrain maps](../wp15-cascades.md) with the same bands, so a shadow runs on from the ground to a trunk.
+  It blends from 22 to 26 m and ends from 60 to 64 m. Only direct sunlight is removed, also the part that passes through leaves.
+- **Filter:** one gather per map instead of four. The edge is about half as soft as on the ground.
+- **Own shadow:** the plane of the triangle gives the slope, as props have no normals. A distance of 0.1 m to the caster
+  keeps a prop out of its own shadow, also where its near and far mesh blend in the map. Parts closer than that to each other
+  cast no shadow on each other.
+- **Depth range:** the option extends both maps by 40 m towards the sun, because a crown can rise above the range of the
+  terrain. The depth of the terrain in the maps changes with it, its shadows do not beyond rounding.
+- **Cost:** a second root signature and pixel shader for the same draws, both created in the first frame that needs them. If
+  that fails, props stay lit as without the option. The proposed limit is 0.15 ms at 1920x1080 in a forest.
+- **Limits:** props with a material and transparent props receive none. A caster is one frame behind the drawn prop.
 
 The GPU time on the reference machine is not measured yet. Therefore the option
 stays off by default.

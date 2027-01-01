@@ -47,6 +47,10 @@ public readonly record struct RenderScene(
     /// <summary>Adds the props that cast shadows to the terrain shadow maps. Needs <see cref="ShadowOrigin"/>.</summary>
     public bool PropShadows { get; init; }
 
+    /// <summary>Lets opaque props without a material receive the shadows of the terrain shadow maps, from terrain and from
+    /// props that cast. Needs <see cref="PropSunlight"/> and <see cref="ShadowOrigin"/>.</summary>
+    public bool PropReceiveShadows { get; init; }
+
     /// <summary>Adds procedural fine structure to sunlit terrain without a material. Holds the canonical position of the
     /// local origin modulo <see cref="TerrainGrainPeriod"/>, so the pattern stays in place when the origin moves.</summary>
     internal Vector3? TerrainGrainOffset { get; init; }
