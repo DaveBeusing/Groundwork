@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.InteropServices;
 using Groundwork.Voxels;
 
@@ -23,6 +24,7 @@ public sealed partial class D3D12Renderer
 
     // Follows _volumeInstalled. The packed arrays stay within the packing charge that the installed generation holds.
     private VolumeTerrainPack? _volumeInstalledPack;
+    private readonly GroundCoverBuilder _groundCovers = new();
     private D3D12VolumeTerrainPreparation _volumePreparation;
 
     /// <summary>Reads the preparation work of the latest generation that became ready.</summary>
@@ -56,6 +58,21 @@ public sealed partial class D3D12Renderer
         internal required int PackedTriangles { get; init; }
         internal int CopiedTriangles { get; init; }
         internal int SharedTriangles { get; init; }
+        /// <summary>How high the drawn ground is sure to reach. Null unless hidden props are skipped.</summary>
+        internal GroundCoverSource? Cover { get; private set; }
+
+        /// <summary>Starts to measure the cover. The native upload usually takes longer, and the caller does not wait.</summary>
+        internal void AddCover(in VolumePublicationInfo window, double cellSize, GroundCoverBuilder builder)
+        {
+            var low = window.Minimum.Vertex(0, 0, 0);
+            var minimum = new Vector3((float)(low.X * cellSize - Origin.X), (float)(low.Y * cellSize - Origin.Y), (float)(low.Z * cellSize - Origin.Z));
+            var parts = Array.ConvertAll(Slices, static slice => new GroundCover.Part(slice.Mesh, slice.First, slice.Count));
+            var maximum = minimum + new Vector3((float)(window.Width * PlanetDescriptor.BrickEdge * cellSize));
+            var (near, origin) = (NearSlices, new PropPoint(Origin.X, Origin.Y, Origin.Z));
+            Cover = new(builder, previous => GroundCover.Create(parts.AsSpan(0, near), parts.AsSpan(near), origin, minimum, maximum, previous));
+            _ = Cover.Read();
+        }
+
         internal bool Appearance => !Slices[0].Mesh.TerrainAppearance.IsEmpty;
     }
 

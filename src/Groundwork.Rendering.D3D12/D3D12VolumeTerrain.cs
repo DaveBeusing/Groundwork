@@ -411,6 +411,8 @@ public sealed partial class D3D12Renderer
                 // The preparation must not outlive the lease or the packing slot of this call.
                 _ = fog?.GetAwaiter().GetResult();
             }
+            if (pack is not null && _diagnosticsOptions.SkipHiddenProps)
+                pack.AddCover(candidate.Info, meshes[0].Descriptor.CellSizeMeters, _groundCovers);
             if (pack is null)
                 return colorRejected ? MeshReplacementSubmissionResult.InvalidRegion : MeshReplacementSubmissionResult.Backpressure;
             lock (_volumeGate)
@@ -1036,6 +1038,7 @@ public sealed partial class D3D12Renderer
         _retirementHooks?.BeforeVolumeUpload?.Invoke(gpu);
         uploadTrace?.Begin(traceEpoch, traceGeneration);
         var prepared = gpu.PrepareVolumeGeometry(candidate.Pack, candidate.NativeLimit, new(uploadTrace, traceEpoch, traceGeneration));
+        prepared.Cover = candidate.Pack.Cover;
         uploadTrace?.Record(GpuVolumeUploadTraceEvent.Prepared, traceEpoch, traceGeneration);
         if (!watchdog.Complete())
         {

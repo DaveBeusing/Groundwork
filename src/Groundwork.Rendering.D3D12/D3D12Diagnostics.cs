@@ -28,6 +28,10 @@ public readonly record struct D3D12DiagnosticsOptions(bool EnableDebugLayer = fa
     /// <summary>Default-off authenticated current-world foreground optical preview.</summary>
     public bool VolumeForegroundOpticalPreview { get; init; }
 
+    /// <summary>Skip groups of props that the drawn volume terrain hides from the eye; unqualified preview, disabled by default.
+    /// The shadows of hidden props stay. Needs the packed prop selection, which is the default.</summary>
+    public bool SkipHiddenProps { get; init; }
+
     /// <summary>Collect optional prop CPU and GPU measurements; disabled by default.</summary>
     public bool EnablePropMeasurements { get; init; }
 
