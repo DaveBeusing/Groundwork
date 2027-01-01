@@ -391,8 +391,9 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             OutputWidth: target.Width, OutputHeight: target.Height, Rain: PrepareRain(frame),
             Water: water == WaterView.Surface, Underwater: water == WaterView.Underwater,
             CompositeOwnsOpaque: CompositeOwnsOpaque,
-            PropShadows: shadows.Props is not null);
-        var reusableColor = _recordingOptical || UsesSceneColor ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
+            PropShadows: shadows.Props is not null, UserInterface: PrepareInterface());
+        // An interface covers the scene, so its buffer is no source for the next frame.
+        var reusableColor = _recordingOptical || UsesSceneColor || shape.UserInterface ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
         // contains the exact output of this scene and its old cascades.
         var reuseColor = !damageReadbackForTests && shape.Near != ShadowPassKind.Draw && shape.Far != ShadowPassKind.Draw &&
@@ -480,7 +481,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 _recordedAtlasRectRestore = false;
                 _recordedAtlasTerrainOverPreservedColor = false;
                 BeginOrbitalCapture(target, submittedFrame, reuseColor, damage.HasValue, subsequent.HasValue);
-                if (_recordingOptical || UsesSceneColor) _orbitalRecording?.MarkUnsupportedComposition();
+                _recordedInterface = false;
+                if (_recordingOptical || UsesSceneColor || shape.UserInterface) _orbitalRecording?.MarkUnsupportedComposition();
                 ShadowTimingLayout timingLayout;
                 if (reuseColor)
                     RecordPreservedAtlasColor(context.Commands, target, frame.Sky.HasValue, out timingLayout);
@@ -579,6 +581,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                                 reuseColor || recordedProps && ReadReusablePropColor() == expected;
                             target.AtlasColor = propsAreReusable && (reuseColor || _recordedFusedTerrainSky || !frame.Sky.HasValue)
                                 ? reusableColor : null;
+                            PublishInterface(next);
                             PublishShadows(shadows);
                             PublishShadowCpuMeasurement(frame.Sequence);
                             PublishOrbitalCapture(target, next);
@@ -870,6 +873,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseSnowGround();
         ReleaseWater();
         ReleaseSceneOutput();
+        ReleaseInterface();
         Release(_fence);
         Release(_queue);
         _depth = _cubeGeometry = null;
