@@ -55,6 +55,14 @@ public sealed partial class PresentationSmokeTests
         Assert.IsTrue(schedule.IsDue(null, now + delay));
         // A change that is taken back in time leaves nothing to draw.
         Assert.IsNull(schedule.Remaining(sameRed, now + delay));
+
+        // Nobody knows the interface of a preceding renderer. Removing it takes one frame as well.
+        schedule = new();
+        schedule.Inherit();
+        Assert.IsFalse(schedule.IsDue(null, now));
+        Assert.IsTrue(schedule.IsDue(null, now + delay));
+        schedule.Show(null);
+        Assert.IsNull(schedule.Remaining(empty, now + 2 * delay));
     }
 
     [TestMethod]

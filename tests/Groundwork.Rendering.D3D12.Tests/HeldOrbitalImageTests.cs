@@ -81,6 +81,11 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(RenderSubmissionResult.Accepted, orbit.TrySubmit(new RenderFrame(1, orbitColor, scene)));
                 await AwaitStatus(orbit, state => state.LastPresentedSequence == 1, token);
                 await AwaitScreen(orbitPixel);
+                if (changeInterface)
+                {
+                    orbit.SetUserInterface(InterfacePanel(Vector3.UnitZ));
+                    await AwaitScreen(0xff0000);
+                }
                 await orbit.StopAsync(token);
             }
 
@@ -109,6 +114,10 @@ public sealed partial class PresentationSmokeTests
 
             if (changeInterface)
             {
+                // The interface of the preceding renderer stays until this one gets its own or none.
+                await AwaitScreen(0xff0000);
+                volume.SetUserInterface(null);
+                await AwaitScreen(orbitPixel);
                 // The image of the preceding renderer stays below an interface of this one. Nothing else is drawn.
                 volume.SetUserInterface(InterfacePanel(Vector3.UnitY));
                 await AwaitScreen(0x00ff00);
@@ -117,7 +126,7 @@ public sealed partial class PresentationSmokeTests
                 volume.SetUserInterface(null);
                 await AwaitScreen(orbitPixel);
                 var drawn = presents.Read(out _).Length;
-                Assert.AreEqual(orbitPresents + 3, drawn);
+                Assert.AreEqual(orbitPresents + 4, drawn);
                 orbitPresents = drawn;
                 Assert.AreEqual(0UL, volume.Read().LastAcceptedSequence);
                 Assert.IsFalse(run.Terrain.CanRequestMask(view), "The hold stays confirmed.");

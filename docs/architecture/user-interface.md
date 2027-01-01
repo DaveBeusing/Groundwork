@@ -87,7 +87,8 @@ encodes that image again and draws the new list over it. No pass of the scene ru
 - **Delay:** the list first waits 16 ms for a scene that brings it along. Further changes do not start that time again.
   Together with one refresh of a 60 Hz display, a change is meant to appear within 50 ms.
 - **Unchanged lists:** a list with the same quads and the same atlas draws no frame, also when it is a new instance.
-- **Source:** only an image that this renderer has presented. A scene that was drawn but not presented is no source, so
+- **Source:** only an image that the window shows: one that this renderer has presented, or a held image of the
+  orbital renderer before it (see below). A scene that was drawn but not presented is no source, so
   nothing can show terrain that the publication withdrew before.
 - **Meaning:** such a frame has no sequence. Publication, mask and hold confirmation, `LastPresentedSequence` and prop
   reports see nothing of it, and it spends no attempt of a first terrain frame that the renderer tries again. The
@@ -96,12 +97,13 @@ encodes that image again and draws the new list over it. No pass of the scene ru
   most one refresh.
 
 There is no such frame without an earlier image, and the list appears with the next scene, mask or redraw: on the default
-route, before the first frame of a new renderer, and after a change of the scene extent until the next scene.
+route, before the first frame of a new renderer without a held orbital image, and after a change of the scene extent until the next scene.
 
 A hold of an orbital image crosses two renderers. The orbital renderer leaves its linear image to the device session when it
 stops cleanly, and the next renderer takes it over instead of creating its own target. After `TryHoldOrbitalImage` the
 interface moves over that image as well. Without the hold, or with another scene extent or output, the image is not used and
-the interface waits for the first terrain or a mask. Until the new renderer gets an interface, the window keeps the old one.
+the interface waits for the first terrain or a mask. Until the host calls
+`SetUserInterface` on the new renderer, the window keeps the old interface. That call can also remove it with null.
 
 ## Limits
 

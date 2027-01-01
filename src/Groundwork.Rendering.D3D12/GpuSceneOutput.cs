@@ -25,10 +25,13 @@ internal sealed unsafe partial class GpuDevice
     internal void KeepPresentedSceneImage() => _sceneImagePresented = UsesSceneColor;
 
     /// <summary>Accepts the image of the preceding orbital renderer as the one in the window, if this device has it.</summary>
-    internal void KeepInheritedSceneImage()
+    /// <returns>True the one time that the image is accepted.</returns>
+    internal bool KeepInheritedSceneImage()
     {
-        _sceneImagePresented |= _sceneImageInherited;
+        var accepted = _sceneImageInherited;
+        _sceneImagePresented |= accepted;
         _sceneImageInherited = false;
+        return accepted;
     }
 
     /// <summary>Leaves the image in the window to the next renderer of the session. Call it only right before the disposal.</summary>

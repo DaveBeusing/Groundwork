@@ -414,8 +414,8 @@ public sealed partial class D3D12Renderer
             }
 
             // With this hold the image of the orbital renderer is the one in the window, as if this renderer had drawn it.
-            if (Volatile.Read(ref _holdsOrbitalImage))
-                gpu.KeepInheritedSceneImage();
+            if (Volatile.Read(ref _holdsOrbitalImage) && gpu.KeepInheritedSceneImage())
+                interfaces.Inherit();
 
             // Only a wake for the scene can change the answer to a rejected frame. The interface wakes the owner as well.
             var sceneRejected = retry.HasValue && rejectedWakes == Volatile.Read(ref _wakes);
@@ -423,7 +423,7 @@ public sealed partial class D3D12Renderer
             // Sequences, confirmations and a hold see nothing of it. A scene that can be drawn always goes first, because
             // on a slow display an interface that changes all the time would take every frame.
             if ((!redraw || sceneRejected) && gpu.HasPresentedSceneImage && !gpu.InterfaceUnavailable &&
-                Volatile.Read(ref _userInterface) is var changed && interfaces.IsDue(changed, Stopwatch.GetTimestamp()))
+                Volatile.Read(ref _userInterfaceSet) && Volatile.Read(ref _userInterface) is var changed && interfaces.IsDue(changed, Stopwatch.GetTimestamp()))
             {
                 if (!chain!.CanBeginFrame())
                 {
@@ -685,7 +685,7 @@ public sealed partial class D3D12Renderer
 
         // The time until a changed interface is due, where the owner could draw it.
         int InterfaceWait() => gpu.HasPresentedSceneImage && !gpu.InterfaceUnavailable &&
-            interfaces.Remaining(Volatile.Read(ref _userInterface), Stopwatch.GetTimestamp()) is { } remaining
+            Volatile.Read(ref _userInterfaceSet) && interfaces.Remaining(Volatile.Read(ref _userInterface), Stopwatch.GetTimestamp()) is { } remaining
             ? (int)Math.Ceiling(remaining.TotalMilliseconds) : Timeout.Infinite;
 
         // A newer neutral mask may submit while the old registration still holds its
