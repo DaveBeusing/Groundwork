@@ -434,10 +434,11 @@ internal sealed unsafe partial class GpuDevice
         firstDescriptor.ptr += OpticalFirstDescriptor * increment;
         var depthDescriptor = firstDescriptor;
         depthDescriptor.ptr += increment;
-        _cloudBulgesRecorded = false;
+        // The cloud shadow wrote both textures before the ground was drawn.
+        if (!_recordingCloudShadow) _cloudBulgesRecorded = false;
         if (frame.Sky.Value.CloudLayers.HasValue)
         {
-            WriteCloudNoise(commands, frameConstants);
+            if (!_recordingCloudShadow) WriteCloudNoise(commands, frameConstants);
             if (_terrainTiming is { MeasuresSky: true } timing) timingLayout.CloudNoiseEnd = timing.Stamp(commands, ref timingLayout);
         }
         if (_recordingReducedClouds) DrawReducedClouds(commands, frameConstants, depthDescriptor);
@@ -494,6 +495,7 @@ internal sealed unsafe partial class GpuDevice
         ReleaseLayeredCloudPipelines();
         ReleaseTemporalCloudPipelines();
         ReleaseCloudNoise();
+        ReleaseCloudShadow();
         Release(_volumeOpticalPipeline);
         Release(_volumeCloudOpticalPipeline);
         Release(_volumeForegroundOpticalPipeline);

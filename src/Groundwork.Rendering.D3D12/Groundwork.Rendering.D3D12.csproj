@@ -129,6 +129,7 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.TemporalCloudResolve.ps.dxil" LogicalName="SceneColor.TemporalCloudResolve.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/CloudColumns.cs.dxil" LogicalName="CloudColumns.cs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/CloudBulges.cs.dxil" LogicalName="CloudBulges.cs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/CloudShadow.cs.dxil" LogicalName="CloudShadow.cs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Water.vs.dxil" LogicalName="Water.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Water.ps.dxil" LogicalName="Water.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/WaterDepth.ps.dxil" LogicalName="WaterDepth.ps.dxil" WithCulture="false" />

@@ -42,6 +42,9 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// <summary>Optional sea around the planet. Only the scene color output draws it.</summary>
     public RenderWater? Water { get; init; }
 
+    /// <summary>Optional shade of the cloud layers of <see cref="Sky"/> on terrain and props.</summary>
+    public RenderCloudShadows? CloudShadows { get; init; }
+
     /// <summary>Optional canonical sky for this volume view.</summary>
     public RenderSky? Sky { get; init; }
 }
@@ -510,6 +513,7 @@ public sealed partial class D3D12Renderer
             Fog = camera.Fog,
             Rain = camera.Rain,
             Water = camera.Water,
+            CloudShadows = camera.CloudShadows,
             Sunlight = camera.Sunlight,
             TerrainMaterial = camera.TerrainMaterial,
             ShadowOrigin = camera.TerrainShadows ? new(camera.View.Frame.Origin.X,
