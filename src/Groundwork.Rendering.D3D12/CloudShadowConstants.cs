@@ -1,0 +1,103 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using Groundwork.Rendering.Optics;
+
+namespace Groundwork.Rendering.D3D12;
+
+/// <summary>Input of Shaders/CloudShadow.hlsli. Lengths are planet radii.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct CloudShadowConstants(Vector4 X, Vector4 Y, Vector4 Z, Vector4 Sun, CloudShadowChart Chart, Vector4 Light)
+{
+    /// <summary>The caller validates the sky, its layers and its light first.</summary>
+    internal static CloudShadowConstants Create(in RenderScene scene, in RenderSky sky, in RenderCloudShadows shadows)
+    {
+        var layers = sky.CloudLayers!.Value;
+        var radius = sky.PlanetRadiusMeters;
+        var forward = Vector3.Normalize(sky.Forward);
+        var right = Vector3.Normalize(Vector3.Cross(forward, sky.Up));
+        var up = Vector3.Cross(right, forward);
+        // View space looks along negative z. The camera is the only place that the scene and the sky share.
+        var planet = scene.World * scene.View * new Matrix4x4(right.X, right.Y, right.Z, 0, up.X, up.Y, up.Z, 0,
+            -forward.X, -forward.Y, -forward.Z, 0, sky.EyeMeters.X, sky.EyeMeters.Y, sky.EyeMeters.Z, 1);
+        var sun = Vector3.Normalize(sky.SunDirection);
+        return new(new Vector4(planet.M11, planet.M21, planet.M31, planet.M41) / radius,
+            new Vector4(planet.M12, planet.M22, planet.M32, planet.M42) / radius,
+            new Vector4(planet.M13, planet.M23, planet.M33, planet.M43) / radius,
+            new(sun, 1 + layers.BaseAltitudeMeters / radius),
+            CloudShadowChart.Create(layers, radius, sky.EyeMeters, sun, sky.CloudLighting!.Value.LightDistanceMeters),
+            new(shadows.SunlightInColor, shadows.Strength));
+    }
+}
+
+/// <summary>Nested squares around the place where the light of the ground below the camera passes the clouds. Each has texels
+/// twice as large as the one inside it. All texels lie on a grid that is fixed to the planet: a moving camera adds new ones at
+/// the border and never changes one in use. The shade of resting clouds therefore rests too. The twin is CloudShadow.hlsli.</summary>
+/// <param name="Centre">Place on the chart, size of the finest texels (a power of two), share of the way to the next size.</param>
+/// <param name="Axis">Index of the planet axis in the middle of the chart, its sign, inverse of the height of all layers.</param>
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct CloudShadowChart(Vector4 Centre, Vector4 Axis)
+{
+    internal const int Texels = 256;
+    internal const int Levels = 5;
+    // Distance in its own texels up to which a square serves. The rest is for the filter and for rounding the centre.
+    private const double Reach = Texels / 2 - 2;
+    private const double TexelsPerCell = 32;
+    // Valleys lie a little below the nominal radius, and the eye sees farther across them.
+    private const double LowestGround = 0.99;
+
+    internal static CloudShadowChart Create(in CloudLayers layers, float planetRadiusMeters, Vector3 eyeMeters, Vector3 sun, float lightDistanceMeters)
+    {
+        var smallestCell = float.MaxValue;
+        for (var index = 0; index < CloudLayers.MaximumLayers; index++)
+            if (layers[index].IsPresent) smallestCell = MathF.Min(smallestCell, layers[index].CellSizeMeters);
+        double radius = planetRadiusMeters;
+        var eye = eyeMeters.Length() / radius;
+        var low = 1 + layers.BaseAltitudeMeters / radius;
+        var top = 1 + layers.TopAltitudeMeters / radius;
+        var up = Vector3.Normalize(eyeMeters);
+        var level = Math.Max(0, (double)Vector3.Dot(up, sun));
+        var through = Vector3.Normalize(up + sun * (float)(Math.Sqrt(level * level - 1 + low * low) - level));
+
+        var size = Vector3.Abs(through);
+        var axis = size.X >= size.Y && size.X >= size.Z ? 0 : size.Y >= size.Z ? 1 : 2;
+        var chart = new CloudShadowChart(default, new(axis, through[axis] < 0 ? -1 : 1, (float)(radius / (layers.TopAltitudeMeters - layers.BaseAltitudeMeters)), 0));
+        var centre = chart.Place(through);
+
+        // The last visible ground and the way of its light through the clouds.
+        var behind = Math.Acos(LowestGround / top);
+        var angle = Math.Acos(Math.Min(1, LowestGround / eye)) + Math.Min(lightDistanceMeters / radius, 2 * behind) + behind;
+        // Texels of the chart grow away from its middle, so the far side counts.
+        var middle = Math.Acos(Math.Min(1, size[axis]));
+        var range = 2 * Math.Tan(Math.Min(middle + angle, 2.8) / 2) - 2 * Math.Tan(middle / 2);
+
+        // The finest squares fade out before the texel size doubles, so the change is not visible.
+        var wanted = Math.Log2(Math.Max(smallestCell / (TexelsPerCell * radius), 2 * range / (Reach * (1 << (Levels - 1)))));
+        var finest = Math.Floor(wanted);
+        return chart with { Centre = new(centre, (float)Math.Pow(2, finest), (float)(wanted - finest)) };
+    }
+
+    /// <summary>Place of a direction from the planet centre on the stereographic chart.</summary>
+    internal Vector2 Place(Vector3 direction)
+    {
+        var turned = (int)Axis.X switch
+        {
+            0 => new Vector3(direction.Y, direction.Z, direction.X),
+            1 => new Vector3(direction.Z, direction.X, direction.Y),
+            _ => direction,
+        };
+        return new Vector2(turned.X, turned.Y) * (2 / (1 + turned.Z * Axis.Y));
+    }
+
+    /// <summary>Inverse of <see cref="Place"/>.</summary>
+    internal Vector3 Direction(Vector2 place)
+    {
+        var square = 0.25f * place.LengthSquared();
+        var turned = new Vector3(place.X, place.Y, Axis.Y * (1 - square)) / (1 + square);
+        return (int)Axis.X switch
+        {
+            0 => new(turned.Z, turned.X, turned.Y),
+            1 => new(turned.Y, turned.Z, turned.X),
+            _ => turned,
+        };
+    }
+}

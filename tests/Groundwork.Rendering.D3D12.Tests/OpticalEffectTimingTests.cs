@@ -9,12 +9,13 @@ public sealed partial class PresentationSmokeTests
     private static readonly JsonSerializerOptions OpticalTimingJson = new() { WriteIndented = true };
 
     private sealed record OpticalEffect(string Name, RenderSky Sky, bool KeepsHistory = false, float Rain = 0, float Snow = 0, bool Water = false,
-        bool Ground = false, bool Grain = false, bool Occlusion = false, bool Temporal = false);
+        bool Ground = false, bool Grain = false, bool Occlusion = false, bool Temporal = false, bool Shadow = false);
 
     private sealed record OpticalEffectTiming(string View, string Effect, int Width, int Height, double MedianMicroseconds,
         double P95Microseconds, double MedianAboveAirMicroseconds, double[] Microseconds, SkyGpuCloudPasses MedianCloudPasses,
         double MedianRainMicroseconds, double MedianWaterMicroseconds, double MedianTerrainMicroseconds,
-        double MedianOcclusionMicroseconds, double MedianTemporalMicroseconds);
+        double MedianOcclusionMicroseconds, double MedianTemporalMicroseconds,
+        double MedianCloudShadowMicroseconds);
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task OpticalEffectGpuTimings()
@@ -48,8 +49,12 @@ public sealed partial class PresentationSmokeTests
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
                 var passes = timing.GetProperty("MedianCloudPasses").Deserialize<SkyGpuCloudPasses>();
-                var layered = effect == "deck" || effect.StartsWith("layers", StringComparison.Ordinal);
-                Assert.AreEqual(layered, passes.NoiseMicroseconds > 0 && passes.CompositeMicroseconds > 0, effect);
+                var layered = effect == "deck" || effect.StartsWith("layers", StringComparison.Ordinal) || effect.EndsWith("-shadow", StringComparison.Ordinal);
+                var shadow = effect.EndsWith("-shadow", StringComparison.Ordinal);
+                Assert.AreEqual(layered, passes.CompositeMicroseconds > 0, effect);
+                // The shadow pass brings the noise forward, and the composite finds it ready.
+                if (!shadow) Assert.AreEqual(layered, passes.NoiseMicroseconds > 0, effect);
+                Assert.AreEqual(shadow, timing.GetProperty("MedianCloudShadowMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect.StartsWith("layers-temporal", StringComparison.Ordinal),
                     passes.TraceMicroseconds > 0 && passes.ResolveMicroseconds > 0, effect);
                 Assert.AreEqual(effect.Contains("-rain", StringComparison.Ordinal) || effect.Contains("snow", StringComparison.Ordinal),
@@ -119,10 +124,11 @@ public sealed partial class PresentationSmokeTests
             AddTimings(night ? "world-night" : "world-day", effects.Select(effect => effect.Name).ToArray(), samples, size);
 
             VolumeCamera View(OpticalEffect effect) => effect.Ground
-                ? down with { TerrainGrain = effect.Grain, AmbientOcclusion = effect.Occlusion ? FullOcclusion : null, Sky = effect.Sky with { Forward = down.Forward, Up = down.Up } }
+                ? down with { TerrainGrain = effect.Grain, AmbientOcclusion = effect.Occlusion ? FullOcclusion : null,
+                    CloudShadows = effect.Shadow ? new(1) : null, Sky = effect.Sky with { Forward = down.Forward, Up = down.Up } }
                 : camera with
                 { Sky = effect.Sky, Rain = effect.Rain > 0 ? NaturalRain(camera, effect.Rain) with { Snow = effect.Snow } : null,
-                    Water = effect.Water ? NaturalWater(camera, .5) : null };
+                    Water = effect.Water ? NaturalWater(camera, .5) : null, CloudShadows = effect.Shadow ? new(1) : null };
         }
 
         using (var gpu = SessionGlobeDevice(warp: warp, diagnostics: warp))
@@ -204,7 +210,8 @@ public sealed partial class PresentationSmokeTests
                     Percentile(samples[index], .5, value => value.WaterMicroseconds),
                     Percentile(samples[index], .5, value => value.TerrainMicroseconds),
                     Percentile(samples[index], .5, value => value.OcclusionMicroseconds),
-                    Percentile(samples[index], .5, value => value.TemporalMicroseconds)));
+                    Percentile(samples[index], .5, value => value.TemporalMicroseconds),
+                    Percentile(samples[index], .5, value => value.CloudShadowMicroseconds)));
                 Console.WriteLine($"OPTICAL EFFECT {view} {names[index]}: {size.Width}x{size.Height}; median={median:0.0} us; " +
                     $"p95={p95:0.0} us; aboveAir={above:0.0} us; frames={samples[index].Count}");
             }
@@ -309,6 +316,7 @@ public sealed partial class PresentationSmokeTests
             new("clouds-reduced-water", WithReducedClouds(clouds), Water: true),
             new("layers", layers),
             new("layers-water", layers, Water: true),
+            new("layers-shadow", layers, Shadow: true),
             new("layers-rain", layers, Rain: .5f),
             new("layers-rain-heavy", layers, Rain: 1),
             new("layers-snow-heavy", layers, Rain: 1, Snow: 1),
@@ -321,6 +329,7 @@ public sealed partial class PresentationSmokeTests
             new("ground-grain", air, Ground: true, Grain: true),
             new("ground-occlusion", air, Ground: true, Occlusion: true),
             new("ground-temporal", air with { Optical = air.Optical!.Value with { ClearDepthIsSky = true } }, Ground: true, Temporal: true),
+            new("ground-grain-shadow", layers, Ground: true, Grain: true, Shadow: true),
             new("layers-aurora-fog", layers with { Aurora = natural.Aurora, GroundFog = VisibleGroundFog }),
             new("layers-temporal-aurora", WithTemporalClouds(layers with { Aurora = natural.Aurora }), KeepsHistory: true),
             new("layers-temporal-fog", WithTemporalClouds(layers with { GroundFog = VisibleGroundFog }), KeepsHistory: true),

@@ -516,6 +516,7 @@ internal sealed unsafe partial class GpuDevice
             commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, data, 0);
         var address = _propData->GetGPUVirtualAddress();
         commands->SetGraphicsRootShaderResourceView(1, address);
+        BindPropCloudShadow(commands, PropCloudTable);
         return address + (uint)_propPayloadCapacity;
     }
 

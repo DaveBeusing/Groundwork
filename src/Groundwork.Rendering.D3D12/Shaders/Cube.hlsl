@@ -166,6 +166,7 @@ VertexOutput VSTerrainAppearance(float3 position : POSITION, float4 color : COLO
 }
 #endif
 
+#include "CloudShadow.hlsli"
 #if !defined(NO_GROUND_SNOW)
 #include "SnowGround.hlsli"
 #else
@@ -203,7 +204,12 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
 {
     float4 color = Tint * input.Color * albedo;
     color.rgb = SnowGroundColor(color.rgb, input.Local, input.Normal);
-    if (SunDirection.w > 0)
+    float sunlight = CloudSunlight(input.Local);
+    visibility *= sunlight;
+    // A color without separate sunlight holds it already.
+    if (SunDirection.w <= 0)
+        color.rgb *= 1 - CloudShadowLight.rgb * (1 - sunlight);
+    else
     {
         float magnitude = dot(input.Normal, input.Normal);
         [branch] if (SunDirection.w > 2)
@@ -714,6 +720,7 @@ float3 DirectBrdf(float3 normal, float3 view, float normalLight, float normalVie
 #if defined(TWILIGHT_PREVIEW)
 float4 ShadeTerrainPbr(VertexOutput input, float shadow)
 {
+    shadow *= CloudSunlight(input.Local);
     // The final cascade visibility already includes PCF, blends and distance fade.
     // Ambient/emissive/fog do not consume the direct BRDF or its material maps.
     float3 geometricNormal = UnitOrZero(input.Normal);
@@ -765,6 +772,7 @@ float4 ShadeTerrainPbr(VertexOutput input, float shadow)
 #else
 float4 ShadeTerrainPbr(VertexOutput input, float shadow)
 {
+    shadow *= CloudSunlight(input.Local);
 #if defined(TERRAIN_APPEARANCE)
     float3 normal = UnitOrZero(input.Normal);
     float3 geometricNormal = normal;
@@ -842,8 +850,14 @@ float ComparePropShadow(Texture2D<float> map, float3 area, float3 local, float3 
     // A steep plane is cut off, because one texel of such a leaf would span metres of depth.
     float2 depthPerTexel = float2(dot(normal, right), dot(normal, up)) *
         (PropShadowInverseDepth / max(normalLight, 0.2)) * float2(texel, -texel);
-    // A tenth of a metre keeps a prop out of its own shadow while its two meshes blend in the map.
-    depth -= 0.1 * PropShadowInverseDepth + dot(weight, depthPerTexel);
+    // A tenth of a metre keeps a prop out of its own shadow. Where its two meshes blend, both lie in the map, up to half a
+    // metre apart. The distance grows with their shares.
+    float distance = 0.1;
+#if defined(PROP_FADE)
+    float share = PropFadeLower > 0 ? PropFadeLower : PropFadeUpper;
+    distance += 2 * share * (1 - share);
+#endif
+    depth -= distance * PropShadowInverseDepth + dot(weight, depthPerTexel);
     return CompareShadowQuad(map, base, depth, depthPerTexel, float4(1 - weight.x, weight.x, 1 - weight.y, weight.y));
 }
 

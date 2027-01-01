@@ -195,6 +195,7 @@ internal sealed unsafe partial class GpuDevice
             fixed (DrawConstants* data = &constants)
                 commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, data, 0);
             commands->SetGraphicsRootShaderResourceView(1, payload);
+            BindPropCloudShadow(commands, PropCloudTable);
         }
         var (begin, finish) = stream.Admission.FadeDistances(group, stream.Fade.DistanceFraction);
         var limited = _propFadeShown && finish < float.MaxValue;
