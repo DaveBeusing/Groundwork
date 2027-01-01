@@ -73,10 +73,18 @@ internal record struct WaterConstants
     internal float GroupScale;
     internal Vector3 GroupPlace;
     internal float Padding7;
+    // How far each breaking wave turns in the 0.35 seconds between two looks back: cosine and sine, for two waves each.
+    internal WaterTurns Turns;
 }
 
 [InlineArray(WaterSurface.TallWaves / 4)]
 internal struct WaterHeights
+{
+    private Vector4 _first;
+}
+
+[InlineArray((WaterSurface.TallWaves - WaterSurface.FirstBreaking + 1) / 2)]
+internal struct WaterTurns
 {
     private Vector4 _first;
 }
@@ -291,6 +299,12 @@ internal static class WaterSurface
             var rise = slope / (float)number;
             constants.Heights[(wave - FirstTall) / 4][(wave - FirstTall) % 4] = rise;
             spread += 0.5f * rise * rise;
+            if (wave < FirstTall + FirstBreaking)
+                continue;
+            var (sine, cosine) = Math.SinCos(0.35 * speed);
+            var breaking = wave - FirstTall - FirstBreaking;
+            constants.Turns[breaking / 2][breaking % 2 * 2] = (float)cosine;
+            constants.Turns[breaking / 2][breaking % 2 * 2 + 1] = (float)sine;
         }
         constants.WaveSpread = MathF.Sqrt(spread);
         constants.LongNumber = (float)Wave(WaveCount - 1, longest).Number;
@@ -378,10 +392,6 @@ internal static class WaterSurface
         var number = Math.Tau / (ShortestWave * Math.Pow(LongestWave * longest / ShortestWave, index / (WaveCount - 1.0)));
         return (number, Math.Sqrt(Gravity * number));
     }
-
-    // How far each breaking wave turns in the 0.35 seconds between two looks back: cosine and sine.
-    private static readonly Vector2[] Turns = [.. Enumerable.Range(FirstTall + FirstBreaking, TallWaves - FirstBreaking)
-        .Select(wave => Math.SinCos(0.35 * Wave(wave).Speed)).Select(turn => new Vector2((float)turn.Cos, (float)turn.Sin))];
 
     /// <summary>The surface seen from above. Null where the ray misses the water or something stands in front of it.</summary>
     /// <param name="sceneDepth">Depth of the scene behind it, one without a surface.</param>
@@ -493,10 +503,12 @@ internal static class WaterSurface
     }
 
     private const int WaveSteps = 10, CrestSteps = 20;
+    // The shortest step in radians of the longest wave, 1.8 m on the sea.
+    private const float StepRadians = 0.365f;
     // The shortest waves with a height lie within a few pixels of it.
     private const int FirstMarched = 2;
     // Foam follows the longer ones only.
-    private const int FirstBreaking = 3;
+    internal const int FirstBreaking = 3;
     private const float GroupPhase = 3.2f, GroupGain = 0.45f;
 
     // Three slow fields from -1 to 1. They bend the crests and gather high waves in groups, so that no pattern repeats.
@@ -519,12 +531,15 @@ internal static class WaterSurface
     // Where a curve through three heights above the waves is zero. The first lies above them and the last below.
     internal static float FindCrossing(float a, float above, float b, float gap, float c, float below)
     {
+        var (from, to, high, low) = gap > 0 ? (b, c, gap, below) : (a, b, above, gap);
+        var straight = from + (to - from) * high / MathF.Max(high - low, 1e-6f);
         // Only a height that falls all the way has one place for each value.
         if (!(above > gap && gap > below))
-            return gap > 0 ? b + (c - b) * gap / MathF.Max(gap - below, 1e-6f) : a + (b - a) * above / MathF.Max(above - gap, 1e-6f);
+            return straight;
         var curve = (a * gap * below * (gap - below) - b * above * below * (above - below) + c * above * gap * (above - gap)) /
             ((above - gap) * (above - below) * (gap - below));
-        return gap > 0 ? Math.Clamp(curve, b, c) : Math.Clamp(curve, a, b);
+        // A sharp bend can throw the curve out of the part that holds the crossing.
+        return curve >= from && curve <= to ? curve : straight;
     }
 
     // First crossing of the ray with the waves. They flatten over shallow ground, and where they would rise above the camera.
@@ -578,7 +593,7 @@ internal static class WaterSurface
             return false;
         // Equal ratios give short steps where waves look large.
         // Between the crests the view runs along many waves.
-        var steps = Math.Clamp((far - near) / 1.8f, 2, above > 0 ? WaveSteps : CrestSteps);
+        var steps = Math.Clamp((far - near) * water.LongNumber / StepRadians, 2, above > 0 ? WaveSteps : CrestSteps);
         var ratio = MathF.Pow(far / near, 1f / steps);
         float last = near, lastGap = 0;
         // What lies behind the scene is not seen.
@@ -740,7 +755,9 @@ internal static class WaterSurface
             // The same wave a moment ago, three times. Its place beside the longer ones stays as it is now.
             if (index >= FirstTall + FirstBreaking)
             {
-                var turn = Turns[index - FirstTall - FirstBreaking];
+                var breaking = index - FirstTall - FirstBreaking;
+                var pair = water.Turns[breaking / 2];
+                var turn = breaking % 2 == 0 ? new Vector2(pair.X, pair.Y) : new Vector2(pair.Z, pair.W);
                 var twice = new Vector2(turn.X * turn.X - turn.Y * turn.Y, 2 * turn.X * turn.Y);
                 var thrice = new Vector2(twice.X * turn.X - twice.Y * turn.Y, twice.X * turn.Y + twice.Y * turn.X);
                 before += water.Heights[(index - FirstTall) / 4][index % 4] * (1 + GroupGain * group) *

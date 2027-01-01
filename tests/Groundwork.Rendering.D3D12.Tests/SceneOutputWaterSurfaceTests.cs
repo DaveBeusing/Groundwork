@@ -164,9 +164,33 @@ public sealed class SceneOutputWaterSurfaceTests
             // A line alone is 0.1 m off.
             Assert.AreEqual(7, found, .05f, $"Third point at {between} m.");
         }
+        // A sharp bend throws the curve to 9. The line stays in the part with the crossing.
+        Assert.AreEqual(1 + .9f / 10.9f, WaterSurface.FindCrossing(0, 1, 1, .9f, 2, -10), 1e-4f);
         // A third point above the first or below the last leaves the line between the two closest sides.
         Assert.IsInRange(6f, 9f, WaterSurface.FindCrossing(5, 1, 6, 2, 9, -1));
         Assert.IsInRange(5f, 6f, WaterSurface.FindCrossing(5, 1, 6, -2, 9, -1));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void FoamLooksBackAsFarAsTheWavesMove(bool lake)
+    {
+        // The short waves of a lake turn faster than those of the sea.
+        WaterConstants At(double seconds)
+        {
+            var water = Water(80, seconds: seconds) with { Lakes = new([new(new(0, 1, 0), 40, 300)]) };
+            return lake ? WaterSurface.PrepareLake(water, 0, Matrix4x4.Identity, FieldOfView, Width, Height, Near, Far, null, null) : Prepare(water);
+        }
+        var (now, before) = (At(20), At(20 - .35));
+        for (var breaking = 0; breaking < WaterSurface.TallWaves - WaterSurface.FirstBreaking; breaking++)
+        {
+            var wave = WaterSurface.WaveCount - WaterSurface.TallWaves + WaterSurface.FirstBreaking + breaking;
+            var (sine, cosine) = MathF.SinCos(before.Waves[wave].W - now.Waves[wave].W);
+            var pair = now.Turns[breaking / 2];
+            Assert.AreEqual(cosine, breaking % 2 == 0 ? pair.X : pair.Z, 1e-3f, $"Wave {wave}");
+            Assert.AreEqual(sine, breaking % 2 == 0 ? pair.Y : pair.W, 1e-3f, $"Wave {wave}");
+        }
     }
 
     [TestMethod]
@@ -655,7 +679,7 @@ public sealed class SceneOutputWaterSurfaceTests
     [TestMethod]
     public void InvalidValuesRejectTheScene()
     {
-        Assert.AreEqual(1024, Unsafe.SizeOf<WaterConstants>());
+        Assert.AreEqual(1072, Unsafe.SizeOf<WaterConstants>());
         var valid = Water(2);
         Assert.IsTrue(Scene(valid));
         foreach (var water in new[]

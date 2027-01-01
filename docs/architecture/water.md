@@ -102,7 +102,7 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
 
 `WaterSurface` is the CPU reference for all of this. A WARP test compares color and depth with the image.
 
-The first frame with water creates the pipelines and an upload buffer of 17 times 1024 bytes for each frame in flight, in the
+The first frame with water creates the pipelines and an upload buffer of 17 times 1280 bytes for each frame in flight, in the
 `SceneColor` ledger. If that fails, the renderer goes on without water and does not try again. The first frame with spray
 does the same for one pipeline and 16640 bytes for each frame in flight. With the scene color output,
 the depth target always allows a shader view.

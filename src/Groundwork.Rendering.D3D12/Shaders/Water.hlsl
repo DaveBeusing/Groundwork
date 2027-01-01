@@ -3,6 +3,8 @@ static const uint WaveCount = 24;
 // The long waves have a height that a viewer can see. The others only change the slope.
 static const int TallWaves = 8;
 static const int FirstTall = WaveCount - TallWaves;
+// Foam follows the longer ones only.
+static const int FirstBreaking = 3;
 static const uint IceLongitudes = 16;
 
 cbuffer WaterFrame : register(b0)
@@ -69,6 +71,8 @@ cbuffer WaterFrame : register(b0)
     float GroupScale;
     float3 GroupPlace;
     float Padding7;
+    // How far each breaking wave turns in the 0.35 seconds between two looks back: cosine and sine, for two waves each.
+    float4 Turns[(TallWaves - FirstBreaking + 1) / 2];
 };
 cbuffer WaterDraw : register(b1)
 {
@@ -85,17 +89,11 @@ static const float Gravity = 9.81;
 // Crests are steeper than troughs.
 static const float Skew = 0.12;
 static const int WaveSteps = 10;
+// The shortest step in radians of the longest wave, 1.8 m on the sea.
+static const float StepRadians = 0.365;
 static const int CrestSteps = 20;
 // The shortest waves with a height lie within a few pixels of it.
 static const int FirstMarched = 2;
-// Foam follows the longer ones only.
-static const int FirstBreaking = 3;
-// How far each of them turns in the 0.35 seconds between two looks back: cosine and sine.
-static const float2 Turns[TallWaves - FirstBreaking] =
-{
-    float2(0.7313508, 0.6820015), float2(0.7801864, 0.6255471), float2(0.8204508, 0.5717171),
-    float2(0.8535417, 0.5210245), float2(0.8806671, 0.4737357)
-};
 static const float GroupPhase = 3.2;
 static const float GroupGain = 0.45;
 static const float3 FoamAlbedo = float3(0.84, 0.87, 0.88);
@@ -275,12 +273,16 @@ float WaveGap(WaveRay ray, float middle, float gain, float at, float step)
 // Where a curve through three heights above the waves is zero. The first lies above them and the last below.
 float FindCrossing(float a, float above, float b, float gap, float c, float below)
 {
+    float2 part = gap > 0 ? float2(b, c) : float2(a, b);
+    float2 ends = gap > 0 ? float2(gap, below) : float2(above, gap);
+    float straight = part.x + (part.y - part.x) * ends.x / max(ends.x - ends.y, 1e-6);
     // Only a height that falls all the way has one place for each value.
     if (!(above > gap && gap > below))
-        return gap > 0 ? b + (c - b) * gap / max(gap - below, 1e-6) : a + (b - a) * above / max(above - gap, 1e-6);
+        return straight;
     float curve = (a * gap * below * (gap - below) - b * above * below * (above - below) + c * above * gap * (above - gap)) /
         ((above - gap) * (above - below) * (gap - below));
-    return gap > 0 ? clamp(curve, b, c) : clamp(curve, a, b);
+    // A sharp bend can throw the curve out of the part that holds the crossing.
+    return curve >= part.x && curve <= part.y ? curve : straight;
 }
 
 // First crossing of the ray with the waves. They flatten over shallow ground, and where they would rise above the camera.
@@ -334,7 +336,7 @@ bool TryWaves(float3 direction, float behind, out float distance, out float3 gro
     if (near >= min(far, behind))
         return false;
     // Equal ratios give short steps where waves look large. Between the crests the view runs along many waves.
-    float steps = clamp((far - near) / 1.8, 2, above > 0 ? WaveSteps : CrestSteps);
+    float steps = clamp((far - near) * LongNumber / StepRadians, 2, above > 0 ? WaveSteps : CrestSteps);
     float ratio = pow(far / near, 1 / steps);
     float last = near, lastGap = 0;
     WaveRay waves = FollowWaves(direction, groups);
@@ -408,7 +410,9 @@ float3 Slope(float3 direction, float distance, float3 normal, float facing, floa
             int breaking = index - FirstTall - FirstBreaking;
             if (breaking >= 0)
             {
-                float2 turn = Turns[min(uint(breaking), uint(TallWaves - FirstBreaking - 1))];
+                uint entry = min(uint(breaking), uint(TallWaves - FirstBreaking - 1));
+                float4 pair = Turns[entry / 2];
+                float2 turn = entry % 2 == 0 ? pair.xy : pair.zw;
                 float2 twice = float2(turn.x * turn.x - turn.y * turn.y, 2 * turn.x * turn.y);
                 float2 thrice = float2(twice.x * turn.x - twice.y * turn.y, twice.x * turn.y + twice.y * turn.x);
                 before += Heights[slot / 4 % (TallWaves / 4)][slot % 4] * (1 + GroupGain * group) *
