@@ -37,6 +37,10 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// <summary>Adds the props that cast shadows to the terrain shadow maps. Needs <see cref="TerrainShadows"/>.</summary>
     public bool PropShadows { get; init; }
 
+    /// <summary>Lets opaque props without a material receive the shadows of the terrain shadow maps, from terrain and from
+    /// props that cast. Needs <see cref="PropSunlight"/> and <see cref="TerrainShadows"/>.</summary>
+    public bool PropReceiveShadows { get; init; }
+
     /// <summary>Adds procedural fine structure to terrain without a material. Needs <see cref="Sunlight"/>.
     /// The opacity of the vertex color sets its strength: 255 is the full structure, 0 none.</summary>
     public bool TerrainGrain { get; init; }
@@ -520,6 +524,7 @@ public sealed partial class D3D12Renderer
             ShadowOrigin = camera.TerrainShadows ? new(camera.View.Frame.Origin.X,
                 camera.View.Frame.Origin.Y, camera.View.Frame.Origin.Z) : null,
             PropShadows = camera.TerrainShadows && camera.PropShadows,
+            PropReceiveShadows = camera.TerrainShadows && camera.PropReceiveShadows,
             PropSunlight = camera.PropSunlight,
             PropGroundReflectance = camera.PropGroundReflectance,
             TerrainGrainOffset = camera is { TerrainGrain: true, Sunlight: not null, TerrainMaterial: null }

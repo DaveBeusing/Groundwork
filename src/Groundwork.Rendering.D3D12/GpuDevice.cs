@@ -390,7 +390,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             OutputWidth: target.Width, OutputHeight: target.Height, Rain: PrepareRain(frame),
             Water: water == WaterView.Surface, Underwater: water == WaterView.Underwater,
             CompositeOwnsOpaque: CompositeOwnsOpaque,
-            PropShadows: shadows.Props is not null);
+            PropShadows: shadows.Props is not null,
+            PropsReceiveShadows: hasProps && shadows.Constants.Enabled && ReceivesPropShadows(frame.Scene!.Value));
         var reusableColor = _recordingOptical || UsesSceneColor ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
         // contains the exact output of this scene and its old cascades.
@@ -636,7 +637,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 }
                 FramePropMaterialAddress = 0;
                 if (attempt == maxRecordings - 1 || GetPassPlan(shape with
-                    { Props = false, TransparentPropsAfterSky = false, PropMaterialConstants = false, PropShadows = false,
+                    { Props = false, TransparentPropsAfterSky = false, PropMaterialConstants = false, PropShadows = false, PropsReceiveShadows = false,
                         MaterialMaps = terrainAppearance ? _frameTerrainMaterials!.Imports : default }) is not { } terrainPlan)
                     return GpuFrameSubmitResult.Rejected;
                 plan = terrainPlan;
