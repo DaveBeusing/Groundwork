@@ -11,7 +11,7 @@ namespace Groundwork.Rendering.D3D12;
 /// for the next renderer, so a return from orbit uploads nothing.</summary>
 internal sealed unsafe partial class GpuDevice
 {
-    private const uint GroundConstantBytes = 256;
+    private const uint GroundConstantBytes = 512;
     private const uint GroundUploadTimeoutMilliseconds = 10_000;
     private ID3D12Resource* _groundLayers;
     private ID3D12Resource* _groundConstants;
@@ -22,6 +22,9 @@ internal sealed unsafe partial class GpuDevice
     {
         if (set is null)
             return;
+        // The session keeps one set for its life.
+        if (_session?.RetainedGroundTextures is { } retained && retained != set)
+            throw new InvalidOperationException("A device session shows one set of ground textures.");
         Span<nint> shared = stackalloc nint[2];
         if (_session?.TryAcquireAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.GroundTextures, shared) == true)
         {
@@ -46,17 +49,22 @@ internal sealed unsafe partial class GpuDevice
         D3D12_RANGE unread = default;
         void* mapped = null;
         Check(_groundConstants->Map(0, &unread, &mapped), "Map ground constants");
-        var constants = new Span<Vector4>(mapped, 2 * GroundTextureSet.Count);
+        var constants = new Span<Vector4>(mapped, 3 * GroundTextureSet.Count);
         for (var kind = 0; kind < GroundTextureSet.Count; kind++)
         {
             ref readonly var ground = ref set.Textures[kind];
             constants[kind] = new(ground.Tone, ground.Slope);
             constants[GroundTextureSet.Count + kind] = new(ground.Structure, ground.Repeats, ground.Larger, 0);
+            // Rounding leaves a small mean, which would tilt all distant ground.
+            var mean = ground.Texture.Payload.Slice(ground.Texture.Mips[^1].Offset, 3);
+            constants[2 * GroundTextureSet.Count + kind] = new Vector4(mean[0] - 128, mean[1] - 128, mean[2] - 128, 0) / 127;
         }
         _groundConstants->Unmap(0, null);
         UploadGroundTextures(set, description);
         _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.GroundTextures,
             [(nint)_groundLayers, (nint)_groundConstants]);
+        if (_session is not null)
+            _session.RetainedGroundTextures = set;
     }
 
     private void UploadGroundTextures(GroundTextureSet set, D3D12_RESOURCE_DESC description)
