@@ -3,15 +3,25 @@
 
 // Procedural fine structure of untextured terrain. See docs/architecture/terrain-grain.md.
 
-float TerrainGrainHash(uint3 cell)
+// Three values from -1 to 1.
+float3 TerrainGrainHash(uint3 cell)
 {
     uint hash = (cell.x * 0x8da6b343u) ^ (cell.y * 0xd8163841u) ^ (cell.z * 0xcb1ab31fu);
     hash = (hash ^ (hash >> 13)) * 0x5bd1e995u;
     hash = (hash ^ (hash >> 15)) * 0x5bd1e995u;
-    return ((hash ^ (hash >> 14)) & 0xffffu) / 32767.5 - 1;
+    hash ^= hash >> 14;
+    return (uint3(hash, hash >> 10, hash >> 20) & 1023u) / 511.5 - 1;
 }
 
-// Value noise in -1 to 1 with its exact gradient in xyz. The pattern repeats after mask + 1 cells.
+// The slope at one corner of a cell in xyz, and its plane at the sampled place in w.
+float4 TerrainGrainCorner(uint3 low, uint3 corner, uint mask, float3 t)
+{
+    float3 slope = TerrainGrainHash((low + corner) & mask);
+    return float4(slope, dot(slope, t - corner));
+}
+
+// Gradient noise of about -1 to 1 with its exact gradient in xyz. The pattern repeats after mask + 1 cells.
+// Value noise would show the squares of its cells, above all where a layer folds it into ridges.
 float4 TerrainGrainNoise(float3 position, uint mask)
 {
     float3 base = floor(position);
@@ -19,24 +29,21 @@ float4 TerrainGrainNoise(float3 position, uint mask)
     float3 s = t * t * t * (t * (t * 6 - 15) + 10);
     float3 slope = 30 * t * t * (t * (t - 2) + 1);
     uint3 low = (uint3)(int3)base;
-    uint3 high = (low + 1) & mask;
-    low &= mask;
-    float a = TerrainGrainHash(low);
-    float b = TerrainGrainHash(uint3(high.x, low.yz));
-    float c = TerrainGrainHash(uint3(low.x, high.y, low.z));
-    float d = TerrainGrainHash(uint3(high.xy, low.z));
-    float e = TerrainGrainHash(uint3(low.xy, high.z));
-    float f = TerrainGrainHash(uint3(high.x, low.y, high.z));
-    float g = TerrainGrainHash(uint3(low.x, high.yz));
-    float h = TerrainGrainHash(high);
-    float3 single = float3(b, c, e) - a;
-    // Products of xy, yz and zx.
-    float3 pair = float3(a - b - c + d, a - c - e + g, a - b - e + f);
-    float triple = -a + b + c - d + e - f - g + h;
-    float3 gradient = slope * float3(single.x + pair.x * s.y + pair.z * s.z + triple * s.y * s.z,
-        single.y + pair.y * s.z + pair.x * s.x + triple * s.z * s.x,
-        single.z + pair.z * s.x + pair.y * s.y + triple * s.x * s.y);
-    return float4(gradient, a + dot(single, s) + dot(pair, s.xyz * s.yzx) + triple * s.x * s.y * s.z);
+    float4 a = TerrainGrainCorner(low, uint3(0, 0, 0), mask, t);
+    float4 b = TerrainGrainCorner(low, uint3(1, 0, 0), mask, t);
+    float4 c = TerrainGrainCorner(low, uint3(0, 1, 0), mask, t);
+    float4 d = TerrainGrainCorner(low, uint3(1, 1, 0), mask, t);
+    float4 e = TerrainGrainCorner(low, uint3(0, 0, 1), mask, t);
+    float4 f = TerrainGrainCorner(low, uint3(1, 0, 1), mask, t);
+    float4 g = TerrainGrainCorner(low, uint3(0, 1, 1), mask, t);
+    float4 h = TerrainGrainCorner(low, uint3(1, 1, 1), mask, t);
+    float4 front = lerp(lerp(a, b, s.x), lerp(c, d, s.x), s.y);
+    float4 back = lerp(lerp(e, f, s.x), lerp(g, h, s.x), s.y);
+    float4 noise = lerp(front, back, s.z);
+    noise.x += slope.x * lerp(lerp(b.w - a.w, d.w - c.w, s.y), lerp(f.w - e.w, h.w - g.w, s.y), s.z);
+    noise.y += slope.y * lerp(lerp(c.w - a.w, d.w - b.w, s.x), lerp(g.w - e.w, h.w - f.w, s.x), s.z);
+    noise.z += slope.z * (back.w - front.w);
+    return 1.5 * noise;
 }
 
 // Three times a rotation. Whole numbers keep the pattern periodic along the terrain axes, and the tilt hides the
@@ -47,35 +54,48 @@ float3 TurnTerrainGrain(float3 value)
         2 * value.x - 2 * value.y + value.z);
 }
 
-void AddTerrainGrain(float3 turned, float footprint, float strength, float cellsPerThreeMeters, float slope, float light,
+// Returns the weighted value of the layer before its ridges.
+float AddTerrainGrain(float3 turned, float footprint, float strength, float cellsPerThreeMeters, float slope, float light,
     bool ridged, inout float4 grain)
 {
     // A layer fades out before its cells become smaller than two pixels.
     float weight = strength * saturate(1.5 - 6 * footprint * cellsPerThreeMeters);
+    float value = 0;
     [branch] if (weight > 0)
     {
         // 256 m hold this whole number of cells.
         float4 noise = TerrainGrainNoise(turned * cellsPerThreeMeters, (uint)(256 * cellsPerThreeMeters) - 1);
+        value = weight * noise.w;
         if (ridged)
-            noise = float4(noise.xyz * (noise.w < 0 ? 2 : -2), 1 - 2 * abs(noise.w));
+        {
+            // Round the top of the ridge. A sharp one is a hard line through the light.
+            float height = sqrt(noise.w * noise.w + 0.0225);
+            noise = float4(noise.xyz * (-2 * noise.w / height), 1 - 2 * height);
+        }
         grain += weight * float4(slope * noise.xyz, light * noise.w);
     }
+    return value;
 }
 
-// Returns the brightness factor and tilts the unit normal, both by a strength from 0 to 1. Derivatives run before the layer branches.
-float ApplyTerrainGrain(float3 local, float3 offset, float strength, inout float3 normal)
+#include "TerrainRock.hlsli"
+
+// Changes the color and tilts the unit normal, both by a strength from 0 to 1. Derivatives run before the layer branches.
+void ApplyTerrainGrain(float3 local, float3 offset, float strength, bool rock, inout float3 color, inout float3 normal)
 {
     float3 across = ddx(local);
     float3 down = ddy(local);
     float footprint = sqrt(max(dot(across, across), dot(down, down)));
     float3 turned = TurnTerrainGrain(local + offset);
     float4 grain = 0;
-    AddTerrainGrain(turned, footprint, strength, 0.5, 0.20, 0.13, false, grain);
-    AddTerrainGrain(turned, footprint, strength, 2, 0.08, 0.09, true, grain);
-    AddTerrainGrain(turned, footprint, strength, 8, 0.20, 0.14, false, grain);
+    float coarse = AddTerrainGrain(turned, footprint, strength, 0.5, 0.20, 0.13, false, grain);
+    float middle = AddTerrainGrain(turned, footprint, strength, 2, 0.08, 0.09, true, grain);
+    float small = AddTerrainGrain(turned, footprint, strength, 8, 0.20, 0.14, false, grain);
     AddTerrainGrain(turned, footprint, strength, 32, 0.16, 0.10, false, grain);
-    float3 gradient = TurnTerrainGrain(grain.xyz) / 3;
+    grain.xyz = TurnTerrainGrain(grain.xyz) / 3;
+    [branch] if (rock && strength > 0)
+        grain += TerrainRock(local + offset, turned, footprint, strength, normal, float3(coarse, middle, small), color);
+    float3 gradient = grain.xyz;
     normal = normalize(normal - gradient + normal * dot(gradient, normal));
-    return max(0.2, 1 + grain.w);
+    color *= max(0.2, 1 + grain.w);
 }
 #endif

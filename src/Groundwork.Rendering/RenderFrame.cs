@@ -46,6 +46,9 @@ public readonly record struct RenderScene(
     /// local origin modulo <see cref="TerrainGrainPeriod"/>, so the pattern stays in place when the origin moves.</summary>
     internal Vector3? TerrainGrainOffset { get; init; }
 
+    /// <summary>Adds beds, cracks and veins to the grain.</summary>
+    internal bool TerrainRock { get; init; }
+
     /// <summary>The grain repeats after this distance in metres along each canonical axis.</summary>
     internal const int TerrainGrainPeriod = 256;
 
@@ -64,7 +67,7 @@ public readonly record struct RenderScene(
 
     internal bool IsValid => (TerrainMaterial is null || World.IsIdentity) &&
         (ShadowOrigin is null || (ShadowOrigin.Value.IsValid && Sunlight.HasValue && World.IsIdentity &&
-        VerticalFieldOfView is >= 0.01f and <= 3.13f)) && (Sunlight is null || Sunlight.Value.IsValid) && (Fog is null || Fog.Value.IsValid) && (Rain is null || Rain.Value.IsValid) && (Water is null || Water.Value.IsValid) && IsAffine(World) && IsRigid(View) && RenderFrame.IsColor(Tint) &&
+        Sunlight.Value.EyeRangeMeters == 0 && VerticalFieldOfView is >= 0.01f and <= 3.13f)) && (World.IsIdentity || Sunlight is not { EyeRangeMeters: > 0 }) && (Sunlight is null || Sunlight.Value.IsValid) && (Fog is null || Fog.Value.IsValid) && (Rain is null || Rain.Value.IsValid) && (Water is null || Water.Value.IsValid) && IsAffine(World) && IsRigid(View) && RenderFrame.IsColor(Tint) &&
         VerticalFieldOfView > 0 && VerticalFieldOfView < MathF.PI &&
         NearPlane > 0 && FarPlane > NearPlane && float.IsFinite(FarPlane) && HasFiniteProjection();
 
