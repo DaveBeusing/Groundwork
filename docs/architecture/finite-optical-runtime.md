@@ -259,6 +259,14 @@ old mask is an exact union/fallback, not replaced by a convex approximation.
 Depth, source/currentness, actor/near-clearance, resource ownership, retirement,
 sample caps and terrain-request rules remain unchanged. No history is added.
 
+## Ground to the horizon
+
+Distant terrain that [continues to the horizon](../../src/Groundwork.Voxels/VolumeStreaming.md) spans several kilometres. At such distances the
+rounding ledger of the exact depth proof exceeds the 8 cm between a near plane and the eye, so the proof would refuse every
+pixel and leave the ground without air. Near window and sheet are then all visible ground, as the globe is for an orbital
+session, and the stored depth is every occluder. The composite reads it as a plain perspective depth. Ground fog still
+applies. The far plane must lie behind every vertex of the sheet, or the frame keeps the exact proof.
+
 ## Declared sky above the horizon
 
 A raised eye soon looks over the top of the fine terrain box, while the opaque envelope is still higher. Then almost no

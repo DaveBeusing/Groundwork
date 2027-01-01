@@ -336,6 +336,9 @@ internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint obser
         BeginSubmission(sequence, fence);
     }
 
+    /// <summary>A frame with only the interface keeps the sequence of the scene below it.</summary>
+    internal void BeginInterfaceDraw(ulong fence) => BeginDraw(_state.FrameSequence, fence);
+
     internal void BeginPresent(ulong fence, nint buffer)
     {
         // The owner holds the accepted draw and its terrain reader until the separate

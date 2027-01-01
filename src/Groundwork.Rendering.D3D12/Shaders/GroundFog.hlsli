@@ -150,9 +150,11 @@ float GroundFogDensity(float3 position)
 OpticalSegment GroundFogInFront(float depth, float3 eye, float3 ray, float rayLength)
 {
     OpticalSegment result = OpticalIdentity();
-    if (GroundFogRadial.w <= 0 || VolumeDepthProjection.z != 1 || !(VolumeDepthProjection.y > 0)) return result;
+    if (GroundFogRadial.w <= 0 || VolumeDepthProjection.z == 2 || !(VolumeDepthProjection.y > 0)) return result;
     float surface = 1e10;
-    if (depth < 1)
+    if (depth < 1 && VolumeDepthProjection.z == 3)
+        surface = VolumeDepthProjection.y / (depth + VolumeDepthProjection.x);
+    else if (depth < 1)
     {
         float delta = depth - VolumeDepthProjection.x;
         float2 origin = float2(VolumeDepthOrigin.x + VolumeDepthOrigin.y, VolumeDepthOrigin.z + VolumeDepthOrigin.w) * 0.5;

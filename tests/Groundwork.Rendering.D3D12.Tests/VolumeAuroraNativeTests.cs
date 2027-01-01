@@ -337,6 +337,7 @@ public sealed partial class PresentationSmokeTests
         private readonly NorthGroundFogFootprint? _preparedGroundFog;
         private readonly bool _dormantGhosts;
         private readonly double? _distantRange;
+        private bool _groundToHorizon;
         private readonly D3D12TextureHandoff? _precisePropTextures;
         private PlanetVector _naturalEye;
         private const int OverlayRows = 256;
@@ -509,10 +510,10 @@ public sealed partial class PresentationSmokeTests
             PlanetVector? naturalSelectionCenter = null, bool preciseMaterialProps = false, bool foregroundPreview = false,
             NorthGroundFogFootprint? preparedGroundFog = null, GpuVolumeUploadTrace? volumeUploadTrace = null,
             D3D12SceneColorOutput? sceneColor = null, bool measured = false, double? distantRange = null,
-            bool lateProps = false, RenderSky? firstSky = null)
+            bool lateProps = false, RenderSky? firstSky = null, bool groundToHorizon = false)
         {
             var run = new VolumeAuroraNativeRun(warp, preNearWall, attachProps, naturalProfile, dormantGhosts,
-                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview, preparedGroundFog, volumeUploadTrace, sceneColor, measured, distantRange, lateProps) { _firstSky = firstSky };
+                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview, preparedGroundFog, volumeUploadTrace, sceneColor, measured, distantRange, lateProps) { _firstSky = firstSky, _groundToHorizon = groundToHorizon };
             try { await run.Initialize(); return run; }
             catch (Exception primary)
             {
@@ -560,7 +561,8 @@ public sealed partial class PresentationSmokeTests
                 var distantIncluded = false;
                 Assert.AreEqual(MeshReplacementSubmissionResult.Accepted, _distantRange is { } range
                     ? Renderer.TryStageVolumeTerrain(work.Generation, _preparedGroundFog,
-                        PlanetDistantTerrain.Build(_source, _selection, range, Token), out distantIncluded)
+                        _groundToHorizon ? PlanetDistantTerrain.Build(new PlanetHorizon(_source), _selection, range, 0, 20_000, Token)
+                            : PlanetDistantTerrain.Build(_source, _selection, range, Token), out distantIncluded)
                     : _preparedGroundFog is { } fog
                     ? Renderer.TryStageVolumeTerrain(work.Generation, fog)
                     : Renderer.TryStageVolumeTerrain(work.Generation));
