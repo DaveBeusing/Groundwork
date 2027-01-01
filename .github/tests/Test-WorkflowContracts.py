@@ -64,7 +64,7 @@ frame_filter_additions = {
     ),
     "Verify fixed-orbit CPU reference and conservative visibility": (
         'FullyQualifiedName~GpuOrbitalCaptureTraceTests"',
-        'FullyQualifiedName~GpuOrbitalCaptureTraceTests|FullyQualifiedName~FrameMeasurementTraceTests|FullyQualifiedName~VolumeReadinessNotificationTests"',
+        'FullyQualifiedName~GpuOrbitalCaptureTraceTests|FullyQualifiedName~FrameMeasurementTraceTests|FullyQualifiedName~VolumeReadinessNotificationTests|FullyQualifiedName~ShadowGridTests"',
     ),
     "Verify opt-in native orbital command records on WARP": (
         'FullyQualifiedName~WarpNativeOrbitalCapture"',
@@ -72,7 +72,7 @@ frame_filter_additions = {
     ),
     "Verify authenticated Volume Aurora coverage and WARP fallback": (
         'FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition"',
-        'FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition|FullyQualifiedName~SceneOutput|FullyQualifiedName~HeldOrbitalImage|FullyQualifiedName~VolumeTerrainReuse|FullyQualifiedName~TerrainGrain|FullyQualifiedName~RendererStopPreparation"',
+        'FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition|FullyQualifiedName~SceneOutput|FullyQualifiedName~HeldOrbitalImage|FullyQualifiedName~HeldTerrainImage|FullyQualifiedName~VolumeTerrainReuse|FullyQualifiedName~TerrainGrain|FullyQualifiedName~RendererStopPreparation"',
     ),
     "Verify opt-in prop UV materials and native WARP readbacks": (
         'FullyQualifiedName~WarpPropMaterial|FullyQualifiedName~WarpPublicPropMaterialOwner"',

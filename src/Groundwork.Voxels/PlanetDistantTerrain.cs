@@ -15,10 +15,14 @@ public sealed class PlanetDistantTerrain
 
     // Grid spacing grows with the distance from the window centre. Tangent-plane units are cells.
     private const double FinestSpacing = 4;
+    private const int FinestStep = 2;
     private const double CoarsestSpacing = 20;
     private const double SpacingPerDistance = 1d / 16;
     // Cells that touch the window lie this far below the landform, so near geometry always covers them.
     internal const double OverlapDepthCells = 1;
+    // Close to a water level they lie less deep. Otherwise dry, flat beaches would sink below the water around the window.
+    private const double ShoreDepthPerHeight = 0.5;
+    private const double ShoreDepthCells = 0.1;
     private const int CancellationRows = 8;
 
     private PlanetDistantTerrain(VolumeStreamingSelection nearby, double rangeMeters, PlanetVolumeMesh mesh,
@@ -119,7 +123,7 @@ public sealed class PlanetDistantTerrain
                     if (lines[column] * lines[column] + lines[row] * lines[row] > reach * reach)
                         continue;
                     var direction = (up * radius + east * lines[column] + north * lines[row]).Unit;
-                    surface[row * side + column] = Solve(direction, ref guess, out gradients[row * side + column]);
+                    surface[row * side + column] = Solve(direction, ref guess, Step(row, column), out gradients[row * side + column]);
                 }
             }
 
@@ -151,7 +155,7 @@ public sealed class PlanetDistantTerrain
                     if (lowered[index])
                     {
                         var distance = surface[index].Length;
-                        surface[index] = Solve(surface[index].Unit, ref distance, out gradients[index], ground: true);
+                        surface[index] = Solve(surface[index].Unit, ref distance, Step(index / side, index % side), out gradients[index], ground: true);
                     }
             token.ThrowIfCancellationRequested();
 
@@ -192,6 +196,12 @@ public sealed class PlanetDistantTerrain
                 new(Math.BitDecrement(low.X * cell), Math.BitDecrement(low.Y * cell), Math.BitDecrement(low.Z * cell)),
                 new(Math.BitIncrement(high.X * cell), Math.BitIncrement(high.Y * cell), Math.BitIncrement(high.Z * cell)));
 
+            // Channels are narrower than the far cells. A slope over half a cell shows their mean instead of a random side.
+            int Step(int row, int column) => _density?.Landscape is { Shape.GullyDepthCells: > 0 }
+                ? Math.Max(FinestStep, (int)((Width(row) + Width(column)) / 4)) : FinestStep;
+
+            double Width(int line) => (lines[Math.Min(line + 1, side - 1)] - lines[Math.Max(line - 1, 0)]) / 2;
+
             VolumeVertex Vertex(int index)
             {
                 if (ready[index])
@@ -201,7 +211,7 @@ public sealed class PlanetDistantTerrain
                 var normal = (direction - gradients[index]).Unit;
                 var below = Round(point - direction);
                 if (lowered[index])
-                    point -= direction * OverlapDepthCells;
+                    point -= direction * OverlapDepth(point);
                 var local = point - anchor;
                 var position = new Vector3((float)local.X, (float)local.Y, (float)local.Z);
                 // Bound the stored float, not the exact point.
@@ -213,6 +223,17 @@ public sealed class PlanetDistantTerrain
                     // A deposit of a few cells would color a whole coarse triangle and come and go with the grid.
                     _density?.SampleRock(below) ?? source.SampleMaterial(below));
             }
+        }
+
+        private double OverlapDepth(Point point)
+        {
+            if (_density is not { Landscape: not null } field)
+                return OverlapDepthCells;
+            var height = point.Length - radius;
+            Span<PlanetLake> lakes = stackalloc PlanetLake[1];
+            if (field.FindLakes(Round(point), 0, lakes) != 0)
+                height -= lakes[0].LevelCells;
+            return Math.Clamp(Math.Abs(height) * ShoreDepthPerHeight, ShoreDepthCells, OverlapDepthCells);
         }
 
         private static double[] Lines(double range)
@@ -235,7 +256,7 @@ public sealed class PlanetDistantTerrain
         }
 
         // The landform varies in space, so follow it along the ray and then use its gradient once.
-        private Point Solve(Point direction, ref double distance, out Point gradient, bool ground = false)
+        private Point Solve(Point direction, ref double distance, int step, out Point gradient, bool ground = false)
         {
             for (var iteration = 0; iteration < 8; iteration++)
             {
@@ -247,7 +268,6 @@ public sealed class PlanetDistantTerrain
             }
             var vertex = Round(direction * distance);
             // Four tetrahedral samples give the central gradient of a smooth landform.
-            const int step = 2;
             var a = Elevation(new(vertex.X + step, vertex.Y + step, vertex.Z + step), ground);
             var b = Elevation(new(vertex.X + step, vertex.Y - step, vertex.Z - step), ground);
             var c = Elevation(new(vertex.X - step, vertex.Y + step, vertex.Z - step), ground);
