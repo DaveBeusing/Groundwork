@@ -75,7 +75,7 @@ internal sealed unsafe partial class GpuDevice
             var mapped = new Span<byte>(_snowGroundMapped + offset, SnowGroundConstantStride);
             MemoryMarshal.Write(mapped, in constants);
             MemoryMarshal.AsBytes(rain.Ground.Tops).CopyTo(mapped[sizeof(SnowGroundConstants)..]);
-            MemoryMarshal.Write(mapped[(sizeof(SnowGroundConstants) + RenderRainGround.Columns * sizeof(ushort))..], WetGround.Prepare(rain, scene.View));
+            MemoryMarshal.Write(mapped[(sizeof(SnowGroundConstants) + RenderRainGround.Columns * sizeof(ushort))..], WetGround.Prepare(rain, scene.View, scene.Water));
             value = new() { BufferLocation = _snowGroundConstants->GetGPUVirtualAddress() + (ulong)offset,
                 SizeInBytes = SnowGroundConstantStride };
             descriptor = &value;

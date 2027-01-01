@@ -6,7 +6,10 @@ float WetGroundWeight(float3 local, float3 normal)
     float magnitude = dot(normal, normal);
     if (!(magnitude > 0) || !all(isfinite(local))) return 0;
     float slope = dot(normal * rsqrt(magnitude), SnowGroundUpMinimum.xyz);
-    float wet = WetGroundEye.w * smoothstep(-0.1, 0.3, slope);
+    float3 away = local - WetGroundEye.xyz;
+    float along = dot(away, WetGroundSea.xyz);
+    float aboveSea = WetGroundSea.w + along + WetGroundSky.w * (dot(away, away) - along * along);
+    float wet = WetGroundEye.w * smoothstep(-0.1, 0.3, slope) * smoothstep(0, 0.5, aboveSea);
     float3 position = float3(dot(local, SnowGroundEastStrength.xyz), dot(local, SnowGroundNorthMinimum.xyz),
         dot(local, SnowGroundUpMinimum.xyz)) + SnowGroundOrigin.xyz;
     float2 cell = position.xy - float2(SnowGroundNorthMinimum.w, SnowGroundUpMinimum.w);
@@ -40,6 +43,8 @@ float3 WetGroundLight(float3 color, float3 local, float3 offset, float footprint
 {
     float3 up = SnowGroundUpMinimum.xyz;
     surface = normalize(surface);
+    // Like the light that the ground scatters, the glint ends where the ground turns away from the sun.
+    direct *= saturate(8 * dot(surface, toLight));
     normal = normalize(normal);
     float puddle = smoothstep(0.985, 0.997, dot(surface, up)) * smoothstep(0.3, 0.9, wet);
     [branch] if (structured && puddle > 0)

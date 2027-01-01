@@ -14,7 +14,7 @@ public sealed class SceneOutputWetGroundTests
     private static Matrix4x4 View(Vector3 eye) => Matrix4x4.CreateLookTo(eye, -Vector3.UnitZ, Vector3.UnitY);
 
     private static float Weight(in RenderRain rain, Vector3 local, Vector3 normal, Vector3 eye) =>
-        WetGround.Prepare(rain, View(eye)).Weight(SnowGroundConstants.Prepare(rain, View(eye)), rain.Ground, local, normal);
+        WetGround.Prepare(rain, View(eye), null).Weight(SnowGroundConstants.Prepare(rain, View(eye)), rain.Ground, local, normal);
 
     [TestMethod]
     public void WetGroundRequiresExplicitFiniteOptIn()
@@ -25,8 +25,8 @@ public sealed class SceneOutputWetGroundTests
         foreach (var value in new[] { 0f, .5f, 1f })
             Assert.IsTrue((rain with { GroundWet = value }).IsValid);
         Assert.AreEqual(0, new RenderRain().GroundWet);
-        // The shader reads both after the snow constants and the map, within one block of 1,280 bytes.
-        Assert.AreEqual(32, Unsafe.SizeOf<WetGround>());
+        // The shader reads it after the snow constants and the map, within one block of 1,280 bytes.
+        Assert.AreEqual(48, Unsafe.SizeOf<WetGround>());
         Assert.AreEqual(1216, Unsafe.SizeOf<SnowGroundConstants>() + RenderRainGround.Columns * sizeof(ushort));
     }
 
@@ -69,7 +69,7 @@ public sealed class SceneOutputWetGroundTests
         Assert.IsLessThan(.7f * .1f, WetGround.Color(new(.1f), 1).X);
         Assert.AreEqual(1, WetGround.Color(Vector3.One, 1).X, 1e-5f);
 
-        var wet = new WetGround(new(0, 2, 0, 1), new(.5f, .5f, .5f, 0));
+        var wet = new WetGround(new(0, 2, 0, 1), new(.5f, .5f, .5f, 0), default);
         foreach (var puddle in new[] { 0f, 1f })
         {
             var above = Lit(default, puddle, Vector3.Zero);
@@ -82,8 +82,40 @@ public sealed class SceneOutputWetGroundTests
         Assert.IsGreaterThan(.5f, Lit(new(2, 0, 0), 1, Vector3.One) - Lit(new(2, 0, 0), 1, Vector3.Zero));
         Assert.IsLessThan(.01f, Lit(new(-2, 0, 0), 1, Vector3.One) - Lit(new(-2, 0, 0), 1, Vector3.Zero));
 
-        float Lit(Vector3 local, float puddle, Vector3 direct) => wet.Light(new(.05f), local, Vector3.UnitY, Vector3.UnitY, puddle, 1,
+        float Lit(Vector3 local, float puddle, Vector3 direct) => wet.Light(new(.05f), local, Vector3.UnitY, Vector3.UnitY, Vector3.UnitY, puddle, 1,
             Vector3.Normalize(new(1, 1, 0)), direct).X;
+    }
+
+    [TestMethod]
+    public void GroundThatTurnsAwayFromTheSunHasNoGlint()
+    {
+        // The fine structure still leans to the sun, and no shadow helps.
+        var wet = new WetGround(new(0, 2, 0, 1), default, default);
+        var surface = Vector3.Normalize(new(-.25f, 1, 0));
+        var sun = Vector3.Normalize(new(1, .17f, 0));
+        Assert.IsLessThan(0, Vector3.Dot(surface, sun));
+        foreach (var puddle in new[] { 0f, 1f })
+            Assert.AreEqual(Vector3.Zero, wet.Light(Vector3.Zero, new(6, 0, 0), Vector3.UnitY, surface, Vector3.UnitY, puddle, 1, sun, Vector3.One));
+        Assert.IsGreaterThan(0, wet.Light(Vector3.Zero, new(6, 0, 0), Vector3.UnitY, Vector3.UnitY, Vector3.UnitY, 0, 1, sun, Vector3.One).X);
+    }
+
+    [TestMethod]
+    public void TheBedOfTheSeaStaysAsItIs()
+    {
+        const double radius = 4096;
+        var eye = new Vector3(3, 5, -2);
+        // The eye stands 2 m above the sea.
+        var sea = new RenderWater(radius, new(0, radius + 2, 0), 0, .5f, new(.3f), Vector3.Zero, Vector3.Zero, Vector3.Zero);
+        var wet = WetGround.Prepare(Rain(float.NegativeInfinity), View(eye), sea);
+        foreach (var metres in new[] { 0f, 50f, 400f })
+        foreach (var height in new[] { -3f, 0f, .25f, 4f })
+        {
+            var angle = metres / radius;
+            var local = eye + new Vector3((float)((radius + height) * Math.Sin(angle)), (float)((radius + height) * Math.Cos(angle) - radius - 2), 0);
+            Assert.AreEqual(height, wet.AboveSea(local), .1f);
+            var weight = wet.Weight(SnowGroundConstants.Prepare(Rain(float.NegativeInfinity), View(eye)), Rain(float.NegativeInfinity).Ground, local, Vector3.UnitY);
+            Assert.AreEqual(Math.Clamp(height * 2, 0, 1), weight, .15f, $"{height} m above the sea, {metres} m away.");
+        }
     }
 
     [TestMethod]
@@ -134,6 +166,15 @@ public sealed partial class PresentationSmokeTests
         }
         foreach (var top in new[] { float.NaN, 0f })
             AssertSameImage(dry, Render(SnowGroundRain(top) with { Strength = 0, Snow = 0, GroundSnow = 0, GroundWet = 1 }));
+        // The ground lies 4 m below the eye: under a sea 2 m below the eye, and above one 6 m below it.
+        if (!pbr)
+            foreach (var depth in new[] { 2, 6 })
+            {
+                scene = scene with { Water = new RenderWater(4096, new(0, 0, 4096 + depth), 0, 0, new(.1f), new(.05f), new(.2f), new(.2f)) { Simple = true } };
+                var (before, after) = (Render(wet with { GroundWet = 0 }), Render(wet));
+                if (depth == 2) AssertSameImage(before, after);
+                else Assert.IsTrue(Changed(before, after, width / 4, height / 2), "Ground above the sea stays dry.");
+            }
         CloseFilteringDevice(gpu);
         Assert.AreEqual(0UL, gpu.FinalDebugSummary!.Warnings);
 
@@ -161,10 +202,10 @@ public sealed partial class PresentationSmokeTests
                 .65f, .1f, 1000, new(.2f, .3f, .4f, 1), Vector4.Zero) { Sunlight = sun };
             var rain = new RenderRain(0, Vector3.UnitX, Vector3.UnitZ, new(0, 0, height), 0, new(.25f, .3f, .35f), RainGround((_, _) => 0))
                 { GroundWet = amount };
-            var wet = WetGround.Prepare(rain, Matrix4x4.CreateLookTo(eye, camera.Forward, camera.Up));
+            var wet = WetGround.Prepare(rain, Matrix4x4.CreateLookTo(eye, camera.Forward, camera.Up), null);
             var tint = new Vector3(.2f, .3f, .4f);
             var ground = WetGround.Color(tint, amount) * (sun.Ambient + sun.Direct * toLight.Z);
-            var expected = wet.Light(ground, target, Vector3.UnitZ, Vector3.UnitZ, 0, amount, toLight, sun.Direct);
+            var expected = wet.Light(ground, target, Vector3.UnitZ, Vector3.UnitZ, Vector3.UnitZ, 0, amount, toLight, sun.Direct);
             // Dry ground with the expected light goes through the same output as the wet ground.
             // A tint ends at one and the glint of a low sun does not, so the ambient light takes the rest.
             var scale = MathF.Max(1, MathF.Max(expected.X, MathF.Max(expected.Y, expected.Z)));

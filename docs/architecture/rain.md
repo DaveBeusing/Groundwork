@@ -66,9 +66,12 @@ at strength zero too, so the host can let the ground dry after the rain. Without
 - **Where:** the ground map decides within 12 m. Ground below a roof and unknown columns stay dry. Ground up to 0.5 m below the
   top of its column is wet, and up to 2 m on steep slopes, because one height stands for a whole square metre. The last 2 m
   of the map blend into the ground outside, where all ground counts as exposed. Faces that point down stay dry.
+- **Sea:** ground below the sea of `RenderScene.Water` stays as it is. The effect grows over the first half metre above it, where
+  the waves have [their own wet ground](water.md).
 - **Darker:** dark earth loses up to 45 % of its reflectance, snow almost nothing.
 - **Reflection:** water reflects 2 % from above and much more at a flat angle. Wet ground shows `RenderRain.Light` as the
   color of the sky, and the sun as a wide glint. Shadows and clouds take the sun away. This needs `Sunlight`.
+  The glint ends where the ground turns away from the sun, as its other light does.
 - **Puddles:** they stand where the coarse layer of the [fine structure](terrain-grain.md) is low, and only up to about 10
   degrees of slope. They cover about a sixth of flat ground, are level and mirror more. Like that layer, they keep their place when the render origin
   moves and fade out before they flicker. They need `TerrainGrain`.
@@ -78,7 +81,8 @@ ground. The proposed GPU limit is 0.1 ms more for a terrain pass whose ground fi
 measured yet. `benchmarks/Measure-OpticalEffects.ps1` shows it as `terrainUs` of `ground-wet` minus `ground-grain`.
 
 Terrain with a material, props and the globe stay dry. Ground in a cave more than 12 m from the camera gets wet, unless the
-host sets the value to zero there. Puddles show one color of the sky and no scene.
+host sets the value to zero there. Puddles show one color of the sky and no scene. The bed of a lake gets wet like open ground, because the
+terrain pass does not know the lakes.
 
 ## Limits
 
