@@ -78,12 +78,30 @@ public sealed class VolumeForegroundPassPlanTests
     }
 
     [TestMethod]
+    public void TransparentPropsFollowTheCompositeAndOnlyReadDepth()
+    {
+        foreach (var sceneColor in new[] { false, true })
+        {
+            Assert.IsTrue(GpuPassPlan.TryCreate(Shape() with { TransparentPropsAfterSky = true, SceneColor = sceneColor,
+                Rain = sceneColor, TemporalAntialiasing = sceneColor }, out var plan));
+            var composite = plan!.Passes.Single(p => p.Id == GpuPassPlan.OpticalComposite);
+            var props = plan.Passes.Single(p => p.Id == GpuPassPlan.TransparentProps);
+            Assert.AreEqual(plan.Passes.IndexOf(composite) + 1, plan.Passes.IndexOf(props));
+            Assert.AreEqual(RenderResourceState.DepthRead, props.Inputs.Single().State);
+            Assert.AreEqual(composite.Outputs.Single().Resource, props.Outputs.Single().Resource);
+            Assert.AreEqual(RenderLoadAction.Load, props.Outputs.Single().Load);
+        }
+    }
+
+    [TestMethod]
     public void WorldForegroundDoesNotRelaxReferenceReplayOrAllowMixedColorModes()
     {
         foreach (var shape in new[] { Shape() with { ForegroundWorld = false },
             Shape() with { ForegroundReplay = false }, Shape() with { VolumeOptical = true },
             Shape() with { Optical = false }, Shape() with { FollowOn = true },
-            Shape() with { TransparentPropsAfterSky = true } })
+            Shape() with { TransparentPropsAfterSky = true, Props = false },
+            Shape() with { TransparentPropsAfterSky = true, ForegroundWorld = false,
+                Near = ShadowPassKind.Disabled, Far = ShadowPassKind.Disabled } })
             Assert.IsFalse(GpuPassPlan.TryCreate(shape, out _), shape.ToString());
     }
 }

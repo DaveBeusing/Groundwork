@@ -191,7 +191,7 @@ public sealed class PropOpticalSnapshotTests
     }
 
     [TestMethod]
-    public void DrawnBoundsRefuseStagedAndResidentTransparentInstances()
+    public void DrawnBoundsLeaveOutStagedAndResidentTransparentInstances()
     {
         var stream = Create(transparent: true);
         var precise = new PropPrecisePositionContext(default);
@@ -199,11 +199,13 @@ public sealed class PropOpticalSnapshotTests
         Assert.IsTrue(stream.TryGetDrawnOpaqueBounds(World, Terrain, default, precise, out _, out _));
         Assert.AreEqual(PropCellResult.Accepted, stream.TryStage(request, new(100, 0, 0),
             [new(0, 0, Vector3.Zero, Quaternion.Identity, 1, uint.MaxValue)]));
-        Assert.IsFalse(stream.TryGetDrawnOpaqueBounds(World, Terrain, default, precise, out _, out var staged));
-        Assert.AreEqual(PropOpticalRefusalReason.UnclassifiedModel, staged);
+        Assert.IsTrue(stream.TryGetDrawnOpaqueBounds(World, Terrain, default, precise, out var staged, out _));
+        Assert.AreEqual(0d, staged.OuterRadiusMeters);
         InstallForSnapshot(stream, request);
-        Assert.IsFalse(stream.TryGetDrawnOpaqueBounds(World, Terrain, default, precise, out _, out var resident));
-        Assert.AreEqual(PropOpticalRefusalReason.UnclassifiedModel, resident);
+        Assert.IsFalse(stream.MatchesOpticalSnapshot(staged, World, Terrain));
+        Assert.IsTrue(stream.TryGetDrawnOpaqueBounds(World, Terrain, default, precise, out var resident, out _));
+        Assert.AreEqual(0d, resident.OuterRadiusMeters);
+        Assert.AreEqual(0d, resident.VertexExtentMeters);
     }
 
     private static D3D12PropCells Create(bool transparent = false)

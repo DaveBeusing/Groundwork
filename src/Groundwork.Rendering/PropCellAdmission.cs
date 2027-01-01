@@ -142,6 +142,7 @@ public sealed partial class PropCellAdmission
         if (_models.Length is < 1 or > 48 || (opticalOpaqueModelMask >> _models.Length) != 0)
             throw new ArgumentOutOfRangeException(nameof(opticalOpaqueModelMask));
         _opticalOpaqueModelMask = opticalOpaqueModelMask;
+        _opticalModelsClassified = true;
     }
 
     // Only the renderer registry supplies bounds derived from its actual immutable meshes.

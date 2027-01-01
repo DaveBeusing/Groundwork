@@ -9,6 +9,8 @@ public sealed partial class PropCellAdmission
     private readonly PropCellKey[] _opticalEmpty;
     // Zero is unclassified, not an assertion that the registry is transparent or empty.
     private readonly ulong _opticalOpaqueModelMask;
+    // Set only with a mask of the renderer registry. A model outside of that mask is transparent.
+    private readonly bool _opticalModelsClassified;
     private int _opticalEmptyCount;
     private bool _opticalVersionExhausted;
     internal ulong OpticalVersion { get; private set; }
@@ -95,7 +97,8 @@ public sealed partial class PropCellAdmission
     /// </summary>
     /// <remarks>
     /// For a composite that reads the depth of each pixel. Work without a result draws nothing and does not refuse,
-    /// and neither does an instance around the camera. It proves no complete scene and no near clearance.
+    /// and neither does an instance around the camera. Transparent instances write no depth and follow the composite,
+    /// so they do not count. It proves no complete scene and no near clearance.
     /// </remarks>
     internal bool TryGetDrawnOpaqueBounds(PropPoint camera, PropPrecisePositionContext? precise,
         out double outerRadius, out double vertexExtentMeters, out PropOpticalRefusalReason refusal)
@@ -161,11 +164,12 @@ public sealed partial class PropCellAdmission
                 // Dormant descriptors are irrelevant; every actual installed model must
                 // have an immutable classification from the renderer registry, even offscreen.
                 if (_models.Length is < 1 or > 48 || (uint)instance.Model >= (uint)_models.Length ||
-                    (_opticalOpaqueModelMask & (1UL << instance.Model)) == 0)
+                    (_opticalOpaqueModelMask & (1UL << instance.Model)) == 0 && !(drawn && _opticalModelsClassified))
                 {
                     refusal = PropOpticalRefusalReason.UnclassifiedModel;
                     return false;
                 }
+                if ((_opticalOpaqueModelMask & (1UL << instance.Model)) == 0) continue;
                 var data = instance.Data;
                 var t = data.Translation;
                 var radius = (double)data.Scale * _models[instance.Model].Radius;

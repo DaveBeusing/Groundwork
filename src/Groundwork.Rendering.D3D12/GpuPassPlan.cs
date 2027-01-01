@@ -99,7 +99,8 @@ internal static class GpuPassPlan
                 !shape.ForegroundWorld && (shape.Near != ShadowPassKind.Disabled || shape.Far != ShadowPassKind.Disabled)) ||
             shape.Optical && ((long)shape.Width * shape.Height > GpuDevice.OpticalMaximumPixels ||
                 !shape.Sky || !shape.SkyAfterOpaque || shape.SkyReplacesColorClear ||
-                shape.PreserveColor || shape.SkyInitializesColor || shape.FollowOn || shape.TransparentPropsAfterSky) ||
+                shape.PreserveColor || shape.SkyInitializesColor || shape.FollowOn ||
+                shape.TransparentPropsAfterSky && !shape.ForegroundWorld) ||
             !shape.Readback && !shape.Present)
             return false;
         // Zero keeps the extent of the scene. Only the output pass of the linear target can change the size.
@@ -294,9 +295,8 @@ internal static class GpuPassPlan
                 [Output(drawColor, RenderResourceState.ColorAttachment,
                     shape.SkyInitializesColor ? RenderLoadAction.Discard : RenderLoadAction.Load,
                     shape.SkyInitializesColor ? RenderWriteCoverage.Complete : RenderWriteCoverage.Partial)]);
-        if (shape.TransparentPropsAfterSky)
-            Add(TransparentProps, [Input(Depth, RenderResourceState.DepthRead)],
-                [Output(drawColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
+        if (shape.TransparentPropsAfterSky && !shape.ForegroundWorld)
+            AddTransparentProps(drawColor);
         if (shape.Optical)
         {
             var blends = shape.ForegroundReplay || volumeOverSceneColor;
@@ -306,6 +306,9 @@ internal static class GpuPassPlan
                     blends ? RenderLoadAction.Load : RenderLoadAction.Discard,
                     blends ? RenderWriteCoverage.Partial : RenderWriteCoverage.Complete)]);
         }
+        // The composite replaces the color behind each pixel, so what it must not cover follows it.
+        if (shape.TransparentPropsAfterSky && shape.ForegroundWorld)
+            AddTransparentProps(worldColor);
         // The medium around a camera under water lies in front of everything else.
         if (shape.Underwater)
             Add(Underwater, [Input(Depth, RenderResourceState.ShaderRead)],
@@ -345,6 +348,9 @@ internal static class GpuPassPlan
             passes.Add(new(id, previous == default ? [] : [previous], inputs, outputs));
             previous = id;
         }
+
+        void AddTransparentProps(RenderResourceId color) => Add(TransparentProps, [Input(Depth, RenderResourceState.DepthRead)],
+            [Output(color, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
 
         void AddOcclusion() => Add(AmbientOcclusion, [Input(Depth, RenderResourceState.ShaderRead)],
             [Output(Occlusion, RenderResourceState.ColorAttachment, RenderLoadAction.Discard, RenderWriteCoverage.Complete)]);

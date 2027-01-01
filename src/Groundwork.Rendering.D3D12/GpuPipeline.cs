@@ -956,7 +956,7 @@ internal sealed unsafe partial class GpuDevice
                 if (_recordingForegroundReplay)
                 {
                     if (preparedForegroundProps is { } prepared)
-                        DrawPreparedForegroundProps(commands, target, prepared);
+                        preparedForegroundProps = prepared with { OpaqueDraws = DrawPreparedForegroundProps(commands, target, prepared) };
                     else if (!_volumeOpticalAdmission.OmitsProps) _opticalPreparationFailed = true;
                 }
                 else
@@ -977,6 +977,11 @@ internal sealed unsafe partial class GpuDevice
                 DrawDeferredProps(commands, target, transparent);
                 if (fusedOutput == null)
                     RestoreWritableDepth(commands);
+            }
+            else if (pass == GpuPassPlan.TransparentProps && preparedForegroundProps is { } replayed)
+            {
+                if (HasSelectedTransparentProps(replayed.Stream))
+                    DrawForegroundTransparentProps(commands, target, replayed);
             }
             else if (pass == GpuPassPlan.FollowOn)
                 Draw(commands, target, subsequent!.Value);

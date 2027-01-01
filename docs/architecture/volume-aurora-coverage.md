@@ -64,7 +64,11 @@ props. A cell without a result draws nothing. A prop that the near plane cuts
 shows the same sky that the canonical raster shows there. Neither denies the
 profile. The outer radius and the vertex bound come from all instances that the
 frame can draw: the resident ones and the staged ones that it may install.
-Transparent, unclassified and invalid instances still deny it. While no prop can
+Unclassified and invalid instances still deny it. Transparent instances, such as
+the preview of a building, write no depth. They stay out of the bounds and of both
+opaque passes and blend over the composed frame afterwards, with the sunlight and
+the fog of the plain route. So clouds and their shade remain while one stands.
+The route for the sky alone still denies them. While no prop can
 be drawn yet, because the cells belong to another terrain cut or because the
 pipeline or the meshes are not loaded, the frame omits props and keeps its sky.
 Its prop pass continues the upload. Missing prop materials matter only if there

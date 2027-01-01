@@ -53,14 +53,32 @@ public sealed partial class PresentationSmokeTests
         Assert.IsGreaterThan(0, covered, "The prop must really be drawn.");
         Assert.IsGreaterThan(0, changed, "The deck must stay visible beside the prop.");
 
-        // Transparent instances have no depth, so they still select the original route.
+        // A transparent instance has no depth, so it blends over the composed frame and the deck stays behind it.
         var ghost = new PropCellKey(1, 0, 0);
         Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(ghost, 1, out var ghostRequest));
-        Assert.AreEqual(PropCellResult.Accepted, props.TryStage(ghostRequest, new(152, 10, 0),
-            [new(0, 1, Vector3.Zero, Quaternion.Identity, 1, 0x66ffffff)]));
-        var denied = await run.Draw(camera with { Sky = sky });
-        Assert.AreEqual(D3D12OpticalStatus.UnsupportedCoverage, denied.Snapshot.OpticalStatus);
-        Assert.AreEqual(D3D12VolumeOpticalAdmissionReason.ActorInitialUnclassifiedModel, denied.Snapshot.VolumeOpticalReason);
+        Assert.AreEqual(PropCellResult.Accepted, props.TryStage(ghostRequest, default,
+            [new(0, 1, new Vector3((float)camera.Position.X, (float)camera.Position.Y, (float)camera.Position.Z) + ahead * .8f,
+                Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2), 1, 0x66ffffff)]));
+        var ghosted = await run.Draw(camera with { Sky = sky });
+        AssertForeground(ghosted, "with a transparent instance");
+        Assert.AreEqual(3, props.ReadStatistics().Draws, "Once for each opaque pass and once after the composite.");
+        var ghostedPlain = await run.Draw(camera);
+        SaveVolumeSeamEvidence(ghostedPlain.Pixels, ghosted.Pixels, "foreground-ghost");
+        int overSky = 0, overProp = 0, outside = 0, deckBehind = 0;
+        for (var y = 0; y < near.Pixels.Height; y++)
+        for (var x = 0; x < near.Pixels.Width; x++)
+        {
+            Assert.AreEqual(near.Pixels.DepthAt(x, y), ghosted.Pixels.DepthAt(x, y));
+            if (near.Pixels.ColorAt(x, y).SequenceEqual(ghosted.Pixels.ColorAt(x, y))) continue;
+            if (plain.Pixels.ColorAt(x, y).SequenceEqual(ghostedPlain.Pixels.ColorAt(x, y))) outside++;
+            if (near.Pixels.DepthAt(x, y) != 1) { overProp++; continue; }
+            overSky++;
+            if (!ghosted.Pixels.ColorAt(x, y).SequenceEqual(ghostedPlain.Pixels.ColorAt(x, y))) deckBehind++;
+        }
+        Console.WriteLine($"FOREGROUND GHOST sky={overSky}; prop={overProp}; outside={outside}; deck behind={deckBehind}");
+        Assert.IsGreaterThan(0, overSky + overProp, "The transparent instance must really be drawn.");
+        Assert.IsGreaterThan(0, deckBehind, "The deck must stay visible behind the transparent instance.");
+        Assert.IsLessThanOrEqualTo((overSky + overProp) / 100, outside, "The transparent instance covers the same pixels on both routes.");
 
         static void AssertForeground((ulong Sequence, OffscreenFrame Pixels, D3D12ResourceSnapshot Snapshot) frame, string state) =>
             Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, frame.Snapshot.OpticalStatus,

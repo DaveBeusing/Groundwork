@@ -386,7 +386,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             frame.Scene.HasValue && subsequent.HasValue, shadows.NearKind, shadows.FarKind,
             readback is not null, owner is not null || damageReadbackForTests, frame.Scene.HasValue && !terrainAppearance ? FrameTextureImport() : default,
             terrainAppearance, terrainAppearance || (hasProps && FramePropMaterialAddress != 0) ? _frameTerrainMaterials!.Imports : default,
-            TransparentPropsAfterSky: !_recordingOptical && TwilightPreviewEnabledForTests && hasProps && frame.Sky.HasValue &&
+            TransparentPropsAfterSky: (!_recordingOptical || _recordingVolumeForeground) && TwilightPreviewEnabledForTests && hasProps && frame.Sky.HasValue &&
                 PropStream is { HasTransparentAssets: true }, SkyAfterOpaque: _recordingOptical || TwilightPreviewEnabledForTests,
             SkyReplacesColorClear: !_recordingOptical && _replaceSkyColorClear && frame.Scene.HasValue && frame.Sky.HasValue && !subsequent.HasValue,
             SkyInitializesColor: !_recordingOptical && _skyInitializesColor && frame.Scene is null && frame.Sky.HasValue && subsequent is null,

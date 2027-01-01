@@ -306,7 +306,7 @@ internal sealed unsafe partial class GpuDevice
                 return null;
             }
             PreparePropFade(stream, scene.PropEye, origin, count, packed, materialized);
-            DrawConstants replayConstants = default;
+            DrawConstants replayConstants = default, replayTransparentConstants = default;
             var draws = 0;
             if (count != 0)
             {
@@ -331,6 +331,7 @@ internal sealed unsafe partial class GpuDevice
                 if (scene is { PropSunlight: true, Sunlight: { } light, PropGroundReflectance: { } reflectance } && scene.PropEye.LengthSquared > 0)
                     constants = WithPropSkyLight(constants, scene.PropEye, reflectance, BelowClouds(light, scene));
                 replayConstants = constants;
+                replayTransparentConstants = transparentConstants;
                 if (_recordingVolumeOptical && constants.WorldViewProjection != _volumeOpticalAdmission.Rays.ClipUniform)
                 {
                     _volumeOpticalPreparationFailed = true;
@@ -361,7 +362,7 @@ internal sealed unsafe partial class GpuDevice
             }
             RecordPropStatistics(draws, count);
             return prepareForegroundReplay && !_opticalPreparationFailed
-                ? new DeferredPropDraw(stream, replayConstants, count, draws, scene, stream.ViewVersion) : null;
+                ? new DeferredPropDraw(stream, replayConstants, count, draws, scene, stream.ViewVersion, replayTransparentConstants) : null;
         }
     }
 
@@ -416,15 +417,16 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private readonly record struct DeferredPropDraw(D3D12PropCells Stream, DrawConstants Constants, int Count, int OpaqueDraws,
-        RenderScene? ReplayScene = null, ulong ViewVersion = 0);
+        RenderScene? ReplayScene = null, ulong ViewVersion = 0, DrawConstants TransparentConstants = default);
 
-    private void DrawPreparedForegroundProps(ID3D12GraphicsCommandList* commands, GpuTarget target,
+    // Returns the draws of both opaque passes.
+    private int DrawPreparedForegroundProps(ID3D12GraphicsCommandList* commands, GpuTarget target,
         in DeferredPropDraw pending)
     {
-        if (_propTiming is null) { DrawPreparedForegroundPropsCore(commands, target, pending); return; }
+        if (_propTiming is null) return DrawPreparedForegroundPropsCore(commands, target, pending);
         var allocated = BeginPropCpuScope(PropAllocationScopeKind.Deferred);
         var started = Stopwatch.GetTimestamp();
-        try { DrawPreparedForegroundPropsCore(commands, target, pending); }
+        try { return DrawPreparedForegroundPropsCore(commands, target, pending); }
         finally
         {
             _propTiming.Recording += (Stopwatch.GetTimestamp() - started) * 1_000_000d / Stopwatch.Frequency;
@@ -432,7 +434,7 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
-    private void DrawPreparedForegroundPropsCore(ID3D12GraphicsCommandList* commands, GpuTarget target,
+    private int DrawPreparedForegroundPropsCore(ID3D12GraphicsCommandList* commands, GpuTarget target,
         in DeferredPropDraw pending)
     {
         lock (pending.Stream.Gate)
@@ -442,8 +444,9 @@ internal sealed unsafe partial class GpuDevice
                 pending.Stream.HasTransparentAssets && !_recordingVolumeForeground)
             {
                 _opticalPreparationFailed = true;
-                return;
+                return pending.OpaqueDraws;
             }
+            var draws = pending.OpaqueDraws;
             // Value-only scene/constant snapshot; material rows and frame references stay immutable.
             var scene = legacy with { Fog = null };
             // The last lane of the fog depth holds no fog. See WithPropSkyLight.
@@ -454,10 +457,35 @@ internal sealed unsafe partial class GpuDevice
                 SelectPropReceiver(scene);
                 commands->SetPipelineState(OpaquePropPipeline);
                 var references = BindPropConstants(commands, constants);
-                int draws = DrawPropGroups(commands, pending.Stream, pending.Count, references, false, constants, scene);
-                RecordPropStatistics(pending.OpaqueDraws + draws, pending.Count);
+                draws += DrawPropGroups(commands, pending.Stream, pending.Count, references, false, constants, scene);
+                RecordPropStatistics(draws, pending.Count);
             }
+            return draws;
         }
+    }
+
+    private static bool HasSelectedTransparentProps(D3D12PropCells stream)
+    {
+        var counts = stream.Admission.SelectedGroupCounts;
+        for (var group = 0; group < counts.Length; group++)
+            if (counts[group] != 0 && stream.Assets[FindPropAsset(stream, GroupProp(stream, group))].Transparent) return true;
+        return false;
+    }
+
+    // They write no depth and blend over the composed frame, as they do behind the sky of the plain route. They keep the
+    // light and the fog of that route, because no depth tells the composite how much air lies in front of them.
+    private void DrawForegroundTransparentProps(ID3D12GraphicsCommandList* commands, GpuTarget target, in DeferredPropDraw pending)
+    {
+        var dsv = _depthHeap->GetCPUDescriptorHandleForHeapStart();
+        dsv.ptr += _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
+        SetOpticalPipelineMode(false);
+        RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE,
+            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_READ);
+        BindFrameTargets(commands, target, target.Rtv, dsv);
+        BindTemporalOffset(commands, target);
+        DrawDeferredProps(commands, target, pending with { Constants = pending.TransparentConstants });
+        RestoreWritableDepth(commands);
+        SetOpticalPipelineMode(true);
     }
 
     private void DrawDeferredProps(ID3D12GraphicsCommandList* commands, GpuTarget target, in DeferredPropDraw pending)
@@ -547,7 +575,9 @@ internal sealed unsafe partial class GpuDevice
             var first = CompactPropSelection || stream.Admission.PackedSelectionEnabled ? GroupProp(stream, group) : _visibleProps![start];
             var end = start + groupCount;
             var asset = FindPropAsset(stream, first);
-            if ((_recordingVolumeOptical || _recordingForegroundReplay) && stream.Assets[asset].Transparent)
+            // The volume foreground draws its transparent groups after the composite. See DrawForegroundTransparentProps.
+            if ((_recordingVolumeOptical || _recordingForegroundReplay) && !_recordingVolumeForeground &&
+                stream.Assets[asset].Transparent)
             {
                 // Defence in depth for the actual recorded selection. Never silently
                 // omit a ghost and interpret its missing depth as certified NoHit.
@@ -560,6 +590,8 @@ internal sealed unsafe partial class GpuDevice
                 var alphaMaskRequired = stream.Assets[asset].AlphaMaskRequired;
                 if (!PropMaterialBindingMatches(first.Material, alphaMaskRequired))
                 {
+                    // A transparent group leaves no hole in the depth, so the plain route and this one only omit it.
+                    if (transparent) { start = end; continue; }
                     if (_recordingVolumeOptical) _volumeOpticalPreparationFailed = true;
                     if (_recordingForegroundReplay) _opticalPreparationFailed = true;
                     start = end;
