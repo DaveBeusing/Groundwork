@@ -46,7 +46,7 @@ internal sealed unsafe partial class GpuDevice
 
             long started = Stopwatch.GetTimestamp();
             // WARP compiles a pipeline for the processor within the first frame that draws it.
-            var limit = TimeSpan.FromSeconds(gpu.Adapter.IsSoftware ? 30 : 10);
+            var limit = TimeSpan.FromSeconds(gpu.Adapter.IsSoftware ? 60 : 10);
             while (!gpu.IsIdle)
             {
                 if (gpu.IsRemoved)
