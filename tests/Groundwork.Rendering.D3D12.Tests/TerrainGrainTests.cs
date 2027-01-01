@@ -110,13 +110,15 @@ public sealed partial class PresentationSmokeTests
     public void TerrainGrainCameraAcceptsALightAtTheEyeWithoutShadows()
     {
         var origin = PlanetLocalFrame.Create(default);
-        var camera = GrainCamera(origin, 0, true) with { TerrainShadows = true, PropShadows = true, TerrainRock = true };
+        var camera = GrainCamera(origin, 0, true) with { TerrainShadows = true, PropShadows = true, TerrainRock = true, CloudShadows = new(1) };
         var scene = Scene(camera)!.Value;
         Assert.IsNotNull(scene.ShadowOrigin);
         Assert.IsTrue(scene.PropShadows && scene.TerrainRock);
         var lit = Scene(Lamp(camera, 12))!.Value;
         Assert.IsNull(lit.ShadowOrigin, "A light at the eye shows no shadows.");
         Assert.IsFalse(lit.PropShadows);
+        Assert.IsNotNull(scene.CloudShadows);
+        Assert.IsNull(lit.CloudShadows, "No cloud stands between the eye and its light.");
         foreach (var range in new[] { -1, 0.5f, 1001, float.NaN, float.PositiveInfinity })
             Assert.IsNull(Scene(Lamp(camera, range)), $"A range of {range} m must be rejected.");
 

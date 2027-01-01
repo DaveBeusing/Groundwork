@@ -16,6 +16,13 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12RootSignature* _sceneOutputRoot;
     private ID3D12PipelineState* _sceneOutputPipeline;
 
+    private bool _sceneImagePresented;
+
+    /// <summary>The linear target still holds the scene or mask that the window shows.</summary>
+    internal bool HasPresentedSceneImage => _sceneImagePresented && _sceneColorTarget is not null;
+
+    internal void KeepPresentedSceneImage() => _sceneImagePresented = UsesSceneColor;
+
     internal bool UsesSceneColor => _sceneColorOutput is not null;
 
     // Every scene pass draws into the linear target if there is one. It can be smaller than the caller's buffer.
@@ -200,12 +207,13 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
-    private void DrawSceneOutput(ID3D12GraphicsCommandList* commands, GpuTarget source, GpuTarget output)
+    private void DrawSceneOutput(ID3D12GraphicsCommandList* commands, GpuTarget source, GpuTarget output,
+        D3D12_RESOURCE_STATES sourceState = D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET)
     {
         ObserveUse(source.Buffer);
         ObserveUse(output.Buffer);
         commands->OMSetRenderTargets(0, null, false, null);
-        RecordTransition(commands, source.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
+        RecordTransition(commands, source.Buffer, sourceState,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         RecordTransition(commands, output.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -232,6 +240,7 @@ internal sealed unsafe partial class GpuDevice
     {
         _sceneColorTarget?.Dispose();
         _sceneColorTarget = null;
+        _sceneImagePresented = false;
     }
 
     private void ReleaseSceneOutput()
