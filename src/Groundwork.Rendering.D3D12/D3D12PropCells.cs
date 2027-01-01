@@ -25,6 +25,10 @@ public readonly record struct D3D12PropAsset(PropModel Model, RenderMesh Near, R
 public readonly record struct D3D12PropStatistics(int UploadBytes, int PayloadBytes, int MetadataBytes, int Draws,
     int Instances, int DeferredCells, long NativeBytes)
 {
+    /// <summary>Cells in the view that were not drawn because the ground hides them. Needs <see cref="D3D12DiagnosticsOptions.SkipHiddenProps"/>.</summary>
+    public int HiddenCells { get; init; }
+    /// <summary>All props of these cells, also those beyond the range of their model.</summary>
+    public int HiddenInstances { get; init; }
     /// <summary>Draws into the shadow maps. Zero while both maps are reused.</summary>
     public int ShadowDraws { get; init; }
     /// <summary>Props in those draws. A prop inside both maps counts twice.</summary>

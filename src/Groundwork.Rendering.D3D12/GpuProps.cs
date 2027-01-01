@@ -51,6 +51,8 @@ internal sealed unsafe partial class GpuDevice
     private int _propPayloadCapacity;
     private long _propNativeBytes;
     private SubmittedPropScene? _submittedPropScene;
+    private GroundHorizon? _propHorizon;
+    private int _propHiddenCells, _propHiddenInstances;
 
     private readonly record struct SubmittedPropScene(D3D12PropCells Stream, PropPublication Publication,
         ulong Revision, ulong ViewVersion, ulong Sequence);
@@ -192,6 +194,7 @@ internal sealed unsafe partial class GpuDevice
             return null;
         lock (stream.Gate)
         {
+            (_propHiddenCells, _propHiddenInstances) = (0, 0);
             _propFrameStream = stream;
             _propFrameVersion = stream.ViewVersion;
             if (_propUploadSequence != sequence)
@@ -383,7 +386,8 @@ internal sealed unsafe partial class GpuDevice
                 ((_propResidentPayloads.Length + _propFramePayloads.Length) * (long)IntPtr.Size) +
                 _propUploads.Length * (long)Unsafe.SizeOf<PropUpload>() +
                 (_propFreePayloads.Length + _propCandidateBySlot.Length + _propPreparedUploads.Length) * 4L +
-                (_propReferences.Length + _propWrittenReferences.Length) * (long)Unsafe.SizeOf<PropReference>() + PropFadeArrayBytes;
+                (_propReferences.Length + _propWrittenReferences.Length) * (long)Unsafe.SizeOf<PropReference>() + PropFadeArrayBytes +
+                (_propHorizon is null ? 0 : GroundHorizon.Bytes);
             foreach (var payload in _propResidentPayloads)
                 timing.Resident += (payload?.Length ?? 0) * 4L;
             // Ready payload arrays become resident by ownership transfer; do not count upload aliases twice.
@@ -787,7 +791,12 @@ internal sealed unsafe partial class GpuDevice
 
     private D3D12PropStatistics PropStatistics(int draws, int count) =>
         new(_propPayloadWritten + _propMetadataWritten, _propPayloadWritten, _propMetadataWritten,
-            draws, count, 0, _propNativeBytes) { ShadowDraws = _propShadowDraws, ShadowInstances = _propShadowInstances };
+            draws, count, 0, _propNativeBytes) 
+        {
+            ShadowDraws = _propShadowDraws, ShadowInstances = _propShadowInstances,
+            HiddenCells = _propHiddenCells,
+            HiddenInstances = _propHiddenInstances,
+        };
 
     private bool RecordedPropsAreCurrent() => _propFrameStream is not { } stream || stream.ViewVersion == _propFrameVersion;
 
@@ -904,8 +913,14 @@ internal sealed unsafe partial class GpuDevice
     private int SelectPackedProps(D3D12PropCells stream, PropPoint eye, ReadOnlySpan<PropFrustumPlane> planes)
     {
         var start = _propTiming is null ? 0 : Stopwatch.GetTimestamp();
+        // The cover belongs to the mesh of this frame, so an edit opens the view together with the ground.
+        if (ActiveMeshGeometry?.Cover is { } cover)
+            (_propHorizon ??= new()).Begin(cover, eye);
+        else
+            _propHorizon = null;
         var count = stream.Admission.SelectFramePacked(eye, planes, stream.RequiredDraw, out _requiredPropDrawIncluded,
-            FrameMeshBlends(stream));
+            FrameMeshBlends(stream), _propHorizon);
+        (_propHiddenCells, _propHiddenInstances) = (stream.Admission.HiddenCells, stream.Admission.HiddenInstances);
         if (_propTiming is { } timing)
             timing.Visibility += (Stopwatch.GetTimestamp() - start) * 1_000_000d / Stopwatch.Frequency;
         return count;

@@ -1,0 +1,52 @@
+# Hidden props
+
+`D3D12DiagnosticsOptions.SkipHiddenProps` skips groups of props that the volume terrain hides from the eye. It is an unqualified preview and off by default. Without it nothing is built and no frame changes. It needs the packed prop selection, which is the default, and a volume terrain.
+
+## What is hidden
+
+`GroundCover` holds how high the drawn ground is sure to reach, in tiles of 4 m and 8 m up to 512 m around the render origin. It is built from the packed triangles of the near mesh and of the distant sheet, so it describes exactly what the frame draws.
+
+A tile has a height only if the signed area of its triangles equals the area of the tile. Then every vertical line through it starts in rock and ends in the air, and the ground below its lowest triangle is solid. A cave, a dug hole or an overhang lowers the height to its deepest floor. A tile with an open edge has no height and hides nothing. Near triangles that do not close a tile are not replaced by the sheet.
+
+`GroundHorizon` follows narrow sectors away from the eye and keeps the steepest line of sight that is blocked so far. Each side of the eye has 128 sectors. One step crosses at most two tiles, and both are sure to reach the lower one of their heights. A prop cell is skipped if its box lies beyond a ring and below the blocked slope of every sector that it touches. The box includes the radius of every prop.
+
+Both sides of the terrain are drawn. A line from the eye through solid ground to a prop in the air therefore always meets a drawn triangle. Roots below the distant sheet are the only exception, if someone looks out of a cave through the open side of the terrain window.
+
+An eye outside the terrain window has no horizon. A cell that a tracked scene requires is always drawn.
+
+## When it changes
+
+The cover belongs to the native terrain geometry. An edit that opens a view installs its mesh and its cover in the same publication. The horizon is built for the eye of each frame on the CPU. There is no read back and no result of an earlier frame, so nothing appears late after a turn or a jump.
+
+Hidden cells keep changing between their near and far meshes, like cells outside the view. Shadow casters have their own selection and keep their shadows.
+
+`D3D12PropStatistics.HiddenCells` and `HiddenInstances` report what the last frame skipped.
+
+## Cost
+
+| Part | Measured on a cloud CPU |
+| --- | --- |
+| Horizon and tests of one view, limit 50 µs | 32 to 54 µs, single samples |
+| Cover after an edit, on the caller of the terrain submission | 3 to 8 ms |
+| Cover for a new terrain window | 7 to 20 ms with up to four threads |
+| Memory | 0.33 MB for the heights, 1.1 MB for the tiles of the sheet, 0.1 MB for the horizon |
+
+A terrain window turns the axes of the boxes. At most about 8192 props are measured again per frame. Cells that wait stay visible.
+
+## Share of skipped props
+
+Places on two generated worlds with trees up to 400 m and all directions of view, one placement each:
+
+| Place | Skipped cells | Skipped props |
+| --- | --- | --- |
+| Eight valleys | 36 to 59 % | 17 to 41 %, 28 % of all |
+| Three summits | 47 to 53 % | 33 to 39 % |
+| Three forests | 5 to 36 % | 1, 3 and 24 % |
+
+Level forests gain almost nothing, because only terrain hides. Props do not hide each other.
+
+GPU time and the 500 µs gate of the prop route on the reference machine are not measured yet.
+
+## Checks
+
+`GroundHorizonTests` compares 10,000 pairs of an eye and a box on eight generated landscapes with tunnels against exact rays through all drawn triangles. Heights that are 1.5 m too high fail on all eight.

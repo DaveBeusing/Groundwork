@@ -68,7 +68,7 @@ frame_filter_additions = {
     ),
     "Verify opt-in native orbital command records on WARP": (
         'FullyQualifiedName~WarpNativeOrbitalCapture"',
-        'FullyQualifiedName~WarpNativeOrbitalCapture|FullyQualifiedName~WarpFrameMeasurementPublishesLastFrameWithSharedPropQueries|FullyQualifiedName~WarpEditedTerrainRebaseRetiresTheMatchingCollisionRevision|FullyQualifiedName~PropCompactSelectionTests.CompactReferences|FullyQualifiedName~PropCompactSelectionTests.CompactSelectionAllocates|FullyQualifiedName~PropCompactSelectionTests.WarpCompactNative|FullyQualifiedName~PropPackedSelectionTests.Packed|FullyQualifiedName~PropPackedSelectionTests.WarpPackedNative"',
+        'FullyQualifiedName~WarpNativeOrbitalCapture|FullyQualifiedName~WarpFrameMeasurementPublishesLastFrameWithSharedPropQueries|FullyQualifiedName~WarpEditedTerrainRebaseRetiresTheMatchingCollisionRevision|FullyQualifiedName~PropCompactSelectionTests.CompactReferences|FullyQualifiedName~PropCompactSelectionTests.CompactSelectionAllocates|FullyQualifiedName~PropCompactSelectionTests.WarpCompactNative|FullyQualifiedName~PropPackedSelectionTests.Packed|FullyQualifiedName~PropPackedSelectionTests.WarpPackedNative|FullyQualifiedName~GroundHorizonTests"',
     ),
     "Verify authenticated Volume Aurora coverage and WARP fallback": (
         'FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition"',

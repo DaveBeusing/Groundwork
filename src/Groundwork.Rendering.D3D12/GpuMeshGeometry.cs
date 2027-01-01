@@ -331,6 +331,8 @@ internal sealed unsafe partial class GpuDevice
         private MeshSource[] _sources = [];
         // The boxes of a full build, so a cut mesh never changes the depth range of a shadow map.
         private readonly (Vector3 Center, Vector3 Extent)[]? _shadowBoxes;
+        /// <summary>How high the ground of this geometry is sure to reach, if the renderer skips hidden props.</summary>
+        internal GroundCover? Cover { get; set; }
         internal ID3D12Resource* Resource => _buffers.Length == 0 ? null : _buffers[0].Resource;
         /// <summary>Bytes that this geometry wrote itself.</summary>
         internal int UploadedBytes { get; }
