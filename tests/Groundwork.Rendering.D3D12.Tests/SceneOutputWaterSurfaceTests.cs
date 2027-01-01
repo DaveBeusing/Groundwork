@@ -402,14 +402,19 @@ public sealed class SceneOutputWaterSurfaceTests
     {
         var sun = new RenderSunlight(Vector3.Normalize(new(.3f, 1, .2f)), new(.9f), new(.1f));
         // The ground with the pattern against the same ground without it: mean and spread of the light.
-        (double Mean, double Spread) Light(float depth, float wind, RenderSunlight? light, bool simple = false)
+        (double Mean, double Spread) Light(float depth, float wind, RenderSunlight? light, bool simple = false, bool lake = false)
         {
             double sum = 0, square = 0;
             var count = 0;
             for (var second = 0; second < 60; second++)
             {
                 var water = Water(3, seconds: 7.3 * second, wind: wind) with { Simple = simple };
-                var (plain, lit) = (Prepare(water, -1.2f, sun: light), Prepare(water with { SeabedLight = true }, -1.2f, sun: light));
+                var (plain, lit) = (Surface(water), Surface(water with { SeabedLight = true }));
+                // A lake with its level one meter above the sea, seen from the same height above its water.
+                WaterConstants Surface(RenderWater water) => !lake ? Prepare(water, -1.2f, sun: light) :
+                    WaterSurface.PrepareLake(water with { Eye = new(0, water.RadiusMeters + 4, 0), Lakes = new([new(new(0, 1, 0), 1, 1000)]) }, 0,
+                        Matrix4x4.CreateLookTo(Vector3.Zero, new(0, MathF.Sin(-1.2f), -MathF.Cos(-1.2f)), Vector3.UnitY),
+                        FieldOfView, Width, Height, Near, Far, light, null);
                 for (var x = -.95f; x < 1; x += .1f)
                 for (var y = -.9f; y < 1; y += .2f)
                 {
@@ -425,12 +430,14 @@ public sealed class SceneOutputWaterSurfaceTests
             var mean = sum / count;
             return (mean, Math.Sqrt(Math.Max(square / count - mean * mean, 0)));
         }
-        foreach (var (depth, wind) in new[] { (.5f, .6f), (1f, .2f), (1f, .6f), (1f, 1f), (2f, .6f), (4f, .6f) })
+        foreach (var (lake, depth, wind, least) in new[] { (false, .3f, .02f, 0f), (false, .5f, .6f, .1f), (false, 1f, .2f, .1f), (false, 1f, .6f, .1f),
+            (false, 1f, 1f, .1f), (false, 2f, .6f, .1f), (false, 4f, .6f, .1f), (true, .3f, .2f, 0f), (true, 1f, .2f, .1f), (true, 2f, .6f, .1f),
+            (true, 4f, .6f, .1f), (true, 4f, 1f, .1f) })
         {
-            var (mean, spread) = Light(depth, wind, sun);
-            Console.WriteLine($"{depth} m, wind {wind}: {mean:F2} +- {spread:F2}");
-            Assert.AreEqual(1, mean, .1);
-            Assert.IsGreaterThan(.1, spread);
+            var (mean, spread) = Light(depth, wind, sun, lake: lake);
+            Console.WriteLine($"{(lake ? "Lake" : "Sea")} {depth} m, wind {wind}: {mean:F2} +- {spread:F2}");
+            Assert.AreEqual(1, mean, .03);
+            Assert.IsGreaterThan(least, spread);
         }
         // No pattern far below, without the sun, on a simple sea and on calm water.
         foreach (var (mean, spread) in new[] { Light(15, .6f, sun), Light(1, .6f, null), Light(1, .6f, sun with { Direction = -sun.Direction }),
