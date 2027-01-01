@@ -46,7 +46,7 @@ float4 TerrainRock(float3 place, float3 turned, float footprint, float strength,
     [branch] if (open > 0 || mineral > 0)
     {
         // Cracks and veins follow the zero surface of a slow noise. Its slope turns the value into a distance in metres.
-        float4 noise = TerrainGrainNoise(0.25 * turned, 63);
+        float4 noise = TerrainGrainNoise(0.25 * turned, 64);
         float3 slope = TurnTerrainGrain(noise.xyz) / 3;
         float value = noise.w + 0.045 * layers.y;
         float steep = length(slope);

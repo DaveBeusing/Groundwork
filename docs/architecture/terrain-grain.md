@@ -7,12 +7,13 @@ pixels stay the same. Terrain with a material or with mapped terrain materials
 ignores it, as do props. The static single-texture test route shares the
 untextured lighting and therefore shows the grain on top of its texture.
 
-**Pattern.** The pixel shader adds four layers of gradient noise with cells of
+**Pattern.** The pixel shader adds four layers of gradient noise with structures of
 about 67, 17, 4 and 1 cm. Their exact gradients tilt the shading normal, and
 their values change the brightness by at most about 46%. The mean brightness
 stays about the same. The 17 cm layer has rounded ridges, which give the surface edges without hard lines.
-The lattice is tilted against the terrain axes, so walls along an axis show no
-squares.
+The noise lives on two cubic lattices half a step apart. A pixel needs four corners
+of them, where a cube has eight. The lattices are tilted against the terrain axes,
+so walls along an axis show no squares.
 
 **Rock.** `VolumeCamera.TerrainRock` adds three structures. Beds of 50 and 12 cm
 differ in tone and end in narrow ledges. They lie across the canonical X axis with
@@ -56,7 +57,8 @@ the range in whole metres. With a range, the direction holds the place of the
 lamp. The offset uses three unused constants of the untextured terrain shader.
 The root signature, the pipelines and the vertex format stay the same. The noise needs no texture and no buffer.
 
-The GPU time on the reference machine is not measured yet. Therefore the
+On the reference machine the earlier noise with eight corners took 0.19 ms for the
+pass below. The noise with four corners is not measured there yet. Therefore the
 option stays off by default. The proposed limit at 1920x1080 is 0.15 ms for a
 terrain pass whose ground fills the screen. The foreground route draws the
 terrain twice, so a frame pays it twice. `benchmarks/Measure-OpticalEffects.ps1`
