@@ -53,10 +53,11 @@ public sealed partial class PresentationSmokeTests
     [TestMethod]
     public void WarpPropSurfacesLeaveLeavesAndUnknownTexturesAlone()
     {
-        // The set has one texture after the kinds of ground. The last number names none.
-        foreach (var (color, surface) in new[] { (0x00808080u, SurfaceForTests), (0xff808080u, GroundTextureSet.MaximumTextures - 1) })
+        // The set has one texture after the kinds of ground. The last number names none. An opacity of one half rounds to 128.
+        // The normals of the corners lean far off the plane, so a picture that used them would differ.
+        foreach (var (color, surface) in new[] { (0x00808080u, SurfaceForTests), (0x80808080u, SurfaceForTests), (0xff808080u, GroundTextureSet.MaximumTextures - 1) })
         {
-            using var f = SurfaceProp(color, 1, default, surface);
+            using var f = SurfaceProp(color, 1, default, surface, Vector3.Normalize(new(0, 1, 1)));
             AssertPropUvSamePixels(Draw(f, false), Draw(f, true));
         }
 
@@ -111,13 +112,13 @@ public sealed partial class PresentationSmokeTests
     }
 
     // A square of 2 m stands 5 m in front of the origin, and a wall behind it.
-    private static PropUvFixture SurfaceProp(uint color, float handedness, D3D12PropFade fade, int surface) => new(true, debug: false,
+    private static PropUvFixture SurfaceProp(uint color, float handedness, D3D12PropFade fade, int surface, Vector3? normal = null) => new(true, debug: false,
         terrain: new([new(PropShadowQuad(new(0, 0, -9), new(20, 0, 0), new(0, 20, 0)), Vector3.Zero)]),
         groundTextures: SurfaceTextures(),
         cells: world =>
         {
             var mesh = RenderMesh.Create([new(-1, -1, 0), new(1, -1, 0), new(1, 1, 0), new(-1, 1, 0)], [0, 1, 2, 0, 2, 3], [color, color, color, color]);
-            var attributes = PropUvAttributes([new(0, 0), new(1, 0), new(1, 1), new(0, 1)], handedness, Vector3.Normalize(new(.1f, 0, 1)));
+            var attributes = PropUvAttributes([new(0, 0), new(1, 0), new(1, 1), new(0, 1)], handedness, normal ?? Vector3.Normalize(new(.1f, 0, 1)));
             var props = new D3D12PropCells(new(1, 1, 1, 1, 2), 1, 42, 1,
                 [new(new(1, 1, 2, 40, 20, 24), mesh, mesh) { NearAttributes = attributes, FarAttributes = attributes, Surface = surface }], fade);
             props.Publish(new(world, 1, 1, 1), [default]);
