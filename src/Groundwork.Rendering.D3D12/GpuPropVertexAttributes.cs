@@ -12,14 +12,14 @@ internal sealed unsafe partial class GpuDevice
     private D3D12_VERTEX_BUFFER_VIEW[]? _propAttributeViews;
 
     private PackedMesh PackPropMesh(RenderMesh mesh, CookedVertexAttributes? attributes,
-        in MeshUploadLayout layout, int slot, int? surface)
+        in MeshUploadLayout layout, int slot, in D3D12PropAsset asset)
     {
         var address = _propGeometry->GetGPUVirtualAddress();
         var packed = PackMesh(new(mesh, Vector3.Zero), _propGeometryMapped, address,
             ref _propGeometryOffset, layout, trackDamage: false);
         if (attributes is null) return packed;
         var bytes = checked(attributes.VertexCount * PropAttributeVertexStride);
-        WritePropVertexAttributes(attributes, new Span<byte>(_propGeometryMapped + _propGeometryOffset, bytes), surface);
+        WritePropVertexAttributes(attributes, new Span<byte>(_propGeometryMapped + _propGeometryOffset, bytes), TextureNumber(asset));
         _propAttributeViews![slot] = new D3D12_VERTEX_BUFFER_VIEW
         {
             BufferLocation = checked(address + (ulong)_propGeometryOffset),
@@ -30,9 +30,15 @@ internal sealed unsafe partial class GpuDevice
         return packed;
     }
 
-    // The sign of a tangent is one. A textured prop multiplies it by the number of its texture plus one. See PSPropsSurface.
+    // The sign of a tangent is one. A textured prop multiplies it by the number of its texture plus one, plus 16 times the same
+    // number for its leaves. Zero stands for a texture that the set does not have. See PSPropsSurface.
+    private float TextureNumber(in D3D12PropAsset asset) => asset.NamesTexture
+        ? PropTextureNumber(asset.Surface < _groundTextureCount ? asset.Surface : null, HasLeafTexture(asset) ? asset.LeafSurface : null) : 1;
+
+    internal static float PropTextureNumber(int? surface, int? leaves) => (surface + 1 ?? 0) + 16 * (leaves + 1 ?? 0);
+
     // Separate from native packing so layout and robust normalization are verifiable without a device.
-    internal static void WritePropVertexAttributes(CookedVertexAttributes attributes, Span<byte> destination, int? surface = null)
+    internal static void WritePropVertexAttributes(CookedVertexAttributes attributes, Span<byte> destination, float textureNumber = 1)
     {
         if (destination.Length != checked(attributes.VertexCount * PropAttributeVertexStride))
             throw new ArgumentException("Incorrect attribute destination size.", nameof(destination));
@@ -44,7 +50,7 @@ internal sealed unsafe partial class GpuDevice
             var vertex = destination.Slice(i * PropAttributeVertexStride, PropAttributeVertexStride);
             MemoryMarshal.Write(vertex, basis.Normal);
             MemoryMarshal.Write(vertex[12..], attributes.TexCoord0[i]);
-            MemoryMarshal.Write(vertex[20..], new Vector4(basis.Tangent, tangent.W * ((surface ?? 0) + 1)));
+            MemoryMarshal.Write(vertex[20..], new Vector4(basis.Tangent, tangent.W * textureNumber));
         }
     }
 

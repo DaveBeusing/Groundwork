@@ -367,7 +367,7 @@ internal sealed unsafe partial class GpuDevice
         bool skyAtlasPrefilter = false, bool skyExteriorPrefilter = false, bool skyAdaptiveRate = false,
         bool skyFineTile = false, ID3D12Device2* meshDevice = null, bool skyAdaptiveSingleDraw = false,
         bool fusedSky = false, bool flatFusedSky = false, bool skySunlit = false, bool terrainSingleAxis = false,
-        bool propMaterials = false, bool opticalComposite = false, bool volumeOpticalComposite = false, bool volumeCloudOpticalComposite = false, bool volumeForegroundOpticalComposite = false, bool reducedClouds = false, bool layeredClouds = false, bool temporalClouds = false, bool propFade = false, bool propSurface = false)
+        bool propMaterials = false, bool opticalComposite = false, bool volumeOpticalComposite = false, bool volumeCloudOpticalComposite = false, bool volumeForegroundOpticalComposite = false, bool reducedClouds = false, bool layeredClouds = false, bool temporalClouds = false, bool propFade = false, bool propSurface = false, bool propLeaves = false)
     {
         var preview = TwilightPreviewEnabledForTests;
         var filteredTerrain = terrainAppearance && TerrainMipTailPreview;
@@ -405,7 +405,7 @@ internal sealed unsafe partial class GpuDevice
             pixelShaderName = $"Preview.Terrain{chart}{material}{lighting}Sky.ps.dxil";
         }
         if (propFade) pixelShaderName = propMaterials ? pixelShaderName.Replace(".ps.", "Fade.ps.", StringComparison.Ordinal) : shadow ? "PropsShadowedFade.ps.dxil" : "PropsFade.ps.dxil";
-        if (propSurface) pixelShaderName = $"PropsSurface{(shadow ? "Shadowed" : "")}{(propFade ? "Fade" : "")}.ps.dxil";
+        if (propSurface) pixelShaderName = $"Props{(propLeaves ? "Leaves" : "Surface")}{(shadow ? "Shadowed" : "")}{(propFade ? "Fade" : "")}.ps.dxil";
         if (opticalComposite) pixelShaderName = "Optical.ps.dxil";
         if (volumeOpticalComposite) pixelShaderName = "VolumeOptical.ps.dxil";
         if (volumeCloudOpticalComposite) pixelShaderName = "VolumeCloudOptical.ps.dxil";

@@ -603,11 +603,12 @@ internal sealed unsafe partial class GpuDevice
                 var referenceAddress = references + (ulong)start * (uint)sizeof(PropReference);
                 // A model names a texture or a material, never both. Without the texture it stays plain.
                 var useSurface = !transparent && ShowsPropSurface(stream.Assets[asset]);
-                var useMaterial = !transparent && stream.Assets[asset].Surface is null && materialScene is { } litScene &&
+                var useLeaves = useSurface && HasLeafTexture(stream.Assets[asset]);
+                var useMaterial = !transparent && !stream.Assets[asset].NamesTexture && materialScene is { } litScene &&
                     _propAttributeViews is { } materialViews && materialViews[asset * 2 + first.Lod].SizeInBytes != 0 &&
                     BindPropMaterialGroup(commands, litScene, constants.WorldViewProjection, first.Material,
                         _propData->GetGPUVirtualAddress(), referenceAddress);
-                var materialRequired = alphaMaskRequired || _recordingForegroundReplay && stream.Assets[asset].Surface is null &&
+                var materialRequired = alphaMaskRequired || _recordingForegroundReplay && !stream.Assets[asset].NamesTexture &&
                     (first.Lod == 0 ? stream.Assets[asset].NearAttributes : stream.Assets[asset].FarAttributes) is not null;
                 if (materialRequired && !useMaterial)
                 {
@@ -621,7 +622,7 @@ internal sealed unsafe partial class GpuDevice
                     commands->SetPipelineState(transparent ? _transparentPropPipeline : OpaquePropPipeline);
                     BindPropConstants(commands, constants);
                 }
-                if (useSurface) commands->SetPipelineState(OpaquePropSurfacePipeline);
+                if (useSurface) commands->SetPipelineState(PropSurfacePipeline(useLeaves));
                 previousMaterial = useMaterial || useSurface;
                 var vertices = mesh.Vertices;
                 var indices = mesh.Indices;
@@ -634,7 +635,7 @@ internal sealed unsafe partial class GpuDevice
                 commands->IASetIndexBuffer(&indices);
                 // SV_InstanceID starts at zero for each draw. Point that draw at its own reference range.
                 if (transparent || !TryDrawFadingPropGroup(commands, stream, group, start, end, references, mesh.DrawCount,
-                    useMaterial, useSurface, constants, ref previousMaterial, out var fadingDraws))
+                    useMaterial, useSurface, useLeaves, constants, ref previousMaterial, out var fadingDraws))
                 {
                     commands->SetGraphicsRootShaderResourceView(2, referenceAddress);
                     commands->DrawIndexedInstanced(mesh.DrawCount, (uint)(end - start), 0, 0, 0);
@@ -759,7 +760,7 @@ internal sealed unsafe partial class GpuDevice
             var bytes = checked(layout.Size + (attributes is null ? 0 : attributes.VertexCount * PropAttributeVertexStride));
             if (bytes > available - _propPayloadWritten)
                 return;
-            _propMeshes[_propMeshCursor] = PackPropMesh(mesh, attributes, layout, _propMeshCursor, stream.Assets[_propMeshCursor / 2].Surface);
+            _propMeshes[_propMeshCursor] = PackPropMesh(mesh, attributes, layout, _propMeshCursor, stream.Assets[_propMeshCursor / 2]);
             _propMeshCursor++;
             _propPayloadWritten += bytes;
         }
