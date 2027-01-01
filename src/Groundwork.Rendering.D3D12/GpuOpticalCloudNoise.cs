@@ -10,8 +10,9 @@ internal sealed unsafe partial class GpuDevice
 {
     private const int CloudBulgeTexels = 128;
     private const uint CloudNoiseTextures = 2;
-    // Both views for the pixel shaders, then both for the compute shaders.
-    private const uint CloudNoiseDescriptors = 2 * CloudNoiseTextures;
+    // Both views for the pixel shaders, then both for the compute shaders, then the map of the cloud shadow.
+    private const uint CloudShadowUavDescriptor = 2 * CloudNoiseTextures;
+    private const uint CloudNoiseDescriptors = CloudShadowUavDescriptor + 1;
     private const DXGI_FORMAT CloudColumnFormat = DXGI_FORMAT.DXGI_FORMAT_R16G16B16A16_UNORM;
     private const DXGI_FORMAT CloudBulgeFormat = DXGI_FORMAT.DXGI_FORMAT_R8_UNORM;
     private ID3D12Resource* _cloudColumns;
@@ -28,10 +29,10 @@ internal sealed unsafe partial class GpuDevice
     {
         if (_cloudNoiseRoot == null) AcquireCloudNoisePipelines();
         if (_cloudNoiseRoot == null) _cloudNoiseRoot = CreateCloudNoiseRoot();
-        if (_cloudColumnPipeline == null) _cloudColumnPipeline = CreateCloudNoisePipeline("CloudColumns.cs.dxil");
+        if (_cloudColumnPipeline == null) _cloudColumnPipeline = CreateCloudNoisePipeline("CloudColumns.cs.dxil", _cloudNoiseRoot);
         if (_cloudBulgePipeline == null)
         {
-            _cloudBulgePipeline = CreateCloudNoisePipeline("CloudBulges.cs.dxil");
+            _cloudBulgePipeline = CreateCloudNoisePipeline("CloudBulges.cs.dxil", _cloudNoiseRoot);
             ForegroundSession?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.CloudNoise,
                 [(nint)_cloudNoiseRoot, (nint)_cloudColumnPipeline, (nint)_cloudBulgePipeline]);
         }
@@ -105,14 +106,14 @@ internal sealed unsafe partial class GpuDevice
         return CreateOpticalRoot(new D3D12_ROOT_SIGNATURE_DESC { NumParameters = 2, pParameters = parameters });
     }
 
-    private ID3D12PipelineState* CreateCloudNoisePipeline(string shaderName)
+    private ID3D12PipelineState* CreateCloudNoisePipeline(string shaderName, ID3D12RootSignature* root)
     {
         var shader = LoadShader(shaderName);
         fixed (byte* code = shader)
         {
             var description = new D3D12_COMPUTE_PIPELINE_STATE_DESC
             {
-                pRootSignature = _cloudNoiseRoot, CS = new() { pShaderBytecode = code, BytecodeLength = (nuint)shader.Length },
+                pRootSignature = root, CS = new() { pShaderBytecode = code, BytecodeLength = (nuint)shader.Length },
             };
             ID3D12PipelineState* pipeline = null;
             var result = CreateComputeState(&description, &pipeline, shaderName);
@@ -135,7 +136,7 @@ internal sealed unsafe partial class GpuDevice
         };
     }
 
-    /// <summary>Records inside the optical composite, before every pass that reads layers. The frame constants are written.</summary>
+    /// <summary>Records before every pass that reads layers: inside the optical composite, or with the cloud shadow.</summary>
     private void WriteCloudNoise(ID3D12GraphicsCommandList* commands, ulong frameConstants)
     {
         ObserveUse(_cloudColumns);
