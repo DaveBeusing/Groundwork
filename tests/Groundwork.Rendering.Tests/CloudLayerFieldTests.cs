@@ -378,6 +378,88 @@ public sealed class CloudLayerFieldTests
         Assert.IsGreaterThan(thin * 1.0001f, samples[0].Light);
     }
 
+    // Fair heaps, broken heaps, a rain deck with last gaps and a thunderstorm, as a game sets them.
+    [TestMethod]
+    [DataRow(22f, .25f, 15.5f, 55f, .9f, 0f)]
+    [DataRow(24f, .56f, 17.6f, 55f, .77f, 0f)]
+    [DataRow(38f, .97f, 24f, 55f, .35f, .1f)]
+    [DataRow(64f, .55f, 80f, 150f, 1f, 1f)]
+    public void DetailKeepsTheCoveredShareAndMostOfTheDepth(float thickness, float coverage, float depth, float cell, float convection, float anvil)
+    {
+        const int count = 6000;
+        var layer = new CloudLayer(88, thickness, coverage, depth, cell, convection, 0, anvil);
+        var (smooth, detailed) = (Measure(0), Measure(1));
+        Console.WriteLine($"CLOUD DETAIL {coverage}: covered {smooth.Covered:0.000} to {detailed.Covered:0.000}; depth {smooth.Depth:0.00} to {detailed.Depth:0.00}");
+        Assert.AreEqual(smooth.Covered, detailed.Covered, .03f);
+        Assert.AreEqual(smooth.Depth, detailed.Depth, .25f * smooth.Depth);
+
+        (float Covered, float Depth) Measure(float detail)
+        {
+            var layers = Stack(layer) with { Detail = detail };
+            var depths = Enumerable.Range(0, count).Select(index => VerticalDepth(layers, layer, Direction(index, count))).ToArray();
+            return (depths.Count(value => value > .005f * depth) / (float)count, depths.Average());
+        }
+    }
+
+    [TestMethod]
+    public void DetailShapesTheBaseOfHeaps()
+    {
+        // Columns that are full at the base. Without detail their density there is the same everywhere.
+        var heaps = Heaps with { Coverage = 1 };
+        var (smooth, detailed) = (Spread(0), Spread(1));
+        Console.WriteLine($"CLOUD DETAIL BASE spread {smooth:0.000} to {detailed:0.000}");
+        Assert.IsGreaterThan(2 * smooth, detailed);
+
+        float Spread(float detail)
+        {
+            var values = new List<float>();
+            for (var index = 0; index < 4000; index++)
+            {
+                Assert.IsTrue(CloudLayerField.TryExtinction(Stack(heaps) with { Detail = detail }, Radius,
+                    Direction(index, 4000) * (Radius + heaps.BaseAltitudeMeters + .07f * heaps.ThicknessMeters), out var extinction));
+                values.Add(extinction);
+            }
+            var mean = values.Average();
+            return MathF.Sqrt(values.Average(value => (value - mean) * (value - mean))) / mean;
+        }
+    }
+
+    [TestMethod]
+    public void DetailRepeatsWithTheAdvectionAndLeavesFibresAlone()
+    {
+        var cloudy = 0;
+        for (var index = 0; index < 400; index++)
+        {
+            var point = Direction(index, 400) * (Radius + 90);
+            Assert.IsTrue(CloudLayerField.TryExtinction(Stack(Heaps) with { Detail = 1 }, Radius, point, out var start));
+            Assert.IsTrue(CloudLayerField.TryExtinction(Stack(Heaps with { AdvectionOffsetCells = new(256, 0, 256) }) with { Detail = 1 }, Radius, point, out var repeated));
+            Assert.AreEqual(start, repeated, 2e-3f);
+            if (start > 0) cloudy++;
+            point = Direction(index, 400) * (Radius + 142);
+            Assert.IsTrue(CloudLayerField.TryExtinction(Stack(Fibres), Radius, point, out var fibre));
+            Assert.IsTrue(CloudLayerField.TryExtinction(Stack(Fibres) with { Detail = 1 }, Radius, point, out var same));
+            Assert.AreEqual(fibre, same);
+        }
+        Assert.IsGreaterThan(50, cloudy);
+    }
+
+    [TestMethod]
+    public void DetailTakesSkyLightFromBelowItsOwnCloudOnly()
+    {
+        var sky = new CloudIllumination(Vector3.UnitY, Vector3.Zero, Vector3.One, .98f, Radius, 4);
+        var deck = Stack(Deck with { OpticalDepth = 40 });
+        Assert.IsLessThan(.8f * Brightness(deck, 83, sky), Brightness(deck with { Detail = 1 }, 83, sky));
+        // At night nothing tells how much cloud lies above, so the light stays as it was.
+        var night = sky with { SunDirection = -Vector3.UnitY };
+        Assert.AreEqual(Brightness(deck, 83, night), Brightness(deck with { Detail = 1 }, 83, night), 1e-5f);
+
+        static float Brightness(CloudLayers layers, float altitude, CloudIllumination light)
+        {
+            Assert.IsTrue(CloudLayerField.TrySample(layers, Radius, new(0, Radius + altitude, 0), Vector3.UnitX, light, out var medium));
+            return medium.SourceRadiancePerMeter.X / medium.ExtinctionPerMeter.X;
+        }
+    }
+
     [TestMethod]
     public void InvalidInputIsRejectedAndAbsentLayersAreNot()
     {
@@ -395,6 +477,8 @@ public sealed class CloudLayerFieldTests
             Assert.IsFalse(CloudLayerField.TryExtinction(Stack(layer), Radius, point, out _));
         Assert.IsFalse(CloudLayerField.TryExtinction(default, Radius, point, out _));
         Assert.IsFalse(CloudLayerField.TryExtinction(Stack(Rolls) with { WindAxis = Vector3.Zero }, Radius, point, out _));
+        foreach (var detail in new[] { -.01f, 1.01f, float.NaN })
+            Assert.IsFalse(CloudLayerField.TryExtinction(Stack(Rolls) with { Detail = detail }, Radius, point, out _));
         Assert.IsFalse(CloudLayerField.TryExtinction(Stack(Rolls), Radius, point with { X = float.NaN }, out _));
         Assert.IsFalse(CloudLayerField.TrySample(Stack(Rolls), Radius, point, Vector3.Zero, Light, out _));
         Assert.IsFalse(CloudLayerField.TrySample(Stack(Rolls), Radius, point, Vector3.UnitX, Light with { LightSampleCount = 9 }, out _));

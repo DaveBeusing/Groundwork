@@ -49,6 +49,24 @@ the optical depth. That keeps the brightness of a deck and the darkness of a sto
 In the CPU field one view sample costs at most 56 lattice corners per layer it lies in, up to 32 for the column and 24 for
 the carving. Outside a cloud it stops after the column. The first light sample is carved as well, the others leave out the carving.
 
+### Detail
+
+`CloudLayers.Detail` goes from 0, the default, to 1. Zero gives the shapes above, bit by bit. Seen from close below, those look
+like smooth cotton: the envelope is full at the base, so no bulge reaches it, and every wall stands upright.
+
+- Smooth waves lean the column by up to a tenth of a cell, different at each height. Walls get overhangs and notches.
+- The envelope also rises above the base, so the carving shapes the underside. Storms with an anvil take half of it, because
+  their low margins are too thin.
+- The folds are 1.3 times as deep around the same mean. The smallest bulges lose half their weight.
+- All light samples see the largest bulges, so folds shade each other.
+- The sky light of a sample falls with the cloud above it, `0.25 + 0.75 / (1 + 0.3 tau sin(elevation))`. The depth towards
+  the sun gives tau. Below an elevation of about 12 degrees this fades out, because then that depth says nothing about the
+  sky above.
+
+The covered share stays within 0.03 and the mean depth within 6 percent of the smooth shapes, over 100,000 columns of fair
+and broken heaps, a rain deck and a thunderstorm. Fibres keep their shape. A fourth, finer octave was tried and left out: in a
+slow walk the steps of the march cannot follow it, and the change between frames tripled.
+
 ### Noise textures
 
 The shader reads this noise from two textures. On a software Vulkan device the march then took 14 to 45 percent of its
