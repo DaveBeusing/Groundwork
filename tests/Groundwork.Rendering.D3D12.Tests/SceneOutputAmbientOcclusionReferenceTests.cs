@@ -65,6 +65,22 @@ public sealed class SceneOutputAmbientOcclusionReferenceTests
     }
 
     [TestMethod]
+    public void SceneOutputAmbientOcclusionReachesTheEdgeOfTheImage()
+    {
+        var constants = Prepare();
+        var level = Corner(6);
+        var row = Array.IndexOf(Column(constants, level), Column(constants, level).Min());
+        // The contact line runs from the left to the right edge.
+        foreach (var (x, inside) in new[] { (0, 4), (1, 5), (Width - 2, Width - 6), (Width - 1, Width - 5) })
+            Assert.AreEqual(Filter(level, inside, row), Filter(level, x, row), .05f, $"Column {x}.");
+        // The lowest row sees ground that meets a wall close by.
+        Assert.IsLessThan(.95f, AmbientOcclusion.Visibility(constants, Corner(3.2f), Width / 2, Height - 1));
+
+        float Filter(Func<int, int, float> depth, int x, int y) => AmbientOcclusion.Filter(constants, depth,
+            (px, py) => AmbientOcclusion.Visibility(constants, depth, px, py), x, y);
+    }
+
+    [TestMethod]
     public void SceneOutputAmbientOcclusionSparesDirectSunlightAndFog()
     {
         const float wall = 6;

@@ -128,7 +128,9 @@ internal static class AmbientOcclusion
                 ViewDepth(px, py);
         }
 
-        static Vector3 Nearer(Vector3 first, Vector3 second) => MathF.Abs(first.Z) < MathF.Abs(second.Z) ? first : second;
+        // Outside of the image lies the edge pixel again. Its difference is zero in every axis and says nothing.
+        static Vector3 Nearer(Vector3 first, Vector3 second) => second == Vector3.Zero ||
+            (first != Vector3.Zero && MathF.Abs(first.Z) < MathF.Abs(second.Z)) ? first : second;
     }
 
     /// <summary>Second pass: the mean over 4 x 4 pixels at about the same depth.</summary>

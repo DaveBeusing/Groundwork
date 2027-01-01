@@ -31,7 +31,8 @@ Everything comes from the depth of the scene. No normals target, no mesh data an
 - **Sunlight:** only light from the sky should get darker. The color holds both, so the pass estimates the share of the sky
   from `RenderScene.Sunlight` and the direction of the surface. It does not know whether a shadow lies there. Half of the
   effect therefore stays on surfaces that face the sun.
-- **Distance fog** of the scene is part of the color already. The effect fades by its opacity.
+- **Distance fog** of the scene is part of the color already. The effect fades by its opacity. In the foreground
+  route the optical image gets that fog later, so the effect is a little too weak there.
 - **Distance:** it fades out from 40 to 80 m. Farther pixels stop after one depth sample.
 
 `AmbientOcclusion` is the CPU reference for both passes. A WARP test compares the image with it.
