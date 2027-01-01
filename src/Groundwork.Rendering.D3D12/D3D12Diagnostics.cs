@@ -18,6 +18,9 @@ public readonly record struct D3D12DiagnosticsOptions(bool EnableDebugLayer = fa
     /// <summary>Opt-in textures for terrain that only has vertex colors; unqualified preview, disabled when null. The device
     /// uploads the set once. <see cref="VolumeCamera.GroundTextures"/> shows it.</summary>
     public GroundTextureSet? GroundTextures { get; init; }
+    /// <summary>Opt-in surface cells for <see cref="VolumeCamera.BouncedLight"/>; unqualified preview. Every terrain generation then
+    /// takes a little longer to prepare, and up to 2 MiB more.</summary>
+    public bool BouncedLight { get; init; }
     /// <summary>Publish a bounded per-pass GPU backing and fence snapshot for host observation.</summary>
     public bool EnableResourceSnapshots { get; init; }
 

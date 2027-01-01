@@ -171,7 +171,7 @@ internal sealed unsafe partial class GpuDevice
                 ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
                 DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &textureRange },
             };
-        D3D12_DESCRIPTOR_RANGE* terrainRanges = stackalloc D3D12_DESCRIPTOR_RANGE[5];
+        D3D12_DESCRIPTOR_RANGE* terrainRanges = stackalloc D3D12_DESCRIPTOR_RANGE[7];
         if (terrainAppearance)
         {
             terrainRanges[0] = range;
@@ -262,7 +262,7 @@ internal sealed unsafe partial class GpuDevice
         uint parameterCount = litFusion || propMaterials ? 5u : props && shadow ? PropReceiverTable + 1 : fusedSky || props || texture || terrainAppearance ? 3u : shadow ? 2u : 1u;
         if (props)
         {
-            // Constants and map of the cloud shadow, then ground textures and their constants. They lie next to each other in
+            // Constants and map of the cloud shadow, then ground textures and their constants, then the bounced light. They lie next to each other in
             // every block of ground descriptors.
             terrainRanges[0] = new()
             {
@@ -278,11 +278,12 @@ internal sealed unsafe partial class GpuDevice
                 RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_CBV, NumDescriptors = 1,
                 OffsetInDescriptorsFromTableStart = 3,
             };
+            BouncedLightRanges(terrainRanges + 3, BouncedLightGroundDescriptor - CloudShadowGroundDescriptor);
             parameters[parameterCount++] = new()
             {
                 ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
                 ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
-                DescriptorTable = new() { NumDescriptorRanges = 3, pDescriptorRanges = terrainRanges },
+                DescriptorTable = new() { NumDescriptorRanges = 5, pDescriptorRanges = terrainRanges },
             };
         }
         if (snowGround)
@@ -310,20 +311,22 @@ internal sealed unsafe partial class GpuDevice
                 terrainRanges[0] = snowRange;
                 terrainRanges[1] = groundLayers;
                 terrainRanges[2] = groundConstants;
+                BouncedLightRanges(terrainRanges + 3, BouncedLightGroundDescriptor);
                 parameters[parameterCount++] = new()
                 {
                     ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
                     ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
-                    DescriptorTable = new() { NumDescriptorRanges = 3, pDescriptorRanges = terrainRanges },
+                    DescriptorTable = new() { NumDescriptorRanges = 5, pDescriptorRanges = terrainRanges },
                 };
             }
             else
             {
                 terrainRanges[0] = range;
-                var ranges = terrainAppearance ? 5u : 4u;
-                terrainRanges[ranges - 3] = snowRange;
-                terrainRanges[ranges - 2] = groundLayers;
-                terrainRanges[ranges - 1] = groundConstants;
+                var ranges = terrainAppearance ? 7u : 6u;
+                terrainRanges[ranges - 5] = snowRange;
+                terrainRanges[ranges - 4] = groundLayers;
+                terrainRanges[ranges - 3] = groundConstants;
+                BouncedLightRanges(terrainRanges + ranges - 2, BouncedLightGroundDescriptor);
                 parameters[1].DescriptorTable = new() { NumDescriptorRanges = ranges, pDescriptorRanges = terrainRanges };
                 parameterCount = Math.Max(parameterCount, 2u);
             }
@@ -359,6 +362,20 @@ internal sealed unsafe partial class GpuDevice
             Release(rootBlob);
         }
 
+    }
+
+    // Constants and probes of the bounced light.
+    private static void BouncedLightRanges(D3D12_DESCRIPTOR_RANGE* ranges, uint offset)
+    {
+        ranges[0] = new()
+        {
+            RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_CBV, NumDescriptors = 1, RegisterSpace = 3,
+            OffsetInDescriptorsFromTableStart = offset,
+        };
+        ranges[1] = ranges[0] with
+        {
+            RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV, OffsetInDescriptorsFromTableStart = offset + 1,
+        };
     }
 
     private ID3D12PipelineState* CreateFramePipeline(ID3D12RootSignature* root, bool sky, bool normals = false,
@@ -732,6 +749,14 @@ internal sealed unsafe partial class GpuDevice
                 WriteCloudShadow(commands, target, frame.Scene!.Value);
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.CloudShadowEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
+            if (stage == 0 && _recordingBouncedLight)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.BouncedLightStart = shadowTiming.Stamp(commands, ref timingLayout);
+                WriteBouncedLight(commands);
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.BouncedLightEnd = shadowTiming.Stamp(commands, ref timingLayout);
             }
             if (pass == GpuPassPlan.Clear || (pass == GpuPassPlan.DepthClear && emptyDamage.HasValue))
             {
@@ -1319,10 +1344,11 @@ internal sealed unsafe partial class GpuDevice
         if (range == 0)
             return new(Vector3.Normalize(sun.Direction), route);
         var view = scene.View;
-        var lamp = 2 * HalfEye(view) + RenderSunlight.EyeOffset.X * new Vector3(view.M11, view.M21, view.M31) +
-            RenderSunlight.EyeOffset.Y * new Vector3(view.M12, view.M22, view.M32);
-        return new(lamp, route + EyeLightLane * range);
+        return new(LampPlace(view), route + EyeLightLane * range);
     }
+
+    private static Vector3 LampPlace(in Matrix4x4 view) => 2 * HalfEye(view) + RenderSunlight.EyeOffset.X * new Vector3(view.M11, view.M21, view.M31) +
+        RenderSunlight.EyeOffset.Y * new Vector3(view.M12, view.M22, view.M32);
 
     // Materials have no light at the eye. They take it as parallel light along the view.
     private static Vector4 ParallelLight(in DrawConstants lighting, in Matrix4x4 view) =>

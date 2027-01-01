@@ -94,6 +94,7 @@ try {
             occlusionUs = Get-Median @($_.Group.MedianOcclusionMicroseconds)
             temporalUs = Get-Median @($_.Group.MedianTemporalMicroseconds)
             cloudShadowUs = Get-Median @($_.Group.MedianCloudShadowMicroseconds)
+            bouncedLightUs = Get-Median @($_.Group.MedianBouncedLightMicroseconds)
         }
     })
     [ordered]@{ schema = 1; stableClock = [bool] $StableClock; adapter = $adapterKey | ConvertFrom-Json; timings = $summary } | ConvertTo-Json -Depth 6 |

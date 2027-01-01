@@ -70,6 +70,10 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// <summary>Optional shade of the cloud layers of <see cref="Sky"/> on terrain and props.</summary>
     public RenderCloudShadows? CloudShadows { get; init; }
 
+    /// <summary>Optional light that the ground around gives back, in place of the even ambient light. Needs <see cref="Sunlight"/>
+    /// and <see cref="D3D12DiagnosticsOptions.BouncedLight"/>.</summary>
+    public RenderBouncedLight? BouncedLight { get; init; }
+
     /// <summary>Optional canonical sky for this volume view.</summary>
     public RenderSky? Sky { get; init; }
 }
@@ -394,6 +398,8 @@ public sealed partial class D3D12Renderer
                 // The preparation must not outlive the lease or the packing slot of this call.
                 _ = fog?.GetAwaiter().GetResult();
             }
+            if (pack is not null && _diagnosticsOptions.BouncedLight)
+                pack.AddBouncedSurface(installed);
             if (pack is null)
                 return colorRejected ? MeshReplacementSubmissionResult.InvalidRegion : MeshReplacementSubmissionResult.Backpressure;
             lock (_volumeGate)
@@ -590,6 +596,7 @@ public sealed partial class D3D12Renderer
             Water = camera.Water,
             AmbientOcclusion = camera.AmbientOcclusion,
             CloudShadows = camera.CloudShadows,
+            BouncedLight = camera.BouncedLight,
             Sunlight = camera.Sunlight,
             TerrainMaterial = camera.TerrainMaterial,
             ShadowOrigin = shadows ? new(camera.View.Frame.Origin.X,
@@ -1019,6 +1026,7 @@ public sealed partial class D3D12Renderer
         _retirementHooks?.BeforeVolumeUpload?.Invoke(gpu);
         uploadTrace?.Begin(traceEpoch, traceGeneration);
         var prepared = gpu.PrepareVolumeGeometry(candidate.Pack, candidate.NativeLimit, new(uploadTrace, traceEpoch, traceGeneration));
+        prepared.BouncedSurface = candidate.Pack.BouncedSurface;
         uploadTrace?.Record(GpuVolumeUploadTraceEvent.Prepared, traceEpoch, traceGeneration);
         if (!watchdog.Complete())
         {

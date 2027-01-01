@@ -10,13 +10,13 @@ public sealed partial class PresentationSmokeTests
 
     private sealed record OpticalEffect(string Name, RenderSky Sky, bool KeepsHistory = false, float Rain = 0, float Snow = 0, bool Water = false,
         bool SimpleWater = false, bool SeabedLight = false, bool Ground = false, bool Grain = false, bool Occlusion = false, bool Temporal = false, bool Shadow = false,
-        bool Rock = false, bool Textures = false, bool Wet = false);
+        bool Rock = false, bool Textures = false, bool Wet = false, bool Bounced = false);
 
     private sealed record OpticalEffectTiming(string View, string Effect, int Width, int Height, double MedianMicroseconds,
         double P95Microseconds, double MedianAboveAirMicroseconds, double[] Microseconds, SkyGpuCloudPasses MedianCloudPasses,
         double MedianRainMicroseconds, double MedianWaterMicroseconds, double MedianTerrainMicroseconds,
         double MedianOcclusionMicroseconds, double MedianTemporalMicroseconds,
-        double MedianCloudShadowMicroseconds);
+        double MedianCloudShadowMicroseconds, double MedianBouncedLightMicroseconds);
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task OpticalEffectGpuTimings()
@@ -45,7 +45,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
             // Five globe views include temporal layers; closed ice and lake add two rows.
-            Assert.HasCount(31 + 5 * 4 + 2, timings);
+            Assert.HasCount(32 + 5 * 4 + 2, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -63,6 +63,7 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(effect.Contains("water", StringComparison.Ordinal),
                     timing.GetProperty("MedianWaterMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect == "ground-occlusion", timing.GetProperty("MedianOcclusionMicroseconds").GetDouble() > 0, effect);
+                Assert.AreEqual(effect == "ground-bounced", timing.GetProperty("MedianBouncedLightMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect == "ground-temporal", timing.GetProperty("MedianTemporalMicroseconds").GetDouble() > 0, effect);
                 Assert.IsGreaterThan(0, timing.GetProperty("MedianTerrainMicroseconds").GetDouble(), effect);
                 if (layered) Assert.AreEqual(timing.GetProperty("MedianMicroseconds").GetDouble(), passes.NoiseMicroseconds +
@@ -82,7 +83,7 @@ public sealed partial class PresentationSmokeTests
         // The routes with history compile as long as all others together, so they get their own run and deadline there.
         foreach (var (night, history) in warp ? new (bool, bool?)[] { (true, false), (true, true) } : [(false, null), (true, null)])
         {
-            await using var run = await StartGroundFogRun(PlainSceneOutput, warp, measured: !warp, GroundSquares(warp ? 32 : 512));
+            await using var run = await StartGroundFogRun(PlainSceneOutput, warp, measured: !warp, GroundSquares(warp ? 32 : 512), bouncedLight: true);
             if (!warp) await run.ResizeClient(width, height);
             if (stableClock) HoldStableClock(run.Gpu);
             var camera = run.NaturalCamera(rise: .1f);
@@ -134,7 +135,7 @@ public sealed partial class PresentationSmokeTests
 
             VolumeCamera View(OpticalEffect effect) => effect.Ground
                 ? down with { TerrainGrain = effect.Grain, TerrainRock = effect.Rock, GroundTextures = effect.Textures, AmbientOcclusion = effect.Occlusion ? FullOcclusion : null,
-                    CloudShadows = effect.Shadow ? new(1) : null,
+                    CloudShadows = effect.Shadow ? new(1) : null, BouncedLight = effect.Bounced ? new(1) : null,
                     Rain = effect.Wet ? NaturalRain(down, 0) with { GroundWet = 1 } : null,
                     // Clouds are drawn only when the sun of the sky lights the scene too.
                     Sunlight = effect.Shadow ? down.Sunlight!.Value with { Direction = effect.Sky.SunDirection } : down.Sunlight,
@@ -202,7 +203,7 @@ public sealed partial class PresentationSmokeTests
             frames,
             debugLayerAndDred = warp,
             stableClock,
-            scope = "OpticalComposite pass, Rain pass, water passes, ambient occlusion passes, temporal anti-aliasing passes and last terrain pass, GPU timestamps",
+            scope = "OpticalComposite pass, Rain pass, water passes, ambient occlusion passes, temporal anti-aliasing passes, bounced light pass and last terrain pass, GPU timestamps",
             timings,
         }, OpticalTimingJson));
 
@@ -225,7 +226,8 @@ public sealed partial class PresentationSmokeTests
                     Percentile(samples[index], .5, value => value.TerrainMicroseconds),
                     Percentile(samples[index], .5, value => value.OcclusionMicroseconds),
                     Percentile(samples[index], .5, value => value.TemporalMicroseconds),
-                    Percentile(samples[index], .5, value => value.CloudShadowMicroseconds)));
+                    Percentile(samples[index], .5, value => value.CloudShadowMicroseconds),
+                    Percentile(samples[index], .5, value => value.BouncedLightMicroseconds)));
                 Console.WriteLine($"OPTICAL EFFECT {view} {names[index]}: {size.Width}x{size.Height}; median={median:0.0} us; " +
                     $"p95={p95:0.0} us; aboveAir={above:0.0} us; frames={samples[index].Count}");
             }
@@ -344,6 +346,7 @@ public sealed partial class PresentationSmokeTests
             new("ground", air, Ground: true),
             new("ground-grain", air, Ground: true, Grain: true),
             new("ground-occlusion", air, Ground: true, Occlusion: true),
+            new("ground-bounced", air, Ground: true, Bounced: true),
             new("ground-temporal", air with { Optical = air.Optical!.Value with { ClearDepthIsSky = true } }, Ground: true, Temporal: true),
             new("ground-grain-shadow", layers, Ground: true, Grain: true, Shadow: true),
             new("ground-rock", air, Ground: true, Grain: true, Rock: true),

@@ -1,0 +1,101 @@
+using System.Numerics;
+
+namespace Groundwork.Rendering.D3D12.Tests;
+
+public sealed partial class PresentationSmokeTests
+{
+    // The picture of the adapter against the probes of the processor, after the same frames.
+    [TestMethod]
+    [DataRow("cave", 0f)]
+    [DataRow("gorge", 0f)]
+    [DataRow("room", 10f)]
+    public void WarpBouncedLightMatchesTheReference(string name, float lamp)
+    {
+        const int Width = 96, Height = 64;
+        const float FieldOfView = 1.2f;
+        var (scene, eye, forward) = name switch
+        {
+            "cave" => (BouncedLightScene.CaveMouth(), new Vector3(31.4f, 22, 21.7f), new Vector3(0.05f, 1, -0.1f)),
+            "gorge" => (BouncedLightScene.Gorge(), new(31.2f, 24, 20.6f), new(0.35f, 1, 0.3f)),
+            _ => (BouncedLightScene.Room(false), new(29.2f, 29.1f, 21.7f), new(0.8f, 1, -0.1f)),
+        };
+        forward = Vector3.Normalize(forward);
+        var view = Matrix4x4.CreateLookTo(eye, forward, Vector3.UnitZ);
+        var right = new Vector3(view.M11, view.M21, view.M31);
+        var up = new Vector3(view.M12, view.M22, view.M32);
+        var sun = new RenderSunlight(lamp > 0 ? -forward : Vector3.Normalize(new(0.35f, -0.6f, 0.72f)), new(lamp > 0 ? 0.6f : 0.9f),
+            lamp > 0 ? Vector3.Zero : new(0.4f, 0.5f, 0.6f)) { EyeRangeMeters = lamp };
+        var mesh = scene.Mesh();
+        var surface = scene.Surface(mesh);
+        var place = new PropPoint(scene.Origin.X + eye.X, scene.Origin.Y + eye.Y, scene.Origin.Z + eye.Z);
+        var drawn = new RenderScene(Matrix4x4.Identity, Vector4.One, view, FieldOfView, 0.1f, 200)
+        {
+            Sunlight = sun, PropOrigin = new(scene.Origin.X, scene.Origin.Y, scene.Origin.Z), PropEye = place, BouncedLight = new(1),
+        };
+        var gpu = new GpuDevice(true, enableDebugLayer: true, enableDred: true, region: new([new(mesh, Vector3.Zero)]));
+        using (gpu)
+        {
+            ulong sequence = 0;
+            var even = Picture(drawn with { BouncedLight = null });
+            // No surface, no strength and no option give the same picture.
+            Assert.IsTrue(even.SequenceEqual(Picture(drawn)));
+            gpu.ActiveMeshGeometry!.BouncedSurface = surface;
+            Assert.IsTrue(even.SequenceEqual(Picture(drawn with { BouncedLight = new(0) })));
+            Assert.IsTrue(even.SequenceEqual(Picture(drawn with { BouncedLight = null })));
+
+            var schedule = new BouncedLightSchedule();
+            schedule.Reset();
+            var probes = new BouncedLightProbes();
+            BouncedLightConstants constants = default;
+            byte[] picture = [];
+            for (var frame = 0; frame < 24; frame++)
+            {
+                constants = BouncedLightConstants.Create(surface, sun, 1, eye, eye + RenderSunlight.EyeOffset.X * right + RenderSunlight.EyeOffset.Y * up,
+                    Vector3.Normalize(new((float)place.X, (float)place.Y, (float)place.Z)), scene.Origin, null, schedule.Epoch);
+                probes.Update(surface, constants, schedule.Next(surface, constants, GridPoint.Floor(scene.Origin.X, scene.Origin.Y, scene.Origin.Z)));
+                picture = Picture(drawn);
+            }
+            var errors = new List<float>();
+            var changed = 0;
+            var half = MathF.Tan(FieldOfView / 2);
+            for (var y = 0; y < Height; y++)
+            {
+                for (var x = 0; x < Width; x++)
+                {
+                    var ray = Vector3.Normalize(forward + right * (half * Width / Height * ((x + 0.5f) * 2 / Width - 1)) + up * (half * (1 - (y + 0.5f) * 2 / Height)));
+                    if (!scene.Cast(eye, ray, out var distance, out var normal, out var color) || distance > 60)
+                        continue;
+                    var at = eye + ray * distance;
+                    var toLight = constants.LampRange > 0 ? constants.Light - at : constants.Light;
+                    var direct = constants.Direct * (constants.LampRange > 0 ? lamp * lamp / (lamp * lamp + toLight.LengthSquared()) : 1);
+                    var light = probes.Sample(constants, at, normal, constants.Sky) + direct * MathF.Max(Vector3.Dot(normal, Vector3.Normalize(toLight)), 0);
+                    for (var channel = 0; channel < 3; channel++)
+                    {
+                        var index = (y * Width + x) * 4 + channel;
+                        errors.Add(MathF.Abs(MathF.Min(MathF.Round(color[channel] * 255) * light[channel], 255) - picture[index]));
+                        changed += Math.Abs(picture[index] - even[index]) > 8 ? 1 : 0;
+                    }
+                }
+            }
+            errors.Sort();
+            Console.WriteLine($"BOUNCED LIGHT {name}: values={errors.Count}; changed={changed}; mean error={errors.Average():0.000}/255; p99={errors[errors.Count * 99 / 100]:0.0}/255");
+            Assert.IsGreaterThan(Width * Height, errors.Count);
+            Assert.IsGreaterThan(errors.Count / 20, changed);
+            // Pixels at an edge can show the face beside the one that the ray of their middle meets.
+            Assert.IsLessThan(1f, errors.Average());
+            Assert.IsLessThan(4f, errors[errors.Count * 98 / 100]);
+            Assert.IsNull(gpu.CaptureDred());
+
+            byte[] Picture(RenderScene sample)
+            {
+                var image = GpuDevice.RenderOffscreen(gpu, Width, Height, new(++sequence, Vector4.Zero, sample));
+                var pixels = new byte[Width * Height * 4];
+                for (var y = 0; y < Height; y++)
+                    for (var x = 0; x < Width; x++)
+                        image.ColorAt(x, y).CopyTo(pixels.AsSpan((y * Width + x) * 4));
+                return pixels;
+            }
+        }
+        AssertCleanDiagnostics(new(gpu.Adapter, gpu.DebugLayerEnabled, gpu.DredEnabled, gpu.FinalDebugSummary, null), true);
+    }
+}
