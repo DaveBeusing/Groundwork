@@ -29,6 +29,8 @@ internal sealed class PropShadowSelection
     private readonly int[] _counts;
     private readonly bool[] _fading;
     private int _used;
+    private int _limit = Rings; // Rings from here on have been dropped.
+    private int _settled; // Casters after the last drop.
     private int _cell;
     private int _cellStart;
 
@@ -46,7 +48,8 @@ internal sealed class PropShadowSelection
     {
         get
         {
-            if (_used > Capacity) DropOuterRings();
+            // Casters of a dropped ring can follow its drop.
+            if (_used > Capacity || _limit < Rings && _used != _settled) DropOuterRings();
             return _used;
         }
     }
@@ -55,7 +58,8 @@ internal sealed class PropShadowSelection
     {
         Array.Clear(_counts);
         Array.Clear(_fading);
-        _used = _cell = _cellStart = 0;
+        _used = _cell = _cellStart = _settled = 0;
+        _limit = Rings;
         _offsets[0] = default;
     }
 
@@ -114,7 +118,7 @@ internal sealed class PropShadowSelection
     }
 
     // Keeps the largest number of complete rings that fits. More casters can only lower that number, so dropping
-    // early never removes a caster of the final set.
+    // early never removes a caster of the final set. A dropped ring has lost its count and must never come back.
     private void DropOuterRings()
     {
         Span<int> sizes = stackalloc int[Rings];
@@ -122,7 +126,7 @@ internal sealed class PropShadowSelection
         foreach (var place in _places.AsSpan(0, _used))
             sizes[(byte)(place >> 8)]++;
         int limit = 0, sum = 0;
-        while (limit < Rings && sum + sizes[limit] <= Capacity)
+        while (limit < _limit && sum + sizes[limit] <= Capacity)
             sum += sizes[limit++];
         // The offsets move up with their casters.
         int kept = 0, cells = 0, last = -1;
@@ -142,6 +146,7 @@ internal sealed class PropShadowSelection
         }
         _offsets[cells] = _offsets[_cell];
         (_used, _cell, _cellStart) = (kept, cells, kept);
+        (_limit, _settled) = (limit, kept);
     }
 
     /// <summary>Write the casters ordered by group. The output is only written, from front to back, so it can be upload memory.</summary>

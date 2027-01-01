@@ -124,6 +124,72 @@ public sealed partial class PropMaterialPlanTests
     }
 
     [TestMethod]
+    public void ShadowDroppedRingsStayDroppedWhenMoreCastersFollow()
+    {
+        var selection = new PropShadowSelection(1);
+        // The storage fills up with one ring, which cannot fit. More casters of it follow a nearer ring.
+        Add(8192, 50.5f);
+        Add(100, 10.5f);
+        Add(50, 50.5f);
+        Assert.AreEqual(100, selection.Count);
+        Add(20, 50.5f);
+        Assert.AreEqual(100, selection.Count);
+        selection.Reset();
+        Add(20, 50.5f);
+        Assert.AreEqual(20, selection.Count);
+
+        void Add(int count, float distance)
+        {
+            for (var i = 0; i < count; i++) selection.Add(distance, 0, default);
+        }
+    }
+
+    [TestMethod]
+    public void ShadowTableKeepsTheNearestRingsInAnyOrderOfManyCells()
+    {
+        // 12,800 casters in 256 cells: the storage overflows more than once while the cells are added.
+        const int Side = 16, PerCell = 50;
+        var random = new Random(600);
+        var places = Enumerable.Range(0, Side * Side).Select(cell => (Origin: new PropPoint(cell % Side * 8 - 60, 0, cell / Side * 8 - 60),
+            Placements: Enumerable.Range(0, PerCell).Select(i => Place((uint)i, 0, random.NextSingle() * 8 - 4, random.NextSingle() * 8 - 4)).ToArray())).ToArray();
+        var distances = places.SelectMany(place => place.Placements.Select(prop =>
+            MathF.Sqrt(MathF.Pow((float)place.Origin.X + prop.Translation.X, 2) + MathF.Pow((float)place.Origin.Z + prop.Translation.Z, 2)))).ToArray();
+        int limit = 0, expected = 0;
+        for (int next; expected + (next = distances.Count(distance => (int)distance == limit)) <= PropShadowSelection.Capacity; limit++)
+            expected += next;
+        var inside = Enumerable.Range(0, distances.Length).Where(index => distances[index] < limit).Select(index => (uint)index).ToArray();
+        foreach (var table in new[] { false, true })
+            for (var order = 0; order < 4; order++)
+            {
+                var cells = Enumerable.Range(0, places.Length).ToArray();
+                if (order == 1) Array.Reverse(cells);
+                if (order == 2) random.Shuffle(cells);
+                if (order == 3) cells = [.. cells.OrderByDescending(cell => places[cell].Origin.LengthSquared)];
+                var owner = new PropCellAdmission(new(256, 256, 12800, 12800, 2), 42, 1, [Tree with { Range = 200 }]);
+                if (table) owner.EnableShadowTable(1);
+                var keys = Enumerable.Range(0, 256).Select(i => new PropCellKey(i, 0, 0)).ToArray();
+                owner.Publish(new(Guid.Parse("22222222-3333-5555-7777-999999999999"), 1, 1, 1), keys);
+                for (var slot = 0; slot < cells.Length; slot++)
+                {
+                    Assert.AreEqual(PropCellResult.Accepted, owner.TryRequest(keys[slot], PerCell, out var request));
+                    Assert.AreEqual(PropCellResult.Accepted, owner.TryStage(request, places[cells[slot]].Origin, places[cells[slot]].Placements));
+                    Assert.AreEqual(PropCellResult.Accepted, owner.TryInstall(request));
+                }
+                int[][] payloads = [.. cells.Select(cell => Enumerable.Range(cell * PerCell, PerCell).ToArray())];
+                var selection = new PropShadowSelection(1);
+                owner.SelectShadowCasters(default, default, Column with { Radius = 100 }, 1, 0, payloads, [], 0, selection);
+                var output = new PropFrameReference[selection.Count];
+                selection.Write(output);
+                CollectionAssert.AreEqual(inside, output.Select(reference => reference.Payload).Order().ToArray(), $"Table {table}, order {order}.");
+                foreach (var reference in output)
+                {
+                    var origin = places[reference.Payload / PerCell].Origin;
+                    Assert.AreEqual(new Vector3((float)origin.X, 0, (float)origin.Z), reference.Offset);
+                }
+            }
+    }
+
+    [TestMethod]
     public void ShadowReusedSelectionDoesNotAllocate()
     {
         var owner = Owner([new(0, 0, 0)], [.. Enumerable.Range(0, 5000).Select(i => Place((uint)i, i % 2, i % 100 * .1f - 5, i / 100 * .1f))]);
