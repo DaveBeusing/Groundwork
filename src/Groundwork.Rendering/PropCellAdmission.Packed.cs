@@ -37,13 +37,13 @@ public sealed partial class PropCellAdmission
         internal readonly ulong[] Near; // Mirrors the cell's near flags in packed order while NearCurrent.
         internal bool NearCurrent;
         // The inputs of this cell's references in the table that carries WrittenStamp.
-        internal readonly ulong[] WrittenVisible, WrittenNear;
+        internal readonly ulong[] WrittenVisible, WrittenNear, WrittenBlend; // No blend words without mesh blending.
         internal readonly PackedPlacement[] WrittenPlacements; // Per run.
         internal long WrittenStamp;
         internal int[]? WrittenPayload;
         internal Vector128<uint> WrittenOffset;
 
-        internal PackedCell(Instance[] instances, int models)
+        internal PackedCell(Instance[] instances, int models, bool blend)
         {
             Stride = (instances.Length + Lanes - 1) & ~(Lanes - 1);
             Columns = new float[4 * Stride];
@@ -51,6 +51,7 @@ public sealed partial class PropCellAdmission
             Near = new ulong[Words(instances.Length)];
             WrittenVisible = new ulong[Near.Length];
             WrittenNear = new ulong[Near.Length];
+            WrittenBlend = blend ? new ulong[Near.Length] : [];
             Span<int> next = stackalloc int[models];
             next.Clear();
             foreach (ref readonly var instance in instances.AsSpan())
@@ -106,7 +107,7 @@ public sealed partial class PropCellAdmission
 
         internal long ArrayBytes => (long)(Columns.Length + Index.Length) * 4 +
             (long)Runs.Length * (Unsafe.SizeOf<PackedRun>() + Unsafe.SizeOf<PackedBounds>() + Unsafe.SizeOf<PackedPlacement>()) +
-            3L * Near.Length * sizeof(ulong);
+            (3L * Near.Length + WrittenBlend.Length) * sizeof(ulong);
 
         internal void LoadNear(bool[] near)
         {
@@ -164,7 +165,7 @@ public sealed partial class PropCellAdmission
     /// <summary>Select the frame's visible instances and LODs without materializing records.</summary>
     /// <remarks>The result stays valid for WriteFrameReferences until the next selection or owner mutation.</remarks>
     internal int SelectFramePacked(PropPoint eye, ReadOnlySpan<PropFrustumPlane> frustum, PropCellKey? required,
-        out bool requiredIncluded)
+        out bool requiredIncluded, ulong blended = 0)
     {
         var packed = _packed ?? throw new InvalidOperationException("Packed prop selection is not enabled.");
         var frame = ActiveFrame();
@@ -176,6 +177,8 @@ public sealed partial class PropCellAdmission
 
         requiredIncluded = required is null;
         _selectionOrder.Prepare(frame);
+        var blending = _blend;
+        blending?.Begin(blended);
         var total = 0;
         var offset = 0;
         foreach (var slot in _selectionOrder.Slots)
@@ -201,6 +204,8 @@ public sealed partial class PropCellAdmission
             var visible = packed.Visible.AsSpan(offset, columns.Near.Length);
             offset += near.Length;
             near.Clear();
+            var blend = blending is null ? default : blending.Words.AsSpan(packed.WordOffsets[slot], near.Length);
+            blend.Clear();
             var center = (replacing ? cell.StagedOrigin : cell.Origin).RelativeTo(eye);
             var radius = replacing ? cell.StagedRadius : cell.Radius;
             var cellVisible = Classify(center, radius, frustum, out var planes);
@@ -224,7 +229,7 @@ public sealed partial class PropCellAdmission
                 {
                     ref readonly var run = ref columns.Runs[index];
                     count += SelectRun(columns, run, columns.Bounds[index], packed.Models[run.Model], center, frustum, planes,
-                        cellVisible, allFar, visible, near,
+                        cellVisible, allFar, visible, near, blending is not null && blending.Includes(run.Model) ? blend : default,
                         ref _selectionOrder.MutableCounts[_selectionOrder.ModelGroups[run.Model]]);
                 }
             }
@@ -232,6 +237,8 @@ public sealed partial class PropCellAdmission
             total += count;
             requiredIncluded |= count != 0 && cell.Key == required;
         }
+        if (blending is { Admitted: not 0 })
+            total += AdmitBlend(blending, packed, total);
         frame.Selected = true;
         frame.Packed = true;
         return total;
@@ -249,7 +256,7 @@ public sealed partial class PropCellAdmission
     // results bound those of every instance and no tolerance is needed.
     private static int SelectRun(PackedCell cell, in PackedRun run, in PackedBounds bounds, in PackedModel model,
         PropPoint center, ReadOnlySpan<PropFrustumPlane> frustum, int planes, bool cellVisible, bool allFar,
-        Span<ulong> visible, Span<ulong> near, ref int counts)
+        Span<ulong> visible, Span<ulong> near, Span<ulong> blend, ref int counts)
     {
         double x0 = center.X + bounds.Minimum.X, x1 = center.X + bounds.Maximum.X;
         double y0 = center.Y + bounds.Minimum.Y, y1 = center.Y + bounds.Maximum.Y;
@@ -282,7 +289,7 @@ public sealed partial class PropCellAdmission
                 crossed |= 1 << index;
         }
         if (!(allFar || allNear || keepsNear) || runVisible && (crossed != 0 || !(farthest <= model.Range)))
-            return EvaluateRun(cell, run, model, center, frustum, crossed, runVisible, allFar, visible, near, ref counts);
+            return EvaluateRun(cell, run, model, center, frustum, crossed, runVisible, allFar, visible, near, blend, ref counts);
 
         var nearCount = 0;
         for (var word = run.Start >> 6; word <= (run.End - 1) >> 6; word++)
@@ -292,6 +299,8 @@ public sealed partial class PropCellAdmission
             near[word] |= isNear;
             if (!runVisible) continue;
             visible[word] |= mask;
+            // Between both distances every instance shows both meshes.
+            if (keepsNear && !blend.IsEmpty) blend[word] |= mask;
             nearCount += BitOperations.PopCount(isNear);
         }
         if (!runVisible) return 0;
@@ -322,7 +331,7 @@ public sealed partial class PropCellAdmission
     // squared thresholds and plane distances in double. counts addresses the run's near and far groups.
     private static int EvaluateRun(PackedCell cell, in PackedRun run, in PackedModel model, PropPoint center,
         ReadOnlySpan<PropFrustumPlane> frustum, int planes, bool cellVisible, bool allFar,
-        Span<ulong> visible, Span<ulong> near, ref int counts)
+        Span<ulong> visible, Span<ulong> near, Span<ulong> blend, ref int counts)
     {
         ref var columns = ref MemoryMarshal.GetArrayDataReference(cell.Columns);
         var stride = cell.Stride;
@@ -367,6 +376,9 @@ public sealed partial class PropCellAdmission
                 }
             }
             visible[word] |= (ulong)selected << i;
+            if (!blend.IsEmpty && !allFar)
+                blend[word] |= (ulong)(selected & Vector256.LessThanOrEqual(distance, exit).ExtractMostSignificantBits() &
+                    ~Vector256.LessThanOrEqual(distance, enter).ExtractMostSignificantBits()) << i;
             nearCount += BitOperations.PopCount(selected & isNear);
             farCount += BitOperations.PopCount(selected & ~isNear);
         }
@@ -423,14 +435,16 @@ public sealed partial class PropCellAdmission
             var reference = Vector128.Create((float)delta.X, (float)delta.Y, (float)delta.Z, 0).AsUInt32();
             var visible = packed.Visible.AsSpan(packed.WordOffsets[slot], columns.Near.Length);
             var near = packed.Near.AsSpan(packed.WordOffsets[slot], columns.Near.Length);
+            var blend = _blend is { } blending ? blending.Words.AsSpan(packed.WordOffsets[slot], columns.Near.Length) : default;
             if (previous != 0 && columns.WrittenStamp == previous && ReferenceEquals(columns.WrittenPayload, payload) &&
-                columns.WrittenOffset == reference && TrySkip(columns, visible, near, cursors))
+                columns.WrittenOffset == reference && TrySkip(columns, visible, near, blend, cursors))
             {
                 // The last write stored these references here, and since then only other cells' positions changed.
                 if (store) columns.WrittenStamp = next;
                 continue;
             }
-            var uniform = packed.VisibleCounts[slot] == columns.Index.Length && !near.ContainsAnyExcept(0UL);
+            var uniform = packed.VisibleCounts[slot] == columns.Index.Length && !near.ContainsAnyExcept(0UL) &&
+                !blend.ContainsAnyExcept(0UL);
             for (var index = 0; index < columns.Runs.Length; index++)
             {
                 ref readonly var run = ref columns.Runs[index];
@@ -442,8 +456,9 @@ public sealed partial class PropCellAdmission
                 {
                     var selected = visible[word] & RunMask(run, word);
                     var first = word << 6;
-                    writer.Write(selected & near[word], columns.Index, first, payload, reference, ref cursors[group]);
-                    writer.Write(selected & ~near[word], columns.Index, first, payload, reference, ref cursors[group + 1]);
+                    var both = blend.IsEmpty ? 0 : blend[word];
+                    writer.Write(selected & (near[word] | both), columns.Index, first, payload, reference, ref cursors[group]);
+                    writer.Write(selected & (~near[word] | both), columns.Index, first, payload, reference, ref cursors[group + 1]);
                 }
                 if (store)
                     columns.WrittenPlacements[index] = new(nearStart, cursors[group] - nearStart, farStart, cursors[group + 1] - farStart);
@@ -451,6 +466,7 @@ public sealed partial class PropCellAdmission
             if (!store) continue;
             visible.CopyTo(columns.WrittenVisible);
             near.CopyTo(columns.WrittenNear);
+            blend.CopyTo(columns.WrittenBlend);
             columns.WrittenPayload = payload;
             columns.WrittenOffset = reference;
             columns.WrittenStamp = next;
@@ -463,7 +479,8 @@ public sealed partial class PropCellAdmission
     private static long s_referenceStamp;
 
     // Advances past the cell's references if the last write put the same ones at the same positions.
-    private bool TrySkip(PackedCell cell, ReadOnlySpan<ulong> visible, ReadOnlySpan<ulong> near, Span<int> cursors)
+    private bool TrySkip(PackedCell cell, ReadOnlySpan<ulong> visible, ReadOnlySpan<ulong> near, ReadOnlySpan<ulong> blend,
+        Span<int> cursors)
     {
         for (var index = 0; index < cell.Runs.Length; index++)
         {
@@ -472,7 +489,8 @@ public sealed partial class PropCellAdmission
             if (last.NearCount != 0 && last.NearStart != cursors[group] || last.FarCount != 0 && last.FarStart != cursors[group + 1])
                 return false;
         }
-        if (!visible.SequenceEqual(cell.WrittenVisible) || !near.SequenceEqual(cell.WrittenNear))
+        if (!visible.SequenceEqual(cell.WrittenVisible) || !near.SequenceEqual(cell.WrittenNear) ||
+            !blend.SequenceEqual(cell.WrittenBlend))
             return false;
         for (var index = 0; index < cell.Runs.Length; index++)
         {
@@ -546,6 +564,7 @@ public sealed partial class PropCellAdmission
                 var difference = selected[word] ^ columns.Near[word];
                 if (difference == 0) continue;
                 changed = true;
+                _shadowTable?.NearChanged(slot);
                 for (; difference != 0; difference &= difference - 1)
                 {
                     var position = (word << 6) + BitOperations.TrailingZeroCount(difference);
@@ -559,8 +578,9 @@ public sealed partial class PropCellAdmission
     }
 
     // Another selection path is about to change this cell's authoritative near flags.
-    private static void InvalidatePackedNear(Cell cell)
+    private void InvalidatePackedNear(int slot, Cell cell)
     {
+        _shadowTable?.NearChanged(slot);
         if (cell.Packed is { } packed)
             packed.NearCurrent = false;
     }

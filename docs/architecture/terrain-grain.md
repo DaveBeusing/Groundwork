@@ -51,7 +51,7 @@ collect no light there.
 head lamp 25 cm to the right of the eye and 30 cm above it. Every pixel takes its
 own direction to the lamp, and at the range half of the light is left:
 `range² / (range² + distance²)`. It lights untextured terrain and untextured props.
-It has no shadows. Materials take it as parallel light against the view.
+It has no shadows, neither of terrain nor of clouds. Materials take it as parallel light against the view.
 
 **Transport.** The lane that selects the route also carries the rock option and
 the range in whole metres. With a range, the direction holds the place of the
