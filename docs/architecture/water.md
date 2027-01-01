@@ -49,7 +49,7 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
   phase in double precision.
 - **Ripples:** shorter ones would sparkle from frame to frame in the sun. They only roughen the surface, more with more wind.
 - **Simple sea:** `RenderWater.Simple` has 16 waves from 0.45 m, which only change the slope of the sphere. It has
-  neither foam nor wet ground, and a pixel shader of its own, `WaterSimple`, that does not pay for what it leaves out.
+  neither ripples, foam nor wet ground, and a pixel shader of its own, `WaterSimple`, that does not pay for what it leaves out.
 - **Direction:** a plane wave cannot turn without a jump. Each one therefore takes the direction closest to its place beside
   the wind from a fixed set of 96, and fades out where the next direction takes over. Long waves keep closer to the wind.
 - **Height:** the eight longest waves, from 5 m, have a height: a spread of 0.3 m in a fresh breeze and 0.4 m in a storm, at

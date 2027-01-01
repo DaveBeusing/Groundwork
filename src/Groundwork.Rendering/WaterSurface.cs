@@ -141,9 +141,8 @@ internal static class WaterSurface
     private const int SimpleFirstWave = 8;
     // Fewer waves show a lattice, unless they spread wider and push each other further.
     private const float SimplePush = .8f, SimpleAngle = 1.5f;
-    // Longer shortest waves and fewer ripples keep the glitter of the sun as narrow as it was before waves had a height.
+    // Longer shortest waves and no ripples keep the glitter of the sun as narrow as it was before waves had a height.
     private const double SimpleShortest = 0.45;
-    private const float SimpleRipples = .25f;
     // Suppress unstable half-vector orientations within 32 FP32 unit roundoffs (2^-19).
     private const float MinimumHalfVectorLengthSquared = 1f / (1L << 38);
     // Flatter waves are lost in the rounding of the search, which would leave holes in the water.
@@ -320,7 +319,7 @@ internal static class WaterSurface
         constants.LongNumber = (float)Wave(WaveCount - 1, longest).Number;
         constants.NumberRatio = (float)(Wave(first, longest, first).Number / Wave(first + 1, longest, first).Number);
         constants.WaveReach = 3 * constants.WaveSpread;
-        constants.Ripples = SmoothVariance + RippleVariance * water.Wind * (water.Simple ? SimpleRipples : 1);
+        constants.Ripples = SmoothVariance + (water.Simple ? 0 : RippleVariance * water.Wind);
         constants.Simple = water.Simple ? 1 : 0;
         constants.FoamCell = Split(water.Eye, FoamMeters, out constants.FoamPlace);
         constants.FoamScale = (float)(1 / FoamMeters);
