@@ -19,7 +19,7 @@ cbuffer OcclusionFrame : register(b0)
     float2 InverseSize;
 };
 Texture2D<float> SceneDepth : register(t0);
-Texture2D<float> Visibility : register(t1);
+Texture2D<float2> Visibility : register(t1); // And the view depth it belongs to.
 SamplerState Nearest : register(s0);
 
 static const uint Samples = 8;
@@ -31,6 +31,8 @@ static const float Bias = 0.01;
 static const float BiasPerMeter = 0.002;
 static const float EdgeMeters = 0.05;
 static const float EdgePerMeter = 0.02;
+static const float FarthestDepth = 1e4; // A target with 16 bits holds this.
+static const float OtherDepth = 0.01; // Weight of a value at another depth. It counts only without one at the same depth.
 static const float Tau = 6.28318531;
 static const float Pattern[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
 // Five turns with eight steps. The distance from the middle grows with the power of 1.5.
@@ -56,11 +58,6 @@ float ViewDepth(float depth)
     return depth < 1 ? DepthOffset / (DepthScale - depth) : 1e6;
 }
 
-float4 ViewDepth(float4 depth)
-{
-    return select(depth < 1, DepthOffset / (DepthScale - depth), 1e6);
-}
-
 float3 Position(int2 pixel)
 {
     pixel = clamp(pixel, 0, Size - 1);
@@ -79,19 +76,21 @@ float Smooth(float value)
     return value * value * (3 - 2 * value);
 }
 
-float OcclusionPS(float4 position : SV_Position) : SV_Target
+// The target has half the width and height. Each value belongs to the upper left pixel of its four.
+float2 OcclusionPS(float4 position : SV_Position) : SV_Target
 {
-    int2 pixel = int2(position.xy);
+    int2 place = int2(position.xy);
+    int2 pixel = 2 * place;
     float3 middle = Position(pixel);
     if (!(middle.z < FadeEnd))
-        return 1;
+        return float2(1, min(middle.z, FarthestDepth));
     float3 across = Nearer(Position(pixel + int2(1, 0)) - middle, middle - Position(pixel - int2(1, 0)));
     float3 down = Nearer(Position(pixel + int2(0, 1)) - middle, middle - Position(pixel - int2(0, 1)));
     float3 normal = cross(across, down);
     normal *= (dot(normal, middle) > 0 ? -1 : 1) / max(length(normal), 1e-20);
 
     float turnSin, turnCos;
-    sincos(Pattern[(pixel.y & 3) * 4 + (pixel.x & 3)] * (Tau / 16), turnSin, turnCos);
+    sincos(Pattern[(place.y & 3) * 4 + (place.x & 3)] * (Tau / 16), turnSin, turnCos);
     float pixels = min(RadiusPixels / middle.z, MaximumPixels);
     float bias = Bias + BiasPerMeter * middle.z;
     float sum = 0;
@@ -107,8 +106,9 @@ float OcclusionPS(float4 position : SV_Position) : SV_Target
     float direct = DirectLight * saturate(dot(normal, Sun));
     float ambient = AmbientLight / max(AmbientLight + direct, 1e-6);
     float fog = FogOpacity * saturate((middle.z - FogStart) * FogScale);
-    return 1 - saturate(sum * (Gain / Samples)) * Strength * lerp(SunlitShare, 1, ambient) *
+    float visibility = 1 - saturate(sum * (Gain / Samples)) * Strength * lerp(SunlitShare, 1, ambient) *
         (1 - Smooth(saturate((middle.z - FadeStart) / (FadeEnd - FadeStart)))) * (1 - fog);
+    return float2(visibility, middle.z);
 }
 
 // The blend multiplies the scene with this. Scene color alpha carries the point source mark of the sky and stays.
@@ -119,14 +119,18 @@ float4 OcclusionApplyPS(float4 position : SV_Position) : SV_Target
     if (!(middle < FadeEnd))
         discard;
     float weights = 0, sum = 0;
+    int2 places = (Size + 1) >> 1;
+    float2 texel = 1.0 / places;
+    // At the edge of the image, the pattern moves inwards and stays complete.
+    int2 first = min(max((pixel >> 1) + (pixel & 1) - 1, 1), places - 3);
     // Each gather at the corner of four pixels takes all of them, so four gathers cover the pattern.
     [unroll]
     for (int corner = 0; corner < 4; corner++)
     {
-        float2 place = (pixel + int2(corner & 1, corner >> 1) * 2 - 1) * InverseSize;
-        float4 weight = saturate(1 - abs(ViewDepth(SceneDepth.Gather(Nearest, place)) - middle) / (EdgeMeters + EdgePerMeter * middle));
+        float2 place = (first + int2(corner & 1, corner >> 1) * 2) * texel;
+        float4 weight = max(1 - abs(Visibility.GatherGreen(Nearest, place) - middle) / (EdgeMeters + EdgePerMeter * middle), OtherDepth);
         weights += dot(weight, 1);
-        sum += dot(weight, Visibility.Gather(Nearest, place));
+        sum += dot(weight, Visibility.GatherRed(Nearest, place));
     }
     return float4((sum / weights).xxx, 1);
 }
