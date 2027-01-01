@@ -121,10 +121,11 @@ public sealed partial class PresentationSmokeTests
         var scene = BouncedLightScene.Gorge();
         var eye = new Vector3(31.2f, 24, 20.6f);
         var view = Matrix4x4.CreateLookTo(eye, Vector3.Normalize(new(0.35f, 1, 0.3f)), Vector3.UnitZ);
-        // The edit changes one small mesh in the middle of the view.
+        // The edit adds a triangle to one small mesh in the middle of the view. A new number of triangles counts as a change also
+        // without the preserved window image, which needs an environment variable.
         var ground = scene.Mesh();
-        RenderMeshRegion before = new([new(ground, Vector3.Zero), new(Stone(0.2f), Vector3.Zero)]);
-        RenderMeshRegion after = new([new(ground, Vector3.Zero), new(Stone(0.3f), Vector3.Zero)]);
+        RenderMeshRegion before = new([new(ground, Vector3.Zero), new(Stone(1), Vector3.Zero)]);
+        RenderMeshRegion after = new([new(ground, Vector3.Zero), new(Stone(2), Vector3.Zero)]);
         var drawn = new RenderScene(Matrix4x4.Identity, Vector4.One, view, 1.2f, 0.1f, 200)
         {
             Sunlight = new(Vector3.Normalize(new(0.35f, -0.6f, 0.72f)), new(0.9f), new(0.4f)),
@@ -134,12 +135,14 @@ public sealed partial class PresentationSmokeTests
         Assert.IsNotNull(Damage(null));
         Assert.IsNull(Damage(new(1)));
 
-        RenderMesh Stone(float size)
+        RenderMesh Stone(int triangles)
         {
             var middle = eye + 4 * Vector3.Normalize(new(0.35f, 1, 0.3f));
             var normal = PackedTerrainNormal.Encode(Vector3.UnitZ);
-            return RenderMesh.CreateWithTerrainNormals([middle, middle + new Vector3(size, 0, 0), middle + new Vector3(0, 0, size)], [0, 1, 2],
-                [0xFF808080, 0xFF808080, 0xFF808080], [normal, normal, normal]);
+            Vector3[] corners = [middle, middle + new Vector3(0.3f, 0, 0), middle + new Vector3(0, 0, 0.3f)];
+            return RenderMesh.CreateWithTerrainNormals([.. Enumerable.Repeat(corners, triangles).SelectMany(static part => part)],
+                [.. Enumerable.Range(0, 3 * triangles).Select(static index => (uint)index)],
+                [.. Enumerable.Repeat(0xFF808080, 3 * triangles)], [.. Enumerable.Repeat(normal, 3 * triangles)]);
         }
 
         GpuDevice.ScreenDamage? Damage(RenderBouncedLight? light)
