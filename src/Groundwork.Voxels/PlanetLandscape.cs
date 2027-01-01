@@ -65,7 +65,7 @@ internal sealed partial class PlanetLandscape
         var values = new float[count];
         var ranges = new float[count];
         var weights = new long[count];
-        Cells cells = default;
+        ref var cells = ref ThreadCells();
         for (int face = 0, next = 0; face < 6; face++)
         for (var v = 0; v < CalibrationEdge; v++)
         for (var u = 0; u < CalibrationEdge; u++, next++)
@@ -255,14 +255,12 @@ internal sealed partial class PlanetLandscape
         return tile;
     }
 
-    // On its own, because the cells would have to be cleared for each tile that is already there.
-    [MethodImpl(MethodImplOptions.NoInlining)]
     private Tile Create(long x, long y, long z)
     {
         var values = new float[2 * TileNodes];
         Nearest nearest = default;
         ReadOnlySpan<Lake?> lakes = _shape.LakeScaleCells == 0 ? [] : nearest[..Nearby(x, y, z, nearest)];
-        Cells cells = default;
+        ref var cells = ref ThreadCells();
         for (var index = 0; index < TileNodes; index++)
         {
             Evaluate((x * TileEdge + index % TileEdge) * (double)Spacing, (y * TileEdge + index / TileEdge % TileEdge) * (double)Spacing,
@@ -276,7 +274,7 @@ internal sealed partial class PlanetLandscape
     private void Evaluate(double x, double y, double z, out float height, out float mountain, out float inland, out float rough)
     {
         Nearest nearest = default;
-        Cells cells = default;
+        ref var cells = ref ThreadCells();
         Evaluate(x, y, z, _shape.LakeScaleCells == 0 ? [] : nearest[..Nearby(x, y, z, 0, nearest)], ref cells, out height, out mountain, out inland, out rough);
     }
 
@@ -296,7 +294,7 @@ internal sealed partial class PlanetLandscape
     // Height of the ground without lakes.
     private float Ground(double x, double y, double z)
     {
-        Cells cells = default;
+        ref var cells = ref ThreadCells();
         Raise(x, y, z, Math.Sqrt(x * x + y * y + z * z), ref cells, out var height, out _, out _, out _);
         return height;
     }
@@ -565,6 +563,27 @@ internal sealed partial class PlanetLandscape
     {
         internal const int Bends = 0, Continents = 3, Ranges = 7, Hills = 9, Ridges = 12, Rivers = 16, Gullies = 18, Shores = 20, Count = 21;
         private Cell _first;
+    }
+
+    // The last cells of a thread. Places one after the other are often close together, and clearing new cells for a single
+    // place would take longer than it saves. Seeds differ between landscapes, so another one starts with empty cells.
+    private sealed class Memory
+    {
+        internal long Owner;
+        internal Cells Cells;
+    }
+
+    [ThreadStatic]
+    private static Memory? _memory;
+    private static long _landscapes;
+    private readonly long _identity = Interlocked.Increment(ref _landscapes);
+
+    private ref Cells ThreadCells()
+    {
+        var memory = _memory ??= new();
+        if (memory.Owner != _identity)
+            (memory.Cells, memory.Owner) = (default, _identity);
+        return ref memory.Cells;
     }
 
     // A place inside a cell, and the ways to its eight corners.
