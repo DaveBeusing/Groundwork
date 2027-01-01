@@ -530,7 +530,10 @@ internal static class WaterSurface
         var height = Vector3.Dot(water.Sun, normal);
         if (!(height > -0.02f))
             return Vector3.Zero;
-        var middle = Vector3.Normalize(water.Sun - direction);
+        var halfVector = water.Sun - direction;
+        if (!(halfVector.LengthSquared() > 0))
+            return Vector3.Zero;
+        var middle = Vector3.Normalize(halfVector);
         var cosine = MathF.Max(Vector3.Dot(middle, surface), 0.0001f);
         var square = cosine * cosine;
         var density = MathF.Exp((1 - 1 / square) / variance) / (MathF.PI * variance * square * square);

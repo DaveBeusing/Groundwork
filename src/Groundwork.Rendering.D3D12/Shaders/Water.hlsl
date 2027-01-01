@@ -161,7 +161,10 @@ float3 Glint(float3 direction, float3 normal, float3 surface, float variance)
     float height = dot(Sun, normal);
     if (!(height > -0.02))
         return 0;
-    float3 middle = normalize(Sun - direction);
+    float3 halfVector = Sun - direction;
+    if (!(dot(halfVector, halfVector) > 0))
+        return 0;
+    float3 middle = normalize(halfVector);
     float cosine = max(dot(middle, surface), 0.0001);
     float square = cosine * cosine;
     float density = exp((1 - 1 / square) / variance) / (Pi * variance * square * square);

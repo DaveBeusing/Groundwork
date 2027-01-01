@@ -23,6 +23,30 @@ public sealed class SceneOutputWaterSurfaceTests
     private static float ViewDepth(float depth) => Near * (Far / (Far - Near)) / (Far / (Far - Near) - depth);
 
     [TestMethod]
+    [DataRow(0f)]
+    [DataRow(1f)]
+    public void LookingTowardTwilightSunKeepsWaterFinite(float wind)
+    {
+        const float tilt = -.01f;
+        var water = Water(.05, wind: wind);
+        var constants = Prepare(water, tilt);
+        var direction = constants.Forward / constants.Forward.Length();
+        var sunlight = new RenderSunlight(direction, Vector3.One, Vector3.Zero);
+        var view = Matrix4x4.CreateLookTo(Vector3.Zero, new(0, MathF.Sin(tilt), -MathF.Cos(tilt)), Vector3.UnitY);
+        var frame = new RenderFrame(1, Vector4.Zero,
+            new RenderScene(Matrix4x4.Identity, Vector4.One, view, FieldOfView, Near, Far)
+            { Water = water with { Sunlight = sunlight } });
+        Assert.IsTrue(frame.IsValid);
+        constants = Prepare(water, tilt, sun: sunlight);
+        var pixel = WaterSurface.Above(constants, 0, 0, 1);
+        Assert.IsNotNull(pixel);
+        Assert.IsTrue(float.IsFinite(pixel.Value.Color.X) && float.IsFinite(pixel.Value.Color.Y) &&
+            float.IsFinite(pixel.Value.Color.Z), $"{pixel.Value}");
+        Assert.IsTrue(float.IsFinite(pixel.Value.Keep.X) && float.IsFinite(pixel.Value.Keep.Y) &&
+            float.IsFinite(pixel.Value.Keep.Z) && float.IsFinite(pixel.Value.Depth));
+    }
+
+    [TestMethod]
     [DataRow(2, 8192)]
     [DataRow(1.7, 6_371_000)]
     [DataRow(.2, 8192)]
