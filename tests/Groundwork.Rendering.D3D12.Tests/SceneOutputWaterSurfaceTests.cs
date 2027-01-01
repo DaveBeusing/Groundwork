@@ -250,7 +250,9 @@ public sealed class SceneOutputWaterSurfaceTests
             Assert.AreEqual(WaterSurface.Above(calm, x, 0, 1)!.Value.Depth, pixel.Depth);
             Assert.AreNotEqual(WaterSurface.Above(calm, x, 0, 1)!.Value.Color, pixel.Color);
         }
-        Assert.IsGreaterThan(0, simple.FoamShare);
+        // No foam covers the sea, not even where it is shallow.
+        Assert.AreEqual(0, simple.FoamShare);
+        Assert.AreEqual(0, simple.WaveSpread);
     }
 
     [TestMethod]
@@ -368,6 +370,31 @@ public sealed class SceneOutputWaterSurfaceTests
         Console.WriteLine($"{calm} {fresh} {storm} {shore}");
         Assert.IsTrue(calm <= fresh && fresh < storm && fresh > 0, $"{calm}, {fresh}, {storm}");
         Assert.IsGreaterThan(3 * fresh, shore);
+    }
+
+    [TestMethod]
+    public void FoamLeavesTheGroundOfAShoalInView()
+    {
+        var sun = new RenderSunlight(Vector3.UnitY, new(.5f), new(.3f));
+        // Part of the surface that foam hides, for a camera 20 metres above it that looks down on ground at one depth.
+        float Foam(float depth)
+        {
+            float sum = 0;
+            for (var second = 0; second < 60; second++)
+            {
+                var water = Prepare(Water(20, seconds: 7.3 * second, wind: .6f) with { Deep = default, Zenith = default, Horizon = default },
+                    -1.2f, sun: sun) with { Sun = -Vector3.UnitY };
+                for (var x = -.9f; x < 1; x += .2f)
+                    sum += WaterSurface.Above(water, x, 0, DepthAt((20 + depth) / MathF.Sin(1.2f)))?.Color.X ?? 0;
+            }
+            return sum / (600 * .72f * .3f);
+        }
+        float open = Foam(20), breaking = Foam(.35f), shoal = Foam(.15f);
+        Console.WriteLine($"{open} {breaking} {shoal}");
+        Assert.IsGreaterThan(4 * open, breaking);
+        Assert.IsGreaterThan(breaking, shoal);
+        // Most of the ground stays in view.
+        Assert.IsLessThan(.4f, shoal);
     }
 
     [TestMethod]

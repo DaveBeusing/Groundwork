@@ -14,6 +14,8 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12RootSignature* _waterRoot;
     private ID3D12PipelineState* _waterPipeline;
     private ID3D12PipelineState* _waterOpticalPipeline;
+    private ID3D12PipelineState* _simpleWaterPipeline;
+    private ID3D12PipelineState* _simpleWaterOpticalPipeline;
     private ID3D12PipelineState* _waterDepthPipeline;
     private ID3D12PipelineState* _underwaterPipeline;
     private ID3D12Resource* _waterConstants;
@@ -24,7 +26,8 @@ internal sealed unsafe partial class GpuDevice
     private readonly (int Slot, TerraFX.Interop.Windows.RECT Area)[] _waterDraws = new (int, TerraFX.Interop.Windows.RECT)[WaterSurfaces];
     private int _waterDrawCount;
 
-    // The first frame with water creates everything. Frames without it never reach this.
+    // The first frame with water creates what it needs, and the other kind of sea follows with its first frame. Frames
+    // without water never reach this.
     private WaterView PrepareWater(in RenderFrame frame)
     {
         if (_waterUnavailable || !UsesSceneColor || frame.Scene is not { Water: { } water })
@@ -34,7 +37,6 @@ internal sealed unsafe partial class GpuDevice
             if (_waterMapped == null)
             {
                 _waterRoot = CreateWaterRoot();
-                _waterPipeline = CreateWaterPipeline("Water.ps.dxil", SceneColorFormat);
                 _waterDepthPipeline = CreateWaterPipeline("WaterDepth.ps.dxil", DXGI_FORMAT.DXGI_FORMAT_UNKNOWN);
                 _underwaterPipeline = CreateWaterPipeline("Underwater.ps.dxil", SceneColorFormat);
                 _waterConstants = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
@@ -45,9 +47,14 @@ internal sealed unsafe partial class GpuDevice
                 Check(_waterConstants->Map(0, &unread, &mapped), "Map water constants");
                 _waterMapped = (byte*)mapped;
             }
+            var shader = water.Simple ? "WaterSimple.ps.dxil" : "Water.ps.dxil";
+            ref var pipeline = ref WaterPipeline(water.Simple, optical: false);
+            if (pipeline == null)
+                pipeline = CreateWaterPipeline(shader, SceneColorFormat);
             // Clouds in front of terrain keep the world in a target of their own until the composite.
-            if (_recordingVolumeForeground && _waterOpticalPipeline == null)
-                _waterOpticalPipeline = CreateWaterPipeline("Water.ps.dxil", OpticalSceneFormat);
+            ref var opticalPipeline = ref WaterPipeline(water.Simple, optical: true);
+            if (_recordingVolumeForeground && opticalPipeline == null)
+                opticalPipeline = CreateWaterPipeline(shader, OpticalSceneFormat);
         }
         catch (GpuNativeException) when (!IsRemoved)
         {
@@ -60,6 +67,13 @@ internal sealed unsafe partial class GpuDevice
         }
         return water.Eye.LengthSquared >= water.RadiusMeters * water.RadiusMeters && WaterSurface.FindFlooded(water) < 0
             ? WaterView.Surface : WaterView.Underwater;
+    }
+
+    private ref ID3D12PipelineState* WaterPipeline(bool simple, bool optical)
+    {
+        if (simple)
+            return ref optical ? ref _simpleWaterOpticalPipeline : ref _simpleWaterPipeline;
+        return ref optical ? ref _waterOpticalPipeline : ref _waterPipeline;
     }
 
     // Once for each frame, before the first water pass.
@@ -96,12 +110,12 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
-    private void DrawWater(ID3D12GraphicsCommandList* commands, GpuTarget target, D3D12_CPU_DESCRIPTOR_HANDLE rtv, bool optical)
+    private void DrawWater(ID3D12GraphicsCommandList* commands, GpuTarget target, D3D12_CPU_DESCRIPTOR_HANDLE rtv, bool simple, bool optical)
     {
         ObserveUse(target.Buffer);
         if (optical) ObserveUse(_opticalColor);
         // The composite adds the fog of the optical target later.
-        DrawWaterColor(commands, target, rtv, optical ? _waterOpticalPipeline : _waterPipeline, optical ? 0 : 1);
+        DrawWaterColor(commands, target, rtv, WaterPipeline(simple, optical), optical ? 0 : 1);
     }
 
     private void DrawUnderwater(ID3D12GraphicsCommandList* commands, GpuTarget target)
@@ -277,12 +291,15 @@ internal sealed unsafe partial class GpuDevice
         ReleaseObservedResource(_waterConstants);
         Release(_underwaterPipeline);
         Release(_waterDepthPipeline);
+        Release(_simpleWaterOpticalPipeline);
+        Release(_simpleWaterPipeline);
         Release(_waterOpticalPipeline);
         Release(_waterPipeline);
         Release(_waterRoot);
         _waterConstants = null;
         _waterMapped = null;
         _underwaterPipeline = _waterDepthPipeline = _waterOpticalPipeline = _waterPipeline = null;
+        _simpleWaterOpticalPipeline = _simpleWaterPipeline = null;
         _waterRoot = null;
     }
 }

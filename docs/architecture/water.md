@@ -48,7 +48,8 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
   no chart, and they move with the speed of real waves of their length. Long waves push short ones. The CPU reduces their
   phase in double precision.
 - **Ripples:** shorter ones would sparkle from frame to frame in the sun. They only roughen the surface, more with more wind.
-- **Simple sea:** `RenderWater.Simple` leaves out the height and the six shortest waves. Slope, foam and wet ground stay.
+- **Simple sea:** `RenderWater.Simple` has 16 waves of the same range of lengths, which only change the slope of the sphere. It has
+  neither foam nor wet ground, and a pixel shader of its own, `WaterSimple`, that does not pay for what it leaves out.
 - **Direction:** a plane wave cannot turn without a jump. Each one therefore takes the direction closest to its place beside
   the wind from a fixed set of 96, and fades out where the next direction takes over. Long waves keep closer to the wind.
 - **Height:** the eight longest waves, from 5 m, have a height: a spread of 0.3 m in a fresh breeze and 0.4 m in a storm, at
@@ -62,8 +63,8 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
 - **Depth:** `WaterDepth` writes the smooth sphere, and the shape of the waves only where crests rise above its horizon for a
   low camera. Sky, clouds, fog and rain do not need more.
 - **Foam:** crests above a height break. In a storm their foam covers a tenth of the open sea, below a wind of 0.15 there is none. It stays
-  behind for about a second, for which the longest waves turn back three times, tears into bands and becomes its mean far away. Over shallow ground more crests break, and the
-  edge of the water has foam of its own. Foam is lit as the ice is, and needs sunlight.
+  behind for about a second, for which the longest waves turn back three times, tears into bands and becomes its mean far away. Over shallow ground more crests break, fewer again on a wide shoal. The
+  edge of the water has foam of its own, most as a wave runs up. Foam is off-white, so bright sun does not burn it out. Foam is lit as the ice is, and needs sunlight.
 - **Wet ground:** ground just above the water, as high as the waves reach there, is darker up to 160 m away. This includes any other
   object at that height.
 - **Light in crests:** the color of deep water grows with the height of the wave, most against the sun.
@@ -113,10 +114,12 @@ the depth target always allows a shader view.
 ## Limits
 
 - The proposed GPU limits at 1920x1080 on the reference laptop are 0.6 ms with the whole screen covered and 0.2 ms with a
-  coast in view. They are not measured yet. `benchmarks/Measure-OpticalEffects.ps1` reports the passes as `waterUs`:
+  coast in view. `benchmarks/Measure-OpticalEffects.ps1` reports the passes as `waterUs`:
   the view `globe-down` fills the screen, and `layers-water` in `world-day` looks along the beach to the horizon.
-- On a software device the passes take 2.5 to 3 times as long as before waves had a height, and the simple sea 1.6 to 2 times.
-  Before, they took up to 0.19 ms on the reference laptop. A new GPU measurement against the limit of 0.6 ms is open.
+  `clouds-reduced-water-simple` is the simple sea in the same view.
+- On the reference laptop the first waves with height took 0.72 ms along the beach and 0.58 ms in `globe-down`. On a software
+  device the shader now needs 28 to 37 % less, which gives about 0.5 ms. The simple sea takes as long there as the sea before
+  waves had a height. A new GPU measurement is open.
 - The waves do not follow the coast: without a map of the ground they do not turn towards the beach. They are a picture only.
   `RenderWater.RadiusMeters` stays the level for the game.
 - The pipelines are created on the render thread in the first frame with water. How long that takes is not measured yet.

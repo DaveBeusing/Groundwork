@@ -65,9 +65,10 @@ internal record struct WaterConstants
     // Part of the open sea under whitecaps, and the height in spreads from which a crest breaks.
     internal float FoamShare;
     internal float FoamEdge;
-    // Spread of the slope of ripples that are shorter than all waves, and the shortest wave that is computed.
+    // Spread of the slope of ripples that are shorter than all waves.
     internal float Ripples;
-    internal float FirstWave;
+    // One for a smooth sphere without foam.
+    internal float Simple;
     // The camera in the lattice of the wave groups.
     internal WaterCell GroupCell;
     internal float GroupScale;
@@ -136,8 +137,10 @@ internal static class WaterSurface
     private const float Normal = 0.02f, SmoothVariance = 0.0006f;
     // Ripples shorter than all waves. Single ones would sparkle from frame to frame, so they only roughen the surface.
     private const float RippleVariance = 0.029f;
-    // The simple sea leaves out the shortest waves.
-    private const int SimpleFirstWave = 6;
+    // The simple sea has fewer waves of the same range of lengths, in the places of the longer ones.
+    private const int SimpleFirstWave = 8;
+    // Fewer waves show a lattice, unless they spread wider and push each other further.
+    private const float SimplePush = 1, SimpleAngle = 1.5f;
     // Suppress unstable half-vector orientations within 32 FP32 unit roundoffs (2^-19).
     private const float MinimumHalfVectorLengthSquared = 1f / (1L << 38);
     // Flatter waves are lost in the rounding of the search, which would leave holes in the water.
@@ -285,18 +288,19 @@ internal static class WaterSurface
         }
         Span<Vector3> directions = stackalloc Vector3[WaveCount];
         Span<float> shares = stackalloc float[WaveCount];
-        ChooseDirections(constants.Up, water.WindDirection, directions, shares);
+        var first = water.Simple ? SimpleFirstWave : 0;
+        ChooseDirections(constants.Up, water.WindDirection, directions, shares, first);
         float spread = 0;
-        for (var wave = 0; wave < WaveCount; wave++)
+        for (var wave = first; wave < WaveCount; wave++)
         {
-            var (number, speed) = Wave(wave, longest);
+            var (number, speed) = Wave(wave, longest, first);
             double x = directions[wave].X * number, y = directions[wave].Y * number, z = directions[wave].Z * number;
             // The phase at the camera. The shader adds the short way to the surface.
             var phase = Math.IEEERemainder(x * water.Eye.X + y * water.Eye.Y + z * water.Eye.Z - speed * water.Seconds, Math.Tau);
             constants.Waves[wave] = new((float)x, (float)y, (float)z, (float)phase);
             var slope = MathF.Sqrt(2 * constants.SlopeVariance * shares[wave]);
             constants.Slopes[wave / 4][wave % 4] = slope;
-            if (wave < FirstTall)
+            if (wave < FirstTall || water.Simple)
                 continue;
             var rise = slope / (float)number;
             constants.Heights[(wave - FirstTall) / 4][(wave - FirstTall) % 4] = rise;
@@ -308,18 +312,19 @@ internal static class WaterSurface
             constants.Turns[breaking / 2][breaking % 2 * 2] = (float)cosine;
             constants.Turns[breaking / 2][breaking % 2 * 2 + 1] = (float)sine;
         }
+        // Nothing of a simple sea has a height.
         constants.WaveSpread = MathF.Sqrt(spread);
         constants.LongNumber = (float)Wave(WaveCount - 1, longest).Number;
-        constants.NumberRatio = (float)(Wave(0, longest).Number / Wave(1, longest).Number);
-        constants.WaveReach = water.Simple ? 0 : 3 * constants.WaveSpread;
+        constants.NumberRatio = (float)(Wave(first, longest, first).Number / Wave(first + 1, longest, first).Number);
+        constants.WaveReach = 3 * constants.WaveSpread;
         constants.Ripples = SmoothVariance + RippleVariance * water.Wind;
-        constants.FirstWave = water.Simple ? SimpleFirstWave : 0;
+        constants.Simple = water.Simple ? 1 : 0;
         constants.FoamCell = Split(water.Eye, FoamMeters, out constants.FoamPlace);
         constants.FoamScale = (float)(1 / FoamMeters);
         constants.GroupCell = Split(water.Eye, GroupMeters * longest, out constants.GroupPlace);
         constants.GroupScale = (float)(1 / (GroupMeters * longest));
         // Whitecaps start at a light breeze. In a storm they cover a tenth of the sea.
-        if (sunlight is not null && water.Wind > 0)
+        if (sunlight is not null && water.Wind > 0 && !water.Simple)
         {
             var breeze = Math.Max((water.Wind - 0.15f) / 0.85f, 0);
             constants.FoamShare = 0.1f * breeze * MathF.Sqrt(breeze);
@@ -345,15 +350,17 @@ internal static class WaterSurface
 
     // Plane waves through the planet must keep their direction, or they would jump. Each wave therefore takes the closest to its
     // place beside the wind from a fixed set, and fades out where the next one takes over.
-    internal static void ChooseDirections(Vector3 up, Vector3 wind, Span<Vector3> directions, Span<float> shares)
+    internal static void ChooseDirections(Vector3 up, Vector3 wind, Span<Vector3> directions, Span<float> shares, int first = 0)
     {
         wind = Wind(up, wind);
         var side = Vector3.Cross(up, wind);
         float sum = 0;
-        for (var wave = 0; wave < WaveCount; wave++)
+        for (var wave = first; wave < WaveCount; wave++)
         {
             // Short waves spread wider than long ones.
             var angle = (wave * 7 % WaveCount * 2 + 1 - WaveCount) / (float)WaveCount * float.Lerp(1.5f, .55f, wave / (WaveCount - 1f));
+            if (first != 0)
+                angle *= SimpleAngle;
             var (sin, cos) = MathF.SinCos(angle);
             var wish = wind * cos + side * sin;
             float best = -2, next = -2;
@@ -389,9 +396,9 @@ internal static class WaterSurface
     })];
 
     /// <summary>Wave number and angular speed in deep water.</summary>
-    internal static (double Number, double Speed) Wave(int index, double longest = 1)
+    internal static (double Number, double Speed) Wave(int index, double longest = 1, int first = 0)
     {
-        var number = Math.Tau / (ShortestWave * Math.Pow(LongestWave * longest / ShortestWave, index / (WaveCount - 1.0)));
+        var number = Math.Tau / (ShortestWave * Math.Pow(LongestWave * longest / ShortestWave, (index - first) / (WaveCount - 1.0 - first)));
         return (number, Math.Sqrt(Gravity * number));
     }
 
@@ -463,7 +470,8 @@ internal static class WaterSurface
 
         var normal = Vector3.Normalize(water.Up * (water.Radius + water.Altitude) + direction * distance);
         var facing = MathF.Max(Vector3.Dot(direction, normal), 0.0001f);
-        var (slope, variance, _, _) = Slope(water, direction, distance, normal, facing, Groups(water, direction, distance), 1);
+        var (slope, variance, _, _) = Slope(water, direction, distance, normal, facing,
+            water.Simple != 0 ? Vector3.Zero : Groups(water, direction, distance), 1);
         var cosine = Math.Clamp(Vector3.Dot(direction, Vector3.Normalize(normal - slope)), 0.0001f, 1);
         // Outside of a cone of 49 degrees the surface is a mirror.
         var outside = 1 - WaterIndex * WaterIndex * (1 - cosine * cosine);
@@ -552,7 +560,7 @@ internal static class WaterSurface
         // A view that misses the sphere comes closest to it at this distance.
         var place = flat ? distance : MathF.Max(-half, 0);
         // A calm sea has no waves to group.
-        groups = water.SlopeVariance == 0 ? Vector3.Zero : Groups(water, direction, place);
+        groups = water.SlopeVariance == 0 || water.Simple != 0 ? Vector3.Zero : Groups(water, direction, place);
         if (water.WaveReach == 0 || !flat && water.Altitude >= water.WaveReach)
             return flat;
         // Waves of less than two pixels lose their shape, and below half a pixel nothing is left to search. Seen at a low
@@ -648,7 +656,7 @@ internal static class WaterSurface
         return wet > 0 ? new(Vector3.Zero, new(1 - 0.45f * wet), sceneDepth) : null;
     }
 
-    private static readonly Vector3 FoamAlbedo = new(.84f, .87f, .88f);
+    private static readonly Vector3 FoamAlbedo = new(.72f, .75f, .76f);
 
     private static Vector3 Light(in WaterConstants water, Vector3 normal) =>
         water.IceLight + water.SunLight * MathF.Max(Vector3.Dot(water.Sun, normal), 0);
@@ -664,10 +672,10 @@ internal static class WaterSurface
         var mean = Smooth(0, 1, distance * water.PixelAngle * water.LongNumber / facing);
         if (mean == 1)
             return water.FoamShare;
-        // Waves break over shallow ground.
-        var shallow = 1 - Smooth(0, 5 * water.WaveSpread, bottom);
+        // Waves break where the ground rises, and have little left behind that on a wide shoal.
+        var shallow = (1 - Smooth(0, 5 * water.WaveSpread, bottom)) * (.5f + .5f * Smooth(0, 1.5f * water.WaveSpread, bottom));
         var line = 1 - Smooth(0, .1f + .9f * water.WaveSpread, bottom);
-        var edge = water.FoamEdge - .3f - 1.4f * shallow;
+        var edge = water.FoamEdge - .3f - shallow;
         // A wave breaks along a part of its crest only.
         var place = water.FoamPlace + direction * (distance * water.FoamScale);
         var size = distance * water.PixelAngle / MathF.Sqrt(facing) * water.FoamScale;
@@ -676,7 +684,8 @@ internal static class WaterSurface
         // Foam stays behind its crest and fades.
         for (var age = 0; age < 3; age++)
             amount = MathF.Max(amount, (.78f - .22f * age) * Smooth(edge, edge + 1.3f, before[age] + wide));
-        amount = MathF.Max(amount, line * (.8f + .15f * wide));
+        // The edge of the water foams as a wave runs up.
+        amount = MathF.Max(amount, line * (.7f + .2f * Smooth(-.5f, 1, height) + .15f * wide));
         if (amount <= 0)
             return mean * water.FoamShare;
 
@@ -685,7 +694,7 @@ internal static class WaterSurface
         var middle = Band(Noise(Times(water.FoamCell, 17), 17 * place), 17 * size);
         var fine = Band(Noise(Times(water.FoamCell, 53), 53 * place), 53 * size);
         var pattern = .35f * large + .4f * middle + .25f * fine;
-        var foam = Smooth(.95f - .7f * amount, 1.25f - .6f * amount, pattern) * (.45f + .5f * amount);
+        var foam = Smooth(.95f - .7f * amount, 1.25f - .55f * amount, pattern) * (.45f + .5f * amount);
         return float.Lerp(foam, water.FoamShare, mean);
 
         static float Band(float noise, float size) => float.Lerp(1 - MathF.Abs(2 * noise - 1), .62f, Smooth(.3f, 1, size));
@@ -721,11 +730,12 @@ internal static class WaterSurface
         var kept = 0f;
         // Long waves push the short ones along. Without that, sixteen waves show a lattice.
         var push = 0f;
+        var further = water.Simple != 0 ? SimplePush : Push;
         // How the height and the push change along the view.
         float height = 0, heightRate = 0, pushRate = 0;
         var before = Vector3.Zero;
         float number = water.LongNumber, meters = 1 / water.LongNumber;
-        for (var index = WaveCount - 1; index >= (int)water.FirstWave; index--, number *= water.NumberRatio, meters *= 1 / water.NumberRatio)
+        for (var index = WaveCount - 1; index >= (water.Simple != 0 ? SimpleFirstWave : 0); index--, number *= water.NumberRatio, meters *= 1 / water.NumberRatio)
         {
             var wave = water.Waves[index];
             var vector = new Vector3(wave.X, wave.Y, wave.Z);
@@ -744,7 +754,7 @@ internal static class WaterSurface
             var phase = wave.W + rate * distance + push + GroupPhase * group;
             var (sine, cosine) = MathF.SinCos(phase);
             slope += vector * (weight * cosine);
-            push += Push * sine;
+            push += further * sine;
             kept += weight * weight * square;
             if (index < FirstTall)
                 continue;

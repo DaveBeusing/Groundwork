@@ -131,15 +131,18 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
-    [DataRow(.4, false, false)]
-    [DataRow(-.4, false, false)]
-    [DataRow(.4, true, false)]
-    [DataRow(-.4, true, false)]
-    [DataRow(.4, false, true)]
-    [DataRow(-.4, false, true)]
-    [DataRow(.4, true, true)]
-    [DataRow(-.4, true, true)]
-    public void WarpSceneOutputWaterMatchesTheReference(double altitude, bool lake, bool ice)
+    [DataRow(.4, false, false, false)]
+    [DataRow(-.4, false, false, false)]
+    [DataRow(.4, true, false, false)]
+    [DataRow(-.4, true, false, false)]
+    [DataRow(.4, false, true, false)]
+    [DataRow(-.4, false, true, false)]
+    [DataRow(.4, true, true, false)]
+    [DataRow(-.4, true, true, false)]
+    [DataRow(.4, false, false, true)]
+    [DataRow(-.4, false, false, true)]
+    [DataRow(.4, true, true, true)]
+    public void WarpSceneOutputWaterMatchesTheReference(double altitude, bool lake, bool ice, bool simple)
     {
         const int width = 320, height = 192;
         var diagnostics = new ResourceDiagnostics();
@@ -156,7 +159,7 @@ public sealed partial class PresentationSmokeTests
         AssertPass(GpuPassPlan.Water, false);
         AssertPass(GpuPassPlan.Underwater, false);
         // The lake reaches from behind the camera to 2.3 metres in front of it, high above the sea.
-        var water = lake ? SceneLake(altitude, 30) : SceneWater(altitude);
+        var water = (lake ? SceneLake(altitude, 30) : SceneWater(altitude)) with { Simple = simple };
         if (ice)
             water = water with { Ice = SceneIce(), Lakes = lake ? new([water.Lakes![0] with { Ice = .9f }]) : null, Sunlight = scene.Sunlight is null ? light : null };
         var wet = Render(water);

@@ -940,7 +940,8 @@ internal sealed unsafe partial class GpuDevice
                 }
                 if (legacy || !_recordingForegroundReplay || CompositeOwnsOpaque)
                     WriteWaterConstants(target, frame.Scene!.Value);
-                DrawWater(commands, target, legacy ? target.Rtv : rtv, optical: !legacy && _recordingVolumeForeground);
+                DrawWater(commands, target, legacy ? target.Rtv : rtv,
+                    simple: frame.Scene!.Value.Water!.Value.Simple, optical: !legacy && _recordingVolumeForeground);
             }
             else if (pass == GpuPassPlan.WaterDepth || pass == GpuPassPlan.ForegroundLegacyWaterDepth)
             {
