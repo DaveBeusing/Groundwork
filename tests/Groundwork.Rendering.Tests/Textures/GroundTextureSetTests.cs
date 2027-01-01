@@ -52,6 +52,10 @@ public sealed class GroundTextureSetTests
         Refuses(good, good with { Slope = float.NaN }, "no slope");
         Refuses(good, good with { Tone = new(0, 2, 0) }, "a tone that turns negative");
         Assert.ThrowsExactly<ArgumentException>(() => new GroundTextureSet([good]));
+        // Textures for props follow the kinds.
+        var all = Enumerable.Repeat(good, GroundTextureSet.MaximumTextures + 1).ToArray();
+        Assert.HasCount(GroundTextureSet.MaximumTextures, new GroundTextureSet(all.AsSpan(1)).Textures.ToArray());
+        Assert.ThrowsExactly<ArgumentException>(() => new GroundTextureSet(all));
 
         static void Refuses(GroundTexture first, GroundTexture last, string reason) =>
             Assert.ThrowsExactly<ArgumentException>(() => Create(first, last), $"The set took {reason}.");

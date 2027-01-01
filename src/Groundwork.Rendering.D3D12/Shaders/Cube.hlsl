@@ -88,7 +88,7 @@ struct VertexOutput
 #endif
 };
 
-#if defined(TERRAIN_GROUND)
+#if defined(TERRAIN_GROUND) || defined(PROP_SURFACE)
 #include "TerrainGrain.hlsli"
 #include "TerrainGround.hlsli"
 #endif
@@ -223,7 +223,12 @@ float3 PropSkyLight(float3 normal, float leaf, float3 toLight, float3 direct, bo
 
 float4 Shade(VertexOutput input, float visibility, float4 albedo)
 {
+#if defined(PROP_SURFACE)
+    // VSPropsMaterial has applied the tint of the scene.
+    float4 color = input.Color * albedo;
+#else
     float4 color = Tint * input.Color * albedo;
+#endif
     color.rgb = SnowGroundColor(color.rgb, input.Local, input.Normal);
 #if defined(TERRAIN_GROUND)
     float wet = WetGroundWeight(input.Local, input.Normal);
@@ -281,12 +286,24 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             [branch] if (route > 4)
             {
                 // Opaque props that take light from sky and ground set the lane to seven. Their opacity marks leaves.
-                color.rgb *= PropSkyLight(size > 0 ? plane * rsqrt(size) : 0, 1 - color.a, toLight, direct * visibility, range > 0);
+                float3 normal = size > 0 ? plane * rsqrt(size) : 0;
+#if defined(PROP_SURFACE)
+                if (magnitude > 0)
+                    normal = input.Normal;
+#endif
+                color.rgb *= PropSkyLight(normal, 1 - color.a, toLight, direct * visibility, range > 0);
                 color.a = 1;
             }
             else
             {
                 float light = size > 0 ? saturate(dot(plane, toLight) * rsqrt(size)) : 0;
+#if defined(PROP_SURFACE)
+                if (magnitude > 0)
+                {
+                    light = saturate(dot(input.Normal, toLight));
+                    color.a = 1;
+                }
+#endif
                 color.rgb *= SunAmbient.rgb + direct * (light * visibility);
             }
         }
@@ -946,6 +963,62 @@ float PropShadowVisibility(VertexOutput input)
         visibility = PropNearShadow.z > 0 ? lerp(visibility, farVisibility, smoothstep(22, 26, distance)) : farVisibility;
     }
     return lerp(visibility, 1, smoothstep(60, 64, distance));
+}
+#endif
+
+#if defined(PROP_SURFACE)
+// The output of VSPropsMaterial, so textured props need no vertex shader and no position profile of their own.
+struct PropSurfaceVertex
+{
+    float4 Position : SV_Position;
+    float4 Color : COLOR;
+    float3 Local : TEXCOORD0;
+    float3 Normal : NORMAL;
+    // Repeats of the texture.
+    float2 Uv : TEXCOORD1;
+    // Direction of the first coordinate. The fourth lane holds the number of the texture plus one, with the sign of the second direction.
+    float4 Tangent : TANGENT;
+    float ViewDepth : TEXCOORD2;
+};
+#if defined(PROP_FADE)
+#include "PropFade.hlsli"
+#endif
+
+// Rock and bark on props. The color of the vertex stays, as on terrain. Opacity marks leaves, which keep the plane of their triangle.
+float4 PSPropsSurface(PropSurfaceVertex input) : SV_Target
+{
+#if defined(PROP_FADE)
+    ClipPropFade(input.Position.xy, input.Local);
+#endif
+    VertexOutput output;
+    output.Position = input.Position;
+    output.Color = input.Color;
+    output.ViewDepth = input.ViewDepth;
+    output.Normal = 0;
+    output.Local = input.Local;
+    float2 across = ddx(input.Uv);
+    float2 down = ddy(input.Uv);
+    float visibility = 1;
+#if defined(PROP_SHADOWS)
+    visibility = PropShadowVisibility(output);
+#endif
+    float wood = saturate(2 * input.Color.a - 1);
+    float size = dot(input.Normal, input.Normal);
+    [branch] if (wood > 0 && size > 0)
+    {
+        float3 surface = input.Normal * rsqrt(size);
+        uint kind = min((uint)(abs(input.Tangent.w) + 0.5), GroundTextures) - 1;
+        float3 texel = GroundSigned(GroundLayers.SampleGrad(GroundSampler, float3(input.Uv, kind), across, down).rgb) - GroundMean[kind].xyz;
+        float2 slope = texel.xy * (GroundTone[kind].w * wood);
+        float3 second = cross(surface, input.Tangent.xyz) * (input.Tangent.w < 0 ? -1 : 1);
+        float3 gradient = input.Tangent.xyz * slope.x + second * slope.y;
+        output.Normal = normalize(surface - gradient + surface * dot(gradient, surface));
+        output.Color.rgb *= max(0.1, 1 + texel.z * wood * GroundTone[kind].rgb);
+        // A tilted normal must not collect sunlight on a side that points away from the sun. The lamp at the eye sees no such side.
+        if (SunDirection.w < 16)
+            visibility *= lerp(1, saturate(8 * dot(surface, SunDirection.xyz)), wood);
+    }
+    return Shade(output, visibility, 1);
 }
 #endif
 

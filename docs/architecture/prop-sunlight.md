@@ -54,5 +54,24 @@ off by default and needs `PropSunlight` and `TerrainShadows`. Without it no pipe
   that fails, props stay lit as without the option. The proposed limit is 0.15 ms at 1920x1080 in a forest.
 - **Limits:** props with a material and transparent props receive none. A caster is one frame behind the drawn prop.
 
+## Textures on props
+
+`VolumeCamera.PropSurfaces` shows one of the [ground textures](terrain-ground-textures.md) on each prop model that names it with
+`D3D12PropAsset.Surface`, such as rock on stones and bark on trunks. It is off by default and needs `PropSunlight` and a device with
+ground textures. [#609](https://github.com/DaveBeusing/Groundwork/issues/609)
+
+- **Mesh:** `NearAttributes` and `FarAttributes` bring normals, texture coordinates and tangents. One unit of a coordinate is one
+  repeat. Smooth normals round the edges of a coarse mesh, and coordinates let bark follow a trunk. Loose props keep their texture when
+  they turn. The attributes take 36 bytes for each vertex.
+- **Set:** a set holds up to two textures after the six kinds of ground, which only props can show.
+- **Look:** the texture changes lightness and slope, and the color stays with vertex and instance. Mips end at a mean of zero, so a
+  distant prop keeps its plain color. The larger copy for distant ground is not used.
+- **Leaves:** where the opacity of the vertex color is one half or less, the mesh has no texture and keeps the plane of its triangle.
+  One mesh can therefore hold a trunk and its crown.
+- **Draws:** the number of draws stays. The vertex shader of props with a material draws these models, so their depth is the one that
+  the optical routes already check. Four pixel shaders serve plain, fading and shadowed props. They are created in the first frame that
+  needs them. If that fails, or the set has no such texture, the prop stays plain.
+- **Cost:** one texture read for each pixel of wood or stone. The proposed limit is 0.3 ms at 1920x1080.
+
 The GPU time on the reference machine is not measured yet. Therefore the option
 stays off by default.

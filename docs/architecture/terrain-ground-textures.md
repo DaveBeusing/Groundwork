@@ -6,7 +6,7 @@ unqualified preview and off by default. It needs `VolumeCamera.TerrainGrain`,
 `VolumeCamera.Sunlight` and a device with
 `D3D12DiagnosticsOptions.GroundTextures`. Otherwise the terrain shows the
 [terrain grain](terrain-grain.md) as before. Terrain with a material, mapped
-terrain materials and props ignore it.
+terrain materials and props ignore it. Props have [their own option](prop-sunlight.md#textures-on-props).
 
 **The color stays with the terrain.** A texture holds no color of its own. It
 holds the slope of the surface, a lightness and a height, all linear RGBA8.
