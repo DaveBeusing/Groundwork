@@ -143,7 +143,8 @@ internal static class GpuPassPlan
                     (shape.TemporalAntialiasing ? RenderResourceUsage.CopyDestination : RenderResourceUsage.None),
                 RenderResourceState.Common, initialized: false));
         if (shape.AmbientOcclusion)
-            resources.Add(Import(Occlusion, RenderResourceFormat.R8Unorm, extent,
+            resources.Add(Import(Occlusion, RenderResourceFormat.Rg16Float,
+                new(RenderExtentClass.FixedTexture, (shape.Width + 1) / 2, (shape.Height + 1) / 2),
                 RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead,
                 RenderResourceState.ShaderRead, initialized: false));
         if (shape.TemporalAntialiasing)

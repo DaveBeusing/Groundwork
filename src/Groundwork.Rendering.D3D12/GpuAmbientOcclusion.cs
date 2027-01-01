@@ -6,7 +6,7 @@ namespace Groundwork.Rendering.D3D12;
 
 internal sealed unsafe partial class GpuDevice
 {
-    private const DXGI_FORMAT OcclusionFormat = DXGI_FORMAT.DXGI_FORMAT_R8_UNORM;
+    private const DXGI_FORMAT OcclusionFormat = DXGI_FORMAT.DXGI_FORMAT_R16G16_FLOAT;
     private ID3D12RootSignature* _occlusionRoot;
     private ID3D12PipelineState* _occlusionPipeline;
     private ID3D12PipelineState* _occlusionApplyPipeline;
@@ -64,9 +64,10 @@ internal sealed unsafe partial class GpuDevice
             _occlusionSrv = heap;
         }
         // The pass writes every pixel, so the clear value is never used.
+        var (width, height) = AmbientOcclusion.Reduced(_depthWidth, _depthHeight);
         var clear = new D3D12_CLEAR_VALUE { Format = OcclusionFormat };
         _occlusion = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT,
-            Texture(_depthWidth, _depthHeight, OcclusionFormat, D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET),
+            Texture(width, height, OcclusionFormat, D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET),
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear);
         ObserveResource(_occlusion, D3D12ResourceOwner.SceneColor);
         _device->CreateRenderTargetView(_occlusion, null, _occlusionRtv->GetCPUDescriptorHandleForHeapStart());
@@ -106,6 +107,14 @@ internal sealed unsafe partial class GpuDevice
     {
         ObserveUse(_depth);
         BindFrameRaster(commands, target);
+        if (!filters)
+        {
+            var (width, height) = AmbientOcclusion.Reduced(target.Width, target.Height);
+            var viewport = new D3D12_VIEWPORT { Width = width, Height = height, MaxDepth = 1 };
+            var scissor = new TerraFX.Interop.Windows.RECT { right = width, bottom = height };
+            commands->RSSetViewports(1, &viewport);
+            commands->RSSetScissorRects(1, &scissor);
+        }
         commands->OMSetRenderTargets(1, &rtv, false, null);
         RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);

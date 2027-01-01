@@ -62,16 +62,17 @@ public sealed partial class PresentationSmokeTests
 
         var constants = AmbientOcclusion.Prepare(FullOcclusion, scene.View, scene.VerticalFieldOfView, width, height,
             scene.NearPlane, scene.FarPlane, scene.Sunlight, scene.Fog);
-        var visibility = new float[width * height];
-        for (var y = 0; y < height; y++)
-        for (var x = 0; x < width; x++)
-            visibility[y * width + x] = MathF.Round(255 * AmbientOcclusion.Visibility(constants, plain.DepthAt, x, y)) / 255;
+        var (places, rows) = AmbientOcclusion.Reduced(width, height);
+        var visibility = new float[places * rows];
+        for (var y = 0; y < rows; y++)
+        for (var x = 0; x < places; x++)
+            visibility[y * places + x] = (float)(Half)AmbientOcclusion.Visibility(constants, plain.DepthAt, x, y);
         int dark = 0, open = 0, different = 0;
         for (var y = 0; y < height; y++)
         for (var x = 0; x < width; x++)
         {
             Assert.AreEqual(plain.DepthAt(x, y), drawn.DepthAt(x, y));
-            var factor = AmbientOcclusion.Filter(constants, plain.DepthAt, (px, py) => visibility[py * width + px], x, y);
+            var factor = AmbientOcclusion.Filter(constants, plain.DepthAt, (px, py) => visibility[py * places + px], x, y);
             var before = plain.ColorAt(x, y);
             var after = drawn.ColorAt(x, y);
             Assert.AreEqual(before[3], after[3]);
@@ -93,6 +94,9 @@ public sealed partial class PresentationSmokeTests
 
         // Another extent needs another target.
         AssertSameSize(GpuDevice.RenderOffscreen(gpu, 96, 64, new(++sequence, Vector4.UnitW, scene with { AmbientOcclusion = FullOcclusion })));
+        // An odd extent rounds the reduced one up.
+        var odd = GpuDevice.RenderOffscreen(gpu, 97, 65, new(++sequence, Vector4.UnitW, scene with { AmbientOcclusion = FullOcclusion }));
+        Assert.AreEqual((97, 65), (odd.Width, odd.Height));
         CloseFilteringDevice(gpu);
         Assert.IsTrue(diagnostics.TryRead(out var released));
         Assert.AreEqual(0, released.GetBalance(D3D12ResourceOwner.SceneColor).Live);
