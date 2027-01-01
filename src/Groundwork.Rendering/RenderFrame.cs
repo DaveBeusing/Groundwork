@@ -49,6 +49,10 @@ public readonly record struct RenderScene(
     /// <summary>Adds beds, cracks and veins to the grain.</summary>
     internal bool TerrainRock { get; init; }
 
+    /// <summary>Adds ribs, ledges and broken faces to steep ground with grain. Holds the whole canonical position of the local
+    /// origin and the radius of the ground in metres.</summary>
+    internal Vector4? TerrainCliffs { get; init; }
+
     /// <summary>The grain repeats after this distance in metres along each canonical axis.</summary>
     internal const int TerrainGrainPeriod = 256;
 
