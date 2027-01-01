@@ -11,7 +11,12 @@ namespace Groundwork.Rendering.Textures;
 /// <param name="Repeats">Repeats of the texture in <see cref="GroundTextureSet.PeriodMeters"/>.</param>
 /// <param name="Larger">Distant ground shows a copy that is this many times larger, so that rock does not turn flat. It divides
 /// the repeats. 1 shows none.</param>
-public readonly record struct GroundTexture(CookedTexture Texture, Vector3 Tone, float Slope, float Structure, int Repeats, int Larger = 1);
+public readonly record struct GroundTexture(CookedTexture Texture, Vector3 Tone, float Slope, float Structure, int Repeats, int Larger = 1)
+{
+    /// <summary>Alpha is an outline for leaves instead of a height. Props that name this texture with their leaves cut away what
+    /// lies below 128. The mean must be at least 128, so that distant leaves stay whole. Only a texture after the kinds of ground can.</summary>
+    public bool Cutout { get; init; }
+}
 
 /// <summary>An immutable set of ground textures. Terrain vertices choose from it with <see cref="Blend"/>.</summary>
 public sealed class GroundTextureSet
@@ -34,8 +39,9 @@ public sealed class GroundTextureSet
     {
         if (textures.Length is < Count or > MaximumTextures)
             throw new ArgumentException($"A ground set needs {Count} to {MaximumTextures} textures.", nameof(textures));
-        foreach (ref readonly var ground in textures)
+        for (var index = 0; index < textures.Length; index++)
         {
+            ref readonly var ground = ref textures[index];
             ArgumentNullException.ThrowIfNull(ground.Texture, nameof(textures));
             var texture = ground.Texture;
             if (texture is not { Format: TextureFormat.Rgba8, ColorSpace: TextureColorSpace.Linear, Semantic: TextureSemantic.Data } ||
@@ -50,6 +56,8 @@ public sealed class GroundTextureSet
                 !InRange(ground.Slope, 0, 4) || !InRange(ground.Structure, 0, 1) || ground.Repeats is < 1 or > 1024 ||
                 ground.Larger < 1 || ground.Repeats % ground.Larger != 0)
                 throw new ArgumentException("A ground texture has values out of range.", nameof(textures));
+            if (ground.Cutout && (index < Count || texture.Payload[texture.Mips[^1].Offset + 3] < 128))
+                throw new ArgumentException("An outline for leaves follows the kinds of ground and has a mean of at least 128.", nameof(textures));
         }
         _textures = textures.ToArray();
 

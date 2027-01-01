@@ -67,11 +67,17 @@ ground textures. [#609](https://github.com/DaveBeusing/Groundwork/issues/609)
 - **Look:** the texture changes lightness and slope, and the color stays with vertex and instance. Mips end at a mean of zero, so a
   distant prop keeps its plain color. The larger copy for distant ground is not used.
 - **Leaves:** where the opacity of the vertex color is one half or less, the mesh has no texture and keeps the plane of its triangle.
-  One mesh can therefore hold a trunk and its crown.
+  One mesh can therefore hold a trunk and its crown. `D3D12PropAsset.LeafSurface` names a texture of their own.
+- **Outline of leaves:** a texture with `GroundTexture.Cutout` holds an outline in its alpha. Pixels below 128 are cut away. The mean
+  lies above, so distant leaves grow to their whole triangle instead of getting lost. Leaves then take their light from the normals of
+  the mesh. Normals that point away from the middle of a crown make it soft, where the plane of each small leaf gives noise.
+- **Shadow of leaves:** the near shadow map has the same outline. A texel of the far map is wider than most leaves, so it keeps whole triangles.
 - **Draws:** the number of draws stays. The vertex shader of props with a material draws these models, so their depth is the one that
-  the optical routes already check. Four pixel shaders serve plain, fading and shadowed props. They are created in the first frame that
+  the optical routes already check. Four pixel shaders serve plain, fading and shadowed props, and four more serve models with an
+  outline. Only those lose the early depth test. They are created in the first frame that
   needs them. If that fails, or the set has no such texture, the prop stays plain.
-- **Cost:** one texture read for each pixel of wood or stone. The proposed limit is 0.3 ms at 1920x1080.
+- **Cost:** one texture read for each pixel of wood, stone or a leaf with a texture. The proposed limit is 0.3 ms at 1920x1080 for wood
+  and stone, and 0.3 ms more for leaves.
 
 The GPU time on the reference machine is not measured yet. Therefore the option
 stays off by default.

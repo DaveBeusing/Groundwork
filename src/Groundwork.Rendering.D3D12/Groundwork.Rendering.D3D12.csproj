@@ -44,6 +44,10 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/PropsSurfaceFade.ps.dxil" LogicalName="PropsSurfaceFade.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/PropsSurfaceShadowed.ps.dxil" LogicalName="PropsSurfaceShadowed.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/PropsSurfaceShadowedFade.ps.dxil" LogicalName="PropsSurfaceShadowedFade.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/PropsLeaves.ps.dxil" LogicalName="PropsLeaves.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/PropsLeavesFade.ps.dxil" LogicalName="PropsLeavesFade.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/PropsLeavesShadowed.ps.dxil" LogicalName="PropsLeavesShadowed.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/PropsLeavesShadowedFade.ps.dxil" LogicalName="PropsLeavesShadowedFade.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Props.vs.dxil" LogicalName="Props.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/PropsWind.vs.dxil" LogicalName="PropsWind.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/PropShadowWind.vs.dxil" LogicalName="PropShadowWind.vs.dxil" WithCulture="false" />
@@ -159,6 +163,8 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/Interface.ps.dxil" LogicalName="Interface.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/PropVolume.vs.dxil" LogicalName="PropVolume.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/PropVolume.ps.dxil" LogicalName="PropVolume.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/PropShadowLeaves.vs.dxil" LogicalName="PropShadowLeaves.vs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/PropShadowLeaves.ps.dxil" LogicalName="PropShadowLeaves.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Rain.vs.dxil" LogicalName="Rain.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Rain.ps.dxil" LogicalName="Rain.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Snow.vs.dxil" LogicalName="Snow.vs.dxil" WithCulture="false" />
