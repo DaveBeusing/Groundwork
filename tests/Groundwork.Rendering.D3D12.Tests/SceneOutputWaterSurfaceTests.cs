@@ -25,6 +25,30 @@ public sealed class SceneOutputWaterSurfaceTests
     [TestMethod]
     [DataRow(0f)]
     [DataRow(1f)]
+    public void TwilightHalfVectorRoundoffDoesNotCreateGlint(float wind)
+    {
+        const float tilt = -.01f;
+        var constants = Prepare(Water(.05, wind: wind), tilt);
+        constants.Sun = constants.Forward / constants.Forward.Length();
+        constants.SunLight = Vector3.One;
+        var withoutGlint = constants with { SunLight = Vector3.Zero };
+        foreach (var offset in new[] { -3e-6f, -1e-7f, -1e-8f, 0, 1e-8f, 1e-7f, 3e-6f })
+        {
+            var actual = WaterSurface.Above(constants, 0, offset, 1);
+            var unlit = WaterSurface.Above(withoutGlint, 0, offset, 1);
+            Assert.IsNotNull(actual);
+            Assert.IsNotNull(unlit);
+            Assert.AreEqual(unlit.Value, actual.Value, $"Screen offset {offset}.");
+        }
+        // Just beyond the degeneracy envelope the ordinary glint must still contribute.
+        var resolved = WaterSurface.Above(constants, 0, -4e-6f, 1)!.Value;
+        var resolvedUnlit = WaterSurface.Above(withoutGlint, 0, -4e-6f, 1)!.Value;
+        Assert.IsGreaterThan(resolvedUnlit.Color.X, resolved.Color.X);
+    }
+
+    [TestMethod]
+    [DataRow(0f)]
+    [DataRow(1f)]
     public void LookingTowardTwilightSunKeepsWaterFinite(float wind)
     {
         const float tilt = -.01f;

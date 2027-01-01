@@ -58,6 +58,8 @@ Texture2D<float> SceneDepth : register(t0);
 
 static const float Normal = 0.02;
 static const float SmoothVariance = 0.0006;
+// Suppress unstable half-vector orientations within 32 FP32 unit roundoffs (2^-19).
+static const float MinimumHalfVectorLengthSquared = 1.0 / 274877906944.0;
 static const float Push = 0.9;
 static const float WaterIndex = 1.33;
 static const float LastDepth = 0.99999994;
@@ -162,7 +164,7 @@ float3 Glint(float3 direction, float3 normal, float3 surface, float variance)
     if (!(height > -0.02))
         return 0;
     float3 halfVector = Sun - direction;
-    if (!(dot(halfVector, halfVector) > 0))
+    if (!(dot(halfVector, halfVector) > MinimumHalfVectorLengthSquared))
         return 0;
     float3 middle = normalize(halfVector);
     float cosine = max(dot(middle, surface), 0.0001);

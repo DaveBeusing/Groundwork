@@ -46,6 +46,10 @@ public sealed partial class PresentationSmokeTests
         using var gpu = SceneOutputDevice(new(1, SmoothEdges: false), diagnostics);
         var plain = GpuDevice.RenderOffscreen(gpu, width, height, new(1, Vector4.UnitW, scene));
         var wet = GpuDevice.RenderOffscreen(gpu, width, height, new(2, Vector4.UnitW, scene with { Water = water }));
+        var withoutGlint = GpuDevice.RenderOffscreen(gpu, width, height, new(3, Vector4.UnitW, scene with
+        {
+            Water = water with { Sunlight = scene.Sunlight!.Value with { Direct = Vector3.Zero } },
+        }));
         var constants = WaterSurface.Prepare(water, scene.View, scene.VerticalFieldOfView, width, height,
             scene.NearPlane, scene.FarPlane, scene.Sunlight, scene.Fog);
         var expected = WaterSurface.Above(constants, 0, 0, plain.DepthAt(x, y));
@@ -57,6 +61,8 @@ public sealed partial class PresentationSmokeTests
         for (var channel = 0; channel < 3; channel++)
         {
             Assert.IsTrue(float.IsFinite(color[channel]));
+            Assert.AreEqual(withoutGlint.ColorAt(x, y)[channel], drawn[channel], 4,
+                $"Twilight glint control, channel {channel}.");
             Assert.AreEqual(255 * color[channel], drawn[channel], 4, $"Twilight channel {channel}.");
         }
         Assert.IsTrue(Changed(plain, wet, x, y));

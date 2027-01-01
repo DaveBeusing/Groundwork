@@ -92,6 +92,8 @@ internal static class WaterSurface
     private const float StormVariance = 0.055f;
     // Half the refractive index step of water, and the smallest spread of the glint.
     private const float Normal = 0.02f, SmoothVariance = 0.0006f;
+    // Suppress unstable half-vector orientations within 32 FP32 unit roundoffs (2^-19).
+    private const float MinimumHalfVectorLengthSquared = 1f / (1L << 38);
     private const float Push = 0.9f;
     private const float WaterIndex = 1.33f;
     internal const float LastDepth = 0.99999994f;
@@ -531,7 +533,7 @@ internal static class WaterSurface
         if (!(height > -0.02f))
             return Vector3.Zero;
         var halfVector = water.Sun - direction;
-        if (!(halfVector.LengthSquared() > 0))
+        if (!(halfVector.LengthSquared() > MinimumHalfVectorLengthSquared))
             return Vector3.Zero;
         var middle = Vector3.Normalize(halfVector);
         var cosine = MathF.Max(Vector3.Dot(middle, surface), 0.0001f);
