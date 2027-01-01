@@ -10,19 +10,19 @@ public sealed partial class PresentationSmokeTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void SceneOutputPlanResolvesTheImageBeforeRain(bool foreground)
+    public void SceneOutputPlanResolvesTheImageBeforeRainAndSpray(bool foreground)
     {
         var shape = new GpuPassShape(163, 97, 4096, Scene: true, Sky: true, Props: true, FollowOn: false,
             ShadowPassKind.Cached, ShadowPassKind.Draw, Readback: true, Present: true, SkyAfterOpaque: true, SceneColor: true,
-            Optical: foreground, ForegroundReplay: foreground, ForegroundWorld: foreground, Rain: true, Water: true);
+            Optical: foreground, ForegroundReplay: foreground, ForegroundWorld: foreground, Rain: true, Water: true, Spray: true);
         Assert.IsTrue(GpuPassPlan.TryCreate(shape, out var open));
         Assert.IsTrue(GpuPassPlan.TryCreate(shape with { TemporalAntialiasing = true }, out var plan));
         var order = plan!.Passes.Select(pass => pass.Id).ToArray();
         RenderPassId[] added = [GpuPassPlan.TemporalResolve, GpuPassPlan.TemporalCopy];
         Assert.IsTrue(open!.Passes.Select(pass => pass.Id).SequenceEqual(order.Except(added)));
-        Assert.IsTrue(order.AsSpan().EndsWith([GpuPassPlan.TemporalResolve, GpuPassPlan.TemporalCopy, GpuPassPlan.Rain,
+        Assert.IsTrue(order.AsSpan().EndsWith([GpuPassPlan.TemporalResolve, GpuPassPlan.TemporalCopy, GpuPassPlan.Spray, GpuPassPlan.Rain,
             GpuPassPlan.SceneOutput, GpuPassPlan.Copy, GpuPassPlan.Present, GpuPassPlan.Readback]));
-        Assert.IsFalse(GpuPassPlan.TryCreate(shape with { TemporalAntialiasing = true, SceneColor = false, Water = false, Rain = false }, out _));
+        Assert.IsFalse(GpuPassPlan.TryCreate(shape with { TemporalAntialiasing = true, SceneColor = false, Water = false, Spray = false, Rain = false }, out _));
         // A second scene has a camera of its own.
         Assert.IsFalse(GpuPassPlan.TryCreate(shape with { TemporalAntialiasing = true, FollowOn = true }, out _));
     }

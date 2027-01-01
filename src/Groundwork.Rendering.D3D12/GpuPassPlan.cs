@@ -15,7 +15,7 @@ internal readonly record struct GpuPassShape(
     bool SceneColor = false, int OutputWidth = 0, int OutputHeight = 0, bool Rain = false,
     bool Water = false, bool Underwater = false, bool CompositeOwnsOpaque = false,
     bool PropShadows = false, bool AmbientOcclusion = false, bool TemporalAntialiasing = false,
-    bool PropsReceiveShadows = false);
+    bool PropsReceiveShadows = false, bool Spray = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -30,7 +30,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Copy = new(8);
     internal static readonly RenderPassId Present = new(9);
     internal static readonly RenderPassId Readback = new(10);
-    internal const int LastPassId = 30;
+    internal const int LastPassId = 31;
     internal static readonly RenderPassId TransparentProps = new(11);
     internal static readonly RenderPassId DepthClear = new(12);
     internal static readonly RenderPassId OpaqueWithSky = new(13);
@@ -51,6 +51,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId ForegroundLegacyAmbientOcclusionApply = new(28);
     internal static readonly RenderPassId TemporalResolve = new(29);
     internal static readonly RenderPassId TemporalCopy = new(30);
+    internal static readonly RenderPassId Spray = new(31);
     private static readonly RenderSubresourceRange Whole = new(0, 1);
     private static readonly RenderResourceId Color = new(1, 1);
     private static readonly RenderResourceId Depth = new(2, 1);
@@ -93,6 +94,7 @@ internal static class GpuPassPlan
             shape.SceneColor && (shape.Optical && !shape.VolumeOptical && !shape.ForegroundWorld || shape.PreserveColor || shape.SkyReplacesColorClear) ||
             (shape.Rain || shape.Water || shape.Underwater || shape.AmbientOcclusion || shape.TemporalAntialiasing) && (!shape.SceneColor || !shape.Scene) || shape.Water && shape.Underwater ||
             shape.TemporalAntialiasing && shape.FollowOn ||
+            shape.Spray && !shape.Water ||
             shape.VolumeOptical && (!shape.Optical || !shape.Scene) ||
             shape.ForegroundWorld && (!shape.ForegroundReplay || shape.VolumeOptical) ||
             shape.ForegroundReplay && (!shape.Optical || shape.VolumeOptical || !shape.Scene ||
@@ -318,6 +320,10 @@ internal static class GpuPassPlan
             Add(TemporalCopy, [Input(TemporalColor, RenderResourceState.CopySource)],
                 [Output(SceneColor, RenderResourceState.CopyDestination, RenderLoadAction.Discard, RenderWriteCoverage.Complete)]);
         }
+        // Drops over the sea blend over everything behind them, clouds included.
+        if (shape.Spray)
+            Add(Spray, [Input(Depth, RenderResourceState.DepthRead)],
+                [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
         if (shape.Rain)
             Add(Rain, [Input(Depth, RenderResourceState.DepthRead)],
                 [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);

@@ -24,7 +24,7 @@ and water move, through the origin of their viewport. Projection, culling, shado
   behind a trunk, animated waves and moving objects then lose their old color.
 - **Sharpness:** a Catmull-Rom filter reads the last image. Where there is one, `SceneOutput` leaves out its edge filter.
 - **Stars** keep their exact value, because they are smaller than a pixel and the sky does not move its samples.
-- **Rain** follows after the copy. Streaks never enter the history, which would wipe them out.
+- **Rain and spray** follow after the copy. Streaks and drops never enter the history, which would wipe them out.
 
 A new extent, another field of view, a turn of more than 30 degrees in one frame and a frame without the effect end the
 history. A rejected frame never becomes the last image.
