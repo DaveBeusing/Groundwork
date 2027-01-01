@@ -413,9 +413,12 @@ public sealed partial class D3D12Renderer
                 }
             }
 
+            // Only a wake for the scene can change the answer to a rejected frame. The interface wakes the owner as well.
+            var sceneRejected = retry.HasValue && rejectedWakes == Volatile.Read(ref _wakes);
             // No scene can follow now, so a changed interface gets a frame of its own. It repeats the image in the window.
-            // Sequences, confirmations and a hold see nothing of it.
-            if ((!redraw || retry.HasValue) && gpu.HasPresentedSceneImage && !gpu.InterfaceUnavailable &&
+            // Sequences, confirmations and a hold see nothing of it. A scene that can be drawn always goes first, because
+            // on a slow display an interface that changes all the time would take every frame.
+            if ((!redraw || sceneRejected) && gpu.HasPresentedSceneImage && !gpu.InterfaceUnavailable &&
                 Volatile.Read(ref _userInterface) is var changed && interfaces.IsDue(changed, Stopwatch.GetTimestamp()))
             {
                 if (!chain!.CanBeginFrame())
@@ -454,8 +457,7 @@ public sealed partial class D3D12Renderer
                 continue;
             }
 
-            // Only a wake for the scene can change the answer to a rejected frame. The interface wakes the owner as well.
-            if (retry.HasValue && rejectedWakes == Volatile.Read(ref _wakes))
+            if (sceneRejected)
             {
                 WaitForFrame(InterfaceWait());
                 continue;

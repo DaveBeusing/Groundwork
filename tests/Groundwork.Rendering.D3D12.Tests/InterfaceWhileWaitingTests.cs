@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Numerics;
+using Groundwork.Core;
+using Groundwork.Platform.Windows;
 using Groundwork.Rendering.Passes;
 using Groundwork.Rendering.UserInterface;
 using Groundwork.Voxels;
@@ -206,5 +208,81 @@ public sealed partial class PresentationSmokeTests
         }
 
         static uint Screen(ReadOnlySpan<byte> rgba) => rgba[0] | (uint)rgba[1] << 8 | (uint)rgba[2] << 16;
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpChangingInterfaceNeitherSpendsNorDelaysTheRetryOfAFirstScene()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(50));
+        var token = deadline.Token;
+        using var run = new VolumeRun();
+        var runtime = run.Fixture.Runtime;
+        var timing = new RuntimeTimingLimits(TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(10));
+        var context = new EngineModuleContext(run.Fixture.Clock, timing, runtime.Reporter, runtime.StopControl);
+        var rejected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int attempts = 0, signals = 0;
+        var hooks = new GpuRetirementTestHooks(
+            SignalFailure: (_, _) =>
+            {
+                Interlocked.Increment(ref signals);
+                return null;
+            },
+            RejectPreparedPlan: sequence =>
+            {
+                if (sequence != 2 || Interlocked.Increment(ref attempts) != 1)
+                    return false;
+                rejected.TrySetResult();
+                return true;
+            });
+        var title = $"Groundwork interface retry {Guid.NewGuid():N}";
+        await using var window = new WindowsHostModule(new WindowsHostOptions(title, 361, 281, 32),
+            runtime.UiWake, runtime.RuntimeOwnership);
+        await using var renderer = new D3D12Renderer(window, runtime.RuntimeOwnership, run.Terrain, 1,
+            QualificationDiagnostics with { SceneColorOutput = PlainSceneOutput }, true, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(10), hooks)
+        {
+            FirstContentTimestampForTests = () => 0, // The retry itself never expires.
+        };
+        try
+        {
+            await window.InitializeAsync(context, token);
+            await window.StartAsync(token);
+            await renderer.InitializeAsync(context, token);
+            await renderer.StartAsync(token);
+            var view = run.Terrain.View;
+            Assert.AreEqual(RenderSubmissionResult.Accepted, renderer.TrySubmitVolumeMask(view, 1, Vector4.Zero));
+            await AwaitStatus(renderer, state => state.LastPresentedSequence == 1, token);
+            await run.Publish(1, cut: false, renderer);
+            var generation = ((VolumeWorldRoot)run.World.Publication.Committed.Read().Root).Terrain.Generation;
+            Assert.AreEqual(MeshReplacementSubmissionResult.Accepted,
+                renderer.TrySubmitVolumeTerrain(generation, 2, VolumeCameraAt(view, 32, 4)));
+            await rejected.Task.WaitAsync(token);
+
+            // Draw and present signal once each. Six signals are three frames of the interface.
+            var before = Volatile.Read(ref signals);
+            for (var step = 0; Volatile.Read(ref signals) < before + 6; step++)
+            {
+                renderer.SetUserInterface(InterfacePanel(new(step % 2, 1, 0)));
+                await Task.Delay(5, token);
+            }
+            Assert.AreEqual(1, Volatile.Read(ref attempts), "The interface must not repeat a rejected scene.");
+            Assert.AreEqual(1UL, renderer.Read().LastPresentedSequence);
+
+            // A wake for the scene wins although the interface goes on changing.
+            var hwnd = FindWindow(null, title);
+            Assert.AreNotEqual(nint.Zero, hwnd);
+            Assert.IsTrue(SetWindowPos(hwnd, 0, 0, 0, 421, 325, 0x0016));
+            for (var step = 0; renderer.Read().LastPresentedSequence != 2; step++)
+            {
+                renderer.SetUserInterface(InterfacePanel(new(step % 2, 1, 0)));
+                await Task.Delay(5, token);
+            }
+            Assert.AreEqual(2, Volatile.Read(ref attempts));
+            await renderer.StopAsync(token);
+            AssertCleanDiagnostics(renderer.ReadDiagnostics(), diagnosticsRequested: true);
+        }
+        finally
+        {
+            runtime.StopControl.RequestStop(HostStopReason.ExternalCancellation);
+        }
     }
 }
