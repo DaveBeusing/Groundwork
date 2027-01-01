@@ -1053,9 +1053,18 @@ internal sealed unsafe partial class GpuDevice
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.WaterEnd = shadowTiming.Stamp(commands, ref timingLayout);
             }
+            else if (pass == GpuPassPlan.Spray)
+            {
+                // Spray counts as rain in the timings. Both are drops in front of the finished scene.
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.RainStart = shadowTiming.Stamp(commands, ref timingLayout);
+                DrawSpray(commands, target);
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.RainEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
             else if (pass == GpuPassPlan.Rain)
             {
-                if (shadowTiming is { MeasuresSky: true })
+                if (shadowTiming is { MeasuresSky: true } && timingLayout.RainStart == 0)
                     timingLayout.RainStart = shadowTiming.Stamp(commands, ref timingLayout);
                 DrawRain(commands, target, frame.Scene!.Value);
                 if (shadowTiming is { MeasuresSky: true })

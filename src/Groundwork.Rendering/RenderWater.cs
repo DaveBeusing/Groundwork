@@ -34,6 +34,10 @@ public readonly record struct RenderWater(double RadiusMeters, PropPoint Eye, do
     /// around the planet.</summary>
     public Vector3 WindDirection { get; init; }
 
+    /// <summary>Ground around the camera, for the spray of waves that break on it. Without it only the crests of the open sea
+    /// spray.</summary>
+    public RenderShore? Shore { get; init; }
+
     /// <summary>A cheaper sea on the smooth sphere. It keeps foam and the slope of all but the shortest waves, but no wave
     /// has a height.</summary>
     public bool Simple { get; init; }

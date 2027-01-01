@@ -310,9 +310,8 @@ internal static class WaterSurface
         return constants;
     }
 
-    // Plane waves through the planet must keep their direction, or they would jump. Each wave therefore takes the closest to its
-    // place beside the wind from a fixed set, and fades out where the next one takes over.
-    internal static void ChooseDirections(Vector3 up, Vector3 wind, Span<Vector3> directions, Span<float> shares)
+    /// <summary>Unit direction of the wind along the surface.</summary>
+    internal static Vector3 Wind(Vector3 up, Vector3 wind)
     {
         wind -= up * Vector3.Dot(wind, up);
         if (!(wind.LengthSquared() > 1e-6f))
@@ -322,7 +321,14 @@ internal static class WaterSurface
             if (!(wind.LengthSquared() > 1e-6f))
                 wind = Vector3.Cross(Vector3.UnitX, up);
         }
-        wind = Vector3.Normalize(wind);
+        return Vector3.Normalize(wind);
+    }
+
+    // Plane waves through the planet must keep their direction, or they would jump. Each wave therefore takes the closest to its
+    // place beside the wind from a fixed set, and fades out where the next one takes over.
+    internal static void ChooseDirections(Vector3 up, Vector3 wind, Span<Vector3> directions, Span<float> shares)
+    {
+        wind = Wind(up, wind);
         var side = Vector3.Cross(up, wind);
         float sum = 0;
         for (var wave = 0; wave < WaveCount; wave++)
@@ -487,7 +493,7 @@ internal static class WaterSurface
     private const float GroupPhase = 3.2f, GroupGain = 0.45f;
 
     // Three slow fields from -1 to 1. They bend the crests and gather high waves in groups, so that no pattern repeats.
-    private static Vector3 Groups(in WaterConstants water, Vector3 direction, float distance)
+    internal static Vector3 Groups(in WaterConstants water, Vector3 direction, float distance)
     {
         var place = water.GroupPlace + direction * (distance * water.GroupScale);
         var cell = Floor(place);
@@ -669,7 +675,7 @@ internal static class WaterSurface
     private static WaterCell Times(WaterCell cell, int factor) => unchecked(new(factor * cell.X, factor * cell.Y, factor * cell.Z));
 
     // Height of the longest waves some time ago, in spreads.
-    private static float Before(in WaterConstants water, Vector3 direction, float distance, float seconds, Vector3 groups)
+    internal static float Before(in WaterConstants water, Vector3 direction, float distance, float seconds, Vector3 groups)
     {
         float height = 0, push = 0;
         for (var index = TallWaves - 1; index >= FirstBreaking; index--)
@@ -771,7 +777,7 @@ internal static class WaterSurface
     }
 
     // Part of the surface that ice covers, before the fields open and close. Open water is below zero, closed ice above one.
-    private static float IceShare(in WaterConstants water, Vector3 normal)
+    internal static float IceShare(in WaterConstants water, Vector3 normal)
     {
         if (water.IceCover > 0)
             return water.IceCover;

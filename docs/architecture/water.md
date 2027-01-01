@@ -33,6 +33,7 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
 | `Water` | terrain and objects | color, blended over the scene |
 | `WaterDepth` | `Water` | depth of the surface |
 | `Underwater` | sky, clouds and fog | color between the scene and a camera below the surface |
+| `Spray` | sky, clouds and fog, before rain | drops of breaking waves over the scene |
 
 - **Order:** after `WaterDepth` the surface counts as opaque. Sky, clouds, ground fog and rain end at it like at terrain.
   The foreground route draws the opaque world twice, so it draws the water twice as well.
@@ -65,6 +66,13 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
 - **Light in crests:** the color of deep water grows with the height of the wave, most against the sun.
 - **Distance:** a wave fades out as soon as a pixel covers more of it than it can show. Its slope then widens the glint
   and lowers the reflection at the horizon, so distant water neither flickers nor turns into a mirror.
+- **Spray:** places on a grid of 2.5 m ask in turn, every five seconds, whether a crest breaks there. If so, up to seven small
+  clouds fly from it with the wind for 1.6 s, fewer of them close to the camera and far away. Everything follows from place
+  and time, without a state. The CPU places at most 512 clouds up to 54 m away and leaves out the farthest if there are more.
+  A frame without one has no `Spray` pass. Close to the camera the mist shows single drops. It ends at terrain and at the
+  surface. There is none on lakes, under ice, in the simple sea, below a wind of 0.15 or above 60 m.
+- **Coast:** `RenderWater.Shore` is a small grid with the height of the ground around the camera. Where it is shallow, more waves
+  break into spray, and land has none. Without it only the crests of the open sea spray.
 - **Fog:** the distance fog of the scene covers water as it covers terrain.
 - **From below:** the surface shows the sky inside of a cone of 49 degrees and is a mirror outside of it.
 
@@ -95,7 +103,8 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
 `WaterSurface` is the CPU reference for all of this. A WARP test compares color and depth with the image.
 
 The first frame with water creates the pipelines and an upload buffer of 17 times 1024 bytes for each frame in flight, in the
-`SceneColor` ledger. If that fails, the renderer goes on without water and does not try again. With the scene color output,
+`SceneColor` ledger. If that fails, the renderer goes on without water and does not try again. The first frame with spray
+does the same for one pipeline and 16640 bytes for each frame in flight. With the scene color output,
 the depth target always allows a shader view.
 
 ## Limits
@@ -113,5 +122,6 @@ the depth target always allows a shader view.
 - The depth buffer limits how far shallow water can be told from its ground. With a near plane of 0.08 m, ground 20 m deep
   counts as dry in some places from 20 km away. Views from that far need a larger near plane, as the globe has.
 - The GPU time of ice is not measured yet; `layers-water-ice` in `globe-down` reports closed ice across the screen. Close floes cost a search over 27 points for each pixel.
-- No flying spray, no caustics, no shadows on the water and no reflection of terrain.
-- The diagnostic snapshot grows by 40 bytes for the new passes, also without water.
+- Spray takes no distance fog, because it ends after 54 m. It meets solid objects with a hard edge.
+- No caustics, no shadows on the water and no reflection of terrain.
+- The diagnostic snapshot grows by 48 bytes for the new passes, also without water.
