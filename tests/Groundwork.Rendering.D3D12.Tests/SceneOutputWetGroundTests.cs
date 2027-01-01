@@ -106,7 +106,8 @@ public sealed partial class PresentationSmokeTests
     {
         const int width = 128, height = 80;
         using var gpu = SnowGroundDevice(0xff303030, sceneColor: true, warp: true);
-        var scene = SceneOutputScene() with { Fog = null,
+        // The sun stands aside, so its glint stays out of the picture.
+        var scene = SceneOutputScene() with { Fog = null, Sunlight = new(Vector3.Normalize(new(0, 1.7f, 1)), new(.8f), new(.2f)),
             TerrainMaterial = pbr ? new PbrMaterialDescriptor(new(.15f), 0, .8f, 1, Vector3.Zero, 1) : null };
         ulong sequence = 0;
         // Strength zero: the rain is over and the ground still dries.
@@ -165,7 +166,9 @@ public sealed partial class PresentationSmokeTests
             var ground = WetGround.Color(tint, amount) * (sun.Ambient + sun.Direct * toLight.Z);
             var expected = wet.Light(ground, target, Vector3.UnitZ, Vector3.UnitZ, 0, amount, toLight, sun.Direct);
             // Dry ground with the expected light goes through the same output as the wet ground.
-            var reference = Read(camera with { Tint = new(expected, 1), Sunlight = new(Vector3.UnitZ, Vector3.Zero, Vector3.One) });
+            // A tint ends at one and the glint of a low sun does not, so the ambient light takes the rest.
+            var scale = MathF.Max(1, MathF.Max(expected.X, MathF.Max(expected.Y, expected.Z)));
+            var reference = Read(camera with { Tint = new(expected / scale, 1), Sunlight = new(Vector3.UnitZ, Vector3.Zero, new(scale)) });
             var image = Read(camera with { Rain = rain });
             var dry = Read(camera);
             for (var channel = 0; channel < 3; channel++)
