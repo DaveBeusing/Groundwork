@@ -57,12 +57,14 @@ Lakes cost nothing measurable: 813 against 819 µs at p95 and 296 against 294 µ
 
 Channels and ledges cost time in the mountains only. With the recipe of a game, ridges 300 cells apart, 24 and 16, and 24 places on each of two seeds, all bricks around a place together take 16 to 27 % longer in the mountains, 1,041 to 1,274 against 898 to 1,001 ms. That includes 1 to 4 % more bricks, because the bounds are wider. Elsewhere the number of bricks is the same and the time differs by 4 to 6 %, about the noise of the shared machine. Distant elevations take about 5 % longer.
 
+The distant terrain of a recipe with channels takes the slope of a vertex over half of its cell, which is 2 to 10 cells to each side, and over two cells for other recipes. Channels are narrower than its cells, and a slope at one point would show a random side of them. On two seeds the normals then lie 5.9 degrees off the triangles instead of 7.4 to 7.5, and rock covers 16.4 to 20.3 % in the distance and 16.6 to 20.4 % on the ground.
+
 ## Limits of channels and ledges
 
 - They are shapes of a formula, not the result of flowing water. A channel does not know the area above it and carries no river.
 - On three seeds they move 30 to 35 % of the mountain ground by more than a cell. Broad valleys and crests stay smooth.
 - Steeper slopes have fewer places for lakes: 4 and 3 instead of 8 and 10 lakes above 60 cells on two seeds. The number of all lakes hardly changes.
-- On mountains with ridges 300 cells apart, the distant elevation differs by more than 4 cells from the ground at 10 and 23 of 3,000 places on two seeds, without channels and ledges at 1 and 6. The worst difference is 9.3 cells. The distant terrain takes its normals from two cells around a vertex, so narrow channels can look spotty from far away.
+- On mountains with ridges 300 cells apart, the distant elevation differs by more than 4 cells from the ground at 10 and 23 of 3,000 places on two seeds, without channels and ledges at 1 and 6. The worst difference is 9.3 cells.
 
 ## Limits of lakes
 

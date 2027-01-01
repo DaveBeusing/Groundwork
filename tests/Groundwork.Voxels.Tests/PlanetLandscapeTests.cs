@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Numerics;
 using System.Security.Cryptography;
 
 namespace Groundwork.Voxels.Tests;
@@ -190,6 +191,42 @@ public sealed class PlanetLandscapeTests
             }
             Console.WriteLine($"{seed}: {far} of {places} places differ by more than 4 cells, worst {worst:F1}");
             Assert.IsLessThan(places / 100, far);
+        }
+    }
+
+    [TestMethod]
+    public void DistantSlopesFollowTheTrianglesInSpiteOfChannels()
+    {
+        var smooth = Narrow with { GullyDepthCells = 0, LedgeHeightCells = 0 };
+        var random = new Random(1);
+        double before = 0, after = 0;
+        for (var places = 0; places < 3;)
+        {
+            var direction = Direction(random);
+            if (Field(42, smooth).SampleLandscape(At(direction, Radius)).Mountain < .9f)
+                continue;
+            places++;
+            before += Turn(Field(42, smooth), direction) / 3;
+            after += Turn(Field(42, Narrow), direction) / 3;
+        }
+        Console.WriteLine($"Normals turn {before:F2} degrees away from the triangles, with channels {after:F2}");
+        Assert.IsLessThan(1.05 * before, after);
+
+        // Mean angle between the normal of a vertex and the triangles around it.
+        static double Turn(PlanetDensityField field, (double X, double Y, double Z) direction)
+        {
+            var place = Surface(field, direction);
+            var length = Math.Sqrt(direction.X * direction.X + direction.Y * direction.Y);
+            var selection = VolumeStreamingSelection.Select(field.Descriptor, new(place.X, place.Y, place.Z), new(direction.Y / length, -direction.X / length, 0));
+            var around = new Dictionary<Vector3, (Vector3 Area, Vector3 Normal)>();
+            foreach (ref readonly var triangle in PlanetDistantTerrain.Build(field, selection, 1000).Mesh.Triangles)
+            {
+                var area = Vector3.Cross(triangle.B.Position - triangle.A.Position, triangle.C.Position - triangle.A.Position);
+                area *= MathF.Sign(Vector3.Dot(area, triangle.A.Normal));
+                foreach (var vertex in new[] { triangle.A, triangle.B, triangle.C })
+                    around[vertex.Position] = (around.GetValueOrDefault(vertex.Position).Area + area, vertex.Normal);
+            }
+            return around.Values.Average(static pair => double.RadiansToDegrees(Math.Acos(Math.Clamp(Vector3.Dot(Vector3.Normalize(pair.Area), pair.Normal), -1f, 1f))));
         }
     }
 
