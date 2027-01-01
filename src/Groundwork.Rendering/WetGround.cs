@@ -9,24 +9,43 @@ namespace Groundwork.Rendering;
 /// Puddles are smooth and level. They stand in the hollows of the fine structure, where the ground is almost flat.
 /// </summary>
 /// <param name="Eye">Place of the eye in the scene, then how wet exposed ground is.</param>
-/// <param name="Sky">Radiance of the sky in a reflection.</param>
+/// <param name="Sky">Radiance of the sky in a reflection, then half of the curvature of the sea.</param>
+/// <param name="Sea">Direction away from the planet at the eye, then the height of the eye above the sea.</param>
 [StructLayout(LayoutKind.Sequential)]
-internal readonly record struct WetGround(Vector4 Eye, Vector4 Sky)
+internal readonly record struct WetGround(Vector4 Eye, Vector4 Sky, Vector4 Sea)
 {
     // Reflection of water straight from above.
     private const float Mirror = 0.02f;
     internal const float SoilRoughness = 0.45f, PuddleRoughness = 0.08f;
 
-    internal static WetGround Prepare(in RenderRain rain, in Matrix4x4 view) =>
-        new(new(-Vector3.TransformNormal(view.Translation, Matrix4x4.Transpose(view)), rain.GroundWet), new(rain.Light, 0));
+    // Higher than any eye, so nothing lies below a sea that the scene does not have.
+    private const float NoSea = 1e9f;
 
-    /// <summary>How wet a point is. Ground below a roof inside the map stays dry. Outside the map all ground counts as exposed.</summary>
+    internal static WetGround Prepare(in RenderRain rain, in Matrix4x4 view, in RenderWater? water)
+    {
+        var eye = new Vector4(-Vector3.TransformNormal(view.Translation, Matrix4x4.Transpose(view)), rain.GroundWet);
+        if (water is not { } sea)
+            return new(eye, new(rain.Light, 0), new(0, 0, 0, NoSea));
+        var distance = Math.Sqrt(sea.Eye.LengthSquared);
+        return new(eye, new(rain.Light, (float)(0.5 / sea.RadiusMeters)), new((float)(sea.Eye.X / distance), (float)(sea.Eye.Y / distance),
+            (float)(sea.Eye.Z / distance), (float)(distance - sea.RadiusMeters)));
+    }
+
+    /// <summary>Height above the sea. A parabola replaces the sphere, which is exact near the shore that one can see.</summary>
+    internal float AboveSea(Vector3 local)
+    {
+        var away = local - Axis(Eye);
+        var along = Vector3.Dot(away, Axis(Sea));
+        return Sea.W + along + Sky.W * (away.LengthSquared() - along * along);
+    }
+
+    /// <summary>How wet a point is. The bed of the sea stays as it is, and waves have their own wet beach. Ground below a roof inside the map stays dry. Outside the map all ground counts as exposed.</summary>
     internal float Weight(in SnowGroundConstants frame, RenderRainGround ground, Vector3 local, Vector3 normal)
     {
         if (!(Eye.W > 0) || !float.IsFinite(local.X + local.Y + local.Z) || normal.LengthSquared() <= 0) return 0;
         var up = Axis(frame.UpMinimum);
         var slope = Vector3.Dot(Vector3.Normalize(normal), up);
-        var wet = Eye.W * Smooth(-0.1f, 0.3f, slope);
+        var wet = Eye.W * Smooth(-0.1f, 0.3f, slope) * Smooth(0, 0.5f, AboveSea(local));
         var position = new Vector3(Vector3.Dot(local, Axis(frame.EastStrength)), Vector3.Dot(local, Axis(frame.NorthMinimum)),
             Vector3.Dot(local, up)) + Axis(frame.Origin);
         var x = position.X - frame.NorthMinimum.W;
@@ -55,10 +74,14 @@ internal readonly record struct WetGround(Vector4 Eye, Vector4 Sky)
         Smooth(0.985f, 0.997f, slope) * Smooth(0.3f, 0.9f, wet) * Smooth(0.2f, 0.35f, -height);
 
     /// <param name="color">Light that the ground scatters.</param>
+    /// <param name="surface">Unit normal of the ground without the fine structure.</param>
     /// <param name="normal">Unit normal with the fine structure.</param>
     /// <param name="direct">Sunlight that reaches the point, without the angle of the surface.</param>
-    internal Vector3 Light(Vector3 color, Vector3 local, Vector3 up, Vector3 normal, float puddle, float wet, Vector3 toLight, Vector3 direct)
+    internal Vector3 Light(Vector3 color, Vector3 local, Vector3 up, Vector3 surface, Vector3 normal, float puddle, float wet,
+        Vector3 toLight, Vector3 direct)
     {
+        // Like the light that the ground scatters, the glint ends where the ground turns away from the sun.
+        direct *= Math.Clamp(8 * Vector3.Dot(surface, toLight), 0, 1);
         normal = Vector3.Normalize(Vector3.Lerp(normal, up, puddle));
         var rough = float.Lerp(SoilRoughness, PuddleRoughness, puddle);
         var cover = float.Lerp(0.7f * wet, 1, puddle);
