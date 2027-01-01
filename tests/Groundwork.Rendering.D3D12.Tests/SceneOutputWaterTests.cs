@@ -338,35 +338,42 @@ public sealed partial class PresentationSmokeTests
         }
     }
 
-    /// <summary>Beyond the terrain that the composite can prove, the sea looks as without clouds and aurora.</summary>
+    /// <summary>Beyond the terrain that the composite can prove, the sea and the wet ground beside it look as without clouds and aurora.</summary>
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task WarpVolumeAuroraSceneOutputFarWaterKeepsItsColor()
     {
         await using var run = await StartGroundFogRun(PlainSceneOutput);
         await run.Resize(640, 360);
-        var camera = run.NaturalCamera(rise: -.15f);
-        var dry = await run.Draw(camera);
-        camera = camera with { Water = NaturalWater(camera, .5), Fog = new(new(.5f, .3f, .2f), 20, 120, .6f) };
-        var plain = await run.Draw(camera);
-        var composed = await run.Draw(camera with { Sky = LayeredForegroundSky(run.NaturalSky(rise: -.15f)) with { GroundFog = null } });
-        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, composed.Snapshot.OpticalStatus);
-        Assert.IsFalse(plain.Snapshot.TryGetPass(GpuPassPlan.ForegroundWaterCopy, out _));
-        Assert.IsTrue(composed.Snapshot.TryGetPass(GpuPassPlan.ForegroundWaterCopy, out _));
-        int far = 0, worst = 0;
-        for (var y = 0; y < plain.Pixels.Height; y++)
-        for (var x = 0; x < plain.Pixels.Width; x++)
+        var bare = run.NaturalCamera(rise: -.15f);
+        var clouds = LayeredForegroundSky(run.NaturalSky(rise: -.15f)) with { GroundFog = null };
+        // Wet ground darkens the fog before it on the plain route, so only clear air compares it.
+        foreach (var fog in new RenderFog?[] { null, new(new(.5f, .3f, .2f), 20, 120, .6f) })
         {
-            var depth = plain.Pixels.DepthAt(x, y);
-            Assert.AreEqual(depth, composed.Pixels.DepthAt(x, y));
-            // The sea where it lies outside of the window of fine terrain.
-            if (depth >= dry.Pixels.DepthAt(x, y) || run.HeightAboveLandformOutsideWindow(camera, plain.Pixels, x, y, depth) is null) continue;
-            far++;
-            for (var channel = 0; channel < 3; channel++)
-                worst = Math.Max(worst, Math.Abs(plain.Pixels.ColorAt(x, y)[channel] - composed.Pixels.ColorAt(x, y)[channel]));
+            var dry = await run.Draw(bare with { Fog = fog });
+            var camera = bare with { Water = NaturalWater(bare, .5), Fog = fog };
+            var plain = await run.Draw(camera);
+            var composed = await run.Draw(camera with { Sky = clouds });
+            Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, composed.Snapshot.OpticalStatus);
+            Assert.IsFalse(plain.Snapshot.TryGetPass(GpuPassPlan.ForegroundWaterCopy, out _));
+            Assert.IsTrue(composed.Snapshot.TryGetPass(GpuPassPlan.ForegroundWaterCopy, out _));
+            int far = 0, wet = 0, worst = 0;
+            for (var y = 0; y < plain.Pixels.Height; y++)
+            for (var x = 0; x < plain.Pixels.Width; x++)
+            {
+                var depth = plain.Pixels.DepthAt(x, y);
+                Assert.AreEqual(depth, composed.Pixels.DepthAt(x, y));
+                var sea = depth < dry.Pixels.DepthAt(x, y);
+                if (depth == 1 || !sea && (fog is not null || !Changed(dry.Pixels, plain.Pixels, x, y)) ||
+                    run.HeightAboveLandformOutsideWindow(camera, plain.Pixels, x, y, depth) is null) continue;
+                if (sea) far++;
+                else wet++;
+                for (var channel = 0; channel < 3; channel++)
+                    worst = Math.Max(worst, Math.Abs(plain.Pixels.ColorAt(x, y)[channel] - composed.Pixels.ColorAt(x, y)[channel]));
+            }
+            Console.WriteLine($"FAR WATER fog={fog is not null}; sea={far}; wet ground={wet}; worst difference={worst}");
+            Assert.IsGreaterThan(50, far);
+            Assert.IsLessThanOrEqualTo(2, worst);
         }
-        Console.WriteLine($"FAR WATER pixels={far}; worst difference={worst}");
-        Assert.IsGreaterThan(50, far);
-        Assert.IsLessThanOrEqualTo(2, worst);
     }
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]

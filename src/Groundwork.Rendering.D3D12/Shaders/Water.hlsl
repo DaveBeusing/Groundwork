@@ -726,7 +726,7 @@ WaterPixel Above(WaterVertex input, bool simple)
         if (wet == 0)
             discard;
         WaterPixel ground;
-        ground.Color = 0;
+        ground.Color = float4(0, 0, 0, WaterMark);
         ground.Keep = float4((1 - 0.45 * wet).xxx, 1);
         return ground;
     }
@@ -825,7 +825,7 @@ float WaterDepthPS(WaterVertex input) : SV_Depth
     return clamp(DepthScale - DepthOffset / (distance / rayLength), 0, LastDepth);
 }
 
-// The finished water of the optical world for the replayed world, which has the fog of its distance.
+// The finished water and wet ground of the optical world for the replayed world, which has the fog of its distance.
 float4 WaterCopyPS(WaterVertex input) : SV_Target
 {
     int3 pixel = int3(input.Position.xy, 0);
