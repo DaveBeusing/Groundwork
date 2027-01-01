@@ -372,7 +372,8 @@ float3 Slope(float3 direction, float distance, float3 normal, float facing, floa
         push += Push * sine;
         if (index >= FirstTall)
         {
-            float tall = fade * Heights[uint(index - FirstTall) / 4][uint(index) % 4];
+            // The index stays inside of the array for short waves too, because a compiler may load it before it asks for the branch.
+            float tall = fade * Heights[uint(index) / 4 % (TallWaves / 4)][uint(index) % 4];
             height += tall * sine;
             // Where a tall wave turns away from the view, a pixel covers more of its back.
             float rate = dot(wave.xyz, direction) + pushRate;
