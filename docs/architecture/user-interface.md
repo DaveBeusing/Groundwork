@@ -1,0 +1,70 @@
+# User interface
+
+A host draws panels, text and icons over the finished image with one immutable `InterfaceList`. Groundwork knows
+rectangles and shapes from an atlas. Layout, widgets, input and the meaning of a symbol belong to the host. Without a list
+a frame has no extra pass and no extra resource, and its pixels do not change.
+
+## Input
+
+- **List:** `InterfaceList.TryCreate` checks and packs up to 4,096 quads, from back to front. It returns false for a list
+  with one invalid quad, so a broken interface never reaches a frame. Quads that cover no pixel are left out.
+- **Coordinates:** pixels of the window with the origin in the upper left corner. The host applies the scale of the
+  display and of the player. After a change of the window size the old list stays until the host sets a new one.
+- **Colors:** display values with premultiplied alpha, as in an sRGB image file. Exposure, tone curve and edge filter of
+  the [scene color output](scene-color-output.md) do not touch them. Red, green and blue above alpha add light.
+- **Atlas:** `InterfaceAtlas` holds glyphs and icons, at most 2,048 x 2,048 texels with four bytes each. The host keeps
+  one instance. A renderer uploads it once.
+
+| Quad | Shape | Use |
+| --- | --- | --- |
+| Rectangle | filled or as an outline, with an optional corner radius | panels, bars, lines |
+| Glyph | median of the red, green and blue distance field, sharp at every size | text and icons |
+| Mask | coverage in alpha, sharp only at the size it was made for | shapes that a distance field cannot hold |
+
+Every quad can have a gradient along one axis and a clip rectangle.
+
+## Drawing
+
+The `UserInterface` pass runs after `SceneOutput` and before the copy of a readback and the present. It always has the size
+of the window, also below a limited [scene extent](scene-color-output.md#scene-extent). It also runs on the default route,
+on a volume mask and on a frame without a scene. One draw call covers the whole list.
+
+- **Edges:** a straight edge covers the exact part of each pixel. A line thinner than a pixel gets fainter and does not vanish.
+- **Clipping:** a clip rectangle keeps the pixels whose centers it contains. `InterfaceList` resolves it to whole pixels,
+  so hidden parts cost nothing and two neighbouring clips never draw a pixel twice.
+- **Glyphs:** the filter stays inside the region of the glyph, so neighbours in the atlas need no gap. An outline is
+  never sharper than one pixel. The atlas has no smaller levels. A glyph far below the size of its texels loses thin stems.
+- **Blending:** on the 8-bit values of the window, in the order of the list. The alpha of the window does not change.
+
+`InterfaceRasterizer` draws the same list into an image in memory. It is the reference for the shader and lets a host test
+its layouts without a GPU. WARP tests compare both on all routes. They may differ by three of 255 steps, because the
+hardware filter has only eight bits between two texels.
+
+## Lifetime
+
+`D3D12Renderer.SetUserInterface` can be called from any thread at any time. The latest list wins. It belongs to no frame
+sequence and presents nothing by itself: it appears with the next scene, mask or redraw. So publication, mask confirmation
+and `LastPresentedSequence` keep their meaning. A marker that follows something in the world can be one frame apart from it.
+
+- The first frame with a list creates the pipeline, the atlas and one buffer of 448 KiB for both frames in flight, in the
+  `UserInterface` ledger. Renderers of one device session share the pipeline.
+- Each frame in flight keeps its list. An unchanged list is neither copied nor allocated again.
+- A new atlas replaces the old one. The old one is released after the last frame that uses it. The copy for the upload
+  goes as soon as its frame has finished.
+- A resize keeps everything. A new renderer, also after a lost device, starts without a list and uploads the atlas again.
+- If the device cannot create these resources, the scene goes on without an interface and the renderer does not try again.
+  `UserInterfaceUnavailable` tells the host, which should then offer another way to read and leave the game.
+- `ConfigureMaterialPresentReadback` can leave the interface out of captured frames. Such a frame also appears without it
+  in the window.
+
+## Limits
+
+- The proposed GPU limits for the pass are 0.10 ms at 1920 x 1080 and 0.30 ms at 5120 x 2160 on the reference laptop. They
+  are not measured yet. The test `InterfaceGpuTimings` writes a table for a heads-up display and a full menu to the file in
+  `GROUNDWORK_INTERFACE_TIMING_OUTPUT`.
+- The pipeline is created on the render thread in the first frame with a list. `PipelineTrace` records how long that takes.
+- A frame with an interface does not reuse the sky or terrain of a preserved back buffer, because the interface covers it.
+  This affects the default route with the precomputed sky. An orbital capture of such a frame is marked as unsupported.
+- While `TryHoldTerrainImage` or `TryHoldOrbitalImage` keeps an image, no frame is drawn and the interface stands still.
+- Colors are not dithered, so a faint gradient over a large panel can show steps.
+- The diagnostic snapshot grows by 56 bytes for the new pass and resource owner, also without a list.
