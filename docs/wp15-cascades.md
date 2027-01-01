@@ -10,6 +10,10 @@ interval. Comparison-filtered visibility blends across 22–26 m and fades
 out over 60–64 m. A clipped or empty band uses the remaining map where
 available. Each orthographic fit uses a camera-slice bounding sphere with
 a two-texel guard band and canonical light-space snapping with ties to even.
+The texel grid is anchored at the nearest canonical multiple of 16 m, not at the
+planet center. A moving sun turns the grid around its anchor, so it drifts by less
+than a tenth of a texel per frame on a ten-minute day. Around the center of a
+planet with an 8 km radius, one frame moved it by up to 1.4 m and edges flickered.
 The fitted XY extent is invariant under turns at a fixed lens. Projected
 batch bounds select resident casters, including batches outside the camera
 frustum. A shared depth range encloses the selected bounds with a metre of

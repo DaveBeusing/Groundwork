@@ -123,7 +123,7 @@ jobs:
           Import-Module ./.github/scripts/CiBuild.psm1 -Force
           dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~FixedOrbitalRegionTests|FullyQualifiedName~OrbitalHorizonTests|FullyQualifiedName~OrbitalRadiusReductionTests|FullyQualifiedName~HorizonConeComparisonTests|FullyQualifiedName~OrbitalCaptureIdentityTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Invoke-CiDotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~FixedOrbitalVisibilityPolicyTests|FullyQualifiedName~FrustumSupportSelectionTests|FullyQualifiedName~GpuVolumeUploadTraceTests|FullyQualifiedName~GpuOrbitalCaptureTraceTests|FullyQualifiedName~FrameMeasurementTraceTests|FullyQualifiedName~VolumeReadinessNotificationTests"
+          Invoke-CiDotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~FixedOrbitalVisibilityPolicyTests|FullyQualifiedName~FrustumSupportSelectionTests|FullyQualifiedName~ShadowGridTests|FullyQualifiedName~GpuVolumeUploadTraceTests|FullyQualifiedName~GpuOrbitalCaptureTraceTests|FullyQualifiedName~FrameMeasurementTraceTests|FullyQualifiedName~VolumeReadinessNotificationTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify opt-in native orbital command records on WARP
