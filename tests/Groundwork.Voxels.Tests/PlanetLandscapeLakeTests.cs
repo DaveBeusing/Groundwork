@@ -10,12 +10,14 @@ public sealed class PlanetLandscapeLakeTests
     private const double Radius = 8192;
 
     [TestMethod]
-    [DataRow(42UL)]
-    [DataRow(1UL)]
-    [DataRow(ulong.MaxValue)]
-    public void TheGroundHoldsTheWaterOfEveryLake(ulong seed)
+    [DataRow(42UL, false)]
+    [DataRow(1UL, false)]
+    [DataRow(ulong.MaxValue, false)]
+    [DataRow(42UL, true)]
+    [DataRow(1UL, true)]
+    public void TheGroundHoldsTheWaterOfEveryLake(ulong seed, bool eroded)
     {
-        var field = PlanetLandscapeTests.Field(seed, PlanetLandscapeTests.Lakes);
+        var field = PlanetLandscapeTests.Field(seed, eroded ? PlanetLandscapeTests.Eroded : PlanetLandscapeTests.Lakes);
         var lakes = All(field);
         double lowest = double.MaxValue, high = 0, area = 0;
         var (mountain, fewest) = (0, 48);
@@ -41,7 +43,8 @@ public sealed class PlanetLandscapeLakeTests
         }
         Console.WriteLine($"{seed}: {lakes.Count} lakes, {mountain} above 60, highest {high}, lowest bank {lowest:F1}, ways out {fewest} of 48, area {area / (4 * Math.PI * Radius * Radius):P2}");
         Assert.IsTrue(lakes.Count is > 100 and < 400, $"{lakes.Count} lakes.");
-        Assert.IsGreaterThan(2, mountain);
+        // Channels and ledges leave fewer level places in the mountains.
+        Assert.IsGreaterThan(eroded ? 0 : 2, mountain);
         for (var a = 0; a < lakes.Count; a++)
         for (var b = 0; b < a; b++)
             Assert.IsGreaterThan(lakes[a].RadiusCells + lakes[b].RadiusCells, Distance(lakes[a], lakes[b]) * Radius);
