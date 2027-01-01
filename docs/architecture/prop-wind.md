@@ -29,7 +29,7 @@ camera = camera with { PropWind = new RenderWind(direction, strength, seconds, t
 
 - **Gusts** are four waves of 47 to 113 m in canonical space. They are sampled once per plant. Phases are reduced to fractions in double precision for the local origin, so a new origin moves nothing. Each plant, branch and leaf gets its own phase from its place, and instance data stay as they are.
 - **Far mesh.** It stands still. The movement fades out between 70 % of `NearEnter` and `NearEnter`, so the change of detail starts from a plant at rest.
-- **Shadow.** The shadow maps include the same function and read the same constants. Both maps are drawn again in every frame in which the wind moves plants that cast. While time and eye stand still, they are kept.
+- **Shadow.** The shadow maps include the same function and read the same constants. A map is drawn again only while the wind moves a plant that casts into it. Plants beyond `NearEnter` stand still and do not count. While time and eye stand still, both maps are kept.
 - **Bounds.** `PropWindWeights.Radius` holds every vertex in any wind. The model sphere grows to it, which culling, fades, shadows and the bounds for optical passes use. A model whose sphere is already larger keeps it.
 
 The vertex shaders of props at rest keep their reviewed [position profile](precise-prop-position-profile.md). The moving variant ends in the same position functions, but it is not part of that profile.
@@ -60,4 +60,4 @@ $env:GROUNDWORK_PROP_WIND_SCREEN = 'Hardware'
 dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --filter "FullyQualifiedName~OptInPropWindGpuScreen" --logger "console;verbosity=detailed"
 ```
 
-`Warp` instead of `Hardware` only checks that the command works. The comparison has not been run on the reference machine yet. Use an exclusive measurement window. In a game, plants at rest keep their shadow maps, so wind also costs the terrain in these maps. The forest of Summit Sea has to show that part.
+`Warp` instead of `Hardware` only checks that the command works. The comparison has not been run on the reference machine yet. Use an exclusive measurement window. In a game, plants at rest keep their shadow maps. Where a plant moves, wind also costs the terrain in its map. The forest of Summit Sea has to show that part.

@@ -81,7 +81,8 @@ public sealed partial class PropMaterialPlanTests
             var positions = Enumerable.Range(0, 9).Select(_ => Place()).ToArray();
             positions[0].Y = .5f;
             var extent = positions.Max(static place => MathF.Max(MathF.Abs(place.X), MathF.Max(MathF.Abs(place.Y), MathF.Abs(place.Z))));
-            var vertices = positions.Select(position => new PropWindVertex(Place() * extent, Vector3.Normalize(Place() + new Vector3(0, .01f, 0)),
+            var height = positions.Max(static place => place.Y);
+            var vertices = positions.Select(position => new PropWindVertex(Vector3.Min(Place() * extent, new(extent, height, extent)), Vector3.Normalize(Place() + new Vector3(0, .01f, 0)),
                 random.Next(3) == 0 ? 0 : random.NextSingle(), Place() * extent)).ToArray();
             var mesh = RenderMesh.Create(positions, [0, 1, 2, 3, 4, 5, 6, 7, 8]);
             var weights = PropWindWeights.Create(mesh, vertices, new(.8f * random.NextSingle(), .8f * random.NextSingle(), .8f * random.NextSingle()));
@@ -174,6 +175,18 @@ public sealed partial class PropMaterialPlanTests
     }
 
     [TestMethod]
+    public void PropWindAsksForShadowMapsOnlyWhereAPlantMoves()
+    {
+        double near = Tree.NearEnter;
+        var owner = Owner([new(0, 0, 0)], [Place(0, 0, 0, 0)]);
+        Assert.IsTrue(owner.HasSwayingShadowCaster(default, default, Column, 1));
+        Assert.IsTrue(owner.HasSwayingShadowCaster(new(0, near - .1, 0), default, Column, 1));
+        Assert.IsFalse(owner.HasSwayingShadowCaster(new(0, near + .1, 0), default, Column, 1), "Plants beyond NearEnter stand still.");
+        Assert.IsFalse(owner.HasSwayingShadowCaster(default, default, Column, 2), "The other model is not here.");
+        Assert.IsFalse(owner.HasSwayingShadowCaster(default, default, Column with { CenterX = 40 }, 1), "The light of this map does not reach the plant.");
+    }
+
+    [TestMethod]
     public void PropWindWaveStaysWithinOne()
     {
         for (var phase = -3f; phase < 3; phase += .0007f)
@@ -185,13 +198,18 @@ public sealed partial class PropMaterialPlanTests
     [TestMethod]
     public void PropWindWeightsRejectWrongValues()
     {
-        var mesh = WindTree.Mesh;
-        Assert.ThrowsExactly<ArgumentException>(() => PropWindWeights.Create(mesh, WindTree.Vertices.AsSpan(1), Bend));
+        // A wide and low plant, where a root can be inside of the extent of the mesh and still above it.
+        var mesh = RenderMesh.Create(WindTree.Mesh.Positions.ToArray().Select(static place => place * new Vector3(1, .1f, 1)).ToArray(), WindTree.Mesh.Indices);
+        var height = mesh.Positions.ToArray().Max(static place => place.Y);
+        var still = mesh.Positions.ToArray().Select(PropWindVertex.Trunk).ToArray();
+        Assert.ThrowsExactly<ArgumentException>(() => PropWindWeights.Create(mesh, still.AsSpan(1), Bend));
+        PropWindWeights.Create(mesh, [new(new(0, height, 0), Vector3.UnitX, 1, default), .. still.AsSpan(1)], Bend);
         foreach (var bend in new PropWindBend[] { new(-.1f, 0, 0), new(0, .9f, 0), new(0, 0, float.NaN) })
-            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => PropWindWeights.Create(mesh, WindTree.Vertices, bend));
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => PropWindWeights.Create(mesh, still, bend));
         foreach (var wrong in new PropWindVertex[] { new(default, Vector3.UnitX, 1.1f, default), new(default, Vector3.UnitX, float.NaN, default),
-            new(default, default, 1, default), new(new(0, 90, 0), Vector3.UnitX, 1, default), new(default, Vector3.UnitX, 1, new(float.NaN)) })
-            Assert.ThrowsExactly<ArgumentException>(() => PropWindWeights.Create(mesh, [wrong, .. WindTree.Vertices.AsSpan(1)], Bend));
+            new(default, default, 1, default), new(new(0, 90, 0), Vector3.UnitX, 1, default), new(new(0, height + .01f, 0), Vector3.UnitX, 1, default),
+            new(default, Vector3.UnitX, 1, new(float.NaN)) })
+            Assert.ThrowsExactly<ArgumentException>(() => PropWindWeights.Create(mesh, [wrong, .. still.AsSpan(1)], Bend));
         foreach (var wind in new[] { Storm with { Direction = default }, Storm with { Strength = 1.1f }, Storm with { Seconds = -1 },
             Storm with { TravelMeters = new(double.NaN, 0, 0) } })
             Assert.IsFalse(wind.IsValid);

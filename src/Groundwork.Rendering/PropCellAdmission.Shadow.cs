@@ -274,6 +274,29 @@ public sealed partial class PropCellAdmission
         return false;
     }
 
+    /// <summary>Whether a plant that the wind moves can cast into the column. Plants beyond NearEnter stand still.
+    /// The caller holds the stream gate.</summary>
+    internal bool HasSwayingShadowCaster(PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column, ulong swaying)
+    {
+        foreach (var slot in _cells)
+        {
+            if (slot is not { Instances.Length: > 0 } cell ||
+                !ReachesColumn(cell, eye, renderOrigin, column, out var center, out _, out _, out _))
+                continue;
+            foreach (ref readonly var instance in cell.Instances.AsSpan())
+            {
+                if ((swaying >> instance.Model & 1) == 0)
+                    continue;
+                var t = instance.Data.Translation;
+                // The margin covers the rounding of the same distance in the shader.
+                var reach = _models[instance.Model].NearEnter * 1.0001 + 1e-2;
+                if (new PropPoint(center.X + t.X, center.Y + t.Y, center.Z + t.Z).LengthSquared < reach * reach)
+                    return true;
+            }
+        }
+        return false;
+    }
+
     private bool ReachesColumn(Cell cell, PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column,
         out PropPoint center, out PropPoint local, out double x, out double y)
     {

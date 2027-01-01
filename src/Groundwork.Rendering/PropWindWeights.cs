@@ -3,7 +3,7 @@ using System.Numerics;
 namespace Groundwork.Rendering;
 
 /// <summary>How one vertex of a plant belongs to its branch and to its leaf. All places are in the space of the mesh.</summary>
-/// <param name="BranchRoot">Where the branch leaves the trunk, or where a blade leaves the ground. Equal for the whole branch.</param>
+/// <param name="BranchRoot">Where the branch leaves the trunk, or where a blade leaves the ground. Not above the mesh. Equal for the whole branch.</param>
 /// <param name="BranchDirection">Unit vector along the branch. Equal for the whole branch.</param>
 /// <param name="BranchFlexibility">1 bends as far as <see cref="PropWindBend.Branch"/>, less is stiffer. Equal for the whole branch.
 /// 0 is a part of the trunk, and the branch values are ignored.</param>
@@ -70,7 +70,7 @@ public sealed class PropWindWeights
         {
             var (root, direction, flexibility, leaf) = vertices[index];
             if (flexibility is not (>= 0 and <= 1) || !Inside(leaf) ||
-                flexibility > 0 && (!Inside(root) || !(MathF.Abs(direction.LengthSquared() - 1) <= 0.001f)))
+                flexibility > 0 && (!Inside(root) || root.Y > height || !(MathF.Abs(direction.LengthSquared() - 1) <= 0.001f)))
                 throw new ArgumentException($"Wind weights of vertex {index} are out of range.", nameof(vertices));
             if (flexibility == 0) (root, direction) = (default, default);
             // A small flexibility must not turn a branch into a part of the trunk.

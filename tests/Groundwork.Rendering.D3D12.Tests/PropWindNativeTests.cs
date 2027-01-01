@@ -107,6 +107,7 @@ public sealed partial class PresentationSmokeTests
     {
         using var f = WindFixture(WindPlant.Mesh, WindPlant.Weights, new(0, 0, default, Quaternion.Identity, 1, uint.MaxValue));
         var seconds = 5.0;
+        PlanetVector position = new(-1.5, 0, 4);
         Draw();
         var first = Draw();
         var passes = f.Gpu.RecordedShadowPasses;
@@ -119,7 +120,21 @@ public sealed partial class PresentationSmokeTests
         seconds -= 1 / 60.0;
         AssertPropUvSamePixels(first, Draw());
 
-        OffscreenFrame Draw() => f.DrawLit(null, camera => WindCamera(camera) with { PropWind = PropWindPlant.Storm with { Seconds = seconds } });
+        // Beyond NearEnter the plant stands still, so its maps stay as well.
+        position = new(0, 0, 18);
+        for (var frame = 0; frame < 2; frame++) Draw();
+        passes = f.Gpu.RecordedShadowPasses;
+        for (var frame = 0; frame < 3; frame++)
+        {
+            seconds += .1;
+            Draw();
+        }
+        Assert.AreEqual(passes, f.Gpu.RecordedShadowPasses, "Only a plant that moves costs new maps.");
+
+        OffscreenFrame Draw() => f.DrawLit(null, camera => WindCamera(camera) with
+        {
+            Position = position, PropWind = PropWindPlant.Storm with { Seconds = seconds },
+        });
     }
 
     [TestMethod]

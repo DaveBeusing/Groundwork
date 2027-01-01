@@ -49,8 +49,8 @@ internal sealed unsafe partial class GpuDevice
             Props = state.Stream,
             PropOrigin = scene.PropOrigin.GetValueOrDefault(),
             PropEye = scene.PropEye,
-            NearKind = Kind(work.NearKind, WithFade(state, work.Near, scene), _nearShadowProps),
-            FarKind = Kind(work.FarKind, WithFade(state, work.Far, scene), _farShadowProps),
+            NearKind = Kind(work.NearKind, WithMotion(state, work.Near, scene), _nearShadowProps),
+            FarKind = Kind(work.FarKind, WithMotion(state, work.Far, scene), _farShadowProps),
         };
 
         // A fade changes the depth in every frame, and the last faded depth is not the settled one.
@@ -58,16 +58,22 @@ internal sealed unsafe partial class GpuDevice
             kind == ShadowPassKind.Cached && (current.Fading || current != cached) ? ShadowPassKind.Draw : kind;
     }
 
-    // Only a running fade inside the light of this map changes its depth.
-    private PropShadowState WithFade(in PropShadowState state, in ShadowMapKey map, in RenderScene scene)
+    // Only a running fade or a plant that the wind moves inside the light of this map changes its depth.
+    private PropShadowState WithMotion(in PropShadowState state, in ShadowMapKey map, in RenderScene scene)
     {
-        if (state.Stream is not { } stream || state.FadingCasters == 0 || !_propFadeRunning || !map.Cascade.Valid)
+        if (state.Stream is not { } stream || !map.Cascade.Valid)
             return state;
+        var fading = _propFadeRunning ? state.FadingCasters : 0;
+        var swaying = _propWindFrame.Moving ? state.Casters & stream.WindModels : 0;
+        if ((fading | swaying) == 0)
+            return state;
+        var origin = scene.PropOrigin.GetValueOrDefault();
+        var column = PropShadowColumnOf(map);
         lock (stream.Gate)
             return state with
             {
-                Fading = stream.Admission.HasFadingShadowCaster(scene.PropEye, scene.PropOrigin.GetValueOrDefault(),
-                    PropShadowColumnOf(map), state.FadingCasters, _propFadeProgress),
+                Fading = fading != 0 && stream.Admission.HasFadingShadowCaster(scene.PropEye, origin, column, fading, _propFadeProgress),
+                Wind = swaying != 0 && stream.Admission.HasSwayingShadowCaster(scene.PropEye, origin, column, swaying) ? _propWindFrame : default,
             };
     }
 
@@ -96,9 +102,7 @@ internal sealed unsafe partial class GpuDevice
             var eye = blended == 0 ? default : new PropPoint(Math.Round(scene.PropEye.X * 4) / 4,
                 Math.Round(scene.PropEye.Y * 4) / 4, Math.Round(scene.PropEye.Z * 4) / 4);
             return casters == 0 ? default : new(stream, stream.ViewVersion, stream.Admission.ResidentColorRevision, casters, fading, blended, eye,
-                stream.HasMaskedShadowCasters ? _frameTerrainMaterials?.PropMaterials : null, Fading: false,
-                // Plants in the wind change the depth with every step of its time.
-                (casters & stream.WindModels) != 0 ? _propWindFrame : default);
+                stream.HasMaskedShadowCasters ? _frameTerrainMaterials?.PropMaterials : null, Fading: false, Wind: default);
         }
     }
 
@@ -162,7 +166,7 @@ internal sealed unsafe partial class GpuDevice
             if (!ReferenceEquals(state.Stream, stream))
                 return;
             var map = index == 0 ? work.Near : work.Far;
-            recorded = WithFade(state, map, new RenderScene { PropOrigin = work.PropOrigin, PropEye = work.PropEye });
+            recorded = WithMotion(state, map, new RenderScene { PropOrigin = work.PropOrigin, PropEye = work.PropEye });
             // The submission must refuse this recording when the cut changes, even if no prop is drawn.
             _propFrameStream = stream;
             _propFrameVersion = stream.ViewVersion;
