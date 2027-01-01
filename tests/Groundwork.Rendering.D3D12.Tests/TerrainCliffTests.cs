@@ -9,7 +9,7 @@ public sealed partial class PresentationSmokeTests
     private const float CliffRadius = 4000;
 
     [TestMethod]
-    public void TerrainCliffsNeedGrainDaylightAndASmallPlanet()
+    public void TerrainGrainCliffsNeedGrainDaylightAndASmallPlanet()
     {
         Assert.IsTrue(PlanetLocalFrame.Create(default).TryRebase(new PlanetVector(-3000, 2500, 900), out var frame));
         var camera = CliffCamera(frame, new(-3000, 2500, 900), true);
@@ -30,7 +30,7 @@ public sealed partial class PresentationSmokeTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void WarpTerrainCliffsGiveDistantWallsStructureThatStaysInPlace(bool shadows)
+    public void WarpTerrainGrainCliffsGiveDistantWallsStructureThatStaysInPlace(bool shadows)
     {
         // The wall faces Z. At the first place its plane holds the vertical, at the second one it is level ground.
         PlanetVector wall = new(CliffRadius + 200, 0, 0), ground = new(0, 0, CliffRadius);
