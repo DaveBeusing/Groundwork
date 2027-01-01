@@ -1008,7 +1008,8 @@ float4 PSPropsSurface(PropSurfaceVertex input) : SV_Target
 #if defined(PROP_SHADOWS)
     visibility = PropShadowVisibility(output);
 #endif
-    float wood = saturate(2 * input.Color.a - 1);
+    // One half is 128 of 255 after rounding. It must give exactly zero, because any rest would select the normal of the corner below.
+    float wood = saturate((255 * input.Color.a - 128.5) / 126.5);
     float size = dot(input.Normal, input.Normal);
     [branch] if (wood > 0 && size > 0)
     {
