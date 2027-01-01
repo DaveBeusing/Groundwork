@@ -54,6 +54,10 @@ assert before.keys() <= after.keys(), "Existing validation step removed"
 assert after.keys() - before.keys() == {"Verify CI orchestration contracts"}, "Unexpected workflow-step change"
 checks = 0
 frame_filter_additions = {
+    "Verify bounded offline spatial audio": (
+        'FullyQualifiedName~WindowsAudio"',
+        'FullyQualifiedName~WindowsAudio|FullyQualifiedName~InputTests|FullyQualifiedName~InputModeTests|FullyQualifiedName~KeyboardLayoutTests|FullyQualifiedName~HostLifecycleTests"',
+    ),
     "Verify portable optical composition and material basis": (
         'FullyQualifiedName~CloudLightingTests|FullyQualifiedName~GroundFogFieldTests',
         'FullyQualifiedName~CloudLightingTests|FullyQualifiedName~CloudLayerFieldTests|FullyQualifiedName~CloudLightRayValidationTests|FullyQualifiedName~RenderIceDirectionTests|FullyQualifiedName~RendererFrameAdmissionTests|FullyQualifiedName~GroundFogFieldTests',

@@ -10,6 +10,24 @@ The input producer runs only on the window thread. The simulation consumer captu
 
 The stop wait uses Core's settlement deadline and the caller's wait token. Core bounds teardown using its last trusted clock sample and system watchdog without invoking the injected clock during the wait. An expired deadline reports incomplete cleanup while the owner continues teardown. This keeps the runtime from releasing the window or its wake early.
 
+## Text input and cursor
+
+The module implements `IHostInputModes`. A host that never calls it sees no difference.
+
+`SetTextInput(true)` reports what the player types with the active keyboard layout as `CharacterTyped` events. Windows composes dead keys and the host joins surrogate pairs. Enter, Backspace, the arrows and Ctrl combinations stay key events, which do not repeat. A text field repeats them itself while `HeldControls` contains the key. A key that is already held when text input starts, or when the focus returns, types nothing until its next press. Turn text input on only while a field is open. Otherwise held keys fill the transition buffer with characters.
+
+`SetCursorMode` selects one of three modes:
+
+| Mode | Cursor | Mouse reports |
+| --- | --- | --- |
+| `Free` | visible | position |
+| `Hidden` | invisible over the client area | position |
+| `Captured` | invisible, stands still | relative movement in `PointerMotion` |
+
+`Captured` holds the cursor where it is, so neither the view nor the cursor jumps when a menu opens or closes. Only a cursor outside the client area moves to its edge, because a click there would leave the window. The movement comes from raw input. It has no pointer acceleration and does not depend on the display scale. Remote desktops and virtual machines report places instead, and the host turns them into movement. `SetCursorPos` moves no captured view, so automated input has to send relative mouse movement.
+
+Focus loss, minimize, close, the window menu and a press on the window frame free the cursor at once. The requested mode returns on its own when the window is open and focused again. Windows can drop the hold, for example when another program sets its own. The next mouse move restores it.
+
 ## Presentation target
 
 After startup, a Windows renderer can acquire the exclusive target using
