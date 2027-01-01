@@ -41,6 +41,9 @@ public readonly record struct RenderWater(double RadiusMeters, PropPoint Eye, do
     /// <summary>A cheaper sea on the smooth sphere. It has fewer waves, which only change the slope, and no foam.</summary>
     public bool Simple { get; init; }
 
+    /// <summary>The pattern of sunlight that waves draw on shallow ground. It needs sunlight, and a simple sea has none.</summary>
+    public bool SeabedLight { get; init; }
+
     public const double MinimumRadiusMeters = 256;
     public const double MaximumRadiusMeters = 1e8;
     public const float MaximumRadiance = 1024;
