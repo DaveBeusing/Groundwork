@@ -37,13 +37,18 @@ of the sun stays visible.
 
 - Ground: its color from a coarse map, lit by the sun through the air and by half
   of the light that the air scatters.
-- Air: single scattering between the ground and the eye, from tables that the
-  constructor fills.
+- Air: single scattering at six heights between the ground and the eye. Each place
+  takes its own sunlight from a table that the constructor fills, because at dusk
+  only the high air is lit.
+
+The color map is averaged to 16 columns and 8 rows. Finer details do not change the
+light on an object much, and the rays could not follow them without flicker.
 
 The result is kept as ten moments for each color channel: the sum, three linear
 parts and six products. `RenderPlanetLight` turns them into the light on a surface
 with any normal. It has seven rows of four numbers, so the shader needs a few
-multiplications and no texture.
+multiplications and no texture. The weights of the moments follow the apparent size
+of the planet, because from far away it is almost a point.
 
 ## What takes the light
 
@@ -63,20 +68,21 @@ vertex format and the number of draws stay the same.
 ## Accuracy
 
 The tests compare both parts with a fine integration over the disc and the globe,
-for a small planet and for one with half the radius of the Earth.
+for two small planets with little and much haze and for one with half the radius of
+the Earth, from the ground to five radii above it and with many cases at dusk.
 
 | Value | Largest difference | Limit |
 | --- | --- | --- |
 | Sunlight, as part of full sunlight | 0.08 % | 2 % |
-| Light from the planet, as part of the brightest light of that place | 4.0 % | 5 % |
+| Light from the planet, as part of the brightest light of that place | 4.4 % | 5 % |
 
-At the edge of the night, where almost no light is left, an absolute limit of
-0.0025 applies instead. Steps between neighbouring places get smaller by the same
+Where the brightest light is below 2 % of the sunlight, an absolute limit of 0.001
+applies instead. Steps between neighbouring places get smaller by the same
 factor as their distance, so there is no jump between the ground and space or
 during a day.
 
-One call takes about 15 µs on a development machine and allocates nothing. The
-tables need about 2 ms in the constructor.
+One call takes about 13 µs on a development machine and allocates nothing. The
+tables need about 1 ms in the constructor.
 
 ## Limits
 

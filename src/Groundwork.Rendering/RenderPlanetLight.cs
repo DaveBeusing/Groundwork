@@ -16,11 +16,15 @@ public readonly record struct RenderPlanetLight
     private const float Maximum = 64;
 
     /// <summary>Sums of light over directions, each times its solid angle: alone, times x, y and z, and times their products.</summary>
+    /// <param name="edge">Cosine between straight down and the edge of the globe.</param>
     internal RenderPlanetLight(Vector3 sum, Vector3 x, Vector3 y, Vector3 z, Vector3 xy, Vector3 yz, Vector3 zx,
-        Vector3 xx, Vector3 yy, Vector3 zz)
+        Vector3 xx, Vector3 yy, Vector3 zz, float edge)
     {
-        // The cosine of a surface toward a direction, cut off behind it, is close to 3/32 + c/2 + 15/32 c².
-        const float constant = 3 / 32f / MathF.PI, linear = 0.5f / MathF.PI, square = 15 / 32f / MathF.PI;
+        // The cosine of a surface toward a direction, cut off behind it, is close to 3/32 + c/2 + 15/32 c². From far away the globe
+        // is almost a point, and then the cosine alone is exact, because the sum is cut off at zero.
+        var narrow = MathF.Max(1 - MathF.Sqrt(MathF.Max(1 - edge, 0)) / 0.55f, 0);
+        narrow *= narrow;
+        float constant = 3 / 32f / MathF.PI * (1 - narrow), linear = 0.5f / MathF.PI * (1 + narrow), square = 15 / 32f / MathF.PI * (1 - narrow);
         var rest = constant * sum + square * zz;
         (x, y, z) = (linear * x, linear * y, linear * z);
         (xy, yz, zx) = (2 * square * xy, 2 * square * yz, 2 * square * zx);

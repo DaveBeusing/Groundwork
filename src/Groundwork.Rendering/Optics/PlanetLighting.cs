@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.Intrinsics;
 
 namespace Groundwork.Rendering.Optics;
 
@@ -12,31 +13,34 @@ public readonly record struct PlanetIllumination(Vector3 Sunlight, RenderPlanetL
 /// <remarks>
 /// The sun is a disc of even brightness. Each of its strips around the center of the planet passes its own way through the air.
 /// The globe is the sphere of the sky. Its ground is lit by the sun through the air and by half of the light that the air scatters.
-/// The air above it adds its own single scattering, lit from where the sun stands over the brightest part of each ray. Hills, and clouds as bodies, do not stop any light here.
+/// The air above it adds its own single scattering, lit at several heights on each ray. Hills, and clouds as bodies, do not stop any light here.
 /// Everything that depends on the air alone is in small tables from the constructor. A call allocates nothing and keeps nothing,
 /// so the same place and sun always give the same light. Calls from several threads are safe.
 /// </remarks>
 public sealed class PlanetLighting
 {
-    private const int DepthEntries = 128, SunEntries = 96, ViewEntries = 24, HeightEntries = 16;
-    private const int SunStride = ViewEntries * HeightEntries;
+    private const int DepthEntries = 128, SunEntries = 64, HeightEntries = 32;
     // Nothing is left of an exponential profile behind this many scale heights.
     private const double Heights = 20;
-    private static readonly (double At, double Weight)[] s_path = Gauss(16), s_strips = Gauss(12), s_rings = Gauss(8), s_layer = Gauss(3);
-    private const int Spokes = 12;
+    private static readonly (double At, double Weight)[] s_path = Gauss(16), s_strips = Gauss(12), 
+        // More of them near the ground, where the air is dense.
+        s_steps = [.. Gauss(6).Select(static step => (step.At * step.At, 2 * step.At * step.Weight))],
+        // Closer together at the edge of the globe, where the bright air is thin.
+        s_rings = [.. Gauss(8).Select(static ring => (ring.At * ring.At, 2 * ring.At * ring.Weight))];
+    private const int Spokes = 12, PhaseParts = 4;
     private static readonly (float Sine, float Cosine)[] s_spokes =
         [.. Enumerable.Range(0, Spokes).Select(static spoke => MathF.SinCos((spoke + 0.5f) * MathF.Tau / Spokes))];
+    private static readonly float[] s_phases =
+        [.. Enumerable.Range(0, Spokes / 2 * PhaseParts).Select(static part => MathF.Cos((part + 0.5f) * MathF.Tau / (Spokes * PhaseParts)))];
 
     private readonly double _radius, _top, _rayleighHeight, _aerosolHeight, _sunAngle;
-    private readonly Vector3 _rayleighLoss, _aerosolLoss;
+    private readonly Vector3 _rayleighLoss, _aerosolLoss, _rayleighLight, _aerosolLight;
     private readonly PlanetColors _colors;
-    private readonly float _lowestSun;
     private readonly double _airHeight; // Above it is next to nothing.
     private readonly float _bounce; // Scattered share of the lost light, and half of it goes down.
     private readonly Vector2[] _depths = new Vector2[DepthEntries];
-    // Where on the way up each kind of air scatters most while the sun stands at the horizon.
-    private readonly Vector2[] _ways = new Vector2[SunStride];
-    private readonly Vector3[] _rayleigh = new Vector3[SunEntries * SunStride], _aerosol = new Vector3[SunEntries * SunStride];
+    // What is left of the sunlight at each height, from the horizon there to the zenith.
+    private readonly Vector3[] _sunlight = new Vector3[HeightEntries * SunEntries];
 
     /// <param name="sky">Only the planet, its air and the size of the sun count. The camera and the direction of the sun do not.</param>
     /// <param name="colors">What the planet sends back.</param>
@@ -48,6 +52,7 @@ public sealed class PlanetLighting
         (_radius, _top, _rayleighHeight, _aerosolHeight) =
             (sky.PlanetRadiusMeters, sky.AtmosphereRadiusMeters, sky.RayleighHeightMeters, sky.AerosolHeightMeters);
         (_rayleighLoss, _aerosolLoss, _sunAngle, _colors) = (sky.RayleighExtinction, sky.AerosolExtinction, sky.SunAngularRadius, colors);
+        (_rayleighLight, _aerosolLight) = (sky.RayleighScattering, sky.AerosolScattering);
         var lost = _rayleighLoss * (float)_rayleighHeight + _aerosolLoss * (float)_aerosolHeight;
         var scattered = sky.RayleighScattering * (float)_rayleighHeight + sky.AerosolScattering * (float)_aerosolHeight;
         _bounce = lost == Vector3.Zero ? 0 : 0.5f * (scattered.X + scattered.Y + scattered.Z) / (lost.X + lost.Y + lost.Z);
@@ -57,9 +62,17 @@ public sealed class PlanetLighting
             var up = (double)entry / (DepthEntries - 1);
             _depths[entry] = Depth(_radius, up * up);
         }
-        _lowestSun = -(float)Math.Sqrt(1 - _radius / _top * (_radius / _top));
         _airHeight = Math.Min(_top - _radius, Math.Max(_rayleighHeight, _aerosolHeight) * Heights);
-        FillScattering(sky);
+        for (var layer = 0; layer < HeightEntries; layer++)
+        {
+            var radius = _radius + _airHeight * layer * layer / ((HeightEntries - 1) * (HeightEntries - 1));
+            var horizon = Horizon(radius);
+            for (var entry = 0; entry < SunEntries; entry++)
+            {
+                var part = (double)entry / (SunEntries - 1);
+                _sunlight[layer * SunEntries + entry] = Passes(Depth(radius, horizon + (1 - horizon) * part * part));
+            }
+        }
     }
 
     /// <param name="eye">Place in metres from the center of the planet.</param>
@@ -136,6 +149,7 @@ public sealed class PlanetLighting
     private RenderPlanetLight Globe(double distance, Vector3 up, Vector3 sun, Vector3 sunlight)
     {
         var ratio = _radius / distance;
+        double rises = Vector3.Dot(up, sun);
         var edge = Math.Sqrt(Math.Max(1 - ratio * ratio, 0));
         // Without this the small part that is seen from far away loses its digits.
         var width = ratio * ratio / (1 + edge);
@@ -147,9 +161,24 @@ public sealed class PlanetLighting
         var across = Vector3.Cross(up, aside);
         var height = Math.Max(distance - _radius, 0);
         var below = new Vector2((float)Math.Exp(-height / _rayleighHeight), (float)Math.Exp(-height / _aerosolHeight));
-        var layer = Math.Min((int)(Math.Sqrt(height / _airHeight) * (HeightEntries - 1)), HeightEntries - 2);
-        var above = (float)Math.Min((height - LayerHeight(layer)) / (LayerHeight(layer + 1) - LayerHeight(layer)), 1);
         Vector3 sum = default, x = default, y = default, z = default, xy = default, yz = default, zx = default, xx = default, yy = default, zz = default;
+        Span<Vector3> scattered = stackalloc Vector3[Spokes / 2];
+        // Places in the air between the ground and the eye. Every ray passes all these heights.
+        Span<Step> steps = stackalloc Step[s_steps.Length];
+        var top = Math.Min(height, _airHeight);
+        var thin = 1 - Math.Exp(-top / _rayleighHeight);
+        for (var step = 0; step < steps.Length; step++)
+        {
+            var (at, weight) = s_steps[step];
+            var rest = 1 - at * thin;
+            var high = -_rayleighHeight * Math.Log(rest);
+            var radius = _radius + high;
+            var layer = (float)Math.Sqrt(high / _airHeight) * (HeightEntries - 1);
+            var row = Math.Min((int)layer, HeightEntries - 2);
+            steps[step] = new(radius, weight * thin * _rayleighHeight / rest, new((float)rest, (float)Math.Exp(-high / _aerosolHeight)),
+                (float)Horizon(radius), row, layer - row);
+        }
+        Span<Scatter> scatters = stackalloc Scatter[s_steps.Length];
         foreach (var (at, weight) in s_rings)
         {
             var down = edge + width * at;
@@ -159,21 +188,43 @@ public sealed class PlanetLighting
             var way = Math.Max(distance * down - back, 0);
             // Both angles to the vertical, at the ground and at the eye.
             var rise = (float)(back / _radius);
-            var through = Vector2.Max(Column(rise) - below * Column((float)down), Vector2.Zero);
-            var passes = Passes(through);
-            // The table counts to space. This takes the part behind the eye away.
-            var beyond = Vector3.One / Passes(below * Column((float)down));
-            var column = MathF.Sqrt(rise) * (ViewEntries - 1);
-            var view = Math.Min((int)column, ViewEntries - 2);
-            var ways = Vector2.Lerp(Vector2.Lerp(_ways[view * HeightEntries + layer], _ways[view * HeightEntries + layer + 1], above),
-                Vector2.Lerp(_ways[(view + 1) * HeightEntries + layer], _ways[(view + 1) * HeightEntries + layer + 1], above), column - view);
-            var solid = (float)(weight * width * (Math.Tau / Spokes));
-            foreach (var (sine, cosine) in s_spokes)
+            // The tables count the air up to space, and this is the part behind the eye.
+            var behind = below * Column((float)down);
+            var passes = Passes(Vector2.Max(Column(rise) - behind, Vector2.Zero));
+            for (var step = 0; step < steps.Length; step++)
             {
+                ref readonly var place = ref steps[step];
+                var along = Math.Sqrt(Math.Max((place.Radius - miss) * (place.Radius + miss), 1e-12 * _radius * _radius));
+                var left = Passes(Vector2.Max(place.Density * Column((float)(along / place.Radius)) - behind, Vector2.Zero)) *
+                    (float)(place.Height * place.Radius / along);
+                scatters[step] = new((float)(way - along + back), left * _rayleighLight * place.Density.X * (3 / 16f),
+                    left * _aerosolLight * place.Density.Y * MathF.PI);
+            }
+            var solid = (float)(weight * width * (Math.Tau / Spokes));
+            float sideways = (float)flat * Vector3.Dot(aside, sun), upward = -(float)(down * rises);
+            for (var spoke = 0; spoke < Spokes; spoke++)
+            {
+                var (sine, cosine) = s_spokes[spoke];
                 var toward = (aside * cosine + across * sine) * (float)flat - up * (float)down;
                 var ground = Vector3.Normalize(up * (float)distance + toward * (float)way);
                 var high = Vector3.Dot(ground, sun);
-                var light = beyond * Scattered(high, rise, layer, above, ways, Vector3.Dot(toward, sun));
+                // The air looks the same on both sides of the plane through the sun.
+                if (spoke < Spokes / 2)
+                {
+                    // Haze around the sun is bright in a smaller angle than the one between two spokes.
+                    var haze = 0f;
+                    for (var part = spoke * PhaseParts; part < (spoke + 1) * PhaseParts; part++)
+                        haze += AerosolPhase(upward + sideways * s_phases[part]);
+                    haze /= PhaseParts;
+                    var turn = Vector3.Dot(toward, sun);
+                    var air = 1 + turn * turn;
+                    Vector3 found = default;
+                    for (var step = 0; step < steps.Length; step++)
+                        found += Sunlit(steps[step], (float)((distance * rises + scatters[step].Way * turn) / steps[step].Radius)) *
+                            (air * scatters[step].Rayleigh + haze * scatters[step].Aerosol);
+                    scattered[spoke] = found;
+                }
+                var light = scattered[Math.Min(spoke, Spokes - 1 - spoke)];
                 if (high > 0)
                     light += passes * _colors.Read(ground) * Daylight(high);
                 light *= sunlight * solid;
@@ -184,42 +235,44 @@ public sealed class PlanetLighting
                 (xx, yy, zz) = (xx + alongX * toward.X, yy + alongY * toward.Y, zz + alongZ * toward.Z);
             }
         }
-        return new(sum, x, y, z, xy, yz, zx, xx, yy, zz);
+        return new(sum, x, y, z, xy, yz, zx, xx, yy, zz, (float)edge);
     }
 
     /// <summary>Light on level ground.</summary>
-    internal Vector3 Daylight(float high)
+    private Vector3 Daylight(float high)
     {
-        var passes = Passes(Column(high));
+        // The lowest row of the table starts at the same horizon.
+        var column = MathF.Sqrt(Math.Clamp(high, 0, 1)) * (SunEntries - 1);
+        var entry = Math.Min((int)column, SunEntries - 2);
+        var passes = Vector3.Lerp(_sunlight[entry], _sunlight[entry + 1], column - entry);
         return high * (passes + _bounce * (Vector3.One - passes));
     }
 
-    /// <summary>Light that the air between the ground and a height scatters along a ray from the ground, as it arrives in space.</summary>
-    /// <param name="ways">Where on the ray each kind of air scatters most, in metres from the ground.</param>
-    /// <param name="cosine">Between the ray, seen from its far end, and the sun. Scattered light goes on with the same cosine.</param>
-    private Vector3 Scattered(float high, float rise, int layer, float above, Vector2 ways, float cosine)
+    /// <summary>Share of the sunlight at a place in the air.</summary>
+    /// <param name="high">Cosine between the sun and the direction up over there.</param>
+    private Vector3 Sunlit(in Step place, float high)
     {
-        var view = MathF.Sqrt(rise) * (ViewEntries - 1);
-        var column = Math.Min((int)view, ViewEntries - 2);
-        view -= column;
-        return Read(_rayleigh, ways.X) * (3 / 16f * (1 + cosine * cosine)) + Read(_aerosol, ways.Y) * (MathF.PI * AerosolPhase(cosine));
-
-        Vector3 Read(Vector3[] table, float way)
-        {
-            // Over there the sun stands at another height than over the ground at the start of the ray.
-            var radius = (float)_radius;
-            var there = (radius * high - way * cosine) / MathF.Sqrt(radius * radius + way * (way + 2 * radius * rise));
-            if (there <= _lowestSun)
-                return Vector3.Zero;
-            var sun = (there - _lowestSun) / (1 - _lowestSun) * (SunEntries - 1);
-            var row = Math.Min((int)sun, SunEntries - 2);
-            var first = row * SunStride + column * HeightEntries + layer;
-            return Vector3.Lerp(Row(table, first), Row(table, first + SunStride), sun - row);
-        }
-
-        Vector3 Row(Vector3[] table, int at) => Vector3.Lerp(Vector3.Lerp(table[at], table[at + 1], above),
-            Vector3.Lerp(table[at + HeightEntries], table[at + HeightEntries + 1], above), view);
+        // The size of the sun makes the shadow of the planet soft.
+        var over = high - place.Horizon;
+        var seen = Math.Clamp(0.5f + over / (2 * (float)_sunAngle), 0, 1);
+        if (seen == 0)
+            return Vector3.Zero;
+        var column = MathF.Sqrt(Math.Clamp(over / (1 - place.Horizon), 0, 1)) * (SunEntries - 1);
+        var entry = Math.Min((int)column, SunEntries - 2);
+        column -= entry;
+        var first = place.Row * SunEntries + entry;
+        return seen * Vector3.Lerp(Vector3.Lerp(_sunlight[first], _sunlight[first + 1], column),
+            Vector3.Lerp(_sunlight[first + SunEntries], _sunlight[first + SunEntries + 1], column), place.Above);
     }
+
+    // Cosine between the direction up and the edge of the planet.
+    private double Horizon(double radius) => -Math.Sqrt(Math.Max((radius - _radius) * (radius + _radius), 0)) / radius;
+
+    // Distance from the center, metres of height that it stands for, density of both kinds of air, and where it is in the table.
+    private readonly record struct Step(double Radius, double Height, Vector2 Density, float Horizon, int Row, float Above);
+
+    // Metres from the eye, and what reaches the eye from there for even light from all sides.
+    private readonly record struct Scatter(float Way, Vector3 Rayleigh, Vector3 Aerosol);
 
     /// <summary>The same forward scattering as in Sky.hlsl.</summary>
     internal static float AerosolPhase(float cosine)
@@ -228,62 +281,10 @@ public sealed class PlanetLighting
         return 0.0286479f / (wide * MathF.Sqrt(wide));
     }
 
-    // Light that the air between the ground and each height scatters toward space, along straight ways up. The sun stands as high
-    // as on the ground below.
-    private void FillScattering(in RenderSky sky)
-    {
-        Span<Vector3> sunlight = stackalloc Vector3[SunEntries];
-        Span<Vector3> rayleigh = new Vector3[SunStride / HeightEntries * SunEntries], aerosol = new Vector3[rayleigh.Length];
-        Span<Vector2> weights = stackalloc Vector2[ViewEntries], ways = stackalloc Vector2[ViewEntries];
-        for (var layer = 1; layer < HeightEntries; layer++)
-        {
-            double from = LayerHeight(layer - 1), to = LayerHeight(layer);
-            foreach (var (at, weight) in s_layer)
-            {
-                var height = from + (to - from) * at;
-                var radius = _radius + height;
-                for (var sun = 0; sun < SunEntries; sun++)
-                {
-                    var high = (double)_lowestSun + (1 - (double)_lowestSun) * sun / (SunEntries - 1);
-                    sunlight[sun] = high < 0 && radius * Math.Sqrt(1 - high * high) < _radius ? Vector3.Zero : Passes(Depth(radius, high));
-                }
-                var low = Passes(Depth(radius, 0));
-                var density = new Vector2((float)Math.Exp(-height / _rayleighHeight), (float)Math.Exp(-height / _aerosolHeight));
-                for (var view = 0; view < ViewEntries; view++)
-                {
-                    var rise = Math.Pow((double)view / (ViewEntries - 1), 2);
-                    var sine = _radius / radius * Math.Sqrt(1 - rise * rise);
-                    var along = Math.Sqrt(1 - sine * sine);
-                    var step = (float)(weight * (to - from) / along);
-                    var passes = Passes(density * Column((float)along));
-                    var brightness = (float)(Luma(low * passes) * step) * density;
-                    weights[view] += brightness;
-                    ways[view] += brightness * (float)(radius * along - _radius * rise);
-                    for (var sun = 0; sun < SunEntries; sun++)
-                    {
-                        var light = sunlight[sun] * passes * step;
-                        rayleigh[sun * ViewEntries + view] += light * sky.RayleighScattering * density.X;
-                        aerosol[sun * ViewEntries + view] += light * sky.AerosolScattering * density.Y;
-                    }
-                }
-            }
-            for (var view = 0; view < ViewEntries; view++)
-                _ways[view * HeightEntries + layer] = new(Part(ways[view].X, weights[view].X), Part(ways[view].Y, weights[view].Y));
-            for (var entry = 0; entry < rayleigh.Length; entry++)
-                (_rayleigh[entry * HeightEntries + layer], _aerosol[entry * HeightEntries + layer]) = (rayleigh[entry], aerosol[entry]);
-        }
-    }
-
-    private static float Part(float part, float whole) => whole > 0 ? part / whole : 0;
-
-    private static float Luma(Vector3 light) => (light.X + light.Y + light.Z) / 3;
-
-    private double LayerHeight(int layer) => _airHeight * layer * layer / ((HeightEntries - 1) * (HeightEntries - 1));
-
     private Vector3 Passes(Vector2 depth)
     {
         var loss = Vector3.Min(_rayleighLoss * depth.X + _aerosolLoss * depth.Y, new(80));
-        return new(MathF.Exp(-loss.X), MathF.Exp(-loss.Y), MathF.Exp(-loss.Z));
+        return Vector128.Exp((-loss).AsVector128()).AsVector3();
     }
 
     /// <summary>Metres of ground air of both kinds on the way from the ground out of the air.</summary>

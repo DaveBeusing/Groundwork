@@ -11,19 +11,23 @@ public sealed class PropSunlightPlanetTests
 {
     private static readonly Vector3 s_ground = new(0.30f, 0.26f, 0.2f);
 
-    // A small planet of a game and one half as wide as the Earth with the same air.
-    internal static RenderSky Air(bool large) => large
+    // A small planet, one half as wide as the Earth with the same air, and a small planet with thin air and much haze.
+    internal static RenderSky Air(int kind) => kind == 2
+        ? new(new(0, 0, 4_100), -Vector3.UnitZ, Vector3.UnitY, 1, 4_096, 4_208, 40, 14, new(0.0012f, 0.0026f, 0.005f), new(0.00292f),
+            new(0.0014f, 0.003f, 0.006f), new(0.00324f), Vector3.UnitY, 16, 0.009f, 1)
+        : kind == 1
         ? new(new(0, 0, 3_400_000), -Vector3.UnitZ, Vector3.UnitY, 1, 3_390_000, 3_490_000, 8_000, 1_200, new(5.8e-6f, 13.5e-6f, 33.1e-6f),
             new(4e-6f), new(6.5e-6f, 15.4e-6f, 33.2e-6f), new(4.4e-6f), Vector3.UnitY, 16, 0.0047f, 1)
         : new(new(0, 0, 4_100), -Vector3.UnitZ, Vector3.UnitY, 1, 4_096, 4_416, 40, 12, new(0.0012f, 0.0026f, 0.005f), new(0.002f),
             new(0.0014f, 0.003f, 0.006f), new(0.0022f), Vector3.UnitY, 16, 0.009f, 1);
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void PlanetSunlightMatchesAFineIntegrationOfTheDisc(bool large)
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(2)]
+    public void PlanetSunlightMatchesAFineIntegrationOfTheDisc(int kind)
     {
-        var sky = Air(large);
+        var sky = Air(kind);
         var lighting = new PlanetLighting(sky, new(s_ground));
         double worst = 0, radius = sky.PlanetRadiusMeters, thick = sky.AtmosphereRadiusMeters - radius;
         var (full, half, dark) = (0, 0, 0);
@@ -52,16 +56,17 @@ public sealed class PropSunlightPlanetTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void PlanetLightMatchesAFineIntegrationOfTheGlobe(bool large)
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(2)]
+    public void PlanetLightMatchesAFineIntegrationOfTheGlobe(int kind)
     {
-        var sky = Air(large);
+        var sky = Air(kind);
         var colors = Map();
         var lighting = new PlanetLighting(sky, colors);
         double radius = sky.PlanetRadiusMeters, worst = 0;
-        foreach (var height in new[] { 1e-6, 0.001, 0.005, 0.02, 0.1, 0.3, 1, 2 })
-            foreach (var degrees in new[] { 0, 40, 75, 88, 95, 110, 140, 180 })
+        foreach (var height in new[] { 1e-6, 0.003, 0.01, 0.05, 0.3, 1, 5 })
+            foreach (var degrees in new[] { 0, 50, 80, 86, 90, 92, 94, 97, 110, 180 })
             {
                 var (sine, cosine) = Math.SinCos(degrees * Math.PI / 180);
                 var up = Vector3.Normalize(new(0.3f, 0.5f, 0.81f));
@@ -70,14 +75,14 @@ public sealed class PropSunlightPlanetTests
                 var eye = up * (float)(radius * (1 + height));
                 var light = lighting.At(eye, sun, Vector3.One).Planet;
                 var directions = Directions().ToArray();
-                var exact = Exact(sky, colors, lighting, eye, sun, directions);
+                var exact = Exact(sky, colors, eye, sun, directions);
                 var most = exact.Max(static value => value.Length());
                 var error = 0d;
                 for (var at = 0; at < directions.Length; at++)
                     error = Math.Max(error, (light.On(directions[at]) - exact[at]).Length());
-                // Over the evening side the light is so weak that its share says little. There it may miss 1/400 of the sunlight.
-                Assert.IsLessThan(Math.Max(0.05 * most, 0.0025), error, $"Height {height}, sun at {degrees} degrees, brightest {most}");
-                if (most > 0.05f)
+                // Over the evening side the light is so weak that its share says little. There it may miss 1/1000 of the sunlight.
+                Assert.IsLessThan(Math.Max(0.05 * most, 0.001), error, $"Height {height}, sun at {degrees} degrees, brightest {most}");
+                if (most > 0.02f)
                     worst = Math.Max(worst, error / most);
             }
         Console.WriteLine($"PLANETLIGHT globe: worst {worst:P2}");
@@ -92,6 +97,15 @@ public sealed class PropSunlightPlanetTests
             var (sine, cosine) = MathF.SinCos(index * 2.3999632f);
             yield return new(MathF.Sqrt(1 - z * z) * cosine, MathF.Sqrt(1 - z * z) * sine, z);
         }
+    }
+
+    private static PlanetColors NoisyMap()
+    {
+        var random = new Random(636);
+        var colors = new Vector3[64 * 32];
+        foreach (ref var color in colors.AsSpan())
+            color = new(random.NextSingle());
+        return new(64, 32, colors);
     }
 
     private static PlanetColors Map()
@@ -149,7 +163,7 @@ public sealed class PropSunlightPlanetTests
     }
 
     // Every ray to the ground with its own steps through the air, and at each step the true way to the sun.
-    private static Vector3[] Exact(RenderSky sky, PlanetColors colors, PlanetLighting lighting, Vector3 eye, Vector3 sun, Vector3[] directions)
+    private static Vector3[] Exact(RenderSky sky, PlanetColors colors, Vector3 eye, Vector3 sun, Vector3[] directions)
     {
         const int rings = 64, spokes = 64, steps = 24;
         double radius = sky.PlanetRadiusMeters, top = sky.AtmosphereRadiusMeters, distance = Math.Max(eye.Length(), radius);
@@ -158,6 +172,10 @@ public sealed class PropSunlightPlanetTests
         var across = Vector3.Cross(up, aside);
         var edge = Math.Sqrt(Math.Max(1 - radius / distance * (radius / distance), 0));
         var result = new Vector3[directions.Length];
+        // Half of what the air takes away by scattering reaches the ground.
+        var lost = sky.RayleighExtinction * (float)sky.RayleighHeightMeters + sky.AerosolExtinction * (float)sky.AerosolHeightMeters;
+        var turned = sky.RayleighScattering * (float)sky.RayleighHeightMeters + sky.AerosolScattering * (float)sky.AerosolHeightMeters;
+        var bounce = (turned.X + turned.Y + turned.Z) / (lost.X + lost.Y + lost.Z) / 2;
         var gate = new Lock();
         Parallel.For(0, rings, ring =>
         {
@@ -198,7 +216,10 @@ public sealed class PropSunlightPlanetTests
                 }
                 var sunHigh = Vector3.Dot(ground, sun);
                 if (sunHigh > 0)
-                    light += passes * colors.Read(ground) * lighting.Daylight(sunHigh);
+                {
+                    var day = Passes(sky, radius, Math.PI - Math.Acos(Math.Min(sunHigh, 1)), double.PositiveInfinity, 48);
+                    light += passes * colors.Read(ground) * (float)sunHigh * (day + bounce * (Vector3.One - day));
+                }
                 light *= (float)(solid / Math.PI);
                 for (var direction = 0; direction < directions.Length; direction++)
                     sums[direction] += light * MathF.Max(Vector3.Dot(directions[direction], toward), 0);
@@ -212,12 +233,13 @@ public sealed class PropSunlightPlanetTests
 
     // Half of the step must give about half of the change. A jump would stay as large.
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void PlanetLightChangesWithoutAJumpFromTheGroundToSpace(bool large)
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(2)]
+    public void PlanetLightChangesWithoutAJumpFromTheGroundToSpace(int kind)
     {
-        var sky = Air(large);
-        var lighting = new PlanetLighting(sky, Map());
+        var sky = Air(kind);
+        var lighting = new PlanetLighting(sky, NoisyMap());
         foreach (var degrees in new[] { 0, 30, 80, 91, 100, 130, 180 })
         {
             var (sine, cosine) = MathF.SinCos(degrees * MathF.PI / 180);
@@ -228,7 +250,7 @@ public sealed class PropSunlightPlanetTests
             Check($"A day at {height} radii", part =>
             {
                 var (sine, cosine) = MathF.SinCos(part * MathF.Tau);
-                return lighting.At(new(0, 0, sky.PlanetRadiusMeters * height), new(sine, 0, cosine), Vector3.One);
+                return lighting.At(new(0, 0, sky.PlanetRadiusMeters * height), Vector3.Normalize(new(sine, 0.01f, cosine)), Vector3.One);
             });
 
         static void Check(string name, Func<float, PlanetIllumination> at)
@@ -256,7 +278,7 @@ public sealed class PropSunlightPlanetTests
     [TestMethod]
     public void PlanetLightingChecksItsInput()
     {
-        var sky = Air(false);
+        var sky = Air(0);
         var lighting = new PlanetLighting(sky, new(s_ground));
         Assert.ThrowsExactly<ArgumentException>(() => new PlanetLighting(sky with { PlanetRadiusMeters = 0 }, new(s_ground)));
         Assert.ThrowsExactly<ArgumentException>(() => new PlanetColors(2, 1, [Vector3.One]));
@@ -276,16 +298,25 @@ public sealed class PropSunlightPlanetTests
         var map = new PlanetColors(4, 2, [new(0), new(0.2f), new(0.4f), new(0.6f), new(1), new(1), new(1), new(1)]);
         Assert.AreEqual(0.3f, map.Read(Vector3.Normalize(new(1, 10, 0.00001f))).X, 0.02f);
         Assert.AreEqual(1, map.Read(-Vector3.UnitY).X);
+        // A fine map keeps the mean of its parts, also if they do not fit.
+        var stripes = new Vector3[50 * 25];
+        for (var at = 0; at < stripes.Length; at++)
+            stripes[at] = new(at % 2, at / 50 / 24f, 0.3f);
+        map = new PlanetColors(50, 25, stripes);
+        Assert.AreEqual(0.5f, map.Read(Vector3.UnitX).X, 0.17f);
+        Assert.AreEqual(0.5f, map.Read(Vector3.UnitX).Y, 0.01f);
+        Assert.AreEqual(0.3f, map.Read(Vector3.Normalize(new(1, 2, 3))).Z, 1e-6f);
     }
 
     [TestMethod]
     public void PlanetLightingIsFastEnoughForEveryFrame()
     {
         var start = Stopwatch.GetTimestamp();
-        var lighting = new PlanetLighting(Air(false), Map());
+        var lighting = new PlanetLighting(Air(0), Map());
         var created = Stopwatch.GetElapsedTime(start);
         Vector3 sum = default;
-        for (var round = 0; round < 2; round++)
+        // The runtime still compiles during the first round.
+        for (var round = 0; round < 3; round++)
         {
             var before = GC.GetAllocatedBytesForCurrentThread();
             start = Stopwatch.GetTimestamp();
@@ -293,7 +324,7 @@ public sealed class PropSunlightPlanetTests
                 sum += lighting.At(new(0, 0, 4096 + at % 4096), Vector3.Normalize(new(1, 0, at % 7 * 0.3f - 1)), Vector3.One).Sunlight;
             var (allocated, took) = (GC.GetAllocatedBytesForCurrentThread() - before, Stopwatch.GetElapsedTime(start));
             Console.WriteLine($"PLANETLIGHT created in {created.TotalMilliseconds:F1} ms, {took.TotalMicroseconds / 20_000:F1} us for each place {sum.X > 0}");
-            Assert.AreEqual(0, allocated);
+            Assert.IsTrue(round == 0 || allocated == 0, $"{allocated} bytes in round {round}.");
         }
     }
 }
@@ -303,7 +334,7 @@ public sealed partial class PresentationSmokeTests
     // The eye looks along negative z. The planet lies behind it, so its light falls on the side of a prop that the eye sees.
     private static RenderPlanetLight LightFromBehindTheEye()
     {
-        var sky = PropSunlightPlanetTests.Air(false);
+        var sky = PropSunlightPlanetTests.Air(0);
         return new PlanetLighting(sky, new(new Vector3(0.9f, 0.6f, 0.3f)))
             .At(new(0, 0, -1.02f * sky.PlanetRadiusMeters), Vector3.Normalize(new(0.5f, 0.2f, -1)), new(0.9f)).Planet;
     }
