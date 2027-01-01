@@ -19,7 +19,7 @@ internal static class PropSkyLight
     internal static readonly Vector3 LeafThrough = new(0.48f, 0.52f, 0.20f);
 
     internal static Vector3 GroundLight(Vector3 up, Vector3 reflectance, in RenderSunlight sun) =>
-        reflectance * (sun.Ambient + sun.Direct * MathF.Max(Vector3.Dot(up, sun.Direction), 0));
+        reflectance * (sun.Ambient + (sun.EyeRangeMeters > 0 ? Vector3.Zero : sun.Direct * MathF.Max(Vector3.Dot(up, sun.Direction), 0)));
 
     /// <param name="normal">Unit normal on the seen side.</param>
     /// <param name="leaf">0 for wood and stone, 1 for a leaf.</param>
@@ -28,7 +28,8 @@ internal static class PropSkyLight
         var ambient = Vector3.Lerp(groundLight, sun.Ambient, 0.5f + 0.5f * Vector3.Dot(normal, up));
         var facing = Vector3.Dot(normal, sun.Direction);
         var front = new Vector3(Math.Clamp(facing, 0, 1));
-        var shared = LeafShared * Math.Clamp(Vector3.Dot(up, sun.Direction), 0, 1);
+        // A lamp at the eye lights only the seen side, so leaves share as much of it as that side takes.
+        var shared = LeafShared * Math.Clamp(sun.EyeRangeMeters > 0 ? facing : Vector3.Dot(up, sun.Direction), 0, 1);
         var through = new Vector3(shared) + LeafDirect * front + LeafThrough * ((1 - shared) * Math.Clamp(-facing, 0, 1));
         return ambient + sun.Direct * Vector3.Lerp(front, through, leaf);
     }

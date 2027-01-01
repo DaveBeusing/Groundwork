@@ -16,7 +16,8 @@ public enum D3D12ResourceOwner
     Texture,
     TextureStaging,
     Optical,
-    SceneColor
+    SceneColor,
+    UserInterface
 }
 
 /// <summary>Native resource counts and aligned backing bytes. Released totals are cumulative.</summary>
@@ -117,7 +118,7 @@ public struct D3D12ResourceSnapshot
     [InlineArray(Length)]
     internal struct OwnerBalances
     {
-        internal const int Length = 10;
+        internal const int Length = 11;
         private D3D12ResourceBalance _element;
     }
 
@@ -334,6 +335,9 @@ internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint obser
         HoldDrawResources();
         BeginSubmission(sequence, fence);
     }
+
+    /// <summary>A frame with only the interface keeps the sequence of the scene below it.</summary>
+    internal void BeginInterfaceDraw(ulong fence) => BeginDraw(_state.FrameSequence, fence);
 
     internal void BeginPresent(ulong fence, nint buffer)
     {

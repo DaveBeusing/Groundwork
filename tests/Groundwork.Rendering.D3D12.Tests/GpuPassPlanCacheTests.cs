@@ -132,6 +132,7 @@ public sealed class GpuPassPlanCacheTests
         yield return (shape with { Texture = texture }, shape with { Texture = texture with { Height = 8 } });
         yield return (shape with { Texture = texture }, shape with
             { Texture = texture with { Format = RenderResourceFormat.Rgba8UnormSrgb } });
+        yield return (shape, shape with { UserInterface = true });
         yield return (shape, shape with { MaterialConstants = true });
         var material = shape with { MaterialConstants = true };
         yield return (material, material with { MaterialMaps = [texture] });
@@ -144,6 +145,8 @@ public sealed class GpuPassPlanCacheTests
         yield return (preserved, preserved with { PreserveColor = true });
         var skyOnly = opaque with { Scene = false };
         yield return (skyOnly, skyOnly with { SkyInitializesColor = true });
+        var mask = shape with { Scene = false, Sky = false, SceneColor = true };
+        yield return (mask, mask with { PresentedScene = true });
     }
 
     private static GpuPassShape Shape(int width) => new(width, 48, 0,

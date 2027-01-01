@@ -16,7 +16,7 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// <summary>Optional view-depth fog for this camera submission.</summary>
     public RenderFog? Fog { get; init; }
 
-    /// <summary>Optional directional sunlight for volume terrain.</summary>
+    /// <summary>Optional directional sunlight for volume terrain, or a light at the eye. The latter casts no shadows.</summary>
     public RenderSunlight? Sunlight { get; init; }
 
     /// <summary>Optional untextured PBR inputs for this camera submission.</summary>
@@ -40,6 +40,10 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// <summary>Adds procedural fine structure to terrain without a material. Needs <see cref="Sunlight"/>.
     /// The opacity of the vertex color sets its strength: 255 is the full structure, 0 none.</summary>
     public bool TerrainGrain { get; init; }
+
+    /// <summary>Adds beds, cracks and mineral veins to the structure of <see cref="TerrainGrain"/> and needs it. The opacity of
+    /// the vertex color scales them too. Strong colors show as mineral in gray rock.</summary>
+    public bool TerrainRock { get; init; }
 
     /// <summary>Optional rain around the camera. Only the scene color output draws it.</summary>
     public RenderRain? Rain { get; init; }
@@ -110,6 +114,20 @@ public sealed partial class D3D12Renderer
         internal PropPoint Minimum { get; } = new(distant.MinimumMeters.X, distant.MinimumMeters.Y, distant.MinimumMeters.Z);
         internal PropPoint Maximum { get; } = new(distant.MaximumMeters.X, distant.MaximumMeters.Y, distant.MaximumMeters.Z);
         internal double OuterRadiusMeters { get; } = distant.OuterRadiusMeters;
+        private readonly bool _reachesHorizon = distant.ReachesHorizon;
+
+        /// <summary>With ground to the horizon the stored depth holds every occluder of the scene, like the globe of an orbital
+        /// session. Bounds of several kilometres leave no room for the rounding ledger of the exact proof, which then would
+        /// refuse every pixel. A far plane in front of the last ground would show sky there, so it keeps the exact proof.</summary>
+        internal bool CompletesScene(PropPoint eye, double farPlaneMeters)
+        {
+            if (!_reachesHorizon)
+                return false;
+            double x = Math.Max(Math.Abs(eye.X - Minimum.X), Math.Abs(eye.X - Maximum.X)),
+                y = Math.Max(Math.Abs(eye.Y - Minimum.Y), Math.Abs(eye.Y - Maximum.Y)),
+                z = Math.Max(Math.Abs(eye.Z - Minimum.Z), Math.Abs(eye.Z - Maximum.Z));
+            return x * x + y * y + z * z < farPlaneMeters * farPlaneMeters;
+        }
 
         /// <summary>Extends the box in which the foreground composite may use a stored opaque depth.</summary>
         /// <remarks>The same registration draws the sheet, so a stored depth is the first drawn surface there too.
@@ -557,6 +575,8 @@ public sealed partial class D3D12Renderer
             return false;
         }
 
+        // A light at the eye has no visible shadows.
+        var shadows = camera.TerrainShadows && camera.Sunlight is not { EyeRangeMeters: > 0 };
         frame = new(sequence, camera.ClearColor, new RenderScene(Matrix4x4.Identity, camera.Tint,
             Matrix4x4.CreateLookTo(local, camera.Forward, camera.Up), camera.FieldOfView, camera.NearPlane, camera.FarPlane)
         {
@@ -565,16 +585,17 @@ public sealed partial class D3D12Renderer
             Fog = camera.Fog,
             Rain = camera.Rain,
             Water = camera.Water,
-            CloudShadows = camera.CloudShadows,
+            CloudShadows = camera.Sunlight is { EyeRangeMeters: > 0 } ? null : camera.CloudShadows,
             Sunlight = camera.Sunlight,
             TerrainMaterial = camera.TerrainMaterial,
-            ShadowOrigin = camera.TerrainShadows ? new(camera.View.Frame.Origin.X,
+            ShadowOrigin = shadows ? new(camera.View.Frame.Origin.X,
                 camera.View.Frame.Origin.Y, camera.View.Frame.Origin.Z) : null,
-            PropShadows = camera.TerrainShadows && camera.PropShadows,
+            PropShadows = shadows && camera.PropShadows,
             PropSunlight = camera.PropSunlight,
             PropGroundReflectance = camera.PropGroundReflectance,
             TerrainGrainOffset = camera is { TerrainGrain: true, Sunlight: not null, TerrainMaterial: null }
                 ? GrainOffset(camera.View.Frame.Origin) : null,
+            TerrainRock = camera.TerrainRock,
         }) { Sky = camera.Sky };
         return frame.IsValid;
     }

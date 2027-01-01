@@ -48,7 +48,8 @@ public enum InputEventKind
     Released,
     PointerMoved,
     WheelScrolled,
-    FocusCleared
+    FocusCleared,
+    CharacterTyped
 }
 
 public enum InputDevice
@@ -87,18 +88,32 @@ public readonly record struct InputEvent(
     ulong Sequence,
     long Timestamp,
     InputPoint Position,
-    int WheelDelta);
+    int WheelDelta)
+{
+    public Rune Character { get; init; }
+}
 
 public sealed record InputSnapshot(
     ulong LastSequence,
     ImmutableArray<InputEvent> Events,
     ImmutableArray<InputControl> HeldControls,
     InputPoint? PointerPosition,
-    bool TransitionLoss);
+    bool TransitionLoss)
+{
+    public InputPoint PointerMotion { get; init; }
+}
 
 public interface IInputSource
 {
     InputSnapshot Capture();
+}
+
+public enum CursorMode { Free = 1, Hidden, Captured }
+
+public interface IHostInputModes
+{
+    void SetCursorMode(CursorMode mode);
+    void SetTextInput(bool enabled);
 }
 
 public enum HostWindowPhase { Starting = 1, Open, Minimized, Closing, Closed }
@@ -119,6 +134,12 @@ public interface IHostWindowStateSource
 `ImmutableArray<T>` is `System.Collections.Immutable.ImmutableArray<T>`. Capture returns non-default arrays in one coherent snapshot. It drains the retained ordered transitions for the single simulation consumer and reads current held state independently of transition retention. Held controls are unique and sorted by their numeric code. Sequence starts at one and is authoritative when timestamps tie. Exhaustion is a typed runtime fault. Timestamp comes from the same injected monotonic clock as scheduler samples. `LastSequence` is the highest input event sequence generated at capture, including dropped transitions, or zero before the first event. `TransitionLoss` identifies loss since the previous capture.
 
 Keyboard and mouse presses/releases carry a valid `Control`. Mouse movement carries client-relative coordinates. Wheel events identify the wheel axis and carry signed normalized 1/120-detent units. A focus clear has device `Host` and control `None`. Unused payload fields are zero. Focus loss or close immediately clears held state and resets pointer position to unknown even if there is no transition space. An unsupported native control emits no input event. L1 validates a positive transition capacity at initialization and owns the platform mapping and producer.
+
+`IHostInputModes` is optional for a host and starts with a free cursor and without typed characters. Then the events, the cursor and `PointerMotion` are as without it. Calls are valid from any thread and take effect on the window thread, in the order of its messages.
+
+`CharacterTyped` has device `Keyboard`, control `None` and one complete Unicode scalar in `Character`, which is never a control character. It follows the press that caused it, shares the capacity and the sequence of the other events, and repeats while the key is held. A focus clear removes the typed characters that are still in the buffer, so a gap in the sequence there is no loss.
+
+`Hidden` and `Captured` apply only while the window is open, focused and outside of a native drag or menu. In every other state the cursor is visible and free. `Captured` emits no `PointerMoved` and has no pointer position. `PointerMotion` is the sum of the relative movement since the previous capture, so a fast mouse cannot fill the buffer. After `Captured` the pointer position is known again without an event.
 
 Resize, minimize and focus also update the coherent host window snapshot. The revision advances on each state change without wrap. Zero client size before creation or while minimized is valid. A snapshot may coalesce size changes between reads. Closing latches the independent stop request and prevents returning to `Open`. Readers receive no native handles and run no callbacks on the message pump.
 
