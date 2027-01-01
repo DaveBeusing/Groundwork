@@ -6,7 +6,7 @@ namespace Groundwork.Rendering.D3D12.Tests;
 
 /// <summary>The image steps on the CPU reference. SceneOutputImageTests compares the GPU with it.</summary>
 [TestClass]
-public sealed class ImageEffectsTests
+public sealed class SceneOutputImageEffectsTests
 {
     private static readonly RenderAutoExposure Full = new(1000) { Strength = 1, MinimumStops = -8, MaximumStops = 8 };
 
