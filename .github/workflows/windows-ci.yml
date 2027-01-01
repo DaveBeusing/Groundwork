@@ -89,7 +89,7 @@ jobs:
           Import-Module ./.github/scripts/CiBuild.psm1 -Force
           Invoke-CiDotnet test tests/Groundwork.Audio.Tests -c Release -p:RestoreLockedMode=true
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Invoke-CiDotnet test tests/Groundwork.Platform.Windows.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~WindowsAudio"
+          Invoke-CiDotnet test tests/Groundwork.Platform.Windows.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~WindowsAudio|FullyQualifiedName~InputTests|FullyQualifiedName~InputModeTests|FullyQualifiedName~KeyboardLayoutTests|FullyQualifiedName~HostLifecycleTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify portable density hierarchy against canonical sampled cells
