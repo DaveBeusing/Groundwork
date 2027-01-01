@@ -160,14 +160,8 @@ internal sealed unsafe partial class GpuDevice
         draws = 0;
         var pipeline = useMaterial ? _propMaterialFadePipeline : _propFadePipeline;
         if (_propFadeSpanCount == 0 || pipeline == null) return false;
-        // Groups are drawn in table order, but a skipped group leaves its spans behind and a replay starts again.
-        var all = _propFadeSpans.AsSpan(0, _propFadeSpanCount);
-        var first = all.BinarySearch(new PropFadeSpan(start, 0, 0));
-        if (first < 0) first = ~first;
-        var last = first;
-        while (last < all.Length && all[last].Start < end) last++;
-        if (first == last) return false;
-        var spans = all[first..last];
+        var spans = PropFadeSpansOf(start, end);
+        if (spans.IsEmpty) return false;
 
         var settled = start;
         foreach (ref readonly var span in spans)
@@ -214,6 +208,17 @@ internal sealed unsafe partial class GpuDevice
             commands->DrawIndexedInstanced(indexCount, (uint)instances, 0, 0, 0);
             drawn++;
         }
+    }
+
+    // Groups are drawn in table order, but a skipped group leaves its spans behind and a replay starts again.
+    private ReadOnlySpan<PropFadeSpan> PropFadeSpansOf(int start, int end)
+    {
+        var all = _propFadeSpans.AsSpan(0, _propFadeSpanCount);
+        var first = all.BinarySearch(new PropFadeSpan(start, 0, 0));
+        if (first < 0) first = ~first;
+        var last = first;
+        while (last < all.Length && all[last].Start < end) last++;
+        return all[first..last];
     }
 
     private void ReleasePropFade()
