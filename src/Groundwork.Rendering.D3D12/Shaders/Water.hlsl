@@ -87,6 +87,10 @@ cbuffer WaterDraw : register(b1)
     float FogAmount;
 };
 Texture2D<float> SceneDepth : register(t0);
+// The copy reads two other textures at the same place.
+Texture2D<float4> OpticalColor : register(t0);
+Texture2D<float> OpticalDepth : register(t1);
+static const float WaterMark = 2;
 
 // Share of the direct sunlight that passes the clouds above this pixel.
 static float Open = 1;
@@ -786,7 +790,8 @@ WaterPixel Above(WaterVertex input, bool simple)
     // The scene behind already carries the fog of its own distance, which is close to this one where it shows.
     float fog = FogAmount * FogOpacity * saturate((viewDepth - FogStart) * FogScale);
     WaterPixel pixel;
-    pixel.Color = float4(color * (1 - fog) + Fog * fog * (1 - keep), 0);
+    // Only the optical target takes the alpha.
+    pixel.Color = float4(color * (1 - fog) + Fog * fog * (1 - keep), WaterMark);
     pixel.Keep = float4(keep, 1);
     return pixel;
 }
@@ -818,6 +823,22 @@ float WaterDepthPS(WaterVertex input) : SV_Depth
     if (!found)
         discard;
     return clamp(DepthScale - DepthOffset / (distance / rayLength), 0, LastDepth);
+}
+
+// The finished water of the optical world for the replayed world, which has the fog of its distance.
+float4 WaterCopyPS(WaterVertex input) : SV_Target
+{
+    int3 pixel = int3(input.Position.xy, 0);
+    float depth = OpticalDepth.Load(pixel);
+    // Nothing is loaded for the open sky.
+    [branch]
+    if (depth == 1)
+        discard;
+    float4 color = OpticalColor.Load(pixel);
+    if (color.a != WaterMark)
+        discard;
+    float fog = FogOpacity * saturate((DepthOffset / (DepthScale - depth) - FogStart) * FogScale);
+    return float4(lerp(color.rgb, Fog, fog), 1);
 }
 
 // The water between the scene and a camera below the surface.

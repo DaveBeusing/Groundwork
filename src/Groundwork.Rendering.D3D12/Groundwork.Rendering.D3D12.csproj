@@ -134,6 +134,7 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/Water.ps.dxil" LogicalName="Water.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/WaterSimple.ps.dxil" LogicalName="WaterSimple.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/WaterDepth.ps.dxil" LogicalName="WaterDepth.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/WaterCopy.ps.dxil" LogicalName="WaterCopy.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Underwater.ps.dxil" LogicalName="Underwater.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/PropShadow.vs.dxil" LogicalName="PropShadow.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/PropShadowFade.ps.dxil" LogicalName="PropShadowFade.ps.dxil" WithCulture="false" />

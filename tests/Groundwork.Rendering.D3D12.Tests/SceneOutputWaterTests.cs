@@ -90,22 +90,22 @@ public sealed partial class PresentationSmokeTests
         Assert.IsTrue(GpuPassPlan.TryCreate(shape, out var dry));
         Assert.IsTrue(GpuPassPlan.TryCreate(shape with { Water = true }, out var sea));
         Assert.IsTrue(GpuPassPlan.TryCreate(shape with { Underwater = true }, out var below));
-        Assert.HasCount(dry!.Passes.Length + (foreground ? 4 : 2), sea!.Passes);
+        Assert.HasCount(dry!.Passes.Length + (foreground ? 3 : 2), sea!.Passes);
         Assert.HasCount(dry.Passes.Length + 1, below!.Passes);
 
         var order = sea.Passes.Select(pass => pass.Id).ToArray();
         AssertOrder(order, GpuPassPlan.Props, GpuPassPlan.Water, GpuPassPlan.WaterDepth,
             foreground ? GpuPassPlan.OpticalComposite : GpuPassPlan.Sky, GpuPassPlan.Rain, GpuPassPlan.SceneOutput);
         if (foreground)
-            AssertOrder(order, GpuPassPlan.ForegroundLegacyTerrain, GpuPassPlan.ForegroundLegacyWater,
-                GpuPassPlan.ForegroundLegacyWaterDepth, GpuPassPlan.ForegroundLegacySky, GpuPassPlan.Clear);
+            AssertOrder(order, GpuPassPlan.ForegroundLegacySky, GpuPassPlan.Clear, GpuPassPlan.Water, GpuPassPlan.WaterDepth,
+                GpuPassPlan.ForegroundWaterCopy, GpuPassPlan.OpticalComposite);
         AssertOrder(below.Passes.Select(pass => pass.Id).ToArray(),
             foreground ? GpuPassPlan.OpticalComposite : GpuPassPlan.Sky, GpuPassPlan.Underwater, GpuPassPlan.Rain);
         Assert.AreEqual(RenderResourceState.ShaderRead, sea.Passes.Single(pass => pass.Id == GpuPassPlan.Water).Inputs.Single().State);
 
         // Where the composite covers every opaque pixel, only the optical world needs the water.
         Assert.IsTrue(GpuPassPlan.TryCreate(shape with { Water = true, CompositeOwnsOpaque = true }, out var owned));
-        Assert.IsTrue(order.Where(pass => pass != GpuPassPlan.ForegroundLegacyWater && pass != GpuPassPlan.ForegroundLegacyWaterDepth)
+        Assert.IsTrue(order.Where(pass => pass != GpuPassPlan.ForegroundWaterCopy)
             .SequenceEqual(owned!.Passes.Select(pass => pass.Id)));
 
         // Spray lies over sky and clouds, and rain falls in front of it.
@@ -336,6 +336,37 @@ public sealed partial class PresentationSmokeTests
             Assert.IsGreaterThan(dry.Pixels.Width * dry.Pixels.Height / 20, changed);
             Assert.AreEqual(altitude > 0, nearer > dry.Pixels.Width * dry.Pixels.Height / 20, $"{nearer} pixels are nearer.");
         }
+    }
+
+    /// <summary>Beyond the terrain that the composite can prove, the sea looks as without clouds and aurora.</summary>
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraSceneOutputFarWaterKeepsItsColor()
+    {
+        await using var run = await StartGroundFogRun(PlainSceneOutput);
+        await run.Resize(640, 360);
+        var camera = run.NaturalCamera(rise: -.15f);
+        var dry = await run.Draw(camera);
+        camera = camera with { Water = NaturalWater(camera, .5), Fog = new(new(.5f, .3f, .2f), 20, 120, .6f) };
+        var plain = await run.Draw(camera);
+        var composed = await run.Draw(camera with { Sky = LayeredForegroundSky(run.NaturalSky(rise: -.15f)) with { GroundFog = null } });
+        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, composed.Snapshot.OpticalStatus);
+        Assert.IsFalse(plain.Snapshot.TryGetPass(GpuPassPlan.ForegroundWaterCopy, out _));
+        Assert.IsTrue(composed.Snapshot.TryGetPass(GpuPassPlan.ForegroundWaterCopy, out _));
+        int far = 0, worst = 0;
+        for (var y = 0; y < plain.Pixels.Height; y++)
+        for (var x = 0; x < plain.Pixels.Width; x++)
+        {
+            var depth = plain.Pixels.DepthAt(x, y);
+            Assert.AreEqual(depth, composed.Pixels.DepthAt(x, y));
+            // The sea where it lies outside of the window of fine terrain.
+            if (depth >= dry.Pixels.DepthAt(x, y) || run.HeightAboveLandformOutsideWindow(camera, plain.Pixels, x, y, depth) is null) continue;
+            far++;
+            for (var channel = 0; channel < 3; channel++)
+                worst = Math.Max(worst, Math.Abs(plain.Pixels.ColorAt(x, y)[channel] - composed.Pixels.ColorAt(x, y)[channel]));
+        }
+        Console.WriteLine($"FAR WATER pixels={far}; worst difference={worst}");
+        Assert.IsGreaterThan(50, far);
+        Assert.IsLessThanOrEqualTo(2, worst);
     }
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]

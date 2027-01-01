@@ -32,13 +32,15 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
 | --- | --- | --- |
 | `Water` | terrain and objects | color, blended over the scene |
 | `WaterDepth` | `Water` | depth of the surface |
+| `ForegroundWaterCopy` | `WaterDepth`, on the foreground route | the finished water in the replayed world |
 | `Underwater` | sky, clouds and fog | color between the scene and a camera below the surface |
 | `Spray` | sky, clouds and fog, before rain | drops of breaking waves over the scene |
 
 - **Order:** after `WaterDepth` the surface counts as opaque. Sky, clouds, ground fog and rain end at it like at terrain.
-  The foreground route draws the opaque world twice, so it draws the water twice as well.
-  The globe of an orbital session is the exception: the composite covers every opaque pixel there, so the water in the
-  covered replay is left out.
+  The foreground route draws the opaque world twice, but computes the water once, in the optical world. `ForegroundWaterCopy`
+  puts the finished water into the replayed world, which stays in view where the composite has no proof, mostly far away. The
+  alpha of the optical target marks the water for it. The globe of an orbital session needs no copy, because the composite
+  covers every opaque pixel there.
 - **Ground below:** the pass reads the scene depth. The way through the water, down and back up, gives the color. A second
   shader output holds the part of the scene that stays for each color, so no copy of the scene is needed. Refraction does
   not bend the ground.
@@ -120,9 +122,8 @@ the depth target always allows a shader view.
   coast in view. `benchmarks/Measure-OpticalEffects.ps1` reports the passes as `waterUs`:
   the view `globe-down` fills the screen, and `layers-water` in `world-day` looks along the beach to the horizon.
   `clouds-reduced-water-simple` is the simple sea in the same view, and `clouds-reduced-water-seabed` adds the light on the ground.
-- On the reference laptop the first waves with height took 0.72 ms along the beach and 0.58 ms in `globe-down`. On a software
-  device the shader now needs 28 to 37 % less, which gives about 0.5 ms. The simple sea takes as long there as the sea before
-  waves had a height. A new GPU measurement is open.
+- On the reference laptop the full sea took 0.68 ms along the beach and the simple sea 0.20 ms, while the foreground route still
+  computed the water twice. It now does so once and copies the result. A new GPU measurement is open.
 - The waves do not follow the coast: without a map of the ground they do not turn towards the beach. They are a picture only.
   `RenderWater.RadiusMeters` stays the level for the game.
 - The pipelines are created on the render thread in the first frame with water. How long that takes is not measured yet.
