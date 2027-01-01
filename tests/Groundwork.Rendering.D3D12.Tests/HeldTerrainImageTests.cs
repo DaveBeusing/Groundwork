@@ -26,6 +26,7 @@ public sealed partial class PresentationSmokeTests
         await using var window = new WindowsHostModule(new WindowsHostOptions(title, 360, 280, 32),
             runtime.UiWake, runtime.RuntimeOwnership);
         var view = run.Terrain.ChangeView(PlanetLocalFrame.Create(default), 1);
+        // The fixture wall fills the window. Its color 0x5a9050 is tinted red, then green. Only the mask is pure blue.
         var maskColor = new Vector4(0, 0, 1, 1);
         try
         {
@@ -44,13 +45,13 @@ public sealed partial class PresentationSmokeTests
             await AwaitStatus(volume, state => state.LastPresentedSequence == 1, token);
             await run.Publish(1, cut: false, volume);
             await ShowTerrain(view, 2, new(1, 0, 0, 1));
-            await AwaitScreen(0x0000ff);
+            await AwaitScreen(0x00005a);
             Assert.IsFalse(volume.TryHoldTerrainImage(view, 3), "The view has not changed.");
 
             // The camera frame may still wait or be in flight when the view changes.
             var generation = Generation();
             Assert.AreEqual(RenderSubmissionResult.Accepted, volume.TrySubmitVolumeCamera(generation, 3,
-                VolumeCameraAt(view, 32, 4) with { ClearColor = new(1, 0, 0, 1) }));
+                VolumeCameraAt(view, 32, 4) with { Tint = new(1, 0, 0, 1) }));
             var next = run.Terrain.ChangeView(view.Frame, view.RendererEpoch);
             Assert.IsFalse(volume.TryHoldTerrainImage(view, 4), "The old view is revoked.");
             Assert.IsFalse(volume.TryHoldTerrainImage(next, 3), "The sequence is used.");
@@ -87,10 +88,10 @@ public sealed partial class PresentationSmokeTests
                 await AwaitStatus(volume, state => state.Surface == RenderSurfaceState.Drawable, token);
             }
             else
-                await AwaitScreen(hold ? 0x0000ffu : 0xff0000u);
+                await AwaitScreen(hold ? 0x00005au : 0xff0000u);
             var before = presents.Read(out _).Length;
             await ShowTerrain(next, 7, new(0, 1, 0, 1));
-            await AwaitScreen(0x00ff00);
+            await AwaitScreen(0x009000);
             if (!minimizedEdit) // A restored window may be probed with test presents.
                 Assert.HasCount(before + 1, presents.Read(out _));
 
@@ -113,10 +114,10 @@ public sealed partial class PresentationSmokeTests
 
             ulong Generation() => ((VolumeWorldRoot)run.World.Publication.Committed.Read().Root).Terrain.Generation;
 
-            async Task ShowTerrain(VolumeViewIdentity current, ulong sequence, Vector4 clear)
+            async Task ShowTerrain(VolumeViewIdentity current, ulong sequence, Vector4 tint)
             {
                 Assert.AreEqual(MeshReplacementSubmissionResult.Accepted, volume.TrySubmitVolumeTerrain(Generation(), sequence,
-                    VolumeCameraAt(current, 32, 4) with { ClearColor = clear }));
+                    VolumeCameraAt(current, 32, 4) with { Tint = tint }));
                 await AwaitStatus(volume, state => state.LastPresentedSequence == sequence, token);
             }
 
