@@ -7,7 +7,7 @@ namespace Groundwork.Rendering.D3D12.Tests;
 // WP16 packed frame selection with fused reference write (#114): exact parity with the per-instance
 // selection, reference build and change scan, and an unqualified alternating A/B timing screen.
 [TestClass]
-public sealed class PropPackedSelectionTests
+public sealed partial class PropPackedSelectionTests
 {
     private static readonly PropFrustumPlane[] Box = [new(Vector3.UnitX, 64), new(-Vector3.UnitX, 64),
         new(Vector3.UnitY, 64), new(-Vector3.UnitY, 64), new(Vector3.UnitZ, 64), new(-Vector3.UnitZ, 64)];
@@ -386,6 +386,49 @@ public sealed class PropPackedSelectionTests
             Assert.AreEqual(enabled, new D3D12PropCells(limits, 16, 42, 1, assets, packedSelection: true).Admission.PackedSelectionEnabled);
             Assert.IsFalse(new D3D12PropCells(limits, 16, 42, 1, assets, packedSelection: false).Admission.PackedSelectionEnabled);
         }
+    }
+
+    [TestMethod]
+    public void TheLastOfSixtyFourModelsIsSelectedClassifiedAndCastsShadow()
+    {
+        const int last = PropCellAdmission.MaximumModels - 1;
+        var mesh = RenderMesh.Create([Vector3.Zero, Vector3.UnitX, Vector3.UnitY], [0, 1, 2]);
+        var assets = Enumerable.Range(0, last + 2).Select(i => new D3D12PropAsset(new((uint)i + 1, 1, 1, 40, 6, 8), mesh, mesh) { CastsShadow = i == last }).ToArray();
+        PropCellLimits limits = new(1, 1, 64, 64, 2 * PropCellAdmission.MaximumModels);
+        foreach (var transparent in new[] { false, true })
+        {
+            // The first asset decides, so the last one keeps its bit in both cases.
+            assets[0] = assets[0] with { Transparent = transparent };
+            var stream = new D3D12PropCells(limits, 64, 42, 1, assets.AsSpan(0, last + 1), packedSelection: true);
+            Assert.AreEqual(1UL << last, stream.ShadowCasters);
+            var owner = stream.Admission;
+            PropCellKey key = new(0, 0, 0);
+            owner.Publish(new(Guid.Parse("11111111-1111-1111-1111-111111111111"), 1, 1, 1), [key]);
+            var placements = Enumerable.Range(0, last + 1).Select(i => new PropPlacement((uint)i, i, new(0, 0, 20), Quaternion.Identity, 1, uint.MaxValue)).ToArray();
+            Assert.AreEqual(PropCellResult.Accepted, owner.TryInstall(Stage(owner, key, default, placements)));
+
+            PropFrustumPlane[] planes = [new(Vector3.UnitX, 64), new(-Vector3.UnitX, 64), new(Vector3.UnitY, 64), new(-Vector3.UnitY, 64),
+                new(Vector3.UnitZ, 64), new(-Vector3.UnitZ, 64)];
+            owner.BeginFrame();
+            Assert.AreEqual(last + 1, owner.SelectFramePacked(default, planes, null, out _));
+            for (var group = 0; group < 2 * (last + 1); group++)
+                Assert.AreEqual(group & 1, owner.SelectedGroupCounts[group], "One far instance of every model.");
+            owner.AbortFrame();
+
+            Assert.AreEqual(!transparent, owner.TryGetOpticalOpaqueBounds(default, 1, out _));
+            var selection = new PropShadowSelection(last + 1);
+            owner.SelectShadowCasters(default, default, new(Vector3.UnitX, Vector3.UnitY, 0, 0, 10), stream.ShadowCasters, 0,
+                [Enumerable.Range(0, last + 1).ToArray()], [], 0, selection);
+            Assert.AreEqual(1, selection.Count);
+            selection.Write(new PropFrameReference[1]);
+            Assert.AreEqual(1, selection.Counts[2 * last + 1]);
+        }
+
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new D3D12PropCells(limits, 64, 42, 1, assets));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new D3D12PropCells(limits with { Groups = limits.Groups + 2 }, 64, 42, 1, assets));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() =>
+            new PropCellAdmission(limits with { Groups = limits.Groups + 1 }, 42, 1, [assets[0].Model]));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new PropCellAdmission(limits, 42, 1, [assets[0].Model], 2UL));
     }
 
     // Measures selection, reference build and change scan together. Every frame of the "rebase" case changes

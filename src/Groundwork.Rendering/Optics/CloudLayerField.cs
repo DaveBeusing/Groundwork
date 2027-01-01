@@ -76,6 +76,47 @@ public static class CloudLayerField
         return medium.IsValid;
     }
 
+    /// <summary>Samples in each layer on the way of the light to the ground: enough for the height, and more for a low sun
+    /// that crosses many cells.</summary>
+    internal const int ShadowSamples = 12, MaximumShadowSamples = 40;
+    internal const float ShadowSamplesPerCell = 16;
+
+    // Less than one step of the map passes here.
+    private const float DarkDepth = 24;
+
+    /// <summary>Share of the direct sunlight that passes all layers on its way to a position in planet radii. Light that
+    /// droplets turn by a small angle still counts as direct. Shaders/CloudShadow.hlsl is the twin.</summary>
+    internal static float SunlightThroughLayers(in CloudLayers layers, float planetRadiusMeters, Vector3 position, Vector3 sun,
+        int referenceSamples = 0)
+    {
+        var b = Vector3.Dot(position, sun);
+        var squared = Vector3.Dot(position, position);
+        var level = MathF.Sqrt(MathF.Max(0, 1 - b * b / squared));
+        var depth = 0f;
+        for (var index = 0; index < CloudLayers.MaximumLayers; index++)
+        {
+            var layer = layers[index];
+            if (!layer.IsPresent || layer.Coverage <= 0 || layer.OpticalDepth <= 0) continue;
+            var thickness = layer.ThicknessMeters / planetRadiusMeters;
+            var bottom = 1 + layer.BaseAltitudeMeters / planetRadiusMeters;
+            var start = squared < bottom * bottom ? Exit(bottom) : 0;
+            var way = Exit(bottom + thickness) - start;
+            var step = referenceSamples > 0 ? way / referenceSamples : way / Math.Clamp(
+                ShadowSamplesPerCell * level * way * (planetRadiusMeters / layer.CellSizeMeters), ShadowSamples, MaximumShadowSamples);
+            // The last step ends at the top, so neighbours with one sample more differ by nothing.
+            for (var from = 0f; way - from > 1e-3f * step && depth < DarkDepth; from += step)
+            {
+                var length = MathF.Min(step, way - from);
+                depth += Density(layer, layers.WindAxis, unchecked(layers.Seed + (uint)index * 0x9e3779b9u), planetRadiusMeters,
+                    position + sun * (start + from + 0.5f * length), true, level * step) * (layer.OpticalDepth / thickness) * length;
+            }
+        }
+        return MathF.Exp(-(1 - DropletAsymmetry * DropletAsymmetry) * depth);
+
+        // Distance at which the light crosses a sphere, zero above it.
+        float Exit(float radius) => MathF.Max(0, MathF.Sqrt(MathF.Max(0, b * b - squared + radius * radius)) - b);
+    }
+
     // Each further scattering spreads the light more and lets it reach deeper: 60 percent of the light, 30 percent
     // of the depth, half the asymmetry. The last term is the two-stream transmission of a conservative cloud.
     private static Vector3 Light(in CloudLayers layers, float radius, float distance, float cosine, float depth, in CloudIllumination illumination)
