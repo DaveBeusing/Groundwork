@@ -212,6 +212,9 @@ public sealed class CloudShadowTests
 
 public sealed partial class PresentationSmokeTests
 {
+    // Large enough that the drops in the distance cover many pixels.
+    private const int SprayWidth = 384, SprayHeight = 216;
+
     private static RenderFrame SprayBelowADeck(out int count)
     {
         var frame = WithGlobeWater(WithGlobeLayers(SessionGlobeFrame(12, -.25f), ClosedDeck), 1);
@@ -228,10 +231,10 @@ public sealed partial class PresentationSmokeTests
         };
         var puffs = new SprayPuff[WaterSpray.Maximum];
         count = 0;
-        for (var second = 0; second < 30 && count < 50; second++)
+        for (var second = 0; second < 60 && count < 150; second++)
         {
             water = water with { Seconds = 1.7 * second };
-            count = WaterSpray.Fill(water, WaterSurface.Prepare(water, scene.View, scene.VerticalFieldOfView, 192, 108,
+            count = WaterSpray.Fill(water, WaterSurface.Prepare(water, scene.View, scene.VerticalFieldOfView, SprayWidth, SprayHeight,
                 scene.NearPlane, scene.FarPlane, water.Sunlight, null), puffs);
         }
         foreach (var puff in puffs.AsSpan(0, count))
@@ -244,7 +247,7 @@ public sealed partial class PresentationSmokeTests
     public void TheSprayOfTheShadeCheckFliesBelowAClosedDeck()
     {
         _ = SprayBelowADeck(out var count);
-        Assert.IsGreaterThan(49, count);
+        Assert.IsGreaterThan(149, count);
     }
 
     /// <summary>Below a closed deck, water and spray look as without direct sunlight.</summary>
@@ -286,7 +289,7 @@ public sealed partial class PresentationSmokeTests
                     CloudShadows = shadows,
                     Water = water with { Shore = spray ? water.Shore : null, Sunlight = water.Sunlight!.Value with { Direct = new(.5f * direct) } },
                 },
-            }, D3D12OpticalStatus.ReadyRasterForeground);
+            }, D3D12OpticalStatus.ReadyRasterForeground, SprayWidth, SprayHeight);
             Assert.IsTrue(diagnostics.TryRead(out var snapshot));
             if (spray) Assert.IsTrue(snapshot.TryGetPass(GpuPassPlan.Spray, out _));
             return image;
