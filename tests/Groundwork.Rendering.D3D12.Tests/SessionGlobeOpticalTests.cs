@@ -290,7 +290,7 @@ public sealed partial class PresentationSmokeTests
         {
             Assert.IsTrue(resources.TryRead(out var snapshot));
             Assert.IsTrue(snapshot.TryGetPass(GpuPassPlan.Water, out _));
-            Assert.AreEqual(present, snapshot.TryGetPass(GpuPassPlan.ForegroundLegacyWater, out _));
+            Assert.AreEqual(present, snapshot.TryGetPass(GpuPassPlan.ForegroundWaterCopy, out _));
         }
     }
 

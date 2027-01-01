@@ -106,6 +106,7 @@ $shaders = @(
     @{ EntryPoint = 'WaterPS'; Profile = 'ps_6_0'; Output = 'Water.ps.dxil'; Source = 'Water.hlsl' },
     @{ EntryPoint = 'WaterSimplePS'; Profile = 'ps_6_0'; Output = 'WaterSimple.ps.dxil'; Source = 'Water.hlsl' },
     @{ EntryPoint = 'WaterDepthPS'; Profile = 'ps_6_0'; Output = 'WaterDepth.ps.dxil'; Source = 'Water.hlsl' },
+    @{ EntryPoint = 'WaterCopyPS'; Profile = 'ps_6_0'; Output = 'WaterCopy.ps.dxil'; Source = 'Water.hlsl' },
     @{ EntryPoint = 'UnderwaterPS'; Profile = 'ps_6_0'; Output = 'Underwater.ps.dxil'; Source = 'Water.hlsl' },
     @{ EntryPoint = 'TemporalVS'; Profile = 'vs_6_0'; Output = 'TemporalResolve.vs.dxil'; Source = 'TemporalResolve.hlsl' },
     @{ EntryPoint = 'TemporalResolvePS'; Profile = 'ps_6_0'; Output = 'TemporalResolve.ps.dxil'; Source = 'TemporalResolve.hlsl' },

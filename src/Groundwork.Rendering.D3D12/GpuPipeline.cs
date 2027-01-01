@@ -1028,29 +1028,20 @@ internal sealed unsafe partial class GpuDevice
                     else timingLayout.OcclusionEnd = end;
                 }
             }
-            else if (pass == GpuPassPlan.Water || pass == GpuPassPlan.ForegroundLegacyWater)
+            else if (pass == GpuPassPlan.Water)
             {
-                var legacy = pass == GpuPassPlan.ForegroundLegacyWater;
                 if (shadowTiming is { MeasuresSky: true })
-                {
-                    var start = shadowTiming.Stamp(commands, ref timingLayout);
-                    if (legacy) timingLayout.LegacyWaterStart = start;
-                    else timingLayout.WaterStart = start;
-                }
-                if (legacy || !_recordingForegroundReplay || CompositeOwnsOpaque)
-                    WriteWaterConstants(target, frame.Scene!.Value);
-                DrawWater(commands, target, legacy ? target.Rtv : rtv,
-                    simple: frame.Scene!.Value.Water!.Value.Simple, optical: !legacy && _recordingVolumeForeground);
+                    timingLayout.WaterStart = shadowTiming.Stamp(commands, ref timingLayout);
+                WriteWaterConstants(target, frame.Scene!.Value);
+                DrawWater(commands, target, rtv, simple: frame.Scene!.Value.Water!.Value.Simple, optical: _recordingVolumeForeground);
             }
-            else if (pass == GpuPassPlan.WaterDepth || pass == GpuPassPlan.ForegroundLegacyWaterDepth)
+            else if (pass == GpuPassPlan.WaterDepth || pass == GpuPassPlan.ForegroundWaterCopy)
             {
-                DrawWaterDepth(commands, target);
+                if (pass == GpuPassPlan.WaterDepth) DrawWaterDepth(commands, target);
+                else CopyForegroundWater(commands, target);
+                // The copy follows the depth at once, so it moves the end of the same span.
                 if (shadowTiming is { MeasuresSky: true })
-                {
-                    var end = shadowTiming.Stamp(commands, ref timingLayout);
-                    if (pass == GpuPassPlan.WaterDepth) timingLayout.WaterEnd = end;
-                    else timingLayout.LegacyWaterEnd = end;
-                }
+                    timingLayout.WaterEnd = shadowTiming.Stamp(commands, ref timingLayout);
             }
             else if (pass == GpuPassPlan.Underwater)
             {
