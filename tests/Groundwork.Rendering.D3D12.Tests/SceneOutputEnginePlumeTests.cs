@@ -277,7 +277,7 @@ public sealed partial class PresentationSmokeTests
         Compare("through the wall", new RenderPlume(new(0, 0.2f, -2), Vector3.Normalize(new(0.3f, 0.1f, -1)), 0.15f, 1, 0.1f) { Brightness = 0.02f });
         Compare("around the camera", new RenderPlume(new(0.1f, 0.1f, -2), Vector3.UnitZ, 0.3f, 1, 0.3f) { Brightness = 0.01f });
         Compare("around the camera along the axis", new RenderPlume(new(0, 0, 3), -Vector3.UnitZ, 0.3f, 1, 0) { Brightness = 0.05f });
-        Compare("behind the far plane", new RenderPlume(new(0, 130, -300), -Vector3.UnitY, 4, 1, 1) { Brightness = 0.02f });
+        Compare("behind the far plane", new RenderPlume(new(-180, 130, -300), -Vector3.UnitY, 12, 1, 1) { Brightness = 0.02f });
         Compare("two", side, side with { Nozzle = new(0.9f, 0.9f, -2.5f), Direction = Vector3.Normalize(new(-0.5f, -0.6f, 0)), TemperatureKelvin = 2000, Brightness = 0.3f });
         AssertPass(true);
         AssertSameImage(plain, Render(null));
@@ -335,7 +335,7 @@ public sealed partial class PresentationSmokeTests
                 sum += error;
             }
             Console.WriteLine($"PLUME {name}: {covered} pixels, mean {sum / Math.Max(covered, 1):F2}, worst {worst:F1} of 255");
-            Assert.IsGreaterThan(200, covered);
+            Assert.IsGreaterThan(200, covered, name);
             Assert.IsLessThan(3f, worst, name);
         }
     }
