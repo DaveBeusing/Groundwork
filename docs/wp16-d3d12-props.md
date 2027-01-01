@@ -34,7 +34,20 @@ A dissolving pixel shader discards a growing share of the pixels. The remaining 
 
 The selected references of a cell are contiguous inside each model, material and LOD group. A fading cell is drawn separately with its own root constants, and neighbouring cells with the same progress share a draw. References, instance payload, upload bytes and vertex shaders do not change. Settled cells inside the full range keep the ordinary pipeline. A cut that would need more than 2,048 separate runs is drawn without a fade. Frames with a running time fade do not preserve their color for reuse. A caller that renders only on demand must keep rendering until the fade has ended.
 
-Transparent props and the diagnostic compact selection do not fade. If a fade pipeline cannot be created for lack of memory, props appear at once.
+Transparent props and the diagnostic compact selection do not fade or blend. If a fade pipeline cannot be created for lack of memory, props appear at once.
+
+## Blending between the meshes
+
+`new D3D12PropAsset(...) { BlendsMeshes = true }` changes a model gradually between its two meshes. Without it a prop changes its mesh within one frame, at `NearEnter` on the way in and at `NearExit` on the way out. With it, both meshes are drawn between these distances, and every pixel belongs to exactly one of them. The share of the near mesh falls evenly from `NearEnter` to `NearExit`. It depends only on the distance from the eye to the instance, so a camera at rest sees a still image, and a replaced cell continues at the same share. The stream needs a fade, because both use the same pipelines.
+
+- **Shadow.** A caster computes its shares from the same distance in the same frame. Both meshes draw into the map with complementary patterns, so together they leave no gap.
+- **Cost.** Each prop in the range is drawn on its own, once per mesh. It adds one reference and counts twice in `Draws` and `Instances`. At most 256 props blend in a frame, and the references never exceed `ResidentInstances`. Above either bound the model with the most props in its range changes at once in that frame, then the next one. Leave the option off for models that stand close together, such as grass.
+- **Limits.** Streams with the per-instance selection change meshes at once. So do models whose fade pipeline cannot be created.
+- **Pattern.** `PropFadeThreshold` in `PropFade.hlsli` is the only source of the pattern for fades and blends, in the picture and in the shadow maps.
+
+A CPU model of this rule used the tree meshes of WYU 1fde00a at 1080p, walking at 4.5 m/s and 60 Hz. In the frame of the hard change, 55 % of the pixels of a conifer and 59 % of a broadleaf tree changed visibly. With blending no frame changed more than 5.4 %, and the walk alone reaches 4.7 %. In the two densest known places, at most 21 props in view were in their range. These are not GPU times or native images.
+
+## Fade measurement
 
 The opt-in GPU comparison draws 1,024 overlapping props at 1920×1080 with the fade off, settled, half finished in time and spread over the distance. It alternates the order over five pairs of 2,000 frames and prints one JSON line per run:
 

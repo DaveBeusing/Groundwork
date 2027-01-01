@@ -251,7 +251,7 @@ public sealed partial class PresentationSmokeTests
             if (cells is not null)
             {
                 Props = cells(_view.World);
-                Gpu = new(warp, region: terrain, retirementHooks: hooks);
+                Gpu = new(warp, enableDebugLayer: debug, enableDred: debug, region: terrain, retirementHooks: hooks);
                 Gpu.PropStream = Props;
                 return;
             }

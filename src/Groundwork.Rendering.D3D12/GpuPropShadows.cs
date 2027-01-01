@@ -29,10 +29,10 @@ internal sealed unsafe partial class GpuDevice
 
     // Everything besides the terrain key that decides the prop depth of a cascade.
     private readonly record struct PropShadowState(D3D12PropCells? Stream, ulong ViewVersion, ulong ResidentRevision,
-        ulong Casters, ulong FadingCasters, GpuPropMaterialSet? Materials, bool Fading);
+        ulong Casters, ulong FadingCasters, ulong BlendedCasters, PropPoint BlendEye, GpuPropMaterialSet? Materials, bool Fading);
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct PropShadowConstants(Matrix4x4 LightViewProjection, float AlphaCutoff, Vector3 Padding);
+    private readonly record struct PropShadowConstants(Matrix4x4 LightViewProjection, float AlphaCutoff, float Complements, Vector2 Padding);
 
     // Material bindings of this frame must be selected before. A cascade that is cached for the terrain is drawn
     // again when its props changed.
@@ -90,7 +90,11 @@ internal sealed unsafe partial class GpuDevice
                     casters |= 1UL << asset;
                     if (_propFadeShown && FadesWhenDrawn(stream.Assets[asset])) fading |= 1UL << asset;
                 }
-            return casters == 0 ? default : new(stream, stream.ViewVersion, stream.Admission.ResidentColorRevision, casters, fading,
+            // The shares of blended meshes change with the eye, also where the map itself stays in place.
+            var blended = casters & stream.Admission.BlendedModels;
+            var eye = blended == 0 ? default : new PropPoint(Math.Round(scene.PropEye.X * 4) / 4,
+                Math.Round(scene.PropEye.Y * 4) / 4, Math.Round(scene.PropEye.Z * 4) / 4);
+            return casters == 0 ? default : new(stream, stream.ViewVersion, stream.Admission.ResidentColorRevision, casters, fading, blended, eye,
                 stream.HasMaskedShadowCasters ? _frameTerrainMaterials?.PropMaterials : null, Fading: false);
         }
     }
@@ -156,7 +160,7 @@ internal sealed unsafe partial class GpuDevice
 
             var selection = _propShadowSelection!;
             stream.Admission.SelectShadowCasters(work.PropEye, work.PropOrigin, PropShadowColumnOf(map), state.Casters,
-                state.FadingCasters, _propResidentPayloads, _propFadeProgress, stream.Fade.DistanceFraction, selection);
+                state.FadingCasters, _propResidentPayloads, _propFadeProgress, stream.Fade.DistanceFraction, selection, state.BlendedCasters);
             if (selection.Count == 0)
                 return;
             var offset = (_nextFrame * 2 + (int)index) * PropShadowReferenceBytes;
@@ -166,7 +170,7 @@ internal sealed unsafe partial class GpuDevice
             ObserveUse(_propGeometry);
             ObserveUse(_propShadowReferences);
             commands->SetGraphicsRootSignature(_propShadowRoot);
-            var constants = new PropShadowConstants(transform, 0, default);
+            var constants = new PropShadowConstants(transform, 0, 0, default);
             commands->SetGraphicsRoot32BitConstants(0, PropShadowConstantCount, &constants, 0);
             commands->SetGraphicsRootShaderResourceView(1, _propData->GetGPUVirtualAddress());
             var references = _propShadowReferences->GetGPUVirtualAddress() + (ulong)offset;
@@ -184,6 +188,9 @@ internal sealed unsafe partial class GpuDevice
                     commands->SetPipelineState(pipeline);
                     bound = pipeline;
                 }
+                // The far mesh of a blended model takes the other end of the pattern, so both meshes fill the map together.
+                var complements = BitConverter.SingleToUInt32Bits((group & 1) != 0 && (state.BlendedCasters >> group / 2 & 1) != 0 ? 1f : 0f);
+                commands->SetGraphicsRoot32BitConstant(0, complements, 17);
                 if (asset.AlphaMaskRequired)
                     BindPropShadowMask(commands, asset.Model.Material, group);
                 var vertices = _propMeshes![group].Vertices;
