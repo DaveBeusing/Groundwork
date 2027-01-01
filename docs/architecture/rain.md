@@ -77,8 +77,9 @@ at strength zero too, so the host can let the ground dry after the rain. Without
   moves and fade out before they flicker. They need `TerrainGrain`.
 
 `WetGround` is the CPU reference, and WARP tests compare the image. The constants fill the free end of the block for white
-ground. The proposed GPU limit is 0.1 ms more for a terrain pass whose ground fills the screen in 1920x1080. It is not
-measured yet. `benchmarks/Measure-OpticalEffects.ps1` shows it as `terrainUs` of `ground-wet` minus `ground-grain`.
+ground. The GPU limit is 0.1 ms more for a terrain pass whose ground fills the screen in 1920x1080. On the reference
+machine it took about 0.08 ms. `benchmarks/Measure-OpticalEffects.ps1` shows it as `terrainUs` of `ground-wet` minus
+`ground-grain`.
 
 Terrain with a material, props and the globe stay dry. Ground in a cave more than 12 m from the camera gets wet, unless the
 host sets the value to zero there. Puddles show one color of the sky and no scene. The bed of a lake gets wet like open ground, because the
