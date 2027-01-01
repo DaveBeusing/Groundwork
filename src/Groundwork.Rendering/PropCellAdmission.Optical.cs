@@ -163,7 +163,7 @@ public sealed partial class PropCellAdmission
             {
                 // Dormant descriptors are irrelevant; every actual installed model must
                 // have an immutable classification from the renderer registry, even offscreen.
-                if (_models.Length is < 1 or > 48 || (uint)instance.Model >= (uint)_models.Length ||
+                if ((uint)instance.Model >= (uint)_models.Length ||
                     (_opticalOpaqueModelMask & (1UL << instance.Model)) == 0 && !(drawn && _opticalModelsClassified))
                 {
                     refusal = PropOpticalRefusalReason.UnclassifiedModel;
