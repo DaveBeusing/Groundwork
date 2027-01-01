@@ -8,7 +8,7 @@ namespace Groundwork.Rendering.D3D12.Tests;
 [TestClass]
 public sealed class ImageEffectsTests
 {
-    private static readonly RenderAutoExposure Full = new(1f / 60) { Strength = 1, MinimumStops = -8, MaximumStops = 8 };
+    private static readonly RenderAutoExposure Full = new(1000) { Strength = 1, MinimumStops = -8, MaximumStops = 8 };
 
     [TestMethod]
     public void EveryPartIsOffAndInvalidValuesAreRejected()
@@ -20,7 +20,7 @@ public sealed class ImageEffectsTests
             Assert.IsFalse(new RenderFrame(1, Vector4.UnitW) { Image = new() { Glow = glow } }.IsValid);
         foreach (var exposure in new[]
         {
-            new RenderAutoExposure(-1), new(float.NaN), new(float.PositiveInfinity), new(0) { MinimumStops = 2, MaximumStops = 1 },
+            new RenderAutoExposure(double.NaN), new(double.PositiveInfinity), new(0) { MinimumStops = 2, MaximumStops = 1 },
             new(0) { MinimumStops = float.NaN }, new(0) { MaximumStops = 17 }, new(0) { BiasStops = float.NaN },
             new(0) { Strength = 1.1f }, new(0) { BrightSeconds = -1 }, new(0) { DarkSeconds = float.NaN },
         })
@@ -57,7 +57,7 @@ public sealed class ImageEffectsTests
             var seconds = start > 0 ? Full.BrightSeconds : Full.DarkSeconds;
             foreach (var frames in new[] { 1, 10, 200 })
             {
-                var constants = Constants(image, Full with { ElapsedSeconds = seconds / frames });
+                var constants = Constants(image, Full, (double)seconds / frames);
                 var stops = start;
                 for (var frame = 0; frame < frames; frame++) stops = ImageEffects.Adapt(stops, -2.4739312f, constants);
                 Assert.AreEqual(start / MathF.E, stops, 1e-3f, $"{start} {frames}");
@@ -65,16 +65,43 @@ public sealed class ImageEffectsTests
         }
         Assert.IsLessThan(Full.DarkSeconds, Full.BrightSeconds);
         // A pause holds, and a cut or the first frame takes the whole way, also during a pause.
-        var paused = Full with { ElapsedSeconds = 0 };
-        Assert.AreEqual(4f, ImageEffects.Adapt(4, -2.4739312f, Constants(image, paused)));
-        Assert.AreEqual(0f, ImageEffects.Adapt(4, -2.4739312f, Constants(image, paused, keepsLast: false)), 1e-6f);
+        foreach (var elapsed in new[] { 0d, -5 })
+            Assert.AreEqual(4f, ImageEffects.Adapt(4, -2.4739312f, Constants(image, Full, elapsed)));
+        foreach (var last in new RenderAutoExposure?[] { null, Full with { Cuts = 1 } })
+            Assert.AreEqual(0f, ImageEffects.Adapt(4, -2.4739312f, ImageExposureConstants.Create(8, 8, 1, Full, last)), 1e-6f);
+    }
+
+    [TestMethod]
+    public void AReplacedFrameLosesNeitherItsCutNorItsTime()
+    {
+        var drawn = Full;
+        // The renderer draws only the second frame. The first one carries the cut, or half of the time.
+        foreach (var (cuts, seconds) in new[] { (1u, 1000.01), (1u, 1000.11) })
+        {
+            var admission = new RendererFrameAdmission();
+            admission.MarkInitialized();
+            admission.MarkRunning();
+            Assert.IsTrue(admission.TrySetSurface(RenderSurfaceState.Drawable, 160, 96));
+            Assert.AreEqual(RenderSubmissionResult.Accepted, admission.TrySubmit(Frame(1, Full with { Cuts = cuts, Seconds = seconds - .05 })));
+            Assert.AreEqual(RenderSubmissionResult.Replaced, admission.TrySubmit(Frame(2, Full with { Cuts = cuts, Seconds = seconds })));
+            Assert.IsTrue(admission.TryTakeLatest(out var frame));
+            var settings = frame.Image!.Value.AutoExposure!.Value;
+            var constants = ImageExposureConstants.Create(8, 8, 1, settings, drawn);
+            Assert.AreEqual(drawn.Cuts == cuts ? 1 - MathF.Exp(-.1f / Full.BrightSeconds) : 1, constants.BrightShare, 1e-5f);
+            drawn = settings;
+            // Drawn again after a resize, the same frame changes nothing.
+            Assert.AreEqual(0f, ImageExposureConstants.Create(8, 8, 1, settings, drawn).BrightShare);
+        }
+
+        static RenderFrame Frame(ulong sequence, RenderAutoExposure exposure) =>
+            new(sequence, Vector4.UnitW) { Image = new() { AutoExposure = exposure } };
     }
 
     [TestMethod]
     public void LimitsBiasAndStrengthShapeTheExposure()
     {
         float Target(RenderAutoExposure settings, float measured, float exposure = 1) => ImageEffects.Adapt(0, measured,
-            ImageExposureConstants.Create(8, 8, exposure, settings, keepsLast: false));
+            ImageExposureConstants.Create(8, 8, exposure, settings, last: null));
         const float middle = -2.4739312f;
         Assert.AreEqual(3f, Target(new(0), -14));
         Assert.AreEqual(-2f, Target(new(0), 12));
@@ -118,7 +145,7 @@ public sealed class ImageEffectsTests
     [DataRow(7680, 4320)]
     public void SamplesStayInsideTheImageAndTheCounterHolds(int width, int height)
     {
-        var constants = ImageExposureConstants.Create(width, height, 1, new(0), keepsLast: false);
+        var constants = ImageExposureConstants.Create(width, height, 1, new(0), last: null);
         Assert.IsLessThanOrEqualTo((uint)ImageExposureConstants.MaximumSamples, constants.SamplesX * constants.SamplesY);
         Assert.IsTrue(constants is { SamplesX: > 0, SamplesY: > 0 });
         Assert.IsTrue(width == 1 || (constants.SamplesX - 1) * constants.Step + 1 < width);
@@ -187,8 +214,8 @@ public sealed class ImageEffectsTests
     private static GpuPassShape Shape(int width, int height) => new(width, height, 4096, Scene: true, Sky: true, Props: false, FollowOn: false,
         ShadowPassKind.Disabled, ShadowPassKind.Disabled, Readback: false, Present: true, SceneColor: true, ImageExposure: true, ImageGlow: true);
 
-    private static ImageExposureConstants Constants(in ImageEffects.Image image, RenderAutoExposure settings, bool keepsLast = true) =>
-        ImageExposureConstants.Create(image.Width, image.Height, 1, settings, keepsLast);
+    private static ImageExposureConstants Constants(in ImageEffects.Image image, RenderAutoExposure settings, double elapsed = 1d / 60) =>
+        ImageExposureConstants.Create(image.Width, image.Height, 1, settings, settings with { Seconds = settings.Seconds - elapsed });
 
     private static ImageEffects.Image Constant(int width, int height, Vector3 color) =>
         new(width, height, Enumerable.Repeat(color, width * height).ToArray());

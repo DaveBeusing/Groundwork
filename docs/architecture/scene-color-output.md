@@ -53,11 +53,14 @@ so its pixels are bit-identical. Captures that are compared leave the value out,
 3. The wanted exposure in stops, relative to the fixed `Exposure`, is
    `BiasStops + Strength * log2(0.18 / (brightness * Exposure))`, within `MinimumStops` and `MaximumStops`. `Strength`
    below one keeps a night darker than a day.
-4. The exposure goes part of the way: `1 - exp(-ElapsedSeconds / seconds)`, with `BrightSeconds` or `DarkSeconds`. The
-   way depends on time and not on the frame rate. The first frame, a frame with `Reset`, and the first one after a frame
+4. The exposure goes part of the way: `1 - exp(-elapsed / seconds)`, with `BrightSeconds` or `DarkSeconds`. The
+   way depends on time and not on the frame rate. The first frame, a frame with another number of `Cuts`, and the first one after a frame
    without this value take the whole way at once.
 
-The host passes its own time. Zero holds the exposure, for example in a pause. The exposure stays when the window changes.
+The host passes its running time and the number of cuts so far. The renderer compares both with the last frame that it drew.
+Not every accepted frame is drawn, because a newer one replaces a waiting one, and some are drawn twice. Neither changes
+the speed or loses a cut. While the time stands still, for example in a pause, the exposure holds. It stays when the window
+changes.
 
 ### Glow
 

@@ -37,9 +37,8 @@ internal sealed unsafe partial class GpuDevice
     private bool _imageUnavailable;
     private RenderImage? _imageRecorded;
     private ImageExposureConstants _imageExposureConstants;
-    // The buffer holds the exposure of the last submitted frame.
-    private bool _imageExposureReady;
-    private bool _imageResetPending;
+    // The buffer holds the exposure that belongs to these settings of the last submitted frame.
+    private RenderAutoExposure? _imageExposureLast;
     internal Func<int>? ImageEffectsFailureForTests { get; set; }
 
     private bool RecordsImageExposure => _imageRecorded is { AutoExposure: not null };
@@ -101,20 +100,14 @@ internal sealed unsafe partial class GpuDevice
             return;
         }
         _imageRecorded = image;
-        if (image.AutoExposure is not { } exposure)
-            return;
-        // A rejected frame never ran, so its request stays open until one is submitted.
-        _imageResetPending |= exposure.Reset;
-        _imageExposureConstants = ImageExposureConstants.Create(target.Width, target.Height, _sceneColorOutput!.Exposure, exposure,
-            keepsLast: _imageExposureReady && !_imageResetPending);
+        if (image.AutoExposure is { } exposure)
+            _imageExposureConstants = ImageExposureConstants.Create(target.Width, target.Height, _sceneColorOutput!.Exposure, exposure,
+                _imageExposureLast);
     }
 
-    /// <summary>Runs after every accepted submission. A frame without the exposure ends its history.</summary>
-    private void PublishImageEffects()
-    {
-        _imageExposureReady = RecordsImageExposure;
-        _imageResetPending = false;
-    }
+    /// <summary>Runs after every accepted submission. A rejected frame never ran, so the next one still counts from the frame
+    /// before it. A frame without the exposure ends its history.</summary>
+    private void PublishImageEffects() => _imageExposureLast = _imageRecorded?.AutoExposure;
 
     private void CreateImageGlow(GpuTarget target)
     {
@@ -396,6 +389,6 @@ internal sealed unsafe partial class GpuDevice
         _imageExposurePipeline = _imageHistogramPipeline = _imageOutputPipeline = null;
         _imageComputeRoot = _imageRoot = null;
         _imageRecorded = null;
-        _imageExposureReady = false;
+        _imageExposureLast = null;
     }
 }

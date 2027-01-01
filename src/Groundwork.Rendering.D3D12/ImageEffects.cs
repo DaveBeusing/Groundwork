@@ -12,16 +12,19 @@ internal readonly record struct ImageExposureConstants(float InverseWidth, float
     // Enough samples for a 1920 x 1080 scene with one for each four pixels. A larger scene takes wider steps.
     internal const int MaximumSamples = 1 << 20;
 
-    /// <param name="keepsLast">False without an exposure of the last frame. The image then takes its own one at once.</param>
-    internal static ImageExposureConstants Create(int width, int height, float fixedExposure, in RenderAutoExposure settings, bool keepsLast)
+    /// <param name="last">Settings of the last drawn frame. Null without an exposure to go on from.</param>
+    internal static ImageExposureConstants Create(int width, int height, float fixedExposure, in RenderAutoExposure settings, in RenderAutoExposure? last)
     {
+        var keepsLast = last is { } known && known.Cuts == settings.Cuts;
+        // A clock that runs backwards, for example after loading a save, holds the exposure as well.
+        var elapsed = (float)Math.Max(0, settings.Seconds - (last?.Seconds ?? 0));
         var step = Math.Max(2, (int)Math.Ceiling(Math.Sqrt((double)width * height / MaximumSamples)));
         return new(1f / width, 1f / height, (uint)Math.Max(1, width / step), (uint)Math.Max(1, height / step), (uint)step,
             fixedExposure, MathF.Log2(fixedExposure), settings.BiasStops, settings.Strength, settings.MinimumStops, settings.MaximumStops,
-            Share(settings.ElapsedSeconds, settings.BrightSeconds), Share(settings.ElapsedSeconds, settings.DarkSeconds));
+            Share(settings.BrightSeconds), Share(settings.DarkSeconds));
 
         // The same way in the same time at every frame rate.
-        float Share(float elapsed, float seconds) =>
+        float Share(float seconds) =>
             !keepsLast ? 1 : elapsed == 0 ? 0 : seconds == 0 ? 1 : 1 - MathF.Exp(-elapsed / seconds);
     }
 }

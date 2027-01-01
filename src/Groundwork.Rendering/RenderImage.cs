@@ -24,14 +24,16 @@ public readonly record struct RenderImage
 /// Exposure that follows the brightness of the image like an eye. All stops are relative to the fixed exposure of the
 /// renderer, and one stop doubles the light. The measurement stays on the GPU. The defaults are not tuned on a game yet.
 /// </summary>
-/// <param name="ElapsedSeconds">Time since the last frame. Zero holds the exposure.</param>
-public readonly record struct RenderAutoExposure(float ElapsedSeconds)
+/// <param name="Seconds">Running time of the host. The exposure follows the difference to the last frame that was drawn, so
+/// frames that were replaced or drawn twice do not change its speed. It holds while this time stands still.</param>
+public readonly record struct RenderAutoExposure(double Seconds)
 {
     public const float StopLimit = 16;
     public const float MaximumSeconds = 60;
 
-    /// <summary>Takes the exposure of this frame at once. Set it after a camera cut or a teleport.</summary>
-    public bool Reset { get; init; }
+    /// <summary>Number of camera cuts and teleports so far. With another number than in the last drawn frame, the image takes
+    /// its own exposure at once.</summary>
+    public uint Cuts { get; init; }
 
     /// <summary>Limit for bright places.</summary>
     public float MinimumStops { get; init; } = -2;
@@ -51,7 +53,7 @@ public readonly record struct RenderAutoExposure(float ElapsedSeconds)
     /// <summary>The same for an image that gets darker.</summary>
     public float DarkSeconds { get; init; } = 1.5f;
 
-    internal bool IsValid => ElapsedSeconds >= 0 && float.IsFinite(ElapsedSeconds) &&
+    internal bool IsValid => double.IsFinite(Seconds) &&
         MinimumStops is >= -StopLimit and <= StopLimit && MaximumStops is >= -StopLimit and <= StopLimit &&
         MinimumStops <= MaximumStops && BiasStops is >= -StopLimit and <= StopLimit && Strength is >= 0 and <= 1 &&
         BrightSeconds is >= 0 and <= MaximumSeconds && DarkSeconds is >= 0 and <= MaximumSeconds;

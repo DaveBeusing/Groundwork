@@ -311,9 +311,9 @@ public sealed partial class PresentationSmokeTests
         [
             new("air", air),
             // The image time of these rows minus that of the first one is the cost of each step.
-            new("image-exposure", air, Image: new() { AutoExposure = new(1f / 60) }),
+            new("image-exposure", air, Image: new() { AutoExposure = new(0) }),
             new("image-glow", air, Image: new() { Glow = .05f }),
-            new("image", air, Image: new() { AutoExposure = new(1f / 60), Glow = .05f, Dither = true }),
+            new("image", air, Image: new() { AutoExposure = new(0), Glow = .05f, Dither = true }),
             new("clouds", clouds),
             new("clouds-reduced", WithReducedClouds(clouds)),
             new("clouds-reduced-water", WithReducedClouds(clouds), Water: true),

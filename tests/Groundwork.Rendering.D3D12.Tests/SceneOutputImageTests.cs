@@ -4,7 +4,7 @@ namespace Groundwork.Rendering.D3D12.Tests;
 
 public sealed partial class PresentationSmokeTests
 {
-    private static readonly RenderAutoExposure WholeExposure = new(0.1f) { Strength = 1, MinimumStops = -8, MaximumStops = 8 };
+    private static readonly RenderAutoExposure WholeExposure = new(0) { Strength = 1, MinimumStops = -8, MaximumStops = 8 };
 
     [TestMethod]
     public void WarpSceneOutputImageExposureAdaptsLikeTheReference()
@@ -15,22 +15,26 @@ public sealed partial class PresentationSmokeTests
         var image = new ImageEffects.Image(width, height, Enumerable.Repeat(new Vector3(gray), width * height).ToArray());
         ulong sequence = 0;
         var stops = 0f;
+        var seconds = 50d;
+        RenderAutoExposure? last = null;
         // The first frame starts with the exposure that it measures. Then the limits pull it up, down and free again.
-        foreach (var (settings, frames) in new[]
+        foreach (var (part, elapsed, frames) in new[]
         {
-            (WholeExposure, 2), (WholeExposure with { MinimumStops = 3 }, 4), (WholeExposure with { MaximumStops = -2 }, 6),
-            (WholeExposure, 30), (WholeExposure with { ElapsedSeconds = 0, BiasStops = 2 }, 2),
-            (WholeExposure with { ElapsedSeconds = 0, BiasStops = 1, Reset = true }, 1), (WholeExposure with { BiasStops = -1 }, 3),
+            (WholeExposure, 0.1, 2), (WholeExposure with { MinimumStops = 3 }, 0.1, 4), (WholeExposure with { MaximumStops = -2 }, 0.1, 6),
+            (WholeExposure, 0.1, 30), (WholeExposure with { BiasStops = 2 }, 0, 2),
+            (WholeExposure with { BiasStops = 1, Cuts = 1 }, 0, 1), (WholeExposure with { BiasStops = -1, Cuts = 1 }, 0.1, 3),
         })
         for (var frame = 0; frame < frames; frame++)
         {
-            var constants = ImageExposureConstants.Create(width, height, startup, settings, keepsLast: sequence > 0 && !settings.Reset);
+            var settings = part with { Seconds = seconds += elapsed };
+            var constants = ImageExposureConstants.Create(width, height, startup, settings, last);
+            last = settings;
             stops = ImageEffects.Adapt(stops, ImageEffects.Measure(ImageEffects.Histogram(image, constants)), constants);
             AssertGray(Render(new() { AutoExposure = settings }), startup * MathF.Pow(2, stops));
         }
         // Without the exposure the history ends, and the next frame takes its own exposure at once.
         AssertGray(Render(null), startup);
-        AssertGray(Render(new() { AutoExposure = WholeExposure with { ElapsedSeconds = 0 } }), 0.18f / gray);
+        AssertGray(Render(new() { AutoExposure = WholeExposure with { Seconds = seconds, Cuts = 1 } }), 0.18f / gray);
         CloseFilteringDevice(gpu);
         Assert.AreEqual(0UL, gpu.FinalDebugSummary!.Warnings);
 
@@ -74,18 +78,20 @@ public sealed partial class PresentationSmokeTests
             }
             Assert.HasCount(3, exact);
 
-            var settings = WholeExposure with { BiasStops = 1 };
+            // The plain frame before ended the history.
+            RenderAutoExposure? last = null;
             for (var frame = 0; frame < 3; frame++)
             {
+                var settings = WholeExposure with { BiasStops = frame, Seconds = 0.1 * frame };
                 var exposure = 1f;
                 if (adapts)
                 {
-                    // The plain frame before the first one ended the history.
-                    var constants = ImageExposureConstants.Create(width, height, 1, settings with { BiasStops = frame }, keepsLast: frame > 0);
+                    var constants = ImageExposureConstants.Create(width, height, 1, settings, last);
+                    last = settings;
                     stops = ImageEffects.Adapt(stops, ImageEffects.Measure(ImageEffects.Histogram(source, constants)), constants);
                     exposure = MathF.Pow(2, stops);
                 }
-                var actual = Render(new() { AutoExposure = adapts ? settings with { BiasStops = frame } : null, Glow = glow });
+                var actual = Render(new() { AutoExposure = adapts ? settings : null, Glow = glow });
                 ImageEffects.Image? spread = glow > 0 ? ImageEffects.Glow(source, exposure) : null;
                 var changed = 0;
                 for (var y = 0; y < height; y++)
