@@ -426,10 +426,10 @@ internal sealed unsafe partial class GpuDevice
     private static void WriteFusedLitTerrainConstants(byte* slot, in DrawConstants terrain, in Matrix4x4 view,
         ShadowConstants shadows, bool appearance, PbrMaterialDescriptor? material)
     {
-        var constants = appearance ? terrain with { Tint = new(HalfEye(view), 0) } : terrain;
+        var constants = appearance ? terrain with { Tint = new(HalfEye(view), 0), SunDirection = ParallelLight(terrain, view) } : terrain;
         if (material is not null)
         {
-            constants = PreparePbrDrawConstants(terrain, material);
+            constants = PreparePbrDrawConstants(terrain, view, material);
             shadows = shadows with { LightZ = shadows.LightZ with { W = material.Emissive.Z } };
             *(Vector3*)(slot + (FrameConstantCount + ShadowConstantCount) * sizeof(float)) = HalfEye(view);
         }
