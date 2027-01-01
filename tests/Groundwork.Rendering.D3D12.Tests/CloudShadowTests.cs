@@ -1,0 +1,269 @@
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using Groundwork.Rendering.Optics;
+
+namespace Groundwork.Rendering.D3D12.Tests;
+
+[TestClass]
+public sealed class CloudShadowTests
+{
+    private const float Radius = 8192, Scale = Radius / 4096;
+    private static readonly CloudLayers Fair = new(7, Vector3.UnitX, new(90 * Scale, 20 * Scale, .3f, 15, 55 * Scale, 1, 0, 0),
+        new(122 * Scale, 4.5f * Scale, .1f, 3, 80 * Scale, .6f, 0, 0), new(140 * Scale, 4 * Scale, .3f, .4f, 60 * Scale, 0, 1, 0));
+    private static readonly CloudLayers Broken = new(7, Vector3.UnitX, new(86 * Scale, 28 * Scale, .7f, 20, 55 * Scale, .5f, 0, 0),
+        new(122 * Scale, 6 * Scale, .5f, 5, 80 * Scale, .3f, 0, 0), default);
+    private static readonly CloudLayers Deck = new(7, Vector3.UnitX, new(82 * Scale, 40 * Scale, 1, 30, 55 * Scale, 0, 0, 0), default,
+        new(140 * Scale, 4 * Scale, .8f, 1.2f, 60 * Scale, 0, 1, 0));
+    private static readonly CloudLayers Storm = new(7, Vector3.UnitX, new(90 * Scale, 57 * Scale, .6f, 100, 55 * Scale, 1, 0, 1),
+        new(122 * Scale, 8 * Scale, .4f, 9, 80 * Scale, .05f, 0, 0), default);
+
+    [TestMethod]
+    [DataRow("fair")]
+    [DataRow("broken")]
+    [DataRow("deck")]
+    [DataRow("storm")]
+    public void FewSamplesFollowManyInEveryWeather(string weather)
+    {
+        var layers = Weather(weather);
+        var random = new Random(1);
+        foreach (var elevation in new[] { 60f, 25, 8 })
+        {
+            var errors = new float[1500];
+            for (var index = 0; index < errors.Length; index++)
+            {
+                var ground = Vector3.Normalize(new(.15f * (random.NextSingle() - .5f), 1, .15f * (random.NextSingle() - .5f)));
+                errors[index] = MathF.Abs(CloudLayerField.SunlightThroughLayers(layers, Radius, ground, Sun(elevation)) -
+                    CloudLayerField.SunlightThroughLayers(layers, Radius, ground, Sun(elevation), 64));
+            }
+            Array.Sort(errors);
+            Console.WriteLine($"CLOUD SHADOW {weather} {elevation}: mean={errors.Average():0.0000}; p99={errors[errors.Length * 99 / 100]:0.000}");
+            Assert.IsLessThan(.02f, errors.Average());
+            Assert.IsLessThan(.1f, errors[errors.Length * 99 / 100]);
+        }
+    }
+
+    [TestMethod]
+    public void LightFollowsTheCoverOfTheSky()
+    {
+        float Mean(CloudLayers layers)
+        {
+            var sum = 0f;
+            for (var index = 0; index < 400; index++)
+                sum += CloudLayerField.SunlightThroughLayers(layers, Radius, Vector3.Normalize(new(.004f * (index % 20), 1, .004f * (index / 20))), Sun(70));
+            return sum / 400;
+        }
+
+        Assert.IsGreaterThan(.55f, Mean(Fair));
+        Assert.IsGreaterThan(Mean(Broken) + .1f, Mean(Fair));
+        Assert.IsLessThan(.01f, Mean(Deck));
+        // Above all clouds nothing is left in the way.
+        Assert.AreEqual(1f, CloudLayerField.SunlightThroughLayers(Deck, Radius, new(0, 1.1f, 0), Sun(70)));
+    }
+
+    [TestMethod]
+    public void ConstantsLeadFromAnyLocalOriginToThePlanet()
+    {
+        Assert.AreEqual(112, Unsafe.SizeOf<CloudShadowConstants>());
+        var up = Vector3.Normalize(new(.2f, 1, .3f));
+        var forward = Vector3.Normalize(Vector3.Cross(up, Vector3.UnitZ) - .4f * up);
+        var skyUp = Vector3.Normalize(up - forward * Vector3.Dot(forward, up));
+        var eye = up * (Radius + 20);
+        var origin = new Vector3(1500, 7900, 2300);
+        var sky = Sky(Fair, eye, forward, skyUp, Sun(40));
+        foreach (var world in new[] { Matrix4x4.Identity, Matrix4x4.CreateRotationY(.3f) * Matrix4x4.CreateTranslation(4, -3, 9) })
+        {
+            var scene = new RenderScene(world, Vector4.One, Matrix4x4.CreateLookTo(eye - origin, forward, up), 1, 1, 5000);
+            var constants = CloudShadowConstants.Create(scene, sky, new(.5f) { SunlightInColor = new(.1f, .2f, .3f) });
+            foreach (var local in new[] { Vector3.Zero, new(30, -12, 80), new(-400, 250, 90) })
+                Assert.IsLessThan(.01f, Vector3.Distance(origin + Vector3.Transform(local, world), Radius * Position(constants, local)));
+            Assert.AreEqual(new Vector4(.1f, .2f, .3f, .5f), constants.Light);
+            Assert.AreEqual(1 + Fair.BaseAltitudeMeters / Radius, constants.Sun.W);
+        }
+    }
+
+    // Ground under a walking and a flying camera. The map follows the camera, the shade must not show that.
+    [TestMethod]
+    [DataRow(2f, 1.5f, 0f, 40f)]
+    [DataRow(60f, 40f, 0f, 40f)]
+    [DataRow(60f, 40f, 0f, 12f)]
+    [DataRow(60f, 40f, 10f, 40f)]
+    [DataRow(2f, 1.5f, 10f, 12f)]
+    public void ShadeRestsOnTheGroundWhileTheCameraMoves(float altitude, float metersPerSecond, float wind, float elevation)
+    {
+        var jumps = new List<float>();
+        var errors = new List<float>();
+        var sun = Sun(elevation);
+        var places = Enumerable.Range(0, 240).Select(index => Vector3.Normalize(new(
+            (10 + 1.5f * index) * MathF.Cos(index * 2.4f) / Radius, 1, (10 + 1.5f * index) * MathF.Sin(index * 2.4f) / Radius))).ToArray();
+        var last = new float[places.Length];
+        var exact = new float[places.Length];
+        for (var frame = 0; frame < 90; frame++)
+        {
+            // Ten frames lie between two looks for the slow camera, so that the map moves at all.
+            var way = metersPerSecond * frame * (altitude < 10 ? 10 : 1) / 60;
+            var eye = Vector3.Normalize(new(way / Radius, 1, .3f * way / Radius)) * (Radius + altitude);
+            var layers = Fair with { Low = Fair.Low with { AdvectionOffsetCells = new(wind * frame / 60 / Fair.Low.CellSizeMeters, 0, 0) } };
+            var constants = CloudShadowConstants.Create(new(Matrix4x4.Identity, Vector4.One, Matrix4x4.CreateLookTo(eye, Vector3.UnitX, Vector3.UnitY), 1, 1, 5000),
+                Sky(layers, eye, Vector3.UnitX, Vector3.UnitY, sun), new(1));
+            for (var index = 0; index < places.Length; index++)
+            {
+                var value = Shade(constants, layers, places[index]);
+                // A cloud that moves changes the light. Only what goes beyond that is a fault.
+                var truth = wind == 0 && frame > 0 ? exact[index] : CloudLayerField.SunlightThroughLayers(layers, Radius, places[index], sun, 64);
+                if (frame == 0) errors.Add(MathF.Abs(value - truth));
+                else jumps.Add(MathF.Max(0, MathF.Abs(value - last[index]) - MathF.Abs(truth - exact[index])));
+                (last[index], exact[index]) = (value, truth);
+            }
+        }
+        jumps.Sort();
+        errors.Sort();
+        Console.WriteLine($"CLOUD SHADOW STEPS {altitude} m, {metersPerSecond} m/s, wind {wind}, sun {elevation}: p99.9={jumps[jumps.Count * 999 / 1000] * 255:0.00}/255; max={jumps[^1] * 255:0.00}/255; " +
+            $"map error mean={errors.Average():0.0000}; max={errors[^1]:0.000}");
+        Assert.IsLessThan(2f / 255, jumps[jumps.Count * 999 / 1000]);
+        Assert.IsLessThan(.02f, errors.Average());
+    }
+
+    [TestMethod]
+    public void EveryDirectionHasOnePlaceOnItsChart()
+    {
+        var random = new Random(3);
+        for (var index = 0; index < 500; index++)
+        {
+            var up = Vector3.Normalize(new(random.NextSingle() - .5f, random.NextSingle() - .5f, random.NextSingle() - .5f));
+            foreach (var altitude in new[] { -40f, 2, 300, 4000, 400000 })
+            {
+                var chart = CloudShadowChart.Create(Fair, Radius, up * (Radius + altitude), Sun(30), 200);
+                var direction = Vector3.Normalize(up + .3f * new Vector3(random.NextSingle() - .5f, random.NextSingle() - .5f, random.NextSingle() - .5f));
+                Assert.IsLessThan(1e-5f, Vector3.Distance(direction, chart.Direction(chart.Place(direction))));
+                // The visible ground ends inside the last square, and its texels stay smaller than the clouds near the camera.
+                Assert.IsLessThan(altitude <= 300 ? .0007f : .02f, chart.Centre.Z);
+                Assert.IsTrue(chart.Centre.W is >= 0 and < 1);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void OnlySharesAreValid()
+    {
+        Assert.IsTrue(new RenderCloudShadows(1) { SunlightInColor = new(.5f) }.IsValid);
+        foreach (var refused in new[] { new RenderCloudShadows(1.1f), new(-.1f), new(float.NaN), new(1) { SunlightInColor = new(0, 2, 0) } })
+            Assert.IsFalse(refused.IsValid);
+    }
+
+    // CloudShadow.hlsli in numbers, with a map that holds only the texels in use.
+    private static float Shade(in CloudShadowConstants constants, in CloudLayers layers, Vector3 local)
+    {
+        var sun = new Vector3(constants.Sun.X, constants.Sun.Y, constants.Sun.Z);
+        var position = Position(constants, local * Radius);
+        var b = Vector3.Dot(position, sun);
+        var way = MathF.Sqrt(MathF.Max(0, b * b - position.LengthSquared() + constants.Sun.W * constants.Sun.W)) - b;
+        var chart = constants.Chart;
+        var place = chart.Place(Vector3.Normalize(position + sun * way));
+        var centre = new Vector2(chart.Centre.X, chart.Centre.Y);
+        var away = Vector2.Abs(place - centre);
+        var level = MathF.Max(MathF.Log2(MathF.Max(MathF.Max(away.X, away.Y), 1e-9f) / (chart.Centre.Z * 63)), chart.Centre.W);
+        Assert.IsLessThan(CloudShadowChart.Levels, level, "The ground near the camera lies inside the map.");
+        level = MathF.Min(level, CloudShadowChart.Levels - 1);
+        var next = Math.Clamp(4 * (level - MathF.Floor(level)) - 3, 0, 1);
+        var light = Square(constants, layers, (int)level);
+        return next > 0 ? light + next * (Square(constants, layers, (int)level + 1) - light) : light;
+
+        float Square(in CloudShadowConstants from, in CloudLayers clouds, int index)
+        {
+            var size = from.Chart.Centre.Z * (1 << index);
+            var (x, y) = (MathF.Floor(place.X / size), MathF.Floor(place.Y / size));
+            var (u, v) = (place.X / size - x, place.Y / size - y);
+            // Only texels that the square holds.
+            var first = new Vector2(MathF.Floor(centre.X / size + .5f), MathF.Floor(centre.Y / size + .5f)) - new Vector2(CloudShadowChart.Texels / 2);
+            Assert.IsTrue(x >= first.X && y >= first.Y && x + 1 < first.X + CloudShadowChart.Texels && y + 1 < first.Y + CloudShadowChart.Texels);
+            return (Texel(from, clouds, x, y, size) * (1 - u) + Texel(from, clouds, x + 1, y, size) * u) * (1 - v) +
+                (Texel(from, clouds, x, y + 1, size) * (1 - u) + Texel(from, clouds, x + 1, y + 1, size) * u) * v;
+        }
+
+        float Texel(in CloudShadowConstants from, in CloudLayers clouds, float column, float row, float size) =>
+            CloudLayerField.SunlightThroughLayers(clouds, Radius, from.Chart.Direction(new Vector2(column, row) * size) * from.Sun.W, sun);
+    }
+
+    private static Vector3 Position(in CloudShadowConstants constants, Vector3 local)
+    {
+        var place = new Vector4(local, 1);
+        return new(Vector4.Dot(place, constants.X), Vector4.Dot(place, constants.Y), Vector4.Dot(place, constants.Z));
+    }
+
+    private static CloudLayers Weather(string name) => name switch { "fair" => Fair, "broken" => Broken, "deck" => Deck, _ => Storm };
+
+    private static Vector3 Sun(float degrees)
+    {
+        var (sine, cosine) = MathF.SinCos(degrees * MathF.PI / 180);
+        return Vector3.Normalize(new(cosine, sine, .1f));
+    }
+
+    private static RenderSky Sky(in CloudLayers layers, Vector3 eye, Vector3 forward, Vector3 up, Vector3 sun) =>
+        new(eye, forward, up, 1, Radius, Radius + 300, 80, 28, new(.0012f), new(.002f), new(.0014f), new(.0024f), sun, 16, .009f, 7)
+        { CloudLayers = layers, CloudLighting = new(sun, new(16), new(.265f), .95f, 200, 4) };
+}
+
+public sealed partial class PresentationSmokeTests
+{
+    /// <summary>The shaders against the CPU reference, for a color that holds its light and for terrain with sunlight.</summary>
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void WarpVolumeAuroraSceneOutputCloudShadowsFollowTheReference(bool sunlit)
+    {
+        using var gpu = SessionGlobeDevice(normals: sunlit);
+        var frame = WithGlobeLayers(SessionGlobeFrame(40, -.45f), GlobeLayers);
+        var sun = frame.Sky!.Value.SunDirection;
+        // Without direct light, with all of it, and with the share that the clouds let through.
+        var dark = Render(0, null);
+        var bright = Render(1, null);
+        AssertVolumeAuroraSame(bright, Render(1, new(0)));
+        var shaded = Render(1, new(1) { SunlightInColor = sunlit ? default : Vector3.One });
+        AssertVolumeAuroraSame(shaded, Render(1, new(1) { SunlightInColor = sunlit ? default : Vector3.One }));
+
+        var scene = frame.Scene!.Value;
+        var projection = scene.View * Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView,
+            (float)shaded.Width / shaded.Height, scene.NearPlane, scene.FarPlane);
+        Assert.IsTrue(Matrix4x4.Invert(projection, out var inverse));
+        var errors = new List<float>();
+        int lit = 0, covered = 0;
+        for (var y = 0; y < shaded.Height; y++)
+        for (var x = 0; x < shaded.Width; x++)
+        {
+            Assert.AreEqual(bright.DepthAt(x, y), shaded.DepthAt(x, y));
+            var light = Green(bright, x, y) - Green(dark, x, y);
+            if (shaded.DepthAt(x, y) == 1 || light < .1f) continue;
+            var clip = Vector4.Transform(new Vector4((x + .5f) * 2 / shaded.Width - 1, 1 - (y + .5f) * 2 / shaded.Height, shaded.DepthAt(x, y), 1), inverse);
+            var position = new Vector3(clip.X, clip.Y, clip.Z) / clip.W;
+            var expected = CloudLayerField.SunlightThroughLayers(GlobeLayers, GlobeRadius, position / GlobeRadius, sun);
+            if (expected > .95f) lit++;
+            if (expected < .05f) covered++;
+            errors.Add(MathF.Abs((Green(shaded, x, y) - Green(dark, x, y)) / light - expected));
+        }
+        errors.Sort();
+        Console.WriteLine($"CLOUD SHADOW sunlit={sunlit}: ground={errors.Count}; lit={lit}; covered={covered}; " +
+            $"error mean={errors.Average():0.0000}; p99={errors[errors.Count * 99 / 100]:0.000}; max={errors[^1]:0.000}");
+        Assert.IsGreaterThan(5000, errors.Count);
+        Assert.IsGreaterThan(200, lit);
+        Assert.IsGreaterThan(200, covered);
+        Assert.IsLessThan(.03f, errors.Average());
+        Assert.IsLessThan(.15f, errors[errors.Count * 99 / 100]);
+        CloseFilteringDevice(gpu);
+
+        OffscreenFrame Render(float direct, RenderCloudShadows? shadows) => RenderSessionGlobe(gpu, frame with
+        {
+            Scene = frame.Scene!.Value with
+            {
+                Tint = new(new Vector3(sunlit ? 1 : direct), 1), CloudShadows = shadows,
+                Sunlight = sunlit ? new RenderSunlight(sun, new(.8f * direct), new(.2f)) : null,
+            },
+        }, D3D12OpticalStatus.ReadyRasterForeground);
+
+        // Dark enough for the straight part of the tone curve.
+        static float Green(OffscreenFrame image, int x, int y)
+        {
+            var value = image.ColorAt(x, y)[1] / 255f;
+            return value <= .04045f ? value / 12.92f : MathF.Pow((value + .055f) / 1.055f, 2.4f);
+        }
+    }
+}
