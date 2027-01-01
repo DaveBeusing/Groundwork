@@ -140,6 +140,8 @@ internal static class WaterSurface
     private const int SimpleFirstWave = 6;
     // Suppress unstable half-vector orientations within 32 FP32 unit roundoffs (2^-19).
     private const float MinimumHalfVectorLengthSquared = 1f / (1L << 38);
+    // Flatter waves are lost in the rounding of the search, which would leave holes in the water.
+    private const float LeastGain = 0.01f;
     private const float Push = 0.6f;
     private const float WaterIndex = 1.33f;
     internal const float LastDepth = 0.99999994f;
@@ -553,22 +555,19 @@ internal static class WaterSurface
         groups = water.SlopeVariance == 0 ? Vector3.Zero : Groups(water, direction, place);
         if (water.WaveReach == 0 || !flat && water.Altitude >= water.WaveReach)
             return flat;
-        var gain = 1f;
+        // Waves of less than two pixels lose their shape, and below half a pixel nothing is left to search. Seen at a low
+        // angle, one pixel more or less would otherwise move the edge of distant water by many metres in every frame.
+        var gain = Smooth(0.5f, 2, water.WaveSpread / (place * water.PixelAngle));
+        if (gain < LeastGain)
+            return flat;
         if (flat)
-        {
-            // A wave of less than a pixel needs no shape.
-            gain = Smooth(0.5f, 2, water.WaveReach / (distance * water.PixelAngle));
-            if (gain == 0)
-                return true;
-            var facing = -half / (water.Radius + water.Altitude);
-            gain *= 0.25f + 0.75f * Smooth(0, 6 * water.WaveSpread, (behind - distance) * facing);
-        }
+            gain *= 0.25f + 0.75f * Smooth(0, 6 * water.WaveSpread, (behind - distance) * (-half / (water.Radius + water.Altitude)));
         if (water.IceCover != 0)
         {
             // Ice calms the waves. Under closed ice the surface is smooth.
             var share = IceShare(water, Vector3.Normalize(water.Up * (water.Radius + water.Altitude) + direction * place));
             gain *= 1 - Smooth(0, 1 - FieldShare, share);
-            if (gain == 0)
+            if (gain < LeastGain)
                 return flat;
         }
 
@@ -752,7 +751,7 @@ internal static class WaterSurface
                 continue;
             var tall = fade * water.Heights[(index - FirstTall) / 4][index % 4];
             height += tall * sine;
-            // The same wave a moment ago, three times. Its place beside the longer ones stays as it is now.
+            // The same wave a moment ago, three times, as far as the pixel resolves it. Its place beside the longer ones stays.
             if (index >= FirstTall + FirstBreaking)
             {
                 var breaking = index - FirstTall - FirstBreaking;
@@ -760,8 +759,7 @@ internal static class WaterSurface
                 var turn = breaking % 2 == 0 ? new Vector2(pair.X, pair.Y) : new Vector2(pair.Z, pair.W);
                 var twice = new Vector2(turn.X * turn.X - turn.Y * turn.Y, 2 * turn.X * turn.Y);
                 var thrice = new Vector2(twice.X * turn.X - twice.Y * turn.Y, twice.X * turn.Y + twice.Y * turn.X);
-                before += water.Heights[(index - FirstTall) / 4][index % 4] * (1 + GroupGain * group) *
-                    (sine * new Vector3(turn.X, twice.X, thrice.X) + cosine * new Vector3(turn.Y, twice.Y, thrice.Y));
+                before += tall * (sine * new Vector3(turn.X, twice.X, thrice.X) + cosine * new Vector3(turn.Y, twice.Y, thrice.Y));
             }
             // Where a tall wave turns away from the view, a pixel covers more of its back.
             var change = rate + pushRate;

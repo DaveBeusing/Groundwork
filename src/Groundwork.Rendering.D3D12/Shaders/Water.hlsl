@@ -84,8 +84,9 @@ Texture2D<float> SceneDepth : register(t0);
 static const float Normal = 0.02;
 // Suppress unstable half-vector orientations within 32 FP32 unit roundoffs (2^-19).
 static const float MinimumHalfVectorLengthSquared = 1.0 / 274877906944.0;
+// Flatter waves are lost in the rounding of the search, which would leave holes in the water.
+static const float LeastGain = 0.01;
 static const float Push = 0.6;
-static const float Gravity = 9.81;
 // Crests are steeper than troughs.
 static const float Skew = 0.12;
 static const int WaveSteps = 10;
@@ -299,21 +300,19 @@ bool TryWaves(float3 direction, float behind, out float distance, out float3 gro
         groups = WaveGroups(direction, place);
     if (WaveReach == 0 || (!flat && Altitude >= WaveReach))
         return flat;
-    float gain = 1;
+    // Waves of less than two pixels lose their shape, and below half a pixel nothing is left to search. Seen at a low
+    // angle, one pixel more or less would otherwise move the edge of distant water by many metres in every frame.
+    float gain = Smooth(0.5, 2, WaveSpread / (place * PixelAngle));
+    if (gain < LeastGain)
+        return flat;
     if (flat)
-    {
-        // A wave of less than a pixel needs no shape.
-        gain = Smooth(0.5, 2, WaveReach / (distance * PixelAngle));
-        if (gain == 0)
-            return true;
         gain *= 0.25 + 0.75 * Smooth(0, 6 * WaveSpread, (behind - distance) * (-middle / (Radius + Altitude)));
-    }
     [branch]
     if (IceCover != 0)
     {
         // Ice calms the waves. Under closed ice the surface is smooth.
         gain *= 1 - Smooth(0, 1 - FieldShare, IceShare(SurfaceNormal(direction, place)));
-        if (gain == 0)
+        if (gain < LeastGain)
             return flat;
     }
 
@@ -406,7 +405,7 @@ float3 Slope(float3 direction, float distance, float3 normal, float facing, floa
         {
             float tall = fade * Heights[slot / 4 % (TallWaves / 4)][slot % 4];
             height += tall * sine;
-            // The same wave a moment ago, three times. Its place beside the longer ones stays as it is now.
+            // The same wave a moment ago, three times, as far as the pixel resolves it. Its place beside the longer ones stays.
             int breaking = index - FirstTall - FirstBreaking;
             if (breaking >= 0)
             {
@@ -415,8 +414,7 @@ float3 Slope(float3 direction, float distance, float3 normal, float facing, floa
                 float2 turn = entry % 2 == 0 ? pair.xy : pair.zw;
                 float2 twice = float2(turn.x * turn.x - turn.y * turn.y, 2 * turn.x * turn.y);
                 float2 thrice = float2(twice.x * turn.x - twice.y * turn.y, twice.x * turn.y + twice.y * turn.x);
-                before += Heights[slot / 4 % (TallWaves / 4)][slot % 4] * (1 + GroupGain * group) *
-                    (sine * float3(turn.x, twice.x, thrice.x) + cosine * float3(turn.y, twice.y, thrice.y));
+                before += tall * (sine * float3(turn.x, twice.x, thrice.x) + cosine * float3(turn.y, twice.y, thrice.y));
             }
             // Where a tall wave turns away from the view, a pixel covers more of its back.
             float change = rate + pushRate;

@@ -433,6 +433,44 @@ public sealed class SceneOutputWaterSurfaceTests
     }
 
     [TestMethod]
+    [DataRow(1.7)]
+    [DataRow(40d)]
+    [DataRow(400d)]
+    public void OpenWaterHasNoHolesWhereItsWavesFlatten(double altitude)
+    {
+        // From the first distance with waves to the last without, in steps of a tenth of a percent.
+        var water = Prepare(Water(altitude, wind: 1));
+        for (var distance = Math.Max(2 * altitude, 20); distance < 1500; distance *= 1.001)
+        {
+            var sine = -(altitude * (2 * 8192 + altitude) + distance * distance) / (2 * distance * (8192 + altitude));
+            var ray = water with { Forward = new(0, (float)sine, -(float)Math.Sqrt(1 - sine * sine)), Right = default, Top = default };
+            if (sine < -1.2 * Math.Sqrt(2 * altitude / 8192))
+                Assert.IsNotNull(WaterSurface.Above(ray, 0, 0, 1), $"Hole at {distance:F1} m.");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(60, true)]
+    [DataRow(600, false)]
+    public void WavesReachADryBeachOnlyWhereAPixelResolvesThem(double distance, bool reaches)
+    {
+        // A beach 0.1 m above the sea, seen from 40 m in a storm. Far away the crests are two pixels high, but at this low angle
+        // each of them used to cover metres of the beach for a moment.
+        const double radius = 8192, altitude = 40, beach = radius + .1;
+        var sine = (beach * beach - (radius + altitude) * (radius + altitude) - distance * distance) / (2 * distance * (radius + altitude));
+        var forward = new Vector3(0, (float)sine, -(float)Math.Sqrt(1 - sine * sine));
+        var view = Matrix4x4.CreateLookTo(Vector3.Zero, forward, Vector3.UnitY);
+        var covered = 0;
+        for (var step = 0; step < 600; step++)
+        {
+            var water = WaterSurface.Prepare(Water(altitude, radius, step * .1, .7f), view, FieldOfView, 1920, 1080, 1, 2400, Day, null);
+            if (WaterSurface.Above(water, 0, 0, (float)(water.DepthScale - water.DepthOffset / distance)) is { } pixel && pixel.Color != Vector3.Zero)
+                covered++;
+        }
+        Assert.AreEqual(reaches, covered > 0, $"{covered} of 600 moments.");
+    }
+
+    [TestMethod]
     public void SurfaceFromBelowIsAMirrorOutsideOfTheWindow()
     {
         var calm = Water(-3, wind: 0);
