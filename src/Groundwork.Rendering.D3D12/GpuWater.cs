@@ -199,6 +199,8 @@ internal sealed unsafe partial class GpuDevice
         scene.ptr += OpticalFirstDescriptor * _device->GetDescriptorHandleIncrementSize(
             D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         commands->SetGraphicsRootDescriptorTable(2, scene);
+        // The copy reads no cloud shadow, but the table of the water before it belongs to another heap.
+        commands->SetGraphicsRootDescriptorTable(4, scene);
         commands->DrawInstanced(3, 1, 0, 0);
         commands->OMSetRenderTargets(0, null, false, null);
         RecordTransition(commands, _opticalColor, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,

@@ -346,23 +346,34 @@ public sealed partial class PresentationSmokeTests
         await run.Resize(640, 360);
         var bare = run.NaturalCamera(rise: -.15f);
         var clouds = LayeredForegroundSky(run.NaturalSky(rise: -.15f)) with { GroundFog = null };
-        // Wet ground darkens the fog before it on the plain route, so only clear air compares it.
-        foreach (var fog in new RenderFog?[] { null, new(new(.5f, .3f, .2f), 20, 120, .6f) })
+        int far = 0, wet = 0;
+        // Waves wet the ground that they reach. The far ground is rough, so only some levels have a shore there.
+        for (var altitude = 1.5; altitude < 5; altitude += .5)
+            await Compare(NaturalWater(bare, altitude) with { Wind = .9f }, null, 2);
+        Assert.IsGreaterThan(50, far);
+        Assert.IsGreaterThan(50, wet);
+        far = 0;
+        // Ground below shallow water has the fog of the surface here, and its own on the plain route. The steps are out of 255.
+        await Compare(NaturalWater(bare, .5), new(new(.5f, .3f, .2f), 20, 120, .6f), 8);
+        Assert.IsGreaterThan(50, far);
+
+        async Task Compare(RenderWater water, RenderFog? fog, int limit)
         {
             var dry = await run.Draw(bare with { Fog = fog });
-            var camera = bare with { Water = NaturalWater(bare, .5), Fog = fog };
+            var camera = bare with { Water = water, Fog = fog };
             var plain = await run.Draw(camera);
             var composed = await run.Draw(camera with { Sky = clouds });
             Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, composed.Snapshot.OpticalStatus);
             Assert.IsFalse(plain.Snapshot.TryGetPass(GpuPassPlan.ForegroundWaterCopy, out _));
             Assert.IsTrue(composed.Snapshot.TryGetPass(GpuPassPlan.ForegroundWaterCopy, out _));
-            int far = 0, wet = 0, worst = 0;
+            var worst = 0;
             for (var y = 0; y < plain.Pixels.Height; y++)
             for (var x = 0; x < plain.Pixels.Width; x++)
             {
                 var depth = plain.Pixels.DepthAt(x, y);
                 Assert.AreEqual(depth, composed.Pixels.DepthAt(x, y));
                 var sea = depth < dry.Pixels.DepthAt(x, y);
+                // Wet ground also darkens the fog before it on the plain route, so only clear air compares it.
                 if (depth == 1 || !sea && (fog is not null || !Changed(dry.Pixels, plain.Pixels, x, y)) ||
                     run.HeightAboveLandformOutsideWindow(camera, plain.Pixels, x, y, depth) is null) continue;
                 if (sea) far++;
@@ -371,8 +382,7 @@ public sealed partial class PresentationSmokeTests
                     worst = Math.Max(worst, Math.Abs(plain.Pixels.ColorAt(x, y)[channel] - composed.Pixels.ColorAt(x, y)[channel]));
             }
             Console.WriteLine($"FAR WATER fog={fog is not null}; sea={far}; wet ground={wet}; worst difference={worst}");
-            Assert.IsGreaterThan(50, far);
-            Assert.IsLessThanOrEqualTo(2, worst);
+            Assert.IsLessThanOrEqualTo(limit, worst);
         }
     }
 
