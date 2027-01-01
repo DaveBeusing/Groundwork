@@ -54,6 +54,10 @@ assert before.keys() <= after.keys(), "Existing validation step removed"
 assert after.keys() - before.keys() == {"Verify CI orchestration contracts"}, "Unexpected workflow-step change"
 checks = 0
 frame_filter_additions = {
+    "Verify portable optical composition and material basis": (
+        'FullyQualifiedName~CloudLightingTests|FullyQualifiedName~GroundFogFieldTests',
+        'FullyQualifiedName~CloudLightingTests|FullyQualifiedName~CloudLayerFieldTests|FullyQualifiedName~CloudLightRayValidationTests|FullyQualifiedName~RenderIceDirectionTests|FullyQualifiedName~RendererFrameAdmissionTests|FullyQualifiedName~GroundFogFieldTests',
+    ),
     "Verify bounded loose-body fleet and collision equivalence": (
         'FullyQualifiedName~VolumePhysics|FullyQualifiedName~ManagedSha256',
         'FullyQualifiedName~VolumePhysics|FullyQualifiedName~VolumeStreamingMeshStrides|FullyQualifiedName~ManagedSha256',
@@ -68,11 +72,11 @@ frame_filter_additions = {
     ),
     "Verify authenticated Volume Aurora coverage and WARP fallback": (
         'FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition"',
-        'FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition|FullyQualifiedName~SceneOutput|FullyQualifiedName~HeldOrbitalImage|FullyQualifiedName~VolumeTerrainReuse|FullyQualifiedName~TerrainGrain"',
+        'FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition|FullyQualifiedName~SceneOutput|FullyQualifiedName~HeldOrbitalImage|FullyQualifiedName~VolumeTerrainReuse|FullyQualifiedName~TerrainGrain|FullyQualifiedName~RendererStopPreparation"',
     ),
     "Verify opt-in prop UV materials and native WARP readbacks": (
         'FullyQualifiedName~WarpPropMaterial|FullyQualifiedName~WarpPublicPropMaterialOwner"',
-        'FullyQualifiedName~WarpPropMaterial|FullyQualifiedName~WarpPublicPropMaterialOwner|FullyQualifiedName~WarpFilteredTerrain|FullyQualifiedName~TerrainMipTailPreview"',
+        'FullyQualifiedName~WarpPropMaterial|FullyQualifiedName~WarpPublicPropMaterialOwner|FullyQualifiedName~WarpFilteredTerrain|FullyQualifiedName~TerrainMipTailPreview|FullyQualifiedName~PropSunlight"',
     ),
 }
 for name, original in before.items():

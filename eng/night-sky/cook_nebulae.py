@@ -19,6 +19,7 @@ MAXIMUM = 32
 N = 8
 # Authored light fades out beyond the listed edge.
 MARGIN = 1.3
+MAXIMUM_FLOAT32 = float.fromhex("0x1.fffffep+127")
 
 
 def number(value):
@@ -40,10 +41,12 @@ def cook(check=False):
             "ra", "dec", "major", "minor", "angle", "brightness", "red", "green", "blue", "ring", "width"))
         # A ring without a side shines evenly.
         side = float(row["side"]) if row["side"] else None
+        inverse_width = MARGIN / width if width > 0 else 0
         if (not all(math.isfinite(v) for v in (ra, dec, major, minor, angle, brightness, red, green, blue, ring, width, side or 0)) or
                 not 0 <= ra < 24 or not -85 <= dec <= 85 or not 0.5 <= minor <= major <= 20 or
                 not 0 <= angle < 180 or not 0 < brightness <= 2 or not all(0 <= c <= 1.5 for c in (red, green, blue)) or
-                (row["kind"] == "ring") != (width > 0) or not 0 <= ring + width <= 1 or not 0 <= (side or 0) < 360):
+                ring < 0 or width < 0 or (row["kind"] == "ring") != (width > 0) or not 0 <= ring + width <= 1 or
+                not math.isfinite(inverse_width) or inverse_width > MAXIMUM_FLOAT32 or not 0 <= (side or 0) < 360):
             raise ValueError("Malformed nebula row: " + row["name"])
         centre = direction(ra, dec)
         a, d, p = math.pi * ra / 12, math.radians(dec), math.radians(angle)
@@ -58,7 +61,7 @@ def cook(check=False):
         centres.append((centre, math.asin(radii[0])))
         entries.append([(*along, KINDS[row["kind"]]), (*across, 1 / radii[0]),
                         (red * brightness, green * brightness, blue * brightness, index * 7.31 + 1.7),
-                        (ring / MARGIN, MARGIN / width if width else 0, *bright)])
+                        (ring / MARGIN, inverse_width, *bright)])
     # Conservative cell bound as in cook_catalogue.py.
     masks = []
     for face in range(6):

@@ -58,11 +58,11 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
-    internal SkyGpuTiming ReadSkyTimingForTests(ulong sequence)
+    internal SkyGpuTiming ReadSkyTimingForTests(ulong sequence, bool includePrepass = false)
     {
         if (sequence == 0 || _terrainTiming is not { MeasuresSky: true } timing || timing.Sequence != sequence || !IsIdle)
             throw new InvalidOperationException("No retired sky measurement matches this frame.");
-        return timing.ReadSkyMicroseconds();
+        return timing.ReadSkyMicroseconds(includePrepass);
     }
 
     internal double ReadTerrainTimingForTests(ulong sequence)

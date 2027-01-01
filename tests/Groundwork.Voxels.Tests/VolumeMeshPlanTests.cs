@@ -248,6 +248,47 @@ public sealed class VolumeMeshPlanTests
         Assert.AreEqual((byte)170, meshes[1].LodMask);
         AuditJoined(meshes);
     }
+
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(4)]
+    public void PlanTakesKnownCountsOnlyForUnchangedRegionsWithTheSameLayout(int workers)
+    {
+        // The known plan has other ground, which shows where each count comes from. Each store holds the leases of one plan.
+        using var full = new Window(Descriptor(128), default);
+        using var partialWindow = new Window(Descriptor(128), default);
+        using var coarseFull = new Window(Descriptor(128), default);
+        using var coarseWindow = new Window(Descriptor(128), default);
+        using var other = new Window(Descriptor(128), default, exactZeros: true);
+        using var expected = VolumeMeshPlan.TryCreate(full.Store, full.Requests, 1, long.MaxValue);
+        using var known = VolumeMeshPlan.TryCreate(other.Store, other.Requests, 1, long.MaxValue);
+        Assert.IsNotNull(expected);
+        Assert.IsNotNull(known);
+        var changed = expected.RegionMinimum(0);
+        using var partial = VolumeMeshPlan.TryCreate(partialWindow.Store, partialWindow.Requests, 1, long.MaxValue, null, workers, known,
+            minimum => minimum != changed);
+        Assert.IsNotNull(partial);
+        var coarse = Array.ConvertAll(full.Requests, static request => request with { Stride = 2 });
+        using var coarseExpected = VolumeMeshPlan.TryCreate(coarseFull.Store, coarse, 1, long.MaxValue);
+        using var otherLayout = VolumeMeshPlan.TryCreate(coarseWindow.Store, coarse, 1, long.MaxValue, null, workers, known, static _ => true);
+        Assert.IsNotNull(coarseExpected);
+        Assert.IsNotNull(otherLayout);
+        for (var index = 0; index < expected.RegionCount; index++)
+        {
+            Assert.AreNotEqual(Count(expected, index), Count(known, index));
+            Assert.AreEqual(Count(index == 0 ? expected : known, index), Count(partial, index));
+            Assert.AreEqual(Count(otherLayout.HasSameMeshLayout(known, known.RegionMinimum(index)) ? known : coarseExpected, index),
+                Count(otherLayout, index));
+        }
+        Assert.IsFalse(otherLayout.HasSameMeshLayout(known, changed));
+
+        static int Count(VolumeMeshPlan plan, int index)
+        {
+            Assert.IsTrue(plan.TryGetValidatedTriangleCount(plan.MeshRegion(index), out var count));
+            return count;
+        }
+    }
+
     private delegate bool ReadValidatedCount(int region, out int count);
 
     private static bool TryReadValidatedCount(VolumeMeshPlan plan, LatticeBrick minimum, out int count)

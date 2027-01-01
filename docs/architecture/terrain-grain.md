@@ -14,6 +14,13 @@ stays about the same. The 17 cm layer is ridged, which gives the surface edges.
 The lattice is tilted against the terrain axes, so walls along an axis show no
 squares.
 
+**Strength.** The opacity of the vertex color scales the tilt and the brightness
+of all layers. 255 gives the full structure, 0 leaves the surface smooth and
+skips all layers. A terrain color policy can keep snow and sand smoother than
+rock, and the strength blends between vertices like the color. The built-in
+palette uses 255. Frames with grain write an opacity of one, so the strength
+does not reach the scene color.
+
 **Fixed place.** The pattern depends on the canonical position alone. The
 renderer passes the origin of the local frame modulo 256 m, and every layer
 repeats after 256 m. A new render origin or a terrain edit therefore does not
@@ -33,4 +40,7 @@ terrain shader. The root signature, the pipelines and the vertex format stay
 the same. The noise needs no texture and no buffer.
 
 The GPU time on the reference machine is not measured yet. Therefore the
-option stays off by default.
+option stays off by default. The proposed limit at 1920x1080 is 0.15 ms for a
+terrain pass whose ground fills the screen. The foreground route draws the
+terrain twice, so a frame pays it twice. `benchmarks/Measure-OpticalEffects.ps1`
+shows it as `terrainUs` of `ground-grain` minus `ground`.

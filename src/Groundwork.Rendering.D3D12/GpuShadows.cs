@@ -39,7 +39,7 @@ internal sealed unsafe partial class GpuDevice
         _nearShadow = CreateMap(0);
         _farShadow = CreateMap(1);
         _shadowDepthRoot = CreateFrameRoot(16);
-        _shadowColorRoot = CreateFrameRoot(60, shadow: true);
+        _shadowColorRoot = CreateFrameRoot(60, shadow: true, snowGround: true);
         _shadowDepthPipeline = CreateFramePipeline(_shadowDepthRoot, sky: false, depthOnly: true);
         _shadowColorPipeline = CreateFramePipeline(_shadowColorRoot, sky: false, shadow: true);
         _shadowNormalPipeline = CreateFramePipeline(_shadowColorRoot, sky: false, normals: true, shadow: true);
@@ -68,6 +68,9 @@ internal sealed unsafe partial class GpuDevice
             };
             srv.Texture2D.MipLevels = 1;
             var handle = _shadowSrv->GetCPUDescriptorHandleForHeapStart();
+            handle.ptr += index * _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+            _device->CreateShaderResourceView(texture, &srv, handle);
+            handle = _snowGroundSource->GetCPUDescriptorHandleForHeapStart();
             handle.ptr += index * _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
             _device->CreateShaderResourceView(texture, &srv, handle);
             return texture;
@@ -232,6 +235,7 @@ internal sealed unsafe partial class GpuDevice
         ReleaseObservedResource(_nearShadow);
         ReleaseObservedResource(_farShadow);
         Release(_shadowSrv);
+        ReleaseSnowGroundDescriptors();
         Release(_shadowDsv);
         _shadowNormalPipeline = _shadowColorPipeline = _shadowDepthPipeline = null;
         _shadowColorRoot = _shadowDepthRoot = null;

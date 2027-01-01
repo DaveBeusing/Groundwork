@@ -20,14 +20,15 @@ public static class CelestialCoordinates
         return true;
     }
 
-    /// <summary>Rotates a unit celestial direction into planet axes; translation/rebase is deliberately absent.</summary>
+    /// <summary>Rotates a unit celestial direction into planet axes; translation/rebase is deliberately absent.
+    /// Accepted length roundoff is normalized, as in the renderer's celestial inputs.</summary>
     public static bool TryToPlanet(Vector3 direction, Quaternion celestialToPlanet, out Vector3 planetDirection)
     {
         planetDirection = default;
         if (!IsUnit(direction) || !float.IsFinite(celestialToPlanet.LengthSquared()) ||
             MathF.Abs(celestialToPlanet.LengthSquared() - 1) > 0.0001f)
             return false;
-        planetDirection = Vector3.Transform(direction, celestialToPlanet);
+        planetDirection = Vector3.Transform(Vector3.Normalize(direction), Quaternion.Normalize(celestialToPlanet));
         return true;
     }
 

@@ -210,7 +210,8 @@ public sealed class PlanetDistantTerrain
                 high = new(Math.Max(high.X, stored.X), Math.Max(high.Y, stored.Y), Math.Max(high.Z, stored.Z));
                 ready[index] = true;
                 return vertices[index] = new(position, new((float)normal.X, (float)normal.Y, (float)normal.Z),
-                    source.SampleMaterial(below));
+                    // A deposit of a few cells would color a whole coarse triangle and come and go with the grid.
+                    _density?.SampleRock(below) ?? source.SampleMaterial(below));
             }
         }
 

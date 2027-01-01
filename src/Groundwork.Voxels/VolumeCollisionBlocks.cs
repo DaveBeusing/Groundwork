@@ -26,36 +26,26 @@ internal readonly record struct VolumeCollisionQueryBounds
 internal readonly record struct VolumeCollisionBlock(CollisionVector Minimum, CollisionVector Maximum)
 {
     internal const int Length = 32;
-    internal static VolumeCollisionBlock[][] Build(PlanetVolumeMesh[] meshes, VolumeArtifacts? donor = null)
+    internal static VolumeCollisionBlock[] Build(PlanetVolumeMesh mesh)
     {
-        var result = new VolumeCollisionBlock[meshes.Length][];
-        for (int m = 0; m < meshes.Length; m++)
+        var triangles = mesh.Triangles;
+        var blocks = new VolumeCollisionBlock[(triangles.Length + Length - 1) / Length];
+        for (int b = 0; b < blocks.Length; b++)
         {
-            if (donor?.SharesCollision(m, meshes[m]) == true)
+            var low = new CollisionVector(double.PositiveInfinity,double.PositiveInfinity,double.PositiveInfinity);
+            var high = new CollisionVector(double.NegativeInfinity,double.NegativeInfinity,double.NegativeInfinity);
+            for (int t = b*Length; t < Math.Min(triangles.Length,(b+1)*Length); t++)
             {
-                result[m] = donor.CollisionBlocks[m];
-                continue;
+                Include(triangles[t].A.Position); Include(triangles[t].B.Position); Include(triangles[t].C.Position);
             }
-            var triangles = meshes[m].Triangles;
-            var blocks = new VolumeCollisionBlock[(triangles.Length + Length - 1) / Length];
-            for (int b = 0; b < blocks.Length; b++)
+            blocks[b] = new(low, high);
+            void Include(System.Numerics.Vector3 p)
             {
-                var low = new CollisionVector(double.PositiveInfinity,double.PositiveInfinity,double.PositiveInfinity);
-                var high = new CollisionVector(double.NegativeInfinity,double.NegativeInfinity,double.NegativeInfinity);
-                for (int t = b*Length; t < Math.Min(triangles.Length,(b+1)*Length); t++)
-                {
-                    Include(triangles[t].A.Position); Include(triangles[t].B.Position); Include(triangles[t].C.Position);
-                }
-                blocks[b] = new(low, high);
-                void Include(System.Numerics.Vector3 p)
-                {
-                    low = new(Math.Min(low.X,p.X),Math.Min(low.Y,p.Y),Math.Min(low.Z,p.Z));
-                    high = new(Math.Max(high.X,p.X),Math.Max(high.Y,p.Y),Math.Max(high.Z,p.Z));
-                }
+                low = new(Math.Min(low.X,p.X),Math.Min(low.Y,p.Y),Math.Min(low.Z,p.Z));
+                high = new(Math.Max(high.X,p.X),Math.Max(high.Y,p.Y),Math.Max(high.Z,p.Z));
             }
-            result[m] = blocks;
         }
-        return result;
+        return blocks;
     }
 
     internal bool CannotImprove(CollisionVector offset, CollisionVector a, CollisionVector b, double nearest, double radius) =>

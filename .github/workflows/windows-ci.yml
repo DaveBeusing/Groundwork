@@ -108,7 +108,7 @@ jobs:
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
         run: |
           Import-Module ./.github/scripts/CiBuild.psm1 -Force
-          Invoke-CiDotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~OpticalCompositionTests|FullyQualifiedName~CloudFieldTests|FullyQualifiedName~CloudFormationBlendTests|FullyQualifiedName~CloudLightingTests|FullyQualifiedName~GroundFogFieldTests|FullyQualifiedName~MaterialTangentBasisTests"
+          Invoke-CiDotnet test tests/Groundwork.Rendering.Tests -c Release -p:RestoreLockedMode=true --filter "FullyQualifiedName~OpticalCompositionTests|FullyQualifiedName~CloudFieldTests|FullyQualifiedName~CloudFormationBlendTests|FullyQualifiedName~CloudLightingTests|FullyQualifiedName~CloudLayerFieldTests|FullyQualifiedName~CloudLightRayValidationTests|FullyQualifiedName~RenderIceDirectionTests|FullyQualifiedName~RendererFrameAdmissionTests|FullyQualifiedName~GroundFogFieldTests|FullyQualifiedName~MaterialTangentBasisTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify portable render-pass declarations and hazards
@@ -397,6 +397,8 @@ jobs:
       - name: Verify bounded catalogue sky and native WARP preview
         if: github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true'
         run: |
+          python -B -m unittest discover -s eng/night-sky -p "test_*.py"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python eng/night-sky/cook_catalogue.py --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python eng/night-sky/cook_nebulae.py --check
@@ -433,7 +435,7 @@ jobs:
           # WARP compiles the shaders of each test on one core. Two processes match the two physical cores of the runner. More of them
           # slow the first frame with cloud history beyond its 30 s deadline.
           $shards = @('EffectTiming|TemporalCloud|SessionGlobe|KeepsTheLayers')
-          Invoke-CiDotnetShards $shards test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~WarpVolumeAurora|FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition|FullyQualifiedName~SceneOutput|FullyQualifiedName~HeldOrbitalImage|FullyQualifiedName~VolumeTerrainReuse|FullyQualifiedName~TerrainGrain" --results-directory "$env:RUNNER_TEMP/volume-aurora-results" --logger "trx;LogFileName=volume-aurora.trx"
+          Invoke-CiDotnetShards $shards test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~WarpVolumeAurora|FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition|FullyQualifiedName~SceneOutput|FullyQualifiedName~HeldOrbitalImage|FullyQualifiedName~VolumeTerrainReuse|FullyQualifiedName~TerrainGrain|FullyQualifiedName~RendererStopPreparation" --results-directory "$env:RUNNER_TEMP/volume-aurora-results" --logger "trx;LogFileName=volume-aurora.trx"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Retain authenticated Volume Aurora test observations
@@ -460,7 +462,7 @@ jobs:
         run: |
           dotnet test tests/Groundwork.Rendering.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~PropMaterialPaletteTests"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~PropMaterialHandoffTests|FullyQualifiedName~Int01MaterialHandoffTests|FullyQualifiedName~Int01VisualCaptureTests|FullyQualifiedName~PropVertexAttributeTests|FullyQualifiedName~PropMaterialShaderLayoutTests|FullyQualifiedName~PropMaterialPlanTests|FullyQualifiedName~WarpPropAuthoredUvs|FullyQualifiedName~WarpPropMaterial|FullyQualifiedName~WarpPublicPropMaterialOwner|FullyQualifiedName~WarpFilteredTerrain|FullyQualifiedName~TerrainMipTailPreview"
+          dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --no-build --no-restore --filter "FullyQualifiedName~PropMaterialHandoffTests|FullyQualifiedName~Int01MaterialHandoffTests|FullyQualifiedName~Int01VisualCaptureTests|FullyQualifiedName~PropVertexAttributeTests|FullyQualifiedName~PropMaterialShaderLayoutTests|FullyQualifiedName~PropMaterialPlanTests|FullyQualifiedName~WarpPropAuthoredUvs|FullyQualifiedName~WarpPropMaterial|FullyQualifiedName~WarpPublicPropMaterialOwner|FullyQualifiedName~WarpFilteredTerrain|FullyQualifiedName~TerrainMipTailPreview|FullyQualifiedName~PropSunlight"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Retain actual prop mip readback images
         if: always() && (github.event_name != 'pull_request' || steps.scope.outputs.validate-orbit == 'true')

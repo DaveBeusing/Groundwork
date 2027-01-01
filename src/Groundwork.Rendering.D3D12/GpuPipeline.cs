@@ -35,7 +35,7 @@ internal sealed unsafe partial class GpuDevice
 
     private void CreatePipeline()
     {
-        _root = CreateFrameRoot(FrameConstantCount);
+        _root = CreateFrameRoot(FrameConstantCount, snowGround: true);
         _pipeline = CreateFramePipeline(_root, sky: false);
         _normalPipeline = CreateFramePipeline(_root, sky: false, normals: true);
     }
@@ -83,8 +83,8 @@ internal sealed unsafe partial class GpuDevice
                 EnsureFrameSrv();
             if (root == null)
                 preparedRoot = terrainAppearance
-                    ? CreateFrameRoot(FrameConstantCount + ShadowConstantCount, terrainAppearance: true)
-                    : CreateFrameRoot(PbrConstantCount, shadow: shadows);
+                    ? CreateFrameRoot(FrameConstantCount + ShadowConstantCount, terrainAppearance: true, snowGround: true)
+                    : CreateFrameRoot(PbrConstantCount, shadow: shadows, snowGround: true);
             if (!terrainAppearance)
                 Check(_retirementHooks?.PbrPipelineCreationFailure?.Invoke(shadows) ?? 0, "Prepare terrain PBR pipeline");
             if (singleAxis)
@@ -136,7 +136,7 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private ID3D12RootSignature* CreateFrameRoot(uint count, bool shadow = false, bool props = false,
-        bool texture = false, bool terrainAppearance = false, bool fusedSky = false, bool propMaterials = false)
+        bool texture = false, bool terrainAppearance = false, bool fusedSky = false, bool propMaterials = false, bool snowGround = false)
     {
         var rootParameter = new D3D12_ROOT_PARAMETER
         {
@@ -145,7 +145,7 @@ internal sealed unsafe partial class GpuDevice
         };
         rootParameter.Constants = new D3D12_ROOT_CONSTANTS { Num32BitValues = count };
         var litFusion = fusedSky && terrainAppearance;
-        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[5];
+        D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[6];
         parameters[0] = rootParameter;
         var range = new D3D12_DESCRIPTOR_RANGE
         {
@@ -171,7 +171,7 @@ internal sealed unsafe partial class GpuDevice
                 ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
                 DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &textureRange },
             };
-        D3D12_DESCRIPTOR_RANGE* terrainRanges = stackalloc D3D12_DESCRIPTOR_RANGE[2];
+        D3D12_DESCRIPTOR_RANGE* terrainRanges = stackalloc D3D12_DESCRIPTOR_RANGE[3];
         if (terrainAppearance)
         {
             terrainRanges[0] = range;
@@ -257,9 +257,37 @@ internal sealed unsafe partial class GpuDevice
                 parameters[0] = new() { ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_CBV };
             }
         }
+        uint parameterCount = litFusion || propMaterials ? 5u : fusedSky || props || texture || terrainAppearance ? 3u : shadow ? 2u : 1u;
+        if (snowGround)
+        {
+            var snowRange = new D3D12_DESCRIPTOR_RANGE
+            {
+                RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_CBV,
+                NumDescriptors = 1, BaseShaderRegister = 2,
+                OffsetInDescriptorsFromTableStart = SnowGroundDescriptorOffset,
+            };
+            if (fusedSky && !litFusion)
+            {
+                terrainRanges[0] = snowRange;
+                parameters[parameterCount++] = new()
+                {
+                    ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+                    ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+                    DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = terrainRanges },
+                };
+            }
+            else
+            {
+                terrainRanges[0] = range;
+                var ranges = terrainAppearance ? 3u : 2u;
+                terrainRanges[ranges - 1] = snowRange;
+                parameters[1].DescriptorTable = new() { NumDescriptorRanges = ranges, pDescriptorRanges = terrainRanges };
+                parameterCount = Math.Max(parameterCount, 2u);
+            }
+        }
         var rootDescription = new D3D12_ROOT_SIGNATURE_DESC
         {
-            NumParameters = litFusion || propMaterials ? 5u : fusedSky || props || texture || terrainAppearance ? 3u : shadow ? 2u : 1u,
+            NumParameters = parameterCount,
             pParameters = parameters,
             NumStaticSamplers = litFusion ? 3u : texture || terrainAppearance || propMaterials ? 2u : fusedSky || shadow ? 1u : 0u,
             pStaticSamplers = fusedSky || texture || shadow || terrainAppearance || propMaterials ? samplers : null,
@@ -305,7 +333,7 @@ internal sealed unsafe partial class GpuDevice
             preview ? "Preview.Sky.vs.dxil" : "Sky.vs.dxil" :
             normals ? "TerrainNormals.vs.dxil" : "Cube.vs.dxil");
         if (props || propMaterials) VerifyPropPositionProfile(vertexShader, propMaterials);
-        var pixelShaderName = propMaterials ? (PropMipTailPreview ? "PropsMaterialMipTail.ps.dxil" : "PropsMaterial.ps.dxil") : sky ? skyLookup ? "SkyLookup.ps.dxil" :
+        var pixelShaderName = props && !propMaterials ? "PropsColor.ps.dxil" : propMaterials ? (PropMipTailPreview ? "PropsMaterialMipTail.ps.dxil" : "PropsMaterial.ps.dxil") : sky ? skyLookup ? "SkyLookup.ps.dxil" :
             skyAdaptiveSingleDraw ? skyExteriorPrefilter ? "SkyExteriorSingleDraw.ps.dxil" : "SkyAtlasSingleDraw.ps.dxil" :
             skyAdaptiveRate ? skyExteriorPrefilter ? "SkyExteriorAdaptiveRate.ps.dxil" : "SkyAtlasAdaptiveRate.ps.dxil" :
             skyFineTile ? (skyExteriorPrefilter ? "SkySparseExterior.ps.dxil" : "SkySparseInterior.ps.dxil") :
@@ -910,7 +938,7 @@ internal sealed unsafe partial class GpuDevice
                     if (legacy) timingLayout.LegacyWaterStart = start;
                     else timingLayout.WaterStart = start;
                 }
-                if (legacy || !_recordingForegroundReplay)
+                if (legacy || !_recordingForegroundReplay || CompositeOwnsOpaque)
                     WriteWaterConstants(target, frame.Scene!.Value);
                 DrawWater(commands, target, legacy ? target.Rtv : rtv, optical: !legacy && _recordingVolumeForeground);
             }
@@ -1091,6 +1119,7 @@ internal sealed unsafe partial class GpuDevice
             commands->SetGraphicsRootSignature(_root);
             commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, &constants, 0);
         }
+        BindSnowGround(commands, scene, 1);
         if (meshes is not null)
         {
             if (!meshes.Draw(commands, constants.WorldViewProjection, shadows.Enabled, texture is not null,

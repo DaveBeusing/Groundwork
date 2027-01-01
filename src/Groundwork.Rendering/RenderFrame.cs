@@ -36,6 +36,9 @@ public readonly record struct RenderScene(
     /// <summary>Canonical origin for near-terrain shadows. Null selects unshadowed lighting.</summary>
     public RenderShadowOrigin? ShadowOrigin { get; init; }
 
+    /// <summary>Lights the sides of untextured props by their direction to the sun. Needs <see cref="Sunlight"/>.</summary>
+    public bool PropSunlight { get; init; }
+
     /// <summary>Adds the props that cast shadows to the terrain shadow maps. Needs <see cref="ShadowOrigin"/>.</summary>
     public bool PropShadows { get; init; }
 
@@ -63,7 +66,15 @@ public readonly record struct RenderScene(
         (ShadowOrigin is null || (ShadowOrigin.Value.IsValid && Sunlight.HasValue && World.IsIdentity &&
         VerticalFieldOfView is >= 0.01f and <= 3.13f)) && (Sunlight is null || Sunlight.Value.IsValid) && (Fog is null || Fog.Value.IsValid) && (Rain is null || Rain.Value.IsValid) && (Water is null || Water.Value.IsValid) && IsAffine(World) && IsRigid(View) && RenderFrame.IsColor(Tint) &&
         VerticalFieldOfView > 0 && VerticalFieldOfView < MathF.PI &&
-        NearPlane > 0 && FarPlane > NearPlane && float.IsFinite(FarPlane);
+        NearPlane > 0 && FarPlane > NearPlane && float.IsFinite(FarPlane) && HasFiniteProjection();
+
+    private bool HasFiniteProjection()
+    {
+        // Check the intrinsic coefficients independently of the output's aspect ratio.
+        var projection = Matrix4x4.CreatePerspectiveFieldOfView(VerticalFieldOfView, 1, NearPlane, FarPlane);
+        return float.IsFinite(projection.M11) && float.IsFinite(projection.M22) &&
+            float.IsFinite(projection.M33) && float.IsFinite(projection.M43);
+    }
 
     private static bool IsAffine(in Matrix4x4 value) =>
         value.M14 == 0 && value.M24 == 0 && value.M34 == 0 && value.M44 == 1 &&
