@@ -88,7 +88,8 @@ public static class CloudLayerField
     private const float DarkDepth = 24;
 
     /// <summary>Share of the direct sunlight that passes all layers on its way to a position in planet radii. Light that
-    /// droplets turn by a small angle still counts as direct. Shaders/CloudShadow.hlsl is the twin.</summary>
+    /// droplets turn by a small angle still counts as direct. The shade ignores the detail of the clouds.
+    /// Shaders/CloudShadow.hlsl is the twin.</summary>
     internal static float SunlightThroughLayers(in CloudLayers layers, float planetRadiusMeters, Vector3 position, Vector3 sun,
         int referenceSamples = 0)
     {
@@ -110,7 +111,7 @@ public static class CloudLayerField
             for (var from = 0f; way - from > 1e-3f * step && depth < DarkDepth; from += step)
             {
                 var length = MathF.Min(step, way - from);
-                depth += Density(layer, layers.WindAxis, unchecked(layers.Seed + (uint)index * 0x9e3779b9u), planetRadiusMeters,
+                depth += Density(layer, layers.WindAxis, 0, unchecked(layers.Seed + (uint)index * 0x9e3779b9u), planetRadiusMeters,
                     position + sun * (start + from + 0.5f * length), true, level * step) * (layer.OpticalDepth / thickness) * length;
             }
         }

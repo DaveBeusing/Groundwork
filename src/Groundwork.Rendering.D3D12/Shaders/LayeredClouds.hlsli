@@ -54,7 +54,8 @@ void LayeredAccumulate(inout LayeredMedia media, float3 position, float cloud, f
         // Without direct sun only the sky light remains. The march towards the sun would change nothing.
         // It is the largest cost of a sample, so the little light from deep inside keeps the last result.
         // With detail the sky light needs the depth as well, as long as the sun is up at the sample.
-        [branch] if ((any(sun > 0) || CloudDetail(CloudStack) > 0 && dot(position, SunEnergy.xyz) > 0) && (media.depthToSun < 0 || any(media.whole.transmission > LayeredDim)))
+        [branch] if ((any(sun > 0) || (CloudDetail(CloudStack) > 0 && dot(position, SunEnergy.xyz) > 0)) &&
+            (media.depthToSun < 0 || any(media.whole.transmission > LayeredDim)))
             media.depthToSun = CloudLayersDepthToSun(CloudStack, CloudColumns, position, SunEnergy.xyz, CloudSky.w, clamp(CloudIdentity.w & 255u, 1u, 8u));
         scattering += cloud * CloudLayersLight(CloudStack, position, SunEnergy.xyz, mu, max(media.depthToSun, 0), sun, CloudSky.rgb, CloudSun.w);
         extinction += cloud;

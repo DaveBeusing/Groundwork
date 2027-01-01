@@ -56,6 +56,8 @@ public sealed class CloudShadowTests
         Assert.IsGreaterThan(.55f, Mean(Fair));
         Assert.IsGreaterThan(Mean(Broken) + .1f, Mean(Fair));
         Assert.IsLessThan(.01f, Mean(Deck));
+        // The detail of the clouds leaves the shade alone.
+        Assert.AreEqual(Mean(Broken), Mean(Broken with { Detail = 1 }));
         // Above all clouds nothing is left in the way.
         Assert.AreEqual(1f, CloudLayerField.SunlightThroughLayers(Deck, Radius, new(0, 1.1f, 0), Sun(70)));
     }
@@ -369,6 +371,12 @@ public sealed partial class PresentationSmokeTests
         var shaded = Render(1, new(1) { SunlightInColor = sunlit ? default : Vector3.One });
         AssertVolumeAuroraSame(shaded, Render(1, new(1) { SunlightInColor = sunlit ? default : Vector3.One }));
 
+        var detailed = Render(1, new(1) { SunlightInColor = sunlit ? default : Vector3.One }, detail: 1);
+        for (var y = 0; y < shaded.Height; y++)
+        for (var x = 0; x < shaded.Width; x++)
+            if (shaded.DepthAt(x, y) < 1)
+                Assert.IsTrue(shaded.ColorAt(x, y).SequenceEqual(detailed.ColorAt(x, y)), $"Cloud detail changed the shade at {x},{y}.");
+
         var scene = frame.Scene!.Value;
         var projection = scene.View * Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView,
             (float)shaded.Width / shaded.Height, scene.NearPlane, scene.FarPlane);
@@ -398,8 +406,9 @@ public sealed partial class PresentationSmokeTests
         Assert.IsLessThan(.1f, errors[errors.Count * 99 / 100]);
         CloseFilteringDevice(gpu);
 
-        OffscreenFrame Render(float direct, RenderCloudShadows? shadows) => RenderSessionGlobe(gpu, frame with
+        OffscreenFrame Render(float direct, RenderCloudShadows? shadows, float detail = 0) => RenderSessionGlobe(gpu, frame with
         {
+            Sky = frame.Sky!.Value with { CloudLayers = layers with { Detail = detail } },
             Scene = frame.Scene!.Value with
             {
                 Tint = new(new Vector3(sunlit ? 1 : direct), 1), CloudShadows = shadows,
