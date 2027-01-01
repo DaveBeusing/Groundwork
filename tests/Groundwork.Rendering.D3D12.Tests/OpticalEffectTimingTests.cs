@@ -9,7 +9,7 @@ public sealed partial class PresentationSmokeTests
     private static readonly JsonSerializerOptions OpticalTimingJson = new() { WriteIndented = true };
 
     private sealed record OpticalEffect(string Name, RenderSky Sky, bool KeepsHistory = false, float Rain = 0, float Snow = 0, bool Water = false,
-        bool Ground = false, bool Grain = false);
+        bool Ground = false, bool Grain = false, bool Rock = false);
 
     private sealed record OpticalEffectTiming(string View, string Effect, int Width, int Height, double MedianMicroseconds,
         double P95Microseconds, double MedianAboveAirMicroseconds, double[] Microseconds, SkyGpuCloudPasses MedianCloudPasses,
@@ -114,7 +114,7 @@ public sealed partial class PresentationSmokeTests
             AddTimings(night ? "world-night" : "world-day", effects.Select(effect => effect.Name).ToArray(), samples, size);
 
             VolumeCamera View(OpticalEffect effect) => effect.Ground
-                ? down with { TerrainGrain = effect.Grain, Sky = effect.Sky with { Forward = down.Forward, Up = down.Up } }
+                ? down with { TerrainGrain = effect.Grain, TerrainRock = effect.Rock, Sky = effect.Sky with { Forward = down.Forward, Up = down.Up } }
                 : camera with
                 { Sky = effect.Sky, Rain = effect.Rain > 0 ? NaturalRain(camera, effect.Rain) with { Snow = effect.Snow } : null,
                     Water = effect.Water ? NaturalWater(camera, .5) : null };
@@ -312,6 +312,7 @@ public sealed partial class PresentationSmokeTests
             new("fog", air with { GroundFog = VisibleGroundFog }),
             new("ground", air, Ground: true),
             new("ground-grain", air, Ground: true, Grain: true),
+            new("ground-rock", air, Ground: true, Grain: true, Rock: true),
             new("layers-aurora-fog", layers with { Aurora = natural.Aurora, GroundFog = VisibleGroundFog }),
             new("layers-temporal-aurora", WithTemporalClouds(layers with { Aurora = natural.Aurora }), KeepsHistory: true),
             new("layers-temporal-fog", WithTemporalClouds(layers with { GroundFog = VisibleGroundFog }), KeepsHistory: true),
