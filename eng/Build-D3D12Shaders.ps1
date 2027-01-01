@@ -95,6 +95,7 @@ $shaders = @(
     @{ EntryPoint = 'TemporalCloudResolvePS'; Profile = 'ps_6_0'; Output = 'SceneColor.TemporalCloudResolve.ps.dxil'; Source = 'Optical.hlsl'; Defines = @('-D', 'VOLUME_OPTICAL_SKY=1', '-D', 'VOLUME_CLOUD_OPTICS=1', '-D', 'TWILIGHT_PREVIEW=1', '-D', 'SCENE_COLOR_OUTPUT=1', '-D', 'LAYERED_CLOUDS=1', '-D', 'TEMPORAL_CLOUD_RESOLVE=1') },
     @{ EntryPoint = 'CloudColumnsCS'; Profile = 'cs_6_0'; Output = 'CloudColumns.cs.dxil'; Source = 'CloudNoise.hlsl'; Defines = $cloudNoiseDefines },
     @{ EntryPoint = 'CloudBulgesCS'; Profile = 'cs_6_0'; Output = 'CloudBulges.cs.dxil'; Source = 'CloudNoise.hlsl'; Defines = $cloudNoiseDefines },
+    @{ EntryPoint = 'CloudShadowCS'; Profile = 'cs_6_0'; Output = 'CloudShadow.cs.dxil'; Source = 'CloudShadow.hlsl'; Defines = $cloudNoiseDefines },
     @{ EntryPoint = 'WaterVS'; Profile = 'vs_6_0'; Output = 'Water.vs.dxil'; Source = 'Water.hlsl' },
     @{ EntryPoint = 'WaterPS'; Profile = 'ps_6_0'; Output = 'Water.ps.dxil'; Source = 'Water.hlsl' },
     @{ EntryPoint = 'WaterSimplePS'; Profile = 'ps_6_0'; Output = 'WaterSimple.ps.dxil'; Source = 'Water.hlsl' },
