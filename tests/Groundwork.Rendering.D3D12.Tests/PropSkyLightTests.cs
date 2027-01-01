@@ -43,6 +43,9 @@ public sealed partial class PresentationSmokeTests
         // A blade of grass gets no sun from straight above, but its neighbours do.
         AreClose(.5f * (ground + noon.Ambient) + new Vector3(.78f), PropSkyLight.Evaluate(Vector3.UnitX, 1, up, ground, noon));
 
+        // The underside of a leaf stays darker than the side that the sun shines on.
+        AreClose(ground + 1.3f * (new Vector3(.6f) + .4f * PropSkyLight.LeafThrough), PropSkyLight.Evaluate(-up, 1, up, ground, noon));
+
         var low = new RenderSunlight(Vector3.UnitX, new(1), new(.2f));
         var dark = PropSkyLight.GroundLight(up, GroundReflectance, low);
         AreClose(.2f * GroundReflectance, dark);
@@ -60,6 +63,41 @@ public sealed partial class PresentationSmokeTests
         foreach (var (value, valid) in new[] { (Vector3.Zero, true), (Vector3.One, true), (new(-.1f), false), (new(1.1f), false), (new(float.NaN), false) })
             Assert.AreEqual(valid, new RenderFrame(1, Vector4.Zero,
                 new RenderScene(Matrix4x4.Identity, Vector4.One, Matrix4x4.Identity, 1, .1f, 100) { PropGroundReflectance = value }).IsValid);
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public void WarpVolumeAuroraForegroundPropsKeepTheLightFromSkyAndGround()
+    {
+        // The quad stands upright and the sun above it, so it gets the mean of both lights and no direct one.
+        using var f = new PropUvFixture(true, foregroundReference: true, followingOpaque: true, includeLeadingMask: false);
+        var sky = ForegroundPropSky();
+        var sun = new RenderSunlight(Vector3.UnitY, new(.9f), new(.3f));
+        Draw(sky with { Optical = null, Aurora = null }, sun, null);
+        f.Gpu.ForegroundOpticalReplayForTests = true;
+        var mean = .5f * (sun.Ambient + PropSkyLight.GroundLight(Vector3.UnitY, GroundReflectance, sun));
+        var expected = Draw(sky, sun with { Ambient = mean }, null);
+        var actual = Draw(sky, sun, GroundReflectance);
+        var covered = 0;
+        for (var y = 0; y < 64; y++)
+        for (var x = 0; x < 64; x++)
+        {
+            if (expected.DepthAt(x, y) < 1 && expected.ColorAt(x, y)[2] > 20) covered++;
+            for (var channel = 0; channel < 4; channel++)
+                Assert.AreEqual(expected.ColorAt(x, y)[channel], actual.ColorAt(x, y)[channel], 1, $"Pixel {x},{y} channel {channel}.");
+        }
+        Assert.IsGreaterThan(100, covered);
+
+        OffscreenFrame Draw(RenderSky background, RenderSunlight light, Vector3? reflectance)
+        {
+            var frame = f.CreateForegroundReferenceFrame(background);
+            frame = frame with
+            {
+                Scene = frame.Scene!.Value with { Tint = Vector4.One, Sunlight = light, PropSunlight = true, PropGroundReflectance = reflectance },
+            };
+            var image = GpuDevice.RenderOffscreen(f.Gpu, 64, 64, frame);
+            if (background.Aurora is not null) Assert.AreEqual(D3D12OpticalStatus.Ready, f.Gpu.OpticalStatusForTests);
+            return image;
+        }
     }
 
     [TestMethod]

@@ -15,7 +15,7 @@ internal static class PropSkyLight
     private const float MaximumGroundLight = 8;
     // Light that leaves spread among each other, and light of the sun on the seen side of a leaf.
     internal const float LeafShared = 0.6f, LeafDirect = 0.4f;
-    // Green and yellow pass through a leaf.
+    // Green and yellow pass through a leaf. Only light that the leaves do not already share can, so no side gets more than all.
     internal static readonly Vector3 LeafThrough = new(0.48f, 0.52f, 0.20f);
 
     internal static Vector3 GroundLight(Vector3 up, Vector3 reflectance, in RenderSunlight sun) =>
@@ -28,8 +28,8 @@ internal static class PropSkyLight
         var ambient = Vector3.Lerp(groundLight, sun.Ambient, 0.5f + 0.5f * Vector3.Dot(normal, up));
         var facing = Vector3.Dot(normal, sun.Direction);
         var front = new Vector3(Math.Clamp(facing, 0, 1));
-        var through = new Vector3(LeafShared * Math.Clamp(Vector3.Dot(up, sun.Direction), 0, 1)) + LeafDirect * front +
-            LeafThrough * Math.Clamp(-facing, 0, 1);
+        var shared = LeafShared * Math.Clamp(Vector3.Dot(up, sun.Direction), 0, 1);
+        var through = new Vector3(shared) + LeafDirect * front + LeafThrough * ((1 - shared) * Math.Clamp(-facing, 0, 1));
         return ambient + sun.Direct * Vector3.Lerp(front, through, leaf);
     }
 

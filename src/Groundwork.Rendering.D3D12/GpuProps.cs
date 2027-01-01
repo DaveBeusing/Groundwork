@@ -442,7 +442,8 @@ internal sealed unsafe partial class GpuDevice
             }
             // Value-only scene/constant snapshot; material rows and frame references stay immutable.
             var scene = legacy with { Fog = null };
-            var constants = pending.Constants with { FogColorOpacity = Vector4.Zero, FogDepth = Vector4.Zero };
+            // The last lane of the fog depth holds no fog. See WithPropSkyLight.
+            var constants = pending.Constants with { FogColorOpacity = Vector4.Zero, FogDepth = new(0, 0, 0, pending.Constants.FogDepth.W) };
             if (pending.Count != 0)
             {
                 ObserveUse(target.Buffer); ObserveUse(_depth); ObserveUse(_propData); ObserveUse(_propGeometry);
