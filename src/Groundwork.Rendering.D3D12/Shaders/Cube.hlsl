@@ -194,6 +194,7 @@ float3 SnowGroundColor(float3 color, float3 local, float3 normal) { return color
 
 #if !defined(TERRAIN_PBR)
 #include "TerrainGrain.hlsli"
+#include "TerrainCliffs.hlsli"
 #include "WetGround.hlsli"
 
 // Light of the sky above, of the ground below and through leaves. The class PropSkyLight is the CPU reference and explains
@@ -245,11 +246,17 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
         color.rgb *= 1 - CloudShadowLight.rgb * (1 - sunlight);
     else
     {
-        // The lane holds the route from one to seven, plus 8 for rock, plus 16 for each metre of an eye light's range.
+        // The lane holds the route, plus 8 for rock, plus 16 for each metre of an eye light's range. Routes: 1 sunlight, 2 grain,
+        // 3 props, 4 ground textures, 5 ground textures with cliffs, 6 grain with cliffs, 7 props with light from sky and ground.
         float range = floor(SunDirection.w / 16);
         float route = SunDirection.w - 16 * range;
         bool rock = route >= 8;
         route -= rock ? 8 : 0;
+        bool cliffs = route == 5 || route == 6;
+        route = cliffs ? (route == 5 ? 4 : 2) : route;
+        // Ground with grain or textures: the place of the render origin within one period. With cliffs the lanes hold the whole origin.
+        float3 lane = float3(FogDepth.w, SunDirect.w, SunAmbient.w);
+        float3 offset = lane - 256 * floor(lane / 256);
         float3 toLight = SunDirection.xyz;
         float3 direct = SunDirect.rgb;
         [branch] if (range > 0)
@@ -268,7 +275,17 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
         {
             float3 surface = input.Normal * rsqrt(magnitude);
             float3 normal = surface;
-            ApplyGround(input.Local, float3(FogDepth.w, SunDirect.w, SunAmbient.w), input.GroundLow, input.GroundHigh, rock, color.rgb, normal);
+            float3 wall = surface;
+            [branch] if (cliffs)
+            {
+                // Only rock has cliffs. The texture itself shows what is smaller than two metres, and it keeps its projection.
+                float3 across = ddx(input.Local);
+                float3 down = ddy(input.Local);
+                float footprint = sqrt(max(dot(across, across), dot(down, down)));
+                ApplyTerrainCliffs(lane + input.Local, Tint.w, max(footprint, 1.5), input.GroundLow.z, color.rgb, wall);
+            }
+            ApplyGround(input.Local, offset, input.GroundLow, input.GroundHigh, rock, color.rgb, normal);
+            normal = normalize(normal + wall - surface);
             detail = normal;
             color.a = 1;
             float facing = saturate(8 * dot(surface, toLight));
@@ -308,12 +325,18 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             }
         }
         // Only sunlit terrain frames that ask for grain set this lane to two. The lanes behind it hold the offset.
+        // With cliffs they hold the whole origin, and the opacity of the tint holds the ground radius.
         else [branch] if (route > 1 && magnitude > 0)
         {
             float3 surface = input.Normal * rsqrt(magnitude);
             float3 normal = surface;
             // The opacity of the vertex color carries the strength. It must not reach the opaque scene.
-            ApplyTerrainGrain(input.Local, float3(FogDepth.w, SunDirect.w, SunAmbient.w), input.Color.a, rock, color.rgb, normal);
+            float3 across = ddx(input.Local);
+            float3 down = ddy(input.Local);
+            float footprint = sqrt(max(dot(across, across), dot(down, down)));
+            [branch] if (cliffs)
+                ApplyTerrainCliffs(lane + input.Local, Tint.w, footprint, input.Color.a, color.rgb, normal);
+            ApplyTerrainGrain(input.Local, offset, footprint, input.Color.a, rock, color.rgb, normal);
             detail = normal;
             color.a = 1;
             // A tilted grain normal must not collect sunlight on a face that points away from the sun.
@@ -327,9 +350,10 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
 #if defined(TERRAIN_GROUND)
         // The fine structure moves with the render origin through the same lanes. Without it the ground has no puddles.
         [branch] if (wet > 0)
-            color.rgb = WetGroundLight(color.rgb, input.Local, float3(FogDepth.w, SunDirect.w, SunAmbient.w),
+            color.rgb = WetGroundLight(color.rgb, input.Local, offset,
                 sqrt(max(dot(wetAcross, wetAcross), dot(wetDown, wetDown))), route > 1, input.Normal, detail, wet, toLight, direct * visibility);
 #endif
+        color.a = cliffs ? 1 : color.a;
     }
     if (FogColorOpacity.a > 0.0)
     {
