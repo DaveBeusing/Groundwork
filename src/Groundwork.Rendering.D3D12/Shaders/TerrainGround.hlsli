@@ -15,7 +15,7 @@ cbuffer GroundSet : register(b0, space2)
 {
     // Change of each color channel at the full lightness, then the slope at the full red or green.
     float4 GroundTone[GroundKinds];
-    // Strength of the coarse structure, then the repeats in one period.
+    // Strength of the coarse structure, the repeats in one period, then how many times larger the far copy is.
     float4 GroundShape[GroundKinds];
 };
 
@@ -63,19 +63,31 @@ void AddGroundPlane(uint kind, uint axis, float weight, float3 position, float3 
     }
 }
 
-// Returns slope and color change of one kind in xyz, and its height.
-void ReadGround(uint kind, float3 axes, float3 position, float3 across, float3 down,
-    out float3 slope, out float3 tone, out float height)
+void AddGroundCopy(uint kind, float scale, float3 axes, float3 position, float3 across, float3 down,
+    inout float4 slopeLight, inout float height)
 {
-    float scale = GroundShape[kind].y / GroundPeriod;
     position *= scale;
     across *= scale;
     down *= scale;
-    float4 slopeLight = 0;
-    height = 0;
     AddGroundPlane(kind, 0, axes.x, position, across, down, slopeLight, height);
     AddGroundPlane(kind, 1, axes.y, position, across, down, slopeLight, height);
     AddGroundPlane(kind, 2, axes.z, position, across, down, slopeLight, height);
+}
+
+// Returns slope and color change of one kind in xyz, and its height. The footprint is the size of a pixel in metres.
+void ReadGround(uint kind, float3 axes, float3 position, float3 across, float3 down, float footprint,
+    out float3 slope, out float3 tone, out float height)
+{
+    float scale = GroundShape[kind].y / GroundPeriod;
+    // Where a pixel covers more than about a hundredth of the texture, a larger copy replaces it before it turns flat.
+    float larger = GroundShape[kind].z;
+    float far = larger > 1 ? saturate(log2(max(footprint * scale, 1e-9)) + 6.5) : 0;
+    float4 slopeLight = 0;
+    height = 0;
+    [branch] if (far < 1)
+        AddGroundCopy(kind, scale, axes * (1 - far), position, across, down, slopeLight, height);
+    [branch] if (far > 0)
+        AddGroundCopy(kind, scale / larger, axes * far, position, across, down, slopeLight, height);
     slope = slopeLight.xyz * GroundTone[kind].w;
     tone = slopeLight.w * GroundTone[kind].rgb;
 }
@@ -85,6 +97,10 @@ float3 ApplyGround(float3 local, float3 offset, float3 low, float3 high, inout f
 {
     float3 across = ddx(local);
     float3 down = ddy(local);
+    float2 pixel = float2(length(across), length(down));
+    float footprint = max(pixel.x, pixel.y);
+    // The anisotropic filter keeps the texture sharp up to this size.
+    float sharp = max(min(pixel.x, pixel.y), footprint / 4);
     float3 position = local + offset;
     float total = dot(low + high, 1);
     // Vertices without a kind keep the plain color, and their neighbours blend into it.
@@ -127,12 +143,12 @@ float3 ApplyGround(float3 local, float3 offset, float3 low, float3 high, inout f
 
     float3 slope, tone;
     float height;
-    ReadGround(first, axes, position, across, down, slope, tone, height);
+    ReadGround(first, axes, position, across, down, sharp, slope, tone, height);
     [branch] if (share > 0)
     {
         float3 otherSlope, otherTone;
         float otherHeight;
-        ReadGround(second, axes, position, across, down, otherSlope, otherTone, otherHeight);
+        ReadGround(second, axes, position, across, down, sharp, otherSlope, otherTone, otherHeight);
         // Stones stay above the grass between them. Factors with the shares keep both ends of the blend exact.
         float top = max(height + 1 - share, otherHeight + share) - GroundSeam;
         float keep = max(height + 1 - share - top, 0) * (1 - share);
@@ -143,11 +159,10 @@ float3 ApplyGround(float3 local, float3 offset, float3 low, float3 high, inout f
     }
 
     // Coarse structure from the grain hides that a texture repeats.
-    float footprint = sqrt(max(dot(across, across), dot(down, down)));
     float3 turned = TurnTerrainGrain(position);
     float4 grain = 0;
     AddTerrainGrain(turned, footprint, structure, 0.0625, 0, 0.14, false, grain);
-    AddTerrainGrain(turned, footprint, structure, 0.5, 0.16, 0.12, false, grain);
+    AddTerrainGrain(turned, footprint, structure, 0.5, 0.08, 0.10, false, grain);
 
     float3 gradient = slope * total + TurnTerrainGrain(grain.xyz) / 3;
     normal = normalize(normal - gradient + normal * dot(gradient, normal));

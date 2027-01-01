@@ -9,7 +9,9 @@ namespace Groundwork.Rendering.Textures;
 /// <param name="Slope">Rise per metre at the full red or green.</param>
 /// <param name="Structure">Strength from 0 to 1 of the coarse noise that hides the repeats.</param>
 /// <param name="Repeats">Repeats of the texture in <see cref="GroundTextureSet.PeriodMeters"/>.</param>
-public readonly record struct GroundTexture(CookedTexture Texture, Vector3 Tone, float Slope, float Structure, int Repeats);
+/// <param name="Larger">Distant ground shows a copy that is this many times larger, so that rock does not turn flat. It divides
+/// the repeats. 1 shows none.</param>
+public readonly record struct GroundTexture(CookedTexture Texture, Vector3 Tone, float Slope, float Structure, int Repeats, int Larger = 1);
 
 /// <summary>An immutable set of ground textures. Terrain vertices choose from it with <see cref="Blend"/>.</summary>
 public sealed class GroundTextureSet
@@ -43,7 +45,8 @@ public sealed class GroundTextureSet
             if (mean.ContainsAnyExceptInRange((byte)126, (byte)130))
                 throw new ArgumentException("Slope and lightness of a ground texture need a mean of zero.", nameof(textures));
             if (!InRange(ground.Tone.X, -1, 1) || !InRange(ground.Tone.Y, -1, 1) || !InRange(ground.Tone.Z, -1, 1) ||
-                !InRange(ground.Slope, 0, 4) || !InRange(ground.Structure, 0, 1) || ground.Repeats is < 1 or > 1024)
+                !InRange(ground.Slope, 0, 4) || !InRange(ground.Structure, 0, 1) || ground.Repeats is < 1 or > 1024 ||
+                ground.Larger < 1 || ground.Repeats % ground.Larger != 0)
                 throw new ArgumentException("A ground texture has values out of range.", nameof(textures));
         }
         _textures = textures.ToArray();

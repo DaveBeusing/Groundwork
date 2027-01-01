@@ -34,14 +34,17 @@ terrain edit does not move it. Two coarse layers of the grain noise hide the
 repeats. Geometry, depth, shadows and collision stay the same.
 
 **Distance.** Mips and 4x anisotropic filtering remove the structure before it
-becomes smaller than a pixel.
+becomes smaller than a pixel. A kind can name a copy of its texture that is
+several times larger. The copy takes over just before the texture turns flat, so
+rock keeps faces and cracks at a distance. Only the narrow band between both
+reads them together.
 
 **Memory and upload.** All textures share one array. Six textures of 512 texels
 with their mips take 8.4 MB. The device uploads them once, before its first
 frame, and a `D3D12DeviceSession` keeps them for its next renderers.
 
 **Cost.** A pixel samples one or two projections, and twice as many where two
-kinds meet. The GPU time on the
+kinds meet or where a larger copy takes over. The GPU time on the
 reference machine is not measured yet, so the option stays a preview.
 `benchmarks/Measure-OpticalEffects.ps1` shows it as `terrainUs` of
 `ground-textures` minus `ground`. The foreground route draws the terrain twice,

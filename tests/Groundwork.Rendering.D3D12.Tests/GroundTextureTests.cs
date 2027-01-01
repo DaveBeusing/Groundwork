@@ -49,6 +49,13 @@ public sealed partial class PresentationSmokeTests
         var far = GroundStatistics(Read(origin, 900));
         Assert.IsLessThan(1.5, far.Spread, "Distant ground must not flicker.");
         Assert.AreEqual(plainMean, far.Mean, 0.04 * plainMean, "Distant ground must keep its color.");
+        // Kind 2 has the same squares and a copy that is 16 times larger for such distances.
+        Show(origin, GroundTextureSet.Blend(0, 1, 0));
+        var single = GroundStatistics(Read(origin, 60)).Spread;
+        Show(origin, GroundTextureSet.Blend(2, 1, 0));
+        var larger = GroundStatistics(Read(origin, 60));
+        Assert.IsGreaterThan(single + 0.15 * plainMean, larger.Spread, "The larger copy must stay visible.");
+        Assert.AreEqual(plainMean, larger.Mean, 0.1 * plainMean, "The larger copy must keep the brightness of the terrain.");
         Assert.IsNull(gpu.CaptureDred());
 
         OffscreenFrame Show(PlanetLocalFrame local, byte kinds)
@@ -120,7 +127,7 @@ public sealed partial class PresentationSmokeTests
         var squares = Cook(source, 120);
         GroundTexture flat = new(even, Vector3.Zero, 0, 0, 512);
         GroundTexture strong = flat with { Texture = squares, Tone = new(.6f) };
-        return new([strong, flat, flat, strong with { Tone = new(.3f) }, flat, strong with { Slope = 1, Structure = 1 }]);
+        return new([strong, flat, strong with { Larger = 16 }, strong with { Tone = new(.3f) }, flat, strong with { Slope = 1, Structure = 1 }]);
 
         CookedTexture Cook(byte[] source, int contrast)
         {
