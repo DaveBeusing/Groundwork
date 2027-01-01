@@ -6,7 +6,7 @@ cbuffer PropShadow : register(b0)
 {
     row_major float4x4 LightViewProjection;
     float AlphaCutoff;
-    float PropShadowFarMesh; // One for the far mesh of a model.
+    float PropShadowComplements; // One for the far mesh of a blended model, otherwise zero.
     float2 PropShadowPadding;
 };
 struct PropReference
@@ -59,7 +59,7 @@ void PSPropShadow(PropShadowVertex input)
     clip(PropBaseColor.Sample(PropSampler, input.Uv).a - AlphaCutoff);
 #endif
     // The dissolve of PropFade.hlsli in shadow texels. The filter of the receiver turns it into a lighter shadow.
-    // The near mesh keeps the lowest thresholds and the far mesh the highest, so a blended prop leaves no gap.
+    // The far mesh of a blended model keeps the highest thresholds and any other mesh the lowest, so a blended prop leaves no gap.
     float threshold = PropFadeThreshold(input.Position.xy);
-    clip((PropShadowFarMesh != 0 ? threshold >= input.Hidden : 1 - input.Hidden > threshold) ? 1 : -1);
+    clip((PropShadowComplements != 0 ? threshold >= input.Hidden : 1 - input.Hidden > threshold) ? 1 : -1);
 }
