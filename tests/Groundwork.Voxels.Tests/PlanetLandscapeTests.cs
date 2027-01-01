@@ -231,6 +231,88 @@ public sealed class PlanetLandscapeTests
     }
 
     [TestMethod]
+    public void RoughDistantGroundGetsSmallerCellsUpToTheLimit()
+    {
+        var random = new Random(1);
+        double plainError = 0, fineError = 0;
+        for (var places = 0; places < 3;)
+        {
+            (double X, double Y, double Z) direction = Direction(random);
+            var field = Field(42, Narrow);
+            if (field.SampleLandscape(At(direction, Radius)).Mountain < .9f)
+                continue;
+            places++;
+            var place = Surface(field, direction);
+            var length = Math.Sqrt(direction.X * direction.X + direction.Y * direction.Y);
+            var selection = VolumeStreamingSelection.Select(field.Descriptor, new(place.X, place.Y, place.Z), new(direction.Y / length, -direction.X / length, 0));
+            var plain = PlanetDistantTerrain.Build(field, selection, 1000).Mesh;
+            CollectionAssert.AreEqual(plain.Triangles.ToArray(), PlanetDistantTerrain.Build(field, selection, 1000, 1).Mesh.Triangles.ToArray(),
+                "A small limit must give the plain sheet.");
+            var edges = Edges(plain);
+            var open = edges.Count(static edge => edge.Value == 1);
+            var all = PlanetDistantTerrain.Build(field, selection, 1000, int.MaxValue).Mesh.Triangles.Length;
+            foreach (var limit in new[] { (2 * plain.Triangles.Length + all) / 3, (plain.Triangles.Length + 2 * all) / 3, all })
+            {
+                var mesh = PlanetDistantTerrain.Build(field, selection, 1000, limit).Mesh;
+                Assert.IsLessThanOrEqualTo(limit, mesh.Triangles.Length);
+                Assert.IsGreaterThan(limit - 16, mesh.Triangles.Length, "The sheet leaves triangles unused.");
+                var used = Edges(mesh);
+                Assert.IsTrue(used.Values.All(static uses => uses is 1 or 2));
+                // Only the rim and the window have open edges. A halved cell at the rim has three of them instead of one or two.
+                var rim = used.Where(static edge => edge.Value == 1).Select(static edge => edge.Key).ToArray();
+                Assert.IsGreaterThanOrEqualTo(open, rim.Length);
+                var center = new Vector3(selection.Width * PlanetDescriptor.BrickEdge / 2f);
+                foreach (var (a, b) in rim)
+                    Assert.IsTrue(edges.ContainsKey((a, b)) || Vector3.Distance((a + b) / 2, center) > 950, $"Gap at {a} {b}.");
+                foreach (ref readonly var triangle in mesh.Triangles)
+                {
+                    var face = Vector3.Cross(triangle.B.Position - triangle.A.Position, triangle.C.Position - triangle.A.Position);
+                    Assert.IsGreaterThan(0f, Vector3.Dot(face, new((float)direction.X, (float)direction.Y, (float)direction.Z)), "Triangles face outward.");
+                }
+                if (limit == all) fineError += Error(field, mesh) / 3;
+            }
+            plainError += Error(field, plain) / 3;
+            Console.WriteLine($"{plain.Triangles.Length} triangles, at most {all}");
+        }
+        Console.WriteLine($"Middles of triangles lie {plainError:F2} cells off the ground, with halved cells {fineError:F2}");
+        Assert.IsLessThan(.7 * plainError, fineError);
+
+        static Dictionary<(Vector3, Vector3), int> Edges(PlanetVolumeMesh mesh)
+        {
+            var edges = new Dictionary<(Vector3, Vector3), int>();
+            foreach (ref readonly var triangle in mesh.Triangles)
+            {
+                Count(triangle.A.Position, triangle.B.Position);
+                Count(triangle.B.Position, triangle.C.Position);
+                Count(triangle.C.Position, triangle.A.Position);
+            }
+            return edges;
+
+            void Count(Vector3 a, Vector3 b)
+            {
+                var key = (a.X, a.Y, a.Z).CompareTo((b.X, b.Y, b.Z)) < 0 ? (a, b) : (b, a);
+                edges[key] = edges.GetValueOrDefault(key) + 1;
+            }
+        }
+
+        // Mean distance from the ground below the middles of the triangles, by area.
+        static double Error(PlanetDensityField field, PlanetVolumeMesh mesh)
+        {
+            double sum = 0, total = 0;
+            foreach (ref readonly var triangle in mesh.Triangles)
+            {
+                var middle = (triangle.A.Position + triangle.B.Position + triangle.C.Position) / 3;
+                double x = mesh.Origin.X + (double)middle.X, y = mesh.Origin.Y + (double)middle.Y, z = mesh.Origin.Z + (double)middle.Z;
+                var area = Vector3.Cross(triangle.B.Position - triangle.A.Position, triangle.C.Position - triangle.A.Position).Length();
+                sum += area * Math.Abs(Math.Sqrt(x * x + y * y + z * z) - Radius - field.SampleDistantElevation(
+                    new((long)Math.Round(x), (long)Math.Round(y), (long)Math.Round(z))));
+                total += area;
+            }
+            return sum / total;
+        }
+    }
+
+    [TestMethod]
     public void ParallelReorderedJobsRepeatTheSerialBricks()
     {
         var keys = SurfaceBricks(Field(42)).ToArray();
