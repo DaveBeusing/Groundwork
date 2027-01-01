@@ -527,7 +527,7 @@ float GatherLight(float3 direction, float behind, float3 normal, float facing, f
     float pixel = behind * PixelAngle;
     float number = LongNumber * pow(NumberRatio, WaveCount - 1 - LastLens);
     float clear = (1 - Smooth(0.5 * SeabedDepth, SeabedDepth, bottom)) * Smooth(0, 0.3, bottom) *
-        (1 - Smooth(0.5, 2, pixel * number / facing));
+        (1 - Smooth(0.25, 1, pixel * number / facing));
     [branch]
     if (clear <= 0)
         return 1;

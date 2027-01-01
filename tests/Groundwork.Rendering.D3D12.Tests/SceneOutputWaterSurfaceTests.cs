@@ -402,23 +402,23 @@ public sealed class SceneOutputWaterSurfaceTests
     {
         var sun = new RenderSunlight(Vector3.Normalize(new(.3f, 1, .2f)), new(.9f), new(.1f));
         // The ground with the pattern against the same ground without it: mean and spread of the light.
-        (double Mean, double Spread) Light(float depth, float wind, RenderSunlight? light, bool simple = false, bool lake = false)
+        (double Mean, double Spread) Light(float depth, float wind, RenderSunlight? light, bool simple = false, bool lake = false, float altitude = 3)
         {
             double sum = 0, square = 0;
             var count = 0;
             for (var second = 0; second < 60; second++)
             {
-                var water = Water(3, seconds: 7.3 * second, wind: wind) with { Simple = simple };
+                var water = Water(altitude, seconds: 7.3 * second, wind: wind) with { Simple = simple };
                 var (plain, lit) = (Surface(water), Surface(water with { SeabedLight = true }));
                 // A lake with its level one meter above the sea, seen from the same height above its water.
                 WaterConstants Surface(RenderWater water) => !lake ? Prepare(water, -1.2f, sun: light) :
-                    WaterSurface.PrepareLake(water with { Eye = new(0, water.RadiusMeters + 4, 0), Lakes = new([new(new(0, 1, 0), 1, 1000)]) }, 0,
+                    WaterSurface.PrepareLake(water with { Eye = new(0, water.RadiusMeters + altitude + 1, 0), Lakes = new([new(new(0, 1, 0), 1, 1000)]) }, 0,
                         Matrix4x4.CreateLookTo(Vector3.Zero, new(0, MathF.Sin(-1.2f), -MathF.Cos(-1.2f)), Vector3.UnitY),
                         FieldOfView, Width, Height, Near, Far, light, null);
                 for (var x = -.95f; x < 1; x += .1f)
                 for (var y = -.9f; y < 1; y += .2f)
                 {
-                    var ground = DepthAt((3 + depth) / MathF.Sin(1.2f));
+                    var ground = DepthAt((altitude + depth) / MathF.Sin(1.2f));
                     if (WaterSurface.Above(plain, x, y, ground) is not { Keep.X: > 0 } before)
                         continue;
                     var ratio = WaterSurface.Above(lit, x, y, ground)!.Value.Keep.X / before.Keep.X;
@@ -438,6 +438,14 @@ public sealed class SceneOutputWaterSurfaceTests
             Console.WriteLine($"{(lake ? "Lake" : "Sea")} {depth} m, wind {wind}: {mean:F2} +- {spread:F2}");
             Assert.AreEqual(1, mean, .03);
             Assert.IsGreaterThan(least, spread);
+        }
+        // The mean also holds where pixels are too large for the shorter lenses, until the pattern ends.
+        foreach (var altitude in new[] { 6f, 10f, 14f, 20f, 80f })
+        foreach (var wind in new[] { .3f, 1f })
+        {
+            var (mean, spread) = Light(3, wind, sun, altitude: altitude);
+            Console.WriteLine($"From {altitude} m, wind {wind}: {mean:F2} +- {spread:F2}");
+            Assert.AreEqual(1, mean, .03);
         }
         // No pattern far below, without the sun, on a simple sea and on calm water.
         foreach (var (mean, spread) in new[] { Light(15, .6f, sun), Light(1, .6f, null), Light(1, .6f, sun with { Direction = -sun.Direction }),
