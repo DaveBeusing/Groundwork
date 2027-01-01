@@ -5,7 +5,7 @@ using Groundwork.Core;
 namespace Groundwork.Platform.Windows;
 
 /// <summary>Owns one Win32 window and its dedicated STA message thread.</summary>
-public sealed partial class WindowsHostModule : IEngineModule, IInputSource, IHostWindowStateSource
+public sealed partial class WindowsHostModule : IEngineModule, IInputSource, IHostInputModes, IHostWindowStateSource
 {
     private static readonly InputSnapshot EmptyInput = new(0, [], [], null, false);
     private static readonly TimeSpan LongestWait = TimeSpan.FromMilliseconds(int.MaxValue);

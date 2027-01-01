@@ -1,4 +1,6 @@
 // A sea around a planet, computed for each pixel. WaterSurface is the CPU reference and explains the steps.
+#include "CloudShadow.hlsli"
+
 static const uint WaveCount = 24;
 // The long waves have a height that a viewer can see. The others only change the slope.
 static const int TallWaves = 8;
@@ -85,6 +87,9 @@ cbuffer WaterDraw : register(b1)
     float FogAmount;
 };
 Texture2D<float> SceneDepth : register(t0);
+
+// Share of the direct sunlight that passes the clouds above this pixel.
+static float Open = 1;
 
 static const float Normal = 0.02;
 // Suppress unstable half-vector orientations within 32 FP32 unit roundoffs (2^-19).
@@ -552,7 +557,9 @@ float GatherLight(float3 direction, float behind, float3 normal, float facing, f
     }
     // Measured over the spread of the lenses, so that the ground keeps its brightness on average. Without lenses it is one.
     float gathered = (1 + LensBlur) * exp(-0.35 * spread) / (LensBlur + abs(first * second - mixed * mixed));
-    return 1 + SeabedLight * clear * (gathered - 1);
+    // Under a cloud more of the light comes from the sky, which no wave gathers.
+    float sunny = SeabedLight * Open;
+    return 1 + sunny / max(sunny + 1 - SeabedLight, 0.000001) * clear * (gathered - 1);
 }
 
 float Fresnel(float cosine, float variance)
@@ -575,7 +582,7 @@ float3 Glint(float3 direction, float3 normal, float3 surface, float variance)
     float density = exp((1 - 1 / square) / variance) / (Pi * variance * square * square);
     float view = max(-dot(direction, surface), 0.05);
     float fresnel = Normal + (1 - Normal) * pow(1 - saturate(dot(middle, Sun)), 5);
-    return SunLight * (min(fresnel * density / (4 * view), 64) * Smooth(-0.02, 0.04, height));
+    return SunLight * (Open * min(fresnel * density / (4 * view), 64) * Smooth(-0.02, 0.04, height));
 }
 
 // Noise from -1 to 1 with cells of a kilometre and of a third of it.
@@ -678,7 +685,7 @@ float Ice(float3 direction, float distance, float3 normal, float facing, out flo
         cover = lerp(floe, cover, mean);
         albedo = lerp(near, albedo, mean);
     }
-    color = albedo * (IceLight + SunLight * max(dot(Sun, normal), 0));
+    color = albedo * (IceLight + SunLight * (Open * max(dot(Sun, normal), 0)));
     // The swimmer keeps a hole open.
     return cover * Smooth(1, 3, distance);
 }
@@ -725,6 +732,8 @@ WaterPixel Above(WaterVertex input, bool simple)
     float facing = max(-dot(direction, normal), 0.0001);
     float way = behind - distance;
     float bottom = way * facing;
+    // The cloud coordinates of water start at the camera.
+    Open = CloudSunlight(direction * distance);
     float shore = Smooth(0, 0.12 + distance * distance * (6e-8 / DepthOffset), bottom);
     float3 white;
     float cover = Ice(direction, distance, normal, facing, white) * shore;
@@ -760,11 +769,14 @@ WaterPixel Above(WaterVertex input, bool simple)
             float against = max(dot(direction, Sun), 0);
             deep *= 1 + clamp(height, -0.6, 2.5) * (0.35 + 0.9 * against * against * against);
         }
+        // Deep water sends back light of the sun and of the sky.
+        float3 sunny = SunLight * max(dot(Sun, normal), 0);
+        deep *= 1 - (1 - Open) * sunny / max(sunny + IceLight, 0.000001);
         color = deep * (1 - through) * (1 - fresnel) + sky * fresnel + Glint(direction, normal, surface, variance) * shore;
         if (!simple)
         {
             float foam = Foam(direction, distance, facing, height, before, bottom) * shore;
-            color = lerp(color, FoamAlbedo * (IceLight + SunLight * max(dot(Sun, surface), 0)), foam);
+            color = lerp(color, FoamAlbedo * (IceLight + SunLight * (Open * max(dot(Sun, surface), 0))), foam);
             keep *= 1 - foam;
         }
         color = lerp(color, white, cover);
