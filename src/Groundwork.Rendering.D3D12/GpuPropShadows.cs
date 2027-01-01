@@ -32,7 +32,7 @@ internal sealed unsafe partial class GpuDevice
         ulong Casters, ulong FadingCasters, ulong BlendedCasters, PropPoint BlendEye, GpuPropMaterialSet? Materials, bool Fading);
 
     [StructLayout(LayoutKind.Sequential)]
-    private readonly record struct PropShadowConstants(Matrix4x4 LightViewProjection, float AlphaCutoff, float FarMesh, Vector2 Padding);
+    private readonly record struct PropShadowConstants(Matrix4x4 LightViewProjection, float AlphaCutoff, float Complements, Vector2 Padding);
 
     // Material bindings of this frame must be selected before. A cascade that is cached for the terrain is drawn
     // again when its props changed.
@@ -188,8 +188,9 @@ internal sealed unsafe partial class GpuDevice
                     commands->SetPipelineState(pipeline);
                     bound = pipeline;
                 }
-                // The far mesh takes the other end of the pattern, so both meshes of a blended prop fill the map together.
-                commands->SetGraphicsRoot32BitConstant(0, (uint)(group & 1), 17);
+                // The far mesh of a blended model takes the other end of the pattern, so both meshes fill the map together.
+                var complements = BitConverter.SingleToUInt32Bits((group & 1) != 0 && (state.BlendedCasters >> group / 2 & 1) != 0 ? 1f : 0f);
+                commands->SetGraphicsRoot32BitConstant(0, complements, 17);
                 if (asset.AlphaMaskRequired)
                     BindPropShadowMask(commands, asset.Model.Material, group);
                 var vertices = _propMeshes![group].Vertices;
