@@ -17,6 +17,12 @@ cbuffer CloudShadow : register(b3)
     float4 CloudShadowCentre; // place on the chart, size of the finest texels (a power of two), share of the way to the next size
     float4 CloudShadowAxis;   // index of the axis in the middle of the chart, its sign, inverse of the height of all layers
     float4 CloudShadowLight;  // share of sunlight in a color that holds its light already, strength
+#if defined(CLOUD_SHADOW_WRITE)
+    // CloudShadowView in CloudShadowConstants.cs: what the image can show.
+    float4 CloudShadowEye;    // the camera, how far outside of the image ground still counts
+    float4 CloudShadowSides[4]; // inner normals of the planes through the eye
+    float4 CloudShadowRange;  // radius of the lowest ground, height of all layers as a share of the lowest base
+#endif
 };
 
 // A stereographic chart around one of the six axes of the planet. It does not move with the camera.
