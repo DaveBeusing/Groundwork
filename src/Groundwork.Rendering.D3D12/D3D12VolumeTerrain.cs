@@ -76,6 +76,7 @@ public sealed partial class D3D12Renderer
     private VolumeMask? _volumeConfirmedMask;
     // Waits until the render owner has settled the preceding submission.
     private VolumeMask? _volumeRequestedHold;
+    private ulong _volumeHoldSequence;
     private int _volumeClosed;
     private bool VolumeAdmissionOpen => Volatile.Read(ref _volumeClosed) == 0 && _meshRuntimeFence is { IsOpen: true };
 
@@ -215,6 +216,8 @@ public sealed partial class D3D12Renderer
                 return RenderSubmissionResult.Closed;
             if (_volume is null || view.RendererEpoch != _volumeEpoch || !_volume.CanRequestMask(view))
                 return RenderSubmissionResult.InvalidFrame;
+            if (sequence <= _volumeHoldSequence)
+                return RenderSubmissionResult.StaleSequence;
             var previous = _volumeMask;
             _volumeMask = new(view, sequence);
             result = _admission.TrySubmitPairedMask(new(sequence, clearColor) { Sky = sky });
@@ -254,20 +257,23 @@ public sealed partial class D3D12Renderer
     /// <summary>Keeps the last presented image in the window instead of a mask until the terrain of a new view replaces it.</summary>
     /// <param name="view">The held view that the next terrain will publish.</param>
     /// <param name="sequence">Identifies the hold in the terrain journal. Later frames need a higher sequence.</param>
-    /// <returns>False when this renderer has not presented terrain yet, or a mask or hold for this view exists. Submit a mask then.</returns>
+    /// <returns>False when terrain is not the last image of this renderer, or this view already has a hold. Submit a mask then.</returns>
     /// <remarks>Nothing is presented, so do not wait for <paramref name="sequence"/>. The renderer confirms the view after
     /// the preceding submission has settled and before it reports terrain staged after this call as ready. The image
-    /// shows the previous view while movement is held. Use a mask where that would mislead, such as for a distant destination.</remarks>
+    /// shows the previous view while movement is held. Use a mask where that would mislead, such as for a distant destination.
+    /// A confirmed view accepts no mask. To show one while the terrain takes long, change the view again.</remarks>
     public bool TryHoldTerrainImage(VolumeViewIdentity view, ulong sequence)
     {
         lock (_volumeGate)
         {
             if (!VolumeAdmissionOpen || _volume is null || view.RendererEpoch != _volumeEpoch ||
-                _volumeMask?.View == view || _volumeRequestedHold?.View == view || _volumeInstalled is not { } installed ||
-                Read() is not { Lifecycle: RendererLifecycle.Running } status || sequence <= status.LastAcceptedSequence ||
+                _volumeRequestedHold?.View == view || _volumeInstalled is not { } installed || _volumeMask?.Sequence > installed.Frame ||
+                Read() is not { Lifecycle: RendererLifecycle.Running } status ||
+                sequence <= Math.Max(_volumeHoldSequence, status.LastAcceptedSequence) ||
                 status.LastPresentedSequence < installed.Frame || !_volume.CanRequestMask(view))
                 return false;
             _volumeRequestedHold = new(view, sequence);
+            _volumeHoldSequence = sequence;
         }
 
         Wake();
@@ -481,7 +487,7 @@ public sealed partial class D3D12Renderer
             if (_volumeStaged is not null)
                 return MeshReplacementSubmissionResult.Backpressure;
             if (_volumeStage is not { Native: not null } stage || stage.Lease.Info.Generation != generation ||
-                stage.Lease.Info.View != camera.View || sequence <= Read().LastAcceptedSequence)
+                stage.Lease.Info.View != camera.View || sequence <= Math.Max(_volumeHoldSequence, Read().LastAcceptedSequence))
                 return MeshReplacementSubmissionResult.StaleGeneration;
 
             var registration = _volume.TryRegisterPreparedFrame(_volumeAuthority!, stage.Lease, sequence);
