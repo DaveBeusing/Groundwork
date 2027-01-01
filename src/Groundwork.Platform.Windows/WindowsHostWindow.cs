@@ -409,10 +409,10 @@ public sealed partial class WindowsHostModule
                 Win32.SetCursor(0);
                 return 1;
             case Win32.MouseMove:
-                if (_framePressed)
+                _framePressed = false;
+                if (_cursor != _wantedCursor)
                 {
-                    _framePressed = false;
-                    ApplyCursor(window);
+                    ApplyCursor(window); // Windows refused it before, or a press on the frame has ended.
                 }
 
                 if (_cursor == CursorMode.Captured)

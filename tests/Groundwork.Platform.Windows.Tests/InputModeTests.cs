@@ -49,6 +49,14 @@ public sealed class InputModeTests
     }
 
     [TestMethod]
+    public void NumberTypedWithAltCountsAsAPress()
+    {
+        var release = unchecked((int)0xc0380001); // Windows passes the release of Alt.
+        Assert.AreEqual("ä", Type(Enabled(), "ä", release));
+        Assert.AreEqual("ä", Type(Enabled(), "ä", unchecked((nint)0xc0380001L)));
+    }
+
+    [TestMethod]
     public void FocusLossDropsHalfAPair()
     {
         var input = Enabled();

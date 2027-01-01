@@ -5,7 +5,6 @@ namespace Groundwork.Platform.Windows;
 /// <summary>Turns the UTF-16 units of WM_CHAR into complete characters. Only the window thread uses it.</summary>
 internal sealed class WindowsCharacterInput
 {
-    private const nint RepeatedKey = 1 << 30;
     private char _high;
     private bool _pressed;
 
@@ -27,7 +26,8 @@ internal sealed class WindowsCharacterInput
     internal int Translate(nuint unit, nint parameters, out Rune character)
     {
         character = default;
-        _pressed |= (parameters & RepeatedKey) == 0;
+        // Bit 30 alone marks a repeat. With bit 31 it is a release, as when Alt ends a number typed on the numpad.
+        _pressed |= ((parameters >> 30) & 3) != 1;
         var value = (char)unit;
         var high = _high;
         _high = '\0';

@@ -26,7 +26,7 @@ The module implements `IHostInputModes`. A host that never calls it sees no diff
 
 `Captured` holds the cursor where it is, so neither the view nor the cursor jumps when a menu opens or closes. Only a cursor outside the client area moves to its edge, because a click there would leave the window. The movement comes from raw input. It has no pointer acceleration and does not depend on the display scale. Remote desktops and virtual machines report places instead, and the host turns them into movement. `SetCursorPos` moves no captured view, so automated input has to send relative mouse movement.
 
-Focus loss, minimize, close, the window menu and a press on the window frame free the cursor at once. The requested mode returns on its own when the window is open and focused again. Windows can drop the hold, for example when another program sets its own. The next mouse move restores it.
+Focus loss, minimize, close, the window menu and a press on the window frame free the cursor at once. The requested mode returns on its own when the window is open and focused again. Windows can drop the hold, for example when another program sets its own. The next mouse move restores it. If Windows refuses raw input or the cursor position, the cursor stays free and each mouse move tries again.
 
 ## Presentation target
 

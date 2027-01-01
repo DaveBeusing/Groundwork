@@ -150,13 +150,13 @@ public sealed partial class WindowsHostModule
             _motion.Reset();
             if (!Win32.ListenToRawMouse(window, listen: true))
             {
-                throw Win32.Error(nameof(Win32.RegisterRawInputDevices));
+                return false;
             }
 
             Input.Place(null);
         }
 
-        // Windows refuses both on the secure desktop. The next mouse move then tries again.
+        // Windows refuses both on the secure desktop. KeepPinned then tries again.
         Win32.ClipCursor(new Win32.Rectangle { Left = _pin.X, Top = _pin.Y, Right = _pin.X + 1, Bottom = _pin.Y + 1 });
         if (cursor.X != _pin.X || cursor.Y != _pin.Y)
         {
