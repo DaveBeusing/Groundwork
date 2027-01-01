@@ -53,6 +53,11 @@ public readonly record struct D3D12DiagnosticsOptions(bool EnableDebugLayer = fa
 /// most this many pixels with the aspect ratio of the window, and the output pass enlarges the image.</param>
 public sealed record D3D12SceneColorOutput(float Exposure = 1, bool SmoothEdges = true, int? MaximumScenePixels = null)
 {
+    /// <summary>Opt-in anti-aliasing over several frames, for thin and distant geometry that flickers while the camera moves.
+    /// It moves the samples inside their pixels and blends each frame with the last one. Where it has a last image, it
+    /// replaces the edge filter. It needs two more images with the extent of the scene.</summary>
+    public bool TemporalAntialiasing { get; init; }
+
     internal const float MaximumExposure = 64;
     internal const int MinimumScenePixels = 64 * 64;
     internal bool IsValid => Exposure is > 0 and <= MaximumExposure && MaximumScenePixels is null or >= MinimumScenePixels;

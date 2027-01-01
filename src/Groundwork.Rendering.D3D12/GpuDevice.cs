@@ -64,6 +64,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             throw new ArgumentOutOfRangeException(nameof(sceneColorOutput));
 
         _sceneColorOutput = sceneColorOutput;
+        TemporalAntialiasingEnabledForTests = sceneColorOutput is { TemporalAntialiasing: true };
         _pipelineTrace = pipelineTrace;
         // These routes write display values. Their requests keep the existing reported fallback while
         // the scene output owns the single tone mapping. The volume optical routes write linear radiance.
@@ -229,6 +230,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             ReleaseVolumeOpticalTarget();
             ReleaseSceneColorTarget();
             ReleaseOcclusionTarget();
+            ReleaseTemporalImages();
             ReleaseObservedResource(_depth);
             _depth = null;
             _depthWidth = 0;
@@ -391,7 +393,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             OutputWidth: target.Width, OutputHeight: target.Height, Rain: PrepareRain(frame),
             Water: water == WaterView.Surface, Underwater: water == WaterView.Underwater,
             CompositeOwnsOpaque: CompositeOwnsOpaque,
-            PropShadows: shadows.Props is not null, AmbientOcclusion: PrepareAmbientOcclusion(frame));
+            PropShadows: shadows.Props is not null, AmbientOcclusion: PrepareAmbientOcclusion(frame),
+            TemporalAntialiasing: PrepareTemporalAntialiasing(sceneTarget, frame, subsequent.HasValue));
         var reusableColor = _recordingOptical || UsesSceneColor ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
         // contains the exact output of this scene and its old cascades.
@@ -566,6 +569,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             context.Retirement = next;
                             _nextFrame = (_nextFrame + 1) % _frames.Length;
                             PublishTemporalClouds();
+                            PublishTemporalAntialiasing();
                             PublishCloudNoise();
                             var recordedProps = _propAdmissionPrepared && _propReportReady && _propFrameStream == reusableColor?.Props?.Stream;
                             var propCpuStart = BeginPropCpuScope();
@@ -870,6 +874,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseSnowGround();
         ReleaseWater();
         ReleaseAmbientOcclusion();
+        ReleaseTemporalAntialiasing();
         ReleaseSceneOutput();
         Release(_fence);
         Release(_queue);
