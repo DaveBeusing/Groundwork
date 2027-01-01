@@ -53,6 +53,7 @@ public sealed class OpticalShaderResourceTests
     {
         Assert.IsTrue(Read("CloudColumns.cs.dxil").AsSpan().StartsWith("DXBC"u8));
         Assert.IsTrue(Read("CloudBulges.cs.dxil").AsSpan().StartsWith("DXBC"u8));
+        Assert.IsTrue(Read("CloudShadow.cs.dxil").AsSpan().StartsWith("DXBC"u8));
         var layered = Read(name + "Layered.ps.dxil");
         Assert.IsTrue(layered.AsSpan().StartsWith("DXBC"u8));
         Assert.IsFalse(Read(name + ".ps.dxil").AsSpan().SequenceEqual(layered));

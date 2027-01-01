@@ -9,7 +9,7 @@ internal sealed unsafe partial class GpuDevice
 {
     private enum WaterView : byte { None, Surface, Underwater }
 
-    private const int WaterConstantStride = 768;
+    private const int WaterConstantStride = 1024;
     private const DXGI_FORMAT OpticalSceneFormat = DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_FLOAT;
     private ID3D12RootSignature* _waterRoot;
     private ID3D12PipelineState* _waterPipeline;

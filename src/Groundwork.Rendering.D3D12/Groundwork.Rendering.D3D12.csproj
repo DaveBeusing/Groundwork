@@ -134,6 +134,7 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/AmbientOcclusion.vs.dxil" LogicalName="AmbientOcclusion.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/AmbientOcclusion.ps.dxil" LogicalName="AmbientOcclusion.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/AmbientOcclusionApply.ps.dxil" LogicalName="AmbientOcclusionApply.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/CloudShadow.cs.dxil" LogicalName="CloudShadow.cs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Water.vs.dxil" LogicalName="Water.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Water.ps.dxil" LogicalName="Water.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/WaterDepth.ps.dxil" LogicalName="WaterDepth.ps.dxil" WithCulture="false" />

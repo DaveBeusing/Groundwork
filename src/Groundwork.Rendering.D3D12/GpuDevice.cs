@@ -370,6 +370,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         var terrainAppearance = PrepareFrameTerrainMaterials(frame.Scene is { World.IsIdentity: true }, shadows.Constants.Enabled,
             prepareSingleAxis: frame.Sky is null, props: hasProps);
         var water = PrepareWater(frame);
+        _recordingCloudShadow = PrepareCloudShadow(frame);
         if (frame.Scene is { } propShadowScene)
         {
             shadowCpu = BeginShadowCpuScope();

@@ -7,6 +7,9 @@ internal readonly record struct ShadowCascade(Vector4 Area, bool Valid);
 
 internal readonly record struct ShadowBasis(Vector3 X, Vector3 Y, Vector3 Z)
 {
+    // Spacing of the canonical places around which the texel grid turns.
+    private const double AnchorMeters = 16;
+
     internal static ShadowBasis Create(Vector3 sun)
     {
         var z = -Vector3.Normalize(sun);
@@ -29,10 +32,19 @@ internal readonly record struct ShadowBasis(Vector3 X, Vector3 Y, Vector3 Z)
         var vy = new Vector3(view.M12, view.M22, view.M32);
         var vz = new Vector3(view.M13, view.M23, view.M33);
         var eye = -view.M41 * vx - view.M42 * vy - view.M43 * vz;
-        var origin = scene.ShadowOrigin!.Value;
+        var origin = FromAnchor(scene.ShadowOrigin!.Value, eye);
         var prepared = new FitPreparation(eye, vz, X, Y, Math.Tan(scene.VerticalFieldOfView * 0.5),
             1 + (double)aspect * aspect, Offset(origin, X), Offset(origin, Y));
         return (prepared.Fit(nearStart, nearEnd), prepared.Fit(farStart, farEnd));
+    }
+
+    // The texel grid turns with the sun, so it must turn around a fixed place near the camera. Around the planet center,
+    // the sun of a ten-minute day would move it by about 1.4 m in each frame, and every shadow edge would flicker.
+    private static RenderShadowOrigin FromAnchor(RenderShadowOrigin origin, Vector3 eye)
+    {
+        return new(origin.X - Anchor(origin.X + eye.X), origin.Y - Anchor(origin.Y + eye.Y), origin.Z - Anchor(origin.Z + eye.Z));
+
+        static double Anchor(double canonical) => Math.Round(canonical / AnchorMeters) * AnchorMeters;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -77,6 +77,14 @@ public sealed partial class PresentationSmokeTests
             Assert.IsGreaterThan(0, bright);
             Assert.IsGreaterThan(0, changed);
 
+            // The sky of the day hides every star, straight up too, where the air is thinnest.
+            var day = sky with { Forward = Vector3.UnitY, Up = Vector3.UnitZ, SunDirection = Vector3.Normalize(new(1, 1, 0)) };
+            var dayPixels = Read(day);
+            var otherDayPixels = Read(day with { StarSeed = 99 });
+            for (var y = 0; y < 96; y++)
+            for (var x = 0; x < 160; x++)
+                Assert.IsTrue(dayPixels.ColorAt(x, y).SequenceEqual(otherDayPixels.ColorAt(x, y)), $"A star shines at noon at {x}, {y}.");
+
             var orbit = sky with { EyeMeters = new(0, 0, 8192), SunDirection = Vector3.UnitX, VerticalFieldOfView = 1.25f };
             var limb = Read(orbit);
             var unlitLimb = Read(orbit with { SunRadiance = 0 });
