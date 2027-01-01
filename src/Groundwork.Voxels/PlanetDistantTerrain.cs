@@ -29,8 +29,9 @@ public sealed class PlanetDistantTerrain
     private const double NarrowestSplit = 6;
 
     private PlanetDistantTerrain(VolumeStreamingSelection nearby, double rangeMeters, PlanetVolumeMesh mesh,
-        PlanetVector minimum, PlanetVector maximum, bool reachesHorizon)
+        PlanetVector minimum, PlanetVector maximum, int sheetTriangles, bool reachesHorizon)
     {
+        SheetTriangles = sheetTriangles;
         ReachesHorizon = reachesHorizon;
         Descriptor = nearby.Descriptor;
         Minimum = nearby.Minimum;
@@ -50,6 +51,8 @@ public sealed class PlanetDistantTerrain
     public double RangeMeters { get; }
     /// <summary>Whether the ground continues to the horizon, so that near window and sheet together are all visible ground.</summary>
     public bool ReachesHorizon { get; }
+    /// <summary>The first triangles of the mesh, which lie within the range. Those after them continue the ground to the horizon.</summary>
+    public int SheetTriangles { get; }
     /// <summary>Coarse triangles with positions relative to the mesh origin, in cells.</summary>
     public PlanetVolumeMesh Mesh { get; }
     /// <summary>Outward planet-centred bounds of every vertex, in metres.</summary>
@@ -261,6 +264,7 @@ public sealed class PlanetDistantTerrain
             }
 
             var whole = false;
+            var sheetTriangles = triangles.Length;
             if (horizon is not null)
             {
                 // Every cell of the sheet has its middle in range, so the sheet is whole up to half a cell diagonal before it.
@@ -278,7 +282,7 @@ public sealed class PlanetDistantTerrain
             var cell = source.Descriptor.CellSizeMeters;
             return new(nearby, rangeMeters, mesh,
                 new(Math.BitDecrement(low.X * cell), Math.BitDecrement(low.Y * cell), Math.BitDecrement(low.Z * cell)),
-                new(Math.BitIncrement(high.X * cell), Math.BitIncrement(high.Y * cell), Math.BitIncrement(high.Z * cell)), whole);
+                new(Math.BitIncrement(high.X * cell), Math.BitIncrement(high.Y * cell), Math.BitIncrement(high.Z * cell)), sheetTriangles, whole);
 
             // Channels are narrower than the far cells. A slope over half a cell shows their mean instead of a random side.
             int Step(int row, int column, int stride) => _density?.Landscape is { Shape.GullyDepthCells: > 0 }

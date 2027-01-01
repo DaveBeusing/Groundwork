@@ -128,6 +128,7 @@ public sealed class PlanetHorizonTests
             Assert.IsTrue(whole.Surrounds(Ground.Descriptor, window.Minimum, window.Width));
             CollectionAssert.AreEqual(plain, triangles[..plain.Length].ToArray());
             var beyond = triangles.Length - plain.Length;
+            Assert.AreEqual(plain.Length, whole.SheetTriangles);
             Assert.IsLessThanOrEqualTo(budget, beyond);
             Assert.AreEqual(budget > 0, whole.ReachesHorizon);
             Assert.IsGreaterThan(previous, beyond + (budget == 0 ? 1 : 0));
