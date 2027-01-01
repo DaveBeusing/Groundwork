@@ -96,7 +96,7 @@ public sealed partial class D3D12PropCells
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limits.Cells);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limits.ResidentInstances);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limits.PendingInstances);
-        if (limits.Cells > 4096 || limits.Groups is <= 0 or > 96 || assets.IsEmpty || assets.Length > limits.Groups / 2 ||
+        if (limits.Cells > 4096 || limits.Groups is <= 0 or > 2 * PropCellAdmission.MaximumModels || assets.IsEmpty || assets.Length > limits.Groups / 2 ||
             limits.PendingInstances > 65_536 || limits.ResidentInstances > 65_536 ||
             instancesPerCell > Math.Min(limits.PendingInstances, limits.ResidentInstances) ||
             (limits.Cells + 1L) * instancesPerCell * PropInstanceData.ByteSize > MaximumGpuBytes)

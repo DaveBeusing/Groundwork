@@ -105,10 +105,13 @@ public sealed partial class PropCellAdmission
     internal double MaximumAcceptedScaledRadius { get; private set; }
     internal ulong ResidentColorRevision { get; private set; }
 
+    /// <summary>Most models of one stream. Opaque models, shadow casters and fading models are sets of 64 bits.</summary>
+    public const int MaximumModels = 64;
+
     public PropCellAdmission(PropCellLimits limits, ulong seed, uint recipe, ReadOnlySpan<PropModel> models)
     {
         if (limits.Cells <= 0 || limits.PendingCells <= 0 || limits.PendingCells > limits.Cells ||
-            limits.PendingInstances <= 0 || limits.ResidentInstances <= 0 || limits.Groups is <= 0 or > 96)
+            limits.PendingInstances <= 0 || limits.ResidentInstances <= 0 || limits.Groups is <= 0 or > 2 * MaximumModels)
             throw new ArgumentOutOfRangeException(nameof(limits));
         if (recipe == 0 || models.IsEmpty || models.Length > limits.Groups / 2)
             throw new ArgumentOutOfRangeException(nameof(models));
@@ -138,7 +141,8 @@ public sealed partial class PropCellAdmission
     internal PropCellAdmission(PropCellLimits limits, ulong seed, uint recipe, PropModel[] models,
         ulong opticalOpaqueModelMask) : this(limits, seed, recipe, models.AsSpan())
     {
-        if (_models.Length is < 1 or > 48 || (opticalOpaqueModelMask >> _models.Length) != 0)
+        // A shift by 64 would change nothing, and all 64 bits are models then.
+        if (_models.Length < MaximumModels && (opticalOpaqueModelMask >> _models.Length) != 0)
             throw new ArgumentOutOfRangeException(nameof(opticalOpaqueModelMask));
         _opticalOpaqueModelMask = opticalOpaqueModelMask;
     }
