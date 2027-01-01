@@ -982,11 +982,11 @@ internal sealed unsafe partial class GpuDevice
             _propGeometry->Unmap(0, null);
         ReleaseObservedResource(_propData);
         ReleaseObservedResource(_propGeometry);
+        ReleasePropWind();
         Release(_propPipeline);
         Release(_transparentPropPipeline);
         Release(_propRoot);
         ReleasePropFade();
-        ReleasePropWind();
         _propMapped = null;
         _propGeometryMapped = null;
         _propAttributeViews = null;

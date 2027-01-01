@@ -58,10 +58,10 @@ public sealed partial class D3D12PropCells
     internal readonly D3D12PropAsset[] Assets;
     internal readonly bool HasTransparentAssets;
     internal readonly bool HasMaterialAssets;
+    internal readonly ulong WindModels; // One bit per asset.
     internal readonly ulong ShadowCasters; // One bit per asset.
     internal readonly bool HasMaskedShadowCasters;
     internal readonly ulong MeshBlends; // One bit per asset.
-    internal readonly ulong WindModels; // One bit per asset.
     internal readonly StagedCell[] Ready;
     private int _nextReady;
     internal readonly PropCellLimits Limits;
