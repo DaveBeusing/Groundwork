@@ -12,9 +12,9 @@ internal readonly record struct GpuPassShape(
     bool TransparentPropsAfterSky = false, bool SkyAfterOpaque = false, bool SkyReplacesColorClear = false,
     bool PreserveColor = false, bool SkyInitializesColor = false, bool PropMaterialConstants = false, bool Optical = false,
     bool VolumeOptical = false, bool ForegroundReplay = false, bool ForegroundWorld = false,
-    bool SceneColor = false, int OutputWidth = 0, int OutputHeight = 0, bool Rain = false,
+    bool SceneColor = false, bool AmbientOcclusion = false, int OutputWidth = 0, int OutputHeight = 0, bool Rain = false,
     bool Water = false, bool Underwater = false, bool CompositeOwnsOpaque = false,
-    bool PropShadows = false, bool AmbientOcclusion = false);
+    bool PropShadows = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
