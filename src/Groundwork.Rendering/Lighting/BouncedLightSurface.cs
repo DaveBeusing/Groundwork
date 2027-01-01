@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.Intrinsics;
 
 namespace Groundwork.Rendering;
 
@@ -26,7 +27,7 @@ internal sealed class BouncedLightSurface
     internal const int BrickTable = WindowBricks * WindowBricks * WindowBricks;
     internal const int BrickWords = 32, CellWords = 2, MaskWords = 16;
     internal const uint SolidCell = 1u << 24;
-    // Six bits for the neighbors below and above along X, Y and Z: rock lies there, if that cell has no surface.
+    // Six bits for the neighbors below along X, Y and Z, then for those above: rock lies there, if that cell has no surface.
     internal const int RockShift = 25;
     // Two surfaces that face away from each other share a cell. Their mean plane says nothing, so the whole cell stops a ray.
     private const float SolidBelow = 0.35f;
@@ -67,7 +68,7 @@ internal sealed class BouncedLightSurface
         internal Vector3 Normal, Place, Color;
         internal float Weight, Outward;
         // How close the closest point came to the middle of each neighbor, and on which side of that point the neighbor lies.
-        internal Vector3 Below, Above;
+        internal Vector128<float> Below, Above;
         internal uint Rock;
     }
 
@@ -145,7 +146,7 @@ internal sealed class BouncedLightSurface
                             if (count == sums.Length)
                                 Array.Resize(ref sums, 2 * count);
                             index = ++count;
-                            sums[count - 1].Below = sums[count - 1].Above = new(float.MaxValue);
+                            sums[count - 1].Below = sums[count - 1].Above = Vector128.Create(float.MaxValue);
                         }
                         ref var sum = ref sums[index - 1];
                         sum.Normal += normal;
@@ -168,21 +169,18 @@ internal sealed class BouncedLightSurface
     // A cell without surface is all rock or all air. The surface point that is closest to its middle tells which.
     private static void AddNeighbors(ref Sum sum, Vector3 inside, Vector3 normal)
     {
-        var square = new Vector3(inside.LengthSquared());
-        var height = Vector3.Dot(normal, inside);
-        Vector3 below = square + 2 * inside, above = square - 2 * inside;
-        for (var axis = 0; axis < 3; axis++)
+        var square = Vector128.Create(inside.LengthSquared());
+        var height = Vector128.Create(Vector3.Dot(normal, inside));
+        Vector128<float> twice = (2 * inside).AsVector128(), facing = normal.AsVector128();
+        sum.Rock = Closer(square + twice, -facing, height, ref sum.Below, sum.Rock, 0);
+        sum.Rock = Closer(square - twice, facing, height, ref sum.Above, sum.Rock, 3);
+
+        static uint Closer(Vector128<float> distance, Vector128<float> side, Vector128<float> height, ref Vector128<float> closest, uint rock, int shift)
         {
-            if (below[axis] < sum.Below[axis])
-            {
-                sum.Below[axis] = below[axis];
-                sum.Rock = sum.Rock & ~(1u << 2 * axis) | (-normal[axis] < height ? 1u : 0) << 2 * axis;
-            }
-            if (above[axis] < sum.Above[axis])
-            {
-                sum.Above[axis] = above[axis];
-                sum.Rock = sum.Rock & ~(2u << 2 * axis) | (normal[axis] < height ? 2u : 0) << 2 * axis;
-            }
+            var closer = Vector128.LessThan(distance, closest);
+            closest = Vector128.ConditionalSelect(closer, distance, closest);
+            var bits = closer.ExtractMostSignificantBits() & 7;
+            return rock & ~(bits << shift) | (Vector128.LessThan(side, height).ExtractMostSignificantBits() & bits) << shift;
         }
     }
 

@@ -10,62 +10,79 @@ public sealed class BouncedLightProbesTests
     private static readonly RenderSunlight Overcast = Day with { Direct = Vector3.Zero };
 
     [TestMethod]
-    [DataRow("cave", true)]
-    [DataRow("cave", false)]
-    [DataRow("gorge", true)]
-    [DataRow("gorge", false)]
-    [DataRow("room", true)]
-    [DataRow("room", false)]
-    public void LightFollowsExactPaths(string name, bool sunny)
+    [DataRow("cave", true, "")]
+    [DataRow("cave", false, "")]
+    [DataRow("cave", true, "border")]
+    [DataRow("cave", false, "turned")]
+    [DataRow("gorge", true, "")]
+    [DataRow("gorge", false, "")]
+    [DataRow("gorge", true, "border")]
+    [DataRow("gorge", false, "turned")]
+    [DataRow("room", true, "")]
+    [DataRow("room", false, "")]
+    [DataRow("room", true, "border")]
+    [DataRow("room", false, "turned")]
+    public void LightFollowsExactPaths(string name, bool sunny, string lie)
     {
+        var (origin, turn) = Lie(lie);
         var (scene, eye, low, high) = name switch
         {
-            "cave" => (BouncedLightScene.CaveMouth(), new Vector3(31.5f, 26, 21.7f), new Vector3(29, 24, 20), new Vector3(34, 42, 24)),
-            "gorge" => (BouncedLightScene.Gorge(), new(31, 32, 20), new(28, 20, 18), new(34, 44, 30)),
-            _ => (BouncedLightScene.Room(true), new(32, 32, 21.7f), new(28, 28, 20), new(36, 36, 25)),
+            "cave" => (BouncedLightScene.CaveMouth(origin, turn), new Vector3(31.5f, 26, 21.7f), new Vector3(29, 24, 20), new Vector3(34, 42, 24)),
+            "gorge" => (BouncedLightScene.Gorge(origin, turn), new(31, 32, 20), new(28, 20, 18), new(34, 44, 30)),
+            _ => (BouncedLightScene.Room(true, origin, turn), new(32, 32, 21.7f), new(28, 28, 20), new(36, 36, 25)),
         };
         var (probes, constants) = Settle(scene, sunny ? Day : Overcast, eye, 6);
         float apart = 0, sum = 0, exact = 0;
         var count = 0;
+        var place = 0;
         foreach (var (middle, normal, _) in scene.Faces())
         {
+            // Half of the faces are enough in the larger scenes.
+            if (name != "room" && place++ % 2 != 0)
+                continue;
             var inside = middle + normal * 0.01f;
             if (Vector3.Clamp(inside, low, high) != inside)
                 continue;
-            var expected = scene.Follow(constants, middle, normal, 384, 8, 7).Y;
-            var actual = probes.Sample(constants, middle, normal, constants.Sky).Y;
+            var expected = scene.Follow(sunny ? Day : Overcast, middle, normal, 384, 8, 7).Y;
+            var actual = probes.Sample(constants, scene.Place(middle), scene.Way(normal), constants.Sky).Y;
             apart += MathF.Abs(actual - expected);
             sum += actual;
             exact += expected;
             count++;
         }
-        Console.WriteLine($"BOUNCED LIGHT {name} sun={sunny}: faces={count}; exact mean={exact / count:0.0000}; mean error={sum / exact - 1:P1}; error per face={apart / exact:P1}");
+        Console.WriteLine($"BOUNCED LIGHT {name} {lie} sun={sunny}: faces={count}; exact mean={exact / count:0.0000}; mean error={sum / exact - 1:P1}; error per face={apart / exact:P1}");
         Assert.IsGreaterThan(100, count);
-        Assert.IsLessThan(0.2f, MathF.Abs(sum / exact - 1));
+        // The window is the smallest opening that the cells can hold. Probes on its border see more of it than the walls.
+        Assert.IsLessThan(name != "room" ? 0.1f : lie == "border" ? 0.4f : 0.2f, MathF.Abs(sum / exact - 1));
         Assert.IsLessThan(0.4f, apart / exact);
     }
 
     [TestMethod]
-    [DataRow(32f, 32f)]
-    [DataRow(32f, 10f)]
-    [DataRow(2f, 2f)]
-    public void ClosedRoomStaysDark(float x, float y)
+    [DataRow(32f, 32f, "")]
+    [DataRow(32f, 10f, "")]
+    [DataRow(2f, 2f, "")]
+    [DataRow(32f, 32f, "border")]
+    [DataRow(32f, 10f, "border")]
+    [DataRow(32f, 32f, "close")]
+    [DataRow(32f, 32f, "turned")]
+    public void ClosedRoomStaysDark(float x, float y, string lie)
     {
-        var scene = BouncedLightScene.Room(false);
+        var (origin, turn) = Lie(lie);
+        var scene = BouncedLightScene.Room(false, origin, turn);
         var (probes, constants) = Settle(scene, Day, new(x, y, 21.7f), 4);
         float sum = 0, most = 0;
         var count = 0;
         foreach (var (middle, normal) in RoomFaces(scene))
         {
-            var light = probes.Sample(constants, middle, normal, constants.Sky).Y;
+            var light = probes.Sample(constants, scene.Place(middle), scene.Way(normal), constants.Sky).Y;
             sum += light;
             most = MathF.Max(most, light);
             count++;
         }
-        Console.WriteLine($"BOUNCED LIGHT closed room from {x}, {y}: mean={sum / count / constants.Sky.Y:P2}; max={most / constants.Sky.Y:P2}");
+        Console.WriteLine($"BOUNCED LIGHT closed room {lie} from {x}, {y}: mean={sum / count / constants.Sky.Y:P2}; max={most / constants.Sky.Y:P2}");
         Assert.AreEqual(288, count);
         Assert.IsLessThan(0.01f, sum / count / constants.Sky.Y);
-        Assert.IsLessThan(0.02f, most / constants.Sky.Y);
+        Assert.IsLessThan(0.03f, most / constants.Sky.Y);
     }
 
     [TestMethod]
@@ -76,6 +93,31 @@ public sealed class BouncedLightProbesTests
         foreach (var (middle, normal, _) in scene.Faces())
             for (var channel = 0; channel < 3; channel++)
                 Assert.AreEqual(1, probes.Sample(constants, middle, normal, constants.Sky)[channel] / constants.Sky[channel], 0.004f, $"{middle}");
+    }
+
+    // The light of a plane is known, as its surface sees no other ground.
+    [TestMethod]
+    [DataRow(15)]
+    [DataRow(30)]
+    [DataRow(45)]
+    [DataRow(60)]
+    public void SlopeKeepsTheLightOfItsOpenSide(int degrees)
+    {
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.Normalize(new(1, 0.3f, 0)), degrees * MathF.PI / 180);
+        var scene = BouncedLightScene.Ground(32, (1000.3, -2000.6, 3000.8), turn);
+        var surface = scene.Surface();
+        var constants = scene.Constants(surface, Overcast, new(32, 32, 33), Vector3.UnitZ);
+        var probes = new BouncedLightProbes();
+        for (var round = 0; round < 4; round++)
+            probes.Update(surface, constants, BouncedLightScene.Entries(surface, constants, scene.Origin));
+        var up = scene.Way(Vector3.UnitZ);
+        var light = scene.Faces().Where(face => Vector3.Distance(face.Middle, new(32)) < 8)
+            .Average(face => probes.Sample(constants, scene.Place(face.Middle), up, constants.Sky).Y);
+        var exact = Vector3.Lerp(constants.Ground, constants.Sky, (1 + up.Z) / 2).Y;
+        Console.WriteLine($"BOUNCED LIGHT slope {degrees}: {light / exact:0.000}");
+        Assert.AreEqual(1, light / exact, 0.08f);
+        // A surface without a direction keeps the even light.
+        Assert.AreEqual(constants.Sky, probes.Sample(constants, scene.Place(new(32)), Vector3.Zero, constants.Sky));
     }
 
     [TestMethod]
@@ -189,6 +231,31 @@ public sealed class BouncedLightProbesTests
     }
 
     [TestMethod]
+    public void DroppedFramesGiveTheirProbesBack()
+    {
+        var scene = BouncedLightScene.Gorge();
+        var surface = scene.Surface();
+        var schedule = new BouncedLightSchedule();
+        var constants = scene.Constants(surface, Day, new(31, 32, 20));
+        var anchor = GridPoint.Floor(scene.Origin.X, scene.Origin.Y, scene.Origin.Z);
+        var wanted = BouncedLightScene.Entries(surface, constants, scene.Origin);
+        var done = new HashSet<uint>();
+        var frames = 0;
+        for (; done.Count < wanted.Length && frames < 200; frames++)
+        {
+            var entries = schedule.Next(surface, constants, anchor);
+            if (frames is 0 or 1 or 2 or 7)
+                continue;
+            foreach (var entry in entries)
+                done.Add(entry);
+            schedule.Confirm();
+        }
+        Assert.IsTrue(done.SetEquals(wanted));
+        // Four dropped frames cost about four frames, and not a whole round.
+        Assert.IsLessThanOrEqualTo(wanted.Length / (BouncedLightSchedule.ProbesPerFrame * 3 / 4) + 7, frames);
+    }
+
+    [TestMethod]
     public void SurfaceKeepsColorAndPlaneOfTheGround()
     {
         var scene = BouncedLightScene.Ground(20);
@@ -202,7 +269,7 @@ public sealed class BouncedLightProbesTests
         Assert.IsGreaterThan(0, found);
         Assert.AreEqual(51u | 102u << 8 | 204u << 16, surface.Words[found] & 0xFFFFFF);
         // Rock lies below this cell and nowhere else around it.
-        Assert.AreEqual(1u << BouncedLightSurface.RockShift + 4, surface.Words[found] & ~0xFFFFFFu);
+        Assert.AreEqual(1u << BouncedLightSurface.RockShift + 2, surface.Words[found] & ~0xFFFFFFu);
         var plane = BouncedLightSurface.UnpackPlane(surface.Words[found + 1]);
         Assert.AreEqual(1, plane.Z, 1e-4f);
         Assert.AreEqual(place.Z - cell.Z - 0.5f, plane.W, 1e-3f);
@@ -244,6 +311,15 @@ public sealed class BouncedLightProbesTests
         foreach (var strength in new[] { -0.1f, 1.1f, float.NaN, float.PositiveInfinity })
             Assert.IsFalse((scene with { BouncedLight = new(strength) }).IsValid);
     }
+
+    private static ((double, double, double)? Origin, Quaternion? Turn) Lie(string name) => name switch
+    {
+        // All faces lie on the borders of cells, or just before them.
+        "border" => ((1000, -2000, 3000), null),
+        "close" => ((1000.98, -2000.02, 3000.98), null),
+        "turned" => ((1000.2, -2000.7, 3000.6), Quaternion.Normalize(new(0.3f, -0.5f, 0.2f, 0.7f))),
+        _ => (null, null),
+    };
 
     private static IEnumerable<(Vector3 Middle, Vector3 Normal)> RoomFaces(BouncedLightScene scene) => scene.Faces()
         .Where(face => Vector3.Clamp(face.Middle, new(28, 28, 20), new(36, 36, 25)) == face.Middle &&

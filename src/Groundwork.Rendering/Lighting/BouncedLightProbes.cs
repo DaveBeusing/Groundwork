@@ -213,8 +213,8 @@ internal sealed class BouncedLightProbes
                         return new(previous, distance, false, false);
                     return new(found, entry <= 0 ? distance : MathF.Min(-height / facing, next), behind, false);
                 }
-                var way = side.X <= side.Y && side.X <= side.Z ? direction.X < 0 ? 0 : 1 : side.Y <= side.Z ? direction.Y < 0 ? 2 : 3 :
-                    direction.Z < 0 ? 4 : 5;
+                var way = side.X <= side.Y && side.X <= side.Z ? direction.X < 0 ? 0 : 3 : side.Y <= side.Z ? direction.Y < 0 ? 1 : 4 :
+                    direction.Z < 0 ? 2 : 5;
                 rock = (surface.Words[found] >> BouncedLightSurface.RockShift + way & 1) != 0 ? found : -1;
                 previous = facing < 0 ? found : -1;
             }
