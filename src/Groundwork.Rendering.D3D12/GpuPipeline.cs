@@ -171,7 +171,7 @@ internal sealed unsafe partial class GpuDevice
                 ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
                 DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &textureRange },
             };
-        D3D12_DESCRIPTOR_RANGE* terrainRanges = stackalloc D3D12_DESCRIPTOR_RANGE[3];
+        D3D12_DESCRIPTOR_RANGE* terrainRanges = stackalloc D3D12_DESCRIPTOR_RANGE[5];
         if (terrainAppearance)
         {
             terrainRanges[0] = range;
@@ -225,7 +225,7 @@ internal sealed unsafe partial class GpuDevice
             MaxLOD = float.MaxValue,
             ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
         };
-        D3D12_STATIC_SAMPLER_DESC* samplers = stackalloc D3D12_STATIC_SAMPLER_DESC[3];
+        D3D12_STATIC_SAMPLER_DESC* samplers = stackalloc D3D12_STATIC_SAMPLER_DESC[4];
         samplers[0] = shadowSampler;
         samplers[1] = shadowSampler;
         samplers[1].ShaderRegister = 1;
@@ -266,31 +266,49 @@ internal sealed unsafe partial class GpuDevice
                 NumDescriptors = 1, BaseShaderRegister = 2,
                 OffsetInDescriptorsFromTableStart = SnowGroundDescriptorOffset,
             };
+            var groundLayers = new D3D12_DESCRIPTOR_RANGE
+            {
+                RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
+                NumDescriptors = 1, RegisterSpace = 2,
+                OffsetInDescriptorsFromTableStart = SnowGroundDescriptorOffset + 1,
+            };
+            var groundConstants = groundLayers with
+            {
+                RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_CBV,
+                OffsetInDescriptorsFromTableStart = SnowGroundDescriptorOffset + 2,
+            };
             if (fusedSky && !litFusion)
             {
                 terrainRanges[0] = snowRange;
+                terrainRanges[1] = groundLayers;
+                terrainRanges[2] = groundConstants;
                 parameters[parameterCount++] = new()
                 {
                     ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
                     ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
-                    DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = terrainRanges },
+                    DescriptorTable = new() { NumDescriptorRanges = 3, pDescriptorRanges = terrainRanges },
                 };
             }
             else
             {
                 terrainRanges[0] = range;
-                var ranges = terrainAppearance ? 3u : 2u;
-                terrainRanges[ranges - 1] = snowRange;
+                var ranges = terrainAppearance ? 5u : 4u;
+                terrainRanges[ranges - 3] = snowRange;
+                terrainRanges[ranges - 2] = groundLayers;
+                terrainRanges[ranges - 1] = groundConstants;
                 parameters[1].DescriptorTable = new() { NumDescriptorRanges = ranges, pDescriptorRanges = terrainRanges };
                 parameterCount = Math.Max(parameterCount, 2u);
             }
         }
+        var samplerCount = litFusion ? 3u : texture || terrainAppearance || propMaterials ? 2u : fusedSky || shadow ? 1u : 0u;
+        if (snowGround)
+            samplers[samplerCount++] = GroundSampler();
         var rootDescription = new D3D12_ROOT_SIGNATURE_DESC
         {
             NumParameters = parameterCount,
             pParameters = parameters,
-            NumStaticSamplers = litFusion ? 3u : texture || terrainAppearance || propMaterials ? 2u : fusedSky || shadow ? 1u : 0u,
-            pStaticSamplers = fusedSky || texture || shadow || terrainAppearance || propMaterials ? samplers : null,
+            NumStaticSamplers = samplerCount,
+            pStaticSamplers = samplerCount > 0 ? samplers : null,
             Flags = D3D12_ROOT_SIGNATURE_FLAGS.D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT,
         };
         ID3DBlob* rootBlob = null;
@@ -796,7 +814,7 @@ internal sealed unsafe partial class GpuDevice
             else if (pass == GpuPassPlan.ForegroundLegacyTerrain)
             {
                 // A separate local cache preserves original fog constants; no mapped CBV is overwritten.
-                var legacyPreparation = new FrameTerrainPreparation(null, primary: false);
+                var legacyPreparation = new FrameTerrainPreparation(null, primary: false, _groundLayers != null);
                 BindFrameTargets(commands, target, target.Rtv, dsv);
                 RecordTerrain(commands, target, frame.Scene!.Value, shadows.Constants, terrainPbr, terrainAppearance,
                     null, ref legacyPreparation);
@@ -1079,7 +1097,7 @@ internal sealed unsafe partial class GpuDevice
 
     private void Draw(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderScene scene)
     {
-        var preparation = new FrameTerrainPreparation(_retirementHooks?.AfterTerrainConstantsPrepared, primary: false);
+        var preparation = new FrameTerrainPreparation(_retirementHooks?.AfterTerrainConstantsPrepared, primary: false, _groundLayers != null);
         Draw(commands, target, scene, ref preparation);
     }
 
@@ -1154,7 +1172,7 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
-    private struct FrameTerrainPreparation(Action<bool>? observed, bool primary)
+    private struct FrameTerrainPreparation(Action<bool>? observed, bool primary, bool groundTextures)
     {
         private DrawConstants _constants;
         private bool _prepared;
@@ -1165,7 +1183,7 @@ internal sealed unsafe partial class GpuDevice
         {
             if (!_prepared)
             {
-                _constants = PrepareTerrainDrawConstants(target, scene);
+                _constants = PrepareTerrainDrawConstants(target, scene, groundTextures);
                 _prepared = true;
                 observed?.Invoke(primary);
             }
@@ -1173,7 +1191,7 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
-    private static DrawConstants PrepareTerrainDrawConstants(GpuTarget target, in RenderScene scene)
+    private static DrawConstants PrepareTerrainDrawConstants(GpuTarget target, in RenderScene scene, bool groundTextures)
     {
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView,
             (float)target.Width / target.Height, scene.NearPlane, scene.FarPlane);
@@ -1194,7 +1212,8 @@ internal sealed unsafe partial class GpuDevice
             sunAmbient = new(sun.Ambient, 0);
             if (scene is { TerrainGrainOffset: { } grain, TerrainMaterial: null })
                 // Unused lanes of the untextured terrain shader. See Shade in Cube.hlsl.
-                (sunDirection.W, fogDepth.W, sunDirect.W, sunAmbient.W) = (2, grain.X, grain.Y, grain.Z);
+                (sunDirection.W, fogDepth.W, sunDirect.W, sunAmbient.W) =
+                    (groundTextures && scene.GroundTextures ? 4 : 2, grain.X, grain.Y, grain.Z);
         }
         return new DrawConstants(scene.World * scene.View * projection, scene.Tint, fogColorOpacity,
             fogDepth, sunDirection, sunDirect, sunAmbient);

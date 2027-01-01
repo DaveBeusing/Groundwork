@@ -2,6 +2,9 @@
 #include "PropsMaterial.hlsli"
 #else
 #include "DirectBrdf.hlsli"
+#if !defined(TERRAIN_PBR) && !defined(NO_GROUND_SNOW)
+#define TERRAIN_GROUND
+#endif
 cbuffer Frame : register(b0)
 {
     row_major float4x4 WorldViewProjection;
@@ -67,8 +70,17 @@ struct VertexOutput
 #if defined(TERRAIN_APPEARANCE)
     float3 Texels : TEXCOORD2;
     nointerpolation uint MaterialKey : TEXCOORD3;
+#elif defined(TERRAIN_GROUND)
+    // Weights of the six ground kinds.
+    float3 GroundLow : TEXCOORD2;
+    float3 GroundHigh : TEXCOORD3;
 #endif
 };
+
+#if defined(TERRAIN_GROUND)
+#include "TerrainGrain.hlsli"
+#include "TerrainGround.hlsli"
+#endif
 
 #if defined(TERRAIN_APPEARANCE)
 static const uint TerrainMaterialCapacity = 32;
@@ -128,6 +140,8 @@ VertexOutput VSMain(float3 position : POSITION, float4 color : COLOR)
 #if defined(TERRAIN_APPEARANCE)
     output.Texels = 0;
     output.MaterialKey = TerrainMaterialCapacity;
+#elif defined(TERRAIN_GROUND)
+    output.GroundLow = output.GroundHigh = 0;
 #endif
     // With the right-handed perspective projection, clip W is forward depth in metres.
     output.ViewDepth = output.Position.w;
@@ -141,6 +155,11 @@ VertexOutput VSNormals(float3 position : POSITION, float4 color : COLOR, uint pa
     int y = (int)(packed << 12) >> 22;
     int z = (int)(packed << 2) >> 22;
     output.Normal = float3(x, y, z) / 511;
+#if defined(TERRAIN_GROUND)
+    // Only frames with ground textures set this lane to four.
+    if (SunDirection.w > 3)
+        DecodeGround(color.a, output.GroundLow, output.GroundHigh);
+#endif
     return output;
 }
 
@@ -171,6 +190,18 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
     if (SunDirection.w > 0)
     {
         float magnitude = dot(input.Normal, input.Normal);
+#if defined(TERRAIN_GROUND)
+        [branch] if (SunDirection.w > 3 && magnitude > 0)
+        {
+            float3 surface = input.Normal * rsqrt(magnitude);
+            float3 normal = surface;
+            color.rgb *= ApplyGround(input.Local, float3(FogDepth.w, SunDirect.w, SunAmbient.w), input.GroundLow, input.GroundHigh, normal);
+            color.a = 1;
+            float facing = saturate(8 * dot(surface, SunDirection.xyz));
+            color.rgb *= SunAmbient.rgb + SunDirect.rgb * visibility * facing * saturate(dot(normal, SunDirection.xyz));
+        }
+        else
+#endif
         [branch] if (SunDirection.w > 2)
         {
             // Only untextured props set this lane to three. Their meshes have no normals, so the drawn triangle gives one.
