@@ -326,6 +326,10 @@ internal sealed unsafe partial class GpuDevice
                 else if (TwilightPreviewEnabledForTests && scene.Sunlight is { } sunlight)
                     tint *= new Vector4(sunlight.Ambient + sunlight.Direct, 1);
                 var constants = new DrawConstants(projection, tint, fogColor, fogDepth, sunDirection, sunDirect, sunAmbient);
+                // The opacity of transparent props is no leaf, so they keep the plain sunlight.
+                var transparentConstants = constants;
+                if (scene is { PropSunlight: true, Sunlight: { } light, PropGroundReflectance: { } reflectance } && scene.PropEye.LengthSquared > 0)
+                    constants = WithPropSkyLight(constants, scene.PropEye, reflectance, light);
                 replayConstants = constants;
                 if (_recordingVolumeOptical && constants.WorldViewProjection != _volumeOpticalAdmission.Rays.ClipUniform)
                 {
@@ -341,10 +345,12 @@ internal sealed unsafe partial class GpuDevice
                 if (_transparentPropPipeline != null && !_recordingVolumeOptical && !prepareForegroundReplay)
                 {
                     if (deferTransparent)
-                        return new DeferredPropDraw(stream, constants, count, draws);
+                        return new DeferredPropDraw(stream, transparentConstants, count, draws);
                     _propTiming?.TraceAllocationPhase(PropAllocationPhase.TransparentDrawStart);
                     _propTiming?.PropEdge(commands, transparent: true, end: false);
-                    draws += DrawTransparentPropGroups(commands, stream, count, references, constants);
+                    if (constants != transparentConstants)
+                        BindPropConstants(commands, transparentConstants);
+                    draws += DrawTransparentPropGroups(commands, stream, count, references, transparentConstants);
                     _propTiming?.PropEdge(commands, transparent: true, end: true);
                     _propTiming?.TraceAllocationPhase(PropAllocationPhase.TransparentDrawEnd);
                 }
@@ -476,6 +482,21 @@ internal sealed unsafe partial class GpuDevice
         var references = BindPropConstants(commands, pending.Constants);
         var draws = DrawTransparentPropGroups(commands, pending.Stream, pending.Count, references, pending.Constants);
         RecordPropStatistics(pending.OpaqueDraws + draws, pending.Count);
+    }
+
+    // Lanes that untextured props leave free. The axes of the scene are parallel to those of the planet.
+    private static DrawConstants WithPropSkyLight(in DrawConstants constants, in PropPoint eye, Vector3 reflectance, in RenderSunlight sun)
+    {
+        var length = Math.Sqrt(eye.LengthSquared);
+        var up = new Vector3((float)(eye.X / length), (float)(eye.Y / length), (float)(eye.Z / length));
+        var packed = PropSkyLight.Pack(up, PropSkyLight.GroundLight(up, reflectance, sun));
+        return constants with
+        {
+            FogDepth = constants.FogDepth with { W = packed.X },
+            SunDirection = constants.SunDirection with { W = constants.SunDirection.W + 4 },
+            SunDirect = constants.SunDirect with { W = packed.Y },
+            SunAmbient = constants.SunAmbient with { W = packed.Z },
+        };
     }
 
     private ulong BindPropConstants(ID3D12GraphicsCommandList* commands, in DrawConstants constants)
