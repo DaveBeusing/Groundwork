@@ -564,6 +564,7 @@ public sealed partial class PropCellAdmission
                 var difference = selected[word] ^ columns.Near[word];
                 if (difference == 0) continue;
                 changed = true;
+                _shadowTable?.NearChanged(slot);
                 for (; difference != 0; difference &= difference - 1)
                 {
                     var position = (word << 6) + BitOperations.TrailingZeroCount(difference);
@@ -577,8 +578,9 @@ public sealed partial class PropCellAdmission
     }
 
     // Another selection path is about to change this cell's authoritative near flags.
-    private static void InvalidatePackedNear(Cell cell)
+    private void InvalidatePackedNear(int slot, Cell cell)
     {
+        _shadowTable?.NearChanged(slot);
         if (cell.Packed is { } packed)
             packed.NearCurrent = false;
     }

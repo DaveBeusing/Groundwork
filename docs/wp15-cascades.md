@@ -91,9 +91,10 @@ preserved alpha coverage can then cast thinner crown shadows.
 rings of 1 m around the camera are dropped from the outside until the rest
 fits. The result does not depend on the order of the cells. The covered area
 is that of the two maps, so shadows end at 64 m as for the terrain. The
-additional memory is an upload buffer of 128 KiB per frame in flight and about
-80 KiB of CPU memory. The number of triangles has no limit of its own. It depends
-on the meshes of the marked models.
+additional memory is an upload buffer of 128 KiB per frame in flight, about
+260 KiB of CPU memory, and 28 bytes per caster plus about 100 bytes per cell for
+the block that keeps the casters of a cell together. The number of triangles has
+no limit of its own. It depends on the meshes of the marked models.
 
 A map is reused as long as terrain, projection, prop cells, meshes and material
 maps are unchanged and no caster in its light is fading in. With blended casters
@@ -133,6 +134,23 @@ The whole GPU frame stayed below the limit for the shadow work, and no frame
 allocated managed memory. Both maps together held 1,839 props with at most
 35,493 triangles. Denser places in a game need their own measurement: the CPU
 time grows with the number of casters and has the smaller reserve.
+
+On 1 January 2027 the game was measured on the same laptop in a dense forest of
+Summit Sea (WYU db1987f, about 3,100 props in both maps). Two runs each, while
+the camera turned. The CPU limit **FAILED**:
+
+| Shadow CPU (µs) | p50 | p95 | p99 |
+| --- | ---: | ---: | ---: |
+| Terrain shadows | 70.5 / 69.4 | 95.9 / 94.2 | 124 / 129 |
+| With props | 441 / 444 | 540 / 545 | 615 / 634 |
+
+Since then the casters of a cell lie in one block, and the selection tests eight
+of them at a time. It picks the same props. In a container, with 8,928 props in
+896 cells and about 3,900 casters, selection and writing take about 30 percent of
+the earlier time at p50, and about 36 percent when other data has displaced the
+props from the processor cache. These are comparison values only. The game has to
+be measured again before the limit can count as met: **NOT RUN**.
+
 The five pairs above are reused evidence; they were not repeated for this
 documentation change. AEROG and the installed game's workload remain **NOT RUN**.
 Prop shadows remain off by default.
