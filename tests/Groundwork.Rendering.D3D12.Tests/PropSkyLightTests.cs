@@ -8,7 +8,7 @@ public sealed partial class PresentationSmokeTests
     private static readonly Vector3 GroundReflectance = new(.3f, .2f, .1f);
 
     [TestMethod]
-    public void PropSkyLightPackingKeepsDirectionAndLight()
+    public void PropSunlightSkyPackingKeepsDirectionAndLight()
     {
         var random = new Random(586);
         for (var index = 0; index < 2000; index++)
@@ -31,7 +31,7 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
-    public void PropSkyLightFollowsSkyGroundAndLeaves()
+    public void PropSunlightSkyFollowsSkyGroundAndLeaves()
     {
         var up = Vector3.UnitY;
         var noon = new RenderSunlight(up, new(1.3f), new(.4f));
@@ -58,7 +58,7 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
-    public void PropSkyLightRejectsInvalidReflectance()
+    public void PropSunlightSkyRejectsInvalidReflectance()
     {
         foreach (var (value, valid) in new[] { (Vector3.Zero, true), (Vector3.One, true), (new(-.1f), false), (new(1.1f), false), (new(float.NaN), false) })
             Assert.AreEqual(valid, new RenderFrame(1, Vector4.Zero,
