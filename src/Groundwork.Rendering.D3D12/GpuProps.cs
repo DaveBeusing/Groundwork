@@ -329,7 +329,7 @@ internal sealed unsafe partial class GpuDevice
                 // The opacity of transparent props is no leaf, so they keep the plain sunlight.
                 var transparentConstants = constants;
                 if (scene is { PropSunlight: true, Sunlight: { } light, PropGroundReflectance: { } reflectance } && scene.PropEye.LengthSquared > 0)
-                    constants = WithPropSkyLight(constants, scene.PropEye, reflectance, light);
+                    constants = WithPropSkyLight(constants, scene.PropEye, reflectance, BelowClouds(light, scene));
                 replayConstants = constants;
                 if (_recordingVolumeOptical && constants.WorldViewProjection != _volumeOpticalAdmission.Rays.ClipUniform)
                 {
