@@ -51,7 +51,7 @@ internal sealed unsafe partial class GpuDevice
         {
             ref readonly var ground = ref set.Textures[kind];
             constants[kind] = new(ground.Tone, ground.Slope);
-            constants[GroundTextureSet.Count + kind] = new(ground.Structure, ground.Repeats, 0, 0);
+            constants[GroundTextureSet.Count + kind] = new(ground.Structure, ground.Repeats, ground.Larger, 0);
         }
         _groundConstants->Unmap(0, null);
         UploadGroundTextures(set, description);

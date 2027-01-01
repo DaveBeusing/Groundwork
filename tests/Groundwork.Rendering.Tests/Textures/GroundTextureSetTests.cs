@@ -47,6 +47,8 @@ public sealed class GroundTextureSetTests
         Refuses(good, Ground(Cook(8, 128, semantic: TextureSemantic.Color)), "colors");
         Refuses(Ground(Cook(6, 128, mips: 3)), Ground(Cook(6, 128, mips: 3)), "a size that is no power of two");
         Refuses(good, good with { Repeats = 0 }, "no repeats");
+        Refuses(good, good with { Larger = 3 }, "a larger copy that does not fit into the period");
+        Refuses(good, good with { Larger = 0 }, "a copy without a size");
         Refuses(good, good with { Slope = float.NaN }, "no slope");
         Refuses(good, good with { Tone = new(0, 2, 0) }, "a tone that turns negative");
         Assert.ThrowsExactly<ArgumentException>(() => new GroundTextureSet([good]));
