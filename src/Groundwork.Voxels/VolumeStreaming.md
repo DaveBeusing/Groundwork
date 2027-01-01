@@ -76,6 +76,8 @@ range. Reuse it for every generation with the same window, including edits.
 - **Spacing:** 4 cells near the window, then one sixteenth of the distance, at most 20 cells.
 - **Join:** the sheet reaches a few metres under the edge of the window. Cells that touch the window lie one cell
   below the landform, so near terrain covers them and no gap opens.
+  Within two cells of the height of the sea or a lake they lie only half that height below it, and at least a tenth of a
+  cell. So a flat beach around the window stays dry.
 - **Credits:** the renderer adds the sheet only when the staged generation has enough native and packing credits
   left, with the same appearance as the near terrain. Otherwise it stages the near terrain alone. The host owns the
   managed memory of the sheet.
