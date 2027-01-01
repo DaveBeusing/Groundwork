@@ -124,12 +124,15 @@ public sealed partial class PresentationSmokeTests
         }
     }
 
+    // Ground to the horizon lies up to some kilometres away.
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
-    public async Task WarpVolumeAuroraWorldForegroundCoversDistantTerrain()
+    [DataRow(false, 450)]
+    [DataRow(true, 12_000)]
+    public async Task WarpVolumeAuroraWorldForegroundCoversDistantTerrain(bool groundToHorizon, int farPlane)
     {
         await using var run = await VolumeAuroraNativeRun.Start(true, naturalProfile: true, foregroundPreview: true,
-            naturalWidth: 4, naturalSelectionCenter: new(16, 4136.744680851064, 16), distantRange: 400);
-        var camera = run.NaturalCamera(rise: .3f) with { FarPlane = 450 };
+            naturalWidth: 4, naturalSelectionCenter: new(16, 4136.744680851064, 16), distantRange: 400, groundToHorizon: groundToHorizon);
+        var camera = run.NaturalCamera(rise: .3f) with { FarPlane = farPlane };
         var sky = run.NaturalSky(rise: .3f);
         var baseline = (await run.Draw(camera)).Pixels;
         var actual = await run.Draw(camera with { Sky = sky with { Aurora = null, Clouds = VolumeCloudSky().Clouds,
