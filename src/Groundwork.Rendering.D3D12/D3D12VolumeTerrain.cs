@@ -49,6 +49,11 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// the vertex color scales them too. Strong colors show as mineral in gray rock.</summary>
     public bool TerrainRock { get; init; }
 
+    /// <summary>Shows <see cref="D3D12DiagnosticsOptions.GroundTextures"/> instead of the grain. Needs <see cref="TerrainGrain"/>,
+    /// and a device with these textures. The opacity of the vertex color then names the kinds of ground.
+    /// See <see cref="Textures.GroundTextureSet.Blend"/>.</summary>
+    public bool GroundTextures { get; init; }
+
     /// <summary>Optional rain around the camera. Only the scene color output draws it.</summary>
     public RenderRain? Rain { get; init; }
 
@@ -66,7 +71,8 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
 }
 
 /// <summary>Returns packed RGBA8 (red in the low byte), or null to reject the candidate. Terrain is always opaque.
-/// The top byte is the strength of <see cref="VolumeCamera.TerrainGrain"/> at this vertex. Use 255 without a reason for less.</summary>
+/// The top byte is the strength of <see cref="VolumeCamera.TerrainGrain"/> at this vertex. Use 255 without a reason for less.
+/// With <see cref="VolumeCamera.GroundTextures"/> it names the kinds of ground instead.</summary>
 /// <remarks>Use an immutable, thread-safe policy with deterministic, non-blocking and allocation-free evaluation.
 /// One terrain generation is evaluated on several threads at once.</remarks>
 public delegate uint? VolumeTerrainColorEvaluator(PlanetVector positionMeters, ushort material);
@@ -544,6 +550,7 @@ public sealed partial class D3D12Renderer
             TerrainGrainOffset = camera is { TerrainGrain: true, Sunlight: not null, TerrainMaterial: null }
                 ? GrainOffset(camera.View.Frame.Origin) : null,
             TerrainRock = camera.TerrainRock,
+            GroundTextures = camera.GroundTextures,
         }) { Sky = camera.Sky };
         return frame.IsValid;
     }

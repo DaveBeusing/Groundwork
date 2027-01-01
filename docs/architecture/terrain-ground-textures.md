@@ -1,0 +1,51 @@
+# Terrain ground textures
+
+`VolumeCamera.GroundTextures` shows up to six kinds of ground, such as grass,
+rock, sand and snow, on terrain that has only vertex colors. It is an
+unqualified preview and off by default. It needs `VolumeCamera.TerrainGrain`,
+`VolumeCamera.Sunlight` and a device with
+`D3D12DiagnosticsOptions.GroundTextures`. Otherwise the terrain shows the
+[terrain grain](terrain-grain.md) as before. Terrain with a material, mapped
+terrain materials and props ignore it.
+
+**The color stays with the terrain.** A texture holds no color of its own. It
+holds the slope of the surface, a lightness and a height, all linear RGBA8.
+The lightness scales the vertex color, separately for red, green and blue. The
+mean of slope and lightness must be zero. `GroundTextureSet` checks that, so
+distant ground keeps the exact color of the terrain and the globe.
+
+**Choice of the kind.** The opacity of the vertex color names two kinds and the
+share of the second one in sixteenths (`GroundTextureSet.Blend`). 255 names
+none. The vertex shader turns the byte into six weights, which blend between
+the vertices. The vertex format, the meshes and their memory stay the same.
+Frames with textures write an opacity of one. A terrain color policy must
+return kinds only when its frames use them, because the grain reads the same
+byte as its strength.
+
+**Where kinds meet.** The pixel shader shows the two strongest kinds. The
+weight of the third one is taken from both, so no texture appears at once. The
+higher texel wins within a narrow range, so stones stay above the grass.
+
+**Projection.** Each texture is projected along the axes of the planet, along
+at most two of them for each pixel. It therefore has no seam and no stretched
+cliff. Every texture repeats a whole number of times in 256 m, and the renderer
+passes the origin of the local frame modulo 256 m. A new render origin or a
+terrain edit does not move it. Two coarse layers of the grain noise hide the
+repeats. Geometry, depth, shadows and collision stay the same.
+
+**Distance.** Mips and 4x anisotropic filtering remove the structure before it
+becomes smaller than a pixel. A kind can name a copy of its texture that is
+several times larger. The copy takes over just before the texture turns flat, so
+rock keeps faces and cracks at a distance. Only the narrow band between both
+reads them together.
+
+**Memory and upload.** All textures share one array. Six textures of 512 texels
+with their mips take 8.4 MB. The device uploads them once, before its first
+frame, and a `D3D12DeviceSession` keeps them for its next renderers.
+
+**Cost.** A pixel samples one or two projections, and twice as many where two
+kinds meet or where a larger copy takes over. The GPU time on the
+reference machine is not measured yet, so the option stays a preview.
+`benchmarks/Measure-OpticalEffects.ps1` shows it as `terrainUs` of
+`ground-textures` minus `ground`. The foreground route draws the terrain twice,
+so a frame pays it twice.

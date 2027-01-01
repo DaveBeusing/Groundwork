@@ -2,6 +2,9 @@
 #include "PropsMaterial.hlsli"
 #else
 #include "DirectBrdf.hlsli"
+#if !defined(TERRAIN_PBR) && !defined(NO_GROUND_SNOW)
+#define TERRAIN_GROUND
+#endif
 cbuffer Frame : register(b0)
 {
     row_major float4x4 WorldViewProjection;
@@ -78,8 +81,17 @@ struct VertexOutput
 #if defined(TERRAIN_APPEARANCE)
     float3 Texels : TEXCOORD2;
     nointerpolation uint MaterialKey : TEXCOORD3;
+#elif defined(TERRAIN_GROUND)
+    // Weights of the six ground kinds.
+    float3 GroundLow : TEXCOORD2;
+    float3 GroundHigh : TEXCOORD3;
 #endif
 };
+
+#if defined(TERRAIN_GROUND)
+#include "TerrainGrain.hlsli"
+#include "TerrainGround.hlsli"
+#endif
 
 #if defined(TERRAIN_APPEARANCE)
 static const uint TerrainMaterialCapacity = 32;
@@ -139,6 +151,8 @@ VertexOutput VSMain(float3 position : POSITION, float4 color : COLOR)
 #if defined(TERRAIN_APPEARANCE)
     output.Texels = 0;
     output.MaterialKey = TerrainMaterialCapacity;
+#elif defined(TERRAIN_GROUND)
+    output.GroundLow = output.GroundHigh = 0;
 #endif
     // With the right-handed perspective projection, clip W is forward depth in metres.
     output.ViewDepth = output.Position.w;
@@ -152,6 +166,11 @@ VertexOutput VSNormals(float3 position : POSITION, float4 color : COLOR, uint pa
     int y = (int)(packed << 12) >> 22;
     int z = (int)(packed << 2) >> 22;
     output.Normal = float3(x, y, z) / 511;
+#if defined(TERRAIN_GROUND)
+    // Only frames with ground textures select route four. See Shade for the other numbers in this lane.
+    if (fmod(SunDirection.w, 8) > 3)
+        DecodeGround(color.a, output.GroundLow, output.GroundHigh);
+#endif
     return output;
 }
 
@@ -212,7 +231,7 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
         color.rgb *= 1 - CloudShadowLight.rgb * (1 - sunlight);
     else
     {
-        // The lane holds the route from one to three, plus 8 for rock, plus 16 for each metre of an eye light's range.
+        // The lane holds the route from one to seven, plus 8 for rock, plus 16 for each metre of an eye light's range.
         float range = floor(SunDirection.w / 16);
         float route = SunDirection.w - 16 * range;
         bool rock = route >= 8;
@@ -228,6 +247,18 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             direct *= range * range / (range * range + squared);
         }
         float magnitude = dot(input.Normal, input.Normal);
+#if defined(TERRAIN_GROUND)
+        [branch] if (route > 3 && magnitude > 0)
+        {
+            float3 surface = input.Normal * rsqrt(magnitude);
+            float3 normal = surface;
+            color.rgb *= ApplyGround(input.Local, float3(FogDepth.w, SunDirect.w, SunAmbient.w), input.GroundLow, input.GroundHigh, normal);
+            color.a = 1;
+            float facing = saturate(8 * dot(surface, toLight));
+            color.rgb *= SunAmbient.rgb + direct * visibility * facing * saturate(dot(normal, toLight));
+        }
+        else
+#endif
         [branch] if (route > 2)
         {
             // Only untextured props set this lane to three or more. Their meshes have no normals, so the drawn triangle gives one.

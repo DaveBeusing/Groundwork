@@ -7,6 +7,7 @@ using System.Runtime.ExceptionServices;
 using Groundwork.Core;
 using Groundwork.Core.Tests;
 using Groundwork.Platform.Windows;
+using Groundwork.Rendering.Textures;
 using Groundwork.Voxels;
 
 namespace Groundwork.Rendering.D3D12.Tests;
@@ -376,7 +377,7 @@ public sealed partial class PresentationSmokeTests
         private VolumeAuroraNativeRun(bool warp, bool preNearWall, bool attachProps, bool naturalProfile, bool dormantGhosts,
             int naturalWidth, PlanetVector? naturalSelectionCenter, bool preciseMaterialProps, bool foregroundPreview,
             NorthGroundFogFootprint? preparedGroundFog, GpuVolumeUploadTrace? volumeUploadTrace, D3D12SceneColorOutput? sceneColor,
-            bool measured, double? distantRange, bool lateProps)
+            bool measured, double? distantRange, bool lateProps, GroundTextureSet? groundTextures)
         {
             _distantRange = distantRange;
             _lateProps = lateProps;
@@ -435,12 +436,13 @@ public sealed partial class PresentationSmokeTests
             _window = new(new WindowsHostOptions(Title, 192, 128, 32),
                 runtime.UiWake, runtime.RuntimeOwnership);
             var diagnostics = QualificationDiagnostics with { EnableResourceSnapshots = true, VolumeAuroraPreview = true, VolumeForegroundOpticalPreview = foregroundPreview,
-                SceneColorOutput = sceneColor, EnableDebugLayer = !measured, EnableDred = !measured };
+                SceneColorOutput = sceneColor, EnableDebugLayer = !measured, EnableDred = !measured,
+                GroundTextures = groundTextures };
             _session = new(diagnostics, warp);
             Renderer = D3D12Renderer.CreateWithSessionVolumeTerrain(_window, runtime.RuntimeOwnership,
                 // WARP compiles a pipeline for the processor within the first frame that draws it. The largest optical
                 // pipelines took between four and eight seconds there, and more on a busy runner.
-                Terrain, 1, _session, startupTimeout: TimeSpan.FromSeconds(15), operationTimeout: TimeSpan.FromSeconds(warp ? 30 : 10));
+                Terrain, 1, _session, groundTextures is null ? null : GroundOrGrain, startupTimeout: TimeSpan.FromSeconds(15), operationTimeout: TimeSpan.FromSeconds(warp ? 30 : 10));
             Action<ulong, ulong, OffscreenFrame> readback = (sequence, _, pixels) =>
             {
                 if (_readbacks.TryGetValue(sequence, out var completion)) completion.TrySetResult(pixels);
@@ -504,15 +506,18 @@ public sealed partial class PresentationSmokeTests
             OpticalRays[sequence] = admitted.Rays;
             OpticalPrefixPlanes[sequence] = admitted.PrefixPlanes;
         }
+        // The same byte stands for an almost full grain and for two kinds of ground at once, the most that one vertex can ask for.
+        private static readonly VolumeTerrainColorEvaluator GroundOrGrain = static (_, _) => 254u << 24 | 0x406080;
+
         internal static async Task<VolumeAuroraNativeRun> Start(bool warp, bool preNearWall = false, bool attachProps = false,
             bool naturalProfile = false, bool dormantGhosts = false, int naturalWidth = 8,
             PlanetVector? naturalSelectionCenter = null, bool preciseMaterialProps = false, bool foregroundPreview = false,
             NorthGroundFogFootprint? preparedGroundFog = null, GpuVolumeUploadTrace? volumeUploadTrace = null,
             D3D12SceneColorOutput? sceneColor = null, bool measured = false, double? distantRange = null,
-            bool lateProps = false, RenderSky? firstSky = null)
+            bool lateProps = false, RenderSky? firstSky = null, GroundTextureSet? groundTextures = null)
         {
             var run = new VolumeAuroraNativeRun(warp, preNearWall, attachProps, naturalProfile, dormantGhosts,
-                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview, preparedGroundFog, volumeUploadTrace, sceneColor, measured, distantRange, lateProps) { _firstSky = firstSky };
+                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview, preparedGroundFog, volumeUploadTrace, sceneColor, measured, distantRange, lateProps, groundTextures) { _firstSky = firstSky };
             try { await run.Initialize(); return run; }
             catch (Exception primary)
             {

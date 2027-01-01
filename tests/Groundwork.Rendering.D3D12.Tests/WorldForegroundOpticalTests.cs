@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Reflection;
 using Groundwork.Rendering.Optics;
+using Groundwork.Rendering.Textures;
 using Groundwork.Voxels;
 
 namespace Groundwork.Rendering.D3D12.Tests;
@@ -61,10 +62,10 @@ public sealed partial class PresentationSmokeTests
         new Vector3(.02f), new Vector3(.1f, .15f, .2f));
 
     private static Task<VolumeAuroraNativeRun> StartGroundFogRun(D3D12SceneColorOutput? sceneColor = null,
-        bool warp = true, bool measured = false) =>
+        bool warp = true, bool measured = false, GroundTextureSet? groundTextures = null) =>
         VolumeAuroraNativeRun.Start(warp, naturalProfile: true, foregroundPreview: true, naturalWidth: 4,
             naturalSelectionCenter: new(16, 4136.744680851064, 16), preparedGroundFog: GroundFogFootprint, sceneColor: sceneColor,
-            measured: measured);
+            measured: measured, groundTextures: groundTextures);
 
     private static (VolumeCamera Camera, RenderSky Sky) GroundFogView(VolumeAuroraNativeRun run)
     {

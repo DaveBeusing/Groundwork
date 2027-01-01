@@ -57,6 +57,9 @@ public readonly record struct RenderScene(
 
     /// <summary>Adds beds, cracks and veins to the grain.</summary>
     internal bool TerrainRock { get; init; }
+    /// <summary>Reads the opacity of the vertex colors as kinds of ground and shows their textures instead of the grain.
+    /// Needs <see cref="TerrainGrainOffset"/> and a device with ground textures.</summary>
+    internal bool GroundTextures { get; init; }
 
     /// <summary>The grain repeats after this distance in metres along each canonical axis.</summary>
     internal const int TerrainGrainPeriod = 256;

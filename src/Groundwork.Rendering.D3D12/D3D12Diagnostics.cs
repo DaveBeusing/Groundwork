@@ -1,3 +1,5 @@
+using Groundwork.Rendering.Textures;
+
 namespace Groundwork.Rendering.D3D12;
 
 /// <summary>Optional native diagnostics applied before creating the Direct3D 12 device.</summary>
@@ -13,6 +15,9 @@ public readonly record struct D3D12DiagnosticsOptions(bool EnableDebugLayer = fa
     /// <summary>Opt-in linear scene color with one exposure, tone curve and sRGB output pass;
     /// unqualified preview, disabled when null. Optical composition and the fast sky routes stay off.</summary>
     public D3D12SceneColorOutput? SceneColorOutput { get; init; }
+    /// <summary>Opt-in textures for terrain that only has vertex colors; unqualified preview, disabled when null. The device
+    /// uploads the set once. <see cref="VolumeCamera.GroundTextures"/> shows it.</summary>
+    public GroundTextureSet? GroundTextures { get; init; }
     /// <summary>Publish a bounded per-pass GPU backing and fence snapshot for host observation.</summary>
     public bool EnableResourceSnapshots { get; init; }
 
