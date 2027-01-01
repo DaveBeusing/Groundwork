@@ -1,3 +1,4 @@
+using Groundwork.Rendering.Textures;
 using TerraFX.Interop.DirectX;
 
 namespace Groundwork.Rendering.D3D12;
@@ -49,6 +50,8 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
 
     internal D3D12DiagnosticsOptions Diagnostics { get; }
     internal bool UseWarp { get; }
+    /// <summary>The set behind the retained ground textures.</summary>
+    internal GroundTextureSet? RetainedGroundTextures { get; set; }
 
     /// <summary>Opaque identity used to correlate this session's handoff and terminal reports.</summary>
     public Guid RetentionIdentity

@@ -202,7 +202,7 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
         }
         else
 #endif
-        [branch] if (SunDirection.w > 2)
+        [branch] if (SunDirection.w > 2 && SunDirection.w < 4)
         {
             // Only untextured props set this lane to three. Their meshes have no normals, so the drawn triangle gives one.
             // Across times down points away from the eye, so this order always faces it. Thin leaves need both sides.
