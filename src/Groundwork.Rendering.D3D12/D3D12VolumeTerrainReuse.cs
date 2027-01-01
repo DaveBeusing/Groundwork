@@ -73,6 +73,23 @@ public sealed partial class D3D12Renderer
             _ = Cover.Read();
         }
 
+        /// <summary>The cells for the bounced light, without the distant sheet.</summary>
+        internal BouncedLightSurface? BouncedSurface { get; private set; }
+
+        /// <param name="previous">The installed pack, which can hold the same triangles.</param>
+        internal void AddBouncedSurface(VolumeTerrainPack? previous)
+        {
+            if (previous?.BouncedSurface is { } same && PackedTriangles == 0 && previous.Origin == Origin && SharedTriangles != 0 &&
+                previous.Slices.AsSpan(0, previous.NearSlices).SequenceEqual(Slices.AsSpan(0, NearSlices)))
+            {
+                BouncedSurface = same;
+                return;
+            }
+            var parts = new BouncedLightSurface.Part[NearSlices];
+            for (var index = 0; index < parts.Length; index++)
+                parts[index] = new(Slices[index].Mesh, Slices[index].First, Slices[index].Count);
+            BouncedSurface = BouncedLightSurface.TryCreate(parts, (Origin.X, Origin.Y, Origin.Z), GpuDevice.BouncedSurfaceBytes);
+        }
         internal bool Appearance => !Slices[0].Mesh.TerrainAppearance.IsEmpty;
     }
 

@@ -375,6 +375,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         _recordingCloudShadow = PrepareCloudShadow(frame);
         PrepareImageEffects(sceneTarget, frame);
         PreparePropWind(frame.Scene);
+        _recordingBouncedLight = PrepareBouncedLight(frame);
         if (frame.Scene is { } propShadowScene)
         {
             shadowCpu = BeginShadowCpuScope();
@@ -886,6 +887,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseVolumeOpticalResources();
         ReleaseRain();
         ReleaseSpray();
+        ReleaseBouncedLight();
         ReleaseSnowGround();
         ReleaseGroundTextures();
         ReleaseWater();

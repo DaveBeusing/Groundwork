@@ -339,6 +339,8 @@ internal sealed unsafe partial class GpuDevice
         /// <summary>Bytes that a full build would have written in addition.</summary>
         internal long SavedBytes { get; }
         internal int PackedBytes { get; }
+        /// <summary>What the bounced light knows of this ground. Null without that light.</summary>
+        internal BouncedLightSurface? BouncedSurface { get; set; }
         internal bool HasPackedNormals { get; }
         internal bool HasGeneratedOrbitalNormals { get; }
         internal bool HasTerrainAppearance { get; }

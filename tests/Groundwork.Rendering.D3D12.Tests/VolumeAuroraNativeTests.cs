@@ -378,7 +378,7 @@ public sealed partial class PresentationSmokeTests
         private VolumeAuroraNativeRun(bool warp, bool preNearWall, bool attachProps, bool naturalProfile, bool dormantGhosts,
             int naturalWidth, PlanetVector? naturalSelectionCenter, bool preciseMaterialProps, bool foregroundPreview,
             NorthGroundFogFootprint? preparedGroundFog, GpuVolumeUploadTrace? volumeUploadTrace, D3D12SceneColorOutput? sceneColor,
-            bool measured, double? distantRange, bool lateProps, GroundTextureSet? groundTextures)
+            bool measured, double? distantRange, bool lateProps, GroundTextureSet? groundTextures, bool bouncedLight)
         {
             _distantRange = distantRange;
             _lateProps = lateProps;
@@ -438,7 +438,7 @@ public sealed partial class PresentationSmokeTests
                 runtime.UiWake, runtime.RuntimeOwnership);
             var diagnostics = QualificationDiagnostics with { EnableResourceSnapshots = true, VolumeAuroraPreview = true, VolumeForegroundOpticalPreview = foregroundPreview,
                 SceneColorOutput = sceneColor, EnableDebugLayer = !measured, EnableDred = !measured,
-                GroundTextures = groundTextures };
+                GroundTextures = groundTextures, BouncedLight = bouncedLight };
             _session = new(diagnostics, warp);
             Renderer = D3D12Renderer.CreateWithSessionVolumeTerrain(_window, runtime.RuntimeOwnership,
                 // WARP compiles a pipeline for the processor within the first frame that draws it. The largest optical
@@ -517,10 +517,10 @@ public sealed partial class PresentationSmokeTests
             PlanetVector? naturalSelectionCenter = null, bool preciseMaterialProps = false, bool foregroundPreview = false,
             NorthGroundFogFootprint? preparedGroundFog = null, GpuVolumeUploadTrace? volumeUploadTrace = null,
             D3D12SceneColorOutput? sceneColor = null, bool measured = false, double? distantRange = null,
-            bool lateProps = false, RenderSky? firstSky = null, GroundTextureSet? groundTextures = null, bool groundToHorizon = false)
+            bool lateProps = false, RenderSky? firstSky = null, GroundTextureSet? groundTextures = null, bool groundToHorizon = false, bool bouncedLight = false)
         {
             var run = new VolumeAuroraNativeRun(warp, preNearWall, attachProps, naturalProfile, dormantGhosts,
-                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview, preparedGroundFog, volumeUploadTrace, sceneColor, measured, distantRange, lateProps, groundTextures) { _firstSky = firstSky, _groundToHorizon = groundToHorizon };
+                naturalWidth, naturalSelectionCenter, preciseMaterialProps, foregroundPreview, preparedGroundFog, volumeUploadTrace, sceneColor, measured, distantRange, lateProps, groundTextures, bouncedLight) { _firstSky = firstSky, _groundToHorizon = groundToHorizon };
             try { await run.Initialize(); return run; }
             catch (Exception primary)
             {
