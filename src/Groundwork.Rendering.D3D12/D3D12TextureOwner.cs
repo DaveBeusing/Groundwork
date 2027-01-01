@@ -88,7 +88,7 @@ public sealed partial class D3D12Renderer
         lock (_volumeGate)
         {
             var presented = Read().LastPresentedSequence;
-            return _volumeStage is not null || _volumeStaged is not null ||
+            return _volumeStage is not null || _volumeStaged is not null || _volumeRequestedHold is not null ||
                 _volumeMask is { } mask && presented < mask.Sequence ||
                 _volumeInstalled is { } installed && presented < installed.Frame;
         }

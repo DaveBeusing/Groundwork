@@ -18,7 +18,8 @@ cbuffer PropFrame : register(b0)
     float PropFadeProgress;
     float PropFadeBegin;
     float PropFadeInverseLength;
-    float2 PropFadePadding;
+    float PropFadeLower;
+    float PropFadeUpper;
 #endif
 };
 

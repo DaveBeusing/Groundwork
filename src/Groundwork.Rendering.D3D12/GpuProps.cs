@@ -904,7 +904,8 @@ internal sealed unsafe partial class GpuDevice
     private int SelectPackedProps(D3D12PropCells stream, PropPoint eye, ReadOnlySpan<PropFrustumPlane> planes)
     {
         var start = _propTiming is null ? 0 : Stopwatch.GetTimestamp();
-        var count = stream.Admission.SelectFramePacked(eye, planes, stream.RequiredDraw, out _requiredPropDrawIncluded);
+        var count = stream.Admission.SelectFramePacked(eye, planes, stream.RequiredDraw, out _requiredPropDrawIncluded,
+            FrameMeshBlends(stream));
         if (_propTiming is { } timing)
             timing.Visibility += (Stopwatch.GetTimestamp() - start) * 1_000_000d / Stopwatch.Frequency;
         return count;
