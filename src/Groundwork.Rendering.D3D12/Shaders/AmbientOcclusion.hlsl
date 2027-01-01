@@ -68,9 +68,10 @@ float3 Position(int2 pixel)
     return float3(screen * Ray, 1) * ViewDepth(SceneDepth.Load(int3(pixel, 0)));
 }
 
+// Outside of the image lies the edge pixel again. Its difference is zero in every axis and says nothing.
 float3 Nearer(float3 first, float3 second)
 {
-    return abs(first.z) < abs(second.z) ? first : second;
+    return !any(second) || (any(first) && abs(first.z) < abs(second.z)) ? first : second;
 }
 
 float Smooth(float value)
