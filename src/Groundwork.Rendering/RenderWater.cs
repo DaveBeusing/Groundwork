@@ -30,6 +30,14 @@ public readonly record struct RenderWater(double RadiusMeters, PropPoint Eye, do
     /// with a tint alone, such as a globe without normals, sets it here.</summary>
     public RenderSunlight? Sunlight { get; init; }
 
+    /// <summary>Where the waves run to, in the axes of the planet. Its part along the surface counts. Zero takes a steady wind
+    /// around the planet.</summary>
+    public Vector3 WindDirection { get; init; }
+
+    /// <summary>A cheaper sea on the smooth sphere. It keeps foam and the slope of all but the shortest waves, but no wave
+    /// has a height.</summary>
+    public bool Simple { get; init; }
+
     public const double MinimumRadiusMeters = 256;
     public const double MaximumRadiusMeters = 1e8;
     public const float MaximumRadiance = 1024;
@@ -39,7 +47,7 @@ public readonly record struct RenderWater(double RadiusMeters, PropPoint Eye, do
         Eye.IsValid && Eye.LengthSquared > 1 && Seconds is >= 0 and <= MaximumSeconds && Wind is >= 0 and <= 1 &&
         Within(Extinction, 0.001f, 100) && Within(Deep, 0, MaximumRadiance) &&
         Within(Zenith, 0, MaximumRadiance) && Within(Horizon, 0, MaximumRadiance) &&
-        (Sunlight is null || Sunlight.Value.IsValid);
+        float.IsFinite(WindDirection.LengthSquared()) && (Sunlight is null || Sunlight.Value.IsValid);
 
     private static bool Within(Vector3 value, float low, float high) => value.X >= low && value.X <= high &&
         value.Y >= low && value.Y <= high && value.Z >= low && value.Z <= high;

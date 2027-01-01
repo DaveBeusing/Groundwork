@@ -12,7 +12,7 @@ public sealed class PropMaterialShaderLayoutTests
         Assert.AreEqual(176, Marshal.SizeOf<GpuDevice.PropMaterialDrawConstants>());
         Assert.AreEqual((nint)160, Marshal.OffsetOf<GpuDevice.PropMaterialDrawConstants>(nameof(GpuDevice.PropMaterialDrawConstants.HalfEye)));
         Assert.AreEqual((nint)172, Marshal.OffsetOf<GpuDevice.PropMaterialDrawConstants>(nameof(GpuDevice.PropMaterialDrawConstants.MaterialRow)));
-        Assert.AreEqual(51u, GpuDevice.PropMaterialRootDwords);
+        Assert.AreEqual(52u, GpuDevice.PropMaterialRootDwords);
         Assert.IsLessThanOrEqualTo(64u, GpuDevice.PropMaterialRootDwords);
         Assert.IsLessThanOrEqualTo(64u, GpuDevice.PropMaterialFadeRootDwords);
     }

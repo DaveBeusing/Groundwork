@@ -23,6 +23,8 @@ internal readonly record struct SkyGpuTiming(double FrameMicroseconds, double Sk
     internal SkyGpuComputeEdges ComputeEdges { get; init; }
     internal SkyGpuCloudPasses CloudPasses { get; init; }
     internal double RainMicroseconds { get; init; }
+    /// <summary>Map of the cloud shadow with the noise of the clouds, which the composite then finds ready.</summary>
+    internal double CloudShadowMicroseconds { get; init; }
     /// <summary>Color and depth of the water, in both opaque passes of the foreground route.</summary>
     internal double WaterMicroseconds { get; init; }
     /// <summary>Both ambient occlusion passes, with the second application of the foreground route.</summary>
@@ -106,6 +108,8 @@ internal sealed unsafe partial class GpuDevice
         internal uint CloudNoiseEnd;
         internal uint CloudTraceEnd;
         internal uint CloudResolveEnd;
+        internal uint CloudShadowStart;
+        internal uint CloudShadowEnd;
         internal uint RainStart;
         internal uint RainEnd;
         internal uint WaterStart;
@@ -141,7 +145,7 @@ internal sealed unsafe partial class GpuDevice
             MeasuresPassEdges = measurePassEdges;
             MeasuresComputeEdges = measureComputeEdges;
 
-            var queryCount = measureSky ? ShadowQueryCount + 16 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
+            var queryCount = measureSky ? ShadowQueryCount + 18 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
             if (measurePassEdges)
                 queryCount += 2;
             if (measureComputeEdges)
@@ -271,6 +275,7 @@ internal sealed unsafe partial class GpuDevice
                         OptionalTick(ticks, layout.AtlasDispatchStart), OptionalTick(ticks, layout.AtlasDispatchEnd),
                         OptionalTick(ticks, layout.VrsDispatchStart), OptionalTick(ticks, layout.VrsDispatchEnd)) : default,
                     RainMicroseconds = layout.RainStart == 0 ? 0 : Microseconds(ticks, layout.RainStart, layout.RainEnd),
+                    CloudShadowMicroseconds = layout.CloudShadowStart == 0 ? 0 : Microseconds(ticks, layout.CloudShadowStart, layout.CloudShadowEnd),
                     WaterMicroseconds = (layout.WaterStart == 0 ? 0 : Microseconds(ticks, layout.WaterStart, layout.WaterEnd)) +
                         (layout.LegacyWaterStart == 0 ? 0 : Microseconds(ticks, layout.LegacyWaterStart, layout.LegacyWaterEnd)),
                     OcclusionMicroseconds = (layout.OcclusionStart == 0 ? 0 : Microseconds(ticks, layout.OcclusionStart, layout.OcclusionEnd)) +

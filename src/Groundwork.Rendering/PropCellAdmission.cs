@@ -21,6 +21,9 @@ public sealed partial class PropCellAdmission
         // Present only while packed selection is enabled.
         internal PackedCell? Packed;
         internal PackedCell? StagedPacked;
+        // Present only while the shadow table is enabled and a model of the cell casts.
+        internal ShadowColumns? Shadow;
+        internal ShadowColumns? StagedShadow;
     }
 
     private sealed class FrameSelection(PropCellLimits limits)
@@ -58,15 +61,15 @@ public sealed partial class PropCellAdmission
         {
             if (cell is null) continue;
             resident += (long)cell.Instances.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<Instance>() + cell.Near.Length +
-                (cell.Packed?.ArrayBytes ?? 0);
+                (cell.Packed?.ArrayBytes ?? 0) + (cell.Shadow?.ArrayBytes ?? 0);
             if (cell.Staged is { } staged)
                 pending += (long)staged.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<Instance>() + (cell.StagedNear?.Length ?? 0) +
-                    (cell.StagedPacked?.ArrayBytes ?? 0);
+                    (cell.StagedPacked?.ArrayBytes ?? 0) + (cell.StagedShadow?.ArrayBytes ?? 0);
         }
         long scratch = (long)_cells.Length * IntPtr.Size + (long)_models.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<PropModel>() +
             _selectionOrder.OwnedArrayBytes + OpticalReceiptPayloadBytes +
             (long)_opticalModelBounds.Length * System.Runtime.CompilerServices.Unsafe.SizeOf<PropOpticalModelBounds>();
-        scratch += _packed?.ArrayBytes ?? 0;
+        scratch += (_packed?.ArrayBytes ?? 0) + (_blend?.ArrayBytes ?? 0) + (_shadowTable?.ArrayBytes ?? 0);
         scratch += (_fadeRadius?.Length ?? 0) * (long)sizeof(double);
         if (_frame is { } frame)
             scratch += frame.Replacements.Length + (long)frame.InstallSlots.Length * sizeof(int) + frame.Near.Length;
@@ -89,10 +92,14 @@ public sealed partial class PropCellAdmission
             if (cell is null) continue;
             bound += 256 + 2 * 32;
             if (cell.Staged is not null) bound += 2 * 32;
-            if (cell.Packed is not null) bound += 128 + 8 * 32;
-            if (cell.StagedPacked is not null) bound += 128 + 8 * 32;
+            if (cell.Packed is not null) bound += 128 + 9 * 32;
+            if (cell.StagedPacked is not null) bound += 128 + 9 * 32;
+            if (cell.Shadow is not null) bound += 64 + 32;
+            if (cell.StagedShadow is not null) bound += 64 + 32;
         }
         if (_packed is not null) bound += 128 + 5 * 32;
+        if (_blend is not null) bound += 64 + 32;
+        if (_shadowTable is not null) bound += 128 + 7 * 32;
         if (_fadeRadius is not null) bound += 32;
         if (_frame is not null) bound += 128 + 3 * 32;
         return bound;
@@ -105,10 +112,13 @@ public sealed partial class PropCellAdmission
     internal double MaximumAcceptedScaledRadius { get; private set; }
     internal ulong ResidentColorRevision { get; private set; }
 
+    /// <summary>Most models of one stream. Opaque models, shadow casters and fading models are sets of 64 bits.</summary>
+    public const int MaximumModels = 64;
+
     public PropCellAdmission(PropCellLimits limits, ulong seed, uint recipe, ReadOnlySpan<PropModel> models)
     {
         if (limits.Cells <= 0 || limits.PendingCells <= 0 || limits.PendingCells > limits.Cells ||
-            limits.PendingInstances <= 0 || limits.ResidentInstances <= 0 || limits.Groups is <= 0 or > 96)
+            limits.PendingInstances <= 0 || limits.ResidentInstances <= 0 || limits.Groups is <= 0 or > 2 * MaximumModels)
             throw new ArgumentOutOfRangeException(nameof(limits));
         if (recipe == 0 || models.IsEmpty || models.Length > limits.Groups / 2)
             throw new ArgumentOutOfRangeException(nameof(models));
@@ -138,7 +148,8 @@ public sealed partial class PropCellAdmission
     internal PropCellAdmission(PropCellLimits limits, ulong seed, uint recipe, PropModel[] models,
         ulong opticalOpaqueModelMask) : this(limits, seed, recipe, models.AsSpan())
     {
-        if (_models.Length is < 1 or > 48 || (opticalOpaqueModelMask >> _models.Length) != 0)
+        // A shift by 64 would change nothing, and all 64 bits are models then.
+        if (_models.Length < MaximumModels && (opticalOpaqueModelMask >> _models.Length) != 0)
             throw new ArgumentOutOfRangeException(nameof(opticalOpaqueModelMask));
         _opticalOpaqueModelMask = opticalOpaqueModelMask;
     }
@@ -289,7 +300,8 @@ public sealed partial class PropCellAdmission
         cell.StagedRadius = radius;
         cell.StagedNear = new bool[instances.Length];
         cell.Staged = instances;
-        cell.StagedPacked = _packed is null ? null : new(instances, _models.Length);
+        cell.StagedPacked = _packed is null ? null : new(instances, _models.Length, _blend is not null);
+        cell.StagedShadow = _shadowTable?.Pack(instances, _models);
         // Include staged and resident meshes for any later renderer cut.
         MaximumAcceptedScaledRadius = Math.Max(MaximumAcceptedScaledRadius, scaledRadius);
         RecordFadeRadius(placements);
@@ -405,6 +417,8 @@ public sealed partial class PropCellAdmission
         cell.Instances = instances;
         cell.Near = cell.StagedNear!;
         cell.Packed = cell.StagedPacked;
+        cell.Shadow = cell.StagedShadow;
+        _shadowTable?.Install(slot, cell.Shadow, cell.Origin, cell.Radius);
         Cancel(cell);
         Usage = Usage with { ResidentInstances = retained + instances.Length };
         Peak = Peak with { ResidentInstances = Math.Max(Peak.ResidentInstances, Usage.ResidentInstances) };
@@ -433,7 +447,7 @@ public sealed partial class PropCellAdmission
                 var selected = frame.Near.AsSpan(offset, near.Length);
                 colorChanged = colorChanged || !selected.SequenceEqual(near);
                 selected.CopyTo(near);
-                InvalidatePackedNear(cell);
+                InvalidatePackedNear(slot, cell);
                 offset += near.Length;
             }
         }
@@ -544,7 +558,7 @@ public sealed partial class PropCellAdmission
             var cellVisible = Classify(center, radius, frustum, out var planes);
             Span<bool> near = frame is null ? cell.Near : frame.Near.AsSpan(_selectionOrder.NearOffset(slot), instances.Length);
             if (frame is null)
-                InvalidatePackedNear(cell);
+                InvalidatePackedNear(slot, cell);
             var (allFar, outOfRange) = CellDistance(center, radius);
             if (allFar)
             {
@@ -719,11 +733,13 @@ public sealed partial class PropCellAdmission
         cell.Staged = null;
         cell.StagedNear = null;
         cell.StagedPacked = null;
+        cell.StagedShadow = null;
     }
 
     private void Remove(int slot, Cell cell)
     {
         _cells[slot] = null;
+        _shadowTable?.Remove(slot);
         _firstFree = Math.Min(_firstFree, slot);
         _selectionOrder.Invalidate();
         _slots.Remove(cell.Key);
