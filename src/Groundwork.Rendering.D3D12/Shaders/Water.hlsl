@@ -91,6 +91,7 @@ static const float MinimumHalfVectorLengthSquared = 1.0 / 274877906944.0;
 static const float LeastGain = 0.01;
 static const float Push = 0.6;
 static const float SimplePush = 0.8;
+static const float SimpleFade = 0.55;
 // Crests are steeper than troughs.
 static const float Skew = 0.12;
 static const int WaveSteps = 10;
@@ -453,7 +454,7 @@ float3 SimpleSlope(float3 direction, float distance, float3 normal, float facing
         float rate = dot(wave.xyz, direction), across = dot(wave.xyz, normal);
         float view = rate - across * toward;
         float square = number * number - across * across;
-        float weight = exp(-0.35 * pixel * pixel * (square + view * view * stretch)) * Slopes[index / 4][index % 4] * meters;
+        float weight = exp(-SimpleFade * pixel * pixel * (square + view * view * stretch)) * Slopes[index / 4][index % 4] * meters;
         float sine, cosine;
         sincos(wave.w + rate * distance + push, sine, cosine);
         slope += wave.xyz * (weight * cosine);

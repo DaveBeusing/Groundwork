@@ -140,7 +140,9 @@ internal static class WaterSurface
     // The simple sea has fewer waves, in the places of the longer ones.
     private const int SimpleFirstWave = 8;
     // Fewer waves show a lattice, unless they spread wider and push each other further.
-    private const float SimplePush = .8f, SimpleAngle = 1.5f;
+    private const float SimplePush = .8f, SimpleAngle = 1.2f;
+    // The push shortens waves here and there, so they fade before a pixel is as wide as one of them.
+    private const float SimpleFade = .55f;
     // Longer shortest waves and no ripples keep the glitter of the sun as narrow as it was before waves had a height.
     private const double SimpleShortest = 0.45;
     // Suppress unstable half-vector orientations within 32 FP32 unit roundoffs (2^-19).
@@ -749,7 +751,7 @@ internal static class WaterSurface
             float rate = Vector3.Dot(vector, direction), across = Vector3.Dot(vector, normal), view = rate - across * toward;
             var square = number * number - across * across;
             var footprint = pixel * pixel * (square + view * view * stretch);
-            var fade = MathF.Exp(-0.35f * footprint);
+            var fade = MathF.Exp(-(water.Simple != 0 ? SimpleFade : 0.35f) * footprint);
             var weight = fade * meters * water.Slopes[index / 4][index % 4];
             var group = index >= FirstTall ? groups[(index - FirstTall) % 3] : 0;
             weight *= 1 + GroupGain * group;
