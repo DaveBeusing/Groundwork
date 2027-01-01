@@ -24,6 +24,13 @@ public readonly record struct D3D12PropAsset(PropModel Model, RenderMesh Near, R
     /// <remarks>Needs the attributes of both meshes and replaces a material. Their normals may be smooth across edges. One unit of
     /// the texture coordinates is one repeat. Where the opacity of the vertex color marks a leaf, the mesh stays as it is without the texture.</remarks>
     public int? Surface { get; init; }
+    /// <summary>Shows one texture with an outline, see <see cref="GroundTexture.Cutout"/>, on the leaves of the model in the same
+    /// frames. Null shows none.</summary>
+    /// <remarks>Leaves are the triangles whose vertex colors have an opacity of 128 or less. Their texture coordinates place the
+    /// outline, and their normals give the light, so normals of a whole crown make it soft. The near sunlight shadow map has the
+    /// outline too. Needs the attributes of both meshes and replaces a material.</remarks>
+    public int? LeafSurface { get; init; }
+    internal bool NamesTexture => Surface is not null || LeafSurface is not null;
     public CookedVertexAttributes? NearAttributes { get; init; }
     public CookedVertexAttributes? FarAttributes { get; init; }
 }
@@ -61,6 +68,7 @@ public sealed partial class D3D12PropCells
     internal readonly bool HasTransparentAssets;
     internal readonly bool HasMaterialAssets;
     internal readonly bool HasSurfaceAssets;
+    internal readonly bool HasLeafAssets;
     internal readonly ulong ShadowCasters; // One bit per asset.
     internal readonly bool HasMaskedShadowCasters;
     internal readonly ulong MeshBlends; // One bit per asset.
@@ -138,7 +146,8 @@ public sealed partial class D3D12PropCells
             var hasAttributes = asset.NearAttributes is not null || asset.FarAttributes is not null;
             if (asset.AlphaMaskRequired && !hasAttributes)
                 throw new ArgumentException("Alpha-masked props require complete matching attributes for both LODs.", nameof(assets));
-            if (asset.Surface is { } surface && (surface is < 0 or >= GroundTextureSet.MaximumTextures || !hasAttributes || asset.AlphaMaskRequired))
+            if (asset.NamesTexture && (asset.Surface is < 0 or >= GroundTextureSet.MaximumTextures ||
+                asset.LeafSurface is < 0 or >= GroundTextureSet.MaximumTextures || !hasAttributes || asset.AlphaMaskRequired))
                 throw new ArgumentException("A prop surface needs a texture of the ground set, attributes for both LODs and no alpha mask.", nameof(assets));
             if (hasAttributes && (asset.Transparent || !asset.Near.TerrainAppearance.IsEmpty || !asset.Far.TerrainAppearance.IsEmpty ||
                 !HasCompleteAttributes(asset.NearAttributes, asset.Near.Positions.Length) ||
@@ -206,8 +215,9 @@ public sealed partial class D3D12PropCells
         InstancesPerCell = instancesPerCell;
         Assets = copiedAssets;
         HasTransparentAssets = Assets.Any(static asset => asset.Transparent);
-        HasMaterialAssets = Assets.Any(static asset => asset is { NearAttributes: not null, Surface: null });
-        HasSurfaceAssets = Assets.Any(static asset => asset.Surface is not null);
+        HasMaterialAssets = Assets.Any(static asset => asset is { NearAttributes: not null, NamesTexture: false });
+        HasSurfaceAssets = Assets.Any(static asset => asset.NamesTexture);
+        HasLeafAssets = Assets.Any(static asset => asset.LeafSurface is not null);
         for (var i = 0; i < Assets.Length; i++)
             if (Assets[i].BlendsMeshes && packedSelection) MeshBlends |= 1UL << i;
         Ready = new StagedCell[limits.PendingCells];
