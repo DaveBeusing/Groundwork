@@ -154,7 +154,8 @@ A pixel does not trust the last frame blindly:
   mean. Otherwise slow changes of light show the two by two blocks as a grid of dots.
 - Where both means differ by more than a twentieth of the display range, the last frame shows another place. It then fades
   out, because its detail would leave dots around thin far clouds.
-- The value stays within the range of the marched neighbours, widened by half of that range.
+- The value stays within the range of the marched neighbours, widened by half of that range. In a still view, ground keeps its
+  value without this limit.
 - Between two and five pixels of motion in one frame the last frame fades out. Near clouds change their shape too fast.
 - An opaque or outside pixel in the last frame has no value. Beside an edge the pixels with a value count alone, if they hold
   more than half of the weight. Without a value and without a marched neighbour the composite marches the pixel itself. Opaque
@@ -163,7 +164,8 @@ A pixel does not trust the last frame blindly:
   lowest layer. A clear pixel then never takes a value
   from ground, and ground only takes one from ground at a similar distance. Mountains and a craft inside or above a layer march
   themselves and store no value. A craft below every layer counts as ground, and its distance keeps it apart from the terrain
-  behind it.
+  behind it. Beside a silhouette, where some of the marched neighbours look past the ground, a pixel takes its value of the last
+  frame as a whole or marches itself.
 
 The whole last frame is dropped after any submitted frame without this level, and when the world, extent, lens, planet
 radius, seed, wind axis or cell size changes. A turn of more than 30 degrees, travel or wind of more than one cloud cell, and
@@ -196,10 +198,10 @@ pixels. The first frame without history is given for comparison:
 | --- | --- | --- |
 | Still, 125 m, 17 degrees down | 0.42, 7.6 | 0.03, 0.1 |
 | Still, 300 m, 30 degrees down | 3.29, 61 | 0.03, 0.1 |
-| Still, 300 m, towards the limb | 4.06, 63 | 0.08, 14 |
+| Still, 300 m, towards the limb | 3.51, 63 | 0.03, 0.1 |
 | 125 m, 1 m for each frame | 0.32, 7.3 | 0.29, 7.1 |
 | 300 m, 5 cm for each frame | 3.29, 61 | 1.23, 46 |
-| 300 m, 0.7 m for each frame | 2.80, 55 | 2.65, 62 |
+| 300 m, 0.7 m for each frame | 2.77, 58 | 2.58, 61 |
 
 Fast flight high above the clouds therefore keeps soft cloud edges, as clear pixels do.
 

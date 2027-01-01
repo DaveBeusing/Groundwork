@@ -262,11 +262,11 @@ TemporalCloudResolved TemporalCloudResolvePS(SkyVertex input)
             if (x == 0 && y == 0) distance = cloud;
         }
     }
-    // At a ground silhouette, incomplete support would blend different ray ends.
-    // Leave the value invalid so the composite marches this pixel in full.
-    if (ground > 0 && weights < 0.99) return output;
-    bool known = weights > 0.2;
-    if (known)
+    // Beside a ground silhouette the neighbours on one side look past the ground. The others alone are no replacement, so
+    // such a pixel takes its value of the last frame as a whole, or stays unknown and marches itself.
+    bool partial = ground > 0 && weights < 0.99;
+    bool known = !partial && weights > 0.2;
+    if (weights > 0.2)
     {
         coarse.shown /= weights;
         coarse.transmission /= weights;
@@ -283,7 +283,7 @@ TemporalCloudResolved TemporalCloudResolvePS(SkyVertex input)
         float motion = length(place - (float2(pixel) + 0.5));
         float keep = saturate((TemporalLostMotion - motion) / (TemporalLostMotion - TemporalSharpMotion));
         TemporalCloudValue history, base;
-        [branch] if (view.x > 0 && keep > 0 && TryLoadLastFrame(place, (pixel & 1) != marched, ground, history, base))
+        [branch] if (view.x > 0 && keep > (partial ? 0.99 : 0) && TryLoadLastFrame(place, (pixel & 1) != marched, ground, history, base))
         {
             // Without all neighbours there is no base to exchange, and a still view has nothing to correct. All channels take
             // part alike, at every edge. A share that follows the contrast of a channel leaves coloured dots.
@@ -299,7 +299,9 @@ TemporalCloudResolved TemporalCloudResolvePS(SkyVertex input)
                 keep *= lerp(1, saturate(2 - mismatch / TemporalMismatch), moving);
             }
             // Values that no marched neighbour supports are old. A still image keeps detail between the marched pixels.
-            float slack = motion < TemporalStillMotion ? 9 : 1;
+            // Ground keeps its value as it is, because a bright pixel between dark neighbours is no error. It is marched again
+            // after four frames, so no old light remains.
+            float slack = motion < TemporalStillMotion ? ground > 0 ? 1000 : 9 : 1;
             float4 margin = slack * (0.5 * (highest.shown - lowest.shown) + 0.01);
             history.shown = clamp(history.shown, lowest.shown - margin, highest.shown + margin);
             margin = slack * (0.5 * (highest.transmission - lowest.transmission) + 0.01);

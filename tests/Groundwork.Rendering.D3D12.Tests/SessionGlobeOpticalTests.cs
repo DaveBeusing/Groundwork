@@ -363,11 +363,14 @@ public sealed partial class PresentationSmokeTests
         }
     }
 
+    // The second view is the one towards the limb whose single pixels failed before: 18.5 degrees down.
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
-    public void WarpVolumeAuroraSceneOutputSessionGlobeKeepsTheTemporalGroundSilhouette()
+    [DataRow(-.4f, .13f, 4)]
+    [DataRow(-.3346f, .147f, 8)]
+    public void WarpVolumeAuroraSceneOutputSessionGlobeKeepsTheTemporalGroundSilhouette(float slope, float field, int leastGround)
     {
         using var gpu = SessionGlobeDevice();
-        var view = WithGlobeLayers(SessionGlobeFrame(300, -.4f, .13f), GlobeLayers);
+        var view = WithGlobeLayers(SessionGlobeFrame(300, slope, field), GlobeLayers);
         var full = RenderSessionGlobe(gpu, view, D3D12OpticalStatus.ReadyRasterForeground);
         var temporal = view with { Sky = WithTemporalClouds(view.Sky!.Value) };
         var settled = RenderSessionGlobe(gpu, temporal, D3D12OpticalStatus.ReadyRasterForeground);
@@ -380,12 +383,17 @@ public sealed partial class PresentationSmokeTests
         for (var y = 0; y < full.Height; y++)
         for (var x = 0; x < full.Width; x++)
             if (full.DepthAt(x, y) < 1) ground++;
-        Assert.IsGreaterThan(full.Width * full.Height / 4, ground);
+        Assert.IsGreaterThan(full.Width * full.Height / leastGround, ground);
         Assert.IsLessThan(full.Width * full.Height * 3 / 4, ground, "The view must cross the limb.");
-        var difference = CompareTemporalClouds("globe ground silhouette", full, settled, groundOnly: true);
-        Assert.IsLessThanOrEqualTo(.1, difference.Mean);
-        Assert.IsLessThanOrEqualTo(4, difference.Percentile);
-        SaveVolumeSeamEvidence(full, settled, "session-globe-temporal-silhouette");
+        // Each of the four frames marches other pixels, so each can lose a value.
+        for (var frame = 0; frame < 4; frame++)
+        {
+            if (frame > 0) settled = RenderSessionGlobe(gpu, temporal, D3D12OpticalStatus.ReadyRasterForeground);
+            var difference = CompareTemporalClouds($"globe ground silhouette {slope} {frame}", full, settled, groundOnly: true);
+            Assert.IsLessThanOrEqualTo(.1, difference.Mean);
+            Assert.IsLessThanOrEqualTo(4, difference.Percentile);
+        }
+        SaveVolumeSeamEvidence(full, settled, $"session-globe-temporal-silhouette{slope * 100:0}");
         CloseFilteringDevice(gpu);
     }
 
