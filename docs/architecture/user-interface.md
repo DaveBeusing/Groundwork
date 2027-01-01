@@ -1,8 +1,8 @@
 # User interface
 
 A host draws panels, text and icons over the finished image with one immutable `InterfaceList`. Groundwork knows
-rectangles and shapes from an atlas. Layout, widgets, input and the meaning of a symbol belong to the host. Without a list
-a frame has no extra pass and no extra resource, and its pixels do not change.
+rectangles, shapes from an atlas and lines of text. Layout of a page, widgets, input and the meaning of a symbol belong to
+the host. Without a list a frame has no extra pass and no extra resource, and its pixels do not change.
 
 ## Input
 
@@ -40,6 +40,26 @@ on a volume mask and on a frame without a scene. One draw call covers the whole 
 its layouts without a GPU. WARP tests compare both on all routes. They may differ by three of 255 steps, because the
 hardware filter has only eight bits between two texels.
 
+## Fonts, icons and text
+
+[InterfaceAtlasCooker](../../eng/InterfaceAtlasCooker/README.md) turns font files and SVG paths into one file.
+`InterfaceArt.Read` checks it and returns the atlas, the fonts and the icons. Fonts belong to the host. Groundwork ships none.
+
+`InterfaceText` measures, breaks and places one text. The host keeps an instance for each label. `Set` returns false without
+any work when text, style and width are the same, and reuses its memory otherwise. `Draw` writes the quads.
+
+- **Lines** end at a line feed, or at a space or a hyphen after a letter. A word wider than the box breaks anywhere.
+  There is no hyphenation. `MaximumLines` shortens the rest to an ellipsis, and `IsShortened` tells the host.
+- **Width:** advances and kerning, without spaces at the end of a line. A box of exactly this width fits the text.
+- **Baselines** lie on whole pixels. Horizontal positions stay exact.
+- **Digits:** `EqualDigits` gives each digit the width of the widest one, so a counter does not move.
+- **Missing characters** show a box. `MissingCharacters` and `FirstMissingCharacter` report them. Text must be composed: "ä"
+  is one character. Writing from right to left, ligatures and combining marks are not supported.
+
+One distance field serves all sizes. At 18, 22.5, 27 and 36 pixels the coverage of Barlow Medium differs from a much finer
+image by less than 0.045 (root mean square over all touched pixels), and its total by less than one percent.
+`InterfaceTextTests` keeps these bounds. Glyphs rasterized for each size are therefore not needed.
+
 ## Lifetime
 
 `D3D12Renderer.SetUserInterface` can be called from any thread at any time. The latest list wins. It belongs to no frame
@@ -67,5 +87,6 @@ and `LastPresentedSequence` keep their meaning. A marker that follows something 
 - A frame with an interface does not reuse the sky or terrain of a preserved back buffer, because the interface covers it.
   This affects the default route with the precomputed sky. An orbital capture of such a frame is marked as unsupported.
 - While `TryHoldTerrainImage` or `TryHoldOrbitalImage` keeps an image, no frame is drawn and the interface stands still.
+- The proposed limit for the layout of 200 short labels is 0.2 ms at p99. It is not measured on the reference laptop yet.
 - Colors are not dithered, so a faint gradient over a large panel can show steps.
 - The diagnostic snapshot grows by 56 bytes for the new pass and resource owner, also without a list.
