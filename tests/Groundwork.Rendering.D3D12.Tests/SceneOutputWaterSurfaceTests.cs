@@ -200,6 +200,20 @@ public sealed class SceneOutputWaterSurfaceTests
     }
 
     [TestMethod]
+    public void SimpleWavesKeepTheirSlopeOnTheSphere()
+    {
+        var simple = Prepare(Water(2, wind: .6f) with { Simple = true }, -1.5f, sun: Day);
+        var calm = Prepare(Water(2, wind: 0), -1.5f, sun: Day);
+        for (var x = -.9f; x < 1; x += .1f)
+        {
+            var pixel = WaterSurface.Above(simple, x, 0, 1)!.Value;
+            Assert.AreEqual(WaterSurface.Above(calm, x, 0, 1)!.Value.Depth, pixel.Depth);
+            Assert.AreNotEqual(WaterSurface.Above(calm, x, 0, 1)!.Value.Color, pixel.Color);
+        }
+        Assert.IsGreaterThan(0, simple.FoamShare);
+    }
+
+    [TestMethod]
     public void WavesNeverRiseAboveTheCamera()
     {
         foreach (var altitude in new[] { 0, .05, .25, .8, 1.7 })
