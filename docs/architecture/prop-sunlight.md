@@ -19,5 +19,8 @@ from one side add to it. Props receive no shadows.
 zero. The vertex shader, the vertex format, the root signature, the pipelines and
 the number of draws stay the same. Fading and transparent props use the same rule.
 
+**Light from a planet.** `VolumeCamera.PlanetLight` adds the light of a planet to
+the ambient part, see [planet-light.md](planet-light.md).
+
 The GPU time on the reference machine is not measured yet. Therefore the option
 stays off by default.

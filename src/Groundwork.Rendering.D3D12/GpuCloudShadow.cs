@@ -143,23 +143,22 @@ internal sealed unsafe partial class GpuDevice
         var offset = (_nextFrame * CloudShadowSlots + slot) * CloudShadowConstantStride;
         *(CloudShadowConstants*)(_cloudShadowMapped + offset) =
             CloudShadowConstants.Create(scene, _cloudShadowSky, scene.CloudShadows!.Value);
+        WritePlanetLight(_cloudShadowMapped + offset, scene);
         ObserveUse(_cloudShadowConstants);
         return _cloudShadowConstants->GetGPUVirtualAddress() + (ulong)offset;
     }
 
-    /// <summary>Fills the constants and the map of one block of ground descriptors. Without shadows both read as zero.</summary>
+    /// <summary>Fills the constants and the map of one block of ground descriptors. Without shadows and without the light
+    /// of a planet, both read as zero.</summary>
     private void WriteCloudShadowDescriptors(in RenderScene scene, D3D12_CPU_DESCRIPTOR_HANDLE destination)
     {
         var draws = _recordingCloudShadow && scene.CloudShadows.HasValue;
-        D3D12_CONSTANT_BUFFER_VIEW_DESC constants = default;
-        if (draws)
+        D3D12_CONSTANT_BUFFER_VIEW_DESC constants = new()
         {
-            constants = new()
-            {
-                BufferLocation = WriteCloudShadowConstants(scene, (int)_snowGroundSlot), SizeInBytes = CloudShadowConstantStride,
-            };
-        }
-        _device->CreateConstantBufferView(draws ? &constants : null, destination);
+            BufferLocation = draws ? WriteCloudShadowConstants(scene, (int)_snowGroundSlot) : WritePlanetLightConstants(scene, (int)_snowGroundSlot),
+            SizeInBytes = CloudShadowConstantStride,
+        };
+        _device->CreateConstantBufferView(constants.BufferLocation != 0 ? &constants : null, destination);
         destination.ptr += _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         CreateCloudShadowView(draws ? _cloudShadow : null, destination);
     }

@@ -157,6 +157,7 @@ VertexOutput VSTerrainAppearance(float3 position : POSITION, float4 color : COLO
 #endif
 
 #include "CloudShadow.hlsli"
+#include "PlanetLight.hlsli"
 #if !defined(NO_GROUND_SNOW)
 #include "SnowGround.hlsli"
 #else
@@ -200,7 +201,7 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             float3 plane = cross(ddy(input.Local), ddx(input.Local));
             float size = dot(plane, plane);
             float light = size > 0 ? saturate(dot(plane, toLight) * rsqrt(size)) : 0;
-            color.rgb *= SunAmbient.rgb + direct * (light * sunlight);
+            color.rgb *= SunAmbient.rgb + PlanetLight(size > 0 ? plane * rsqrt(size) : 0) + direct * (light * sunlight);
         }
         // Only sunlit terrain frames that ask for grain set this lane to two. The lanes behind it hold the offset.
         else [branch] if (route > 1 && magnitude > 0)

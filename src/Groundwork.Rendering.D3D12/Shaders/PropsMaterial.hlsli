@@ -1,6 +1,7 @@
 #include "DirectBrdf.hlsli"
 #include "PropPosition.hlsli"
 #include "CloudShadow.hlsli"
+#include "PlanetLight.hlsli"
 
 cbuffer PropFrame : register(b0)
 {
@@ -148,7 +149,7 @@ float4 PSPropsMaterial(PropMaterialVertex input) : SV_Target
     if (surface.RoughnessInNormalAlpha == 0 && surface.TextureSlots.z < PropTextureCapacity)
         roughness *= PropMaps[surface.TextureSlots.z].SampleLevel(PropSampler, input.Uv, 0).r;
     baseColor *= input.Color.rgb;
-    float3 color = baseColor * (1 - metallic) * occlusion * SunAmbient.rgb + emissive;
+    float3 color = baseColor * (1 - metallic) * occlusion * (SunAmbient.rgb + PlanetLight(normal)) + emissive;
     float3 view = PropUnit(HalfEye - 0.5 * input.Local);
     float normalLight = saturate(dot(normal, SunDirection.xyz));
     float normalView = saturate(dot(normal, view));
@@ -212,7 +213,7 @@ float4 PSPropsMaterialMipTail(PropMaterialVertex input) : SV_Target
     if (surface.RoughnessInNormalAlpha == 0 && surface.TextureSlots.z < PropTextureCapacity)
         roughness *= PropMaps[surface.TextureSlots.z].SampleGrad(PropSampler, input.Uv, uvDx, uvDy).r;
     baseColor *= input.Color.rgb;
-    float3 color = baseColor * (1 - metallic) * occlusion * SunAmbient.rgb + emissive;
+    float3 color = baseColor * (1 - metallic) * occlusion * (SunAmbient.rgb + PlanetLight(normal)) + emissive;
     float3 view = PropUnit(HalfEye - 0.5 * input.Local);
     float normalLight = saturate(dot(normal, SunDirection.xyz));
     float normalView = saturate(dot(normal, view));

@@ -49,6 +49,10 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// <summary>Optional shade of the cloud layers of <see cref="Sky"/> on terrain and props.</summary>
     public RenderCloudShadows? CloudShadows { get; init; }
 
+    /// <summary>Optional light of the planet on props, from <see cref="Optics.PlanetLighting"/>. Props with a material take it, and
+    /// others with <see cref="PropSunlight"/>. Terrain does not, because it is a part of the planet. Needs <see cref="Sunlight"/>.</summary>
+    public RenderPlanetLight? PlanetLight { get; init; }
+
     /// <summary>Optional canonical sky for this volume view.</summary>
     public RenderSky? Sky { get; init; }
 }
@@ -582,6 +586,7 @@ public sealed partial class D3D12Renderer
             Water = camera.Water,
             CloudShadows = camera.Sunlight is { EyeRangeMeters: > 0 } ? null : camera.CloudShadows,
             Sunlight = camera.Sunlight,
+            PlanetLight = camera.Sunlight is null ? null : camera.PlanetLight,
             TerrainMaterial = camera.TerrainMaterial,
             ShadowOrigin = shadows ? new(camera.View.Frame.Origin.X,
                 camera.View.Frame.Origin.Y, camera.View.Frame.Origin.Z) : null,

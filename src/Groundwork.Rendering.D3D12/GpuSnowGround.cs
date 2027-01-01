@@ -39,7 +39,7 @@ internal sealed unsafe partial class GpuDevice
         for (var n = 0; n < _snowGroundPrepared; n++)
         {
             // Fog replay can change fog constants but retains this geometric/weather frame.
-            if (_snowGroundScenes[n] is { } known && known.View == scene.View && known.World == scene.World && known.Rain == scene.Rain && known.CloudShadows == scene.CloudShadows &&
+            if (_snowGroundScenes[n] is { } known && known.View == scene.View && known.World == scene.World && known.Rain == scene.Rain && known.CloudShadows == scene.CloudShadows && known.PlanetLight == scene.PlanetLight &&
                 ReferenceEquals(_snowGroundGeometry[n], ActiveMeshGeometry) && ReferenceEquals(_snowGroundMaterials[n], _frameTerrainMaterials))
             {
                 _snowGroundSlot = (uint)n;
