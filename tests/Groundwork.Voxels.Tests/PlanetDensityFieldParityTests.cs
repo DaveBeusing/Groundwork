@@ -1,5 +1,7 @@
 using System.Numerics;
 using System.Reflection;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 
 namespace Groundwork.Voxels.Tests;
 
@@ -141,6 +143,33 @@ public sealed class PlanetDensityFieldParityTests
         }
         foreach (var squared in values)
             Assert.AreEqual(OracleNearestSquareRoot(squared), nearest(squared), $"squared={squared}");
+    }
+
+    [TestMethod]
+    public void VectorRootsMatchTheIntegerOracle()
+    {
+        if (!Avx2.IsSupported)
+            Assert.Inconclusive("The rows use the scalar root without AVX2.");
+        const long limit = 1L << 47;
+        var values = new List<long> { 0, 1, 2, 3, limit - 4, limit - 3, limit - 2, limit - 1 };
+        var random = new Random(595);
+        for (var index = 0; index < 50_000; index++)
+        {
+            // Squares whose root lies as close as possible to the middle between two whole numbers, and the ones beside it.
+            // Every other one is small, and every eighth root times its successor is such a square itself.
+            var root = (UInt128)(index % 2 == 0 ? random.NextInt64(1L << 31) : random.NextInt64(1L << random.Next(8, 31)));
+            if (index % 8 == 0)
+                root = (root >> 16 << 16) + 65536;
+            var middle = (long)(root * (root + 1) >> 16);
+            values.AddRange([Math.Max(0, middle - 1), middle, middle + 1, random.NextInt64(limit)]);
+        }
+        for (var index = 0; index < values.Count; index += 4)
+        {
+            var squared = Vector256.Create(values[index], values[index + 1], values[index + 2], values[index + 3]);
+            var roots = PlanetDensityField.NearestRoot16(squared);
+            for (var lane = 0; lane < 4; lane++)
+                Assert.AreEqual(OracleNearestSquareRoot((UInt128)squared[lane] << 16), roots[lane], $"squared={squared[lane]}");
+        }
     }
 
     private static IEnumerable<LatticeCoordinate> BoundaryCoordinates(int scale)

@@ -65,6 +65,7 @@ internal sealed partial class PlanetLandscape
         var values = new float[count];
         var ranges = new float[count];
         var weights = new long[count];
+        ref var cells = ref ThreadCells();
         for (int face = 0, next = 0; face < 6; face++)
         for (var v = 0; v < CalibrationEdge; v++)
         for (var u = 0; u < CalibrationEdge; u++, next++)
@@ -74,9 +75,9 @@ internal sealed partial class PlanetLandscape
             var (x, y, z) = (face >> 1) switch { 0 => (side, a, b), 1 => (a, side, b), _ => (a, b, side) };
             var length = Math.Sqrt(x * x + y * y + z * z);
             weights[next] = (long)(1_000_000 / (length * length * length));
-            Bend(x / length * _radius, y / length * _radius, z / length * _radius, out var px, out var py, out var pz);
-            values[next] = Continents(px, py, pz);
-            ranges[next] = Ranges(px, py, pz);
+            Bend(x / length * _radius, y / length * _radius, z / length * _radius, ref cells, out var px, out var py, out var pz);
+            values[next] = Continents(px, py, pz, ref cells);
+            ranges[next] = Ranges(px, py, pz, ref cells);
         }
         var order = Order(values);
         _shore = shape.SeaPermille == 0 ? values[order[0]] - .05f : Quantile(values, order, shape.SeaPermille / 1000d, _ => true);
@@ -168,13 +169,20 @@ internal sealed partial class PlanetLandscape
         var count = (int)(nx * ny * nz);
         Span<float> nodes = stackalloc float[2 * 512];
         CopyNodes(x0, y0, z0, (int)nx, (int)ny, (int)nz, nodes);
-        float lowest = float.PositiveInfinity, highest = float.NegativeInfinity, rough = 0;
-        for (var index = 0; index < count; index++)
+        // At least three control points per axis, so the last eight may overlap the ones before.
+        ref var first = ref MemoryMarshal.GetReference(nodes);
+        var least = Vector256.LoadUnsafe(ref first);
+        var (most, roughest) = (least, Vector256<float>.Zero);
+        for (var index = 0; index < count; index += 8)
         {
-            lowest = Math.Min(lowest, nodes[index]);
-            highest = Math.Max(highest, nodes[index]);
-            rough = Math.Max(rough, nodes[count + index]);
+            var at = (nuint)Math.Min(index, count - 8);
+            var heights = Vector256.LoadUnsafe(ref first, at);
+            (least, most) = (Vector256.Min(least, heights), Vector256.Max(most, heights));
+            roughest = Vector256.Max(roughest, Vector256.LoadUnsafe(ref first, (nuint)count + at));
         }
+        float lowest = least[0], highest = most[0], rough = roughest[0];
+        for (var lane = 1; lane < 8; lane++)
+            (lowest, highest, rough) = (Math.Min(lowest, least[lane]), Math.Max(highest, most[lane]), Math.Max(rough, roughest[lane]));
         // Two units cover the rounding of the spline, which is far below one unit for the heights a recipe allows.
         rough += _ledge * LedgeReach * Math.Clamp(rough * _ledgeShare - .8f, 0, 1);
         low = (long)MathF.Floor((lowest - rough) * PlanetDensityField.UnitsPerCell) - 2;
@@ -242,17 +250,23 @@ internal sealed partial class PlanetLandscape
         var tile = Volatile.Read(ref slot);
         if (tile is not null && tile.X == x && tile.Y == y && tile.Z == z)
             return tile;
+        tile = Create(x, y, z);
+        Volatile.Write(ref slot, tile);
+        return tile;
+    }
+
+    private Tile Create(long x, long y, long z)
+    {
         var values = new float[2 * TileNodes];
         Nearest nearest = default;
         ReadOnlySpan<Lake?> lakes = _shape.LakeScaleCells == 0 ? [] : nearest[..Nearby(x, y, z, nearest)];
+        ref var cells = ref ThreadCells();
         for (var index = 0; index < TileNodes; index++)
         {
             Evaluate((x * TileEdge + index % TileEdge) * (double)Spacing, (y * TileEdge + index / TileEdge % TileEdge) * (double)Spacing,
-                (z * TileEdge + index / (TileEdge * TileEdge)) * (double)Spacing, lakes, out values[index], out _, out _, out values[TileNodes + index]);
+                (z * TileEdge + index / (TileEdge * TileEdge)) * (double)Spacing, lakes, ref cells, out values[index], out _, out _, out values[TileNodes + index]);
         }
-        tile = new(x, y, z, values);
-        Volatile.Write(ref slot, tile);
-        return tile;
+        return new(x, y, z, values);
     }
 
     private sealed record Tile(long X, long Y, long Z, float[] Values);
@@ -260,33 +274,36 @@ internal sealed partial class PlanetLandscape
     private void Evaluate(double x, double y, double z, out float height, out float mountain, out float inland, out float rough)
     {
         Nearest nearest = default;
-        Evaluate(x, y, z, _shape.LakeScaleCells == 0 ? [] : nearest[..Nearby(x, y, z, 0, nearest)], out height, out mountain, out inland, out rough);
+        ref var cells = ref ThreadCells();
+        Evaluate(x, y, z, _shape.LakeScaleCells == 0 ? [] : nearest[..Nearby(x, y, z, 0, nearest)], ref cells, out height, out mountain, out inland, out rough);
     }
 
     // The lakes must hold each one whose rim covers the direction. More do no harm.
-    private void Evaluate(double x, double y, double z, ReadOnlySpan<Lake?> lakes, out float height, out float mountain, out float inland,
-        out float rough)
+    private void Evaluate(double x, double y, double z, ReadOnlySpan<Lake?> lakes, ref Cells cells, out float height, out float mountain,
+        out float inland, out float rough)
     {
         var length = Math.Sqrt(x * x + y * y + z * z);
         // The centre has no direction. It is deep inside the solid core, so any fixed one will do.
         if (length == 0)
             (y, length) = (1, 1);
-        Raise(x, y, z, length, out height, out mountain, out inland, out rough);
+        Raise(x, y, z, length, ref cells, out height, out mountain, out inland, out rough);
         if (!lakes.IsEmpty)
-            Fill(lakes, x / length * _radius, y / length * _radius, z / length * _radius, ref height, ref rough);
+            Fill(lakes, x / length * _radius, y / length * _radius, z / length * _radius, ref cells[Cells.Shores], ref height, ref rough);
     }
 
     // Height of the ground without lakes.
     private float Ground(double x, double y, double z)
     {
-        Raise(x, y, z, Math.Sqrt(x * x + y * y + z * z), out var height, out _, out _, out _);
+        ref var cells = ref ThreadCells();
+        Raise(x, y, z, Math.Sqrt(x * x + y * y + z * z), ref cells, out var height, out _, out _, out _);
         return height;
     }
 
-    private void Raise(double x, double y, double z, double length, out float height, out float mountain, out float inland, out float rough)
+    private void Raise(double x, double y, double z, double length, ref Cells cells, out float height, out float mountain, out float inland,
+        out float rough)
     {
-        Bend(x / length * _radius, y / length * _radius, z / length * _radius, out var px, out var py, out var pz);
-        var level = Continents(px, py, pz) - _shore;
+        Bend(x / length * _radius, y / length * _radius, z / length * _radius, ref cells, out var px, out var py, out var pz);
+        var level = Continents(px, py, pz, ref cells) - _shore;
         inland = Math.Clamp(level * _inlandScale, 0, 1);
         var basin = Math.Clamp(-level * _basinScale, 0, 1);
         // Shallow shelves in front of the coast, then the slope into the basin.
@@ -295,26 +312,27 @@ internal sealed partial class PlanetLandscape
             : _shape.PlainHeightCells * (inland * (2 - inland));
 
         // Hills fade out at the shore, so that beaches stay wide. Low hills behind it leave ponds at sea level.
-        var hills = Fractal(px, py, pz, _shape.HillScaleCells, 3, _hills);
+        var hills = Fractal(px, py, pz, _shape.HillScaleCells, 3, _hills, ref cells[Cells.Hills]);
         ground += _shape.HillHeightCells * hills * Smooth(Math.Min(1, (inland + basin) * 8));
 
         mountain = 0;
         var range = level <= 0 ? 0 :
-            Smooth(Math.Clamp((Ranges(px, py, pz) - _rangeStart) * _rangeScale, 0, 1)) * Smooth(Math.Min(1, inland * 6));
+            Smooth(Math.Clamp((Ranges(px, py, pz, ref cells) - _rangeStart) * _rangeScale, 0, 1)) * Smooth(Math.Min(1, inland * 6));
         if (range > 0)
             mountain = _shape.GullyDepthCells == 0
-                ? _shape.MountainHeightCells * range * (.2f * range + .8f * Ridges(px, py, pz))
-                : Erode(px, py, pz, range);
+                ? _shape.MountainHeightCells * range * (.2f * range + .8f * Ridges(px, py, pz, ref cells))
+                : Erode(px, py, pz, range, ref cells);
         height = ground + mountain;
         if (_shape.RiverScaleCells != 0 && height > -_shape.RiverDepthCells)
-            height = Carve(px, py, pz, x / length, y / length, z / length, height, inland, range);
+            height = Carve(px, py, pz, x / length, y / length, z / length, height, inland, range, ref cells);
         rough = _shape.DetailHeightCells * (.25f + .75f * range) * Math.Clamp(Math.Abs(height) * .125f, .15f, 1);
     }
 
     // Rivers follow the places where a smooth noise is zero. Such a line never ends, so a river runs on until it meets the
     // sea or the high ground, where its bed rises out of the water. All of them lie at the sea level. The slope of the
     // noise along the ground turns its value into a distance. Where the slope is small, the river widens into a lake.
-    private float Carve(double x, double y, double z, double ux, double uy, double uz, float height, float inland, float range)
+    private float Carve(double x, double y, double z, double ux, double uy, double uz, float height, float inland, float range,
+        ref Cells cells)
     {
         // 0 at the mouth, 1 at the source.
         var up = Math.Min(1, Smooth(Math.Clamp((inland - .1f) * (1 / .8f), 0, 1)) + 1.5f * range);
@@ -327,12 +345,12 @@ internal sealed partial class PlanetLandscape
         const double winding = 4.1;
         const float windingShare = .16f;
         const float steepest = 3, flattest = .35f;
-        var value = Slope(x * frequency, y * frequency, z * frequency, _rivers, out var gx, out var gy, out var gz);
+        var value = Slope(x * frequency, y * frequency, z * frequency, _rivers, ref cells[Cells.Rivers], out var gx, out var gy, out var gz);
         // Both noises stay within one, so a high value cannot come back close enough to zero.
         if (Math.Abs(value) >= windingShare + reach * steepest * (float)frequency)
             return height;
         value += windingShare * Slope(x * frequency * winding, y * frequency * winding, z * frequency * winding, _rivers + 7919,
-            out var wx, out var wy, out var wz);
+            ref cells[Cells.Rivers + 1], out var wx, out var wy, out var wz);
         const float inner = windingShare * (float)winding;
         gx += inner * wx;
         gy += inner * wy;
@@ -361,26 +379,31 @@ internal sealed partial class PlanetLandscape
     }
 
     // Bends the noise space, so that coasts and ranges do not follow the noise grid.
-    private void Bend(double x, double y, double z, out double px, out double py, out double pz)
+    private void Bend(double x, double y, double z, ref Cells cells, out double px, out double py, out double pz)
     {
         var scale = 1d / _shape.ContinentScaleCells;
         double reach = _shape.ContinentScaleCells * .2;
-        px = x + reach * Noise(x * scale * 1.7, y * scale * 1.7, z * scale * 1.7, _bends);
-        py = y + reach * Noise(x * scale * 1.7, y * scale * 1.7, z * scale * 1.7, _bends + 101);
-        pz = z + reach * Noise(x * scale * 1.7, y * scale * 1.7, z * scale * 1.7, _bends + 202);
+        // The three noises differ only in their gradients.
+        var place = new Place(x * scale * 1.7, y * scale * 1.7, z * scale * 1.7);
+        var weight = place.Weight;
+        px = x + reach * Noise(place, weight, _bends, ref cells[Cells.Bends]);
+        py = y + reach * Noise(place, weight, _bends + 101, ref cells[Cells.Bends + 1]);
+        pz = z + reach * Noise(place, weight, _bends + 202, ref cells[Cells.Bends + 2]);
     }
 
-    private float Continents(double x, double y, double z) => Fractal(x, y, z, _shape.ContinentScaleCells, 4, _continents);
+    private float Continents(double x, double y, double z, ref Cells cells) =>
+        Fractal(x, y, z, _shape.ContinentScaleCells, 4, _continents, ref cells[Cells.Continents]);
 
-    private float Ranges(double x, double y, double z) => Fractal(x, y, z, _shape.RangeScaleCells, 2, _ranges);
+    private float Ranges(double x, double y, double z, ref Cells cells) =>
+        Fractal(x, y, z, _shape.RangeScaleCells, 2, _ranges, ref cells[Cells.Ranges]);
 
-    private static float Fractal(double x, double y, double z, int scaleCells, int octaves, uint seed)
+    private static float Fractal(double x, double y, double z, int scaleCells, int octaves, uint seed, ref Cell cells)
     {
         var frequency = 1d / scaleCells;
         float sum = 0, weight = 1, total = 0;
         for (var octave = 0; octave < octaves; octave++)
         {
-            sum += weight * Noise(x * frequency, y * frequency, z * frequency, seed + (uint)octave * 7919);
+            sum += weight * Noise(x * frequency, y * frequency, z * frequency, seed + (uint)octave * 7919, ref Unsafe.Add(ref cells, octave));
             total += weight;
             weight *= .5f;
             frequency *= 2.03;
@@ -389,13 +412,13 @@ internal sealed partial class PlanetLandscape
     }
 
     // Ridged noise. A lower octave opens the way for the next one, so valleys stay smooth and crests get rough.
-    private float Ridges(double x, double y, double z)
+    private float Ridges(double x, double y, double z, ref Cells cells)
     {
         var frequency = 1d / _shape.RidgeScaleCells;
         float sum = 0, weight = .54f, gate = 1;
         for (var octave = 0; octave < 4; octave++)
         {
-            var ridge = 1 - Math.Min(1, 1.6f * Math.Abs(Noise(x * frequency, y * frequency, z * frequency, _ridges + (uint)octave * 7919)));
+            var ridge = 1 - Math.Min(1, 1.6f * Math.Abs(Noise(x * frequency, y * frequency, z * frequency, _ridges + (uint)octave * 7919, ref cells[Cells.Ridges + octave])));
             ridge *= ridge;
             sum += weight * ridge * gate;
             gate = Math.Min(1, ridge * 1.8f);
@@ -431,7 +454,7 @@ internal sealed partial class PlanetLandscape
     }
 
     // Mountains with channels that run down their slopes. The two widest ridges give the direction of the slope.
-    private float Erode(double x, double y, double z, float range)
+    private float Erode(double x, double y, double z, float range, ref Cells cells)
     {
         var frequency = 1d / _shape.RidgeScaleCells;
         float sum = 0, weight = .54f, gate = 1, crest = 0;
@@ -441,10 +464,10 @@ internal sealed partial class PlanetLandscape
             var seed = _ridges + (uint)octave * 7919;
             float fold;
             if (octave >= 2)
-                fold = 1 - Math.Min(1, 1.6f * Math.Abs(Noise(x * frequency, y * frequency, z * frequency, seed)));
+                fold = 1 - Math.Min(1, 1.6f * Math.Abs(Noise(x * frequency, y * frequency, z * frequency, seed, ref cells[Cells.Ridges + octave])));
             else
             {
-                var noise = Slope(x * frequency, y * frequency, z * frequency, seed, out var nx, out var ny, out var nz);
+                var noise = Slope(x * frequency, y * frequency, z * frequency, seed, ref cells[Cells.Ridges + octave], out var nx, out var ny, out var nz);
                 fold = 1 - Math.Min(1, 1.6f * Math.Abs(noise));
                 if (octave == 0)
                     crest = Math.Abs(noise);
@@ -475,28 +498,22 @@ internal sealed partial class PlanetLandscape
         var unit = 1 / steep;
         (sx, sy, sz) = (sx * unit, sy * unit, sz * unit);
         // Narrower channels would be lost between the control points.
-        var cut = .8f * Channels(x * (1d / 72), y * (1d / 72), z * (1d / 72), sx, sy, sz, _gullies) +
-            .2f * Channels(x * (1d / 46), y * (1d / 46), z * (1d / 46), sx, sy, sz, _gullies + 7919);
+        var cut = .8f * Channels(x * (1d / 72), y * (1d / 72), z * (1d / 72), sx, sy, sz, _gullies, ref cells[Cells.Gullies]) +
+            .2f * Channels(x * (1d / 46), y * (1d / 46), z * (1d / 46), sx, sy, sz, _gullies + 7919, ref cells[Cells.Gullies + 1]);
         return height - _shape.GullyDepthCells * strength * range * cut;
     }
 
     // Waves across a slope around scattered points, 0 on a rib and 1 in a channel. Neighbouring points shift them against each
     // other, so channels join and end like those of running water.
-    private static float Channels(double x, double y, double z, float sx, float sy, float sz, uint seed)
+    private static float Channels(double x, double y, double z, float sx, float sy, float sz, uint seed, ref Cell cell)
     {
-        (x, y, z) = (x - .5, y - .5, z - .5);
-        double fx = Math.Floor(x), fy = Math.Floor(y), fz = Math.Floor(z);
-        var bx = Vector256.Create(0u, 1, 0, 1, 0, 1, 0, 1);
-        var by = Vector256.Create(0u, 0, 1, 1, 0, 0, 1, 1);
-        var bz = Vector256.Create(0u, 0, 0, 0, 1, 1, 1, 1);
-        var hash = Hash(Vector256.Create((uint)(int)fx) + bx, Vector256.Create((uint)(int)fy) + by, Vector256.Create((uint)(int)fz) + bz, seed);
-        var mask = Vector256.Create(1023u);
-        var half = Vector256.Create(511.5f);
+        var place = new Place(x - .5, y - .5, z - .5);
+        cell.Move(place.CellX, place.CellY, place.CellZ, seed);
         // Up to a quarter of a cell beside the middle of each cell.
         const float jitter = .25f / 511.5f;
-        var dx = Vector256.Create((float)(x - fx)) - Vector256.ConvertToSingle(bx.AsInt32()) - (Vector256.ConvertToSingle((hash & mask).AsInt32()) - half) * jitter;
-        var dy = Vector256.Create((float)(y - fy)) - Vector256.ConvertToSingle(by.AsInt32()) - (Vector256.ConvertToSingle(((hash >>> 10) & mask).AsInt32()) - half) * jitter;
-        var dz = Vector256.Create((float)(z - fz)) - Vector256.ConvertToSingle(bz.AsInt32()) - (Vector256.ConvertToSingle(((hash >>> 20) & mask).AsInt32()) - half) * jitter;
+        var dx = place.X - cell.X * jitter;
+        var dy = place.Y - cell.Y * jitter;
+        var dz = place.Z - cell.Z * jitter;
         // The points of the cells behind these eight are at least three quarters of a cell away.
         var near = Vector256.Max(Vector256<float>.Zero, Vector256.Create(.5625f) - (dx * dx + dy * dy + dz * dz));
         var weight = near * near;
@@ -506,87 +523,148 @@ internal sealed partial class PlanetLandscape
         var wave = Vector256<float>.One - fold * 4;
         wave *= Vector256.Create(1.5f) - .5f * (wave * wave);
         return Math.Clamp(.5f - .5f * Sum(weight * wave) / (Sum(weight) + .004f), 0, 1);
-
-        static float Sum(Vector256<float> lanes)
-        {
-            var sum = lanes.GetLower() + lanes.GetUpper();
-            return sum.GetElement(0) + sum.GetElement(1) + (sum.GetElement(2) + sum.GetElement(3));
-        }
     }
 
     private static float Smooth(float t) => t * t * (3 - 2 * t);
 
-    // Gradient noise in [-1, 1], usually within half of it.
-    private static float Noise(double x, double y, double z, uint seed)
+    // Gradients at the eight corners of one cell of a noise. The control points of a tile lie so close together that most of
+    // them share their cells.
+    private struct Cell
     {
-        double fx = Math.Floor(x), fy = Math.Floor(y), fz = Math.Floor(z);
-        float tx = (float)(x - fx), ty = (float)(y - fy), tz = (float)(z - fz);
-        var ones = Vector256<uint>.One;
-        var bx = Vector256.Create(0u, 1, 0, 1, 0, 1, 0, 1);
-        var by = Vector256.Create(0u, 0, 1, 1, 0, 0, 1, 1);
-        var bz = Vector256.Create(0u, 0, 0, 0, 1, 1, 1, 1);
-        var hash = Hash(Vector256.Create((uint)(int)fx) + bx, Vector256.Create((uint)(int)fy) + by, Vector256.Create((uint)(int)fz) + bz, seed);
-        var mask = Vector256.Create(1023u);
-        var half = Vector256.Create(511.5f);
-        var gx = Vector256.ConvertToSingle((hash & mask).AsInt32()) - half;
-        var gy = Vector256.ConvertToSingle(((hash >>> 10) & mask).AsInt32()) - half;
-        var gz = Vector256.ConvertToSingle(((hash >>> 20) & mask).AsInt32()) - half;
-        var dx = Vector256.Create(tx) - Vector256.ConvertToSingle(bx.AsInt32());
-        var dy = Vector256.Create(ty) - Vector256.ConvertToSingle(by.AsInt32());
-        var dz = Vector256.Create(tz) - Vector256.ConvertToSingle(bz.AsInt32());
-        float ux = Fade(tx), uy = Fade(ty), uz = Fade(tz);
-        var wx = Vector256.ConditionalSelect(Vector256.Equals(bx, ones).AsSingle(), Vector256.Create(ux), Vector256.Create(1 - ux));
-        var wy = Vector256.ConditionalSelect(Vector256.Equals(by, ones).AsSingle(), Vector256.Create(uy), Vector256.Create(1 - uy));
-        var wz = Vector256.ConditionalSelect(Vector256.Equals(bz, ones).AsSingle(), Vector256.Create(uz), Vector256.Create(1 - uz));
-        var product = (gx * dx + gy * dy + gz * dz) * (wx * wy * wz);
-        var sum = product.GetLower() + product.GetUpper();
-        var value = sum.GetElement(0) + sum.GetElement(1) + (sum.GetElement(2) + sum.GetElement(3));
-        return Math.Clamp(value * (1.4f / 511.5f), -1, 1);
+        private int _x, _y, _z;
+        private bool _known;
+        internal Vector256<float> X, Y, Z;
 
-        static float Fade(float t) => t * t * t * (t * (t * 6 - 15) + 10);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal void Move(int x, int y, int z, uint seed)
+        {
+            if (!_known || _x != x || _y != y || _z != z)
+                Fill(x, y, z, seed);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private void Fill(int x, int y, int z, uint seed)
+        {
+            (_x, _y, _z, _known) = (x, y, z, true);
+            var hash = Hash(Vector256.Create((uint)x) + Vector256.Create(0u, 1, 0, 1, 0, 1, 0, 1),
+                Vector256.Create((uint)y) + Vector256.Create(0u, 0, 1, 1, 0, 0, 1, 1),
+                Vector256.Create((uint)z) + Vector256.Create(0u, 0, 0, 0, 1, 1, 1, 1), seed);
+            var mask = Vector256.Create(1023u);
+            var half = Vector256.Create(511.5f);
+            X = Vector256.ConvertToSingle((hash & mask).AsInt32()) - half;
+            Y = Vector256.ConvertToSingle(((hash >>> 10) & mask).AsInt32()) - half;
+            Z = Vector256.ConvertToSingle(((hash >>> 20) & mask).AsInt32()) - half;
+        }
+    }
+
+    // One cell for each noise of a control point. Each noise has one seed, so its cell needs no key for it.
+    [InlineArray(Count)]
+    private struct Cells
+    {
+        internal const int Bends = 0, Continents = 3, Ranges = 7, Hills = 9, Ridges = 12, Rivers = 16, Gullies = 18, Shores = 20, Count = 21;
+        private Cell _first;
+    }
+
+    // The last cells of a thread. Places one after the other are often close together, and clearing new cells for a single
+    // place would take longer than it saves. Seeds differ between landscapes, so another one starts with empty cells.
+    private sealed class Memory
+    {
+        internal long Owner;
+        internal Cells Cells;
+    }
+
+    [ThreadStatic]
+    private static Memory? _memory;
+    private static long _landscapes;
+    private readonly long _identity = Interlocked.Increment(ref _landscapes);
+
+    private ref Cells ThreadCells()
+    {
+        var memory = _memory ??= new();
+        if (memory.Owner != _identity)
+            (memory.Cells, memory.Owner) = (default, _identity);
+        return ref memory.Cells;
+    }
+
+    // A place inside a cell, and the ways to its eight corners.
+    private readonly struct Place
+    {
+        internal readonly int CellX, CellY, CellZ;
+        internal readonly float InX, InY, InZ;
+        internal readonly Vector256<float> X, Y, Z;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal Place(double x, double y, double z)
+        {
+            double fx = Math.Floor(x), fy = Math.Floor(y), fz = Math.Floor(z);
+            (CellX, CellY, CellZ) = ((int)fx, (int)fy, (int)fz);
+            (InX, InY, InZ) = ((float)(x - fx), (float)(y - fy), (float)(z - fz));
+            X = Vector256.Create(InX) - Vector256.Create(0f, 1, 0, 1, 0, 1, 0, 1);
+            Y = Vector256.Create(InY) - Vector256.Create(0f, 0, 1, 1, 0, 0, 1, 1);
+            Z = Vector256.Create(InZ) - Vector256.Create(0f, 0, 0, 0, 1, 1, 1, 1);
+        }
+
+        internal Vector256<float> Weight
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get
+            {
+                float ux = Fade(InX), uy = Fade(InY), uz = Fade(InZ), vx = 1 - ux, vy = 1 - uy, vz = 1 - uz;
+                return Vector256.Create(vx, ux, vx, ux, vx, ux, vx, ux) * Vector256.Create(vy, vy, uy, uy, vy, vy, uy, uy) *
+                    Vector256.Create(Vector128.Create(vz), Vector128.Create(uz));
+            }
+        }
+
+        // The sum of the products with the gradients of the corners, before their weights.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal Vector256<float> Product(in Cell cell) => cell.X * X + cell.Y * Y + cell.Z * Z;
+    }
+
+    private static float Fade(float t) => t * t * t * (t * (t * 6 - 15) + 10);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static float Sum(Vector256<float> lanes)
+    {
+        var sum = lanes.GetLower() + lanes.GetUpper();
+        return sum.GetElement(0) + sum.GetElement(1) + (sum.GetElement(2) + sum.GetElement(3));
+    }
+
+    // Gradient noise in [-1, 1], usually within half of it.
+    private static float Noise(double x, double y, double z, uint seed, ref Cell cell)
+    {
+        var place = new Place(x, y, z);
+        return Noise(place, place.Weight, seed, ref cell);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static float Noise(in Place place, Vector256<float> weight, uint seed, ref Cell cell)
+    {
+        cell.Move(place.CellX, place.CellY, place.CellZ, seed);
+        return Math.Clamp(Sum(place.Product(cell) * weight) * (1.4f / 511.5f), -1, 1);
     }
 
     // The same noise together with its derivatives, without the limit to one.
-    private static float Slope(double x, double y, double z, uint seed, out float gradientX, out float gradientY, out float gradientZ)
+    private static float Slope(double x, double y, double z, uint seed, ref Cell cell, out float gradientX, out float gradientY, out float gradientZ)
     {
-        double fx = Math.Floor(x), fy = Math.Floor(y), fz = Math.Floor(z);
-        float tx = (float)(x - fx), ty = (float)(y - fy), tz = (float)(z - fz);
-        var ones = Vector256<uint>.One;
-        var bx = Vector256.Create(0u, 1, 0, 1, 0, 1, 0, 1);
-        var by = Vector256.Create(0u, 0, 1, 1, 0, 0, 1, 1);
-        var bz = Vector256.Create(0u, 0, 0, 0, 1, 1, 1, 1);
-        var hash = Hash(Vector256.Create((uint)(int)fx) + bx, Vector256.Create((uint)(int)fy) + by, Vector256.Create((uint)(int)fz) + bz, seed);
-        var mask = Vector256.Create(1023u);
-        var middle = Vector256.Create(511.5f);
-        var gx = Vector256.ConvertToSingle((hash & mask).AsInt32()) - middle;
-        var gy = Vector256.ConvertToSingle(((hash >>> 10) & mask).AsInt32()) - middle;
-        var gz = Vector256.ConvertToSingle(((hash >>> 20) & mask).AsInt32()) - middle;
-        var product = gx * (Vector256.Create(tx) - Vector256.ConvertToSingle(bx.AsInt32())) +
-            gy * (Vector256.Create(ty) - Vector256.ConvertToSingle(by.AsInt32())) +
-            gz * (Vector256.Create(tz) - Vector256.ConvertToSingle(bz.AsInt32()));
-        var (wx, sx) = Side(tx, Vector256.Equals(bx, ones).AsSingle());
-        var (wy, sy) = Side(ty, Vector256.Equals(by, ones).AsSingle());
-        var (wz, sz) = Side(tz, Vector256.Equals(bz, ones).AsSingle());
+        var place = new Place(x, y, z);
+        cell.Move(place.CellX, place.CellY, place.CellZ, seed);
+        var product = place.Product(cell);
+        float ux = Fade(place.InX), uy = Fade(place.InY), uz = Fade(place.InZ), vx = 1 - ux, vy = 1 - uy, vz = 1 - uz;
+        var wx = Vector256.Create(vx, ux, vx, ux, vx, ux, vx, ux);
+        var wy = Vector256.Create(vy, vy, uy, uy, vy, vy, uy, uy);
+        var wz = Vector256.Create(Vector128.Create(vz), Vector128.Create(uz));
+        float ax = Steepness(place.InX), ay = Steepness(place.InY), az = Steepness(place.InZ);
+        var sx = Vector256.Create(-ax, ax, -ax, ax, -ax, ax, -ax, ax);
+        var sy = Vector256.Create(-ay, -ay, ay, ay, -ay, -ay, ay, ay);
+        var sz = Vector256.Create(Vector128.Create(-az), Vector128.Create(az));
         var weight = wx * wy * wz;
         const float scale = 1.4f / 511.5f;
-        gradientX = Sum(gx * weight + product * (sx * wy * wz)) * scale;
-        gradientY = Sum(gy * weight + product * (wx * sy * wz)) * scale;
-        gradientZ = Sum(gz * weight + product * (wx * wy * sz)) * scale;
+        gradientX = Sum(cell.X * weight + product * (sx * wy * wz)) * scale;
+        gradientY = Sum(cell.Y * weight + product * (wx * sy * wz)) * scale;
+        gradientZ = Sum(cell.Z * weight + product * (wx * wy * sz)) * scale;
         return Sum(product * weight) * scale;
 
-        static (Vector256<float> Weight, Vector256<float> Slope) Side(float t, Vector256<float> upper)
-        {
-            var fade = t * t * t * (t * (t * 6 - 15) + 10);
-            var slope = 30 * t * t * (t * (t - 2) + 1);
-            return (Vector256.ConditionalSelect(upper, Vector256.Create(fade), Vector256.Create(1 - fade)),
-                Vector256.ConditionalSelect(upper, Vector256.Create(slope), Vector256.Create(-slope)));
-        }
-
-        static float Sum(Vector256<float> lanes)
-        {
-            var sum = lanes.GetLower() + lanes.GetUpper();
-            return sum.GetElement(0) + sum.GetElement(1) + (sum.GetElement(2) + sum.GetElement(3));
-        }
+        static float Steepness(float t) => 30 * t * t * (t * (t - 2) + 1);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -637,7 +715,9 @@ internal sealed partial class PlanetLandscape
         // With at least 11 cells per grid step, 33 vertices touch at most five steps and six corners.
         private const int DetailCorners = 6;
         private const int DetailLength = DetailCorners * DetailCorners * DetailCorners + 2 * Stride;
-        internal const int ScratchLength = 2 * Edge * Edge * Edge + 2 * Edge * Edge + 2 * DetailLength;
+        // A line of seven control points is read as eight lanes.
+        private const int PlaneLength = 2 * Edge * Edge + 1;
+        internal const int ScratchLength = 2 * Edge * Edge * Edge + PlaneLength + 2 * DetailLength;
 
         private readonly PlanetLandscape _landscape;
         private readonly Span<float> _nodes, _plane;
@@ -651,7 +731,8 @@ internal sealed partial class PlanetLandscape
             _origin = origin;
             var memory = MemoryMarshal.Cast<int, float>(scratch);
             _nodes = memory[..(2 * Edge * Edge * Edge)];
-            _plane = memory.Slice(_nodes.Length, 2 * Edge * Edge);
+            _plane = memory.Slice(_nodes.Length, PlaneLength);
+            _plane[^1] = 0;
             var detail = memory[(_nodes.Length + _plane.Length)..];
             landscape.CopyNodes((origin.X >> 3) - 1, (origin.Y >> 3) - 1, (origin.Z >> 3) - 1, Edge, Edge, Edge, _nodes);
             _coarse = new(origin, CoarseDetail, landscape._coarse, detail[..DetailLength]);
@@ -672,19 +753,25 @@ internal sealed partial class PlanetLandscape
             Span<float> lines = stackalloc float[2 * (Edge + 1)];
             var (w0, w1, w2, w3) = Weights(y & (Spacing - 1));
             for (var channel = 0; channel < 2; channel++)
-            for (var x = 0; x < Edge; x++)
             {
-                var at = channel * Edge * Edge + x + Edge * Math.Min(y >> 3, TileEdge - 1);
-                // The last vertex lies on a control plane. It uses the weights of the span that starts there.
-                if (y == PlanetDescriptor.BrickEdge)
-                    at += Edge;
-                var last = at + 3 * Edge < (channel + 1) * Edge * Edge ? _plane[at + 3 * Edge] : 0;
-                lines[channel * (Edge + 1) + x] = Blend(_plane[at], _plane[at + Edge], _plane[at + 2 * Edge], last, w0, w1, w2, w3);
+                // The last vertex lies on a control plane. It uses the weights of the span that starts there, and the fourth
+                // line behind it has no weight.
+                var at = Edge * (channel * Edge + (y >> 3));
+                var last = y == PlanetDescriptor.BrickEdge ? Vector256<float>.Zero : Line(at + 3 * Edge);
+                (Line(at) * w0 + Line(at + Edge) * w1 + (Line(at + 2 * Edge) * w2 + last * w3)).CopyTo(lines[(channel * (Edge + 1))..]);
             }
             Span<float> coarse = stackalloc float[Stride];
             Span<float> fine = stackalloc float[Stride];
             _coarse.Fill(y, coarse);
             _fine.Fill(y, fine);
+            Join(lines, coarse, fine, y, z, elevations);
+        }
+
+        // Apart from the stack memory above, with which the runtime would compile the loop only once and before it knows the
+        // weights of the spline.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private readonly void Join(ReadOnlySpan<float> lines, ReadOnlySpan<float> coarse, ReadOnlySpan<float> fine, int y, int z, Span<int> elevations)
+        {
             var units = Vector256.Create((float)PlanetDensityField.UnitsPerCell);
             var share = Vector256.Create(CoarseShare);
             var rest = Vector256.Create(FineShare);
@@ -701,6 +788,9 @@ internal sealed partial class PlanetLandscape
                 Round(ground * units).StoreUnsafe(ref MemoryMarshal.GetReference(elevations), (nuint)x);
             }
         }
+
+        // Seven control points, and a finite value in the last lane that no vertex of the brick gives any weight.
+        private readonly Vector256<float> Line(int at) => Vector256.Create<float>(_plane.Slice(at, Edge + 1));
 
         // The same operations as Step.
         private readonly Vector256<float> Step8(Vector256<float> height, Vector256<float> rough, int x, int y, int z)
@@ -737,6 +827,7 @@ internal sealed partial class PlanetLandscape
         }
 
         // Eight vertices between two control planes. Behind the brick only its first lane is read.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static Vector256<float> Span8(ReadOnlySpan<float> nodes)
         {
             float a = nodes[0], b = nodes[1], c = nodes[2], d = nodes.Length > 3 ? nodes[3] : 0;
@@ -757,7 +848,7 @@ internal sealed partial class PlanetLandscape
         }
 
         private static Vector256<int> Round(Vector256<float> values) =>
-            Vector256.ConvertToInt32(Vector256.Round(values, MidpointRounding.ToEven));
+            Vector256.ConvertToInt32(Vector256.Round(values));
     }
 
     private ref struct DetailBrick
@@ -824,8 +915,8 @@ internal sealed partial class PlanetLandscape
 
             static Vector256<float> Across(Vector256<float> line, Vector256<int> cell, Vector256<float> tx)
             {
-                var left = Vector256.Shuffle(line, cell);
-                return left + (Vector256.Shuffle(line, cell + Vector256<int>.One) - left) * tx;
+                var left = Vector256.ShuffleNative(line, cell);
+                return left + (Vector256.ShuffleNative(line, cell + Vector256<int>.One) - left) * tx;
             }
         }
 
