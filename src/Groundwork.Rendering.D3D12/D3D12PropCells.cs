@@ -149,6 +149,13 @@ public sealed partial class D3D12PropCells
 
         GpuDevice.MeasurePropAttributeCpuMemory(assets, out var attributeSource, out var attributeHeaders);
 
+        for (var i = 0; i < copiedAssets.Length; i++)
+            if (copiedAssets[i].CastsShadow)
+            {
+                ShadowCasters |= 1UL << i;
+                HasMaskedShadowCasters |= copiedAssets[i].AlphaMaskRequired;
+            }
+
         // Include the resident payload and visibility records, both reference tables,
         // provisional indices, stable grouping and LOD scratch. Pending records have no visibility tables.
         var cpuBytes = meshBytes + attributeSource + attributeHeaders + 128L * limits.PendingInstances + 224L * limits.ResidentInstances + 768L * limits.Cells +
@@ -159,6 +166,9 @@ public sealed partial class D3D12PropCells
         if (cpuBytes > MaximumGpuBytes)
             throw new ArgumentOutOfRangeException(nameof(limits));
         packedSelection &= cpuBytes + PropCellAdmission.PackedSelectionUpperBoundBytes(limits, assets.Length) <= MaximumGpuBytes;
+        if (packedSelection) cpuBytes += PropCellAdmission.PackedSelectionUpperBoundBytes(limits, assets.Length);
+        // Without the table the casters are found instance by instance, which takes longer and gives the same shadows.
+        var shadowTable = ShadowCasters != 0 && cpuBytes + PropCellAdmission.ShadowTableUpperBoundBytes(limits) <= MaximumGpuBytes;
         var payloadBytes = (limits.Cells + 1L) * instancesPerCell * PropInstanceData.ByteSize;
         if (meshBytes + payloadBytes + 16L * limits.ResidentInstances + 128 * 1024 > MaximumGpuBytes)
             throw new ArgumentOutOfRangeException(nameof(limits));
@@ -166,18 +176,13 @@ public sealed partial class D3D12PropCells
         Admission = new(limits, seed, recipe, models, opticalOpaqueModelMask, opticalModelBounds);
         if (packedSelection) Admission.EnablePackedSelection();
         if (fade.IsEnabled) Admission.EnableFade();
+        if (shadowTable) Admission.EnableShadowTable(ShadowCasters);
         Fade = fade;
         Limits = limits;
         InstancesPerCell = instancesPerCell;
         Assets = copiedAssets;
         HasTransparentAssets = Assets.Any(static asset => asset.Transparent);
         HasMaterialAssets = Assets.Any(static asset => asset.NearAttributes is not null);
-        for (var i = 0; i < Assets.Length; i++)
-            if (Assets[i].CastsShadow)
-            {
-                ShadowCasters |= 1UL << i;
-                HasMaskedShadowCasters |= Assets[i].AlphaMaskRequired;
-            }
         Ready = new StagedCell[limits.PendingCells];
     }
 

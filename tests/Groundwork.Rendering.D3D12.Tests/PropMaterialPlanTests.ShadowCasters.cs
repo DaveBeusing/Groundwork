@@ -144,6 +144,147 @@ public sealed partial class PropMaterialPlanTests
         }
     }
 
+    /// <summary>The table selects what the loop over the instances selects, in every state that a frame can leave behind.</summary>
+    [TestMethod]
+    public void ShadowTableSelectsTheSameCastersAsTheInstances()
+    {
+        PropModel[] models = [new(1, 1, 2, 300, 22, 28), new(2, 1, .5f, 60, 8, 9), new(3, 1, 5, 300, 22, 28), new(4, 1, 1, 40, 4, 6)];
+        PropFrustumPlane[] all = [new(Vector3.UnitX, 1e6), new(-Vector3.UnitX, 1e6), new(Vector3.UnitY, 1e6),
+            new(-Vector3.UnitY, 1e6), new(Vector3.UnitZ, 1e6), new(-Vector3.UnitZ, 1e6)];
+        var random = new Random(113);
+        bool dropped = false, near = false, hidden = false;
+        for (var world = 0; world < 6; world++)
+        {
+            const int Side = 7;
+            var perCell = world == 5 ? 300 : 70;
+            var keys = Enumerable.Range(0, Side * Side).Select(i => new PropCellKey(i, 0, 0)).ToArray();
+            var stageMasks = world % 2 == 0 ? 0b1111UL : 0b0111UL; // The last model never casts in every second world.
+            PropCellAdmission[] owners = [Create(false), Create(true)];
+            foreach (var owner in owners)
+                owner.Publish(new(Guid.Parse("22222222-3333-5555-7777-999999999999"), 1, 1, 1), keys);
+            var payloads = new int[]?[keys.Length];
+            var progress = new float[keys.Length];
+            foreach (var key in keys) Stage(key);
+            for (var frame = 0; frame < 12; frame++)
+            {
+                if (frame is 4 or 8)
+                {
+                    // A replaced cell brings other props and another payload, an evicted one leaves an empty slot.
+                    Stage(keys[random.Next(keys.Length)]);
+                    var evicted = random.Next(keys.Length);
+                    Assert.AreEqual(owners[0].TryEvict(keys[evicted]), owners[1].TryEvict(keys[evicted]));
+                }
+                for (var slot = 0; slot < progress.Length; slot++)
+                    progress[slot] = random.Next(4) == 0 ? random.NextSingle() : 1;
+                var eye = new PropPoint(1000 + random.NextDouble() * 60, 3, -500 + random.NextDouble() * 60);
+                foreach (var owner in owners)
+                {
+                    owner.BeginFrame();
+                    if (frame % 3 == 2) owner.SelectFrame(eye, all, new VisibleProp[20000]);
+                    else owner.SelectFramePacked(eye, all, null, out _);
+                    owner.CommitFrame();
+                }
+                var x = Vector3.Normalize(new(random.NextSingle() + .1f, random.NextSingle() - .5f, random.NextSingle() - .5f));
+                var y = Vector3.Normalize(Vector3.Cross(x, new(.2f, 1, .3f)));
+                var origin = new PropPoint(eye.X + random.NextDouble(), 0, eye.Z + random.NextDouble());
+                var column = new PropShadowColumn(x, y, random.NextDouble() * 30 - 15, random.NextDouble() * 30 - 15, world == 5 ? 150 : 5 + random.NextDouble() * 50);
+                foreach (var (casters, fading, fraction) in new[] { (stageMasks, 0UL, 0d), (stageMasks, stageMasks, .25), (0b0101UL, 0b0001UL, .5) })
+                {
+                    var (expected, actual) = (Cast(owners[0]), Cast(owners[1]));
+                    CollectionAssert.AreEqual(expected, actual, $"World {world}, frame {frame}.");
+
+                    string[] Cast(PropCellAdmission owner)
+                    {
+                        var selection = new PropShadowSelection(models.Length);
+                        owner.SelectShadowCasters(eye, origin, column, casters, fading, payloads, progress, fraction, selection);
+                        var output = new PropFrameReference[selection.Count];
+                        selection.Write(output);
+                        dropped |= world == 5 && selection.Count is > 4000 and < PropShadowSelection.Capacity;
+                        var result = new List<string>();
+                        for (int group = 0, start = 0; group < selection.Counts.Length; start += selection.Counts[group++])
+                        {
+                            near |= group % 2 == 0 && selection.Counts[group] != 0;
+                            hidden |= selection.Fading[group];
+                            result.Add($"{group}: {selection.Fading[group]}");
+                            result.AddRange(output.AsSpan(start, selection.Counts[group]).ToArray().Select(reference => $"{group}: {reference}").Order());
+                        }
+                        return [.. result];
+                    }
+                }
+            }
+
+            PropCellAdmission Create(bool table)
+            {
+                var owner = new PropCellAdmission(new(keys.Length, keys.Length, 20000, 20000, 8), 42, 1, models);
+                owner.EnablePackedSelection();
+                owner.EnableFade();
+                if (table) owner.EnableShadowTable(stageMasks);
+                return owner;
+            }
+
+            void Stage(PropCellKey key)
+            {
+                // Some cells hold only the model that casts in every second world.
+                var only = random.Next(6) == 0 ? 3 : -1;
+                var placements = Enumerable.Range(0, 1 + random.Next(perCell)).Select(i => new PropPlacement((uint)i, only < 0 ? random.Next(4) : only,
+                    new(random.NextSingle() * 9 - 4.5f, random.NextSingle() * 4, random.NextSingle() * 9 - 4.5f), Quaternion.Identity,
+                    .7f + random.NextSingle(), uint.MaxValue)).ToArray();
+                var slot = -1;
+                foreach (var owner in owners)
+                {
+                    Assert.AreEqual(PropCellResult.Accepted, owner.TryRequest(key, placements.Length, out var request));
+                    Assert.AreEqual(PropCellResult.Accepted, owner.TryStage(request,
+                        new(1000 + key.X % Side * 9, 0, -500 + key.X / Side * 9), placements));
+                    Assert.AreEqual(PropCellResult.Accepted, owner.TryInstall(request));
+                    slot = (int)key.X; // Slots are given in order, and a replaced cell keeps its slot.
+                }
+                payloads[slot] = [.. Enumerable.Range(0, placements.Length).Select(_ => random.Next(1 << 24))];
+            }
+        }
+        Assert.IsTrue(dropped && near && hidden);
+    }
+
+    [TestMethod]
+    public void ShadowTableStaysInsideItsMemoryBoundAndAllocatesNothingPerFrame()
+    {
+        var limits = new PropCellLimits(40, 40, 400, 400, 4);
+        var keys = Enumerable.Range(0, 40).Select(i => new PropCellKey(i, 0, 0)).ToArray();
+        var plain = Fill(false);
+        var table = Fill(true);
+        var added = table.MeasureRetainedCpuUpperBoundBytes() - plain.MeasureRetainedCpuUpperBoundBytes();
+        Assert.IsTrue(added > 0 && added <= PropCellAdmission.ShadowTableUpperBoundBytes(limits), $"{added} bytes");
+        Assert.ThrowsExactly<InvalidOperationException>(() => plain.EnableShadowTable(1));
+
+        var selection = new PropShadowSelection(2);
+        int[][] payloads = [.. keys.Select(_ => Enumerable.Range(0, 10).ToArray())];
+        var output = new PropFrameReference[PropShadowSelection.Capacity];
+        Run();
+        Assert.AreEqual(400, selection.Count);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 10; i++) Run();
+        Assert.AreEqual(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        void Run()
+        {
+            table.SelectShadowCasters(default, default, Column, 3, 0, payloads, [], 0, selection);
+            selection.Write(output);
+        }
+
+        PropCellAdmission Fill(bool enable)
+        {
+            var owner = new PropCellAdmission(limits, 42, 1, [Tree, Rock]);
+            if (enable) owner.EnableShadowTable(3);
+            owner.Publish(new(Guid.Parse("22222222-3333-5555-7777-999999999999"), 1, 1, 1), keys);
+            foreach (var key in keys)
+            {
+                Assert.AreEqual(PropCellResult.Accepted, owner.TryRequest(key, 10, out var request));
+                Assert.AreEqual(PropCellResult.Accepted, owner.TryStage(request, default, [.. Enumerable.Range(0, 10).Select(i => Place((uint)i, i % 2, i % 5, i / 5))]));
+                Assert.AreEqual(PropCellResult.Accepted, owner.TryInstall(request));
+            }
+            return owner;
+        }
+    }
+
     private static PropPlacement Place(uint ordinal, int model, float x, float z, float scale = 1) =>
         new(ordinal, model, new(x, 0, z), Quaternion.Identity, scale, uint.MaxValue);
 
