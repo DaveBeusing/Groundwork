@@ -145,6 +145,8 @@ public sealed class GpuPassPlanCacheTests
         yield return (preserved, preserved with { PreserveColor = true });
         var skyOnly = opaque with { Scene = false };
         yield return (skyOnly, skyOnly with { SkyInitializesColor = true });
+        var mask = shape with { Scene = false, Sky = false, SceneColor = true };
+        yield return (mask, mask with { PresentedScene = true });
     }
 
     private static GpuPassShape Shape(int width) => new(width, 48, 0,
