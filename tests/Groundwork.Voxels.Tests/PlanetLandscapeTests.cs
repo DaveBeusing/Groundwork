@@ -526,7 +526,7 @@ public sealed class PlanetLandscapeTests
         yield return new(top.X >> 5, top.Y >> 5, top.Z >> 5);
     }
 
-    private static LatticeCoordinate Surface(PlanetDensityField field, (double X, double Y, double Z) direction) =>
+    internal static LatticeCoordinate Surface(PlanetDensityField field, (double X, double Y, double Z) direction) =>
         At(direction, field.Descriptor.RadiusMeters + field.SampleDistantElevation(At(direction, field.Descriptor.RadiusMeters)));
 
     internal static LatticeCoordinate At((double X, double Y, double Z) direction, double radius)
