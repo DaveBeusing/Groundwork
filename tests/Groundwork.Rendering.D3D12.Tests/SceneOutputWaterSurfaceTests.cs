@@ -445,8 +445,42 @@ public sealed class SceneOutputWaterSurfaceTests
             var sine = -(altitude * (2 * 8192 + altitude) + distance * distance) / (2 * distance * (8192 + altitude));
             var ray = water with { Forward = new(0, (float)sine, -(float)Math.Sqrt(1 - sine * sine)), Right = default, Top = default };
             if (sine < -1.2 * Math.Sqrt(2 * altitude / 8192))
+            {
                 Assert.IsNotNull(WaterSurface.Above(ray, 0, 0, 1), $"Hole at {distance:F1} m.");
+                // Over ground 5 cm below the surface the waves are flatter still. From high up, the stored depth cannot tell them apart.
+                if (altitude > 100)
+                    continue;
+                var ground = (float)(water.DepthScale - water.DepthOffset / (distance + .05 * distance / altitude));
+                Assert.AreNotEqual(0, WaterSurface.Above(ray, 0, 0, ground)?.Color.Z ?? 0, $"Hole over shallow ground at {distance:F1} m.");
+            }
         }
+    }
+
+    [TestMethod]
+    public void FoamLeavesNoDarkBandBeforeItBecomesItsMean()
+    {
+        // Seen from 10 m. Far away all foam is the mean. Closer, its waves fade and take their foam with them.
+        float Foam(double distance)
+        {
+            const double altitude = 10;
+            var random = new Random(3);
+            var light = 0f;
+            for (var index = 0; index < 4000; index++)
+            {
+                var at = distance * (.93 + .14 * random.NextDouble());
+                var sine = -(altitude * (2 * 8192 + altitude) + at * at) / (2 * at * (8192 + altitude));
+                var (side, ahead) = Math.SinCos(Math.Tau * random.NextDouble());
+                var level = Math.Sqrt(1 - sine * sine);
+                var water = WaterSurface.Prepare(Water(altitude, seconds: 9000 * random.NextDouble(), wind: 1), Matrix4x4.Identity, FieldOfView,
+                    1920, 1080, 1, 2400, Day, null) with { Forward = new((float)(level * side), (float)sine, (float)(level * ahead)), Right = default, Top = default };
+                light += WaterSurface.Above(water, 0, 0, 1)!.Value.Color.X - WaterSurface.Above(water with { FoamShare = 0 }, 0, 0, 1)!.Value.Color.X;
+            }
+            return light / 4000;
+        }
+        var far = Foam(320);
+        Assert.IsGreaterThan(.01f, far);
+        foreach (var distance in new[] { 160, 200, 250 })
+            Assert.IsGreaterThan(.75f * far, Foam(distance), $"Foam at {distance} m, {far} far away.");
     }
 
     [TestMethod]

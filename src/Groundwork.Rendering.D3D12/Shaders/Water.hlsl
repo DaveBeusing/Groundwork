@@ -447,9 +447,8 @@ float Foam(float3 direction, float distance, float facing, float height, float3 
 {
     if (FoamShare == 0)
         return 0;
-    float pixel = distance * PixelAngle / sqrt(facing);
-    // Whitecaps that a pixel cannot tell apart become their mean.
-    float mean = Smooth(0.8, 4, pixel);
+    // Foam becomes its mean as the long waves that carry it fade along the view. Otherwise a dark band would lie before it.
+    float mean = Smooth(0, 1, distance * PixelAngle * LongNumber / facing);
     if (mean == 1)
         return FoamShare;
     // Waves break over shallow ground.
@@ -466,7 +465,7 @@ float Foam(float3 direction, float distance, float facing, float height, float3 
     amount = max(amount, shoreline * (0.8 + 0.15 * wide));
     if (amount <= 0)
         return mean * FoamShare;
-    float size = pixel * FoamScale;
+    float size = distance * PixelAngle / sqrt(facing) * FoamScale;
     float pattern = 0.35 * FoamBand(5, place, size) + 0.4 * FoamBand(17, place, size) + 0.25 * FoamBand(53, place, size);
     float foam = Smooth(0.95 - 0.7 * amount, 1.25 - 0.6 * amount, pattern) * (0.45 + 0.5 * amount);
     return lerp(foam, FoamShare, mean);

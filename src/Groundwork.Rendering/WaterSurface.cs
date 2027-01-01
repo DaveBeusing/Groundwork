@@ -660,9 +660,8 @@ internal static class WaterSurface
     {
         if (water.FoamShare == 0)
             return 0;
-        var pixel = distance * water.PixelAngle / MathF.Sqrt(facing);
-        // Whitecaps that a pixel cannot tell apart become their mean.
-        var mean = Smooth(.8f, 4, pixel);
+        // Foam becomes its mean as the long waves that carry it fade along the view. Otherwise a dark band would lie before it.
+        var mean = Smooth(0, 1, distance * water.PixelAngle * water.LongNumber / facing);
         if (mean == 1)
             return water.FoamShare;
         // Waves break over shallow ground.
@@ -671,7 +670,7 @@ internal static class WaterSurface
         var edge = water.FoamEdge - .3f - 1.4f * shallow;
         // A wave breaks along a part of its crest only.
         var place = water.FoamPlace + direction * (distance * water.FoamScale);
-        var size = pixel * water.FoamScale;
+        var size = distance * water.PixelAngle / MathF.Sqrt(facing) * water.FoamScale;
         var wide = 2.4f * Noise(water.FoamCell, place) - 1.2f;
         var amount = Smooth(edge, edge + 1.3f, height + wide);
         // Foam stays behind its crest and fades.

@@ -57,7 +57,8 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
 - **Limits of the height:** waves flatten to a quarter over shallow ground, which lets them lap at the beach, and close to a
   low camera, so they never cover it. Ice calms them, and closed ice lies still. The height fades
   from two pixels of spread and ends at half a pixel, where the surface is the sphere. At a low angle a wave of one pixel would
-  otherwise reach metres across a distant beach for a single frame. The foam that stays behind a crest fades with it.
+  otherwise reach metres across a distant beach for a single frame. The foam that stays behind a crest fades with it,
+  and its mean takes over as the long waves fade.
 - **Depth:** `WaterDepth` writes the smooth sphere, and the shape of the waves only where crests rise above its horizon for a
   low camera. Sky, clouds, fog and rain do not need more.
 - **Foam:** crests above a height break. In a storm their foam covers a tenth of the open sea, below a wind of 0.15 there is none. It stays
