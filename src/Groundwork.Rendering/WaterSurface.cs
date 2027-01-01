@@ -64,7 +64,9 @@ internal record struct WaterConstants
     // Part of the open sea under whitecaps, and the height in spreads from which a crest breaks.
     internal float FoamShare;
     internal float FoamEdge;
-    internal Vector2 Padding6;
+    // Spread of the slope of ripples that are shorter than all waves, and the shortest wave that is computed.
+    internal float Ripples;
+    internal float FirstWave;
     // The camera in the lattice of the wave groups.
     internal WaterCell GroupCell;
     internal float GroupScale;
@@ -110,7 +112,7 @@ internal static class WaterSurface
 {
     internal const int WaveCount = 24;
     private const double Gravity = 9.81;
-    private const double ShortestWave = 0.1, LongestWave = 31;
+    private const double ShortestWave = 0.25, LongestWave = 31;
     // The long half of the waves has a height that a viewer can see. The others only change the slope.
     internal const int TallWaves = 8;
     private const int FirstTall = WaveCount - TallWaves;
@@ -123,6 +125,10 @@ internal static class WaterSurface
     private const float StormVariance = 0.055f;
     // Half the refractive index step of water, and the smallest spread of the glint.
     private const float Normal = 0.02f, SmoothVariance = 0.0006f;
+    // Ripples shorter than all waves. Single ones would sparkle from frame to frame, so they only roughen the surface.
+    private const float RippleVariance = 0.014f;
+    // The simple sea leaves out the shortest waves.
+    private const int SimpleFirstWave = 6;
     // Suppress unstable half-vector orientations within 32 FP32 unit roundoffs (2^-19).
     private const float MinimumHalfVectorLengthSquared = 1f / (1L << 38);
     private const float Push = 0.6f;
@@ -286,7 +292,9 @@ internal static class WaterSurface
             spread += 0.5f * rise * rise;
         }
         constants.WaveSpread = MathF.Sqrt(spread);
-        constants.WaveReach = 3 * constants.WaveSpread;
+        constants.WaveReach = water.Simple ? 0 : 3 * constants.WaveSpread;
+        constants.Ripples = SmoothVariance + RippleVariance * water.Wind;
+        constants.FirstWave = water.Simple ? SimpleFirstWave : 0;
         constants.FoamCell = Split(water.Eye, FoamMeters, out constants.FoamPlace);
         constants.FoamScale = (float)(1 / FoamMeters);
         constants.GroupCell = Split(water.Eye, GroupMeters * longest, out constants.GroupPlace);
@@ -671,7 +679,7 @@ internal static class WaterSurface
         var push = 0f;
         // How the height and the push change along the view.
         float height = 0, heightRate = 0, pushRate = 0;
-        for (var index = WaveCount - 1; index >= 0; index--)
+        for (var index = WaveCount - 1; index >= (int)water.FirstWave; index--)
         {
             var wave = water.Waves[index];
             var vector = new Vector3(wave.X, wave.Y, wave.Z);
@@ -682,7 +690,7 @@ internal static class WaterSurface
             var flat = vector - normal * Vector3.Dot(vector, normal);
             var view = Vector3.Dot(vector, along);
             var footprint = pixel * pixel * (Vector3.Dot(flat, flat) + view * view * stretch);
-            var fade = MathF.Exp(-0.25f * footprint);
+            var fade = MathF.Exp(-0.35f * footprint);
             var weight = fade * water.Slopes[index / 4][index % 4];
             var group = index >= FirstTall ? groups[(index - FirstTall) % 3] : 0;
             weight *= 1 + GroupGain * group;
@@ -708,7 +716,7 @@ internal static class WaterSurface
         var variance = MathF.Max(water.SlopeVariance - kept / 2, 0);
         height = water.WaveSpread > 0 ? height / water.WaveSpread : 0;
         slope *= strength * Math.Clamp(1 + 2 * Skew * height, 0.4f, 1.8f);
-        return (slope, SmoothVariance + variance * strength * strength, height);
+        return (slope, water.Ripples + variance * strength * strength, height);
     }
 
     /// <summary>Part of the surface that ice covers, and its radiance.</summary>

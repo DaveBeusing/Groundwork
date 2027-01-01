@@ -61,7 +61,9 @@ cbuffer WaterFrame : register(b0)
     // Part of the open sea under whitecaps, and the height in spreads from which a crest breaks.
     float FoamShare;
     float FoamEdge;
-    float2 Padding6;
+    // Spread of the slope of ripples that are shorter than all waves, and the shortest wave that is computed.
+    float Ripples;
+    float FirstWave;
     int3 GroupCell;
     float GroupScale;
     float3 GroupPlace;
@@ -75,7 +77,6 @@ cbuffer WaterDraw : register(b1)
 Texture2D<float> SceneDepth : register(t0);
 
 static const float Normal = 0.02;
-static const float SmoothVariance = 0.0006;
 // Suppress unstable half-vector orientations within 32 FP32 unit roundoffs (2^-19).
 static const float MinimumHalfVectorLengthSquared = 1.0 / 274877906944.0;
 static const float Push = 0.6;
@@ -313,7 +314,7 @@ float3 Slope(float3 direction, float distance, float3 normal, float facing, floa
     float heightRate = 0, pushRate = 0;
     height = 0;
     [loop]
-    for (int index = WaveCount - 1; index >= 0; index--)
+    for (int index = WaveCount - 1; index >= (int)FirstWave; index--)
     {
         float4 wave = Waves[index];
         float number = sqrt(dot(wave.xyz, wave.xyz));
@@ -324,7 +325,7 @@ float3 Slope(float3 direction, float distance, float3 normal, float facing, floa
         float view = dot(wave.xyz, along);
         float footprint = pixel * pixel * (dot(flat, flat) + view * view * stretch);
         float group = index >= FirstTall ? groups[uint(index - FirstTall) % 3] : 0;
-        float fade = exp(-0.25 * footprint) * (1 + GroupGain * group);
+        float fade = exp(-0.35 * footprint) * (1 + GroupGain * group);
         float weight = fade * Slopes[uint(index) / 4][uint(index) % 4];
         float phase = wave.w + dot(wave.xyz, direction) * distance + push + GroupPhase * group;
         float sine, cosine;
@@ -345,7 +346,7 @@ float3 Slope(float3 direction, float distance, float3 normal, float facing, floa
         }
         kept += weight * weight * dot(flat, flat) / (number * number);
     }
-    variance = SmoothVariance + max(SlopeVariance - kept / 2, 0) * strength * strength;
+    variance = Ripples + max(SlopeVariance - kept / 2, 0) * strength * strength;
     height = WaveSpread > 0 ? height / WaveSpread : 0;
     return slope * (strength * clamp(1 + 2 * Skew * height, 0.4, 1.8));
 }

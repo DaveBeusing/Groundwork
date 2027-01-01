@@ -43,9 +43,11 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
   not bend the ground.
 - **Shore:** reflection and glint fade in over the first 12 cm of water. Far away the limit grows with the step of the
   stored depth.
-- **Waves:** 24 plane waves through the space of the planet, from 0.1 to 31 m, cut by the surface. They have no seam and
+- **Waves:** 24 plane waves through the space of the planet, from 0.25 to 31 m, cut by the surface. They have no seam and
   no chart, and they move with the speed of real waves of their length. Long waves push short ones. The CPU reduces their
   phase in double precision.
+- **Ripples:** shorter ones would sparkle from frame to frame in the sun. They only roughen the surface, more with more wind.
+- **Simple sea:** `RenderWater.Simple` leaves out the height and the six shortest waves. Slope, foam and wet ground stay.
 - **Direction:** a plane wave cannot turn without a jump. Each one therefore takes the direction closest to its place beside
   the wind from a fixed set of 96, and fades out where the next direction takes over. Long waves keep closer to the wind.
 - **Height:** the eight longest waves, from 5 m, have a height: a spread of 0.3 m in a fresh breeze and 0.4 m in a storm, at
@@ -101,8 +103,8 @@ the depth target always allows a shader view.
 - The proposed GPU limits at 1920x1080 on the reference laptop are 0.6 ms with the whole screen covered and 0.2 ms with a
   coast in view. They are not measured yet. `benchmarks/Measure-OpticalEffects.ps1` reports the passes as `waterUs`:
   the view `globe-down` fills the screen, and `layers-water` in `world-day` looks along the beach to the horizon.
-- On a software device the passes take three to four times as long as with the smooth sphere, which took up to 0.19 ms on the
-  reference laptop. A new GPU measurement against the limit of 0.6 ms is open.
+- On a software device the passes take 3.5 to 4 times as long as before waves had a height, and the simple sea 2 to 2.4 times.
+  Before, they took up to 0.19 ms on the reference laptop. A new GPU measurement against the limit of 0.6 ms is open.
 - The waves do not follow the coast: without a map of the ground they do not turn towards the beach. They are a picture only.
   `RenderWater.RadiusMeters` stays the level for the game.
 - The pipelines are created on the render thread in the first frame with water. How long that takes is not measured yet.
