@@ -557,7 +557,9 @@ float GatherLight(float3 direction, float behind, float3 normal, float facing, f
     }
     // Measured over the spread of the lenses, so that the ground keeps its brightness on average. Without lenses it is one.
     float gathered = (1 + LensBlur) * exp(-0.35 * spread) / (LensBlur + abs(first * second - mixed * mixed));
-    return 1 + SeabedLight * clear * (gathered - 1);
+    // Under a cloud more of the light comes from the sky, which no wave gathers.
+    float sunny = SeabedLight * Open;
+    return 1 + sunny / max(sunny + 1 - SeabedLight, 0.000001) * clear * (gathered - 1);
 }
 
 float Fresnel(float cosine, float variance)
