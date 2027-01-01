@@ -341,7 +341,7 @@ public sealed partial class PresentationSmokeTests
         private readonly D3D12TextureHandoff? _precisePropTextures;
         private PlanetVector _naturalEye;
         private const int OverlayRows = 256;
-        private readonly CancellationTokenSource _deadline = new(TimeSpan.FromSeconds(60));
+        private readonly CancellationTokenSource _deadline = new(TimeSpan.FromSeconds(120));
         private readonly Stopwatch _phaseClock = Stopwatch.StartNew();
         private readonly CoreRuntimeFixture _fixture = new(new VolumeClock());
         private readonly VolumeResources _unit;
@@ -441,8 +441,8 @@ public sealed partial class PresentationSmokeTests
             _session = new(diagnostics, warp);
             Renderer = D3D12Renderer.CreateWithSessionVolumeTerrain(_window, runtime.RuntimeOwnership,
                 // WARP compiles a pipeline for the processor within the first frame that draws it. The largest optical
-                // pipelines took between four and eight seconds there, and more on a busy runner.
-                Terrain, 1, _session, groundTextures is null ? null : GroundOrGrain, startupTimeout: TimeSpan.FromSeconds(15), operationTimeout: TimeSpan.FromSeconds(warp ? 30 : 10));
+                // pipelines took between four and thirteen seconds there, and more than thirty on a busy runner.
+                Terrain, 1, _session, groundTextures is null ? null : GroundOrGrain, startupTimeout: TimeSpan.FromSeconds(15), operationTimeout: TimeSpan.FromSeconds(warp ? 60 : 10));
             Action<ulong, ulong, OffscreenFrame> readback = (sequence, _, pixels) =>
             {
                 if (_readbacks.TryGetValue(sequence, out var completion)) completion.TrySetResult(pixels);

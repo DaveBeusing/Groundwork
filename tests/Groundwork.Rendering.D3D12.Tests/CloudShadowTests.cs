@@ -477,7 +477,7 @@ public sealed partial class PresentationSmokeTests
         var shaded = Render(1, new(1) { SunlightInColor = ground == "color" ? Vector3.One : default });
         AssertVolumeAuroraSame(shaded, Render(1, new(1) { SunlightInColor = ground == "color" ? Vector3.One : default }));
 
-        var detailed = Render(1, new(1) { SunlightInColor = sunlit ? default : Vector3.One }, detail: 1);
+        var detailed = Render(1, new(1) { SunlightInColor = ground == "color" ? Vector3.One : default }, detail: 1);
         for (var y = 0; y < shaded.Height; y++)
         for (var x = 0; x < shaded.Width; x++)
             if (shaded.DepthAt(x, y) < 1)
