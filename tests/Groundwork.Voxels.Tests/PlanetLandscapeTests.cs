@@ -39,12 +39,12 @@ public sealed class PlanetLandscapeTests
     [TestMethod]
     public void BrickRowsPartsAndScalarSamplesAreTheSame()
     {
-        foreach (var seed in Seeds)
+        foreach (var (seed, shape) in Seeds.Select(seed => (seed, Reference)).Append((42UL, Eroded)).Append((7UL, Eroded)))
         {
-            var field = Field(seed);
+            var field = Field(seed, shape);
             foreach (var key in SurfaceBricks(field).Append(new(0, 0, 0)).Append(new(-1, -1, -1)))
             {
-                var fresh = Field(seed);
+                var fresh = Field(seed, shape);
                 var store = new PlanetBrickStore(fresh, PlanetBrickStore.BrickPayloadBytes, 1);
                 using var lease = Generate(store, key);
                 for (var z = 0; z <= 32; z += 3)
@@ -211,6 +211,9 @@ public sealed class PlanetLandscapeTests
             Recipe(Rivers with { RiverDepthCells = 11 }),
             Recipe(Lakes), Recipe(Lakes with { LakeScaleCells = 641 }), Recipe(Lakes with { LakeWidthCells = 159 }), Recipe(Lakes with { LakeDepthCells = 15 }),
             Recipe(Lakes with { RiverScaleCells = 0, RiverWidthCells = 0, RiverDepthCells = 0 }),
+            Recipe(Eroded), Recipe(Eroded with { GullyDepthCells = 23 }), Recipe(Eroded with { LedgeHeightCells = 15 }),
+            Recipe(Eroded with { GullyDepthCells = 0 }), Recipe(Eroded with { LedgeHeightCells = 0 }),
+            Recipe(Reference with { GullyDepthCells = 24, LedgeHeightCells = 16 }),
         };
         Assert.HasCount(others.Length + 1, others.Append(recipe).Select(value => value.ParameterSha256).ToHashSet());
         foreach (var other in others)
@@ -226,6 +229,9 @@ public sealed class PlanetLandscapeTests
         foreach (var lakes in new[] { Lakes with { LakeScaleCells = 383 }, Lakes with { LakeWidthCells = 95 },
             Lakes with { LakeWidthCells = 161 }, Lakes with { LakeDepthCells = 3 }, Lakes with { LakeDepthCells = 41 } })
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Recipe(lakes));
+        foreach (var eroded in new[] { Eroded with { GullyDepthCells = -1 }, Eroded with { GullyDepthCells = 33 },
+            Eroded with { LedgeHeightCells = 5 }, Eroded with { LedgeHeightCells = 49 } })
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Recipe(eroded));
         Assert.ThrowsExactly<ArgumentException>(() => Recipe(Rivers with { LakeWidthCells = 160 }));
         Assert.ThrowsExactly<ArgumentException>(() => Recipe(Reference with { RiverWidthCells = 112 }));
         Assert.ThrowsExactly<InvalidOperationException>(() => new PlanetDensityField(new PlanetDescriptor(World, Planet, 42, 1, 1, 1,
@@ -247,6 +253,71 @@ public sealed class PlanetLandscapeTests
         Assert.AreEqual(expected, actual);
     }
 
+    [TestMethod]
+    [DataRow(42UL, "310d60cc0d7f4095b44f452e9755f99ffb62bba1021d0c860183f7efcd05ddcc")]
+    [DataRow(7UL, "0c535a58dbb58bc4de903d06219ca2c5ee921f0a6521efa711d8bf075d4bad5d")]
+    public void GroundOfTheErodedRecipeIsFrozen(ulong seed, string expected)
+    {
+        var field = Field(seed, Eroded);
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var key in SurfaceBricks(field))
+            hash.AppendData(Convert.FromHexString(Hash(field, key)));
+        var actual = Convert.ToHexStringLower(hash.GetHashAndReset());
+        Assert.AreEqual(expected, actual);
+    }
+
+    [TestMethod]
+    public void ErosionShapesMountainsAndLeavesTheRest()
+    {
+        // Without lakes, because other slopes have lakes at other places.
+        var shape = Rivers with { GullyDepthCells = Eroded.GullyDepthCells, LedgeHeightCells = Eroded.LedgeHeightCells };
+        foreach (var seed in Seeds)
+        {
+            PlanetDensityField eroded = Field(seed, shape), smooth = Field(seed, Rivers);
+            var random = new Random(6);
+            int mountains = 0, changed = 0;
+            double before = 0, after = 0, highest = 0, old = 0;
+            for (var i = 0; i < 12_000; i++)
+            {
+                var direction = Direction(random);
+                var place = At(direction, Radius);
+                var landscape = smooth.SampleLandscape(place);
+                double a = Ground(smooth, direction), b = Ground(eroded, direction);
+                if (landscape.Mountain == 0)
+                {
+                    Assert.AreEqual(a, b, $"{seed} {place}");
+                    continue;
+                }
+                Assert.IsLessThan(Eroded.GullyDepthCells + 2.5, Math.Abs(a - b), $"{seed} {place}");
+                old = Math.Max(old, a);
+                highest = Math.Max(highest, b);
+                if (landscape.Mountain < .5f)
+                    continue;
+                mountains++;
+                changed += Math.Abs(a - b) > 1 ? 1 : 0;
+                before += Bend(smooth, direction, a);
+                after += Bend(eroded, direction, b);
+            }
+            Console.WriteLine($"{seed}: {mountains} places, {100.0 * changed / mountains:F0} % changed, bend {before / mountains:F2} to {after / mountains:F2}, highest {old:F0} to {highest:F0}");
+            Assert.IsGreaterThan(1.3 * before, after);
+            Assert.IsGreaterThan(.9 * old, highest);
+        }
+
+        static double Ground(PlanetDensityField field, (double X, double Y, double Z) direction) =>
+            field.SampleLandform(At(direction, Radius)).Elevation / (double)PlanetDensityField.UnitsPerCell;
+
+        // Height of a place against the mean of two others 16 cells beside it.
+        static double Bend(PlanetDensityField field, (double X, double Y, double Z) direction, double height)
+        {
+            var (x, y, z) = direction;
+            var length = Math.Sqrt(x * x + y * y + z * z);
+            var side = Math.Abs(y) < .7 * length ? (-z, 0d, x) : (0d, z, -y);
+            var scale = 16d / Radius * length / Math.Sqrt(side.Item1 * side.Item1 + side.Item2 * side.Item2 + side.Item3 * side.Item3);
+            var (sx, sy, sz) = (side.Item1 * scale, side.Item2 * scale, side.Item3 * scale);
+            return Math.Abs(height - (Ground(field, (x + sx, y + sy, z + sz)) + Ground(field, (x - sx, y - sy, z - sz))) / 2);
+        }
+    }
+
     private static readonly PlanetLandscapeShape Small = new()
     {
         ContinentScaleCells = 256, RangeScaleCells = 256, RidgeScaleCells = 256, HillScaleCells = 64, SeaPermille = 500,
@@ -259,7 +330,10 @@ public sealed class PlanetLandscapeTests
     internal static readonly PlanetLandscapeShape Lakes = Rivers with
         { LakeScaleCells = 640, LakeWidthCells = 160, LakeDepthCells = 14 };
 
-    private static IEnumerable<PlanetDensityField> Fields() => Seeds.Select(seed => Field(seed)).Append(Field(42, Rivers)).Append(Field(42, Lakes));
+    internal static readonly PlanetLandscapeShape Eroded = Lakes with { GullyDepthCells = 24, LedgeHeightCells = 16 };
+
+    private static IEnumerable<PlanetDensityField> Fields() =>
+        Seeds.Select(seed => Field(seed)).Append(Field(42, Rivers)).Append(Field(42, Lakes)).Append(Field(42, Eroded));
 
     internal static PlanetLandscapeRecipe Recipe(PlanetLandscapeShape shape) => new(shape, 48, 7, 19);
 
