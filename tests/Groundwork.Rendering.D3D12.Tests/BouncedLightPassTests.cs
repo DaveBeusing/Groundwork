@@ -6,10 +6,11 @@ public sealed partial class PresentationSmokeTests
 {
     // The picture of the adapter against the probes of the processor, after the same frames.
     [TestMethod]
-    [DataRow("cave", 0f)]
-    [DataRow("gorge", 0f)]
-    [DataRow("room", 10f)]
-    public void WarpBouncedLightMatchesTheReference(string name, float lamp)
+    [DataRow("cave", 0f, false)]
+    [DataRow("cave", 0f, true)]
+    [DataRow("gorge", 0f, false)]
+    [DataRow("room", 10f, false)]
+    public void WarpBouncedLightMatchesTheReference(string name, float lamp, bool drops)
     {
         const int Width = 96, Height = 64;
         const float FieldOfView = 1.2f;
@@ -32,14 +33,18 @@ public sealed partial class PresentationSmokeTests
         {
             Sunlight = sun, PropOrigin = new(scene.Origin.X, scene.Origin.Y, scene.Origin.Z), PropEye = place, BouncedLight = new(1),
         };
-        var gpu = new GpuDevice(true, enableDebugLayer: true, enableDred: true, region: new([new(mesh, Vector3.Zero)]));
+        // Some lists are recorded and then dropped, also the one that brings a new surface.
+        var drop = false;
+        var hooks = new GpuRetirementTestHooks(RejectRecordedPlan: _ => drop);
+        var gpu = new GpuDevice(true, enableDebugLayer: true, enableDred: true, retirementHooks: hooks, region: new([new(mesh, Vector3.Zero)]));
         using (gpu)
         {
             ulong sequence = 0;
             var even = Picture(drawn with { BouncedLight = null });
             // No surface, no strength and no option give the same picture.
             Assert.IsTrue(even.SequenceEqual(Picture(drawn)));
-            gpu.ActiveMeshGeometry!.BouncedSurface = surface;
+            var old = drops ? BouncedLightScene.Gorge().Surface() : surface;
+            gpu.ActiveMeshGeometry!.BouncedSurface = old;
             Assert.IsTrue(even.SequenceEqual(Picture(drawn with { BouncedLight = new(0) })));
             Assert.IsTrue(even.SequenceEqual(Picture(drawn with { BouncedLight = null })));
 
@@ -50,9 +55,18 @@ public sealed partial class PresentationSmokeTests
             byte[] picture = [];
             for (var frame = 0; frame < 24; frame++)
             {
-                constants = BouncedLightConstants.Create(surface, sun, 1, eye, eye + RenderSunlight.EyeOffset.X * right + RenderSunlight.EyeOffset.Y * up,
+                if (drops && frame == 6)
+                    gpu.ActiveMeshGeometry.BouncedSurface = old = surface;
+                constants = BouncedLightConstants.Create(old, sun, 1, eye, eye + RenderSunlight.EyeOffset.X * right + RenderSunlight.EyeOffset.Y * up,
                     Vector3.Normalize(new((float)place.X, (float)place.Y, (float)place.Z)), scene.Origin, null, schedule.Epoch);
-                probes.Update(surface, constants, schedule.Next(surface, constants, GridPoint.Floor(scene.Origin.X, scene.Origin.Y, scene.Origin.Z)));
+                var entries = schedule.Next(old, constants, GridPoint.Floor(scene.Origin.X, scene.Origin.Y, scene.Origin.Z));
+                if (drop = drops && frame is (0 or 1 or 6 or 9))
+                {
+                    Assert.ThrowsExactly<InvalidOperationException>(() => Picture(drawn));
+                    drop = false;
+                    continue;
+                }
+                probes.Update(old, constants, entries);
                 schedule.Confirm();
                 picture = Picture(drawn);
             }
@@ -98,5 +112,41 @@ public sealed partial class PresentationSmokeTests
             }
         }
         AssertCleanDiagnostics(new(gpu.Adapter, gpu.DebugLayerEnabled, gpu.DredEnabled, gpu.FinalDebugSummary, null), true);
+    }
+
+    // A still view otherwise keeps its image, and after an edit draws only the part that the edit covers.
+    [TestMethod]
+    public void WarpBouncedLightDrawsTheWholeImageOfAStillView()
+    {
+        var scene = BouncedLightScene.Gorge();
+        var eye = new Vector3(31.2f, 24, 20.6f);
+        var view = Matrix4x4.CreateLookTo(eye, Vector3.Normalize(new(0.35f, 1, 0.3f)), Vector3.UnitZ);
+        RenderMeshRegion before = new([new(scene.Mesh(), Vector3.Zero)]);
+        scene.Fill((31, 34, 18), (32, 35, 19), true);
+        var mesh = scene.Mesh();
+        RenderMeshRegion after = new([new(mesh, Vector3.Zero)]);
+        var drawn = new RenderScene(Matrix4x4.Identity, Vector4.One, view, 1.2f, 0.1f, 200)
+        {
+            Sunlight = new(Vector3.Normalize(new(0.35f, -0.6f, 0.72f)), new(0.9f), new(0.4f)),
+            PropOrigin = new(scene.Origin.X, scene.Origin.Y, scene.Origin.Z),
+            PropEye = new(scene.Origin.X + eye.X, scene.Origin.Y + eye.Y, scene.Origin.Z + eye.Z),
+        };
+        Assert.IsNotNull(Damage(null));
+        Assert.IsNull(Damage(new(1)));
+
+        GpuDevice.ScreenDamage? Damage(RenderBouncedLight? light)
+        {
+            using var gpu = new GpuDevice(true, region: before);
+            var frame = new RenderFrame(1, Vector4.Zero, drawn with { BouncedLight = light });
+            using var target = gpu.CreateSkyTimingTargetForTests(96, 64, preservesColor: true);
+            gpu.ActiveMeshGeometry!.BouncedSurface = scene.Surface(mesh);
+            gpu.RenderDamageReadbackForTests(target, frame, out _);
+            var old = gpu.ActiveMeshGeometry;
+            gpu.ActiveMeshGeometry = gpu.PrepareMeshGeometry(after);
+            gpu.ActiveMeshGeometry.BouncedSurface = old.BouncedSurface;
+            old.Dispose();
+            gpu.RenderDamageReadbackForTests(target, frame with { Sequence = 2 }, out var damage);
+            return damage;
+        }
     }
 }

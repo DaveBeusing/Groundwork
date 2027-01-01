@@ -118,8 +118,8 @@ Hit Cast(float3 start, float3 direction, float range, bool leave)
                 return MakeHit(found, entry <= 0 ? distance : min(-height / facing, next), behind, false);
             }
             // A surface close to the border of its cell can leave no room behind it. The cell knows if rock follows.
-            uint way = side.x <= side.y && side.x <= side.z ? (direction.x < 0 ? 0 : 1) :
-                side.y <= side.z ? (direction.y < 0 ? 2 : 3) : (direction.z < 0 ? 4 : 5);
+            uint way = side.x <= side.y && side.x <= side.z ? (direction.x < 0 ? 0 : 3) :
+                side.y <= side.z ? (direction.y < 0 ? 1 : 4) : (direction.z < 0 ? 2 : 5);
             rock = (color >> (RockShift + way) & 1) != 0 ? found : None;
             previous = facing < 0 ? found : None;
         }

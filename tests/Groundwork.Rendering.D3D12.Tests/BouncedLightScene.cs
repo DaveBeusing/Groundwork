@@ -111,8 +111,13 @@ internal sealed class BouncedLightScene
         return BouncedLightSurface.TryCreate([new(mesh, 0, mesh.Positions.Length / 3)], Origin, 2 << 20)!;
     }
 
+    /// <param name="sun">In the directions of the path tracer, like the eye.</param>
+    /// <param name="up">Direction in the turned scene. Null turns the up of the path tracer.</param>
     internal BouncedLightConstants Constants(BouncedLightSurface surface, in RenderSunlight sun, Vector3 eye, Vector3? up = null) =>
-        BouncedLightConstants.Create(surface, sun, 1, eye, eye, up ?? Vector3.UnitZ, Origin, new(0.5f), 0);
+        BouncedLightConstants.Create(surface, sun with { Direction = Way(sun.Direction) }, 1, Place(eye), Place(eye), up ?? Way(Vector3.UnitZ),
+            Origin, Reflectance, 0);
+
+    private static readonly Vector3 Reflectance = new(0.5f);
 
     /// <summary>Every probe that ground can ask for.</summary>
     internal static uint[] Entries(BouncedLightSurface surface, in BouncedLightConstants constants, in (double X, double Y, double Z) origin)
@@ -129,9 +134,10 @@ internal sealed class BouncedLightScene
     }
 
     /// <summary>The exact light of a surface from all sides except straight from the sun, by following paths.</summary>
-    internal Vector3 Follow(in BouncedLightConstants constants, Vector3 place, Vector3 normal, int paths, int bounces, int seed)
+    internal Vector3 Follow(in RenderSunlight sun, Vector3 place, Vector3 normal, int paths, int bounces, int seed)
     {
         var random = new Random(seed);
+        var ground = PropSkyLight.GroundLight(Vector3.UnitZ, Reflectance, sun);
         var sum = Vector3.Zero;
         for (var path = 0; path < paths; path++)
         {
@@ -142,15 +148,15 @@ internal sealed class BouncedLightScene
                 var direction = Cosine(side, random);
                 if (!Cast(at + side * 0.001f, direction, out var distance, out var hit, out var color))
                 {
-                    sum += share * (Vector3.Dot(direction, constants.Up) > 0 ? constants.Sky : constants.Ground);
+                    sum += share * (direction.Z > 0 ? sun.Ambient : ground);
                     break;
                 }
                 at += direction * distance;
                 side = hit;
                 share *= color;
-                var facing = Vector3.Dot(side, constants.Light);
-                if (facing > 0 && !Cast(at + side * 0.001f, constants.Light, out _, out _, out _))
-                    sum += share * constants.Direct * facing;
+                var facing = Vector3.Dot(side, sun.Direction);
+                if (facing > 0 && !Cast(at + side * 0.001f, sun.Direction, out _, out _, out _))
+                    sum += share * sun.Direct * facing;
             }
         }
         return sum / paths;

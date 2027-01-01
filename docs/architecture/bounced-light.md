@@ -17,11 +17,11 @@ and its pixels do not change. [#621](https://github.com/DaveBeusing/Groundwork/i
 ## Surface
 
 The rays do not meet triangles but cells of one metre, `BouncedLightSurface`. A cell keeps the mean color and the mean plane
-of the triangles in it. The window has 128 cells per axis around the middle of the near terrain. Only bricks of 8 x 8 x 8 cells
-with ground take memory: about 0.2 MiB for hills with a cave, and at most 2 MiB. Above that limit the frame keeps
+of the triangles in it, and which neighbors without surface are rock. The window has
+128 cells per axis around the middle of the near terrain. Only bricks of 8 x 8 x 8 cells with ground take memory: about 0.2 MiB for hills with a cave, and at most 2 MiB. Above that limit the frame keeps
 its even light.
 
-The cells form on the thread that stages the terrain. That took 15 to 17 ms for 130,000 to 150,000 triangles on a cloud
+The cells form on the thread that stages the terrain. That took 18 to 22 ms for 130,000 to 150,000 triangles on a cloud
 processor. A generation that shares all near triangles with the one before also shares its cells.
 
 ## Probes
@@ -35,6 +35,8 @@ names its place. Places stay fixed in memory while the cascades follow the eye, 
   20 frames.
 - **Several bounces:** a ray that meets ground takes the sun there, tested with a second ray, and the light of the probes
   from the update before. Every round adds one bounce.
+- **Dropped frames:** a frame that never reaches the graphics card gives its probes and its surface back to the next one.
+- **Still views:** the renderer does not reuse an old image while this light is on, because the light goes on changing.
 - **Two passes:** `TraceCS` writes results beside the probes and `StoreCS` copies them, so no probe reads light of its own frame.
 - **No leaks:** a pixel uses the eight probes around it. A probe counts only within its open distance and in front of the
   surface. Probes inside rock move into the air beside it, or do not count at all.
@@ -48,15 +50,15 @@ image with it. Portable tests compare the reference with exact light paths throu
 
 | Scene | Error of the mean light | Mean error per face of 1 m |
 | --- | --- | --- |
-| Cave mouth, sun | -0.3 % | 13 % |
-| Cave mouth, sky only | -4.6 % | 16 % |
-| Gorge, sun | -0.4 % | 5 % |
-| Gorge, sky only | -4.3 % | 6 % |
-| Room with a window, sun | +0.2 % | 23 % |
-| Room with a window, sky only | -0.6 % | 31 % |
+| Cave mouth | -8 to +7 % | 11 to 20 % |
+| Gorge | -5 to +8 % | 3 to 9 % |
+| Room with a window of 4 x 3 m | -9 to +14 %, up to +39 % with walls on whole metres | 19 to 44 % |
+| Open slope of 15 to 60 degrees | -6 to -1 % | |
 
-A closed room takes at most 1.0 % of the light outside through its walls of one metre, 0.09 % in the mean. After a dig the light
-has reached 72 % after 10 frames and 97 % after 30.
+The ranges cover sun and sky only, several places on the grid, among them walls exactly on whole metres, and random
+turns of the scene. The absolute error in the room is small: the exact light there is 3 to 4 % of the open sky. A
+closed room takes at most 0.1 % of the light outside through its walls of one metre in the mean, and 2.6 % at its worst face. After a dig the
+light has reached 72 % after 10 frames and 97 % after 30.
 
 ## Cost
 
