@@ -13,7 +13,7 @@ public sealed partial class PropCellAdmission
         8L * limits.Cells + 20L * models + 7 * 32 + 2 * 128;
 
     // Cells have immutable keys and staged instances have strictly increasing ordinals.
-    // Visit cells in key order, then stable-count by the at most 96 model/material/LOD
+    // Visit cells in key order, then stable-count by the at most 128 model/material/LOD
     // groups. This preserves the complete public order without N log N large-record comparisons.
     private sealed class SelectionOrder
     {
