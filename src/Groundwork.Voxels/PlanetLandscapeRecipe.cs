@@ -24,6 +24,10 @@ public sealed record PlanetLandscapeShape
     public required int MountainHeightCells { get; init; }
     /// <summary>Rough ground in the mountains. Plains get a quarter of it and shores less.</summary>
     public required int DetailHeightCells { get; init; }
+    /// <summary>Depth of the channels that water has cut into the slopes of mountains, or 0 for smooth slopes.</summary>
+    public int GullyDepthCells { get; init; }
+    /// <summary>Thickness of the rock layers that form ledges and steps in the mountains, or 0 for none.</summary>
+    public int LedgeHeightCells { get; init; }
     /// <summary>Distance from one river to the next, or 0 for a planet without rivers.</summary>
     public int RiverScaleCells { get; init; }
     /// <summary>Width of the water where a river meets the sea. It narrows to a quarter of that inland.</summary>
@@ -78,21 +82,28 @@ public sealed class PlanetLandscapeRecipe
         }
         else if (shape.LakeWidthCells != 0 || shape.LakeDepthCells != 0)
             throw new ArgumentException("A planet without lakes has no width or depth for them.", nameof(shape));
+        Range(shape.GullyDepthCells, 0, 32, nameof(shape));
+        // Thinner layers would be steps of the lattice, thicker ones hills of their own.
+        if (shape.LedgeHeightCells != 0)
+            Range(shape.LedgeHeightCells, 6, 48, nameof(shape));
+        var eroded = shape.GullyDepthCells != 0 || shape.LedgeHeightCells != 0;
         if (!PlanetDensityField.CanReuse(materialScaleCells))
             throw new ArgumentOutOfRangeException(nameof(materialScaleCells), "Expected 24 to 32768 cells, a power of two or three times one.");
 
         Shape = shape;
         const int unit = PlanetDensityField.UnitsPerCell;
-        var low = -(shape.SeaDepthCells + shape.HillHeightCells + shape.DetailHeightCells) * unit;
-        var high = (shape.PlainHeightCells + shape.HillHeightCells + shape.MountainHeightCells + shape.DetailHeightCells) * unit;
+        // A ledge moves the ground by less than a tenth of its height.
+        var ledge = (shape.LedgeHeightCells + 9) / 10;
+        var low = -(shape.SeaDepthCells + shape.HillHeightCells + shape.DetailHeightCells + ledge + shape.GullyDepthCells) * unit;
+        var high = (shape.PlainHeightCells + shape.HillHeightCells + shape.MountainHeightCells + shape.DetailHeightCells + ledge) * unit;
         // Holds the materials and the outer bounds of the elevation for the shared parts of the field.
         Envelope = new(ContinentScale, low, high, new(1, 0), new(1, 0), new(1, 0), materialScaleCells, baseMaterial, alternateMaterial);
 
         // PLS1, the eleven values without rivers as signed Int32, material scale, and both materials as UInt16, little endian.
         // With rivers it is PLS2, and their three values follow at the end. With lakes it is PLS3, and the three values of
-        // the rivers, which may be zero, and of the lakes follow.
-        Span<byte> canonical = stackalloc byte[lakes ? 80 : rivers ? 68 : 56];
-        (lakes ? "PLS3"u8 : rivers ? "PLS2"u8 : "PLS1"u8).CopyTo(canonical);
+        // the rivers, which may be zero, and of the lakes follow. With gullies or ledges it is PLS4: rivers, lakes, then those two.
+        Span<byte> canonical = stackalloc byte[eroded ? 88 : lakes ? 80 : rivers ? 68 : 56];
+        (eroded ? "PLS4"u8 : lakes ? "PLS3"u8 : rivers ? "PLS2"u8 : "PLS1"u8).CopyTo(canonical);
         ReadOnlySpan<int> values =
         [
             shape.ContinentScaleCells, shape.RangeScaleCells, shape.RidgeScaleCells, shape.HillScaleCells,
@@ -103,17 +114,22 @@ public sealed class PlanetLandscapeRecipe
             BinaryPrimitives.WriteInt32LittleEndian(canonical[(4 + 4 * index)..], values[index]);
         BinaryPrimitives.WriteUInt16LittleEndian(canonical[52..], baseMaterial);
         BinaryPrimitives.WriteUInt16LittleEndian(canonical[54..], alternateMaterial);
-        if (rivers || lakes)
+        if (rivers || lakes || eroded)
         {
             BinaryPrimitives.WriteInt32LittleEndian(canonical[56..], shape.RiverScaleCells);
             BinaryPrimitives.WriteInt32LittleEndian(canonical[60..], shape.RiverWidthCells);
             BinaryPrimitives.WriteInt32LittleEndian(canonical[64..], shape.RiverDepthCells);
         }
-        if (lakes)
+        if (lakes || eroded)
         {
             BinaryPrimitives.WriteInt32LittleEndian(canonical[68..], shape.LakeScaleCells);
             BinaryPrimitives.WriteInt32LittleEndian(canonical[72..], shape.LakeWidthCells);
             BinaryPrimitives.WriteInt32LittleEndian(canonical[76..], shape.LakeDepthCells);
+        }
+        if (eroded)
+        {
+            BinaryPrimitives.WriteInt32LittleEndian(canonical[80..], shape.GullyDepthCells);
+            BinaryPrimitives.WriteInt32LittleEndian(canonical[84..], shape.LedgeHeightCells);
         }
         ParameterSha256 = Convert.ToHexStringLower(SHA256.HashData(canonical));
 

@@ -149,6 +149,68 @@ public sealed class PlanetOpticalDistantTerrainTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void DryShoresStayAboveTheWaterAroundTheWindow(bool lakes)
+    {
+        var source = PlanetLandscapeTests.Field(42, lakes ? PlanetLandscapeTests.Lakes : null);
+        var radius = source.Descriptor.RadiusMeters;
+        // Evenly spread places on flat, dry ground close to the sea or to a lake.
+        var beaches = Enumerable.Range(0, lakes ? 200_000 : 20_000).Select(index =>
+        {
+            var x = 1 - (2 * index + 1) / (lakes ? 200_000d : 20_000);
+            var (sin, cos) = Math.SinCos(index * 2.399963229728653);
+            var side = Math.Sqrt(1 - x * x);
+            return new PlanetVector(x, side * sin, side * cos);
+        }).Where(direction => (!lakes || Level(direction) > 0) && Height(direction) - Level(direction) is > 0.3 and < 1.5).Take(12).ToArray();
+        Assert.HasCount(12, beaches);
+        double dry = 0, flooded = 0;
+        foreach (var beach in beaches)
+        {
+            var window = Window(source, beach);
+            var sheet = PlanetDistantTerrain.Build(source, window, Range);
+            var half = window.Width * PlanetDescriptor.BrickEdge / 2f;
+            var origin = sheet.Mesh.Origin;
+            foreach (var triangle in sheet.Mesh.Triangles)
+            {
+                var middle = (triangle.A.Position + triangle.B.Position + triangle.C.Position) / 3;
+                var offset = Vector3.Abs(middle - new Vector3(half));
+                var reach = Math.Max(offset.X, Math.Max(offset.Y, offset.Z));
+                if (reach <= half || reach > half + 8)
+                    continue;
+                double x = origin.X + (double)middle.X, y = origin.Y + (double)middle.Y, z = origin.Z + (double)middle.Z;
+                var length = Math.Sqrt(x * x + y * y + z * z);
+                var place = new PlanetVector(x / length, y / length, z / length);
+                var level = Level(place);
+                if (lakes && level == 0 || Height(place) - level is not (> 0.1 and < 2))
+                    continue;
+                var area = Vector3.Cross(triangle.B.Position - triangle.A.Position, triangle.C.Position - triangle.A.Position).Length() / 2;
+                dry += area;
+                if (length < radius + level)
+                    flooded += area;
+            }
+        }
+        Assert.IsGreaterThan(500, dry);
+        Assert.IsLessThan(0.1, flooded / dry, "Water must not flood dry ground around the window.");
+
+        double Level(PlanetVector direction)
+        {
+            var found = new PlanetLake[1];
+            return source.FindLakes(new((long)(direction.X * radius), (long)(direction.Y * radius), (long)(direction.Z * radius)), 0, found) == 0
+                ? 0 : found[0].LevelCells;
+        }
+
+        double Height(PlanetVector direction)
+        {
+            var height = 0d;
+            for (var iteration = 0; iteration < 4; iteration++)
+                height = Elevation(source, new((long)Math.Round(direction.X * (radius + height)),
+                    (long)Math.Round(direction.Y * (radius + height)), (long)Math.Round(direction.Z * (radius + height))));
+            return height;
+        }
+    }
+
+    [TestMethod]
     public void SheetIsClosedBetweenTheWindowAndItsRange()
     {
         var source = Field(1);
@@ -229,6 +291,7 @@ public sealed class PlanetOpticalDistantTerrainTests
         foreach (var range in new[] { double.NaN, 0, PlanetDistantTerrain.MinimumRangeCells - 1, PlanetDistantTerrain.MaximumRangeCells + 1 })
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => PlanetDistantTerrain.Build(source, window, range));
         Assert.ThrowsExactly<ArgumentException>(() => PlanetDistantTerrain.Build(Field(1, 43), window, Range));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => PlanetDistantTerrain.Build(source, window, Range, -1));
         Assert.ThrowsExactly<ArgumentException>(() => PlanetDistantTerrain.Build(new CustomSource(source.Descriptor), window, Range));
         var deep = VolumeStreamingSelection.Select(source.Descriptor, new(0, 100, 0), new(1, 0, 0));
         Assert.ThrowsExactly<ArgumentException>(() => PlanetDistantTerrain.Build(source, deep, Range));

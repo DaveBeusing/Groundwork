@@ -171,7 +171,7 @@ internal sealed unsafe partial class GpuDevice
                 ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
                 DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &textureRange },
             };
-        D3D12_DESCRIPTOR_RANGE* terrainRanges = stackalloc D3D12_DESCRIPTOR_RANGE[3];
+        D3D12_DESCRIPTOR_RANGE* terrainRanges = stackalloc D3D12_DESCRIPTOR_RANGE[4];
         if (terrainAppearance)
         {
             terrainRanges[0] = range;
@@ -258,29 +258,56 @@ internal sealed unsafe partial class GpuDevice
             }
         }
         uint parameterCount = litFusion || propMaterials ? 5u : fusedSky || props || texture || terrainAppearance ? 3u : shadow ? 2u : 1u;
+        if (props)
+        {
+            // Constants and map, which lie next to each other in every block of ground descriptors.
+            terrainRanges[0] = new()
+            {
+                RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_CBV, NumDescriptors = 1, BaseShaderRegister = 3,
+            };
+            terrainRanges[1] = new()
+            {
+                RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV, NumDescriptors = 1, RegisterSpace = 2,
+                OffsetInDescriptorsFromTableStart = 1,
+            };
+            parameters[parameterCount++] = new()
+            {
+                ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+                ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+                DescriptorTable = new() { NumDescriptorRanges = 2, pDescriptorRanges = terrainRanges },
+            };
+        }
         if (snowGround)
         {
             var snowRange = new D3D12_DESCRIPTOR_RANGE
             {
                 RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_CBV,
-                NumDescriptors = 1, BaseShaderRegister = 2,
+                NumDescriptors = 2, BaseShaderRegister = 2,
                 OffsetInDescriptorsFromTableStart = SnowGroundDescriptorOffset,
+            };
+            var cloudShadowRange = new D3D12_DESCRIPTOR_RANGE
+            {
+                RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
+                NumDescriptors = 1, RegisterSpace = 2,
+                OffsetInDescriptorsFromTableStart = CloudShadowGroundDescriptor + 1,
             };
             if (fusedSky && !litFusion)
             {
                 terrainRanges[0] = snowRange;
+                terrainRanges[1] = cloudShadowRange;
                 parameters[parameterCount++] = new()
                 {
                     ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
                     ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
-                    DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = terrainRanges },
+                    DescriptorTable = new() { NumDescriptorRanges = 2, pDescriptorRanges = terrainRanges },
                 };
             }
             else
             {
                 terrainRanges[0] = range;
-                var ranges = terrainAppearance ? 3u : 2u;
-                terrainRanges[ranges - 1] = snowRange;
+                var ranges = terrainAppearance ? 4u : 3u;
+                terrainRanges[ranges - 2] = snowRange;
+                terrainRanges[ranges - 1] = cloudShadowRange;
                 parameters[1].DescriptorTable = new() { NumDescriptorRanges = ranges, pDescriptorRanges = terrainRanges };
                 parameterCount = Math.Max(parameterCount, 2u);
             }
@@ -677,6 +704,14 @@ internal sealed unsafe partial class GpuDevice
                 pass != GpuPassPlan.TransparentProps)
                 FinishFusedTerrainOutputPass(commands, ref fusedOutput);
             _resourceDiagnostics?.BeginPass(pass == GpuPassPlan.DepthClear ? GpuPassPlan.Clear : pass);
+            if (stage == 0 && _recordingCloudShadow)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.CloudShadowStart = shadowTiming.Stamp(commands, ref timingLayout);
+                WriteCloudShadow(commands, target, frame.Scene!.Value);
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.CloudShadowEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
             if (pass == GpuPassPlan.Clear || (pass == GpuPassPlan.DepthClear && emptyDamage.HasValue))
             {
                 ObserveUse(target.Buffer);

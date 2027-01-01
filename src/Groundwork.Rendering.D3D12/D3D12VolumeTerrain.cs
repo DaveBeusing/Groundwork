@@ -47,6 +47,9 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// <summary>Optional sea around the planet. Only the scene color output draws it.</summary>
     public RenderWater? Water { get; init; }
 
+    /// <summary>Optional shade of the cloud layers of <see cref="Sky"/> on terrain and props.</summary>
+    public RenderCloudShadows? CloudShadows { get; init; }
+
     /// <summary>Optional canonical sky for this volume view.</summary>
     public RenderSky? Sky { get; init; }
 }
@@ -79,6 +82,9 @@ public sealed partial class D3D12Renderer
     private AcknowledgedVolumeView? _acknowledgedVolumeView;
     private VolumeMask? _volumeMask;
     private VolumeMask? _volumeConfirmedMask;
+    // Waits until the render owner has settled the preceding submission.
+    private VolumeMask? _volumeRequestedHold;
+    private ulong _volumeHoldSequence;
     private int _volumeClosed;
     private bool VolumeAdmissionOpen => Volatile.Read(ref _volumeClosed) == 0 && _meshRuntimeFence is { IsOpen: true };
 
@@ -218,11 +224,15 @@ public sealed partial class D3D12Renderer
                 return RenderSubmissionResult.Closed;
             if (_volume is null || view.RendererEpoch != _volumeEpoch || !_volume.CanRequestMask(view))
                 return RenderSubmissionResult.InvalidFrame;
+            if (sequence <= _volumeHoldSequence)
+                return RenderSubmissionResult.StaleSequence;
             var previous = _volumeMask;
             _volumeMask = new(view, sequence);
             result = _admission.TrySubmitPairedMask(new(sequence, clearColor) { Sky = sky });
             if (result is not (RenderSubmissionResult.Accepted or RenderSubmissionResult.Replaced))
                 _volumeMask = previous;
+            else
+                _volumeRequestedHold = null;
         }
 
         if (result is RenderSubmissionResult.Accepted or RenderSubmissionResult.Replaced)
@@ -249,6 +259,46 @@ public sealed partial class D3D12Renderer
                 return false;
             _volumeConfirmedMask = new(view, sequence);
             return true;
+        }
+    }
+
+    /// <summary>Keeps the last presented image in the window instead of a mask until the terrain of a new view replaces it.</summary>
+    /// <param name="view">The held view that the next terrain will publish.</param>
+    /// <param name="sequence">Identifies the hold in the terrain journal. Later frames need a higher sequence.</param>
+    /// <returns>False when terrain is not the last image of this renderer, or this view already has a hold. Submit a mask then.</returns>
+    /// <remarks>Nothing is presented, so do not wait for <paramref name="sequence"/>. The renderer confirms the view after
+    /// the preceding submission has settled and before it reports terrain staged after this call as ready. The image
+    /// shows the previous view while movement is held. Use a mask where that would mislead, such as for a distant destination.
+    /// A confirmed view accepts no mask. To show one while the terrain takes long, change the view again.</remarks>
+    public bool TryHoldTerrainImage(VolumeViewIdentity view, ulong sequence)
+    {
+        lock (_volumeGate)
+        {
+            if (!VolumeAdmissionOpen || _volume is null || view.RendererEpoch != _volumeEpoch ||
+                _volumeRequestedHold?.View == view || _volumeInstalled is not { } installed || _volumeMask?.Sequence > installed.Frame ||
+                Read() is not { Lifecycle: RendererLifecycle.Running } status ||
+                sequence <= Math.Max(_volumeHoldSequence, status.LastAcceptedSequence) ||
+                status.LastPresentedSequence < installed.Frame || !_volume.CanRequestMask(view))
+                return false;
+            _volumeRequestedHold = new(view, sequence);
+            _volumeHoldSequence = sequence;
+        }
+
+        Wake();
+        return true;
+    }
+
+    // The render owner calls this only while no submission is in flight.
+    private void ConfirmVolumeHold()
+    {
+        if (_volumeRequestedHold is not { } hold)
+            return;
+        _volumeRequestedHold = null;
+        if (VolumeAdmissionOpen && _volume!.CanRequestMask(hold.View) &&
+            _volume.ConfirmMask(hold.View, _volumeAuthority, hold.Sequence))
+        {
+            _volumeConfirmedMask = hold;
+            _acknowledgedVolumeView = null;
         }
     }
 
@@ -445,7 +495,7 @@ public sealed partial class D3D12Renderer
             if (_volumeStaged is not null)
                 return MeshReplacementSubmissionResult.Backpressure;
             if (_volumeStage is not { Native: not null } stage || stage.Lease.Info.Generation != generation ||
-                stage.Lease.Info.View != camera.View || sequence <= Read().LastAcceptedSequence)
+                stage.Lease.Info.View != camera.View || sequence <= Math.Max(_volumeHoldSequence, Read().LastAcceptedSequence))
                 return MeshReplacementSubmissionResult.StaleGeneration;
 
             var registration = _volume.TryRegisterPreparedFrame(_volumeAuthority!, stage.Lease, sequence);
@@ -515,6 +565,7 @@ public sealed partial class D3D12Renderer
             Fog = camera.Fog,
             Rain = camera.Rain,
             Water = camera.Water,
+            CloudShadows = camera.CloudShadows,
             Sunlight = camera.Sunlight,
             TerrainMaterial = camera.TerrainMaterial,
             ShadowOrigin = camera.TerrainShadows ? new(camera.View.Frame.Origin.X,
@@ -915,6 +966,8 @@ public sealed partial class D3D12Renderer
         VolumeStage? candidate = null;
         lock (_volumeGate)
         {
+            // One lock covers both, so a candidate never becomes ready before the hold requested ahead of it.
+            ConfirmVolumeHold();
             if (_volumeStage is { } pending)
             {
                 if (!VolumeAdmissionOpen)

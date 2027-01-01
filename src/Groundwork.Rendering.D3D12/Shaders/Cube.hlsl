@@ -47,7 +47,8 @@ cbuffer Frame : register(b0)
     float PropFadeProgress;
     float PropFadeBegin;
     float PropFadeInverseLength;
-    float2 PropFadePadding;
+    float PropFadeLower;
+    float PropFadeUpper;
 #endif
     float4 LightX;
     float4 LightY;
@@ -155,6 +156,7 @@ VertexOutput VSTerrainAppearance(float3 position : POSITION, float4 color : COLO
 }
 #endif
 
+#include "CloudShadow.hlsli"
 #if !defined(NO_GROUND_SNOW)
 #include "SnowGround.hlsli"
 #else
@@ -172,7 +174,7 @@ float2 SplitPropPair(float value)
     return float2(high, value - high * 4096);
 }
 
-float3 PropSkyLight(float3 normal, float leaf)
+float3 PropSkyLight(float3 normal, float leaf, float visibility)
 {
     float2 flat = (SplitPropPair(FogDepth.w) - 2047) / 2047;
     float3 up = float3(flat, 1 - abs(flat.x) - abs(flat.y));
@@ -185,14 +187,19 @@ float3 PropSkyLight(float3 normal, float leaf)
     float3 front = saturate(facing);
     float spread = 0.6 * saturate(dot(up, SunDirection.xyz));
     float3 through = spread + 0.4 * front + float3(0.48, 0.52, 0.20) * ((1 - spread) * saturate(-facing));
-    return ambient + SunDirect.rgb * lerp(front, through, leaf);
+    return ambient + SunDirect.rgb * visibility * lerp(front, through, leaf);
 }
 
 float4 Shade(VertexOutput input, float visibility, float4 albedo)
 {
     float4 color = Tint * input.Color * albedo;
     color.rgb = SnowGroundColor(color.rgb, input.Local, input.Normal);
-    if (SunDirection.w > 0)
+    float sunlight = CloudSunlight(input.Local);
+    visibility *= sunlight;
+    // A color without separate sunlight holds it already.
+    if (SunDirection.w <= 0)
+        color.rgb *= 1 - CloudShadowLight.rgb * (1 - sunlight);
+    else
     {
         float magnitude = dot(input.Normal, input.Normal);
         [branch] if (SunDirection.w > 2)
@@ -204,13 +211,13 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             [branch] if (SunDirection.w > 4)
             {
                 // Opaque props that take light from sky and ground set the lane to seven. Their opacity marks leaves.
-                color.rgb *= PropSkyLight(size > 0 ? plane * rsqrt(size) : 0, 1 - color.a);
+                color.rgb *= PropSkyLight(size > 0 ? plane * rsqrt(size) : 0, 1 - color.a, visibility);
                 color.a = 1;
             }
             else
             {
                 float light = size > 0 ? saturate(dot(plane, SunDirection.xyz) * rsqrt(size)) : 0;
-                color.rgb *= SunAmbient.rgb + SunDirect.rgb * light;
+                color.rgb *= SunAmbient.rgb + SunDirect.rgb * visibility * light;
             }
         }
         // Only sunlit terrain frames that ask for grain set this lane to two. The lanes behind it hold the offset.
@@ -703,6 +710,7 @@ float3 DirectBrdf(float3 normal, float3 view, float normalLight, float normalVie
 #if defined(TWILIGHT_PREVIEW)
 float4 ShadeTerrainPbr(VertexOutput input, float shadow)
 {
+    shadow *= CloudSunlight(input.Local);
     // The final cascade visibility already includes PCF, blends and distance fade.
     // Ambient/emissive/fog do not consume the direct BRDF or its material maps.
     float3 geometricNormal = UnitOrZero(input.Normal);
@@ -754,6 +762,7 @@ float4 ShadeTerrainPbr(VertexOutput input, float shadow)
 #else
 float4 ShadeTerrainPbr(VertexOutput input, float shadow)
 {
+    shadow *= CloudSunlight(input.Local);
 #if defined(TERRAIN_APPEARANCE)
     float3 normal = UnitOrZero(input.Normal);
     float3 geometricNormal = normal;
