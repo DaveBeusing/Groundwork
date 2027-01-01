@@ -19,8 +19,9 @@ so walls along an axis show no squares.
 differ in tone and end in narrow ledges. They lie across the canonical X axis with
 a dip of 19 degrees and bend with the coarse grain. Cracks follow the zero surface
 of a slow noise, with a width of 1 to 5 cm. Ground along a bed shows neither. Strong
-vertex colors count as mineral: they break up into veins and specks in gray host
-rock, and weak colors stay as they are. The strength of the vertex color scales all
+vertex colors count as mineral: they break up into soft veins and specks. The host
+rock between them keeps nearly half of the color, like rock stained by weathered
+ore. Weak colors stay as they are. The strength of the vertex color scales all
 of it, and it fades with distance like the grain. Ledges fade earlier than the tone of
 their beds, and veins turn into their mean color. It repeats after 256 m too. The
 code stands alone in `TerrainRock.hlsli`.
