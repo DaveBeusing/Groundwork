@@ -131,6 +131,7 @@ internal sealed unsafe partial class GpuDevice
     {
         ObserveUse(_depth);
         BindFrameRaster(commands, target);
+        BindTemporalOffset(commands, target);
         commands->OMSetRenderTargets(1, &rtv, false, null);
         RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -150,6 +151,7 @@ internal sealed unsafe partial class GpuDevice
     {
         ObserveUse(_depth);
         BindFrameRaster(commands, target);
+        BindTemporalOffset(commands, target);
         var dsv = _depthHeap->GetCPUDescriptorHandleForHeapStart();
         commands->OMSetRenderTargets(0, null, false, &dsv);
         BindWater(commands, _waterDepthPipeline);

@@ -214,7 +214,7 @@ internal sealed unsafe partial class GpuDevice
         var heap = _sceneColorSrv;
         commands->SetDescriptorHeaps(1, &heap);
         var constants = new SceneOutputConstants(1f / source.Width, 1f / source.Height,
-            _sceneColorOutput!.Exposure, _sceneColorOutput.SmoothEdges ? 1u : 0u,
+            _sceneColorOutput!.Exposure, _sceneColorOutput.SmoothEdges && !TemporalSmoothsEdges ? 1u : 0u,
             source.Width == output.Width ? 1 : (float)source.Width / output.Width,
             source.Height == output.Height ? 1 : (float)source.Height / output.Height);
         commands->SetGraphicsRoot32BitConstants(0, (uint)(sizeof(SceneOutputConstants) / sizeof(uint)), &constants, 0);
