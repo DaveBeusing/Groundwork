@@ -32,8 +32,8 @@ internal record struct AmbientOcclusionConstants
 }
 
 /// <summary>
-/// CPU reference for AmbientOcclusion.hlsl. The first pass takes eight depth samples on a spiral around each pixel and adds
-/// up how far they rise above its surface. The spiral turns from pixel to pixel in a pattern of 4 x 4, and the second pass
+/// CPU reference for AmbientOcclusion.hlsl. The first pass takes eight depth samples on a spiral around every second pixel of
+/// every second row and adds up how far they rise above its surface. The spiral turns from value to value in a pattern of 4 x 4, and the second pass
 /// takes the mean of exactly one such pattern. So there is no noise left and no state between frames.
 /// </summary>
 internal static class AmbientOcclusion
@@ -47,6 +47,7 @@ internal static class AmbientOcclusion
     private const float SunlitShare = 0.5f;
     private const float Bias = 0.01f, BiasPerMeter = 0.002f;
     private const float EdgeMeters = 0.05f, EdgePerMeter = 0.02f;
+    private const float FarthestDepth = 1e4f, OtherDepth = .01f;
     private static readonly int[] Pattern = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
     /// <param name="fog">Fog that the scene color already holds.</param>
@@ -79,10 +80,15 @@ internal static class AmbientOcclusion
         };
     }
 
-    /// <summary>First pass: the part of the scene color that stays at one pixel, before the filter.</summary>
-    internal static float Visibility(in AmbientOcclusionConstants constants, Func<int, int, float> depth, int x, int y)
+    /// <summary>Extent of the first pass.</summary>
+    internal static (int Width, int Height) Reduced(int width, int height) => ((width + 1) / 2, (height + 1) / 2);
+
+    /// <summary>First pass: the part of the scene color that stays at one place, before the filter. The place covers four pixels
+    /// and uses the upper left one.</summary>
+    internal static float Visibility(in AmbientOcclusionConstants constants, Func<int, int, float> depth, int placeX, int placeY)
     {
         var c = constants;
+        var (x, y) = (2 * placeX, 2 * placeY);
         var middle = Position(x, y);
         if (!(middle.Z < FadeEnd))
             return 1;
@@ -92,7 +98,7 @@ internal static class AmbientOcclusion
         var normal = Vector3.Cross(across, down);
         normal *= (Vector3.Dot(normal, middle) > 0 ? -1 : 1) / MathF.Max(normal.Length(), 1e-20f);
 
-        var (sin, cos) = MathF.SinCos(Pattern[(y & 3) * 4 + (x & 3)] * (MathF.Tau / 16));
+        var (sin, cos) = MathF.SinCos(Pattern[(placeY & 3) * 4 + (placeX & 3)] * (MathF.Tau / 16));
         var pixels = MathF.Min(c.RadiusPixels / middle.Z, c.MaximumPixels);
         var bias = Bias + BiasPerMeter * middle.Z;
         float sum = 0;
@@ -133,7 +139,7 @@ internal static class AmbientOcclusion
             (first != Vector3.Zero && MathF.Abs(first.Z) < MathF.Abs(second.Z)) ? first : second;
     }
 
-    /// <summary>Second pass: the mean over 4 x 4 pixels at about the same depth.</summary>
+    /// <summary>Second pass: the mean over 4 x 4 places at about the same depth.</summary>
     internal static float Filter(in AmbientOcclusionConstants constants, Func<int, int, float> depth, Func<int, int, float> visibility,
         int x, int y)
     {
@@ -142,18 +148,24 @@ internal static class AmbientOcclusion
         if (!(middle < FadeEnd))
             return 1;
         float weights = 0, sum = 0;
-        for (var py = y - 2; py < y + 2; py++)
-        for (var px = x - 2; px < x + 2; px++)
+        var (width, height) = Reduced(c.Width, c.Height);
+        // At the edge of the image, the pattern moves inwards and stays complete.
+        var firstX = Math.Min(Math.Max(x / 2 + (x & 1) - 2, 0), width - 4);
+        var firstY = Math.Min(Math.Max(y / 2 + (y & 1) - 2, 0), height - 4);
+        for (var row = firstY; row < firstY + 4; row++)
+        for (var column = firstX; column < firstX + 4; column++)
         {
-            var weight = Math.Clamp(1 - MathF.Abs(ViewDepth(px, py) - middle) / (EdgeMeters + EdgePerMeter * middle), 0, 1);
+            var (px, py) = (Math.Clamp(column, 0, width - 1), Math.Clamp(row, 0, height - 1));
+            var other = (float)(Half)MathF.Min(ViewDepth(2 * px, 2 * py), FarthestDepth);
+            var weight = MathF.Max(1 - MathF.Abs(other - middle) / (EdgeMeters + EdgePerMeter * middle), OtherDepth);
             weights += weight;
-            sum += weight * visibility(Math.Clamp(px, 0, c.Width - 1), Math.Clamp(py, 0, c.Height - 1));
+            sum += weight * visibility(px, py);
         }
         return sum / weights;
 
         float ViewDepth(int px, int py)
         {
-            var value = depth(Math.Clamp(px, 0, c.Width - 1), Math.Clamp(py, 0, c.Height - 1));
+            var value = depth(px, py);
             return value < 1 ? c.DepthOffset / (c.DepthScale - value) : 1e6f;
         }
     }
