@@ -108,6 +108,17 @@ public sealed partial class PresentationSmokeTests
         Assert.IsTrue(order.Where(pass => pass != GpuPassPlan.ForegroundLegacyWater && pass != GpuPassPlan.ForegroundLegacyWaterDepth)
             .SequenceEqual(owned!.Passes.Select(pass => pass.Id)));
 
+        // Spray lies over sky and clouds, and rain falls in front of it.
+        Assert.IsTrue(GpuPassPlan.TryCreate(shape with { Water = true, Spray = true }, out var breaking));
+        Assert.HasCount(sea.Passes.Length + 1, breaking!.Passes);
+        AssertOrder(breaking.Passes.Select(pass => pass.Id).ToArray(), GpuPassPlan.WaterDepth,
+            foreground ? GpuPassPlan.OpticalComposite : GpuPassPlan.Sky, GpuPassPlan.Spray, GpuPassPlan.Rain);
+        var spray = breaking.Passes.Single(pass => pass.Id == GpuPassPlan.Spray);
+        Assert.AreEqual(RenderResourceState.DepthRead, spray.Inputs.Single().State);
+        Assert.AreEqual(RenderLoadAction.Load, spray.Outputs.Single().Load);
+        Assert.IsFalse(GpuPassPlan.TryCreate(shape with { Spray = true }, out _));
+        Assert.IsFalse(GpuPassPlan.TryCreate(shape with { Underwater = true, Spray = true }, out _));
+
         Assert.IsFalse(GpuPassPlan.TryCreate(shape with { Water = true, Underwater = true }, out _));
         Assert.IsFalse(GpuPassPlan.TryCreate(shape with { Water = true, SceneColor = false, Rain = false }, out _));
 
@@ -153,6 +164,8 @@ public sealed partial class PresentationSmokeTests
         AssertPass(GpuPassPlan.Water, above);
         AssertPass(GpuPassPlan.WaterDepth, above);
         AssertPass(GpuPassPlan.Underwater, !above);
+        // No wave breaks at this time, so the reference of the surface holds for every pixel.
+        AssertPass(GpuPassPlan.Spray, false);
         AssertSameImage(wet, Render(water));
         AssertSameImage(plain, Render(null));
 
@@ -220,6 +233,69 @@ public sealed partial class PresentationSmokeTests
         {
             Assert.IsTrue(diagnostics.TryRead(out var snapshot));
             Assert.AreEqual(present, snapshot.TryGetPass(id, out _));
+        }
+    }
+
+    [TestMethod]
+    public void WarpSceneOutputSprayFillsItsCloudsAndStaysBehindTerrain()
+    {
+        const int width = 320, height = 192;
+        var diagnostics = new ResourceDiagnostics();
+        var scene = SceneOutputScene() with { Sunlight = new(Vector3.UnitZ, new(.3f), new(.2f)), Fog = null };
+        using var gpu = SceneOutputDevice(new(1, SmoothEdges: false), diagnostics);
+        // At this time no crest breaks on the open sea. The map of shallow ground changes nothing but the spray.
+        var water = SceneWater(1.5) with { Wind = .9f, Seconds = 35 };
+        var coast = water with { Shore = new(new(0, 4096, 0), Vector3.UnitX, 64, 2, Enumerable.Repeat(-.4f, 64 * 64).ToArray()) };
+        ulong sequence = 0;
+        var calm = Render(water, spray: false);
+        var wet = Render(coast, spray: true);
+        AssertSameImage(wet, Render(coast, spray: true));
+        AssertSameImage(calm, Render(water, spray: false));
+
+        var sea = WaterSurface.Prepare(coast, scene.View, scene.VerticalFieldOfView, width, height, scene.NearPlane, scene.FarPlane,
+            scene.Sunlight, scene.Fog);
+        var puffs = new SprayPuff[WaterSpray.Maximum];
+        var count = WaterSpray.Fill(coast, sea, puffs);
+        Assert.IsGreaterThan(50, count);
+        int covered = 0, changed = 0;
+        for (var y = 0; y < height; y++)
+        for (var x = 0; x < width; x++)
+        {
+            Assert.AreEqual(calm.DepthAt(x, y), wet.DepthAt(x, y));
+            Assert.AreEqual(calm.ColorAt(x, y)[3], wet.ColorAt(x, y)[3]);
+            float screenX = 2 * (x + .5f) / width - 1, screenY = 1 - 2 * (y + .5f) / height;
+            var behind = scene.NearPlane * scene.FarPlane / (scene.FarPlane - wet.DepthAt(x, y) * (scene.FarPlane - scene.NearPlane));
+            var inside = false;
+            for (var index = 0; index < count && !inside; index++)
+            {
+                // The camera looks to -Z without any turn.
+                var (place, radius) = (puffs[index].Position, puffs[index].Radius * 1.001f);
+                var depth = -place.Z;
+                if (depth < scene.NearPlane || depth > behind * 1.001f)
+                    continue;
+                float aside = screenX * sea.Right.X * depth - place.X, above = screenY * sea.Top.Y * depth - place.Y;
+                inside = aside * aside + above * above <= radius * radius;
+            }
+            if (inside) covered++;
+            if (!Changed(calm, wet, x, y))
+                continue;
+            changed++;
+            Assert.IsTrue(inside, $"Pixel {x},{y} lies outside of all clouds.");
+        }
+        Console.WriteLine($"{count} clouds over {covered} pixels changed {changed}");
+        Assert.IsGreaterThan(covered / 4, changed);
+        Assert.IsGreaterThan(1000, changed);
+        CloseFilteringDevice(gpu);
+        Assert.IsTrue(diagnostics.TryRead(out var released));
+        Assert.AreEqual(0, released.GetBalance(D3D12ResourceOwner.SceneColor).Live);
+        Assert.AreEqual(0UL, gpu.FinalDebugSummary!.Warnings);
+
+        OffscreenFrame Render(RenderWater value, bool spray)
+        {
+            var frame = GpuDevice.RenderOffscreen(gpu, width, height, new(++sequence, Vector4.UnitW, scene with { Water = value }));
+            Assert.IsTrue(diagnostics.TryRead(out var snapshot));
+            Assert.AreEqual(spray, snapshot.TryGetPass(GpuPassPlan.Spray, out _));
+            return frame;
         }
     }
 

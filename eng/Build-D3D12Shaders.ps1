@@ -107,6 +107,8 @@ $shaders = @(
     @{ EntryPoint = 'RainPS'; Profile = 'ps_6_0'; Output = 'Rain.ps.dxil'; Source = 'Rain.hlsl' },
     @{ EntryPoint = 'SnowVS'; Profile = 'vs_6_0'; Output = 'Snow.vs.dxil'; Source = 'Rain.hlsl' },
     @{ EntryPoint = 'SnowPS'; Profile = 'ps_6_0'; Output = 'Snow.ps.dxil'; Source = 'Rain.hlsl' },
+    @{ EntryPoint = 'SprayVS'; Profile = 'vs_6_0'; Output = 'Spray.vs.dxil'; Source = 'Spray.hlsl' },
+    @{ EntryPoint = 'SprayPS'; Profile = 'ps_6_0'; Output = 'Spray.ps.dxil'; Source = 'Spray.hlsl' },
     @{ EntryPoint = 'SceneOutputVS'; Profile = 'vs_6_0'; Output = 'SceneOutput.vs.dxil'; Source = 'SceneOutput.hlsl' },
     @{ EntryPoint = 'SceneOutputPS'; Profile = 'ps_6_0'; Output = 'SceneOutput.ps.dxil'; Source = 'SceneOutput.hlsl' },
     @{ EntryPoint = 'SkyPS'; Profile = 'ps_6_0'; Output = 'SkyLookup.ps.dxil'; Source = 'Sky.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_LOOKUP=1') },
