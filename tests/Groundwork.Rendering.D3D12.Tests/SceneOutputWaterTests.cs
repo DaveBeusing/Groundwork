@@ -66,7 +66,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(255 * color[channel], drawn[channel], 4, $"Twilight channel {channel}.");
         }
         Assert.IsTrue(Changed(plain, wet, x, y));
-        Assert.AreEqual(expected.Value.Depth, wet.DepthAt(x, y), .00001f);
+        Assert.AreEqual(WaterSurface.SurfaceDepth(constants, 0, 0)!.Value, wet.DepthAt(x, y), .00001f);
         CloseFilteringDevice(gpu);
         Assert.IsTrue(diagnostics.TryRead(out var released));
         Assert.AreEqual(0, released.GetBalance(D3D12ResourceOwner.SceneColor).Live);
@@ -167,24 +167,26 @@ public sealed partial class PresentationSmokeTests
             var depth = plain.DepthAt(x, y);
             float screenX = 2 * (x + .5f) / width - 1, screenY = 1 - 2 * (y + .5f) / height;
             WaterPixel? expected = null;
+            var left = depth;
             foreach (var surface in surfaces)
             {
                 var hit = above ? WaterSurface.Above(surface, screenX, screenY, depth) : WaterSurface.Below(surface, screenX, screenY, depth);
+                if (above && WaterSurface.SurfaceDepth(surface, screenX, screenY) is { } sphere)
+                    left = MathF.Min(left, sphere);
                 if (hit is { } next)
                     expected = expected is { } under
                         ? new(next.Color + next.Keep * under.Color, next.Keep * under.Keep, MathF.Min(next.Depth, under.Depth)) : next;
             }
             Assert.AreEqual(plain.ColorAt(x, y)[3], wet.ColorAt(x, y)[3]);
+            Assert.AreEqual(ViewDepth(left), ViewDepth(wet.DepthAt(x, y)), .002 * ViewDepth(left), $"Depth at {x},{y}.");
             if (expected is not { } pixel)
             {
                 dry++;
                 Assert.IsFalse(Changed(plain, wet, x, y), $"Pixel {x},{y} lies in front of the water.");
-                Assert.AreEqual(depth, wet.DepthAt(x, y));
                 continue;
             }
             covered++;
             if (depth < 1) shallow++;
-            Assert.AreEqual(ViewDepth(pixel.Depth), ViewDepth(wet.DepthAt(x, y)), .002 * ViewDepth(pixel.Depth), $"Depth at {x},{y}.");
             var behind = plain.ColorAt(x, y);
             var color = GpuDevice.EncodeSceneColor(pixel.Color + pixel.Keep * new Vector3(Linear(behind[0]), Linear(behind[1]), Linear(behind[2])), 1);
             var drawn = wet.ColorAt(x, y);
