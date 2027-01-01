@@ -23,7 +23,7 @@ The host gives up to 16 plumes per frame: the middle of the nozzle exit from the
 | Radius at the end in nozzle radii | 3.5 | 23 | 56 |
 | Distance of the bright knots | 2.4 | 11 | none |
 
-- **Shape:** a cone with a bulge behind the nozzle. The density falls with the cross section, so a wide jet is faint. In air, turbulence frays the edge. It moves with the time that the host gives and stands still with it.
+- **Shape:** a cone with a bulge behind the nozzle. The density falls with the cross section, so a wide jet is faint. In air, turbulence frays the edge. It moves with the time that the host gives and stands still with it. Its speed has a limit, so at 60 images per second it never seems to run back. Air denser than the gas breaks up the knots.
 - **Light:** the gas emits and absorbs by its temperature and density. A dense core hides what is behind it, and a thin jet lets it shine through.
 - **Ray:** it is cut to the cone that encloses the jet and to the depth of the scene. Then it takes 16 to 32 steps, more along the axis than across it. The steps grow with the radius of the cone.
 - **Drawing:** the inner sides of a prism around the cone cover each pixel once, also for a camera inside the jet. The far plane does not cut a plume.
@@ -37,6 +37,7 @@ The first frame with a burning engine creates a pipeline and an upload buffer of
 
 - The proposed GPU limit is 0.15 ms for four engines over a quarter of the image in 1920x1080. It is not measured yet. `benchmarks/Measure-OpticalEffects.ps1` reports the pass as `plumesUs` in the row `layers-engines`.
 - A plume does not light the ground or the craft. That needs local lights.
+- Water does not dim a plume while the camera is below the surface, because the pass runs after the underwater pass.
 - Hot air does not bend the image behind the plume.
 - The distance fog of the scene covers a plume by the distance of its nozzle. Clouds and ground fog do not cover it.
 - Plumes that cross each other blend in the order of their distance, not piece by piece. The ground does not turn a jet aside.

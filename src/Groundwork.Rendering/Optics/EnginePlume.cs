@@ -35,6 +35,8 @@ internal static class EnginePlume
     /// <summary>A ray across the jet needs the fewest steps, and one along its knots the most.</summary>
     internal const int FewestSteps = 16, MostSteps = 32;
     private const float StepsPerKnot = 3;
+    /// <summary>Radii of the nozzle that the turbulence moves in one second at most.</summary>
+    internal const double FastestFlow = 60;
     internal const int Sides = 8;
     /// <summary>Triangles of the prism around the cone: its sides and its two ends.</summary>
     internal const int Vertices = 3 * (2 * Sides + 2 * (Sides - 2));
@@ -79,9 +81,12 @@ internal static class EnginePlume
         var spread = float.Lerp(0.75f, 0.05f, air);
         var length = float.Lerp(70, 28, air) * (0.3f + 0.7f * plume.Throttle);
         var spacing = 2.4f * MathF.Sqrt(expansion);
+        // Air denser than the gas mixes with it before many knots form.
+        var knots = 2.5f * air / MathF.Max(plume.OutsidePressure, 1);
         var side = Vector3.Normalize(Vector3.Cross(MathF.Abs(plume.Direction.Y) < 0.7f ? Vector3.UnitY : Vector3.UnitX, plume.Direction));
-        // The turbulence moves with the gas. Small engines flicker faster.
-        var flow = seconds * 40 / Math.Max(plume.RadiusMeters, 0.05);
+        // The turbulence moves with the gas. That of a small engine would pass so far between two images that it seems to run
+        // back to the nozzle, so its speed has a limit.
+        var flow = seconds * Math.Min(40 / plume.RadiusMeters, FastestFlow);
         var visibility = 1f;
         if (fog is { } haze)
         {
@@ -89,7 +94,7 @@ internal static class EnginePlume
             visibility -= haze.MaxOpacity * Math.Clamp((depth - haze.StartDepthMeters) / (haze.EndDepthMeters - haze.StartDepthMeters), 0, 1);
         }
         return new(plume.Nozzle, plume.RadiusMeters, plume.Direction, length, side, spread, Vector3.Cross(plume.Direction, side), bulge,
-            2 + 2 * MathF.Abs(bulge), 1 + MathF.Max(bulge, 0), spacing, 2.5f * air, air, plume.Throttle, plume.Thickness / 2,
+            2 + 2 * MathF.Abs(bulge), 1 + MathF.Max(bulge, 0), spacing, knots, air, plume.Throttle, plume.Thickness / 2,
             plume.TemperatureKelvin, plume.Tint * plume.Brightness, visibility,
             new((float)Math.IEEERemainder(flow * 0.9, Math.Tau), (float)Math.IEEERemainder(flow * 0.63, Math.Tau)), default);
     }

@@ -223,9 +223,22 @@ public sealed class SceneOutputEnginePlumeTests
         Assert.IsFalse(GpuPassPlan.TryCreate(shape with { Plumes = true, Rain = false, SceneColor = false }, out _));
     }
 
+    [TestMethod]
+    public void SceneOutputPlumeTurbulenceNeverSeemsToRunBack()
+    {
+        foreach (var radius in new[] { RenderPlume.MinimumRadiusMeters, 0.0955f, 0.16f, 0.6f, 1, 5, RenderPlume.MaximumRadiusMeters })
+        {
+            Vector2 first = Phase(radius, 100), next = Phase(radius, 100 + 1 / 60d);
+            var (x, y) = (Math.IEEERemainder(next.X - first.X, Math.Tau), Math.IEEERemainder(next.Y - first.Y, Math.Tau));
+            Assert.IsTrue(x > 0 && x < 1 && y > 0 && y < 1, $"At {radius} m the waves move by {x} and {y} in an image of 60 in a second.");
+        }
+
+        static Vector2 Phase(float radius, double seconds) => EnginePlume.Prepare(s_ground with { RadiusMeters = radius }, seconds).Phase;
+    }
+
     private static IEnumerable<PlumeConstants> Variants()
     {
-        foreach (var pressure in new[] { 1f, 0.2f, 0.03f, 0 })
+        foreach (var pressure in new[] { RenderPlume.MaximumOutsidePressure, 10, 3, 1, 0.2f, 0.03f, 0 })
         foreach (var (nozzle, axis) in new (Vector3, Vector3)[]
         {
             (new(0, 30, 10), -Vector3.UnitZ), (new(1, 20, 2), Vector3.Normalize(new(0.2f, -1, 0.1f))), (new(0, 8, 0), Vector3.Normalize(new(0.1f, 1, 0.1f))),
