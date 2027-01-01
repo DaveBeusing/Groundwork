@@ -32,6 +32,8 @@ $shaders = @(
     @{ EntryPoint = 'PSPropsMaterial'; Profile = 'ps_6_0'; Output = 'PropsMaterialFade.ps.dxil'; Source = 'Cube.hlsl'; Defines = @('-D', 'PROP_MATERIALS=1', '-D', 'PROP_FADE=1') },
     @{ EntryPoint = 'PSPropsMaterialMipTail'; Profile = 'ps_6_0'; Output = 'PropsMaterialMipTailFade.ps.dxil'; Source = 'Cube.hlsl'; Defines = @('-D', 'PROP_MATERIALS=1', '-D', 'PROP_FADE=1') },
     @{ EntryPoint = 'PSPropsFade'; Profile = 'ps_6_0'; Output = 'PropsFade.ps.dxil'; Source = 'Cube.hlsl'; Defines = @('-D', 'PROP_FADE=1', '-D', 'NO_GROUND_SNOW=1') },
+    @{ EntryPoint = 'PSMain'; Profile = 'ps_6_0'; Output = 'PropsShadowed.ps.dxil'; Source = 'Cube.hlsl'; Defines = @('-D', 'PROP_SHADOWS=1', '-D', 'NO_GROUND_SNOW=1') },
+    @{ EntryPoint = 'PSPropsFade'; Profile = 'ps_6_0'; Output = 'PropsShadowedFade.ps.dxil'; Source = 'Cube.hlsl'; Defines = @('-D', 'PROP_SHADOWS=1', '-D', 'PROP_FADE=1', '-D', 'NO_GROUND_SNOW=1') },
     @{ EntryPoint = 'PSMain'; Profile = 'ps_6_0'; Output = 'PropsColor.ps.dxil'; Source = 'Cube.hlsl'; Defines = @('-D', 'NO_GROUND_SNOW=1') },
     @{ EntryPoint = 'VSProps'; Profile = 'vs_6_0'; Output = 'Props.vs.dxil'; Source = 'Cube.hlsl' },
     @{ EntryPoint = 'VSMain'; Profile = 'vs_6_0'; Output = 'Cube.vs.dxil'; Source = 'Cube.hlsl' },

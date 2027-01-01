@@ -190,6 +190,8 @@ internal sealed unsafe partial class GpuDevice
         }
         if (props)
         {
+            // Props that receive shadows read both maps.
+            parameters[PropReceiverTable] = parameters[1];
             for (uint i = 1; i <= 2; i++)
                 parameters[i] = new D3D12_ROOT_PARAMETER
                 {
@@ -257,7 +259,7 @@ internal sealed unsafe partial class GpuDevice
                 parameters[0] = new() { ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_CBV };
             }
         }
-        uint parameterCount = litFusion || propMaterials ? 5u : fusedSky || props || texture || terrainAppearance ? 3u : shadow ? 2u : 1u;
+        uint parameterCount = litFusion || propMaterials ? 5u : props && shadow ? PropReceiverTable + 1 : fusedSky || props || texture || terrainAppearance ? 3u : shadow ? 2u : 1u;
         if (snowGround)
         {
             var snowRange = new D3D12_DESCRIPTOR_RANGE
@@ -333,7 +335,7 @@ internal sealed unsafe partial class GpuDevice
             preview ? "Preview.Sky.vs.dxil" : "Sky.vs.dxil" :
             normals ? "TerrainNormals.vs.dxil" : "Cube.vs.dxil");
         if (props || propMaterials) VerifyPropPositionProfile(vertexShader, propMaterials);
-        var pixelShaderName = props && !propMaterials ? "PropsColor.ps.dxil" : propMaterials ? (PropMipTailPreview ? "PropsMaterialMipTail.ps.dxil" : "PropsMaterial.ps.dxil") : sky ? skyLookup ? "SkyLookup.ps.dxil" :
+        var pixelShaderName = props && !propMaterials ? shadow ? "PropsShadowed.ps.dxil" : "PropsColor.ps.dxil" : propMaterials ? (PropMipTailPreview ? "PropsMaterialMipTail.ps.dxil" : "PropsMaterial.ps.dxil") : sky ? skyLookup ? "SkyLookup.ps.dxil" :
             skyAdaptiveSingleDraw ? skyExteriorPrefilter ? "SkyExteriorSingleDraw.ps.dxil" : "SkyAtlasSingleDraw.ps.dxil" :
             skyAdaptiveRate ? skyExteriorPrefilter ? "SkyExteriorAdaptiveRate.ps.dxil" : "SkyAtlasAdaptiveRate.ps.dxil" :
             skyFineTile ? (skyExteriorPrefilter ? "SkySparseExterior.ps.dxil" : "SkySparseInterior.ps.dxil") :
@@ -358,7 +360,7 @@ internal sealed unsafe partial class GpuDevice
             var lighting = shadow ? "Shadow" : "";
             pixelShaderName = $"Preview.Terrain{chart}{material}{lighting}Sky.ps.dxil";
         }
-        if (propFade) pixelShaderName = propMaterials ? pixelShaderName.Replace(".ps.", "Fade.ps.", StringComparison.Ordinal) : "PropsFade.ps.dxil";
+        if (propFade) pixelShaderName = propMaterials ? pixelShaderName.Replace(".ps.", "Fade.ps.", StringComparison.Ordinal) : shadow ? "PropsShadowedFade.ps.dxil" : "PropsFade.ps.dxil";
         if (opticalComposite) pixelShaderName = "Optical.ps.dxil";
         if (volumeOpticalComposite) pixelShaderName = "VolumeOptical.ps.dxil";
         if (volumeCloudOpticalComposite) pixelShaderName = "VolumeCloudOptical.ps.dxil";
@@ -612,6 +614,7 @@ internal sealed unsafe partial class GpuDevice
         var hasTransparentPass = !_recordingOptical && TwilightPreviewEnabledForTests && frame.Sky.HasValue &&
             PropStream is { HasTransparentAssets: true };
         _resourceDiagnostics?.BeginRecording();
+        _recordedShadows = shadows.Constants;
         Span<RenderPassId> stages = stackalloc RenderPassId[GpuPassPlan.LastPassId];
         var depthOnlyClear = plan.Passes[0].Id == GpuPassPlan.DepthClear;
         var replacesColorClear = depthOnlyClear && frame.Scene.HasValue;

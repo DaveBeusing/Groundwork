@@ -29,8 +29,17 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// a prop gets the same light. Props with a material always follow the sun.</summary>
     public bool PropSunlight { get; init; }
 
+    /// <summary>Optional share of the light that the ground gives back, as linear RGB from 0 to 1. Untextured props then get light
+    /// from the sky above and the ground below. Needs <see cref="PropSunlight"/>. The opacity of the vertex color of an opaque
+    /// prop marks leaves: 255 is wood or stone, 0 a leaf that lets sunlight through.</summary>
+    public Vector3? PropGroundReflectance { get; init; }
+
     /// <summary>Adds the props that cast shadows to the terrain shadow maps. Needs <see cref="TerrainShadows"/>.</summary>
     public bool PropShadows { get; init; }
+
+    /// <summary>Lets opaque props without a material receive the shadows of the terrain shadow maps, from terrain and from
+    /// props that cast. Needs <see cref="PropSunlight"/> and <see cref="TerrainShadows"/>.</summary>
+    public bool PropReceiveShadows { get; init; }
 
     /// <summary>Adds procedural fine structure to terrain without a material. Needs <see cref="Sunlight"/>.
     /// The opacity of the vertex color sets its strength: 255 is the full structure, 0 none.</summary>
@@ -519,7 +528,9 @@ public sealed partial class D3D12Renderer
             ShadowOrigin = camera.TerrainShadows ? new(camera.View.Frame.Origin.X,
                 camera.View.Frame.Origin.Y, camera.View.Frame.Origin.Z) : null,
             PropShadows = camera.TerrainShadows && camera.PropShadows,
+            PropReceiveShadows = camera.TerrainShadows && camera.PropReceiveShadows,
             PropSunlight = camera.PropSunlight,
+            PropGroundReflectance = camera.PropGroundReflectance,
             TerrainGrainOffset = camera is { TerrainGrain: true, Sunlight: not null, TerrainMaterial: null }
                 ? GrainOffset(camera.View.Frame.Origin) : null,
         }) { Sky = camera.Sky };
