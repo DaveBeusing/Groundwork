@@ -32,7 +32,9 @@ internal readonly record struct CloudShadowConstants(Vector4 X, Vector4 Y, Vecto
 /// <summary>What the image can show, for the pass that writes the map. It follows <see cref="CloudShadowConstants"/> in the
 /// same buffer and has the same axes and lengths. A side is the inner normal of a plane through the eye.</summary>
 /// <param name="Eye">The camera, and how far outside of the image ground can still count: for the middle of spray.</param>
-/// <param name="Range">Radius of the lowest ground, highest top of the layers over the lowest base as a share of its radius.</param>
+/// <param name="Range">Radius of the lowest ground, highest top of the layers over the lowest base as a share of its radius,
+/// square of the radius below which the planet stops the light. Ground inside the layers reads the light from its place on the base,
+/// which passes the planet lower than its own.</param>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct CloudShadowView(Vector4 Eye, Vector4 Left, Vector4 Right, Vector4 Bottom, Vector4 Top, Vector4 Range)
 {
@@ -50,9 +52,11 @@ internal readonly record struct CloudShadowView(Vector4 Eye, Vector4 Left, Vecto
         var high = MathF.Tan(scene.VerticalFieldOfView / 2);
         var wide = high * aspect;
         var eye = sky.EyeMeters / radius;
+        var lowest = MathF.Min(LowestGround, eye.Length() + LowestGround - 1);
+        var thick = (layers.TopAltitudeMeters - layers.BaseAltitudeMeters) / (radius + layers.BaseAltitudeMeters);
+        var stop = lowest / (1 + thick);
         return new(new(eye, MarginMeters / radius), Side(right, wide), Side(-right, wide), Side(up, high), Side(-up, high),
-            new(MathF.Min(LowestGround, eye.Length() + LowestGround - 1),
-                (layers.TopAltitudeMeters - layers.BaseAltitudeMeters) / (radius + layers.BaseAltitudeMeters), 0, 0));
+            new(lowest, thick, stop * stop, 0));
 
         Vector4 Side(Vector3 aside, float tangent) => new(Vector3.Normalize(aside + forward * tangent), 0);
     }
@@ -62,19 +66,22 @@ internal readonly record struct CloudShadowView(Vector4 Eye, Vector4 Left, Vecto
     /// <param name="size">Side of the texel.</param>
     internal bool Sees(Vector3 position, Vector3 sun, float size)
     {
-        // The light goes on to the lowest ground or leaves the base again. Ground inside the layers lies above the texel.
+        // The light goes on to the lowest ground or leaves the base again. Ground inside the layers lies above the texel, or
+        // above the other end when the sun stands below its horizon.
         var b = Vector3.Dot(position, sun);
-        var rest = b * b - position.LengthSquared() + Range.X * Range.X;
-        var way = MathF.Max(0, rest > 0 ? b - MathF.Sqrt(rest) : 2 * b);
+        var passing = position.LengthSquared() - b * b;
+        var way = MathF.Max(0, passing < Range.Z ? b - MathF.Sqrt(Range.X * Range.X - passing) : 2 * b);
         var near = position - new Vector3(Eye.X, Eye.Y, Eye.Z);
         var (far, above) = (near - sun * way, near + position * Range.Y);
+        var beyond = far + (position - sun * way) * Range.Y;
         var margin = -Eye.W - 3 * size;
         return Inside(Left) && Inside(Right) && Inside(Bottom) && Inside(Top);
 
         bool Inside(Vector4 side)
         {
             var normal = new Vector3(side.X, side.Y, side.Z);
-            return MathF.Max(MathF.Max(Vector3.Dot(normal, near), Vector3.Dot(normal, far)), Vector3.Dot(normal, above)) >= margin;
+            return MathF.Max(MathF.Max(Vector3.Dot(normal, near), Vector3.Dot(normal, far)),
+                MathF.Max(Vector3.Dot(normal, above), Vector3.Dot(normal, beyond))) >= margin;
         }
     }
 }

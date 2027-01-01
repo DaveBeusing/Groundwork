@@ -125,9 +125,13 @@ public sealed class CloudShadowTests
 
     // Ground in the image must never read a texel that the pass leaves out.
     [TestMethod]
-    [DataRow("fair")]
-    [DataRow("storm")]
-    public void EveryTexelThatTheImageReadsIsWritten(string weather)
+    [DataRow("fair", .05f, 1f)]
+    [DataRow("storm", .05f, 1f)]
+    // Peaks around sunrise get their light from below.
+    [DataRow("fair", -.2f, 0f)]
+    [DataRow("broken", -.2f, 0f)]
+    [DataRow("storm", -.2f, 0f)]
+    public void EveryTexelThatTheImageReadsIsWritten(string weather, float sunFrom, float sunTo)
     {
         var layers = Weather(weather);
         var random = new Random(5);
@@ -141,8 +145,8 @@ public sealed class CloudShadowTests
             var forward = Vector3.Normalize(Vector3.Normalize(Vector3.Cross(up, Direction())) - up * (altitude > 1000 ? 2 : random.NextSingle() * 1.4f - .3f));
             var skyUp = Vector3.Normalize(up - forward * Vector3.Dot(forward, up));
             var right = Vector3.Cross(forward, skyUp);
-            var sun = Vector3.Normalize(up * (.05f + random.NextSingle()) + .8f * Direction());
-            if (Vector3.Dot(sun, up) < .05f) continue;
+            var rising = sunFrom + (sunTo - sunFrom) * random.NextSingle();
+            var sun = up * rising + Vector3.Normalize(Vector3.Cross(up, Direction())) * MathF.Sqrt(1 - rising * rising);
             var sky = Sky(layers, eye, forward, skyUp, sun);
             const float aspect = 16f / 9;
             var scene = new RenderScene(Matrix4x4.Identity, Vector4.One, Matrix4x4.CreateLookTo(eye, forward, skyUp), 1, 1, 5000);
@@ -163,9 +167,9 @@ public sealed class CloudShadowTests
                 var lowest = middle < -distance ? distance : MathF.Max(0, -middle);
                 if (distance <= 0 || distance > 5000 || (eye + ray * lowest).Length() < Radius - 101) continue;
                 var place = (eye + ray * distance) / Radius;
-                // Where the sun stands far below the horizon, its light would come through the planet.
+                // The planet hides the sun where its light would pass below the lowest valleys.
                 var rise = Vector3.Dot(place, sun);
-                if (rise < 0 && place.LengthSquared() - rise * rise < .98f * .98f)
+                if (rise < 0 && place.LengthSquared() - rise * rise < (Radius - 101) * (Radius - 101) / (Radius * Radius))
                 {
                     night++;
                     continue;
@@ -187,7 +191,7 @@ public sealed class CloudShadowTests
                 }
             }
         }
-        Console.WriteLine($"CLOUD SHADOW TEXELS {weather}: read={read}; border={border}; night={night}; high={high}; deep={deep}; written mean={kept.Average():0.00}; max={kept.Max():0.00}");
+        Console.WriteLine($"CLOUD SHADOW TEXELS {weather} {sunFrom} to {sunTo}: read={read}; border={border}; night={night}; high={high}; deep={deep}; written mean={kept.Average():0.00}; max={kept.Max():0.00}");
         Assert.IsGreaterThan(20000, read - border);
         Assert.IsGreaterThan(500, high);
         Assert.IsGreaterThan(500, deep);
