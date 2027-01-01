@@ -31,7 +31,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Copy = new(8);
     internal static readonly RenderPassId Present = new(9);
     internal static readonly RenderPassId Readback = new(10);
-    internal const int LastPassId = 32;
+    internal const int LastPassId = 31;
     internal static readonly RenderPassId TransparentProps = new(11);
     internal static readonly RenderPassId DepthClear = new(12);
     internal static readonly RenderPassId OpaqueWithSky = new(13);
@@ -45,15 +45,14 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Water = new(21);
     internal static readonly RenderPassId WaterDepth = new(22);
     internal static readonly RenderPassId Underwater = new(23);
-    internal static readonly RenderPassId ForegroundLegacyWater = new(24);
-    internal static readonly RenderPassId ForegroundLegacyWaterDepth = new(25);
+    internal static readonly RenderPassId ForegroundWaterCopy = new(24);
+    internal static readonly RenderPassId Spray = new(25);
     internal static readonly RenderPassId UserInterface = new(26);
     internal static readonly RenderPassId AmbientOcclusion = new(27);
     internal static readonly RenderPassId AmbientOcclusionApply = new(28);
     internal static readonly RenderPassId ForegroundLegacyAmbientOcclusionApply = new(29);
     internal static readonly RenderPassId TemporalResolve = new(30);
     internal static readonly RenderPassId TemporalCopy = new(31);
-    internal static readonly RenderPassId Spray = new(32);
     private static readonly RenderSubresourceRange Whole = new(0, 1);
     private static readonly RenderResourceId Color = new(1, 1);
     private static readonly RenderResourceId Depth = new(2, 1);
@@ -273,8 +272,6 @@ internal static class GpuPassPlan
                         AddOcclusion();
                         ApplyOcclusion(ForegroundLegacyAmbientOcclusionApply, worldColor);
                     }
-                    if (shape.Water && !shape.CompositeOwnsOpaque)
-                        AddWater(ForegroundLegacyWater, ForegroundLegacyWaterDepth, worldColor);
                     Add(ForegroundLegacySky, [Input(Depth, RenderResourceState.DepthRead)],
                         [Output(worldColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
                     // Clear/rebuild depth with the same LESS draws, rather than replaying EQUAL.
@@ -294,7 +291,15 @@ internal static class GpuPassPlan
                 }
                 // The surface counts as opaque from here, so sky, clouds, fog and rain end at it.
                 if (shape.Water)
-                    AddWater(Water, WaterDepth, drawColor);
+                {
+                    Add(Water, [Input(Depth, RenderResourceState.ShaderRead)],
+                        [Output(drawColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
+                    Add(WaterDepth, [], [Output(Depth, RenderResourceState.DepthWrite, RenderLoadAction.Load)]);
+                    // Outside of its proof the composite keeps the replayed world. It gets the finished water.
+                    if (shape.ForegroundReplay && !shape.CompositeOwnsOpaque)
+                        Add(ForegroundWaterCopy, [Input(drawColor, RenderResourceState.ShaderRead), Input(Depth, RenderResourceState.ShaderRead)],
+                            [Output(worldColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
+                }
             }
         }
         // Opaque depth rejects hidden background fragments before atmosphere
@@ -374,13 +379,6 @@ internal static class GpuPassPlan
         void ApplyOcclusion(RenderPassId id, RenderResourceId color) =>
             Add(id, [Input(Occlusion, RenderResourceState.ShaderRead), Input(Depth, RenderResourceState.ShaderRead)],
                 [Output(color, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
-
-        void AddWater(RenderPassId water, RenderPassId depth, RenderResourceId color)
-        {
-            Add(water, [Input(Depth, RenderResourceState.ShaderRead)],
-                [Output(color, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
-            Add(depth, [], [Output(Depth, RenderResourceState.DepthWrite, RenderLoadAction.Load)]);
-        }
 
         void Shadow(RenderPassId id, RenderResourceId resource, ShadowPassKind kind)
         {

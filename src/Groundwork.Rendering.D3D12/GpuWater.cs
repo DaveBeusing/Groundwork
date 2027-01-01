@@ -17,6 +17,7 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12PipelineState* _simpleWaterPipeline;
     private ID3D12PipelineState* _simpleWaterOpticalPipeline;
     private ID3D12PipelineState* _waterDepthPipeline;
+    private ID3D12PipelineState* _waterCopyPipeline;
     private ID3D12PipelineState* _underwaterPipeline;
     private ID3D12Resource* _waterConstants;
     private byte* _waterMapped;
@@ -55,6 +56,8 @@ internal sealed unsafe partial class GpuDevice
             ref var opticalPipeline = ref WaterPipeline(water.Simple, optical: true);
             if (_recordingVolumeForeground && opticalPipeline == null)
                 opticalPipeline = CreateWaterPipeline(shader, OpticalSceneFormat);
+            if (_recordingVolumeForeground && _waterCopyPipeline == null)
+                _waterCopyPipeline = CreateWaterPipeline("WaterCopy.ps.dxil", SceneColorFormat, blends: false);
         }
         catch (GpuNativeException) when (!IsRemoved)
         {
@@ -174,6 +177,38 @@ internal sealed unsafe partial class GpuDevice
         DrawWaterSurfaces(commands, target);
     }
 
+    // The composite keeps the replayed world where it has no proof, mostly far away. The finished water goes there as it is, with
+    // the fog that the optical world leaves out, instead of a second search for the waves.
+    private void CopyForegroundWater(ID3D12GraphicsCommandList* commands, GpuTarget target)
+    {
+        ObserveUse(target.Buffer);
+        ObserveUse(_opticalColor);
+        ObserveUse(_depth);
+        commands->OMSetRenderTargets(0, null, false, null);
+        RecordTransition(commands, _opticalColor, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
+            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE,
+            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        var rtv = target.Rtv;
+        BindFrameRaster(commands, target);
+        commands->OMSetRenderTargets(1, &rtv, false, null);
+        // The composite reads the same two textures.
+        var heap = _shadowSrv;
+        commands->SetDescriptorHeaps(1, &heap);
+        BindWater(commands, _waterCopyPipeline);
+        commands->SetGraphicsRootConstantBufferView(0, _waterConstants->GetGPUVirtualAddress() + (ulong)(_waterDraws[0].Slot * WaterConstantStride));
+        var scene = heap->GetGPUDescriptorHandleForHeapStart();
+        scene.ptr += OpticalFirstDescriptor * _device->GetDescriptorHandleIncrementSize(
+            D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        commands->SetGraphicsRootDescriptorTable(2, scene);
+        commands->DrawInstanced(3, 1, 0, 0);
+        commands->OMSetRenderTargets(0, null, false, null);
+        RecordTransition(commands, _opticalColor, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
+        RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    }
+
     private void BindWater(ID3D12GraphicsCommandList* commands, ID3D12PipelineState* pipeline)
     {
         ObserveUse(_waterConstants);
@@ -182,7 +217,7 @@ internal sealed unsafe partial class GpuDevice
     }
 
     // Without a color format, the pipeline writes the depth of the surface.
-    private ID3D12PipelineState* CreateWaterPipeline(string shader, DXGI_FORMAT color)
+    private ID3D12PipelineState* CreateWaterPipeline(string shader, DXGI_FORMAT color, bool blends = true)
     {
         var writesDepth = color == DXGI_FORMAT.DXGI_FORMAT_UNKNOWN;
         var vertexShader = LoadShader("Water.vs.dxil");
@@ -218,18 +253,21 @@ internal sealed unsafe partial class GpuDevice
             {
                 description.NumRenderTargets = 1;
                 description.RTVFormats[0] = color;
+                // The optical target has no marks of point sources. Its alpha marks the water for the copy.
+                var marks = blends && color == OpticalSceneFormat;
                 // The second output of the shader is the part of the scene that stays, for each color.
                 description.BlendState.RenderTarget[0] = new D3D12_RENDER_TARGET_BLEND_DESC
                 {
-                    BlendEnable = true,
+                    BlendEnable = blends,
                     SrcBlend = D3D12_BLEND.D3D12_BLEND_ONE,
                     DestBlend = D3D12_BLEND.D3D12_BLEND_SRC1_COLOR,
                     BlendOp = D3D12_BLEND_OP.D3D12_BLEND_OP_ADD,
-                    SrcBlendAlpha = D3D12_BLEND.D3D12_BLEND_ZERO,
-                    DestBlendAlpha = D3D12_BLEND.D3D12_BLEND_ONE,
+                    SrcBlendAlpha = marks ? D3D12_BLEND.D3D12_BLEND_ONE : D3D12_BLEND.D3D12_BLEND_ZERO,
+                    DestBlendAlpha = marks ? D3D12_BLEND.D3D12_BLEND_ZERO : D3D12_BLEND.D3D12_BLEND_ONE,
                     BlendOpAlpha = D3D12_BLEND_OP.D3D12_BLEND_OP_ADD,
                     // Scene color alpha carries the point source mark of the sky.
-                    RenderTargetWriteMask = (byte)(D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_RED |
+                    RenderTargetWriteMask = marks || !blends ? (byte)D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_ALL :
+                        (byte)(D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_RED |
                         D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_GREEN | D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_BLUE),
                 };
             }
@@ -247,7 +285,8 @@ internal sealed unsafe partial class GpuDevice
         var range = new D3D12_DESCRIPTOR_RANGE
         {
             RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
-            NumDescriptors = 1,
+            // The depth of the scene, or for the copy the optical color and the depth.
+            NumDescriptors = 2,
         };
         D3D12_ROOT_PARAMETER* parameters = stackalloc D3D12_ROOT_PARAMETER[5];
         parameters[0] = new()
@@ -310,6 +349,7 @@ internal sealed unsafe partial class GpuDevice
         ReleaseObservedResource(_waterConstants);
         Release(_underwaterPipeline);
         Release(_waterDepthPipeline);
+        Release(_waterCopyPipeline);
         Release(_simpleWaterOpticalPipeline);
         Release(_simpleWaterPipeline);
         Release(_waterOpticalPipeline);
@@ -317,7 +357,7 @@ internal sealed unsafe partial class GpuDevice
         Release(_waterRoot);
         _waterConstants = null;
         _waterMapped = null;
-        _underwaterPipeline = _waterDepthPipeline = _waterOpticalPipeline = _waterPipeline = null;
+        _underwaterPipeline = _waterCopyPipeline = _waterDepthPipeline = _waterOpticalPipeline = _waterPipeline = null;
         _simpleWaterOpticalPipeline = _simpleWaterPipeline = null;
         _waterRoot = null;
     }

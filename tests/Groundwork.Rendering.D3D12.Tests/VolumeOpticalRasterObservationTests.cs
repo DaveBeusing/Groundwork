@@ -128,14 +128,14 @@ public sealed class VolumeOpticalRasterObservationTests
         const int foregroundReplayPassSlots = 3;
         const int sceneOutputPassSlots = 1;
         const int rainPassSlots = 1;
-        const int waterPassSlots = 6;
+        const int waterPassSlots = 5;
         const int occlusionPassSlots = 3;
         const int temporalPassSlots = 2;
         const int interfacePassSlots = 1;
         var passObservationBytes = Unsafe.SizeOf<D3D12PassObservation>();
         Assert.AreEqual(8, passObservationBytes);
         var actualPassSlots = Unsafe.SizeOf<D3D12ResourceSnapshot.PassObservations>() / passObservationBytes;
-        Assert.AreEqual(32, actualPassSlots);
+        Assert.AreEqual(31, actualPassSlots);
         Assert.AreEqual(D3D12ResourceSnapshot.PassObservations.Length, actualPassSlots);
         Assert.AreEqual(baselinePassSlots + foregroundReplayPassSlots + sceneOutputPassSlots + rainPassSlots + waterPassSlots + occlusionPassSlots + temporalPassSlots + interfacePassSlots, actualPassSlots);
         var foregroundReplaySnapshotBytes = foregroundReplayPassSlots * passObservationBytes;
@@ -146,9 +146,9 @@ public sealed class VolumeOpticalRasterObservationTests
         // Rain keeps its small buffer in the balance of the scene output.
         var rainSnapshotBytes = rainPassSlots * passObservationBytes;
         Assert.AreEqual(8, rainSnapshotBytes);
-        // Water does the same, with color and depth in both opaque passes, one pass for a camera below it and one for spray.
+        // Water does the same, with color, depth, the copy for the foreground route, one pass for a camera below it and one for spray.
         var waterSnapshotBytes = waterPassSlots * passObservationBytes;
-        Assert.AreEqual(48, waterSnapshotBytes);
+        Assert.AreEqual(40, waterSnapshotBytes);
         // Ambient occlusion has one pass for the result and one for each scene color that takes it.
         var occlusionSnapshotBytes = occlusionPassSlots * passObservationBytes;
         Assert.AreEqual(24, occlusionSnapshotBytes);

@@ -26,7 +26,7 @@ internal readonly record struct SkyGpuTiming(double FrameMicroseconds, double Sk
     internal double InterfaceMicroseconds { get; init; }
     /// <summary>Map of the cloud shadow with the noise of the clouds, which the composite then finds ready.</summary>
     internal double CloudShadowMicroseconds { get; init; }
-    /// <summary>Color and depth of the water, in both opaque passes of the foreground route.</summary>
+    /// <summary>Color and depth of the water, with its copy on the foreground route.</summary>
     internal double WaterMicroseconds { get; init; }
     /// <summary>Both ambient occlusion passes, with the second application of the foreground route.</summary>
     internal double OcclusionMicroseconds { get; init; }
@@ -117,8 +117,6 @@ internal sealed unsafe partial class GpuDevice
         internal uint RainEnd;
         internal uint WaterStart;
         internal uint WaterEnd;
-        internal uint LegacyWaterStart;
-        internal uint LegacyWaterEnd;
         internal uint OcclusionStart;
         internal uint OcclusionEnd;
         internal uint OcclusionReplayStart;
@@ -284,8 +282,7 @@ internal sealed unsafe partial class GpuDevice
                     RainMicroseconds = layout.RainStart == 0 ? 0 : Microseconds(ticks, layout.RainStart, layout.RainEnd),
                     InterfaceMicroseconds = layout.InterfaceStart == 0 ? 0 : Microseconds(ticks, layout.InterfaceStart, layout.InterfaceEnd),
                     CloudShadowMicroseconds = layout.CloudShadowStart == 0 ? 0 : Microseconds(ticks, layout.CloudShadowStart, layout.CloudShadowEnd),
-                    WaterMicroseconds = (layout.WaterStart == 0 ? 0 : Microseconds(ticks, layout.WaterStart, layout.WaterEnd)) +
-                        (layout.LegacyWaterStart == 0 ? 0 : Microseconds(ticks, layout.LegacyWaterStart, layout.LegacyWaterEnd)),
+                    WaterMicroseconds = layout.WaterStart == 0 ? 0 : Microseconds(ticks, layout.WaterStart, layout.WaterEnd),
                     OcclusionMicroseconds = (layout.OcclusionStart == 0 ? 0 : Microseconds(ticks, layout.OcclusionStart, layout.OcclusionEnd)) +
                         (layout.OcclusionReplayStart == 0 ? 0 : Microseconds(ticks, layout.OcclusionReplayStart, layout.OcclusionReplayEnd)),
                     TemporalMicroseconds = layout.TemporalStart == 0 ? 0 : Microseconds(ticks, layout.TemporalStart, layout.TemporalEnd),
