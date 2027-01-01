@@ -238,7 +238,7 @@ public sealed partial class PresentationSmokeTests
                     Percentile(samples[index], .5, value => value.OcclusionMicroseconds),
                     Percentile(samples[index], .5, value => value.TemporalMicroseconds),
                     Percentile(samples[index], .5, value => value.CloudShadowMicroseconds),
-                    Percentile(samples[index], .5, value => value.BouncedLightMicroseconds)),
+                    Percentile(samples[index], .5, value => value.BouncedLightMicroseconds),
                     Percentile(samples[index], .5, value => value.ImageMicroseconds)));
                 Console.WriteLine($"OPTICAL EFFECT {view} {names[index]}: {size.Width}x{size.Height}; median={median:0.0} us; " +
                     $"p95={p95:0.0} us; aboveAir={above:0.0} us; frames={samples[index].Count}");

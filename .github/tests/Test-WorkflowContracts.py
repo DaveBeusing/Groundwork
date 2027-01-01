@@ -76,7 +76,7 @@ frame_filter_additions = {
     ),
     "Verify authenticated Volume Aurora coverage and WARP fallback": (
         'FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition"',
-        'FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition|FullyQualifiedName~SceneOutput|FullyQualifiedName~HeldOrbitalImage|FullyQualifiedName~HeldTerrainImage|FullyQualifiedName~VolumeTerrainReuse|FullyQualifiedName~TerrainGrain|FullyQualifiedName~GroundTextures|FullyQualifiedName~BouncedLight|FullyQualifiedName~RendererStopPreparation"',
+        'FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition|FullyQualifiedName~SceneOutput|FullyQualifiedName~HeldOrbitalImage|FullyQualifiedName~HeldTerrainImage|FullyQualifiedName~VolumeTerrainReuse|FullyQualifiedName~TerrainGrain|FullyQualifiedName~GroundTextures|FullyQualifiedName~BouncedLight|FullyQualifiedName~TerrainCliffs|FullyQualifiedName~PropSurfaces|FullyQualifiedName~RendererStopPreparation"',
     ),
     "Verify opt-in prop UV materials and native WARP readbacks": (
         'FullyQualifiedName~WarpPropMaterial|FullyQualifiedName~WarpPublicPropMaterialOwner"',
