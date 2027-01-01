@@ -173,7 +173,8 @@ public sealed partial class PresentationSmokeTests
                 scene = scene with { Water = new RenderWater(4096, new(0, 0, 4096 + depth), 0, 0, new(.1f), new(.05f), new(.2f), new(.2f)) { Simple = true } };
                 var (before, after) = (Render(wet with { GroundWet = 0 }), Render(wet));
                 if (depth == 2) AssertSameImage(before, after);
-                else Assert.IsTrue(Changed(before, after, width / 4, height / 2), "Ground above the sea stays dry.");
+                else Assert.IsGreaterThan(300, Enumerable.Range(0, width * height).Count(index => Changed(before, after, index % width, index / width)),
+                    "Ground above the sea stays dry.");
             }
         CloseFilteringDevice(gpu);
         Assert.AreEqual(0UL, gpu.FinalDebugSummary!.Warnings);
