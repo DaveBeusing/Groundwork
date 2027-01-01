@@ -200,7 +200,8 @@ public sealed class VolumeOpticalDistantTerrainTests
         PropPoint eye = new(16, 4140, 16);
         var sheet = new D3D12Renderer.DistantTerrainBounds(PlanetDistantTerrain.Build(field, window, 400));
         Assert.IsFalse(sheet.CompletesScene(eye, 100_000), "Ground beyond the sheet is missing.");
-        var ground = PlanetDistantTerrain.Build(new PlanetHorizon(field), window, 400, 0, 20_000);
+        var ground = PlanetDistantTerrain.Build(new PlanetHorizon(field), window, 400, 0, 70_000);
+        Assert.IsTrue(ground.ReachesHorizon, $"The ground ends after {ground.SheetTriangles} triangles.");
         var whole = new D3D12Renderer.DistantTerrainBounds(ground);
         Assert.IsTrue(whole.CompletesScene(eye, 100_000));
         // The far plane must lie behind every vertex.

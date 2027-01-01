@@ -81,8 +81,9 @@ range. Reuse it for every generation with the same window, including edits.
 - **To the horizon:** the overload with a `PlanetHorizon` continues the sheet with patches of 16 by 16 cells on the six sides of
   a cube that is blown up to a sphere. A patch is halved while its error, seen from the window, is larger than one limit for
   the whole view. The limit starts at 0.002 and grows until the patches fit `horizonTriangles`. The coarsest view needs 12,500
-  to 25,000 triangles on a planet with 8 km radius and 50,000 to 67,500 with 65 km. With fewer there is no ground beyond the
-  sheet and `ReachesHorizon` is false. Patches below the curve of
+  to 25,000 triangles on a planet with 8 km radius and sea and 50,000 to 67,500 with 65 km. A short sheet needs more, and so
+  does a field without a landscape recipe, because its highest and lowest ground are unknown: 66,560 on a planet with 4 km radius
+  around a sheet of 400 m. With fewer there is no ground beyond the sheet and `ReachesHorizon` is false. Patches below the curve of
   the planet are left out, and with `hasSea` also those below the sea. Strips hang down from their edges and close the gaps
   between levels, and the first cells lie below the edge of the sheet. Patches do not depend on the window. Keep one
   `PlanetHorizon` for each field, and the next window reuses them. Without it nothing changes. The far plane has to reach
