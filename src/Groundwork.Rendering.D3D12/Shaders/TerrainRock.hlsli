@@ -26,13 +26,15 @@ float4 TerrainRock(float3 place, float3 turned, float footprint, float strength,
     // Ground along a bed shows neither its edge nor open cracks.
     float across = strength * (1 - smoothstep(0.55, 0.9, abs(dot(normal, bedding))));
     float height = dot(place, TerrainBedding);
-    // Beds of 50 and 12 cm, bent by the coarse grain. They fade like the grain.
+    // Beds of 50 and 12 cm, bent by the coarse grain. They fade like the grain. A ledge takes less than a third of its bed,
+    // so its slope has to fade earlier than the tone, or it flickers on walls at a grazing angle.
     float2 weight = across * saturate(1.5 - footprint * float2(4, 16));
+    float2 ledge = across * saturate(1.5 - footprint * float2(12, 48));
     [branch] if (weight.x > 0)
     {
         float2 thick = TerrainBed(2 * height + 0.55 * layers.x, 127);
         float2 thin = TerrainBed(8 * height + 1.3 * layers.x, 511);
-        rock.xyz = bedding * (weight.x * 0.22 * thick.y + weight.y * 0.11 * thin.y);
+        rock.xyz = bedding * (ledge.x * 0.22 * thick.y + ledge.y * 0.11 * thin.y);
         rock.w = weight.x * 0.20 * thick.x + weight.y * 0.13 * thin.x;
     }
 
@@ -55,7 +57,8 @@ float4 TerrainRock(float3 place, float3 turned, float footprint, float strength,
 
         float vein = 1 - smoothstep(0.02, 0.22, abs(0.9 * value + 0.35 * layers.x + 0.25 * layers.y));
         float speck = 0.85 * smoothstep(0.12, 0.3, layers.y + 0.35 * layers.z);
-        float share = max(vein, speck);
+        // Far away the pattern turns into its mean, so the color of the wall stays.
+        float share = lerp(0.45, max(vein, speck), saturate(1.5 - 6 * footprint));
         float3 host = float3(0.95, 1, 1.05) * (1.25 * dot(color, float3(0.2126, 0.7152, 0.0722)));
         color = lerp(color, lerp(host, 1.25 * color, share), mineral);
         rock.w += 0.12 * share * mineral;
