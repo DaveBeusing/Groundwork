@@ -53,6 +53,7 @@ public sealed partial class PresentationSmokeTests
                 constants = BouncedLightConstants.Create(surface, sun, 1, eye, eye + RenderSunlight.EyeOffset.X * right + RenderSunlight.EyeOffset.Y * up,
                     Vector3.Normalize(new((float)place.X, (float)place.Y, (float)place.Z)), scene.Origin, null, schedule.Epoch);
                 probes.Update(surface, constants, schedule.Next(surface, constants, GridPoint.Floor(scene.Origin.X, scene.Origin.Y, scene.Origin.Z)));
+                schedule.Confirm();
                 picture = Picture(drawn);
             }
             var errors = new List<float>();

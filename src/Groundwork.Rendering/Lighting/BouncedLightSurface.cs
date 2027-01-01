@@ -26,6 +26,8 @@ internal sealed class BouncedLightSurface
     internal const int BrickTable = WindowBricks * WindowBricks * WindowBricks;
     internal const int BrickWords = 32, CellWords = 2, MaskWords = 16;
     internal const uint SolidCell = 1u << 24;
+    // Six bits for the neighbors below and above along X, Y and Z: rock lies there, if that cell has no surface.
+    internal const int RockShift = 25;
     // Two surfaces that face away from each other share a cell. Their mean plane says nothing, so the whole cell stops a ray.
     private const float SolidBelow = 0.35f;
     // Farther apart than this, points on a triangle could skip a cell.
@@ -64,6 +66,9 @@ internal sealed class BouncedLightSurface
     {
         internal Vector3 Normal, Place, Color;
         internal float Weight, Outward;
+        // How close the closest point came to the middle of each neighbor, and on which side of that point the neighbor lies.
+        internal Vector3 Below, Above;
+        internal uint Rock;
     }
 
     /// <param name="parts">Triangles in metres from <paramref name="origin"/>. Their normals, or else their winding, point into the air.</param>
@@ -140,6 +145,7 @@ internal sealed class BouncedLightSurface
                             if (count == sums.Length)
                                 Array.Resize(ref sums, 2 * count);
                             index = ++count;
+                            sums[count - 1].Below = sums[count - 1].Above = new(float.MaxValue);
                         }
                         ref var sum = ref sums[index - 1];
                         sum.Normal += normal;
@@ -147,6 +153,7 @@ internal sealed class BouncedLightSurface
                         sum.Outward += Vector3.Dot(normal, place);
                         sum.Color += weight * (color + toB * u + toC * v);
                         sum.Weight += weight;
+                        AddNeighbors(ref sum, place - cell.ToVector() - new Vector3(0.5f), normal);
                     }
                 }
             }
@@ -156,6 +163,27 @@ internal sealed class BouncedLightSurface
         if (count == 0 || words * sizeof(uint) > maximumBytes)
             return null;
         return Write(window, bricks, places, sums, count, (int)words);
+    }
+
+    // A cell without surface is all rock or all air. The surface point that is closest to its middle tells which.
+    private static void AddNeighbors(ref Sum sum, Vector3 inside, Vector3 normal)
+    {
+        var square = new Vector3(inside.LengthSquared());
+        var height = Vector3.Dot(normal, inside);
+        Vector3 below = square + 2 * inside, above = square - 2 * inside;
+        for (var axis = 0; axis < 3; axis++)
+        {
+            if (below[axis] < sum.Below[axis])
+            {
+                sum.Below[axis] = below[axis];
+                sum.Rock = sum.Rock & ~(1u << 2 * axis) | (-normal[axis] < height ? 1u : 0) << 2 * axis;
+            }
+            if (above[axis] < sum.Above[axis])
+            {
+                sum.Above[axis] = above[axis];
+                sum.Rock = sum.Rock & ~(2u << 2 * axis) | (normal[axis] < height ? 2u : 0) << 2 * axis;
+            }
+        }
     }
 
     /// <summary>The part of the origin that is less than a metre.</summary>
@@ -206,7 +234,7 @@ internal sealed class BouncedLightSurface
     private static (uint Color, uint Plane) Pack(in Sum sum, GridPoint cell)
     {
         var color = Vector3.Clamp(sum.Color / sum.Weight, Vector3.Zero, Vector3.One) * 255 + new Vector3(0.5f);
-        var first = (uint)color.X | (uint)color.Y << 8 | (uint)color.Z << 16;
+        var first = (uint)color.X | (uint)color.Y << 8 | (uint)color.Z << 16 | sum.Rock << RockShift;
         var length = sum.Normal.Length();
         if (length < SolidBelow * sum.Weight)
             return (first | SolidCell, 0);

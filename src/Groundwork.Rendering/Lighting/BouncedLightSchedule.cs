@@ -19,6 +19,9 @@ internal sealed class BouncedLightSchedule
     private readonly bool[] _waits = new bool[BouncedLightProbes.Slots];
     private readonly Queue<(int Cascade, GridPoint Probe)> _new = new(), _edited = new();
     private readonly uint[] _entries = new uint[ProbesPerFrame];
+    // The probes behind the entries, until their frame is on its way to the graphics card.
+    private readonly (int Cascade, GridPoint Probe)[] _given = new (int, GridPoint)[ProbesPerFrame];
+    private int _open;
     private BouncedLightSurface? _surface;
     private uint _epoch;
 
@@ -41,14 +44,17 @@ internal sealed class BouncedLightSchedule
         Array.Clear(_waits);
         _new.Clear();
         _edited.Clear();
+        _open = 0;
         _surface = null;
     }
 
     /// <param name="constants">Made with <see cref="Epoch"/>.</param>
     /// <param name="anchor">Canonical whole metres of the render origin.</param>
-    /// <returns>Entries for <see cref="BouncedLightProbes.Update"/>. Valid until the next call.</returns>
+    /// <returns>Entries for <see cref="BouncedLightProbes.Update"/>. Valid until the next call. Without <see cref="Confirm"/> they
+    /// come again.</returns>
     internal ReadOnlySpan<uint> Next(BouncedLightSurface surface, in BouncedLightConstants constants, GridPoint anchor)
     {
+        Return();
         var previous = _surface;
         _surface = surface;
         for (var cascade = 0; cascade < BouncedLightProbes.Cascades; cascade++)
@@ -75,7 +81,30 @@ internal sealed class BouncedLightSchedule
         Turn(0, near, ref count);
         Turn(1, far, ref count);
         Turn(2, farther, ref count);
+        _open = count;
         return _entries.AsSpan(0, count);
+    }
+
+    /// <summary>The probes of the last call have their light.</summary>
+    internal void Confirm()
+    {
+        foreach (var (cascade, probe) in _given.AsSpan(0, _open))
+            _filled[BouncedLightProbes.Slot(cascade, probe)] = probe;
+        _open = 0;
+    }
+
+    // The frame of the last call never ran.
+    private void Return()
+    {
+        foreach (var given in _given.AsSpan(0, _open))
+        {
+            var slot = BouncedLightProbes.Slot(given.Cascade, given.Probe);
+            if (_waits[slot])
+                continue;
+            _waits[slot] = true;
+            _new.Enqueue(given);
+        }
+        _open = 0;
     }
 
     private void List(BouncedLightSurface surface, int cascade)
@@ -164,7 +193,7 @@ internal sealed class BouncedLightSchedule
     private void Add(int cascade, GridPoint probe, ref int count)
     {
         var inside = probe - _first[cascade];
-        _filled[BouncedLightProbes.Slot(cascade, probe)] = probe;
+        _given[count] = (cascade, probe);
         _entries[count++] = BouncedLightProbes.Entry(cascade, inside.X, inside.Y, inside.Z);
     }
 }

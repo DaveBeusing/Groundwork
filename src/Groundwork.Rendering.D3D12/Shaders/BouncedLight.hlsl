@@ -11,11 +11,12 @@ RWByteAddressBuffer Results : register(u1);
 static const int WindowCells = 128;
 static const uint BrickTable = 4096;
 static const uint SolidCell = 1u << 24;
+static const uint RockShift = 25;
 static const uint Rays = 64;
 static const uint BuriedRays = Rays / 8;
 static const uint MaximumSteps = 160;
 static const float PlaneTolerance = 0.08;
-static const float Clearance = 0.4;
+static const float Clearance = 0.2;
 static const float Far = 3.4e38;
 static const uint None = 0xFFFFFFFF;
 
@@ -77,8 +78,9 @@ Hit Cast(float3 start, float3 direction, float range, bool leave)
     float3 inverse = 1 / select(abs(direction) < 1e-6, sign1 * 1e-6, direction);
     int3 first = int3(floor(start));
     float distance = 0;
-    // The cell where the ray came below the surface by less than the tolerance.
-    uint below = None;
+    // The cell before this one, if its surface faces the ray, and if it knows that rock lies here.
+    uint previous = None;
+    uint rock = None;
     [loop] for (uint n = 0; n < MaximumSteps; n++)
     {
         // A little ahead, so that a place on a border belongs to the cell behind it.
@@ -90,12 +92,17 @@ Hit Cast(float3 start, float3 direction, float range, bool leave)
         float3 side = (float3(cell & -size) + max(sign1, 0) * size - start) * inverse;
         float next = max(min(side.x, min(side.y, side.z)), distance);
         uint found = FindCell(brick, cell);
-        // No surface follows, so there is rock.
-        if (found == None && below != None)
-            return MakeHit(below, distance, false, false);
-        if (found != None && !(leave && all(cell == first)))
+        if (found == None && rock != None)
+            return MakeHit(rock, distance, false, false);
+        if (found == None || (leave && all(cell == first)))
         {
-            if ((LoadSurface(found) & SolidCell) != 0)
+            previous = None;
+            rock = None;
+        }
+        else
+        {
+            uint color = LoadSurface(found);
+            if ((color & SolidCell) != 0)
                 return MakeHit(found, distance, false, false);
             float4 plane = UnpackPlane(LoadSurface(found + 1));
             float facing = dot(plane.xyz, direction);
@@ -103,19 +110,28 @@ Hit Cast(float3 start, float3 direction, float range, bool leave)
             float entry = height + facing * distance;
             float exit = height + facing * next;
             if (min(entry, exit) < -PlaneTolerance)
-                return MakeHit(found, entry <= 0 ? distance : min(-height / facing, next), entry < 0 && facing > 0, false);
-            below = facing < 0 && exit < 0 ? found : None;
+            {
+                bool behind = entry < 0 && facing > 0;
+                // The ray went through the surface between the two cells.
+                if (behind && previous != None)
+                    return MakeHit(previous, distance, false, false);
+                return MakeHit(found, entry <= 0 ? distance : min(-height / facing, next), behind, false);
+            }
+            // A surface close to the border of its cell can leave no room behind it. The cell knows if rock follows.
+            uint way = side.x <= side.y && side.x <= side.z ? (direction.x < 0 ? 0 : 1) :
+                side.y <= side.z ? (direction.y < 0 ? 2 : 3) : (direction.z < 0 ? 4 : 5);
+            rock = (color >> (RockShift + way) & 1) != 0 ? found : None;
+            previous = facing < 0 ? found : None;
         }
         distance = next;
     }
     return MakeHit(None, distance, false, true);
 }
 
-// Moves a probe that lies in rock or close to it into the air beside it, in parts of sixteen of a step.
-int3 Place(float3 grid, uint cascade)
+// The way from the closest surface to the clearance before it.
+float3 Away(float3 place, int reach)
 {
-    int3 cell = int3(floor(grid));
-    int reach = cascade == 2 ? 2 : 1;
+    int3 cell = int3(floor(place));
     float best = Far;
     float3 move = 0;
     [loop] for (int z = -reach; z <= reach; z++)
@@ -129,7 +145,7 @@ int3 Place(float3 grid, uint cascade)
                 if (found == None || (LoadSurface(found) & SolidCell) != 0)
                     continue;
                 float4 plane = UnpackPlane(LoadSurface(found + 1));
-                float3 away = grid - float3(near) - 0.5;
+                float3 away = place - float3(near) - 0.5;
                 float height = dot(away, plane.xyz) - plane.w;
                 // The closest point of this piece of surface.
                 float3 apart = clamp(away - plane.xyz * height, -0.5, 0.5) - away;
@@ -137,9 +153,24 @@ int3 Place(float3 grid, uint cascade)
                 if (distance >= best)
                     continue;
                 best = distance;
-                move = height < Clearance ? plane.xyz * (Clearance - height) : 0;
+                move = height < Clearance - 0.01 ? plane.xyz * (Clearance - height) : 0;
             }
-    return clamp(int3(floor(move * 16 / float(1u << cascade) + 0.5)), -7, 7);
+    return move;
+}
+
+// Moves a probe that lies in rock or close to it into the air beside it, in parts of sixteen of a step.
+int3 Place(float3 grid, uint cascade)
+{
+    float3 place = grid;
+    // In a corner every wall moves the probe once.
+    [loop] for (uint n = 0; n < 3; n++)
+    {
+        float3 move = Away(place, cascade == 2 ? 2 : 1);
+        if (all(move == 0))
+            break;
+        place += move;
+    }
+    return clamp(int3(floor((place - grid) * 16 / float(1u << cascade) + 0.5)), -7, 7);
 }
 
 float3 LightAt(float3 place, float3 direction, uint found)

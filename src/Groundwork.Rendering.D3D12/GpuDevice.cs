@@ -404,8 +404,9 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             TemporalAntialiasing: PrepareTemporalAntialiasing(sceneTarget, frame, subsequent.HasValue),
             PropsReceiveShadows: hasProps && shadows.Constants.Enabled && ReceivesPropShadows(frame.Scene!.Value),
             Spray: water == WaterView.Surface && PrepareSpray(frame, sceneTarget));
-        // An interface covers the scene, so its buffer is no source for the next frame.
-        var reusableColor = _recordingOptical || UsesSceneColor || shape.UserInterface ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
+        // An interface covers the scene, so its buffer is no source for the next frame. The bounced light goes on changing in a
+        // still view, also outside of the changed ground.
+        var reusableColor = _recordingOptical || UsesSceneColor || shape.UserInterface || _recordingBouncedLight ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
         // contains the exact output of this scene and its old cascades.
         var reuseColor = !damageReadbackForTests && shape.Near != ShadowPassKind.Draw && shape.Far != ShadowPassKind.Draw &&
@@ -585,6 +586,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             PublishTemporalAntialiasing();
                             PublishImageEffects();
                             PublishCloudNoise();
+                            PublishBouncedLight();
                             var recordedProps = _propAdmissionPrepared && _propReportReady && _propFrameStream == reusableColor?.Props?.Stream;
                             var propCpuStart = BeginPropCpuScope();
                             PublishRecordedProps(deferredProps, frame.Sequence);

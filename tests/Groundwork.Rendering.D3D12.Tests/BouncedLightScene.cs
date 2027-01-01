@@ -12,32 +12,38 @@ internal sealed class BouncedLightScene
     /// <summary>Canonical place of the local origin. Its parts below a metre put the faces into the middle of the cells.</summary>
     internal (double X, double Y, double Z) Origin { get; init; } = (1000.37, -2000.45, 3000.41);
 
-    internal static BouncedLightScene Ground(int height)
+    /// <summary>Turns the scene around its middle for the mesh. Places and directions of the path tracer stay.</summary>
+    internal Quaternion Turn { get; init; } = Quaternion.Identity;
+
+    internal Vector3 Place(Vector3 place) => Vector3.Transform(place - new Vector3(Size / 2), Turn) + new Vector3(Size / 2);
+    internal Vector3 Way(Vector3 direction) => Vector3.Transform(direction, Turn);
+
+    internal static BouncedLightScene Ground(int height, (double, double, double)? origin = null, Quaternion? turn = null)
     {
-        var scene = new BouncedLightScene();
+        var scene = new BouncedLightScene { Origin = origin ?? (1000.37, -2000.45, 3000.41), Turn = turn ?? Quaternion.Identity };
         scene.Fill((0, 0, 0), (Size, Size, height), true);
         return scene;
     }
 
-    internal static BouncedLightScene CaveMouth()
+    internal static BouncedLightScene CaveMouth((double, double, double)? origin = null, Quaternion? turn = null)
     {
-        var scene = Ground(20);
+        var scene = Ground(20, origin, turn);
         scene.Fill((0, 24, 20), (Size, Size, 40), true);
         scene.Fill((29, 24, 20), (34, 50, 24), false);
         return scene;
     }
 
-    internal static BouncedLightScene Gorge()
+    internal static BouncedLightScene Gorge((double, double, double)? origin = null, Quaternion? turn = null)
     {
-        var scene = Ground(30);
+        var scene = Ground(30, origin, turn);
         scene.Fill((28, 0, 18), (34, Size, 30), false);
         return scene;
     }
 
     /// <summary>A room of eight by eight by five metres in walls of one metre.</summary>
-    internal static BouncedLightScene Room(bool window)
+    internal static BouncedLightScene Room(bool window, (double, double, double)? origin = null, Quaternion? turn = null)
     {
-        var scene = Ground(20);
+        var scene = Ground(20, origin, turn);
         scene.Fill((27, 27, 20), (37, 37, 26), true);
         scene.Fill((28, 28, 20), (36, 36, 25), false);
         if (window)
@@ -90,10 +96,10 @@ internal sealed class BouncedLightScene
             var right = MathF.Abs(normal.Z) > 0.5f ? Vector3.UnitX : Vector3.UnitZ;
             var up = Vector3.Cross(normal, right);
             Vector3 a = middle - right * 0.5f - up * 0.5f, b = a + right, c = b + up, d = a + up;
-            positions.AddRange([a, b, c, a, c, d]);
+            positions.AddRange(new[] { a, b, c, a, c, d }.Select(Place));
             var packed = (uint)MathF.Round(color.X * 255) | (uint)MathF.Round(color.Y * 255) << 8 | (uint)MathF.Round(color.Z * 255) << 16 | 0xFF000000;
             colors.AddRange(Enumerable.Repeat(packed, 6));
-            normals.AddRange(Enumerable.Repeat(PackedTerrainNormal.Encode(normal), 6));
+            normals.AddRange(Enumerable.Repeat(PackedTerrainNormal.Encode(Way(normal)), 6));
         }
         return RenderMesh.CreateWithTerrainNormals(positions.ToArray(), Enumerable.Range(0, positions.Count).Select(index => (uint)index).ToArray(),
             colors.ToArray(), normals.ToArray());

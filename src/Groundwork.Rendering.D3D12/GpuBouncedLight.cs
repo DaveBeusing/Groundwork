@@ -31,6 +31,7 @@ internal sealed unsafe partial class GpuDevice
     private int _bouncedEntries;
     private BouncedLightSchedule? _bouncedSchedule;
     private BouncedLightSurface? _bouncedUploaded;
+    private BouncedLightSurface? _bouncedRecorded;
 
     private static ulong BouncedFrameStride => ((ulong)BouncedFrameBytes + 255 & ~255ul) + BouncedSurfaceBytes;
     private ulong BouncedFrameOffset => (ulong)_nextFrame * BouncedFrameStride;
@@ -38,6 +39,7 @@ internal sealed unsafe partial class GpuDevice
     /// <summary>Picks the probes of this frame. Without its resources or a surface the frame keeps its even light.</summary>
     private bool PrepareBouncedLight(in RenderFrame frame)
     {
+        _bouncedRecorded = null;
         if (_bouncedUnavailable || frame.Scene is not { BouncedLight.Strength: > 0, World.IsIdentity: true, Sunlight: { } sun, PropOrigin: { } origin } scene ||
             !(scene.PropEye.LengthSquared > 0) || ActiveMeshGeometry?.BouncedSurface is not { } surface)
             return false;
@@ -145,7 +147,7 @@ internal sealed unsafe partial class GpuDevice
             commands->CopyBufferRegion(_bouncedSurface, 0, _bouncedUpload, offset, (ulong)surface.Bytes);
             RecordTransition(commands, _bouncedSurface, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST,
                 D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-            _bouncedUploaded = surface;
+            _bouncedRecorded = surface;
         }
         if (_bouncedEntries == 0)
             return;
@@ -166,6 +168,15 @@ internal sealed unsafe partial class GpuDevice
         commands->Dispatch((uint)(_bouncedEntries + 63) / 64, 1, 1);
         RecordTransition(commands, _bouncedProbes, write, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         commands->SetPipelineState(_pipeline);
+    }
+
+    /// <summary>Runs after every accepted submission. What a dropped list recorded never happened, so the next frame repeats it.</summary>
+    private void PublishBouncedLight()
+    {
+        if (!_recordingBouncedLight)
+            return;
+        _bouncedUploaded = _bouncedRecorded ?? _bouncedUploaded;
+        _bouncedSchedule!.Confirm();
     }
 
     /// <summary>Fills the constants and the probes of one block of ground descriptors. Without this light both read as zero.</summary>
@@ -200,7 +211,7 @@ internal sealed unsafe partial class GpuDevice
         _bouncedMapped = null;
         _bouncedStore = _bouncedTrace = null;
         _bouncedRoot = null;
-        _bouncedUploaded = null;
+        _bouncedUploaded = _bouncedRecorded = null;
         _recordingBouncedLight = false;
     }
 }
