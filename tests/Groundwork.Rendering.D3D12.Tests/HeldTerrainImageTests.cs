@@ -8,9 +8,10 @@ namespace Groundwork.Rendering.D3D12.Tests;
 public sealed partial class PresentationSmokeTests
 {
     [TestMethod]
-    [DataRow(true)]
-    [DataRow(false)]
-    public async Task WarpHeldTerrainImageLeavesNoEmptyFrameBetweenViews(bool hold)
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    [DataRow(false, false)]
+    public async Task WarpHeldTerrainImageLeavesNoEmptyFrameBetweenViews(bool hold, bool minimizedEdit)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(40));
         var token = timeout.Token;
@@ -63,23 +64,50 @@ public sealed partial class PresentationSmokeTests
                 Assert.IsTrue(volume.TrySubmitVolumeMask(next, 4, maskColor) is
                     RenderSubmissionResult.Accepted or RenderSubmissionResult.Replaced);
                 await AwaitStatus(volume, state => state.LastPresentedSequence == 4, token);
-                Assert.IsFalse(volume.TryHoldTerrainImage(next, 5), "The mask already confirmed this view.");
+                Assert.IsFalse(volume.TryHoldTerrainImage(next, 5), "The mask is the last image.");
             }
 
-            await run.Publish(2, cut: false, volume);
+            if (minimizedEdit)
+            {
+                var width = volume.Read().AppliedWidth;
+                Assert.IsTrue(SetWindowPos(hwnd, 0, 0, 0, 480, 340, 0x0016));
+                await AwaitStatus(volume, state => state.AppliedWidth != width, token);
+                Assert.IsTrue(ShowWindowAsync(hwnd, 6)); // SW_MINIMIZE
+                await AwaitStatus(volume, state => state.Surface != RenderSurfaceState.Drawable, token);
+            }
+            await run.Publish(2, cut: minimizedEdit, volume);
             Assert.IsTrue(run.Terrain.Statistics.MovementHeld);
+            Assert.AreEqual(MeshReplacementSubmissionResult.StaleGeneration, volume.TrySubmitVolumeTerrain(Generation(), 4,
+                VolumeCameraAt(next, 32, 4)), "The sequence belongs to the hold or the mask.");
             Assert.AreEqual(RenderSubmissionResult.InvalidFrame,
                 volume.TrySubmitVolumeCamera(generation, 6, VolumeCameraAt(view, 32, 4)), "The old view cannot return.");
-            await AwaitScreen(hold ? 0x0000ffu : 0xff0000u);
+            if (minimizedEdit)
+            {
+                Assert.IsTrue(ShowWindowAsync(hwnd, 9)); // SW_RESTORE
+                await AwaitStatus(volume, state => state.Surface == RenderSurfaceState.Drawable, token);
+            }
+            else
+                await AwaitScreen(hold ? 0x0000ffu : 0xff0000u);
             var before = presents.Read(out _).Length;
             await ShowTerrain(next, 7, new(0, 1, 0, 1));
             await AwaitScreen(0x00ff00);
-            Assert.HasCount(before + 1, presents.Read(out _));
+            if (!minimizedEdit) // A restored window may be probed with test presents.
+                Assert.HasCount(before + 1, presents.Read(out _));
 
-            // A further change still accepts the ordinary mask.
+            if (minimizedEdit)
+            {
+                // Stopping settles a hold whose terrain never arrives.
+                Assert.IsTrue(volume.TryHoldTerrainImage(run.Terrain.ChangeView(view.Frame, view.RendererEpoch), 8));
+                await volume.StopAsync(token);
+                AssertCleanDiagnostics(volume.ReadDiagnostics(), diagnosticsRequested: true);
+                return;
+            }
+
+            // A further change still accepts the ordinary mask, and a mask is not held as terrain.
             var last = run.Terrain.ChangeView(view.Frame, view.RendererEpoch);
             Assert.AreEqual(RenderSubmissionResult.Accepted, volume.TrySubmitVolumeMask(last, 8, maskColor));
             await AwaitStatus(volume, state => state.LastPresentedSequence == 8, token);
+            Assert.IsFalse(volume.TryHoldTerrainImage(run.Terrain.ChangeView(view.Frame, view.RendererEpoch), 9));
             await volume.StopAsync(token);
             AssertCleanDiagnostics(volume.ReadDiagnostics(), diagnosticsRequested: true);
 
