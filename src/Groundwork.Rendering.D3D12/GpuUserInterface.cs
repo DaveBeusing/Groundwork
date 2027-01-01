@@ -137,6 +137,7 @@ internal sealed unsafe partial class GpuDevice
         if (!HasPresentedSceneImage || _sceneColorTarget is not { } source || !source.IsCurrent(this, _depthGeneration) ||
             !target.IsCurrent(this, _depthGeneration) || readback is not null && !readback.Matches(this, target))
             return GpuFrameSubmitResult.Rejected;
+        RepeatImageEffects();
         // Without its resources the image returns without an interface, so no outdated one stays in the window.
         var shape = new GpuPassShape(source.Width, source.Height, 0, Scene: false, Sky: false, Props: false, FollowOn: false,
             ShadowPassKind.Disabled, ShadowPassKind.Disabled, Readback: readback is not null, Present: present, SceneColor: true,

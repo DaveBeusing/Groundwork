@@ -87,7 +87,10 @@ public sealed partial class PresentationSmokeTests
         using var gpu = SceneOutputDevice(new(2, SmoothEdges: true, MaximumScenePixels: limited ? width * height / 4 : null), diagnostics);
         ulong sequence = 0;
         InterfaceAtlas atlas = InterfaceTestAtlas(), other = InterfaceTestAtlas(radius: 3);
-        foreach (var frame in new RenderFrame[] { new(1, Vector4.UnitW, SceneOutputScene() with { Fog = null }), new(1, new(.5f, .25f, .75f, 1)) })
+        foreach (var frame in new RenderFrame[] { new(1, Vector4.UnitW, SceneOutputScene() with { Fog = null }), new(1, new(.5f, .25f, .75f, 1)),
+            // Exposure and glow come from the frame, and the noise stands still on the screen.
+            new(1, Vector4.UnitW, SceneOutputScene() with { Fog = null }) { Image = new() { AutoExposure = new(0), Glow = .05f, Dither = true } },
+            new(1, new(.5f, .25f, .75f, 1)) { Image = new() { Glow = .05f } } })
         {
             gpu.CurrentInterface = null;
             var plain = GpuDevice.RenderOffscreen(gpu, width, height, frame with { Sequence = ++sequence });

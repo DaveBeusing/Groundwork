@@ -213,31 +213,38 @@ internal sealed unsafe partial class GpuDevice
         ObserveUse(source.Buffer);
         ObserveUse(output.Buffer);
         commands->OMSetRenderTargets(0, null, false, null);
-        RecordTransition(commands, source.Buffer, sourceState,
-            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        // The steps before this one already read the image. A repeated image has none, but keeps their result.
+        var readable = sourceState == D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET && (RecordsImageExposure || RecordsImageGlow);
+        if (!readable)
+            RecordTransition(commands, source.Buffer, sourceState, ImageRead);
         RecordTransition(commands, output.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
         var rtv = output.Rtv;
         BindFrameRaster(commands, output);
         commands->OMSetRenderTargets(1, &rtv, false, null);
-        commands->SetPipelineState(_sceneOutputPipeline);
-        commands->SetGraphicsRootSignature(_sceneOutputRoot);
-        var heap = _sceneColorSrv;
-        commands->SetDescriptorHeaps(1, &heap);
         var constants = new SceneOutputConstants(1f / source.Width, 1f / source.Height,
             _sceneColorOutput!.Exposure, _sceneColorOutput.SmoothEdges && !TemporalSmoothsEdges ? 1u : 0u,
             source.Width == output.Width ? 1 : (float)source.Width / output.Width,
             source.Height == output.Height ? 1 : (float)source.Height / output.Height);
-        commands->SetGraphicsRoot32BitConstants(0, (uint)(sizeof(SceneOutputConstants) / sizeof(uint)), &constants, 0);
-        commands->SetGraphicsRootDescriptorTable(1, heap->GetGPUDescriptorHandleForHeapStart());
+        if (_imageRecorded is { } image)
+            BindImageOutput(commands, image, constants);
+        else
+        {
+            commands->SetPipelineState(_sceneOutputPipeline);
+            commands->SetGraphicsRootSignature(_sceneOutputRoot);
+            var heap = _sceneColorSrv;
+            commands->SetDescriptorHeaps(1, &heap);
+            commands->SetGraphicsRoot32BitConstants(0, (uint)(sizeof(SceneOutputConstants) / sizeof(uint)), &constants, 0);
+            commands->SetGraphicsRootDescriptorTable(1, heap->GetGPUDescriptorHandleForHeapStart());
+        }
         commands->DrawInstanced(3, 1, 0, 0);
         // The next frame starts from the same common state as a presented buffer.
-        RecordTransition(commands, source.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
-            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON);
+        RecordTransition(commands, source.Buffer, readable ? ImageReadAnywhere : ImageRead, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON);
     }
 
     private void ReleaseSceneColorTarget()
     {
+        ReleaseImageTargets();
         _sceneColorTarget?.Dispose();
         _sceneColorTarget = null;
         _sceneImagePresented = false;
@@ -245,6 +252,7 @@ internal sealed unsafe partial class GpuDevice
 
     private void ReleaseSceneOutput()
     {
+        ReleaseImageEffects();
         ReleaseSceneColorTarget();
         Release(_sceneOutputPipeline);
         Release(_sceneOutputRoot);

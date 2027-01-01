@@ -992,8 +992,21 @@ internal sealed unsafe partial class GpuDevice
             }
             else if (pass == GpuPassPlan.FollowOn)
                 Draw(commands, target, subsequent!.Value);
-            else if (pass == GpuPassPlan.SceneOutput)
-                DrawSceneOutput(commands, target, output);
+            else if (pass == GpuPassPlan.ImageExposure || pass == GpuPassPlan.ImageGlow || pass == GpuPassPlan.SceneOutput)
+            {
+                if (shadowTiming is { MeasuresSky: true } && timingLayout.ImageStart == 0)
+                    timingLayout.ImageStart = shadowTiming.Stamp(commands, ref timingLayout);
+                if (pass == GpuPassPlan.ImageExposure)
+                    RecordImageExposure(commands, target);
+                else if (pass == GpuPassPlan.ImageGlow)
+                    RecordImageGlow(commands, target);
+                else
+                {
+                    DrawSceneOutput(commands, target, output);
+                    if (shadowTiming is { MeasuresSky: true })
+                        timingLayout.ImageEnd = shadowTiming.Stamp(commands, ref timingLayout);
+                }
+            }
             else if (pass == GpuPassPlan.TemporalResolve)
             {
                 if (shadowTiming is { MeasuresSky: true })

@@ -16,7 +16,7 @@ internal readonly record struct GpuPassShape(
     bool Water = false, bool Underwater = false, bool CompositeOwnsOpaque = false,
     bool PropShadows = false, bool UserInterface = false,
     bool PresentedScene = false, bool AmbientOcclusion = false, bool TemporalAntialiasing = false,
-    bool PropsReceiveShadows = false, bool Spray = false);
+    bool PropsReceiveShadows = false, bool Spray = false, bool ImageExposure = false, bool ImageGlow = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -31,7 +31,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Copy = new(8);
     internal static readonly RenderPassId Present = new(9);
     internal static readonly RenderPassId Readback = new(10);
-    internal const int LastPassId = 31;
+    internal const int LastPassId = 33;
     internal static readonly RenderPassId TransparentProps = new(11);
     internal static readonly RenderPassId DepthClear = new(12);
     internal static readonly RenderPassId OpaqueWithSky = new(13);
@@ -53,6 +53,8 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId ForegroundLegacyAmbientOcclusionApply = new(29);
     internal static readonly RenderPassId TemporalResolve = new(30);
     internal static readonly RenderPassId TemporalCopy = new(31);
+    internal static readonly RenderPassId ImageExposure = new(32);
+    internal static readonly RenderPassId ImageGlow = new(33);
     private static readonly RenderSubresourceRange Whole = new(0, 1);
     private static readonly RenderResourceId Color = new(1, 1);
     private static readonly RenderResourceId Depth = new(2, 1);
@@ -71,6 +73,8 @@ internal static class GpuPassPlan
     private static readonly RenderResourceId Occlusion = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 5, 1);
     private static readonly RenderResourceId TemporalHistory = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 6, 1);
     private static readonly RenderResourceId TemporalColor = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 7, 1);
+    private static readonly RenderResourceId AdaptedExposure = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 8, 1);
+    private static readonly RenderResourceId SpreadLight = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 9, 1);
 
     internal static bool TryCreate(in GpuPassShape shape, out ValidatedRenderPlan? plan)
     {
@@ -96,6 +100,7 @@ internal static class GpuPassPlan
             (shape.Rain || shape.Water || shape.Underwater || shape.AmbientOcclusion || shape.TemporalAntialiasing) && (!shape.SceneColor || !shape.Scene) || shape.Water && shape.Underwater ||
             shape.TemporalAntialiasing && shape.FollowOn ||
             shape.Spray && !shape.Water ||
+            (shape.ImageExposure || shape.ImageGlow) && !shape.SceneColor ||
             shape.UserInterface && shape.PreserveColor ||
             shape.PresentedScene && (!shape.SceneColor || shape.Scene || shape.Sky || shape.SkyInitializesColor) ||
             shape.VolumeOptical && (!shape.Optical || !shape.Scene) ||
@@ -159,6 +164,15 @@ internal static class GpuPassPlan
                 RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead | RenderResourceUsage.CopySource,
                 RenderResourceState.ShaderRead, initialized: false));
         }
+        // The exposure of the last frame is part of the input, so the buffer counts as written.
+        if (shape.ImageExposure)
+            resources.Add(Import(AdaptedExposure, RenderResourceFormat.Buffer, new(RenderExtentClass.Buffer, GpuDevice.ImageExposureBytes, 1),
+                RenderResourceUsage.UnorderedAccess | RenderResourceUsage.ShaderRead, RenderResourceState.Common, initialized: true));
+        var (glowWidth, glowHeight, glowLevels) = ImageEffects.GlowExtent(shape.Width, shape.Height);
+        if (shape.ImageGlow)
+            resources.Add(Import(SpreadLight, RenderResourceFormat.Rgba16Float, new(RenderExtentClass.FixedTexture, glowWidth, glowHeight),
+                RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead, RenderResourceState.ShaderRead, initialized: false,
+                mipLevels: glowLevels));
         // The image of a presented scene needs no depth. A readback still copies it.
         if (!shape.PresentedScene || shape.Readback)
             resources.Add(Import(Depth, RenderResourceFormat.Depth32Float, extent,
@@ -342,8 +356,21 @@ internal static class GpuPassPlan
         if (shape.Rain)
             Add(Rain, [Input(Depth, RenderResourceState.DepthRead)],
                 [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
+        ImmutableArray<RenderPassInput> image = [Input(SceneColor, RenderResourceState.ShaderRead)];
+        if (shape.ImageExposure)
+        {
+            Add(ImageExposure, image, [Output(AdaptedExposure, RenderResourceState.UnorderedAccess, RenderLoadAction.Load)]);
+            image = image.Add(Input(AdaptedExposure, RenderResourceState.ShaderRead));
+        }
+        if (shape.ImageGlow)
+        {
+            var levels = new RenderSubresourceRange(0, glowLevels);
+            Add(ImageGlow, image, [new(SpreadLight, levels, RenderResourceState.ColorAttachment, RenderLoadAction.Discard,
+                RenderStoreAction.Store, RenderWriteCoverage.Complete)]);
+            image = image.Add(new(SpreadLight, levels, RenderResourceState.ShaderRead));
+        }
         if (shape.SceneColor)
-            Add(SceneOutput, [Input(SceneColor, RenderResourceState.ShaderRead)],
+            Add(SceneOutput, image,
                 [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Discard, RenderWriteCoverage.Complete)]);
         // The finished image in the size of the window. Nothing of the scene follows.
         if (shape.UserInterface)
@@ -362,7 +389,8 @@ internal static class GpuPassPlan
             Add(Present, [Input(Color, RenderResourceState.Present)], []);
         if (shape.Readback)
             Add(Readback, [Input(PackedReadback, RenderResourceState.Readback)], []);
-        return RenderPlanValidator.TryValidate(new(resources.ToImmutable(), passes.ToImmutable()), out plan, out _);
+        return RenderPlanValidator.TryValidate(new(resources.ToImmutable(), passes.ToImmutable()),
+            shape.ImageExposure ? RenderPlanCapabilities.UnorderedAccess : RenderPlanCapabilities.None, out plan, out _);
 
         void Add(RenderPassId id, ImmutableArray<RenderPassInput> inputs, ImmutableArray<RenderPassOutput> outputs)
         {
