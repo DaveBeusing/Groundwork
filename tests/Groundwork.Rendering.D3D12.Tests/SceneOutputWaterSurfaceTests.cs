@@ -154,6 +154,46 @@ public sealed class SceneOutputWaterSurfaceTests
     }
 
     [TestMethod]
+    public void ThreeHeightsFindTheCrossingOfACurvedWave()
+    {
+        // The ray falls faster and faster towards the wave and crosses it at 7 m.
+        static float Gap(float at) => 49 - at * at;
+        foreach (var between in new[] { 6.2f, 7.9f })
+        {
+            var found = WaterSurface.FindCrossing(5, Gap(5), between, Gap(between), 9, Gap(9));
+            // A line alone is 0.1 m off.
+            Assert.AreEqual(7, found, .05f, $"Third point at {between} m.");
+        }
+        // A sharp bend throws the curve to 9. The line stays in the part with the crossing.
+        Assert.AreEqual(1 + .9f / 10.9f, WaterSurface.FindCrossing(0, 1, 1, .9f, 2, -10), 1e-4f);
+        // A third point above the first or below the last leaves the line between the two closest sides.
+        Assert.IsInRange(6f, 9f, WaterSurface.FindCrossing(5, 1, 6, 2, 9, -1));
+        Assert.IsInRange(5f, 6f, WaterSurface.FindCrossing(5, 1, 6, -2, 9, -1));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void FoamLooksBackAsFarAsTheWavesMove(bool lake)
+    {
+        // The short waves of a lake turn faster than those of the sea.
+        WaterConstants At(double seconds)
+        {
+            var water = Water(80, seconds: seconds) with { Lakes = new([new(new(0, 1, 0), 40, 300)]) };
+            return lake ? WaterSurface.PrepareLake(water, 0, Matrix4x4.Identity, FieldOfView, Width, Height, Near, Far, null, null) : Prepare(water);
+        }
+        var (now, before) = (At(20), At(20 - .35));
+        for (var breaking = 0; breaking < WaterSurface.TallWaves - WaterSurface.FirstBreaking; breaking++)
+        {
+            var wave = WaterSurface.WaveCount - WaterSurface.TallWaves + WaterSurface.FirstBreaking + breaking;
+            var (sine, cosine) = MathF.SinCos(before.Waves[wave].W - now.Waves[wave].W);
+            var pair = now.Turns[breaking / 2];
+            Assert.AreEqual(cosine, breaking % 2 == 0 ? pair.X : pair.Z, 1e-3f, $"Wave {wave}");
+            Assert.AreEqual(sine, breaking % 2 == 0 ? pair.Y : pair.W, 1e-3f, $"Wave {wave}");
+        }
+    }
+
+    [TestMethod]
     public void LongWavesAreFasterAndTheSeaStandsStillWithoutTime()
     {
         double last = 0;
@@ -210,7 +250,9 @@ public sealed class SceneOutputWaterSurfaceTests
             Assert.AreEqual(WaterSurface.Above(calm, x, 0, 1)!.Value.Depth, pixel.Depth);
             Assert.AreNotEqual(WaterSurface.Above(calm, x, 0, 1)!.Value.Color, pixel.Color);
         }
-        Assert.IsGreaterThan(0, simple.FoamShare);
+        // No foam covers the sea, not even where it is shallow.
+        Assert.AreEqual(0, simple.FoamShare);
+        Assert.AreEqual(0, simple.WaveSpread);
     }
 
     [TestMethod]
@@ -331,6 +373,31 @@ public sealed class SceneOutputWaterSurfaceTests
     }
 
     [TestMethod]
+    public void FoamLeavesTheGroundOfAShoalInView()
+    {
+        var sun = new RenderSunlight(Vector3.UnitY, new(.5f), new(.3f));
+        // Part of the surface that foam hides, for a camera 20 metres above it that looks down on ground at one depth.
+        float Foam(float depth)
+        {
+            float sum = 0;
+            for (var second = 0; second < 60; second++)
+            {
+                var water = Prepare(Water(20, seconds: 7.3 * second, wind: .6f) with { Deep = default, Zenith = default, Horizon = default },
+                    -1.2f, sun: sun) with { Sun = -Vector3.UnitY };
+                for (var x = -.9f; x < 1; x += .2f)
+                    sum += WaterSurface.Above(water, x, 0, DepthAt((20 + depth) / MathF.Sin(1.2f)))?.Color.X ?? 0;
+            }
+            return sum / (600 * .72f * .3f);
+        }
+        float open = Foam(20), breaking = Foam(.35f), shoal = Foam(.15f);
+        Console.WriteLine($"{open} {breaking} {shoal}");
+        Assert.IsGreaterThan(4 * open, breaking);
+        Assert.IsGreaterThan(breaking, shoal);
+        // Most of the ground stays in view.
+        Assert.IsLessThan(.4f, shoal);
+    }
+
+    [TestMethod]
     public void GroundJustAboveTheWaterIsWet()
     {
         var water = Prepare(Water(2), -1.5f);
@@ -390,6 +457,78 @@ public sealed class SceneOutputWaterSurfaceTests
         }
         Assert.IsGreaterThan(Width * 9 / 10, same);
         Assert.IsLessThan(.06f, largest);
+    }
+
+    [TestMethod]
+    [DataRow(1.7)]
+    [DataRow(40d)]
+    [DataRow(400d)]
+    public void OpenWaterHasNoHolesWhereItsWavesFlatten(double altitude)
+    {
+        // From the first distance with waves to the last without, in steps of a tenth of a percent.
+        var water = Prepare(Water(altitude, wind: 1));
+        for (var distance = Math.Max(2 * altitude, 20); distance < 1500; distance *= 1.001)
+        {
+            var sine = -(altitude * (2 * 8192 + altitude) + distance * distance) / (2 * distance * (8192 + altitude));
+            var ray = water with { Forward = new(0, (float)sine, -(float)Math.Sqrt(1 - sine * sine)), Right = default, Top = default };
+            if (sine < -1.2 * Math.Sqrt(2 * altitude / 8192))
+            {
+                Assert.IsNotNull(WaterSurface.Above(ray, 0, 0, 1), $"Hole at {distance:F1} m.");
+                // Over ground 5 cm below the surface the waves are flatter still. From high up, the stored depth cannot tell them apart.
+                if (altitude > 100)
+                    continue;
+                var ground = (float)(water.DepthScale - water.DepthOffset / (distance + .05 * distance / altitude));
+                Assert.AreNotEqual(0, WaterSurface.Above(ray, 0, 0, ground)?.Color.Z ?? 0, $"Hole over shallow ground at {distance:F1} m.");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void FoamLeavesNoDarkBandBeforeItBecomesItsMean()
+    {
+        // Seen from 10 m. Far away all foam is the mean. Closer, its waves fade and take their foam with them.
+        float Foam(double distance)
+        {
+            const double altitude = 10;
+            var random = new Random(3);
+            var light = 0f;
+            for (var index = 0; index < 4000; index++)
+            {
+                var at = distance * (.93 + .14 * random.NextDouble());
+                var sine = -(altitude * (2 * 8192 + altitude) + at * at) / (2 * at * (8192 + altitude));
+                var (side, ahead) = Math.SinCos(Math.Tau * random.NextDouble());
+                var level = Math.Sqrt(1 - sine * sine);
+                var water = WaterSurface.Prepare(Water(altitude, seconds: 9000 * random.NextDouble(), wind: 1), Matrix4x4.Identity, FieldOfView,
+                    1920, 1080, 1, 2400, Day, null) with { Forward = new((float)(level * side), (float)sine, (float)(level * ahead)), Right = default, Top = default };
+                light += WaterSurface.Above(water, 0, 0, 1)!.Value.Color.X - WaterSurface.Above(water with { FoamShare = 0 }, 0, 0, 1)!.Value.Color.X;
+            }
+            return light / 4000;
+        }
+        var far = Foam(320);
+        Assert.IsGreaterThan(.01f, far);
+        foreach (var distance in new[] { 160, 200, 250 })
+            Assert.IsGreaterThan(.75f * far, Foam(distance), $"Foam at {distance} m, {far} far away.");
+    }
+
+    [TestMethod]
+    [DataRow(60, true)]
+    [DataRow(600, false)]
+    public void WavesReachADryBeachOnlyWhereAPixelResolvesThem(double distance, bool reaches)
+    {
+        // A beach 0.1 m above the sea, seen from 40 m in a storm. Far away the crests are two pixels high, but at this low angle
+        // each of them used to cover metres of the beach for a moment.
+        const double radius = 8192, altitude = 40, beach = radius + .1;
+        var sine = (beach * beach - (radius + altitude) * (radius + altitude) - distance * distance) / (2 * distance * (radius + altitude));
+        var forward = new Vector3(0, (float)sine, -(float)Math.Sqrt(1 - sine * sine));
+        var view = Matrix4x4.CreateLookTo(Vector3.Zero, forward, Vector3.UnitY);
+        var covered = 0;
+        for (var step = 0; step < 600; step++)
+        {
+            var water = WaterSurface.Prepare(Water(altitude, radius, step * .1, .7f), view, FieldOfView, 1920, 1080, 1, 2400, Day, null);
+            if (WaterSurface.Above(water, 0, 0, (float)(water.DepthScale - water.DepthOffset / distance)) is { } pixel && pixel.Color != Vector3.Zero)
+                covered++;
+        }
+        Assert.AreEqual(reaches, covered > 0, $"{covered} of 600 moments.");
     }
 
     [TestMethod]
@@ -639,7 +778,7 @@ public sealed class SceneOutputWaterSurfaceTests
     [TestMethod]
     public void InvalidValuesRejectTheScene()
     {
-        Assert.AreEqual(1024, Unsafe.SizeOf<WaterConstants>());
+        Assert.AreEqual(1072, Unsafe.SizeOf<WaterConstants>());
         var valid = Water(2);
         Assert.IsTrue(Scene(valid));
         foreach (var water in new[]

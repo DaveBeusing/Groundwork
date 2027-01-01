@@ -100,6 +100,7 @@ $shaders = @(
     @{ EntryPoint = 'CloudShadowCS'; Profile = 'cs_6_0'; Output = 'CloudShadow.cs.dxil'; Source = 'CloudShadow.hlsl'; Defines = $cloudNoiseDefines },
     @{ EntryPoint = 'WaterVS'; Profile = 'vs_6_0'; Output = 'Water.vs.dxil'; Source = 'Water.hlsl' },
     @{ EntryPoint = 'WaterPS'; Profile = 'ps_6_0'; Output = 'Water.ps.dxil'; Source = 'Water.hlsl' },
+    @{ EntryPoint = 'WaterSimplePS'; Profile = 'ps_6_0'; Output = 'WaterSimple.ps.dxil'; Source = 'Water.hlsl' },
     @{ EntryPoint = 'WaterDepthPS'; Profile = 'ps_6_0'; Output = 'WaterDepth.ps.dxil'; Source = 'Water.hlsl' },
     @{ EntryPoint = 'UnderwaterPS'; Profile = 'ps_6_0'; Output = 'Underwater.ps.dxil'; Source = 'Water.hlsl' },
     @{ EntryPoint = 'TemporalVS'; Profile = 'vs_6_0'; Output = 'TemporalResolve.vs.dxil'; Source = 'TemporalResolve.hlsl' },

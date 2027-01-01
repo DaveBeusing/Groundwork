@@ -5,6 +5,10 @@ static const uint WaveCount = 24;
 // The long waves have a height that a viewer can see. The others only change the slope.
 static const int TallWaves = 8;
 static const int FirstTall = WaveCount - TallWaves;
+// Foam follows the longer ones only.
+static const int FirstBreaking = 3;
+// A simple sea has fewer waves. They lie in the places of the longer ones.
+static const int SimpleFirstWave = 8;
 static const uint IceLongitudes = 16;
 
 cbuffer WaterFrame : register(b0)
@@ -28,9 +32,10 @@ cbuffer WaterFrame : register(b0)
     float3 Zenith;
     float FogOpacity;
     float3 Horizon;
-    float Padding;
+    // Radians for each meter of the longest wave, and how much more each shorter one has.
+    float LongNumber;
     float3 Fog;
-    float Padding2;
+    float NumberRatio;
     // From the camera to the middle of a lake, and how far its surface reaches. A reach of zero is the sea.
     float3 Middle;
     float Reach;
@@ -63,13 +68,16 @@ cbuffer WaterFrame : register(b0)
     // Part of the open sea under whitecaps, and the height in spreads from which a crest breaks.
     float FoamShare;
     float FoamEdge;
-    // Spread of the slope of ripples that are shorter than all waves, and the shortest wave that is computed.
+    // Spread of the slope of ripples that are shorter than all waves.
     float Ripples;
-    float FirstWave;
+    // One for a smooth sphere without foam.
+    float Simple;
     int3 GroupCell;
     float GroupScale;
     float3 GroupPlace;
     float Padding7;
+    // How far each breaking wave turns in the 0.35 seconds between two looks back: cosine and sine, for two waves each.
+    float4 Turns[(TallWaves - FirstBreaking + 1) / 2];
 };
 cbuffer WaterDraw : register(b1)
 {
@@ -84,19 +92,21 @@ static float Open = 1;
 static const float Normal = 0.02;
 // Suppress unstable half-vector orientations within 32 FP32 unit roundoffs (2^-19).
 static const float MinimumHalfVectorLengthSquared = 1.0 / 274877906944.0;
+// Flatter waves are lost in the rounding of the search, which would leave holes in the water.
+static const float LeastGain = 0.01;
 static const float Push = 0.6;
-static const float Gravity = 9.81;
+static const float SimplePush = 0.8;
 // Crests are steeper than troughs.
 static const float Skew = 0.12;
 static const int WaveSteps = 10;
+// The shortest step in radians of the longest wave, 1.8 m on the sea.
+static const float StepRadians = 0.365;
 static const int CrestSteps = 20;
 // The shortest waves with a height lie within a few pixels of it.
 static const int FirstMarched = 2;
-// Foam follows the longer ones only.
-static const int FirstBreaking = 3;
 static const float GroupPhase = 3.2;
 static const float GroupGain = 0.45;
-static const float3 FoamAlbedo = float3(0.84, 0.87, 0.88);
+static const float3 FoamAlbedo = float3(0.72, 0.75, 0.76);
 static const float WaterIndex = 1.33;
 static const float LastDepth = 0.99999994;
 static const float Pi = 3.14159265;
@@ -227,18 +237,39 @@ float IceShare(float3 normal)
     return (abs(sine) - edge) / IceWidth;
 }
 
+// What stays the same for the marched waves along one ray.
+struct WaveRay
+{
+    float Rate[TallWaves - FirstMarched];
+    float Phase[TallWaves - FirstMarched];
+    float Rise[TallWaves - FirstMarched];
+};
+
+WaveRay FollowWaves(float3 direction, float3 groups)
+{
+    WaveRay ray;
+    [unroll]
+    for (int index = FirstMarched; index < TallWaves; index++)
+    {
+        float4 wave = Waves[FirstTall + index];
+        float group = groups[index % 3];
+        ray.Rate[index - FirstMarched] = dot(wave.xyz, direction);
+        ray.Phase[index - FirstMarched] = wave.w + GroupPhase * group;
+        ray.Rise[index - FirstMarched] = Heights[index / 4][index % 4] * (1 + GroupGain * group);
+    }
+    return ray;
+}
+
 // Height of the ray over the waves. Waves shorter than some steps are left out, or they would flicker.
-float WaveGap(float3 direction, float3 groups, float middle, float gain, float at, float step)
+float WaveGap(WaveRay ray, float middle, float gain, float at, float step)
 {
     float height = 0, push = 0, kept = 0;
     [unroll]
-    for (int index = TallWaves - 1; index >= FirstMarched; index--)
+    for (int index = TallWaves - FirstMarched - 1; index >= 0; index--)
     {
-        float4 wave = Waves[FirstTall + index];
-        float rate = dot(wave.xyz, direction);
-        float group = groups[index % 3];
-        float sine = sin(wave.w + rate * at + push + GroupPhase * group);
-        float weight = Heights[index / 4][index % 4] * (1 + GroupGain * group) * exp(-0.12 * rate * rate * step * step);
+        float rate = ray.Rate[index];
+        float sine = sin(ray.Phase[index] + rate * at + push);
+        float weight = ray.Rise[index] * exp(-0.12 * rate * rate * step * step);
         height += weight * sine;
         kept += 0.5 * weight * weight;
         push += Push * sine;
@@ -247,6 +278,21 @@ float WaveGap(float3 direction, float3 groups, float middle, float gain, float a
     float close = min((Altitude + 0.12 * at) / (2 * WaveReach), 1);
     return (Altitude * (2 * Radius + Altitude) + at * (2 * middle + at)) / (2 * Radius) -
         gain * close * clamp(height, -WaveReach, WaveReach);
+}
+
+// Where a curve through three heights above the waves is zero. The first lies above them and the last below.
+float FindCrossing(float a, float above, float b, float gap, float c, float below)
+{
+    float2 part = gap > 0 ? float2(b, c) : float2(a, b);
+    float2 ends = gap > 0 ? float2(gap, below) : float2(above, gap);
+    float straight = part.x + (part.y - part.x) * ends.x / max(ends.x - ends.y, 1e-6);
+    // Only a height that falls all the way has one place for each value.
+    if (!(above > gap && gap > below))
+        return straight;
+    float curve = (a * gap * below * (gap - below) - b * above * below * (above - below) + c * above * gap * (above - gap)) /
+        ((above - gap) * (above - below) * (gap - below));
+    // A sharp bend can throw the curve out of the part that holds the crossing.
+    return curve >= part.x && curve <= part.y ? curve : straight;
 }
 
 // First crossing of the ray with the waves. They flatten over shallow ground, and where they would rise above the camera.
@@ -263,21 +309,19 @@ bool TryWaves(float3 direction, float behind, out float distance, out float3 gro
         groups = WaveGroups(direction, place);
     if (WaveReach == 0 || (!flat && Altitude >= WaveReach))
         return flat;
-    float gain = 1;
+    // Waves of less than two pixels lose their shape, and below half a pixel nothing is left to search. Seen at a low
+    // angle, one pixel more or less would otherwise move the edge of distant water by many metres in every frame.
+    float gain = Smooth(0.5, 2, WaveSpread / (place * PixelAngle));
+    if (gain < LeastGain)
+        return flat;
     if (flat)
-    {
-        // A wave of less than a pixel needs no shape.
-        gain = Smooth(0.5, 2, WaveReach / (distance * PixelAngle));
-        if (gain == 0)
-            return true;
         gain *= 0.25 + 0.75 * Smooth(0, 6 * WaveSpread, (behind - distance) * (-middle / (Radius + Altitude)));
-    }
     [branch]
     if (IceCover != 0)
     {
         // Ice calms the waves. Under closed ice the surface is smooth.
         gain *= 1 - Smooth(0, 1 - FieldShare, IceShare(SurfaceNormal(direction, place)));
-        if (gain == 0)
+        if (gain < LeastGain)
             return flat;
     }
 
@@ -300,41 +344,25 @@ bool TryWaves(float3 direction, float behind, out float distance, out float3 gro
     if (near >= min(far, behind))
         return false;
     // Equal ratios give short steps where waves look large. Between the crests the view runs along many waves.
-    float steps = clamp((far - near) / 1.2, 2, above > 0 ? WaveSteps : CrestSteps);
+    float steps = clamp((far - near) * LongNumber / StepRadians, 2, above > 0 ? WaveSteps : CrestSteps);
     float ratio = pow(far / near, 1 / steps);
     float last = near, lastGap = 0;
+    WaveRay waves = FollowWaves(direction, groups);
     // What lies behind the scene is not seen.
     [loop]
     for (int index = 0; index < steps && last < behind; index++)
     {
         float next = last * ratio;
         float step = next - last;
-        float gap = WaveGap(direction, groups, middle, gain, next, step);
+        float gap = WaveGap(waves, middle, gain, next, step);
         if (gap <= 0)
         {
-            // The crossing lies between both. Three steps close in on it.
+            // The crossing lies between both. A line finds a third point, and a curve through all three the crossing.
             [branch]
             if (index == 0)
-                lastGap = WaveGap(direction, groups, middle, gain, near, step);
-            [unroll]
-            for (int close = 0; close < 2; close++)
-            {
-                distance = last + (next - last) * lastGap / max(lastGap - gap, 1e-6);
-                float rest = WaveGap(direction, groups, middle, gain, distance, step);
-                if (rest > 0)
-                {
-                    last = distance;
-                    lastGap = rest;
-                    gap *= 0.5;
-                }
-                else
-                {
-                    next = distance;
-                    gap = rest;
-                    lastGap *= 0.5;
-                }
-            }
-            distance = last + (next - last) * lastGap / max(lastGap - gap, 1e-6);
+                lastGap = WaveGap(waves, middle, gain, near, step);
+            float between = last + step * lastGap / max(lastGap - gap, 1e-6);
+            distance = FindCrossing(last, lastGap, between, WaveGap(waves, middle, gain, between, step), next, gap);
             float3 aside = direction * distance - Middle;
             return Reach == 0 || dot(aside, aside) <= Reach * Reach;
         }
@@ -345,10 +373,11 @@ bool TryWaves(float3 direction, float behind, out float distance, out float3 gro
 }
 
 // Sum of the waves that a pixel resolves, the variance of all others, and the height in spreads.
-float3 Slope(float3 direction, float distance, float3 normal, float facing, float3 groups, float strength, out float variance, out float height)
+float3 Slope(float3 direction, float distance, float3 normal, float facing, float3 groups, float strength,
+    out float variance, out float height, out float3 before)
 {
     float pixel = distance * PixelAngle;
-    float3 along = direction - normal * dot(direction, normal);
+    float toward = dot(direction, normal);
     float stretch = 1 / (facing * facing);
     float3 slope = 0;
     float kept = 0;
@@ -356,105 +385,128 @@ float3 Slope(float3 direction, float distance, float3 normal, float facing, floa
     // How the height and the push change along the view.
     float heightRate = 0, pushRate = 0;
     height = 0;
+    before = 0;
+    float number = LongNumber, meters = 1 / LongNumber;
     [loop]
-    for (int index = WaveCount - 1; index >= (int)FirstWave; index--)
+    for (int index = WaveCount - 1; index >= 0; index--, number *= NumberRatio, meters *= 1 / NumberRatio)
     {
         // A compiler may load before it asks whether the loop goes on. Each index therefore stays inside of its array.
         uint slot = min(uint(index), WaveCount - 1);
         float4 wave = Waves[slot];
-        float number = sqrt(dot(wave.xyz, wave.xyz));
         // All further waves are shorter, and a pixel shows none of them.
         if (number * pixel > 5)
             break;
-        float3 flat = wave.xyz - normal * dot(wave.xyz, normal);
-        float view = dot(wave.xyz, along);
-        float footprint = pixel * pixel * (dot(flat, flat) + view * view * stretch);
+        // Along the view, across the surface, and the part of both that lies in the surface.
+        float rate = dot(wave.xyz, direction), across = dot(wave.xyz, normal);
+        float view = rate - across * toward;
+        float square = number * number - across * across;
+        float footprint = pixel * pixel * (square + view * view * stretch);
         float group = index >= FirstTall ? groups[uint(index - FirstTall) % 3] : 0;
         float fade = exp(-0.35 * footprint) * (1 + GroupGain * group);
         float weight = fade * Slopes[slot / 4][slot % 4];
-        float phase = wave.w + dot(wave.xyz, direction) * distance + push + GroupPhase * group;
+        float phase = wave.w + rate * distance + push + GroupPhase * group;
         float sine, cosine;
         sincos(phase, sine, cosine);
-        slope += flat * (weight / number * cosine);
+        weight *= meters;
+        slope += wave.xyz * (weight * cosine);
         push += Push * sine;
         if (index >= FirstTall)
         {
             float tall = fade * Heights[slot / 4 % (TallWaves / 4)][slot % 4];
             height += tall * sine;
+            // The same wave a moment ago, three times, as far as the pixel resolves it. Its place beside the longer ones stays.
+            int breaking = index - FirstTall - FirstBreaking;
+            if (breaking >= 0)
+            {
+                uint entry = min(uint(breaking), uint(TallWaves - FirstBreaking - 1));
+                float4 pair = Turns[entry / 2];
+                float2 turn = entry % 2 == 0 ? pair.xy : pair.zw;
+                float2 twice = float2(turn.x * turn.x - turn.y * turn.y, 2 * turn.x * turn.y);
+                float2 thrice = float2(twice.x * turn.x - twice.y * turn.y, twice.x * turn.y + twice.y * turn.x);
+                before += tall * (sine * float3(turn.x, twice.x, thrice.x) + cosine * float3(turn.y, twice.y, thrice.y));
+            }
             // Where a tall wave turns away from the view, a pixel covers more of its back.
-            float rate = dot(wave.xyz, direction) + pushRate;
-            heightRate += tall * cosine * rate;
-            pushRate += Push * cosine * rate;
+            float change = rate + pushRate;
+            heightRate += tall * cosine * change;
+            pushRate += Push * cosine * change;
             float skewed = 1 + 2 * Skew * height / max(WaveSpread, 1e-6);
-            float turned = min(max(abs(dot(direction, normal) - strength * skewed * heightRate), 0.01), facing);
+            float turned = min(max(abs(toward - strength * skewed * heightRate), 0.01), facing);
             stretch = 1 / (turned * turned);
         }
-        kept += weight * weight * dot(flat, flat) / (number * number);
+        kept += weight * weight * square;
     }
     variance = Ripples + max(SlopeVariance - kept / 2, 0) * strength * strength;
     height = WaveSpread > 0 ? height / WaveSpread : 0;
+    before = WaveSpread > 0 ? before / WaveSpread : 0;
+    slope -= normal * dot(slope, normal);
     return slope * (strength * clamp(1 + 2 * Skew * height, 0.4, 1.8));
 }
 
-// Height of the longest waves some time ago, in spreads.
-float WavesBefore(float3 direction, float distance, float seconds, float3 groups)
+// The same for a simple sea, whose waves have no height and no groups.
+float3 SimpleSlope(float3 direction, float distance, float3 normal, float facing, float strength, out float variance)
 {
-    float height = 0, push = 0;
+    float pixel = distance * PixelAngle;
+    float toward = dot(direction, normal);
+    float stretch = 1 / (facing * facing);
+    float3 slope = 0;
+    float kept = 0, push = 0;
+    float number = LongNumber, meters = 1 / LongNumber;
     [unroll]
-    for (int index = TallWaves - 1; index >= FirstBreaking; index--)
+    for (int index = WaveCount - 1; index >= SimpleFirstWave; index--)
     {
-        float4 wave = Waves[FirstTall + index];
-        float speed = sqrt(Gravity * length(wave.xyz));
-        float group = groups[index % 3];
-        float sine = sin(wave.w + dot(wave.xyz, direction) * distance + speed * seconds + push + GroupPhase * group);
-        height += Heights[index / 4][index % 4] * (1 + GroupGain * group) * sine;
-        push += Push * sine;
+        float4 wave = Waves[index];
+        float rate = dot(wave.xyz, direction), across = dot(wave.xyz, normal);
+        float view = rate - across * toward;
+        float square = number * number - across * across;
+        float weight = exp(-0.35 * pixel * pixel * (square + view * view * stretch)) * Slopes[index / 4][index % 4] * meters;
+        float sine, cosine;
+        sincos(wave.w + rate * distance + push, sine, cosine);
+        slope += wave.xyz * (weight * cosine);
+        push += SimplePush * sine;
+        kept += weight * weight * square;
+        number *= NumberRatio;
+        meters *= 1 / NumberRatio;
     }
-    return height / WaveSpread;
+    variance = Ripples + max(SlopeVariance - kept / 2, 0) * strength * strength;
+    return (slope - normal * dot(slope, normal)) * strength;
 }
 
 // Bubbles gather in bands. A pixel that holds many of them shows their mean.
 float FoamBand(int factor, float3 place, float size)
 {
+    [branch]
+    if (factor * size >= 1)
+        return 0.62;
     return lerp(1 - abs(2 * IceNoise(factor * FoamCell, factor * place) - 1), 0.62, Smooth(0.3, 1, factor * size));
 }
 
 // Part of the surface below foam: whitecaps that stay behind their crest, breaking waves and the edge of the water.
-float Foam(float3 direction, float distance, float facing, float height, float bottom, float3 groups)
+float Foam(float3 direction, float distance, float facing, float height, float3 before, float bottom)
 {
     if (FoamShare == 0)
         return 0;
-    float pixel = distance * PixelAngle / sqrt(facing);
-    // Whitecaps that a pixel cannot tell apart become their mean.
-    float mean = Smooth(0.8, 4, pixel);
+    // Foam becomes its mean as the long waves that carry it fade along the view. Otherwise a dark band would lie before it.
+    float mean = Smooth(0, 1, distance * PixelAngle * LongNumber / facing);
     if (mean == 1)
         return FoamShare;
-    // Waves break over shallow ground.
-    float shallow = 1 - Smooth(0, 5 * WaveSpread, bottom);
+    // Waves break where the ground rises, and have little left behind that on a wide shoal.
+    float shallow = (1 - Smooth(0, 5 * WaveSpread, bottom)) * (0.5 + 0.5 * Smooth(0, 1.5 * WaveSpread, bottom));
     float shoreline = 1 - Smooth(0, 0.1 + 0.9 * WaveSpread, bottom);
-    float edge = FoamEdge - 0.3 - 1.4 * shallow;
+    float edge = FoamEdge - 0.3 - shallow;
     // A wave breaks along a part of its crest only.
     float3 place = FoamPlace + direction * (distance * FoamScale);
     float wide = 2.4 * IceNoise(FoamCell, place) - 1.2;
     float amount = Smooth(edge, edge + 1.3, height + wide);
-    // Without a chance for a crest the foam needs no look back.
-    float highest = 0;
-    [unroll]
-    for (int index = FirstBreaking; index < TallWaves; index++)
-        highest += Heights[index / 4][index % 4] * (1 + GroupGain * groups[index % 3]);
-    [branch]
-    if (highest / WaveSpread + wide > edge)
-    {
-        [unroll]
-        for (int age = 1; age <= 3; age++)
-            amount = max(amount, (1 - 0.22 * age) * Smooth(edge, edge + 1.3, WavesBefore(direction, distance, 0.35 * age, groups) + wide));
-    }
-    amount = max(amount, shoreline * (0.8 + 0.15 * wide));
+    // Foam stays behind its crest and fades.
+    float3 behind = float3(0.78, 0.56, 0.34) * smoothstep(edge, edge + 1.3, before + wide);
+    amount = max(amount, max(behind.x, max(behind.y, behind.z)));
+    // The edge of the water foams as a wave runs up.
+    amount = max(amount, shoreline * (0.7 + 0.2 * Smooth(-0.5, 1, height) + 0.15 * wide));
     if (amount <= 0)
         return mean * FoamShare;
-    float size = pixel * FoamScale;
+    float size = distance * PixelAngle / sqrt(facing) * FoamScale;
     float pattern = 0.35 * FoamBand(5, place, size) + 0.4 * FoamBand(17, place, size) + 0.25 * FoamBand(53, place, size);
-    float foam = Smooth(0.95 - 0.7 * amount, 1.25 - 0.6 * amount, pattern) * (0.45 + 0.5 * amount);
+    float foam = Smooth(0.95 - 0.7 * amount, 1.25 - 0.55 * amount, pattern) * (0.45 + 0.5 * amount);
     return lerp(foam, FoamShare, mean);
 }
 
@@ -597,7 +649,8 @@ float Wet(float3 direction, float behind)
     return (1 - Smooth(0.3 * reach, reach, height)) * (1 - Smooth(60, 160, behind));
 }
 
-WaterPixel WaterPS(WaterVertex input)
+// The simple sea is a shader of its own, so it does not pay for anything that it leaves out.
+WaterPixel Above(WaterVertex input, bool simple)
 {
     float3 ray = Forward + input.Screen.x * Right + input.Screen.y * Top;
     float rayLength = length(ray);
@@ -605,10 +658,15 @@ WaterPixel WaterPS(WaterVertex input)
     float depth = SceneDepth.Load(int3(input.Position.xy, 0));
     float behind = Behind(depth, rayLength);
     float distance;
-    float3 groups;
-    if (!TryWaves(direction, behind, distance, groups) || behind <= distance)
+    float3 groups = 0;
+    bool found;
+    if (simple)
+        found = TryHit(direction, distance);
+    else
+        found = TryWaves(direction, behind, distance, groups);
+    if (!found || behind <= distance)
     {
-        float wet = depth < 1 ? Wet(direction, behind) : 0;
+        float wet = !simple && depth < 1 ? Wet(direction, behind) : 0;
         if (wet == 0)
             discard;
         WaterPixel ground;
@@ -633,8 +691,14 @@ WaterPixel WaterPS(WaterVertex input)
     [branch]
     if (cover < 1)
     {
-        float variance, height;
-        float3 slope = Slope(direction, distance, normal, facing, groups, 0.3 + 0.7 * Smooth(0, 3, bottom), variance, height);
+        float variance, height = 0;
+        float3 before = 0;
+        float strength = 0.3 + 0.7 * Smooth(0, 3, bottom);
+        float3 slope;
+        if (simple)
+            slope = SimpleSlope(direction, distance, normal, facing, strength, variance);
+        else
+            slope = Slope(direction, distance, normal, facing, groups, strength, variance, height, before);
         float3 surface = normalize(normal - slope);
         float cosine = clamp(-dot(direction, surface), 0.0001, 1);
         float fresnel = Fresnel(cosine, variance) * shore;
@@ -643,16 +707,23 @@ WaterPixel WaterPS(WaterVertex input)
         float3 sky = lerp(Horizon, Zenith, sqrt(saturate(dot(reflected, normal))));
         float3 through = depth < 1 ? exp(-Extinction * (way + bottom)) : 0;
         keep = through * (1 - fresnel);
-        // Crests are thin. Light passes them, most against the sun.
-        float against = max(dot(direction, Sun), 0);
-        float3 deep = Deep * (1 + clamp(height, -0.6, 2.5) * (0.35 + 0.9 * against * against * against));
+        float3 deep = Deep;
+        if (!simple)
+        {
+            // Crests are thin. Light passes them, most against the sun.
+            float against = max(dot(direction, Sun), 0);
+            deep *= 1 + clamp(height, -0.6, 2.5) * (0.35 + 0.9 * against * against * against);
+        }
         // Deep water sends back light of the sun and of the sky.
         float3 sunny = SunLight * max(dot(Sun, normal), 0);
         deep *= 1 - (1 - Open) * sunny / max(sunny + IceLight, 0.000001);
         color = deep * (1 - through) * (1 - fresnel) + sky * fresnel + Glint(direction, normal, surface, variance) * shore;
-        float foam = Foam(direction, distance, facing, height, bottom, groups) * shore;
-        color = lerp(color, FoamAlbedo * (IceLight + SunLight * (Open * max(dot(Sun, surface), 0))), foam);
-        keep *= 1 - foam;
+        if (!simple)
+        {
+            float foam = Foam(direction, distance, facing, height, before, bottom) * shore;
+            color = lerp(color, FoamAlbedo * (IceLight + SunLight * (Open * max(dot(Sun, surface), 0))), foam);
+            keep *= 1 - foam;
+        }
         color = lerp(color, white, cover);
         keep *= 1 - cover;
     }
@@ -663,6 +734,16 @@ WaterPixel WaterPS(WaterVertex input)
     pixel.Color = float4(color * (1 - fog) + Fog * fog * (1 - keep), 0);
     pixel.Keep = float4(keep, 1);
     return pixel;
+}
+
+WaterPixel WaterPS(WaterVertex input)
+{
+    return Above(input, false);
+}
+
+WaterPixel WaterSimplePS(WaterVertex input)
+{
+    return Above(input, true);
 }
 
 // The surface as an opaque depth. Sky, clouds, fog and rain then end at the water.
@@ -702,7 +783,12 @@ WaterPixel UnderwaterPS(WaterVertex input)
         float3 normal = SurfaceNormal(direction, distance);
         float facing = max(dot(direction, normal), 0.0001);
         float variance, height;
-        float3 slope = Slope(direction, distance, normal, facing, WaveGroups(direction, distance), 1, variance, height);
+        float3 before, slope;
+        [branch]
+        if (Simple != 0)
+            slope = SimpleSlope(direction, distance, normal, facing, 1, variance);
+        else
+            slope = Slope(direction, distance, normal, facing, WaveGroups(direction, distance), 1, variance, height, before);
         float cosine = clamp(dot(direction, normalize(normal - slope)), 0.0001, 1);
         // Outside of a cone of 49 degrees the surface is a mirror.
         float outside = 1 - WaterIndex * WaterIndex * (1 - cosine * cosine);
