@@ -15,7 +15,7 @@ Fill a `PlanetLandscapeShape`, construct a `PlanetLandscapeRecipe` with the scal
 
 - **Rivers:** `RiverScaleCells`, `RiverWidthCells` and `RiverDepthCells`, or all zero for a planet without them. Their water stands at the sea level, so `SampleLandscape` below zero means water for seas and rivers.
 - **Lakes:** `LakeScaleCells`, `LakeWidthCells` and `LakeDepthCells`, or all zero for a planet without them. Each lies above the sea and has a level of its own. `FindLakes` gives axis, level and radius of the lakes near a place. Water stands wherever the direction is within the radius and the ground is below the level.
-- **Erosion:** `GullyDepthCells`, 1 to 32, is the depth of the channels in the slopes of mountains. `LedgeHeightCells`, 6 to 48, is the thickness of the rock layers that form ledges. Zero leaves either out. 24 and 16 suit mountains of 125 cells.
+- **Erosion:** `GullyDepthCells`, 1 to 32, is the depth of the channels in the slopes of mountains. `LedgeHeightCells`, 6 to 48, is the thickness of the rock layers that form ledges. Zero leaves either out. 24 and 16 suit mountains of 125 cells. Where the ridges are only 300 cells apart, 20 and 16 keep the distant ground closer.
 - **Deposits:** [generator 6](landscape-deposits-v6.md) puts ore and coal into the same ground.
 
 The radius is limited to 16,777,216 cells. The highest ground is the sum of plain, hill, mountain and detail heights. Hosts need it to place clouds and orbits.
@@ -29,7 +29,7 @@ The radius is limited to 16,777,216 cells. The highest ground is the sum of plai
 5. **Rivers**, if the recipe has them, lower the control points. A river follows the line where a smooth noise is zero. Such a line has no end, so the river runs on until it meets the sea or high ground, where its bed rises out of the water. The value of the noise divided by its slope along the ground gives the distance from the middle. Where the slope is small, the river widens into a lake. It is widest at the coast and narrows to a quarter inland.
 6. **Lakes**, if the recipe has them, are bowls. A grid gives each cell that crosses the sea level at most one place. The level lies 6 cells below the lowest of 16 points on a ring around it, so the ground holds the water on every side. The bed starts flat at the shore and the bank rises evenly. A body can walk out on at least 23 of 48 sides of every tested lake. A place on a steep slope or close to the sea stays without a lake, and of two that are too close only one remains. Outside of the ring the ground is unchanged except for low spots that are filled up to the bank.
 7. **Channels**, if the recipe has them, lower the control points of mountains. The slope of the two widest ridged octaves gives the direction across the slope. Waves in this direction around scattered points, 55 and 35 cells from one channel to the next, form ribs and channels that run downhill, join and end. They fade out on crests, where the slopes of both sides meet, and on level ground. Narrower channels would be lost between the control points.
-8. **Ledges**, if the recipe has them, are added at the vertex after the fine detail, only where the ground is mountain. Within each layer the ground first rises slowly and then steeply. This moves it by at most 8 % of the thickness. The layers lean by about 6 degrees against the horizon.
+8. **Ledges**, if the recipe has them, are added at the vertex after the fine detail, only where the ground is mountain. Within each layer the ground first rises slowly and then steeply. This moves it by at most 6 % of the thickness. The layers lean by about 6 degrees against the horizon.
 
 All steps use binary32 and binary64 additions, multiplications, divisions and square roots in a fixed order without fused operations. Scalar, row and partial sampling give the same bits. A change of this order, of a constant or of a noise needs a new generator version.
 
@@ -55,13 +55,14 @@ Rivers add 5 % to p95 and 11 % to the mean: 2,098 against 1,992 µs and 1,514 ag
 
 Lakes cost nothing measurable: 813 against 819 µs at p95 and 296 against 294 µs on average, 810 bricks over the whole planet, median of 8 alternating runs. A tile of control points asks for its lakes once. The first query at a new place computes the lakes around it.
 
-Channels and ledges add about 10 to 15 % to the mean and 13 to 18 % to p95: 1,492 against 1,307 µs on average over the whole planet and 1,922 against 1,742 µs in the mountains, 810 bricks each, median of 8 alternating runs on a shared machine with noise of about the same size. Distant elevations take 11 to 32 % longer.
+Channels and ledges cost time in the mountains only. With the recipe of a game, ridges 300 cells apart, 24 and 16, and 24 places on each of two seeds, all bricks around a place together take 16 to 27 % longer in the mountains, 1,041 to 1,274 against 898 to 1,001 ms. That includes 1 to 4 % more bricks, because the bounds are wider. Elsewhere the number of bricks is the same and the time differs by 4 to 6 %, about the noise of the shared machine. Distant elevations take about 5 % longer.
 
 ## Limits of channels and ledges
 
 - They are shapes of a formula, not the result of flowing water. A channel does not know the area above it and carries no river.
-- On three seeds they move 35 to 39 % of the mountain ground by more than a cell. Broad valleys and crests stay smooth.
-- Steeper slopes have fewer places for lakes: 2 and 3 instead of 8 and 10 lakes above 60 cells on two seeds. The number of all lakes hardly changes.
+- On three seeds they move 30 to 35 % of the mountain ground by more than a cell. Broad valleys and crests stay smooth.
+- Steeper slopes have fewer places for lakes: 4 and 3 instead of 8 and 10 lakes above 60 cells on two seeds. The number of all lakes hardly changes.
+- On mountains with ridges 300 cells apart, the distant elevation differs by more than 4 cells from the ground at 10 and 23 of 3,000 places on two seeds, without channels and ledges at 1 and 6. The worst difference is 9.3 cells. The distant terrain takes its normals from two cells around a vertex, so narrow channels can look spotty from far away.
 
 ## Limits of lakes
 

@@ -151,7 +151,7 @@ public sealed class PlanetLandscapeTests
     public void DistantElevationStaysCloseToTheGround()
     {
         var random = new Random(4);
-        foreach (var field in Fields())
+        foreach (var field in Fields().Where(field => field.Landscape?.Shape != Narrow))
         {
             double worst = 0, sum = 0;
             for (var i = 0; i < 2000; i++)
@@ -164,6 +164,32 @@ public sealed class PlanetLandscapeTests
             }
             Console.WriteLine($"mean {sum / 2000:F3}, worst {worst:F3}");
             Assert.IsTrue(sum / 2000 < .25 && worst < 4, $"mean {sum / 2000}, worst {worst}");
+        }
+    }
+
+    [TestMethod]
+    public void DistantElevationOfNarrowMountainsSeldomLeavesTheGround()
+    {
+        foreach (var seed in new ulong[] { 42, 7 })
+        foreach (var shape in new[] { Narrow with { GullyDepthCells = 0, LedgeHeightCells = 0 }, Narrow })
+        {
+            var field = Field(seed, shape);
+            var random = new Random(1);
+            int places = 0, far = 0;
+            double worst = 0;
+            while (places < 3000)
+            {
+                var direction = Direction(random);
+                if (field.SampleLandscape(At(direction, Radius)).Mountain < .5f)
+                    continue;
+                places++;
+                var vertex = Surface(field, direction);
+                var difference = Math.Abs(field.SampleLandform(vertex).Elevation / (double)PlanetDensityField.UnitsPerCell - field.SampleDistantElevation(vertex));
+                worst = Math.Max(worst, difference);
+                far += difference > 4 ? 1 : 0;
+            }
+            Console.WriteLine($"{seed}: {far} of {places} places differ by more than 4 cells, worst {worst:F1}");
+            Assert.IsLessThan(places / 100, far);
         }
     }
 
@@ -254,8 +280,8 @@ public sealed class PlanetLandscapeTests
     }
 
     [TestMethod]
-    [DataRow(42UL, "310d60cc0d7f4095b44f452e9755f99ffb62bba1021d0c860183f7efcd05ddcc")]
-    [DataRow(7UL, "0c535a58dbb58bc4de903d06219ca2c5ee921f0a6521efa711d8bf075d4bad5d")]
+    [DataRow(42UL, "e3bb469024776fc8a8282da339fc956794b74dc7fdf9a2791c0fa567636fda34")]
+    [DataRow(7UL, "3219963844bb1d001ea838bc67863466b8409fab04b99c535eaf289ff2f2d477")]
     public void GroundOfTheErodedRecipeIsFrozen(ulong seed, string expected)
     {
         var field = Field(seed, Eroded);
@@ -332,8 +358,11 @@ public sealed class PlanetLandscapeTests
 
     internal static readonly PlanetLandscapeShape Eroded = Lakes with { GullyDepthCells = 24, LedgeHeightCells = 16 };
 
+    // Mountains half as wide, and so twice as steep.
+    private static readonly PlanetLandscapeShape Narrow = Eroded with { RidgeScaleCells = 300 };
+
     private static IEnumerable<PlanetDensityField> Fields() =>
-        Seeds.Select(seed => Field(seed)).Append(Field(42, Rivers)).Append(Field(42, Lakes)).Append(Field(42, Eroded));
+        Seeds.Select(seed => Field(seed)).Append(Field(42, Rivers)).Append(Field(42, Lakes)).Append(Field(42, Eroded)).Append(Field(42, Narrow));
 
     internal static PlanetLandscapeRecipe Recipe(PlanetLandscapeShape shape) => new(shape, 48, 7, 19);
 

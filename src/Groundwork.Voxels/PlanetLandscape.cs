@@ -176,7 +176,7 @@ internal sealed partial class PlanetLandscape
             rough = Math.Max(rough, nodes[count + index]);
         }
         // Two units cover the rounding of the spline, which is far below one unit for the heights a recipe allows.
-        rough += _ledge * LedgeReach;
+        rough += _ledge * LedgeReach * Math.Clamp(rough * _ledgeShare - .8f, 0, 1);
         low = (long)MathF.Floor((lowest - rough) * PlanetDensityField.UnitsPerCell) - 2;
         high = (long)MathF.Ceiling((highest + rough) * PlanetDensityField.UnitsPerCell) + 2;
         return true;
@@ -408,7 +408,7 @@ internal sealed partial class PlanetLandscape
 
     // Flat ledges between steep steps, as layers of hard and soft rock leave them. The step between two ledges keeps the mean
     // height, so the mountains stay as high as without it.
-    private const float LedgeStrength = .84f, LedgeReach = LedgeStrength * .0963f;
+    private const float LedgeStrength = .55f, LedgeReach = LedgeStrength * .0963f;
 
     // The layers lean a little against the horizon, by this rise per cell along each axis. Along a ray from the centre the
     // ground moves by less than a tenth of the way, so the ray still meets it once.
@@ -467,16 +467,16 @@ internal sealed partial class PlanetLandscape
         // Along the contour: upwards times slope.
         float sx = uy * gz - uz * gy, sy = uz * gx - ux * gz, sz = ux * gy - uy * gx;
         var steep = MathF.Sqrt(sx * sx + sy * sy + sz * sz);
-        // Channels need a slope. Crests and valley floors stay whole.
-        var slope = steep * _shape.MountainHeightCells * range;
-        var strength = Smooth(Math.Clamp((slope - .03f) * 5, 0, 1)) * Smooth(Math.Min(1, crest * 8));
+        // Channels need a slope, the same part of it for narrow and for wide mountains. Crests and valley floors stay whole.
+        var slope = steep * _shape.MountainHeightCells * range * (_shape.RidgeScaleCells * (1f / 640));
+        var strength = Smooth(Math.Clamp((slope - .03f) * 5, 0, 1)) * Smooth(Math.Min(1, crest * 6));
         if (!(strength > 0))
             return height;
         var unit = 1 / steep;
         (sx, sy, sz) = (sx * unit, sy * unit, sz * unit);
         // Narrower channels would be lost between the control points.
-        var cut = .7f * Channels(x * (1d / 72), y * (1d / 72), z * (1d / 72), sx, sy, sz, _gullies) +
-            .3f * Channels(x * (1d / 46), y * (1d / 46), z * (1d / 46), sx, sy, sz, _gullies + 7919);
+        var cut = .8f * Channels(x * (1d / 72), y * (1d / 72), z * (1d / 72), sx, sy, sz, _gullies) +
+            .2f * Channels(x * (1d / 46), y * (1d / 46), z * (1d / 46), sx, sy, sz, _gullies + 7919);
         return height - _shape.GullyDepthCells * strength * range * cut;
     }
 
