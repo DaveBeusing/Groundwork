@@ -228,6 +228,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             ReleaseOpticalTarget();
             ReleaseVolumeOpticalTarget();
             ReleaseSceneColorTarget();
+            ReleaseOcclusionTarget();
             ReleaseObservedResource(_depth);
             _depth = null;
             _depthWidth = 0;
@@ -390,7 +391,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             OutputWidth: target.Width, OutputHeight: target.Height, Rain: PrepareRain(frame),
             Water: water == WaterView.Surface, Underwater: water == WaterView.Underwater,
             CompositeOwnsOpaque: CompositeOwnsOpaque,
-            PropShadows: shadows.Props is not null);
+            PropShadows: shadows.Props is not null, AmbientOcclusion: PrepareAmbientOcclusion(frame));
         var reusableColor = _recordingOptical || UsesSceneColor ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
         // contains the exact output of this scene and its old cascades.
@@ -868,6 +869,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseRain();
         ReleaseSnowGround();
         ReleaseWater();
+        ReleaseAmbientOcclusion();
         ReleaseSceneOutput();
         Release(_fence);
         Release(_queue);
