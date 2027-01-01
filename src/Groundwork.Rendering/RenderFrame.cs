@@ -46,6 +46,10 @@ public readonly record struct RenderScene(
     /// local origin modulo <see cref="TerrainGrainPeriod"/>, so the pattern stays in place when the origin moves.</summary>
     internal Vector3? TerrainGrainOffset { get; init; }
 
+    /// <summary>Reads the opacity of the vertex colors as kinds of ground and shows their textures instead of the grain.
+    /// Needs <see cref="TerrainGrainOffset"/> and a device with ground textures.</summary>
+    internal bool GroundTextures { get; init; }
+
     /// <summary>The grain repeats after this distance in metres along each canonical axis.</summary>
     internal const int TerrainGrainPeriod = 256;
 

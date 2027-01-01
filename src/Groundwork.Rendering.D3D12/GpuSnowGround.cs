@@ -8,7 +8,8 @@ namespace Groundwork.Rendering.D3D12;
 internal sealed unsafe partial class GpuDevice
 {
     private const uint SnowGroundDescriptorOffset = FirstTextureDescriptor + MaxTextureSlots;
-    private const uint SnowGroundDescriptorCount = SnowGroundDescriptorOffset + 1;
+    // The snow constants, the ground textures and their constants.
+    private const uint SnowGroundDescriptorCount = SnowGroundDescriptorOffset + 3;
     private const uint SnowGroundSceneSlots = 2;
     private const int SnowGroundConstantStride = 1280;
     private uint SnowGroundFirstDescriptor => FirstTextureDescriptor + MaxTextureSlots +
@@ -79,6 +80,8 @@ internal sealed unsafe partial class GpuDevice
         }
         // A null CBV reads as zero: dry/default frames allocate no snow upload resource.
         _device->CreateConstantBufferView(descriptor, destination);
+        destination.ptr += increment;
+        WriteGroundDescriptors(destination, increment);
         BindSnowGroundTable(commands, rootIndex);
     }
 

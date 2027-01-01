@@ -1,4 +1,5 @@
 using Groundwork.Rendering.Passes;
+using Groundwork.Rendering.Textures;
 using TerraFX.Interop.DirectX;
 using TerraFX.Interop.Windows;
 using static Groundwork.Rendering.D3D12.GpuNative;
@@ -55,7 +56,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         bool? parallelSkyChart = null, GpuOrbitalCaptureTrace? orbitalCapture = null, bool? opticalPreview = null,
         bool volumeOpticalOnly = false, bool propMipTailPreview = false, bool volumeForegroundOpticalPreview = false,
         bool terrainMipTailPreview = false, D3D12SceneColorOutput? sceneColorOutput = null,
-        D3D12PipelineTrace? pipelineTrace = null)
+        D3D12PipelineTrace? pipelineTrace = null, GroundTextureSet? groundTextures = null)
     {
         if (meshes is not null && region is not null)
             throw new ArgumentException("Only one initial mesh set may be supplied.", nameof(region));
@@ -173,6 +174,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             foreach (var frame in _frames)
                 frame.Initialize(_device);
             _session?.Retain(_device, _queue, Adapter);
+            PrepareGroundTextures(groundTextures);
             PrewarmFusedColorPipelines();
             _retirementHooks?.AfterDeviceInitialize?.Invoke(this);
         }
@@ -397,7 +399,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         var reuseColor = !damageReadbackForTests && shape.Near != ShadowPassKind.Draw && shape.Far != ShadowPassKind.Draw &&
             reusableColor.HasValue && target.AtlasColor == reusableColor;
         // The primary scene and target extent stay fixed across recording retries.
-        var terrainPreparation = new FrameTerrainPreparation(_retirementHooks?.AfterTerrainConstantsPrepared, primary: true);
+        var terrainPreparation = new FrameTerrainPreparation(_retirementHooks?.AfterTerrainConstantsPrepared, primary: true, _groundLayers != null);
         var skyPreparation = new FrameSkyPreparation(this);
         var damage = reuseColor ? null : FindAtlasDamage(target, reusableColor, ref terrainPreparation);
         if (damage.HasValue && frame.Sky is { } damageSky && frame.Scene is { } damageScene &&
@@ -867,6 +869,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseVolumeOpticalResources();
         ReleaseRain();
         ReleaseSnowGround();
+        ReleaseGroundTextures();
         ReleaseWater();
         ReleaseSceneOutput();
         Release(_fence);

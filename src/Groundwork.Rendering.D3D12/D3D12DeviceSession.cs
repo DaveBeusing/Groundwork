@@ -130,6 +130,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         SceneOutput,
         VolumeOptical,
         CloudNoise,
+        GroundTextures,
         Count,
     }
 
@@ -281,7 +282,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
             {
                 if (!namedObjects.Add(objects[i]))
                     continue;
-                var kind = i < rootCount ? D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_ROOTSIGNATURE
+                var kind = role == AtlasPipelineSet.GroundTextures ? D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_RESOURCE : i < rootCount ? D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_ROOTSIGNATURE
                     : D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_PIPELINESTATE;
                 var name = $"|Groundwork retained Preview {_previewDebugIdentity:N}:Atlas:{role}:{i}|";
                 fixed (char* value = name)
@@ -427,7 +428,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         }
     }
 
-    // Only complete immutable sets are retained here. Target textures,
+    // Only complete immutable sets are retained here, including the two ground resources. Target textures,
     // descriptor heaps, rate images, and command/queue state stay owner-local.
     internal bool TryAcquireAtlasPipelines(ID3D12Device* device, AtlasPipelineSet set, Span<nint> destination)
     {
