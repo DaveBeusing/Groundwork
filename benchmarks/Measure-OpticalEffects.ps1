@@ -92,6 +92,7 @@ try {
             lightningUs = Get-Median @($_.Group.MedianLightningMicroseconds)
             smokeUs = Get-Median @($_.Group.MedianSmokeMicroseconds)
             particlesUs = Get-Median @($_.Group.MedianParticlesMicroseconds)
+            plumesUs = Get-Median @($_.Group.MedianPlumesMicroseconds)
             waterUs = Get-Median @($_.Group.MedianWaterMicroseconds)
             terrainUs = Get-Median @($_.Group.MedianTerrainMicroseconds)
             occlusionUs = Get-Median @($_.Group.MedianOcclusionMicroseconds)

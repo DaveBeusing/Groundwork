@@ -132,6 +132,8 @@ $shaders = @(
     @{ EntryPoint = 'ParticlePlaceCS'; Profile = 'cs_6_0'; Output = 'ParticlePlace.cs.dxil'; Source = 'Particles.hlsl'; Defines = @('-D', 'PARTICLE_COMPUTE=1') },
     @{ EntryPoint = 'ParticleVS'; Profile = 'vs_6_0'; Output = 'Particle.vs.dxil'; Source = 'Particles.hlsl' },
     @{ EntryPoint = 'ParticlePS'; Profile = 'ps_6_0'; Output = 'Particle.ps.dxil'; Source = 'Particles.hlsl' },
+    @{ EntryPoint = 'PlumeVS'; Profile = 'vs_6_0'; Output = 'EnginePlume.vs.dxil'; Source = 'EnginePlume.hlsl' },
+    @{ EntryPoint = 'PlumePS'; Profile = 'ps_6_0'; Output = 'EnginePlume.ps.dxil'; Source = 'EnginePlume.hlsl' },
     @{ EntryPoint = 'RainVS'; Profile = 'vs_6_0'; Output = 'Rain.vs.dxil'; Source = 'Rain.hlsl' },
     @{ EntryPoint = 'RainPS'; Profile = 'ps_6_0'; Output = 'Rain.ps.dxil'; Source = 'Rain.hlsl' },
     @{ EntryPoint = 'SnowVS'; Profile = 'vs_6_0'; Output = 'Snow.vs.dxil'; Source = 'Rain.hlsl' },
