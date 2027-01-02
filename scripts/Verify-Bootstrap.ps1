@@ -80,6 +80,8 @@ try {
         '../../src/Groundwork.Ecs/Groundwork.Ecs.csproj',
         '../../src/Groundwork.Jobs/Groundwork.Jobs.csproj'
     )
+    # The atlas tests run the repository's cooker on their fixtures. It ships in no package.
+    $approvedTests['tests/Groundwork.Rendering.Tests/Groundwork.Rendering.Tests.csproj'] += @('../../eng/InterfaceAtlasCooker/InterfaceAtlasCooker.csproj')
     $approvedTests['tests/Groundwork.Voxels.Tests/Groundwork.Voxels.Tests.csproj'] += @('../../src/Groundwork.Jobs/Groundwork.Jobs.csproj')
     $approvedTests['tests/Groundwork.Rendering.D3D12.Tests/Groundwork.Rendering.D3D12.Tests.csproj'] += @(
         '../../src/Groundwork.Jobs/Groundwork.Jobs.csproj',
