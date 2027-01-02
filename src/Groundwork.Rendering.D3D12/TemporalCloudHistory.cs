@@ -14,8 +14,9 @@ internal readonly record struct TemporalCloudConstants(Vector4 EyeMotion, Vector
 
 /// <summary>Everything that one stored image of cloud layers depends on.</summary>
 /// <param name="World">Empty for the orbital globe.</param>
+/// <param name="Flash">Lightning shines in the clouds.</param>
 internal readonly record struct TemporalCloudView(Guid World, bool SessionGlobe, int Width, int Height,
-    float PlanetRadiusMeters, OpticalRasterRays Rays, CloudLayers Layers, CloudIllumination Lighting)
+    float PlanetRadiusMeters, OpticalRasterRays Rays, CloudLayers Layers, CloudIllumination Lighting, bool Flash = false)
 {
     // Changes within one frame. Slow weather and a slow sun stay below, a jump in time or a new scene does not.
     private const float ShapeLimit = 0.02f;
@@ -70,7 +71,7 @@ internal readonly record struct TemporalCloudView(Guid World, bool SessionGlobe,
         if (!float.IsFinite(volume) || MathF.Abs(volume) < 1e-12f) return false;
         constants = constants with
         {
-            EyeMotion = new((Rays.Eye - last.Rays.Eye) / PlanetRadiusMeters, 1),
+            EyeMotion = new((Rays.Eye - last.Rays.Eye) / PlanetRadiusMeters, Flash || last.Flash ? 2 : 1),
             Forward = new(across / volume, 0),
             Right = new(Vector3.Cross(up, forward) / volume, 0),
             Up = new(Vector3.Cross(forward, right) / volume, 0),

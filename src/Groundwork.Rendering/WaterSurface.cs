@@ -28,9 +28,10 @@ internal record struct WaterConstants
     internal Vector3 Zenith;
     internal float FogOpacity;
     internal Vector3 Horizon;
-    internal float Padding;
+    // Radians for each meter of the longest wave, and how much more each shorter one has.
+    internal float LongNumber;
     internal Vector3 Fog;
-    internal float Padding2;
+    internal float NumberRatio;
     // From the camera to the middle of a lake, and how far its surface reaches. A reach of zero is the sea.
     internal Vector3 Middle;
     internal float Reach;
@@ -45,7 +46,8 @@ internal record struct WaterConstants
     internal WaterCell FloeCell;
     internal float FloeScale;
     internal Vector3 FloePlace;
-    internal float Padding3;
+    // How strongly the waves bend the light that draws the pattern.
+    internal float LensStrength;
     internal WaterCell FieldCell;
     internal float FieldScale;
     internal Vector3 FieldPlace;
@@ -64,18 +66,28 @@ internal record struct WaterConstants
     // Part of the open sea under whitecaps, and the height in spreads from which a crest breaks.
     internal float FoamShare;
     internal float FoamEdge;
-    // Spread of the slope of ripples that are shorter than all waves, and the shortest wave that is computed.
+    // Spread of the slope of ripples that are shorter than all waves.
     internal float Ripples;
-    internal float FirstWave;
+    // One for a smooth sphere without foam.
+    internal float Simple;
     // The camera in the lattice of the wave groups.
     internal WaterCell GroupCell;
     internal float GroupScale;
     internal Vector3 GroupPlace;
-    internal float Padding7;
+    // Part of the light on the ground that comes straight from the sun and that waves gather. Zero shows no pattern.
+    internal float SeabedLight;
+    // How far each breaking wave turns in the 0.35 seconds between two looks back: cosine and sine, for two waves each.
+    internal WaterTurns Turns;
 }
 
 [InlineArray(WaterSurface.TallWaves / 4)]
 internal struct WaterHeights
+{
+    private Vector4 _first;
+}
+
+[InlineArray((WaterSurface.TallWaves - WaterSurface.FirstBreaking + 1) / 2)]
+internal struct WaterTurns
 {
     private Vector4 _first;
 }
@@ -127,12 +139,23 @@ internal static class WaterSurface
     private const float Normal = 0.02f, SmoothVariance = 0.0006f;
     // Ripples shorter than all waves. Single ones would sparkle from frame to frame, so they only roughen the surface.
     private const float RippleVariance = 0.029f;
-    // The simple sea leaves out the shortest waves.
-    private const int SimpleFirstWave = 6;
+    // The simple sea has fewer waves, in the places of the longer ones.
+    private const int SimpleFirstWave = 8;
+    // Fewer waves show a lattice, unless they spread wider and push each other further.
+    private const float SimplePush = .8f, SimpleAngle = 1.2f;
+    // The push shortens waves here and there, so they fade before a pixel is as wide as one of them.
+    private const float SimpleFade = .55f;
+    // Longer shortest waves and no ripples keep the glitter of the sun as narrow as it was before waves had a height.
+    private const double SimpleShortest = 0.45;
     // Suppress unstable half-vector orientations within 32 FP32 unit roundoffs (2^-19).
     private const float MinimumHalfVectorLengthSquared = 1f / (1L << 38);
+    // Flatter waves are lost in the rounding of the search, which would leave holes in the water.
+    private const float LeastGain = 0.01f;
     private const float Push = 0.6f;
     private const float WaterIndex = 1.33f;
+    // Light of the sun on shallow ground. Waves from 0.4 to 1.3 m are its lenses.
+    private const int FirstLens = 2, LastLens = 8;
+    private const float SeabedDepth = 8, SeabedFocus = 3, LensPush = 1, LensBlur = 0.25f;
     internal const float LastDepth = 0.99999994f;
 
     // Mean size of a floe on the sea and on a lake, and of the fields in which they gather.
@@ -258,7 +281,16 @@ internal static class WaterSurface
             FogScale = fog is { } value ? 1 / (value.EndDepthMeters - value.StartDepthMeters) : 0,
         };
         if (sunlight is { } light)
+        {
             constants.IceLight = light.Ambient;
+            if (water.SeabedLight && !water.Simple && water.Wind > 0)
+            {
+                var straight = Vector3.Dot(light.Direct, Vector3.One) * MathF.Max(Vector3.Dot(constants.Sun, constants.Up), 0);
+                // Calmer water draws its pattern farther below.
+                constants.LensStrength = 0.25f * Math.Clamp(MathF.Sqrt(0.6f / water.Wind), 1, 2);
+                constants.SeabedLight = straight / MathF.Max(straight + Vector3.Dot(light.Ambient, Vector3.One), 1e-6f);
+            }
+        }
         constants.FloeCell = Split(water.Eye, SeaFloeMeters, out constants.FloePlace);
         constants.FloeScale = (float)(1 / SeaFloeMeters);
         if (water.Ice is { } ice)
@@ -274,33 +306,43 @@ internal static class WaterSurface
         }
         Span<Vector3> directions = stackalloc Vector3[WaveCount];
         Span<float> shares = stackalloc float[WaveCount];
-        ChooseDirections(constants.Up, water.WindDirection, directions, shares);
+        var first = water.Simple ? SimpleFirstWave : 0;
+        ChooseDirections(constants.Up, water.WindDirection, directions, shares, first);
         float spread = 0;
-        for (var wave = 0; wave < WaveCount; wave++)
+        for (var wave = first; wave < WaveCount; wave++)
         {
-            var (number, speed) = Wave(wave, longest);
+            var (number, speed) = Wave(wave, longest, first);
             double x = directions[wave].X * number, y = directions[wave].Y * number, z = directions[wave].Z * number;
             // The phase at the camera. The shader adds the short way to the surface.
             var phase = Math.IEEERemainder(x * water.Eye.X + y * water.Eye.Y + z * water.Eye.Z - speed * water.Seconds, Math.Tau);
             constants.Waves[wave] = new((float)x, (float)y, (float)z, (float)phase);
             var slope = MathF.Sqrt(2 * constants.SlopeVariance * shares[wave]);
             constants.Slopes[wave / 4][wave % 4] = slope;
-            if (wave < FirstTall)
+            if (wave < FirstTall || water.Simple)
                 continue;
             var rise = slope / (float)number;
             constants.Heights[(wave - FirstTall) / 4][(wave - FirstTall) % 4] = rise;
             spread += 0.5f * rise * rise;
+            if (wave < FirstTall + FirstBreaking)
+                continue;
+            var (sine, cosine) = Math.SinCos(0.35 * speed);
+            var breaking = wave - FirstTall - FirstBreaking;
+            constants.Turns[breaking / 2][breaking % 2 * 2] = (float)cosine;
+            constants.Turns[breaking / 2][breaking % 2 * 2 + 1] = (float)sine;
         }
+        // Nothing of a simple sea has a height.
         constants.WaveSpread = MathF.Sqrt(spread);
-        constants.WaveReach = water.Simple ? 0 : 3 * constants.WaveSpread;
-        constants.Ripples = SmoothVariance + RippleVariance * water.Wind;
-        constants.FirstWave = water.Simple ? SimpleFirstWave : 0;
+        constants.LongNumber = (float)Wave(WaveCount - 1, longest).Number;
+        constants.NumberRatio = (float)(Wave(first, longest, first).Number / Wave(first + 1, longest, first).Number);
+        constants.WaveReach = 3 * constants.WaveSpread;
+        constants.Ripples = SmoothVariance + (water.Simple ? 0 : RippleVariance * water.Wind);
+        constants.Simple = water.Simple ? 1 : 0;
         constants.FoamCell = Split(water.Eye, FoamMeters, out constants.FoamPlace);
         constants.FoamScale = (float)(1 / FoamMeters);
         constants.GroupCell = Split(water.Eye, GroupMeters * longest, out constants.GroupPlace);
         constants.GroupScale = (float)(1 / (GroupMeters * longest));
         // Whitecaps start at a light breeze. In a storm they cover a tenth of the sea.
-        if (sunlight is not null && water.Wind > 0)
+        if (sunlight is not null && water.Wind > 0 && !water.Simple)
         {
             var breeze = Math.Max((water.Wind - 0.15f) / 0.85f, 0);
             constants.FoamShare = 0.1f * breeze * MathF.Sqrt(breeze);
@@ -310,9 +352,8 @@ internal static class WaterSurface
         return constants;
     }
 
-    // Plane waves through the planet must keep their direction, or they would jump. Each wave therefore takes the closest to its
-    // place beside the wind from a fixed set, and fades out where the next one takes over.
-    internal static void ChooseDirections(Vector3 up, Vector3 wind, Span<Vector3> directions, Span<float> shares)
+    /// <summary>Unit direction of the wind along the surface.</summary>
+    internal static Vector3 Wind(Vector3 up, Vector3 wind)
     {
         wind -= up * Vector3.Dot(wind, up);
         if (!(wind.LengthSquared() > 1e-6f))
@@ -322,13 +363,22 @@ internal static class WaterSurface
             if (!(wind.LengthSquared() > 1e-6f))
                 wind = Vector3.Cross(Vector3.UnitX, up);
         }
-        wind = Vector3.Normalize(wind);
+        return Vector3.Normalize(wind);
+    }
+
+    // Plane waves through the planet must keep their direction, or they would jump. Each wave therefore takes the closest to its
+    // place beside the wind from a fixed set, and fades out where the next one takes over.
+    internal static void ChooseDirections(Vector3 up, Vector3 wind, Span<Vector3> directions, Span<float> shares, int first = 0)
+    {
+        wind = Wind(up, wind);
         var side = Vector3.Cross(up, wind);
         float sum = 0;
-        for (var wave = 0; wave < WaveCount; wave++)
+        for (var wave = first; wave < WaveCount; wave++)
         {
             // Short waves spread wider than long ones.
             var angle = (wave * 7 % WaveCount * 2 + 1 - WaveCount) / (float)WaveCount * float.Lerp(1.5f, .55f, wave / (WaveCount - 1f));
+            if (first != 0)
+                angle *= SimpleAngle;
             var (sin, cos) = MathF.SinCos(angle);
             var wish = wind * cos + side * sin;
             float best = -2, next = -2;
@@ -364,9 +414,10 @@ internal static class WaterSurface
     })];
 
     /// <summary>Wave number and angular speed in deep water.</summary>
-    internal static (double Number, double Speed) Wave(int index, double longest = 1)
+    internal static (double Number, double Speed) Wave(int index, double longest = 1, int first = 0)
     {
-        var number = Math.Tau / (ShortestWave * Math.Pow(LongestWave * longest / ShortestWave, index / (WaveCount - 1.0)));
+        var shortest = first == 0 ? ShortestWave : SimpleShortest;
+        var number = Math.Tau / (shortest * Math.Pow(LongestWave * longest / shortest, (index - first) / (WaveCount - 1.0 - first)));
         return (number, Math.Sqrt(Gravity * number));
     }
 
@@ -381,7 +432,7 @@ internal static class WaterSurface
         var direction = ray / length;
         var behind = sceneDepth < 1 ? water.DepthOffset / (water.DepthScale - sceneDepth) * length : float.PositiveInfinity;
         if (!TryWaves(water, direction, behind, out var distance, out var groups) || behind <= distance)
-            return sceneDepth < 1 ? Wet(water, direction, behind, sceneDepth) : null;
+            return sceneDepth < 1 && water.Simple == 0 ? Wet(water, direction, behind, sceneDepth) : null;
 
         var viewDepth = distance / length;
         var normal = Vector3.Normalize(water.Up * (water.Radius + water.Altitude) + direction * distance);
@@ -390,7 +441,7 @@ internal static class WaterSurface
         // Vertical depth of the ground. The step of the stored depth hides the first centimetres far away.
         var bottom = way * facing;
         var shore = Smooth(0, 0.12f + distance * distance * (6e-8f / water.DepthOffset), bottom);
-        var (slope, variance, height) = Slope(water, direction, distance, normal, facing, groups, 0.3f + 0.7f * Smooth(0, 3, bottom));
+        var (slope, variance, height, before) = Slope(water, direction, distance, normal, facing, groups, 0.3f + 0.7f * Smooth(0, 3, bottom));
         var surface = Vector3.Normalize(normal - slope);
         var cosine = Math.Clamp(-Vector3.Dot(direction, surface), 0.0001f, 1);
         var fresnel = Fresnel(cosine, variance) * shore;
@@ -400,12 +451,14 @@ internal static class WaterSurface
         // Down and back up through the water.
         var through = sceneDepth < 1 ? Exp(-water.Extinction * (way + bottom)) : Vector3.Zero;
         var keep = through * (1 - fresnel);
+        if (sceneDepth < 1)
+            keep *= GatherLight(water, direction, behind, normal, facing, bottom);
         // Crests are thin. Light passes them, most against the sun.
         var against = MathF.Max(Vector3.Dot(direction, water.Sun), 0);
         var deep = water.Deep * (1 + Math.Clamp(height, -0.6f, 2.5f) * (0.35f + 0.9f * against * against * against));
         var color = deep * (Vector3.One - through) * (1 - fresnel) + sky * fresnel +
             Glint(water, direction, normal, surface, variance) * shore;
-        var foam = Foam(water, direction, distance, facing, height, bottom, groups) * shore;
+        var foam = Foam(water, direction, distance, facing, height, before, bottom) * shore;
         color = Vector3.Lerp(color, FoamAlbedo * Light(water, surface), foam);
         keep *= 1 - foam;
         var (cover, white) = Ice(water, direction, distance, normal, facing);
@@ -438,7 +491,8 @@ internal static class WaterSurface
 
         var normal = Vector3.Normalize(water.Up * (water.Radius + water.Altitude) + direction * distance);
         var facing = MathF.Max(Vector3.Dot(direction, normal), 0.0001f);
-        var (slope, variance, _) = Slope(water, direction, distance, normal, facing, Groups(water, direction, distance), 1);
+        var (slope, variance, _, _) = Slope(water, direction, distance, normal, facing,
+            water.Simple != 0 ? Vector3.Zero : Groups(water, direction, distance), 1);
         var cosine = Math.Clamp(Vector3.Dot(direction, Vector3.Normalize(normal - slope)), 0.0001f, 1);
         // Outside of a cone of 49 degrees the surface is a mirror.
         var outside = 1 - WaterIndex * WaterIndex * (1 - cosine * cosine);
@@ -480,14 +534,16 @@ internal static class WaterSurface
     }
 
     private const int WaveSteps = 10, CrestSteps = 20;
+    // The shortest step in radians of the longest wave, 1.8 m on the sea.
+    private const float StepRadians = 0.365f;
     // The shortest waves with a height lie within a few pixels of it.
     private const int FirstMarched = 2;
     // Foam follows the longer ones only.
-    private const int FirstBreaking = 3;
+    internal const int FirstBreaking = 3;
     private const float GroupPhase = 3.2f, GroupGain = 0.45f;
 
     // Three slow fields from -1 to 1. They bend the crests and gather high waves in groups, so that no pattern repeats.
-    private static Vector3 Groups(in WaterConstants water, Vector3 direction, float distance)
+    internal static Vector3 Groups(in WaterConstants water, Vector3 direction, float distance)
     {
         var place = water.GroupPlace + direction * (distance * water.GroupScale);
         var cell = Floor(place);
@@ -503,6 +559,20 @@ internal static class WaterSurface
         return 2 * sum - Vector3.One;
     }
 
+    // Where a curve through three heights above the waves is zero. The first lies above them and the last below.
+    internal static float FindCrossing(float a, float above, float b, float gap, float c, float below)
+    {
+        var (from, to, high, low) = gap > 0 ? (b, c, gap, below) : (a, b, above, gap);
+        var straight = from + (to - from) * high / MathF.Max(high - low, 1e-6f);
+        // Only a height that falls all the way has one place for each value.
+        if (!(above > gap && gap > below))
+            return straight;
+        var curve = (a * gap * below * (gap - below) - b * above * below * (above - below) + c * above * gap * (above - gap)) /
+            ((above - gap) * (above - below) * (gap - below));
+        // A sharp bend can throw the curve out of the part that holds the crossing.
+        return curve >= from && curve <= to ? curve : straight;
+    }
+
     // First crossing of the ray with the waves. They flatten over shallow ground, and where they would rise above the camera.
     private static bool TryWaves(in WaterConstants water, Vector3 direction, float behind, out float distance, out Vector3 groups)
     {
@@ -511,25 +581,22 @@ internal static class WaterSurface
         // A view that misses the sphere comes closest to it at this distance.
         var place = flat ? distance : MathF.Max(-half, 0);
         // A calm sea has no waves to group.
-        groups = water.SlopeVariance == 0 ? Vector3.Zero : Groups(water, direction, place);
+        groups = water.SlopeVariance == 0 || water.Simple != 0 ? Vector3.Zero : Groups(water, direction, place);
         if (water.WaveReach == 0 || !flat && water.Altitude >= water.WaveReach)
             return flat;
-        var gain = 1f;
+        // Waves of less than two pixels lose their shape, and below half a pixel nothing is left to search. Seen at a low
+        // angle, one pixel more or less would otherwise move the edge of distant water by many metres in every frame.
+        var gain = Smooth(0.5f, 2, water.WaveSpread / (place * water.PixelAngle));
+        if (gain < LeastGain)
+            return flat;
         if (flat)
-        {
-            // A wave of less than a pixel needs no shape.
-            gain = Smooth(0.5f, 2, water.WaveReach / (distance * water.PixelAngle));
-            if (gain == 0)
-                return true;
-            var facing = -half / (water.Radius + water.Altitude);
-            gain *= 0.25f + 0.75f * Smooth(0, 6 * water.WaveSpread, (behind - distance) * facing);
-        }
+            gain *= 0.25f + 0.75f * Smooth(0, 6 * water.WaveSpread, (behind - distance) * (-half / (water.Radius + water.Altitude)));
         if (water.IceCover != 0)
         {
             // Ice calms the waves. Under closed ice the surface is smooth.
             var share = IceShare(water, Vector3.Normalize(water.Up * (water.Radius + water.Altitude) + direction * place));
             gain *= 1 - Smooth(0, 1 - FieldShare, share);
-            if (gain == 0)
+            if (gain < LeastGain)
                 return flat;
         }
 
@@ -554,7 +621,7 @@ internal static class WaterSurface
             return false;
         // Equal ratios give short steps where waves look large.
         // Between the crests the view runs along many waves.
-        var steps = Math.Clamp((far - near) / 1.2f, 2, above > 0 ? WaveSteps : CrestSteps);
+        var steps = Math.Clamp((far - near) * water.LongNumber / StepRadians, 2, above > 0 ? WaveSteps : CrestSteps);
         var ratio = MathF.Pow(far / near, 1f / steps);
         float last = near, lastGap = 0;
         // What lies behind the scene is not seen.
@@ -564,21 +631,12 @@ internal static class WaterSurface
             var gap = Gap(water, groups, next, next - last);
             if (gap <= 0)
             {
-                // The crossing lies between both. Three steps close in on it.
+                // The crossing lies between both. A line finds a third point, and a curve through all three the crossing.
                 var step = next - last;
                 if (index == 0)
                     lastGap = Gap(water, groups, near, step);
-                for (var close = 0; ; close++)
-                {
-                    distance = last + (next - last) * lastGap / MathF.Max(lastGap - gap, 1e-6f);
-                    if (close == 2)
-                        break;
-                    var rest = Gap(water, groups, distance, step);
-                    if (rest > 0)
-                        (last, lastGap, gap) = (distance, rest, 0.5f * gap);
-                    else
-                        (next, gap, lastGap) = (distance, rest, 0.5f * lastGap);
-                }
+                var between = last + step * lastGap / MathF.Max(lastGap - gap, 1e-6f);
+                distance = FindCrossing(last, lastGap, between, Gap(water, groups, between, step), next, gap);
                 return water.Reach == 0 || (direction * distance - water.Middle).LengthSquared() <= water.Reach * water.Reach;
             }
             (last, lastGap) = (next, gap);
@@ -619,39 +677,36 @@ internal static class WaterSurface
         return wet > 0 ? new(Vector3.Zero, new(1 - 0.45f * wet), sceneDepth) : null;
     }
 
-    private static readonly Vector3 FoamAlbedo = new(.84f, .87f, .88f);
+    private static readonly Vector3 FoamAlbedo = new(.72f, .75f, .76f);
 
     private static Vector3 Light(in WaterConstants water, Vector3 normal) =>
         water.IceLight + water.SunLight * MathF.Max(Vector3.Dot(water.Sun, normal), 0);
 
     /// <summary>Part of the surface below foam: whitecaps that stay behind their crest, breaking waves and the edge of the water.</summary>
-    /// <param name="height">Height of the waves in spreads.</param>
-    private static float Foam(in WaterConstants water, Vector3 direction, float distance, float facing, float height, float bottom,
-        Vector3 groups)
+    /// <param name="height">Height of the waves in spreads, now and at three moments before.</param>
+    private static float Foam(in WaterConstants water, Vector3 direction, float distance, float facing, float height, Vector3 before,
+        float bottom)
     {
         if (water.FoamShare == 0)
             return 0;
-        var pixel = distance * water.PixelAngle / MathF.Sqrt(facing);
-        // Whitecaps that a pixel cannot tell apart become their mean.
-        var mean = Smooth(.8f, 4, pixel);
+        // Foam becomes its mean as the long waves that carry it fade along the view. Otherwise a dark band would lie before it.
+        var mean = Smooth(0, 1, distance * water.PixelAngle * water.LongNumber / facing);
         if (mean == 1)
             return water.FoamShare;
-        // Waves break over shallow ground.
-        var shallow = 1 - Smooth(0, 5 * water.WaveSpread, bottom);
+        // Waves break where the ground rises, and have little left behind that on a wide shoal.
+        var shallow = (1 - Smooth(0, 5 * water.WaveSpread, bottom)) * (.5f + .5f * Smooth(0, 1.5f * water.WaveSpread, bottom));
         var line = 1 - Smooth(0, .1f + .9f * water.WaveSpread, bottom);
-        var edge = water.FoamEdge - .3f - 1.4f * shallow;
+        var edge = water.FoamEdge - .3f - shallow;
         // A wave breaks along a part of its crest only.
         var place = water.FoamPlace + direction * (distance * water.FoamScale);
-        var size = pixel * water.FoamScale;
+        var size = distance * water.PixelAngle / MathF.Sqrt(facing) * water.FoamScale;
         var wide = 2.4f * Noise(water.FoamCell, place) - 1.2f;
         var amount = Smooth(edge, edge + 1.3f, height + wide);
-        // Without a chance for a crest the foam needs no look back.
-        float highest = 0;
-        for (var index = FirstBreaking; index < TallWaves; index++)
-            highest += water.Heights[index / 4][index % 4] * (1 + GroupGain * groups[index % 3]);
-        for (var age = 1; age <= 3 && highest / water.WaveSpread + wide > edge; age++)
-            amount = MathF.Max(amount, (1 - .22f * age) * Smooth(edge, edge + 1.3f, Before(water, direction, distance, .35f * age, groups) + wide));
-        amount = MathF.Max(amount, line * (.8f + .15f * wide));
+        // Foam stays behind its crest and fades.
+        for (var age = 0; age < 3; age++)
+            amount = MathF.Max(amount, (.78f - .22f * age) * Smooth(edge, edge + 1.3f, before[age] + wide));
+        // The edge of the water foams as a wave runs up.
+        amount = MathF.Max(amount, line * (.7f + .2f * Smooth(-.5f, 1, height) + .15f * wide));
         if (amount <= 0)
             return mean * water.FoamShare;
 
@@ -660,16 +715,58 @@ internal static class WaterSurface
         var middle = Band(Noise(Times(water.FoamCell, 17), 17 * place), 17 * size);
         var fine = Band(Noise(Times(water.FoamCell, 53), 53 * place), 53 * size);
         var pattern = .35f * large + .4f * middle + .25f * fine;
-        var foam = Smooth(.95f - .7f * amount, 1.25f - .6f * amount, pattern) * (.45f + .5f * amount);
+        var foam = Smooth(.95f - .7f * amount, 1.25f - .55f * amount, pattern) * (.45f + .5f * amount);
         return float.Lerp(foam, water.FoamShare, mean);
 
         static float Band(float noise, float size) => float.Lerp(1 - MathF.Abs(2 * noise - 1), .62f, Smooth(.3f, 1, size));
     }
 
+    // How much the waves above gather the light of the sun on the ground, one on average. Each wave is a lens, and the
+    // determinant of all lenses together says how far the light between neighboring rays is drawn together.
+    private static float GatherLight(in WaterConstants water, Vector3 direction, float behind, Vector3 normal, float facing, float bottom)
+    {
+        if (water.SeabedLight == 0 || bottom >= SeabedDepth)
+            return 1;
+        var pixel = behind * water.PixelAngle;
+        var number = water.LongNumber * MathF.Pow(water.NumberRatio, WaveCount - 1 - LastLens);
+        var clear = (1 - Smooth(0.5f * SeabedDepth, SeabedDepth, bottom)) * Smooth(0, 0.3f, bottom) *
+            (1 - Smooth(0.25f, 1, pixel * number / facing));
+        if (clear <= 0)
+            return 1;
+        // Back from the ground to the surface, along the light that the water has bent.
+        var side = (water.Sun - normal * Vector3.Dot(water.Sun, normal)) / WaterIndex;
+        var place = direction * behind + (normal + side / MathF.Sqrt(1 - side.LengthSquared())) * bottom;
+        var wave = water.Waves[WaveCount - 1];
+        var along = new Vector3(wave.X, wave.Y, wave.Z);
+        along = Vector3.Normalize(along - normal * Vector3.Dot(along, normal));
+        var aside = Vector3.Cross(normal, along);
+        // Far below, the light of many lenses mixes and none of them stays sharp.
+        var reach = SeabedFocus * (1 - MathF.Exp(-bottom));
+        float push = 0, first = 1, second = 1, mixed = 0, spread = 0;
+        for (var index = LastLens; index >= FirstLens; index--, number *= water.NumberRatio)
+        {
+            wave = water.Waves[index];
+            var vector = new Vector3(wave.X, wave.Y, wave.Z);
+            var sine = MathF.Sin(wave.W + Vector3.Dot(vector, place) + push);
+            push += LensPush * sine;
+            var width = number * pixel / facing;
+            var bend = reach * water.LensStrength * water.Slopes[index / 4][index % 4] / number * MathF.Exp(-0.3f * width * width);
+            spread += bend * number * number * (bend * number * number);
+            bend *= sine;
+            float x = Vector3.Dot(vector, along), y = Vector3.Dot(vector, aside);
+            first -= bend * x * x;
+            second -= bend * y * y;
+            mixed -= bend * x * y;
+        }
+        // Measured over the spread of the lenses, so that the ground keeps its brightness on average. Without lenses it is one.
+        var gathered = (1 + LensBlur) * MathF.Exp(-0.35f * spread) / (LensBlur + MathF.Abs(first * second - mixed * mixed));
+        return 1 + water.SeabedLight * clear * (gathered - 1);
+    }
+
     private static WaterCell Times(WaterCell cell, int factor) => unchecked(new(factor * cell.X, factor * cell.Y, factor * cell.Z));
 
-    // Height of the longest waves some time ago, in spreads.
-    private static float Before(in WaterConstants water, Vector3 direction, float distance, float seconds, Vector3 groups)
+    // Height of the longest waves some time ago, in spreads. Foam takes a shorter way in Slope, and spray needs exact places.
+    internal static float Before(in WaterConstants water, Vector3 direction, float distance, float seconds, Vector3 groups)
     {
         float height = 0, push = 0;
         for (var index = TallWaves - 1; index >= FirstBreaking; index--)
@@ -685,57 +782,72 @@ internal static class WaterSurface
     }
 
     // Sum of the waves that a pixel resolves, the variance of all others, and the height in spreads.
-    private static (Vector3 Slope, float Variance, float Height) Slope(in WaterConstants water, Vector3 direction, float distance, Vector3 normal,
+    private static (Vector3 Slope, float Variance, float Height, Vector3 Before) Slope(in WaterConstants water, Vector3 direction, float distance, Vector3 normal,
         float facing, Vector3 groups, float strength)
     {
         var pixel = distance * water.PixelAngle;
         // A pixel covers more of the surface along the view than across it.
-        var along = direction + normal * -Vector3.Dot(direction, normal);
+        var toward = Vector3.Dot(direction, normal);
         var stretch = 1 / (facing * facing);
         var slope = Vector3.Zero;
         var kept = 0f;
         // Long waves push the short ones along. Without that, sixteen waves show a lattice.
         var push = 0f;
+        var further = water.Simple != 0 ? SimplePush : Push;
         // How the height and the push change along the view.
         float height = 0, heightRate = 0, pushRate = 0;
-        for (var index = WaveCount - 1; index >= (int)water.FirstWave; index--)
+        var before = Vector3.Zero;
+        float number = water.LongNumber, meters = 1 / water.LongNumber;
+        for (var index = WaveCount - 1; index >= (water.Simple != 0 ? SimpleFirstWave : 0); index--, number *= water.NumberRatio, meters *= 1 / water.NumberRatio)
         {
             var wave = water.Waves[index];
             var vector = new Vector3(wave.X, wave.Y, wave.Z);
-            var number = MathF.Sqrt(Vector3.Dot(vector, vector));
             // All further waves are shorter, and a pixel shows none of them.
             if (number * pixel > 5)
                 break;
-            var flat = vector - normal * Vector3.Dot(vector, normal);
-            var view = Vector3.Dot(vector, along);
-            var footprint = pixel * pixel * (Vector3.Dot(flat, flat) + view * view * stretch);
-            var fade = MathF.Exp(-0.35f * footprint);
-            var weight = fade * water.Slopes[index / 4][index % 4];
+            // Along the view and across the surface. The square is that of the part that lies in the surface.
+            float rate = Vector3.Dot(vector, direction), across = Vector3.Dot(vector, normal), view = rate - across * toward;
+            var square = number * number - across * across;
+            var footprint = pixel * pixel * (square + view * view * stretch);
+            var fade = MathF.Exp(-(water.Simple != 0 ? SimpleFade : 0.35f) * footprint);
+            var weight = fade * meters * water.Slopes[index / 4][index % 4];
             var group = index >= FirstTall ? groups[(index - FirstTall) % 3] : 0;
             weight *= 1 + GroupGain * group;
             fade *= 1 + GroupGain * group;
-            var phase = wave.W + Vector3.Dot(vector, direction) * distance + push + GroupPhase * group;
+            var phase = wave.W + rate * distance + push + GroupPhase * group;
             var (sine, cosine) = MathF.SinCos(phase);
-            slope += flat * (weight / number * cosine);
-            push += Push * sine;
-            kept += weight * weight * Vector3.Dot(flat, flat) / (number * number);
+            slope += vector * (weight * cosine);
+            push += further * sine;
+            kept += weight * weight * square;
             if (index < FirstTall)
                 continue;
             var tall = fade * water.Heights[(index - FirstTall) / 4][index % 4];
             height += tall * sine;
+            // The same wave a moment ago, three times, as far as the pixel resolves it. Its place beside the longer ones stays.
+            if (index >= FirstTall + FirstBreaking)
+            {
+                var breaking = index - FirstTall - FirstBreaking;
+                var pair = water.Turns[breaking / 2];
+                var turn = breaking % 2 == 0 ? new Vector2(pair.X, pair.Y) : new Vector2(pair.Z, pair.W);
+                var twice = new Vector2(turn.X * turn.X - turn.Y * turn.Y, 2 * turn.X * turn.Y);
+                var thrice = new Vector2(twice.X * turn.X - twice.Y * turn.Y, twice.X * turn.Y + twice.Y * turn.X);
+                before += tall * (sine * new Vector3(turn.X, twice.X, thrice.X) + cosine * new Vector3(turn.Y, twice.Y, thrice.Y));
+            }
             // Where a tall wave turns away from the view, a pixel covers more of its back.
-            var rate = Vector3.Dot(vector, direction) + pushRate;
-            heightRate += tall * cosine * rate;
-            pushRate += Push * cosine * rate;
+            var change = rate + pushRate;
+            heightRate += tall * cosine * change;
+            pushRate += Push * cosine * change;
             var skewed = 1 + 2 * Skew * height / MathF.Max(water.WaveSpread, 1e-6f);
-            var turned = MathF.Min(MathF.Max(MathF.Abs(Vector3.Dot(direction, normal) - strength * skewed * heightRate), 0.01f), facing);
+            var turned = MathF.Min(MathF.Max(MathF.Abs(toward - strength * skewed * heightRate), 0.01f), facing);
             stretch = 1 / (turned * turned);
         }
         // Half of a squared cosine remains on average.
         var variance = MathF.Max(water.SlopeVariance - kept / 2, 0);
         height = water.WaveSpread > 0 ? height / water.WaveSpread : 0;
+        before = water.WaveSpread > 0 ? before / water.WaveSpread : Vector3.Zero;
+        slope -= normal * Vector3.Dot(slope, normal);
         slope *= strength * Math.Clamp(1 + 2 * Skew * height, 0.4f, 1.8f);
-        return (slope, water.Ripples + variance * strength * strength, height);
+        return (slope, water.Ripples + variance * strength * strength, height, before);
     }
 
     /// <summary>Part of the surface that ice covers, and its radiance.</summary>
@@ -771,7 +883,7 @@ internal static class WaterSurface
     }
 
     // Part of the surface that ice covers, before the fields open and close. Open water is below zero, closed ice above one.
-    private static float IceShare(in WaterConstants water, Vector3 normal)
+    internal static float IceShare(in WaterConstants water, Vector3 normal)
     {
         if (water.IceCover > 0)
             return water.IceCover;

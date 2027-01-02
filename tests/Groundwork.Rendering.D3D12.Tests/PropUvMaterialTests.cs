@@ -205,8 +205,8 @@ public sealed partial class PresentationSmokeTests
 
     private static void AssertPropUvSamePixels(OffscreenFrame first, OffscreenFrame second)
     {
-        for (var y = 0; y < 64; y++)
-        for (var x = 0; x < 64; x++)
+        for (var y = 0; y < first.Height; y++)
+        for (var x = 0; x < first.Width; x++)
         {
             Assert.AreEqual(first.DepthAt(x, y), second.DepthAt(x, y));
             Assert.IsTrue(first.ColorAt(x, y).SequenceEqual(second.ColorAt(x, y)), $"Pixel {x},{y}");
@@ -242,8 +242,9 @@ public sealed partial class PresentationSmokeTests
         private readonly D3D12TextureView _view;
         private readonly uint _key;
         private readonly bool _debug;
+        private bool _leavesObjects;
         private ulong _revision, _sequence;
-        internal PropUvFixture(bool warp, uint key = 65_537, Quaternion? rotation = null, float handedness = 1, bool alphaMaskRequired = false, bool varyingMaskUvs = false, bool followingOpaque = false, bool includeLeadingMask = true, bool propMipTailPreview = false, float mipUvScale = 1, bool foregroundReference = false, bool transparent = false, GpuRetirementTestHooks? hooks = null, D3D12SceneColorOutput? sceneColorOutput = null, D3D12PropFade fade = default, RenderMeshRegion? terrain = null, bool castsShadow = false, Func<Guid, D3D12PropCells>? cells = null, bool debug = true)
+        internal PropUvFixture(bool warp, uint key = 65_537, Quaternion? rotation = null, float handedness = 1, bool alphaMaskRequired = false, bool varyingMaskUvs = false, bool followingOpaque = false, bool includeLeadingMask = true, bool propMipTailPreview = false, float mipUvScale = 1, bool foregroundReference = false, bool transparent = false, GpuRetirementTestHooks? hooks = null, D3D12SceneColorOutput? sceneColorOutput = null, D3D12PropFade fade = default, RenderMeshRegion? terrain = null, bool castsShadow = false, Func<Guid, D3D12PropCells>? cells = null, bool debug = true, D3D12DeviceSession? session = null, D3D12PipelineTrace? trace = null, bool volumeForeground = false)
         {
             _key = key;
             _view = new(Guid.NewGuid(), _identity, 1, 1);
@@ -283,11 +284,12 @@ public sealed partial class PresentationSmokeTests
                 : [new(0, 0, Vector3.Zero, rotation ?? Quaternion.Identity, 1, uint.MaxValue)];
             Assert.AreEqual(PropCellResult.Accepted, Props.TryStage(request, new(0, foregroundReference ? 4396 : 0, -5), placements));
             Gpu = new(warp, enableDebugLayer: true, enableDred: true,
-                twilightPreview: foregroundReference ? true : null, opticalPreview: foregroundReference ? true : null,
+                twilightPreview: foregroundReference || volumeForeground ? true : null, opticalPreview: foregroundReference || volumeForeground ? true : null,
                 skySolarTable: foregroundReference ? false : null, fuseTerrainSky: foregroundReference ? false : null,
                 region: terrain ?? new([new(RenderMesh.Create([], []), Vector3.Zero)]),
                 retirementHooks: hooks ?? new(SignalFailure: (device, _) => { var pending = DuringSignal; DuringSignal = null; pending?.Invoke(device); return null; }),
-                propMipTailPreview: propMipTailPreview, sceneColorOutput: sceneColorOutput);
+                propMipTailPreview: propMipTailPreview, sceneColorOutput: sceneColorOutput, session: session, pipelineTrace: trace,
+                volumeForegroundOpticalPreview: volumeForeground);
             AssertPlanetAdapter(Gpu.Adapter, warp);
             Assert.IsTrue(Gpu.DredEnabled);
             Gpu.PropStream = Props;
@@ -381,6 +383,12 @@ public sealed partial class PresentationSmokeTests
             Textures.Add(ticket, map);
             return previous;
         }
+        /// <summary>The last renderer outlives its session. The others leave objects to it, so their debug report counts them.</summary>
+        internal void EndSession(D3D12DeviceSession session, bool last)
+        {
+            if (last) session.Dispose();
+            _leavesObjects = !last;
+        }
         public void Dispose()
         {
             Gpu.SelectTerrainMaterials(null, null);
@@ -393,7 +401,7 @@ public sealed partial class PresentationSmokeTests
             Gpu.Dispose();
             Assert.AreEqual(0L, Props.ReadStatistics().NativeBytes);
             Assert.AreEqual(default, Stream.ReadUsage());
-            if (_debug) AssertCleanDiagnostics(new(Gpu.Adapter, Gpu.DebugLayerEnabled, Gpu.DredEnabled, Gpu.FinalDebugSummary, null), true);
+            if (_debug && !_leavesObjects) AssertCleanDiagnostics(new(Gpu.Adapter, Gpu.DebugLayerEnabled, Gpu.DredEnabled, Gpu.FinalDebugSummary, null), true);
         }
     }
     private static CookedVertexAttributes PropUvAttributes(float uv, float handedness)

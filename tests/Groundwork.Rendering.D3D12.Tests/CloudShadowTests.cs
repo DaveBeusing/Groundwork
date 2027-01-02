@@ -413,6 +413,90 @@ public sealed class CloudShadowTests
 
 public sealed partial class PresentationSmokeTests
 {
+    // Large enough that the drops in the distance cover many pixels.
+    private const int SprayWidth = 384, SprayHeight = 216;
+
+    private static RenderFrame SprayBelowADeck(out int count)
+    {
+        var frame = WithGlobeWater(WithGlobeLayers(SessionGlobeFrame(12, -.25f), ClosedDeck), 1);
+        var eye = frame.Sky!.Value.EyeMeters;
+        var up = Vector3.Normalize(new((float)eye.X, (float)eye.Y, (float)eye.Z));
+        var ground = up * (GlobeRadius + 1);
+        var scene = frame.Scene!.Value;
+        // The light in deep water has no dark twin to compare with.
+        var water = scene.Water!.Value with
+        {
+            Wind = .9f, Deep = default, Sunlight = new(frame.Sky!.Value.SunDirection, new(.5f), new(.1f)),
+            Shore = new(new(ground.X, ground.Y, ground.Z), Vector3.Normalize(Vector3.Cross(up, Vector3.UnitZ)), 64, 2,
+                Enumerable.Repeat(-.4f, 64 * 64).ToArray()),
+        };
+        var puffs = new SprayPuff[WaterSpray.Maximum];
+        count = 0;
+        for (var second = 0; second < 60 && count < 150; second++)
+        {
+            water = water with { Seconds = 1.7 * second };
+            count = WaterSpray.Fill(water, WaterSurface.Prepare(water, scene.View, scene.VerticalFieldOfView, SprayWidth, SprayHeight,
+                scene.NearPlane, scene.FarPlane, water.Sunlight, null), puffs);
+        }
+        foreach (var puff in puffs.AsSpan(0, count))
+            Assert.IsLessThan(.01f, CloudLayerField.SunlightThroughLayers(ClosedDeck, GlobeRadius,
+                (puff.Position + new Vector3((float)eye.X, (float)eye.Y, (float)eye.Z)) / GlobeRadius, frame.Sky!.Value.SunDirection));
+        return frame with { Scene = scene with { Water = water } };
+    }
+
+    [TestMethod]
+    public void TheSprayOfTheShadeCheckFliesBelowAClosedDeck()
+    {
+        _ = SprayBelowADeck(out var count);
+        Assert.IsGreaterThan(149, count);
+    }
+
+    /// <summary>Below a closed deck, water and spray look as without direct sunlight.</summary>
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public void WarpVolumeAuroraSceneOutputCloudShadowsReachTheSpray()
+    {
+        var diagnostics = new ResourceDiagnostics();
+        using var gpu = SessionGlobeDevice(resources: diagnostics);
+        var frame = SprayBelowADeck(out _);
+        var calm = Render(1, null, spray: false);
+        var bright = Render(1, null);
+        var shaded = Render(1, new(1));
+        var dark = Render(0, null);
+        int drops = 0, dimmed = 0, worst = 0;
+        for (var y = 0; y < bright.Height; y++)
+        for (var x = 0; x < bright.Width; x++)
+        {
+            for (var channel = 0; channel < 3; channel++)
+                worst = Math.Max(worst, Math.Abs(shaded.ColorAt(x, y)[channel] - dark.ColorAt(x, y)[channel]));
+            if (bright.ColorAt(x, y)[1] - calm.ColorAt(x, y)[1] < 8) continue;
+            drops++;
+            if (bright.ColorAt(x, y)[1] - shaded.ColorAt(x, y)[1] > 4) dimmed++;
+        }
+        Console.WriteLine($"SPRAY SHADE drops={drops}; dimmed={dimmed}; worst difference to no sunlight={worst}");
+        Assert.IsGreaterThan(50, drops);
+        Assert.IsGreaterThan(drops * 9 / 10, dimmed);
+        Assert.IsLessThanOrEqualTo(3, worst);
+        CloseFilteringDevice(gpu);
+        Assert.AreEqual(0UL, gpu.FinalDebugSummary!.Warnings);
+
+        OffscreenFrame Render(float direct, RenderCloudShadows? shadows, bool spray = true)
+        {
+            var scene = frame.Scene!.Value;
+            var water = scene.Water!.Value;
+            var image = RenderSessionGlobe(gpu, frame with
+            {
+                Scene = scene with
+                {
+                    CloudShadows = shadows,
+                    Water = water with { Shore = spray ? water.Shore : null, Sunlight = water.Sunlight!.Value with { Direct = new(.5f * direct) } },
+                },
+            }, D3D12OpticalStatus.ReadyRasterForeground, SprayWidth, SprayHeight);
+            Assert.IsTrue(diagnostics.TryRead(out var snapshot));
+            if (spray) Assert.IsTrue(snapshot.TryGetPass(GpuPassPlan.Spray, out _));
+            return image;
+        }
+    }
+
     /// <summary>The shaders against the CPU reference, for a color that holds its light, for terrain with sunlight, for a
     /// frozen sea, whose ice has no glint, and for a color between a closed deck and the clouds above.</summary>
     [TestMethod, TestCategory("WindowsDesktopSmoke")]

@@ -124,18 +124,7 @@ internal sealed unsafe partial class GpuDevice
         try
         {
             EnsureFrameSrv();
-            _propShadowRoot = CreatePropShadowRoot(wind: stream.WindModels != 0);
-            _propShadowPipeline = CreatePropShadowPipeline("PropShadow.vs.dxil", null);
-            if (stream.WindModels != 0)
-            {
-                _propWindShadowPipeline = CreatePropShadowPipeline("PropShadowWind.vs.dxil", null);
-                if (_propFadeSpans.Length != 0)
-                    _propWindShadowFadePipeline = CreatePropShadowPipeline("PropShadowWind.vs.dxil", "PropShadowFade.ps.dxil");
-            }
-            if (_propFadeSpans.Length != 0)
-                _propShadowFadePipeline = CreatePropShadowPipeline("PropShadow.vs.dxil", "PropShadowFade.ps.dxil");
-            if (stream.HasMaskedShadowCasters)
-                _propShadowMaskPipeline = CreatePropShadowPipeline("PropShadowMask.vs.dxil", "PropShadowMask.ps.dxil");
+            PreparePropShadowPipelines(stream);
             _propShadowReferences = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
                 Buffer((ulong)(_frames.Length * 2 * PropShadowReferenceBytes)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
             ObserveResource(_propShadowReferences, D3D12ResourceOwner.Shadow);
@@ -149,6 +138,42 @@ internal sealed unsafe partial class GpuDevice
             ReleasePropShadows();
             _propShadowUnavailable = true;
             return false;
+        }
+    }
+
+    // A failure leaves what exists to the caller.
+    private void PreparePropShadowPipelines(D3D12PropCells stream)
+    {
+        // The root follows the mip tail option and the wind. Session pipelines have the default one.
+        var wind = stream.WindModels != 0;
+        var session = PropMipTailPreview || wind ? null : _session;
+        if (!TryAcquirePipeline(session, _device, D3D12DeviceSession.AtlasPipelineSet.PropShadow,
+            ref _propShadowRoot, ref _propShadowPipeline))
+        {
+            _propShadowRoot = CreatePropShadowRoot(wind);
+            _propShadowPipeline = CreatePropShadowPipeline("PropShadow.vs.dxil", null);
+            session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.PropShadow,
+                [(nint)_propShadowRoot, (nint)_propShadowPipeline]);
+        }
+        if (_propFadeSpans.Length != 0)
+            _propShadowFadePipeline = Share(D3D12DeviceSession.AtlasPipelineSet.PropShadowFade, "PropShadow.vs.dxil", "PropShadowFade.ps.dxil");
+        if (wind)
+        {
+            _propWindShadowPipeline = CreatePropShadowPipeline("PropShadowWind.vs.dxil", null);
+            if (_propFadeSpans.Length != 0)
+                _propWindShadowFadePipeline = CreatePropShadowPipeline("PropShadowWind.vs.dxil", "PropShadowFade.ps.dxil");
+        }
+        if (stream.HasMaskedShadowCasters)
+            _propShadowMaskPipeline = Share(D3D12DeviceSession.AtlasPipelineSet.PropShadowMask, "PropShadowMask.vs.dxil", "PropShadowMask.ps.dxil");
+
+        ID3D12PipelineState* Share(D3D12DeviceSession.AtlasPipelineSet set, string vertexName, string pixelName)
+        {
+            var pipeline = AcquirePipeline(session, _device, set);
+            if (pipeline != null)
+                return pipeline;
+            pipeline = CreatePropShadowPipeline(vertexName, pixelName);
+            session?.RetainAtlasPipelines(_device, set, [(nint)pipeline]);
+            return pipeline;
         }
     }
 
@@ -182,45 +207,53 @@ internal sealed unsafe partial class GpuDevice
             ObserveUse(_propData);
             ObserveUse(_propGeometry);
             ObserveUse(_propShadowReferences);
-            commands->SetGraphicsRootSignature(_propShadowRoot);
-            var constants = new PropShadowConstants(transform, 0, 0, default);
-            commands->SetGraphicsRoot32BitConstants(0, PropShadowConstantCount, &constants, 0);
-            commands->SetGraphicsRootShaderResourceView(1, _propData->GetGPUVirtualAddress());
-            var references = _propShadowReferences->GetGPUVirtualAddress() + (ulong)offset;
-            ID3D12PipelineState* bound = null;
-            var counts = selection.Counts;
-            for (var group = 0; group < counts.Length; group++)
-            {
-                if (counts[group] == 0)
-                    continue;
-                ref readonly var asset = ref stream.Assets[group / 2];
-                var moving = (group & 1) == 0 && MovesInWind(group / 2);
-                var pipeline = moving ? selection.Fading[group] ? _propWindShadowFadePipeline : _propWindShadowPipeline :
-                    asset.AlphaMaskRequired ? _propShadowMaskPipeline :
-                    selection.Fading[group] ? _propShadowFadePipeline : _propShadowPipeline;
-                if (pipeline != bound)
-                {
-                    commands->SetPipelineState(pipeline);
-                    bound = pipeline;
-                }
-                // The far mesh of a blended model takes the other end of the pattern, so both meshes fill the map together.
-                var complements = BitConverter.SingleToUInt32Bits((group & 1) != 0 && (state.BlendedCasters >> group / 2 & 1) != 0 ? 1f : 0f);
-                commands->SetGraphicsRoot32BitConstant(0, complements, 17);
-                if (asset.AlphaMaskRequired)
-                    BindPropShadowMask(commands, asset.Model.Material, group);
-                if (moving)
-                    BindPropWindInputs(commands, group / 2, rootParameter: 4);
-                var vertices = _propMeshes![group].Vertices;
-                var indices = _propMeshes[group].Indices;
-                commands->IASetVertexBuffers(0, 1, &vertices);
-                commands->IASetIndexBuffer(&indices);
-                commands->SetGraphicsRootShaderResourceView(2, references);
-                commands->DrawIndexedInstanced(_propMeshes[group].DrawCount, (uint)counts[group], 0, 0, 0);
-                references += (ulong)counts[group] * (uint)sizeof(PropFrameReference);
-                _propShadowDraws++;
-                PropShadowTriangles += _propMeshes[group].DrawCount / 3L * counts[group];
-            }
+            DrawPropShadows(commands, stream, state, transform, _propShadowReferences->GetGPUVirtualAddress() + (ulong)offset,
+                _propShadowPipeline, _propShadowFadePipeline, _propShadowMaskPipeline, _propWindShadowPipeline, _propWindShadowFadePipeline);
             _propShadowInstances += selection.Count;
+        }
+    }
+
+    // Draws what the selection wrote, for one light. Without the last two pipelines all plants stand still.
+    private void DrawPropShadows(ID3D12GraphicsCommandList* commands, D3D12PropCells stream, in PropShadowState state, in Matrix4x4 transform,
+        ulong references, ID3D12PipelineState* whole, ID3D12PipelineState* fading, ID3D12PipelineState* masked,
+        ID3D12PipelineState* swaying = null, ID3D12PipelineState* swayingFading = null)
+    {
+        commands->SetGraphicsRootSignature(_propShadowRoot);
+        var constants = new PropShadowConstants(transform, 0, 0, default);
+        commands->SetGraphicsRoot32BitConstants(0, PropShadowConstantCount, &constants, 0);
+        commands->SetGraphicsRootShaderResourceView(1, _propData->GetGPUVirtualAddress());
+        ID3D12PipelineState* bound = null;
+        var selection = _propShadowSelection!;
+        var counts = selection.Counts;
+        for (var group = 0; group < counts.Length; group++)
+        {
+            if (counts[group] == 0)
+                continue;
+            ref readonly var asset = ref stream.Assets[group / 2];
+            var moving = swaying != null && (group & 1) == 0 && MovesInWind(group / 2);
+            var pipeline = moving ? selection.Fading[group] ? swayingFading : swaying :
+                asset.AlphaMaskRequired ? masked : selection.Fading[group] ? fading : whole;
+            if (pipeline != bound)
+            {
+                commands->SetPipelineState(pipeline);
+                bound = pipeline;
+            }
+            // The far mesh of a blended model takes the other end of the pattern, so both meshes fill the map together.
+            var complements = BitConverter.SingleToUInt32Bits((group & 1) != 0 && (state.BlendedCasters >> group / 2 & 1) != 0 ? 1f : 0f);
+            commands->SetGraphicsRoot32BitConstant(0, complements, 17);
+            if (asset.AlphaMaskRequired)
+                BindPropShadowMask(commands, asset.Model.Material, group);
+            if (moving)
+                BindPropWindInputs(commands, group / 2, rootParameter: 4);
+            var vertices = _propMeshes![group].Vertices;
+            var indices = _propMeshes[group].Indices;
+            commands->IASetVertexBuffers(0, 1, &vertices);
+            commands->IASetIndexBuffer(&indices);
+            commands->SetGraphicsRootShaderResourceView(2, references);
+            commands->DrawIndexedInstanced(_propMeshes[group].DrawCount, (uint)counts[group], 0, 0, 0);
+            references += (ulong)counts[group] * (uint)sizeof(PropFrameReference);
+            _propShadowDraws++;
+            PropShadowTriangles += _propMeshes[group].DrawCount / 3L * counts[group];
         }
     }
 
@@ -239,7 +272,7 @@ internal sealed unsafe partial class GpuDevice
         commands->IASetVertexBuffers(1, 1, &attributes);
     }
 
-    private ID3D12PipelineState* CreatePropShadowPipeline(string vertexName, string? pixelName)
+    private ID3D12PipelineState* CreatePropShadowPipeline(string vertexName, string? pixelName, bool clipsDepth = false)
     {
         var vertexShader = LoadShader(vertexName);
         var pixelShader = pixelName is null ? [] : LoadShader(pixelName);
@@ -268,7 +301,7 @@ internal sealed unsafe partial class GpuDevice
                     CullMode = D3D12_CULL_MODE.D3D12_CULL_MODE_NONE,
                     // The depth range fits the terrain. A crown above it is clamped to the nearest depth and still
                     // shadows all of the terrain, so the range and the terrain precision need not change.
-                    DepthClipEnable = false,
+                    DepthClipEnable = clipsDepth,
                 },
                 DepthStencilState = new D3D12_DEPTH_STENCIL_DESC
                 {

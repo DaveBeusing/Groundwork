@@ -205,7 +205,7 @@ internal sealed unsafe partial class GpuDevice
         var globe = _volumeOpticalAdmission.SessionGlobe;
         var view = new TemporalCloudView(globe ? default : _volumeOpticalAdmission.Coverage.Descriptor.WorldId, globe,
             target.Width, target.Height, sky.PlanetRadiusMeters, _volumeOpticalAdmission.Rays,
-            sky.CloudLayers!.Value, sky.CloudLighting!.Value);
+            sky.CloudLayers!.Value, sky.CloudLighting!.Value, _cloudFlashes != 0);
         TemporalCloudConstants constants;
         if (_temporalCloudLast is { } last) TemporalCloudHistoryUsedForTests = view.TryContinue(last, _temporalCloudFrame, out constants);
         else
@@ -217,6 +217,7 @@ internal sealed unsafe partial class GpuDevice
             ObserveUse((ID3D12Resource*)_temporalCloudTargets[index]);
         commands->SetGraphicsRootSignature(_temporalCloudRoot);
         commands->SetGraphicsRootConstantBufferView(0, frameConstants);
+        BindCloudFlashes(commands, 7, frameConstants);
         commands->SetGraphicsRoot32BitConstants(5, TemporalCloudConstants.Dwords, &constants, 0);
         // These passes read no scene color. The depth view keeps the shared root complete.
         commands->SetGraphicsRootDescriptorTable(1, depth);

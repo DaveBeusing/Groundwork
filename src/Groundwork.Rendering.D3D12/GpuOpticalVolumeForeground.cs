@@ -70,6 +70,15 @@ internal sealed unsafe partial class GpuDevice
         return true;
     }
 
+    /// <summary>Takes a pipeline without its root signature from the last renderer of the session. Null if there is none.</summary>
+    private static ID3D12PipelineState* AcquirePipeline(D3D12DeviceSession? session, ID3D12Device* device,
+        D3D12DeviceSession.AtlasPipelineSet set)
+    {
+        nint pipeline = 0;
+        return session?.TryAcquireAtlasPipelines(device, set, new Span<nint>(ref pipeline)) == true
+            ? (ID3D12PipelineState*)pipeline : null;
+    }
+
     private void AcquireForegroundPipeline()
     {
         TryAcquirePipeline(ForegroundSession, _device, D3D12DeviceSession.AtlasPipelineSet.VolumeForeground,

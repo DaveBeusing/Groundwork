@@ -30,7 +30,12 @@ internal sealed unsafe partial class GpuDevice
             return !_snowUnavailable;
         try
         {
-            _snowPipeline = CreateRainPipeline("Snow.vs.dxil", "Snow.ps.dxil");
+            _snowPipeline = AcquirePipeline(_session, _device, D3D12DeviceSession.AtlasPipelineSet.Snow);
+            if (_snowPipeline == null)
+            {
+                _snowPipeline = CreateRainPipeline("Snow.vs.dxil", "Snow.ps.dxil");
+                _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.Snow, [(nint)_snowPipeline]);
+            }
             return true;
         }
         catch (GpuNativeException) when (!IsRemoved)
@@ -48,8 +53,13 @@ internal sealed unsafe partial class GpuDevice
             return true;
         try
         {
-            _rainRoot = CreateRainRoot();
-            _rainPipeline = CreateRainPipeline("Rain.vs.dxil", "Rain.ps.dxil");
+            if (!TryAcquirePipeline(_session, _device, D3D12DeviceSession.AtlasPipelineSet.Rain, ref _rainRoot, ref _rainPipeline))
+            {
+                _rainRoot = CreateRainRoot();
+                _rainPipeline = CreateRainPipeline("Rain.vs.dxil", "Rain.ps.dxil");
+                _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.Rain,
+                    [(nint)_rainRoot, (nint)_rainPipeline]);
+            }
             _rainConstants = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
                 Buffer((ulong)(_frames.Length * RainConstantStride)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
             ObserveResource(_rainConstants, D3D12ResourceOwner.SceneColor);

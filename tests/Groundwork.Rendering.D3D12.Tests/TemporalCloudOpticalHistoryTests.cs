@@ -84,6 +84,18 @@ public sealed class TemporalCloudOpticalHistoryTests
     }
 
     [TestMethod]
+    public void AFlashMarksItsFramesAndTheFirstOneAfterIt()
+    {
+        var dark = View();
+        var lit = dark with { Flash = true };
+        foreach (var (now, last, mark) in new[] { (lit, dark, 2f), (lit, lit, 2f), (dark, lit, 2f), (dark, dark, 1f) })
+        {
+            Assert.IsTrue(now.TryContinue(last, 0, out var constants));
+            Assert.AreEqual(new Vector4(0, 0, 0, mark), constants.EyeMotion);
+        }
+    }
+
+    [TestMethod]
     public void EveryDiscontinuityEndsTheHistory()
     {
         var last = View();

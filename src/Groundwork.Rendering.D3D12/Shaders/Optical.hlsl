@@ -636,7 +636,13 @@ float4 OpticalPS(SkyVertex input) : SV_Target
                 celestialPixelRadius, media.a, passed.rgb);
 #if defined(VOLUME_FOREGROUND_OPTICS)
         else
-            light += passed.rgb * OpticalScene.Load(int3(pixel, 0)).rgb;
+        {
+            float3 world = OpticalScene.Load(int3(pixel, 0)).rgb;
+#if defined(LAYERED_CLOUDS)
+            [branch] if (CloudFlashes.y > 0) world *= 1 + LightningGain((int2)pixel);
+#endif
+            light += passed.rgb * world;
+        }
         // The fog is at most some hundred metres deep and lies in front of the other media.
         light = groundFog.radiance + groundFog.transmission * light;
 #endif
