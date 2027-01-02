@@ -401,14 +401,18 @@ public sealed partial class PresentationSmokeTests
     public void WarpPropMaterialTakesTheLightOfAPlanet(bool mipTail)
     {
         var light = LightFromBehindTheEye();
-        using var f = new PropUvFixture(true, propMipTailPreview: mipTail);
-        f.Publish(new(Vector3.One, 0.5f, .8f, 1, Vector3.Zero, 1));
-        var cut = f.Capture();
-        var dark = Draw(null);
-        var lit = Draw(light);
-        for (var channel = 0; channel < 3; channel++)
-            Assert.AreEqual(0.5 * 128 * light.On(Vector3.UnitZ)[channel], lit.ColorAt(32, 32)[channel] - dark.ColorAt(32, 32)[channel], 2.0);
-        AssertPropUvSamePixels(dark, Draw(null));
+        OffscreenFrame dark;
+        // One device at a time, because its end counts everything that is still alive.
+        using (var f = new PropUvFixture(true, propMipTailPreview: mipTail))
+        {
+            f.Publish(new(Vector3.One, 0.5f, .8f, 1, Vector3.Zero, 1));
+            var cut = f.Capture();
+            dark = f.DrawLit(cut, camera => Lit(camera, null));
+            var lit = f.DrawLit(cut, camera => Lit(camera, light));
+            for (var channel = 0; channel < 3; channel++)
+                Assert.AreEqual(0.5 * 128 * light.On(Vector3.UnitZ)[channel], lit.ColorAt(32, 32)[channel] - dark.ColorAt(32, 32)[channel], 2.0);
+            AssertPropUvSamePixels(dark, f.DrawLit(cut, camera => Lit(camera, null)));
+        }
 
         // Without memory for it a frame looks as if there were no planet.
         using var failed = new PropUvFixture(true, propMipTailPreview: mipTail);
@@ -416,7 +420,6 @@ public sealed partial class PresentationSmokeTests
         failed.Publish(new(Vector3.One, 0.5f, .8f, 1, Vector3.Zero, 1));
         AssertPropUvSamePixels(dark, failed.DrawLit(failed.Capture(), camera => Lit(camera, light)));
 
-        OffscreenFrame Draw(RenderPlanetLight? planet) => f.DrawLit(cut, camera => Lit(camera, planet));
         static VolumeCamera Lit(VolumeCamera camera, RenderPlanetLight? planet) =>
             camera with { Sunlight = new(-Vector3.UnitZ, new(.8f), new(.15f)), PlanetLight = planet };
     }
