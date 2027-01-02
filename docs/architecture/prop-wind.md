@@ -62,4 +62,4 @@ $env:GROUNDWORK_PROP_WIND_SCREEN = 'Hardware'
 dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --filter "FullyQualifiedName~OptInPropWindGpuScreen" --logger "console;verbosity=detailed"
 ```
 
-`Warp` instead of `Hardware` only checks that the command works. Use an exclusive measurement window. On 2027-01-02 wind added 5 µs to the whole frame on the reference laptop, without received shadows. In a game, plants at rest keep their shadow maps. Where a plant moves, wind also costs the terrain in its map. The forest of Summit Sea has to show that part.
+`Warp` instead of `Hardware` only checks that the command works. Use an exclusive measurement window. On 2027-01-02 the reference laptop measured 31 to 32 µs in every run, without received shadows. Measure both together before a game turns them on. In a game, plants at rest keep their shadow maps. Where a plant moves, wind also costs the terrain in its map. The forest of Summit Sea has to show that part.
