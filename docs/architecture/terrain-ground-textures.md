@@ -50,6 +50,25 @@ to below 0.02. Mean brightness changes by at most 0.6 % and contrast by at
 most 0.9 %, also when high texels are light. `ScatteredGroundReference` in the
 tests is the CPU reference. A kind that leaves the value off keeps its pixels.
 
+**Real depth.** `GroundTexture.ReliefMeters` lets stones, cracks and roots stand out of the
+ground near the eye and hide each other. The view ray is followed through the
+height of the texture, in 4 steps from above and up to 12 at a flat angle, and then
+meets a straight line between the last two heights. The color, slope and height of that place are shown.
+Five steps toward the sun add small shadows; the head lamp shines along the view and throws none.
+The middle of the texture lies on the surface, and no height is more than 3 cm
+above or below it, so feet, tools and blocks stand where they seem to. Geometry, the
+depth of the image, shadow maps and collision do not change, and the outline of a hill stays smooth.
+
+Alpha holds the heights compressed, so that rare high stones keep their shape:
+`GroundTexture.ReadHeight` is the definition. The depth belongs to the strongest kind. It fades
+out between 5 and 8 m, at view angles between 14 and 6 degrees above the ground, where another kind reaches an
+equal share, where the projection changes, and where pieces or the larger copy
+give way to another size. With scattered pieces it follows the strongest piece and ends at the line
+to the next one, which takes 18 % of the depth on average. A kind that leaves the value off keeps its pixels.
+`GroundReliefReference` in the tests is the CPU reference. For stones of 5 cm
+half of the places lie within 2 mm of a march with 4,000 steps, also at a flat angle.
+There, a narrow stone can be missed now and then.
+
 **Rock structure.** With `VolumeCamera.TerrainRock` the third kind also shows the
 beds, cracks and veins of the [terrain grain](terrain-grain.md). Their strength is
 its share, so gravel or soil on rock covers them. The other kinds ignore the
@@ -81,3 +100,6 @@ larger copy are not measured, and neither are cliffs on textures.
 Scattered kinds have the limit of 0.15 ms more with ground over the whole screen.
 `ground-textures-small` is the costly case, where a larger copy takes over in the middle of the image.
 On the reference laptop they take 0.07 and 0.09 ms more. The ground of these views has one projection.
+Depth has the limit of 0.25 ms more while looking at the ground, `ground-textures-deep` minus
+`ground-textures`. On the reference laptop it takes 0.14 ms. With scattered pieces, `ground-textures-deep-scattered`
+minus `ground-textures-scattered`, it takes 0.15 ms. Rays that followed both pieces took 0.31 ms.
