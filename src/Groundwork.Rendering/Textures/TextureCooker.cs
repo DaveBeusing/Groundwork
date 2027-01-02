@@ -147,6 +147,72 @@ public static class TextureCooker
         return TextureCookError.None;
     }
 
+    /// <summary>Copies a roughness texture and widens its smaller mips by the slopes that the normal texture loses there. So
+    /// distant bumpy surfaces keep the width of their highlight instead of turning smooth and glittering.</summary>
+    /// <param name="normalStrength">Strength of the normal map in the material that uses both textures.</param>
+    /// <param name="roughnessFactor">What the shader multiplies the map with, above 0 and at most 1. Props multiply it with the
+    /// roughness of their material. Terrain replaces that one, so its factor is 1. The widened roughness cannot exceed the factor.</param>
+    /// <remarks>The inputs must have matching mip layouts. Red changes only in the smaller mips. Green of
+    /// all mips gets the roughness without the lost slopes, for <see cref="Materials.PbrMaterialDescriptor.KeepsBumpLight"/>. The source budget covers both
+    /// input envelopes, and the source digest identifies their ordered cook asset IDs and both numbers. Use it before
+    /// <see cref="PackNormalRoughness"/>, and only for materials that sample mips.</remarks>
+    public static TextureCookError WidenRoughness(CookedTexture normal, CookedTexture roughness, float normalStrength,
+        float roughnessFactor, TextureLimits limits, out CookedTexture? texture)
+    {
+        ArgumentNullException.ThrowIfNull(normal);
+        ArgumentNullException.ThrowIfNull(roughness);
+        ArgumentNullException.ThrowIfNull(limits);
+        if (!float.IsFinite(normalStrength) || normalStrength < 0)
+            throw new ArgumentOutOfRangeException(nameof(normalStrength), "Normal strength must be finite and nonnegative.");
+        if (roughnessFactor is not (> 0 and <= 1))
+            throw new ArgumentOutOfRangeException(nameof(roughnessFactor), "Roughness factor must be above 0 and at most 1.");
+        texture = null;
+        if ((long)normal.CanonicalBytes.Length + roughness.CanonicalBytes.Length > limits.MaxSourceBytes)
+            return TextureCookError.SourceLimit;
+        // Widened roughness already holds the slopes of a normal map.
+        if (normal.Format != TextureFormat.Rgba8 || roughness.Format != TextureFormat.Rgba8 ||
+            normal.ColorSpace != TextureColorSpace.Linear || roughness.ColorSpace != TextureColorSpace.Linear ||
+            normal.Semantic != TextureSemantic.Normal || roughness.Semantic != TextureSemantic.Data ||
+            roughness.SourceFormat == TextureSourceFormat.WidenedRoughness)
+            return TextureCookError.InvalidMetadata;
+
+        const TextureFormat format = TextureFormat.Rgba8;
+        const TextureSourceFormat sourceFormat = TextureSourceFormat.WidenedRoughness;
+        var recipe = new TextureCookRecipe(TextureColorSpace.Linear, TextureSemantic.Data, normal.Mips.Length);
+        Span<TextureMip> layout = stackalloc TextureMip[MaximumMipCount];
+        var error = CalculateLayout(format, normal.Width, normal.Height, recipe.MipCount, limits, layout,
+            out int payloadLength);
+        if (error != TextureCookError.None)
+            return error;
+        layout = layout[..recipe.MipCount];
+        if (!normal.Mips.SequenceEqual(layout) || !roughness.Mips.SequenceEqual(layout))
+            return TextureCookError.InvalidLayout;
+        if (payloadLength > limits.MaxDecodedBytes)
+            return TextureCookError.DecodedLimit;
+
+        ReadOnlySpan<byte> sourceTag = "Groundwork.WidenedRoughness.v2"u8;
+        Span<byte> sources = stackalloc byte[sourceTag.Length + normal.AssetId.Length + roughness.AssetId.Length + 2 * sizeof(int)];
+        sourceTag.CopyTo(sources);
+        int written = sourceTag.Length;
+        written += Encoding.ASCII.GetBytes(normal.AssetId, sources[written..]);
+        written += Encoding.ASCII.GetBytes(roughness.AssetId, sources[written..]);
+        // Adding zero turns a negative zero into the positive one.
+        WriteInt(sources, ref written, BitConverter.SingleToInt32Bits(normalStrength + 0f));
+        WriteInt(sources, ref written, BitConverter.SingleToInt32Bits(roughnessFactor));
+        byte[] encoded = WriteManifest(sources, sourceFormat, format, recipe, layout, payloadLength,
+            out int payloadOffset);
+        var widened = encoded.AsSpan(payloadOffset);
+        roughness.Payload.CopyTo(widened);
+        // Green of the full size, which has lost nothing.
+        for (var index = 0; index < layout[0].ByteLength; index += 4)
+            widened[index + 1] = widened[index];
+        foreach (var mip in layout[1..])
+            TextureLostSlopes.Widen(normal.Payload, roughness.Payload, layout[0], mip, normalStrength, roughnessFactor, widened);
+
+        texture = MakeTexture(encoded, payloadOffset, layout, sourceFormat, format, recipe, ComputeAssetId(encoded));
+        return TextureCookError.None;
+    }
+
     /// <summary>Validates a cooked envelope and its expected asset ID before taking an immutable copy.</summary>
     /// <remarks>Keep the supplied bytes and ID stable for the call. This operation performs no source decoding.</remarks>
     public static TextureCookError ReadCooked(ReadOnlySpan<byte> encoded, ReadOnlySpan<char> expectedAssetId,
@@ -188,7 +254,8 @@ public static class TextureCooker
         if (layers != 1 || (sourceFormat, format, colorSpace, semantic) is not
             ((TextureSourceFormat.Tga32, TextureFormat.Rgba8, _, _) or
              (TextureSourceFormat.Bc1Blocks, TextureFormat.Bc1, _, _) or
-             (TextureSourceFormat.PackedNormalRoughness, TextureFormat.Rgba8, TextureColorSpace.Linear, TextureSemantic.Normal)))
+             (TextureSourceFormat.PackedNormalRoughness, TextureFormat.Rgba8, TextureColorSpace.Linear, TextureSemantic.Normal) or
+             (TextureSourceFormat.WidenedRoughness, TextureFormat.Rgba8, TextureColorSpace.Linear, TextureSemantic.Data)))
             return TextureCookError.InvalidMetadata;
 
         float? cutoff = recipeVersion == AlphaCoverageRecipeVersion

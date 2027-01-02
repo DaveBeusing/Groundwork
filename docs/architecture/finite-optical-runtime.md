@@ -154,10 +154,18 @@ A pixel does not trust the last frame blindly:
   mean. Otherwise slow changes of light show the two by two blocks as a grid of dots.
 - Where both means differ by more than a twentieth of the display range, the last frame shows another place. It then fades
   out, because its detail would leave dots around thin far clouds.
-- The value stays within the range of the marched neighbours, widened by half of that range.
+- The value stays within the range of the marched neighbours, widened by half of that range. In a still view, ground keeps its
+  value without this limit, for at most three frames. A change of light too small to drop the last frame can show for that long.
 - Between two and five pixels of motion in one frame the last frame fades out. Near clouds change their shape too fast.
-- An opaque or outside pixel in the last frame has no value. Without a value and without a marched neighbour the composite
-  marches the pixel itself. Opaque pixels always do that.
+- An opaque or outside pixel in the last frame has no value. Beside an edge the pixels with a value count alone, if they hold
+  more than half of the weight. Without a value and without a marched neighbour the composite marches the pixel itself. Opaque
+  pixels always do that, with one exception.
+- Over the orbital globe, ground that ends below every layer uses the three steps too, if the camera is above the base of the
+  lowest layer. A clear pixel then never takes a value
+  from ground, and ground only takes one from ground at a similar distance. Mountains and a craft inside or above a layer march
+  themselves and store no value. A craft below every layer counts as ground, and its distance keeps it apart from the terrain
+  behind it. Beside a silhouette, where some of the marched neighbours look past the ground, a pixel takes its value of the last
+  frame as a whole or marches itself.
 
 The whole last frame is dropped after any submitted frame without this level, and when the world, extent, lens, planet
 radius, seed, wind axis or cell size changes. A turn of more than 30 degrees, travel or wind of more than one cloud cell, and
@@ -165,8 +173,8 @@ a jump of coverage, shape, altitude or light in one frame do the same. Clouds ar
 command list never becomes the last frame. Terrain edits need no reset, because depth is always the current one.
 
 The level uses seven targets: 58 MiB at 1920×1080, with a cap of 64 MiB. They stay until the extent changes. If they are not
-available, the frame marches every pixel. Views that look down on the ground through clouds gain little, since those pixels
-are opaque.
+available, the frame marches every pixel. Views from a hill down on the ground through clouds gain little, since those pixels
+are opaque. A flight over the orbital globe does gain, see above.
 
 Trial with these shaders against the full march, 128×72 pixels of a narrow view, steps of the displayed 8-bit image:
 
@@ -183,11 +191,42 @@ The table was taken before the noise of the layers changed and before the exchan
 cloud edges. The full march also changes there from frame to frame: its last image, moved in the same way, differs from the
 next one by 1.0 to 1.3 on average in flight and by 4.7 inside a heap.
 
+Trial over the orbital globe, heaps with veils of ice above, 160×90 pixels of a narrow view, displayed steps for ground
+pixels. The first frame without history is given for comparison:
+
+| View | First frame, mean and 99.9th percentile | Fifth or sixth frame |
+| --- | --- | --- |
+| Still, 125 m, 17 degrees down | 0.42, 7.6 | 0.03, 0.1 |
+| Still, 300 m, 30 degrees down | 3.29, 61 | 0.03, 0.1 |
+| Still, 300 m, towards the limb | 3.51, 63 | 0.03, 0.1 |
+| 125 m, 1 m for each frame | 0.32, 7.3 | 0.29, 7.1 |
+| 300 m, 5 cm for each frame | 3.29, 61 | 1.23, 46 |
+| 300 m, 0.7 m for each frame | 2.77, 58 | 2.58, 61 |
+
+Fast flight high above the clouds therefore keeps soft cloud edges, as clear pixels do.
+
 On 29 December 2026 three runs on an RTX PRO 5000 Laptop at 1920×1080 compared this level with the full march of the same
 build. It needed 46 to 47 percent of the time by day and 50 to 53 percent at night, and 44 to 54 percent with aurora and
 ground fog. The middle run gave 6.0 against 12.7 ms by day and 4.2 against 8.5 ms at night. Absolute times differed between
 runs by up to a factor of 1.9, so only ratios within one run are reliable. They do not show whether the proposed limit of
 0.75 ms for clouds is met.
+
+On 31 December 2026 four quiet runs on the same machine (old, new, new, old) measured the step from a full march to the
+three steps for the ground of the globe. The middle values of this level in milliseconds, whole pass and composite alone:
+
+| View | Whole pass | Composite |
+| --- | --- | --- |
+| Globe, inside the layers | 2.73 to 2.10 | 1.51 to 0.30 |
+| Globe, above | 5.70 to 3.34 | 3.72 to 0.32 |
+| Globe, orbit | 6.73 to 2.87 | 5.52 to 0.31 |
+| Globe, below the layers | 2.13 to 2.37 | 0.45 to 0.30 |
+| World, day | 3.94 to 4.57 | 1.11 to 1.13 |
+| World, night | 3.03 to 3.44 | 1.01 to 1.02 |
+
+The losses came from the march, although no pixel of the world marched more. The driver needs about a quarter more time for a
+shader that can also end at ground. That shader is therefore separate now and runs only over the globe above the lowest base.
+Everywhere else the march is the earlier shader again, instruction for instruction. The gain in the other globe views and the
+return to the earlier times are not measured again yet. The resolve keeps about 0.05 to 0.1 ms of the loss.
 
 Consecutive renderers of one `D3D12DeviceSession` share the root signature and the march, resolve and foreground composite
 pipelines of this level. The session keeps them until it ends. On 30 December 2026 the first flight after a fresh build
