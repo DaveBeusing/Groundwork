@@ -84,6 +84,7 @@ public sealed partial class D3D12Renderer
     private readonly VolumeRendererAuthority? _volumeAuthority;
     private readonly Lock _volumeGate = new();
     private readonly VolumeReadinessNotification _volumeReadiness = new();
+    private bool _holdsOrbitalImage;
     private bool _volumePacking;
     private VolumeStage? _volumeStage;
     // Bound to the exact registration, so retry, replacement and rejection need no separate settlement.
@@ -270,7 +271,7 @@ public sealed partial class D3D12Renderer
     /// <param name="sequence">Identifies the hold in the terrain journal. Later frames need a higher sequence.</param>
     /// <returns>False when there is no such image or this renderer already accepted a frame. Submit a mask then.</returns>
     /// <remarks>The immediately preceding renderer of the same device session must have presented an orbital scene in
-    /// this window and stopped cleanly. Nothing is presented, so <see cref="RendererSnapshot.LastPresentedSequence"/>
+    /// this window and stopped cleanly. Nothing of a scene is presented, so <see cref="RendererSnapshot.LastPresentedSequence"/>
     /// does not advance. No terrain of an older view can be visible, because this renderer has not drawn any.</remarks>
     public bool TryHoldOrbitalImage(VolumeViewIdentity view, ulong sequence)
     {
@@ -283,8 +284,12 @@ public sealed partial class D3D12Renderer
                 !_volume.ConfirmMask(view, _volumeAuthority, sequence))
                 return false;
             _volumeConfirmedMask = new(view, sequence);
-            return true;
+            Volatile.Write(ref _holdsOrbitalImage, true);
         }
+
+        // An interface can wait already. The owner now has an image to draw it over.
+        Wake();
+        return true;
     }
 
     /// <summary>Keeps the last presented image in the window instead of a mask until the terrain of a new view replaces it.</summary>

@@ -128,7 +128,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             {
                 if (session is not null)
                 {
-                    _device = session.Attach(out var adapter, out _queue, SkyLookupResourceReuseEnabledForTests);
+                    _device = session.Attach(out var adapter, out _queue, SkyLookupResourceReuseEnabledForTests, UsesSceneColor);
                     _session = session;
                     reused = _device != null;
                     if (adapter is not null)
@@ -553,7 +553,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             _resourceDiagnostics?.BeginDraw(frame.Sequence, next);
                             _retirementHooks?.BeforeExecute?.Invoke(frame.Sequence);
                             // From here the linear target holds an image that the window does not show yet.
-                            _sceneImagePresented = false;
+                            _sceneImagePresented = _sceneImageInherited = false;
                             _queue->ExecuteCommandLists(1, &commands);
                             MarkPropMeasurementExecuted();
                             Check(SignalQueueWork(next), "Signal queue");
@@ -970,11 +970,20 @@ internal sealed unsafe class GpuTarget : IDisposable
     internal bool IsCurrent(GpuDevice owner, ulong depthGeneration) =>
         _buffer != null && _heap != null && ReferenceEquals(owner, _owner) && depthGeneration == _depthGeneration;
 
+    /// <summary>Gives the buffer to another owner.</summary>
+    internal void Forget()
+    {
+        _owner.ForgetObservedResource(_buffer);
+        _buffer = null;
+        Dispose();
+    }
+
     public void Dispose()
     {
         AtlasColor = null;
         Release(_heap);
-        _owner.ReleaseObservedResource(_buffer);
+        if (_buffer != null)
+            _owner.ReleaseObservedResource(_buffer);
         _heap = null;
         _buffer = null;
     }
