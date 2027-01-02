@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Numerics;
 using System.Text.Json;
+using Groundwork.Rendering.Assets;
 using Groundwork.Voxels;
 
 namespace Groundwork.Rendering.D3D12.Tests;
@@ -8,7 +9,7 @@ namespace Groundwork.Rendering.D3D12.Tests;
 // Wind in plants (#617) on a device.
 public sealed partial class PresentationSmokeTests
 {
-    private static readonly PropWindPlant.Plant WindPlant = PropWindPlant.Create();
+    private static readonly PropWindPlant.Plant WindPlant = PropWindPlant.Create(), WindTexturedPlant = PropWindPlant.Create(0x00287838);
     private static readonly PropModel WindModel = new(1, 1, 5, 90, 20, 24);
     private static readonly PropPoint WindCell = new(0, -2, -5);
 
@@ -18,10 +19,14 @@ public sealed partial class PresentationSmokeTests
     };
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void WarpPropMaterialWindMovesThePlantAndItsShadowLikeTheReference(bool receives)
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    [DataRow(true, true)]
+    public void WarpPropMaterialWindMovesThePlantAndItsShadowLikeTheReference(bool receives, bool textured)
     {
+        var tree = textured ? WindTexturedPlant : WindPlant;
+        var attributes = textured ? tree.Attributes() : null;
         const int size = 256;
         var placement = new PropPlacement(0, 0, new(.3f, .1f, -.2f), Quaternion.CreateFromYawPitchRoll(.9f, .1f, -.15f), 1.1f, uint.MaxValue);
         // The reference uses the rotation that the shader unpacks.
@@ -31,25 +36,32 @@ public sealed partial class PresentationSmokeTests
         var half = PropWindPlant.Storm with { Direction = Vector3.Normalize(new(-.3f, .2f, .9f)), Strength = .5f, Seconds = 40.1 };
         var winds = new[] { PropWindPlant.Storm, PropWindPlant.Storm with { Seconds = 13 }, half };
         // One device at a time, because each of them has to end without live objects.
-        var calm = Draw(WindPlant.Mesh, null, PropWindPlant.Storm)[0];
-        var images = Draw(WindPlant.Mesh, WindPlant.Weights, winds);
+        var calm = Draw(tree.Mesh, null, PropWindPlant.Storm)[0];
+        var images = Draw(tree.Mesh, tree.Weights, winds);
         if (receives)
         {
             receives = false;
-            var lit = Draw(WindPlant.Mesh, WindPlant.Weights, winds[0])[0];
+            var lit = Draw(tree.Mesh, tree.Weights, winds[0])[0];
             receives = true;
             Assert.IsGreaterThan(50, Differences(lit, images[0]).Plant, "The moving plant shades itself.");
         }
-        var model = WindModel with { Radius = MathF.Max(WindModel.Radius, WindPlant.Weights.Radius) };
+        if (textured)
+        {
+            textured = false;
+            var plain = Draw(tree.Mesh, tree.Weights, winds[0])[0];
+            textured = true;
+            Assert.IsGreaterThan(50, Differences(plain, images[0]).Plant, "The moving plant shows its textures.");
+        }
+        var model = WindModel with { Radius = MathF.Max(WindModel.Radius, tree.Weights.Radius) };
         for (var index = 0; index < winds.Length; index++)
         {
             var (wind, image) = (winds[index], images[index]);
             // A plant that stands still in the shape of the reference.
-            var bent = RenderMesh.Create(PropWindPlant.Moved(WindPlant, wind, model, new(-1.5, 0, 4), default, WindCell,
-                placement.Translation, rotation), WindPlant.Mesh.Indices, WindPlant.Mesh.Colors);
+            var bent = RenderMesh.Create(PropWindPlant.Moved(tree, wind, model, new(-1.5, 0, 4), default, WindCell,
+                placement.Translation, rotation), tree.Mesh.Indices, tree.Mesh.Colors);
             var reference = Draw(bent, null, wind)[0];
             var (_, _, covered) = Differences(reference, reference);
-            Assert.IsGreaterThan(1000, covered);
+            Assert.IsGreaterThan(textured ? 600 : 1000, covered); // Outlines cut a quarter of the leaves.
             var (plant, wall, _) = Differences(reference, image);
             // Rounding moves an edge over a few centers of pixels at most.
             Assert.IsLessThanOrEqualTo(covered * .02, plant, $"Plant at {wind.Seconds}: {plant} of {covered}.");
@@ -61,13 +73,13 @@ public sealed partial class PresentationSmokeTests
 
         OffscreenFrame[] Draw(RenderMesh near, PropWindWeights? weights, params RenderWind[] winds)
         {
-            using var f = WindFixture(near, weights, placement);
+            using var f = WindFixture(near, weights, placement, attributes: attributes);
             return winds.Select(wind =>
             {
                 f.DrawLit(null, Camera, size, size);
                 return f.DrawLit(null, Camera, size, size); // The shadow follows the last drawn state of the prop.
 
-                VolumeCamera Camera(VolumeCamera camera) => WindCamera(camera) with { PropWind = wind, PropReceiveShadows = receives };
+                VolumeCamera Camera(VolumeCamera camera) => WindCamera(camera) with { PropWind = wind, PropReceiveShadows = receives, PropSurfaces = textured };
             }).ToArray();
         }
 
@@ -262,11 +274,16 @@ public sealed partial class PresentationSmokeTests
     }
 
     // One plant five meters behind the origin, in front of the wall of the shadow tests.
-    private static PropUvFixture WindFixture(RenderMesh near, PropWindWeights? weights, PropPlacement placement, D3D12PropFade fade = default) =>
-        new(true, terrain: PropShadowWall(), cells: world =>
+    private static PropUvFixture WindFixture(RenderMesh near, PropWindWeights? weights, PropPlacement placement, D3D12PropFade fade = default,
+        CookedVertexAttributes? attributes = null) =>
+        new(true, terrain: PropShadowWall(), groundTextures: attributes is null ? null : SurfaceTextures(true), cells: world =>
         {
             var cells = new D3D12PropCells(new(1, 1, 1, 1, 2), 1, 42, 1,
-                [new(WindModel, near, WindPlant.Mesh) { CastsShadow = true, NearWind = weights }], fade);
+                [new(WindModel, near, WindPlant.Mesh)
+                {
+                    CastsShadow = true, NearWind = weights, NearAttributes = attributes, FarAttributes = attributes,
+                    Surface = attributes is null ? null : SurfaceForTests, LeafSurface = attributes is null ? null : LeavesForTests,
+                }], fade);
             cells.Publish(new(world, 1, 1, 1), [default]);
             Assert.AreEqual(PropCellResult.Accepted, cells.TryRequest(default, 1, out var request));
             Assert.AreEqual(PropCellResult.Accepted, cells.TryStage(request, WindCell, [placement]));

@@ -168,7 +168,7 @@ internal sealed unsafe partial class GpuDevice
         ulong references, uint indexCount, bool useMaterial, bool useSurface, bool useLeaves, int windAsset, in DrawConstants constants, ref bool previousMaterial, out int draws)
     {
         draws = 0;
-        var pipeline = useMaterial ? _propMaterialFadePipeline : useSurface ? PropSurfaceFadePipeline(useLeaves) : windAsset >= 0 ? WindPropFadePipeline : OpaquePropFadePipeline;
+        var pipeline = useMaterial ? _propMaterialFadePipeline : useSurface ? PropSurfacePipeline(useLeaves, windAsset >= 0, fade: true) : windAsset >= 0 ? WindPropFadePipeline : OpaquePropFadePipeline;
         if (_propFadeSpanCount == 0 || pipeline == null) return false;
         // Groups are drawn in table order, but a skipped group leaves its spans behind and a replay starts again.
         var all = _propFadeSpans.AsSpan(0, _propFadeSpanCount);

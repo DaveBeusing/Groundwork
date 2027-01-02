@@ -159,13 +159,14 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         NearLight,
         NearLightOptical,
         PropShadowLeaves,
+        // In the order of GpuDevice.PropSurfaceVariant.
         PropSurface,
-        PropSurfaceFade,
-        PropReceiverSurface,
-        PropReceiverSurfaceFade,
         PropLeaves,
-        PropLeavesFade,
+        PropReceiverSurface,
         PropReceiverLeaves,
+        PropSurfaceFade,
+        PropLeavesFade,
+        PropReceiverSurfaceFade,
         PropReceiverLeavesFade,
         Count,
     }

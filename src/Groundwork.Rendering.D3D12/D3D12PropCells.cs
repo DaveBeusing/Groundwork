@@ -33,7 +33,7 @@ public readonly record struct D3D12PropAsset(PropModel Model, RenderMesh Near, R
     internal bool NamesTexture => Surface is not null || LeafSurface is not null;
     public CookedVertexAttributes? NearAttributes { get; init; }
     public CookedVertexAttributes? FarAttributes { get; init; }
-    /// <summary>Lets the near mesh move in frames with <see cref="VolumeCamera.PropWind"/>. Only opaque props without attributes can.</summary>
+    /// <summary>Lets the near mesh move in frames with <see cref="VolumeCamera.PropWind"/>. Only opaque props without a material can.</summary>
     /// <remarks>The radius of the model grows to <see cref="PropWindWeights.Radius"/>, so a moving plant is never culled too early.
     /// The movement ends at NearEnter of the model, because the far mesh stands still.</remarks>
     public PropWindWeights? NearWind { get; init; }
@@ -160,8 +160,8 @@ public sealed partial class D3D12PropCells
                 throw new ArgumentException("Opaque material props require complete matching attributes for both LODs.", nameof(assets));
             if (asset.NearWind is { } wind)
             {
-                if (asset.Transparent || hasAttributes || !ReferenceEquals(wind.Mesh, asset.Near) || !asset.Near.PackedNormals.IsEmpty)
-                    throw new ArgumentException("Wind weights must belong to the near mesh of an opaque prop without attributes.", nameof(assets));
+                if (asset.Transparent || hasAttributes && !asset.NamesTexture || !ReferenceEquals(wind.Mesh, asset.Near) || !asset.Near.PackedNormals.IsEmpty)
+                    throw new ArgumentException("Wind weights must belong to the near mesh of an opaque prop without a material.", nameof(assets));
                 WindModels |= 1UL << i;
             }
             for (var lod = 0; lod < 2; lod++)

@@ -76,6 +76,7 @@ ground textures. [#609](https://github.com/DaveBeusing/Groundwork/issues/609)
   the optical routes already check. Four pixel shaders serve plain, fading and shadowed props, and four more serve models with an
   outline. Only those lose the early depth test. They are created in the first frame that
   needs them. If that fails, or the set has no such texture, the prop stays plain.
+- **Wind:** a textured model can have [`NearWind`](prop-wind.md). Plants that move have a vertex shader and pipelines of their own.
 - **Cost:** one texture read for each pixel of wood, stone or a leaf with a texture. The proposed limit is 0.3 ms at 1920x1080 for wood
   and stone, and 0.3 ms more for leaves.
 

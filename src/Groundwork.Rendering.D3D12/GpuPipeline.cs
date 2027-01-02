@@ -391,7 +391,7 @@ internal sealed unsafe partial class GpuDevice
     {
         var preview = TwilightPreviewEnabledForTests;
         var filteredTerrain = terrainAppearance && TerrainMipTailPreview;
-        var vertexShader = meshDevice != null ? Array.Empty<byte>() : LoadShader(propMaterials || propSurface ? "PropsMaterial.vs.dxil" : flatFusedSky ? "Preview.TerrainFlatSky.vs.dxil" :
+        var vertexShader = meshDevice != null ? Array.Empty<byte>() : LoadShader(propSurface && propWind ? "PropsMaterialWind.vs.dxil" : propMaterials || propSurface ? "PropsMaterial.vs.dxil" : flatFusedSky ? "Preview.TerrainFlatSky.vs.dxil" :
             fusedSky ? terrainAppearance ? "Preview.TerrainAtlasAppearanceSky.vs.dxil" : "Preview.TerrainAtlasSky.vs.dxil" :
             terrainAppearance ? "TerrainAppearance.vs.dxil" : propWind ? "PropsWind.vs.dxil" : props ? "Props.vs.dxil" :
             depthOnly ? "ShadowDepth.vs.dxil" : sky ? skyFineTile ? "Preview.SkyFineTile.vs.dxil" :
@@ -444,7 +444,7 @@ internal sealed unsafe partial class GpuDevice
         fixed (byte* vs = vertexShader, ps = pixelShader, position = "POSITION\0"u8, color = "COLOR\0"u8,
             normal = "NORMAL\0"u8, texcoord = "TEXCOORD\0"u8, tangent = "TANGENT\0"u8, wind = "WIND\0"u8)
         {
-            D3D12_INPUT_ELEMENT_DESC* elements = stackalloc D3D12_INPUT_ELEMENT_DESC[5]
+            D3D12_INPUT_ELEMENT_DESC* elements = stackalloc D3D12_INPUT_ELEMENT_DESC[6]
             {
                 new()
                 {
@@ -457,6 +457,7 @@ internal sealed unsafe partial class GpuDevice
                     Format = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
                     AlignedByteOffset = 3 * sizeof(float),
                 },
+                default,
                 default,
                 default,
                 default,
@@ -502,7 +503,7 @@ internal sealed unsafe partial class GpuDevice
                 };
             }
             if (propWind)
-                elements[2] = PropWindElement((sbyte*)wind);
+                elements[propSurface ? 5 : 2] = PropWindElement((sbyte*)wind);
             var description = new D3D12_GRAPHICS_PIPELINE_STATE_DESC
             {
                 pRootSignature = root,
@@ -511,7 +512,7 @@ internal sealed unsafe partial class GpuDevice
                 InputLayout = sky ? default : new D3D12_INPUT_LAYOUT_DESC
                 {
                     pInputElementDescs = elements,
-                    NumElements = terrainAppearance || propMaterials || propSurface ? 5u : depthOnly ? 1u : normals || propWind ? 3u : 2u,
+                    NumElements = propSurface && propWind ? 6u : terrainAppearance || propMaterials || propSurface ? 5u : depthOnly ? 1u : normals || propWind ? 3u : 2u,
                 },
                 SampleMask = uint.MaxValue,
                 RasterizerState = new D3D12_RASTERIZER_DESC

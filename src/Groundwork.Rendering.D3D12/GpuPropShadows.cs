@@ -18,6 +18,7 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12PipelineState* _propShadowFadePipeline;
     private ID3D12PipelineState* _propShadowMaskPipeline;
     private ID3D12PipelineState* _propShadowLeafPipeline;
+    private ID3D12PipelineState* _propWindShadowLeafPipeline;
     private ID3D12Resource* _propShadowReferences;
     private byte* _propShadowMapped;
     private PropShadowSelection? _propShadowSelection;
@@ -172,6 +173,8 @@ internal sealed unsafe partial class GpuDevice
         if (stream.HasLeafAssets && _groundCutouts != 0)
         {
             _propShadowLeafPipeline = Share(D3D12DeviceSession.AtlasPipelineSet.PropShadowLeaves, "PropShadowLeaves.vs.dxil", "PropShadowLeaves.ps.dxil");
+            if (wind)
+                _propWindShadowLeafPipeline = CreatePropShadowPipeline("PropShadowLeavesWind.vs.dxil", "PropShadowLeaves.ps.dxil");
             var handle = _shadowSrv->GetCPUDescriptorHandleForHeapStart();
             handle.ptr += LeafShadowDescriptor * _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
             WriteGroundLayers(handle);
@@ -233,7 +236,7 @@ internal sealed unsafe partial class GpuDevice
                 // A texel of the far map is wider than most leaves.
                 var leaves = index == 0 && state.CutsLeaves && HasLeafTexture(asset);
                 var moving = (group & 1) == 0 && MovesInWind(group / 2);
-                var pipeline = moving ? selection.Fading[group] ? _propWindShadowFadePipeline : _propWindShadowPipeline :
+                var pipeline = moving ? leaves ? _propWindShadowLeafPipeline : selection.Fading[group] ? _propWindShadowFadePipeline : _propWindShadowPipeline :
                     asset.AlphaMaskRequired ? _propShadowMaskPipeline : leaves ? _propShadowLeafPipeline :
                     selection.Fading[group] ? _propShadowFadePipeline : _propShadowPipeline;
                 if (pipeline != bound)
@@ -303,7 +306,7 @@ internal sealed unsafe partial class GpuDevice
         fixed (byte* vs = vertexShader, ps = pixelShader, position = "POSITION\0"u8, texcoord = "TEXCOORD\0"u8, color = "COLOR\0"u8,
             tangent = "TANGENT\0"u8, wind = "WIND\0"u8)
         {
-            D3D12_INPUT_ELEMENT_DESC* elements = stackalloc D3D12_INPUT_ELEMENT_DESC[4]
+            D3D12_INPUT_ELEMENT_DESC* elements = stackalloc D3D12_INPUT_ELEMENT_DESC[5]
             {
                 new() { SemanticName = (sbyte*)position, Format = DXGI_FORMAT.DXGI_FORMAT_R32G32B32_FLOAT },
                 // Texture coordinates follow the normal in the attribute stream.
@@ -311,16 +314,17 @@ internal sealed unsafe partial class GpuDevice
                 // The opacity marks leaves, and the last lane of the tangent holds the numbers of the textures.
                 new() { SemanticName = (sbyte*)color, Format = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, AlignedByteOffset = 12 },
                 new() { SemanticName = (sbyte*)tangent, Format = DXGI_FORMAT.DXGI_FORMAT_R32_FLOAT, InputSlot = 1, AlignedByteOffset = 32 },
+                default,
             };
-            var moving = vertexName == "PropShadowWind.vs.dxil";
-            if (moving)
-                elements[1] = PropWindElement((sbyte*)wind);
+            var count = leaves ? 4u : masked ? 2u : 1u;
+            if (vertexName.EndsWith("Wind.vs.dxil", StringComparison.Ordinal))
+                elements[count++] = PropWindElement((sbyte*)wind);
             var description = new D3D12_GRAPHICS_PIPELINE_STATE_DESC
             {
                 pRootSignature = _propShadowRoot,
                 VS = new D3D12_SHADER_BYTECODE { pShaderBytecode = vs, BytecodeLength = (nuint)vertexShader.Length },
                 PS = new D3D12_SHADER_BYTECODE { pShaderBytecode = ps, BytecodeLength = (nuint)pixelShader.Length },
-                InputLayout = new D3D12_INPUT_LAYOUT_DESC { pInputElementDescs = elements, NumElements = leaves ? 4u : masked || moving ? 2u : 1u },
+                InputLayout = new D3D12_INPUT_LAYOUT_DESC { pInputElementDescs = elements, NumElements = count },
                 SampleMask = uint.MaxValue,
                 RasterizerState = new D3D12_RASTERIZER_DESC
                 {
@@ -427,9 +431,10 @@ internal sealed unsafe partial class GpuDevice
         ReleaseObservedResource(_propShadowReferences);
         Release(_propShadowLeafPipeline);
         Release(_propShadowMaskPipeline);
+        Release(_propWindShadowLeafPipeline);
         Release(_propWindShadowPipeline);
         Release(_propWindShadowFadePipeline);
-        _propWindShadowPipeline = _propWindShadowFadePipeline = null;
+        _propWindShadowLeafPipeline = _propWindShadowPipeline = _propWindShadowFadePipeline = null;
         Release(_propShadowFadePipeline);
         Release(_propShadowPipeline);
         Release(_propShadowRoot);

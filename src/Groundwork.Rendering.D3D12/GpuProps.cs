@@ -592,8 +592,8 @@ internal sealed unsafe partial class GpuDevice
                     commands->SetPipelineState(transparent ? _transparentPropPipeline : OpaquePropPipeline);
                     BindPropConstants(commands, constants);
                 }
-                if (useSurface) commands->SetPipelineState(PropSurfacePipeline(useLeaves));
                 var moving = !transparent && first.Lod == 0 && BindPropWindGroup(commands, asset, constants);
+                if (useSurface) commands->SetPipelineState(PropSurfacePipeline(useLeaves, moving));
                 previousMaterial = useMaterial || useSurface || moving;
                 var vertices = mesh.Vertices;
                 var indices = mesh.Indices;

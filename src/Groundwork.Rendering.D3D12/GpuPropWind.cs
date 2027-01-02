@@ -39,7 +39,7 @@ internal sealed unsafe partial class GpuDevice
     };
 
     private static D3D12_INPUT_ELEMENT_DESC PropWindElement(sbyte* semantic) =>
-        new() { SemanticName = semantic, Format = DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_UINT, InputSlot = 1 };
+        new() { SemanticName = semantic, Format = DXGI_FORMAT.DXGI_FORMAT_R32G32B32A32_UINT, InputSlot = 2 };
 
     private void PackPropWind(PropWindWeights weights, int asset)
     {
@@ -149,7 +149,7 @@ internal sealed unsafe partial class GpuDevice
         commands->SetGraphicsRootConstantBufferView(rootParameter,
             _propWindConstants->GetGPUVirtualAddress() + (ulong)PropWindOffset(asset));
         var weights = _propWindViews![asset];
-        commands->IASetVertexBuffers(1, 1, &weights);
+        commands->IASetVertexBuffers(2, 1, &weights); // The attributes of textured props take the slot before.
     }
 
     private void ReleasePropWind()
