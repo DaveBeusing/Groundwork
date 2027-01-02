@@ -308,7 +308,7 @@ public sealed partial class PresentationSmokeTests
         gpu.PrepareParticlesForTests();
         var last = 0L;
         var bounced = 0;
-        for (var frame = 1; frame <= 30; frame++)
+        for (var frame = 1; frame <= 45; frame++)
         {
             pool.Advance(frame % 3 == 0 ? 0 : RenderParticlePool.StepSeconds * (1 + frame % 2));
             // The image stays while eye and scene move together, also across a new anchor.
@@ -412,10 +412,14 @@ public sealed partial class PresentationSmokeTests
         var dark = Render(scene with { Sunlight = null });
         pool.Advance(.1);
         var first = Render(scene with { Particles = pool.Capture(near) });
-        // The camera leaves and comes back. Both ways take a new anchor, and the dust is where it was.
+        // The camera leaves and comes back. Both ways take a new anchor, and the dust is where it was up to the rounding of a position.
         Render(scene with { Particles = pool.Capture(near with { X = 1200.5 }) });
         Assert.AreEqual(new(1200, -2000, 300), gpu.ReadParticlesForTests().Anchor);
-        AssertSameImage(first, Render(scene with { Particles = pool.Capture(near) }));
+        var back = Render(scene with { Particles = pool.Capture(near) });
+        for (var y = 0; y < height; y++)
+        for (var x = 0; x < width; x++)
+        for (var channel = 0; channel < 4; channel++)
+            Assert.IsLessThanOrEqualTo(2, Math.Abs(first.ColorAt(x, y)[channel] - back.ColorAt(x, y)[channel]), $"Pixel {x},{y}, channel {channel}");
 
         // A new device does not know the dust. It shows nothing of it, and a new burst as always.
         using (var other = SceneOutputDevice(new(1, SmoothEdges: false)))
@@ -463,12 +467,16 @@ public sealed partial class PresentationSmokeTests
         await using var run = await StartGroundFogRun(PlainSceneOutput);
         await run.Resize(640, 360);
         var camera = run.NaturalCamera(rise: -.5f) with { TerrainShadows = true };
-        camera = camera with { Sunlight = new(Vector3.Normalize(camera.Up + .5f * camera.Forward), new(1.5f), new(.1f)), Sky = LayeredForegroundSky(run.NaturalSky(rise: -.5f)) };
         var eye = new PropPoint(camera.Position.X, camera.Position.Y, camera.Position.Z);
+        var above = Vector3.Normalize(new((float)eye.X, (float)eye.Y, (float)eye.Z));
+        // Clouds need the sun of the scene, and a high sun takes the separate sunlit sky instead of this route.
+        var level = Vector3.Normalize(camera.Forward - above * Vector3.Dot(camera.Forward, above));
+        var sun = Vector3.Normalize(.45f * above + level);
+        camera = camera with { Sunlight = new(sun, new(1.5f), new(.1f)), Sky = LayeredForegroundSky(run.NaturalSky(rise: -.5f) with { SunDirection = sun }) };
         var ahead = 3 * camera.Forward;
         var pool = new RenderParticlePool();
-        pool.Emit(new(RenderParticleKind.Chip, 2000, new(eye.X + ahead.X, eye.Y + ahead.Y, eye.Z + ahead.Z), camera.Up, 3)
-            { RadiusMeters = 1, SpreadCosine = 0, Speed = new(0, 1), LifeSeconds = new(30), Gravity = -9.81f * camera.Up, SizeMeters = new(.1f), Friction = .5f, Bounce = .2f });
+        pool.Emit(new(RenderParticleKind.Chip, 2000, new(eye.X + ahead.X, eye.Y + ahead.Y, eye.Z + ahead.Z), above, 3)
+            { RadiusMeters = 1, SpreadCosine = 0, Speed = new(0, 1), LifeSeconds = new(30), Gravity = -9.81f * above, SizeMeters = new(.1f), Friction = .5f, Bounce = .2f });
         await run.AwaitIdle();
         run.Gpu.PrepareParticlesForTests();
         var without = await run.Draw(camera);
@@ -480,7 +488,8 @@ public sealed partial class PresentationSmokeTests
         }
         await run.AwaitIdle();
         SaveVolumeSeamEvidence(without.Pixels, with.Pixels, "particles");
-        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, with.Snapshot.OpticalStatus);
+        foreach (var frame in new[] { without, with })
+            Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, frame.Snapshot.OpticalStatus, $"Refused: {frame.Snapshot.VolumeOpticalReason}.");
         var resting = run.Gpu.ReadParticlesForTests().Parts.Count(part => part.Resting == 1);
         Console.WriteLine($"PARTICLE chips at rest: {resting} of 2000");
         Assert.IsGreaterThan(1000, resting);
