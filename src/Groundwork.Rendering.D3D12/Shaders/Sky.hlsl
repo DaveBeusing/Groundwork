@@ -72,7 +72,9 @@ cbuffer Atmosphere : register(b0)
     // The existing tile mask and opaque-depth authority remain independent.
     float4 VolumePrefixPlanes[6];
 #elif defined(LAYERED_CLOUDS)
-    float4 VolumeForegroundUnused[19];
+    float4 VolumeForegroundUnused[10];
+    float4 VolumeDepthProjection; // at720, as above. The third value is 2 over an orbital globe and zero without foreground.
+    float4 VolumeForegroundTail[8];
 #endif
 #if defined(LAYERED_CLOUDS)
     // At864, ending at1024. The formation values above are then unused.

@@ -136,6 +136,32 @@ public sealed class VolumeCheckpointTests
     }
 
     [TestMethod]
+    [DataRow(PlanetDensityField.ShapeGeneratorVersion, PlanetDensityField.LandscapeGeneratorVersion, false)]
+    [DataRow(PlanetDensityField.ShapeDepositGeneratorVersion, PlanetDensityField.DepositGeneratorVersion, true)]
+    public void ShapeCodecUsesTheLayoutOfItsLandscapeAndDoesNotMixWithIt(uint generator, uint landscape, bool deposits)
+    {
+        PlanetDescriptor Describe(uint version) => new(PlanetV2.WorldId, PlanetV2.PlanetId, PlanetV2.Seed, version,
+            PlanetV2.TerrainSchemaVersion, PlanetV2.MaterialCatalogVersion, PlanetV2.ParameterSha256, PlanetV2.RadiusMeters);
+        var planet = Describe(generator);
+        VolumeCheckpoint checkpoint;
+        if (deposits)
+            checkpoint = CreateGeology(2, planet);
+        else
+        {
+            var v1 = Create(2);
+            checkpoint = new(v1.Operation, Lineage, planet, v1.Tick, v1.TerrainRevision, v1.Overlay.ToArray(), []);
+        }
+        var bytes = VolumeCheckpointCodec.Encode(checkpoint);
+        Assert.IsTrue(bytes.AsSpan(0, 8).SequenceEqual(deposits ? "GWVOLCP2"u8 : "GWVOLCP1"u8));
+        var loaded = VolumeCheckpointCodec.Decode(bytes, Slot, Lineage, planet);
+        Assert.AreEqual(VolumeCheckpointStatus.Valid, loaded.Status);
+        CollectionAssert.AreEqual(bytes, VolumeCheckpointCodec.Encode(loaded.Checkpoint!));
+        Assert.AreEqual(VolumeCheckpointStatus.Incompatible, VolumeCheckpointCodec.Decode(bytes, Slot, Lineage, Describe(landscape)).Status);
+        if (!deposits)
+            Assert.ThrowsExactly<InvalidDataException>(() => CreateGeology(2, planet));
+    }
+
+    [TestMethod]
     public void V4CodecUsesGeologyLayoutAndDoesNotMixWithV3()
     {
         var v3 = VolumeCheckpointCodec.Encode(CreateGeology(2, PlanetV3));

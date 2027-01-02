@@ -1,4 +1,5 @@
 using System.Numerics;
+using Groundwork.Rendering.Textures;
 
 namespace Groundwork.Rendering.Materials;
 
@@ -44,6 +45,16 @@ public sealed record PbrMaterialDescriptor
     /// <summary>Texture AO interpolation strength, independent of scalar ambient occlusion.</summary>
     public float OcclusionTextureStrength { get; }
     public MaterialTextureSet Textures { get; }
+
+    /// <summary>Opt-in for props: the bumps that distant normals no longer show keep their light also at a flat view.</summary>
+    /// <remarks>Needs a roughness map of <see cref="TextureCooker.WidenRoughness"/>, which is not packed, and a renderer that
+    /// samples mips of props. The renderer refuses every other roughness map, and without mips nothing changes.</remarks>
+    public bool KeepsBumpLight
+    {
+        get;
+        init => field = !value || Textures is { Roughness: not null, RoughnessInNormalAlpha: false } ? value
+            : throw new ArgumentException("Bump light needs a roughness map of its own.", nameof(value));
+    }
 
     private static bool InUnitRange(float value) => value is >= 0 and <= 1;
 }

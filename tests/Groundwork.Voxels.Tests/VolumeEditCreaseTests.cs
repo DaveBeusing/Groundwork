@@ -51,7 +51,7 @@ public sealed class VolumeEditCreaseTests
     }
 
     /// <summary>Checks winding and closed edges inside the window. Returns the number of flat crease triangles.</summary>
-    private static int Audit(VolumeMeshPlan plan)
+    internal static int Audit(VolumeMeshPlan plan)
     {
         var creases = 0;
         var edges = new Dictionary<(Vector3 A, Vector3 B), (int Count, int Balance)>();
