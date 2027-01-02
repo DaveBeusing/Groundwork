@@ -62,10 +62,27 @@ internal sealed unsafe partial class GpuDevice
         if (_propReceiverPipeline != null) return true;
         try
         {
-            _propReceiverRoot = CreateFrameRoot(PropReceiverOffset + PropReceiverConstantCount, shadow: true, props: true);
+            nint root = 0, pipeline = 0, fade = 0;
+            var shared = TryAcquirePeers(D3D12DeviceSession.AtlasPipelineSet.PropReceiver, new(ref root), new(ref pipeline));
+            _propReceiverRoot = shared ? (ID3D12RootSignature*)root :
+                CreateFrameRoot(PropReceiverOffset + PropReceiverConstantCount, shadow: true, props: true);
             if (_propFadePipeline != null)
-                _propReceiverFadePipeline = CreateFramePipeline(_propReceiverRoot, sky: false, shadow: true, props: true, propFade: true);
-            _propReceiverPipeline = CreateFramePipeline(_propReceiverRoot, sky: false, shadow: true, props: true);
+            {
+                if (TryAcquirePeers(D3D12DeviceSession.AtlasPipelineSet.PropReceiverFade, [], new(ref fade)))
+                    _propReceiverFadePipeline = (ID3D12PipelineState*)fade;
+                else
+                {
+                    _propReceiverFadePipeline = CreateFramePipeline(_propReceiverRoot, sky: false, shadow: true, props: true, propFade: true);
+                    RetainPeers(D3D12DeviceSession.AtlasPipelineSet.PropReceiverFade, [], [(nint)_propReceiverFadePipeline]);
+                }
+            }
+            if (shared)
+                _propReceiverPipeline = (ID3D12PipelineState*)pipeline;
+            else
+            {
+                _propReceiverPipeline = CreateFramePipeline(_propReceiverRoot, sky: false, shadow: true, props: true);
+                RetainPeers(D3D12DeviceSession.AtlasPipelineSet.PropReceiver, [(nint)_propReceiverRoot], [(nint)_propReceiverPipeline]);
+            }
             return true;
         }
         catch (GpuNativeException) when (!IsRemoved)

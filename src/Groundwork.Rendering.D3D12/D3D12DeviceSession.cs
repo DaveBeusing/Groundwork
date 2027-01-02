@@ -139,6 +139,23 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         CloudNoise,
         UserInterface,
         GroundTextures,
+        Water,
+        WaterOptical,
+        Rain,
+        Snow,
+        PropShadow,
+        PropShadowFade,
+        PropShadowMask,
+        Terrain,
+        TerrainShadow,
+        Props,
+        PropFade,
+        Occlusion,
+        OcclusionOptical,
+        PropReceiver,
+        PropReceiverFade,
+        NearLight,
+        NearLightOptical,
         Count,
     }
 
@@ -284,11 +301,17 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                     AtlasPipelineSet.PrefilterGraphicsRoot or AtlasPipelineSet.DirectSunlit or
                     AtlasPipelineSet.TemporalForegroundClouds or AtlasPipelineSet.VolumeForeground or
                     AtlasPipelineSet.SceneColorSky or AtlasPipelineSet.SceneOutput or
-                    AtlasPipelineSet.VolumeOptical or AtlasPipelineSet.CloudNoise or AtlasPipelineSet.UserInterface => 1,
+                    AtlasPipelineSet.VolumeOptical or AtlasPipelineSet.CloudNoise or AtlasPipelineSet.UserInterface or
+                    AtlasPipelineSet.Water or AtlasPipelineSet.Rain or AtlasPipelineSet.PropShadow or
+                    AtlasPipelineSet.Terrain or AtlasPipelineSet.Props or AtlasPipelineSet.PropFade or
+                    AtlasPipelineSet.Occlusion or AtlasPipelineSet.PropReceiver or
+                    AtlasPipelineSet.NearLight => 1,
                 AtlasPipelineSet.MeshCorrection or AtlasPipelineSet.FusedShadow or AtlasPipelineSet.FusedAppearance or
                     AtlasPipelineSet.FusedAppearanceShadow or AtlasPipelineSet.FusedPbr or AtlasPipelineSet.FusedPbrShadow or
                     AtlasPipelineSet.ParallelChart or AtlasPipelineSet.AirOnlyChart or AtlasPipelineSet.PrefilterGraphics or
-                    AtlasPipelineSet.SingleDrawRates => 0,
+                    AtlasPipelineSet.SingleDrawRates or AtlasPipelineSet.WaterOptical or AtlasPipelineSet.Snow or
+                    AtlasPipelineSet.PropShadowFade or AtlasPipelineSet.PropShadowMask or AtlasPipelineSet.OcclusionOptical or
+                    AtlasPipelineSet.PropReceiverFade or AtlasPipelineSet.NearLightOptical => 0,
                 _ => 2,
             };
             for (var i = 0; i < objects.Length; i++)

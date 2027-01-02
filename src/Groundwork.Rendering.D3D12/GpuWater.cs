@@ -33,10 +33,7 @@ internal sealed unsafe partial class GpuDevice
         {
             if (_waterMapped == null)
             {
-                _waterRoot = CreateWaterRoot();
-                _waterPipeline = CreateWaterPipeline("Water.ps.dxil", SceneColorFormat);
-                _waterDepthPipeline = CreateWaterPipeline("WaterDepth.ps.dxil", DXGI_FORMAT.DXGI_FORMAT_UNKNOWN);
-                _underwaterPipeline = CreateWaterPipeline("Underwater.ps.dxil", SceneColorFormat);
+                PrepareWaterPipelines();
                 _waterConstants = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
                     Buffer((ulong)((_frames.Length * WaterSurfaces + 1) * WaterConstantStride)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
                 ObserveResource(_waterConstants, D3D12ResourceOwner.SceneColor);
@@ -47,7 +44,12 @@ internal sealed unsafe partial class GpuDevice
             }
             // Clouds in front of terrain keep the world in a target of their own until the composite.
             if (_recordingVolumeForeground && _waterOpticalPipeline == null)
+                _waterOpticalPipeline = AcquirePipeline(_session, _device, D3D12DeviceSession.AtlasPipelineSet.WaterOptical);
+            if (_recordingVolumeForeground && _waterOpticalPipeline == null)
+            {
                 _waterOpticalPipeline = CreateWaterPipeline("Water.ps.dxil", OpticalSceneFormat);
+                _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.WaterOptical, [(nint)_waterOpticalPipeline]);
+            }
         }
         catch (GpuNativeException) when (!IsRemoved)
         {
@@ -60,6 +62,26 @@ internal sealed unsafe partial class GpuDevice
         }
         return water.Eye.LengthSquared >= water.RadiusMeters * water.RadiusMeters && WaterSurface.FindFlooded(water) < 0
             ? WaterView.Surface : WaterView.Underwater;
+    }
+
+    // A failure leaves what exists to the caller.
+    private void PrepareWaterPipelines()
+    {
+        Span<nint> objects = stackalloc nint[4];
+        if (_session?.TryAcquireAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.Water, objects) == true)
+        {
+            _waterRoot = (ID3D12RootSignature*)objects[0];
+            _waterPipeline = (ID3D12PipelineState*)objects[1];
+            _waterDepthPipeline = (ID3D12PipelineState*)objects[2];
+            _underwaterPipeline = (ID3D12PipelineState*)objects[3];
+            return;
+        }
+        _waterRoot = CreateWaterRoot();
+        _waterPipeline = CreateWaterPipeline("Water.ps.dxil", SceneColorFormat);
+        _waterDepthPipeline = CreateWaterPipeline("WaterDepth.ps.dxil", DXGI_FORMAT.DXGI_FORMAT_UNKNOWN);
+        _underwaterPipeline = CreateWaterPipeline("Underwater.ps.dxil", SceneColorFormat);
+        _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.Water,
+            [(nint)_waterRoot, (nint)_waterPipeline, (nint)_waterDepthPipeline, (nint)_underwaterPipeline]);
     }
 
     // Once for each frame, before the first water pass.
