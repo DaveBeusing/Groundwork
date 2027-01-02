@@ -16,7 +16,7 @@ internal readonly record struct GpuPassShape(
     bool Water = false, bool Underwater = false, bool CompositeOwnsOpaque = false,
     bool PropShadows = false, bool PropsReceiveShadows = false, bool TemporalAntialiasing = false,
     bool ImageExposure = false, bool ImageGlow = false, bool UserInterface = false,
-    bool PresentedScene = false, bool Lightning = false, bool Smoke = false, bool NearLight = false, bool Spray = false, bool Particles = false);
+    bool PresentedScene = false, bool Lightning = false, bool Smoke = false, bool NearLight = false, bool Spray = false, bool Particles = false, bool Plumes = false, bool CompositeLightsGround = false, ShadowPassKind LampShadows = ShadowPassKind.Disabled);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -31,7 +31,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Copy = new(8);
     internal static readonly RenderPassId Present = new(9);
     internal static readonly RenderPassId Readback = new(10);
-    internal const int LastPassId = 36;
+    internal const int LastPassId = 39;
     internal static readonly RenderPassId TransparentProps = new(11);
     internal static readonly RenderPassId DepthClear = new(12);
     internal static readonly RenderPassId OpaqueWithSky = new(13);
@@ -48,6 +48,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId ForegroundWaterCopy = new(24);
     internal static readonly RenderPassId UserInterface = new(26);
     internal static readonly RenderPassId Smoke = new(30);
+    internal static readonly RenderPassId LightningGround = new(39);
     internal static readonly RenderPassId Lightning = new(31);
     internal static readonly RenderPassId Spray = new(25);
     internal static readonly RenderPassId AmbientOcclusion = new(27);
@@ -58,6 +59,8 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId ImageExposure = new(34);
     internal static readonly RenderPassId ImageGlow = new(35);
     internal static readonly RenderPassId Particles = new(36);
+    internal static readonly RenderPassId Plumes = new(37);
+    internal static readonly RenderPassId LampShadows = new(38);
     private static readonly RenderSubresourceRange Whole = new(0, 1);
     private static readonly RenderResourceId Color = new(1, 1);
     private static readonly RenderResourceId Depth = new(2, 1);
@@ -78,6 +81,7 @@ internal static class GpuPassPlan
     private static readonly RenderResourceId TemporalColor = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 7, 1);
     private static readonly RenderResourceId AdaptedExposure = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 8, 1);
     private static readonly RenderResourceId SpreadLight = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 9, 1);
+    private static readonly RenderResourceId LampMaps = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 10, 1);
 
     internal static bool TryCreate(in GpuPassShape shape, out ValidatedRenderPlan? plan)
     {
@@ -85,14 +89,15 @@ internal static class GpuPassPlan
         if (shape.Width is < 1 or > RenderPlanLimits.TextureDimension ||
             shape.Height is < 1 or > RenderPlanLimits.TextureDimension ||
             shape.GeometryBytes is < 0 or > RenderPlanLimits.BufferBytes ||
-            !Enum.IsDefined(shape.Near) || !Enum.IsDefined(shape.Far) ||
+            !Enum.IsDefined(shape.Near) || !Enum.IsDefined(shape.Far) || !Enum.IsDefined(shape.LampShadows) ||
             shape.Texture != default && !IsMaterialTextureFormat(shape.Texture.Format) ||
             (shape.MaterialConstants || shape.PropMaterialConstants) && shape.Texture != default ||
             shape.PropMaterialConstants && !shape.Props ||
             (shape.PropShadows || shape.PropsReceiveShadows) && !shape.Props ||
             !shape.MaterialMaps.IsDefaultOrEmpty && (!(shape.MaterialConstants || shape.PropMaterialConstants) || shape.MaterialMaps.Length > GpuTerrainMaterialSet.Capacity) ||
             !shape.Scene && (shape.Props || shape.FollowOn || shape.GeometryBytes != 0 || shape.Texture != default ||
-                shape.MaterialConstants || shape.PropMaterialConstants || shape.Near != ShadowPassKind.Disabled || shape.Far != ShadowPassKind.Disabled) ||
+                shape.MaterialConstants || shape.PropMaterialConstants || shape.Near != ShadowPassKind.Disabled || shape.Far != ShadowPassKind.Disabled ||
+                shape.LampShadows != ShadowPassKind.Disabled) ||
             shape.TransparentPropsAfterSky && (!shape.SkyAfterOpaque || !shape.Sky || !shape.Props) ||
             shape.SkyReplacesColorClear && (!shape.Scene || !shape.Sky || !shape.SkyAfterOpaque || shape.FollowOn) ||
             shape.SkyInitializesColor && (shape.Scene || !shape.Sky || !shape.SkyAfterOpaque || shape.Props ||
@@ -100,7 +105,7 @@ internal static class GpuPassPlan
             shape.PreserveColor && (!shape.Present || !shape.Scene || shape.FollowOn || shape.Props ||
                 shape.Sky && !shape.SkyReplacesColorClear) ||
             shape.SceneColor && (shape.Optical && !shape.VolumeOptical && !shape.ForegroundWorld || shape.PreserveColor || shape.SkyReplacesColorClear) ||
-            (shape.Rain || shape.Water || shape.Underwater || shape.Lightning || shape.Smoke || shape.AmbientOcclusion || shape.TemporalAntialiasing || shape.Particles) && (!shape.SceneColor || !shape.Scene) || shape.Water && shape.Underwater ||
+            (shape.Rain || shape.Water || shape.Underwater || shape.Lightning || shape.Smoke || shape.AmbientOcclusion || shape.TemporalAntialiasing || shape.Particles || shape.Plumes) && (!shape.SceneColor || !shape.Scene) || shape.Water && shape.Underwater ||
             shape.NearLight && !shape.AmbientOcclusion || shape.Spray && !shape.Water ||
             shape.TemporalAntialiasing && shape.FollowOn ||
             (shape.ImageExposure || shape.ImageGlow) && !shape.SceneColor ||
@@ -180,7 +185,7 @@ internal static class GpuPassPlan
         if (!shape.PresentedScene || shape.Readback)
             resources.Add(Import(Depth, RenderResourceFormat.Depth32Float, extent,
                 RenderResourceUsage.DepthAttachment | (shape.Optical || shape.Water || shape.Underwater || shape.Lightning || shape.Smoke || shape.AmbientOcclusion ||
-                    shape.TemporalAntialiasing || shape.Particles ? RenderResourceUsage.ShaderRead : RenderResourceUsage.None) |
+                    shape.TemporalAntialiasing || shape.Particles || shape.Plumes ? RenderResourceUsage.ShaderRead : RenderResourceUsage.None) |
                     (shape.Readback ? RenderResourceUsage.CopySource : RenderResourceUsage.None),
                 RenderResourceState.DepthWrite, initialized: shape.PresentedScene));
         if (shape.GeometryBytes > 0)
@@ -214,6 +219,15 @@ internal static class GpuPassPlan
                 new((uint)(FirstMaterialMap + index), 1), new(0, map.MipLevels), RenderResourceState.ShaderRead))];
         Shadow(NearShadow, NearMap, near);
         Shadow(FarShadow, FarMap, far);
+        if (shape.LampShadows != ShadowPassKind.Disabled)
+        {
+            // The pass replaces single rows of the atlas. Terrain and props read no row that was never drawn.
+            resources.Add(Import(LampMaps, RenderResourceFormat.Depth32Float,
+                new(RenderExtentClass.FixedTexture, GpuDevice.LampShadowWidth, GpuDevice.LampShadowHeight),
+                RenderResourceUsage.DepthAttachment | RenderResourceUsage.ShaderRead, RenderResourceState.ShaderRead, initialized: true));
+            if (shape.LampShadows == ShadowPassKind.Draw)
+                Add(LampShadows, geometry.AddRange(shadowMaps), [Output(LampMaps, RenderResourceState.DepthWrite, RenderLoadAction.Load)]);
+        }
         if (shape.Sky && !shape.SkyAfterOpaque && !shape.Optical)
             Add(Sky, [], [Output(drawColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
         if (shape.Scene)
@@ -240,6 +254,11 @@ internal static class GpuPassPlan
                 inputs.Add(Input(MaterialConstants, RenderResourceState.ShaderRead));
             }
             var propInputs = ImmutableArray.CreateBuilder<RenderPassInput>();
+            if (shape.LampShadows != ShadowPassKind.Disabled)
+            {
+                inputs.Add(Input(LampMaps, RenderResourceState.ShaderRead));
+                propInputs.Add(Input(LampMaps, RenderResourceState.ShaderRead));
+            }
             if (shape.ForegroundWorld || shape.PropsReceiveShadows)
             {
                 if (near != ShadowPassKind.Disabled) propInputs.Add(Input(NearMap, RenderResourceState.ShaderRead));
@@ -324,6 +343,18 @@ internal static class GpuPassPlan
                 // The only part of the replayed world that can show here. It ends at the finished depth, water included.
                 if (shape.CompositeOwnsOpaque)
                     AddLegacySky();
+                // Clouds and fog in front of the ground follow. They take light of their own and dim this one. Both opaque
+                // passes of the foreground route end at the same depth, so one pass lights both images. The composite of cloud
+                // layers lights the ground that it reads by itself, so only the kept image is left, if there is one.
+                if (shape.Lightning)
+                {
+                    ImmutableArray<RenderPassOutput> images = shape.CompositeLightsGround ? [] :
+                        [Output(drawColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)];
+                    if (shape.ForegroundReplay && !shape.CompositeOwnsOpaque)
+                        images = images.Add(Output(worldColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load));
+                    if (!images.IsEmpty)
+                        Add(LightningGround, [Input(Depth, RenderResourceState.ShaderRead)], images);
+                }
             }
         }
         // Opaque depth rejects hidden background fragments before atmosphere
@@ -365,13 +396,17 @@ internal static class GpuPassPlan
             if (far != ShadowPassKind.Disabled) inputs = inputs.Add(Input(FarMap, RenderResourceState.ShaderRead));
             Add(Smoke, inputs, [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
         }
-        // The flash finds the ground by its depth. Rain in front of it takes the same light.
+        // Bolts shine through the finished scene, and only rain falls in front of them.
         if (shape.Lightning)
             Add(Lightning, [Input(Depth, RenderResourceState.ShaderRead)],
                 [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
         // Parts end at the depth of the scene, and they bounce off it.
         if (shape.Particles)
             Add(Particles, [Input(Depth, RenderResourceState.ShaderRead)],
+                [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
+        // The jets read how far away the scene behind them is.
+        if (shape.Plumes)
+            Add(Plumes, [Input(Depth, RenderResourceState.ShaderRead)],
                 [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
         // Drops over the sea blend over everything behind them, clouds included.
         if (shape.Spray)

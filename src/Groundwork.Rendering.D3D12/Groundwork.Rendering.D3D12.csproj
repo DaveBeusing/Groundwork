@@ -158,6 +158,7 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/LightningBolt.ps.dxil" LogicalName="LightningBolt.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/LightningGlow.vs.dxil" LogicalName="LightningGlow.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/LightningGlow.ps.dxil" LogicalName="LightningGlow.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/LightningGlow.Both.ps.dxil" LogicalName="LightningGlow.Both.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SmokeNoise.cs.dxil" LogicalName="SmokeNoise.cs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SmokeLight.cs.dxil" LogicalName="SmokeLight.cs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Smoke.vs.dxil" LogicalName="Smoke.vs.dxil" WithCulture="false" />
@@ -168,6 +169,8 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/ParticlePlace.cs.dxil" LogicalName="ParticlePlace.cs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Particle.vs.dxil" LogicalName="Particle.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Particle.ps.dxil" LogicalName="Particle.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/EnginePlume.vs.dxil" LogicalName="EnginePlume.vs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/EnginePlume.ps.dxil" LogicalName="EnginePlume.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Rain.vs.dxil" LogicalName="Rain.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Rain.ps.dxil" LogicalName="Rain.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Snow.vs.dxil" LogicalName="Snow.vs.dxil" WithCulture="false" />
