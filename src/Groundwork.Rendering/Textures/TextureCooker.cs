@@ -152,7 +152,8 @@ public static class TextureCooker
     /// <param name="normalStrength">Strength of the normal map in the material that uses both textures.</param>
     /// <param name="roughnessFactor">What the shader multiplies the map with, above 0 and at most 1. Props multiply it with the
     /// roughness of their material. Terrain replaces that one, so its factor is 1. The widened roughness cannot exceed the factor.</param>
-    /// <remarks>The inputs must have matching mip layouts. Only red of the smaller mips changes. The source budget covers both
+    /// <remarks>The inputs must have matching mip layouts. Red changes only in the smaller mips. Green of
+    /// all mips gets the roughness without the lost slopes, for <see cref="Materials.PbrMaterialDescriptor.KeepsBumpLight"/>. The source budget covers both
     /// input envelopes, and the source digest identifies their ordered cook asset IDs and both numbers. Use it before
     /// <see cref="PackNormalRoughness"/>, and only for materials that sample mips.</remarks>
     public static TextureCookError WidenRoughness(CookedTexture normal, CookedTexture roughness, float normalStrength,
@@ -189,7 +190,7 @@ public static class TextureCooker
         if (payloadLength > limits.MaxDecodedBytes)
             return TextureCookError.DecodedLimit;
 
-        ReadOnlySpan<byte> sourceTag = "Groundwork.WidenedRoughness.v1"u8;
+        ReadOnlySpan<byte> sourceTag = "Groundwork.WidenedRoughness.v2"u8;
         Span<byte> sources = stackalloc byte[sourceTag.Length + normal.AssetId.Length + roughness.AssetId.Length + 2 * sizeof(int)];
         sourceTag.CopyTo(sources);
         int written = sourceTag.Length;
@@ -202,6 +203,9 @@ public static class TextureCooker
             out int payloadOffset);
         var widened = encoded.AsSpan(payloadOffset);
         roughness.Payload.CopyTo(widened);
+        // Green of the full size, which has lost nothing.
+        for (var index = 0; index < layout[0].ByteLength; index += 4)
+            widened[index + 1] = widened[index];
         foreach (var mip in layout[1..])
             TextureLostSlopes.Widen(normal.Payload, roughness.Payload, layout[0], mip, normalStrength, roughnessFactor, widened);
 
