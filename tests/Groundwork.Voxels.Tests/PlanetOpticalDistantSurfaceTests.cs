@@ -55,7 +55,7 @@ public sealed class PlanetOpticalDistantSurfaceTests
         var half = Plain.Width * 16d;
         var middle = new PlanetVector(low.X + half, low.Y + half, low.Z + half);
         var moved = new Dictionary<Vector3, Vector3>();
-        int kept = 0, inside = 0;
+        int kept = 0, inside = 0, first = 0;
         for (var index = 0; index < before.Length * 3; index++)
         {
             var (from, to) = (Corner(before[index / 3], index % 3), Corner(raised.Mesh.Triangles[index / 3], index % 3));
@@ -72,6 +72,13 @@ public sealed class PlanetOpticalDistantSurfaceTests
             var actual = new PlanetVector(origin.X + (double)to.Position.X, origin.Y + (double)to.Position.Y, origin.Z + (double)to.Position.Z);
             var near = Math.Max(Math.Abs(natural.X - middle.X), Math.Max(Math.Abs(natural.Y - middle.Y), Math.Abs(natural.Z - middle.Z))) <= half;
             inside += near ? 1 : 0;
+            // Half a diagonal of the widest cell before its range the sheet covers all ground.
+            if (index >= 3 * Plain.SheetTriangles && place.DistanceMeters < Range - 20 * Math.Sqrt(.5) - 1)
+            {
+                Assert.AreEqual(from.Position, to.Position, "Ground below the end of the sheet rose.");
+                first++;
+                continue;
+            }
             if (from.Position == to.Position && wanted.RiseMeters > .01f)
                 kept++;
             else if (near)
@@ -89,8 +96,41 @@ public sealed class PlanetOpticalDistantSurfaceTests
         }
         Assert.HasCount(moved.Count, asked);
         Assert.IsGreaterThan(20, inside);
+        Assert.IsGreaterThan(20, first);
         Assert.IsTrue(kept >= inside - 5 && kept < 500, $"{kept} places stayed, {inside} lie below the window.");
         Assert.IsTrue(raised.Mesh.Triangles.SequenceEqual(Plain.WithSurface(Crowns).Mesh.Triangles));
+    }
+
+    // Steep groups up to the largest rise, across patches whose cells differ in width.
+    [TestMethod]
+    public void TheLargestRiseOpensNoGapBetweenPatches()
+    {
+        var wide = new ConcurrentBag<double>();
+        var raised = Plain.WithSurface((in PlanetDistantPlace place) =>
+        {
+            wide.Add(place.CellMeters);
+            var (x, y, z) = (place.PositionMeters.X / 40, place.PositionMeters.Y / 40, place.PositionMeters.Z / 40);
+            return new(0, (float)PlanetDistantTerrain.MaximumRiseCells * (float)Math.Clamp(2 * (Math.Sin(x) + Math.Sin(y) + Math.Sin(z)), 0, 1));
+        });
+        Assert.IsGreaterThan(4 * wide.Min(), wide.Max());
+        var (before, after) = (Edges(Plain), Edges(raised));
+        Assert.HasCount(before.Count, after);
+        var (open, still) = (before.Count(edge => !before.Contains((edge.To, edge.From))), after.Count(edge => !after.Contains((edge.To, edge.From))));
+        Assert.AreEqual(open, still);
+        // The rest ends below the sheet, at the horizon or in the sea.
+        Assert.IsLessThan(before.Count / 20, open);
+
+        static HashSet<(Vector3 From, Vector3 To)> Edges(PlanetDistantTerrain ground)
+        {
+            var edges = new HashSet<(Vector3, Vector3)>();
+            foreach (ref readonly var triangle in ground.Mesh.Triangles[ground.SheetTriangles..])
+            {
+                edges.Add((triangle.A.Position, triangle.B.Position));
+                edges.Add((triangle.B.Position, triangle.C.Position));
+                edges.Add((triangle.C.Position, triangle.A.Position));
+            }
+            return edges;
+        }
     }
 
     [TestMethod]
@@ -124,7 +164,7 @@ public sealed class PlanetOpticalDistantSurfaceTests
     [TestMethod]
     public void WrongSurfacesAreRefused()
     {
-        foreach (var rise in new[] { -.01f, PlanetDistantTerrain.MaximumRiseMeters + 1, float.NaN, float.PositiveInfinity })
+        foreach (var rise in new[] { -.01f, (float)PlanetDistantTerrain.MaximumRiseCells + 1, float.NaN, float.PositiveInfinity })
             Assert.ThrowsExactly<ArgumentException>(() => Plain.WithSurface((in PlanetDistantPlace _) => new(0, rise)));
         Assert.ThrowsExactly<ArgumentNullException>(() => Plain.WithSurface(null!));
         Assert.ThrowsExactly<InvalidOperationException>(() => Plain.WithSurface(Crowns).WithSurface(Crowns));

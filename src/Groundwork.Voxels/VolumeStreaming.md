@@ -108,8 +108,9 @@ range. Reuse it for every generation with the same window, including edits.
 - **Own surface:** `WithSurface` returns the same ground with a color and a height that the host chooses for each place, such as the
   crowns of a forest behind the last single trees. Without it the color policy of the renderer also colors distant ground, which
   must look the same under near trees. Call it on the worker that built the ground. It asks once for each place, on several
-  threads, and gives the distance from the middle of the window and the width of the cells there. Triangles that meet stay together.
-  Places below the edge of the window never rise, normals stay those of the landform, and the original ground does not change.
+  threads, and gives the distance from the middle of the window and the width of the cells there. Patches that meet have the same
+  vertices, so they stay together at any rise. Places below the edge of the window and the first ground below the end of the sheet
+  never rise, normals stay those of the landform, and the original ground does not change.
   The change from one window to the next is not blended, so let a surface appear over a wide band. With 95,820 places the work
   around the policy took 35 to 110 ms on four shared CPUs after the first window.
 - **Credits:** the renderer adds the sheet only when the staged generation has enough native and packing credits

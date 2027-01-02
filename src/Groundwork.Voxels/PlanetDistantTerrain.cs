@@ -7,7 +7,7 @@ namespace Groundwork.Voxels;
 /// <param name="PositionMeters">The place without its rise.</param>
 /// <param name="Normal">Outward direction of the ground in the axes of the planet, with a length of about one.</param>
 /// <param name="DistanceMeters">Way from the middle of the near window along the plane that touches the planet below it, like the range
-/// of the sheet. A surface can appear with it where near things end.</param>
+/// of the sheet. A surface can appear with it where near things end. Infinite for ground on the far half of the planet.</param>
 /// <param name="CellMeters">Width of the widest cell that has this place as a corner. Narrow cells can show single clearings, wide ones
 /// need the mean of their ground.</param>
 public readonly record struct PlanetDistantPlace(PlanetVector PositionMeters, Vector3 Normal, ushort Material, double DistanceMeters, double CellMeters);
@@ -15,7 +15,8 @@ public readonly record struct PlanetDistantPlace(PlanetVector PositionMeters, Ve
 /// <summary>What a host shows at one place of the distant ground.</summary>
 /// <param name="Color">Packed RGBA8 with red in the low byte, as in the color policy of the renderer. The top byte is the strength of
 /// the fine structure.</param>
-/// <param name="RiseMeters">The ground is drawn this much higher, from 0 to <see cref="PlanetDistantTerrain.MaximumRiseMeters"/>.</param>
+/// <param name="RiseMeters">The ground is drawn this much higher, from 0 to <see cref="PlanetDistantTerrain.MaximumRiseCells"/>
+/// cells.</param>
 public readonly record struct PlanetDistantSurface(uint Color, float RiseMeters);
 
 /// <summary>Chooses color and height of distant ground, such as the crowns of a forest that is too far away for single trees.</summary>
@@ -32,9 +33,11 @@ public sealed class PlanetDistantTerrain
     public const double MinimumRangeCells = 128;
     /// <summary>Largest supported range, in cells. It is also limited to half of the planet radius.</summary>
     public const double MaximumRangeCells = 1024;
-    /// <summary>Largest rise of a <see cref="PlanetDistantSurface"/>. Ground to the horizon leaves out what lies behind the curve of the
-    /// planet for an eye 128 cells above the window. The rise takes its height from that margin.</summary>
-    public const float MaximumRiseMeters = 64;
+    /// <summary>Largest rise of a <see cref="PlanetDistantSurface"/>, in cells.</summary>
+    /// <remarks>Ground to the horizon leaves out what lies behind the curve of the planet for an eye 128 cells above the window, without
+    /// its rise. Sight grows with the root of a height, so a rise takes more than itself from that margin. Over level ground at sea level
+    /// 79 cells are left with a rise of 6 and 11 cells with the largest one. A higher eye can miss the top of raised ground there.</remarks>
+    public const double MaximumRiseCells = 64;
 
     // Grid spacing grows with the distance from the window centre. Tangent-plane units are cells.
     private const double FinestSpacing = 4;
@@ -151,7 +154,8 @@ public sealed class PlanetDistantTerrain
     /// place. Without it the color policy of the renderer also colors distant ground, and nothing rises.</summary>
     /// <param name="surface">Asked once for each place, whatever number of triangles meet there, so a rise opens no gaps.</param>
     /// <remarks>The ground rises away from the centre of the planet and keeps its normals, so light still follows the landform. It never
-    /// rises below the edge of the near window, where near terrain has to cover it. Like the rest of the sheet this is drawing data only.</remarks>
+    /// rises below the edge of the near window, where near terrain has to cover it, nor where it begins below the end of the sheet.
+    /// Like the rest of the sheet this is drawing data only.</remarks>
     /// <exception cref="InvalidOperationException">The ground already has a surface.</exception>
     /// <exception cref="ArgumentException">The surface gave a rise outside of its limits.</exception>
     public PlanetDistantTerrain WithSurface(PlanetDistantSurfaceEvaluator surface, CancellationToken token = default)
@@ -161,6 +165,7 @@ public sealed class PlanetDistantTerrain
             throw new InvalidOperationException("Distant ground takes one surface only.");
         token.ThrowIfCancellationRequested();
         var source = Mesh.Triangles;
+        var sheetPlaces = 0;
         // Every place gets the color and the height of its first vertex.
         var known = new Dictionary<Vector3, int>(source.Length);
         var places = new List<VolumeVertex>(source.Length);
@@ -172,11 +177,14 @@ public sealed class PlanetDistantTerrain
             corners[3 * index] = Find(triangle.A);
             corners[3 * index + 1] = Find(triangle.B);
             corners[3 * index + 2] = Find(triangle.C);
+            if (index < SheetTriangles)
+                sheetPlaces = places.Count;
             var width = CellWidth(triangle);
             for (var corner = 3 * index; corner < 3 * index + 3; corner++)
                 widths[corners[corner]] = Math.Max(widths[corners[corner]], width);
         }
         var joined = new HashSet<Vector3>(_joined);
+        var whole = WholeRange(RangeMeters / Descriptor.CellSizeMeters) * Descriptor.CellSizeMeters;
 
         var cell = Descriptor.CellSizeMeters;
         var origin = Mesh.Origin;
@@ -190,7 +198,7 @@ public sealed class PlanetDistantTerrain
             Parallel.For(0, (places.Count + part - 1) / part, new ParallelOptions { CancellationToken = token }, block =>
             {
                 for (var index = block * part; index < Math.Min(places.Count, (block + 1) * part); index++)
-                    (raised[index], colors[index]) = Raise(places[index], widths[index]);
+                    (raised[index], colors[index]) = Raise(places[index], widths[index], index < sheetPlaces);
             });
         }
         catch (AggregateException failures)
@@ -239,21 +247,26 @@ public sealed class PlanetDistantTerrain
             return place;
         }
 
-        (Vector3 Position, uint Color) Raise(in VolumeVertex vertex, float width)
+        (Vector3 Position, uint Color) Raise(in VolumeVertex vertex, float width, bool sheet)
         {
             var place = new Point(origin.X + (double)vertex.Position.X, origin.Y + (double)vertex.Position.Y, origin.Z + (double)vertex.Position.Z);
             var above = Point.Dot(place, below);
             // The plane does not reach the other side of a small planet.
             var distance = above > 0 ? (place * (radius / above) - below * radius).Length * cell : double.PositiveInfinity;
             var (color, rise) = surface(new(new(place.X * cell, place.Y * cell, place.Z * cell), vertex.Normal, vertex.Material, distance, width * cell));
-            if (!(rise is >= 0 and <= MaximumRiseMeters))
+            if (!(rise >= 0 && rise <= MaximumRiseCells * cell))
                 throw new ArgumentException($"Distant ground cannot rise by {rise} m.", nameof(surface));
-            if (rise == 0 || joined.Contains(vertex.Position))
+            // The first ground beyond the sheet stays below it. With wider cells it could float above the end of the sheet and show a gap.
+            if (rise == 0 || (sheet ? joined.Contains(vertex.Position) : distance < whole))
                 return (vertex.Position, color);
             place += place.Unit * (rise / cell);
             return (new((float)(place.X - origin.X), (float)(place.Y - origin.Y), (float)(place.Z - origin.Z)), color);
         }
     }
+
+    // Every cell of the sheet has its middle in range, so the sheet is whole up to half a cell diagonal before it. Ground to the horizon
+    // begins below it there.
+    private static double WholeRange(double range) => range - CoarsestSpacing * Math.Sqrt(0.5) - 1;
 
     private static Point Middle(LatticeBrick minimum, int width)
     {
@@ -427,8 +440,7 @@ public sealed class PlanetDistantTerrain
             var sheetTriangles = triangles.Length;
             if (horizon is not null)
             {
-                // Every cell of the sheet has its middle in range, so the sheet is whole up to half a cell diagonal before it.
-                var beyond = horizon.Build(center.X, center.Y, center.Z, range - CoarsestSpacing * Math.Sqrt(0.5) - 1, origin, horizonTriangles, token);
+                var beyond = horizon.Build(center.X, center.Y, center.Z, WholeRange(range), origin, horizonTriangles, token);
                 foreach (ref readonly var triangle in beyond.AsSpan())
                 {
                     box.Include(triangle.A.Position);
