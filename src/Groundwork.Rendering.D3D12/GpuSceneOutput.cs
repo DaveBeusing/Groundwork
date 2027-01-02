@@ -17,11 +17,33 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12PipelineState* _sceneOutputPipeline;
 
     private bool _sceneImagePresented;
+    private bool _sceneImageInherited;
 
     /// <summary>The linear target still holds the scene or mask that the window shows.</summary>
     internal bool HasPresentedSceneImage => _sceneImagePresented && _sceneColorTarget is not null;
 
     internal void KeepPresentedSceneImage() => _sceneImagePresented = UsesSceneColor;
+
+    /// <summary>Accepts the image of the preceding orbital renderer as the one in the window, if this device has it.</summary>
+    /// <returns>True the one time that the image is accepted.</returns>
+    internal bool KeepInheritedSceneImage()
+    {
+        var accepted = _sceneImageInherited;
+        _sceneImagePresented |= accepted;
+        _sceneImageInherited = false;
+        return accepted;
+    }
+
+    /// <summary>Leaves the image in the window to the next renderer of the session. Call it only right before the disposal.</summary>
+    internal void ParkOrbitalSceneImage()
+    {
+        // The next renderer has no exposure and no glow for it, so an image with them stays here. Its interface then waits.
+        if (!HasPresentedSceneImage || _imageSubmitted is not null || !IsIdle || IsRemoved || ReadObservedCustody() != D3D12CustodyStatus.None ||
+            _session?.TryParkOrbitalSceneImage(_device, _sceneColorTarget!.Buffer, _sceneColorOutput!) != true)
+            return;
+        _sceneColorTarget!.Forget();
+        ReleaseSceneColorTarget();
+    }
 
     internal bool UsesSceneColor => _sceneColorOutput is not null;
 
@@ -64,7 +86,9 @@ internal sealed unsafe partial class GpuDevice
         if (_sceneOutputPipeline == null)
             CreateSceneOutputPipeline();
         var clear = new D3D12_CLEAR_VALUE { Format = SceneColorFormat };
-        var color = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT,
+        var color = _session == null ? null : _session.TakeOrbitalSceneImage(_device, width, height, _sceneColorOutput!);
+        var inherited = color != null;
+        if (!inherited) color = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT,
             Texture(width, height, SceneColorFormat, D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET),
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON, &clear);
         try
@@ -84,6 +108,7 @@ internal sealed unsafe partial class GpuDevice
             _device->CreateShaderResourceView(_depth, &depth, view);
             _sceneColorTarget = new GpuTarget(this, color, width, height, _depthGeneration,
                 preservesColorOnPresent: false, D3D12ResourceOwner.SceneColor);
+            _sceneImageInherited = inherited;
         }
         catch
         {
@@ -247,7 +272,7 @@ internal sealed unsafe partial class GpuDevice
         ReleaseImageTargets();
         _sceneColorTarget?.Dispose();
         _sceneColorTarget = null;
-        _sceneImagePresented = false;
+        _sceneImagePresented = _sceneImageInherited = false;
     }
 
     private void ReleaseSceneOutput()

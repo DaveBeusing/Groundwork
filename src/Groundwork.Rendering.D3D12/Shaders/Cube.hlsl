@@ -2,6 +2,9 @@
 #include "PropsMaterial.hlsli"
 #else
 #include "DirectBrdf.hlsli"
+#if !defined(TERRAIN_PBR) && !defined(NO_GROUND_SNOW)
+#define TERRAIN_GROUND
+#endif
 cbuffer Frame : register(b0)
 {
     row_major float4x4 WorldViewProjection;
@@ -49,6 +52,16 @@ cbuffer Frame : register(b0)
     float PropFadeInverseLength;
     float PropFadeLower;
     float PropFadeUpper;
+#endif
+#if defined(PROP_SHADOWS)
+#if !defined(PROP_FADE)
+    float4 PropFadeUnused[2];
+#endif
+    // Center and scale of the near map and the far map, start of the depth range and its inverse length.
+    float3 PropNearShadow;
+    float PropShadowStart;
+    float3 PropFarShadow;
+    float PropShadowInverseDepth;
 #endif
     float4 LightX;
     float4 LightY;
@@ -165,11 +178,53 @@ float3 SnowGroundColor(float3 color, float3 local, float3 normal) { return color
 
 #if !defined(TERRAIN_PBR)
 #include "TerrainGrain.hlsli"
+#include "TerrainCliffs.hlsli"
+#include "WetGround.hlsli"
+
+// Light of the sky above, of the ground below and through leaves. The class PropSkyLight is the CPU reference and explains
+// the steps and the packed constants.
+float2 SplitPropPair(float value)
+{
+    float high = floor(value / 4096);
+    return float2(high, value - high * 4096);
+}
+
+float3 PropSkyLight(float3 normal, float leaf, float3 toLight, float3 direct, bool lamp)
+{
+    float2 flat = (SplitPropPair(FogDepth.w) - 2047) / 2047;
+    float3 up = float3(flat, 1 - abs(flat.x) - abs(flat.y));
+    if (up.z < 0)
+        up.xy = (1 - abs(flat.yx)) * float2(flat.x < 0 ? -1 : 1, flat.y < 0 ? -1 : 1);
+    up = normalize(up);
+    float3 root = float3(SplitPropPair(SunDirect.w), SunAmbient.w) / 4095;
+    float3 ambient = lerp(8 * root * root, SunAmbient.rgb, 0.5 + 0.5 * dot(normal, up));
+    float facing = dot(normal, toLight);
+    float3 front = saturate(facing);
+    // A lamp at the eye lights only the seen side, so leaves share as much of it as that side takes.
+    float spread = 0.6 * (lamp ? saturate(facing) : saturate(dot(up, toLight)));
+    float3 through = spread + 0.4 * front + float3(0.48, 0.52, 0.20) * ((1 - spread) * saturate(-facing));
+    return ambient + direct * lerp(front, through, leaf);
+}
+
+// Three lanes hold the origin of the fine structure, which repeats after 256 m. With cliffs they hold the whole origin.
+float3 TerrainGrainOffset()
+{
+    float3 origin = float3(FogDepth.w, SunDirect.w, SunAmbient.w);
+    return origin - 256 * floor(origin / 256);
+}
 
 float4 Shade(VertexOutput input, float visibility, float4 albedo)
 {
     float4 color = Tint * input.Color * albedo;
     color.rgb = SnowGroundColor(color.rgb, input.Local, input.Normal);
+#if defined(TERRAIN_GROUND)
+    float wet = WetGroundWeight(input.Local, input.Normal);
+    // Derivatives run before every branch that depends on the pixel.
+    float3 wetAcross = ddx(input.Local);
+    float3 wetDown = ddy(input.Local);
+    [branch] if (wet > 0)
+        color.rgb = WetGroundColor(color.rgb, wet);
+#endif
     float sunlight = CloudSunlight(input.Local);
     visibility *= sunlight;
     // A color without separate sunlight holds it already.
@@ -177,11 +232,14 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
         color.rgb *= 1 - CloudShadowLight.rgb * (1 - sunlight);
     else
     {
-        // The lane holds the route from one to three, plus 8 for rock, plus 16 for each metre of an eye light's range.
+        // The lane holds the route from one to seven, plus 8 for rock, plus 16 for each metre of an eye light's range.
+        // Terrain takes one and two, and six for grain with cliffs. Untextured props take three and seven.
         float range = floor(SunDirection.w / 16);
         float route = SunDirection.w - 16 * range;
         bool rock = route >= 8;
         route -= rock ? 8 : 0;
+        bool cliffs = route == 6;
+        route = cliffs ? 2 : route;
         float3 toLight = SunDirection.xyz;
         float3 direct = SunDirect.rgb;
         [branch] if (range > 0)
@@ -193,22 +251,41 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             direct *= range * range / (range * range + squared);
         }
         float magnitude = dot(input.Normal, input.Normal);
+        // Normal with the fine structure of the ground, for the reflection of wet ground.
+        float3 detail = input.Normal;
         [branch] if (route > 2)
         {
-            // Only untextured props set this lane to three. Their meshes have no normals, so the drawn triangle gives one.
+            // Only untextured props set this lane to three or more. Their meshes have no normals, so the drawn triangle gives one.
             // Across times down points away from the eye, so this order always faces it. Thin leaves need both sides.
             float3 plane = cross(ddy(input.Local), ddx(input.Local));
             float size = dot(plane, plane);
-            float light = size > 0 ? saturate(dot(plane, toLight) * rsqrt(size)) : 0;
-            color.rgb *= SunAmbient.rgb + direct * (light * sunlight);
+            [branch] if (route > 4)
+            {
+                // Opaque props that take light from sky and ground set the lane to seven. Their opacity marks leaves.
+                color.rgb *= PropSkyLight(size > 0 ? plane * rsqrt(size) : 0, 1 - color.a, toLight, direct * visibility, range > 0);
+                color.a = 1;
+            }
+            else
+            {
+                float light = size > 0 ? saturate(dot(plane, toLight) * rsqrt(size)) : 0;
+                color.rgb *= SunAmbient.rgb + direct * (light * visibility);
+            }
         }
         // Only sunlit terrain frames that ask for grain set this lane to two. The lanes behind it hold the offset.
+        // With cliffs they hold the whole origin, and the opacity of the tint holds the ground radius.
         else [branch] if (route > 1 && magnitude > 0)
         {
             float3 surface = input.Normal * rsqrt(magnitude);
             float3 normal = surface;
             // The opacity of the vertex color carries the strength. It must not reach the opaque scene.
-            ApplyTerrainGrain(input.Local, float3(FogDepth.w, SunDirect.w, SunAmbient.w), input.Color.a, rock, color.rgb, normal);
+            float3 origin = float3(FogDepth.w, SunDirect.w, SunAmbient.w);
+            float3 across = ddx(input.Local);
+            float3 down = ddy(input.Local);
+            float footprint = sqrt(max(dot(across, across), dot(down, down)));
+            [branch] if (cliffs)
+                ApplyTerrainCliffs(origin + input.Local, Tint.w, footprint, input.Color.a, color.rgb, normal);
+            ApplyTerrainGrain(input.Local, TerrainGrainOffset(), footprint, input.Color.a, rock, color.rgb, normal);
+            detail = normal;
             color.a = 1;
             // A tilted grain normal must not collect sunlight on a face that points away from the sun.
             float facing = saturate(8 * dot(surface, toLight));
@@ -218,6 +295,13 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             color.rgb *= SunAmbient.rgb + direct * visibility * saturate(dot(input.Normal * rsqrt(magnitude), toLight));
         else
             color.rgb *= SunAmbient.rgb;
+        color.a = cliffs ? 1 : color.a;
+#if defined(TERRAIN_GROUND)
+        // The fine structure moves with the render origin through the same lanes. Without it the ground has no puddles.
+        [branch] if (wet > 0)
+            color.rgb = WetGroundLight(color.rgb, input.Local, TerrainGrainOffset(),
+                sqrt(max(dot(wetAcross, wetAcross), dot(wetDown, wetDown))), route > 1, input.Normal, detail, wet, toLight, direct * visibility);
+#endif
     }
     if (FogColorOpacity.a > 0.0)
     {
@@ -800,9 +884,67 @@ float4 PSShadow(VertexOutput input) : SV_Target
     return Shade(input, ShadowVisibility(input), 1);
 }
 
+#if defined(PROP_SHADOWS)
+// One gather per map. Leaves and bark hide the coarser edge, and the wide filter of the terrain would cost four.
+float ComparePropShadow(Texture2D<float> map, float3 area, float3 local, float3 normal, float normalLight,
+    float3 right, float3 up)
+{
+    if (area.z == 0)
+        return 1;
+    float texel = 2 / (1024 * area.z);
+    local += normal * (texel * sqrt(saturate(1 - normalLight * normalLight)));
+    float2 uv = (float2(dot(local, right), dot(local, up)) - area.xy) * area.z * float2(0.5, -0.5) + 0.5;
+    float depth = (-dot(local, SunDirection.xyz) - PropShadowStart) * PropShadowInverseDepth;
+    if (any(uv < 0) || any(uv >= 1) || depth <= 0)
+        return 1;
+    // Casters behind all terrain lie at the end of the range, and so does a prop there.
+    depth = min(depth, 1);
+    float2 pixel = uv * 1024 - 0.5;
+    float2 base = floor(pixel);
+    float2 weight = pixel - base;
+    // A steep plane is cut off, because one texel of such a leaf would span metres of depth.
+    float2 depthPerTexel = float2(dot(normal, right), dot(normal, up)) *
+        (PropShadowInverseDepth / max(normalLight, 0.2)) * float2(texel, -texel);
+    // A tenth of a metre keeps a prop out of its own shadow while its two meshes blend in the map.
+    depth -= 0.1 * PropShadowInverseDepth + dot(weight, depthPerTexel);
+    return CompareShadowQuad(map, base, depth, depthPerTexel, float4(1 - weight.x, weight.x, 1 - weight.y, weight.y));
+}
+
+// The same bands as ShadowVisibility. Props have no normals, so the plane of the triangle replaces them.
+float PropShadowVisibility(VertexOutput input)
+{
+    float3 plane = cross(ddy(input.Local), ddx(input.Local));
+    float size = dot(plane, plane);
+    float distance = input.ViewDepth;
+    if (distance >= 64 || size == 0)
+        return 1;
+    // Light can pass through a leaf from its other side, so the lit side counts.
+    float3 normal = plane * rsqrt(size);
+    float normalLight = dot(normal, SunDirection.xyz);
+    normal = normalLight < 0 ? -normal : normal;
+    normalLight = abs(normalLight);
+    // The axes of ShadowBasis.
+    float3 right = normalize(cross(abs(SunDirection.y) < 0.95 ? float3(0, 1, 0) : float3(1, 0, 0), -SunDirection.xyz));
+    float3 up = cross(-SunDirection.xyz, right);
+    float visibility = 1;
+    [branch] if (PropNearShadow.z > 0 && (distance < 26 || PropFarShadow.z == 0))
+        visibility = ComparePropShadow(NearDepth, PropNearShadow, input.Local, normal, normalLight, right, up);
+    [branch] if (PropFarShadow.z > 0 && (distance > 22 || PropNearShadow.z == 0))
+    {
+        float farVisibility = ComparePropShadow(FarDepth, PropFarShadow, input.Local, normal, normalLight, right, up);
+        visibility = PropNearShadow.z > 0 ? lerp(visibility, farVisibility, smoothstep(22, 26, distance)) : farVisibility;
+    }
+    return lerp(visibility, 1, smoothstep(60, 64, distance));
+}
+#endif
+
 float4 PSMain(VertexOutput input) : SV_Target
 {
+#if defined(PROP_SHADOWS)
+    return Shade(input, PropShadowVisibility(input), 1);
+#else
     return Shade(input, 1, 1);
+#endif
 }
 
 #if defined(PROP_FADE)

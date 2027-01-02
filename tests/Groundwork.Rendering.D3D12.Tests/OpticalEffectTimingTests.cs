@@ -9,12 +9,12 @@ public sealed partial class PresentationSmokeTests
     private static readonly JsonSerializerOptions OpticalTimingJson = new() { WriteIndented = true };
 
     private sealed record OpticalEffect(string Name, RenderSky Sky, bool KeepsHistory = false, float Rain = 0, float Snow = 0, bool Water = false,
-        bool Ground = false, bool Grain = false, bool Rock = false, bool Shadow = false, RenderImage? Image = null);
+        bool Ground = false, bool Grain = false, bool Rock = false, bool Occlusion = false, bool Shadow = false, bool Wet = false, RenderImage? Image = null);
 
     private sealed record OpticalEffectTiming(string View, string Effect, int Width, int Height, double MedianMicroseconds,
         double P95Microseconds, double MedianAboveAirMicroseconds, double[] Microseconds, SkyGpuCloudPasses MedianCloudPasses,
-        double MedianRainMicroseconds, double MedianWaterMicroseconds, double MedianTerrainMicroseconds, double MedianCloudShadowMicroseconds,
-        double MedianImageMicroseconds);
+        double MedianRainMicroseconds, double MedianWaterMicroseconds, double MedianTerrainMicroseconds,
+        double MedianOcclusionMicroseconds, double MedianCloudShadowMicroseconds, double MedianImageMicroseconds);
 
     [TestMethod, TestCategory("WindowsDesktopSmoke")]
     public async Task OpticalEffectGpuTimings()
@@ -42,8 +42,8 @@ public sealed partial class PresentationSmokeTests
             using var report = JsonDocument.Parse(await File.ReadAllBytesAsync(output));
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
-            // Five globe views include temporal layers; closed ice and lake add two rows.
-            Assert.HasCount(26 + 5 * 4 + 2, timings);
+            // Five globe views include temporal layers; closed ice, lake, grain and cliffs add four rows.
+            Assert.HasCount(28 + 5 * 4 + 4, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -60,6 +60,7 @@ public sealed partial class PresentationSmokeTests
                     timing.GetProperty("MedianRainMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect.Contains("water", StringComparison.Ordinal),
                     timing.GetProperty("MedianWaterMicroseconds").GetDouble() > 0, effect);
+                Assert.AreEqual(effect == "ground-occlusion", timing.GetProperty("MedianOcclusionMicroseconds").GetDouble() > 0, effect);
                 Assert.IsGreaterThan(0, timing.GetProperty("MedianTerrainMicroseconds").GetDouble(), effect);
                 Assert.IsGreaterThan(0, timing.GetProperty("MedianImageMicroseconds").GetDouble(), effect);
                 if (layered) Assert.AreEqual(timing.GetProperty("MedianMicroseconds").GetDouble(), passes.NoiseMicroseconds +
@@ -69,7 +70,7 @@ public sealed partial class PresentationSmokeTests
         finally { directory.Delete(recursive: true); }
     }
 
-    /// <summary>GPU time of the optical composite, and of the rain, water and terrain passes on their own. World views use the installed terrain; globe views the orbital session.</summary>
+    /// <summary>GPU time of the optical composite, and of the rain, water, ambient occlusion and terrain passes on their own. World views use the installed terrain; globe views the orbital session.</summary>
     private static async Task MeasureOpticalEffects(string output, int frames, int width, int height, bool warp,
         bool stableClock = false)
     {
@@ -98,7 +99,11 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, drawn.Snapshot.OpticalStatus, effect.Name);
                 if (effect.Ground) first.Add(effect.Name, drawn.Pixels);
             }
-            if (first.Count > 0) AssertGrainCoversTheImage(first["ground"], first["ground-grain"]);
+            if (first.Count > 0)
+            {
+                AssertGrainCoversTheImage(first["ground"], first["ground-grain"]);
+                AssertGrainCoversTheImage(first["ground-grain"], first["ground-wet"]);
+            }
             run.Gpu.EnableSkyTimingForTests();
             var size = (0, 0);
             for (var frame = 0; frame < frames; frame++)
@@ -122,7 +127,8 @@ public sealed partial class PresentationSmokeTests
             VolumeCamera View(OpticalEffect effect) => Scene(effect) with { Image = effect.Image };
 
             VolumeCamera Scene(OpticalEffect effect) => effect.Ground
-                ? down with { TerrainGrain = effect.Grain, TerrainRock = effect.Rock, CloudShadows = effect.Shadow ? new(1) : null,
+                ? down with { TerrainGrain = effect.Grain, TerrainRock = effect.Rock, AmbientOcclusion = effect.Occlusion ? FullOcclusion : null, CloudShadows = effect.Shadow ? new(1) : null,
+                    Rain = effect.Wet ? NaturalRain(down, 0) with { GroundWet = 1 } : null,
                     // Clouds are drawn only when the sun of the sky lights the scene too.
                     Sunlight = effect.Shadow ? down.Sunlight!.Value with { Direction = effect.Sky.SunDirection } : down.Sunlight,
                     Sky = effect.Sky with { Forward = down.Forward, Up = down.Up } }
@@ -131,7 +137,7 @@ public sealed partial class PresentationSmokeTests
                     Water = effect.Water ? NaturalWater(camera, .5) : null, CloudShadows = effect.Shadow ? new(1) : null };
         }
 
-        using (var gpu = SessionGlobeDevice(warp: warp, diagnostics: warp))
+        using (var gpu = SessionGlobeDevice(warp: warp, diagnostics: warp, normals: true))
         {
             Assert.AreEqual(adapter, gpu.Adapter, "World and globe views need the same adapter.");
             if (stableClock) HoldStableClock(gpu);
@@ -147,7 +153,8 @@ public sealed partial class PresentationSmokeTests
                     [("layers", layered), ("layers-water", WithGlobeWater(layered, 1)), ("deck", WithGlobeLayers(request, GlobeDeck))];
                 if (name == "globe-down")
                     layers = [.. layers, ("layers-water-ice", WithClosedIce(WithGlobeWater(layered, 1))),
-                        ("layers-water-lake", WithWideLake(WithGlobeWater(layered, -5)))];
+                        ("layers-water-lake", WithWideLake(WithGlobeWater(layered, -5))),
+                        ("layers-grain", WithGrain(layered, cliffs: false)), ("layers-cliffs", WithGrain(layered, cliffs: true))];
                 var first = new Dictionary<string, OffscreenFrame>();
                 var samples = layers.Select(_ => new List<SkyGpuTiming>()).ToArray();
                 for (var frame = -1; frame < frames; frame++)
@@ -164,6 +171,7 @@ public sealed partial class PresentationSmokeTests
                     // The sea of the lake lies below the ground, so only the lake can cover it. It looks like the sea at its level.
                     AssertWaterCoversTheImage(first["layers"], first["layers-water-lake"]);
                     AssertWaterCoversTheImage(first["layers"], first["layers-water-ice"], first["layers-water"]);
+                    AssertGrainCoversTheImage(first["layers-grain"], first["layers-cliffs"]);
                 }
                 // This level needs its own history, so it cannot alternate with the others.
                 var kept = new List<SkyGpuTiming>();
@@ -188,7 +196,7 @@ public sealed partial class PresentationSmokeTests
             frames,
             debugLayerAndDred = warp,
             stableClock,
-            scope = "OpticalComposite pass, Rain pass, water passes, output pass with its image steps and last terrain pass, GPU timestamps",
+            scope = "OpticalComposite pass, Rain pass, water passes, ambient occlusion passes, output pass with its image steps and last terrain pass, GPU timestamps",
             timings,
         }, OpticalTimingJson));
 
@@ -209,6 +217,7 @@ public sealed partial class PresentationSmokeTests
                     Percentile(samples[index], .5, value => value.RainMicroseconds),
                     Percentile(samples[index], .5, value => value.WaterMicroseconds),
                     Percentile(samples[index], .5, value => value.TerrainMicroseconds),
+                    Percentile(samples[index], .5, value => value.OcclusionMicroseconds),
                     Percentile(samples[index], .5, value => value.CloudShadowMicroseconds),
                     Percentile(samples[index], .5, value => value.ImageMicroseconds)));
                 Console.WriteLine($"OPTICAL EFFECT {view} {names[index]}: {size.Width}x{size.Height}; median={median:0.0} us; " +
@@ -272,6 +281,22 @@ public sealed partial class PresentationSmokeTests
         return WithWater(frame, frame.Scene!.Value.Water!.Value with { Ice = new(BelowTheCamera(frame), edges, edges, .1f), Sunlight = sun });
     }
 
+    // Cliffs need a wall. The planet of the pattern lies to the side of the globe, so the ground below the camera is steep for it.
+    private static RenderFrame WithGrain(RenderFrame frame, bool cliffs)
+    {
+        const float radius = 4000;
+        var side = radius * Vector3.Normalize(Vector3.Cross(frame.Sky!.Value.EyeMeters, Vector3.UnitZ));
+        return frame with
+        {
+            Scene = frame.Scene!.Value with
+            {
+                Sunlight = new(frame.Sky!.Value.SunDirection, new(.8f), new(.2f)),
+                TerrainGrainOffset = Vector3.Zero,
+                TerrainCliffs = cliffs ? new(side, radius) : null,
+            },
+        };
+    }
+
     // The ground hides the sea below it, so the row shows a lake and the rejected pixels of the sea.
     private static RenderFrame WithWideLake(RenderFrame frame) =>
         WithWater(frame, frame.Scene!.Value.Water!.Value with { Lakes = new([new(BelowTheCamera(frame), 6, 500)]) });
@@ -331,7 +356,9 @@ public sealed partial class PresentationSmokeTests
             new("ground", air, Ground: true),
             new("ground-grain", air, Ground: true, Grain: true),
             new("ground-rock", air, Ground: true, Grain: true, Rock: true),
+            new("ground-occlusion", air, Ground: true, Occlusion: true),
             new("ground-grain-shadow", layers, Ground: true, Grain: true, Shadow: true),
+            new("ground-wet", air, Ground: true, Grain: true, Wet: true),
             new("layers-aurora-fog", layers with { Aurora = natural.Aurora, GroundFog = VisibleGroundFog }),
             new("layers-temporal-aurora", WithTemporalClouds(layers with { Aurora = natural.Aurora }), KeepsHistory: true),
             new("layers-temporal-fog", WithTemporalClouds(layers with { GroundFog = VisibleGroundFog }), KeepsHistory: true),

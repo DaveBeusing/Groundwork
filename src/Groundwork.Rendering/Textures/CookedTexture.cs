@@ -23,7 +23,9 @@ public enum TextureSourceFormat
 {
     Tga32 = 1,
     Bc1Blocks = 2,
-    PackedNormalRoughness = 3
+    PackedNormalRoughness = 3,
+    /// <summary>Roughness that also holds the slopes which smaller mips of its normal map lose.</summary>
+    WidenedRoughness = 4
 }
 
 public enum TextureCookError
