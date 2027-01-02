@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Reflection;
 using Groundwork.Rendering.Optics;
+using Groundwork.Rendering.Textures;
 using Groundwork.Voxels;
 
 namespace Groundwork.Rendering.D3D12.Tests;
@@ -61,10 +62,10 @@ public sealed partial class PresentationSmokeTests
         new Vector3(.02f), new Vector3(.1f, .15f, .2f));
 
     private static Task<VolumeAuroraNativeRun> StartGroundFogRun(D3D12SceneColorOutput? sceneColor = null,
-        bool warp = true, bool measured = false) =>
+        bool warp = true, bool measured = false, GroundTextureSet? groundTextures = null) =>
         VolumeAuroraNativeRun.Start(warp, naturalProfile: true, foregroundPreview: true, naturalWidth: 4,
             naturalSelectionCenter: new(16, 4136.744680851064, 16), preparedGroundFog: GroundFogFootprint, sceneColor: sceneColor,
-            measured: measured);
+            measured: measured, groundTextures: groundTextures);
 
     private static (VolumeCamera Camera, RenderSky Sky) GroundFogView(VolumeAuroraNativeRun run)
     {
@@ -151,6 +152,109 @@ public sealed partial class PresentationSmokeTests
         }
         Assert.IsGreaterThan(300, distant, "The view must show terrain outside the near window.");
         Assert.IsGreaterThan(distant * 95 / 100, covered, $"Only {covered} of {distant} distant pixels lie behind air.");
+    }
+
+    /// <summary>With ground to the horizon the composite covers every opaque pixel. A second world below it must not change the
+    /// image at the horizon, at a shore, around stars, which the edge filter skips by their mark, or after a rejected recording.</summary>
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    [DataRow("layers")]
+    [DataRow("clouds")]
+    [DataRow("aurora")]
+    public async Task WarpVolumeAuroraSceneOutputGroundToHorizonIsDrawnOnce(string medium)
+    {
+        await using var run = await VolumeAuroraNativeRun.Start(true, attachProps: true, naturalProfile: true, foregroundPreview: true,
+            naturalWidth: 4, naturalSelectionCenter: new(16, 4136.744680851064, 16), preparedGroundFog: GroundFogFootprint,
+            sceneColor: new(1), distantRange: 400, groundToHorizon: true);
+        var props = run.Props!;
+        var eye = run.NaturalCamera().Position;
+        Assert.AreEqual(PropCellResult.Accepted, props.TryRequest(default, 1, out var request));
+        Assert.AreEqual(PropCellResult.Accepted, props.TryStage(request, new(eye.X, eye.Y, eye.Z),
+            [new(0, 0, run.NaturalCamera(rise: .05f).Forward * 4, Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2), 1, uint.MaxValue)]));
+        // Installs the prop.
+        _ = await run.Draw(View(.3f, null).Camera);
+        int ground = 0, sky = 0, sea = 0;
+        foreach (var (rise, level) in new (float, double?)[] { (.3f, null), (.05f, .5), (-.15f, 3) })
+        {
+            var (camera, plain) = View(rise, level);
+            run.Gpu.DrawsHiddenWorldForTests = true;
+            var twice = await run.Draw(camera);
+            AssertWorlds(twice.Snapshot, twice: true, level.HasValue, medium == "layers");
+            Assert.AreEqual(2, props.ReadStatistics().Draws);
+            run.Gpu.DrawsHiddenWorldForTests = false;
+            var once = await run.Draw(camera);
+            AssertWorlds(once.Snapshot, twice: false, level.HasValue, medium == "layers");
+            Assert.AreEqual(1, props.ReadStatistics().Draws);
+            AssertVolumeAuroraSame(twice.Pixels, once.Pixels);
+            var dry = await run.Draw(plain with { Water = null });
+            for (var y = 0; y < once.Pixels.Height; y++)
+            for (var x = 0; x < once.Pixels.Width; x++)
+            {
+                var depth = once.Pixels.DepthAt(x, y);
+                if (depth == 1) sky++;
+                else if (depth < dry.Pixels.DepthAt(x, y)) sea++;
+                else ground++;
+            }
+            if (medium == "aurora" && level == .5)
+            {
+                var unlit = await run.Draw(camera with { Sky = camera.Sky!.Value with { Celestial = new(Quaternion.Identity, 0, 0) } });
+                var stars = 0;
+                for (var y = 0; y < once.Pixels.Height; y++)
+                for (var x = 0; x < once.Pixels.Width; x++)
+                    if (once.Pixels.DepthAt(x, y) == 1 && !once.Pixels.ColorAt(x, y).SequenceEqual(unlit.Pixels.ColorAt(x, y))) stars++;
+                Console.WriteLine($"WORLD ONCE stars={stars}");
+                Assert.IsGreaterThan(0, stars, "Stars must stand above the sea.");
+            }
+            if (level != 3) continue;
+            var fallback = await run.Draw(plain);
+            run.RejectNextOpticalRecording = true;
+            var rejected = await run.Draw(camera);
+            Assert.IsFalse(run.RejectNextOpticalRecording, "The recording was not rejected.");
+            Assert.AreEqual(1, run.Executions[rejected.Sequence]);
+            Assert.IsFalse(rejected.Snapshot.TryGetPass(GpuPassPlan.ForegroundLegacySky, out _));
+            AssertVolumeAuroraSame(fallback.Pixels, rejected.Pixels);
+            AssertVolumeAuroraSame(once.Pixels, (await run.Draw(camera)).Pixels);
+        }
+        Console.WriteLine($"WORLD ONCE {medium}: ground={ground}; sky={sky}; sea={sea}");
+        Assert.IsGreaterThan(1000, ground);
+        Assert.IsGreaterThan(1000, sky);
+        Assert.IsGreaterThan(1000, sea);
+
+        // The second camera requests no medium, which is what a rejected recording falls back to.
+        (VolumeCamera Camera, VolumeCamera Plain) View(float rise, double? level)
+        {
+            var camera = run.NaturalCamera(rise: rise) with { FarPlane = 12_000, Fog = new(new(.5f, .3f, .2f), 20, 400, .5f) };
+            var natural = run.NaturalSky(rise: rise);
+            var up = Vector3.Normalize(natural.EyeMeters);
+            // Day with shadow maps, and a night with stars for the aurora.
+            if (medium != "aurora")
+            {
+                natural = natural with { Aurora = null, SunDirection = Vector3.Normalize(up + camera.Forward) };
+                camera = camera with { Sunlight = new(natural.SunDirection, new(.8f), new(.2f)), TerrainShadows = true };
+            }
+            else
+                natural = natural with { Celestial = new(Quaternion.Identity, 4, 1) };
+            if (medium == "layers") camera = camera with { AmbientOcclusion = new(8, 1) };
+            if (level is { } altitude) camera = camera with { Water = NaturalWater(camera, altitude) };
+            var optical = new RenderOpticalProfile(1, RenderOpticalQuality.FullResolution128) { VolumeSky = true, VolumeForeground = true };
+            var sky = medium switch
+            {
+                "layers" => LayeredForegroundSky(natural),
+                "clouds" => natural with { Clouds = VolumeCloudSky().Clouds, Optical = optical },
+                _ => natural with { Optical = optical },
+            };
+            return (camera with { Sky = sky }, camera with { Sky = natural with { Aurora = null, Optical = null } });
+        }
+
+        static void AssertWorlds(D3D12ResourceSnapshot snapshot, bool twice, bool water, bool occlusion)
+        {
+            Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, snapshot.OpticalStatus, $"Refused: {snapshot.VolumeOpticalReason}.");
+            Assert.IsTrue(snapshot.TryGetPass(GpuPassPlan.ForegroundLegacySky, out _));
+            Assert.AreEqual(twice, snapshot.TryGetPass(GpuPassPlan.ForegroundLegacyTerrain, out _));
+            Assert.AreEqual(water, snapshot.TryGetPass(GpuPassPlan.Water, out _));
+            Assert.AreEqual(twice && water, snapshot.TryGetPass(GpuPassPlan.ForegroundWaterCopy, out _));
+            Assert.AreEqual(occlusion, snapshot.TryGetPass(GpuPassPlan.AmbientOcclusionApply, out _));
+            Assert.AreEqual(twice && occlusion, snapshot.TryGetPass(GpuPassPlan.ForegroundLegacyAmbientOcclusionApply, out _));
+        }
     }
 
     // In a flight this is the first image of the ground after the globe. It must not lose clouds and aurora.

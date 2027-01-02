@@ -30,7 +30,12 @@ internal sealed unsafe partial class GpuDevice
             return !_snowUnavailable;
         try
         {
-            _snowPipeline = CreateRainPipeline("Snow.vs.dxil", "Snow.ps.dxil");
+            _snowPipeline = AcquirePipeline(_session, _device, D3D12DeviceSession.AtlasPipelineSet.Snow);
+            if (_snowPipeline == null)
+            {
+                _snowPipeline = CreateRainPipeline("Snow.vs.dxil", "Snow.ps.dxil");
+                _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.Snow, [(nint)_snowPipeline]);
+            }
             return true;
         }
         catch (GpuNativeException) when (!IsRemoved)
@@ -48,8 +53,13 @@ internal sealed unsafe partial class GpuDevice
             return true;
         try
         {
-            _rainRoot = CreateRainRoot();
-            _rainPipeline = CreateRainPipeline("Rain.vs.dxil", "Rain.ps.dxil");
+            if (!TryAcquirePipeline(_session, _device, D3D12DeviceSession.AtlasPipelineSet.Rain, ref _rainRoot, ref _rainPipeline))
+            {
+                _rainRoot = CreateRainRoot();
+                _rainPipeline = CreateRainPipeline("Rain.vs.dxil", "Rain.ps.dxil");
+                _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.Rain,
+                    [(nint)_rainRoot, (nint)_rainPipeline]);
+            }
             _rainConstants = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
                 Buffer((ulong)(_frames.Length * RainConstantStride)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
             ObserveResource(_rainConstants, D3D12ResourceOwner.SceneColor);
@@ -71,6 +81,7 @@ internal sealed unsafe partial class GpuDevice
     private void DrawRain(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderScene scene)
     {
         var rain = scene.Rain!.Value;
+        rain = rain with { Light = Vector3.Min(rain.Light + LightningBolt.RainLight(scene.Lightning), new(RenderRain.MaximumRadiance)) };
         var projection = Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView,
             (float)target.Width / target.Height, scene.NearPlane, scene.FarPlane);
         var constants = RainStreaks.Prepare(rain, scene.View, projection, scene.VerticalFieldOfView, target.Height);

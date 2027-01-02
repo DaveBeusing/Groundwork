@@ -40,7 +40,8 @@ cbuffer Atmosphere : register(b0)
     // Reference extension at256; authenticated Volume cloud extension after padded raster constants at432.
 #if defined(LAYERED_CLOUDS)
     CloudColumnView CloudColumns;
-    float4 CloudFormationUnused[2];
+    uint4 CloudFlashes; // number of flashes that light the layers, and the ground behind them
+    float4 CloudFormationUnused;
 #else
     float4 CloudShell; // base/radius, thickness/radius, radius/feature, coverage
     float4 CloudOffset; // bounded wind displacement in feature cells
@@ -253,8 +254,12 @@ uint Hash(uint v)
 }
 
 // The simple stars carry no brightness of their own, so the air alone has to hide them. A clear day sky has a luminance of
-// 0.1 and more, which leaves nothing of them, and the night has next to none.
-static const float SimpleStarFade = -200;
+// 0.1 and more, which the strong fade turns into nothing. At night, with the sun 18 degrees down, a faint glow remains at the
+// horizon. The strong fade would show every small error of that glow in the stars, so they keep the gentle one.
+float SimpleStarFade()
+{
+    return -lerp(8, 200, smoothstep(-0.31, -0.21, dot(normalize(EyeOuter.xyz), SunEnergy.xyz)));
+}
 
 float Stars(float3 ray)
 {
@@ -692,7 +697,7 @@ float4 SkyPS(SkyVertex input) : SV_Target
     [branch] if (needsDepth)
 #endif
     {
-        float fade = exp((CelestialStrength.z != 0 ? -8 : SimpleStarFade) * dot(light, float3(0.2126, 0.7152, 0.0722)));
+        float fade = exp((CelestialStrength.z != 0 ? -8 : SimpleStarFade()) * dot(light, float3(0.2126, 0.7152, 0.0722)));
 #ifndef SKY_LOOKUP
         float3 transmission = Transmission(viewDepth);
 #endif
@@ -773,7 +778,7 @@ float4 SkyPS(SkyVertex input) : SV_Target
     float pointLight = 0;
     if (ground > 1e9)
     {
-        float fade = exp((CelestialStrength.z != 0 ? -8 : SimpleStarFade) * dot(light, float3(0.2126, 0.7152, 0.0722)));
+        float fade = exp((CelestialStrength.z != 0 ? -8 : SimpleStarFade()) * dot(light, float3(0.2126, 0.7152, 0.0722)));
         float3 transmission = Transmission(viewDepth);
         light += transmission * (disk * SunEnergy.w +
             (CelestialStrength.z != 0 ? celestial.rgb * fade : stars * fade * 1.6));

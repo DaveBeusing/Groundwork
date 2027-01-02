@@ -48,7 +48,7 @@ internal static class AmbientOcclusion
     private const float Bias = 0.01f, BiasPerMeter = 0.002f;
     private const float EdgeMeters = 0.05f, EdgePerMeter = 0.02f;
     private const float FarthestDepth = 1e4f, OtherDepth = .01f;
-    private static readonly int[] Pattern = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+    internal static readonly int[] Pattern = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
     /// <param name="fog">Fog that the scene color already holds.</param>
     internal static AmbientOcclusionConstants Prepare(in RenderAmbientOcclusion occlusion, in Matrix4x4 view, float verticalFieldOfView,

@@ -89,9 +89,14 @@ public struct D3D12ResourceSnapshot
     public D3D12PropDrawObservation ObservedNearPropDraw { readonly get; internal set; }
     public D3D12PropDrawObservation ObservedFarPropDraw { readonly get; internal set; }
 
+    /// <summary>Lamps that the image of this frame could show and that lit it.</summary>
+    public int Lamps { readonly get; internal set; }
+    /// <summary>The weakest lamps, which did not fit into <see cref="RenderScene.MaximumVisibleLamps"/>.</summary>
+    public int DroppedLamps { readonly get; internal set; }
+
     internal OwnerBalances Balances;
     internal PassObservations Observations;
-    internal uint ObservedPasses;
+    internal ulong ObservedPasses;
 
     /// <summary>Live and retained are disjoint. A retained allocation is still charged until release.</summary>
     public readonly D3D12ResourceBalance GetBalance(D3D12ResourceOwner owner)
@@ -106,7 +111,7 @@ public struct D3D12ResourceSnapshot
     public readonly bool TryGetPass(RenderPassId id, out D3D12PassObservation observation)
     {
         var index = id.Value - 1;
-        if (index >= PassObservations.Length || (ObservedPasses & (1U << (int)index)) == 0)
+        if (index >= PassObservations.Length || (ObservedPasses & (1UL << (int)index)) == 0)
         {
             observation = default;
             return false;
@@ -141,6 +146,8 @@ internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint obser
     private uint _volumeOpticalOverlapModel;
     private PropOpticalOverlapObservation _volumeOpticalOverlapObservation;
     private D3D12VolumeOpticalRasterObservation _volumeOpticalRasterObservation;
+    private int _lamps, _droppedLamps;
+    internal void SetLamps(int shown, int dropped) => (_lamps, _droppedLamps) = (shown, dropped);
     internal void SetOpticalStatus(D3D12OpticalStatus status)
     {
         _opticalStatus = status;
@@ -171,7 +178,7 @@ internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint obser
     private D3D12ResourceSnapshot _published;
     private long _revision;
     private D3D12ResourceSnapshot.PassObservations _passes;
-    private uint _passIds;
+    private ulong _passIds;
     private UInt128 _usedResources;
     private UInt128 _passResources;
     private int _passIndex;
@@ -309,7 +316,7 @@ internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint obser
     internal void BeginPass(RenderPassId pass)
     {
         _passIndex = (int)pass.Value - 1;
-        _passIds |= 1U << _passIndex;
+        _passIds |= 1UL << _passIndex;
         _passResources = 0;
     }
 
@@ -405,6 +412,7 @@ internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint obser
             _state.VolumeOpticalOverlapModel = _volumeOpticalOverlapModel;
             _state.VolumeOpticalOverlapObservation = _volumeOpticalOverlapObservation;
             _state.VolumeOpticalRasterObservation = _volumeOpticalRasterObservation;
+            (_state.Lamps, _state.DroppedLamps) = (_lamps, _droppedLamps);
             _state.DrawTimestamp = Stopwatch.GetTimestamp();
             _state.DrawFence = fence;
             _state.Observations = _passes;

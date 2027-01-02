@@ -67,7 +67,7 @@ public readonly record struct InterfaceQuad
     /// <summary>Premultiplies a display color.</summary>
     public static Vector4 Premultiply(Vector3 color, float opacity) => new(color * opacity, opacity);
 
-    internal bool IsValid(InterfaceAtlas? atlas) => Enum.IsDefined(Kind) && Bounds.IsValid && Bounds.Width >= 0 && Bounds.Height >= 0 &&
+    internal bool IsValid(InterfaceAtlas? atlas) => Kind <= InterfaceQuadKind.Mask && Bounds.IsValid && Bounds.Width >= 0 && Bounds.Height >= 0 &&
         RenderFrame.IsColor(Color) && (EndColor is not { } end || RenderFrame.IsColor(end)) && (Clip is not { } clip || clip.IsValid) &&
         CornerRadius is >= 0 and <= InterfaceList.MaximumCoordinate && Border is >= 0 and <= InterfaceList.MaximumCoordinate &&
         (Kind == InterfaceQuadKind.Rectangle || CornerRadius == 0 && Border == 0 && atlas is not null && atlas.Contains(Source) &&

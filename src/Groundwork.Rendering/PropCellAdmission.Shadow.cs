@@ -31,6 +31,8 @@ internal sealed class PropShadowSelection
     private int _used;
     private int _limit = Rings; // Rings from here on have been dropped.
     private int _settled; // Casters after the last drop.
+    /// <summary>Whether the outer rings had to go, so that the set depends on all distances.</summary>
+    internal bool Dropped => Count >= 0 && _limit < Rings;
     private int _cell;
     private int _cellStart;
 
@@ -272,6 +274,67 @@ public sealed partial class PropCellAdmission
                     return true;
         }
         return false;
+    }
+
+    /// <summary>Whether a plant that the wind moves can cast into the column. Plants beyond NearEnter stand still.
+    /// The caller holds the stream gate.</summary>
+    internal bool HasSwayingShadowCaster(PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column, ulong swaying)
+    {
+        foreach (var slot in _cells)
+        {
+            if (slot is not { Instances.Length: > 0 } cell ||
+                !ReachesColumn(cell, eye, renderOrigin, column, out var center, out _, out _, out _))
+                continue;
+            foreach (ref readonly var instance in cell.Instances.AsSpan())
+            {
+                if ((swaying >> instance.Model & 1) == 0)
+                    continue;
+                var t = instance.Data.Translation;
+                // The margin covers the rounding of the same distance in the shader.
+                var reach = _models[instance.Model].NearEnter * 1.0001 + 1e-2;
+                if (new PropPoint(center.X + t.X, center.Y + t.Y, center.Z + t.Z).LengthSquared < reach * reach)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>How far the eye can move before a map of this column needs other casters or another part of a fade.
+    /// Inside a fade the map may lag behind by <paramref name="step"/> metres.</summary>
+    /// <remarks>The caller holds the stream gate. A change between the two meshes raises the resident revision, and blended models have an eye of their own.</remarks>
+    internal double ShadowEyeSlack(PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column, ulong casters, ulong fading,
+        double distanceFraction, double step)
+    {
+        var slack = double.MaxValue;
+        for (var slot = 0; slot < _cells.Length; slot++)
+        {
+            if (_cells[slot] is not { Instances.Length: > 0 } cell)
+                continue;
+            var local = cell.Origin.RelativeTo(renderOrigin);
+            double cellX = Along(local, column.X) - column.CenterX, cellY = Along(local, column.Y) - column.CenterY;
+            var wide = column.Radius + cell.Radius * 1.0001 + 1e-3;
+            if (Math.Abs(cellX) > wide || Math.Abs(cellY) > wide)
+                continue;
+            var center = cell.Origin.RelativeTo(eye);
+            for (var i = 0; i < cell.Instances.Length; i++)
+            {
+                ref readonly var instance = ref cell.Instances[i];
+                var index = instance.Model;
+                if ((casters >> index & 1) == 0)
+                    continue;
+                ref readonly var model = ref _models[index];
+                var t = instance.Data.Translation;
+                var reach = (float)column.Radius + ShadowReach(instance.Data.Scale, model);
+                if (MathF.Abs((float)cellX + Vector3.Dot(t, column.X)) > reach || MathF.Abs((float)cellY + Vector3.Dot(t, column.Y)) > reach)
+                    continue;
+                var distance = Math.Sqrt(new PropPoint(center.X + t.X, center.Y + t.Y, center.Z + t.Z).LengthSquared);
+                var (begin, end) = distanceFraction > 0 && (fading >> index & 1) != 0
+                    ? ModelFadeDistances(index, distanceFraction) : (double.MaxValue, double.MaxValue);
+                slack = Math.Min(slack, end == double.MaxValue ? Math.Abs(distance - model.Range)
+                    : Math.Max(distance < begin ? begin - distance : distance - end, step));
+            }
+        }
+        return slack;
     }
 
     private bool ReachesColumn(Cell cell, PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column,

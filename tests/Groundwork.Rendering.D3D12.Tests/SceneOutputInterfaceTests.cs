@@ -66,6 +66,7 @@ public sealed partial class PresentationSmokeTests
         var mask = new GpuPassShape(163, 97, 0, Scene: false, Sky: false, Props: false, FollowOn: false,
             ShadowPassKind.Disabled, ShadowPassKind.Disabled, Readback: false, Present: true);
         foreach (var (route, previous) in new[] { (shape, GpuPassPlan.SceneOutput), (mask, GpuPassPlan.Clear),
+            (shape with { ImageExposure = true, ImageGlow = true }, GpuPassPlan.SceneOutput),
             (shape with { SceneColor = false, OutputWidth = 0, OutputHeight = 0 }, GpuPassPlan.Sky) })
         {
             Assert.IsTrue(GpuPassPlan.TryCreate(route, out var plain));
