@@ -278,6 +278,8 @@ public sealed partial class PresentationSmokeTests
         var messages = diagnostics.DebugMessages;
         Assert.IsNotNull(messages);
         Console.WriteLine($"Debug warnings {messages.Warnings}, errors {messages.Errors}, corruption {messages.Corruption}, discarded {messages.Discarded}, live-object report HRESULT {messages.LiveObjectReportResult:X8}, live child objects {messages.LiveChildObjects}.");
+        foreach (var detail in messages.Details.Where(detail => detail.Severity != D3D12DebugMessageSeverity.Warning).Take(4))
+            Console.WriteLine($"DEBUG LAYER {detail.Name}: {detail.Description}");
         Assert.AreEqual(0UL, messages.Errors);
         Assert.AreEqual(0UL, messages.Corruption);
         Assert.AreEqual(0UL, messages.Discarded);

@@ -150,7 +150,7 @@ public sealed class VolumeOpticalRasterObservationTests
         // Rain keeps its small buffer in the balance of the scene output.
         var rainSnapshotBytes = rainPassSlots * passObservationBytes;
         Assert.AreEqual(8, rainSnapshotBytes);
-        // Water does the same, with color and depth in both opaque passes and one pass for a camera below it.
+        // Water does the same, with color, depth, the copy for the foreground route, one pass for a camera below it and one for spray.
         var waterSnapshotBytes = waterPassSlots * passObservationBytes;
         Assert.AreEqual(40, waterSnapshotBytes);
         // Ambient occlusion has one pass for the result and one for each scene color that takes it.

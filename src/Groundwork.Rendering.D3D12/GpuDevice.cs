@@ -384,6 +384,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             EndShadowCpuScope(shadowCpu);
         }
         _recordingNearLight = PrepareNearLight(sceneTarget, frame);
+        _compositeOwnsOpaque = ReadCompositeOwnsOpaque(frame, owner);
         var shape = new GpuPassShape(sceneTarget.Width, sceneTarget.Height,
             frame.Scene.HasValue ? ActiveMeshGeometry?.PackedBytes ?? checked((int)(VertexCount * VertexStride)) : 0,
             frame.Scene.HasValue, frame.Sky.HasValue,
@@ -400,7 +401,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             ForegroundWorld: _recordingVolumeForeground, SceneColor: UsesSceneColor, AmbientOcclusion: _recordingNearLight || PrepareAmbientOcclusion(frame),
             OutputWidth: target.Width, OutputHeight: target.Height, Rain: PrepareRain(frame),
             Water: water == WaterView.Surface, Underwater: water == WaterView.Underwater,
-            CompositeOwnsOpaque: CompositeOwnsOpaque,
+            CompositeOwnsOpaque: _compositeOwnsOpaque,
             PropShadows: shadows.Props is not null,
             PropsReceiveShadows: hasProps && shadows.Constants.Enabled && ReceivesPropShadows(frame.Scene!.Value),
             TemporalAntialiasing: PrepareTemporalAntialiasing(sceneTarget, frame, subsequent.HasValue), ImageExposure: RecordsImageExposure, ImageGlow: RecordsImageGlow,
@@ -408,6 +409,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             Lightning: PrepareLightning(frame),
             Smoke: PrepareSmoke(frame, sceneTarget),
             NearLight: _recordingNearLight,
+            Spray: water == WaterView.Surface && PrepareSpray(frame, sceneTarget),
             Particles: PrepareParticles(frame));
         // An interface covers the scene, so its buffer is no source for the next frame.
         var reusableColor = _recordingOptical || UsesSceneColor || shape.UserInterface ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
@@ -895,6 +897,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseLightning();
         ReleaseSmoke();
         ReleaseRain();
+        ReleaseSpray();
         ReleaseParticles();
         ReleaseSnowGround();
         ReleaseGroundTextures();

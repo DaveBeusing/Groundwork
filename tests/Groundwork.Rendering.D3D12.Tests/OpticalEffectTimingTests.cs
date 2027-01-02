@@ -9,7 +9,7 @@ public sealed partial class PresentationSmokeTests
     private static readonly JsonSerializerOptions OpticalTimingJson = new() { WriteIndented = true };
 
     private sealed record OpticalEffect(string Name, RenderSky Sky, bool KeepsHistory = false, float Rain = 0, float Snow = 0, bool Water = false,
-        bool Ground = false, bool Grain = false, bool Rock = false, bool Occlusion = false, bool Temporal = false, bool Shadow = false, Vector2? Smoke = null, int Smokes = 1, bool Textures = false, bool Lightning = false, bool Wet = false, bool NearLight = false, RenderImage? Image = null, bool Particles = false, bool Large = false);
+        bool SimpleWater = false, bool SunnyWater = false, bool SeabedLight = false, bool Spray = false, bool Ground = false, bool Grain = false, bool Rock = false, bool Occlusion = false, bool Temporal = false, bool Shadow = false, Vector2? Smoke = null, int Smokes = 1, bool Textures = false, bool Lightning = false, bool Wet = false, bool NearLight = false, RenderImage? Image = null, bool Particles = false, bool Large = false);
 
     private sealed record OpticalEffectTiming(string View, string Effect, int Width, int Height, double MedianMicroseconds,
         double P95Microseconds, double MedianAboveAirMicroseconds, double[] Microseconds, SkyGpuCloudPasses MedianCloudPasses,
@@ -46,7 +46,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
             // Five globe views include temporal layers; closed ice, lake, grain and cliffs add four rows.
-            Assert.HasCount(39 + 5 * 4 + 4, timings);
+            Assert.HasCount(43 + 5 * 4 + 4, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -59,7 +59,8 @@ public sealed partial class PresentationSmokeTests
                 Assert.AreEqual(shadow, timing.GetProperty("MedianCloudShadowMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect.StartsWith("layers-temporal", StringComparison.Ordinal),
                     passes.TraceMicroseconds > 0 && passes.ResolveMicroseconds > 0, effect);
-                Assert.AreEqual(effect.Contains("-rain", StringComparison.Ordinal) || effect.Contains("snow", StringComparison.Ordinal),
+                Assert.AreEqual(effect.Contains("-rain", StringComparison.Ordinal) || effect.Contains("snow", StringComparison.Ordinal) ||
+                    effect.EndsWith("-spray", StringComparison.Ordinal),
                     timing.GetProperty("MedianRainMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect == "layers-lightning", timing.GetProperty("MedianLightningMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect.Contains("smoke", StringComparison.Ordinal), timing.GetProperty("MedianSmokeMicroseconds").GetDouble() > 0, effect);
@@ -106,7 +107,9 @@ public sealed partial class PresentationSmokeTests
                 run.Gpu.TemporalAntialiasingEnabledForTests = effect.Temporal;
                 var drawn = await run.Draw(View(effect));
                 Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, drawn.Snapshot.OpticalStatus, effect.Name);
-                if (effect.Ground) first.Add(effect.Name, drawn.Pixels);
+                if (effect.Ground || effect.SunnyWater) first.Add(effect.Name, drawn.Pixels);
+                // The same sea without a drop: waves do not spray over dry land.
+                if (effect.Spray) first.Add("no-spray", (await run.Draw(View(effect) with { Water = SprayingWater(camera, 1) })).Pixels);
             }
             if (first.Count > 0)
             {
@@ -116,6 +119,8 @@ public sealed partial class PresentationSmokeTests
                 AssertGrainCoversTheImage(first["ground-textures"], first["ground-textures-rock"]);
                 AssertGrainCoversTheImage(first["ground-grain"], first["ground-wet"]);
                 AssertGrainCoversTheImage(first["ground-textures"], first["ground-textures-wet"]);
+                AssertChanges(first["clouds-reduced-water-sun"], first["clouds-reduced-water-seabed"], "seabed light");
+                AssertChanges(first["no-spray"], first["clouds-reduced-water-spray"], "spray");
             }
             run.Gpu.EnableSkyTimingForTests();
             var size = (0, 0);
@@ -163,7 +168,9 @@ public sealed partial class PresentationSmokeTests
                     Sky = effect.Sky with { Forward = down.Forward, Up = down.Up } }
                 : camera with
                 { Sky = effect.Sky, Particles = effect.Particles ? NextParticles(effect.Large) : null, Rain = effect.Rain > 0 ? NaturalRain(camera, effect.Rain) with { Snow = effect.Snow } : null,
-                    Water = effect.Water ? NaturalWater(camera, .5) : null, CloudShadows = effect.Shadow ? new(1) : null,
+                    Water = effect.Spray ? SprayingWater(camera, -.4f) : effect.Water ? NaturalWater(camera, .5) with
+                        { Simple = effect.SimpleWater, SeabedLight = effect.SeabedLight, Sunlight = effect.SunnyWater ? WaterSunlight(camera) : null } : null,
+                    CloudShadows = effect.Shadow ? new(1) : null,
                     Lightning = effect.Lightning ? Strike(camera) : null,
                     Smokes = effect.Smoke is { } radii ? Smokes(camera, radii, effect.Smokes) : null };
         }
@@ -274,6 +281,17 @@ public sealed partial class PresentationSmokeTests
             Assert.IsGreaterThan(ground / 2, changed);
         }
 
+        // An effect without its light or wind would show the time of the plain sea.
+        static void AssertChanges(OffscreenFrame without, OffscreenFrame with, string effect)
+        {
+            var changed = 0;
+            for (var y = 0; y < without.Height; y++)
+            for (var x = 0; x < without.Width; x++)
+                if (!without.ColorAt(x, y).SequenceEqual(with.ColorAt(x, y))) changed++;
+            Console.WriteLine($"OPTICAL EFFECT {effect} changes {changed} of {without.Width * without.Height} pixels");
+            Assert.IsGreaterThan(without.Width * without.Height / 200, changed, effect);
+        }
+
         // Ground before the surface, or open sea in place of ice, would show the time of something else.
         static void AssertWaterCoversTheImage(OffscreenFrame dry, OffscreenFrame wet, OffscreenFrame? sea = null)
         {
@@ -305,6 +323,24 @@ public sealed partial class PresentationSmokeTests
         var result = gpu.Device->SetStablePowerState(true);
         if (result >= 0) result = gpu.Device->GetDeviceRemovedReason();
         Assert.IsTrue(result >= 0, $"The stable clock needs the developer mode of Windows: 0x{(int)result:X8}.");
+    }
+
+    // Foam, glint, spray and the light on the ground need sunlight. It stays at night, so that both views draw them.
+    private static RenderSunlight WaterSunlight(in VolumeCamera camera) =>
+        new(Vector3.Normalize(camera.Up + .5f * Vector3.Cross(camera.Up, camera.Forward)), new(.8f), new(.2f));
+
+    // A storm over ground of one height. At this time more than 300 clouds of drops fly and cover about a quarter of the view.
+    private static RenderWater SprayingWater(in VolumeCamera camera, float groundMeters)
+    {
+        var water = NaturalWater(camera, .5);
+        var scale = water.RadiusMeters / Math.Sqrt(water.Eye.LengthSquared);
+        var up = Vector3.Normalize(new((float)water.Eye.X, (float)water.Eye.Y, (float)water.Eye.Z));
+        return water with
+        {
+            Wind = .9f, Seconds = 68, Sunlight = WaterSunlight(camera),
+            Shore = new(new(water.Eye.X * scale, water.Eye.Y * scale, water.Eye.Z * scale),
+                Vector3.Normalize(Vector3.UnitX - up * up.X), 64, 2, Enumerable.Repeat(groundMeters, 64 * 64).ToArray()),
+        };
     }
 
     // The camera looks down at the pole, where the ice of the sea has closed.
@@ -389,6 +425,10 @@ public sealed partial class PresentationSmokeTests
             new("clouds", clouds),
             new("clouds-reduced", WithReducedClouds(clouds)),
             new("clouds-reduced-water", WithReducedClouds(clouds), Water: true),
+            new("clouds-reduced-water-sun", WithReducedClouds(clouds), Water: true, SunnyWater: true),
+            new("clouds-reduced-water-seabed", WithReducedClouds(clouds), Water: true, SunnyWater: true, SeabedLight: true),
+            new("clouds-reduced-water-spray", WithReducedClouds(clouds), Water: true, SunnyWater: true, Spray: true),
+            new("clouds-reduced-water-simple", WithReducedClouds(clouds), Water: true, SimpleWater: true),
             new("layers", layers),
             new("layers-water", layers, Water: true),
             new("layers-shadow", layers, Shadow: true),
