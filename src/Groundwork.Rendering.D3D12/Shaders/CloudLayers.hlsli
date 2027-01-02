@@ -281,13 +281,8 @@ float CloudLayerDensity(CloudLayerConstants stack, CloudColumnView view, uint la
 float CloudLayersExtinction(CloudLayerConstants stack, CloudColumnView view, float3 position, uint carving, float level)
 {
     float sum = 0;
-    // The composites hold this three times. Three copies for the layers each would take too long to compile.
-#if defined(TEMPORAL_CLOUD_TRACE) && !defined(TEMPORAL_GROUND)
-    [unroll]
-#else
-    [loop]
-#endif
-    for (uint layer = 0; layer < CLOUD_LAYER_COUNT; layer++)
+    // A loop would make the shaders smaller, but WARP removes its device in some frames when the composites hold one.
+    [unroll] for (uint layer = 0; layer < CLOUD_LAYER_COUNT; layer++)
         [branch] if (stack.Shell[layer].z > 0)
             sum += CloudLayerDensity(stack, view, layer, position, carving, level) * stack.Shell[layer].z;
     return sum;
