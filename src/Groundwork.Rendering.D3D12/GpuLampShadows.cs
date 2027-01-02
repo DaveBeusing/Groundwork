@@ -24,7 +24,7 @@ internal sealed unsafe partial class GpuDevice
     // What each row of the atlas holds, and what this recording put there.
     private readonly LampShadowKey?[] _lampShadowKeys = new LampShadowKey?[RenderLampShadow.Lamps];
     private readonly LampShadowKey?[] _recordedLampShadowKeys = new LampShadowKey?[RenderLampShadow.Lamps];
-    // Props appear, fade and change their mesh with the distance to the eye, which is no part of the keys.
+    // Props appear and fade with the distance to the eye, which is no part of the keys.
     private readonly LampShadowEye[] _lampShadowEyes = new LampShadowEye[RenderLampShadow.Lamps];
     private readonly LampShadowEye[] _recordedLampShadowEyes = new LampShadowEye[RenderLampShadow.Lamps];
     private uint _lampShadowDraws;
@@ -96,7 +96,7 @@ internal sealed unsafe partial class GpuDevice
                 eye = eye with
                 {
                     Slack = eye.Dropped ? step : stream.Admission.ShadowEyeSlack(eye.Eye, scene.PropOrigin.GetValueOrDefault(), ColumnOf(shadow),
-                        state.Casters, state.FadingCasters, stream.Fade.DistanceFraction, state.BlendedCasters, step),
+                        state.Casters, state.FadingCasters, stream.Fade.DistanceFraction, step),
                 };
         }
         var moved = scene.PropEye.RelativeTo(eye.Eye);

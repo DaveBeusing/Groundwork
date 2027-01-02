@@ -137,18 +137,18 @@ public sealed partial class PropMaterialPlanTests
         for (var round = 0; round < 3000; round++)
         {
             var eye = new PropPoint(0, 45 * random.NextDouble(), 0);
-            var slack = owner.ShadowEyeSlack(eye, default, Column, 3, 3, fraction, 0, 0);
+            var slack = owner.ShadowEyeSlack(eye, default, Column, 3, 3, fraction, 0);
             var before = Select(eye);
             var move = (random.NextDouble() - .5) * 2;
             CollectionAssert.AreEqual(before, Select(eye with { Y = eye.Y + move * slack * .999 }), $"{eye} {slack} {move}");
             kept += slack > 0 ? 1 : 0;
-            // Just beyond it something changes in one of both directions, unless only a mesh waits there.
+            // Just beyond it something changes in one of both directions.
             changed += before.SequenceEqual(Select(eye with { Y = eye.Y + slack + .3 })) && before.SequenceEqual(Select(eye with { Y = eye.Y - slack - .3 })) ? 0 : 1;
         }
         Assert.IsGreaterThan(1000, kept);
         Assert.IsGreaterThan(1000, changed);
-        Assert.AreEqual(double.MaxValue, owner.ShadowEyeSlack(default, default, Column with { CenterX = 60 }, 3, 3, fraction, 0, 0));
-        Assert.AreEqual(double.MaxValue, owner.ShadowEyeSlack(default, default, Column, 0, 3, fraction, 0, 0));
+        Assert.AreEqual(double.MaxValue, owner.ShadowEyeSlack(default, default, Column with { CenterX = 60 }, 3, 3, fraction, 0));
+        Assert.AreEqual(double.MaxValue, owner.ShadowEyeSlack(default, default, Column, 0, 3, fraction, 0));
 
         uint[] Select(PropPoint eye)
         {

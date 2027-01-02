@@ -276,11 +276,11 @@ public sealed partial class PropCellAdmission
         return false;
     }
 
-    /// <summary>How far the eye can move before a map of this column needs other casters, other meshes or another part of a fade.
-    /// Inside a fade and between the two meshes the map may lag behind by <paramref name="step"/> metres.</summary>
-    /// <remarks>The caller holds the stream gate. Blended models change their shares by themselves and keep no mesh here.</remarks>
+    /// <summary>How far the eye can move before a map of this column needs other casters or another part of a fade.
+    /// Inside a fade the map may lag behind by <paramref name="step"/> metres.</summary>
+    /// <remarks>The caller holds the stream gate. A change between the two meshes raises the resident revision, and blended models have an eye of their own.</remarks>
     internal double ShadowEyeSlack(PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column, ulong casters, ulong fading,
-        double distanceFraction, ulong blended, double step)
+        double distanceFraction, double step)
     {
         var slack = double.MaxValue;
         for (var slot = 0; slot < _cells.Length; slot++)
@@ -309,8 +309,6 @@ public sealed partial class PropCellAdmission
                     ? ModelFadeDistances(index, distanceFraction) : (double.MaxValue, double.MaxValue);
                 slack = Math.Min(slack, end == double.MaxValue ? Math.Abs(distance - model.Range)
                     : Math.Max(distance < begin ? begin - distance : distance - end, step));
-                if ((blended >> index & 1) == 0 && distance <= Math.Min(end, model.Range))
-                    slack = Math.Min(slack, Math.Max(cell.Near[i] ? model.NearExit - distance : distance - model.NearEnter, step));
             }
         }
         return slack;

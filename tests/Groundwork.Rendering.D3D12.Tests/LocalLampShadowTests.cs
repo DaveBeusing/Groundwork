@@ -100,6 +100,7 @@ public sealed partial class PresentationSmokeTests
         AssertShadow(Draw(3), 3, Vector2.One);
         Assert.AreEqual(2ul, fixture.Gpu.RecordedLampShadows, "All props stay, so the map does too.");
         AssertShadow(Draw(45), 45, default);
+        _ = Draw(45); // The prop took its far mesh at the end of the last frame.
         var far = fixture.Gpu.RecordedLampShadows;
         _ = Draw(46);
         Assert.AreEqual(far, fixture.Gpu.RecordedLampShadows, "No prop comes into reach.");
