@@ -31,6 +31,6 @@ exactly, so every processor cooks the same bytes, and the asset ID names both in
 | False change between two frames | 15 % of before | 13 % of before |
 
 **Limits.** One round lobe cannot repeat the shape of every highlight. Strong bumps lose up to 13 % of their light at a
-steep view, and the faint rim far from the middle can be too bright or too dark. Stretched footprints at a flat view count
+slanted view, and the faint rim far from the middle can be too bright or too dark. Stretched footprints at a flat view count
 as round. Ground textures and the procedural grain have no highlight yet and need their own step, see
 [issue 628](https://github.com/DaveBeusing/Groundwork/issues/628).
