@@ -64,7 +64,7 @@ internal sealed unsafe partial class GpuDevice
             constants[GroundTextureSet.MaximumTextures + kind] = new(ground.Structure, ground.Repeats, ground.Larger, ground.Scattered ? 1 : 0);
             // Rounding leaves a small mean, which would tilt all distant ground.
             var mean = ground.Texture.Payload.Slice(ground.Texture.Mips[^1].Offset, 3);
-            constants[2 * GroundTextureSet.MaximumTextures + kind] = new Vector4(mean[0] - 128, mean[1] - 128, mean[2] - 128, 0) / 127;
+            constants[2 * GroundTextureSet.MaximumTextures + kind] = new(new Vector3(mean[0] - 128, mean[1] - 128, mean[2] - 128) / 127, ground.ReliefMeters);
         }
         _groundConstants->Unmap(0, null);
         UploadGroundTextures(set, description);
@@ -201,23 +201,26 @@ internal sealed unsafe partial class GpuDevice
         ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
     };
 
-    private Vector4[]? _groundShapesForTests;
+    private Vector4[]? _groundConstantsForTests;
 
     /// <summary>Scatters all kinds or none, so that one device can compare both. Needs an idle queue.</summary>
     /// <param name="repeats">Zero keeps the size of the textures. Others set it for all kinds, with a copy that is 16 times larger.</param>
-    internal void ScatterGroundForTests(bool scattered, int repeats = 0)
+    /// <param name="reliefMeters">Null keeps the relief of the textures.</param>
+    internal void ScatterGroundForTests(bool scattered, int repeats = 0, float? reliefMeters = null)
     {
         if (_groundConstants == null)
             return;
         D3D12_RANGE unread = default;
         void* mapped = null;
         Check(_groundConstants->Map(0, &unread, &mapped), "Map ground constants");
-        var shapes = new Span<Vector4>(mapped, 3 * GroundTextureSet.MaximumTextures).Slice(GroundTextureSet.MaximumTextures, GroundTextureSet.Count);
-        _groundShapesForTests ??= shapes.ToArray();
-        for (var kind = 0; kind < shapes.Length; kind++)
+        const int count = GroundTextureSet.MaximumTextures;
+        var constants = new Span<Vector4>(mapped, 3 * count);
+        _groundConstantsForTests ??= constants.ToArray();
+        for (var kind = 0; kind < GroundTextureSet.Count; kind++)
         {
-            var shape = _groundShapesForTests[kind];
-            shapes[kind] = new(shape.X, repeats > 0 ? repeats : shape.Y, repeats > 0 ? 16 : shape.Z, scattered ? 1 : 0);
+            var shape = _groundConstantsForTests[count + kind];
+            constants[count + kind] = new(shape.X, repeats > 0 ? repeats : shape.Y, repeats > 0 ? 16 : shape.Z, scattered ? 1 : 0);
+            constants[2 * count + kind].W = reliefMeters ?? _groundConstantsForTests[2 * count + kind].W;
         }
         _groundConstants->Unmap(0, null);
     }
