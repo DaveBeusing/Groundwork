@@ -22,6 +22,54 @@ $fusedTerrainShaderDefines = @('-D', 'FUSED_TERRAIN_SKY=1', '-D', 'TWILIGHT_PREV
     '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_ADAPTIVE_RATE_PIXEL=1')
 $cloudNoiseDefines = @('-D', 'VOLUME_OPTICAL_SKY=1', '-D', 'VOLUME_CLOUD_OPTICS=1', '-D', 'TWILIGHT_PREVIEW=1', '-D', 'LAYERED_CLOUDS=1')
 $shaders = @(
+    @{ EntryPoint = 'PSPropsMaterial'; Profile = 'ps_6_0'; Output = 'Old.PropsMaterial.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'PROP_MATERIALS=1') },
+    @{ EntryPoint = 'PSPropsMaterialMipTail'; Profile = 'ps_6_0'; Output = 'Old.PropsMaterialMipTail.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'PROP_MATERIALS=1') },
+    @{ EntryPoint = 'PSPropsMaterial'; Profile = 'ps_6_0'; Output = 'Old.PropsMaterialFade.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'PROP_MATERIALS=1', '-D', 'PROP_FADE=1') },
+    @{ EntryPoint = 'PSPropsMaterialMipTail'; Profile = 'ps_6_0'; Output = 'Old.PropsMaterialMipTailFade.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'PROP_MATERIALS=1', '-D', 'PROP_FADE=1') },
+    @{ EntryPoint = 'PSPropsFade'; Profile = 'ps_6_0'; Output = 'Old.PropsFade.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'PROP_FADE=1', '-D', 'NO_GROUND_SNOW=1') },
+    @{ EntryPoint = 'PSMain'; Profile = 'ps_6_0'; Output = 'Old.PropsShadowed.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'PROP_SHADOWS=1', '-D', 'NO_GROUND_SNOW=1') },
+    @{ EntryPoint = 'PSPropsFade'; Profile = 'ps_6_0'; Output = 'Old.PropsShadowedFade.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'PROP_SHADOWS=1', '-D', 'PROP_FADE=1', '-D', 'NO_GROUND_SNOW=1') },
+    @{ EntryPoint = 'PSPropsSurface'; Profile = 'ps_6_0'; Output = 'Old.PropsSurface.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'PROP_SURFACE=1', '-D', 'NO_GROUND_SNOW=1') },
+    @{ EntryPoint = 'PSPropsSurface'; Profile = 'ps_6_0'; Output = 'Old.PropsSurfaceFade.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'PROP_SURFACE=1', '-D', 'PROP_FADE=1', '-D', 'NO_GROUND_SNOW=1') },
+    @{ EntryPoint = 'PSPropsSurface'; Profile = 'ps_6_0'; Output = 'Old.PropsSurfaceShadowed.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'PROP_SURFACE=1', '-D', 'PROP_SHADOWS=1', '-D', 'NO_GROUND_SNOW=1') },
+    @{ EntryPoint = 'PSPropsSurface'; Profile = 'ps_6_0'; Output = 'Old.PropsSurfaceShadowedFade.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'PROP_SURFACE=1', '-D', 'PROP_SHADOWS=1', '-D', 'PROP_FADE=1', '-D', 'NO_GROUND_SNOW=1') },
+    @{ EntryPoint = 'PSPropsSurface'; Profile = 'ps_6_0'; Output = 'Old.PropsLeaves.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'PROP_SURFACE=1', '-D', 'PROP_LEAVES=1', '-D', 'NO_GROUND_SNOW=1') },
+    @{ EntryPoint = 'PSPropsSurface'; Profile = 'ps_6_0'; Output = 'Old.PropsLeavesFade.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'PROP_SURFACE=1', '-D', 'PROP_LEAVES=1', '-D', 'PROP_FADE=1', '-D', 'NO_GROUND_SNOW=1') },
+    @{ EntryPoint = 'PSPropsSurface'; Profile = 'ps_6_0'; Output = 'Old.PropsLeavesShadowed.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'PROP_SURFACE=1', '-D', 'PROP_LEAVES=1', '-D', 'PROP_SHADOWS=1', '-D', 'NO_GROUND_SNOW=1') },
+    @{ EntryPoint = 'PSPropsSurface'; Profile = 'ps_6_0'; Output = 'Old.PropsLeavesShadowedFade.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'PROP_SURFACE=1', '-D', 'PROP_LEAVES=1', '-D', 'PROP_SHADOWS=1', '-D', 'PROP_FADE=1', '-D', 'NO_GROUND_SNOW=1') },
+    @{ EntryPoint = 'PSMain'; Profile = 'ps_6_0'; Output = 'Old.PropsColor.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'NO_GROUND_SNOW=1') },
+    @{ EntryPoint = 'PSShadow'; Profile = 'ps_6_0'; Output = 'Old.ShadowTerrain.ps.dxil'; Source = 'OldCube.hlsl' },
+    @{ EntryPoint = 'PSTexture'; Profile = 'ps_6_0'; Output = 'Old.TextureTerrain.ps.dxil'; Source = 'OldCube.hlsl' },
+    @{ EntryPoint = 'PSShadowTexture'; Profile = 'ps_6_0'; Output = 'Old.TextureShadowTerrain.ps.dxil'; Source = 'OldCube.hlsl' },
+    @{ EntryPoint = 'PSPbrTerrain'; Profile = 'ps_6_0'; Output = 'Old.PbrTerrain.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'TERRAIN_PBR=1') },
+    @{ EntryPoint = 'PSPbrShadowTerrain'; Profile = 'ps_6_0'; Output = 'Old.PbrShadowTerrain.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'TERRAIN_PBR=1') },
+    @{ EntryPoint = 'PSPbrTerrain'; Profile = 'ps_6_0'; Output = 'Old.TerrainAppearance.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'TERRAIN_PBR=1', '-D', 'TERRAIN_APPEARANCE=1') },
+    @{ EntryPoint = 'PSPbrShadowTerrain'; Profile = 'ps_6_0'; Output = 'Old.TerrainAppearanceShadow.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'TERRAIN_PBR=1', '-D', 'TERRAIN_APPEARANCE=1') },
+    @{ EntryPoint = 'PSMain'; Profile = 'ps_6_0'; Output = 'Old.Cube.ps.dxil'; Source = 'OldCube.hlsl' },
+    @{ EntryPoint = 'TerrainAtlasPS'; Profile = 'ps_6_4'; Output = 'Old.Preview.TerrainAtlasSky.ps.dxil'; Source = 'OldTerrainAtlasSky.hlsl'; Defines = @('-D', 'FUSED_TERRAIN_SKY=1', '-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_PREFILTER=1', '-D', 'SKY_ADAPTIVE_RATE_PIXEL=1') },
+    @{ EntryPoint = 'TerrainFlatPS'; Profile = 'ps_6_0'; Output = 'Old.Preview.TerrainFlatSky.ps.dxil'; Source = 'OldTerrainFlatSky.hlsl' },
+    @{ EntryPoint = 'TerrainAtlasPS'; Profile = 'ps_6_4'; Output = 'Old.Preview.TerrainExteriorSky.ps.dxil'; Source = 'OldTerrainAtlasSky.hlsl'; Defines = @('-D', 'FUSED_TERRAIN_SKY=1', '-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_SCATTERING_ATLAS=1', '-D', 'SKY_EXTERIOR_PREFILTER=1', '-D', 'SKY_ADAPTIVE_RATE_PIXEL=1') },
+    @{ EntryPoint = 'TerrainAtlasPS'; Profile = 'ps_6_4'; Output = 'Old.Preview.TerrainAtlasShadowSky.ps.dxil'; Source = 'OldTerrainAtlasSky.hlsl'; Defines = $fusedTerrainShaderDefines + @('-D', 'SKY_PREFILTER=1', '-D', 'FUSED_TERRAIN_SHADOW=1') },
+    @{ EntryPoint = 'TerrainAtlasPS'; Profile = 'ps_6_4'; Output = 'Old.Preview.TerrainAtlasAppearanceSky.ps.dxil'; Source = 'OldTerrainAtlasSky.hlsl'; Defines = $fusedTerrainShaderDefines + @('-D', 'SKY_PREFILTER=1', '-D', 'TERRAIN_PBR=1', '-D', 'TERRAIN_APPEARANCE=1', '-D', 'FUSED_SKY_CHART_QUADS=1', '-D', 'SKY_FALLBACK_ATLAS=1') },
+    @{ EntryPoint = 'TerrainAtlasPS'; Profile = 'ps_6_4'; Output = 'Old.Preview.TerrainAtlasAppearanceFilteredSky.ps.dxil'; Source = 'OldTerrainAtlasSky.hlsl'; Defines = $fusedTerrainShaderDefines + @('-D', 'SKY_PREFILTER=1', '-D', 'TERRAIN_PBR=1', '-D', 'TERRAIN_APPEARANCE=1', '-D', 'TERRAIN_FILTERED=1', '-D', 'FUSED_SKY_CHART_QUADS=1', '-D', 'SKY_FALLBACK_ATLAS=1') },
+    @{ EntryPoint = 'TerrainAtlasPS'; Profile = 'ps_6_4'; Output = 'Old.Preview.TerrainAtlasAppearanceShadowSky.ps.dxil'; Source = 'OldTerrainAtlasSky.hlsl'; Defines = $fusedTerrainShaderDefines + @('-D', 'SKY_PREFILTER=1', '-D', 'TERRAIN_PBR=1', '-D', 'TERRAIN_APPEARANCE=1', '-D', 'FUSED_TERRAIN_SHADOW=1') },
+    @{ EntryPoint = 'TerrainAtlasPS'; Profile = 'ps_6_4'; Output = 'Old.Preview.TerrainAtlasAppearanceFilteredShadowSky.ps.dxil'; Source = 'OldTerrainAtlasSky.hlsl'; Defines = $fusedTerrainShaderDefines + @('-D', 'SKY_PREFILTER=1', '-D', 'TERRAIN_PBR=1', '-D', 'TERRAIN_APPEARANCE=1', '-D', 'TERRAIN_FILTERED=1', '-D', 'FUSED_TERRAIN_SHADOW=1') },
+    @{ EntryPoint = 'TerrainAtlasPS'; Profile = 'ps_6_4'; Output = 'Old.Preview.TerrainAtlasPbrSky.ps.dxil'; Source = 'OldTerrainAtlasSky.hlsl'; Defines = $fusedTerrainShaderDefines + @('-D', 'SKY_PREFILTER=1', '-D', 'TERRAIN_PBR=1') },
+    @{ EntryPoint = 'TerrainAtlasPS'; Profile = 'ps_6_4'; Output = 'Old.Preview.TerrainAtlasPbrShadowSky.ps.dxil'; Source = 'OldTerrainAtlasSky.hlsl'; Defines = $fusedTerrainShaderDefines + @('-D', 'SKY_PREFILTER=1', '-D', 'TERRAIN_PBR=1', '-D', 'FUSED_TERRAIN_SHADOW=1') },
+    @{ EntryPoint = 'TerrainAtlasPS'; Profile = 'ps_6_4'; Output = 'Old.Preview.TerrainExteriorShadowSky.ps.dxil'; Source = 'OldTerrainAtlasSky.hlsl'; Defines = $fusedTerrainShaderDefines + @('-D', 'SKY_EXTERIOR_PREFILTER=1', '-D', 'FUSED_TERRAIN_SHADOW=1') },
+    @{ EntryPoint = 'TerrainAtlasPS'; Profile = 'ps_6_4'; Output = 'Old.Preview.TerrainExteriorAppearanceSky.ps.dxil'; Source = 'OldTerrainAtlasSky.hlsl'; Defines = $fusedTerrainShaderDefines + @('-D', 'SKY_EXTERIOR_PREFILTER=1', '-D', 'TERRAIN_PBR=1', '-D', 'TERRAIN_APPEARANCE=1') },
+    @{ EntryPoint = 'TerrainAtlasPS'; Profile = 'ps_6_4'; Output = 'Old.Preview.TerrainExteriorAppearanceFilteredSky.ps.dxil'; Source = 'OldTerrainAtlasSky.hlsl'; Defines = $fusedTerrainShaderDefines + @('-D', 'SKY_EXTERIOR_PREFILTER=1', '-D', 'TERRAIN_PBR=1', '-D', 'TERRAIN_APPEARANCE=1', '-D', 'TERRAIN_FILTERED=1') },
+    @{ EntryPoint = 'TerrainAtlasPS'; Profile = 'ps_6_4'; Output = 'Old.Preview.TerrainExteriorAppearanceShadowSky.ps.dxil'; Source = 'OldTerrainAtlasSky.hlsl'; Defines = $fusedTerrainShaderDefines + @('-D', 'SKY_EXTERIOR_PREFILTER=1', '-D', 'TERRAIN_PBR=1', '-D', 'TERRAIN_APPEARANCE=1', '-D', 'FUSED_TERRAIN_SHADOW=1') },
+    @{ EntryPoint = 'TerrainAtlasPS'; Profile = 'ps_6_4'; Output = 'Old.Preview.TerrainExteriorAppearanceFilteredShadowSky.ps.dxil'; Source = 'OldTerrainAtlasSky.hlsl'; Defines = $fusedTerrainShaderDefines + @('-D', 'SKY_EXTERIOR_PREFILTER=1', '-D', 'TERRAIN_PBR=1', '-D', 'TERRAIN_APPEARANCE=1', '-D', 'TERRAIN_FILTERED=1', '-D', 'FUSED_TERRAIN_SHADOW=1') },
+    @{ EntryPoint = 'TerrainAtlasPS'; Profile = 'ps_6_4'; Output = 'Old.Preview.TerrainExteriorPbrSky.ps.dxil'; Source = 'OldTerrainAtlasSky.hlsl'; Defines = $fusedTerrainShaderDefines + @('-D', 'SKY_EXTERIOR_PREFILTER=1', '-D', 'TERRAIN_PBR=1') },
+    @{ EntryPoint = 'TerrainAtlasPS'; Profile = 'ps_6_4'; Output = 'Old.Preview.TerrainExteriorPbrShadowSky.ps.dxil'; Source = 'OldTerrainAtlasSky.hlsl'; Defines = $fusedTerrainShaderDefines + @('-D', 'SKY_EXTERIOR_PREFILTER=1', '-D', 'TERRAIN_PBR=1', '-D', 'FUSED_TERRAIN_SHADOW=1') },
+    @{ EntryPoint = 'PSPbrTerrain'; Profile = 'ps_6_0'; Output = 'Old.Preview.PbrTerrain.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'TERRAIN_PBR=1') },
+    @{ EntryPoint = 'PSPbrShadowTerrain'; Profile = 'ps_6_0'; Output = 'Old.Preview.PbrShadowTerrain.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'TERRAIN_PBR=1') },
+    @{ EntryPoint = 'PSPbrTerrain'; Profile = 'ps_6_0'; Output = 'Old.Preview.TerrainAppearance.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'TERRAIN_PBR=1', '-D', 'TERRAIN_APPEARANCE=1') },
+    @{ EntryPoint = 'PSPbrTerrain'; Profile = 'ps_6_0'; Output = 'Old.TerrainAppearanceFiltered.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'TERRAIN_PBR=1', '-D', 'TERRAIN_APPEARANCE=1', '-D', 'TERRAIN_FILTERED=1') },
+    @{ EntryPoint = 'PSPbrTerrain'; Profile = 'ps_6_0'; Output = 'Old.Preview.TerrainAppearanceSingleAxis.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'TERRAIN_PBR=1', '-D', 'TERRAIN_APPEARANCE=1', '-D', 'TERRAIN_SINGLE_AXIS=1') },
+    @{ EntryPoint = 'PSPbrShadowTerrain'; Profile = 'ps_6_0'; Output = 'Old.Preview.TerrainAppearanceShadow.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'TERRAIN_PBR=1', '-D', 'TERRAIN_APPEARANCE=1') },
+    @{ EntryPoint = 'PSPbrShadowTerrain'; Profile = 'ps_6_0'; Output = 'Old.TerrainAppearanceFilteredShadow.ps.dxil'; Source = 'OldCube.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'TERRAIN_PBR=1', '-D', 'TERRAIN_APPEARANCE=1', '-D', 'TERRAIN_FILTERED=1') },
     @{ EntryPoint = 'OpticalPS'; Profile = 'ps_6_0'; Output = 'Optical.ps.dxil'; Source = 'Optical.hlsl' },
     @{ EntryPoint = 'OpticalPS'; Profile = 'ps_6_0'; Output = 'VolumeOptical.ps.dxil'; Source = 'Optical.hlsl'; Defines = @('-D', 'VOLUME_OPTICAL_SKY=1', '-D', 'TWILIGHT_PREVIEW=1') },
     @{ EntryPoint = 'OpticalPS'; Profile = 'ps_6_0'; Output = 'VolumeCloudOptical.ps.dxil'; Source = 'Optical.hlsl'; Defines = @('-D', 'VOLUME_OPTICAL_SKY=1', '-D', 'VOLUME_CLOUD_OPTICS=1', '-D', 'TWILIGHT_PREVIEW=1') },
@@ -185,7 +233,7 @@ $shaders = @(
     @{ EntryPoint = 'SkyLookupCS'; Profile = 'cs_6_0'; Output = 'SkyLookup.cs.dxil'; Source = 'Sky.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1', '-D', 'SKY_LOOKUP=1') }
 )
 foreach ($shader in $shaders) {
-    if ($shader.Source -cin @('SkyScatteringAtlas.hlsl', 'TerrainAtlasSky.hlsl')) {
+    if ($shader.Source -cin @('SkyScatteringAtlas.hlsl', 'TerrainAtlasSky.hlsl', 'OldTerrainAtlasSky.hlsl')) {
         $shader.Defines += @('-D', 'SKY_PACKED_SCATTERING_ATLAS=1')
     }
 }

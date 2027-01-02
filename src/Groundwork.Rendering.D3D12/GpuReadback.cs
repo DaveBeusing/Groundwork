@@ -243,6 +243,7 @@ internal sealed unsafe partial class GpuDevice
                 var unwritten = new D3D12_RANGE();
                 _buffer->Unmap(0, &unwritten);
             }
+            lock (ShaderComparison.Frames) ShaderComparison.Frames.Add((width, [.. colors], [.. depths]));
             return new OffscreenFrame(width, colors, depths);
         }
 

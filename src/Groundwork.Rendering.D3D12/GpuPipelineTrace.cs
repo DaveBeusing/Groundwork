@@ -27,8 +27,11 @@ internal sealed unsafe partial class GpuDevice
         return result;
     }
 
-    private long StartPipeline() => _pipelineTrace is null ? 0 : Stopwatch.GetTimestamp();
+    private static long StartPipeline() => Stopwatch.GetTimestamp();
 
-    private void RecordPipeline(string shader, long started, HRESULT result) =>
+    private void RecordPipeline(string shader, long started, HRESULT result)
+    {
+        lock (ShaderComparison.Pipelines) ShaderComparison.Pipelines.Add((shader, Stopwatch.GetElapsedTime(started).TotalMilliseconds));
         _pipelineTrace?.Record(new(shader, started, Stopwatch.GetTimestamp(), result.Value));
+    }
 }

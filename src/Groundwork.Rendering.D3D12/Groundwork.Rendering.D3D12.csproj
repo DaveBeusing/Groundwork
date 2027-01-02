@@ -32,6 +32,54 @@
     <Exec Command="pwsh -NoProfile -File &quot;$(MSBuildThisFileDirectory)../../eng/Build-D3D12Shaders.ps1&quot; -OutputDirectory &quot;$(_ShaderDirectory)&quot; $(_DxcArguments)" />
     <ItemGroup>
       <EmbeddedResource Include="$(_ShaderDirectory)/prop-position-profile.bin" LogicalName="prop-position-profile.bin" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.PropsMaterial.ps.dxil" LogicalName="Old.PropsMaterial.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.PropsMaterialMipTail.ps.dxil" LogicalName="Old.PropsMaterialMipTail.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.PropsMaterialFade.ps.dxil" LogicalName="Old.PropsMaterialFade.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.PropsMaterialMipTailFade.ps.dxil" LogicalName="Old.PropsMaterialMipTailFade.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.PropsFade.ps.dxil" LogicalName="Old.PropsFade.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.PropsShadowed.ps.dxil" LogicalName="Old.PropsShadowed.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.PropsShadowedFade.ps.dxil" LogicalName="Old.PropsShadowedFade.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.PropsSurface.ps.dxil" LogicalName="Old.PropsSurface.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.PropsSurfaceFade.ps.dxil" LogicalName="Old.PropsSurfaceFade.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.PropsSurfaceShadowed.ps.dxil" LogicalName="Old.PropsSurfaceShadowed.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.PropsSurfaceShadowedFade.ps.dxil" LogicalName="Old.PropsSurfaceShadowedFade.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.PropsLeaves.ps.dxil" LogicalName="Old.PropsLeaves.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.PropsLeavesFade.ps.dxil" LogicalName="Old.PropsLeavesFade.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.PropsLeavesShadowed.ps.dxil" LogicalName="Old.PropsLeavesShadowed.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.PropsLeavesShadowedFade.ps.dxil" LogicalName="Old.PropsLeavesShadowedFade.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.PropsColor.ps.dxil" LogicalName="Old.PropsColor.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.ShadowTerrain.ps.dxil" LogicalName="Old.ShadowTerrain.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.TextureTerrain.ps.dxil" LogicalName="Old.TextureTerrain.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.TextureShadowTerrain.ps.dxil" LogicalName="Old.TextureShadowTerrain.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.PbrTerrain.ps.dxil" LogicalName="Old.PbrTerrain.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.PbrShadowTerrain.ps.dxil" LogicalName="Old.PbrShadowTerrain.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.TerrainAppearance.ps.dxil" LogicalName="Old.TerrainAppearance.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.TerrainAppearanceShadow.ps.dxil" LogicalName="Old.TerrainAppearanceShadow.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Cube.ps.dxil" LogicalName="Old.Cube.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.TerrainAtlasSky.ps.dxil" LogicalName="Old.Preview.TerrainAtlasSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.TerrainFlatSky.ps.dxil" LogicalName="Old.Preview.TerrainFlatSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.TerrainExteriorSky.ps.dxil" LogicalName="Old.Preview.TerrainExteriorSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.TerrainAtlasShadowSky.ps.dxil" LogicalName="Old.Preview.TerrainAtlasShadowSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.TerrainAtlasAppearanceSky.ps.dxil" LogicalName="Old.Preview.TerrainAtlasAppearanceSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.TerrainAtlasAppearanceFilteredSky.ps.dxil" LogicalName="Old.Preview.TerrainAtlasAppearanceFilteredSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.TerrainAtlasAppearanceShadowSky.ps.dxil" LogicalName="Old.Preview.TerrainAtlasAppearanceShadowSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.TerrainAtlasAppearanceFilteredShadowSky.ps.dxil" LogicalName="Old.Preview.TerrainAtlasAppearanceFilteredShadowSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.TerrainAtlasPbrSky.ps.dxil" LogicalName="Old.Preview.TerrainAtlasPbrSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.TerrainAtlasPbrShadowSky.ps.dxil" LogicalName="Old.Preview.TerrainAtlasPbrShadowSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.TerrainExteriorShadowSky.ps.dxil" LogicalName="Old.Preview.TerrainExteriorShadowSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.TerrainExteriorAppearanceSky.ps.dxil" LogicalName="Old.Preview.TerrainExteriorAppearanceSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.TerrainExteriorAppearanceFilteredSky.ps.dxil" LogicalName="Old.Preview.TerrainExteriorAppearanceFilteredSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.TerrainExteriorAppearanceShadowSky.ps.dxil" LogicalName="Old.Preview.TerrainExteriorAppearanceShadowSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.TerrainExteriorAppearanceFilteredShadowSky.ps.dxil" LogicalName="Old.Preview.TerrainExteriorAppearanceFilteredShadowSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.TerrainExteriorPbrSky.ps.dxil" LogicalName="Old.Preview.TerrainExteriorPbrSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.TerrainExteriorPbrShadowSky.ps.dxil" LogicalName="Old.Preview.TerrainExteriorPbrShadowSky.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.PbrTerrain.ps.dxil" LogicalName="Old.Preview.PbrTerrain.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.PbrShadowTerrain.ps.dxil" LogicalName="Old.Preview.PbrShadowTerrain.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.TerrainAppearance.ps.dxil" LogicalName="Old.Preview.TerrainAppearance.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.TerrainAppearanceFiltered.ps.dxil" LogicalName="Old.TerrainAppearanceFiltered.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.TerrainAppearanceSingleAxis.ps.dxil" LogicalName="Old.Preview.TerrainAppearanceSingleAxis.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.Preview.TerrainAppearanceShadow.ps.dxil" LogicalName="Old.Preview.TerrainAppearanceShadow.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Old.TerrainAppearanceFilteredShadow.ps.dxil" LogicalName="Old.TerrainAppearanceFilteredShadow.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/PropsMaterial.vs.dxil" LogicalName="PropsMaterial.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/PropsMaterial.ps.dxil" LogicalName="PropsMaterial.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/PropsMaterialMipTail.ps.dxil" LogicalName="PropsMaterialMipTail.ps.dxil" WithCulture="false" />

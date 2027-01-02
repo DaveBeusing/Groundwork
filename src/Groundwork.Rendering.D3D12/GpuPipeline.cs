@@ -610,6 +610,11 @@ internal sealed unsafe partial class GpuDevice
 
     private static byte[] LoadShader(string name)
     {
+        if (ShaderComparison.Old && typeof(GpuDevice).Assembly.GetManifestResourceInfo("Old." + name) is not null)
+        {
+            name = "Old." + name;
+            lock (ShaderComparison.Used) ShaderComparison.Used.Add(name);
+        }
         using var stream = typeof(GpuDevice).Assembly.GetManifestResourceStream(name)
             ?? throw new InvalidOperationException($"Missing embedded shader {name}.");
         var shader = new byte[checked((int)stream.Length)];
@@ -1541,4 +1546,12 @@ internal sealed unsafe partial class GpuDevice
     internal readonly record struct DrawConstants(Matrix4x4 WorldViewProjection, Vector4 Tint,
         Vector4 FogColorOpacity, Vector4 FogDepth, Vector4 SunDirection, Vector4 SunDirect, Vector4 SunAmbient);
     private readonly record struct GpuVertex(Vector3 Position, uint Color);
+}
+
+internal static class ShaderComparison
+{
+    internal static volatile bool Old;
+    internal static readonly HashSet<string> Used = [];
+    internal static readonly List<(int Width, byte[] Colors, float[] Depths)> Frames = [];
+    internal static readonly List<(string Shader, double Milliseconds)> Pipelines = [];
 }
