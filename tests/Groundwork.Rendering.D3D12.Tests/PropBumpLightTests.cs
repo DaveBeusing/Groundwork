@@ -44,6 +44,7 @@ public sealed partial class PresentationSmokeTests
                 if (Vector3.Dot(sun, normal) < 0.05f)
                     continue;
                 var picture = Draw(sun);
+                var full = height == 0 ? Draw(sun, full: true) : null;
                 for (var y = 26; y < 38; y += 2)
                 for (var x = 31; x < 34; x++)
                 {
@@ -54,13 +55,20 @@ public sealed partial class PresentationSmokeTests
                     var plain = BumpLight.Evaluate(normal, view, sun, color, metallic, red / 255.0, red / 255.0);
                     var light = keeps ? BumpLight.Evaluate(normal, view, sun, color, metallic, red / 255.0, green / 255.0) : plain;
                     for (var channel = 0; channel < 3; channel++)
+                    {
                         Assert.AreEqual(Math.Min(255, 255 * light[channel]), picture.ColorAt(x, y)[channel], 1.5, $"Pixel {x}, {y} sun {sun} {keeps}");
+                        if (full is not null)
+                            Assert.AreEqual(Math.Min(255, 255 * Math.PI * light[channel]), full.ColorAt(x, y)[channel], 3, $"Full sunlight at {x}, {y} sun {sun} {keeps}");
+                    }
                     compared++;
                     changed += 255 * (light - plain).Length() > 3 ? 1 : 0;
                 }
             }
 
-            OffscreenFrame Draw(Vector3 sun) => fixture.DrawLit(cut, camera => camera with { TerrainShadows = false, Sunlight = new(sun, Vector3.One, default) });
+            OffscreenFrame Draw(Vector3 sun, bool full = false) => fixture.DrawLit(cut, camera => camera with
+            {
+                TerrainShadows = false, Sunlight = new(sun, Vector3.One, default) { FullOnMaterials = full },
+            });
         }
         Assert.IsGreaterThan(200, compared);
         if (fine < roughness && tilt != 0)

@@ -150,7 +150,7 @@ internal sealed unsafe partial class GpuDevice
             if (style != FusedTerrainStyle.Color)
             {
                 EnsureFusedLitAtlasDescriptors();
-                WriteFusedLitTerrainConstants(slot + FusedSkyConstantStride, terrain, scene.View, shadows,
+                WriteFusedLitTerrainConstants(slot + FusedSkyConstantStride, terrain, scene, shadows,
                     terrainAppearance, material);
             }
 
@@ -188,9 +188,9 @@ internal sealed unsafe partial class GpuDevice
         var terrain = background.Terrain;
         ID3D12PipelineState* materialPipeline = null;
         if (terrainAppearance)
-            materialPipeline = BindTerrainAppearance(commands, scene.View, terrain, shadows);
+            materialPipeline = BindTerrainAppearance(commands, scene, terrain, shadows);
         else if (material is not null)
-            materialPipeline = BindTerrainPbr(commands, scene.View, terrain, shadows, material);
+            materialPipeline = BindTerrainPbr(commands, scene, terrain, shadows, material);
         else if (shadows.Enabled)
             BindShadowTerrain(commands, terrain, shadows);
         else
@@ -423,15 +423,15 @@ internal sealed unsafe partial class GpuDevice
         return pipeline;
     }
 
-    private static void WriteFusedLitTerrainConstants(byte* slot, in DrawConstants terrain, in Matrix4x4 view,
+    private static void WriteFusedLitTerrainConstants(byte* slot, in DrawConstants terrain, in RenderScene scene,
         ShadowConstants shadows, bool appearance, PbrMaterialDescriptor? material)
     {
-        var constants = appearance ? terrain with { Tint = new(HalfEye(view), 0), SunDirection = ParallelLight(terrain, view) } : terrain;
+        var constants = appearance ? PrepareAppearanceDrawConstants(terrain, scene) : terrain;
         if (material is not null)
         {
-            constants = PreparePbrDrawConstants(terrain, view, material);
+            constants = PreparePbrDrawConstants(terrain, scene, material);
             shadows = shadows with { LightZ = shadows.LightZ with { W = material.Emissive.Z } };
-            *(Vector3*)(slot + (FrameConstantCount + ShadowConstantCount) * sizeof(float)) = HalfEye(view);
+            *(Vector3*)(slot + (FrameConstantCount + ShadowConstantCount) * sizeof(float)) = HalfEye(scene.View);
         }
         *(DrawConstants*)slot = constants;
         *(ShadowConstants*)(slot + FrameConstantCount * sizeof(float)) = shadows;
