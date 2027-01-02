@@ -29,8 +29,8 @@ weight of the third one is taken from both, so no texture appears at once. The
 higher texel wins within a narrow range, so stones stay above the grass.
 
 **Projection.** Each texture is projected along the axes of the planet, along
-at most two of them for each pixel. It therefore has no seam and no stretched
-cliff. Every texture repeats a whole number of times in 256 m, and the renderer
+at most two of them for each pixel. Up to 30 degrees from an axis there is only
+one, which stretches by 15 % at most. It therefore has no seam and no stretched cliff. Every texture repeats a whole number of times in 256 m, and the renderer
 passes the origin of the local frame modulo 256 m. A new render origin or a
 terrain edit does not move it. Two coarse layers of the grain noise hide the
 repeats. Geometry, depth, shadows and collision stay the same.
@@ -40,7 +40,7 @@ triangles with two corners for each repeat. A hash of the canonical corner gives
 piece its own shift and turn, and slopes turn with it. The two strongest pieces
 blend in a narrow line that follows the height of the texture, so stones stay
 whole. The mix is scaled by the length of its shares and keeps its contrast. About
-half of the pixels need one sample instead of two. Where a repeat covers fewer
+two thirds of the pixels need one sample instead of two. Where a repeat covers fewer
 than 16 pixels, the kind turns back into the plain texture, and below eight pixels it costs
 nothing. Between these sizes a pixel reads both, so up to three samples instead of one.
 Use it for ground without a direction. Planks, sand with ripples or snow with wind ridges would turn.
@@ -96,8 +96,11 @@ pass, and 0.27 ms with the rock structure. The limit without that structure is
 `ground-textures` minus `ground`. The foreground route draws the terrain twice,
 so a frame pays it twice. Steep ground with two projections and the change to the
 larger copy are not measured, and neither are cliffs on textures.
-Scattered kinds have the proposed limit of 0.15 ms more with ground over the whole screen.
+Scattered kinds have the limit of 0.15 ms more with ground over the whole screen.
 `ground-textures-small` is the costly case, where a larger copy takes over in the middle of the image.
-Depth has the proposed limit of 0.25 ms more while looking at the ground, `ground-textures-deep`
-minus `ground-textures`. With scattered pieces each step reads one or two samples,
-see `ground-textures-deep-scattered`.
+The first version took 0.26 and 0.35 ms more. It read two projections on almost all ground
+and both pieces on half of it. The current one is not measured yet. The ground of these views has one projection.
+Depth has the limit of 0.25 ms more while looking at the ground, `ground-textures-deep`
+minus `ground-textures`. It took 0.17 ms. With scattered pieces, `ground-textures-deep-scattered` minus
+`ground-textures-scattered`, it took 0.46 ms, because every step looked for its pieces again. Now a ray keeps
+the two pieces at its pixel, which is not measured yet.
