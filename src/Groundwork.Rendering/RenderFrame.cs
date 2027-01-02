@@ -59,6 +59,9 @@ public readonly record struct RenderScene(
     /// <summary>Optional rain around the camera. Only the scene color output draws it.</summary>
     public RenderRain? Rain { get; init; }
 
+    /// <summary>Optional flashes of a storm. Only the scene color output draws them.</summary>
+    public RenderLightning? Lightning { get; init; }
+
     /// <summary>Optional sea around the planet. Only the scene color output draws it.</summary>
     public RenderWater? Water { get; init; }
 

@@ -89,6 +89,7 @@ try {
             resolveUs = Get-Median @($_.Group.MedianCloudPasses.ResolveMicroseconds)
             compositeUs = Get-Median @($_.Group.MedianCloudPasses.CompositeMicroseconds)
             rainUs = Get-Median @($_.Group.MedianRainMicroseconds)
+            lightningUs = Get-Median @($_.Group.MedianLightningMicroseconds)
             waterUs = Get-Median @($_.Group.MedianWaterMicroseconds)
             terrainUs = Get-Median @($_.Group.MedianTerrainMicroseconds)
             cloudShadowUs = Get-Median @($_.Group.MedianCloudShadowMicroseconds)
