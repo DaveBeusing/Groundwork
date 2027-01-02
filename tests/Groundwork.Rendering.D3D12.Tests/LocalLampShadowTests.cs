@@ -84,6 +84,41 @@ public sealed partial class PresentationSmokeTests
         }, 96, 96);
     }
 
+    /// <summary>The distance to the eye decides which props exist. A still lamp must follow it, and else keep its map.</summary>
+    [TestMethod]
+    [DataRow(0f)]
+    [DataRow(0.15f)]
+    public void WarpLampShadowsFollowPropsThatTheEyeReaches(float fade)
+    {
+        var wall = new RenderMeshRegion([new(LampWall(new(0, 0, -6), Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, 20), Vector3.Zero)]);
+        // The prop stands at -5 and shows up to 40 m away.
+        using var fixture = new PropUvFixture(warp: true, castsShadow: true, terrain: wall, fade: new(default, fade));
+        var lamp = new RenderLamp(new(0.2f, 0.1f, -3), new(6, 5, 4), 12) { CastsShadow = true };
+        _ = Draw(0); // The first frame uploads the prop.
+        AssertShadow(Draw(0), 0, Vector2.One);
+        Assert.AreEqual(2ul, fixture.Gpu.RecordedLampShadows);
+        AssertShadow(Draw(3), 3, Vector2.One);
+        Assert.AreEqual(2ul, fixture.Gpu.RecordedLampShadows, "All props stay, so the map does too.");
+        AssertShadow(Draw(45), 45, default);
+        var far = fixture.Gpu.RecordedLampShadows;
+        _ = Draw(46);
+        Assert.AreEqual(far, fixture.Gpu.RecordedLampShadows, "No prop comes into reach.");
+        AssertShadow(Draw(3), 3, Vector2.One);
+        Assert.AreEqual(far + 1, fixture.Gpu.RecordedLampShadows);
+
+        float Field(float z) => 2 * MathF.Atan(2.5f / (z + 6));
+
+        OffscreenFrame Draw(float z) => fixture.DrawLit(null, camera => camera with
+        {
+            Position = new(0, 0, z), FieldOfView = Field(z), NearPlane = 1,
+            Tint = new(0.5f, 0.5f, 0.5f, 1), TerrainShadows = false, Sunlight = LampNight, Lamps = [lamp],
+        }, 96, 96);
+
+        void AssertShadow(OffscreenFrame picture, float z, Vector2 half) => AssertLampRays(picture,
+            new(Matrix4x4.Identity, Vector4.One, Matrix4x4.CreateTranslation(0, 0, -z), Field(z), 1, 100), lamp,
+            Vector3.UnitZ, -6, Vector3.UnitX, Vector3.UnitY, half, -5);
+    }
+
     [TestMethod]
     public void WarpLampShadowsServeFourLampsAtOnce()
     {

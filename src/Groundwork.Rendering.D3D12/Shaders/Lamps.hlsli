@@ -37,7 +37,7 @@ float3 LampColor(uint lamp, float3 local, out float3 away, out float3 toLight)
 }
 
 // Share of the light that reaches a point whose way to the lamp is given.
-float LampVisibility(uint lamp, uint4 lamps, float3 away, float3 normal, float normalLight)
+float LampVisibility(uint lamp, uint4 lamps, float3 away, float3 normal)
 {
     bool4 rows = lamps == lamp;
     if (!any(rows))
@@ -45,10 +45,12 @@ float LampVisibility(uint lamp, uint4 lamps, float3 away, float3 normal, float n
     uint row = rows.x ? 0 : rows.y ? 1 : rows.z ? 2 : 3;
     float3 place = -away;
     float3 size = abs(place);
-    // The filter takes texels up to one and a half away on both axes. Lifted along its normal by that reach, a plane does
-    // not shade itself.
+    // The filter takes texels up to one and a half away on both axes. A plane does not shade itself when it is lifted along its
+    // normal by that reach times the parts of the normal across the axis of the face. The two largest parts serve every face,
+    // also where the lift leads to the next one. RenderLampShadow.Lift is the twin.
     float texel = 2 * max(max(size.x, size.y), size.z) / (LAMP_SHADOW_EDGE * LAMP_SHADOW_SCALE);
-    place += normal * (texel * (0.5 + 2.2 * sqrt(saturate(1 - normalLight * normalLight))) + 0.002);
+    float3 parts = abs(normal);
+    place += normal * (texel * 1.7 * (parts.x + parts.y + parts.z - min(parts.x, min(parts.y, parts.z))) + 0.002);
     size = abs(place);
     uint axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
     float3 turned = axis == 0 ? place.xyz : axis == 1 ? place.yzx : place.zxy;
@@ -105,12 +107,12 @@ float3 LampLight(float2 pixel, float depth, float3 local, float3 normal, float3 
                 float normalView = saturate(dot(normal, view));
                 // A mapped normal must not show a lamp behind the face.
                 [branch] if (normalLight > 0 && normalView > 0 && any(color > 0) && dot(geometricNormal, toLight) > 0 && dot(geometricNormal, view) > 0)
-                    light += LampVisibility(lamp, shadows, away, geometricNormal, dot(geometricNormal, toLight)) *
+                    light += LampVisibility(lamp, shadows, away, geometricNormal) *
                         EvaluateDirectBrdf(normal, view, normalLight, normalView, baseColor, metallic, roughness, toLight) *
                         color * normalLight;
 #else
                 [branch] if (normalLight > 0 && any(color > 0))
-                    light += color * (normalLight * LampVisibility(lamp, shadows, away, geometricNormal, saturate(dot(geometricNormal, toLight))));
+                    light += color * (normalLight * LampVisibility(lamp, shadows, away, geometricNormal));
 #endif
             }
         }

@@ -39,6 +39,48 @@ public sealed class RenderLampShadowTests
         Assert.IsFalse(near.Reaches(2, new(5, 2, 0), new(1)));
     }
 
+    /// <summary>All texels of the filter must hold the plane behind the lifted place, also beside the edges of the cube, where a
+    /// wall that faces the lamp is steep for the map.</summary>
+    [TestMethod]
+    public void AWallDoesNotShadeItself()
+    {
+        var random = new Random(670);
+        var shadow = RenderLampShadow.Create(new(new(3, -2, 1), Vector3.One, 20) { CastsShadow = true });
+        var checkedTexels = 0;
+        for (var round = 0; round < 20_000; round++)
+        {
+            // Every second wall lies at an edge or a corner of the cube.
+            var way = Vector(random);
+            if (round % 2 == 0)
+                way = new(MathF.CopySign(1, way.X), MathF.CopySign(1, way.Y) * (1 - 0.01f * random.NextSingle()), round % 4 == 0 ? way.Z : MathF.CopySign(1, way.Z));
+            way = Vector3.Normalize(way) * (0.5f + 15 * random.NextSingle());
+            var normal = round % 3 == 0 ? -Vector3.Normalize(way) : Vector3.Normalize(Vector(random));
+            if (Vector3.Dot(normal, way) > 0)
+                normal = -normal;
+            if (Vector3.Dot(normal, -Vector3.Normalize(way)) < 0.05f)
+                continue;
+            var (face, texel, _) = shadow.Find(shadow.Lift(shadow.Position + way, normal));
+            Assert.IsTrue(Matrix4x4.Invert(shadow.Matrix(face), out var inverse));
+            var distance = Distance(shadow.Lift(shadow.Position + way, normal), face);
+            for (var y = -1; y <= 1; y++)
+            for (var x = -1; x <= 1; x++)
+            {
+                var place = (new Vector2(MathF.Floor(texel.X) + x + 0.5f, MathF.Floor(texel.Y) + y + 0.5f) / RenderLampShadow.Edge - new Vector2(0.5f)) * new Vector2(2, -2);
+                var clip = Vector4.Transform(new Vector4(place, 0.5f, 1), inverse);
+                var ray = new Vector3(clip.X, clip.Y, clip.Z) / clip.W - shadow.Position;
+                var along = Vector3.Dot(ray, normal);
+                if (along >= 0)
+                    continue; // This ray never meets the wall.
+                ray *= Vector3.Dot(way, normal) / along;
+                checkedTexels++;
+                Assert.IsLessThanOrEqualTo(Distance(shadow.Position + ray, face) + 1e-4f * distance, distance, $"{way} {normal}");
+            }
+        }
+        Assert.IsGreaterThan(100_000, checkedTexels);
+
+        float Distance(Vector3 position, int face) => MathF.Abs((position - shadow.Position)[face / 2]);
+    }
+
     [TestMethod]
     public void ConesNeedOnlyTheFacesThatTheyReach()
     {

@@ -123,6 +123,42 @@ public sealed partial class PropMaterialPlanTests
         }
     }
 
+    /// <summary>A map that no eye column follows, as that of a lamp, stays right while the eye moves less than the slack.</summary>
+    [TestMethod]
+    [DataRow(0.0)]
+    [DataRow(.3)]
+    public void ShadowCastersStayWhileTheEyeKeepsItsSlack(double fraction)
+    {
+        var random = new Random(670);
+        var owner = Owner([new(0, 0, 0)], [.. Enumerable.Range(0, 12).Select(index =>
+            Place((uint)index, index % 2, 9 * random.NextSingle(), 9 * random.NextSingle()))], fade: true);
+        var selection = new PropShadowSelection(2);
+        int kept = 0, changed = 0;
+        for (var round = 0; round < 3000; round++)
+        {
+            var eye = new PropPoint(0, 45 * random.NextDouble(), 0);
+            var slack = owner.ShadowEyeSlack(eye, default, Column, 3, 3, fraction, 0, 0);
+            var before = Select(eye);
+            var move = (random.NextDouble() - .5) * 2;
+            CollectionAssert.AreEqual(before, Select(eye with { Y = eye.Y + move * slack * .999 }), $"{eye} {slack} {move}");
+            kept += slack > 0 ? 1 : 0;
+            // Just beyond it something changes in one of both directions, unless only a mesh waits there.
+            changed += before.SequenceEqual(Select(eye with { Y = eye.Y + slack + .3 })) && before.SequenceEqual(Select(eye with { Y = eye.Y - slack - .3 })) ? 0 : 1;
+        }
+        Assert.IsGreaterThan(1000, kept);
+        Assert.IsGreaterThan(1000, changed);
+        Assert.AreEqual(double.MaxValue, owner.ShadowEyeSlack(default, default, Column with { CenterX = 60 }, 3, 3, fraction, 0, 0));
+        Assert.AreEqual(double.MaxValue, owner.ShadowEyeSlack(default, default, Column, 0, 3, fraction, 0, 0));
+
+        uint[] Select(PropPoint eye)
+        {
+            owner.SelectShadowCasters(eye, default, Column, 3, 3, [[.. Enumerable.Range(0, 12)]], [1], fraction, selection);
+            var output = new PropFrameReference[selection.Count];
+            selection.Write(output);
+            return [.. output.Select(caster => caster.Payload).Order()];
+        }
+    }
+
     [TestMethod]
     public void ShadowTooManyCastersKeepTheNearestRingsInAnyOrder()
     {

@@ -24,6 +24,9 @@ internal sealed unsafe partial class GpuDevice
     // What each row of the atlas holds, and what this recording put there.
     private readonly LampShadowKey?[] _lampShadowKeys = new LampShadowKey?[RenderLampShadow.Lamps];
     private readonly LampShadowKey?[] _recordedLampShadowKeys = new LampShadowKey?[RenderLampShadow.Lamps];
+    // Props appear, fade and change their mesh with the distance to the eye, which is no part of the keys.
+    private readonly LampShadowEye[] _lampShadowEyes = new LampShadowEye[RenderLampShadow.Lamps];
+    private readonly LampShadowEye[] _recordedLampShadowEyes = new LampShadowEye[RenderLampShadow.Lamps];
     private uint _lampShadowDraws;
     private D3D12PropCells? _lampShadowProps;
 
@@ -31,6 +34,11 @@ internal sealed unsafe partial class GpuDevice
     internal ulong RecordedLampShadows { get; private set; }
 
     private readonly record struct LampShadowKey(RenderLampShadow Shadow, MeshGeometry Mesh, PropShadowState Props);
+
+    /// <param name="Dropped">Whether more props qualified than fit.</param>
+    /// <param name="Slack">How far the eye can move from there with the same map. Found when the eye first moves, so a lamp that
+    /// moves in every frame never pays for it.</param>
+    private readonly record struct LampShadowEye(PropPoint Eye, bool Dropped, double? Slack = null);
 
     /// <summary>Sorts the lamps of the frame and finds the rows to draw. The material bindings of this frame must be selected before.</summary>
     private ShadowPassKind SelectLampShadows(RenderScene? submitted)
@@ -49,7 +57,8 @@ internal sealed unsafe partial class GpuDevice
         for (var row = 0; row < RenderLampShadow.Lamps; row++)
             if (_lampGrid.Shadow(row) is { } shadow &&
                 (props.Stream is not null && IsFading(props, shadow, scene.PropOrigin.GetValueOrDefault(), scene.PropEye) ||
-                _lampShadowKeys[row] != new LampShadowKey(shadow, mesh!, props)))
+                _lampShadowKeys[row] != new LampShadowKey(shadow, mesh!, props) ||
+                props.Stream is not null && EyeLeftLampShadow(props, shadow, row, scene)))
                 _lampShadowDraws |= 1u << row;
         if (_lampShadowDraws == 0)
             return ShadowPassKind.Cached;
@@ -71,6 +80,27 @@ internal sealed unsafe partial class GpuDevice
             return false;
         lock (state.Stream!.Gate)
             return state.Stream.Admission.HasFadingShadowCaster(eye, origin, ColumnOf(shadow), state.FadingCasters, _propFadeProgress);
+    }
+
+    // The caller found the same key as at the recording, so the cells are the same too.
+    private bool EyeLeftLampShadow(in PropShadowState state, in RenderLampShadow shadow, int row, in RenderScene scene)
+    {
+        const double step = 0.25;
+        ref var eye = ref _lampShadowEyes[row];
+        if (eye.Eye == scene.PropEye)
+            return false;
+        if (eye.Slack is null)
+        {
+            var stream = state.Stream!;
+            lock (stream.Gate)
+                eye = eye with
+                {
+                    Slack = eye.Dropped ? step : stream.Admission.ShadowEyeSlack(eye.Eye, scene.PropOrigin.GetValueOrDefault(), ColumnOf(shadow),
+                        state.Casters, state.FadingCasters, stream.Fade.DistanceFraction, state.BlendedCasters, step),
+                };
+        }
+        var moved = scene.PropEye.RelativeTo(eye.Eye);
+        return moved.LengthSquared >= eye.Slack * eye.Slack;
     }
 
     // All props beside, above and below the lamp. The faces clip them.
@@ -203,6 +233,7 @@ internal sealed unsafe partial class GpuDevice
             var fading = IsFading(state, shadow, origin, scene.PropEye);
             stream.Admission.SelectShadowCasters(scene.PropEye, origin, ColumnOf(shadow), state.Casters, state.FadingCasters,
                 _propResidentPayloads, _propFadeProgress, stream.Fade.DistanceFraction, selection, state.BlendedCasters);
+            _recordedLampShadowEyes[row] = new(scene.PropEye, selection.Dropped);
             if (selection.Count != 0)
             {
                 var offset = (_nextFrame * RenderLampShadow.Lamps + row) * PropShadowReferenceBytes;
@@ -232,6 +263,7 @@ internal sealed unsafe partial class GpuDevice
             if ((_lampShadowDraws >> row & 1) != 0)
             {
                 _lampShadowKeys[row] = _recordedLampShadowKeys[row];
+                _lampShadowEyes[row] = _recordedLampShadowEyes[row];
                 RecordedLampShadows++;
             }
         _lampShadowDraws = 0;

@@ -69,6 +69,16 @@ internal readonly record struct RenderLampShadow(Vector3 Position, float Range, 
             DepthTerms.X + DepthTerms.Y / distance);
     }
 
+    /// <summary>Where a surface asks for its shadow. So far along its normal, the filter finds no texel of the surface itself
+    /// in front of it.</summary>
+    internal Vector3 Lift(Vector3 position, Vector3 normal)
+    {
+        var size = Vector3.Abs(position - Position);
+        var texel = 2 * MathF.Max(size.X, MathF.Max(size.Y, size.Z)) / (Edge * Scale);
+        var parts = Vector3.Abs(normal);
+        return position + normal * (texel * 1.7f * (parts.X + parts.Y + parts.Z - MathF.Min(parts.X, MathF.Min(parts.Y, parts.Z))) + 0.002f);
+    }
+
     private static Vector3 Axis(int face)
     {
         var axis = Vector3.Zero;

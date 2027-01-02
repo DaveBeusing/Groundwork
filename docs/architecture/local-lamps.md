@@ -61,8 +61,10 @@ shadow until another one is half as strong again, so shadows do not jump between
 - Props cast as they do for the sun, with their masks, fades and blended meshes, if their asset casts shadows. They do not
   need `PropShadows`.
 - `ShadowStartMeters` keeps the body of the lamp out of its own light. The default is 5 cm.
+- Props appear, fade and change their mesh with the distance to the eye. A map remembers how far the eye can move before
+  that matters, and is drawn again beyond it. Inside a fade this happens every 25 cm.
 - The filter takes three by three texels with smooth weights. A receiver is lifted along its normal by the reach of that
-  filter, about 3 texels at most. At 5 m a texel is 2 cm wide, so a gap of up to 5 cm can stay between an object and its shadow.
+  filter, about 2.4 texels at most. At 5 m a texel is 2 cm wide, so a gap of up to 5 cm can stay between an object and its shadow.
 
 Should the atlas not fit into memory, the lamps keep their light without shadows.
 
