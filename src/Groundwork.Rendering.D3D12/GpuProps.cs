@@ -511,7 +511,7 @@ internal sealed unsafe partial class GpuDevice
     private ulong BindPropConstants(ID3D12GraphicsCommandList* commands, in DrawConstants constants)
     {
         if (_propsReceive)
-            BindPropReceiver(commands);
+            BindPropReceiver(commands, _propReceiverRoot);
         else
             commands->SetGraphicsRootSignature(_propRoot);
         fixed (DrawConstants* data = &constants)

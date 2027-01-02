@@ -18,7 +18,9 @@ public sealed partial class PresentationSmokeTests
     };
 
     [TestMethod]
-    public void WarpPropMaterialWindMovesThePlantAndItsShadowLikeTheReference()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void WarpPropMaterialWindMovesThePlantAndItsShadowLikeTheReference(bool receives)
     {
         const int size = 256;
         var placement = new PropPlacement(0, 0, new(.3f, .1f, -.2f), Quaternion.CreateFromYawPitchRoll(.9f, .1f, -.15f), 1.1f, uint.MaxValue);
@@ -31,6 +33,13 @@ public sealed partial class PresentationSmokeTests
         // One device at a time, because each of them has to end without live objects.
         var calm = Draw(WindPlant.Mesh, null, PropWindPlant.Storm)[0];
         var images = Draw(WindPlant.Mesh, WindPlant.Weights, winds);
+        if (receives)
+        {
+            receives = false;
+            var lit = Draw(WindPlant.Mesh, WindPlant.Weights, winds[0])[0];
+            receives = true;
+            Assert.IsGreaterThan(50, Differences(lit, images[0]).Plant, "The moving plant shades itself.");
+        }
         var model = WindModel with { Radius = MathF.Max(WindModel.Radius, WindPlant.Weights.Radius) };
         for (var index = 0; index < winds.Length; index++)
         {
@@ -58,7 +67,7 @@ public sealed partial class PresentationSmokeTests
                 f.DrawLit(null, Camera, size, size);
                 return f.DrawLit(null, Camera, size, size); // The shadow follows the last drawn state of the prop.
 
-                VolumeCamera Camera(VolumeCamera camera) => WindCamera(camera) with { PropWind = wind };
+                VolumeCamera Camera(VolumeCamera camera) => WindCamera(camera) with { PropWind = wind, PropReceiveShadows = receives };
             }).ToArray();
         }
 

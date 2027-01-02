@@ -2,7 +2,7 @@
 
 `VolumeCamera.PropWind` moves the near meshes of props that have `D3D12PropAsset.NearWind`. Trunks sway slowly, branches bend by their stiffness and leaves flutter. It is off by default. A stream without weights, a frame without wind and wind of strength zero draw with the same shaders, constants, number of draws and pixels as before. [#617](https://github.com/DaveBeusing/Groundwork/issues/617)
 
-This is an opt-in preview. Its GPU time is not measured yet.
+This is an opt-in preview. Its GPU time holds the limit on the reference laptop.
 
 ## Use
 
@@ -31,6 +31,7 @@ camera = camera with { PropWind = new RenderWind(direction, strength, seconds, t
 - **Gusts** are four waves of 47 to 113 m in canonical space. They are sampled once per plant. Phases are reduced to fractions in double precision for the local origin, so a new origin moves nothing. Each plant, branch and leaf gets its own phase from its place, and instance data stay as they are.
 - **Far mesh.** It stands still. The movement fades out between 70 % of `NearEnter` and `NearEnter`, so the change of detail starts from a plant at rest.
 - **Shadow.** The shadow maps include the same function and read the same constants. A map is drawn again only while the wind moves a plant that casts into it. Plants beyond `NearEnter` stand still and do not count. While time and eye stand still, both maps are kept.
+- **Received shadows.** With `PropReceiveShadows` a moving plant receives the same shadows as one at rest. That needs one more root signature and pipeline, created in the first frame that uses both. If that fails, moving plants stay lit as without the option.
 - **Bounds.** `PropWindWeights.Radius` holds every vertex in any wind. The model sphere grows to it, which culling, fades, shadows and the bounds for optical passes use. A model whose sphere is already larger keeps it.
 
 The vertex shaders of props at rest keep their reviewed [position profile](precise-prop-position-profile.md). The moving variant ends in the same position functions, but it is not part of that profile.
@@ -61,4 +62,4 @@ $env:GROUNDWORK_PROP_WIND_SCREEN = 'Hardware'
 dotnet test tests/Groundwork.Rendering.D3D12.Tests -c Release --filter "FullyQualifiedName~OptInPropWindGpuScreen" --logger "console;verbosity=detailed"
 ```
 
-`Warp` instead of `Hardware` only checks that the command works. The comparison has not been run on the reference machine yet. Use an exclusive measurement window. In a game, plants at rest keep their shadow maps. Where a plant moves, wind also costs the terrain in its map. The forest of Summit Sea has to show that part.
+`Warp` instead of `Hardware` only checks that the command works. Use an exclusive measurement window. On 2027-01-02 wind added 5 µs to the whole frame on the reference laptop, without received shadows. In a game, plants at rest keep their shadow maps. Where a plant moves, wind also costs the terrain in its map. The forest of Summit Sea has to show that part.

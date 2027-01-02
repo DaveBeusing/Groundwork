@@ -12,6 +12,10 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12RootSignature* _propWindRoot;
     private ID3D12PipelineState* _propWindPipeline;
     private ID3D12PipelineState* _propWindFadePipeline;
+    private ID3D12RootSignature* _propWindReceiverRoot;
+    private ID3D12PipelineState* _propWindReceiverPipeline;
+    private ID3D12PipelineState* _propWindReceiverFadePipeline;
+    private bool _propWindReceiverUnavailable;
     private ID3D12PipelineState* _propWindShadowPipeline;
     private ID3D12PipelineState* _propWindShadowFadePipeline;
     private ID3D12Resource* _propWindConstants; // One block for each frame and model.
@@ -93,6 +97,28 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
+    private bool WindPropsReceive => _propsReceive && _propWindReceiverPipeline != null;
+    private ID3D12PipelineState* WindPropFadePipeline => WindPropsReceive ? _propWindReceiverFadePipeline : _propWindFadePipeline;
+
+    // Moving props receive shadows like the ones that stand still, with a root that holds the inputs of both.
+    private void PreparePropWindReceiver()
+    {
+        if (!_propWindFrame.Moving || _propWindReceiverPipeline != null || _propWindReceiverUnavailable) return;
+        try
+        {
+            _propWindReceiverRoot = CreateFrameRoot(PropReceiverOffset + PropReceiverConstantCount, shadow: true, props: true, propWind: true);
+            if (_propWindFadePipeline != null)
+                _propWindReceiverFadePipeline = CreateFramePipeline(_propWindReceiverRoot, sky: false, shadow: true, props: true, propFade: true, propWind: true);
+            _propWindReceiverPipeline = CreateFramePipeline(_propWindReceiverRoot, sky: false, shadow: true, props: true, propWind: true);
+        }
+        catch (GpuNativeException) when (!IsRemoved)
+        {
+            // Moving plants stay lit as without the option, and later frames do not try again.
+            ReleasePropWindReceiver();
+            _propWindReceiverUnavailable = true;
+        }
+    }
+
     // Both passes ask this, so a plant never moves without its shadow.
     private bool MovesInWind(int asset) =>
         _propWindFrame.Moving && _propWindViews is { } views && views[asset].SizeInBytes != 0;
@@ -101,13 +127,18 @@ internal sealed unsafe partial class GpuDevice
     private bool BindPropWindGroup(ID3D12GraphicsCommandList* commands, int asset, in DrawConstants constants)
     {
         if (!MovesInWind(asset)) return false;
-        commands->SetPipelineState(_propWindPipeline);
-        commands->SetGraphicsRootSignature(_propWindRoot);
+        var receives = WindPropsReceive;
+        commands->SetPipelineState(receives ? _propWindReceiverPipeline : _propWindPipeline);
+        if (receives)
+            BindPropReceiver(commands, _propWindReceiverRoot);
+        else
+            commands->SetGraphicsRootSignature(_propWindRoot);
         fixed (DrawConstants* data = &constants)
             commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, data, 0);
         commands->SetGraphicsRootShaderResourceView(1, _propData->GetGPUVirtualAddress());
-        BindPropCloudShadow(commands, 3);
-        BindPropWindInputs(commands, asset, rootParameter: 4);
+        var clouds = receives ? PropReceiverTable + 1 : PropReceiverTable;
+        BindPropCloudShadow(commands, clouds);
+        BindPropWindInputs(commands, asset, clouds + 1);
         return true;
     }
 
@@ -127,8 +158,18 @@ internal sealed unsafe partial class GpuDevice
         _propWindFrame = default;
     }
 
+    private void ReleasePropWindReceiver()
+    {
+        Release(_propWindReceiverFadePipeline);
+        Release(_propWindReceiverPipeline);
+        Release(_propWindReceiverRoot);
+        _propWindReceiverFadePipeline = _propWindReceiverPipeline = null;
+        _propWindReceiverRoot = null;
+    }
+
     private void ReleasePropWindObjects()
     {
+        ReleasePropWindReceiver();
         if (_propWindMapped != null) _propWindConstants->Unmap(0, null);
         ReleaseObservedResource(_propWindConstants);
         Release(_propWindFadePipeline);
