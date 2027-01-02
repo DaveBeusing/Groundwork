@@ -51,7 +51,7 @@ tests is the CPU reference. A kind that leaves the value off keeps its pixels.
 
 **Real depth.** `GroundTexture.ReliefMeters` lets stones, cracks and roots stand out of the
 ground near the eye and hide each other. The view ray is followed through the
-height of the texture, in 4 steps from above and up to 11 at a flat angle, and then
+height of the texture, in 4 steps from above and up to 12 at a flat angle, and then
 meets a straight line between the last two heights. The color, slope and height of that place are shown.
 Five steps toward the sun add small shadows; the head lamp shines along the view and throws none.
 The middle of the texture lies on the surface, and no height is more than 3 cm

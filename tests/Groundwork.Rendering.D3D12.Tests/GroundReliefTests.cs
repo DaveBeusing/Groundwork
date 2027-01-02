@@ -23,7 +23,7 @@ public sealed partial class PresentationSmokeTests
             for (var index = 0; index < 4000; index++)
             {
                 var place = new Vector3(4 * random.NextSingle(), 4 * random.NextSingle(), 0);
-                var (seen, height) = relief.Meet(place, Vector3.UnitZ, view, 1, (int)(4 + 8 * (1 - facing)));
+                var (seen, height) = relief.Meet(place, Vector3.UnitZ, view, 1, GroundReliefReference.Steps(facing));
                 var (fine, _) = relief.Meet(place, Vector3.UnitZ, view, 1, 4000);
                 Assert.IsLessThanOrEqualTo(.0301f, MathF.Abs(height));
                 errors.Add((seen - fine).Length());
@@ -49,6 +49,39 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual(0, height, 1e-7f);
             Assert.AreEqual(1, sunlight, 1e-6f);
         }
+    }
+
+    [TestMethod]
+    public void GroundTexturesDeepFindTheDeepestGroundAndHaveNoRings()
+    {
+        var random = new Random(9);
+        var deepest = new GroundReliefReference(_ => -.03f, .03f);
+        for (var index = 0; index < 10_000; index++)
+        {
+            var facing = .1f + .9f * random.NextSingle();
+            var strength = random.NextSingle();
+            var (_, height) = deepest.Meet(default, Vector3.UnitZ, View(facing), strength, GroundReliefReference.Steps(facing));
+            Assert.AreEqual(-.03f * strength, height, 1e-5f, $"Cosine {facing}, strength {strength}.");
+        }
+
+        // On both sides of each angle with a whole number of steps the eye sees the same place.
+        var relief = ReliefOfStones(GroundStones(128, .5f), 512, false);
+        for (var steps = 5; steps <= 11; steps++)
+        {
+            var facing = 1 - (steps - 4) / 8f;
+            var jumps = 0;
+            for (var index = 0; index < 2000; index++)
+            {
+                var place = new Vector3(4 * random.NextSingle(), 4 * random.NextSingle(), 0);
+                var (one, _) = Look(place, facing - 1e-5f);
+                var (other, _) = Look(place, facing + 1e-5f);
+                if ((one - other).Length() > .001f) jumps++;
+            }
+            Assert.IsLessThan(10, jumps, $"{steps} steps.");
+        }
+
+        (Vector3, float) Look(Vector3 place, float facing) => relief.Meet(place, Vector3.UnitZ, View(facing), 1, GroundReliefReference.Steps(facing));
+        static Vector3 View(float facing) => new(MathF.Sqrt(1 - facing * facing), 0, -facing);
     }
 
     [TestMethod]

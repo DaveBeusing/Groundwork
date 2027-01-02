@@ -177,14 +177,16 @@ float MeetGroundRelief(GroundRelief relief, float3 normal, float3 view, float fa
     // Way along the surface for each metre down.
     float3 way = (view + facing * normal) / facing;
     float limit = GroundReliefLimit * relief.Spread;
-    uint steps = (uint)(4 + 8 * (1 - facing));
+    // A whole number of equal steps would jump with the angle and draw rings around the eye. So the last step is shorter.
+    float steps = 4 + 8 * (1 - facing);
     float fall = 2 * limit / steps;
     float high = limit;
     float above = limit - GroundReliefHeight(relief, position - limit * way);
-    float met = 0;
-    [loop] for (uint index = 1; index <= steps; index++)
+    // Rounding may miss the deepest ground.
+    float met = -limit;
+    [loop] for (uint index = 1; index < steps + 1; index++)
     {
-        float low = limit - index * fall;
+        float low = max(limit - index * fall, -limit);
         float below = low - GroundReliefHeight(relief, position - low * way);
         [branch] if (below <= 0)
         {

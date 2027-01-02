@@ -11,6 +11,8 @@ internal readonly record struct GroundReliefReference(Func<Vector3, float> Heigh
     internal static float Strength(float distance, float facing) =>
         Math.Clamp((8 - distance) / 3, 0, 1) * Math.Clamp((facing - .1f) / .15f, 0, 1);
 
+    internal static float Steps(float facing) => 4 + 8 * (1 - facing);
+
     /// <summary>The place on the flat surface whose texture the eye sees, the height there and the share of sunlight.</summary>
     internal (Vector3 Place, float Height, float Sunlight) See(Vector3 place, Vector3 normal, Vector3 eye, Vector3 toLight)
     {
@@ -19,20 +21,20 @@ internal readonly record struct GroundReliefReference(Func<Vector3, float> Heigh
         var facing = -Vector3.Dot(view, normal);
         var strength = Strength(distance, facing);
         if (strength <= 0) return (place, 0, 1);
-        var (seen, height) = Meet(place, normal, view, strength, (int)(4 + 8 * (1 - facing)));
+        var (seen, height) = Meet(place, normal, view, strength, Steps(facing));
         return (seen, height, float.Lerp(1, Shade(seen, height, normal, toLight, strength), strength));
     }
 
     /// <summary>Where the ray first goes below the relief, and the height there.</summary>
-    internal (Vector3 Place, float Height) Meet(Vector3 place, Vector3 normal, Vector3 view, float strength, int steps)
+    internal (Vector3 Place, float Height) Meet(Vector3 place, Vector3 normal, Vector3 view, float strength, float steps)
     {
         var facing = -Vector3.Dot(view, normal);
         var way = (view + facing * normal) / facing;
         var limit = Limit * strength;
         float high = limit, above = limit - strength * Height(place - limit * way);
-        for (var index = 1; index <= steps; index++)
+        for (var index = 1; index < steps + 1; index++)
         {
-            var low = limit - index * 2 * limit / steps;
+            var low = Math.Max(limit - index * 2 * limit / steps, -limit);
             var below = low - strength * Height(place - low * way);
             if (below <= 0)
             {
@@ -41,7 +43,7 @@ internal readonly record struct GroundReliefReference(Func<Vector3, float> Heigh
             }
             (high, above) = (low, below);
         }
-        return (place, 0);
+        return (place + limit * way, -limit);
     }
 
     internal float Shade(Vector3 place, float height, Vector3 normal, Vector3 toLight, float strength)
