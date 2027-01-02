@@ -112,8 +112,8 @@ public sealed class PlanetDistantTerrain
     /// <param name="horizon">The patches of the same field.</param>
     /// <param name="rangeMeters">Radius of the fine sheet around the window.</param>
     /// <param name="maximumTriangles">Most triangles of the fine sheet, as in the other overloads.</param>
-    /// <param name="horizonTriangles">Most triangles beyond it. They go to rough ground first. The coarsest view needs up to 25,000 on a
-    /// planet with 8 km radius and sea, up to 67,500 with 65 km, and as many on a small planet without a <see cref="PlanetLandscapeRecipe"/>
+    /// <param name="horizonTriangles">Most triangles beyond it. They go to rough ground first. The coarsest view needs up to 29,000 on a
+    /// planet with 8 km radius and sea, up to 64,000 with 65 km, and 56,000 on a small planet without a <see cref="PlanetLandscapeRecipe"/>
     /// around a sheet of 400 m. With fewer the ground ends with the sheet, see <see cref="ReachesHorizon"/>.</param>
     public static PlanetDistantTerrain Build(PlanetHorizon horizon, VolumeStreamingSelection nearby, double rangeMeters,
         int maximumTriangles, int horizonTriangles, CancellationToken token = default)
