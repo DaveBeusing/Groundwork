@@ -64,14 +64,18 @@ internal sealed unsafe partial class GpuDevice
         destination.ptr += SnowGroundDescriptorOffset * increment;
         D3D12_CONSTANT_BUFFER_VIEW_DESC* descriptor = null;
         D3D12_CONSTANT_BUFFER_VIEW_DESC value = default;
-        if (UsesSceneColor && _rainMapped != null && _snowPipeline != null && !_rainUnavailable && !_snowUnavailable && scene.World.IsIdentity && scene.Rain is { GroundSnow: > 0, Strength: > 0, Snow: > 0 } rain &&
+        // White ground belongs to falling snow, so it needs the same pipelines. Wet ground stays after the rain.
+        var snows = _rainMapped != null && _snowPipeline != null && !_rainUnavailable && !_snowUnavailable &&
+            scene.Rain is { GroundSnow: > 0, Strength: > 0, Snow: > 0 };
+        if (UsesSceneColor && scene.World.IsIdentity && scene.Rain is { } rain && (snows || rain.GroundWet > 0) &&
             ActiveMeshGeometry is { HasPackedNormals: true, HasGeneratedOrbitalNormals: false } && PrepareSnowGround())
         {
-            var constants = SnowGroundConstants.Prepare(rain, scene.View);
+            var constants = SnowGroundConstants.Prepare(snows ? rain : rain with { GroundSnow = 0 }, scene.View);
             var offset = ((_nextFrame * (int)SnowGroundSceneSlots) + (int)_snowGroundSlot) * SnowGroundConstantStride;
             var mapped = new Span<byte>(_snowGroundMapped + offset, SnowGroundConstantStride);
             MemoryMarshal.Write(mapped, in constants);
             MemoryMarshal.AsBytes(rain.Ground.Tops).CopyTo(mapped[sizeof(SnowGroundConstants)..]);
+            MemoryMarshal.Write(mapped[(sizeof(SnowGroundConstants) + RenderRainGround.Columns * sizeof(ushort))..], WetGround.Prepare(rain, scene.View, scene.Water));
             value = new() { BufferLocation = _snowGroundConstants->GetGPUVirtualAddress() + (ulong)offset,
                 SizeInBytes = SnowGroundConstantStride };
             descriptor = &value;
