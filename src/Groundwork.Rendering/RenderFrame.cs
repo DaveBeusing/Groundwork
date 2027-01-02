@@ -52,6 +52,9 @@ public readonly record struct RenderScene(
     /// props that cast. Needs <see cref="PropSunlight"/> and <see cref="ShadowOrigin"/>.</summary>
     public bool PropReceiveShadows { get; init; }
 
+    /// <summary>Shows the textures that props name. Needs <see cref="PropSunlight"/> and a device with ground textures.</summary>
+    internal bool PropSurfaces { get; init; }
+
     /// <summary>Adds procedural fine structure to sunlit terrain without a material. Holds the canonical position of the
     /// local origin modulo <see cref="TerrainGrainPeriod"/>, so the pattern stays in place when the origin moves.</summary>
     internal Vector3? TerrainGrainOffset { get; init; }

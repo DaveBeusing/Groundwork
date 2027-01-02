@@ -41,6 +41,10 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// props that cast. Needs <see cref="PropSunlight"/> and <see cref="TerrainShadows"/>.</summary>
     public bool PropReceiveShadows { get; init; }
 
+    /// <summary>Shows <see cref="D3D12DiagnosticsOptions.GroundTextures"/> on props that name one with <see cref="D3D12PropAsset.Surface"/>.
+    /// Needs <see cref="PropSunlight"/> and a device with these textures. Other props stay as they are.</summary>
+    public bool PropSurfaces { get; init; }
+
     /// <summary>Optional wind in the props that have <see cref="D3D12PropAsset.NearWind"/>. Without it every prop stands still.</summary>
     public RenderWind? PropWind { get; init; }
 
@@ -657,6 +661,7 @@ public sealed partial class D3D12Renderer
             PropShadows = shadows && camera.PropShadows,
             PropReceiveShadows = shadows && camera.PropReceiveShadows,
             PropSunlight = camera.PropSunlight,
+            PropSurfaces = camera.PropSurfaces,
             PropGroundReflectance = camera.PropGroundReflectance,
             PropWind = camera.PropWind,
             TerrainGrainOffset = camera is { TerrainGrain: true, Sunlight: not null, TerrainMaterial: null }

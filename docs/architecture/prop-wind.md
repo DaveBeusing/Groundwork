@@ -38,7 +38,9 @@ The vertex shaders of props at rest keep their reviewed [position profile](preci
 
 ## Limits
 
-- Only opaque props without vertex attributes. Props with material textures or an alpha mask stand still.
+- Only opaque props without a material. Props with material textures or an alpha mask stand still.
+- [Textures on props](prop-sunlight.md#textures-on-props), such as bark and outlined leaves, move with the plant, and so does the outline
+  in the near shadow. Their normals stay as they are at rest, so the light on a leaf does not change while it turns.
 - If the shaders or the constants cannot be created, plants stand still in color and shadow.
 - There is no motion for the temporal antialiasing of #582 yet. It looks for the last image of a plant where the plant is now, and the colors around a pixel bound the error. Moving leaves get softer. A share of the history or a motion target has to be decided there.
 

@@ -258,6 +258,12 @@ public sealed partial class PropMaterialPlanTests
         var other = RenderMesh.Create(WindTree.Mesh.Positions, WindTree.Mesh.Indices);
         Assert.ThrowsExactly<ArgumentException>(() => Cells(asset with { Near = other, NearWind = WindTree.Weights }));
         Assert.ThrowsExactly<ArgumentException>(() => Cells(asset with { Transparent = true, NearWind = WindTree.Weights }));
+        // Textures of the ground set move with the plant, a material does not.
+        var attributes = WindTree.Attributes();
+        var material = asset with { NearAttributes = attributes, FarAttributes = attributes, NearWind = WindTree.Weights };
+        Assert.ThrowsExactly<ArgumentException>(() => Cells(material));
+        Assert.AreEqual(1UL, Cells(material with { LeafSurface = 7 }).WindModels);
+        Assert.AreEqual(1UL, Cells(material with { Surface = 6 }).WindModels);
 
         static D3D12PropCells Cells(D3D12PropAsset asset) => new(new(1, 1, 1, 1, 2), 1, 42, 1, [asset]);
     }
