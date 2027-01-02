@@ -396,7 +396,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             PropShadows: shadows.Props is not null,
             PropsReceiveShadows: hasProps && shadows.Constants.Enabled && ReceivesPropShadows(frame.Scene!.Value),
             UserInterface: PrepareInterface(),
-            Plumes: PreparePlumes(frame));
+            Plumes: PreparePlumes(frame),
+            Particles: PrepareParticles(frame));
         // An interface covers the scene, so its buffer is no source for the next frame.
         var reusableColor = _recordingOptical || UsesSceneColor || shape.UserInterface ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
@@ -590,6 +591,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                                 ? reusableColor : null;
                             PublishInterface(next);
                             PublishShadows(shadows);
+                            PublishParticles();
                             PublishShadowCpuMeasurement(frame.Sequence);
                             PublishOrbitalCapture(target, next);
                             submitted = true;
@@ -878,6 +880,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseVolumeOpticalResources();
         ReleaseRain();
         ReleasePlumes();
+        ReleaseParticles();
         ReleaseSnowGround();
         ReleaseLamps();
         ReleaseWater();

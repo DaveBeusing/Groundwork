@@ -132,12 +132,13 @@ public sealed class VolumeOpticalRasterObservationTests
         const int occlusionPassSlots = 3;
         const int interfacePassSlots = 1;
         const int plumePassSlots = 1;
+        const int particlePassSlots = 1;
         var passObservationBytes = Unsafe.SizeOf<D3D12PassObservation>();
         Assert.AreEqual(8, passObservationBytes);
         var actualPassSlots = Unsafe.SizeOf<D3D12ResourceSnapshot.PassObservations>() / passObservationBytes;
-        Assert.AreEqual(30, actualPassSlots);
+        Assert.AreEqual(31, actualPassSlots);
         Assert.AreEqual(D3D12ResourceSnapshot.PassObservations.Length, actualPassSlots);
-        Assert.AreEqual(baselinePassSlots + foregroundReplayPassSlots + sceneOutputPassSlots + rainPassSlots + waterPassSlots + occlusionPassSlots + interfacePassSlots + plumePassSlots, actualPassSlots);
+        Assert.AreEqual(baselinePassSlots + foregroundReplayPassSlots + sceneOutputPassSlots + rainPassSlots + waterPassSlots + occlusionPassSlots + interfacePassSlots + plumePassSlots + particlePassSlots, actualPassSlots);
         var foregroundReplaySnapshotBytes = foregroundReplayPassSlots * passObservationBytes;
         Assert.AreEqual(24, foregroundReplaySnapshotBytes);
         // The optional scene output owns one pass slot and one resource owner balance.
@@ -159,12 +160,15 @@ public sealed class VolumeOpticalRasterObservationTests
         // Plumes keep their small buffer in the balance of the scene output.
         var plumeSnapshotBytes = plumePassSlots * passObservationBytes;
         Assert.AreEqual(8, plumeSnapshotBytes);
+        // Particles keep their buffers in the balance of the scene output.
+        var particleSnapshotBytes = particlePassSlots * passObservationBytes;
+        Assert.AreEqual(8, particleSnapshotBytes);
         var meshUploadBytes = Unsafe.SizeOf<D3D12MeshUploadObservation>();
         Assert.AreEqual(32, meshUploadBytes);
         Assert.IsFalse(RuntimeHelpers.IsReferenceOrContainsReferences<D3D12MeshUploadObservation>());
         const int meshUploadSnapshotCopies = 2; // ResourceDiagnostics state and published values.
         Assert.AreEqual(64, meshUploadSnapshotCopies * meshUploadBytes);
-        Assert.AreEqual(baselineSnapshotBytes + observationBytes + foregroundReplaySnapshotBytes + sceneOutputSnapshotBytes + rainSnapshotBytes + waterSnapshotBytes + occlusionSnapshotBytes + interfaceSnapshotBytes + lampSnapshotBytes + plumeSnapshotBytes + meshUploadBytes,
+        Assert.AreEqual(baselineSnapshotBytes + observationBytes + foregroundReplaySnapshotBytes + sceneOutputSnapshotBytes + rainSnapshotBytes + waterSnapshotBytes + occlusionSnapshotBytes + interfaceSnapshotBytes + lampSnapshotBytes + plumeSnapshotBytes + particleSnapshotBytes + meshUploadBytes,
             snapshotBytes);
         Assert.AreEqual(typeof(D3D12VolumeOpticalRasterObservation),
             typeof(GpuDevice).GetField("_volumeOpticalRasterObservation", BindingFlags.Instance | BindingFlags.NonPublic)!.FieldType);

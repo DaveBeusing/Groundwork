@@ -58,6 +58,9 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// <summary>Optional jets behind engines. Only the scene color output draws them.</summary>
     public RenderPlumes? Plumes { get; init; }
 
+    /// <summary>Optional dust, sparks and chips. Only the scene color output draws them.</summary>
+    public RenderParticles? Particles { get; init; }
+
     /// <summary>Optional sea around the planet. Only the scene color output draws it.</summary>
     public RenderWater? Water { get; init; }
 
@@ -607,6 +610,7 @@ public sealed partial class D3D12Renderer
             Fog = camera.Fog,
             Rain = camera.Rain,
             Plumes = camera.Plumes,
+            Particles = camera.Particles,
             Water = camera.Water,
             AmbientOcclusion = camera.AmbientOcclusion,
             CloudShadows = camera.Sunlight is { EyeRangeMeters: > 0 } ? null : camera.CloudShadows,

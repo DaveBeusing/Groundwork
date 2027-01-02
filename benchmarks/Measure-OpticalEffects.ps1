@@ -90,6 +90,7 @@ try {
             compositeUs = Get-Median @($_.Group.MedianCloudPasses.CompositeMicroseconds)
             rainUs = Get-Median @($_.Group.MedianRainMicroseconds)
             plumesUs = Get-Median @($_.Group.MedianPlumesMicroseconds)
+            particlesUs = Get-Median @($_.Group.MedianParticlesMicroseconds)
             waterUs = Get-Median @($_.Group.MedianWaterMicroseconds)
             terrainUs = Get-Median @($_.Group.MedianTerrainMicroseconds)
             occlusionUs = Get-Median @($_.Group.MedianOcclusionMicroseconds)
