@@ -66,7 +66,7 @@ internal sealed unsafe partial class GpuDevice
         if (scene.Sunlight is { } sunlight)
         {
             direction = new(Vector3.Normalize(sunlight.Direction), 1);
-            direct = new(sunlight.Direct, 0);
+            direct = new(sunlight.MaterialDirect, 0);
             ambient = new(sunlight.Ambient, 0);
         }
         var constants = new PropMaterialDrawConstants(

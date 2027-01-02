@@ -10,6 +10,14 @@ public readonly record struct RenderSunlight(Vector3 Direction, Vector3 Direct, 
     /// terrain from the view direction and props from <see cref="Direction"/>, so point it against the view.</summary>
     public float EyeRangeMeters { get; init; }
 
+    /// <summary>Gives terrain and props with a material the sunlight that the same color gets without one. A material spreads
+    /// <see cref="Direct"/> over all directions and shows one part in pi of it, but takes <see cref="Ambient"/> in full, so its
+    /// shadows are pale. Off keeps that. The shine of a material grows with its light. Lamps stay as they are.</summary>
+    public bool FullOnMaterials { get; init; }
+
+    /// <summary>The direct light in the units of a material: what its share of one in pi is taken from.</summary>
+    internal Vector3 MaterialDirect => FullOnMaterials ? Direct * MathF.PI : Direct;
+
     /// <summary>Metres from the eye to the lamp, to the right and up. A light in the eye itself would hide all relief.</summary>
     internal static readonly Vector2 EyeOffset = new(0.25f, 0.3f);
 

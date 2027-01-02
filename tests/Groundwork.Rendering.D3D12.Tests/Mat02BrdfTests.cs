@@ -77,6 +77,14 @@ public sealed partial class PresentationSmokeTests
             var ambientOnly = sunlight with { Direct = Vector3.Zero };
             Check(Material(0.7f, ao: 0.25f), ambientOnly, Vector3.Zero, "attenuated ambient diffuse");
             Check(Material(0.7f, metal: 1), ambientOnly, Vector3.Zero, "conductor with diffuse ambient only");
+            // With the option a rough material is as bright as the same color without one. The rest is its shine.
+            var full = sunlight with { FullOnMaterials = true };
+            var matte = Check(Material(1), full, Vector3.Zero, "full sunlight");
+            Check(Material(1), full, Vector3.Zero, "full sunlight with shadows", shadow: true);
+            var gain = 0.12f + 0.7f * 0.6f;
+            for (var channel = 0; channel < 3; channel++)
+                Assert.AreEqual(255 * baseColor[channel] * gain, matte[channel], 3, "A rough material and a plain color look alike.");
+            CollectionAssert.AreEqual(legacy, Read(null, full, Vector3.Zero), "A color without a material already has it.");
             var emissive = new PbrMaterialDescriptor(baseColor, 0.3f, 0.65f, 0.8f, new(0.08f, 0.16f, 0.22f), 1,
                 new(baseColor: new MaterialTextureReference(MaterialTextureSemantic.BaseColor, "sha256:" + new string('a', 64))));
             Check(emissive, sunlight, Vector3.Zero, "emissive and numeric texture fallback");
@@ -169,8 +177,9 @@ public sealed partial class PresentationSmokeTests
         var ggx = Math.Pow(alpha / (Math.Pow(alpha * Math.Cos(theta), 2) + Math.Pow(Math.Sin(theta), 2)), 2) / Math.PI;
         var schlick = Math.Pow(1 - Math.Clamp(Vector3.Dot(view, half), 0, 1), 5);
         var geometry = Smith(nl) * Smith(nv);
-        return radiance + new Vector3(Channel(material.BaseColor.X, light.Direct.X),
-            Channel(material.BaseColor.Y, light.Direct.Y), Channel(material.BaseColor.Z, light.Direct.Z));
+        var direct = light.FullOnMaterials ? light.Direct * MathF.PI : light.Direct;
+        return radiance + new Vector3(Channel(material.BaseColor.X, direct.X),
+            Channel(material.BaseColor.Y, direct.Y), Channel(material.BaseColor.Z, direct.Z));
 
         double Smith(double cosine) => 2 / (1 + Math.Sqrt(1 + alpha * alpha * (1 / (cosine * cosine) - 1)));
 
