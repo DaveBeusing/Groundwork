@@ -5,17 +5,19 @@ namespace Groundwork.Rendering.D3D12.Tests;
 public sealed partial class PresentationSmokeTests
 {
     [TestMethod]
-    public void WarpSessionWaterTakesThePipelinesOfTheLastRenderer()
+    public void WarpSessionWaterAndAmbientOcclusionTakeThePipelinesOfTheLastRenderer()
     {
         var frame = WithGlobeWater(WithGlobeClouds(SessionGlobeFrame(125, -.3f)), -.3);
-        // Clouds in front of the terrain need the water surface in a second target format.
+        frame = frame with { Scene = frame.Scene!.Value with { AmbientOcclusion = new(8, 1) } };
+        // Clouds in front of the terrain need the water surface and the darkening in a second target format.
         VerifySessionPipelines((session, trace) =>
         {
             using var gpu = SessionGlobeDevice(deviceSession: session, trace: trace);
             var pixels = RenderSessionGlobe(gpu, frame, D3D12OpticalStatus.ReadyRasterForeground);
             CloseFilteringDevice(gpu);
             return pixels;
-        }, ("Cube.ps.dxil", 4), ("Water.ps.dxil", 2), ("WaterDepth.ps.dxil", 1), ("Underwater.ps.dxil", 1));
+        }, ("Cube.ps.dxil", 4), ("Water.ps.dxil", 2), ("WaterDepth.ps.dxil", 1), ("Underwater.ps.dxil", 1),
+            ("AmbientOcclusion.ps.dxil", 1), ("AmbientOcclusionApply.ps.dxil", 2));
     }
 
     [TestMethod]
@@ -56,11 +58,15 @@ public sealed partial class PresentationSmokeTests
             using var fixture = new PropUvFixture(true, terrain: PropShadowWall(), castsShadow: true, fade: TimeFade,
                 sceneColorOutput: new(), session: session, trace: trace, volumeForeground: true);
             fixture.Gpu.PropFadeClockForTests = () => 0;
-            fixture.DrawLit(null, WithPropShadows);
+            fixture.DrawLit(null, Receiving);
             fixture.Gpu.PropFadeClockForTests = () => System.Diagnostics.Stopwatch.Frequency / 2;
-            fixture.DrawLit(null, WithPropShadows);
-            return fixture.DrawLit(null, WithPropShadows);
-        }, ("Cube.ps.dxil", 4), ("ShadowTerrain.ps.dxil", 4), ("PropsColor.ps.dxil", 2), ("PropsFade.ps.dxil", 2));
+            fixture.DrawLit(null, Receiving);
+            return fixture.DrawLit(null, Receiving);
+        }, ("Cube.ps.dxil", 4), ("ShadowTerrain.ps.dxil", 4), ("PropsColor.ps.dxil", 2), ("PropsFade.ps.dxil", 2),
+            ("PropsShadowed.ps.dxil", 2), ("PropsShadowedFade.ps.dxil", 2));
+
+    private static VolumeCamera Receiving(VolumeCamera camera) =>
+        camera with { PropShadows = true, PropSunlight = true, PropReceiveShadows = true };
 
     [TestMethod]
     public void WarpSessionPropShadowsWithAnotherSamplerKeepTheirOwnPipelines()

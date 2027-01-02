@@ -23,15 +23,17 @@ internal sealed unsafe partial class GpuDevice
             return false;
         try
         {
-            if (_occlusionRoot == null)
-                _occlusionRoot = CreateOcclusionRoot();
-            if (_occlusionPipeline == null)
-                _occlusionPipeline = CreateOcclusionPipeline("AmbientOcclusion.ps.dxil", OcclusionFormat, multiplies: false);
             if (_occlusionApplyPipeline == null)
-                _occlusionApplyPipeline = CreateOcclusionPipeline("AmbientOcclusionApply.ps.dxil", SceneColorFormat, multiplies: true);
+                PrepareOcclusionPipelines();
             // Clouds in front of terrain keep the world in a target of their own until the composite.
             if (_recordingVolumeForeground && _occlusionOpticalPipeline == null)
+                _occlusionOpticalPipeline = AcquirePipeline(_session, _device, D3D12DeviceSession.AtlasPipelineSet.OcclusionOptical);
+            if (_recordingVolumeForeground && _occlusionOpticalPipeline == null)
+            {
                 _occlusionOpticalPipeline = CreateOcclusionPipeline("AmbientOcclusionApply.ps.dxil", OpticalSceneFormat, multiplies: true);
+                _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.OcclusionOptical,
+                    [(nint)_occlusionOpticalPipeline]);
+            }
             if (_occlusion == null)
                 CreateOcclusionTarget();
             return true;
@@ -43,6 +45,24 @@ internal sealed unsafe partial class GpuDevice
             _occlusionUnavailable = true;
             return false;
         }
+    }
+
+    // A failure leaves what exists to the caller, which does not try again.
+    private void PrepareOcclusionPipelines()
+    {
+        Span<nint> objects = stackalloc nint[3];
+        if (_session?.TryAcquireAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.Occlusion, objects) == true)
+        {
+            _occlusionRoot = (ID3D12RootSignature*)objects[0];
+            _occlusionPipeline = (ID3D12PipelineState*)objects[1];
+            _occlusionApplyPipeline = (ID3D12PipelineState*)objects[2];
+            return;
+        }
+        _occlusionRoot = CreateOcclusionRoot();
+        _occlusionPipeline = CreateOcclusionPipeline("AmbientOcclusion.ps.dxil", OcclusionFormat, multiplies: false);
+        _occlusionApplyPipeline = CreateOcclusionPipeline("AmbientOcclusionApply.ps.dxil", SceneColorFormat, multiplies: true);
+        _session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.Occlusion,
+            [(nint)_occlusionRoot, (nint)_occlusionPipeline, (nint)_occlusionApplyPipeline]);
     }
 
     // The extent changes only with an idle queue, which releases the old target together with the depth.

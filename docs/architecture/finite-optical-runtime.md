@@ -203,12 +203,12 @@ draws `ReducedClouds`, because the globe can draw the same clouds with `FullReso
 
 With the same option and scene output, the session also keeps the pipelines of the scene output, the volume sky composite, the
 sky itself and both cloud noise passes. On the reference machine the globe compiled them again in every flight, for about
-15 ms with a warm driver cache. The color pipelines of terrain without textures, its shadow, props and their fade are kept
+15 ms with a warm driver cache. The color pipelines of terrain without textures, its shadow, props with their fade and the shadows on them are kept
 together with their optical peers, and each renderer registers the pairs again. On 2 January 2027 a change to the ground took
 404 ms on the reference machine. The driver needed 267 ms of that for the terrain pipelines alone, although the same process
 had created them before. A flight one minute later needed 6 ms for them.
 
-The session keeps the pipelines of water, rain, snow and prop shadows too, without an option. A renderer creates them with its
+The session keeps the pipelines of water, rain, snow, prop shadows and ambient occlusion too, without an option. A renderer creates them with its
 first frame that needs them, so the ground compiled them again after every flight, within the change that the player waits for.
 Prop shadows with the mip tail preview have another sampler and stay with their renderer. An effect that adds a pipeline of
 its own should keep it in the session in the same way.

@@ -77,8 +77,14 @@ internal sealed unsafe partial class GpuDevice
     // The registry owns both references of the caller. Owning fields receive a separate reference.
     private ID3D12PipelineState* RegisterOpticalPeer(ID3D12PipelineState* original, ID3D12PipelineState* peer)
     {
-        _opticalPipelinePeers.Add((nint)original, (nint)peer);
-        _opticalPipelineOriginals.Add((nint)peer, (nint)original);
+        if (_opticalPipelinePeers.TryAdd((nint)original, (nint)peer))
+            _opticalPipelineOriginals.Add((nint)peer, (nint)original);
+        else
+        {
+            // This renderer took the same session pair before, and the registry still owns it.
+            Release(original);
+            Release(peer);
+        }
         var selected = _recordingOptical && (!_recordingVolumeOptical || _recordingVolumeForeground) ? peer : original;
         selected->AddRef();
         return selected;

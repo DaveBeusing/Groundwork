@@ -146,6 +146,10 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         TerrainShadow,
         Props,
         PropFade,
+        Occlusion,
+        OcclusionOptical,
+        PropReceiver,
+        PropReceiverFade,
         Count,
     }
 
@@ -293,12 +297,14 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                     AtlasPipelineSet.SceneColorSky or AtlasPipelineSet.SceneOutput or
                     AtlasPipelineSet.VolumeOptical or AtlasPipelineSet.CloudNoise or AtlasPipelineSet.UserInterface or
                     AtlasPipelineSet.Water or AtlasPipelineSet.Rain or AtlasPipelineSet.PropShadow or
-                    AtlasPipelineSet.Terrain or AtlasPipelineSet.Props or AtlasPipelineSet.PropFade => 1,
+                    AtlasPipelineSet.Terrain or AtlasPipelineSet.Props or AtlasPipelineSet.PropFade or
+                    AtlasPipelineSet.Occlusion or AtlasPipelineSet.PropReceiver => 1,
                 AtlasPipelineSet.MeshCorrection or AtlasPipelineSet.FusedShadow or AtlasPipelineSet.FusedAppearance or
                     AtlasPipelineSet.FusedAppearanceShadow or AtlasPipelineSet.FusedPbr or AtlasPipelineSet.FusedPbrShadow or
                     AtlasPipelineSet.ParallelChart or AtlasPipelineSet.AirOnlyChart or AtlasPipelineSet.PrefilterGraphics or
                     AtlasPipelineSet.SingleDrawRates or AtlasPipelineSet.WaterOptical or AtlasPipelineSet.Snow or
-                    AtlasPipelineSet.PropShadowFade or AtlasPipelineSet.PropShadowMask => 0,
+                    AtlasPipelineSet.PropShadowFade or AtlasPipelineSet.PropShadowMask or AtlasPipelineSet.OcclusionOptical or
+                    AtlasPipelineSet.PropReceiverFade => 0,
                 _ => 2,
             };
             for (var i = 0; i < objects.Length; i++)
