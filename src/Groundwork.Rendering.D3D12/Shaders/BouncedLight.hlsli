@@ -48,25 +48,21 @@ uint BouncedTag(int3 probe)
     return wrap.x | wrap.y << 5 | wrap.z << 10 | BouncedEpoch << 27;
 }
 
-float3 UnpackBounced(uint light)
+// The scale of each color takes the place of its shift.
+float3 UnpackBounced(uint light, float scale)
 {
-    return float3(light & 511, light >> 9 & 511, light >> 18 & 511) * asfloat(((light >> 27) + 103) << 23);
+    return float3(light & 511, light & 511 << 9, light & 511 << 18) *
+        (float3(1, 1.0 / 512, 1.0 / 262144) * (scale * asfloat(((light >> 27) + 103) << 23)));
 }
 
-// The light for a surface that faces between the six sides. BouncedLightProbes.Toward explains it.
-float3 TowardBounced(float3 above[3], float3 below[3], float3 sides)
+// The light for a surface that faces between the six sides. BouncedLightProbes.Toward explains it. It gets the three sides that
+// the surface faces, and the other three already as their part of the even light.
+float3 TowardBounced(float3 east, float3 north, float3 up, float3 behind, float3 steep)
 {
-    float3 squares = 0;
-    float3 cosines = 0;
-    float3 even = 0;
-    [unroll] for (uint axis = 0; axis < 3; axis++)
-    {
-        float3 toward = sides[axis] < 0 ? below[axis] : above[axis];
-        squares += sides[axis] * sides[axis] * toward;
-        cosines += abs(sides[axis]) * toward;
-        even += (above[axis] + below[axis]) / 6 + (above[axis] - below[axis]) * (sides[axis] * 0.5);
-    }
-    float slope = min(4 * sides.z * sides.z * (1 - sides.z * sides.z), 1);
+    float3 squares = steep.x * steep.x * east + steep.y * steep.y * north + steep.z * steep.z * up;
+    float3 cosines = steep.x * east + steep.y * north + steep.z * up;
+    float3 even = (east + north + up) / 6 + 0.5 * cosines + behind;
+    float slope = min(4 * steep.z * steep.z * (1 - steep.z * steep.z), 1);
     return lerp(squares, min(cosines, max(squares, even)), slope);
 }
 
@@ -74,6 +70,8 @@ float3 TowardBounced(float3 above[3], float3 below[3], float3 sides)
 float3 SampleBounced(float3 local, float3 normal, float3 even)
 {
     float3 sides = float3(dot(normal, BouncedEast.xyz), dot(normal, BouncedNorth.xyz), dot(normal, BouncedUp.xyz));
+    float3 steep = abs(sides);
+    bool3 under = sides < 0;
     float3 light = 0;
     float open = 1;
     [loop] for (uint cascade = 0; cascade < 3 && open > 0.01; cascade++)
@@ -89,9 +87,12 @@ float3 SampleBounced(float3 local, float3 normal, float3 even)
             continue;
         float3 corner = floor(lifted);
         float3 part = lifted - corner;
-        // Light from above and below along east, north and up.
-        float3 above[3] = { (float3)0, (float3)0, (float3)0 };
-        float3 below[3] = { (float3)0, (float3)0, (float3)0 };
+        // Light from the sides that the surface faces along east, north and up, and the part of the others. Each probe adds to
+        // few values, because all of them stay in registers of a long shader.
+        float3 east = 0;
+        float3 north = 0;
+        float3 up = 0;
+        float3 behind = 0;
         float weights = 0;
         [loop] for (uint index = 0; index < 8; index++)
         {
@@ -117,18 +118,21 @@ float3 SampleBounced(float3 local, float3 normal, float3 even)
             if (weight <= 0)
                 continue;
             uint4 low = BouncedProbes.Load4(address);
-            above[0] += weight * UnpackBounced(low.x);
-            below[0] += weight * UnpackBounced(low.y);
-            above[1] += weight * UnpackBounced(low.z);
-            below[1] += weight * UnpackBounced(low.w);
-            above[2] += weight * UnpackBounced(last.x);
-            below[2] += weight * UnpackBounced(last.y);
+            uint3 above = uint3(low.xz, last.x);
+            uint3 below = uint3(low.yw, last.y);
+            uint3 toward = select(under, below, above);
+            uint3 back = select(under, above, below);
+            float3 backPart = weight * (1.0 / 6 - 0.5 * steep);
+            east += UnpackBounced(toward.x, weight);
+            north += UnpackBounced(toward.y, weight);
+            up += UnpackBounced(toward.z, weight);
+            behind += UnpackBounced(back.x, backPart.x) + UnpackBounced(back.y, backPart.y) + UnpackBounced(back.z, backPart.z);
             weights += weight;
         }
         if (weights <= 0)
             continue;
         float known = open * inside * saturate(weights * 20);
-        light += TowardBounced(above, below, sides) * (known / weights);
+        light += TowardBounced(east, north, up, behind, steep) * (known / weights);
         open -= known;
     }
     return light + even * open;
