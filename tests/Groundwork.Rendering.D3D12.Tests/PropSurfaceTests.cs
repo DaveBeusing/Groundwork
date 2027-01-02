@@ -51,6 +51,35 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void WarpPropSurfacesTakePlanetLightOnTheSlopeOfTheirTexture(bool sky)
+    {
+        using var f = SurfaceProp(0xff808080, 1, default, SurfaceForTests);
+        var planet = LightFromBehindTheEye();
+        var sun = new RenderSunlight(Vector3.Normalize(new(.5f, 0, 1)), new(.1f), new(.05f));
+        var dark = Draw(null);
+        var lit = Draw(planet);
+        var surface = Vector3.Normalize(new(.1f, 0, 1));
+        var tangent = Vector3.Normalize(Vector3.UnitX - surface * surface.X);
+        var second = Vector3.Cross(surface, tangent);
+        foreach (var (x, y) in new[] { (24, 24), (40, 24), (24, 40), (40, 40) })
+        {
+            float left = x < 32 ? 100 / 127f : -100 / 127f, lower = y > 32 ? 100 / 127f : -100 / 127f;
+            var normal = Vector3.Normalize(surface - .5f * (left * tangent + lower * second));
+            var added = 128 * planet.On(normal) * (Vector3.One + left * new Vector3(.4f, .2f, .1f));
+            for (var channel = 0; channel < 3; channel++)
+                Assert.AreEqual(Math.Min(255, dark.ColorAt(x, y)[channel] + added[channel]), lit.ColorAt(x, y)[channel], 2, $"Pixel {x},{y} channel {channel}.");
+        }
+
+        OffscreenFrame Draw(RenderPlanetLight? light) => f.DrawLit(null, camera => camera with
+        {
+            Position = new(0, 0, .5), Sunlight = sun, PropSunlight = true, PropSurfaces = true, PlanetLight = light,
+            PropGroundReflectance = sky ? new Vector3(.2f) : null,
+        });
+    }
+
+    [TestMethod]
     public void WarpPropSurfacesLeaveLeavesAndUnknownTexturesAlone()
     {
         // The set has one texture after the kinds of ground. The last number names none. An opacity of one half rounds to 128.

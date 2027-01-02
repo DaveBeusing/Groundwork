@@ -412,7 +412,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             NearLight: _recordingNearLight,
             Spray: water == WaterView.Surface && PrepareSpray(frame, sceneTarget),
             Particles: PrepareParticles(frame),
-            Plumes: PreparePlumes(frame));
+            Plumes: PreparePlumes(frame),
+            Haze: water != WaterView.Underwater && !subsequent.HasValue && PrepareHaze(frame));
         // An interface covers the scene, so its buffer is no source for the next frame.
         var reusableColor = _recordingOptical || UsesSceneColor || shape.UserInterface ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
@@ -905,10 +906,12 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseSpray();
         ReleaseParticles();
         ReleasePlumes();
+        ReleaseHaze();
         ReleaseSnowGround();
         ReleaseGroundTextures();
         ReleaseLamps();
         ReleaseLampShadows();
+        ReleasePlanetLight();
         ReleaseWater();
         ReleaseAmbientOcclusion();
         ReleaseNearLight();

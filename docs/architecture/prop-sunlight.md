@@ -19,6 +19,10 @@ from one side add to it. Shadows are a [separate option](#shadows-on-props).
 zero. The vertex shader, the vertex format, the root signature, the pipelines and
 the number of draws stay the same. Fading and transparent props use the same rule.
 
+**Light from a planet.** `VolumeCamera.PlanetLight` adds the light of a planet to
+the ambient part, see [planet-light.md](planet-light.md).
+Combine it with `PropGroundReflectance` only if that leaves out the same ground, or its light counts twice.
+
 ## Sky, ground and leaves
 
 `VolumeCamera.PropGroundReflectance` adds light from two sides. It is off by default, needs `PropSunlight`, and is the share

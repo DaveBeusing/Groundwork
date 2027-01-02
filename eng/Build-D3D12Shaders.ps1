@@ -147,6 +147,8 @@ $shaders = @(
     @{ EntryPoint = 'ParticlePS'; Profile = 'ps_6_0'; Output = 'Particle.ps.dxil'; Source = 'Particles.hlsl' },
     @{ EntryPoint = 'PlumeVS'; Profile = 'vs_6_0'; Output = 'EnginePlume.vs.dxil'; Source = 'EnginePlume.hlsl' },
     @{ EntryPoint = 'PlumePS'; Profile = 'ps_6_0'; Output = 'EnginePlume.ps.dxil'; Source = 'EnginePlume.hlsl' },
+    @{ EntryPoint = 'HazePS'; Profile = 'ps_6_0'; Output = 'SkyHaze.ps.dxil'; Source = 'SkyHaze.hlsl' },
+    @{ EntryPoint = 'HazePS'; Profile = 'ps_6_0'; Output = 'Preview.SkyHaze.ps.dxil'; Source = 'SkyHaze.hlsl'; Defines = @('-D', 'TWILIGHT_PREVIEW=1') },
     @{ EntryPoint = 'RainVS'; Profile = 'vs_6_0'; Output = 'Rain.vs.dxil'; Source = 'Rain.hlsl' },
     @{ EntryPoint = 'RainPS'; Profile = 'ps_6_0'; Output = 'Rain.ps.dxil'; Source = 'Rain.hlsl' },
     @{ EntryPoint = 'SnowVS'; Profile = 'vs_6_0'; Output = 'Snow.vs.dxil'; Source = 'Rain.hlsl' },

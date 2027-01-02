@@ -89,6 +89,12 @@ with their mips take 8.4 MB. The device uploads them once, before its first
 frame, and a `D3D12DeviceSession` keeps them for its next renderers.
 Such a session shows one set for its life and refuses another one.
 
+**Shader size.** The grain and the textures share `ApplyTerrainStructure`. Cliffs, rock,
+noise and the read of a kind each occur there once, with loops over the layers and the two
+kinds, because their code is long and every terrain view compiles it. Add a new effect to
+this path and not as a copy. `TextureShadowTerrain.ps.dxil` holds 57 KB, and 92 KB with
+copies. Shaders of props contain none of it.
+
 **Cost.** A pixel samples one or two projections, and twice as many where two
 kinds meet or where a larger copy takes over. On the reference laptop at
 1920x1080, near ground with two kinds for every vertex adds 0.14 ms to a terrain

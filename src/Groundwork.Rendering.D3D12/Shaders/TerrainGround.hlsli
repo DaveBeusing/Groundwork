@@ -317,99 +317,131 @@ void ApplyGroundRelief(uint kind, float strength, float3 axes, float3 eye, float
         visibility *= lerp(1, ShadeGroundRelief(relief, normal, toLight, -height * way, height), strength);
 }
 
-// Changes the color and tilts the unit normal. The relief also takes sunlight away. Rock adds its beds, cracks and veins. Derivatives run before the branches.
-void ApplyGround(float3 local, float3 offset, float3 low, float3 high, bool rock, float3 toLight, bool sun,
-    inout float3 color, inout float3 normal, inout float visibility)
+// Changes the color and tilts the unit normal by the grain or by the textures of the kinds of ground. The relief of a
+// texture also takes sunlight away. Rock adds its beds, cracks and veins. Every part exists once, because it is long code.
+void ApplyTerrainStructure(float3 local, float3 offset, float3 low, float3 high, float strength, float footprint, bool textured,
+    bool rock, float3 toLight, bool sun, float3 surface, inout float3 color, inout float3 normal, inout float visibility)
 {
+    // Derivatives run before the branches.
     float3 across = ddx(local);
     float3 down = ddy(local);
     float2 pixel = float2(length(across), length(down));
-    float footprint = max(pixel.x, pixel.y);
-    // The anisotropic filter keeps the texture sharp up to this size.
-    float sharp = max(min(pixel.x, pixel.y), footprint / 4);
     float3 position = local + offset;
-    float total = dot(low + high, 1);
-    // Vertices without a kind keep the plain color, and their neighbours blend into it.
-    [branch] if (total <= 0)
-        return;
-
-    // The third kind leaves both others, so no texture appears at once where three kinds meet.
-    float weights[GroundKinds] = { low.x, low.y, low.z, high.x, high.y, high.z };
-    uint first = 0;
-    uint second = 1;
-    float3 best = float3(-1, -1, 0);
-    float structure = 0;
-    [unroll] for (uint kind = 0; kind < GroundKinds; kind++)
+    float3 slope = 0;
+    float3 tone = 0;
+    float total = 0;
+    // Strength and scale of the two coarse layers of noise, and of the two fine ones.
+    float coarse = strength;
+    float fine = strength;
+    [branch] if (textured)
     {
-        float weight = weights[kind];
-        structure += weight * GroundShape[kind].x;
-        if (weight > best.x)
+        footprint = max(pixel.x, pixel.y);
+        // The anisotropic filter keeps the texture sharp up to this size.
+        float sharp = max(min(pixel.x, pixel.y), footprint / 4);
+        total = dot(low + high, 1);
+        // Vertices without a kind keep the plain color, and their neighbours blend into it.
+        [branch] if (total <= 0)
         {
-            best = float3(weight, best.xy);
-            second = first;
-            first = kind;
+            normal = normalize(normal);
+            return;
         }
-        else if (weight > best.y)
+
+        // The third kind leaves both others, so no texture appears at once where three kinds meet.
+        float weights[GroundKinds] = { low.x, low.y, low.z, high.x, high.y, high.z };
+        uint first = 0;
+        uint second = 1;
+        float3 best = float3(-1, -1, 0);
+        float structure = 0;
+        [unroll] for (uint kind = 0; kind < GroundKinds; kind++)
         {
-            best = float3(best.x, weight, best.y);
-            second = kind;
+            float weight = weights[kind];
+            structure += weight * GroundShape[kind].x;
+            if (weight > best.x)
+            {
+                best = float3(weight, best.xy);
+                second = first;
+                first = kind;
+            }
+            else if (weight > best.y)
+            {
+                best = float3(best.x, weight, best.y);
+                second = kind;
+            }
+            else
+                best.z = max(best.z, weight);
         }
-        else
-            best.z = max(best.z, weight);
+        best.xy -= max(best.z, 0);
+        float share = best.y > 0 ? best.y / (best.x + best.y) : 0;
+
+        // At most two projections. The weight of the second one ends before it changes places with the third, and up to
+        // 30 degrees from an axis there is only one.
+        float3 axes = surface * surface;
+        axes *= axes;
+        axes -= min(axes.x, min(axes.y, axes.z));
+        float sum = axes.x + axes.y + axes.z;
+        axes = sum > 1e-6 ? axes / sum : float3(1, 0, 0);
+        axes = max(axes - 0.1, 0);
+        axes /= axes.x + axes.y + axes.z;
+
+        [branch] if (GroundMean[first].w > 0)
+            ApplyGroundRelief(first, saturate(total) * saturate(4 - 8 * share), axes, GroundEye() - local, toLight, sun, surface, sharp, position, visibility);
+
+        // The stronger kind first.
+        float height = 0;
+        [loop] for (uint index = 0; index < 2; index++)
+        {
+            [branch] if (index > 0 && share <= 0)
+                break;
+            float3 nextSlope, nextTone;
+            float nextHeight;
+            ReadGround(index == 0 ? first : second, axes, position, across, down, sharp, nextSlope, nextTone, nextHeight);
+            float blend = 1;
+            if (index > 0)
+            {
+                // Stones stay above the grass between them. Factors with the shares keep both ends of the blend exact.
+                float top = max(height + 1 - share, nextHeight + share) - GroundSeam;
+                float keep = max(height + 1 - share - top, 0) * (1 - share);
+                float take = max(nextHeight + share - top, 0) * share;
+                blend = take / (keep + take);
+            }
+            slope = index == 0 ? nextSlope : lerp(slope, nextSlope, blend);
+            tone = index == 0 ? nextTone : lerp(tone, nextTone, blend);
+            height = nextHeight;
+        }
+        coarse = structure;
+        fine = rock ? low.z : 0;
     }
-    best.xy -= max(best.z, 0);
-    float share = best.y > 0 ? best.y / (best.x + best.y) : 0;
 
-    // At most two projections. The weight of the second one ends before it changes places with the third, and up to
-    // 30 degrees from an axis there is only one.
-    float3 axes = normal * normal;
-    axes *= axes;
-    axes -= min(axes.x, min(axes.y, axes.z));
-    float sum = axes.x + axes.y + axes.z;
-    axes = sum > 1e-6 ? axes / sum : float3(1, 0, 0);
-    axes = max(axes - 0.1, 0);
-    axes /= axes.x + axes.y + axes.z;
-
-    [branch] if (GroundMean[first].w > 0)
-        ApplyGroundRelief(first, saturate(total) * saturate(4 - 8 * share), axes, GroundEye() - local, toLight, sun, normal, sharp, position, visibility);
-
-    float3 slope, tone;
-    float height;
-    ReadGround(first, axes, position, across, down, sharp, slope, tone, height);
-    [branch] if (share > 0)
-    {
-        float3 otherSlope, otherTone;
-        float otherHeight;
-        ReadGround(second, axes, position, across, down, sharp, otherSlope, otherTone, otherHeight);
-        // Stones stay above the grass between them. Factors with the shares keep both ends of the blend exact.
-        float top = max(height + 1 - share, otherHeight + share) - GroundSeam;
-        float keep = max(height + 1 - share - top, 0) * (1 - share);
-        float take = max(otherHeight + share - top, 0) * share;
-        float blend = take / (keep + take);
-        slope = lerp(slope, otherSlope, blend);
-        tone = lerp(tone, otherTone, blend);
-    }
-
-    // Coarse structure from the grain hides that a texture repeats.
+    // The noise takes places within its period. Coarse grain also hides that a texture repeats.
     float3 turned = TurnTerrainGrain(position);
-    // The noise takes places within its period.
     turned -= GroundPeriod * floor(turned / GroundPeriod);
     float4 grain = 0;
-    AddTerrainGrain(turned, footprint, structure, 0.0625, 0, 0.14, false, grain);
-    float coarse = AddTerrainGrain(turned, footprint, structure, 0.5, 0.08, 0.10, false, grain);
-    grain.xyz = TurnTerrainGrain(grain.xyz) / 3;
-    [branch] if (rock && low.z > 0)
+    float4 layers = 0;
+    [loop] for (uint layer = 0; layer < 4; layer++)
     {
-        // Beds and veins bend with the grain. The texture replaces the light and slope of its fine layers.
-        float4 unused = 0;
-        float middle = AddTerrainGrain(turned, footprint, low.z, 2, 0, 0, false, unused);
-        float small = AddTerrainGrain(turned, footprint, low.z, 8, 0, 0, false, unused);
-        coarse *= low.z / max(structure, 0.001);
-        grain += TerrainRock(position, turned, footprint, low.z, normal, float3(coarse, middle, small), color);
+        // Cells in three metres, then slope, lightness and ridges. Of the fine layers of a texture only the values count.
+        const float4 shapes[8] =
+        {
+            float4(0.5, 0.20, 0.13, 0), float4(2, 0.08, 0.09, 1), float4(8, 0.20, 0.14, 0), float4(32, 0.16, 0.10, 0),
+            float4(0.0625, 0, 0.14, 0), float4(0.5, 0.08, 0.10, 0), float4(2, 0, 0, 0), float4(8, 0, 0, 0),
+        };
+        float4 shape = shapes[layer + (textured ? 4 : 0)];
+        layers = float4(layers.yzw, AddTerrainGrain(turned, footprint, layer < 2 ? coarse : fine, shape.x, shape.y, shape.z, shape.w > 0, grain));
+    }
+    grain.xyz = TurnTerrainGrain(grain.xyz) / 3;
+    [branch] if (rock && fine > 0)
+    {
+        // Beds and veins bend with the grain. A texture replaces the light and slope of its fine layers.
+        if (textured)
+            layers.xyz = float3(layers.y * (low.z / max(coarse, 0.001)), layers.zw);
+        grain += TerrainRock(position, turned, footprint, fine, textured ? surface : normal, layers.xyz, color);
     }
 
+    // The texture keeps the projection of the smooth surface, so its tilt and the one of the cliffs add up.
+    float3 flat = textured ? surface : normal;
     float3 gradient = slope * total + grain.xyz;
-    normal = normalize(normal - gradient + normal * dot(gradient, normal));
-    color *= max(0.1, (1 + tone * total) * (1 + grain.w));
+    float3 tilted = normalize(flat - gradient + flat * dot(gradient, flat));
+    normal = textured ? normalize(tilted + normal - surface) : tilted;
+    color *= max(textured ? 0.1 : 0.2, (1 + tone * total) * (1 + grain.w));
 }
 #endif

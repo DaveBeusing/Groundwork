@@ -24,6 +24,11 @@ cbuffer CloudShadow : register(b3)
     float4 CloudShadowEye;    // the camera, how far outside of the image ground still counts
     float4 CloudShadowSides[4]; // inner normals of the planes through the eye
     float4 CloudShadowRange;  // radius of the lowest ground, height of all layers as a share of the lowest base, square of the first
+#else
+    // RenderPlanetLight.cs, read by PlanetLight.hlsli.
+    float4 PlanetLightLinear[3];
+    float4 PlanetLightProducts[3];
+    float4 PlanetLightSquares;
 #endif
 };
 
