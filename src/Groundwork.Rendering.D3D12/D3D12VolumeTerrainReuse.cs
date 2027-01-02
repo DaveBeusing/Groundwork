@@ -303,6 +303,7 @@ public sealed partial class D3D12Renderer
         if (distant is not null && (previous.Sheet!.Descriptor != distant.Descriptor || previous.Sheet.Origin != distant.Origin ||
             previous.Sheet.Triangles != distant.Triangles &&
                 !MemoryMarshal.AsBytes(previous.Sheet.Triangles).SequenceEqual(MemoryMarshal.AsBytes(distant.Triangles)) ||
+            !previous.Sheet.Colors.SequenceEqual(distant.Colors) ||
             !FitsDistantTerrain(total, distant.Triangles.Length, nativeLimit, packingBytes, appearance)))
             return null;
 
@@ -320,7 +321,7 @@ public sealed partial class D3D12Renderer
                 {
                     while (triangle >= first + meshes[mesh].Triangles.Length)
                         first += meshes[mesh++].Triangles.Length;
-                    if (!WriteVolumeTriangle(meshes[mesh], meshes[mesh].Triangles[triangle - first], batch, next, origin, colorEvaluator))
+                    if (!WriteVolumeTriangle(meshes[mesh], triangle - first, batch, next, origin, colorEvaluator))
                     {
                         // The full build meets the same refusal and reports it.
                         return null;
