@@ -96,23 +96,4 @@ float AddTerrainGrain(float3 turned, float footprint, float strength, float cell
 }
 
 #include "TerrainRock.hlsli"
-
-// Changes the color and tilts the unit normal, both by a strength from 0 to 1. Footprint holds the metres one pixel covers.
-void ApplyTerrainGrain(float3 local, float3 offset, float footprint, float strength, bool rock,
-    inout float3 color, inout float3 normal)
-{
-    float3 turned = TurnTerrainGrain(local + offset);
-    turned -= 256 * floor(turned / 256);
-    float4 grain = 0;
-    float coarse = AddTerrainGrain(turned, footprint, strength, 0.5, 0.20, 0.13, false, grain);
-    float middle = AddTerrainGrain(turned, footprint, strength, 2, 0.08, 0.09, true, grain);
-    float small = AddTerrainGrain(turned, footprint, strength, 8, 0.20, 0.14, false, grain);
-    AddTerrainGrain(turned, footprint, strength, 32, 0.16, 0.10, false, grain);
-    grain.xyz = TurnTerrainGrain(grain.xyz) / 3;
-    [branch] if (rock && strength > 0)
-        grain += TerrainRock(local + offset, turned, footprint, strength, normal, float3(coarse, middle, small), color);
-    float3 gradient = grain.xyz;
-    normal = normalize(normal - gradient + normal * dot(gradient, normal));
-    color *= max(0.2, 1 + grain.w);
-}
 #endif

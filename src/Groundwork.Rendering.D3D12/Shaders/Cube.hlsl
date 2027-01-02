@@ -290,34 +290,32 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             direct *= range * range / (range * range + squared);
         }
 #if defined(TERRAIN_GROUND)
-        [branch] if (route == 4 && magnitude > 0)
+        // Only ground asks for structure. The lanes behind the route hold the offset of the grain, and with cliffs the whole
+        // origin, while the opacity of the tint holds the ground radius.
+        [branch] if (structured && magnitude > 0)
         {
+            bool textured = route == 4;
             float3 surface = input.Normal * rsqrt(magnitude);
             float3 normal = surface;
-            float3 wall = surface;
+            float3 across = ddx(input.Local);
+            float3 down = ddy(input.Local);
+            float footprint = sqrt(max(dot(across, across), dot(down, down)));
+            // Only rock has cliffs. The opacity of the vertex color carries the strength of the grain and must not reach the
+            // opaque scene. The footprint leaves out what a texture and its larger copy show, up to 8 m.
             [branch] if (cliffs)
-            {
-                float3 across = ddx(input.Local);
-                float3 down = ddy(input.Local);
-                float footprint = sqrt(max(dot(across, across), dot(down, down)));
-                // Only rock has cliffs. The footprint leaves out what the texture and its larger copy show, up to 8 m.
-                ApplyTerrainCliffs(float3(FogDepth.w, SunDirect.w, SunAmbient.w) + input.Local, Tint.w, max(footprint, 6),
-                    input.GroundLow.z, color.rgb, wall);
-            }
-            // The texture keeps the projection of the smooth surface, so both tilts add up.
-            ApplyGround(input.Local, TerrainGrainOffset(), input.GroundLow, input.GroundHigh, rock, toLight, range <= 0,
-                color.rgb, normal, visibility);
-            normal = normalize(normal + wall - surface);
+                ApplyTerrainCliffs(float3(FogDepth.w, SunDirect.w, SunAmbient.w) + input.Local, Tint.w, textured ? max(footprint, 6) : footprint,
+                    textured ? input.GroundLow.z : input.Color.a, color.rgb, normal);
+            ApplyTerrainStructure(input.Local, TerrainGrainOffset(), input.GroundLow, input.GroundHigh, input.Color.a, footprint, textured, rock,
+                toLight, range <= 0, surface, color.rgb, normal, visibility);
             surfaceColor = color.rgb;
             lampNormal = normal;
             color.a = 1;
+            // A tilted normal must not collect sunlight on a face that points away from the sun.
             float facing = saturate(8 * dot(surface, toLight));
             color.rgb *= SunAmbient.rgb + direct * visibility * facing * saturate(dot(normal, toLight));
         }
-        else
-#endif
-        // Ground without a normal keeps route four and is no prop.
-        [branch] if (route > 2 && route != 4)
+#else
+        [branch] if (route > 2)
         {
             // Only untextured props set this lane to three or more. Their meshes have no normals, so the drawn triangle gives one.
             // It always faces the eye, because thin leaves need both sides.
@@ -345,27 +343,7 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
                 color.rgb *= SunAmbient.rgb + direct * (light * visibility);
             }
         }
-        // Only sunlit terrain frames that ask for grain set this lane to two. The lanes behind it hold the offset.
-        // With cliffs they hold the whole origin, and the opacity of the tint holds the ground radius.
-        else [branch] if (route > 1 && magnitude > 0)
-        {
-            float3 surface = input.Normal * rsqrt(magnitude);
-            float3 normal = surface;
-            // The opacity of the vertex color carries the strength. It must not reach the opaque scene.
-            float3 origin = float3(FogDepth.w, SunDirect.w, SunAmbient.w);
-            float3 across = ddx(input.Local);
-            float3 down = ddy(input.Local);
-            float footprint = sqrt(max(dot(across, across), dot(down, down)));
-            [branch] if (cliffs)
-                ApplyTerrainCliffs(origin + input.Local, Tint.w, footprint, input.Color.a, color.rgb, normal);
-            ApplyTerrainGrain(input.Local, TerrainGrainOffset(), footprint, input.Color.a, rock, color.rgb, normal);
-            surfaceColor = color.rgb;
-            lampNormal = normal;
-            color.a = 1;
-            // A tilted grain normal must not collect sunlight on a face that points away from the sun.
-            float facing = saturate(8 * dot(surface, toLight));
-            color.rgb *= SunAmbient.rgb + direct * visibility * facing * saturate(dot(normal, toLight));
-        }
+#endif
         else if (magnitude > 0)
             color.rgb *= SunAmbient.rgb + direct * visibility * saturate(dot(input.Normal * rsqrt(magnitude), toLight));
         else
