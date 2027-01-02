@@ -22,7 +22,7 @@ public sealed class PlanetLighting
     private const int DepthEntries = 128, SunEntries = 64, HeightEntries = 32;
     // Nothing is left of an exponential profile behind this many scale heights.
     private const double Heights = 20;
-    private static readonly (double At, double Weight)[] s_path = Gauss(16), s_strips = Gauss(12), 
+    private static readonly (double At, double Weight)[] s_path = Gauss(16), s_strips = Gauss(12),
         // More of them near the ground, where the air is dense.
         s_steps = [.. Gauss(6).Select(static step => (step.At * step.At, 2 * step.At * step.Weight))],
         // Closer together at the edge of the globe, where the bright air is thin.
