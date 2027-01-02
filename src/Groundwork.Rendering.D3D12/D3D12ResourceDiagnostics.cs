@@ -96,7 +96,7 @@ public struct D3D12ResourceSnapshot
 
     internal OwnerBalances Balances;
     internal PassObservations Observations;
-    internal uint ObservedPasses;
+    internal ulong ObservedPasses;
 
     /// <summary>Live and retained are disjoint. A retained allocation is still charged until release.</summary>
     public readonly D3D12ResourceBalance GetBalance(D3D12ResourceOwner owner)
@@ -111,7 +111,7 @@ public struct D3D12ResourceSnapshot
     public readonly bool TryGetPass(RenderPassId id, out D3D12PassObservation observation)
     {
         var index = id.Value - 1;
-        if (index >= PassObservations.Length || (ObservedPasses & (1U << (int)index)) == 0)
+        if (index >= PassObservations.Length || (ObservedPasses & (1UL << (int)index)) == 0)
         {
             observation = default;
             return false;
@@ -178,7 +178,7 @@ internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint obser
     private D3D12ResourceSnapshot _published;
     private long _revision;
     private D3D12ResourceSnapshot.PassObservations _passes;
-    private uint _passIds;
+    private ulong _passIds;
     private UInt128 _usedResources;
     private UInt128 _passResources;
     private int _passIndex;
@@ -316,7 +316,7 @@ internal sealed class ResourceDiagnostics(uint observedPropModel = 0, uint obser
     internal void BeginPass(RenderPassId pass)
     {
         _passIndex = (int)pass.Value - 1;
-        _passIds |= 1U << _passIndex;
+        _passIds |= 1UL << _passIndex;
         _passResources = 0;
     }
 
