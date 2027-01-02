@@ -87,6 +87,7 @@ public sealed class PlanetHorizon
     private enum State { Absent, Divided, Drawn }
 
     // A patch as one window shows it. The share is that of the wider patch below it in its shape. Highest holds for both.
+    // Edges can take the wider shape without a share. It lies between corners that this patch has too, so they get no higher.
     private sealed class Shown(Key key, Patch patch, Shown? wider, double share)
     {
         internal readonly Key Key = key;

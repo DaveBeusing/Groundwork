@@ -99,6 +99,8 @@ range. Reuse it for every generation with the same window, including edits.
   every second vertex. So each edge has the same two vertices on both sides, to the last bit, also between two sides of the cube.
   Strips that hang down from the edges are not needed. Their triangles go to the ground: with 120,000 triangles the mean error at eight
   places falls from 0.187 to 0.174 pixels and at p95 from 0.69 to 0.62.
+  When a neighbour changes its level, the first row of cells is cut in another way at once. In a review with windows half a cell apart
+  that moved single places by up to 1.27 pixels.
 - **Join:** the sheet reaches a few metres under the edge of the window. Cells that touch the window lie one cell
   below the landform, so near terrain covers them and no gap opens.
   Within two cells of the height of the sea or a lake they lie only half that height below it, and at least a tenth of a
