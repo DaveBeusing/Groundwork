@@ -5,8 +5,9 @@ namespace Groundwork.Voxels;
 
 /// <summary>Ground of a whole planet in patches, for drawing it from the edge of a <see cref="PlanetDistantTerrain"/> to the horizon.</summary>
 /// <remarks>The patches lie on a cube whose sides are blown up to a sphere, each with the same grid, and every level halves their width.
-/// A patch is a pure function of the field and its place, so a new window reuses those of the last one, and its vertices do not move
-/// while the eye does. Keep one instance for each field. It is safe to use from several threads.</remarks>
+/// A patch is a pure function of the field and its place, so a new window reuses those of the last one. Before a patch gives way to a
+/// wider one its corners move step by step onto that one, so the ground does not jump from window to window.
+/// Keep one instance for each field. It is safe to use from several threads.</remarks>
 public sealed class PlanetHorizon
 {
     internal const int Edge = 16;
@@ -23,6 +24,10 @@ public sealed class PlanetHorizon
     private const double SeaMargin = 4;
     // Error of a patch as a part of its distance. One pixel is about a thousandth in a view of 60 degrees with 1,080 lines.
     private const double FinestError = .002, ErrorStep = 1.25;
+    // Halvings of the last step. The limit then changes little between two windows, and with it the ground.
+    private const int ErrorHalvings = 5;
+    // A patch has its own shape from this many times the limit on, and just before it gives way to the wider one it has the shape of that one.
+    private const double Blend = 1.5;
 
     private readonly IPlanetBrickSource _source;
     private readonly PlanetDensityField? _density;
@@ -65,14 +70,22 @@ public sealed class PlanetHorizon
     private readonly record struct Key(int Face, int Level, int I, int J);
 
     // Positions are relative to the anchor. The error is the distance of the grid from the ground between its points.
-    private sealed class Patch(LatticeCoordinate anchor, Vector3[] positions, Vector3[] normals, ushort[] materials,
+    // Each cell is cut along one diagonal, from its first corner or from its second one.
+    private sealed class Patch(LatticeCoordinate anchor, Vector3[] positions, Vector3[] normals, ushort[] materials, bool[] second,
         double x, double y, double z, double reach, double highest, double error)
     {
         internal readonly LatticeCoordinate Anchor = anchor;
         internal readonly Vector3[] Positions = positions, Normals = normals;
         internal readonly ushort[] Materials = materials;
+        internal readonly bool[] Second = second;
         internal readonly double X = x, Y = y, Z = z, Reach = reach, Highest = highest, Error = error;
         internal long Used;
+    }
+
+    // A patch as one window shows it. The share is that of the wider patch below it in its shape. Highest and error hold for both.
+    private sealed record Shown(Key Key, Patch Patch, Shown? Wider, double Share, double Highest, double Error)
+    {
+        internal Vector3[]? Positions, Normals;
     }
 
     private double Width(int level) => _radius * (Math.PI / 2) / (1 << level);
@@ -86,30 +99,43 @@ public sealed class PlanetHorizon
         var use = Interlocked.Increment(ref _uses);
         var length = Math.Sqrt(x * x + y * y + z * z);
         var up = (X: x / length, Y: y / length, Z: z / length);
-        // Every error limit is a factor above the finest, so the choice does not depend on earlier ones.
-        var chosen = new List<Patch>();
+        // Every error limit is a fixed factor above the finest, so the choice does not depend on earlier windows.
+        var chosen = new List<Shown>();
         var limit = FinestError;
-        for (; ; limit *= ErrorStep)
+        while (!Fits() && limit <= 1)
+            limit *= ErrorStep;
+        if (limit > FinestError && limit <= 1)
         {
-            chosen.Clear();
-            for (var face = 0; face < 6; face++)
-                Choose(new(face, 0, 0, 0));
-            if (chosen.Count * (long)(2 * Edge * Edge + RimTriangles) <= budget || limit > 1)
-                break;
+            var (low, high) = (limit / ErrorStep, limit);
+            for (var half = 0; half < ErrorHalvings; half++)
+            {
+                limit = Math.Sqrt(low * high);
+                (low, high) = Fits() ? (low, limit) : (limit, high);
+            }
+            limit = high;
+            Fits();
         }
 
         var triangles = new List<VolumeTriangle>(Math.Min(budget, chosen.Count * (2 * Edge * Edge + RimTriangles)));
         var hidden = new bool[Side * Side];
         var vertices = new VolumeVertex[Side * Side];
-        foreach (var patch in chosen)
+        foreach (var shown in chosen)
         {
             token.ThrowIfCancellationRequested();
-            Add(patch);
+            Add(shown);
         }
         Forget(use);
         return triangles.Count <= budget ? [.. triangles] : [];
 
-        void Choose(Key key)
+        bool Fits()
+        {
+            chosen.Clear();
+            for (var face = 0; face < 6; face++)
+                Choose(new(face, 0, 0, 0), null, 0);
+            return chosen.Count * (long)(2 * Edge * Edge + RimTriangles) <= budget;
+        }
+
+        void Choose(Key key, Shown? wider, double share)
         {
             token.ThrowIfCancellationRequested();
             // Most of the planet lies behind its curve, whatever stands there. Its ground is not computed.
@@ -117,25 +143,30 @@ public sealed class PlanetHorizon
                 return;
             if (key.Level < CoarsestLevel)
             {
-                Split(key);
+                Split(key, null, 0);
                 return;
             }
             var patch = Read(key);
             Volatile.Write(ref patch.Used, use);
             var distance = Distance(patch);
-            if (_hasSea && patch.Highest < -SeaMargin || !Rises(distance - patch.Reach, patch.Highest) || Covered(patch))
+            var shown = share > 0 && wider is not null
+                ? new Shown(key, patch, wider, share, Math.Max(patch.Highest, wider.Highest), Math.Max(patch.Error, wider.Error))
+                : new Shown(key, patch, null, 0, patch.Highest, patch.Error);
+            if (_hasSea && shown.Highest < -SeaMargin || !Rises(distance - patch.Reach, shown.Highest) || Covered(patch))
                 return;
             var near = Math.Max(inner, distance - patch.Reach);
-            if (key.Level < _deepest && (Width(key.Level) > near || patch.Error > limit * near))
-                Split(key);
+            var need = Math.Max(Width(key.Level) / near, patch.Error / (limit * near));
+            // While a wider patch keeps a part in this one, it keeps at least that part in those below.
+            if (key.Level < _deepest && need > 1)
+                Split(key, shown, Math.Max(share, Math.Min(1, (Blend - need) / (Blend - 1))));
             else
-                chosen.Add(patch);
+                chosen.Add(shown);
         }
 
-        void Split(Key key)
+        void Split(Key key, Shown? shown, double share)
         {
             for (var part = 0; part < 4; part++)
-                Choose(new(key.Face, key.Level + 1, 2 * key.I + (part & 1), 2 * key.J + (part >> 1)));
+                Choose(new(key.Face, key.Level + 1, 2 * key.I + (part & 1), 2 * key.J + (part >> 1)), shown, share);
         }
 
         // The corners of a side of the cube lie farthest from its middle, and ground is at most as far from the sphere as it is high or low.
@@ -188,15 +219,17 @@ public sealed class PlanetHorizon
             return above > .5 && Across(patch.X, patch.Y, patch.Z) + patch.Reach / (above * above) * 1.2 < inner;
         }
 
-        void Add(Patch patch)
+        void Add(Shown shown)
         {
+            var patch = shown.Patch;
             var anchor = patch.Anchor;
+            var (positions, normals) = Shape(shown);
             for (var index = 0; index < vertices.Length; index++)
             {
-                var place = patch.Positions[index];
+                var place = positions[index];
                 double px = anchor.X + (double)place.X, py = anchor.Y + (double)place.Y, pz = anchor.Z + (double)place.Z;
                 hidden[index] = Across(px, py, pz) < inner;
-                vertices[index] = new(new((float)(px - origin.X), (float)(py - origin.Y), (float)(pz - origin.Z)), patch.Normals[index], patch.Materials[index]);
+                vertices[index] = new(new((float)(px - origin.X), (float)(py - origin.Y), (float)(pz - origin.Z)), normals[index], patch.Materials[index]);
             }
             for (var row = 0; row < Edge; row++)
             for (var column = 0; column < Edge; column++)
@@ -205,10 +238,15 @@ public sealed class PlanetHorizon
                 // Cells at the edge of the sheet lie partly below it, so that no gap opens between the two.
                 if (hidden[first] && hidden[first + 1] && hidden[first + Side] && hidden[first + Side + 1])
                     continue;
-                Quad(vertices[first], vertices[first + 1], vertices[first + Side + 1], vertices[first + Side]);
+                var (a, b, c, d) = (vertices[first], vertices[first + 1], vertices[first + Side + 1], vertices[first + Side]);
+                // The diagonal stays the same while the shape changes, or the ground would jump between the corners.
+                if (patch.Second[row * Edge + column])
+                    (a, b, c, d) = (b, c, d, a);
+                triangles.Add(new(a, b, c));
+                triangles.Add(new(a, c, d));
             }
             // A strip hangs down from every edge and closes the gap to a neighbour of another level.
-            var depth = (float)(2 * (patch.Error + limit * Math.Max(inner, Distance(patch) + patch.Reach)) + 1);
+            var depth = (float)(2 * (shown.Error + limit * Math.Max(inner, Distance(patch) + patch.Reach)) + 1);
             for (var step = 0; step < Edge; step++)
             {
                 Strip(step + 1, step);
@@ -240,6 +278,35 @@ public sealed class PlanetHorizon
                 triangles.Add(new(b, c, d));
             }
         }
+    }
+
+    // The patch on its way to the wider one. All corners move straight to their places on the triangles of the other.
+    private static (Vector3[] Positions, Vector3[] Normals) Shape(Shown shown)
+    {
+        var patch = shown.Patch;
+        if (shown is not { Share: > 0, Wider: { } wider })
+            return (patch.Positions, patch.Normals);
+        if (shown is { Positions: { } known, Normals: { } also })
+            return (known, also);
+        var (places, slopes) = Shape(wider);
+        var (from, to) = (wider.Patch.Anchor, patch.Anchor);
+        var move = new Vector3(from.X - to.X, from.Y - to.Y, from.Z - to.Z);
+        var share = (float)shown.Share;
+        var positions = new Vector3[Side * Side];
+        var normals = new Vector3[Side * Side];
+        for (var row = 0; row < Side; row++)
+        for (var column = 0; column < Side; column++)
+        {
+            var index = row * Side + column;
+            int x = (shown.Key.I & 1) * Edge + column, y = (shown.Key.J & 1) * Edge + row;
+            // The two corners of the wider grid with this one in the middle between them. Inside of a cell they lie on its diagonal.
+            var (first, last) = (y / 2 * Side + x / 2, (y + 1) / 2 * Side + (x + 1) / 2);
+            if ((x & y & 1) != 0 && wider.Patch.Second[y / 2 * Edge + x / 2])
+                (first, last) = (first + 1, last - 1);
+            positions[index] = Vector3.Lerp(patch.Positions[index], (places[first] + places[last]) / 2 + move, share);
+            normals[index] = Vector3.Normalize(Vector3.Lerp(patch.Normals[index], Vector3.Normalize(slopes[first] + slopes[last]), share));
+        }
+        return (shown.Positions, shown.Normals) = (positions, normals);
     }
 
     private Patch Read(Key key) => _patches.TryGetValue(key, out var patch) ? patch : _patches.GetOrAdd(key, Create(key));
@@ -295,8 +362,20 @@ public sealed class PlanetHorizon
             error = Math.Max(error, Math.Abs(heights[at] - (heights[at - 1] + heights[at + 1]) / 2));
             error = Math.Max(error, Math.Abs(heights[at] - (heights[at - Samples] + heights[at + Samples]) / 2));
         }
+        // The shorter diagonal follows ridges and valleys more closely. Where the diagonal of a wider cell runs, this patch keeps it,
+        // so that it can take the shape of the wider one.
+        var second = new bool[Edge * Edge];
+        var wide = key.Level > CoarsestLevel ? Read(new(key.Face, key.Level - 1, key.I >> 1, key.J >> 1)).Second : null;
+        for (var row = 0; row < Edge; row++)
+        for (var column = 0; column < Edge; column++)
+        {
+            var first = row * Side + column;
+            var own = Vector3.DistanceSquared(positions[first], positions[first + Side + 1]) > Vector3.DistanceSquared(positions[first + 1], positions[first + Side]);
+            var below = wide is not null && wide[((key.J & 1) * Edge + row) / 2 * Edge + ((key.I & 1) * Edge + column) / 2];
+            second[row * Edge + column] = wide is not null && ((row ^ column) & 1) == (below ? 1 : 0) ? below : own;
+        }
         var cell = Width(key.Level) / Edge;
-        return new(anchor, positions, normals, materials, middle.X, middle.Y, middle.Z, reach, highest, error / 2 + cell * cell / (8 * _radius));
+        return new(anchor, positions, normals, materials, second, middle.X, middle.Y, middle.Z, reach, highest, error / 2 + cell * cell / (8 * _radius));
 
         (double X, double Y, double Z) At(int index)
         {

@@ -103,6 +103,105 @@ public sealed class PlanetHorizonTests
         return nearest;
     }
 
+    // What a player sees while walking: from one window to the next the same place of the ground must stay where it is on the screen.
+    [TestMethod]
+    public void FarGroundMovesSmoothlyFromWindowToWindow()
+    {
+        const int Steps = 24, Places = 1500;
+        var shifts = new List<double>();
+        var turns = new List<double>();
+        foreach (var (start, _) in Windows(3))
+        {
+            var horizon = new PlanetHorizon(Ground, hasSea: true);
+            var random = new Random(7);
+            var up = Vector3.Normalize(new(start.X, start.Y, start.Z));
+            var directions = new Vector3[Places];
+            for (var index = 0; index < Places; index++)
+            {
+                var (sine, cosine) = MathF.SinCos(random.NextSingle() * MathF.Tau);
+                var east = Vector3.Normalize(Vector3.Cross(up, new(.3f, .5f, .8f)));
+                directions[index] = Vector3.Normalize(up * (float)Radius + (east * cosine + Vector3.Cross(up, east) * sine) * (1900 + 3000 * random.NextSingle()));
+            }
+            (double Height, Vector3 Normal)[]? last = null;
+            for (var step = 0; step < Steps; step++)
+            {
+                var place = start with { X = start.X + step * 32 };
+                var whole = PlanetDistantTerrain.Build(horizon, Window(place), Range, 0, 120_000);
+                var seen = Heights(whole.Mesh, whole.SheetTriangles, directions);
+                for (var index = 0; last is not null && index < Places; index++)
+                    // The sea covers the rest. Ground behind the curve of the planet is missing, and comes before it shows.
+                    if (!double.IsNaN(seen[index].Height + last[index].Height) && Math.Max(seen[index].Height, last[index].Height) > 0)
+                    {
+                        var far = (directions[index] * (float)Radius - new Vector3(place.X, place.Y, place.Z)).Length();
+                        // Pixels of a view of 60 degrees with 1,080 lines.
+                        shifts.Add(Math.Abs(Math.Max(seen[index].Height, 0) - Math.Max(last[index].Height, 0)) / far * 935);
+                        turns.Add(Math.Acos(Math.Clamp(Vector3.Dot(seen[index].Normal, last[index].Normal), -1, 1)) * 180 / Math.PI);
+                    }
+                last = seen;
+            }
+        }
+        shifts.Sort();
+        turns.Sort();
+        Console.WriteLine($"{shifts.Count} pairs, shift in pixels: p99 {shifts[shifts.Count * 99 / 100]:F2}, p99.9 {shifts[shifts.Count * 999 / 1000]:F2}, most {shifts[^1]:F2}, " +
+            $"over one pixel {shifts.Count(static shift => shift > 1) * 100d / shifts.Count:F2} %; normals in degrees: p99 {turns[turns.Count * 99 / 100]:F1}, p99.9 {turns[turns.Count * 999 / 1000]:F1}");
+        // Sudden changes of detail gave 0.16 %, 1.5 pixels and 12 degrees.
+        Assert.IsGreaterThan(20_000, shifts.Count);
+        Assert.IsLessThan(shifts.Count * .0005, shifts.Count(static shift => shift > 1));
+        Assert.IsLessThan(.6, shifts[shifts.Count * 999 / 1000]);
+        Assert.IsLessThan(2, shifts[^1]);
+        Assert.IsLessThan(5, turns[turns.Count * 999 / 1000]);
+    }
+
+    // The ground on lines from the centre of the planet.
+    private static (double Height, Vector3 Normal)[] Heights(PlanetVolumeMesh mesh, int first, Vector3[] directions)
+    {
+        const double Square = 50;
+        var centre = new Vector3(-mesh.Origin.X, -mesh.Origin.Y, -mesh.Origin.Z);
+        var buckets = new Dictionary<(int, int, int), List<int>>();
+        var triangles = mesh.Triangles;
+        for (var index = first; index < triangles.Length; index++)
+        {
+            Vector3 low = new(float.PositiveInfinity), high = -low;
+            foreach (var position in (ReadOnlySpan<Vector3>)[triangles[index].A.Position, triangles[index].B.Position, triangles[index].C.Position])
+            {
+                var on = Vector3.Normalize(position - centre) * (float)Radius;
+                (low, high) = (Vector3.Min(low, on), Vector3.Max(high, on));
+            }
+            for (var x = (int)Math.Floor(low.X / Square); x <= high.X / Square; x++)
+            for (var y = (int)Math.Floor(low.Y / Square); y <= high.Y / Square; y++)
+            for (var z = (int)Math.Floor(low.Z / Square); z <= high.Z / Square; z++)
+            {
+                if (!buckets.TryGetValue((x, y, z), out var bucket))
+                    buckets.Add((x, y, z), bucket = []);
+                bucket.Add(index);
+            }
+        }
+        var result = new (double, Vector3)[directions.Length];
+        for (var index = 0; index < directions.Length; index++)
+        {
+            var on = directions[index] * (float)Radius;
+            var (highest, normal) = (double.NaN, Vector3.Zero);
+            foreach (var triangle in buckets.GetValueOrDefault(((int)Math.Floor(on.X / Square), (int)Math.Floor(on.Y / Square), (int)Math.Floor(on.Z / Square))) ?? [])
+            {
+                ref readonly var corners = ref triangles[triangle];
+                var (a, b) = (corners.B.Position - corners.A.Position, corners.C.Position - corners.A.Position);
+                var p = Vector3.Cross(directions[index], b);
+                var size = Vector3.Dot(a, p);
+                // Strips stand on edge.
+                if (Math.Abs(size) <= .15f * Vector3.Cross(a, b).Length())
+                    continue;
+                var t = centre - corners.A.Position;
+                var q = Vector3.Cross(t, a);
+                var (u, v) = (Vector3.Dot(t, p) / size, Vector3.Dot(directions[index], q) / size);
+                if (u < -1e-3f || v < -1e-3f || u + v > 1.001f || Vector3.Dot(b, q) / size - Radius is var height && height <= highest)
+                    continue;
+                (highest, normal) = (height, Vector3.Normalize(corners.A.Normal * (1 - u - v) + corners.B.Normal * u + corners.C.Normal * v));
+            }
+            result[index] = (highest, normal);
+        }
+        return result;
+    }
+
     [TestMethod]
     public void ResultDependsOnlyOnFieldAndWindow()
     {

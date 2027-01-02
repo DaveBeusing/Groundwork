@@ -89,6 +89,13 @@ range. Reuse it for every generation with the same window, including edits.
   `PlanetHorizon` for each field, and the next window reuses them. Without it nothing changes. The far plane has to reach
   the farthest vertex. Depth is stored without a reversed range, so at 4 km with a near plane of 8 cm one step is about 12 m
   ([#633](https://github.com/DaveBeusing/Groundwork/issues/633)).
+- **Smooth levels:** up to 1.5 times the limit a patch lies between its own shape and that of the wider patch it came from, and at
+  the limit it has that shape. Corners move straight to their places on the triangles of the wider patch, normals with them, and the
+  diagonals of its cells are kept. Materials do not blend. The share depends only on the field and the window. The step is that of
+  the window, so no shader takes part. On three walks of 24 windows, 32 cells apart, with 120,000 triangles, 0.15 % of the places
+  beyond the sheet moved by more than one pixel between two windows, 6.3 at most. Now it is one place in 27,000, by 1.01.
+  Normals turned by 12.5 degrees at p99.9 and now by 3.1. The mean error rises from 0.22 to 0.26 pixels, because patches in between are less exact.
+  Neighbours of the same level can have different shares, so their edges no longer always match. The strips close these gaps too.
 - **Join:** the sheet reaches a few metres under the edge of the window. Cells that touch the window lie one cell
   below the landform, so near terrain covers them and no gap opens.
   Within two cells of the height of the sea or a lake they lie only half that height below it, and at least a tenth of a
