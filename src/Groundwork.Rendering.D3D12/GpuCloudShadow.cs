@@ -196,8 +196,7 @@ internal sealed unsafe partial class GpuDevice
     {
         if (!_recordingCloudShadow || scene.CloudShadows is null)
         {
-            // The block behind the constants of all frames stays zero.
-            _waterCloudShadow = _waterConstants->GetGPUVirtualAddress() + (ulong)(_frames.Length * WaterSurfaces * WaterConstantStride);
+            _waterCloudShadow = WaterZeros;
             return;
         }
         // No list has read this descriptor before the map existed, and the map stays as long as the device.

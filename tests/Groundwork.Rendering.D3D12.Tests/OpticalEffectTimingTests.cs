@@ -106,7 +106,7 @@ public sealed partial class PresentationSmokeTests
             RenderParticlePool[] pools = [new(), new()];
             var samples = effects.Select(_ => new List<SkyGpuTiming>()).ToArray();
             adapter = run.Renderer.ReadDiagnostics().Adapter;
-            ImmutableArray<RenderLamp> lamps = [];
+            ImmutableArray<RenderLamp> lamps = [], waterLamps = [];
             var moved = 0;
             if (history == true) await CompileTemporalCloudPasses(run, View(effects[0]));
             // The first pass over all effects creates pipelines and targets.
@@ -122,6 +122,7 @@ public sealed partial class PresentationSmokeTests
                 // The same sea without a drop: waves do not spray over dry land.
                 if (effect.Spray) first.Add("no-spray", (await run.Draw(View(effect) with { Water = SprayingWater(camera, 1) })).Pixels);
                 if (effect.Name == "ground") lamps = LampsAboveGround(down, drawn.Pixels);
+                if (effect.Name == "ground-water") waterLamps = LampsAboveGround(down, drawn.Pixels);
                 if (effect.Lamps) Assert.AreEqual((effect.LampShadows ? 4 : 64, 0), (drawn.Snapshot.Lamps, drawn.Snapshot.DroppedLamps), "The image must show all lamps.");
             }
             if (first.Count > 0)
@@ -141,6 +142,8 @@ public sealed partial class PresentationSmokeTests
                 AssertChanges(first["no-spray"], first["clouds-reduced-water-spray"], "spray");
                 AssertGrainCoversTheImage(first["ground"], first["ground-lamps"]);
                 AssertGrainCoversTheImage(first["ground"], first["ground-lamp-shadows"]);
+                AssertWaterCoversTheImage(first["ground"], first["ground-water"]);
+                AssertChanges(first["ground-water"], first["ground-water-lamps"], "lamps on water");
             }
             run.Gpu.EnableSkyTimingForTests();
             var size = (0, 0);
@@ -197,9 +200,10 @@ public sealed partial class PresentationSmokeTests
             VolumeCamera Scene(OpticalEffect effect) => effect.Ground
                 ? down with { TerrainGrain = effect.Grain, TerrainRock = effect.Rock, GroundTextures = effect.Textures, AmbientOcclusion = effect.Occlusion ? FullOcclusion : null,
                     NearLight = effect.NearLight ? FullNearLight : null, CloudShadows = effect.Shadow ? new(1) : null,
-                    Lamps = effect.LampShadows ? ShadowLamps(down, moved++) : effect.Lamps ? lamps : [], Rain = effect.Wet ? NaturalRain(down, 0) with { GroundWet = 1 } : null,
+                    Lamps = effect.LampShadows ? ShadowLamps(down, moved++) : effect.Lamps ? effect.Water ? waterLamps : lamps : [], Rain = effect.Wet ? NaturalRain(down, 0) with { GroundWet = 1 } : null,
                     // Clouds are drawn only when the sun of the sky lights the scene too.
                     Sunlight = effect.Shadow ? down.Sunlight!.Value with { Direction = effect.Sky.SunDirection } : down.Sunlight,
+                    Water = effect.Water ? NaturalWater(down, .5) : null,
                     Sky = effect.Sky with { Forward = down.Forward, Up = down.Up } }
                 : camera with
                 { Sky = effect.Sky, Particles = effect.Particles ? NextParticles(effect.Large) : null, Rain = effect.Rain > 0 ? NaturalRain(camera, effect.Rain) with { Snow = effect.Snow } : null,
@@ -555,6 +559,9 @@ public sealed partial class PresentationSmokeTests
             new("ground-textures-wet", air, Ground: true, Grain: true, Textures: true, Wet: true),
             new("ground-lamps", air, Ground: true, Lamps: true),
             new("ground-lamp-shadows", air, Ground: true, Lamps: true, LampShadows: true),
+            new("ground-water", air, Ground: true, Water: true),
+            // The water time of this row minus that of the one before is the cost of the lamps.
+            new("ground-water-lamps", air, Ground: true, Water: true, Lamps: true),
             new("layers-aurora-fog", layers with { Aurora = natural.Aurora, GroundFog = VisibleGroundFog }),
             new("layers-temporal-aurora", WithTemporalClouds(layers with { Aurora = natural.Aurora }), KeepsHistory: true),
             new("layers-temporal-fog", WithTemporalClouds(layers with { GroundFog = VisibleGroundFog }), KeepsHistory: true),

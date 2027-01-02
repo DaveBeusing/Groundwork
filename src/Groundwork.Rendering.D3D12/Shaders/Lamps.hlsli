@@ -15,6 +15,8 @@ Texture2D<float> LampShadows : register(t3, space2);
 #define LAMP_FIRST (LAMP_MASKS + (LAMP_COLUMNS + LAMP_ROWS + LAMP_SLICES) * LAMP_MASK_WORDS * 4)
 #define LAMP_BYTES 48
 #define LAMP_SHADOWS (LAMP_FIRST + 256 * LAMP_BYTES)
+// White in every exposure, and small enough for the half floats of the scene.
+#define LAMP_BRIGHTEST 4096
 #define LAMP_SHADOW_EDGE 512
 #define LAMP_SHADOW_SCALE (1 - 4.0 / LAMP_SHADOW_EDGE)
 
@@ -73,6 +75,26 @@ float LampVisibility(uint lamp, uint4 lamps, float3 away, float3 normal)
     return light;
 }
 
+// The first words of the three sets that hold the lamps of a cell.
+uint3 LampSets(float2 pixel, float depth)
+{
+    float2 slices = asfloat(Lamps.Load2(4));
+    float2 tiles = asfloat(Lamps.Load2(16));
+    uint column = (uint)clamp(pixel.x * tiles.x, 0, LAMP_COLUMNS - 1);
+    uint row = LAMP_COLUMNS + (uint)clamp(pixel.y * tiles.y, 0, LAMP_ROWS - 1);
+    uint slice = LAMP_COLUMNS + LAMP_ROWS +
+        (depth <= 0.5 ? 0 : (uint)clamp(log2(depth) * slices.x + slices.y, 0, LAMP_SLICES - 1));
+    return LAMP_MASKS + uint3(column, row, slice) * (LAMP_MASK_WORDS * 4);
+}
+
+uint LampBits(uint3 sets, uint word)
+{
+    return Lamps.Load(sets.x + word * 4) & Lamps.Load(sets.y + word * 4) & Lamps.Load(sets.z + word * 4);
+}
+
+// The lamps in the rows of the atlas. It is a number that no lamp has, when none casts a shadow.
+uint4 LampShadowRows() { return Lamps.Load(12) != 0 ? Lamps.Load4(LAMP_SHADOWS) : 0xffffffff; }
+
 // The normal of the face places the shadow. Without LAMP_BRDF the result is the light, which the caller multiplies by the color of the surface. With it the result
 // is the reflected light.
 float3 LampLight(float2 pixel, float depth, float3 local, float3 normal, float3 geometricNormal
@@ -84,18 +106,11 @@ float3 LampLight(float2 pixel, float depth, float3 local, float3 normal, float3 
     float3 light = 0;
     [branch] if (LampsShine())
     {
-        float2 slices = asfloat(Lamps.Load2(4));
-        float2 tiles = asfloat(Lamps.Load2(16));
-        uint column = (uint)clamp(pixel.x * tiles.x, 0, LAMP_COLUMNS - 1);
-        uint row = LAMP_COLUMNS + (uint)clamp(pixel.y * tiles.y, 0, LAMP_ROWS - 1);
-        uint slice = LAMP_COLUMNS + LAMP_ROWS +
-            (depth <= 0.5 ? 0 : (uint)clamp(log2(depth) * slices.x + slices.y, 0, LAMP_SLICES - 1));
-        // A number that no lamp has, when none casts a shadow.
-        uint4 shadows = Lamps.Load(12) != 0 ? Lamps.Load4(LAMP_SHADOWS) : 0xffffffff;
-        uint3 sets = LAMP_MASKS + uint3(column, row, slice) * (LAMP_MASK_WORDS * 4);
+        uint4 shadows = LampShadowRows();
+        uint3 sets = LampSets(pixel, depth);
         [loop] for (uint word = 0; word < LAMP_MASK_WORDS; word++)
         {
-            uint bits = Lamps.Load(sets.x + word * 4) & Lamps.Load(sets.y + word * 4) & Lamps.Load(sets.z + word * 4);
+            uint bits = LampBits(sets, word);
             [loop] while (bits != 0)
             {
                 uint lamp = word * 32 + firstbitlow(bits);
@@ -117,7 +132,6 @@ float3 LampLight(float2 pixel, float depth, float3 local, float3 normal, float3 
             }
         }
     }
-    // White in every exposure, and small enough for the half floats of the scene.
-    return min(light, 4096);
+    return min(light, LAMP_BRIGHTEST);
 }
 #endif

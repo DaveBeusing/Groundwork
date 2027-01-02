@@ -78,6 +78,8 @@ internal record struct WaterConstants
     internal float SeabedLight;
     // How far each breaking wave turns in the 0.35 seconds between two looks back: cosine and sine, for two waves each.
     internal WaterTurns Turns;
+    // The camera among the lamps. Everything else counts from the camera.
+    internal Vector3 LampEye;
 }
 
 [InlineArray(WaterSurface.TallWaves / 4)]
@@ -279,6 +281,7 @@ internal static class WaterSurface
             FogOpacity = fog?.MaxOpacity ?? 0,
             FogStart = fog?.StartDepthMeters ?? 0,
             FogScale = fog is { } value ? 1 / (value.EndDepthMeters - value.StartDepthMeters) : 0,
+            LampEye = -Vector3.TransformNormal(view.Translation, Matrix4x4.Transpose(view)),
         };
         if (sunlight is { } light)
         {
@@ -423,7 +426,8 @@ internal static class WaterSurface
 
     /// <summary>The surface seen from above. Null where the ray misses the water or something stands in front of it.</summary>
     /// <param name="sceneDepth">Depth of the scene behind it, one without a surface.</param>
-    internal static WaterPixel? Above(in WaterConstants water, float x, float y, float sceneDepth)
+    /// <param name="lamps">Lamps of the image. Their shadows are missing here.</param>
+    internal static WaterPixel? Above(in WaterConstants water, float x, float y, float sceneDepth, RenderLampGrid? lamps = null)
     {
         if (!(water.Altitude >= 0))
             return null;
@@ -457,14 +461,32 @@ internal static class WaterSurface
         var against = MathF.Max(Vector3.Dot(direction, water.Sun), 0);
         var deep = water.Deep * (1 + Math.Clamp(height, -0.6f, 2.5f) * (0.35f + 0.9f * against * against * against));
         var color = deep * (Vector3.One - through) * (1 - fresnel) + sky * fresnel +
-            Glint(water, direction, normal, surface, variance) * shore;
+            water.SunLight * Glint(water.Sun, direction, normal, surface, variance) * shore;
         var foam = Foam(water, direction, distance, facing, height, before, bottom) * shore;
         color = Vector3.Lerp(color, FoamAlbedo * Light(water, surface), foam);
         keep *= 1 - foam;
-        var (cover, white) = Ice(water, direction, distance, normal, facing);
+        var (cover, white, albedo) = Ice(water, direction, distance, normal, facing);
         cover *= shore;
         color = Vector3.Lerp(color, white, cover);
         keep *= 1 - cover;
+        if (lamps is { Count: > 0 })
+        {
+            // Foam and ice scatter the light of the lamps, and the waves between them reflect it.
+            var place = water.LampEye + direction * distance;
+            Vector3 onIce = default, onFoam = default, glint = default;
+            for (var number = 0; number < lamps.Count; number++)
+            {
+                var light = lamps.ColorOf(number, place, out var toLight);
+                var above = Vector3.Dot(normal, toLight);
+                if (!(above > -0.02f))
+                    continue;
+                onIce += light * Math.Clamp(above, 0, 1);
+                onFoam += light * Math.Clamp(Vector3.Dot(surface, toLight), 0, 1);
+                glint += light * Glint(toLight, direction, normal, surface, variance);
+            }
+            color += Vector3.Lerp(Vector3.Lerp(glint * shore, FoamAlbedo * onFoam, foam), albedo * onIce, cover);
+            color = Vector3.Min(color, new(RenderLampGrid.BrightestLight));
+        }
 
         // The scene behind already carries the fog of its own distance, which is close to this one where it shows.
         var fog = water.FogOpacity * Math.Clamp((viewDepth - water.FogStart) * water.FogScale, 0, 1);
@@ -498,7 +520,7 @@ internal static class WaterSurface
         var outside = 1 - WaterIndex * WaterIndex * (1 - cosine * cosine);
         var fresnel = outside > 0 ? Fresnel(MathF.Sqrt(outside), variance) : 1;
         // Ice lies on the water without air between, so it is no mirror. A little light comes through it, mostly blue.
-        var (cover, white) = Ice(water, direction, distance, normal, facing);
+        var (cover, white, _) = Ice(water, direction, distance, normal, facing);
         var keep = through * ((1 - fresnel) * (1 - cover));
         return new(deep * (Vector3.One - keep - through * cover) + through * cover * white * new Vector3(.06f, .14f, .18f), keep, sceneDepth);
     }
@@ -850,8 +872,8 @@ internal static class WaterSurface
         return (slope, water.Ripples + variance * strength * strength, height, before);
     }
 
-    /// <summary>Part of the surface that ice covers, and its radiance.</summary>
-    internal static (float Cover, Vector3 Color) Ice(in WaterConstants water, Vector3 direction, float distance, Vector3 normal, float facing)
+    /// <summary>Part of the surface that ice covers, its radiance in the sun, and its own color.</summary>
+    internal static (float Cover, Vector3 Color, Vector3 Albedo) Ice(in WaterConstants water, Vector3 direction, float distance, Vector3 normal, float facing)
     {
         if (water.IceCover == 0)
             return default;
@@ -879,7 +901,7 @@ internal static class WaterSurface
         }
         // The swimmer keeps a hole open.
         cover *= Smooth(1, 3, distance);
-        return (cover, albedo * (water.IceLight + water.SunLight * MathF.Max(Vector3.Dot(water.Sun, normal), 0)));
+        return (cover, albedo * (water.IceLight + water.SunLight * MathF.Max(Vector3.Dot(water.Sun, normal), 0)), albedo);
     }
 
     // Part of the surface that ice covers, before the fields open and close. Open water is below zero, closed ice above one.
@@ -1005,21 +1027,22 @@ internal static class WaterSurface
             (1 + 22.7f * deviation * MathF.Sqrt(deviation));
     }
 
-    private static Vector3 Glint(in WaterConstants water, Vector3 direction, Vector3 normal, Vector3 surface, float variance)
+    // Share of a light that the waves reflect to the camera.
+    private static float Glint(Vector3 light, Vector3 direction, Vector3 normal, Vector3 surface, float variance)
     {
-        var height = Vector3.Dot(water.Sun, normal);
+        var height = Vector3.Dot(light, normal);
         if (!(height > -0.02f))
-            return Vector3.Zero;
-        var halfVector = water.Sun - direction;
+            return 0;
+        var halfVector = light - direction;
         if (!(halfVector.LengthSquared() > MinimumHalfVectorLengthSquared))
-            return Vector3.Zero;
+            return 0;
         var middle = Vector3.Normalize(halfVector);
         var cosine = MathF.Max(Vector3.Dot(middle, surface), 0.0001f);
         var square = cosine * cosine;
         var density = MathF.Exp((1 - 1 / square) / variance) / (MathF.PI * variance * square * square);
         var view = MathF.Max(-Vector3.Dot(direction, surface), 0.05f);
-        var fresnel = Normal + (1 - Normal) * MathF.Pow(1 - Math.Clamp(Vector3.Dot(middle, water.Sun), 0, 1), 5);
-        return water.SunLight * MathF.Min(fresnel * density / (4 * view), 64) * Smooth(-0.02f, 0.04f, height);
+        var fresnel = Normal + (1 - Normal) * MathF.Pow(1 - Math.Clamp(Vector3.Dot(middle, light), 0, 1), 5);
+        return MathF.Min(fresnel * density / (4 * view), 64) * Smooth(-0.02f, 0.04f, height);
     }
 
     private static float Smooth(float low, float high, float value)
