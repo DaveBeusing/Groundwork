@@ -18,6 +18,7 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12PipelineState* _lampPropShadowPipeline;
     private ID3D12PipelineState* _lampPropShadowFadePipeline;
     private ID3D12PipelineState* _lampPropShadowMaskPipeline;
+    private ID3D12PipelineState* _lampPropShadowLeafPipeline;
     private ID3D12Resource* _lampShadowReferences;
     private byte* _lampShadowMapped;
     private bool _lampShadowsUnavailable, _lampPropShadowsUnavailable;
@@ -51,7 +52,7 @@ internal sealed unsafe partial class GpuDevice
         BuildLamps(scene, shadows: mesh is not null && AnyLampCastsShadow(scene) && PrepareLampShadows());
         if (!_lampGrid!.HasShadows)
             return ShadowPassKind.Disabled;
-        var props = scene.PropOrigin.HasValue ? ReadPropShadowState(scene) : default;
+        var props = scene.PropOrigin.HasValue ? ReadPropShadowState(scene, ShowsPropSurfaces(scene)) : default;
         if (props.Stream is { } stream && !PrepareLampPropShadows(stream))
             props = default;
         for (var row = 0; row < RenderLampShadow.Lamps; row++)
@@ -155,6 +156,8 @@ internal sealed unsafe partial class GpuDevice
                 _lampPropShadowFadePipeline = CreatePropShadowPipeline("PropShadow.vs.dxil", "PropShadowFade.ps.dxil", clipsDepth: true);
             if (stream.HasMaskedShadowCasters)
                 _lampPropShadowMaskPipeline = CreatePropShadowPipeline("PropShadowMask.vs.dxil", "PropShadowMask.ps.dxil", clipsDepth: true);
+            if (_propShadowLeafPipeline != null)
+                _lampPropShadowLeafPipeline = CreatePropShadowPipeline("PropShadowLeaves.vs.dxil", "PropShadowLeaves.ps.dxil", clipsDepth: true);
             _lampShadowReferences = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
                 Buffer((ulong)(_frames.Length * RenderLampShadow.Lamps * PropShadowReferenceBytes)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
             ObserveResource(_lampShadowReferences, D3D12ResourceOwner.Shadow);
@@ -223,7 +226,7 @@ internal sealed unsafe partial class GpuDevice
             return default;
         lock (stream.Gate)
         {
-            var state = ReadPropShadowState(scene);
+            var state = ReadPropShadowState(scene, ShowsPropSurfaces(scene));
             if (!ReferenceEquals(state.Stream, stream))
                 return default;
             _propFrameStream = stream;
@@ -247,7 +250,7 @@ internal sealed unsafe partial class GpuDevice
                         continue;
                     SetLampShadowFace(commands, row, face);
                     DrawPropShadows(commands, stream, state, shadow.Matrix(face), _lampShadowReferences->GetGPUVirtualAddress() + (ulong)offset,
-                        _lampPropShadowPipeline, _lampPropShadowFadePipeline, _lampPropShadowMaskPipeline);
+                        _lampPropShadowPipeline, _lampPropShadowFadePipeline, _lampPropShadowMaskPipeline, _lampPropShadowLeafPipeline);
                 }
             }
             return state with { Fading = fading };
@@ -294,12 +297,13 @@ internal sealed unsafe partial class GpuDevice
     {
         if (_lampShadowMapped != null) _lampShadowReferences->Unmap(0, null);
         ReleaseObservedResource(_lampShadowReferences);
+        Release(_lampPropShadowLeafPipeline);
         Release(_lampPropShadowMaskPipeline);
         Release(_lampPropShadowFadePipeline);
         Release(_lampPropShadowPipeline);
         _lampShadowReferences = null;
         _lampShadowMapped = null;
-        _lampPropShadowMaskPipeline = _lampPropShadowFadePipeline = _lampPropShadowPipeline = null;
+        _lampPropShadowLeafPipeline = _lampPropShadowMaskPipeline = _lampPropShadowFadePipeline = _lampPropShadowPipeline = null;
     }
 
     private void ReleaseLampShadows()

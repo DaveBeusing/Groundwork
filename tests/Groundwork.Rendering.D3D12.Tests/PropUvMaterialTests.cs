@@ -244,7 +244,7 @@ public sealed partial class PresentationSmokeTests
         private readonly bool _debug;
         private bool _leavesObjects;
         private ulong _revision, _sequence;
-        internal PropUvFixture(bool warp, uint key = 65_537, Quaternion? rotation = null, float handedness = 1, bool alphaMaskRequired = false, bool varyingMaskUvs = false, bool followingOpaque = false, bool includeLeadingMask = true, bool propMipTailPreview = false, float mipUvScale = 1, bool foregroundReference = false, bool transparent = false, GpuRetirementTestHooks? hooks = null, D3D12SceneColorOutput? sceneColorOutput = null, D3D12PropFade fade = default, RenderMeshRegion? terrain = null, bool castsShadow = false, Func<Guid, D3D12PropCells>? cells = null, bool debug = true, D3D12DeviceSession? session = null, D3D12PipelineTrace? trace = null, bool volumeForeground = false)
+        internal PropUvFixture(bool warp, uint key = 65_537, Quaternion? rotation = null, float handedness = 1, bool alphaMaskRequired = false, bool varyingMaskUvs = false, bool followingOpaque = false, bool includeLeadingMask = true, bool propMipTailPreview = false, float mipUvScale = 1, bool foregroundReference = false, bool transparent = false, GpuRetirementTestHooks? hooks = null, D3D12SceneColorOutput? sceneColorOutput = null, D3D12PropFade fade = default, RenderMeshRegion? terrain = null, bool castsShadow = false, Func<Guid, D3D12PropCells>? cells = null, bool debug = true, D3D12DeviceSession? session = null, D3D12PipelineTrace? trace = null, bool volumeForeground = false, GroundTextureSet? groundTextures = null)
         {
             _key = key;
             _view = new(Guid.NewGuid(), _identity, 1, 1);
@@ -252,7 +252,9 @@ public sealed partial class PresentationSmokeTests
             if (cells is not null)
             {
                 Props = cells(_view.World);
-                Gpu = new(warp, enableDebugLayer: debug, enableDred: debug, region: terrain, retirementHooks: hooks);
+                Gpu = new(warp, enableDebugLayer: debug, enableDred: debug, region: terrain, retirementHooks: hooks, groundTextures: groundTextures,
+                    twilightPreview: volumeForeground ? true : null, opticalPreview: volumeForeground ? true : null,
+                    sceneColorOutput: sceneColorOutput, session: session, pipelineTrace: trace, volumeForegroundOpticalPreview: volumeForeground);
                 Gpu.PropStream = Props;
                 return;
             }
@@ -404,7 +406,10 @@ public sealed partial class PresentationSmokeTests
             if (_debug && !_leavesObjects) AssertCleanDiagnostics(new(Gpu.Adapter, Gpu.DebugLayerEnabled, Gpu.DredEnabled, Gpu.FinalDebugSummary, null), true);
         }
     }
-    private static CookedVertexAttributes PropUvAttributes(float uv, float handedness)
+    private static CookedVertexAttributes PropUvAttributes(float uv, float handedness) =>
+        PropUvAttributes([new(uv, .25f), new(uv, .25f), new(uv, .25f), new(uv, .25f)], handedness);
+
+    private static CookedVertexAttributes PropUvAttributes(Vector2[] uv, float handedness, Vector3? normal = null)
     {
         var bytes = new byte[16 + 4 * 36];
         "GWVA"u8.CopyTo(bytes);
@@ -413,8 +418,8 @@ public sealed partial class PresentationSmokeTests
         BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(12), 7);
         for (var i = 0; i < 4; i++)
         {
-            MemoryMarshal.Write(bytes.AsSpan(16 + i * 12), Vector3.UnitZ);
-            MemoryMarshal.Write(bytes.AsSpan(16 + 48 + i * 8), new Vector2(uv, .25f));
+            MemoryMarshal.Write(bytes.AsSpan(16 + i * 12), normal ?? Vector3.UnitZ);
+            MemoryMarshal.Write(bytes.AsSpan(16 + 48 + i * 8), uv[i]);
             MemoryMarshal.Write(bytes.AsSpan(16 + 48 + 32 + i * 16), new Vector4(1, 0, 0, handedness));
         }
         Assert.AreEqual(CookedAssetReadError.None, CookedVertexAttributesReader.Read(bytes,

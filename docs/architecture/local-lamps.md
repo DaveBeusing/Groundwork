@@ -59,7 +59,8 @@ shadow until another one is half as strong again, so shadows do not jump between
   do not matter, so a lamp can flicker without a new map. A row that the image does not need keeps its map until another
   lamp takes it.
 - Props cast as they do for the sun, with their masks, fades and blended meshes, if their asset casts shadows. They do not
-  need `PropShadows`.
+  need `PropShadows`. Leaves with an [outline](prop-sunlight.md#textures-on-props) cast it in every map of a lamp while `PropSurfaces`
+  shows them. Plants in the wind cast the shadow of a plant at rest.
 - `ShadowStartMeters` keeps the body of the lamp out of its own light. The default is 5 cm.
 - Props appear and fade with the distance to the eye. A map remembers how far the eye can move before
   that matters, and is drawn again beyond it. Inside a fade this happens every 25 cm.

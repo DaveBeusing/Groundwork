@@ -95,6 +95,27 @@ public sealed partial class PresentationSmokeTests
         }, ("Cube.ps.dxil", 4), ("ShadowTerrain.ps.dxil", 4), ("PropsColor.ps.dxil", 2), ("PropsFade.ps.dxil", 2),
             ("PropsShadowed.ps.dxil", 2), ("PropsShadowedFade.ps.dxil", 2));
 
+    // Bark and outlined leaves of one model, with and without shadows on props.
+    [TestMethod]
+    public void WarpSceneOutputSessionPropSurfacesTakeThePipelinesOfTheLastRenderer()
+    {
+        var textures = SurfaceTextures(true); // A session shows one set.
+        VerifySessionPipelines((session, trace, last) =>
+        {
+            using var fixture = SurfaceProp(0x00808080, 1, TimeFade, SurfaceForTests, leaves: LeavesForTests, session: session, trace: trace, textures: textures);
+            fixture.Gpu.PropFadeClockForTests = () => 0;
+            fixture.DrawLit(null, Receiving);
+            fixture.Gpu.PropFadeClockForTests = () => System.Diagnostics.Stopwatch.Frequency / 2;
+            fixture.DrawLit(null, camera => camera with { PropSunlight = true, PropSurfaces = true });
+            fixture.DrawLit(null, camera => Receiving(camera) with { PropSurfaces = true });
+            var pixels = fixture.DrawLit(null, camera => Receiving(camera) with { PropSurfaces = true });
+            fixture.EndSession(session, last);
+            return pixels;
+        }, ("PropsSurface.ps.dxil", 2), ("PropsSurfaceFade.ps.dxil", 2), ("PropsSurfaceShadowed.ps.dxil", 2), ("PropsSurfaceShadowedFade.ps.dxil", 2),
+            ("PropsLeaves.ps.dxil", 2), ("PropsLeavesFade.ps.dxil", 2), ("PropsLeavesShadowed.ps.dxil", 2), ("PropsLeavesShadowedFade.ps.dxil", 2),
+            ("PropShadowLeaves.ps.dxil", 1));
+    }
+
     private static VolumeCamera Receiving(VolumeCamera camera) =>
         camera with { PropShadows = true, PropSunlight = true, PropReceiveShadows = true };
 
