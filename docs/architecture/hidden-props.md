@@ -49,7 +49,17 @@ Places on two generated worlds with trees up to 400 m and all directions of view
 
 Level forests gain almost nothing, because only terrain hides. Props do not hide each other.
 
-GPU time and the 500 µs gate of the prop route on the reference machine are not measured yet.
+On the reference laptop, three runs of the same build gave these times. The selection with 478 hidden cells
+stays within the 500 µs gate of the prop route. The horizon alone missed its limit in the second run, where
+all its samples were slower. The reason is open, so this limit counts as not met yet.
+
+| Part | p50 in µs | p99 in µs |
+| --- | --- | --- |
+| Horizon and tests of one view, limit 50 µs | 17, 110, 24 | 25, 215, 42 |
+| Selection with ground, 2,065 props left | 61, 61, 79 | 132, 124, 128 |
+| Selection without ground, 22,420 props | 143, 42, 74 | 397, 51, 128 |
+
+GPU time of the props in a valley is not measured yet.
 
 ## Checks
 
