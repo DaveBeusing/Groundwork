@@ -549,6 +549,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             var next = BeginQueueWork();
                             _resourceDiagnostics?.BeginDraw(frame.Sequence, next);
                             _retirementHooks?.BeforeExecute?.Invoke(frame.Sequence);
+                            // From here the linear target holds an image that the window does not show yet.
+                            _sceneImagePresented = false;
                             _queue->ExecuteCommandLists(1, &commands);
                             MarkPropMeasurementExecuted();
                             Check(SignalQueueWork(next), "Signal queue");
