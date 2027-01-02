@@ -65,6 +65,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             throw new ArgumentOutOfRangeException(nameof(sceneColorOutput));
 
         _sceneColorOutput = sceneColorOutput;
+        TemporalAntialiasingEnabledForTests = sceneColorOutput is { TemporalAntialiasing: true };
         _pipelineTrace = pipelineTrace;
         // These routes write display values. Their requests keep the existing reported fallback while
         // the scene output owns the single tone mapping. The volume optical routes write linear radiance.
@@ -233,6 +234,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             ReleaseSceneColorTarget();
             ReleaseOcclusionTarget();
             ReleaseNearLightTarget();
+            ReleaseTemporalImages();
             ReleaseObservedResource(_depth);
             _depth = null;
             _depthWidth = 0;
@@ -374,6 +376,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         var water = PrepareWater(frame);
         _recordingCloudShadow = PrepareCloudShadow(frame);
         _recordingBouncedLight = PrepareBouncedLight(frame);
+        PreparePropWind(frame.Scene);
+        PrepareImageEffects(sceneTarget, frame);
         if (frame.Scene is { } propShadowScene)
         {
             shadowCpu = BeginShadowCpuScope();
@@ -400,10 +404,12 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             CompositeOwnsOpaque: CompositeOwnsOpaque,
             PropShadows: shadows.Props is not null,
             PropsReceiveShadows: hasProps && shadows.Constants.Enabled && ReceivesPropShadows(frame.Scene!.Value),
+            TemporalAntialiasing: PrepareTemporalAntialiasing(sceneTarget, frame, subsequent.HasValue), ImageExposure: RecordsImageExposure, ImageGlow: RecordsImageGlow,
             UserInterface: PrepareInterface(),
             Lightning: PrepareLightning(frame),
             Smoke: PrepareSmoke(frame, sceneTarget),
-            NearLight: _recordingNearLight);
+            NearLight: _recordingNearLight,
+            Particles: PrepareParticles(frame));
         // An interface covers the scene, so its buffer is no source for the next frame.
         // The bounced light goes on changing in a still view, also outside of the changed ground.
         var reusableColor = _recordingOptical || UsesSceneColor || shape.UserInterface || _recordingBouncedLight ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
@@ -583,6 +589,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             context.Retirement = next;
                             _nextFrame = (_nextFrame + 1) % _frames.Length;
                             PublishTemporalClouds();
+                            PublishTemporalAntialiasing();
+                            PublishImageEffects();
                             PublishCloudNoise();
                             PublishBouncedLight();
                             PublishSmoke();
@@ -600,6 +608,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                                 ? reusableColor : null;
                             PublishInterface(next);
                             PublishShadows(shadows);
+                            PublishParticles();
                             PublishShadowCpuMeasurement(frame.Sequence);
                             PublishOrbitalCapture(target, next);
                             submitted = true;
@@ -890,11 +899,13 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseSmoke();
         ReleaseRain();
         ReleaseBouncedLight();
+        ReleaseParticles();
         ReleaseSnowGround();
         ReleaseGroundTextures();
         ReleaseWater();
         ReleaseAmbientOcclusion();
         ReleaseNearLight();
+        ReleaseTemporalAntialiasing();
         ReleaseSceneOutput();
         ReleaseInterface();
         Release(_fence);

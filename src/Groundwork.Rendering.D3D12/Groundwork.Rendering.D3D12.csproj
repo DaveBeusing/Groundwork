@@ -49,6 +49,10 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/PropsLeavesShadowed.ps.dxil" LogicalName="PropsLeavesShadowed.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/PropsLeavesShadowedFade.ps.dxil" LogicalName="PropsLeavesShadowedFade.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Props.vs.dxil" LogicalName="Props.vs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/PropsWind.vs.dxil" LogicalName="PropsWind.vs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/PropsMaterialWind.vs.dxil" LogicalName="PropsMaterialWind.vs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/PropShadowWind.vs.dxil" LogicalName="PropShadowWind.vs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/PropShadowLeavesWind.vs.dxil" LogicalName="PropShadowLeavesWind.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Cube.vs.dxil" LogicalName="Cube.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/TerrainNormals.vs.dxil" LogicalName="TerrainNormals.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/ShadowDepth.vs.dxil" LogicalName="ShadowDepth.vs.dxil" WithCulture="false" />
@@ -140,6 +144,8 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneColor.TemporalCloudResolve.ps.dxil" LogicalName="SceneColor.TemporalCloudResolve.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/CloudColumns.cs.dxil" LogicalName="CloudColumns.cs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/CloudBulges.cs.dxil" LogicalName="CloudBulges.cs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/TemporalResolve.vs.dxil" LogicalName="TemporalResolve.vs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/TemporalResolve.ps.dxil" LogicalName="TemporalResolve.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/AmbientOcclusion.vs.dxil" LogicalName="AmbientOcclusion.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/AmbientOcclusion.ps.dxil" LogicalName="AmbientOcclusion.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/AmbientOcclusionApply.ps.dxil" LogicalName="AmbientOcclusionApply.ps.dxil" WithCulture="false" />
@@ -169,12 +175,23 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/Smoke.vs.dxil" LogicalName="Smoke.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SmokeTrace.ps.dxil" LogicalName="SmokeTrace.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Smoke.ps.dxil" LogicalName="Smoke.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/ParticleStep.cs.dxil" LogicalName="ParticleStep.cs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/ParticleSum.cs.dxil" LogicalName="ParticleSum.cs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/ParticlePlace.cs.dxil" LogicalName="ParticlePlace.cs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Particle.vs.dxil" LogicalName="Particle.vs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Particle.ps.dxil" LogicalName="Particle.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Rain.vs.dxil" LogicalName="Rain.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Rain.ps.dxil" LogicalName="Rain.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Snow.vs.dxil" LogicalName="Snow.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Snow.ps.dxil" LogicalName="Snow.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneOutput.vs.dxil" LogicalName="SceneOutput.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SceneOutput.ps.dxil" LogicalName="SceneOutput.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/SceneOutput.Image.ps.dxil" LogicalName="SceneOutput.Image.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/ImageHistogram.cs.dxil" LogicalName="ImageHistogram.cs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/ImageExposure.cs.dxil" LogicalName="ImageExposure.cs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/ImageGlowFirst.ps.dxil" LogicalName="ImageGlowFirst.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/ImageGlowDown.ps.dxil" LogicalName="ImageGlowDown.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/ImageGlowUp.ps.dxil" LogicalName="ImageGlowUp.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SkyLookup.ps.dxil" LogicalName="SkyLookup.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/SkyLookup.cs.dxil" LogicalName="SkyLookup.cs.dxil" WithCulture="false" />
     </ItemGroup>

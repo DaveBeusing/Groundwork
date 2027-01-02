@@ -38,6 +38,7 @@ internal sealed unsafe partial class GpuDevice
     {
         _propsReceive = _recordedShadows.Enabled && ReceivesPropShadows(scene) && TryPreparePropReceiver();
         if (!_propsReceive) return;
+        PreparePropWindReceiver();
         var (near, far) = (_recordedShadows.Near, _recordedShadows.Far);
         // A scale of zero marks a map without content.
         _propReceiver = new(near.W == 0 ? default : new(near.X, near.Y, near.Z), _recordedShadows.LightX.W,
@@ -46,9 +47,9 @@ internal sealed unsafe partial class GpuDevice
         if (far.W != 0) ObserveUse(_farShadow);
     }
 
-    private void BindPropReceiver(ID3D12GraphicsCommandList* commands)
+    private void BindPropReceiver(ID3D12GraphicsCommandList* commands, ID3D12RootSignature* root)
     {
-        commands->SetGraphicsRootSignature(_propReceiverRoot);
+        commands->SetGraphicsRootSignature(root);
         var heap = _shadowSrv;
         commands->SetDescriptorHeaps(1, &heap);
         commands->SetGraphicsRootDescriptorTable(PropReceiverTable, heap->GetGPUDescriptorHandleForHeapStart());
