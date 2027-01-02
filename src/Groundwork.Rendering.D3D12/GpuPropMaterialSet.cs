@@ -26,6 +26,11 @@ internal sealed class GpuPropMaterialSet
             HasAlphaMasks |= palette.Entries[i].AlphaMaskCutoff.HasValue;
             rows[i + 1] = CreateRow(palette.Entries[i].MaterialId, palette.Entries[i].Descriptor, alphaMaskCutoff: palette.Entries[i].AlphaMaskCutoff);
         }
+        // Rows that keep the light of lost bumps, one bit each.
+        uint bumps = 0;
+        for (var i = 0; i < palette.Entries.Length; i++)
+            if (palette.Entries[i].Descriptor.KeepsBumpLight) bumps |= 1u << i;
+        MemoryMarshal.Write(_payload.AsSpan(4), in bumps);
         rows[0] = CreateRow(0, MaterialPalette.MissingMaterial, sampleMaps: false);
     }
     internal PropMaterialPalette Palette { get; }

@@ -29,6 +29,8 @@ internal readonly record struct SkyGpuTiming(double FrameMicroseconds, double Sk
     internal double CloudShadowMicroseconds { get; init; }
     /// <summary>Color and depth of the water, in both opaque passes of the foreground route.</summary>
     internal double WaterMicroseconds { get; init; }
+    /// <summary>Both ambient occlusion passes, with the second application of the foreground route.</summary>
+    internal double OcclusionMicroseconds { get; init; }
 }
 
 internal sealed unsafe partial class GpuDevice
@@ -116,6 +118,10 @@ internal sealed unsafe partial class GpuDevice
         internal uint WaterEnd;
         internal uint LegacyWaterStart;
         internal uint LegacyWaterEnd;
+        internal uint OcclusionStart;
+        internal uint OcclusionEnd;
+        internal uint OcclusionReplayStart;
+        internal uint OcclusionReplayEnd;
         internal uint InterfaceStart;
         internal uint InterfaceEnd;
         internal uint SmokeStart;
@@ -145,7 +151,7 @@ internal sealed unsafe partial class GpuDevice
             MeasuresPassEdges = measurePassEdges;
             MeasuresComputeEdges = measureComputeEdges;
 
-            var queryCount = measureSky ? ShadowQueryCount + 18 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
+            var queryCount = measureSky ? ShadowQueryCount + 22 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
             if (measurePassEdges)
                 queryCount += 2;
             if (measureComputeEdges)
@@ -280,6 +286,8 @@ internal sealed unsafe partial class GpuDevice
                     CloudShadowMicroseconds = layout.CloudShadowStart == 0 ? 0 : Microseconds(ticks, layout.CloudShadowStart, layout.CloudShadowEnd),
                     WaterMicroseconds = (layout.WaterStart == 0 ? 0 : Microseconds(ticks, layout.WaterStart, layout.WaterEnd)) +
                         (layout.LegacyWaterStart == 0 ? 0 : Microseconds(ticks, layout.LegacyWaterStart, layout.LegacyWaterEnd)),
+                    OcclusionMicroseconds = (layout.OcclusionStart == 0 ? 0 : Microseconds(ticks, layout.OcclusionStart, layout.OcclusionEnd)) +
+                        (layout.OcclusionReplayStart == 0 ? 0 : Microseconds(ticks, layout.OcclusionReplayStart, layout.OcclusionReplayEnd)),
                     CloudPasses = layout.CloudNoiseEnd == 0 ? default : new(
                         Microseconds(ticks, layout.SkyStart, layout.CloudNoiseEnd),
                         layout.CloudTraceEnd == 0 ? 0 : Microseconds(ticks, layout.CloudNoiseEnd, layout.CloudTraceEnd),

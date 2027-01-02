@@ -26,6 +26,9 @@ internal sealed unsafe partial class GpuDevice
         _resourceDiagnostics?.Release((nint)resource);
     }
 
+    /// <summary>The resource lives on with another owner.</summary>
+    internal void ForgetObservedResource(ID3D12Resource* resource) => _resourceDiagnostics?.ForgetTransferred((nint)resource);
+
     internal void ObservePresentStart(ulong fence, GpuTarget target) =>
         _resourceDiagnostics?.BeginPresent(fence, (nint)target.Buffer);
 

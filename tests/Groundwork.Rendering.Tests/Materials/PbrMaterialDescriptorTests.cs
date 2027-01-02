@@ -30,6 +30,22 @@ public sealed class PbrMaterialDescriptorTests
     }
 
     [TestMethod]
+    public void BumpLightNeedsARoughnessMapOfItsOwn()
+    {
+        var roughness = new MaterialTextureReference(MaterialTextureSemantic.Roughness, TextureId);
+        var normal = new MaterialTextureReference(MaterialTextureSemantic.Normal, TextureId);
+        Assert.IsFalse(Create(new(roughness: roughness), false).KeepsBumpLight);
+        Assert.IsTrue(Create(new(roughness: roughness), true).KeepsBumpLight);
+        Assert.AreNotEqual(Create(new(roughness: roughness), false), Create(new(roughness: roughness), true));
+        Assert.IsFalse(Create(null, false).KeepsBumpLight);
+        Assert.ThrowsExactly<ArgumentException>(() => Create(null, true));
+        Assert.ThrowsExactly<ArgumentException>(() => Create(MaterialTextureSet.FromPackedNormalRoughness(normal), true));
+
+        static PbrMaterialDescriptor Create(MaterialTextureSet? textures, bool keeps) =>
+            new(Vector3.One, 0, 1, 1, Vector3.Zero, 1, textures) { KeepsBumpLight = keeps };
+    }
+
+    [TestMethod]
     [DataRow(float.NaN)]
     [DataRow(float.PositiveInfinity)]
     [DataRow(float.NegativeInfinity)]
