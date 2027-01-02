@@ -38,7 +38,7 @@ internal sealed unsafe partial class GpuDevice
     internal void ParkOrbitalSceneImage()
     {
         if (!HasPresentedSceneImage || !IsIdle || IsRemoved || ReadObservedCustody() != D3D12CustodyStatus.None ||
-            _session?.TryParkOrbitalSceneImage(_device, _sceneColorTarget!.Buffer, _sceneColorOutput!) != true)
+            _session?.TryParkOrbitalSceneImage(_device, _sceneColorTarget!.Buffer, _sceneColorOutput!, _keptImageSmoothed) != true)
             return;
         _sceneColorTarget!.Forget();
         ReleaseSceneColorTarget();
@@ -85,7 +85,8 @@ internal sealed unsafe partial class GpuDevice
         if (_sceneOutputPipeline == null)
             CreateSceneOutputPipeline();
         var clear = new D3D12_CLEAR_VALUE { Format = SceneColorFormat };
-        var color = _session == null ? null : _session.TakeOrbitalSceneImage(_device, width, height, _sceneColorOutput!);
+        var smoothed = false;
+        var color = _session == null ? null : _session.TakeOrbitalSceneImage(_device, width, height, _sceneColorOutput!, out smoothed);
         var inherited = color != null;
         if (!inherited) color = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT,
             Texture(width, height, SceneColorFormat, D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET),
@@ -108,6 +109,7 @@ internal sealed unsafe partial class GpuDevice
             _sceneColorTarget = new GpuTarget(this, color, width, height, _depthGeneration,
                 preservesColorOnPresent: false, D3D12ResourceOwner.SceneColor);
             _sceneImageInherited = inherited;
+            if (inherited) _keptImageSmoothed = smoothed;
         }
         catch
         {
@@ -231,13 +233,12 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
-    private void DrawSceneOutput(ID3D12GraphicsCommandList* commands, GpuTarget source, GpuTarget output,
-        D3D12_RESOURCE_STATES sourceState = D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET)
+    private void DrawSceneOutput(ID3D12GraphicsCommandList* commands, GpuTarget source, GpuTarget output, bool kept = false)
     {
         ObserveUse(source.Buffer);
         ObserveUse(output.Buffer);
         commands->OMSetRenderTargets(0, null, false, null);
-        RecordTransition(commands, source.Buffer, sourceState,
+        RecordTransition(commands, source.Buffer, kept ? D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON : D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         RecordTransition(commands, output.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -249,7 +250,7 @@ internal sealed unsafe partial class GpuDevice
         var heap = _sceneColorSrv;
         commands->SetDescriptorHeaps(1, &heap);
         var constants = new SceneOutputConstants(1f / source.Width, 1f / source.Height,
-            _sceneColorOutput!.Exposure, _sceneColorOutput.SmoothEdges ? 1u : 0u,
+            _sceneColorOutput!.Exposure, _sceneColorOutput.SmoothEdges && !(kept ? _keptImageSmoothed : TemporalSmoothsEdges) ? 1u : 0u,
             source.Width == output.Width ? 1 : (float)source.Width / output.Width,
             source.Height == output.Height ? 1 : (float)source.Height / output.Height);
         commands->SetGraphicsRoot32BitConstants(0, (uint)(sizeof(SceneOutputConstants) / sizeof(uint)), &constants, 0);

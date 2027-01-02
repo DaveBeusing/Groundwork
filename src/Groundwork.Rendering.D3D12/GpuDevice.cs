@@ -65,6 +65,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             throw new ArgumentOutOfRangeException(nameof(sceneColorOutput));
 
         _sceneColorOutput = sceneColorOutput;
+        TemporalAntialiasingEnabledForTests = sceneColorOutput is { TemporalAntialiasing: true };
         _pipelineTrace = pipelineTrace;
         // These routes write display values. Their requests keep the existing reported fallback while
         // the scene output owns the single tone mapping. The volume optical routes write linear radiance.
@@ -233,6 +234,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             ReleaseSceneColorTarget();
             ReleaseOcclusionTarget();
             ReleaseNearLightTarget();
+            ReleaseTemporalImages();
             ReleaseObservedResource(_depth);
             _depth = null;
             _depthWidth = 0;
@@ -400,7 +402,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             CompositeOwnsOpaque: CompositeOwnsOpaque,
             PropShadows: shadows.Props is not null,
             PropsReceiveShadows: hasProps && shadows.Constants.Enabled && ReceivesPropShadows(frame.Scene!.Value),
-            UserInterface: PrepareInterface(),
+            TemporalAntialiasing: PrepareTemporalAntialiasing(sceneTarget, frame, subsequent.HasValue), UserInterface: PrepareInterface(),
             Lightning: PrepareLightning(frame),
             Smoke: PrepareSmoke(frame, sceneTarget),
             NearLight: _recordingNearLight);
@@ -582,6 +584,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             context.Retirement = next;
                             _nextFrame = (_nextFrame + 1) % _frames.Length;
                             PublishTemporalClouds();
+                            PublishTemporalAntialiasing();
                             PublishCloudNoise();
                             PublishSmoke();
                             var recordedProps = _propAdmissionPrepared && _propReportReady && _propFrameStream == reusableColor?.Props?.Stream;
@@ -892,6 +895,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseWater();
         ReleaseAmbientOcclusion();
         ReleaseNearLight();
+        ReleaseTemporalAntialiasing();
         ReleaseSceneOutput();
         ReleaseInterface();
         Release(_fence);

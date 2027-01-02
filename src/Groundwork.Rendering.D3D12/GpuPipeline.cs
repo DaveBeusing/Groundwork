@@ -870,6 +870,7 @@ internal sealed unsafe partial class GpuDevice
                 // A separate local cache preserves original fog constants; no mapped CBV is overwritten.
                 var legacyPreparation = new FrameTerrainPreparation(null, primary: false, _groundLayers != null);
                 BindFrameTargets(commands, target, target.Rtv, dsv);
+                BindTemporalOffset(commands, target);
                 RecordTerrain(commands, target, frame.Scene!.Value, shadows.Constants, terrainPbr, terrainAppearance,
                     null, ref legacyPreparation);
                 if (PropStream is not null)
@@ -935,6 +936,8 @@ internal sealed unsafe partial class GpuDevice
                     BindFrameRaster(commands, target);
                 else if (_recordingOptical || TwilightPreviewEnabledForTests || !frame.Sky.HasValue)
                     BindFrameTargets(commands, target, rtv, dsv);
+                // Objects follow with the same viewport.
+                BindTemporalOffset(commands, target);
                 _terrainTiming?.BeginTerrain(commands, ref timingLayout);
                 if (terrainOverBackground is { } flatRegion)
                 {
@@ -990,6 +993,7 @@ internal sealed unsafe partial class GpuDevice
                     readOnlyDsv.ptr += _device->GetDescriptorHandleIncrementSize(
                         D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
                     BindFrameTargets(commands, target, rtv, readOnlyDsv);
+                    BindTemporalOffset(commands, target);
                 }
                 // This blend pipeline depth-tests through the same writable
                 // attachment with depth writes masked off in a fused output pass.
@@ -1001,6 +1005,18 @@ internal sealed unsafe partial class GpuDevice
                 Draw(commands, target, subsequent!.Value);
             else if (pass == GpuPassPlan.SceneOutput)
                 DrawSceneOutput(commands, target, output);
+            else if (pass == GpuPassPlan.TemporalResolve)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.TemporalStart = shadowTiming.Stamp(commands, ref timingLayout);
+                DrawTemporalResolve(commands, target);
+            }
+            else if (pass == GpuPassPlan.TemporalCopy)
+            {
+                CopyTemporalImage(commands, target);
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.TemporalEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
             else if (pass == GpuPassPlan.AmbientOcclusion)
             {
                 // The application follows at once, so both share one pair of time stamps.

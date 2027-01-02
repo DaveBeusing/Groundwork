@@ -152,7 +152,7 @@ internal sealed unsafe partial class GpuDevice
         {
             _resourceDiagnostics?.BeginPass(pass.Id);
             if (pass.Id == GpuPassPlan.SceneOutput)
-                DrawSceneOutput(context.Commands, source, target, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON);
+                DrawSceneOutput(context.Commands, source, target, kept: true);
             else if (pass.Id == GpuPassPlan.UserInterface)
                 DrawInterface(context.Commands, target);
             else if (pass.Id == GpuPassPlan.Copy)
