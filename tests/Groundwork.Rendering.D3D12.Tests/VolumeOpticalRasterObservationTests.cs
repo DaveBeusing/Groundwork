@@ -131,11 +131,11 @@ public sealed class VolumeOpticalRasterObservationTests
         const int waterPassSlots = 5;
         const int occlusionPassSlots = 3;
         const int interfacePassSlots = 1;
-        const int lightningPassSlots = 1;
+        const int lightningPassSlots = 3;
         var passObservationBytes = Unsafe.SizeOf<D3D12PassObservation>();
         Assert.AreEqual(8, passObservationBytes);
         var actualPassSlots = Unsafe.SizeOf<D3D12ResourceSnapshot.PassObservations>() / passObservationBytes;
-        Assert.AreEqual(30, actualPassSlots);
+        Assert.AreEqual(32, actualPassSlots);
         Assert.AreEqual(D3D12ResourceSnapshot.PassObservations.Length, actualPassSlots);
         Assert.AreEqual(baselinePassSlots + foregroundReplayPassSlots + sceneOutputPassSlots + rainPassSlots + waterPassSlots + occlusionPassSlots + interfacePassSlots + lightningPassSlots, actualPassSlots);
         var foregroundReplaySnapshotBytes = foregroundReplayPassSlots * passObservationBytes;
@@ -157,7 +157,7 @@ public sealed class VolumeOpticalRasterObservationTests
         Assert.AreEqual(56, interfaceSnapshotBytes);
         // Lightning keeps its small buffer in the balance of the scene output.
         var lightningSnapshotBytes = lightningPassSlots * passObservationBytes;
-        Assert.AreEqual(8, lightningSnapshotBytes);
+        Assert.AreEqual(24, lightningSnapshotBytes);
         var meshUploadBytes = Unsafe.SizeOf<D3D12MeshUploadObservation>();
         Assert.AreEqual(32, meshUploadBytes);
         Assert.IsFalse(RuntimeHelpers.IsReferenceOrContainsReferences<D3D12MeshUploadObservation>());
