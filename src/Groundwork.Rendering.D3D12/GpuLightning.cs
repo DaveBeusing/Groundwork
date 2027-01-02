@@ -15,6 +15,7 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12RootSignature* _lightningRoot;
     private ID3D12PipelineState* _boltPipeline;
     private ID3D12PipelineState* _glowPipeline;
+    private ID3D12PipelineState* _glowOpticalPipeline;
     private ID3D12Resource* _lightningConstants;
     private byte* _lightningMapped;
     private bool _lightningUnavailable;
@@ -32,14 +33,20 @@ internal sealed unsafe partial class GpuDevice
     {
         if (_lightningUnavailable || !UsesSceneColor || frame.Scene is not { Lightning.Visible: true })
             return false;
-        if (_lightningMapped != null)
-            return true;
         try
         {
-            _lightningRoot = CreateLightningRoot();
-            _boltPipeline = CreateLightningPipeline("LightningBolt", D3D12_BLEND.D3D12_BLEND_ONE);
+            if (_lightningRoot == null)
+                _lightningRoot = CreateLightningRoot();
+            if (_boltPipeline == null)
+                _boltPipeline = CreateLightningPipeline("LightningBolt", SceneColorFormat, D3D12_BLEND.D3D12_BLEND_ONE);
             // The image is the light that the ground sent before. So its own color takes up the flash.
-            _glowPipeline = CreateLightningPipeline("LightningGlow", D3D12_BLEND.D3D12_BLEND_DEST_COLOR);
+            if (_glowPipeline == null)
+                _glowPipeline = CreateLightningPipeline("LightningGlow", SceneColorFormat, D3D12_BLEND.D3D12_BLEND_DEST_COLOR);
+            // Clouds in front of terrain keep the world in a target of their own until the composite.
+            if (_recordingVolumeForeground && _glowOpticalPipeline == null)
+                _glowOpticalPipeline = CreateLightningPipeline("LightningGlow", OpticalSceneFormat, D3D12_BLEND.D3D12_BLEND_DEST_COLOR);
+            if (_lightningMapped != null)
+                return true;
             _lightningConstants = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
                 Buffer((ulong)(_frames.Length * s_lightningStride)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
             ObserveResource(_lightningConstants, D3D12ResourceOwner.SceneColor);
@@ -51,9 +58,9 @@ internal sealed unsafe partial class GpuDevice
         }
         catch (GpuNativeException) when (!IsRemoved)
         {
-            // The frame stays without lightning, and later frames do not try again.
+            // The frame stays without lightning, and later frames do not try again. Earlier frames can still use what
+            // exists, so only the device releases it.
             _lightningUnavailable = true;
-            ReleaseLightning();
             return false;
         }
     }
@@ -61,7 +68,7 @@ internal sealed unsafe partial class GpuDevice
     /// <summary>Returns the number of flashes that light the layers of this frame.</summary>
     private uint WriteCloudFlashes(in RenderFrame frame)
     {
-        if (_lightningMapped == null || frame.Scene is not { Lightning: { Visible: true } lightning } scene)
+        if (_lightningUnavailable || _lightningMapped == null || frame.Scene is not { Lightning: { Visible: true } lightning } scene)
             return 0;
         return (uint)LightningBolt.InClouds(lightning, scene.View, frame.Sky!.Value,
             new Span<CloudFlash>(_lightningMapped + _nextFrame * s_lightningStride + s_cloudFlashOffset, RenderLightning.Maximum));
@@ -75,41 +82,30 @@ internal sealed unsafe partial class GpuDevice
             : _lightningConstants->GetGPUVirtualAddress() + (ulong)(_nextFrame * s_lightningStride + s_cloudFlashOffset));
     }
 
+    /// <summary>Lights the ground by its depth, before clouds, fog and water around the camera come in front of it.</summary>
+    /// <param name="optical">The target is the world behind the optical composite.</param>
+    private void LightGround(ID3D12GraphicsCommandList* commands, GpuTarget target, D3D12_CPU_DESCRIPTOR_HANDLE rtv, in RenderScene scene, bool optical)
+    {
+        if (WriteLightningConstants(target, scene) == 0)
+            return;
+        ObserveUse(optical ? _opticalColor : target.Buffer);
+        BeginLightning(commands, target, rtv);
+        commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        commands->SetPipelineState(optical ? _glowOpticalPipeline : _glowPipeline);
+        commands->DrawInstanced(3, 1, 0, 0);
+        EndLightning(commands);
+    }
+
     private void DrawLightning(ID3D12GraphicsCommandList* commands, GpuTarget target, in RenderScene scene)
     {
         var lightning = scene.Lightning!;
-        var offset = _nextFrame * s_lightningStride;
-        var mapped = new Span<byte>(_lightningMapped + offset, s_lightningStride);
-        Span<LightningGlow> glows = stackalloc LightningGlow[RenderLightning.Maximum];
-        var glowCount = LightningBolt.Glows(lightning, glows);
-        WriteLightningConstants(mapped, target, scene, glows[..glowCount]);
-
+        WriteLightningConstants(target, scene);
         ObserveUse(target.Buffer);
-        ObserveUse(_depth);
-        ObserveUse(_lightningConstants);
-        BindFrameRaster(commands, target);
-        var rtv = target.Rtv;
-        commands->OMSetRenderTargets(1, &rtv, false, null);
-        RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE,
-            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-        var heap = _sceneColorSrv;
-        commands->SetDescriptorHeaps(1, &heap);
-        commands->SetGraphicsRootSignature(_lightningRoot);
-        var constants = _lightningConstants->GetGPUVirtualAddress() + (ulong)offset;
-        commands->SetGraphicsRootConstantBufferView(0, constants);
-        commands->SetGraphicsRootShaderResourceView(2, constants + (ulong)s_lightningPointOffset);
-        // Water reads the same view of the depth.
-        var depth = heap->GetGPUDescriptorHandleForHeapStart();
-        depth.ptr += _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        commands->SetGraphicsRootDescriptorTable(3, depth);
-        if (glowCount > 0)
-        {
-            commands->SetPipelineState(_glowPipeline);
-            commands->DrawInstanced(3, 1, 0, 0);
-        }
+        BeginLightning(commands, target, target.Rtv);
         commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
         commands->SetPipelineState(_boltPipeline);
-        var points = MemoryMarshal.Cast<byte, LightningPoint>(mapped[s_lightningPointOffset..]);
+        var points = new Span<LightningPoint>(_lightningMapped + _nextFrame * s_lightningStride + s_lightningPointOffset,
+            RenderLightning.Maximum * LightningBolt.Points);
         var first = 0;
         foreach (ref readonly var flash in lightning.Flashes.AsSpan())
         {
@@ -123,12 +119,37 @@ internal sealed unsafe partial class GpuDevice
             first += count;
         }
         commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
-            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE);
+        EndLightning(commands);
     }
 
-    private static void WriteLightningConstants(Span<byte> mapped, GpuTarget target, in RenderScene scene, ReadOnlySpan<LightningGlow> glows)
+    private void BeginLightning(ID3D12GraphicsCommandList* commands, GpuTarget target, D3D12_CPU_DESCRIPTOR_HANDLE rtv)
     {
+        ObserveUse(_depth);
+        ObserveUse(_lightningConstants);
+        BindFrameRaster(commands, target);
+        commands->OMSetRenderTargets(1, &rtv, false, null);
+        RecordTransition(commands, _depth, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE,
+            D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        var heap = _sceneColorSrv;
+        commands->SetDescriptorHeaps(1, &heap);
+        commands->SetGraphicsRootSignature(_lightningRoot);
+        var constants = _lightningConstants->GetGPUVirtualAddress() + (ulong)(_nextFrame * s_lightningStride);
+        commands->SetGraphicsRootConstantBufferView(0, constants);
+        commands->SetGraphicsRootShaderResourceView(2, constants + (ulong)s_lightningPointOffset);
+        // Water reads the same view of the depth.
+        var depth = heap->GetGPUDescriptorHandleForHeapStart();
+        depth.ptr += _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        commands->SetGraphicsRootDescriptorTable(3, depth);
+    }
+
+    private void EndLightning(ID3D12GraphicsCommandList* commands) => RecordTransition(commands, _depth,
+        D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE);
+
+    /// <summary>All passes of a frame share these values, so every one writes the same. Returns the number of flashes that light the ground.</summary>
+    private int WriteLightningConstants(GpuTarget target, in RenderScene scene)
+    {
+        var mapped = _lightningMapped + _nextFrame * s_lightningStride;
+        var glowCount = LightningBolt.Glows(scene.Lightning!, new Span<LightningGlow>(mapped + sizeof(LightningFrameConstants), RenderLightning.Maximum));
         var view = scene.View;
         view.Translation = Vector3.Zero;
         var aspect = (float)target.Width / target.Height;
@@ -142,10 +163,10 @@ internal sealed unsafe partial class GpuDevice
             new Vector3(view.M11, view.M21, view.M31) * (tangent * aspect), scene.NearPlane * scene.FarPlane,
             new Vector3(view.M12, view.M22, view.M32) * tangent, scene.FarPlane,
             -new Vector3(view.M13, view.M23, view.M33), scene.FarPlane - scene.NearPlane, new(target.Width, target.Height),
-            2 * tangent / target.Height, (uint)glows.Length, sun.Direction, MathF.ScaleB(1, -24) / scene.NearPlane,
+            2 * tangent / target.Height, (uint)glowCount, sun.Direction, MathF.ScaleB(1, -24) / scene.NearPlane,
             sun.Direct, fogStart, sun.Ambient, fogScale, scene.Lightning!.Up, fogOpacity);
-        MemoryMarshal.Write(mapped, in frame);
-        MemoryMarshal.AsBytes(glows).CopyTo(mapped[sizeof(LightningFrameConstants)..]);
+        *(LightningFrameConstants*)mapped = frame;
+        return glowCount;
     }
 
     /// <summary>The light that the ground had before the flash. A head lamp is left out, because it fades with the distance.</summary>
@@ -156,7 +177,7 @@ internal sealed unsafe partial class GpuDevice
         { } sun => sun,
     };
 
-    private ID3D12PipelineState* CreateLightningPipeline(string name, D3D12_BLEND source)
+    private ID3D12PipelineState* CreateLightningPipeline(string name, DXGI_FORMAT color, D3D12_BLEND source)
     {
         var vertexShader = LoadShader(name + ".vs.dxil");
         var pixelShader = LoadShader(name + ".ps.dxil");
@@ -178,7 +199,7 @@ internal sealed unsafe partial class GpuDevice
                 NumRenderTargets = 1,
                 SampleDesc = new DXGI_SAMPLE_DESC { Count = 1 },
             };
-            description.RTVFormats[0] = SceneColorFormat;
+            description.RTVFormats[0] = color;
             description.BlendState.RenderTarget[0] = new D3D12_RENDER_TARGET_BLEND_DESC
             {
                 BlendEnable = true,
@@ -229,11 +250,12 @@ internal sealed unsafe partial class GpuDevice
         if (_lightningMapped != null) _lightningConstants->Unmap(0, null);
         ReleaseObservedResource(_lightningConstants);
         Release(_glowPipeline);
+        Release(_glowOpticalPipeline);
         Release(_boltPipeline);
         Release(_lightningRoot);
         _lightningConstants = null;
         _lightningMapped = null;
-        _glowPipeline = _boltPipeline = null;
+        _glowPipeline = _glowOpticalPipeline = _boltPipeline = null;
         _lightningRoot = null;
     }
 }

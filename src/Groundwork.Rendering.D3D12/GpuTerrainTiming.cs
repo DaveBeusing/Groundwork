@@ -126,6 +126,10 @@ internal sealed unsafe partial class GpuDevice
         internal uint InterfaceEnd;
         internal uint LightningStart;
         internal uint LightningEnd;
+        internal uint GroundLightningStart;
+        internal uint GroundLightningEnd;
+        internal uint LegacyLightningStart;
+        internal uint LegacyLightningEnd;
     }
 
     private sealed class TerrainTiming : IDisposable
@@ -151,7 +155,7 @@ internal sealed unsafe partial class GpuDevice
             MeasuresPassEdges = measurePassEdges;
             MeasuresComputeEdges = measureComputeEdges;
 
-            var queryCount = measureSky ? ShadowQueryCount + 22 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
+            var queryCount = measureSky ? ShadowQueryCount + 26 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
             if (measurePassEdges)
                 queryCount += 2;
             if (measureComputeEdges)
@@ -282,7 +286,9 @@ internal sealed unsafe partial class GpuDevice
                         OptionalTick(ticks, layout.VrsDispatchStart), OptionalTick(ticks, layout.VrsDispatchEnd)) : default,
                     RainMicroseconds = layout.RainStart == 0 ? 0 : Microseconds(ticks, layout.RainStart, layout.RainEnd),
                     InterfaceMicroseconds = layout.InterfaceStart == 0 ? 0 : Microseconds(ticks, layout.InterfaceStart, layout.InterfaceEnd),
-                    LightningMicroseconds = layout.LightningStart == 0 ? 0 : Microseconds(ticks, layout.LightningStart, layout.LightningEnd),
+                    LightningMicroseconds = (layout.LightningStart == 0 ? 0 : Microseconds(ticks, layout.LightningStart, layout.LightningEnd)) +
+                        (layout.GroundLightningStart == 0 ? 0 : Microseconds(ticks, layout.GroundLightningStart, layout.GroundLightningEnd)) +
+                        (layout.LegacyLightningStart == 0 ? 0 : Microseconds(ticks, layout.LegacyLightningStart, layout.LegacyLightningEnd)),
                     CloudShadowMicroseconds = layout.CloudShadowStart == 0 ? 0 : Microseconds(ticks, layout.CloudShadowStart, layout.CloudShadowEnd),
                     WaterMicroseconds = (layout.WaterStart == 0 ? 0 : Microseconds(ticks, layout.WaterStart, layout.WaterEnd)) +
                         (layout.LegacyWaterStart == 0 ? 0 : Microseconds(ticks, layout.LegacyWaterStart, layout.LegacyWaterEnd)),

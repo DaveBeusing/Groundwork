@@ -20,7 +20,7 @@ One to three strokes follow each other within 0.3 s, and each fades within a few
 
 ## Ground and rain
 
-The pass follows the finished scene. It finds the place and the slope of each pixel from the depth and multiplies the image by the light of the flash over the light of sun and sky. So every surface takes the flash with its own color, and no terrain or prop shader changes. The light falls with the distance to the middle of the bolt. Rain and snow add the light at the camera.
+The light comes onto the finished ground, before clouds, fog and the water around the camera. So these dim it, and clouds take light of their own. It finds the place and the slope of each pixel from the depth and multiplies the image by the light of the flash over the light of sun and sky. So every surface takes the flash with its own color, and no terrain or prop shader changes. The light falls with the distance to the middle of the bolt. Rain and snow add the light at the camera.
 
 ## Clouds
 
@@ -35,7 +35,7 @@ Each flash adds one light to the march of the [cloud layers](cloud-layers.md). N
 - Only `RenderSky.CloudLayers` lights up. `RenderSky.Clouds`, air and ground fog stay dark.
 - The shade of a cloud does not hide the flash from another one behind it.
 - Ground in shadow counts as lit by the sun, so it takes up too little of the flash by day.
-- Haze in front of the ground brightens together with it.
+- Distance fog of the scene brightens together with the ground. Clouds, air and ground fog do not.
 - Far away, one step of the depth is larger than a pixel, and the ground counts as level.
 - Clouds never cover a bolt. `HiddenPart` is the only veil.
 

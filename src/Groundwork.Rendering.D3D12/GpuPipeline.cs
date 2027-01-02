@@ -1021,6 +1021,18 @@ internal sealed unsafe partial class GpuDevice
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.WaterEnd = shadowTiming.Stamp(commands, ref timingLayout);
             }
+            else if (pass == GpuPassPlan.LightningGround || pass == GpuPassPlan.ForegroundLegacyLightningGround)
+            {
+                var legacy = pass == GpuPassPlan.ForegroundLegacyLightningGround;
+                var start = shadowTiming is { MeasuresSky: true } ? shadowTiming.Stamp(commands, ref timingLayout) : 0;
+                LightGround(commands, target, legacy ? target.Rtv : rtv, frame.Scene!.Value, optical: !legacy && _recordingVolumeForeground);
+                if (shadowTiming is { MeasuresSky: true })
+                {
+                    var end = shadowTiming.Stamp(commands, ref timingLayout);
+                    if (legacy) (timingLayout.LegacyLightningStart, timingLayout.LegacyLightningEnd) = (start, end);
+                    else (timingLayout.GroundLightningStart, timingLayout.GroundLightningEnd) = (start, end);
+                }
+            }
             else if (pass == GpuPassPlan.Lightning)
             {
                 if (shadowTiming is { MeasuresSky: true })

@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using Groundwork.Rendering.Optics;
 using Groundwork.Rendering.Passes;
 
 namespace Groundwork.Rendering.D3D12.Tests;
@@ -155,7 +156,7 @@ public sealed class SceneOutputLightningTests
     }
 
     [TestMethod]
-    public void SceneOutputLightningIsCheckedAndAddsOnePassOnlyOnRequest()
+    public void SceneOutputLightningIsCheckedAndAddsPassesOnlyOnRequest()
     {
         foreach (var wrong in new[]
         {
@@ -172,13 +173,22 @@ public sealed class SceneOutputLightningTests
             ShadowPassKind.Cached, ShadowPassKind.Draw, Readback: true, Present: true, SkyAfterOpaque: true, SceneColor: true, Rain: true);
         Assert.IsTrue(GpuPassPlan.TryCreate(shape, out var without));
         Assert.IsTrue(GpuPassPlan.TryCreate(shape with { Lightning = true }, out var with));
-        Assert.HasCount(without!.Passes.Length + 1, with!.Passes);
+        Assert.HasCount(without!.Passes.Length + 2, with!.Passes);
         var rain = with.Passes.Single(pass => pass.Id == GpuPassPlan.Rain);
         var lightning = with.Passes[with.Passes.IndexOf(rain) - 1];
         Assert.AreEqual(GpuPassPlan.Lightning, lightning.Id);
         Assert.AreEqual(RenderResourceState.ShaderRead, lightning.Inputs.Single().State);
         Assert.AreEqual(RenderLoadAction.Load, lightning.Outputs.Single().Load);
         Assert.IsFalse(GpuPassPlan.TryCreate(shape with { Lightning = true, Rain = false, SceneColor = false }, out _));
+
+        // Clouds and fog come after the light on the ground and before the bolt. The kept image of the world needs the light too.
+        var clouds = shape with { Lightning = true, Water = true, Optical = true, ForegroundReplay = true, ForegroundWorld = true };
+        Assert.IsTrue(GpuPassPlan.TryCreate(clouds, out var plan));
+        RenderPassId[] order = [GpuPassPlan.ForegroundLegacyWaterDepth, GpuPassPlan.ForegroundLegacyLightningGround, GpuPassPlan.ForegroundLegacySky,
+            GpuPassPlan.WaterDepth, GpuPassPlan.LightningGround, GpuPassPlan.OpticalComposite, GpuPassPlan.Lightning, GpuPassPlan.Rain];
+        Assert.IsTrue(order.SequenceEqual(plan!.Passes.Select(pass => pass.Id).Where(order.Contains)));
+        Assert.IsTrue(GpuPassPlan.TryCreate(clouds with { CompositeOwnsOpaque = true }, out var owned));
+        Assert.IsFalse(owned!.Passes.Any(pass => pass.Id == GpuPassPlan.ForegroundLegacyLightningGround));
     }
 
     [TestMethod]
@@ -371,6 +381,45 @@ public sealed partial class PresentationSmokeTests
         Console.WriteLine($"LIGHTNING deck: {reached} of {clear} pixels, mean share {sum / clear:F3}");
         Assert.IsGreaterThan(1000, clear);
         Assert.IsGreaterThan(clear / 2, reached);
+
+        static float Linear(byte value) => value / 255f is var encoded && encoded <= 0.04045f ? encoded / 12.92f : MathF.Pow((encoded + 0.055f) / 1.055f, 2.4f);
+    }
+
+    [TestMethod, TestCategory("WindowsDesktopSmoke")]
+    public async Task WarpVolumeAuroraSceneOutputLightningLightsCloudsBeforeGroundOnce()
+    {
+        await using var run = await StartGroundFogRun(PlainSceneOutput);
+        var natural = run.NaturalSky(rise: -.3f);
+        var altitude = natural.EyeMeters.Length() - natural.PlanetRadiusMeters;
+        var deck = new CloudLayers(42, Vector3.UnitX, new(MathF.Max(0, altitude - 25), 57, 1, 8, 55, 0, 0, 0), default, default);
+        var sky = LayeredForegroundSky(natural) with { GroundFog = null, Aurora = null, CloudLayers = deck };
+        // Ground in the dark takes a large gain. Clouds in front of it must not.
+        var camera = run.NaturalCamera(rise: -.3f) with { Sky = sky, Sunlight = new(Vector3.UnitY, Vector3.Zero, new(.02f)) };
+        var aside = 9_500 * Vector3.Normalize(Vector3.Cross(camera.Forward, camera.Up));
+        var flash = new RenderLightning([new RenderFlash(-aside, aside, 0, 3) { Bolt = false, Light = new(0.3f) }]) { Up = camera.Up };
+        foreach (var temporal in new[] { false, true })
+        {
+            var view = temporal ? camera with { Sky = WithTemporalClouds(sky) } : camera;
+            if (temporal) await CompileTemporalCloudPasses(run, camera);
+            var dark = await run.Draw(view);
+            var lit = await run.Draw(view with { Lightning = flash });
+            Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, lit.Snapshot.OpticalStatus, $"Refused: {lit.Snapshot.VolumeOpticalReason}.");
+            SaveVolumeSeamEvidence(dark.Pixels, lit.Pixels, temporal ? "lightning-cloud-ground-temporal" : "lightning-cloud-ground");
+            var (ground, sum, highest) = (0, 0f, 0f);
+            for (var y = 0; y < lit.Pixels.Height; y++)
+            for (var x = 0; x < lit.Pixels.Width; x++)
+            {
+                if (lit.Pixels.DepthAt(x, y) == 1) continue;
+                ground++;
+                var share = (Linear(lit.Pixels.ColorAt(x, y)[1]) - Linear(dark.Pixels.ColorAt(x, y)[1])) / 0.3f;
+                sum += share;
+                highest = MathF.Max(highest, share);
+            }
+            Console.WriteLine($"LIGHTNING clouds before ground: {ground} pixels, mean share {sum / ground:F3}, highest {highest:F3}");
+            Assert.IsGreaterThan(1000, ground);
+            Assert.IsGreaterThan(0.05f, sum / ground);
+            Assert.IsLessThan(1.02f, highest, "Neither cloud nor ground sends on more light than it takes.");
+        }
 
         static float Linear(byte value) => value / 255f is var encoded && encoded <= 0.04045f ? encoded / 12.92f : MathF.Pow((encoded + 0.055f) / 1.055f, 2.4f);
     }
