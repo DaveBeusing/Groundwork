@@ -65,6 +65,7 @@ public sealed partial class DepthUseTests
         foreach (var row in rows)
         {
             Assert.Contains(row.Change, Changes, $"{row.File}: '{row.Kind}'");
+            Assert.IsTrue(File.Exists(Path.Combine(root, "src", row.File)), row.File);
             Assert.IsFalse(string.IsNullOrWhiteSpace(row.Use), $"{row.File}: '{row.Kind}'");
             Assert.Contains(row.Test, tests, $"{row.File}: '{row.Kind}'");
         }
@@ -84,6 +85,7 @@ public sealed partial class DepthUseTests
     [DataRow("vertex.Position = float4(vertex.Screen, 1, 1);", "write")]
     [DataRow("DepthFunc = D3D12_COMPARISON_FUNC.D3D12_COMPARISON_FUNC_LESS,", "state")]
     [DataRow("commands->ClearDepthStencilView(handle, flags, 1, 0, 0, null);", "clear")]
+    [DataRow("ClearFrameDepth(commands, dsv, damage, MathF.BitDecrement(1));", "clear")]
     [DataRow("var lens = Matrix4x4.CreatePerspectiveFieldOfView(angle, 1, scene.NearPlane, scene.FarPlane);", "projection,range")]
     [DataRow("var far = lens.M43 / (1 + lens.M33);", "matrix")]
     [DataRow("// A depth == 1 in a comment is no use.", "")]
@@ -130,7 +132,7 @@ public sealed partial class DepthUseTests
     [GeneratedRegex(@"\b(?:Near|Far)Plane\b")] private static partial Regex Planes();
     [GeneratedRegex(@"\.M[34]3\b")] private static partial Regex Matrix();
     [GeneratedRegex(@"\b(?:DepthFunc|DepthBias|SlopeScaledDepthBias)\s*=|D3D12_VIEWPORT\b.*\bM(?:in|ax)Depth\b")] private static partial Regex State();
-    [GeneratedRegex(@"\bClearDepthStencilView\(|\bDepthStencil\.Depth\s*=")] private static partial Regex Clear();
+    [GeneratedRegex(@"\bClearDepthStencilView\(|\bClearFrameDepth\(|\bBitDecrement\(1f?\)|\bDepthStencil\.Depth\s*=")] private static partial Regex Clear();
     [GeneratedRegex(@"(?:View|Srv|Transition|Record)\([^;]*\b_depth\b|\b(?:Optical|Scene|Near|Far)Depth\.(?:Load|Sample|Gather)|\bTexture2D<float>\s+\w*Depth\b")]
     private static partial Regex Read();
     [GeneratedRegex(@"(?<!\bFootprint\.)\b(?<!\.(?=Optical))\w*[dD]epth\s*(?:==|!=|<=?|>=?)\s*[01]f?(?![\w.])|\b\w*Depth\.\w+\(.*\)(?:\.\w+)?\s*(?:==|!=|<=?|>=?)\s*[01]f?(?![\w.])")]

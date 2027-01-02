@@ -13,13 +13,14 @@ a file gains or loses a line of one of these kinds:
 | range | name `NearPlane` or `FarPlane` |
 | matrix | read `M33` or `M43`, the entries that hold the range |
 | state | set a depth comparison, a depth bias or the depth of a viewport |
-| clear | clear depth or declare its clear value |
+| clear | clear depth, declare its clear value or take the float next to 1 |
 | read | bind, copy or load a depth texture |
 | compare | compare a depth with 0 or 1 |
 | unproject | use the constants that turn depth into metres |
 | write | write a depth, or place a triangle at a fixed depth |
 
 The test reads names, not meaning. A depth under a new name, such as a parameter called `z`, passes unseen.
+A use that the names do not reveal gets a row with 0 lines.
 
 To add a use, add a row or correct its number of lines, and say what happens to it when the range turns:
 
@@ -82,8 +83,8 @@ not an image.
 | File | Kind | Lines | Change | Use | Test |
 | --- | --- | --- | --- | --- | --- |
 | `Rendering.D3D12/GpuDevice.cs` | clear | 1 | turns | Clear value of the scene depth: 1 becomes 0. It must equal the value of the clear itself. | `WarpReadbackTests` |
-| `Rendering.D3D12/GpuPipeline.cs` | clear | 1 | turns | Clears the scene depth, with 1 as the default of its parameter. | `WarpReadbackTests` |
-| `Rendering.D3D12/GpuTerrainAtlasSky.cs` | clear | 1 | turns | The same at the start of the fused render pass. | `OrbitalAtlasFusionTests` |
+| `Rendering.D3D12/GpuPipeline.cs` | clear | 7 | turns | `ClearFrameDepth` clears the scene depth, with 1 as the default of its parameter. Its calls here take the default and follow. | `WarpReadbackTests` |
+| `Rendering.D3D12/GpuTerrainAtlasSky.cs` | clear | 4 | turns | The same at the start of the fused render pass. Without terrain in the changed part, one call clears to the depth of the fused sky, one step below 1. It does not take the default, and would stay at the near end. | `OrbitalAtlasFusionTests` |
 | `Rendering.D3D12/GpuPipeline.cs` | state | 2 | turns | `LESS` and, for the sky, `LESS_EQUAL`. The same function builds the pipeline of the shadow maps, which keeps `LESS`. The viewport keeps 0 to 1. | `SkyDepthTests` |
 | `Rendering.D3D12/GpuRain.cs` | state | 1 | turns | `LESS`, without writing. | `SceneOutputRainTests` |
 | `Rendering.D3D12/GpuWater.cs` | state | 1 | turns | `LESS`, where the surface writes its depth. | `SceneOutputWaterTests` |
@@ -150,7 +151,7 @@ not an image.
 | `Rendering.D3D12/GpuOpticalRasterPrefixPlanes.cs` | matrix | 1 | turns | The far plane as one of the planes that bound a ray. It goes. | `OpticalRasterPrefixPlaneTests` |
 | `Rendering.D3D12/D3D12VolumeOpticalRasterObservation.cs` | matrix | 5 | turns | The same conditions for the lens as in the proof. | `VolumeOpticalRasterObservationTests` |
 | `Rendering.D3D12/Shaders/Sky.hlsl` | unproject | 1 | keeps | Layout of the constants. | `WorldForegroundOpticalTests` |
-| `Rendering.D3D12/Shaders/VolumeForeground.hlsli` | unproject | 11 | turns | Metres with proved error bounds. The quotient follows with a depth of 0 at infinity. The part that keeps the ray in front of the far plane goes. | `WorldForegroundOpticalTests` |
+| `Rendering.D3D12/Shaders/VolumeForeground.hlsli` | unproject | 11 | turns | Metres with proved error bounds. Delta, numerator and denominator all change their sign. The guard `denominator.y >= 0` would refuse every pixel. The error is added to the numerator to shorten the ray; added to a positive numerator it would carry the ray behind the surface, so it has to be subtracted. Turning the guard alone breaks the proof without a sign of it. The part that keeps the ray in front of the far plane goes. | `WorldForegroundOpticalTests` |
 | `Rendering.D3D12/Shaders/VolumeForeground.hlsli` | compare | 3 | turns | A depth of exactly 1 is sky. The valid range stays 0 to 1. | `WorldForegroundOpticalTests` |
 
 ## Captures
@@ -158,6 +159,7 @@ not an image.
 | File | Kind | Lines | Change | Use | Test |
 | --- | --- | --- | --- | --- | --- |
 | `Rendering.D3D12/GpuPipeline.cs` | read | 7 | keeps | Views of the depth target, its changes of state, and the copy for a capture. The captured numbers turn, see below. | `WarpReadbackTests` |
+| `Rendering.D3D12/GpuReadback.cs` | read | 0 | turns | Copies the stored numbers into the capture and into `DepthAt`. The place to convert them. | `WarpReadbackTests` |
 | `Rendering.D3D12/GpuUserInterface.cs` | read | 1 | keeps | The copy for a capture with the interface. | `SceneOutputInterfaceTests` |
 
 ## Shadow maps, which keep their range
