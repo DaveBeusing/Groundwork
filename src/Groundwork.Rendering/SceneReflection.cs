@@ -135,9 +135,9 @@ internal static class SceneReflection
             var end = MathF.Min(Leave(at, level), 1);
             var nearest = Inverse(pyramid[level][(row >> level) * Extent(c, level).Width + (column >> level)]);
             var (enters, leaves) = (inverse + at * inverseStep, inverse + end * inverseStep);
-            if (MathF.Min(enters, leaves) > nearest)
+            if (nearest == 0 || MathF.Min(enters, leaves) > nearest)
             {
-                // Everything in this cell lies behind the ray.
+                // Everything in this cell lies behind the ray. An endless ray reaches 0 itself and still never meets the sky.
                 inFront = true;
                 at = end;
                 level = Math.Min(level + 1, c.Levels - 1);
