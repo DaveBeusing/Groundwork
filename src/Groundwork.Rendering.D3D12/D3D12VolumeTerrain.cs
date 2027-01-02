@@ -66,6 +66,12 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// <summary>Optional rain around the camera. Only the scene color output draws it.</summary>
     public RenderRain? Rain { get; init; }
 
+    /// <summary>Optional flashes of a storm. Only the scene color output draws them.</summary>
+    public RenderLightning? Lightning { get; init; }
+
+    /// <summary>Optional clouds of smoke. Only the scene color output draws them.</summary>
+    public RenderSmokes? Smokes { get; init; }
+
     /// <summary>Optional sea around the planet. Only the scene color output draws it.</summary>
     public RenderWater? Water { get; init; }
 
@@ -615,6 +621,8 @@ public sealed partial class D3D12Renderer
             PropEye = new(camera.Position.X, camera.Position.Y, camera.Position.Z),
             Fog = camera.Fog,
             Rain = camera.Rain,
+            Lightning = camera.Lightning,
+            Smokes = camera.Smokes,
             Water = camera.Water,
             AmbientOcclusion = camera.AmbientOcclusion,
             CloudShadows = camera.Sunlight is { EyeRangeMeters: > 0 } ? null : camera.CloudShadows,
