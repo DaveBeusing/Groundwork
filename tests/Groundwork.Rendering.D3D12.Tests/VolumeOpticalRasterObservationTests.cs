@@ -133,7 +133,7 @@ public sealed class VolumeOpticalRasterObservationTests
         const int occlusionPassSlots = 3;
         const int temporalPassSlots = 2;
         const int interfacePassSlots = 1;
-        const int lightningPassSlots = 1;
+        const int lightningPassSlots = 2;
         const int smokePassSlots = 1;
         const int particlePassSlots = 1;
         const int plumePassSlots = 1;
@@ -141,7 +141,7 @@ public sealed class VolumeOpticalRasterObservationTests
         var passObservationBytes = Unsafe.SizeOf<D3D12PassObservation>();
         Assert.AreEqual(8, passObservationBytes);
         var actualPassSlots = Unsafe.SizeOf<D3D12ResourceSnapshot.PassObservations>() / passObservationBytes;
-        Assert.AreEqual(38, actualPassSlots);
+        Assert.AreEqual(39, actualPassSlots);
         Assert.AreEqual(D3D12ResourceSnapshot.PassObservations.Length, actualPassSlots);
         Assert.AreEqual(baselinePassSlots + foregroundReplayPassSlots + sceneOutputPassSlots + rainPassSlots + waterPassSlots + occlusionPassSlots + temporalPassSlots + interfacePassSlots + lightningPassSlots + smokePassSlots + imagePassSlots + particlePassSlots + plumePassSlots + lampPassSlots, actualPassSlots);
         var foregroundReplaySnapshotBytes = foregroundReplayPassSlots * passObservationBytes;
@@ -169,7 +169,7 @@ public sealed class VolumeOpticalRasterObservationTests
         Assert.AreEqual(56, interfaceSnapshotBytes);
         // Lightning keeps its small buffer in the balance of the scene output.
         var lightningSnapshotBytes = lightningPassSlots * passObservationBytes;
-        Assert.AreEqual(8, lightningSnapshotBytes);
+        Assert.AreEqual(16, lightningSnapshotBytes);
         // Smoke keeps its buffers and textures in the balance of the scene output.
         var smokeSnapshotBytes = smokePassSlots * passObservationBytes;
         Assert.AreEqual(8, smokeSnapshotBytes);

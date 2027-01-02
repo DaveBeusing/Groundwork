@@ -1126,6 +1126,14 @@ internal sealed unsafe partial class GpuDevice
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.PlumesEnd = shadowTiming.Stamp(commands, ref timingLayout);
             }
+            else if (pass == GpuPassPlan.LightningGround)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.GroundLightningStart = shadowTiming.Stamp(commands, ref timingLayout);
+                LightGround(commands, target, rtv, frame);
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.GroundLightningEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
             else if (pass == GpuPassPlan.Lightning)
             {
                 if (shadowTiming is { MeasuresSky: true })
