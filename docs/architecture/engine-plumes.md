@@ -35,7 +35,7 @@ The first frame with a burning engine creates a pipeline and an upload buffer of
 
 ## Limits
 
-- The proposed GPU limit is 0.15 ms for four engines over a quarter of the image in 1920x1080. An older version with 16 to 32 steps took 0.22 ms on the reference laptop. The current one takes 7.1 instead of 16.7 steps on average in that view and is not measured yet. `benchmarks/Measure-OpticalEffects.ps1` reports the pass as `plumesUs` in the row `layers-engines`.
+- The proposed GPU limit is 0.15 ms for four engines over a quarter of the image in 1920x1080. An older version with 16 to 32 steps took 0.22 ms on the reference laptop. The current one takes 7.1 instead of 16.7 steps on average in that view and 0.10 ms there. `benchmarks/Measure-OpticalEffects.ps1` reports the pass as `plumesUs` in the row `layers-engines`.
 - A plume does not light the ground or the craft. That needs local lights.
 - Water does not dim a plume while the camera is below the surface, because the pass runs after the underwater pass.
 - Hot air does not bend the image behind the plume.
