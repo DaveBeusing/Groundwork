@@ -67,11 +67,27 @@ internal sealed unsafe partial class GpuDevice
         void Prepare(ref ID3D12PipelineState* ordinary, ref ID3D12PipelineState* fading, bool cut)
         {
             if (_propFadePipeline != null && fading == null)
-                fading = CreateFramePipeline(_propsReceive ? _propReceiverRoot : _propFadeRoot, sky: false, shadow: _propsReceive, props: true,
-                    propFade: true, propSurface: true, propLeaves: cut);
+                fading = Share(_propsReceive ? _propReceiverRoot : _propFadeRoot, cut, fade: true);
             if (ordinary == null)
-                ordinary = CreateFramePipeline(_propsReceive ? _propReceiverRoot : _propRoot, sky: false, shadow: _propsReceive, props: true,
-                    propSurface: true, propLeaves: cut);
+                ordinary = Share(_propsReceive ? _propReceiverRoot : _propRoot, cut, fade: false);
+        }
+
+        // Each pipeline has its own set, because a renderer can need one without the others.
+        ID3D12PipelineState* Share(ID3D12RootSignature* root, bool cut, bool fade)
+        {
+            var set = (cut, _propsReceive) switch
+            {
+                (false, false) => fade ? D3D12DeviceSession.AtlasPipelineSet.PropSurfaceFade : D3D12DeviceSession.AtlasPipelineSet.PropSurface,
+                (false, true) => fade ? D3D12DeviceSession.AtlasPipelineSet.PropReceiverSurfaceFade : D3D12DeviceSession.AtlasPipelineSet.PropReceiverSurface,
+                (true, false) => fade ? D3D12DeviceSession.AtlasPipelineSet.PropLeavesFade : D3D12DeviceSession.AtlasPipelineSet.PropLeaves,
+                (true, true) => fade ? D3D12DeviceSession.AtlasPipelineSet.PropReceiverLeavesFade : D3D12DeviceSession.AtlasPipelineSet.PropReceiverLeaves,
+            };
+            nint shared = 0;
+            if (TryAcquirePeers(set, [], new(ref shared)))
+                return (ID3D12PipelineState*)shared;
+            var pipeline = CreateFramePipeline(root, sky: false, shadow: _propsReceive, props: true, propFade: fade, propSurface: true, propLeaves: cut);
+            RetainPeers(set, [], [(nint)pipeline]);
+            return pipeline;
         }
     }
 

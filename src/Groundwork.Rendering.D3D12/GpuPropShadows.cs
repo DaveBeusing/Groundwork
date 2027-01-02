@@ -121,19 +121,7 @@ internal sealed unsafe partial class GpuDevice
         try
         {
             EnsureFrameSrv();
-            _propShadowRoot = CreatePropShadowRoot();
-            _propShadowPipeline = CreatePropShadowPipeline("PropShadow.vs.dxil", null);
-            if (_propFadeSpans.Length != 0)
-                _propShadowFadePipeline = CreatePropShadowPipeline("PropShadow.vs.dxil", "PropShadowFade.ps.dxil");
-            if (stream.HasMaskedShadowCasters)
-                _propShadowMaskPipeline = CreatePropShadowPipeline("PropShadowMask.vs.dxil", "PropShadowMask.ps.dxil");
-            if (stream.HasLeafAssets && _groundCutouts != 0)
-            {
-                _propShadowLeafPipeline = CreatePropShadowPipeline("PropShadowLeaves.vs.dxil", "PropShadowLeaves.ps.dxil");
-                var handle = _shadowSrv->GetCPUDescriptorHandleForHeapStart();
-                handle.ptr += LeafShadowDescriptor * _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-                WriteGroundLayers(handle);
-            }
+            PreparePropShadowPipelines(stream);
             _propShadowReferences = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
                 Buffer((ulong)(_frames.Length * 2 * PropShadowReferenceBytes)), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
             ObserveResource(_propShadowReferences, D3D12ResourceOwner.Shadow);
@@ -147,6 +135,42 @@ internal sealed unsafe partial class GpuDevice
             ReleasePropShadows();
             _propShadowUnavailable = true;
             return false;
+        }
+    }
+
+    // A failure leaves what exists to the caller.
+    private void PreparePropShadowPipelines(D3D12PropCells stream)
+    {
+        // The sampler of the root follows the mip tail option. Session pipelines have the default one.
+        var session = PropMipTailPreview ? null : _session;
+        if (!TryAcquirePipeline(session, _device, D3D12DeviceSession.AtlasPipelineSet.PropShadow,
+            ref _propShadowRoot, ref _propShadowPipeline))
+        {
+            _propShadowRoot = CreatePropShadowRoot();
+            _propShadowPipeline = CreatePropShadowPipeline("PropShadow.vs.dxil", null);
+            session?.RetainAtlasPipelines(_device, D3D12DeviceSession.AtlasPipelineSet.PropShadow,
+                [(nint)_propShadowRoot, (nint)_propShadowPipeline]);
+        }
+        if (_propFadeSpans.Length != 0)
+            _propShadowFadePipeline = Share(D3D12DeviceSession.AtlasPipelineSet.PropShadowFade, "PropShadow.vs.dxil", "PropShadowFade.ps.dxil");
+        if (stream.HasMaskedShadowCasters)
+            _propShadowMaskPipeline = Share(D3D12DeviceSession.AtlasPipelineSet.PropShadowMask, "PropShadowMask.vs.dxil", "PropShadowMask.ps.dxil");
+        if (stream.HasLeafAssets && _groundCutouts != 0)
+        {
+            _propShadowLeafPipeline = Share(D3D12DeviceSession.AtlasPipelineSet.PropShadowLeaves, "PropShadowLeaves.vs.dxil", "PropShadowLeaves.ps.dxil");
+            var handle = _shadowSrv->GetCPUDescriptorHandleForHeapStart();
+            handle.ptr += LeafShadowDescriptor * _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+            WriteGroundLayers(handle);
+        }
+
+        ID3D12PipelineState* Share(D3D12DeviceSession.AtlasPipelineSet set, string vertexName, string pixelName)
+        {
+            var pipeline = AcquirePipeline(session, _device, set);
+            if (pipeline != null)
+                return pipeline;
+            pipeline = CreatePropShadowPipeline(vertexName, pixelName);
+            session?.RetainAtlasPipelines(_device, set, [(nint)pipeline]);
+            return pipeline;
         }
     }
 
