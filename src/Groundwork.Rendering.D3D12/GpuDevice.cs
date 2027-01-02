@@ -128,7 +128,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             {
                 if (session is not null)
                 {
-                    _device = session.Attach(out var adapter, out _queue, SkyLookupResourceReuseEnabledForTests);
+                    _device = session.Attach(out var adapter, out _queue, SkyLookupResourceReuseEnabledForTests, UsesSceneColor);
                     _session = session;
                     reused = _device != null;
                     if (adapter is not null)
@@ -228,6 +228,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             ReleaseOpticalTarget();
             ReleaseVolumeOpticalTarget();
             ReleaseSceneColorTarget();
+            ReleaseOcclusionTarget();
             ReleaseObservedResource(_depth);
             _depth = null;
             _depthWidth = 0;
@@ -388,11 +389,13 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             SkyInitializesColor: !_recordingOptical && _skyInitializesColor && frame.Scene is null && frame.Sky.HasValue && subsequent is null,
             PropMaterialConstants: hasProps && FramePropMaterialAddress != 0, Optical: _recordingOptical,
             VolumeOptical: _recordingVolumeOptical && !_recordingVolumeForeground, ForegroundReplay: _recordingForegroundReplay,
-            ForegroundWorld: _recordingVolumeForeground, SceneColor: UsesSceneColor,
+            ForegroundWorld: _recordingVolumeForeground, SceneColor: UsesSceneColor, AmbientOcclusion: PrepareAmbientOcclusion(frame),
             OutputWidth: target.Width, OutputHeight: target.Height, Rain: PrepareRain(frame),
             Water: water == WaterView.Surface, Underwater: water == WaterView.Underwater,
             CompositeOwnsOpaque: CompositeOwnsOpaque,
-            PropShadows: shadows.Props is not null || _lampShadowProps is not null, LampShadows: lampShadows, UserInterface: PrepareInterface());
+            PropShadows: shadows.Props is not null || _lampShadowProps is not null, LampShadows: lampShadows,
+            PropsReceiveShadows: hasProps && shadows.Constants.Enabled && ReceivesPropShadows(frame.Scene!.Value),
+            UserInterface: PrepareInterface());
         // An interface covers the scene, so its buffer is no source for the next frame.
         var reusableColor = _recordingOptical || UsesSceneColor || shape.UserInterface ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
@@ -552,7 +555,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             _resourceDiagnostics?.BeginDraw(frame.Sequence, next);
                             _retirementHooks?.BeforeExecute?.Invoke(frame.Sequence);
                             // From here the linear target holds an image that the window does not show yet.
-                            _sceneImagePresented = false;
+                            _sceneImagePresented = _sceneImageInherited = false;
                             _queue->ExecuteCommandLists(1, &commands);
                             MarkPropMeasurementExecuted();
                             Check(SignalQueueWork(next), "Signal queue");
@@ -646,7 +649,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                 }
                 FramePropMaterialAddress = 0;
                 if (attempt == maxRecordings - 1 || GetPassPlan(shape with
-                    { Props = false, TransparentPropsAfterSky = false, PropMaterialConstants = false, PropShadows = false,
+                    { Props = false, TransparentPropsAfterSky = false, PropMaterialConstants = false, PropShadows = false, PropsReceiveShadows = false,
                         MaterialMaps = terrainAppearance ? _frameTerrainMaterials!.Imports : default }) is not { } terrainPlan)
                     return GpuFrameSubmitResult.Rejected;
                 plan = terrainPlan;
@@ -880,6 +883,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseLamps();
         ReleaseLampShadows();
         ReleaseWater();
+        ReleaseAmbientOcclusion();
         ReleaseSceneOutput();
         ReleaseInterface();
         Release(_fence);
@@ -972,11 +976,20 @@ internal sealed unsafe class GpuTarget : IDisposable
     internal bool IsCurrent(GpuDevice owner, ulong depthGeneration) =>
         _buffer != null && _heap != null && ReferenceEquals(owner, _owner) && depthGeneration == _depthGeneration;
 
+    /// <summary>Gives the buffer to another owner.</summary>
+    internal void Forget()
+    {
+        _owner.ForgetObservedResource(_buffer);
+        _buffer = null;
+        Dispose();
+    }
+
     public void Dispose()
     {
         AtlasColor = null;
         Release(_heap);
-        _owner.ReleaseObservedResource(_buffer);
+        if (_buffer != null)
+            _owner.ReleaseObservedResource(_buffer);
         _heap = null;
         _buffer = null;
     }

@@ -15,7 +15,7 @@ public readonly record struct PlanetLandform(int ContinentMask, long BaseElevati
 }
 
 /// <summary>
-/// Planet terrain of version 1, and of versions 5 and 6 with continents, sea basins and mountain ranges. Density is sampled at
+/// Planet terrain of version 1, and of versions 5 to 8 with continents, sea basins and mountain ranges. Density is sampled at
 /// 3D lattice vertices. Materials are sampled independently at owned cell keys and never determine solidity.
 /// </summary>
 public sealed class PlanetDensityField : IPlanetBrickSource, IPlanetDepositSource
@@ -25,6 +25,10 @@ public sealed class PlanetDensityField : IPlanetBrickSource, IPlanetDepositSourc
     public const uint LandscapeGeneratorVersion = 5;
     /// <summary>Version of fields with a <see cref="PlanetDepositRecipe"/>. Their density is identical to version 5.</summary>
     public const uint DepositGeneratorVersion = 6;
+    /// <summary>Version of fields with a <see cref="PlanetShapeRecipe"/> and no deposits.</summary>
+    public const uint ShapeGeneratorVersion = 7;
+    /// <summary>Version of fields with a <see cref="PlanetShapeRecipe"/> whose landscape has deposits.</summary>
+    public const uint ShapeDepositGeneratorVersion = 8;
     public const uint TerrainSchemaVersion = 1;
     public const int UnitsPerCell = 256;
 
@@ -42,6 +46,9 @@ public sealed class PlanetDensityField : IPlanetBrickSource, IPlanetDepositSourc
     private readonly long _radius;
     private readonly PlanetLandscape? _landscape;
     private readonly PlanetDeposits? _deposits;
+    private readonly PlanetSolidShapes? _solids;
+    // Extremes of the elevation in density units, with everything that the host placed.
+    private readonly long _lowest, _highest;
 
     public PlanetDensityField(PlanetDescriptor descriptor, PlanetLandformRecipe recipe)
     {
@@ -51,28 +58,52 @@ public sealed class PlanetDensityField : IPlanetBrickSource, IPlanetDepositSourc
         Descriptor = descriptor;
         _recipe = recipe;
         _radius = QuantizeRadius(descriptor);
+        // Each rounded noise interpolation remains in its corner range. Base
+        // elevation stays between recipe endpoints, ridges in [0, amplitude],
+        // and signed detail in [-amplitude, amplitude], including quantization.
+        _lowest = (long)recipe.LowElevation - recipe.Valleys.Amplitude - recipe.Detail.Amplitude;
+        _highest = (long)recipe.HighElevation + recipe.Mountains.Amplitude + recipe.Detail.Amplitude;
     }
 
     public PlanetDensityField(PlanetDescriptor descriptor, PlanetLandscapeRecipe recipe)
-        : this(descriptor, recipe, null) { }
+        : this(descriptor, recipe, null, null) { }
 
     public PlanetDensityField(PlanetDescriptor descriptor, PlanetDepositRecipe recipe)
-        : this(descriptor, recipe?.Landscape!, recipe) { }
+        : this(descriptor, recipe?.Landscape!, recipe, null) { }
 
-    private PlanetDensityField(PlanetDescriptor descriptor, PlanetLandscapeRecipe recipe, PlanetDepositRecipe? deposits)
+    public PlanetDensityField(PlanetDescriptor descriptor, PlanetShapeRecipe recipe)
+        : this(descriptor, recipe?.Landscape!, recipe?.Deposits, recipe) { }
+
+    private PlanetDensityField(PlanetDescriptor descriptor, PlanetLandscapeRecipe recipe, PlanetDepositRecipe? deposits, PlanetShapeRecipe? shapes)
     {
         ArgumentNullException.ThrowIfNull(descriptor);
         ArgumentNullException.ThrowIfNull(recipe);
-        Validate(descriptor, deposits is null ? LandscapeGeneratorVersion : DepositGeneratorVersion,
-            deposits?.ParameterSha256 ?? recipe.ParameterSha256);
+        Validate(descriptor, shapes?.GeneratorVersion ?? (deposits is null ? LandscapeGeneratorVersion : DepositGeneratorVersion),
+            shapes?.ParameterSha256 ?? deposits?.ParameterSha256 ?? recipe.ParameterSha256);
         Descriptor = descriptor;
         Landscape = recipe;
         _recipe = recipe.Envelope;
         _radius = QuantizeRadius(descriptor);
         var radius = descriptor.RadiusMeters / descriptor.CellSizeMeters;
-        _landscape = new(descriptor.Seed, radius, recipe.Shape);
+        Shapes = shapes;
+        double lowest = _recipe.LowElevation, highest = _recipe.HighElevation;
+        var ground = shapes is null ? null : PlanetGroundShapes.Create(shapes.Shapes, radius);
+        if (ground is not null)
+        {
+            // Two units cover the rounding of a changed control point.
+            lowest = Math.Min(lowest, ground.Lowest * UnitsPerCell) - ground.Depth * UnitsPerCell - 2;
+            highest = Math.Max(highest, ground.Highest * UnitsPerCell) + ground.Rise * UnitsPerCell + 2;
+        }
+        _landscape = new(descriptor.Seed, radius, recipe.Shape, ground);
         Deposits = deposits;
-        _deposits = deposits is null ? null : new(descriptor.Seed, radius, _landscape, deposits);
+        _deposits = deposits is null ? null : new(descriptor.Seed, radius, _landscape, deposits, highest / UnitsPerCell);
+        _solids = shapes is null ? null : PlanetSolidShapes.Create(shapes.Shapes, radius);
+        if (_solids is not null)
+        {
+            lowest = Math.Min(lowest, _solids.Lowest * UnitsPerCell) - _solids.RemovedJoin * UnitsPerCell;
+            highest = Math.Max(highest, _solids.Highest * UnitsPerCell) + _solids.AddedJoin * UnitsPerCell;
+        }
+        (_lowest, _highest) = ((long)Math.Floor(lowest), (long)Math.Ceiling(highest));
     }
 
     private static void Validate(PlanetDescriptor descriptor, uint version, string parameterSha256)
@@ -90,11 +121,14 @@ public sealed class PlanetDensityField : IPlanetBrickSource, IPlanetDepositSourc
 
     public PlanetDescriptor Descriptor { get; }
 
-    /// <summary>The landscape of a version 5 or 6 field, otherwise null.</summary>
+    /// <summary>The landscape of a version 5 to 8 field, otherwise null.</summary>
     public PlanetLandscapeRecipe? Landscape { get; }
 
-    /// <summary>The recipe of a version 6 field, otherwise null.</summary>
+    /// <summary>The deposits of a version 6 or 8 field, otherwise null.</summary>
     public PlanetDepositRecipe? Deposits { get; }
+
+    /// <summary>The recipe of a version 7 or 8 field, otherwise null.</summary>
+    public PlanetShapeRecipe? Shapes { get; }
 
     ushort IPlanetDepositSource.OreMaterial => Deposits?.Ore.Material ?? 0;
     ushort IPlanetDepositSource.SeamMaterial => Deposits?.Seam.Material ?? 0;
@@ -139,12 +173,7 @@ public sealed class PlanetDensityField : IPlanetBrickSource, IPlanetDepositSourc
         var nearest = NearestSquareRoot((Square(nearX) + Square(nearY) + Square(nearZ)) << 16);
         var farthest = NearestSquareRoot((Square(farX) + Square(farY) + Square(farZ)) << 16);
 
-        // Each rounded noise interpolation remains in its corner range. Base
-        // elevation stays between recipe endpoints, ridges in [0, amplitude],
-        // and signed detail in [-amplitude, amplitude], including quantization.
-        var lowElevation = (long)_recipe.LowElevation - _recipe.Valleys.Amplitude - _recipe.Detail.Amplitude;
-        var highElevation = (long)_recipe.HighElevation + _recipe.Mountains.Amplitude + _recipe.Detail.Amplitude;
-        return new(checked(nearest - _radius - highElevation), checked(farthest - _radius - lowElevation));
+        return new(checked(nearest - _radius - _highest), checked(farthest - _radius - _lowest));
 
         static long Near(long low, long high) => low <= 0 && high >= 0 ? 0 :
             Math.Min(Math.Abs(low), Math.Abs(high));
@@ -177,8 +206,9 @@ public sealed class PlanetDensityField : IPlanetBrickSource, IPlanetDepositSourc
         {
             if (!_landscape.TryBound(minimum, maximum, out var lowest, out var highest))
                 return global;
-            return new(Math.Max(checked(nearest - _radius - highest), global.Minimum),
-                Math.Min(checked(farthest - _radius - lowest), global.Maximum));
+            var (low, high) = (checked(nearest - _radius - highest), checked(farthest - _radius - lowest));
+            _solids?.Bound(minimum, maximum, ref low, ref high);
+            return new(Math.Max(low, global.Minimum), Math.Min(high, global.Maximum));
         }
 
         const int continentDenominator = 2 * NoiseHalfRange - 1;
@@ -262,29 +292,40 @@ public sealed class PlanetDensityField : IPlanetBrickSource, IPlanetDepositSourc
     // One density unit covers radial rounding and strict negative sign; a full cell
     // diagonal covers all incident lattice vertices (including quantized queries).
     internal double SolidCoreRadiusCells =>
-        checked(_radius + (long)_recipe.LowElevation - _recipe.Valleys.Amplitude - _recipe.Detail.Amplitude - 1) /
-        (double)UnitsPerCell - Math.Sqrt(3);
+        checked(_radius + _lowest - 1) / (double)UnitsPerCell - Math.Sqrt(3);
 
     internal long SampleDensity(LatticeCoordinate vertex, long relief)
     {
         ValidateCoordinate(vertex);
+        var density = SampleGround(vertex, relief);
+        return _solids?.Apply(vertex, density) ?? density;
+    }
+
+    // The density without the solids of the host.
+    private long SampleGround(LatticeCoordinate vertex, long relief)
+    {
         var squared = Square(vertex.X) + Square(vertex.Y) + Square(vertex.Z);
         var distance = NearestSquareRoot(squared << 16);
         return checked(distance - _radius - (_landscape?.Elevation(vertex) ?? Landform(vertex).Elevation) - relief);
     }
 
+    /// <summary>The ground above or below a vertex. Solids count with the outermost surface, so a tunnel does not show and an arch
+    /// has no opening.</summary>
     public PlanetLandform SampleLandform(LatticeCoordinate vertex)
     {
         ValidateCoordinate(vertex);
         if (_landscape is null)
             return Landform(vertex);
         var elevation = _landscape.Elevation(vertex);
+        if (_solids is not null)
+            elevation = (long)Math.Round(_solids.Top(vertex, elevation / (double)UnitsPerCell) * UnitsPerCell, MidpointRounding.ToEven);
         var sample = _landscape.Sample(vertex);
         var mountain = (long)MathF.Round(sample.Mountain * UnitsPerCell, MidpointRounding.ToEven);
         return new((int)(sample.Inland * ushort.MaxValue), elevation - mountain, mountain, 0, 0);
     }
 
-    /// <summary>Continental and mountain forms of a version 5 field in the direction of a vertex. For climate, plants and maps.</summary>
+    /// <summary>Continental and mountain forms of a landscape in the direction of a vertex, with craters and level ground but
+    /// without solids. For climate, plants and maps.</summary>
     public PlanetLandscapeSample SampleLandscape(LatticeCoordinate vertex)
     {
         ValidateCoordinate(vertex);
@@ -307,7 +348,10 @@ public sealed class PlanetDensityField : IPlanetBrickSource, IPlanetDepositSourc
     public double SampleDistantElevation(LatticeCoordinate vertex)
     {
         ValidateCoordinate(vertex);
-        return _landscape?.DistantElevation(vertex) ?? Landform(vertex).Elevation / (double)UnitsPerCell;
+        if (_landscape is null)
+            return Landform(vertex).Elevation / (double)UnitsPerCell;
+        var elevation = _landscape.DistantElevation(vertex);
+        return _solids?.Top(vertex, elevation) ?? elevation;
     }
 
     /// <summary>Samples the base material at the canonical lower corner of an owned cell.</summary>
@@ -318,8 +362,13 @@ public sealed class PlanetDensityField : IPlanetBrickSource, IPlanetDepositSourc
         {
             PlanetDeposits.Nearby nearby = default;
             var count = _deposits.Find(cell, 0, nearby);
-            if (count != 0 && _deposits.Material(nearby[..count], cell, SampleDensity(cell, 0)) is var deposit and not 0)
-                return deposit;
+            if (count != 0)
+            {
+                // The depth follows the ground without solids. Where one removed the rock there is nothing to mine.
+                var ground = SampleGround(cell, 0);
+                if (_deposits.Material(nearby[..count], cell, ground) is var deposit and not 0 && (_solids is null || _solids.Apply(cell, ground) < 0))
+                    return deposit;
+            }
         }
         return SampleRock(cell);
     }
@@ -497,6 +546,8 @@ public sealed class PlanetDensityField : IPlanetBrickSource, IPlanetDepositSourc
         // The deposits that can reach into this brick. Most bricks have none.
         private PlanetDeposits.Nearby _nearby;
         private readonly int _nearbyCount;
+        private SolidsNearby _solidsNearby;
+        private readonly int _solidCount;
 
         internal BrickRows(PlanetDensityField field, LatticeCoordinate origin, Span<int> scratch)
         {
@@ -510,6 +561,7 @@ public sealed class PlanetDensityField : IPlanetBrickSource, IPlanetDepositSourc
                 _landscape = new(landscape, origin, scratch[..PlanetLandscape.Brick.ScratchLength]);
                 _material = new(seed, origin, recipe.MaterialScaleCells, MaterialStream, scratch.Slice(4 * length, length));
                 _nearbyCount = field._deposits?.Find(origin, PlanetBrickStore.CellEdge, _nearby) ?? 0;
+                _solidCount = field._solids?.Find(origin, _solidsNearby) ?? 0;
                 return;
             }
             _continent = new(seed, origin, recipe.ContinentScaleCells, ContinentStream, scratch[..length]);
@@ -527,6 +579,7 @@ public sealed class PlanetDensityField : IPlanetBrickSource, IPlanetDepositSourc
             if (_field._landscape is not null)
             {
                 SampleLandscape(row, values, 0);
+                AddSolids(row, 0, values);
                 return;
             }
             Span<int> continental = stackalloc int[NoiseBrick.LineStride];
@@ -554,6 +607,7 @@ public sealed class PlanetDensityField : IPlanetBrickSource, IPlanetDepositSourc
             if (_field._landscape is not null)
             {
                 SampleLandscape(row, values.Slice(start, length), start);
+                AddSolids(row, start, values.Slice(start, length));
                 return;
             }
             Span<int> continental = stackalloc int[NoiseBrick.LineStride];
@@ -569,6 +623,12 @@ public sealed class PlanetDensityField : IPlanetBrickSource, IPlanetDepositSourc
                 _detail.Fill(row, details);
             _field.WriteDensityRow(row.X + start, Square(row.Y) + Square(row.Z), values.Slice(start, length),
                 continental[start..], ridges[start..], cuts[start..], details[start..]);
+        }
+
+        private void AddSolids(LatticeCoordinate row, int start, scoped Span<long> values)
+        {
+            if (_solidCount != 0)
+                _field._solids!.Apply(_solidsNearby[.._solidCount], _origin, row, start, values);
         }
 
         private void SampleLandscape(LatticeCoordinate row, scoped Span<long> values, int start)
@@ -605,10 +665,26 @@ public sealed class PlanetDensityField : IPlanetBrickSource, IPlanetDepositSourc
                 return;
             Span<long> density = stackalloc long[PlanetBrickStore.VertexEdge];
             SampleLandscape(row, density, 0);
+            // Depth counts from the ground without solids, and a cell that one of them removed has no deposit.
+            scoped ReadOnlySpan<long> solid = density;
+            if (_solidCount != 0)
+            {
+                Span<long> joined = stackalloc long[PlanetBrickStore.VertexEdge];
+                density.CopyTo(joined);
+                AddSolids(row, 0, joined);
+                solid = joined;
+            }
             for (var index = first; index < last; index++)
-                if (_field._deposits!.Material(_nearby[.._nearbyCount], row with { X = row.X + index }, density[index]) is var deposit and not 0)
+                if (solid[index] < 0 &&
+                    _field._deposits!.Material(_nearby[.._nearbyCount], row with { X = row.X + index }, density[index]) is var deposit and not 0)
                     values[index] = deposit;
         }
+    }
+
+    [InlineArray(PlanetShapeRecipe.MaximumNearbyShapes)]
+    private struct SolidsNearby
+    {
+        private PlanetSolidShapes.Nearby _first;
     }
 
     private ref struct NoiseBrick

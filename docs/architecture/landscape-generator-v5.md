@@ -18,6 +18,7 @@ Fill a `PlanetLandscapeShape`, construct a `PlanetLandscapeRecipe` with the scal
 - **Erosion:** `GullyDepthCells`, 1 to 32, is the depth of the channels in the slopes of mountains. `LedgeHeightCells`, 6 to 48, is the thickness of the rock layers that form ledges. Zero leaves either out. 24 and 16 suit mountains of 125 cells. Where the ridges are only 300 cells apart, 20 and 16 keep the distant ground closer.
 - **Massifs:** `Reliefs` and `ReliefScaleCells` replace the ridged mountains by massifs with the shape of height maps, such as parts of a public elevation model. A [`PlanetReliefMap`](../../src/Groundwork.Voxels/PlanetReliefMap.cs) is a square grid of 16 bit heights from the valley floor to `MountainHeightCells`. The engine ships none. `MountainPermille` still limits where massifs stand, `RidgeScaleCells` is the distance between the spurs at their edge, and `GullyDepthCells` must be zero, because the maps have their own channels. A small `ReliefScaleCells` costs time at scattered places: with 400 instead of 1,024 cells a distant height took about 8 instead of 2.3 µs, because every place asks for new massifs. [#645](https://github.com/DaveBeusing/Groundwork/issues/645)
 - **Deposits:** [generator 6](landscape-deposits-v6.md) puts ore and coal into the same ground.
+- **Shapes:** [generators 7 and 8](terrain-shapes-v7.md) add craters, level ground, arches and tunnels that a host places.
 
 The radius is limited to 16,777,216 cells. The highest ground is the sum of plain, hill, mountain and detail heights. Hosts need it to place clouds and orbits.
 
