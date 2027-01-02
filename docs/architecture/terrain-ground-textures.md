@@ -41,7 +41,8 @@ blend in a narrow line that follows the height of the texture, so stones stay
 whole. The mix is scaled by the length of its shares and keeps its contrast. About
 half of the pixels need one sample instead of two. Where a repeat covers fewer
 than 16 pixels, the kind turns back into the plain texture, and below eight pixels it costs
-nothing. Use it for ground without a direction. Planks or combed sand would turn.
+nothing. Between these sizes a pixel reads both, so up to three samples instead of one.
+Use it for ground without a direction. Planks, sand with ripples or snow with wind ridges would turn.
 
 On a patch of 64 m the likeness of ground one to four repeats apart falls from 1.00
 to below 0.02. Mean brightness changes by at most 0.6 % and contrast by at
@@ -69,5 +70,6 @@ kinds meet or where a larger copy takes over. The GPU time on the
 reference machine is not measured yet, so the option stays a preview.
 Scattered kinds have the proposed limit of 0.15 ms more with ground over the whole screen.
 `benchmarks/Measure-OpticalEffects.ps1` shows it as `terrainUs` of
-`ground-textures` minus `ground`. The foreground route draws the terrain twice,
+`ground-textures` minus `ground`. `ground-textures-small` is the costly case, where a
+larger copy takes over in the middle of the image. The foreground route draws the terrain twice,
 so a frame pays it twice.

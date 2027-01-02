@@ -189,16 +189,24 @@ internal sealed unsafe partial class GpuDevice
         ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
     };
 
+    private Vector4[]? _groundShapesForTests;
+
     /// <summary>Scatters all kinds or none, so that one device can compare both. Needs an idle queue.</summary>
-    internal void ScatterGroundForTests(bool scattered)
+    /// <param name="repeats">Zero keeps the size of the textures. Others set it for all kinds, with a copy that is 16 times larger.</param>
+    internal void ScatterGroundForTests(bool scattered, int repeats = 0)
     {
         if (_groundConstants == null)
             return;
         D3D12_RANGE unread = default;
         void* mapped = null;
         Check(_groundConstants->Map(0, &unread, &mapped), "Map ground constants");
-        foreach (ref var shape in new Span<Vector4>(mapped, 3 * GroundTextureSet.Count).Slice(GroundTextureSet.Count, GroundTextureSet.Count))
-            shape.W = scattered ? 1 : 0;
+        var shapes = new Span<Vector4>(mapped, 3 * GroundTextureSet.Count).Slice(GroundTextureSet.Count, GroundTextureSet.Count);
+        _groundShapesForTests ??= shapes.ToArray();
+        for (var kind = 0; kind < shapes.Length; kind++)
+        {
+            var shape = _groundShapesForTests[kind];
+            shapes[kind] = new(shape.X, repeats > 0 ? repeats : shape.Y, repeats > 0 ? 16 : shape.Z, scattered ? 1 : 0);
+        }
         _groundConstants->Unmap(0, null);
     }
 

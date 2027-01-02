@@ -118,7 +118,10 @@ void AddGroundPlane(uint kind, uint axis, float weight, float3 position, float3 
             value.xyz = GroundSigned(value.rgb) - GroundMean[kind].xyz;
         }
         [branch] if (scattered > 0)
+        {
             value = lerp(value, ScatterGround(kind, axis, uv, dx, dy, repeats), scattered);
+            value.xyz /= sqrt(scattered * scattered + (1 - scattered) * (1 - scattered)); // As between two pieces.
+        }
         float3 slope = axis == 0 ? float3(0, value.xy) : axis == 1 ? float3(value.y, 0, value.x) : float3(value.xy, 0);
         slopeLight += weight * float4(slope, value.z);
         height += weight * value.w;
