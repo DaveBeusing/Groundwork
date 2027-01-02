@@ -64,3 +64,4 @@ materials against the sun from the same side.
 - No lamp casts a shadow, so light passes through walls and ground. The four most important lamps will get maps in one
   atlas.
 - Water does not read the lamps.
+- Wet ground weakens the light of a lamp like that of the sun, but lamps have no reflection in puddles.
