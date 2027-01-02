@@ -75,6 +75,8 @@ at strength zero too, so the host can let the ground dry after the rain. Without
 - **Puddles:** they stand where the coarse layer of the [fine structure](terrain-grain.md) is low, and only up to about 10
   degrees of slope. They cover about a sixth of flat ground, are level and mirror more. Like that layer, they keep their place when the render origin
   moves and fade out before they flicker. They need `TerrainGrain`.
+- **Surroundings:** `RenderRain.GroundReflections` shows the forest and the mountains in puddles and, blurred, on wet ground. Without it
+  ground at a flat angle is as bright as the sky, even in front of a dark forest. See [reflections](scene-reflection.md).
 
 `WetGround` is the CPU reference, and WARP tests compare the image. The constants fill the free end of the block for white
 ground. The GPU limit is 0.1 ms more for a terrain pass whose ground fills the screen in 1920x1080. On the reference
@@ -82,7 +84,7 @@ machine it took about 0.08 ms. `benchmarks/Measure-OpticalEffects.ps1` shows it 
 `ground-grain`.
 
 Terrain with a material, props and the globe stay dry. Ground in a cave more than 12 m from the camera gets wet, unless the
-host sets the value to zero there. Puddles show one color of the sky and no scene. The bed of a lake gets wet like open ground, because the
+host sets the value to zero there. Puddles show one color of the sky unless `GroundReflections` is on. The bed of a lake gets wet like open ground, because the
 terrain pass does not know the lakes.
 
 ## Limits

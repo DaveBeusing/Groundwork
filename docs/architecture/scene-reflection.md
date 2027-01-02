@@ -1,8 +1,8 @@
 # Reflections from the image
 
-Water shows what stands around it. `RenderWater.Reflections` turns it on. It is an opt-in preview without a qualified GPU time.
-Wet ground follows (#623). `SceneReflection` and `SceneReflectionImage` in `Groundwork.Rendering` are the CPU references for
-`SceneReflection.hlsl` and `SceneReflection.hlsli`.
+Water, puddles and wet ground show what stands around them. `RenderWater.Reflections` turns it on for water and
+`RenderRain.GroundReflections` for [wet ground](rain.md). Both are opt-in previews without a qualified GPU time. `SceneReflection` and `SceneReflectionImage` in `Groundwork.Rendering` are the CPU references for
+`SceneReflection.hlsl`, `SceneReflection.hlsli` and `GroundReflection.hlsl`.
 
 ## Passes
 
@@ -10,7 +10,8 @@ Wet ground follows (#623). `SceneReflection` and `SceneReflectionImage` in `Grou
   and height down to 1/64: the nearest depth, and the color of the scene. One group of threads writes all levels of 64 x 64 pixels.
 - `Water` then runs with the pixel shader `WaterMirror`. Each pixel of water follows one ray. Without reflections the frame has the
   old shader, no extra pass and no extra resource, and its pixels do not change.
-- At 1920x1080 the textures take 8 MiB. The first frame with reflections creates them, in the `SceneColor` ledger. If that fails,
+- `GroundMirror` runs between both on frames with reflecting wet ground. See below.
+- At 1920x1080 the textures take 8 MiB, and the marks of wet ground 4 MiB more. The first frame with reflections creates them, in the `SceneColor` ledger. If that fails,
   the water keeps the computed sky and does not try again.
 
 ## How a ray finds its picture
@@ -26,10 +27,14 @@ Wet ground follows (#623). `SceneReflection` and `SceneReflectionImage` in `Grou
 
 ## What the image does not show
 
-- **Above and below:** a ray that leaves the image there keeps the computed sky. Over the last 6 % the weight fades.
+- **Below:** a ray that leaves the image there keeps the computed sky. Over the last 6 % the weight fades.
+- **Above:** a camera that looks down cuts off the forest behind a lake. The scene goes on like its first row, with a blur that grows, and
+  ends between a sine of 0.1 and 0.6 above it. Where this row lies below the horizon it shows ground, so the sky begins there, and the
+  last 6 % fade.
 - **Beside the image:** the scene goes on like its first or last column. Sky there would be a bright strip in the reflection of a forest.
 - **Behind something:** a ray that ends behind a thing takes the color of that thing. Sky there would sparkle in a dark shore.
 - **Below the surface:** a wave can turn a ray down to the next wave. That wave throws it up again, so the ray goes up by the same angle.
+- **Close to the view:** where the ray moves by less than a pixel, the reflection shows what the image has there without the mirror.
 
 ## Color
 
@@ -43,6 +48,24 @@ Wet ground follows (#623). `SceneReflection` and `SceneReflectionImage` in `Grou
   little clearer in the water than above it.
 
 There is no noise and no state between frames.
+
+## Wet ground
+
+- **Marks:** only the shader of the terrain knows how wet a pixel is, whether a puddle stands there and how much sky it reflects. With
+  reflections it writes this into the alpha of the scene color, below zero, where no other pass writes. `Mirror` copies it to a
+  texture of its own, and `GroundMirror` puts the alpha of an opaque pixel back.
+- **Exchange:** the ground already holds its share of `RenderRain.Light`. The pass adds the reflected scene and takes the same share of
+  that light away, so the rest of the image stays exactly as it is. Ground with a share below 2 % follows no ray, and up to 5 % the
+  effect grows.
+- **Normal:** puddles are level. Other ground takes the slope of 1 / view depth over the image, which gives the normal of a plane exactly.
+- **Blur:** roughness 0.45 for earth and 0.08 for puddles, as in the glint of the sun.
+- **Second reflection:** wet ground enters the color levels without its own share of the sky. Otherwise puddles on a slope would show the
+  bright ground behind them.
+- **Kept world:** where the composite of clouds keeps a replayed world, that image gets the reflection too, with its fog.
+- A second scene in the frame, a camera under water or missing `Sunlight` turns it off.
+
+On a software GPU the shader and the reference agree for 827,891 wet pixels in two views, 960x540: one of them differs by more than
+4 of 255, all others by less than 0.3.
 
 ## Against an exact ray tracer
 
@@ -67,10 +90,14 @@ share of pixels whose change differs by more than 0.05 from an image with 16 sam
 | 0.1 | 0.09 % | 0.18 % | 30 % |
 | 0.35 | 0.65 % | 0.63 % | 30 % |
 
+Wet ground up to the edge of a forest, with puddles, 1.7 m above the ground: 7.93 % without reflections and 0.17 % with them. Without them
+every small bump shows a bright sky that the forest really hides.
+
 `TurningCameraSeesNoCrawlingReflection` keeps a smaller version of this.
 
 ## Open
 
 - GPU time. The limit is 0.40 ms at 1920x1080 with a lake over half of the screen. `clouds-reduced-water-mirror` minus
   `clouds-reduced-water-sun` in `benchmarks/Measure-OpticalEffects.ps1` is the whole cost.
-- Wet ground and ice show no scene yet.
+- GPU time of wet ground: `waterUs` of `layers-wet-mirror`. Without water this is the whole cost of both passes.
+- Ice shows no scene yet.
