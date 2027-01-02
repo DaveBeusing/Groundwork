@@ -64,7 +64,11 @@ public readonly record struct RenderRain(float Strength, Vector3 East, Vector3 U
     /// Uses the measured ground map; it never accumulates or changes world data.</summary>
     public float GroundSnow { get; init; }
 
-    internal bool IsValid => GroundSnow is >= 0 and <= 1 && Strength is >= 0 and <= 1 && Snow is >= 0 and <= 1 && Ground is not null &&
+    /// <summary>How wet exposed terrain is, from 0 (off) to 1. Wet ground is darker, reflects <see cref="Light"/> and the sun,
+    /// and holds puddles. It does not depend on <see cref="Strength"/>, so the host can let the ground dry after the rain.</summary>
+    public float GroundWet { get; init; }
+
+    internal bool IsValid => GroundSnow is >= 0 and <= 1 && GroundWet is >= 0 and <= 1 && Strength is >= 0 and <= 1 && Snow is >= 0 and <= 1 && Ground is not null &&
         Near(East.LengthSquared(), 1) && Near(Up.LengthSquared(), 1) && Near(Vector3.Dot(East, Up), 0) &&
         Within(EyeMeters, -MaximumEyeMeters, MaximumEyeMeters) && Within(Light, 0, MaximumRadiance) &&
         Seconds is >= 0 and <= MaximumSeconds;

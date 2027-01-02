@@ -23,6 +23,9 @@ public static class PlanetTerrainGenerator
     public static PlanetDensityField CreateLandscape(PlanetDescriptor descriptor, PlanetDepositRecipe deposits) =>
         new(descriptor, deposits);
 
+    public static PlanetDensityField CreateLandscape(PlanetDescriptor descriptor, PlanetShapeRecipe shapes) =>
+        new(descriptor, shapes);
+
     public static PlanetGeologyField CreateConnected(PlanetDescriptor descriptor, PlanetConnectedRecipe connected)
     {
         ArgumentNullException.ThrowIfNull(connected);
