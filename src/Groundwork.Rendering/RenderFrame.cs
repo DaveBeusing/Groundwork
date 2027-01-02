@@ -123,7 +123,8 @@ public readonly record struct RenderScene(
 
     internal bool IsValid => (TerrainMaterial is null || World.IsIdentity) &&
         (ShadowOrigin is null || (ShadowOrigin.Value.IsValid && Sunlight.HasValue && World.IsIdentity &&
-        Sunlight.Value.EyeRangeMeters == 0 && VerticalFieldOfView is >= 0.01f and <= 3.13f)) && (World.IsIdentity || Sunlight is not { EyeRangeMeters: > 0 }) && (Sunlight is null || Sunlight.Value.IsValid) && (Fog is null || Fog.Value.IsValid) && (Rain is null || Rain.Value.IsValid) && (CloudShadows is null || CloudShadows.Value.IsValid) && (Water is null || Water.Value.IsValid) && (PropGroundReflectance is not { } reflectance || RenderFrame.IsColor(new(reflectance, 1))) && (PropWind is null || PropWind.Value.IsValid) && HasValidLamps() && IsAffine(World) && IsRigid(View) && RenderFrame.IsColor(Tint) &&
+        Sunlight.Value.EyeRangeMeters == 0 && VerticalFieldOfView is >= 0.01f and <= 3.13f)) && (World.IsIdentity || Sunlight is not ({ EyeRangeMeters: > 0 } or { PlanetRadiusMeters: > 0 })) &&
+        (ShadowOrigin is null || Sunlight is not { PlanetRadiusMeters: > 0 }) && (Sunlight is null || Sunlight.Value.IsValid) && (Fog is null || Fog.Value.IsValid) && (Rain is null || Rain.Value.IsValid) && (CloudShadows is null || CloudShadows.Value.IsValid) && (Water is null || Water.Value.IsValid) && (PropGroundReflectance is not { } reflectance || RenderFrame.IsColor(new(reflectance, 1))) && (PropWind is null || PropWind.Value.IsValid) && HasValidLamps() && IsAffine(World) && IsRigid(View) && RenderFrame.IsColor(Tint) &&
         VerticalFieldOfView > 0 && VerticalFieldOfView < MathF.PI &&
         NearPlane > 0 && FarPlane > NearPlane && float.IsFinite(FarPlane) && HasFiniteProjection() &&
         (AmbientOcclusion is null || AmbientOcclusion.Value.IsValid) && (NearLight is null || NearLight.Value.IsValid);

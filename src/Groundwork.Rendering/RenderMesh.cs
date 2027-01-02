@@ -68,6 +68,20 @@ public sealed class RenderMesh
     public static RenderMesh Create(ReadOnlySpan<Vector3> positions, ReadOnlySpan<uint> indices, ReadOnlySpan<uint> colors) =>
         CreateWithTerrainNormals(positions, indices, colors, []);
 
+    /// <summary>The same with one normal per vertex, so that sunlight shows the slopes. Any length is fine. A zero or nonfinite
+    /// normal leaves its vertex in ambient light.</summary>
+    /// <exception cref="ArgumentException">A buffer has an invalid length or contains invalid geometry.</exception>
+    public static RenderMesh Create(ReadOnlySpan<Vector3> positions, ReadOnlySpan<uint> indices, ReadOnlySpan<uint> colors,
+        ReadOnlySpan<Vector3> normals)
+    {
+        if (normals.Length != positions.Length)
+            throw new ArgumentException("A lit mesh requires one normal per vertex.", nameof(normals));
+        var packed = new uint[normals.Length];
+        for (var index = 0; index < packed.Length; index++)
+            packed[index] = PackedTerrainNormal.Encode(normals[index]);
+        return CreateWithTerrainNormals(positions, indices, colors, packed);
+    }
+
     internal static RenderMesh CreateWithTerrainNormals(ReadOnlySpan<Vector3> positions, ReadOnlySpan<uint> indices,
         ReadOnlySpan<uint> colors, ReadOnlySpan<uint> normals, ReadOnlySpan<TerrainAppearanceVertex> appearance = default)
     {

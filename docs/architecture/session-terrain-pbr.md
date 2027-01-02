@@ -25,8 +25,8 @@ factories for an untextured mode.
 
 1. Retain the canonical planet-centred sample position and ushort material ID
    for each vertex of the orbital proxy. Convert each source mesh with
-   `TryBuildOrbitalTerrainMesh`. Use the returned radial normals and triplanar
-   data in a zero-translation region. Each triangle has its own vertices while
+   `TryBuildOrbitalTerrainMesh`. Use the returned normals, which are radial
+   unless the source has its own, and the triplanar data in a zero-translation region. Each triangle has its own vertices while
    they fit the mesh limit. A larger mesh shares the equal ones. If it still
    does not fit, split the source or use the legacy orbit renderer.
    The region must also fit the aggregate native geometry limit.
