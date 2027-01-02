@@ -559,10 +559,13 @@ public sealed partial class PresentationSmokeTests
                 await CoreRuntimeFixture.AdvanceEmptyBarrierAsync(World, 1, BarrierKind.BeginTick);
                 var candidates = await CoreRuntimeFixture.SealAsync(World, 1, BarrierKind.CommitResults);
                 var distantIncluded = false;
-                Assert.AreEqual(MeshReplacementSubmissionResult.Accepted, _distantRange is { } range
-                    ? Renderer.TryStageVolumeTerrain(work.Generation, _preparedGroundFog,
-                        _groundToHorizon ? PlanetDistantTerrain.Build(new PlanetHorizon(_source), _selection, range, 0, 20_000, Token)
-                            : PlanetDistantTerrain.Build(_source, _selection, range, Token), out distantIncluded)
+                // This small planet needs more triangles than a landscape to reach the horizon.
+                var distant = _distantRange is not { } range ? null : _groundToHorizon
+                    ? PlanetDistantTerrain.Build(new PlanetHorizon(_source), _selection, range, 0, 70_000, Token)
+                    : PlanetDistantTerrain.Build(_source, _selection, range, Token);
+                Assert.AreEqual(_groundToHorizon, distant?.ReachesHorizon == true);
+                Assert.AreEqual(MeshReplacementSubmissionResult.Accepted, distant is not null
+                    ? Renderer.TryStageVolumeTerrain(work.Generation, _preparedGroundFog, distant, out distantIncluded)
                     : _preparedGroundFog is { } fog
                     ? Renderer.TryStageVolumeTerrain(work.Generation, fog)
                     : Renderer.TryStageVolumeTerrain(work.Generation));

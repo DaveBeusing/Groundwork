@@ -42,6 +42,7 @@ No mesh, no streaming and no state between frames. A triangle covers the screen,
   alpha of the optical target marks the water for it. Over the globe of an orbital session and with ground to the horizon the
   composite covers every opaque pixel. There the world is drawn once and needs no copy. Only the replayed sky stays, because
   pixels without ground have no full proof and carry the mark of point sources. It runs after `WaterDepth` and ends there.
+  A covered pixel whose light is not finite stays black there, because no second world lies below it.
 - **Ground below:** the pass reads the scene depth. The way through the water, down and back up, gives the color. A second
   shader output holds the part of the scene that stays for each color, so no copy of the scene is needed. Refraction does
   not bend the ground.
