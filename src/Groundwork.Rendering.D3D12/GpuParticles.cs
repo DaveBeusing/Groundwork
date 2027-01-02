@@ -37,7 +37,7 @@ internal sealed unsafe partial class GpuDevice
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct ParticleFrameConstants(Matrix4x4 ToClip, Vector3 Eye, float Ahead, Vector3 Shift, uint StepCount,
         Vector3 Forward, uint BlockCount, Vector3 Right, float PixelTangent, Vector3 Up, float LampRange, Vector4 DepthScale,
-        Vector4 ImageSize, Vector4 SunDirection, Vector4 SunDirect, Vector4 SunAmbient, Vector4 EyeLocal,
+        Vector4 ImageSize, Vector4 SunDirection, Vector4 SunDirect, Vector4 SunAmbient, Vector4 Water, Vector4 EyeLocal,
         ShadowConstants Shadows, Vector4 FogColorOpacity, Vector4 FogDepth);
 
     // The first frame with a part creates everything. Other frames never reach this.
@@ -188,12 +188,13 @@ internal sealed unsafe partial class GpuDevice
         var tangent = MathF.Tan(scene.VerticalFieldOfView / 2);
         var eye = particles.Eye.RelativeTo(anchor);
         var sun = scene.Sunlight ?? new(Vector3.UnitY, Vector3.Zero, Vector3.One);
+        var water = ParticleMotion.OpenWater(scene.Water);
         var mapped = new Span<byte>(_particleMapped + offset, s_particleStride);
         var frame = new ParticleFrameConstants(view * Matrix4x4.CreatePerspectiveFieldOfView(scene.VerticalFieldOfView, aspect, scene.NearPlane, scene.FarPlane),
             new((float)eye.X, (float)eye.Y, (float)eye.Z), particles.AheadSeconds, shift, (uint)steps, -back, (uint)particles.Live.Blocks.Length,
             right * (tangent * aspect), 2 * tangent / target.Height, up * tangent, sun.EyeRangeMeters,
-            new(scene.NearPlane * scene.FarPlane, scene.FarPlane, scene.FarPlane - scene.NearPlane, 0), new(target.Width, target.Height, 0, 0),
-            new(sun.Direction, 0), new(sun.Direct, 0), new(sun.Ambient, 0), new(local, 0), shadows,
+            new(scene.NearPlane * scene.FarPlane, scene.FarPlane, scene.FarPlane - scene.NearPlane, 0), new(target.Width, target.Height, water.InverseDiameter, 0),
+            new(sun.Direction, 0), new(sun.Direct, 0), new(sun.Ambient, 0), new(water.Up, water.Altitude), new(local, 0), shadows,
             scene.Fog is { MaxOpacity: > 0 } fog ? new(fog.Color, fog.MaxOpacity) : default, scene.Fog is { MaxOpacity: > 0 } range ? GetFogDepthConstants(range) : default);
         MemoryMarshal.Write(mapped, in frame);
         MemoryMarshal.AsBytes(particles.Live.Blocks.AsSpan()).CopyTo(mapped[s_particleBlockOffset..]);

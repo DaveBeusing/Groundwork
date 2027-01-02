@@ -31,7 +31,7 @@ public sealed class SceneOutputParticleTests
         Assert.AreEqual(4480, full.Live.Bursts[2].Burst.Count);
 
         // The first and the third burst end, and a new one takes their places. The captured frame stays as it was.
-        pool.Advance(3);
+        Pass(pool, 3);
         Assert.AreEqual(1, pool.BurstCount);
         Assert.AreEqual(1024 + 4480, pool.FreeParts);
         Assert.AreEqual(10, pool.Emit(s_chips with { Count = 10 }));
@@ -68,7 +68,7 @@ public sealed class SceneOutputParticleTests
     [TestMethod]
     public void SceneOutputParticlesMoveTheSameAtEveryFrameRateAndEndInTime()
     {
-        ParticleState[] smooth = Run(1), coarse = Run(4), caughtUp = Run(ParticleMotion.MostSteps);
+        ParticleState[] smooth = Run(1), coarse = Run(4), caughtUp = Run(RenderParticlePool.StepsPerFrame);
         CollectionAssert.AreEqual(smooth, coarse);
         CollectionAssert.AreEqual(smooth, caughtUp);
 
@@ -219,7 +219,59 @@ public sealed class SceneOutputParticleTests
         Assert.IsLessThanOrEqualTo(100 * 96, GC.GetAllocatedBytesForCurrentThread() - before);
     }
 
-    private static ParticleSurface? Floor(Vector3 place) => new(0, new(place.X, place.Y, 0), Vector3.UnitZ);
+    [TestMethod]
+    public void SceneOutputParticlesStartAfterALongWait()
+    {
+        var pool = new RenderParticlePool();
+        pool.Emit(s_chips with { EmissionSeconds = 0 });
+        pool.Advance(.7);
+        pool.Advance(.7);
+        var frame = pool.Capture(default)!;
+        Assert.AreEqual((RenderParticlePool.StepsPerFrame, 0f), (frame.Step, frame.AheadSeconds));
+        var burst = ParticleMotion.Prepare(frame.Live.Bursts[0], frame.Step, default);
+        for (uint index = 0; index < s_chips.Count; index++)
+            Assert.AreEqual(burst.Serial, ParticleMotion.Advance(default, burst, index, ParticleMotion.MostSteps, Floor).Owner);
+        // One captured frame that is never drawn loses nothing either.
+        pool.Advance(.7);
+        frame = pool.Capture(default)!;
+        burst = ParticleMotion.Prepare(frame.Live.Bursts[0], frame.Step, default);
+        Assert.AreEqual(burst.Serial, ParticleMotion.Advance(default, burst, 0, ParticleMotion.MostSteps, Floor).Owner);
+    }
+
+    [TestMethod]
+    public void SceneOutputParticlesEndInOpenWater()
+    {
+        var chip = ParticleMotion.Prepare(new(s_chips with { Direction = -Vector3.UnitZ, SpreadCosine = 1, EmissionSeconds = 0, LifeSeconds = new(20) }, 1, 0, 2000, []), 0, default);
+        foreach (var (kind, ends) in new[] { (RenderParticleKind.Chip, true), (RenderParticleKind.Spark, true), (RenderParticleKind.Dust, false) })
+        {
+            var burst = chip with { KindCount = (uint)kind | 1 << 8 };
+            var part = default(ParticleState);
+            for (var step = 1; step < 200; step++)
+                part = ParticleMotion.Advance(part, burst with { Age = step }, 0, 1, place => new(new(place.X, place.Y, 0), Vector3.UnitZ, Water: true));
+            Assert.AreEqual(ends ? 0u : 1u, part.Owner);
+        }
+
+        // 100 m north of the middle of a lake, 5 m above it and 25 m above the sea.
+        var sea = new RenderWater(8000, new(100, 0, Math.Sqrt(8025d * 8025 - 100 * 100)), 0, 0, new(1), default, default, default);
+        Assert.AreEqual(25, ParticleMotion.OpenWater(sea).Altitude, 1e-3f);
+        RenderLake lake = new(new(0, 0, 1), 20, 90);
+        Assert.AreEqual(5, ParticleMotion.OpenWater(sea with { Lakes = new([lake]) }).Altitude, 1e-3f);
+        Assert.AreEqual(25, ParticleMotion.OpenWater(sea with { Lakes = new([lake with { RadiusMeters = 20 }]) }).Altitude, 1e-3f);
+        Assert.AreEqual(0, ParticleMotion.OpenWater(sea with { Lakes = new([lake with { Ice = .5f }]) }).InverseDiameter);
+        Assert.AreEqual(0, ParticleMotion.OpenWater(null).InverseDiameter);
+    }
+
+    /// <summary>Time with an image for every step.</summary>
+    internal static void Pass(RenderParticlePool pool, int seconds)
+    {
+        for (var step = 0; step < seconds * RenderParticlePool.StepsPerSecond; step++)
+        {
+            pool.Advance(RenderParticlePool.StepSeconds);
+            pool.Capture(default);
+        }
+    }
+
+    private static ParticleSurface? Floor(Vector3 place) => new(new(place.X, place.Y, 0), Vector3.UnitZ);
 }
 
 public sealed partial class PresentationSmokeTests
@@ -342,7 +394,7 @@ public sealed partial class PresentationSmokeTests
             if (!(-place.Z > .05f) || MathF.Abs(x) >= 1 || MathF.Abs(y) >= 1)
                 return null;
             var depth = plain.DepthAt(Math.Clamp((int)((x * .5f + .5f) * width), 1, width - 2), Math.Clamp((int)((.5f - y * .5f) * height), 1, height - 2));
-            return depth == 1 ? null : new(4, new(place.X, place.Y, -4), Vector3.UnitZ);
+            return depth == 1 ? null : new(new(place.X, place.Y, -4), Vector3.UnitZ);
         }
     }
 
@@ -368,7 +420,7 @@ public sealed partial class PresentationSmokeTests
         // A new device does not know the dust. It shows nothing of it, and a new burst as always.
         using (var other = SceneOutputDevice(new(1, SmoothEdges: false)))
         {
-            pool.Advance(1);
+            SceneOutputParticleTests.Pass(pool, 1);
             other.PrepareParticlesForTests();
             GpuDevice.RenderOffscreen(other, width, height, new(1, Vector4.UnitW, scene with { Particles = pool.Capture(near) }));
             Assert.IsEmpty(other.ReadParticlesForTests().Drawn);

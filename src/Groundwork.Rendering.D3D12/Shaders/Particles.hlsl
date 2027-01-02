@@ -15,13 +15,15 @@ cbuffer ParticleFrame : register(b0)
     float LampRange;
     float4 DepthScale;     // near times far, far, far minus near
     float2 ImageSize;
-    float2 FramePadding;
+    float InverseWaterDiameter; // zero without open water
+    float FramePadding;
     float3 SunDirection;
     float FramePadding4;
     float3 SunDirect;
     float FramePadding5;
     float3 SunAmbient;
     float FramePadding2;
+    float4 Water;          // the direction away from its centre, and the height of the camera above it
     float3 EyeLocal;       // the camera in the coordinates of the shadows
     float FramePadding3;
     float4 LightX;
@@ -207,6 +209,14 @@ bool FindSurface(float3 position, out float3 surface, out float3 normal)
     return true;
 }
 
+// The depth of the scene holds the surface of the water too.
+bool IsWater(float3 surface)
+{
+    float above = dot(surface, Water.xyz);
+    float3 beside = surface - above * Water.xyz;
+    return InverseWaterDiameter > 0 && abs(above + Water.w + dot(beside, beside) * InverseWaterDiameter) < 0.15;
+}
+
 void Move(inout ParticleState part, ParticleBurst burst, float time, float seconds)
 {
     float3 air = burst.Wind;
@@ -222,6 +232,12 @@ void Move(inout ParticleState part, ParticleBurst burst, float time, float secon
     float against = dot(part.Velocity, normal);
     if (!(behind > 0) || behind > 0.25 + 2 * StepSeconds * length(part.Velocity) || !(against < 0))
         return;
+    // Sparks go out in water and chips sink.
+    [branch] if ((burst.KindCount & 255) != Dust && IsWater(surface))
+    {
+        part.Owner = 0;
+        return;
+    }
     part.Position += normal * behind;
     part.Velocity = (part.Velocity - normal * against) * (1 - burst.Friction) - normal * (against * burst.Bounce);
     // Gravity of one step is not a movement. Dust stays in the wind.

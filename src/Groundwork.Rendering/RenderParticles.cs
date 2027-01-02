@@ -69,7 +69,7 @@ public readonly record struct RenderParticleBurst(RenderParticleKind Kind, int C
 
 /// <summary>Where the parts of a scene live. The host sends bursts and moves time on. The graphics card moves the parts.</summary>
 /// <remarks>Count, life and place in the pool follow from the calls alone, so they are the same on every machine and need no
-/// answer from the graphics card. Not safe for several threads; the captured frames are.</remarks>
+/// answer from the graphics card. Use one pool for one renderer. Not safe for several threads; the captured frames are.</remarks>
 public sealed class RenderParticlePool
 {
     /// <summary>Most parts at once. A burst takes whole blocks.</summary>
@@ -79,6 +79,8 @@ public sealed class RenderParticlePool
     public const int MaximumBursts = 256;
     public const int StepsPerSecond = 60;
     public const float StepSeconds = 1f / StepsPerSecond;
+    /// <summary>Most steps between two captured frames. Without this limit a burst could start and miss its first image.</summary>
+    internal const int StepsPerFrame = 8;
     internal const int Blocks = Capacity / BlockParts;
     private static int s_serials;
     private readonly List<LiveBurst> _bursts = [];
@@ -86,6 +88,7 @@ public sealed class RenderParticlePool
     private int _free = Blocks;
     private long _step;
     private double _rest;
+    private long _unseen;
     private RenderParticleBlocks? _captured;
 
     internal readonly record struct LiveBurst(RenderParticleBurst Burst, uint Serial, long Birth, long End, int[] Blocks);
@@ -121,7 +124,8 @@ public sealed class RenderParticlePool
         return count;
     }
 
-    /// <summary>Moves time on. It stands still during a pause.</summary>
+    /// <summary>Moves time on. It stands still during a pause. Between two captured frames it moves by at most 8 steps, about
+    /// 0.13 s. After a longer wait the parts go on where the last image showed them.</summary>
     public void Advance(double seconds)
     {
         if (!(seconds is >= 0 and <= 1e6))
@@ -130,6 +134,9 @@ public sealed class RenderParticlePool
         // A hair of rounding must not hold a step back, or every second image of 30 in a second would move differently.
         var whole = Math.Floor(steps + 1e-6);
         _rest = Math.Max(0, steps - whole);
+        if (whole > StepsPerFrame - _unseen)
+            (whole, _rest) = (StepsPerFrame - _unseen, 0);
+        _unseen += (long)whole;
         _step += (long)whole;
         for (var index = _bursts.Count - 1; index >= 0; index--)
             if (_bursts[index].End <= _step)
@@ -148,6 +155,7 @@ public sealed class RenderParticlePool
     {
         if (!eye.IsValid)
             throw new ArgumentOutOfRangeException(nameof(eye));
+        _unseen = 0;
         return _bursts.Count == 0 ? null : new(_captured ??= new(_bursts), _step, (float)(_rest * StepSeconds), eye);
     }
 

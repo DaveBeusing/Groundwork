@@ -13,7 +13,7 @@ calling it is a pause. `Capture` gives the immutable value for one frame.
 
 - **Places** count in a fixed frame that the host chooses, such as from the centre of
   the planet, in double precision. The host names the camera in the same frame, so a
-  new render origin needs no call.
+  new render origin needs no call. Each renderer needs a pool of its own.
 - **Dust** takes the light of sun, shadow and sky and fades where it touches the
   scene. **Sparks** are streaks that shine and cool down. **Chips** tumble in the light.
 - **Long effects**, such as dust below an engine, set `EmissionSeconds`, or start a new
@@ -34,9 +34,11 @@ of its block. It is missing instead.
 
 ## Motion
 
-Parts move in fixed steps, so the motion is the same at every frame rate down to 7.5
-images in a second. A longer gap leaves the parts behind in place, but they end in
-time. Between two steps the image shows them further along their way.
+Parts move in fixed steps. Count and life are exact, and the flight is the same at every
+frame rate. A contact depends on the image, so bounces can differ. `Advance` moves time by at
+most 8 steps between two captured frames, so a burst never misses its start: after a
+long wait the parts go on where the last image showed them. Between two steps the image
+shows them further along their way.
 
 Forces are gravity, drag against the wind, and two layers of eddies. The flow of the
 eddies has no sources, so parts neither gather nor thin out.
@@ -45,7 +47,8 @@ Parts bounce off the depth of the scene. The plane of the surface comes from the
 flatter neighbours of the pixel, and only a layer of 0.25 m plus the way of two steps behind it
 counts. Outside of the image there is no surface, so parts fall through it there. Slow
 sparks and chips on the ground rest. They do not notice when the ground below them is
-removed.
+removed. Sparks and chips end in open water: the sea, or a lake within 64 m of the
+camera. They rest on ice.
 
 ## Passes
 
@@ -68,4 +71,5 @@ count from an anchor in whole metres that follows the camera after 64 m.
 - Parts of one group are not sorted among each other.
 - The shade of clouds and bounced light do not reach parts yet.
 - Parts do not appear in the water and cast no shadow.
+- Large puffs over the whole image cost the most. The host keeps their number small.
 - Parts take the fog of the scene, but not the air or ground fog of the sky in front of them.

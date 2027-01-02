@@ -17,13 +17,14 @@ internal readonly record struct ParticleBurstConstants(Vector3 Position, float R
     uint Seed, uint Padding0, uint Padding1, uint Padding2);
 
 /// <summary>What the scene shows at one place of the image.</summary>
-internal readonly record struct ParticleSurface(float Depth, Vector3 Point, Vector3 Normal);
+internal readonly record struct ParticleSurface(Vector3 Point, Vector3 Normal, bool Water = false);
 
 /// <summary>CPU reference for the motion and the order of parts in Particles.hlsl.</summary>
 internal static class ParticleMotion
 {
-    /// <summary>Steps that one frame catches up on. Parts stand still for the rest, but they still end in time.</summary>
-    internal const int MostSteps = 8;
+    /// <summary>Steps that one frame catches up on: one captured frame that was never drawn and the next one. Parts stand still
+    /// for the rest, but they still end in time.</summary>
+    internal const int MostSteps = 2 * RenderParticlePool.StepsPerFrame;
     internal const int Groups = 16;
     internal const float NearestGroup = .5f;
 
@@ -112,6 +113,9 @@ internal static class ParticleMotion
         var against = Vector3.Dot(part.Velocity, surface.Normal);
         if (!(behind > 0) || behind > Reach(part.Velocity) || !(against < 0))
             return part;
+        // Sparks go out in water and chips sink.
+        if (surface.Water && (burst.KindCount & 255) != (uint)RenderParticleKind.Dust)
+            return part with { Owner = 0 };
         part.Position += surface.Normal * behind;
         part.Velocity = (part.Velocity - surface.Normal * against) * (1 - burst.Friction) - surface.Normal * (against * burst.Bounce);
         // Gravity of one step is not a movement. Dust stays in the wind.
@@ -120,6 +124,27 @@ internal static class ParticleMotion
             Vector3.Dot(burst.Gravity, surface.Normal) < -.5f * burst.Gravity.Length())
             (part.Velocity, part.Resting) = (Vector3.Zero, 1);
         return part;
+    }
+
+    /// <summary>The water that the camera can reach first: a lake beside or below it, or the sea. Parts rest on ice, so water with
+    /// ice does not count.</summary>
+    internal static (Vector3 Up, float Altitude, float InverseDiameter) OpenWater(RenderWater? scene)
+    {
+        if (scene is not { } water)
+            return default;
+        var (eye, distance) = (water.Eye, Math.Sqrt(water.Eye.LengthSquared));
+        var (level, frozen) = (water.RadiusMeters, water.Ice is not null);
+        if (water.Lakes is { } lakes)
+            foreach (ref readonly var lake in lakes.All)
+            {
+                // Parts more than this far beside the shore are too small to see them fall into the lake.
+                const double beside = 64;
+                var away = new PropPoint(eye.X / distance, eye.Y / distance, eye.Z / distance).RelativeTo(lake.Axis);
+                if (Math.Sqrt(away.LengthSquared) * water.RadiusMeters < lake.RadiusMeters + beside)
+                    (level, frozen) = (water.RadiusMeters + lake.LevelMeters, lake.Ice > 0);
+            }
+        return frozen ? default : (new((float)(eye.X / distance), (float)(eye.Y / distance), (float)(eye.Z / distance)),
+            (float)(distance - level), (float)(.5 / level));
     }
 
     internal static float Reach(Vector3 velocity) => .25f + 2 * RenderParticlePool.StepSeconds * velocity.Length();
