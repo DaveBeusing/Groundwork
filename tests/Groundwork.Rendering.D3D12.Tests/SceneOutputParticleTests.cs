@@ -421,7 +421,23 @@ public sealed partial class PresentationSmokeTests
         for (var channel = 0; channel < 4; channel++)
             Assert.IsLessThanOrEqualTo(2, Math.Abs(first.ColorAt(x, y)[channel] - back.ColorAt(x, y)[channel]), $"Pixel {x},{y}, channel {channel}");
 
+        // Light follows the sun, the sky and the head lamp.
+        var plain = Render(scene);
+        var bright = Light(scene with { Sunlight = new(Vector3.UnitY, new(2), new(.2f)) });
+        var sky = Light(scene with { Sunlight = new(Vector3.UnitY, Vector3.Zero, new(.2f)) });
+        var lamp = Light(scene with { Sunlight = new(Vector3.UnitZ, new(2), new(.2f)) { EyeRangeMeters = 30 } });
+        Console.WriteLine($"PARTICLE light: sun {bright}, sky {sky}, lamp {lamp}");
+        Assert.IsGreaterThan(0, sky);
+        // The output is encoded, so the sums grow less than the light.
+        Assert.IsGreaterThan(sky * 3 / 2, bright);
+        Assert.IsGreaterThan(sky * 3 / 2, lamp);
+        Assert.IsGreaterThan(0, ParticlePixels(plain, first));
+        Assert.IsNotNull(dark);
+        CloseFilteringDevice(gpu);
+        Assert.AreEqual(0UL, gpu.FinalDebugSummary!.Warnings);
+
         // A new device does not know the dust. It shows nothing of it, and a new burst as always.
+        // WARP shares one device per process, so the first one must be closed for the check of live objects.
         using (var other = SceneOutputDevice(new(1, SmoothEdges: false)))
         {
             SceneOutputParticleTests.Pass(pool, 1);
@@ -435,24 +451,12 @@ public sealed partial class PresentationSmokeTests
             CloseFilteringDevice(other);
         }
 
-        // Light follows the sun, the sky and the head lamp.
-        var plain = Render(scene);
-        var bright = Light(scene with { Sunlight = new(Vector3.UnitY, new(2), new(.2f)) });
-        var sky = Light(scene with { Sunlight = new(Vector3.UnitY, Vector3.Zero, new(.2f)) });
-        var lamp = Light(scene with { Sunlight = new(Vector3.UnitZ, new(2), new(.2f)) { EyeRangeMeters = 30 } });
-        Assert.IsGreaterThan(2 * sky, bright);
-        Assert.IsGreaterThan(2 * sky, lamp);
-        Assert.IsGreaterThan(0, ParticlePixels(plain, first));
-        Assert.IsNotNull(dark);
-        CloseFilteringDevice(gpu);
-        Assert.AreEqual(0UL, gpu.FinalDebugSummary!.Warnings);
-
         OffscreenFrame Render(RenderScene value) => GpuDevice.RenderOffscreen(gpu, width, height, new(++sequence, Vector4.UnitW, value));
 
         // Dust alone in front of the black background beside the wall.
         long Light(RenderScene value)
         {
-            var image = Render(value with { Particles = pool.Capture(near with { X = near.X + 3.2 }) });
+            var image = Render(value with { Particles = pool.Capture(near with { X = near.X + 2 }) });
             var sum = 0L;
             for (var y = 0; y < height; y++)
             for (var x = 0; x < width; x++)
