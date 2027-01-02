@@ -38,7 +38,7 @@ internal sealed unsafe partial class GpuDevice
     internal void ParkOrbitalSceneImage()
     {
         if (!HasPresentedSceneImage || !IsIdle || IsRemoved || ReadObservedCustody() != D3D12CustodyStatus.None ||
-            _session?.TryParkOrbitalSceneImage(_device, _sceneColorTarget!.Buffer, _sceneColorOutput!) != true)
+            _session?.TryParkOrbitalSceneImage(_device, _sceneColorTarget!.Buffer, _sceneColorOutput!, _keptImageSmoothed) != true)
             return;
         _sceneColorTarget!.Forget();
         ReleaseSceneColorTarget();
@@ -85,7 +85,8 @@ internal sealed unsafe partial class GpuDevice
         if (_sceneOutputPipeline == null)
             CreateSceneOutputPipeline();
         var clear = new D3D12_CLEAR_VALUE { Format = SceneColorFormat };
-        var color = _session == null ? null : _session.TakeOrbitalSceneImage(_device, width, height, _sceneColorOutput!);
+        var smoothed = false;
+        var color = _session == null ? null : _session.TakeOrbitalSceneImage(_device, width, height, _sceneColorOutput!, out smoothed);
         var inherited = color != null;
         if (!inherited) color = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT,
             Texture(width, height, SceneColorFormat, D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET),
@@ -108,6 +109,7 @@ internal sealed unsafe partial class GpuDevice
             _sceneColorTarget = new GpuTarget(this, color, width, height, _depthGeneration,
                 preservesColorOnPresent: false, D3D12ResourceOwner.SceneColor);
             _sceneImageInherited = inherited;
+            if (inherited) _keptImageSmoothed = smoothed;
         }
         catch
         {

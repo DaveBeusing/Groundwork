@@ -178,6 +178,37 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
+    [DataRow(1)]
+    [DataRow(4)]
+    public void WarpSceneOutputInterfaceRepeatsATemporalImageOfAnOrbitalPredecessorExactly(int frames)
+    {
+        const int width = 160, height = 96;
+        var output = TemporalSceneOutput with { SmoothEdges = true };
+        using var session = new D3D12DeviceSession(QualificationDiagnostics, useWarp: true);
+        OffscreenFrame drawn = default!;
+        using (var orbit = SceneOutputDevice(output, tilted: true, session: session))
+        {
+            for (ulong sequence = 1; sequence <= (ulong)frames; sequence++)
+                drawn = GpuDevice.RenderOffscreen(orbit, width, height, new(sequence, Vector4.UnitW, SceneOutputScene(tilted: true)));
+            Assert.AreEqual(frames > 1, orbit.TemporalHistoryUsedForTests);
+            orbit.KeepPresentedSceneImage();
+            var stamp = session.CurrentAttachmentStamp;
+            orbit.ParkOrbitalSceneImage();
+            orbit.Dispose();
+            session.ConfirmRetiredOrbitalPresent(stamp);
+        }
+        using var next = SceneOutputDevice(output, tilted: true, session: session);
+        // The first call creates the target and takes the image. Only the hold lets an interface use it.
+        Assert.ThrowsExactly<InvalidOperationException>(() => GpuDevice.RenderInterfaceOffscreen(next, width, height));
+        Assert.IsTrue(next.KeepInheritedSceneImage());
+        // The choice of the edge filter moved with the image.
+        AssertSameImage(drawn, GpuDevice.RenderInterfaceOffscreen(next, width, height));
+        session.Dispose();
+        CloseFilteringDevice(next);
+        Assert.AreEqual(0UL, next.FinalDebugSummary!.Warnings);
+    }
+
+    [TestMethod]
     public void WarpSceneOutputContinuesWithoutTemporalAntialiasingAfterAFailure()
     {
         OffscreenFrame expected;
