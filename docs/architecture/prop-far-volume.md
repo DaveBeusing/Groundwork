@@ -11,7 +11,7 @@ Without `SetFarVolume` a stream creates no object for volumes and draws as befor
 
 ## What the cells hold
 
-The grid has 48 cells along the longest side of the near mesh and three coarser levels, each half as fine. Rays along the three axes collect the triangles of a cell. A cell stores the optical depth along each axis, the mean linear color and how the planes lean. The alpha of a vertex color is not read. A mesh that is flat, or that has normals or terrain materials, is refused.
+The grid has 48 cells along the longest side of the near mesh and three coarser levels, each half as fine. Rays along the three axes collect the triangles of a cell. A cell stores the optical depth along each axis, the mean linear color and how the planes lean. An alpha below 255 marks leaves, as for [`PropGroundReflectance`](prop-sunlight.md#sky-ground-and-leaves). Only a mesh with such colors gets one more byte per cell for the share of leaves. A mesh that is flat, or that has normals or terrain materials, is refused.
 
 Cells do not know whether their surfaces hide each other or fill each other's gaps. `Create` therefore compares each level with images of the near mesh, seen from the side, from 30 degrees and from above. It stores corrections for density, color and sunlight. The result depends on the mesh alone, and `FormatVersion` changes with the method. Hosts that store a volume need no new asset format, because it can always be made again.
 
@@ -22,9 +22,10 @@ Cells do not know whether their surfaces hide each other or fill each other's ga
 - **Level.** It is chosen once per plant, so that a cell is between half a pixel and two pixels wide. Plants change it at slightly different distances.
 - **Outline.** A pixel is opaque if more than half of it is covered. Where a cell is wider than two pixels, that threshold varies with the place on the plant, so edges stay ragged and stay where they are. Nothing is blended and nothing needs sorting.
 - **Depth.** It is the mean distance of the visible surfaces, and never nearer than the bounds of the near mesh. The bounds of the prop for optical passes stay valid.
-- **Light.** Sunlight, cloud shadow, tint and fog follow the rules of props without a material. The direction of the surface comes from the lean of the planes. `PropGroundReflectance` and `PropReceiveShadows` do not reach volumes yet: a scene that uses them sees the light of a plant change where its volume begins.
+- **Light.** Sunlight, cloud shadow, tint and fog follow the rules of props without a material. The direction of the surface comes from the lean of the planes. With `PropGroundReflectance` the same lean tells how far the surfaces look up and how much sunlight reaches their other side, so light from sky and ground and light through leaves follow `PropSkyLight`. A lamp at the eye shines on the whole plant from one direction.
+- **Received shadows.** `PropReceiveShadows` needs a second pixel shader, created in the first frame that uses it. It reads the two terrain maps at the hit, with the bands of the other props. A hit is the mean of several surfaces, and the first ones lie in front of it. They must not shade it, so a caster counts only from 0.1 m plus 1.75 cells in front (times 1.4 for each coarser level). If the shader cannot be created, scenes with the option keep the far mesh, which shows the shadows.
 - **Blend and fade.** They use the same pattern and the same shares as the meshes, so every pixel still belongs to exactly one of them.
-- **Shadow.** The shadow maps keep the far mesh.
+- **Cast shadows.** The shadow maps keep the far mesh.
 
 ## Limits
 
@@ -49,6 +50,15 @@ CPU comparison with the tree meshes of WYU b93e796, one sample per pixel, 1080p,
 The volume loses the thin tips of palm fronds, so their outline looks chopped. A host can leave such a model on its far mesh.
 
 At the change of detail, the coverage of all five models differs by at most 3 % from 16 samples of the near mesh, seen from 2, 30 and 65 degrees. Color differs by at most 5 %, except for the acacia seen from 2 degrees, which is up to 13 % too dark. From 250 m on the ground, the mean error of the image is slightly larger than with the far mesh (0.063 against 0.055). The five volumes hold 3.4 MB of cells.
+
+Light from sky, ground and leaves and the shadow of a plant on itself were compared on the processor with the near meshes of three WYU plants and the tree of the tests, from four directions and with four positions of the sun. All meshes got marks for leaves of 80 %, which WYU does not set yet. The maps had the texels of the near map at 26 m and of the far map at 45 m.
+
+| Plant | Mean brightness at 26 m | at 45 m | Largest difference of one view |
+| --- | ---: | ---: | ---: |
+| Spruce | -2.5 % | +3.9 % | 17 % |
+| Broadleaf tree | -3.9 % | +0.1 % | 14 % |
+| Bush | -1.5 % | +1.8 % | 14 % |
+| Test tree | +0.4 % | -1.0 % | 12 % |
 
 The opt-in GPU comparison draws 1,024 trees across the whole image, with far meshes and with volumes, in alternating order:
 

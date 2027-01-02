@@ -11,7 +11,7 @@ namespace Groundwork.Rendering;
 public sealed partial class RenderPropVolume
 {
     /// <summary>Changes whenever the same mesh gives other cells.</summary>
-    public const int FormatVersion = 1;
+    public const int FormatVersion = 2;
     /// <summary>Cells along the longest side of the mesh.</summary>
     internal const int LongestSide = 48;
     /// <summary>Cell counts are multiples of this, so every level halves them exactly.</summary>
@@ -27,12 +27,15 @@ public sealed partial class RenderPropVolume
     private const float Opaque = 0.03f;
     // Cells that are several pixels wide get ragged edges instead of round ones.
     private const float Raggedness = 0.6f;
+    // A hit is the mean of several surfaces. The first ones lie in front of it, and a shadow map knows them, but they must not
+    // shade it. This number keeps the brightness of four near meshes that shade themselves.
+    private const float ShadowCells = 1.75f;
 
     /// <summary>Corrections for one level and one view: density, sunlight and color.</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal record struct Fit(Vector3 Color, float Density, float Light);
 
-    internal sealed class Level(int width, int height, int depth)
+    internal sealed class Level(int width, int height, int depth, bool leaves)
     {
         internal readonly int Width = width, Height = height, Depth = depth;
         /// <summary>Four bytes per cell: optical depth along x, y and z, then the lean of the planes between x and y.</summary>
@@ -41,6 +44,8 @@ public sealed partial class RenderPropVolume
         internal readonly byte[] Color = new byte[4 * width * height * depth];
         /// <summary>One byte per cell: the lean between y and z.</summary>
         internal readonly byte[] Lean = new byte[width * height * depth];
+        /// <summary>One byte per cell: how much of it is leaves. Empty for a mesh without leaves.</summary>
+        internal readonly byte[] Leaf = new byte[leaves ? width * height * depth : 0];
         internal readonly Fit[] Fits = new Fit[ViewCount];
     }
 
@@ -52,7 +57,7 @@ public sealed partial class RenderPropVolume
     /// <summary>The near mesh of which the cells are made.</summary>
     public RenderMesh Source { get; }
     /// <summary>Bytes of all cells and levels, without the padding of a graphics device.</summary>
-    public int ByteSize => _levels.Sum(static level => level.Cover.Length + level.Color.Length + level.Lean.Length);
+    public int ByteSize => _levels.Sum(static level => level.Cover.Length + level.Color.Length + level.Lean.Length + level.Leaf.Length);
     /// <summary>The bounds of the mesh. Nothing is drawn outside of them.</summary>
     internal Vector3 Minimum { get; }
     internal Vector3 Maximum { get; }
@@ -62,9 +67,10 @@ public sealed partial class RenderPropVolume
     internal Vector3 Origin { get; }
     internal float CellSize { get; }
     internal ReadOnlySpan<Level> Levels => _levels;
+    internal bool HasLeaves => _levels[0].Leaf.Length != 0;
 
-    /// <summary>Filters the cells from a mesh with positions, indices and linear vertex colors. The alpha of a color is not read.</summary>
-    /// <remarks>Keeps one processor core busy for about a second, so call it in the background. The result depends on nothing else than the mesh.</remarks>
+    /// <summary>Filters the cells from a mesh with positions, indices and linear vertex colors.</summary>
+    /// <remarks>An alpha below 255 marks leaves, as for <c>VolumeCamera.PropGroundReflectance</c>, and changes nothing else. Keeps one processor core busy for about a second, so call it in the background. The result depends on nothing else than the mesh.</remarks>
     /// <exception cref="ArgumentException">The mesh is flat, or holds normals or terrain materials.</exception>
     public static RenderPropVolume Create(RenderMesh near, CancellationToken cancellation = default)
     {
@@ -78,14 +84,18 @@ public sealed partial class RenderPropVolume
     /// <param name="Distance">Mean distance of the visible surfaces, never in front of the bounds.</param>
     /// <param name="Color">Linear vertex color.</param>
     /// <param name="Light">Share of the direct sunlight, like the cosine between a plane and the sun.</param>
-    internal readonly record struct Hit(float Distance, Vector3 Color, float Light);
+    /// <param name="Back">The same for the other side of the surfaces. Leaves let part of it through.</param>
+    /// <param name="Height">Cosine between the seen side and the direction up.</param>
+    /// <param name="Leaf">How much of the color belongs to leaves.</param>
+    /// <param name="ShadowDistance">How far a surface must lie in front of the hit before its shadow counts.</param>
+    internal readonly record struct Hit(float Distance, Vector3 Color, float Light, float Back, float Height, float Leaf, float ShadowDistance);
 
     /// <summary>CPU reference for PropVolume.hlsl.</summary>
     /// <param name="eye">In the space of the mesh, like all other values.</param>
     /// <param name="direction">Unit length.</param>
     /// <param name="pixel">Width of a pixel at a distance of one.</param>
     /// <param name="plant">Differs between plants, so that they do not change their level and their edges alike.</param>
-    internal Hit? Trace(Vector3 eye, Vector3 direction, float pixel, uint plant, Vector3 sun)
+    internal Hit? Trace(Vector3 eye, Vector3 direction, float pixel, uint plant, Vector3 sun, Vector3 up = default)
     {
         // Cells per pixel.
         pixel = MathF.Max(pixel * Vector3.Distance((Minimum + Maximum) / 2, eye) / CellSize, 1e-6f);
@@ -93,10 +103,10 @@ public sealed partial class RenderPropVolume
         var level = (int)Math.Clamp(MathF.Ceiling(wanted), 0, LevelCount - 1);
         // Further away the ragged edges would be finer than the pixels.
         var ragged = Raggedness * Math.Clamp(0.5f / pixel - 1, 0, 1);
-        return Trace(eye, Oblique(direction), level, ragged, plant, sun);
+        return Trace(eye, Oblique(direction), level, ragged, plant, sun, up);
     }
 
-    private Hit? Trace(Vector3 eye, Vector3 direction, int index, float ragged, uint plant, Vector3 sun)
+    private Hit? Trace(Vector3 eye, Vector3 direction, int index, float ragged, uint plant, Vector3 sun, Vector3 up = default)
     {
         var first = (Minimum - eye) / direction;
         var last = (Maximum - eye) / direction;
@@ -111,7 +121,7 @@ public sealed partial class RenderPropVolume
         var size = CellSize * (1 << index);
         var steps = (int)MathF.Ceiling((end - start) / size);
         var step = (end - start) / steps;
-        float passes = 1, sum = 0, light = 0, distance = 0;
+        float passes = 1, sum = 0, light = 0, back = 0, height = 0, leaf = 0, distance = 0;
         Vector3 color = default;
         for (var number = 0; number < steps && passes > Opaque; number++)
         {
@@ -119,13 +129,16 @@ public sealed partial class RenderPropVolume
             var cell = ReadCell(level, (eye + direction * at - Origin) / size);
             if (cell.Depth.X + cell.Depth.Y + cell.Depth.Z < EmptyDepth)
                 continue;
-            var (depth, lit) = Look(cell, direction, sun);
+            var (depth, lit, behind, upward) = Look(cell, direction, sun, up);
             var share = passes * (1 - MathF.Exp(-depth * fit.Density * step / size));
             passes -= share;
             sum += share;
             distance += share * at;
             color += share * cell.Color;
             light += share * lit;
+            back += share * behind;
+            height += share * upward;
+            leaf += share * cell.Leaf;
         }
         if (sum <= 0)
             return null;
@@ -137,7 +150,8 @@ public sealed partial class RenderPropVolume
             if (sum <= 0.5f + ragged * (Random(new((uint)place.X, (uint)place.Y, (uint)place.Z), plant) - 0.5f))
                 return null;
         }
-        return new(distance, color / sum * fit.Color, light / sum * fit.Light);
+        return new(distance, color / sum * fit.Color, light / sum * fit.Light, back / sum * fit.Light, height / sum, leaf / sum,
+            ShadowCells * MathF.Sqrt(size * CellSize));
     }
 
     // A ray inside a side of a cell has no finite distance to the next side.
@@ -163,7 +177,8 @@ public sealed partial class RenderPropVolume
 
     /// <param name="Depth">Optical depth of one cell along each axis.</param>
     /// <param name="Lean">How the planes lean between x and y, x and z, y and z, from minus one to one.</param>
-    internal readonly record struct Cell(Vector3 Depth, Vector3 Lean, Vector3 Color);
+    /// <param name="Leaf">Share of leaves.</param>
+    internal readonly record struct Cell(Vector3 Depth, Vector3 Lean, Vector3 Color, float Leaf);
 
     // Filters like a texture unit that clamps at the border.
     private static Cell ReadCell(Level level, Vector3 place)
@@ -172,6 +187,7 @@ public sealed partial class RenderPropVolume
         var low = new Vector3(MathF.Floor(place.X), MathF.Floor(place.Y), MathF.Floor(place.Z));
         var high = place - low;
         Vector3 depth = default, lean = default, color = default;
+        var leaf = 0f;
         for (var corner = 0; corner < 8; corner++)
         {
             var (x, y, z) = (corner & 1, corner >> 1 & 1, corner >> 2);
@@ -185,14 +201,15 @@ public sealed partial class RenderPropVolume
             depth += weight * new Vector3(cover[0], cover[1], cover[2]);
             color += weight * new Vector3(paint[0], paint[1], paint[2]);
             lean += weight * new Vector3(cover[3], paint[3], level.Lean[cell]);
+            if (level.Leaf.Length != 0) leaf += weight * level.Leaf[cell];
         }
-        return new(depth * (MaximumDepth / 255), (lean - new Vector3(128)) / 127, color / 255);
+        return new(depth * (MaximumDepth / 255), (lean - new Vector3(128)) / 127, color / 255, leaf / 255);
     }
 
     // The planes of a cell are known by the mean square of their normals along every direction. This gives the area that they
     // show to the eye, and the mean of what the sun gives to the side that the eye sees. Both are exact for one plane and
-    // for planes in all directions.
-    private static (float Depth, float Light) Look(in Cell cell, Vector3 direction, Vector3 sun)
+    // for planes in all directions. What the sun gives to the other side, and how far the seen side looks up, follow alike.
+    private static (float Depth, float Light, float Back, float Height) Look(in Cell cell, Vector3 direction, Vector3 sun, Vector3 up)
     {
         var total = cell.Depth.LengthSquared();
         var (x, y, z) = (cell.Depth.X, cell.Depth.Y, cell.Depth.Z);
@@ -205,8 +222,9 @@ public sealed partial class RenderPropVolume
         // Zero for planes in all directions, one for a single plane.
         var flat = Math.Clamp((3 * (squares.LengthSquared() + 2 * mixed.LengthSquared()) / (total * total) - 1) / 2, 0, 1);
         var spread = (0.405f + 0.595f * flat) * MathF.Max(0, seen * lit - both * both);
-        var light = 0.5f * (both + MathF.Sqrt(both * both + spread)) / (MathF.Sqrt(seen) * (0.866f + 0.134f * flat));
-        return (MathF.Sqrt(MathF.Max(square, 0)), light);
+        var root = MathF.Sqrt(both * both + spread);
+        var scale = 1 / (MathF.Sqrt(seen) * (0.866f + 0.134f * flat));
+        return (MathF.Sqrt(MathF.Max(square, 0)), 0.5f * (root + both) * scale, 0.5f * (root - both) * scale, -Form(direction, up) / total * scale);
 
         float Form(Vector3 a, Vector3 b) => Vector3.Dot(a * b, squares) +
             mixed.X * (a.X * b.Y + a.Y * b.X) + mixed.Y * (a.X * b.Z + a.Z * b.X) + mixed.Z * (a.Y * b.Z + a.Z * b.Y);

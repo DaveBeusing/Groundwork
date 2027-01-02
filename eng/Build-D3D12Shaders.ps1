@@ -111,6 +111,7 @@ $shaders = @(
     @{ EntryPoint = 'PSPropShadow'; Profile = 'ps_6_0'; Output = 'PropShadowMask.ps.dxil'; Source = 'PropShadow.hlsl'; Defines = @('-D', 'PROP_SHADOW_MASK=1') },
     @{ EntryPoint = 'VSPropVolume'; Profile = 'vs_6_0'; Output = 'PropVolume.vs.dxil'; Source = 'PropVolume.hlsl' },
     @{ EntryPoint = 'PSPropVolume'; Profile = 'ps_6_0'; Output = 'PropVolume.ps.dxil'; Source = 'PropVolume.hlsl' },
+    @{ EntryPoint = 'PSPropVolume'; Profile = 'ps_6_0'; Output = 'PropVolumeShadowed.ps.dxil'; Source = 'PropVolume.hlsl'; Defines = @('-D', 'PROP_SHADOWS=1') },
     @{ EntryPoint = 'RainVS'; Profile = 'vs_6_0'; Output = 'Rain.vs.dxil'; Source = 'Rain.hlsl' },
     @{ EntryPoint = 'RainPS'; Profile = 'ps_6_0'; Output = 'Rain.ps.dxil'; Source = 'Rain.hlsl' },
     @{ EntryPoint = 'SnowVS'; Profile = 'vs_6_0'; Output = 'Snow.vs.dxil'; Source = 'Rain.hlsl' },

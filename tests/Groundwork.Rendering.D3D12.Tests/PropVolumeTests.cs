@@ -59,6 +59,91 @@ public sealed class PropVolumeTests
         Vector3 Ray(float x, float y) => Vector3.Normalize(-back + pixel * ((x - Size / 2f) * right + (y - Size / 2f) * up));
     }
 
+    // The light of a plant must not change where its volume begins (#618).
+    [TestMethod]
+    [DataRow(.04f, .5f)]
+    [DataRow(.04f, 3.1f)]
+    [DataRow(.5f, 1.2f)]
+    [DataRow(.9f, 4f)]
+    public void VolumeKeepsTheLightOfSkyGroundLeavesAndItsOwnShadow(float height, float turn)
+    {
+        var mesh = Crown(51);
+        var volume = RenderPropVolume.Create(mesh);
+        var back = new Vector3(MathF.Cos(turn) * MathF.Sqrt(1 - height * height), height, MathF.Sin(turn) * MathF.Sqrt(1 - height * height));
+        var middle = (volume.Minimum + volume.Maximum) / 2;
+        var eye = middle + 26 * back;
+        var right = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, back));
+        var above = Vector3.Cross(back, right);
+        const float pixel = 8f / 26 / Size;
+        for (var sunTurn = 0; sunTurn < 4; sunTurn++)
+        {
+            var sun = new RenderSunlight(Vector3.Normalize(new(MathF.Cos(sunTurn * 1.6f), sunTurn % 2 == 0 ? .8f : .35f, MathF.Sin(sunTurn * 1.6f))), new(.8f), new(.25f));
+            var ground = PropSkyLight.GroundLight(Vector3.UnitY, new(.2f, .15f, .1f), sun);
+            var map = new ShadowMap(mesh, sun.Direction, middle);
+            Vector3 near = default, far = default, nearShaded = default, farShaded = default;
+            float nearCount = 0, farCount = 0;
+            for (var y = 0; y < Size; y++)
+                for (var x = 0; x < Size; x++)
+                {
+                    var direction = Ray(x + .5f, y + .5f);
+                    if (volume.Trace(eye, direction, pixel, 7, sun.Direction, Vector3.UnitY) is { } hit)
+                    {
+                        farCount++;
+                        far += Light(1);
+                        farShaded += Light(map.Visibility(eye + direction * hit.Distance, .1f + hit.ShadowDistance, default));
+
+                        Vector3 Light(float visibility) => hit.Color * PropSkyLight.Evaluate(hit.Height, Math.Clamp(hit.Light, 0, 1),
+                            Math.Clamp(hit.Back, 0, 1), hit.Leaf, Vector3.UnitY, ground, sun, visibility);
+                    }
+                    for (var sample = 0; sample < Samples; sample++)
+                    {
+                        direction = Ray(x + (sample % 2 + .5f) / 2, y + (sample / 2 + .5f) / 2);
+                        if (HitMesh(mesh, eye, direction) is not { } surface) continue;
+                        nearCount++;
+                        var packed = mesh.Colors[surface.Vertex];
+                        var color = new Vector3(packed & 255, packed >> 8 & 255, packed >> 16 & 255) / 255;
+                        var facing = Vector3.Dot(surface.Normal, sun.Direction);
+                        near += Shade(1);
+                        nearShaded += Shade(map.Visibility(eye + direction * surface.Distance, .1f, facing < 0 ? -surface.Normal : surface.Normal));
+
+                        Vector3 Shade(float visibility) => color * PropSkyLight.Evaluate(surface.Normal.Y, MathF.Max(facing, 0), MathF.Max(-facing, 0),
+                            1 - (packed >> 24) / 255f, Vector3.UnitY, ground, sun, visibility);
+                    }
+                }
+            Assert.IsGreaterThan(500, nearCount);
+            for (var channel = 0; channel < 3; channel++)
+            {
+                Assert.AreEqual(1, far[channel] / farCount / (near[channel] / nearCount), .06, $"Light, sun {sunTurn}, channel {channel}");
+                Assert.AreEqual(1, farShaded[channel] / farCount / (nearShaded[channel] / nearCount), .1, $"Shadow, sun {sunTurn}, channel {channel}");
+            }
+            Assert.IsLessThan(.9f, nearShaded.Y / near.Y, "The crown shades itself.");
+        }
+
+        Vector3 Ray(float x, float y) => Vector3.Normalize(-back + pixel * ((x - Size / 2f) * right + (y - Size / 2f) * above));
+    }
+
+    [TestMethod]
+    public void VolumeKeepsOneByteMoreForTheShareOfLeaves()
+    {
+        Assert.IsFalse(Volume.HasLeaves);
+        var leafy = RenderPropVolume.Create(Crown(51));
+        Assert.IsTrue(leafy.HasLeaves);
+        var cells = Volume.Levels.ToArray().Sum(static level => level.Lean.Length);
+        Assert.AreEqual(9 * cells, Volume.ByteSize);
+        Assert.AreEqual(10 * cells, leafy.ByteSize);
+        for (var index = 0; index < RenderPropVolume.LevelCount; index++)
+        {
+            var (level, plain) = (leafy.Levels[index], Volume.Levels[index]);
+            Assert.IsTrue(level.Cover.AsSpan().SequenceEqual(plain.Cover) && level.Color.AsSpan().SequenceEqual(plain.Color) &&
+                level.Lean.AsSpan().SequenceEqual(plain.Lean) && level.Fits.AsSpan().SequenceEqual(plain.Fits));
+            // Leaves of four fifths and a trunk of wood.
+            Assert.AreEqual(204, level.Leaf.Max());
+        }
+        var middle = (leafy.Minimum + leafy.Maximum) / 2;
+        Assert.IsLessThan(.1f, leafy.Trace(new(0, .4f, 20), -Vector3.UnitZ, .002f, 1, Vector3.UnitY)!.Value.Leaf);
+        Assert.IsGreaterThan(.7f, leafy.Trace(middle + 20 * Vector3.UnitY, -Vector3.UnitY, .002f, 1, Vector3.UnitY)!.Value.Leaf);
+    }
+
     [TestMethod]
     public void VolumeStaysInsideTheBoundsOfTheMesh()
     {
@@ -151,7 +236,8 @@ public sealed class PropVolumeTests
     }
 
     /// <summary>A trunk and a round crown of thin leaves in all directions. Radius 5 encloses it.</summary>
-    internal static RenderMesh Crown()
+    /// <param name="opacity">Vertex alpha of the leaves. Below 255 it marks them for the light of PropSkyLight.</param>
+    internal static RenderMesh Crown(byte opacity = 255)
     {
         var random = new Random(618);
         List<Vector3> positions = [];
@@ -169,7 +255,7 @@ public sealed class PropVolumeTests
             var along = Vector3.Normalize(Random()) * .34f;
             var across = Vector3.Normalize(Vector3.Cross(along, Random())) * .11f;
             var shade = (uint)random.Next(90, 170);
-            Add(0xff000000 | 40 << 16 | shade << 8 | shade / 2, middle - along, middle + across, middle + along);
+            Add((uint)opacity << 24 | 40 << 16 | shade << 8 | shade / 2, middle - along, middle + across, middle + along);
         }
         return RenderMesh.Create(positions.ToArray(), Enumerable.Range(0, positions.Count).Select(static index => (uint)index).ToArray(), colors.ToArray());
 
@@ -187,11 +273,20 @@ public sealed class PropVolumeTests
     // The nearest triangle with the light of Shade in Cube.hlsl.
     private static Vector3? TraceMesh(Vector3 eye, Vector3 direction, Vector3 sun)
     {
+        if (HitMesh(Mesh, eye, direction) is not { } hit) return null;
+        var packed = Mesh.Colors[hit.Vertex];
+        return new Vector3(packed & 255, packed >> 8 & 255, packed >> 16 & 255) / 255 * (.25f + MathF.Max(0, Vector3.Dot(hit.Normal, sun)));
+    }
+
+    // The first vertex of the nearest triangle and the normal on its seen side.
+    private static (int Vertex, float Distance, Vector3 Normal)? HitMesh(RenderMesh mesh, Vector3 eye, Vector3 direction)
+    {
         var nearest = float.MaxValue;
-        Vector3? color = null;
-        for (var triangle = 0; triangle < Mesh.Positions.Length; triangle += 3)
+        (int, float, Vector3)? hit = null;
+        var positions = mesh.Positions;
+        for (var triangle = 0; triangle < positions.Length; triangle += 3)
         {
-            var (a, b, c) = (Mesh.Positions[triangle], Mesh.Positions[triangle + 1] - Mesh.Positions[triangle], Mesh.Positions[triangle + 2] - Mesh.Positions[triangle]);
+            var (a, b, c) = (positions[triangle], positions[triangle + 1] - positions[triangle], positions[triangle + 2] - positions[triangle]);
             var p = Vector3.Cross(direction, c);
             var determinant = Vector3.Dot(b, p);
             if (MathF.Abs(determinant) < 1e-9f) continue;
@@ -205,9 +300,72 @@ public sealed class PropVolumeTests
             nearest = at;
             var normal = Vector3.Normalize(Vector3.Cross(b, c));
             if (Vector3.Dot(normal, direction) > 0) normal = -normal;
-            var packed = Mesh.Colors[triangle];
-            color = new Vector3(packed & 255, packed >> 8 & 255, packed >> 16 & 255) / 255 * (.25f + MathF.Max(0, Vector3.Dot(normal, sun)));
+            hit = (triangle, at, normal);
         }
-        return color;
+        return hit;
+    }
+
+    // A terrain shadow map with the filter of ComparePropShadow in Cube.hlsl. Its texels are as large as in the near map.
+    private sealed class ShadowMap
+    {
+        private const float Texel = .05f;
+        private const int Side = 240;
+        private readonly float[] _depths = new float[Side * Side];
+        private readonly ShadowBasis _basis;
+        private readonly Vector3 _middle;
+
+        internal ShadowMap(RenderMesh mesh, Vector3 sun, Vector3 middle)
+        {
+            (_basis, _middle) = (ShadowBasis.Create(sun), middle);
+            Array.Fill(_depths, float.MaxValue);
+            for (var triangle = 0; triangle < mesh.Positions.Length; triangle += 3)
+            {
+                var (a, b, c) = (Place(mesh.Positions[triangle]), Place(mesh.Positions[triangle + 1]), Place(mesh.Positions[triangle + 2]));
+                var area = (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
+                if (MathF.Abs(area) < 1e-9f) continue;
+                var (low, high) = (Vector3.Min(a, Vector3.Min(b, c)), Vector3.Max(a, Vector3.Max(b, c)));
+                for (var y = (int)low.Y; y <= (int)high.Y; y++)
+                    for (var x = (int)low.X; x <= (int)high.X; x++)
+                    {
+                        var first = ((b.X - x - .5f) * (c.Y - y - .5f) - (b.Y - y - .5f) * (c.X - x - .5f)) / area;
+                        var second = ((c.X - x - .5f) * (a.Y - y - .5f) - (c.Y - y - .5f) * (a.X - x - .5f)) / area;
+                        var third = 1 - first - second;
+                        if (first < 0 || second < 0 || third < 0) continue;
+                        ref var depth = ref _depths[y * Side + x];
+                        depth = MathF.Min(depth, first * a.Z + second * b.Z + third * c.Z);
+                    }
+            }
+        }
+
+        // Texels, and meters along the light.
+        private Vector3 Place(Vector3 position)
+        {
+            var place = _basis.Project(position - _middle);
+            return new(place.X / Texel + Side / 2, place.Y / Texel + Side / 2, place.Z);
+        }
+
+        /// <param name="normal">On the lit side, or zero for a volume.</param>
+        internal float Visibility(Vector3 position, float bias, Vector3 normal)
+        {
+            float slopeX = 0, slopeY = 0;
+            if (normal != default)
+            {
+                var facing = -Vector3.Dot(normal, _basis.Z);
+                position += normal * (Texel * MathF.Sqrt(Math.Clamp(1 - facing * facing, 0, 1)));
+                (slopeX, slopeY) = (Vector3.Dot(normal, _basis.X) * Texel / MathF.Max(facing, .2f), Vector3.Dot(normal, _basis.Y) * Texel / MathF.Max(facing, .2f));
+            }
+            var place = Place(position);
+            var (x, y) = ((int)(place.X - .5f), (int)(place.Y - .5f));
+            var (shareX, shareY) = (place.X - .5f - x, place.Y - .5f - y);
+            var depth = place.Z - bias - shareX * slopeX - shareY * slopeY;
+            var lit = 0f;
+            for (var corner = 0; corner < 4; corner++)
+            {
+                var (right, up) = (corner & 1, corner >> 1);
+                if (_depths[(y + up) * Side + x + right] >= depth + right * slopeX + up * slopeY)
+                    lit += (right == 0 ? 1 - shareX : shareX) * (up == 0 ? 1 - shareY : shareY);
+            }
+            return lit;
+        }
     }
 }

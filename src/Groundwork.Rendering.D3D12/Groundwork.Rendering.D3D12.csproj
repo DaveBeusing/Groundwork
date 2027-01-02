@@ -147,6 +147,7 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/Interface.ps.dxil" LogicalName="Interface.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/PropVolume.vs.dxil" LogicalName="PropVolume.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/PropVolume.ps.dxil" LogicalName="PropVolume.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/PropVolumeShadowed.ps.dxil" LogicalName="PropVolumeShadowed.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Rain.vs.dxil" LogicalName="Rain.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Rain.ps.dxil" LogicalName="Rain.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Snow.vs.dxil" LogicalName="Snow.vs.dxil" WithCulture="false" />

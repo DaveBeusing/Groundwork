@@ -25,13 +25,23 @@ internal static class PropSkyLight
     /// <param name="leaf">0 for wood and stone, 1 for a leaf.</param>
     internal static Vector3 Evaluate(Vector3 normal, float leaf, Vector3 up, Vector3 groundLight, in RenderSunlight sun)
     {
-        var ambient = Vector3.Lerp(groundLight, sun.Ambient, 0.5f + 0.5f * Vector3.Dot(normal, up));
         var facing = Vector3.Dot(normal, sun.Direction);
-        var front = new Vector3(Math.Clamp(facing, 0, 1));
+        return Evaluate(Vector3.Dot(normal, up), Math.Clamp(facing, 0, 1), Math.Clamp(-facing, 0, 1), leaf, up, groundLight, sun);
+    }
+
+    /// <summary>The same light for the mean of many surfaces.</summary>
+    /// <param name="height">Cosine between the seen side and the direction up.</param>
+    /// <param name="front">Cosine between the seen side and the sun, zero for surfaces that turn away from it.</param>
+    /// <param name="back">The same for the other side.</param>
+    /// <param name="visibility">Share of the direct light that no shadow takes.</param>
+    internal static Vector3 Evaluate(float height, float front, float back, float leaf, Vector3 up, Vector3 groundLight, in RenderSunlight sun,
+        float visibility = 1)
+    {
+        var ambient = Vector3.Lerp(groundLight, sun.Ambient, 0.5f + 0.5f * height);
         // A lamp at the eye lights only the seen side, so leaves share as much of it as that side takes.
-        var shared = LeafShared * Math.Clamp(sun.EyeRangeMeters > 0 ? facing : Vector3.Dot(up, sun.Direction), 0, 1);
-        var through = new Vector3(shared) + LeafDirect * front + LeafThrough * ((1 - shared) * Math.Clamp(-facing, 0, 1));
-        return ambient + sun.Direct * Vector3.Lerp(front, through, leaf);
+        var shared = LeafShared * (sun.EyeRangeMeters > 0 ? front : Math.Clamp(Vector3.Dot(up, sun.Direction), 0, 1));
+        var through = new Vector3(shared) + new Vector3(LeafDirect * front) + LeafThrough * ((1 - shared) * back);
+        return ambient + sun.Direct * visibility * Vector3.Lerp(new(front), through, leaf);
     }
 
     /// <summary>The direction up and the light from the ground in the three constants that untextured props leave free.</summary>

@@ -17,16 +17,17 @@ public sealed partial class RenderPropVolume
         private readonly RenderMesh _mesh;
         private readonly CancellationToken _cancellation;
         private readonly Vector3 _minimum, _maximum;
-        private readonly Vector3[] _colors;
+        private readonly Vector4[] _colors; // Linear color and the share of leaves, per vertex.
         private readonly Vector3[] _normals; // One per triangle, zero without an area.
 
         private struct Sum
         {
-            internal Vector3 Cover, Color, Squares, Mixed;
+            internal Vector3 Cover, Squares, Mixed;
+            internal Vector4 Color; // and the share of leaves
             internal int Count;
         }
 
-        private readonly record struct Crossing(float At, Vector3 Color, Vector3 Normal);
+        private readonly record struct Crossing(float At, Vector4 Color, Vector3 Normal);
 
         internal Baker(RenderMesh mesh, CancellationToken cancellation)
         {
@@ -37,11 +38,11 @@ public sealed partial class RenderPropVolume
                 _minimum = Vector3.Min(_minimum, mesh.Positions[(int)index]);
                 _maximum = Vector3.Max(_maximum, mesh.Positions[(int)index]);
             }
-            _colors = new Vector3[mesh.Positions.Length];
+            _colors = new Vector4[mesh.Positions.Length];
             for (var vertex = 0; vertex < _colors.Length; vertex++)
             {
                 var color = mesh.Colors.IsEmpty ? uint.MaxValue : mesh.Colors[vertex];
-                _colors[vertex] = new Vector3(color & 255, color >> 8 & 255, color >> 16 & 255) / 255;
+                _colors[vertex] = new Vector4(color & 255, color >> 8 & 255, color >> 16 & 255, 255 - (color >> 24)) / 255;
             }
             _normals = new Vector3[mesh.Indices.Length / 3];
             for (var triangle = 0; triangle < _normals.Length; triangle++)
@@ -67,7 +68,7 @@ public sealed partial class RenderPropVolume
             return (positions[(int)indices[0]], positions[(int)indices[1]], positions[(int)indices[2]]);
         }
 
-        private Vector3 Blend(int triangle, Vector3 weights)
+        private Vector4 Blend(int triangle, Vector3 weights)
         {
             var indices = _mesh.Indices.Slice(3 * triangle, 3);
             return weights.X * _colors[indices[0]] + weights.Y * _colors[indices[1]] + weights.Z * _colors[indices[2]];
@@ -85,11 +86,12 @@ public sealed partial class RenderPropVolume
             int width = Cells(extent.X), height = Cells(extent.Y), depth = Cells(extent.Z);
             var origin = (_minimum + _maximum) / 2 - new Vector3(width, height, depth) * (size / 2);
 
+            var leaves = Array.Exists(_colors, static color => color.W > 0);
             var levels = new Level[LevelCount];
             var sums = new Sum[LevelCount][];
             for (var index = 0; index < LevelCount; index++)
             {
-                levels[index] = new(width >> index, height >> index, depth >> index);
+                levels[index] = new(width >> index, height >> index, depth >> index, leaves);
                 sums[index] = new Sum[levels[index].Lean.Length];
             }
             for (var axis = 0; axis < 3; axis++)
@@ -170,7 +172,8 @@ public sealed partial class RenderPropVolume
                 ref readonly var sum = ref sums[cell];
                 var cover = level.Cover.AsSpan(4 * cell, 4);
                 var color = level.Color.AsSpan(4 * cell, 4);
-                Vector3 paint = default, lean = default;
+                Vector4 paint = default;
+                Vector3 lean = default;
                 if (sum.Count != 0)
                 {
                     paint = sum.Color / sum.Count;
@@ -184,6 +187,7 @@ public sealed partial class RenderPropVolume
                 for (var axis = 0; axis < 3; axis++)
                     color[axis] = Byte(paint[axis]);
                 (cover[3], color[3], level.Lean[cell]) = (Signed(lean.X), Signed(lean.Y), Signed(lean.Z));
+                if (level.Leaf.Length != 0) level.Leaf[cell] = Byte(paint.W);
             }
 
             static byte Byte(float value) => (byte)(255 * Math.Clamp(value, 0, 1) + 0.5f);
@@ -192,10 +196,10 @@ public sealed partial class RenderPropVolume
         }
 
         // The filter mixes the color of an empty cell into the edge of its neighbors, so it gets theirs.
-        private static Vector3 Around(Level level, Sum[] sums, int cell)
+        private static Vector4 Around(Level level, Sum[] sums, int cell)
         {
             var (x, y, z) = (cell % level.Width, cell / level.Width % level.Height, cell / level.Width / level.Height);
-            Vector3 color = default;
+            Vector4 color = default;
             var count = 0;
             for (var w = Math.Max(0, z - 1); w <= Math.Min(level.Depth - 1, z + 1); w++)
                 for (var v = Math.Max(0, y - 1); v <= Math.Min(level.Height - 1, y + 1); v++)
@@ -308,7 +312,7 @@ public sealed partial class RenderPropVolume
                         var pixel = y * ImageSize + x;
                         if (depth <= depths[pixel])
                             continue;
-                        (depths[pixel], colors[pixel], triangles[pixel]) = (depth, Blend(triangle, weights), triangle);
+                        (depths[pixel], colors[pixel], triangles[pixel]) = (depth, Blend(triangle, weights).AsVector3(), triangle);
                     }
                 }
                 for (var pixel = 0; pixel < depths.Length; pixel++)

@@ -38,6 +38,7 @@ internal sealed unsafe partial class GpuDevice
     {
         _propsReceive = _recordedShadows.Enabled && ReceivesPropShadows(scene) && TryPreparePropReceiver();
         if (!_propsReceive) return;
+        PreparePropVolumeShadows();
         var (near, far) = (_recordedShadows.Near, _recordedShadows.Far);
         // A scale of zero marks a map without content.
         _propReceiver = new(near.W == 0 ? default : new(near.X, near.Y, near.Z), _recordedShadows.LightX.W,

@@ -20,6 +20,8 @@ internal sealed unsafe partial class GpuDevice
     private const int PropVolumeConstantStride = 512;
     private ID3D12RootSignature* _propVolumeRoot;
     private ID3D12PipelineState* _propVolumePipeline;
+    private ID3D12PipelineState* _propVolumeShadowedPipeline;
+    private bool _propVolumeShadowsUnavailable;
     private ID3D12Resource* _propVolumeConstants;
     private ID3D12Resource* _propVolumeStaging;
     private byte* _propVolumeMapped;
@@ -170,7 +172,8 @@ internal sealed unsafe partial class GpuDevice
     private static D3D12_RESOURCE_DESC DescribePropVolume(RenderPropVolume volume, int texture)
     {
         var level = volume.Levels[0];
-        var description = Texture(level.Width, level.Height, texture == 2 ? DXGI_FORMAT.DXGI_FORMAT_R8_UNORM :
+        var description = Texture(level.Width, level.Height, texture == 2 ?
+            volume.HasLeaves ? DXGI_FORMAT.DXGI_FORMAT_R8G8_UNORM : DXGI_FORMAT.DXGI_FORMAT_R8_UNORM :
             DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_NONE);
         description.Dimension = D3D12_RESOURCE_DIMENSION.D3D12_RESOURCE_DIMENSION_TEXTURE3D;
         description.DepthOrArraySize = (ushort)level.Depth;
@@ -229,18 +232,27 @@ internal sealed unsafe partial class GpuDevice
             var row = cells.Length / (level.Height * level.Depth);
             var pitch = (int)layouts[number].Footprint.RowPitch;
             for (var line = 0; line < level.Height * level.Depth; line++)
-                cells.AsSpan(line * row, row).CopyTo(new(mapped + layouts[number].Offset + line * pitch, row));
+            {
+                var target = mapped + layouts[number].Offset + line * pitch;
+                if (texture != 2 || !volume.Source.HasLeaves)
+                {
+                    cells.AsSpan(line * row, row).CopyTo(new(target, row));
+                    continue;
+                }
+                for (var cell = 0; cell < row; cell++)
+                    (target[2 * cell], target[2 * cell + 1]) = (cells[line * row + cell], level.Leaf[line * row + cell]);
+            }
             var source = new D3D12_TEXTURE_COPY_LOCATION
             {
                 pResource = _propVolumeStaging, Type = D3D12_TEXTURE_COPY_TYPE.D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
             };
             source.PlacedFootprint = layouts[number];
-            var target = new D3D12_TEXTURE_COPY_LOCATION
+            var place = new D3D12_TEXTURE_COPY_LOCATION
             {
                 pResource = destination, Type = D3D12_TEXTURE_COPY_TYPE.D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
             };
-            target.SubresourceIndex = (uint)number;
-            commands->CopyTextureRegion(&target, 0, 0, 0, &source, null);
+            place.SubresourceIndex = (uint)number;
+            commands->CopyTextureRegion(&place, 0, 0, 0, &source, null);
         }
         _propVolumeStaging->Unmap(0, null);
         RecordTransition(commands, destination, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COPY_DEST,
@@ -272,16 +284,40 @@ internal sealed unsafe partial class GpuDevice
         return volume.Reach * 1.01 * stream.Admission.LargestScaledRadius(asset) < (double)model.NearEnter * model.Radius;
     }
 
+    // Volumes take their shadows from the same maps as the other props. Without this pipeline the far meshes show them.
+    private void PreparePropVolumeShadows()
+    {
+        if (_propVolumePipeline == null || _propVolumeShadowedPipeline != null || _propVolumeShadowsUnavailable) return;
+        try
+        {
+            _propVolumeShadowedPipeline = CreatePropVolumePipeline("PropVolumeShadowed.ps.dxil");
+        }
+        catch (GpuNativeException) when (!IsRemoved)
+        {
+            _propVolumeShadowsUnavailable = true;
+        }
+    }
+
+    // The root has no room for more constants. Every scene of every frame in flight has its own slot behind the models.
+    private void BindPropVolumeShadows(ID3D12GraphicsCommandList* commands)
+    {
+        var offset = (PropVolumeModels + (uint)_nextFrame * SnowGroundSceneSlots + _snowGroundSlot) * PropVolumeConstantStride;
+        *(PropReceiverConstants*)(_propVolumeMapped + offset) = _propReceiver;
+        commands->SetGraphicsRootDescriptorTable(6, _shadowSrv->GetGPUDescriptorHandleForHeapStart());
+        commands->SetGraphicsRootConstantBufferView(7, _propVolumeConstants->GetGPUVirtualAddress() + offset);
+    }
+
     // Draws the references of one far group. The caller binds the ordinary pipeline again.
     private bool TryDrawPropVolumes(ID3D12GraphicsCommandList* commands, D3D12PropCells stream, int asset, int group, int start, int end,
         ulong references, in DrawConstants constants, out int draws)
     {
         draws = 0;
         var index = _propVolumes.Length == 0 ? -1 : Array.FindIndex(_propVolumes, volume => volume.Asset == asset);
-        if (index < 0 || !_propVolumes[index].IsReady || !StaysOutside(stream, asset, _propVolumes[index].Source)) return false;
+        if (index < 0 || !_propVolumes[index].IsReady || _propsReceive && _propVolumeShadowedPipeline == null ||
+            !StaysOutside(stream, asset, _propVolumes[index].Source)) return false;
         foreach (var texture in _propVolumes[index].Textures) ObserveUse((ID3D12Resource*)texture);
         ObserveUse(_propVolumeConstants);
-        commands->SetPipelineState(_propVolumePipeline);
+        commands->SetPipelineState(_propsReceive ? _propVolumeShadowedPipeline : _propVolumePipeline);
         commands->SetGraphicsRootSignature(_propVolumeRoot);
         fixed (DrawConstants* data = &constants)
             commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, data, 0);
@@ -293,6 +329,7 @@ internal sealed unsafe partial class GpuDevice
             _device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         commands->SetGraphicsRootDescriptorTable(4, table);
         commands->SetGraphicsRootConstantBufferView(5, _propVolumeConstants->GetGPUVirtualAddress() + (ulong)(index * PropVolumeConstantStride));
+        if (_propsReceive) BindPropVolumeShadows(commands);
 
         var spans = PropFadeSpansOf(start, end);
         var settled = new PropFadeConstants(_propVolumeEye, 1, 0, 0, 0, 1);
@@ -332,14 +369,19 @@ internal sealed unsafe partial class GpuDevice
         if (_propVolumeConstants == null)
         {
             _propVolumeConstants = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_UPLOAD,
-                Buffer(PropVolumeModels * PropVolumeConstantStride), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
+                Buffer((PropVolumeModels + (ulong)_frames.Length * SnowGroundSceneSlots) * PropVolumeConstantStride), D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_GENERIC_READ);
             ObserveResource(_propVolumeConstants, D3D12ResourceOwner.Props);
             _propVolumeMapped = MapProp(_propVolumeConstants);
             // One texture of four bytes per cell with its levels and aligned rows needs less than this.
             ChargePropVolumes(64 * 1024 + 1024 * 1024);
         }
+        _propVolumePipeline = CreatePropVolumePipeline("PropVolume.ps.dxil");
+    }
+
+    private ID3D12PipelineState* CreatePropVolumePipeline(string pixelName)
+    {
         var vertexShader = LoadShader("PropVolume.vs.dxil");
-        var pixelShader = LoadShader("PropVolume.ps.dxil");
+        var pixelShader = LoadShader(pixelName);
         fixed (byte* vs = vertexShader, ps = pixelShader)
         {
             var description = new D3D12_GRAPHICS_PIPELINE_STATE_DESC
@@ -368,10 +410,10 @@ internal sealed unsafe partial class GpuDevice
             description.RTVFormats[0] = UsesSceneColor ? SceneColorFormat : DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM;
             description.BlendState.RenderTarget[0].RenderTargetWriteMask = (byte)D3D12_COLOR_WRITE_ENABLE.D3D12_COLOR_WRITE_ENABLE_ALL;
             ID3D12PipelineState* pipeline = null;
-            var created = CreateGraphicsState(&description, &pipeline, "PropVolume.ps.dxil");
+            var created = CreateGraphicsState(&description, &pipeline, pixelName);
             if (created.Value < 0) Release(pipeline);
             Check(created, "Create prop volume pipeline");
-            _propVolumePipeline = PrepareOpticalPipelinePeer(pipeline, description, "PropVolume.ps.dxil");
+            return PrepareOpticalPipelinePeer(pipeline, description, pixelName);
         }
     }
 
@@ -392,7 +434,12 @@ internal sealed unsafe partial class GpuDevice
         {
             RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV, NumDescriptors = PropVolumeTextures, BaseShaderRegister = 4,
         };
-        var parameters = stackalloc D3D12_ROOT_PARAMETER[6];
+        // The two shadow maps lie at the start of the heap.
+        var shadows = new D3D12_DESCRIPTOR_RANGE
+        {
+            RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV, NumDescriptors = 2,
+        };
+        var parameters = stackalloc D3D12_ROOT_PARAMETER[8];
         parameters[0] = new()
         {
             ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
@@ -421,6 +468,18 @@ internal sealed unsafe partial class GpuDevice
         {
             ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_CBV, Descriptor = new() { ShaderRegister = 1 },
         };
+        // Only the pipeline with shadows reads the last two.
+        parameters[6] = new()
+        {
+            ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+            ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
+            DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &shadows },
+        };
+        parameters[7] = new()
+        {
+            ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_CBV,
+            ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL, Descriptor = new() { ShaderRegister = 2 },
+        };
         // Levels do not blend: a plant keeps one until it changes.
         var sampler = new D3D12_STATIC_SAMPLER_DESC
         {
@@ -435,7 +494,7 @@ internal sealed unsafe partial class GpuDevice
         };
         return CreateOpticalRoot(new D3D12_ROOT_SIGNATURE_DESC
         {
-            NumParameters = 6, pParameters = parameters, NumStaticSamplers = 1, pStaticSamplers = &sampler,
+            NumParameters = 8, pParameters = parameters, NumStaticSamplers = 1, pStaticSamplers = &sampler,
         });
     }
 
@@ -447,13 +506,14 @@ internal sealed unsafe partial class GpuDevice
         if (_propVolumeMapped != null) _propVolumeConstants->Unmap(0, null);
         ReleaseObservedResource(_propVolumeConstants);
         ReleaseObservedResource(_propVolumeStaging);
+        Release(_propVolumeShadowedPipeline);
         Release(_propVolumePipeline);
         Release(_propVolumeRoot);
         _propVolumes = [];
         _propVolumeCopy = (-1, 0);
         _propVolumeMapped = null;
         _propVolumeConstants = _propVolumeStaging = null;
-        _propVolumePipeline = null;
+        _propVolumePipeline = _propVolumeShadowedPipeline = null;
         _propVolumeRoot = null;
         ChargePropVolumes(0);
     }

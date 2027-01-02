@@ -7,23 +7,30 @@ namespace Groundwork.Rendering.D3D12.Tests;
 // Far props as volumes (#618) on a device.
 public sealed partial class PresentationSmokeTests
 {
-    private static readonly Lazy<(RenderMesh Near, RenderMesh Far, RenderPropVolume Volume)> VolumeTree = new(() =>
+    private static readonly Lazy<(RenderMesh Near, RenderMesh Far, RenderPropVolume Volume)> VolumeTree = new(() => CreateVolumeTree(255));
+    private static readonly Lazy<(RenderMesh Near, RenderMesh Far, RenderPropVolume Volume)> LeafyVolumeTree = new(() => CreateVolumeTree(51));
+
+    private static (RenderMesh Near, RenderMesh Far, RenderPropVolume Volume) CreateVolumeTree(byte opacity)
     {
-        var near = PropVolumeTests.Crown();
+        var near = PropVolumeTests.Crown(opacity);
         // Easy to tell from the near mesh and from the volume.
         var far = RenderMesh.Create(near.Positions, near.Indices, Enumerable.Repeat(0xffff00ffu, near.Positions.Length).ToArray());
         return (near, far, RenderPropVolume.Create(near));
-    });
+    }
 
     [TestMethod]
-    public void WarpPropVolumeShowsThePixelsOfTheReference()
+    [DataRow(false, 0)]
+    [DataRow(true, 0)]
+    [DataRow(false, 25)]
+    [DataRow(true, 25)]
+    public void WarpPropVolumeShowsThePixelsOfTheReference(bool sky, int lamp)
     {
-        var tree = VolumeTree.Value;
+        var tree = sky ? LeafyVolumeTree.Value : VolumeTree.Value;
         var placement = new PropPlacement(0, 0, new(.3f, -.2f, .1f), Quaternion.CreateFromYawPitchRoll(.7f, .2f, -.1f), .9f, 0xffc0e0ff);
         var sun = Vector3.Normalize(new(.6f, .5f, .5f));
         var tint = new Vector3(255, 224, 192) / 255;
         var origin = new Vector3(0, -2, -5);
-        using var f = VolumeFixture(blend: false, enter: 10, exit: 10, placement);
+        using var f = VolumeFixture(blend: false, enter: 10, exit: 10, placement, tree: tree);
         f.Props.SetFarVolume(1, 65_537, tree.Volume);
 
         // The far mesh stays until all three textures are on the device.
@@ -47,13 +54,19 @@ public sealed partial class PresentationSmokeTests
             var field = 2 * MathF.Atan(4 / (float)distance);
             var pixel = 2 * MathF.Tan(field / 2) / 64;
             var modelEye = Vector3.Transform(eye - origin - placement.Translation, back) / placement.Scale;
+            // The eye of the fixture stands on the axis of the planet.
+            var up = Vector3.UnitZ;
+            var place = eye + new Vector3(RenderSunlight.EyeOffset, 0);
+            var middle = origin + placement.Translation + Vector3.Transform((tree.Volume.Minimum + tree.Volume.Maximum) / 2, rotation) * placement.Scale;
+            var light = new RenderSunlight(lamp > 0 ? Vector3.Normalize(place - middle) : sun, new(.8f), new(.2f)) { EyeRangeMeters = lamp };
+            var ground = PropSkyLight.GroundLight(up, GroundReflectance, light);
             int covered = 0, outline = 0, wrong = 0;
             for (var y = 0; y < 64; y++)
                 for (var x = 0; x < 64; x++)
                 {
                     var direction = Vector3.Normalize(new((x + .5f - 32) * pixel, (32 - y - .5f) * pixel, -1));
                     var hit = tree.Volume.Trace(modelEye, Vector3.Transform(direction, back), pixel, RenderPropVolume.PlantOf(packed),
-                        Vector3.Transform(sun, back));
+                        Vector3.Transform(light.Direction, back), Vector3.Transform(up, back));
                     var shown = image.DepthAt(x, y) != 1f;
                     if (shown != hit.HasValue)
                     {
@@ -62,7 +75,13 @@ public sealed partial class PresentationSmokeTests
                     }
                     if (hit is not { } expected) continue;
                     covered++;
-                    var color = expected.Color * tint * (.2f + .8f * Math.Clamp(expected.Light, 0, 1)) * 255;
+                    var direct = 1f;
+                    if (lamp > 0)
+                        direct = lamp * lamp / (lamp * lamp + Vector3.DistanceSquared(place, eye + direction * expected.Distance * placement.Scale));
+                    var color = expected.Color * tint * 255 * (sky
+                        ? PropSkyLight.Evaluate(expected.Height, Math.Clamp(expected.Light, 0, 1), Math.Clamp(expected.Back, 0, 1),
+                            expected.Leaf, up, ground, light, direct)
+                        : new(.2f + .8f * direct * Math.Clamp(expected.Light, 0, 1)));
                     var actual = image.ColorAt(x, y);
                     var depth = -direction.Z * expected.Distance * placement.Scale;
                     // The projection of D3D12Renderer: near plane 0.1, far plane 100.
@@ -80,10 +99,94 @@ public sealed partial class PresentationSmokeTests
         {
             Position = new(0, 0, distance - 5),
             FieldOfView = 2 * MathF.Atan(4 / (float)distance), // The tree keeps its size.
-            Sunlight = new(sun, new(.8f), new(.2f)),
+            Sunlight = new(sun, new(.8f), new(.2f)) { EyeRangeMeters = lamp },
             PropSunlight = true,
+            PropGroundReflectance = sky ? GroundReflectance : null,
             TerrainShadows = false,
         }), f.Props.ReadStatistics());
+    }
+
+    [TestMethod]
+    [DataRow(12)]
+    [DataRow(25)]
+    public void WarpPropVolumeReceivesTheShadowsOfTheNearMesh(int distance)
+    {
+        var sun = Vector3.Normalize(new(.4f, .6f, .7f));
+        var middle = new Vector3(0, .6f, -5);
+        var right = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, sun));
+        // Terrain far up in the sunlight shades the right half of the tree and stays out of the image.
+        var terrain = PropShadowQuad(middle + 14 * sun + 2 * right, 2 * right, 4 * Vector3.Cross(sun, right));
+        var placement = new PropPlacement(0, 0, Vector3.Zero, Quaternion.Identity, 1, uint.MaxValue);
+        using var far = VolumeFixture(false, 10, 10, placement, tree: LeafyVolumeTree.Value, terrain: terrain);
+        using var near = VolumeFixture(false, 60, 60, placement, tree: LeafyVolumeTree.Value, terrain: terrain);
+        far.Props.SetFarVolume(1, 65_537, LeafyVolumeTree.Value.Volume);
+        for (var frame = 0; frame < 3; frame++)
+        {
+            Draw(far, true, true);
+            Draw(near, true, true);
+        }
+
+        var lit = Draw(far, false, false);
+        Assert.AreEqual((1, 1), (far.Props.ReadStatistics().FarVolumes, far.Props.ReadStatistics().Draws));
+        AssertPropUvSamePixels(Draw(far, false, false, maps: false), Draw(far, true, false, maps: false));
+        var shaded = Draw(far, true, false);
+        var ambient = Draw(far, false, false, direct: 0);
+        int dark = 0, bright = 0, between = 0;
+        for (var y = 0; y < 64; y++)
+            for (var x = 0; x < 64; x++)
+            {
+                Assert.AreEqual(lit.DepthAt(x, y), shaded.DepthAt(x, y));
+                if (lit.DepthAt(x, y) == 1f) continue;
+                // Green shows the most.
+                var (least, color, most) = (ambient.ColorAt(x, y)[1], shaded.ColorAt(x, y)[1], lit.ColorAt(x, y)[1]);
+                Assert.IsTrue(color >= least - 1 && color <= most + 1, $"Pixel {x},{y}: {least} {color} {most}");
+                if (most < least + 8) continue;
+                // Half a meter on both sides of the edge is not counted.
+                var ahead = .1f / (1 - lit.DepthAt(x, y) * .999f);
+                var along = Vector3.Dot(new Vector3((x + .5f - 32) / 8 / distance * ahead, 0, distance - 5 - ahead) - middle, right);
+                if (along > .5f) { dark++; Assert.AreEqual(least, color, 1, $"Shadow at {x},{y}"); }
+                else if (along < -.5f && color > least + 2) bright++;
+                if (color > least + 2 && color < most - 2) between++;
+            }
+        Assert.IsGreaterThan(50, dark);
+        Assert.IsGreaterThan(50, bright);
+        Assert.IsGreaterThan(5, between);
+
+        // With all options the mean light stays the same where the volume replaces the near mesh.
+        var (volume, mesh) = (Mean(Draw(far, true, true)), Mean(Draw(near, true, true)));
+        Assert.AreEqual(0, near.Props.ReadStatistics().FarVolumes);
+        for (var channel = 0; channel < 3; channel++)
+            Assert.AreEqual(1, volume[channel] / mesh[channel], .1, $"Channel {channel}: {volume} instead of {mesh}");
+
+        OffscreenFrame Draw(PropUvFixture f, bool receive, bool sky, bool maps = true, float direct = .8f)
+        {
+            var image = f.DrawLit(null, camera => camera with
+            {
+                Position = new(0, 0, distance - 5),
+                FieldOfView = 2 * MathF.Atan(4f / distance),
+                Sunlight = new(sun, new(direct), new(.2f)),
+                PropSunlight = true, PropShadows = true, TerrainShadows = maps, PropReceiveShadows = receive,
+                PropGroundReflectance = sky ? GroundReflectance : null,
+            });
+            SavePropUvArtifact(image, $"warp-volume-shadow-{distance}-{(f == far ? "volume" : "mesh")}-{receive}-{sky}");
+            return image;
+        }
+
+        static Vector3 Mean(OffscreenFrame image)
+        {
+            Vector3 sum = default;
+            var count = 0;
+            for (var y = 0; y < 64; y++)
+                for (var x = 0; x < 64; x++)
+                {
+                    if (image.DepthAt(x, y) == 1f) continue;
+                    var color = image.ColorAt(x, y);
+                    sum += new Vector3(color[0], color[1], color[2]);
+                    count++;
+                }
+            Assert.IsGreaterThan(200, count);
+            return sum / count;
+        }
     }
 
     [TestMethod]
@@ -254,12 +357,13 @@ public sealed partial class PresentationSmokeTests
     }
 
     // One tree whose foot stands two meters below the eye, five meters behind the origin.
-    private static PropUvFixture VolumeFixture(bool blend, float enter, float exit, PropPlacement placement, bool foreground = false)
+    private static PropUvFixture VolumeFixture(bool blend, float enter, float exit, PropPlacement placement, bool foreground = false,
+        (RenderMesh Near, RenderMesh Far, RenderPropVolume Volume)? tree = null, RenderMesh? terrain = null)
     {
-        var tree = VolumeTree.Value;
-        return new(true, foregroundReference: foreground, terrain: new([new(RenderMesh.Create([], []), Vector3.Zero)]), cells: world =>
+        var (near, other, _) = tree ?? VolumeTree.Value;
+        return new(true, foregroundReference: foreground, terrain: new([new(terrain ?? RenderMesh.Create([], []), Vector3.Zero)]), cells: world =>
         {
-            var cells = new D3D12PropCells(new(1, 1, 1, 2, 2), 1, 42, 1, [new(new(1, 65_537, 5, 90, enter, exit), tree.Near, tree.Far)
+            var cells = new D3D12PropCells(new(1, 1, 1, 2, 2), 1, 42, 1, [new(new(1, 65_537, 5, 90, enter, exit), near, other)
             {
                 CastsShadow = true,
                 BlendsMeshes = blend,

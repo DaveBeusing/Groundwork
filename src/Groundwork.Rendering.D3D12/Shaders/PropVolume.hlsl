@@ -31,6 +31,19 @@ cbuffer PropVolume : register(b1)
     float4 VolumeLights[4]; // sunlight for the same views
 };
 
+#if defined(PROP_SHADOWS)
+// PropReceiverConstants in GpuPropShadowReceiver.cs, as in Cube.hlsl.
+cbuffer PropReceiver : register(b2)
+{
+    float3 PropNearShadow;
+    float PropShadowStart;
+    float3 PropFarShadow;
+    float PropShadowInverseDepth;
+};
+Texture2D<float> NearDepth : register(t0);
+Texture2D<float> FarDepth : register(t1);
+#endif
+
 struct PropReference
 {
     float3 CellOffset;
@@ -40,7 +53,7 @@ ByteAddressBuffer PropPayloads : register(t2);
 StructuredBuffer<PropReference> PropReferences : register(t3);
 Texture3D<float4> VolumeCover : register(t4); // optical depth along x, y and z, lean between x and y
 Texture3D<float4> VolumeColor : register(t5); // linear color, lean between x and z
-Texture3D<float> VolumeLean : register(t6);   // lean between y and z
+Texture3D<float2> VolumeLean : register(t6);  // lean between y and z, share of leaves or zero
 SamplerState VolumeSampler : register(s0);
 
 #include "PropPosition.hlsli"
@@ -52,6 +65,7 @@ static const float MaximumDepth = 6.25;
 static const float EmptyDepth = 0.01;
 static const float OpaqueRest = 0.03;
 static const float Raggedness = 0.6;
+static const float ShadowCells = 1.75;
 static const float LevelCount = 4;
 
 struct VolumeVertex
@@ -66,6 +80,8 @@ struct VolumeVertex
     nointerpolation uint Plant : TEXCOORD4;
     nointerpolation uint Level : TEXCOORD5;
     nointerpolation float Ragged : TEXCOORD6;
+    nointerpolation float3 Up : TEXCOORD7; // zero without light from sky and ground
+    nointerpolation float4 Ground : TEXCOORD8; // light from the ground, sunlight that leaves share
 };
 
 struct VolumePixelOutput
@@ -81,6 +97,24 @@ float VolumeRandom(uint3 place, uint plant)
     bits = (bits ^ (bits >> 15)) * 0x5bd1e995u;
     bits ^= bits >> 14;
     return (bits & 0xffff) / 65536.0;
+}
+
+float2 SplitPropPair(float value)
+{
+    float high = floor(value / 4096);
+    return float2(high, value - high * 4096);
+}
+
+// PropSkyLight.cs explains the packed constants.
+void UnpackPropSky(out float3 up, out float3 ground)
+{
+    float2 flat = (SplitPropPair(FogDepth.w) - 2047) / 2047;
+    up = float3(flat, 1 - abs(flat.x) - abs(flat.y));
+    if (up.z < 0)
+        up.xy = (1 - abs(flat.yx)) * float2(flat.x < 0 ? -1 : 1, flat.y < 0 ? -1 : 1);
+    up = normalize(up);
+    float3 root = float3(SplitPropPair(SunDirect.w), SunAmbient.w) / 4095;
+    ground = 8 * root * root;
 }
 
 // The sides of the bounds that face the eye: up to three, with six vertices each.
@@ -99,7 +133,22 @@ VolumeVertex VSPropVolume(uint vertex : SV_VertexID, uint instance : SV_Instance
 
     VolumeVertex output;
     output.Eye = PropPositionLocal(PropFadeEye - reference.CellOffset - translation, 1, back, float3(0, 0, 0), float3(0, 0, 0)) / scale;
-    output.Sun = PropPositionLocal(SunDirection.xyz, 1, back, float3(0, 0, 0), float3(0, 0, 0));
+    // The lane of the sun holds the route, plus 16 for each metre of an eye light's range, as in Shade of Cube.hlsl.
+    float range = floor(SunDirection.w / 16);
+    float3 toLight = SunDirection.xyz;
+    // An eye light is far away for a volume, so one direction serves the whole plant.
+    if (range > 0)
+        toLight = normalize(toLight - PropPositionLocal((VolumeMinimum + VolumeMaximum) * 0.5, scale, q, translation, reference.CellOffset));
+    output.Sun = PropPositionLocal(toLight, 1, back, float3(0, 0, 0), float3(0, 0, 0));
+    output.Up = 0;
+    output.Ground = 0;
+    if (SunDirection.w - 16 * range > 4)
+    {
+        float3 up;
+        UnpackPropSky(up, output.Ground.rgb);
+        output.Ground.a = range > 0 ? 0 : 0.6 * saturate(dot(up, toLight));
+        output.Up = PropPositionLocal(up, 1, back, float3(0, 0, 0), float3(0, 0, 0));
+    }
     uint rgba = PropPayloads.Load(offset + 24);
     output.Color = Tint * (float4(rgba & 255, (rgba >> 8) & 255, (rgba >> 16) & 255, rgba >> 24) / 255);
     output.Plant = rotation.x * 31 + rotation.y * 17 + packedScale;
@@ -129,6 +178,48 @@ float VolumeForm(float3 a, float3 b, float3 squares, float3 mixed)
     return dot(a * b, squares) + mixed.x * (a.x * b.y + a.y * b.x) + mixed.y * (a.x * b.z + a.z * b.x) +
         mixed.z * (a.y * b.z + a.z * b.y);
 }
+
+#if defined(PROP_SHADOWS)
+// ComparePropShadow of Cube.hlsl without the plane of a triangle. The bias replaces it.
+float CompareVolumeShadow(Texture2D<float> map, float3 area, float3 local, float bias, float3 right, float3 up)
+{
+    if (area.z == 0)
+        return 1;
+    float2 uv = (float2(dot(local, right), dot(local, up)) - area.xy) * area.z * float2(0.5, -0.5) + 0.5;
+    float depth = (-dot(local, SunDirection.xyz) - PropShadowStart) * PropShadowInverseDepth;
+    if (any(uv < 0) || any(uv >= 1) || depth <= 0)
+        return 1;
+    depth = min(depth, 1) - bias * PropShadowInverseDepth;
+    float2 pixel = uv * 1024 - 0.5;
+    float2 base = floor(pixel);
+    float2 weight = pixel - base;
+    // The gather returns the texels below left, below right, above right and above left. Places outside of the map are lit.
+    float4 depths = map.Gather(VolumeSampler, (base + 1) / 1024).wzxy;
+    float4 x = base.x + float4(0, 1, 0, 1);
+    float4 y = base.y + float4(0, 0, 1, 1);
+    float4 inside = step(0, x) * (1 - step(1024, x)) * step(0, y) * (1 - step(1024, y));
+    float4 lit = max(step(depth, depths), 1 - inside);
+    return dot(lit, float4(1 - weight.x, weight.x, 1 - weight.x, weight.x) * float4((1 - weight.y).xx, weight.yy));
+}
+
+// The bands of PropShadowVisibility in Cube.hlsl.
+float VolumeShadowVisibility(float3 local, float distance, float bias)
+{
+    if (distance >= 64)
+        return 1;
+    float3 right = normalize(cross(abs(SunDirection.y) < 0.95 ? float3(0, 1, 0) : float3(1, 0, 0), -SunDirection.xyz));
+    float3 up = cross(-SunDirection.xyz, right);
+    float visibility = 1;
+    [branch] if (PropNearShadow.z > 0 && (distance < 26 || PropFarShadow.z == 0))
+        visibility = CompareVolumeShadow(NearDepth, PropNearShadow, local, bias, right, up);
+    [branch] if (PropFarShadow.z > 0 && (distance > 22 || PropNearShadow.z == 0))
+    {
+        float farVisibility = CompareVolumeShadow(FarDepth, PropFarShadow, local, bias, right, up);
+        visibility = PropNearShadow.z > 0 ? lerp(visibility, farVisibility, smoothstep(22, 26, distance)) : farVisibility;
+    }
+    return lerp(visibility, 1, smoothstep(60, 64, distance));
+}
+#endif
 
 VolumePixelOutput PSPropVolume(VolumeVertex input)
 {
@@ -164,6 +255,8 @@ VolumePixelOutput PSPropVolume(VolumeVertex input)
     float light = 0;
     float hit = 0;
     float3 color = 0;
+    bool sky = any(input.Up != 0);
+    float3 more = 0; // light on the other side, height of the seen side, share of leaves
     [loop] for (uint number = 0; number < steps; number++)
     {
         float at = start + (number + 0.5) * stride;
@@ -173,7 +266,8 @@ VolumePixelOutput PSPropVolume(VolumeVertex input)
         [branch] if (depth.x + depth.y + depth.z >= EmptyDepth)
         {
             float4 paint = VolumeColor.SampleLevel(VolumeSampler, place, input.Level);
-            float3 lean = (float3(cover.w, paint.w, VolumeLean.SampleLevel(VolumeSampler, place, input.Level)) * 255 - 128) / 127;
+            float2 rest = VolumeLean.SampleLevel(VolumeSampler, place, input.Level);
+            float3 lean = (float3(cover.w, paint.w, rest.x) * 255 - 128) / 127;
             // RenderPropVolume.Look explains the terms.
             float3 squares = depth * depth;
             float3 mixed = lean * float3(depth.x * depth.y, depth.x * depth.z, depth.y * depth.z);
@@ -184,7 +278,9 @@ VolumePixelOutput PSPropVolume(VolumeVertex input)
             float both = -VolumeForm(direction, input.Sun, squares, mixed) / total;
             float flat = saturate((3 * (dot(squares, squares) + 2 * dot(mixed, mixed)) / (total * total) - 1) / 2);
             float spread = (0.405 + 0.595 * flat) * max(0, seen * lit - both * both);
-            float sun = 0.5 * (both + sqrt(both * both + spread)) / (sqrt(seen) * (0.866 + 0.134 * flat));
+            float root = sqrt(both * both + spread);
+            float scale = 1 / (sqrt(seen) * (0.866 + 0.134 * flat));
+            float sun = 0.5 * (root + both) * scale;
 
             float part = passes * (1 - exp(-sqrt(max(square, 0)) * fit.w * stride / size));
             passes -= part;
@@ -192,6 +288,8 @@ VolumePixelOutput PSPropVolume(VolumeVertex input)
             hit += part * at;
             color += part * paint.rgb;
             light += part * sun;
+            [branch] if (sky)
+                more += part * float3(0.5 * (root - both) * scale, -VolumeForm(direction, input.Up, squares, mixed) / total * scale, rest.y);
             if (passes <= OpaqueRest) break;
         }
     }
@@ -211,10 +309,36 @@ VolumePixelOutput PSPropVolume(VolumeVertex input)
     output.Color = float4(color / sum * fit.rgb, 1) * input.Color;
     // The light of Shade in Cube.hlsl. Only the direction of the surface comes from the cells.
     float sunlight = CloudSunlight(local);
+#if defined(PROP_SHADOWS)
+    // The first surfaces lie in front of this mean and must not shade it.
+    float unit = length(input.Local - PropFadeEye) / reach;
+    sunlight *= VolumeShadowVisibility(local, clipped.w, 0.1 + ShadowCells * sqrt(size * VolumeCellSize) * unit);
+#endif
     if (SunDirection.w <= 0)
         output.Color.rgb *= 1 - CloudShadowLight.rgb * (1 - sunlight);
     else
-        output.Color.rgb *= SunAmbient.rgb + SunDirect.rgb * (saturate(light / sum * lightFit) * sunlight);
+    {
+        float3 direct = SunDirect.rgb * sunlight;
+        float range = floor(SunDirection.w / 16);
+        if (range > 0)
+        {
+            float3 toLight = SunDirection.xyz - local;
+            direct *= range * range / (range * range + dot(toLight, toLight));
+        }
+        float front = saturate(light / sum * lightFit);
+        [branch] if (sky)
+        {
+            // PropSkyLight.cs is the CPU reference.
+            more /= sum;
+            float3 ambient = lerp(input.Ground.rgb, SunAmbient.rgb, 0.5 + 0.5 * more.y);
+            float shared = range > 0 ? 0.6 * front : input.Ground.a;
+            float3 through = shared + 0.4 * front + float3(0.48, 0.52, 0.20) * ((1 - shared) * saturate(more.x * lightFit));
+            output.Color.rgb *= ambient + direct * lerp(front.xxx, through, 1 - (1 - more.z) * output.Color.a);
+            output.Color.a = 1;
+        }
+        else
+            output.Color.rgb *= SunAmbient.rgb + direct * front;
+    }
     if (FogColorOpacity.a > 0)
     {
         float amount = FogColorOpacity.a * saturate((clipped.w * FogDepth.z - FogDepth.x) * FogDepth.y);
