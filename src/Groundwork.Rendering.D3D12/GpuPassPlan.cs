@@ -304,14 +304,6 @@ internal static class GpuPassPlan
         if (shape.Underwater)
             Add(Underwater, [Input(Depth, RenderResourceState.ShaderRead)],
                 [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
-        // The jets read how far away the scene behind them is.
-        if (shape.Plumes)
-            Add(Plumes, [Input(Depth, RenderResourceState.ShaderRead)],
-                [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
-        // Parts end at the depth of the scene, and they bounce off it.
-        if (shape.Particles)
-            Add(Particles, [Input(Depth, RenderResourceState.ShaderRead)],
-                [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
         // The march ends at the depth of the scene, and the sun reaches the smoke through the shadow maps.
         if (shape.Smoke)
         {
@@ -320,6 +312,14 @@ internal static class GpuPassPlan
             if (far != ShadowPassKind.Disabled) inputs = inputs.Add(Input(FarMap, RenderResourceState.ShaderRead));
             Add(Smoke, inputs, [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
         }
+        // The jets read how far away the scene behind them is.
+        if (shape.Plumes)
+            Add(Plumes, [Input(Depth, RenderResourceState.ShaderRead)],
+                [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
+        // Parts end at the depth of the scene, and they bounce off it.
+        if (shape.Particles)
+            Add(Particles, [Input(Depth, RenderResourceState.ShaderRead)],
+                [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
         // The flash finds the ground by its depth. Rain in front of it takes the same light.
         if (shape.Lightning)
             Add(Lightning, [Input(Depth, RenderResourceState.ShaderRead)],
