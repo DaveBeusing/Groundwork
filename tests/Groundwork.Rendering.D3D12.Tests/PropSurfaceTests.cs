@@ -111,11 +111,12 @@ public sealed partial class PresentationSmokeTests
     public void WarpPropSurfacesCutTheShadowOfLeaves()
     {
         using var f = SurfaceProp(0x00808080, 1, default, SurfaceForTests, leaves: LeavesForTests);
+        Draw(false); // The first frame uploads the meshes, so the prop casts its shadow from the second one on.
         var whole = Draw(false);
         var cut = Draw(true);
         // The sun moves the shadow on the wall two metres to the left. Its first half metre is the empty quarter of the outline.
-        Assert.IsLessThan(Wall(whole, 3) - 20, Wall(whole, 9), "The whole leaf casts no shadow.");
-        Assert.AreEqual(Wall(whole, 3), Wall(cut, 9), 1, "The empty part of the outline casts a shadow.");
+        Assert.IsLessThan(Wall(whole, 3) - 20, Wall(whole, 8), "The whole leaf casts no shadow.");
+        Assert.AreEqual(Wall(whole, 3), Wall(cut, 8), 1, "The empty part of the outline casts a shadow.");
         Assert.AreEqual(Wall(whole, 14), Wall(cut, 14), 1, "The leaf casts no shadow.");
         // The map is reused between frames. The option must still reach it both ways.
         AssertPropUvSamePixels(whole, Draw(false));
