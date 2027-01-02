@@ -40,6 +40,10 @@ beds, cracks and veins of the [terrain grain](terrain-grain.md). Their strength 
 its share, so gravel or soil on rock covers them. The other kinds ignore the
 option. The texture replaces the slope and light of the fine grain layers.
 
+**Cliffs.** With `VolumeCamera.TerrainCliffRadiusMeters` the third kind also gets the
+[ribs and ledges](terrain-grain.md) of distant walls, scaled by its share. Parts
+smaller than 8 m are left out, because the texture and its larger copy show them.
+
 **Distance.** Mips and 4x anisotropic filtering remove the structure before it
 becomes smaller than a pixel. A kind can name a copy of its texture that is
 several times larger. The copy takes over just before the texture turns flat, so
@@ -58,4 +62,4 @@ pass, and 0.27 ms with the rock structure. The limit without that structure is
 0.3 ms. `benchmarks/Measure-OpticalEffects.ps1` shows it as `terrainUs` of
 `ground-textures` minus `ground`. The foreground route draws the terrain twice,
 so a frame pays it twice. Steep ground with two projections and the change to the
-larger copy are not measured.
+larger copy are not measured, and neither are cliffs on textures.

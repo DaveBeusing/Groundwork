@@ -124,6 +124,63 @@ public sealed partial class PresentationSmokeTests
     }
 
     [TestMethod]
+    public void WarpGroundTexturesShowCliffsOnDistantRock()
+    {
+        const int rock = 2, soil = 1;
+        PlanetVector wall = new(CliffRadius + 200, 0, 0);
+        var origin = At(wall);
+        using var gpu = new GpuDevice(warp: true, enableDebugLayer: true, enableDred: true,
+            region: Plane(origin, rock), groundTextures: GroundSquares());
+        var (plain, cliffs) = (Read(origin, false), Read(origin, true));
+        Assert.IsGreaterThan(3, Difference(plain, cliffs), "Textured rock at 300 m must show its ribs and ledges.");
+        var mean = GroundStatistics(plain).Mean;
+        Assert.AreEqual(mean, GroundStatistics(cliffs).Mean, 0.15 * mean, "Cliffs must keep the brightness of the terrain.");
+        Assert.AreEqual(255, (int)cliffs.ColorAt(80, 48)[3], "The radius reached the opacity of the scene.");
+
+        // Textures and cliffs both belong to the planet, not to the local origin.
+        var moved = At(new(wall.X - 180, 300, 70));
+        Assert.AreNotEqual(origin.Origin, moved.Origin);
+        Replace(Plane(moved, rock));
+        Assert.IsLessThan(1.5, Difference(cliffs, Read(moved, true)), "The ground moved with the origin.");
+
+        Replace(Plane(origin, soil));
+        Assert.IsLessThan(0.1, Difference(Read(origin, false), Read(origin, true)), "Only rock has cliffs.");
+        Assert.IsNull(gpu.CaptureDred());
+
+        void Replace(RenderMeshRegion region)
+        {
+            var old = gpu.ActiveMeshGeometry;
+            gpu.ActiveMeshGeometry = gpu.PrepareMeshGeometry(region);
+            old?.Dispose();
+        }
+
+        OffscreenFrame Read(PlanetLocalFrame local, bool enabled)
+        {
+            var camera = CliffCamera(local, new(wall.X, wall.Y, wall.Z + 300), enabled) with { GroundTextures = true };
+            Assert.IsTrue(D3D12Renderer.TryCreateVolumeFrame(camera, 1, out var frame));
+            return GpuDevice.RenderOffscreen(gpu, 160, 96, frame);
+        }
+
+        RenderMeshRegion Plane(PlanetLocalFrame local, int kind) =>
+            new([new(GroundWall(local, GroundTextureSet.Blend(kind, 0, 0), 0xffffff).Instances[0].Mesh, local.ToLocal(wall))]);
+
+        static PlanetLocalFrame At(PlanetVector place)
+        {
+            Assert.IsTrue(PlanetLocalFrame.Create(default).TryRebase(place, out var frame));
+            return frame;
+        }
+
+        static double Difference(OffscreenFrame first, OffscreenFrame second)
+        {
+            double sum = 0;
+            for (var y = 0; y < 96; y++)
+                for (var x = 0; x < 160; x++)
+                    sum += Math.Abs(first.ColorAt(x, y)[0] - second.ColorAt(x, y)[0]);
+            return sum / (96 * 160);
+        }
+    }
+
+    [TestMethod]
     public void WarpGroundTexturesStayWithTheSessionAndNeedADeviceWithThem()
     {
         var origin = PlanetLocalFrame.Create(default);
