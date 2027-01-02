@@ -123,6 +123,28 @@ public sealed partial class PresentationSmokeTests
         });
     }
 
+    /// <summary>Props that receive the shadow of the sun have pipelines of their own. A lamp lights them the same, in the shadow
+    /// and beside it.</summary>
+    [TestMethod]
+    public void WarpLampsLightPropsThatReceiveShadows()
+    {
+        using var fixture = ShadowReceiver(default);
+        var lamp = new RenderLamp(new(-0.4f, 0.3f, -4), new(0.1f, 0.06f, 0.03f), 4);
+        var grid = new RenderLampGrid();
+        grid.Build([lamp], Matrix4x4.CreatePerspectiveFieldOfView(0.8f, 1, 0.1f, 100), default, 64, 64);
+        var picture = fixture.DrawLit(null, camera => View(camera, far: false) with { PropReceiveShadows = true, Lamps = [lamp] });
+        foreach (var (left, right, sun) in new[] { (19, 24, .8 * .8944), (28, 36, 0) })
+        for (var y = 30; y < 35; y++)
+        for (var x = left; x < right; x++)
+        {
+            var half = MathF.Tan(0.4f) * 5;
+            var light = grid.LightOfAll(new(((x + 0.5f) / 32 - 1) * half, (1 - (y + 0.5f) / 32) * half, -5), Vector3.UnitZ);
+            Assert.IsGreaterThan(0.01f, light.X);
+            for (var channel = 0; channel < 3; channel++)
+                Assert.AreEqual(Math.Min(255, 255 * (.15 + sun + light[channel])), picture.ColorAt(x, y)[channel], 2.0, $"Pixel {x}, {y}");
+        }
+    }
+
     /// <summary>A material must answer a lamp as it answers the sun from the same side with the same strength.</summary>
     [TestMethod]
     [DataRow("prop")]
