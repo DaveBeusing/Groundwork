@@ -12,7 +12,7 @@ static const int TemporalCloudScale = 2;
 
 cbuffer TemporalCloudFrame : register(b1)
 {
-    float4 TemporalEyeMotion;    // camera motion since the last frame in planet radii, one if history is usable
+    float4 TemporalEyeMotion;    // camera motion since the last frame in planet radii, one if history is usable, two if a flash lights it or this frame
     float4 TemporalForward;      // rows that turn a position into forward, right and up shares of the last camera
     float4 TemporalRight;
     float4 TemporalUp;
@@ -282,6 +282,10 @@ TemporalCloudResolved TemporalCloudResolvePS(SkyVertex input)
         float2 place = (view.yz / max(view.x, 1e-20) - VolumeScreen.zw) / VolumeScreen.xy;
         float motion = length(place - (float2(pixel) + 0.5));
         float keep = saturate((TemporalLostMotion - motion) / (TemporalLostMotion - TemporalSharpMotion));
+        // A flash comes and goes between two frames. Only the detail of the last one is of use then, and only where all
+        // neighbours give the light of this one.
+        bool flash = TemporalEyeMotion.w > 1;
+        if (flash && weights <= 0.99) keep = 0;
         TemporalCloudValue history, base;
         [branch] if (view.x > 0 && keep > (partial ? 0.99 : 0) && TryLoadLastFrame(place, (pixel & 1) != marched, ground, history, base))
         {
@@ -289,7 +293,7 @@ TemporalCloudResolved TemporalCloudResolvePS(SkyVertex input)
             // part alike, at every edge. A share that follows the contrast of a channel leaves coloured dots.
             if (weights > 0.99)
             {
-                float moving = saturate((motion - TemporalStillMotion) / 0.1);
+                float moving = flash ? 1 : saturate((motion - TemporalStillMotion) / 0.1);
                 history.shown += moving * (coarse.shown - base.shown);
                 history.transmission += moving * (coarse.transmission - base.transmission);
                 // A large exchange means that the last frame shows another place. Its detail would leave dots and frames
@@ -301,7 +305,7 @@ TemporalCloudResolved TemporalCloudResolvePS(SkyVertex input)
             // Values that no marched neighbour supports are old. A still image keeps detail between the marched pixels.
             // Ground keeps its value as it is, because a bright pixel between dark neighbours is no error. It is marched again
             // after four frames, so no old light remains.
-            float slack = motion < TemporalStillMotion ? ground > 0 ? 1000 : 9 : 1;
+            float slack = !flash && motion < TemporalStillMotion ? ground > 0 ? 1000 : 9 : 1;
             float4 margin = slack * (0.5 * (highest.shown - lowest.shown) + 0.01);
             history.shown = clamp(history.shown, lowest.shown - margin, highest.shown + margin);
             margin = slack * (0.5 * (highest.transmission - lowest.transmission) + 0.01);

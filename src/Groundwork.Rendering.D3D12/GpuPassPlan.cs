@@ -16,7 +16,7 @@ internal readonly record struct GpuPassShape(
     bool Water = false, bool Underwater = false, bool CompositeOwnsOpaque = false,
     bool PropShadows = false, bool PropsReceiveShadows = false, bool TemporalAntialiasing = false,
     bool ImageExposure = false, bool ImageGlow = false, bool UserInterface = false,
-    bool PresentedScene = false, bool Lightning = false, bool Smoke = false, bool NearLight = false, bool Spray = false, bool Particles = false, bool Plumes = false, ShadowPassKind LampShadows = ShadowPassKind.Disabled);
+    bool PresentedScene = false, bool Lightning = false, bool Smoke = false, bool NearLight = false, bool Spray = false, bool Particles = false, bool Plumes = false, bool CompositeLightsGround = false, ShadowPassKind LampShadows = ShadowPassKind.Disabled);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -31,7 +31,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Copy = new(8);
     internal static readonly RenderPassId Present = new(9);
     internal static readonly RenderPassId Readback = new(10);
-    internal const int LastPassId = 38;
+    internal const int LastPassId = 39;
     internal static readonly RenderPassId TransparentProps = new(11);
     internal static readonly RenderPassId DepthClear = new(12);
     internal static readonly RenderPassId OpaqueWithSky = new(13);
@@ -48,6 +48,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId ForegroundWaterCopy = new(24);
     internal static readonly RenderPassId UserInterface = new(26);
     internal static readonly RenderPassId Smoke = new(30);
+    internal static readonly RenderPassId LightningGround = new(39);
     internal static readonly RenderPassId Lightning = new(31);
     internal static readonly RenderPassId Spray = new(25);
     internal static readonly RenderPassId AmbientOcclusion = new(27);
@@ -342,6 +343,18 @@ internal static class GpuPassPlan
                 // The only part of the replayed world that can show here. It ends at the finished depth, water included.
                 if (shape.CompositeOwnsOpaque)
                     AddLegacySky();
+                // Clouds and fog in front of the ground follow. They take light of their own and dim this one. Both opaque
+                // passes of the foreground route end at the same depth, so one pass lights both images. The composite of cloud
+                // layers lights the ground that it reads by itself, so only the kept image is left, if there is one.
+                if (shape.Lightning)
+                {
+                    ImmutableArray<RenderPassOutput> images = shape.CompositeLightsGround ? [] :
+                        [Output(drawColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)];
+                    if (shape.ForegroundReplay && !shape.CompositeOwnsOpaque)
+                        images = images.Add(Output(worldColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load));
+                    if (!images.IsEmpty)
+                        Add(LightningGround, [Input(Depth, RenderResourceState.ShaderRead)], images);
+                }
             }
         }
         // Opaque depth rejects hidden background fragments before atmosphere
@@ -383,7 +396,7 @@ internal static class GpuPassPlan
             if (far != ShadowPassKind.Disabled) inputs = inputs.Add(Input(FarMap, RenderResourceState.ShaderRead));
             Add(Smoke, inputs, [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
         }
-        // The flash finds the ground by its depth. Rain in front of it takes the same light.
+        // Bolts shine through the finished scene, and only rain falls in front of them.
         if (shape.Lightning)
             Add(Lightning, [Input(Depth, RenderResourceState.ShaderRead)],
                 [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
