@@ -76,33 +76,53 @@ public sealed class NearLightTests
         }
     }
 
-    /// <summary>A closed room that sends back all light. Its light goes from frame to frame as it will on the GPU, with few samples.</summary>
+    /// <summary>In a closed white room no single slice gives back more than it read. Weights that only add up to one on average fail here.</summary>
+    [TestMethod]
+    public void ASliceNeverWeighsMoreThanOne()
+    {
+        var (view, depth) = Room();
+        for (var index = 0; index < RoomWidth * RoomHeight; index++)
+        for (var steps = 4; steps <= 64; steps *= 4)
+        {
+            var sample = NearLight.Gather(view, depth, (_, _) => Vector3.One, index % RoomWidth, index / RoomWidth, 1, steps, _ => Chance(index * 7919));
+            Assert.IsLessThanOrEqualTo(1.00001f, sample.Light.X + sample.Open, $"Pixel {index} with {steps} steps");
+        }
+    }
+
+    /// <summary>The light of a closed white room goes from frame to frame as it will on the GPU, with few samples. Its brightest
+    /// pixel can never grow. The sum has no such bound, as one bright pixel can light many, but it does not grow in this room.</summary>
     [TestMethod]
     [DataRow(1, 4)]
     [DataRow(2, 8)]
     [DataRow(8, 16)]
-    public void AWhiteRoomNeverGainsEnergy(int slices, int steps)
+    public void AWhiteRoomNeverGetsBrighter(int slices, int steps)
     {
-        const int width = 64, height = 36;
-        var camera = new Camera(new(0.3f, 1.2f, 1.8f), new(-0.1f, -0.15f, -1), width, height);
-        var view = new NearLightView(width, height, 1, Near, Far, 10, 0.5f);
-        // Walls at -2 and 2, ground at 0 and ceiling at 3.
-        var (depth, _) = camera.Draw(ray => (MathF.Min(MathF.Min(Way(ray.X, camera.Eye.X, -2, 2), Way(ray.Y, camera.Eye.Y, 0, 3)), Way(ray.Z, camera.Eye.Z, -2, 2)), 0));
+        var (view, depth) = Room();
         var random = new Random(622);
-        var light = Enumerable.Range(0, width * height).Select(_ => new Vector3(random.NextSingle(), 1, random.NextSingle() < 0.02f ? 50 : 0)).ToArray();
+        var light = Enumerable.Range(0, RoomWidth * RoomHeight).Select(_ => new Vector3(random.NextSingle(), 1, random.NextSingle() < 0.02f ? 50 : 0)).ToArray();
         for (var frame = 0; frame < 12; frame++)
         {
             var next = new Vector3[light.Length];
-            Parallel.For(0, light.Length, index => next[index] = NearLight.Gather(view, depth, (x, y) => light[y * width + x],
-                index % width, index / width, slices, steps, slice => Chance(index * 7919 + frame * 104729 + slice)).Light);
+            Parallel.For(0, light.Length, index => next[index] = NearLight.Gather(view, depth, (x, y) => light[y * RoomWidth + x],
+                index % RoomWidth, index / RoomWidth, slices, steps, slice => Chance(index * 7919 + frame * 104729 + slice)).Light);
             foreach (var channel in new Func<Vector3, float>[] { color => color.X, color => color.Y, color => color.Z })
             {
                 Assert.IsLessThanOrEqualTo(light.Max(channel), next.Max(channel), $"Brightest pixel in frame {frame}");
-                Assert.IsLessThanOrEqualTo(light.Sum(channel), next.Sum(channel), $"Energy in frame {frame}");
+                Assert.IsLessThanOrEqualTo(light.Sum(channel), next.Sum(channel), $"Sum in frame {frame}");
                 Assert.IsGreaterThan(0, next.Sum(channel), $"Light in frame {frame}");
             }
             light = next;
         }
+    }
+
+    private const int RoomWidth = 64, RoomHeight = 36;
+
+    // Walls at -2 and 2, ground at 0 and ceiling at 3.
+    private static (NearLightView View, Func<int, int, float> Depth) Room()
+    {
+        var camera = new Camera(new(0.3f, 1.2f, 1.8f), new(-0.1f, -0.15f, -1), RoomWidth, RoomHeight);
+        var (depth, _) = camera.Draw(ray => (MathF.Min(MathF.Min(Way(ray.X, camera.Eye.X, -2, 2), Way(ray.Y, camera.Eye.Y, 0, 3)), Way(ray.Z, camera.Eye.Z, -2, 2)), 0));
+        return (new(RoomWidth, RoomHeight, 1, Near, Far, 10, 0.5f), depth);
 
         static float Way(float ray, float from, float low, float high) => ray == 0 ? float.PositiveInfinity : ((ray < 0 ? low : high) - from) / ray;
     }

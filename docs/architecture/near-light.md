@@ -18,7 +18,8 @@ The reference follows Therrien, Levesque and Gilet, "Screen Space Indirect Light
 A random direction by the cosine picks the slice. The chance of a slice is then its share of all light, and every slice has the same
 weight. The usual way picks slices evenly and weighs them afterwards. With few slices these weights can add up to more than one,
 and light that is fed back from frame to frame can grow. Here the result is a mean of colors that were read, with black for what is
-missing. It is never brighter than the brightest of them, for any number of slices and steps.
+missing. It is never brighter than the brightest of them, for any number of slices and steps. This holds for each pixel. The sum over
+the image has no such bound, because one bright pixel can light many others.
 
 ## Measured against exact values
 
@@ -32,6 +33,9 @@ share of the sky that the ball takes, `r² h / d³`.
 | Beside the ball, 0.9 m and 1.5 m | 0.5 m | 1.10 and 1.04 | 1.13 and 1.04 |
 | Beside the ball, 0.9 m and 1.5 m | 1 m | 1.42 and 1.56 | 1.46 and 1.56 |
 
+The values depend on the view. From a second one, 1 m to the side and 2.5 m high, the light in front of the ball is 1.017 to 1.049 times
+the exact value.
+
 Flat ground alone stays open to 1 % and lights itself by less than 1 %.
 
 ## Limits
@@ -41,7 +45,8 @@ Flat ground alone stays open to 1 % and lights itself by less than 1 %.
 - The search misses what lies between two steps. In front of the ball 16 steps give 60 to 94 % of the exact light and 8 steps give 31 to
   72 %, both with a thickness of 0.5 m. The GPU pass needs more steps near the place, a smaller radius, or a fill between neighbouring
   steps on the same surface.
-- For the same reason a closed white room does not keep its light. It loses more than half in each frame with 8 slices and 16 steps.
-  The result is too dark and never too bright.
+- A closed white room does not keep its light. In the test room a white image gives back 34 % with 8 slices and 16 steps, and 46 % with 64
+  slices and 512 steps. Most of the loss comes from walls outside the image, which leave half of the directions open, and a smaller part
+  from the steps. The result is too dark and never too bright.
 
 The GPU pass follows after the ambient occlusion and the frame history that it builds on.
