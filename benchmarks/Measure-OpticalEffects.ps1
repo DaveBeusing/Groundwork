@@ -99,6 +99,7 @@ try {
             temporalUs = Get-Median @($_.Group.MedianTemporalMicroseconds)
             cloudShadowUs = Get-Median @($_.Group.MedianCloudShadowMicroseconds)
             imageUs = Get-Median @($_.Group.MedianImageMicroseconds)
+            bouncedLightUs = Get-Median @($_.Group.MedianBouncedLightMicroseconds)
             lampShadowUs = Get-Median @($_.Group.MedianLampShadowMicroseconds)
         }
     })

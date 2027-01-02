@@ -62,10 +62,10 @@ public sealed partial class PresentationSmokeTests
         new Vector3(.02f), new Vector3(.1f, .15f, .2f));
 
     private static Task<VolumeAuroraNativeRun> StartGroundFogRun(D3D12SceneColorOutput? sceneColor = null,
-        bool warp = true, bool measured = false, GroundTextureSet? groundTextures = null) =>
+        bool warp = true, bool measured = false, GroundTextureSet? groundTextures = null, bool bouncedLight = false) =>
         VolumeAuroraNativeRun.Start(warp, naturalProfile: true, foregroundPreview: true, naturalWidth: 4,
             naturalSelectionCenter: new(16, 4136.744680851064, 16), preparedGroundFog: GroundFogFootprint, sceneColor: sceneColor,
-            measured: measured, groundTextures: groundTextures);
+            measured: measured, groundTextures: groundTextures, bouncedLight: bouncedLight);
 
     private static (VolumeCamera Camera, RenderSky Sky) GroundFogView(VolumeAuroraNativeRun run)
     {

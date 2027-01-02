@@ -98,6 +98,10 @@ public readonly record struct VolumeCamera(VolumeViewIdentity View, PlanetVector
     /// <summary>Optional shade of the cloud layers of <see cref="Sky"/> on terrain and props.</summary>
     public RenderCloudShadows? CloudShadows { get; init; }
 
+    /// <summary>Optional light that the ground around gives back, in place of the even ambient light. Needs <see cref="Sunlight"/>
+    /// and <see cref="D3D12DiagnosticsOptions.BouncedLight"/>.</summary>
+    public RenderBouncedLight? BouncedLight { get; init; }
+
     /// <summary>Lamps, fires and other lights near the camera, in metres from the origin of its local frame. They light
     /// terrain and props, and cast no shadows yet. See <see cref="RenderScene.Lamps"/>.</summary>
     public ImmutableArray<RenderLamp> Lamps { get; init; }
@@ -449,6 +453,8 @@ public sealed partial class D3D12Renderer
                 // The preparation must not outlive the lease or the packing slot of this call.
                 _ = fog?.GetAwaiter().GetResult();
             }
+            if (pack is not null && _diagnosticsOptions.BouncedLight)
+                pack.AddBouncedSurface(installed);
             if (pack is null)
                 return colorRejected ? MeshReplacementSubmissionResult.InvalidRegion : MeshReplacementSubmissionResult.Backpressure;
             lock (_volumeGate)
@@ -653,6 +659,7 @@ public sealed partial class D3D12Renderer
             AmbientOcclusion = camera.AmbientOcclusion,
             NearLight = camera.NearLight,
             CloudShadows = camera.Sunlight is { EyeRangeMeters: > 0 } ? null : camera.CloudShadows,
+            BouncedLight = camera.BouncedLight,
             Sunlight = camera.Sunlight,
             Lamps = camera.Lamps,
             TerrainMaterial = camera.TerrainMaterial,
@@ -1095,6 +1102,7 @@ public sealed partial class D3D12Renderer
         _retirementHooks?.BeforeVolumeUpload?.Invoke(gpu);
         uploadTrace?.Begin(traceEpoch, traceGeneration);
         var prepared = gpu.PrepareVolumeGeometry(candidate.Pack, candidate.NativeLimit, new(uploadTrace, traceEpoch, traceGeneration));
+        prepared.BouncedSurface = candidate.Pack.BouncedSurface;
         uploadTrace?.Record(GpuVolumeUploadTraceEvent.Prepared, traceEpoch, traceGeneration);
         if (!watchdog.Complete())
         {

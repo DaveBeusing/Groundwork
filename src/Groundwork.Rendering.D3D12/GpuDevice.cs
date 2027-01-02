@@ -375,6 +375,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             prepareSingleAxis: frame.Sky is null, props: hasProps);
         var water = PrepareWater(frame);
         _recordingCloudShadow = PrepareCloudShadow(frame);
+        _recordingBouncedLight = PrepareBouncedLight(frame);
         PreparePropWind(frame.Scene);
         PrepareImageEffects(sceneTarget, frame);
         if (frame.Scene is { } propShadowScene)
@@ -414,7 +415,8 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             Particles: PrepareParticles(frame),
             Plumes: PreparePlumes(frame));
         // An interface covers the scene, so its buffer is no source for the next frame.
-        var reusableColor = _recordingOptical || UsesSceneColor || shape.UserInterface ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
+        // The bounced light goes on changing in a still view, also outside of the changed ground.
+        var reusableColor = _recordingOptical || UsesSceneColor || shape.UserInterface || _recordingBouncedLight ? null : ReusableAtlasColor(target, frame, shape, damageReadbackForTests);
         // A rebuilt cascade must run even when a physical back buffer still
         // contains the exact output of this scene and its old cascades.
         var reuseColor = !damageReadbackForTests && shape.Near != ShadowPassKind.Draw && shape.Far != ShadowPassKind.Draw &&
@@ -595,6 +597,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
                             PublishTemporalAntialiasing();
                             PublishImageEffects();
                             PublishCloudNoise();
+                            PublishBouncedLight();
                             PublishSmoke();
                             var recordedProps = _propAdmissionPrepared && _propReportReady && _propFrameStream == reusableColor?.Props?.Stream;
                             var propCpuStart = BeginPropCpuScope();
@@ -902,6 +905,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
         ReleaseLightning();
         ReleaseSmoke();
         ReleaseRain();
+        ReleaseBouncedLight();
         ReleaseSpray();
         ReleaseParticles();
         ReleasePlumes();

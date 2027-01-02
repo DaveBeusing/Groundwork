@@ -8,8 +8,9 @@ namespace Groundwork.Rendering.D3D12;
 internal sealed unsafe partial class GpuDevice
 {
     private const uint SnowGroundDescriptorOffset = FirstTextureDescriptor + MaxTextureSlots;
-    // The snow constants, constants and map of the cloud shadow, the ground textures and their constants, the lamps and their shadows.
-    private const uint SnowGroundDescriptorCount = LampGroundDescriptor + 2;
+    // The snow constants, constants and map of the cloud shadow, the ground textures and their constants, the lamps and their shadows, and the
+    // constants and probes of the bounced light.
+    private const uint SnowGroundDescriptorCount = BouncedLightGroundDescriptor + 2;
     private const uint SnowGroundSceneSlots = 2;
     private const int SnowGroundConstantStride = 1280;
     private uint SnowGroundFirstDescriptor => FirstTextureDescriptor + MaxTextureSlots +
@@ -41,7 +42,7 @@ internal sealed unsafe partial class GpuDevice
         for (var n = 0; n < _snowGroundPrepared; n++)
         {
             // Fog replay can change fog constants but retains this geometric/weather frame.
-            if (_snowGroundScenes[n] is { } known && known.View == scene.View && known.World == scene.World && known.Rain == scene.Rain && known.CloudShadows == scene.CloudShadows && known.Lamps == scene.Lamps && known.VerticalFieldOfView == scene.VerticalFieldOfView &&
+            if (_snowGroundScenes[n] is { } known && known.View == scene.View && known.World == scene.World && known.Rain == scene.Rain && known.CloudShadows == scene.CloudShadows && known.Lamps == scene.Lamps && known.BouncedLight == scene.BouncedLight && known.VerticalFieldOfView == scene.VerticalFieldOfView &&
                 ReferenceEquals(_snowGroundGeometry[n], ActiveMeshGeometry) && ReferenceEquals(_snowGroundMaterials[n], _frameTerrainMaterials))
             {
                 _snowGroundSlot = (uint)n;
@@ -91,6 +92,8 @@ internal sealed unsafe partial class GpuDevice
         WriteGroundDescriptors(destination, increment);
         destination.ptr += 2 * increment;
         WriteLampDescriptor(scene, destination);
+        destination.ptr += 2 * increment;
+        WriteBouncedDescriptors(destination, increment);
         BindSnowGroundTable(commands, rootIndex);
     }
 

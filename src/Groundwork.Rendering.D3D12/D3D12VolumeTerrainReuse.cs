@@ -56,6 +56,24 @@ public sealed partial class D3D12Renderer
         internal required int PackedTriangles { get; init; }
         internal int CopiedTriangles { get; init; }
         internal int SharedTriangles { get; init; }
+        /// <summary>The cells for the bounced light, without the distant sheet.</summary>
+        internal BouncedLightSource? BouncedSurface { get; private set; }
+
+        /// <summary>Starts to form the cells. The caller does not wait.</summary>
+        /// <param name="previous">The installed pack, which can hold the same triangles.</param>
+        internal void AddBouncedSurface(VolumeTerrainPack? previous)
+        {
+            if (previous?.BouncedSurface is { } same && PackedTriangles == 0 && previous.Origin == Origin && SharedTriangles != 0 &&
+                previous.Slices.AsSpan(0, previous.NearSlices).SequenceEqual(Slices.AsSpan(0, NearSlices)))
+            {
+                BouncedSurface = same;
+                return;
+            }
+            var parts = Array.ConvertAll(Slices[..NearSlices], static slice => new BouncedLightSurface.Part(slice.Mesh, slice.First, slice.Count));
+            var origin = (Origin.X, Origin.Y, Origin.Z);
+            var known = previous is { Meshes: [var before, ..] } && Meshes is [var mesh, ..] && before.Descriptor == mesh.Descriptor ? previous.BouncedSurface : null;
+            BouncedSurface = new(() => BouncedLightSurface.TryCreate(parts, origin, GpuDevice.BouncedSurfaceBytes), known);
+        }
         internal bool Appearance => !Slices[0].Mesh.TerrainAppearance.IsEmpty;
     }
 
