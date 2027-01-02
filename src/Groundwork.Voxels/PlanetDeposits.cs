@@ -43,13 +43,13 @@ internal sealed class PlanetDeposits
     private readonly int _polarAxis;
     private readonly Kind _ore, _seam;
 
-    internal PlanetDeposits(ulong seed, double radiusCells, PlanetLandscape landscape, PlanetDepositRecipe recipe)
+    internal PlanetDeposits(ulong seed, double radiusCells, PlanetLandscape landscape, PlanetDepositRecipe recipe, double highestCells)
     {
         _landscape = landscape;
         _radius = radiusCells;
         _polarAxis = recipe.PolarAxis;
         _lowest = Math.Min(recipe.Ore.LowestGroundCells, recipe.Seam.LowestGroundCells);
-        _highest = recipe.Landscape.Envelope.HighElevation / (double)PlanetDensityField.UnitsPerCell;
+        _highest = highestCells;
         _ore = new(recipe.Ore, Stream(0x4F524536));
         _seam = new(recipe.Seam, Stream(0x5345414D));
 
