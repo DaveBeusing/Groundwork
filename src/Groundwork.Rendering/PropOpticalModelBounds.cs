@@ -39,6 +39,10 @@ internal readonly struct PropOpticalModelBounds
         return true;
     }
 
+    /// <summary>A plant in the wind can reach every place inside this sphere.</summary>
+    internal PropOpticalModelBounds Enclosing(float radius) =>
+        Available ? new(Vector3.Min(Minimum, new(-radius)), Vector3.Max(Maximum, new(radius))) : default;
+
     internal static long RetainedUpperBoundBytes(int count) =>
         count == 0 ? 0 : 32L + (long)count * System.Runtime.CompilerServices.Unsafe.SizeOf<PropOpticalModelBounds>();
 }

@@ -979,8 +979,15 @@ ByteAddressBuffer PropPayloads : register(t2);
 StructuredBuffer<PropReference> PropReferences : register(t3);
 
 #include "PropPosition.hlsli"
+#if defined(PROP_WIND)
+#include "PropWind.hlsli"
+#endif
 
-VertexOutput VSProps(float3 position : POSITION, float4 color : COLOR, uint instance : SV_InstanceID)
+VertexOutput VSProps(float3 position : POSITION, float4 color : COLOR,
+#if defined(PROP_WIND)
+    uint4 wind : WIND,
+#endif
+    uint instance : SV_InstanceID)
 {
     PropReference reference = PropReferences[instance];
     uint offset = reference.Payload * 32;
@@ -989,6 +996,9 @@ VertexOutput VSProps(float3 position : POSITION, float4 color : COLOR, uint inst
     int4 packedRotation = int4((int)(rotation.x << 16) >> 16, (int)rotation.x >> 16,
         (int)(rotation.y << 16) >> 16, (int)rotation.y >> 16);
     precise float4 q = PropPositionQuaternion(packedRotation);
+#if defined(PROP_WIND)
+    position = PropWindPosition(position, wind, translation, reference.CellOffset, q);
+#endif
     precise float3 local = PropPositionLocal(position, asfloat(PropPayloads.Load(offset + 20)), q, translation, reference.CellOffset);
     uint rgba = PropPayloads.Load(offset + 24);
     float4 tint = float4(rgba & 255, (rgba >> 8) & 255, (rgba >> 16) & 255, rgba >> 24) / 255;
