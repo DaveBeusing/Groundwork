@@ -140,6 +140,11 @@
       <EmbeddedResource Include="$(_ShaderDirectory)/PropShadowMask.ps.dxil" LogicalName="PropShadowMask.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Interface.vs.dxil" LogicalName="Interface.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Interface.ps.dxil" LogicalName="Interface.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/SmokeNoise.cs.dxil" LogicalName="SmokeNoise.cs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/SmokeLight.cs.dxil" LogicalName="SmokeLight.cs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Smoke.vs.dxil" LogicalName="Smoke.vs.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/SmokeTrace.ps.dxil" LogicalName="SmokeTrace.ps.dxil" WithCulture="false" />
+      <EmbeddedResource Include="$(_ShaderDirectory)/Smoke.ps.dxil" LogicalName="Smoke.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Rain.vs.dxil" LogicalName="Rain.vs.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Rain.ps.dxil" LogicalName="Rain.ps.dxil" WithCulture="false" />
       <EmbeddedResource Include="$(_ShaderDirectory)/Snow.vs.dxil" LogicalName="Snow.vs.dxil" WithCulture="false" />
