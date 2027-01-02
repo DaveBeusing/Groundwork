@@ -1301,11 +1301,11 @@ internal sealed unsafe partial class GpuDevice
         ID3D12PipelineState* materialPipeline = null;
         if (terrainAppearance)
         {
-            materialPipeline = BindTerrainAppearance(commands, scene.View, constants, shadows, allowSingleAxis);
+            materialPipeline = BindTerrainAppearance(commands, scene, constants, shadows, allowSingleAxis);
         }
         else if (material is not null && meshes is { HasPackedNormals: true, HasGeneratedOrbitalNormals: false } && texture is null)
         {
-            materialPipeline = BindTerrainPbr(commands, scene.View, constants, shadows, material);
+            materialPipeline = BindTerrainPbr(commands, scene, constants, shadows, material);
         }
         else if (texture is { Ready: true })
         {
@@ -1444,7 +1444,7 @@ internal sealed unsafe partial class GpuDevice
         commands->SetGraphicsRoot32BitConstants(0, ShadowConstantCount, &shadows, FrameConstantCount);
     }
 
-    private ID3D12PipelineState* BindTerrainAppearance(ID3D12GraphicsCommandList* commands, in Matrix4x4 view,
+    private ID3D12PipelineState* BindTerrainAppearance(ID3D12GraphicsCommandList* commands, in RenderScene scene,
         in DrawConstants lighting, ShadowConstants shadows, bool allowSingleAxis = false)
     {
         commands->SetGraphicsRootSignature(_terrainAppearanceRoot);
@@ -1453,8 +1453,7 @@ internal sealed unsafe partial class GpuDevice
         commands->SetGraphicsRootDescriptorTable(1, heap->GetGPUDescriptorHandleForHeapStart());
         commands->SetGraphicsRootConstantBufferView(2, FrameTerrainMaterialAddress);
 
-        // This shader reads the frame's half-scaled world eye from the unused tint register.
-        var constants = lighting with { Tint = new(HalfEye(view), 0), SunDirection = ParallelLight(lighting, view) };
+        var constants = PrepareAppearanceDrawConstants(lighting, scene);
         commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, &constants, 0);
         if (shadows.Enabled)
             commands->SetGraphicsRoot32BitConstants(0, ShadowConstantCount, &shadows, FrameConstantCount);
@@ -1467,7 +1466,7 @@ internal sealed unsafe partial class GpuDevice
         return shadows.Enabled ? _terrainAppearanceShadowPipeline : _terrainAppearancePipeline;
     }
 
-    private ID3D12PipelineState* BindTerrainPbr(ID3D12GraphicsCommandList* commands, in Matrix4x4 view,
+    private ID3D12PipelineState* BindTerrainPbr(ID3D12GraphicsCommandList* commands, in RenderScene scene,
         in DrawConstants lighting, in ShadowConstants shadows, PbrMaterialDescriptor material)
     {
         commands->SetGraphicsRootSignature(shadows.Enabled ? _pbrShadowRoot : _pbrRoot);
@@ -1478,23 +1477,33 @@ internal sealed unsafe partial class GpuDevice
             commands->SetGraphicsRootDescriptorTable(1, heap->GetGPUDescriptorHandleForHeapStart());
         }
 
-        var constants = PreparePbrDrawConstants(lighting, view, material);
+        var constants = PreparePbrDrawConstants(lighting, scene, material);
         var shadowData = shadows with { LightZ = shadows.LightZ with { W = material.Emissive.Z } };
-        var halfEye = HalfEye(view);
+        var halfEye = HalfEye(scene.View);
         commands->SetGraphicsRoot32BitConstants(0, FrameConstantCount, &constants, 0);
         commands->SetGraphicsRoot32BitConstants(0, ShadowConstantCount, &shadowData, FrameConstantCount);
         commands->SetGraphicsRoot32BitConstants(0, 3, &halfEye, FrameConstantCount + ShadowConstantCount);
         return shadows.Enabled ? _pbrShadowPipeline : _pbrPipeline;
     }
 
+    // This shader reads the frame's half-scaled world eye from the unused tint register.
+    private static DrawConstants PrepareAppearanceDrawConstants(in DrawConstants lighting, in RenderScene scene) => lighting with
+    {
+        Tint = new(HalfEye(scene.View), 0),
+        SunDirection = ParallelLight(lighting, scene.View),
+        SunDirect = new(MaterialDirect(scene), lighting.SunDirect.W),
+    };
+
+    private static Vector3 MaterialDirect(in RenderScene scene) => scene.Sunlight is { } sun ? sun.MaterialDirect : Vector3.Zero;
+
     // Match the TERRAIN_PBR cbuffer layout, including the reused tint and padding lanes.
-    private static DrawConstants PreparePbrDrawConstants(in DrawConstants lighting, in Matrix4x4 view, PbrMaterialDescriptor material) =>
+    private static DrawConstants PreparePbrDrawConstants(in DrawConstants lighting, in RenderScene scene, PbrMaterialDescriptor material) =>
         lighting with
         {
             Tint = new(material.BaseColor, material.Metallic),
             FogDepth = lighting.FogDepth with { W = material.AmbientOcclusion },
-            SunDirection = ParallelLight(lighting, view) with { W = material.Roughness },
-            SunDirect = lighting.SunDirect with { W = material.Emissive.X },
+            SunDirection = ParallelLight(lighting, scene.View) with { W = material.Roughness },
+            SunDirect = new(MaterialDirect(scene), material.Emissive.X),
             SunAmbient = lighting.SunAmbient with { W = material.Emissive.Y },
         };
 

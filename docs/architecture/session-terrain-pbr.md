@@ -26,8 +26,9 @@ factories for an untextured mode.
 1. Retain the canonical planet-centred sample position and ushort material ID
    for each vertex of the orbital proxy. Convert each source mesh with
    `TryBuildOrbitalTerrainMesh`. Use the returned radial normals and triplanar
-   data in a zero-translation region. If vertex expansion exceeds the mesh
-   limit, split the source into smaller parts or use the legacy orbit renderer.
+   data in a zero-translation region. Each triangle has its own vertices while
+   they fit the mesh limit. A larger mesh shares the equal ones. If it still
+   does not fit, split the source or use the legacy orbit renderer.
    The region must also fit the aggregate native geometry limit.
 2. Create `CreateWithSessionTexturedMeshes` with the same device session,
    a fresh texture handoff, and a fixed view for this region, using a fresh
