@@ -234,7 +234,9 @@ float4 NearLightPS(float4 position : SV_Position) : SV_Target
     [branch] if (facing > 0)
         facing *= SunlightAt(middle, normal);
     direct *= facing;
-    float3 factor = min((Ambient * open + direct + light) / max(Ambient + direct, 1e-6), MostLight);
+    // No surface shows more light than it gets. So its own color tells of light that the pass does not know, such as a plant at night.
+    float3 before = max(max(Ambient + direct, SceneColor.Load(int3(pixel, 0)).rgb), 1e-6);
+    float3 factor = min(1 + (light - Ambient * (1 - open)) / before, MostLight);
     float away = smoothstep(FadeStart, FadeEnd, middle.z);
     float fog = FogOpacity * saturate((middle.z - FogStart) * FogScale);
     return float4(1 + (factor - 1) * (Strength * (1 - away) * (1 - fog)), middle.z);

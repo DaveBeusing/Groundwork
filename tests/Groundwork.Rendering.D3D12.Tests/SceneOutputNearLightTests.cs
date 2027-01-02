@@ -150,6 +150,21 @@ public sealed partial class PresentationSmokeTests
             if (open.Pixels.DepthAt(x, y) == 1)
                 Assert.IsFalse(Changed(open.Pixels, drawn.Pixels, x, y), $"Sky at {x},{y}.");
         }
+
+        // The sky route releases the color of the foreground. The next foreground gets a new one, maybe at the same address.
+        for (var turn = 0; turn < 2; turn++)
+        {
+            var sky = camera.Sky!.Value;
+            var without = await run.Draw(camera with
+            {
+                NearLight = new(8, 1, 1),
+                Sky = sky with { GroundFog = null, Optical = sky.Optical!.Value with { VolumeForeground = false } },
+            });
+            Assert.AreEqual(D3D12OpticalStatus.ReadyRasterSky, without.Snapshot.OpticalStatus, $"Refused: {without.Snapshot.VolumeOpticalReason}.");
+            var again = await run.Draw(camera with { NearLight = new(8, 1, 1) });
+            Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, again.Snapshot.OpticalStatus);
+            AssertVolumeAuroraSame(drawn.Pixels, again.Pixels);
+        }
     }
 
     // Gray ground one metre below the camera that ends at a red wall. A roof above the view shades the ground before the wall.

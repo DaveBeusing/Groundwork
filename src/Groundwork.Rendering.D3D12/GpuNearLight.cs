@@ -250,11 +250,11 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
-    // The targets of the scene leave together with this one, and a new one can get the same address.
+    // The scene target leaves together with this one, and a new one can get the same address. ReleaseOpticalTarget forgets its own.
     private void ReleaseNearLightTarget()
     {
         ReleaseObservedResource(_nearLight);
-        _nearLight = _nearLightScene = _nearLightOptical = null;
+        _nearLight = _nearLightScene = null;
     }
 
     private void ReleaseNearLight()

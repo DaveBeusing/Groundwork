@@ -110,6 +110,25 @@ public sealed class NearLightPassTests
             NearLightPass.Filter(constants, Corner(Wall), (x, y) => NearLightPass.Factor(constants, Corner(Wall), color, x, y, sunlight), Width / 2, row);
     }
 
+    /// <summary>At night a lamp that the pass does not know lights wall and ground. The ground itself shows how bright it is there.</summary>
+    [TestMethod]
+    public void UnknownLightDoesNotBlowUpTheGround()
+    {
+        const float ambient = 0.01f, lamp = 0.3f, albedo = 0.5f;
+        var constants = Prepare(sun: new(Vector3.UnitY, Vector3.Zero, new(ambient)));
+        var row = Enumerable.Range(0, Height).Last(IsWall) + 9;
+        Vector3 Lit(int x, int y) => new(albedo * (ambient + lamp));
+        var found = Mean((x, y) => NearLightPass.Gather(constants, Corner(Wall), Lit, x, y, out _, out _).AsVector3());
+        var exact = 1 + (found.X - ambient * Mean((x, y) => Vector3.One - new Vector3(NearLightPass.Gather(constants, Corner(Wall), Lit, x, y, out _, out _).W)).X) / (ambient + lamp);
+        var factor = Mean((x, y) => NearLightPass.Factor(constants, Corner(Wall), Lit, x, y)).X;
+        Assert.IsGreaterThan(exact, factor);
+        // Too strong by the inverse of the albedo at most.
+        Assert.IsLessThanOrEqualTo(1 + (exact - 1) / albedo + 0.001f, factor);
+        Assert.IsLessThan(1.6f, factor);
+
+        Vector3 Mean(Func<int, int, Vector3> value) => NearLightPass.Filter(constants, Corner(Wall), value, Width / 2, row);
+    }
+
     /// <summary>The effect ends before the depth gets coarse, and no wrong guess of a dark place blows up.</summary>
     [TestMethod]
     public void FarPlacesAndDarkPlacesStayBounded()

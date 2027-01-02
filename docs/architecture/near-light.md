@@ -61,7 +61,8 @@ The effect takes the place of [ambient occlusion](ambient-occlusion.md): the sam
   color.
 - **Color of the surface:** it is not known, only the color that it shows. The pass knows the light of sun, lamp and sky and reads
   the shadow maps once per place. So it can tell how much the found light adds to the light that is already there. The same wall
-  therefore tints the ground more in the shade than in the sun. The factor ends at 8.
+  therefore tints the ground more in the shade than in the sun. A surface never shows more light than it gets, so its own color
+  is the least that the pass assumes as light. The factor ends at 8.
 - **No history:** the color comes from the current frame, before the effect changes it. Nothing trails behind moving things, and no
   light grows from frame to frame. Light goes over one surface only, not from there to the next.
 - **Failure:** if pipelines or the target cannot be created, the frame keeps the ambient occlusion that it asked for.
@@ -72,5 +73,6 @@ places and places farther away differ more, and are mostly too dark.
 - The target has two bytes per pixel of the scene in the `SceneColor` ledger.
 - The proposed GPU limit is 0.35 ms more than ambient occlusion at 1920x1080 on the reference laptop. It is not measured yet.
   `benchmarks/Measure-OpticalEffects.ps1` reports the passes as `occlusionUs` in the effect `ground-near-light`.
-- The pass knows no light from plants, lamps in the world or probes. Where they give most of the light, the effect is too strong.
+- The pass knows no light from plants, lamps in the world or probes. Where they give most of the light, the change is too strong by up to
+  the inverse of the albedo: twice as strong on a surface that returns half of its light.
 - Fog, distance and the edge of the image have the same limits as in ambient occlusion.

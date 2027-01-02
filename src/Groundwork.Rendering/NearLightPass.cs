@@ -112,8 +112,9 @@ internal static class NearLightPass
         if (facing > 0 && sunlight is not null)
             facing *= sunlight(middle, normal);
         direct *= facing;
-        var before = Vector3.Max(c.Ambient + direct, new(1e-6f));
-        var factor = Vector3.Min((c.Ambient * found.W + direct + new Vector3(found.X, found.Y, found.Z)) / before, new(MostLight));
+        // No surface shows more light than it gets. So its own color tells of light that the pass does not know, such as a plant at night.
+        var before = Vector3.Max(Vector3.Max(c.Ambient + direct, color(2 * placeX, 2 * placeY)), new(1e-6f));
+        var factor = Vector3.Min(Vector3.One + (new Vector3(found.X, found.Y, found.Z) - c.Ambient * (1 - found.W)) / before, new(MostLight));
         var away = Math.Clamp((middle.Z - FadeStart) / (FadeEnd - FadeStart), 0, 1);
         var fog = c.FogOpacity * Math.Clamp((middle.Z - c.FogStart) * c.FogScale, 0, 1);
         return Vector3.One + (factor - Vector3.One) * (c.Strength * (1 - away * away * (3 - 2 * away)) * (1 - fog));
