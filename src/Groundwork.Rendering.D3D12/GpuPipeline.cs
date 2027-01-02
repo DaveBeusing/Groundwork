@@ -136,7 +136,8 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private ID3D12RootSignature* CreateFrameRoot(uint count, bool shadow = false, bool props = false,
-        bool texture = false, bool terrainAppearance = false, bool fusedSky = false, bool propMaterials = false, bool snowGround = false)
+        bool texture = false, bool terrainAppearance = false, bool fusedSky = false, bool propMaterials = false, bool snowGround = false,
+        bool propWind = false)
     {
         var rootParameter = new D3D12_ROOT_PARAMETER
         {
@@ -279,6 +280,8 @@ internal sealed unsafe partial class GpuDevice
                 DescriptorTable = new() { NumDescriptorRanges = 2, pDescriptorRanges = terrainRanges },
             };
         }
+        if (propWind)
+            parameters[parameterCount++] = PropWindParameter;
         if (snowGround)
         {
             var snowRange = new D3D12_DESCRIPTOR_RANGE
@@ -361,18 +364,19 @@ internal sealed unsafe partial class GpuDevice
         bool skyAtlasPrefilter = false, bool skyExteriorPrefilter = false, bool skyAdaptiveRate = false,
         bool skyFineTile = false, ID3D12Device2* meshDevice = null, bool skyAdaptiveSingleDraw = false,
         bool fusedSky = false, bool flatFusedSky = false, bool skySunlit = false, bool terrainSingleAxis = false,
-        bool propMaterials = false, bool opticalComposite = false, bool volumeOpticalComposite = false, bool volumeCloudOpticalComposite = false, bool volumeForegroundOpticalComposite = false, bool reducedClouds = false, bool layeredClouds = false, bool temporalClouds = false, bool propFade = false)
+        bool propMaterials = false, bool opticalComposite = false, bool volumeOpticalComposite = false, bool volumeCloudOpticalComposite = false, bool volumeForegroundOpticalComposite = false, bool reducedClouds = false, bool layeredClouds = false, bool temporalClouds = false, bool propFade = false, bool propWind = false)
     {
         var preview = TwilightPreviewEnabledForTests;
         var filteredTerrain = terrainAppearance && TerrainMipTailPreview;
         var vertexShader = meshDevice != null ? Array.Empty<byte>() : LoadShader(propMaterials ? "PropsMaterial.vs.dxil" : flatFusedSky ? "Preview.TerrainFlatSky.vs.dxil" :
             fusedSky ? terrainAppearance ? "Preview.TerrainAtlasAppearanceSky.vs.dxil" : "Preview.TerrainAtlasSky.vs.dxil" :
-            terrainAppearance ? "TerrainAppearance.vs.dxil" : props ? "Props.vs.dxil" :
+            terrainAppearance ? "TerrainAppearance.vs.dxil" : propWind ? "PropsWind.vs.dxil" : props ? "Props.vs.dxil" :
             depthOnly ? "ShadowDepth.vs.dxil" : sky ? skyFineTile ? "Preview.SkyFineTile.vs.dxil" :
             skySolarTable ? "Preview.SkySolarTable.vs.dxil" :
             preview ? "Preview.Sky.vs.dxil" : "Sky.vs.dxil" :
             normals ? "TerrainNormals.vs.dxil" : "Cube.vs.dxil");
-        if (props || propMaterials) VerifyPropPositionProfile(vertexShader, propMaterials);
+        // The reviewed profile covers the props that stand still. See docs/architecture/prop-wind.md.
+        if ((props || propMaterials) && !propWind) VerifyPropPositionProfile(vertexShader, propMaterials);
         var pixelShaderName = props && !propMaterials ? shadow ? "PropsShadowed.ps.dxil" : "PropsColor.ps.dxil" : propMaterials ? (PropMipTailPreview ? "PropsMaterialMipTail.ps.dxil" : "PropsMaterial.ps.dxil") : sky ? skyLookup ? "SkyLookup.ps.dxil" :
             skyAdaptiveSingleDraw ? skyExteriorPrefilter ? "SkyExteriorSingleDraw.ps.dxil" : "SkyAtlasSingleDraw.ps.dxil" :
             skyAdaptiveRate ? skyExteriorPrefilter ? "SkyExteriorAdaptiveRate.ps.dxil" : "SkyAtlasAdaptiveRate.ps.dxil" :
@@ -414,7 +418,7 @@ internal sealed unsafe partial class GpuDevice
         var keepsAlpha = translucent || blendsMedia && UsesSceneColor;
         var pixelShader = depthOnly ? [] : LoadShader(pixelShaderName);
         fixed (byte* vs = vertexShader, ps = pixelShader, position = "POSITION\0"u8, color = "COLOR\0"u8,
-            normal = "NORMAL\0"u8, texcoord = "TEXCOORD\0"u8, tangent = "TANGENT\0"u8)
+            normal = "NORMAL\0"u8, texcoord = "TEXCOORD\0"u8, tangent = "TANGENT\0"u8, wind = "WIND\0"u8)
         {
             D3D12_INPUT_ELEMENT_DESC* elements = stackalloc D3D12_INPUT_ELEMENT_DESC[5]
             {
@@ -473,6 +477,8 @@ internal sealed unsafe partial class GpuDevice
                     InputSlot = 1, AlignedByteOffset = 20,
                 };
             }
+            if (propWind)
+                elements[2] = PropWindElement((sbyte*)wind);
             var description = new D3D12_GRAPHICS_PIPELINE_STATE_DESC
             {
                 pRootSignature = root,
@@ -481,7 +487,7 @@ internal sealed unsafe partial class GpuDevice
                 InputLayout = sky ? default : new D3D12_INPUT_LAYOUT_DESC
                 {
                     pInputElementDescs = elements,
-                    NumElements = terrainAppearance || propMaterials ? 5u : depthOnly ? 1u : normals ? 3u : 2u,
+                    NumElements = terrainAppearance || propMaterials ? 5u : depthOnly ? 1u : normals || propWind ? 3u : 2u,
                 },
                 SampleMask = uint.MaxValue,
                 RasterizerState = new D3D12_RASTERIZER_DESC
