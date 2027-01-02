@@ -21,7 +21,8 @@ none. The vertex shader turns the byte into six weights, which blend between
 the vertices. The vertex format, the meshes and their memory stay the same.
 Frames with textures write an opacity of one. A terrain color policy must
 return kinds only when its frames use them, because the grain reads the same
-byte as its strength.
+byte as its strength. The same holds for the colors of a `PlanetDistantSurface`:
+with textures their top byte must come from `GroundTextureSet.Blend` or be 255.
 
 **Where kinds meet.** The pixel shader shows the two strongest kinds. The
 weight of the third one is taken from both, so no texture appears at once. The
