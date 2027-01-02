@@ -183,6 +183,7 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
     float size = dot(plane, plane);
     if (magnitude == 0)
         lampNormal = plane * rsqrt(max(size, 1e-30));
+    float3 faceNormal = lampNormal;
     float sunlight = CloudSunlight(input.Local);
     visibility *= sunlight;
     // A color without separate sunlight holds it already.
@@ -232,7 +233,7 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             color.rgb *= SunAmbient.rgb;
     }
     [branch] if (LampsShine())
-        color.rgb += surfaceColor * LampLight(input.Position.xy, input.ViewDepth, input.Local, lampNormal);
+        color.rgb += surfaceColor * LampLight(input.Position.xy, input.ViewDepth, input.Local, lampNormal, faceNormal);
     if (FogColorOpacity.a > 0.0)
     {
         float amount = FogColorOpacity.a * saturate((input.ViewDepth * FogDepth.z - FogDepth.x) * FogDepth.y);

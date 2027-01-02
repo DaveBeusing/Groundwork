@@ -15,7 +15,7 @@ internal readonly record struct GpuPassShape(
     bool SceneColor = false, int OutputWidth = 0, int OutputHeight = 0, bool Rain = false,
     bool Water = false, bool Underwater = false, bool CompositeOwnsOpaque = false,
     bool PropShadows = false, bool UserInterface = false,
-    bool PresentedScene = false);
+    bool PresentedScene = false, ShadowPassKind LampShadows = ShadowPassKind.Disabled);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -30,7 +30,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Copy = new(8);
     internal static readonly RenderPassId Present = new(9);
     internal static readonly RenderPassId Readback = new(10);
-    internal const int LastPassId = 26;
+    internal const int LastPassId = 27;
     internal static readonly RenderPassId TransparentProps = new(11);
     internal static readonly RenderPassId DepthClear = new(12);
     internal static readonly RenderPassId OpaqueWithSky = new(13);
@@ -47,6 +47,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId ForegroundLegacyWater = new(24);
     internal static readonly RenderPassId ForegroundLegacyWaterDepth = new(25);
     internal static readonly RenderPassId UserInterface = new(26);
+    internal static readonly RenderPassId LampShadows = new(27);
     private static readonly RenderSubresourceRange Whole = new(0, 1);
     private static readonly RenderResourceId Color = new(1, 1);
     private static readonly RenderResourceId Depth = new(2, 1);
@@ -62,6 +63,7 @@ internal static class GpuPassPlan
     private static readonly RenderResourceId OpticalColor = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 2, 1);
     private static readonly RenderResourceId VolumeLegacyColor = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 3, 1);
     private static readonly RenderResourceId SceneColor = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 4, 1);
+    private static readonly RenderResourceId LampMaps = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 5, 1);
 
     internal static bool TryCreate(in GpuPassShape shape, out ValidatedRenderPlan? plan)
     {
@@ -69,14 +71,15 @@ internal static class GpuPassPlan
         if (shape.Width is < 1 or > RenderPlanLimits.TextureDimension ||
             shape.Height is < 1 or > RenderPlanLimits.TextureDimension ||
             shape.GeometryBytes is < 0 or > RenderPlanLimits.BufferBytes ||
-            !Enum.IsDefined(shape.Near) || !Enum.IsDefined(shape.Far) ||
+            !Enum.IsDefined(shape.Near) || !Enum.IsDefined(shape.Far) || !Enum.IsDefined(shape.LampShadows) ||
             shape.Texture != default && !IsMaterialTextureFormat(shape.Texture.Format) ||
             (shape.MaterialConstants || shape.PropMaterialConstants) && shape.Texture != default ||
             shape.PropMaterialConstants && !shape.Props ||
             shape.PropShadows && !shape.Props ||
             !shape.MaterialMaps.IsDefaultOrEmpty && (!(shape.MaterialConstants || shape.PropMaterialConstants) || shape.MaterialMaps.Length > GpuTerrainMaterialSet.Capacity) ||
             !shape.Scene && (shape.Props || shape.FollowOn || shape.GeometryBytes != 0 || shape.Texture != default ||
-                shape.MaterialConstants || shape.PropMaterialConstants || shape.Near != ShadowPassKind.Disabled || shape.Far != ShadowPassKind.Disabled) ||
+                shape.MaterialConstants || shape.PropMaterialConstants || shape.Near != ShadowPassKind.Disabled || shape.Far != ShadowPassKind.Disabled ||
+                shape.LampShadows != ShadowPassKind.Disabled) ||
             shape.TransparentPropsAfterSky && (!shape.SkyAfterOpaque || !shape.Sky || !shape.Props) ||
             shape.SkyReplacesColorClear && (!shape.Scene || !shape.Sky || !shape.SkyAfterOpaque || shape.FollowOn) ||
             shape.SkyInitializesColor && (shape.Scene || !shape.Sky || !shape.SkyAfterOpaque || shape.Props ||
@@ -166,6 +169,15 @@ internal static class GpuPassPlan
                 new((uint)(FirstMaterialMap + index), 1), new(0, map.MipLevels), RenderResourceState.ShaderRead))];
         Shadow(NearShadow, NearMap, near);
         Shadow(FarShadow, FarMap, far);
+        if (shape.LampShadows != ShadowPassKind.Disabled)
+        {
+            // The pass replaces single rows of the atlas. Terrain and props read no row that was never drawn.
+            resources.Add(Import(LampMaps, RenderResourceFormat.Depth32Float,
+                new(RenderExtentClass.FixedTexture, GpuDevice.LampShadowWidth, GpuDevice.LampShadowHeight),
+                RenderResourceUsage.DepthAttachment | RenderResourceUsage.ShaderRead, RenderResourceState.ShaderRead, initialized: true));
+            if (shape.LampShadows == ShadowPassKind.Draw)
+                Add(LampShadows, geometry.AddRange(shadowMaps), [Output(LampMaps, RenderResourceState.DepthWrite, RenderLoadAction.Load)]);
+        }
         if (shape.Sky && !shape.SkyAfterOpaque && !shape.Optical)
             Add(Sky, [], [Output(drawColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
         if (shape.Scene)
@@ -192,6 +204,11 @@ internal static class GpuPassPlan
                 inputs.Add(Input(MaterialConstants, RenderResourceState.ShaderRead));
             }
             var propInputs = ImmutableArray.CreateBuilder<RenderPassInput>();
+            if (shape.LampShadows != ShadowPassKind.Disabled)
+            {
+                inputs.Add(Input(LampMaps, RenderResourceState.ShaderRead));
+                propInputs.Add(Input(LampMaps, RenderResourceState.ShaderRead));
+            }
             if (shape.ForegroundWorld)
             {
                 if (near != ShadowPassKind.Disabled) propInputs.Add(Input(NearMap, RenderResourceState.ShaderRead));

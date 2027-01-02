@@ -130,12 +130,13 @@ public sealed class VolumeOpticalRasterObservationTests
         const int rainPassSlots = 1;
         const int waterPassSlots = 5;
         const int interfacePassSlots = 1;
+        const int lampPassSlots = 1;
         var passObservationBytes = Unsafe.SizeOf<D3D12PassObservation>();
         Assert.AreEqual(8, passObservationBytes);
         var actualPassSlots = Unsafe.SizeOf<D3D12ResourceSnapshot.PassObservations>() / passObservationBytes;
-        Assert.AreEqual(26, actualPassSlots);
+        Assert.AreEqual(27, actualPassSlots);
         Assert.AreEqual(D3D12ResourceSnapshot.PassObservations.Length, actualPassSlots);
-        Assert.AreEqual(baselinePassSlots + foregroundReplayPassSlots + sceneOutputPassSlots + rainPassSlots + waterPassSlots + interfacePassSlots, actualPassSlots);
+        Assert.AreEqual(baselinePassSlots + foregroundReplayPassSlots + sceneOutputPassSlots + rainPassSlots + waterPassSlots + interfacePassSlots + lampPassSlots, actualPassSlots);
         var foregroundReplaySnapshotBytes = foregroundReplayPassSlots * passObservationBytes;
         Assert.AreEqual(24, foregroundReplaySnapshotBytes);
         // The optional scene output owns one pass slot and one resource owner balance.
@@ -150,7 +151,8 @@ public sealed class VolumeOpticalRasterObservationTests
         // The user interface owns one pass slot and one resource owner balance.
         var interfaceSnapshotBytes = interfacePassSlots * passObservationBytes + Unsafe.SizeOf<D3D12ResourceBalance>();
         Assert.AreEqual(56, interfaceSnapshotBytes);
-        const int lampSnapshotBytes = 2 * sizeof(int); // The shown and the dropped lamps of the frame.
+        // The shown and the dropped lamps of the frame, and the pass of their shadows.
+        var lampSnapshotBytes = 2 * sizeof(int) + lampPassSlots * passObservationBytes;
         var meshUploadBytes = Unsafe.SizeOf<D3D12MeshUploadObservation>();
         Assert.AreEqual(32, meshUploadBytes);
         Assert.IsFalse(RuntimeHelpers.IsReferenceOrContainsReferences<D3D12MeshUploadObservation>());

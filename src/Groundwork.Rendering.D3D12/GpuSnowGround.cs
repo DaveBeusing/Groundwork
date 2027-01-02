@@ -8,7 +8,7 @@ namespace Groundwork.Rendering.D3D12;
 internal sealed unsafe partial class GpuDevice
 {
     private const uint SnowGroundDescriptorOffset = FirstTextureDescriptor + MaxTextureSlots;
-    private const uint SnowGroundDescriptorCount = LampGroundDescriptor + 1; // snow, constants and map of the cloud shadow, two free, lamps
+    private const uint SnowGroundDescriptorCount = LampGroundDescriptor + 2; // snow, constants and map of the cloud shadow, two free, lamps, their shadows
     private const uint SnowGroundSceneSlots = 2;
     private const int SnowGroundConstantStride = 1280;
     private uint SnowGroundFirstDescriptor => FirstTextureDescriptor + MaxTextureSlots +

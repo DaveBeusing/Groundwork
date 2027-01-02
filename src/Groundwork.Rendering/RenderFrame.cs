@@ -69,6 +69,9 @@ public readonly record struct RenderScene(
     /// <summary>The image shows at most this many lamps. Of more, the weakest for the camera stay dark.</summary>
     public const int MaximumVisibleLamps = RenderLampGrid.MaximumLamps;
 
+    /// <summary>At most this many lamps cast a shadow in one image.</summary>
+    public const int MaximumLampShadows = RenderLampShadow.Lamps;
+
     /// <summary>A scene holds at most this many lamps, seen or not.</summary>
     public const int MaximumLamps = RenderLampGrid.MaximumInputs;
 
