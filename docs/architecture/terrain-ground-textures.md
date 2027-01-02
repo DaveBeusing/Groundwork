@@ -98,9 +98,8 @@ so a frame pays it twice. Steep ground with two projections and the change to th
 larger copy are not measured, and neither are cliffs on textures.
 Scattered kinds have the limit of 0.15 ms more with ground over the whole screen.
 `ground-textures-small` is the costly case, where a larger copy takes over in the middle of the image.
-The first version took 0.26 and 0.35 ms more. It read two projections on almost all ground
-and both pieces on half of it. The current one is not measured yet. The ground of these views has one projection.
+On the reference laptop they take 0.07 and 0.09 ms more. The ground of these views has one projection.
 Depth has the limit of 0.25 ms more while looking at the ground, `ground-textures-deep`
-minus `ground-textures`. It took 0.17 ms. With scattered pieces, `ground-textures-deep-scattered` minus
-`ground-textures-scattered`, it took 0.46 ms, because every step looked for its pieces again. Now a ray keeps
-the two pieces at its pixel, which is not measured yet.
+minus `ground-textures`, and with scattered pieces `ground-textures-deep-scattered` minus `ground-textures-scattered`.
+A version that kept two pieces for every ray took 0.24 and 0.27 ms. Now a ray that stays in one piece,
+or in a kind without pieces, never looks at a second one. This is not measured yet.
