@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Numerics;
+using System.Security.Cryptography;
 using Groundwork.Rendering.Textures;
 
 namespace Groundwork.Rendering.Tests.Textures;
@@ -103,7 +104,7 @@ public sealed class WidenedRoughnessTests
             else
                 Assert.IsGreaterThan(roughness.Payload[index], wide.Payload[index]);
         // The same bytes on every processor.
-        Assert.AreEqual("sha256:394aa42dbcd2cc8a59ff7ba07dea60551e6d929b4eb1d0ca6400eaa567871bfc", wide.AssetId);
+        Assert.AreEqual("sha256:be559af41ada844c6a71cd76ac4baf82e3e3328416ec875d9368029bd532fcc5", wide.AssetId);
         Assert.AreEqual(TextureCookError.None, TextureCooker.ReadCooked(wide.CanonicalBytes, wide.AssetId, Limits, out var read));
         Assert.IsTrue(wide.CanonicalBytes.SequenceEqual(read!.CanonicalBytes));
         Assert.AreNotEqual(wide.AssetId, Widen(normal, roughness, 0.7f).AssetId);
@@ -126,6 +127,18 @@ public sealed class WidenedRoughnessTests
             Assert.AreEqual(255, wide.Payload[index]);
     }
 
+    /// <summary>Props multiply the map with the roughness of their material. The product has to be the same as for one map.</summary>
+    [TestMethod]
+    public void AFactorInTheMaterialKeepsTheResult()
+    {
+        var normal = Bumps(0.15f);
+        var one = Widen(normal, Flat(0.2), 0.4f);
+        var half = Widen(normal, Flat(0.4), 0.4f, 0.5f);
+        Assert.AreNotEqual(Widen(normal, Flat(0.4), 0.4f).AssetId, half.AssetId);
+        for (var index = 0; index < one.Payload.Length; index += 4)
+            Assert.AreEqual(one.Payload[index], half.Payload[index] / 2d, 1);
+    }
+
     [TestMethod]
     public void UnfitInputsAndLimitsAreRejected()
     {
@@ -141,11 +154,20 @@ public sealed class WidenedRoughnessTests
         Assert.AreEqual(TextureCookError.InvalidLayout, Try(normal, Cook(TextureSemantic.Data, static (_, _) => default, 4, 2), Limits));
         Assert.AreEqual(TextureCookError.InvalidLayout, Try(normal, Cook(TextureSemantic.Data, static (_, _) => default, 4, 4, 1), Limits));
         foreach (var strength in new[] { -1, float.NaN, float.PositiveInfinity })
-            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => TextureCooker.WidenRoughness(normal, roughness, strength, Limits, out _));
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => TextureCooker.WidenRoughness(normal, roughness, strength, 1, Limits, out _));
+        foreach (var factor in new[] { 0, -1, 1.01f, float.NaN })
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => TextureCooker.WidenRoughness(normal, roughness, 1, factor, Limits, out _));
+        // The envelope is valid only as linear data.
+        foreach (var (offset, value) in new[] { (88, (int)TextureColorSpace.Srgb), (92, (int)TextureSemantic.Normal), (92, (int)TextureSemantic.Color) })
+        {
+            var wrong = Widen(normal, roughness, 1).CanonicalBytes.ToArray();
+            BinaryPrimitives.WriteInt32LittleEndian(wrong.AsSpan(offset), value);
+            Assert.AreEqual(TextureCookError.InvalidMetadata, TextureCooker.ReadCooked(wrong, "sha256:" + Convert.ToHexStringLower(SHA256.HashData(wrong)), Limits, out _));
+        }
 
         static TextureCookError Try(CookedTexture normal, CookedTexture roughness, TextureLimits limits)
         {
-            var error = TextureCooker.WidenRoughness(normal, roughness, 1, limits, out var texture);
+            var error = TextureCooker.WidenRoughness(normal, roughness, 1, 1, limits, out var texture);
             Assert.AreEqual(error == TextureCookError.None, texture is not null);
             return error;
         }
@@ -204,9 +226,9 @@ public sealed class WidenedRoughnessTests
 
     private static CookedTexture Flat(double roughness) => Cook(TextureSemantic.Data, (_, _) => new((float)roughness));
 
-    private static CookedTexture Widen(CookedTexture normal, CookedTexture roughness, float strength)
+    private static CookedTexture Widen(CookedTexture normal, CookedTexture roughness, float strength, float factor = 1)
     {
-        Assert.AreEqual(TextureCookError.None, TextureCooker.WidenRoughness(normal, roughness, strength, Limits, out var texture));
+        Assert.AreEqual(TextureCookError.None, TextureCooker.WidenRoughness(normal, roughness, strength, factor, Limits, out var texture));
         return texture!;
     }
 

@@ -10,9 +10,12 @@ internal static class TextureLostSlopes
 
     /// <summary>Writes the red channel of one mip. The full size stays as it is.</summary>
     /// <param name="strength">Strength of the normal map in its material. It scales the slopes as the shader does.</param>
+    /// <param name="factor">What the shader multiplies the map with.</param>
     internal static void Widen(ReadOnlySpan<byte> normals, ReadOnlySpan<byte> roughness, TextureMip full, TextureMip mip, double strength,
-        Span<byte> output)
+        double factor, Span<byte> output)
     {
+        // The shader multiplies all of the result, so the part of the slopes is divided before.
+        var share = factor * factor * factor * factor;
         for (var y = 0; y < mip.Height; y++)
         {
             // Coordinates are scaled by the size of the mip for exact fractional coverage, like in TextureMipFilter.
@@ -38,7 +41,9 @@ internal static class TextureLostSlopes
                     }
                 }
                 // A sample between two texels blends their normals and loses a part of their difference too: on average a sixth
-                // of its square for each axis. Half of it belongs to each of the two texels. Textures repeat at their edges.
+                // of its square for each axis, and half of it belongs to each of the two texels. That holds for texels that do
+                // not depend on each other. For long waves it is an upper bound, because the loss above holds a part of it.
+                // Textures repeat at their edges.
                 double blended = 0;
                 for (var side = 0; side < 4; side++)
                 {
@@ -48,7 +53,7 @@ internal static class TextureLostSlopes
                     blended += Lost(mean, next) / 12;
                 }
                 // GGX alpha is the square of the roughness, and its square is the spread of the slopes along both axes together.
-                var alpha = Math.Sqrt((lost + own) / ((double)full.Width * full.Height) + blended);
+                var alpha = Math.Sqrt((lost / share + own) / ((double)full.Width * full.Height) + blended / share);
                 output[texel] = (byte)(Math.Min(Math.Sqrt(alpha), 1) * 255 + 0.5);
             }
         }
