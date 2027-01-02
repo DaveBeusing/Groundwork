@@ -74,6 +74,10 @@ public readonly record struct RenderScene(
     /// <summary>Optional darkening of corners, gaps and contact lines. Only the scene color output draws it.</summary>
     public RenderAmbientOcclusion? AmbientOcclusion { get; init; }
 
+    /// <summary>Optional light between near surfaces. It takes the place of <see cref="AmbientOcclusion"/>. Only the scene color
+    /// output draws it.</summary>
+    public RenderNearLight? NearLight { get; init; }
+
     /// <summary>Optional shade of the cloud layers of the sky on terrain and props.</summary>
     public RenderCloudShadows? CloudShadows { get; init; }
 
@@ -85,7 +89,7 @@ public readonly record struct RenderScene(
         Sunlight.Value.EyeRangeMeters == 0 && VerticalFieldOfView is >= 0.01f and <= 3.13f)) && (World.IsIdentity || Sunlight is not { EyeRangeMeters: > 0 }) && (Sunlight is null || Sunlight.Value.IsValid) && (Fog is null || Fog.Value.IsValid) && (Rain is null || Rain.Value.IsValid) && (CloudShadows is null || CloudShadows.Value.IsValid) && (Water is null || Water.Value.IsValid) && (PropGroundReflectance is not { } reflectance || RenderFrame.IsColor(new(reflectance, 1))) && IsAffine(World) && IsRigid(View) && RenderFrame.IsColor(Tint) &&
         VerticalFieldOfView > 0 && VerticalFieldOfView < MathF.PI &&
         NearPlane > 0 && FarPlane > NearPlane && float.IsFinite(FarPlane) && HasFiniteProjection() &&
-        (AmbientOcclusion is null || AmbientOcclusion.Value.IsValid);
+        (AmbientOcclusion is null || AmbientOcclusion.Value.IsValid) && (NearLight is null || NearLight.Value.IsValid);
 
     private bool HasFiniteProjection()
     {

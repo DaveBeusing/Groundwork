@@ -972,7 +972,11 @@ internal sealed unsafe partial class GpuDevice
                 // The application follows at once, so both share one pair of time stamps.
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.OcclusionStart = shadowTiming.Stamp(commands, ref timingLayout);
-                DrawAmbientOcclusion(commands, target, frame.Scene!.Value);
+                // Before the replay of the foreground, only the scene color target holds the world.
+                if (_recordingNearLight)
+                    DrawNearLight(commands, target, frame.Scene!.Value, optical: _recordingVolumeForeground && (!_recordingForegroundReplay || CompositeOwnsOpaque));
+                else
+                    DrawAmbientOcclusion(commands, target, frame.Scene!.Value);
             }
             else if (pass == GpuPassPlan.AmbientOcclusionApply || pass == GpuPassPlan.ForegroundLegacyAmbientOcclusionApply)
             {
@@ -980,8 +984,11 @@ internal sealed unsafe partial class GpuDevice
                 var replay = !legacy && timingLayout.OcclusionEnd != 0;
                 if (replay)
                     timingLayout.OcclusionReplayStart = shadowTiming!.Stamp(commands, ref timingLayout);
-                ApplyAmbientOcclusion(commands, target, legacy ? target.Rtv : rtv, frame.Scene!.Value,
-                    optical: !legacy && _recordingVolumeForeground);
+                var optical = !legacy && _recordingVolumeForeground;
+                if (_recordingNearLight)
+                    ApplyNearLight(commands, target, legacy ? target.Rtv : rtv, frame.Scene!.Value, optical);
+                else
+                    ApplyAmbientOcclusion(commands, target, legacy ? target.Rtv : rtv, frame.Scene!.Value, optical);
                 if (shadowTiming is { MeasuresSky: true })
                 {
                     var end = shadowTiming.Stamp(commands, ref timingLayout);

@@ -15,7 +15,7 @@ internal readonly record struct GpuPassShape(
     bool SceneColor = false, bool AmbientOcclusion = false, int OutputWidth = 0, int OutputHeight = 0, bool Rain = false,
     bool Water = false, bool Underwater = false, bool CompositeOwnsOpaque = false,
     bool PropShadows = false, bool PropsReceiveShadows = false, bool UserInterface = false,
-    bool PresentedScene = false);
+    bool PresentedScene = false, bool NearLight = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -89,7 +89,7 @@ internal static class GpuPassPlan
                 shape.Sky && !shape.SkyReplacesColorClear) ||
             shape.SceneColor && (shape.Optical && !shape.VolumeOptical && !shape.ForegroundWorld || shape.PreserveColor || shape.SkyReplacesColorClear) ||
             (shape.Rain || shape.Water || shape.Underwater || shape.AmbientOcclusion) && (!shape.SceneColor || !shape.Scene) || shape.Water && shape.Underwater ||
-            shape.UserInterface && shape.PreserveColor ||
+            shape.NearLight && !shape.AmbientOcclusion || shape.UserInterface && shape.PreserveColor ||
             shape.PresentedScene && (!shape.SceneColor || shape.Scene || shape.Sky || shape.SkyInitializesColor) ||
             shape.VolumeOptical && (!shape.Optical || !shape.Scene) ||
             shape.ForegroundWorld && (!shape.ForegroundReplay || shape.VolumeOptical) ||
@@ -137,7 +137,7 @@ internal static class GpuPassPlan
                 RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead,
                 RenderResourceState.Common, initialized: shape.PresentedScene));
         if (shape.AmbientOcclusion)
-            resources.Add(Import(Occlusion, RenderResourceFormat.Rg16Float,
+            resources.Add(Import(Occlusion, shape.NearLight ? RenderResourceFormat.Rgba16Float : RenderResourceFormat.Rg16Float,
                 new(RenderExtentClass.FixedTexture, (shape.Width + 1) / 2, (shape.Height + 1) / 2),
                 RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead,
                 RenderResourceState.ShaderRead, initialized: false));
@@ -168,6 +168,7 @@ internal static class GpuPassPlan
             Add(ForegroundLegacyClear, [], Attachments(RenderLoadAction.Clear, worldColor));
         var near = shape.Near;
         var far = shape.Far;
+        var nearLight = shape.NearLight;
         // Alpha-masked props read their base color in the shadow passes too. The maps are imported with the scene below.
         var shadowMaps = ImmutableArray<RenderPassInput>.Empty;
         if (shape.PropShadows && shape.PropMaterialConstants && !shape.MaterialMaps.IsDefaultOrEmpty)
@@ -250,7 +251,7 @@ internal static class GpuPassPlan
                     Add(ForegroundLegacyTerrain, legacyInputs, Attachments(RenderLoadAction.Load, worldColor));
                     if (shape.AmbientOcclusion && !shape.CompositeOwnsOpaque)
                     {
-                        AddOcclusion();
+                        AddOcclusion(worldColor);
                         ApplyOcclusion(ForegroundLegacyAmbientOcclusionApply, worldColor);
                     }
                     if (shape.Water && !shape.CompositeOwnsOpaque)
@@ -269,7 +270,7 @@ internal static class GpuPassPlan
                 {
                     // Both opaque passes of the foreground route end at the same depth, so one result serves them.
                     if (!shape.ForegroundReplay || shape.CompositeOwnsOpaque)
-                        AddOcclusion();
+                        AddOcclusion(drawColor);
                     ApplyOcclusion(AmbientOcclusionApply, drawColor);
                 }
                 // The surface counts as opaque from here, so sky, clouds, fog and rain end at it.
@@ -331,8 +332,19 @@ internal static class GpuPassPlan
             previous = id;
         }
 
-        void AddOcclusion() => Add(AmbientOcclusion, [Input(Depth, RenderResourceState.ShaderRead)],
-            [Output(Occlusion, RenderResourceState.ColorAttachment, RenderLoadAction.Discard, RenderWriteCoverage.Complete)]);
+        // Light between near surfaces takes the same place. It also reads the color and the shadow maps.
+        void AddOcclusion(RenderResourceId color)
+        {
+            var inputs = ImmutableArray.CreateBuilder<RenderPassInput>(4);
+            inputs.Add(Input(Depth, RenderResourceState.ShaderRead));
+            if (nearLight)
+            {
+                inputs.Add(Input(color, RenderResourceState.ShaderRead));
+                if (near != ShadowPassKind.Disabled) inputs.Add(Input(NearMap, RenderResourceState.ShaderRead));
+                if (far != ShadowPassKind.Disabled) inputs.Add(Input(FarMap, RenderResourceState.ShaderRead));
+            }
+            Add(AmbientOcclusion, inputs.ToImmutable(), [Output(Occlusion, RenderResourceState.ColorAttachment, RenderLoadAction.Discard, RenderWriteCoverage.Complete)]);
+        }
 
         void ApplyOcclusion(RenderPassId id, RenderResourceId color) =>
             Add(id, [Input(Occlusion, RenderResourceState.ShaderRead), Input(Depth, RenderResourceState.ShaderRead)],

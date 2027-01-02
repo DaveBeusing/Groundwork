@@ -26,12 +26,12 @@ internal sealed unsafe partial class GpuDevice
             if (_occlusionRoot == null)
                 _occlusionRoot = CreateOcclusionRoot();
             if (_occlusionPipeline == null)
-                _occlusionPipeline = CreateOcclusionPipeline("AmbientOcclusion.ps.dxil", OcclusionFormat, multiplies: false);
+                _occlusionPipeline = CreateOcclusionPipeline(_occlusionRoot, "AmbientOcclusion.ps.dxil", OcclusionFormat, multiplies: false);
             if (_occlusionApplyPipeline == null)
-                _occlusionApplyPipeline = CreateOcclusionPipeline("AmbientOcclusionApply.ps.dxil", SceneColorFormat, multiplies: true);
+                _occlusionApplyPipeline = CreateOcclusionPipeline(_occlusionRoot, "AmbientOcclusionApply.ps.dxil", SceneColorFormat, multiplies: true);
             // Clouds in front of terrain keep the world in a target of their own until the composite.
             if (_recordingVolumeForeground && _occlusionOpticalPipeline == null)
-                _occlusionOpticalPipeline = CreateOcclusionPipeline("AmbientOcclusionApply.ps.dxil", OpticalSceneFormat, multiplies: true);
+                _occlusionOpticalPipeline = CreateOcclusionPipeline(_occlusionRoot, "AmbientOcclusionApply.ps.dxil", OpticalSceneFormat, multiplies: true);
             if (_occlusion == null)
                 CreateOcclusionTarget();
             return true;
@@ -138,7 +138,7 @@ internal sealed unsafe partial class GpuDevice
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_DEPTH_WRITE);
     }
 
-    private ID3D12PipelineState* CreateOcclusionPipeline(string shader, DXGI_FORMAT color, bool multiplies)
+    private ID3D12PipelineState* CreateOcclusionPipeline(ID3D12RootSignature* root, string shader, DXGI_FORMAT color, bool multiplies)
     {
         var vertexShader = LoadShader("AmbientOcclusion.vs.dxil");
         var pixelShader = LoadShader(shader);
@@ -146,7 +146,7 @@ internal sealed unsafe partial class GpuDevice
         {
             var description = new D3D12_GRAPHICS_PIPELINE_STATE_DESC
             {
-                pRootSignature = _occlusionRoot,
+                pRootSignature = root,
                 VS = new D3D12_SHADER_BYTECODE { pShaderBytecode = vs, BytecodeLength = (nuint)vertexShader.Length },
                 PS = new D3D12_SHADER_BYTECODE { pShaderBytecode = ps, BytecodeLength = (nuint)pixelShader.Length },
                 SampleMask = uint.MaxValue,

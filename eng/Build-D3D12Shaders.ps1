@@ -106,6 +106,8 @@ $shaders = @(
     @{ EntryPoint = 'OcclusionVS'; Profile = 'vs_6_0'; Output = 'AmbientOcclusion.vs.dxil'; Source = 'AmbientOcclusion.hlsl' },
     @{ EntryPoint = 'OcclusionPS'; Profile = 'ps_6_0'; Output = 'AmbientOcclusion.ps.dxil'; Source = 'AmbientOcclusion.hlsl' },
     @{ EntryPoint = 'OcclusionApplyPS'; Profile = 'ps_6_0'; Output = 'AmbientOcclusionApply.ps.dxil'; Source = 'AmbientOcclusion.hlsl' },
+    @{ EntryPoint = 'NearLightPS'; Profile = 'ps_6_0'; Output = 'NearLight.ps.dxil'; Source = 'NearLight.hlsl' },
+    @{ EntryPoint = 'NearLightApplyPS'; Profile = 'ps_6_0'; Output = 'NearLightApply.ps.dxil'; Source = 'NearLight.hlsl' },
     @{ EntryPoint = 'VSPropShadow'; Profile = 'vs_6_0'; Output = 'PropShadow.vs.dxil'; Source = 'PropShadow.hlsl' },
     @{ EntryPoint = 'PSPropShadow'; Profile = 'ps_6_0'; Output = 'PropShadowFade.ps.dxil'; Source = 'PropShadow.hlsl' },
     @{ EntryPoint = 'VSPropShadow'; Profile = 'vs_6_0'; Output = 'PropShadowMask.vs.dxil'; Source = 'PropShadow.hlsl'; Defines = @('-D', 'PROP_SHADOW_MASK=1') },

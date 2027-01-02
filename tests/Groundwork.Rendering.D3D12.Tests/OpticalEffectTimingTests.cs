@@ -9,7 +9,7 @@ public sealed partial class PresentationSmokeTests
     private static readonly JsonSerializerOptions OpticalTimingJson = new() { WriteIndented = true };
 
     private sealed record OpticalEffect(string Name, RenderSky Sky, bool KeepsHistory = false, float Rain = 0, float Snow = 0, bool Water = false,
-        bool Ground = false, bool Grain = false, bool Rock = false, bool Occlusion = false, bool Shadow = false, bool Wet = false);
+        bool Ground = false, bool Grain = false, bool Rock = false, bool Occlusion = false, bool Shadow = false, bool Wet = false, bool NearLight = false);
 
     private sealed record OpticalEffectTiming(string View, string Effect, int Width, int Height, double MedianMicroseconds,
         double P95Microseconds, double MedianAboveAirMicroseconds, double[] Microseconds, SkyGpuCloudPasses MedianCloudPasses,
@@ -43,7 +43,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
             // Five globe views include temporal layers; closed ice and lake add two rows.
-            Assert.HasCount(25 + 5 * 4 + 2, timings);
+            Assert.HasCount(26 + 5 * 4 + 2, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -60,7 +60,7 @@ public sealed partial class PresentationSmokeTests
                     timing.GetProperty("MedianRainMicroseconds").GetDouble() > 0, effect);
                 Assert.AreEqual(effect.Contains("water", StringComparison.Ordinal),
                     timing.GetProperty("MedianWaterMicroseconds").GetDouble() > 0, effect);
-                Assert.AreEqual(effect == "ground-occlusion", timing.GetProperty("MedianOcclusionMicroseconds").GetDouble() > 0, effect);
+                Assert.AreEqual(effect is "ground-occlusion" or "ground-near-light", timing.GetProperty("MedianOcclusionMicroseconds").GetDouble() > 0, effect);
                 Assert.IsGreaterThan(0, timing.GetProperty("MedianTerrainMicroseconds").GetDouble(), effect);
                 if (layered) Assert.AreEqual(timing.GetProperty("MedianMicroseconds").GetDouble(), passes.NoiseMicroseconds +
                     passes.TraceMicroseconds + passes.ResolveMicroseconds + passes.CompositeMicroseconds, .01, effect);
@@ -124,7 +124,8 @@ public sealed partial class PresentationSmokeTests
             AddTimings(night ? "world-night" : "world-day", effects.Select(effect => effect.Name).ToArray(), samples, size);
 
             VolumeCamera View(OpticalEffect effect) => effect.Ground
-                ? down with { TerrainGrain = effect.Grain, TerrainRock = effect.Rock, AmbientOcclusion = effect.Occlusion ? FullOcclusion : null, CloudShadows = effect.Shadow ? new(1) : null,
+                ? down with { TerrainGrain = effect.Grain, TerrainRock = effect.Rock, AmbientOcclusion = effect.Occlusion ? FullOcclusion : null,
+                    NearLight = effect.NearLight ? FullNearLight : null, CloudShadows = effect.Shadow ? new(1) : null,
                     Rain = effect.Wet ? NaturalRain(down, 0) with { GroundWet = 1 } : null,
                     // Clouds are drawn only when the sun of the sky lights the scene too.
                     Sunlight = effect.Shadow ? down.Sunlight!.Value with { Direction = effect.Sky.SunDirection } : down.Sunlight,
@@ -331,6 +332,7 @@ public sealed partial class PresentationSmokeTests
             new("ground-grain", air, Ground: true, Grain: true),
             new("ground-rock", air, Ground: true, Grain: true, Rock: true),
             new("ground-occlusion", air, Ground: true, Occlusion: true),
+            new("ground-near-light", air, Ground: true, NearLight: true),
             new("ground-grain-shadow", layers, Ground: true, Grain: true, Shadow: true),
             new("ground-wet", air, Ground: true, Grain: true, Wet: true),
             new("layers-aurora-fog", layers with { Aurora = natural.Aurora, GroundFog = VisibleGroundFog }),
