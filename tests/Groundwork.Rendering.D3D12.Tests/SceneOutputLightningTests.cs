@@ -221,7 +221,8 @@ public sealed partial class PresentationSmokeTests
                 for (var j = Math.Max(y - 6, 0); j <= Math.Min(y + 6, height - 1); j++)
                 for (var i = Math.Max(x - 6, 0); i <= Math.Min(x + 6, width - 1); i++)
                     reached[i, j] = true;
-                if (index < 128 && step % 4 == 0 && x is > 0 and < width - 1 && y is > 0 and < height - 1)
+                // The next line starts where this one ends. The last end has no next line, and the middle of its pixel may lie beyond it.
+                if (index < 128 && step < 16 && step % 4 == 0 && x is > 0 and < width - 1 && y is > 0 and < height - 1)
                     missed += Changed(plain, drawn, x, y) ? 0 : 1;
             }
         }
