@@ -59,8 +59,8 @@ models, for example trees and boulders but not grass. `VolumeCamera.PropShadows`
 turns the effect on for a frame and works only together with `TerrainShadows`.
 Without them the renderer creates no pipeline and no buffer, and both maps are
 drawn and reused as before. Once created, these objects stay until the renderer
-ends, also when the switch is turned off again. Transparent props cannot cast. Props do not receive
-shadows.
+ends, also when the switch is turned off again. Transparent props cannot cast. Props receive
+shadows only with [another option](architecture/prop-sunlight.md#shadows-on-props).
 
 **Terrain stays identical.** The props are drawn into a map after its terrain.
 Projection, texel grid and depth range still come from the terrain alone. The
