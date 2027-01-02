@@ -25,6 +25,8 @@ struct Cloud
     float InverseSoftness;
     float4 Ball[Balls];
     float4 Strength[Balls / 4];
+    float Cells;
+    float3 Unused;
 };
 cbuffer SmokeFrame : register(b0)
 {
@@ -190,14 +192,14 @@ float SunVisibility(float3 place)
 void SmokeLightCS(uint3 cell : SV_DispatchThreadID)
 {
     Cloud cloud = Clouds[Index];
-    float3 place = cloud.BoxStart + cloud.BoxSize * (cell + 0.5) / LightCells;
+    float3 place = cloud.BoxStart + cloud.BoxSize * (cell + 0.5) / cloud.Cells;
     LightOutput[uint3(cell.xy, cell.z + Index * LightCells)] = float4(Thickness(place, SunDirection.xyz, SunSteps),
         Thickness(place, cloud.Up, SkySteps), SunVisibility(place), 0);
 }
 
 float3 ReadLight(Cloud cloud, uint index, float3 place)
 {
-    float3 cell = clamp((place - cloud.BoxStart) / cloud.BoxSize * LightCells, 0.5, LightCells - 0.5);
+    float3 cell = clamp((place - cloud.BoxStart) / cloud.BoxSize * cloud.Cells, 0.5, cloud.Cells - 0.5);
     return LightMap.SampleLevel(Clamp, float3(cell.xy, cell.z + index * LightCells) / float3(LightCells, LightCells, LightCells * MostSmokes), 0).rgb;
 }
 

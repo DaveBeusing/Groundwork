@@ -9,7 +9,7 @@ public sealed partial class PresentationSmokeTests
     private static readonly JsonSerializerOptions OpticalTimingJson = new() { WriteIndented = true };
 
     private sealed record OpticalEffect(string Name, RenderSky Sky, bool KeepsHistory = false, float Rain = 0, float Snow = 0, bool Water = false,
-        bool Ground = false, bool Grain = false, bool Rock = false, bool Shadow = false, Vector2? Smoke = null);
+        bool Ground = false, bool Grain = false, bool Rock = false, bool Shadow = false, Vector2? Smoke = null, int Smokes = 1);
 
     private sealed record OpticalEffectTiming(string View, string Effect, int Width, int Height, double MedianMicroseconds,
         double P95Microseconds, double MedianAboveAirMicroseconds, double[] Microseconds, SkyGpuCloudPasses MedianCloudPasses,
@@ -43,7 +43,7 @@ public sealed partial class PresentationSmokeTests
             Assert.AreEqual("warp", report.RootElement.GetProperty("adapterKind").GetString());
             var timings = report.RootElement.GetProperty("timings").EnumerateArray().ToArray();
             // Five globe views include temporal layers; closed ice and lake add two rows.
-            Assert.HasCount(25 + 5 * 4 + 2, timings);
+            Assert.HasCount(26 + 5 * 4 + 2, timings);
             foreach (var timing in timings)
             {
                 var effect = timing.GetProperty("Effect").GetString()!;
@@ -127,7 +127,7 @@ public sealed partial class PresentationSmokeTests
                 : camera with
                 { Sky = effect.Sky, Rain = effect.Rain > 0 ? NaturalRain(camera, effect.Rain) with { Snow = effect.Snow } : null,
                     Water = effect.Water ? NaturalWater(camera, .5) : null, CloudShadows = effect.Shadow ? new(1) : null,
-                    Smokes = effect.Smoke is { } radii ? new([new(radii.X * camera.Forward, radii.Y, .3f, 6, 629) { Up = camera.Up }]) : null };
+                    Smokes = effect.Smoke is { } radii ? Smokes(camera, radii, effect.Smokes) : null };
         }
 
         using (var gpu = SessionGlobeDevice(warp: warp, diagnostics: warp))
@@ -285,6 +285,14 @@ public sealed partial class PresentationSmokeTests
         return new(eye.X / length, eye.Y / length, eye.Z / length);
     }
 
+    // Side by side across the view, and each next one further away.
+    private static RenderSmokes Smokes(VolumeCamera camera, Vector2 radii, int count)
+    {
+        var right = Vector3.Normalize(Vector3.Cross(camera.Forward, camera.Up));
+        return new([.. Enumerable.Range(0, count).Select(index => new RenderSmoke((radii.X + index) * camera.Forward +
+            (count == 1 ? 0 : index * 5 % 16 - 7.5f) * right, radii.Y, .3f, 6, 629 + (uint)index) { Up = camera.Up })]);
+    }
+
     // One effect at a time over the same air. An empty fog requests the route without a medium of its own.
     private static OpticalEffect[] OpticalEffects(RenderSky natural, bool night)
     {
@@ -321,6 +329,7 @@ public sealed partial class PresentationSmokeTests
             // Distance and radius: one cloud over half of the image, and the burst of an explosion 30 m away.
             new("layers-smoke", layers, Smoke: new(12, 13)),
             new("layers-smoke-burst", layers, Smoke: new(30, 8)),
+            new("layers-smoke-many", layers, Smoke: new(12, 3), Smokes: RenderSmokes.Maximum),
             new("layers-temporal", temporal, KeepsHistory: true),
             new("layers-temporal-stars", stars, KeepsHistory: true),
             new("deck", layers with { CloudLayers = GlobeDeck }),

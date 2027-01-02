@@ -40,6 +40,8 @@ internal sealed unsafe partial class GpuDevice
     private bool PrepareSmoke(in RenderFrame frame, GpuTarget target)
     {
         _smokeCount = 0;
+        // A list that was recorded but refused must not count as run with the next one.
+        _smokeNoiseRecorded = false;
         if (_smokeUnavailable || !UsesSceneColor || frame.Scene is not { Smokes: { Visible: > 0 } smokes } scene)
             return false;
         var (right, up, forward) = SmokeAxes(scene, target);
@@ -193,7 +195,8 @@ internal sealed unsafe partial class GpuDevice
         for (uint index = 0; index < clouds.Length; index++)
         {
             commands->SetComputeRoot32BitConstants(1, 1, &index, 0);
-            commands->Dispatch(SmokeVolume.LightCells / 8, SmokeVolume.LightCells / 8, SmokeVolume.LightCells / 4);
+            var cells = (uint)clouds[(int)index].Cells;
+            commands->Dispatch(cells / 8, cells / 8, cells / 4);
         }
         if (shadows.Enabled)
         {

@@ -14,7 +14,7 @@ Eight balls move by a closed formula of age and seed. Their smooth union, cut by
 
 ## Light
 
-Each cloud has a grid of 24³ cells in its box. A cell holds the optical depth through all clouds to the sun and to the sky, and the part of the sun that the shadow maps let through. Light scattered up to four times follows two directions, ahead and back. Each further time keeps less direction and passes deeper. Billows are finer than the grid, so the noise darkens the gaps between them. With a head lamp, the way of the view is also the way of the light.
+Each cloud has a grid in its box: 24³ cells, and 16³ or 8³ for a cloud that is small in the image. A cell holds the optical depth through all clouds to the sun and to the sky, and the part of the sun that the shadow maps let through. Light scattered up to four times follows two directions, ahead and back. Each further time keeps less direction and passes deeper. Billows are finer than the grid, so the noise darkens the gaps between them. With a head lamp, the way of the view is also the way of the light.
 
 ## Rays
 
@@ -29,9 +29,10 @@ Smoke follows the clouds and ground fog of the sky and the water, and comes befo
 
 - The ground gets no shade from smoke.
 - Terrain shadows reach 64 m, and a cell of the grid blurs them.
+- The shade of cloud layers on the ground misses on smoke, so it can stand too bright below a dark sky.
 - Local lights and the glow of fire are missing.
 - The grid rounds the sharp side of a very thick ball with constant density. Smoke has no such side.
 
 Memory: 4 MiB for grid and noise, and 4 bytes for each pixel of the scene, 8 MiB at 1920 x 1080.
 
-Proposed limits on the reference laptop: 0.80 ms at 1920 x 1080 with smoke over half of the image, 0.25 ms for an explosion 30 m away. If missed, lower the samples of the light grid first, then the steps of a ray. `smokeUs` of `benchmarks/Measure-OpticalEffects.ps1` reports both.
+Proposed limits on the reference laptop: 0.80 ms at 1920 x 1080 with smoke over half of the image, 0.25 ms for an explosion 30 m away. `layers-smoke-many` shows 32 clouds at once, and no limit covers them yet. If missed, lower the samples of the light grid first, then the steps of a ray. `smokeUs` of `benchmarks/Measure-OpticalEffects.ps1` reports all three.

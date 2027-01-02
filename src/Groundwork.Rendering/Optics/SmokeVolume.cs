@@ -37,6 +37,9 @@ internal struct SmokeConstants
     /// <summary>Middle and radius of the balls that make the shape.</summary>
     internal SmokeBalls Balls;
     internal SmokeStrengths Strengths;
+    /// <summary>Cells of the light grid along each axis.</summary>
+    internal float Cells;
+    private Vector3 _unused;
 }
 
 /// <summary>Light around the smoke, as in Smoke.hlsl.</summary>
@@ -54,8 +57,8 @@ internal readonly record struct SmokeShade(float Sun, float Sky, float Open);
 internal static class SmokeVolume
 {
     internal const int Balls = 8;
-    /// <summary>Cells of the light grid along each axis.</summary>
-    internal const int LightCells = 24;
+    /// <summary>Cells of the light grid along each axis, and fewer for a cloud that is small in the image.</summary>
+    internal const int LightCells = 24, MiddleCells = 16, FewestCells = 8;
     internal const int SunSteps = 10, SkySteps = 5;
     internal const int MostSteps = 96;
     internal const int NoiseTexels = 64;
@@ -87,6 +90,8 @@ internal static class SmokeVolume
             if (distance > constants.Radius && aside * cosine - ahead * sine > constants.Radius)
                 continue;
             var size = constants.Radius / MathF.Max(distance, constants.Radius);
+            // A cloud of a tenth of its distance is about 200 pixels wide at 1080 lines.
+            constants.Cells = size > 0.1f ? LightCells : size > 0.03f ? MiddleCells : FewestCells;
             var place = count;
             while (place > 0 && order[place - 1].Size < size)
                 place--;
@@ -140,7 +145,7 @@ internal static class SmokeVolume
     {
         var result = new SmokeConstants
         {
-            Albedo = smoke.Albedo, Roughness = smoke.Roughness, Up = smoke.Up,
+            Cells = LightCells, Albedo = smoke.Albedo, Roughness = smoke.Roughness, Up = smoke.Up,
             // Smooth smoke keeps a soft edge. Billows are sharper.
             InverseSoftness = 1 / float.Lerp(0.5f, 0.12f, smoke.Roughness),
         };
@@ -187,9 +192,11 @@ internal static class SmokeVolume
         }
         result.Extinction = fade * smoke.Thickness / (2 * size);
         result.NoiseScale = 1 / (NoiseSize * size);
-        // The billows drift up through the cloud, so it seems to roll. Whole periods of the noise drop out on each axis.
-        var flow = (double)smoke.AgeSeconds / smoke.LifeSeconds * (smoke.Shape == SmokeShape.Column ? smoke.RiseMeters / (NoiseSize * size) : 0.5);
-        var drift = new Vector3(Part(flow * smoke.Up.X), Part(flow * smoke.Up.Y), Part(flow * smoke.Up.Z));
+        // The billows drift up through the cloud, so it seems to roll, and with the gas of a column. Whole periods of the noise drop out
+        // on each axis.
+        var (life, ahead) = ((double)smoke.AgeSeconds / smoke.LifeSeconds, smoke.Shape == SmokeShape.Column
+            ? (smoke.Up * smoke.RiseMeters + smoke.Wind * smoke.LifeSeconds) * result.NoiseScale : smoke.Up * 0.5f);
+        var drift = new Vector3(Part(life * ahead.X), Part(life * ahead.Y), Part(life * ahead.Z));
         var anchor = smoke.Shape == SmokeShape.Column ? smoke.Position : Xyz(result.Balls[0]);
         result.NoiseOffset = Chance(smoke.Seed, 77, 0) - drift - anchor * result.NoiseScale;
         Enclose(ref result);
@@ -284,10 +291,11 @@ internal static class SmokeVolume
     }
 
     /// <summary>The light grid of one cloud. Nothing but smoke shades it here.</summary>
-    /// <param name="size">Cells along each axis. More of them and a larger <paramref name="fine"/> check the grid of the graphics card.</param>
-    internal static SmokeShade[] Shade(ReadOnlySpan<SmokeConstants> smokes, int index, Vector3 sun, int size = LightCells, int fine = 1)
+    /// <param name="size">Cells along each axis, or zero for those of the cloud. More of them and a larger <paramref name="fine"/> check the grid of the graphics card.</param>
+    internal static SmokeShade[] Shade(ReadOnlySpan<SmokeConstants> smokes, int index, Vector3 sun, int size = 0, int fine = 1)
     {
         var smoke = smokes[index];
+        if (size == 0) size = (int)smoke.Cells;
         var copy = smokes.ToArray();
         var cells = new SmokeShade[size * size * size];
         Parallel.For(0, size, z =>

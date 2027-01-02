@@ -221,12 +221,13 @@ public sealed class SceneOutputSmokeTests
     [TestMethod]
     public void SceneOutputSmokeKeepsTheLargestInTheImage()
     {
-        Assert.AreEqual(256, Unsafe.SizeOf<SmokeConstants>());
+        Assert.AreEqual(272, Unsafe.SizeOf<SmokeConstants>());
         var many = Enumerable.Range(0, 100).Select(index => s_puff with { Position = new(0, 20 + index * 7 % 100, 0), Seed = (uint)index }).ToArray();
         var clouds = Clouds(many);
         Assert.HasCount(RenderSmokes.Maximum, clouds);
-        var kept = clouds.Select(Bits).ToHashSet();
-        Assert.IsTrue(many.OrderBy(smoke => smoke.Position.Y).Take(20).All(smoke => kept.Contains(Bits(SmokeVolume.Prepare(smoke)))), "The smallest ones go first.");
+        var kept = clouds.Select(cloud => cloud.NoiseOffset).ToHashSet();
+        Assert.IsTrue(many.OrderBy(smoke => smoke.Position.Y).Take(20).All(smoke => kept.Contains(SmokeVolume.Prepare(smoke).NoiseOffset)), "The smallest ones go first.");
+        Assert.AreEqual((24f, 16f, 8f), (Clouds([s_puff])[0].Cells, Clouds([s_puff with { Position = new(0, 60, 0) }])[0].Cells, Clouds([s_puff with { Position = new(0, 200, 0) }])[0].Cells));
 
         Assert.HasCount(0, Clouds([s_puff with { Position = new(0, -12, 0) }, s_puff with { Position = new(40, 5, 0) }]));
         Assert.HasCount(1, Clouds([s_puff with { Position = new(0, -1, 0) }]));
@@ -306,7 +307,7 @@ public sealed class SceneOutputSmokeTests
     // The same extinction everywhere inside, and nothing outside.
     private static SmokeConstants Ball(Vector3 middle, float radius, float extinction)
     {
-        var ball = new SmokeConstants { Extinction = extinction, Albedo = new(0.8f), Up = Vector3.UnitZ, InverseSoftness = 1e9f, NoiseScale = 1 / (2 * radius) };
+        var ball = new SmokeConstants { Cells = SmokeVolume.LightCells, Extinction = extinction, Albedo = new(0.8f), Up = Vector3.UnitZ, InverseSoftness = 1e9f, NoiseScale = 1 / (2 * radius) };
         ball.Balls[0] = new(middle, radius);
         ball.Strengths[0] = 1;
         for (var index = 1; index < SmokeVolume.Balls; index++)
@@ -341,6 +342,16 @@ public sealed partial class PresentationSmokeTests
         Compare("behind the far plane", puff with { Position = new(60, 40, -400), RadiusMeters = 120 });
         RenderSmoke dark = puff with { Position = new(0.1f, 0.2f, -3.3f), Seed = 11, Albedo = new(0.15f) };
         AssertSameImage(Compare("two", puff, dark), Render(new([dark, puff])));
+        Compare("far away", puff with { Position = new(-8, 4, -60), RadiusMeters = 4 });
+        var open = scene;
+        scene = open with { Fog = new(new(0.5f, 0.6f, 0.7f), 1, 5, 0.8f) };
+        var clear = plain;
+        plain = Render(null);
+        Compare("fog", puff);
+        scene = open with { Sunlight = new(Vector3.UnitZ, new(0.9f), new(0.1f)) { EyeRangeMeters = 4 } };
+        plain = Render(null);
+        Compare("head lamp", puff);
+        (scene, plain) = (open, clear);
         AssertPass(true);
         AssertSameImage(plain, Render(null));
         Assert.IsTrue(diagnostics.TryRead(out var submitted));
@@ -366,7 +377,7 @@ public sealed partial class PresentationSmokeTests
             clouds = clouds[..SmokeVolume.Prepare(new(list), -Vector3.UnitZ, 2, clouds)];
             Assert.HasCount(list.Length, clouds);
             var sun = scene.Sunlight!.Value;
-            var light = new SmokeLight(sun.Direction, sun.Direct, sun.Ambient);
+            var light = new SmokeLight(sun.Direction, sun.Direct, sun.Ambient, sun.EyeRangeMeters, -Vector3.UnitZ, scene.Fog);
             var shades = SceneOutputSmokeTests.Shades(clouds, sun.Direction);
             var errors = new List<float>();
             var tangent = MathF.Tan(scene.VerticalFieldOfView / 2);
@@ -418,6 +429,16 @@ public sealed partial class PresentationSmokeTests
         var small = await run.Draw(camera with { Smokes = new([smoke]) });
         await run.Resize(640, 360);
         var again = await run.Draw(camera with { Smokes = new([smoke]) });
+        // Shadow maps of the ground change their state for the light grid and back.
+        var above = Vector3.Normalize(new((float)camera.Position.X, (float)camera.Position.Y, (float)camera.Position.Z));
+        var sun = Vector3.Normalize(.45f * above + Vector3.Normalize(camera.Forward - above * Vector3.Dot(camera.Forward, above)));
+        var shaded = camera with
+        {
+            TerrainShadows = true, Sunlight = new(sun, new(1.5f), new(.1f)), Smokes = new([smoke]),
+            Sky = LayeredForegroundSky(run.NaturalSky(rise: .1f) with { SunDirection = sun }),
+        };
+        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, (await run.Draw(shaded)).Snapshot.OpticalStatus);
+        Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, (await run.Draw(shaded)).Snapshot.OpticalStatus);
         SaveVolumeSeamEvidence(without.Pixels, with.Pixels, "smoke");
         Assert.AreEqual(D3D12OpticalStatus.ReadyRasterForeground, with.Snapshot.OpticalStatus);
         Assert.AreNotEqual(with.Pixels.Width, small.Pixels.Width);
