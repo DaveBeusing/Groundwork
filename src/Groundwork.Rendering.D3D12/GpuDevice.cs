@@ -373,6 +373,7 @@ internal sealed unsafe partial class GpuDevice : IDisposable
             prepareSingleAxis: frame.Sky is null, props: hasProps);
         var water = PrepareWater(frame);
         _recordingCloudShadow = PrepareCloudShadow(frame);
+        PreparePropWind(frame.Scene);
         if (frame.Scene is { } propShadowScene)
         {
             shadowCpu = BeginShadowCpuScope();
