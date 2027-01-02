@@ -13,7 +13,7 @@ internal sealed unsafe partial class GpuDevice
 {
     /// <summary>A window with more surface than this keeps its even light.</summary>
     internal const int BouncedSurfaceBytes = 2 << 20;
-    private const uint BouncedLightGroundDescriptor = SnowGroundDescriptorOffset + 5;
+    private const uint BouncedLightGroundDescriptor = LampGroundDescriptor + 2;
     private const int BouncedConstantBytes = 256;
     private const int BouncedFrameBytes = BouncedConstantBytes + BouncedLightSchedule.ProbesPerFrame * sizeof(uint);
     private const int BouncedProbeBytes = BouncedLightProbes.ProbeWords * sizeof(uint);

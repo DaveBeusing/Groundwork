@@ -28,7 +28,7 @@ public sealed partial class PresentationSmokeTests
         if (foreground)
         {
             Assert.AreEqual(Array.IndexOf(order, GpuPassPlan.ForegroundLegacyTerrain) + 1, Array.IndexOf(order, GpuPassPlan.AmbientOcclusion));
-            Assert.AreEqual(Array.IndexOf(order, GpuPassPlan.ForegroundLegacyWater) - 1,
+            Assert.AreEqual(Array.IndexOf(order, GpuPassPlan.ForegroundLegacySky) - 1,
                 Array.IndexOf(order, GpuPassPlan.ForegroundLegacyAmbientOcclusionApply));
             // Without a visible replay, the first pass moves to the optical world.
             Assert.IsTrue(GpuPassPlan.TryCreate(shape with { AmbientOcclusion = true, CompositeOwnsOpaque = true }, out var owned));

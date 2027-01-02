@@ -189,7 +189,7 @@ internal sealed unsafe partial class GpuDevice
                 ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
                 DescriptorTable = new() { NumDescriptorRanges = 1, pDescriptorRanges = &textureRange },
             };
-        D3D12_DESCRIPTOR_RANGE* terrainRanges = stackalloc D3D12_DESCRIPTOR_RANGE[7];
+        D3D12_DESCRIPTOR_RANGE* terrainRanges = stackalloc D3D12_DESCRIPTOR_RANGE[8];
         if (terrainAppearance)
         {
             terrainRanges[0] = range;
@@ -280,8 +280,8 @@ internal sealed unsafe partial class GpuDevice
         uint parameterCount = litFusion || propMaterials ? 5u : props && shadow ? PropReceiverTable + 1 : fusedSky || props || texture || terrainAppearance ? 3u : shadow ? 2u : 1u;
         if (props)
         {
-            // Constants and map of the cloud shadow, then ground textures and their constants, then the bounced light. They lie next
-            // to each other in every block of ground descriptors.
+            // Constants and map of the cloud shadow, then ground textures and their constants, then the lamps and the bounced light. They
+            // lie next to each other in every block of ground descriptors.
             terrainRanges[0] = new()
             {
                 RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_CBV, NumDescriptors = 1, BaseShaderRegister = 3,
@@ -296,12 +296,13 @@ internal sealed unsafe partial class GpuDevice
                 RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_CBV, NumDescriptors = 1,
                 OffsetInDescriptorsFromTableStart = 3,
             };
-            BouncedLightRanges(terrainRanges + 3, BouncedLightGroundDescriptor - CloudShadowGroundDescriptor);
+            terrainRanges[3] = LampRange(CloudShadowGroundDescriptor);
+            BouncedLightRanges(terrainRanges + 4, BouncedLightGroundDescriptor - CloudShadowGroundDescriptor);
             parameters[parameterCount++] = new()
             {
                 ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
                 ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
-                DescriptorTable = new() { NumDescriptorRanges = 5, pDescriptorRanges = terrainRanges },
+                DescriptorTable = new() { NumDescriptorRanges = 6, pDescriptorRanges = terrainRanges },
             };
         }
         if (propWind)
@@ -331,21 +332,23 @@ internal sealed unsafe partial class GpuDevice
                 terrainRanges[0] = snowRange;
                 terrainRanges[1] = groundLayers;
                 terrainRanges[2] = groundConstants;
-                BouncedLightRanges(terrainRanges + 3, BouncedLightGroundDescriptor);
+                terrainRanges[3] = LampRange(0);
+                BouncedLightRanges(terrainRanges + 4, BouncedLightGroundDescriptor);
                 parameters[parameterCount++] = new()
                 {
                     ParameterType = D3D12_ROOT_PARAMETER_TYPE.D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
                     ShaderVisibility = D3D12_SHADER_VISIBILITY.D3D12_SHADER_VISIBILITY_PIXEL,
-                    DescriptorTable = new() { NumDescriptorRanges = 5, pDescriptorRanges = terrainRanges },
+                    DescriptorTable = new() { NumDescriptorRanges = 6, pDescriptorRanges = terrainRanges },
                 };
             }
             else
             {
                 terrainRanges[0] = range;
-                var ranges = terrainAppearance ? 7u : 6u;
-                terrainRanges[ranges - 5] = snowRange;
-                terrainRanges[ranges - 4] = groundLayers;
-                terrainRanges[ranges - 3] = groundConstants;
+                var ranges = terrainAppearance ? 8u : 7u;
+                terrainRanges[ranges - 6] = snowRange;
+                terrainRanges[ranges - 5] = groundLayers;
+                terrainRanges[ranges - 4] = groundConstants;
+                terrainRanges[ranges - 3] = LampRange(0);
                 BouncedLightRanges(terrainRanges + ranges - 2, BouncedLightGroundDescriptor);
                 parameters[1].DescriptorTable = new() { NumDescriptorRanges = ranges, pDescriptorRanges = terrainRanges };
                 parameterCount = Math.Max(parameterCount, 2u);
@@ -382,6 +385,11 @@ internal sealed unsafe partial class GpuDevice
             Release(rootBlob);
         }
 
+        static D3D12_DESCRIPTOR_RANGE LampRange(uint tableStart) => new()
+        {
+            RangeType = D3D12_DESCRIPTOR_RANGE_TYPE.D3D12_DESCRIPTOR_RANGE_TYPE_SRV, NumDescriptors = 2,
+            BaseShaderRegister = 2, RegisterSpace = 2, OffsetInDescriptorsFromTableStart = LampGroundDescriptor - tableStart,
+        };
     }
 
     // Constants and probes of the bounced light.
@@ -847,6 +855,14 @@ internal sealed unsafe partial class GpuDevice
                 EndShadowCpuScope(shadowCpu);
                 shadowTiming?.Stamp(commands, ref timingLayout);
             }
+            else if (pass == GpuPassPlan.LampShadows)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.LampShadowStart = shadowTiming.Stamp(commands, ref timingLayout);
+                RecordLampShadows(commands, frame.Scene!.Value);
+                if (shadowTiming is { MeasuresSky: true })
+                    shadowTiming.Stamp(commands, ref timingLayout);
+            }
             else if (pass == GpuPassPlan.Sky)
             {
                 if (_recordedFusedTerrainSky)
@@ -890,13 +906,18 @@ internal sealed unsafe partial class GpuDevice
             }
             else if (pass == GpuPassPlan.ForegroundLegacyClear)
             {
-                SetOpticalPipelineMode(false);
                 ObserveUse(target.Buffer);
-                ObserveUse(_depth);
                 RecordTransition(commands, target.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
                     D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
-                ClearFrameColor(commands, target.Rtv, UsesSceneColor ? Vector4.Zero : frame.ClearColor, null);
-                ClearFrameDepth(commands, dsv);
+                // The composite writes no alpha, and no replayed ground sets it here.
+                ClearFrameColor(commands, target.Rtv, _compositeOwnsOpaque ? Vector4.UnitW :
+                    UsesSceneColor ? Vector4.Zero : frame.ClearColor, null);
+                if (!_compositeOwnsOpaque)
+                {
+                    SetOpticalPipelineMode(false);
+                    ObserveUse(_depth);
+                    ClearFrameDepth(commands, dsv);
+                }
             }
             else if (pass == GpuPassPlan.ForegroundLegacyTerrain)
             {
@@ -915,6 +936,7 @@ internal sealed unsafe partial class GpuDevice
             }
             else if (pass == GpuPassPlan.ForegroundLegacySky)
             {
+                SetOpticalPipelineMode(false);
                 var skyDsv = dsv;
                 if (TwilightPreviewEnabledForTests)
                 {
@@ -1009,7 +1031,13 @@ internal sealed unsafe partial class GpuDevice
             }
             else if (pass == GpuPassPlan.Props)
             {
-                if (_recordingForegroundReplay)
+                if (_compositeOwnsOpaque)
+                {
+                    if (!DrawProps(commands, target, frame.Scene!.Value with { Fog = null }, frame.Sequence,
+                            deferTransparent: false, prepareForegroundReplay: true).HasValue && !_volumeOpticalAdmission.OmitsProps)
+                        _opticalPreparationFailed = true;
+                }
+                else if (_recordingForegroundReplay)
                 {
                     if (preparedForegroundProps is { } prepared)
                         DrawPreparedForegroundProps(commands, target, prepared);
@@ -1055,7 +1083,7 @@ internal sealed unsafe partial class GpuDevice
                     timingLayout.OcclusionStart = shadowTiming.Stamp(commands, ref timingLayout);
                 // Before the replay of the foreground, only the scene color target holds the world.
                 if (_recordingNearLight)
-                    DrawNearLight(commands, target, frame.Scene!.Value, optical: _recordingVolumeForeground && (!_recordingForegroundReplay || CompositeOwnsOpaque));
+                    DrawNearLight(commands, target, frame.Scene!.Value, optical: _recordingVolumeForeground && (!_recordingForegroundReplay || _compositeOwnsOpaque));
                 else
                     DrawAmbientOcclusion(commands, target, frame.Scene!.Value);
             }
@@ -1092,28 +1120,20 @@ internal sealed unsafe partial class GpuDevice
                         timingLayout.ImageEnd = shadowTiming.Stamp(commands, ref timingLayout);
                 }
             }
-            else if (pass == GpuPassPlan.Water || pass == GpuPassPlan.ForegroundLegacyWater)
+            else if (pass == GpuPassPlan.Water)
             {
-                var legacy = pass == GpuPassPlan.ForegroundLegacyWater;
                 if (shadowTiming is { MeasuresSky: true })
-                {
-                    var start = shadowTiming.Stamp(commands, ref timingLayout);
-                    if (legacy) timingLayout.LegacyWaterStart = start;
-                    else timingLayout.WaterStart = start;
-                }
-                if (legacy || !_recordingForegroundReplay || CompositeOwnsOpaque)
-                    WriteWaterConstants(target, frame.Scene!.Value);
-                DrawWater(commands, target, legacy ? target.Rtv : rtv, optical: !legacy && _recordingVolumeForeground);
+                    timingLayout.WaterStart = shadowTiming.Stamp(commands, ref timingLayout);
+                WriteWaterConstants(target, frame.Scene!.Value);
+                DrawWater(commands, target, rtv, simple: frame.Scene!.Value.Water!.Value.Simple, optical: _recordingVolumeForeground);
             }
-            else if (pass == GpuPassPlan.WaterDepth || pass == GpuPassPlan.ForegroundLegacyWaterDepth)
+            else if (pass == GpuPassPlan.WaterDepth || pass == GpuPassPlan.ForegroundWaterCopy)
             {
-                DrawWaterDepth(commands, target);
+                if (pass == GpuPassPlan.WaterDepth) DrawWaterDepth(commands, target);
+                else CopyForegroundWater(commands, target);
+                // The copy moves the end of the same span.
                 if (shadowTiming is { MeasuresSky: true })
-                {
-                    var end = shadowTiming.Stamp(commands, ref timingLayout);
-                    if (pass == GpuPassPlan.WaterDepth) timingLayout.WaterEnd = end;
-                    else timingLayout.LegacyWaterEnd = end;
-                }
+                    timingLayout.WaterEnd = shadowTiming.Stamp(commands, ref timingLayout);
             }
             else if (pass == GpuPassPlan.Underwater)
             {
@@ -1123,6 +1143,14 @@ internal sealed unsafe partial class GpuDevice
                 DrawUnderwater(commands, target);
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.WaterEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
+            else if (pass == GpuPassPlan.Plumes)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.PlumesStart = shadowTiming.Stamp(commands, ref timingLayout);
+                DrawPlumes(commands, target, frame.Scene!.Value);
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.PlumesEnd = shadowTiming.Stamp(commands, ref timingLayout);
             }
             else if (pass == GpuPassPlan.Lightning)
             {
@@ -1148,9 +1176,18 @@ internal sealed unsafe partial class GpuDevice
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.ParticlesEnd = shadowTiming.Stamp(commands, ref timingLayout);
             }
+            else if (pass == GpuPassPlan.Spray)
+            {
+                // Spray counts as rain in the timings. Both are drops in front of the finished scene.
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.RainStart = shadowTiming.Stamp(commands, ref timingLayout);
+                DrawSpray(commands, target);
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.RainEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
             else if (pass == GpuPassPlan.Rain)
             {
-                if (shadowTiming is { MeasuresSky: true })
+                if (shadowTiming is { MeasuresSky: true } && timingLayout.RainStart == 0)
                     timingLayout.RainStart = shadowTiming.Stamp(commands, ref timingLayout);
                 DrawRain(commands, target, frame.Scene!.Value);
                 if (shadowTiming is { MeasuresSky: true })

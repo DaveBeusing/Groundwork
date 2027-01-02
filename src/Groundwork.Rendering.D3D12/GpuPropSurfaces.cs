@@ -32,10 +32,12 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12PipelineState* PropSurfacePipeline(bool leaves, bool wind, bool fade = false) =>
         _propSurfacePipelines[(int)SurfaceVariant(leaves, wind, fade)];
 
+    private static bool ShowsPropSurfaces(in RenderScene scene) => scene is { PropSurfaces: true, PropSunlight: true, Sunlight: not null };
+
     // Follows SelectPropReceiver, which decides the root signature.
     private void SelectPropSurfaces(D3D12PropCells stream, in RenderScene scene)
     {
-        _propsShowSurfaces = stream.HasSurfaceAssets && scene is { PropSurfaces: true, PropSunlight: true, Sunlight: not null } &&
+        _propsShowSurfaces = stream.HasSurfaceAssets && ShowsPropSurfaces(scene) &&
             _groundLayers != null && TryPreparePropSurfaces(stream);
         if (!_propsShowSurfaces) return;
         ObserveUse(_groundLayers);

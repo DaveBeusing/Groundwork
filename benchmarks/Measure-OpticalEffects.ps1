@@ -92,6 +92,7 @@ try {
             lightningUs = Get-Median @($_.Group.MedianLightningMicroseconds)
             smokeUs = Get-Median @($_.Group.MedianSmokeMicroseconds)
             particlesUs = Get-Median @($_.Group.MedianParticlesMicroseconds)
+            plumesUs = Get-Median @($_.Group.MedianPlumesMicroseconds)
             waterUs = Get-Median @($_.Group.MedianWaterMicroseconds)
             terrainUs = Get-Median @($_.Group.MedianTerrainMicroseconds)
             occlusionUs = Get-Median @($_.Group.MedianOcclusionMicroseconds)
@@ -99,6 +100,7 @@ try {
             cloudShadowUs = Get-Median @($_.Group.MedianCloudShadowMicroseconds)
             imageUs = Get-Median @($_.Group.MedianImageMicroseconds)
             bouncedLightUs = Get-Median @($_.Group.MedianBouncedLightMicroseconds)
+            lampShadowUs = Get-Median @($_.Group.MedianLampShadowMicroseconds)
         }
     })
     [ordered]@{ schema = 1; stableClock = [bool] $StableClock; adapter = $adapterKey | ConvertFrom-Json; timings = $summary } | ConvertTo-Json -Depth 6 |

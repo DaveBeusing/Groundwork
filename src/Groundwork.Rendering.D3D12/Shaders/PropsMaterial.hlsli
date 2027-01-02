@@ -4,6 +4,8 @@
 #if defined(PROP_WIND)
 #include "PropWind.hlsli"
 #endif
+#define LAMP_BRDF
+#include "Lamps.hlsli"
 
 cbuffer PropFrame : register(b0)
 {
@@ -167,6 +169,9 @@ float4 PSPropsMaterial(PropMaterialVertex input) : SV_Target
     if (normalLight > 0 && normalView > 0 && dot(geometricNormal, SunDirection.xyz) > 0 && dot(geometricNormal, view) > 0)
         color += EvaluateDirectBrdf(normal, view, normalLight, normalView, baseColor, metallic, roughness,
             SunDirection.xyz) * SunDirect.rgb * (normalLight * CloudSunlight(input.Local));
+    [branch] if (LampsShine())
+        color += LampLight(input.Position.xy, input.ViewDepth, input.Local, normal, geometricNormal, view,
+            baseColor, metallic, roughness);
     if (FogColorOpacity.a > 0)
     {
         float amount = FogColorOpacity.a * saturate((input.ViewDepth * FogDepth.z - FogDepth.x) * FogDepth.y);
@@ -244,6 +249,9 @@ float4 PSPropsMaterialMipTail(PropMaterialVertex input) : SV_Target
     else if (normalLight > 0 && normalView > 0 && dot(geometricNormal, SunDirection.xyz) > 0 && dot(geometricNormal, view) > 0)
         color += EvaluateDirectBrdf(normal, view, normalLight, normalView, baseColor, metallic, roughness,
             SunDirection.xyz) * SunDirect.rgb * (normalLight * CloudSunlight(input.Local));
+    [branch] if (LampsShine())
+        color += LampLight(input.Position.xy, input.ViewDepth, input.Local, normal, geometricNormal, view,
+            baseColor, metallic, roughness);
     if (FogColorOpacity.a > 0)
     {
         float amount = FogColorOpacity.a * saturate((input.ViewDepth * FogDepth.z - FogDepth.x) * FogDepth.y);

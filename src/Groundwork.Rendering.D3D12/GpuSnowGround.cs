@@ -8,9 +8,9 @@ namespace Groundwork.Rendering.D3D12;
 internal sealed unsafe partial class GpuDevice
 {
     private const uint SnowGroundDescriptorOffset = FirstTextureDescriptor + MaxTextureSlots;
-    // The snow constants, constants and map of the cloud shadow, the ground textures and their constants, and the same two for
-    // the bounced light.
-    private const uint SnowGroundDescriptorCount = SnowGroundDescriptorOffset + 7;
+    // The snow constants, constants and map of the cloud shadow, the ground textures and their constants, the lamps and their shadows, and the
+    // constants and probes of the bounced light.
+    private const uint SnowGroundDescriptorCount = BouncedLightGroundDescriptor + 2;
     private const uint SnowGroundSceneSlots = 2;
     private const int SnowGroundConstantStride = 1280;
     private uint SnowGroundFirstDescriptor => FirstTextureDescriptor + MaxTextureSlots +
@@ -34,6 +34,7 @@ internal sealed unsafe partial class GpuDevice
         Array.Clear(_snowGroundScenes);
         Array.Clear(_snowGroundGeometry);
         Array.Clear(_snowGroundMaterials);
+        _resourceDiagnostics?.SetLamps(0, 0);
     }
 
     private void BindSnowGround(ID3D12GraphicsCommandList* commands, in RenderScene scene, uint rootIndex)
@@ -41,7 +42,7 @@ internal sealed unsafe partial class GpuDevice
         for (var n = 0; n < _snowGroundPrepared; n++)
         {
             // Fog replay can change fog constants but retains this geometric/weather frame.
-            if (_snowGroundScenes[n] is { } known && known.View == scene.View && known.World == scene.World && known.Rain == scene.Rain && known.CloudShadows == scene.CloudShadows && known.BouncedLight == scene.BouncedLight &&
+            if (_snowGroundScenes[n] is { } known && known.View == scene.View && known.World == scene.World && known.Rain == scene.Rain && known.CloudShadows == scene.CloudShadows && known.Lamps == scene.Lamps && known.BouncedLight == scene.BouncedLight && known.VerticalFieldOfView == scene.VerticalFieldOfView &&
                 ReferenceEquals(_snowGroundGeometry[n], ActiveMeshGeometry) && ReferenceEquals(_snowGroundMaterials[n], _frameTerrainMaterials))
             {
                 _snowGroundSlot = (uint)n;
@@ -89,6 +90,8 @@ internal sealed unsafe partial class GpuDevice
         WriteCloudShadowDescriptors(scene, destination);
         destination.ptr += 2 * increment;
         WriteGroundDescriptors(destination, increment);
+        destination.ptr += 2 * increment;
+        WriteLampDescriptor(scene, destination);
         destination.ptr += 2 * increment;
         WriteBouncedDescriptors(destination, increment);
         BindSnowGroundTable(commands, rootIndex);

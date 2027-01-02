@@ -26,12 +26,13 @@ internal readonly record struct SkyGpuTiming(double FrameMicroseconds, double Sk
     internal double LightningMicroseconds { get; init; }
     internal double SmokeMicroseconds { get; init; }
     internal double ParticlesMicroseconds { get; init; }
+    internal double PlumesMicroseconds { get; init; }
     internal double InterfaceMicroseconds { get; init; }
     /// <summary>Map of the cloud shadow with the noise of the clouds, which the composite then finds ready.</summary>
     internal double CloudShadowMicroseconds { get; init; }
     /// <summary>New light for a part of the probes of the bounced light.</summary>
     internal double BouncedLightMicroseconds { get; init; }
-    /// <summary>Color and depth of the water, in both opaque passes of the foreground route.</summary>
+    /// <summary>Color and depth of the water, with its copy on the foreground route.</summary>
     internal double WaterMicroseconds { get; init; }
     /// <summary>Both ambient occlusion passes, with the second application of the foreground route.</summary>
     internal double OcclusionMicroseconds { get; init; }
@@ -39,6 +40,8 @@ internal readonly record struct SkyGpuTiming(double FrameMicroseconds, double Sk
     internal double TemporalMicroseconds { get; init; }
     /// <summary>The output pass with the exposure and glow before it.</summary>
     internal double ImageMicroseconds { get; init; }
+    /// <summary>All shadow maps of lamps that this frame draws again.</summary>
+    internal double LampShadowMicroseconds { get; init; }
 }
 
 internal sealed unsafe partial class GpuDevice
@@ -126,10 +129,10 @@ internal sealed unsafe partial class GpuDevice
         internal uint RainEnd;
         internal uint ParticlesStart;
         internal uint ParticlesEnd;
+        internal uint PlumesStart;
+        internal uint PlumesEnd;
         internal uint WaterStart;
         internal uint WaterEnd;
-        internal uint LegacyWaterStart;
-        internal uint LegacyWaterEnd;
         internal uint OcclusionStart;
         internal uint OcclusionEnd;
         internal uint OcclusionReplayStart;
@@ -138,6 +141,7 @@ internal sealed unsafe partial class GpuDevice
         internal uint TemporalEnd;
         internal uint ImageStart;
         internal uint ImageEnd;
+        internal uint LampShadowStart;
         internal uint InterfaceStart;
         internal uint InterfaceEnd;
         internal uint LightningStart;
@@ -169,7 +173,7 @@ internal sealed unsafe partial class GpuDevice
             MeasuresPassEdges = measurePassEdges;
             MeasuresComputeEdges = measureComputeEdges;
 
-            var queryCount = measureSky ? ShadowQueryCount + 32 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
+            var queryCount = measureSky ? ShadowQueryCount + 36 : measureShadows ? ShadowQueryCount : TerrainQueryCount;
             if (measurePassEdges)
                 queryCount += 2;
             if (measureComputeEdges)
@@ -301,16 +305,17 @@ internal sealed unsafe partial class GpuDevice
                     RainMicroseconds = layout.RainStart == 0 ? 0 : Microseconds(ticks, layout.RainStart, layout.RainEnd),
                     ImageMicroseconds = layout.ImageStart == 0 ? 0 : Microseconds(ticks, layout.ImageStart, layout.ImageEnd),
                     ParticlesMicroseconds = layout.ParticlesStart == 0 ? 0 : Microseconds(ticks, layout.ParticlesStart, layout.ParticlesEnd),
+                    PlumesMicroseconds = layout.PlumesStart == 0 ? 0 : Microseconds(ticks, layout.PlumesStart, layout.PlumesEnd),
                     InterfaceMicroseconds = layout.InterfaceStart == 0 ? 0 : Microseconds(ticks, layout.InterfaceStart, layout.InterfaceEnd),
                     LightningMicroseconds = layout.LightningStart == 0 ? 0 : Microseconds(ticks, layout.LightningStart, layout.LightningEnd),
                     SmokeMicroseconds = layout.SmokeStart == 0 ? 0 : Microseconds(ticks, layout.SmokeStart, layout.SmokeEnd),
                     CloudShadowMicroseconds = layout.CloudShadowStart == 0 ? 0 : Microseconds(ticks, layout.CloudShadowStart, layout.CloudShadowEnd),
                     BouncedLightMicroseconds = layout.BouncedLightStart == 0 ? 0 : Microseconds(ticks, layout.BouncedLightStart, layout.BouncedLightEnd),
-                    WaterMicroseconds = (layout.WaterStart == 0 ? 0 : Microseconds(ticks, layout.WaterStart, layout.WaterEnd)) +
-                        (layout.LegacyWaterStart == 0 ? 0 : Microseconds(ticks, layout.LegacyWaterStart, layout.LegacyWaterEnd)),
+                    WaterMicroseconds = layout.WaterStart == 0 ? 0 : Microseconds(ticks, layout.WaterStart, layout.WaterEnd),
                     OcclusionMicroseconds = (layout.OcclusionStart == 0 ? 0 : Microseconds(ticks, layout.OcclusionStart, layout.OcclusionEnd)) +
                         (layout.OcclusionReplayStart == 0 ? 0 : Microseconds(ticks, layout.OcclusionReplayStart, layout.OcclusionReplayEnd)),
                     TemporalMicroseconds = layout.TemporalStart == 0 ? 0 : Microseconds(ticks, layout.TemporalStart, layout.TemporalEnd),
+                    LampShadowMicroseconds = OptionalPassMicroseconds(ticks, layout.LampShadowStart),
                     CloudPasses = layout.CloudNoiseEnd == 0 ? default : new(
                         Microseconds(ticks, layout.SkyStart, layout.CloudNoiseEnd),
                         layout.CloudTraceEnd == 0 ? 0 : Microseconds(ticks, layout.CloudNoiseEnd, layout.CloudTraceEnd),
