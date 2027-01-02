@@ -166,16 +166,18 @@ public sealed class PlanetLighting
         // Places in the air between the ground and the eye. Every ray passes all these heights.
         Span<Step> steps = stackalloc Step[s_steps.Length];
         var top = Math.Min(height, _airHeight);
-        var thin = 1 - Math.Exp(-top / _rayleighHeight);
+        var scale = Math.Max(_rayleighHeight, _aerosolHeight);
+        var thin = 1 - Math.Exp(-top / scale);
         for (var step = 0; step < steps.Length; step++)
         {
             var (at, weight) = s_steps[step];
             var rest = 1 - at * thin;
-            var high = -_rayleighHeight * Math.Log(rest);
+            var high = -scale * Math.Log(rest);
             var radius = _radius + high;
             var layer = (float)Math.Sqrt(high / _airHeight) * (HeightEntries - 1);
             var row = Math.Min((int)layer, HeightEntries - 2);
-            steps[step] = new(radius, weight * thin * _rayleighHeight / rest, new((float)rest, (float)Math.Exp(-high / _aerosolHeight)),
+            steps[step] = new(radius, weight * thin * scale / rest,
+                new((float)Math.Exp(-high / _rayleighHeight), (float)Math.Exp(-high / _aerosolHeight)),
                 (float)Horizon(radius), row, layer - row);
         }
         Span<Scatter> scatters = stackalloc Scatter[s_steps.Length];

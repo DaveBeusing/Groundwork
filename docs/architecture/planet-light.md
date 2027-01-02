@@ -89,6 +89,8 @@ tables need about 1 ms in the constructor.
 - Hills do not cover the sun or the globe. Clouds count only as a color of the map.
 - The air scatters light once. Around the edge of the shadow the real globe is a
   little brighter.
+- The accuracy holds for air like in the tests. With several times more of it, the light
+  at dusk can differ by about 10 %.
 - The glow around the sun at the edge of the planet is not part of this.
 - The GPU time on the reference machine is not measured yet. The proposed limit is
   0.03 ms at 1920x1080.

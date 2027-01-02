@@ -12,7 +12,8 @@ public sealed class PropSunlightPlanetTests
     private static readonly Vector3 s_ground = new(0.30f, 0.26f, 0.2f);
 
     // A small planet, one half as wide as the Earth with the same air, and a small planet with thin air and much haze.
-    internal static RenderSky Air(int kind) => kind == 2
+    // The last one is the first with haze above the clear air.
+    internal static RenderSky Air(int kind) => kind == 3 ? Air(0) with { AerosolHeightMeters = 120 } : kind == 2
         ? new(new(0, 0, 4_100), -Vector3.UnitZ, Vector3.UnitY, 1, 4_096, 4_208, 40, 14, new(0.0012f, 0.0026f, 0.005f), new(0.00292f),
             new(0.0014f, 0.003f, 0.006f), new(0.00324f), Vector3.UnitY, 16, 0.009f, 1)
         : kind == 1
@@ -59,6 +60,7 @@ public sealed class PropSunlightPlanetTests
     [DataRow(0)]
     [DataRow(1)]
     [DataRow(2)]
+    [DataRow(3)]
     public void PlanetLightMatchesAFineIntegrationOfTheGlobe(int kind)
     {
         var sky = Air(kind);
