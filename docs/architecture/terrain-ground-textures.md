@@ -34,6 +34,11 @@ passes the origin of the local frame modulo 256 m. A new render origin or a
 terrain edit does not move it. Two coarse layers of the grain noise hide the
 repeats. Geometry, depth, shadows and collision stay the same.
 
+**Rock structure.** With `VolumeCamera.TerrainRock` the third kind also shows the
+beds, cracks and veins of the [terrain grain](terrain-grain.md). Their strength is
+its share, so gravel or soil on rock covers them. The other kinds ignore the
+option. The texture replaces the slope and light of the fine grain layers.
+
 **Distance.** Mips and 4x anisotropic filtering remove the structure before it
 becomes smaller than a pixel. A kind can name a copy of its texture that is
 several times larger. The copy takes over just before the texture turns flat, so

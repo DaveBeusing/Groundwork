@@ -34,6 +34,10 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
     private ulong _attachmentStamp;
     private ulong _retiredOrbitalPresentStamp;
     private object? _retiredOrbitalWindow;
+    // The linear image behind the last present of an orbital renderer, until the next renderer draws its interface over it.
+    private ID3D12Resource* _orbitalSceneImage;
+    private D3D12SceneColorOutput? _orbitalSceneOutput;
+    private ulong _orbitalSceneStamp;
 
     public D3D12DeviceSession(D3D12DiagnosticsOptions diagnostics = default, bool useWarp = false)
         : this(diagnostics, useWarp, reuseDirectQueue: false) { }
@@ -133,6 +137,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         SceneOutput,
         VolumeOptical,
         CloudNoise,
+        UserInterface,
         GroundTextures,
         Count,
     }
@@ -146,6 +151,8 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         LookupCompute,
         LookupFields,
         LookupViews,
+        SceneImage,
+        Count,
     }
 
     internal RetainedDebugObjects CaptureRetainedDebugObjects()
@@ -166,7 +173,8 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                 Expect((nint)_skyPipeline, D3D12RetainedObjectKind.GraphicsPipeline, D3D12DirectRetentionRole.BasePipeline);
             }
             var directOnly = _skyLookupRoot == null && _skyLookupGraphics == null && _skyLookupCompute == null &&
-                _parkedSkyLookupFields == null && _parkedSkyLookupViews == null && _sharedSkyTable is null;
+                _parkedSkyLookupFields == null && _parkedSkyLookupViews == null && _sharedSkyTable is null &&
+                _orbitalSceneImage == null;
             if (_atlasPipelineSets is { } retainedSets)
             {
                 for (var index = 0; index < retainedSets.Length; index++)
@@ -189,7 +197,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
 
             // Only the debug report calls this method. Device creation and
             // normal Preview timing runs do not need to name session objects.
-            var preview = new List<NamedPreviewObject>((int)PreviewRole.LookupViews + 1);
+            var preview = new List<NamedPreviewObject>((int)PreviewRole.Count);
             // Different immutable variants can share one native root signature.
             // Name each identity once; role-owned COM references remain independent.
             var namedObjects = new HashSet<nint>();
@@ -202,6 +210,8 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                 (ID3D12Object*)_parkedSkyLookupFields, _parkedSkyLookupStamp);
             Add(PreviewRole.LookupViews, D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_DESCRIPTORHEAP,
                 (ID3D12Object*)_parkedSkyLookupViews, _parkedSkyLookupStamp);
+            Add(PreviewRole.SceneImage, D3D12_MESSAGE_ID.D3D12_MESSAGE_ID_LIVE_RESOURCE,
+                (ID3D12Object*)_orbitalSceneImage, _orbitalSceneStamp);
             if (_sharedSkyTable is { } table)
                 preview.AddRange(table.GetDebugNames());
             if (_atlasPipelineSets is { } sets)
@@ -274,7 +284,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                     AtlasPipelineSet.PrefilterGraphicsRoot or AtlasPipelineSet.DirectSunlit or
                     AtlasPipelineSet.TemporalForegroundClouds or AtlasPipelineSet.VolumeForeground or
                     AtlasPipelineSet.SceneColorSky or AtlasPipelineSet.SceneOutput or
-                    AtlasPipelineSet.VolumeOptical or AtlasPipelineSet.CloudNoise => 1,
+                    AtlasPipelineSet.VolumeOptical or AtlasPipelineSet.CloudNoise or AtlasPipelineSet.UserInterface => 1,
                 AtlasPipelineSet.MeshCorrection or AtlasPipelineSet.FusedShadow or AtlasPipelineSet.FusedAppearance or
                     AtlasPipelineSet.FusedAppearanceShadow or AtlasPipelineSet.FusedPbr or AtlasPipelineSet.FusedPbrShadow or
                     AtlasPipelineSet.ParallelChart or AtlasPipelineSet.AirOnlyChart or AtlasPipelineSet.PrefilterGraphics or
@@ -304,7 +314,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
     // session/role/stamp identity so a partial debug name cannot match it.
     private string? NamePreviewObject(PreviewRole role, ID3D12Object* resource, ulong stamp)
     {
-        _previewDebugNames ??= new string?[(int)PreviewRole.LookupViews + 1];
+        _previewDebugNames ??= new string?[(int)PreviewRole.Count];
         if (_previewDebugNames[(int)role] is { } existing)
             return existing;
         if (_previewDebugIdentity == Guid.Empty)
@@ -315,7 +325,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
     }
 
     internal ID3D12Device* Attach(out D3D12AdapterInfo? adapter, out ID3D12CommandQueue* queue,
-        bool useParkedSkyLookup = false)
+        bool useParkedSkyLookup = false, bool useSceneImage = false)
     {
         lock (_gate)
         {
@@ -328,6 +338,9 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                 ReleaseParkedSkyLookup();
             _attachmentStamp = checked(_attachmentStamp + 1);
             _attached = true;
+            // Only the direct successor of a clean stop can find this image in its window.
+            if (!useSceneImage || !FollowsRetiredOrbitalPresent())
+                ReleaseOrbitalSceneImage();
             if (_device != null)
                 _device->AddRef();
             if (_queue != null)
@@ -361,7 +374,54 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
     internal void Detach()
     {
         lock (_gate)
+        {
             _attached = false;
+            // A renderer that never had a surface leaves the image of its predecessor unused.
+            if (_orbitalSceneStamp != _attachmentStamp)
+                ReleaseOrbitalSceneImage();
+        }
+    }
+
+    /// <summary>Takes ownership of the image that the window shows. The caller has settled all work on it.</summary>
+    internal bool TryParkOrbitalSceneImage(ID3D12Device* device, ID3D12Resource* image, D3D12SceneColorOutput output)
+    {
+        lock (_gate)
+        {
+            if (_disposed || !_attached || device == null || device != _device || image == null || _orbitalSceneImage != null)
+                return false;
+            (_orbitalSceneOutput, _orbitalSceneStamp) = (output, _attachmentStamp);
+            _orbitalSceneImage = image;
+            return true;
+        }
+    }
+
+    /// <summary>Moves the image to the next renderer. Null if it has another size or would be shown in another way.</summary>
+    internal ID3D12Resource* TakeOrbitalSceneImage(ID3D12Device* device, int width, int height, D3D12SceneColorOutput output)
+    {
+        lock (_gate)
+        {
+            if (_orbitalSceneImage == null || _disposed || !_attached || device != _device)
+                return null;
+            var description = _orbitalSceneImage->GetDesc();
+            if (description.Width != (ulong)width || description.Height != (uint)height || _orbitalSceneOutput != output)
+            {
+                ReleaseOrbitalSceneImage();
+                return null;
+            }
+            var image = _orbitalSceneImage;
+            _orbitalSceneImage = null;
+            ReleaseOrbitalSceneImage();
+            return image;
+        }
+    }
+
+    private void ReleaseOrbitalSceneImage()
+    {
+        GpuNative.Release(_orbitalSceneImage);
+        if (_previewDebugNames is { } names)
+            names[(int)PreviewRole.SceneImage] = null;
+        (_orbitalSceneOutput, _orbitalSceneStamp) = (null, 0);
+        _orbitalSceneImage = null;
     }
 
     internal bool FollowsRetiredOrbitalPresent()
@@ -589,6 +649,7 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
             _sharedSkyTable?.Release();
             _sharedSkyTable = null;
             ReleaseParkedSkyLookup();
+            ReleaseOrbitalSceneImage();
             if (_atlasPipelineSets is { } sets)
             {
                 foreach (var retained in sets)

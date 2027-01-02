@@ -1,10 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../../src/Groundwork.Rendering/Groundwork.Rendering.csproj" />
+    <ProjectReference Include="../../eng/InterfaceAtlasCooker/InterfaceAtlasCooker.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Shipped catalogue selection and generated shader rows, validated portably by CookedCelestialCatalogueTests and CookedNebulaTests. -->
     <None Include="../../eng/night-sky/source/hyg-v41-bright.csv;../../src/Groundwork.Rendering.D3D12/Shaders/CelestialCatalogue.generated.hlsli;../../src/Groundwork.Rendering.D3D12/Shaders/NightNebulae.generated.hlsli"
           Link="Celestial/Fixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="UserInterface/Fixtures/*.ttf;UserInterface/Fixtures/*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

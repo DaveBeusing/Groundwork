@@ -54,9 +54,13 @@ assert before.keys() <= after.keys(), "Existing validation step removed"
 assert after.keys() - before.keys() == {"Verify CI orchestration contracts"}, "Unexpected workflow-step change"
 checks = 0
 frame_filter_additions = {
+    "Verify bounded offline spatial audio": (
+        'FullyQualifiedName~WindowsAudio"',
+        'FullyQualifiedName~WindowsAudio|FullyQualifiedName~InputTests|FullyQualifiedName~InputModeTests|FullyQualifiedName~KeyboardLayoutTests|FullyQualifiedName~HostLifecycleTests"',
+    ),
     "Verify portable optical composition and material basis": (
         'FullyQualifiedName~CloudLightingTests|FullyQualifiedName~GroundFogFieldTests',
-        'FullyQualifiedName~CloudLightingTests|FullyQualifiedName~CloudLayerFieldTests|FullyQualifiedName~CloudLightRayValidationTests|FullyQualifiedName~RenderIceDirectionTests|FullyQualifiedName~RendererFrameAdmissionTests|FullyQualifiedName~GroundFogFieldTests',
+        'FullyQualifiedName~CloudLightingTests|FullyQualifiedName~CloudLayerFieldTests|FullyQualifiedName~CloudLightRayValidationTests|FullyQualifiedName~RenderIceDirectionTests|FullyQualifiedName~Groundwork.Rendering.Tests.UserInterface|FullyQualifiedName~RendererFrameAdmissionTests|FullyQualifiedName~GroundFogFieldTests',
     ),
     "Verify bounded loose-body fleet and collision equivalence": (
         'FullyQualifiedName~VolumePhysics|FullyQualifiedName~ManagedSha256',
@@ -64,7 +68,7 @@ frame_filter_additions = {
     ),
     "Verify fixed-orbit CPU reference and conservative visibility": (
         'FullyQualifiedName~GpuOrbitalCaptureTraceTests"',
-        'FullyQualifiedName~GpuOrbitalCaptureTraceTests|FullyQualifiedName~FrameMeasurementTraceTests|FullyQualifiedName~VolumeReadinessNotificationTests"',
+        'FullyQualifiedName~GpuOrbitalCaptureTraceTests|FullyQualifiedName~FrameMeasurementTraceTests|FullyQualifiedName~VolumeReadinessNotificationTests|FullyQualifiedName~ShadowGridTests"',
     ),
     "Verify opt-in native orbital command records on WARP": (
         'FullyQualifiedName~WarpNativeOrbitalCapture"',
@@ -72,7 +76,7 @@ frame_filter_additions = {
     ),
     "Verify authenticated Volume Aurora coverage and WARP fallback": (
         'FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition"',
-        'FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition|FullyQualifiedName~SceneOutput|FullyQualifiedName~HeldOrbitalImage|FullyQualifiedName~VolumeTerrainReuse|FullyQualifiedName~TerrainGrain|FullyQualifiedName~GroundTextures|FullyQualifiedName~RendererStopPreparation"',
+        'FullyQualifiedName~VolumeAuroraSeamOracle|FullyQualifiedName~WarpPrecisePropPosition|FullyQualifiedName~SceneOutput|FullyQualifiedName~HeldOrbitalImage|FullyQualifiedName~HeldTerrainImage|FullyQualifiedName~VolumeTerrainReuse|FullyQualifiedName~TerrainGrain|FullyQualifiedName~GroundTextures|FullyQualifiedName~RendererStopPreparation"',
     ),
     "Verify opt-in prop UV materials and native WARP readbacks": (
         'FullyQualifiedName~WarpPropMaterial|FullyQualifiedName~WarpPublicPropMaterialOwner"',

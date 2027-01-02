@@ -16,6 +16,34 @@ internal sealed unsafe partial class GpuDevice
     private ID3D12RootSignature* _sceneOutputRoot;
     private ID3D12PipelineState* _sceneOutputPipeline;
 
+    private bool _sceneImagePresented;
+    private bool _sceneImageInherited;
+
+    /// <summary>The linear target still holds the scene or mask that the window shows.</summary>
+    internal bool HasPresentedSceneImage => _sceneImagePresented && _sceneColorTarget is not null;
+
+    internal void KeepPresentedSceneImage() => _sceneImagePresented = UsesSceneColor;
+
+    /// <summary>Accepts the image of the preceding orbital renderer as the one in the window, if this device has it.</summary>
+    /// <returns>True the one time that the image is accepted.</returns>
+    internal bool KeepInheritedSceneImage()
+    {
+        var accepted = _sceneImageInherited;
+        _sceneImagePresented |= accepted;
+        _sceneImageInherited = false;
+        return accepted;
+    }
+
+    /// <summary>Leaves the image in the window to the next renderer of the session. Call it only right before the disposal.</summary>
+    internal void ParkOrbitalSceneImage()
+    {
+        if (!HasPresentedSceneImage || !IsIdle || IsRemoved || ReadObservedCustody() != D3D12CustodyStatus.None ||
+            _session?.TryParkOrbitalSceneImage(_device, _sceneColorTarget!.Buffer, _sceneColorOutput!) != true)
+            return;
+        _sceneColorTarget!.Forget();
+        ReleaseSceneColorTarget();
+    }
+
     internal bool UsesSceneColor => _sceneColorOutput is not null;
 
     // Every scene pass draws into the linear target if there is one. It can be smaller than the caller's buffer.
@@ -57,7 +85,9 @@ internal sealed unsafe partial class GpuDevice
         if (_sceneOutputPipeline == null)
             CreateSceneOutputPipeline();
         var clear = new D3D12_CLEAR_VALUE { Format = SceneColorFormat };
-        var color = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT,
+        var color = _session == null ? null : _session.TakeOrbitalSceneImage(_device, width, height, _sceneColorOutput!);
+        var inherited = color != null;
+        if (!inherited) color = CreateResource(_device, D3D12_HEAP_TYPE.D3D12_HEAP_TYPE_DEFAULT,
             Texture(width, height, SceneColorFormat, D3D12_RESOURCE_FLAGS.D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET),
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_COMMON, &clear);
         try
@@ -77,6 +107,7 @@ internal sealed unsafe partial class GpuDevice
             _device->CreateShaderResourceView(_depth, &depth, view);
             _sceneColorTarget = new GpuTarget(this, color, width, height, _depthGeneration,
                 preservesColorOnPresent: false, D3D12ResourceOwner.SceneColor);
+            _sceneImageInherited = inherited;
         }
         catch
         {
@@ -92,13 +123,16 @@ internal sealed unsafe partial class GpuDevice
             var heapDescription = new D3D12_DESCRIPTOR_HEAP_DESC
             {
                 Type = D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
-                NumDescriptors = 2,
+                // Color, depth, and for water the shade of the clouds: one that stays empty, one with the map.
+                NumDescriptors = 4,
                 Flags = D3D12_DESCRIPTOR_HEAP_FLAGS.D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
             };
             ID3D12DescriptorHeap* heap = null;
             Check(_device->CreateDescriptorHeap(&heapDescription, __uuidof<ID3D12DescriptorHeap>(), (void**)&heap),
                 "Create scene output descriptor heap");
             _sceneColorSrv = heap;
+            CreateCloudShadowView(null, SceneColorDescriptor(WaterNoCloudShadow));
+            _waterFindsCloudShadow = false;
         }
         if (TryAcquirePipeline(SceneColorSession, _device, D3D12DeviceSession.AtlasPipelineSet.SceneOutput,
             ref _sceneOutputRoot, ref _sceneOutputPipeline))
@@ -197,12 +231,13 @@ internal sealed unsafe partial class GpuDevice
         }
     }
 
-    private void DrawSceneOutput(ID3D12GraphicsCommandList* commands, GpuTarget source, GpuTarget output)
+    private void DrawSceneOutput(ID3D12GraphicsCommandList* commands, GpuTarget source, GpuTarget output,
+        D3D12_RESOURCE_STATES sourceState = D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET)
     {
         ObserveUse(source.Buffer);
         ObserveUse(output.Buffer);
         commands->OMSetRenderTargets(0, null, false, null);
-        RecordTransition(commands, source.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET,
+        RecordTransition(commands, source.Buffer, sourceState,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         RecordTransition(commands, output.Buffer, D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_PRESENT,
             D3D12_RESOURCE_STATES.D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -229,6 +264,7 @@ internal sealed unsafe partial class GpuDevice
     {
         _sceneColorTarget?.Dispose();
         _sceneColorTarget = null;
+        _sceneImagePresented = _sceneImageInherited = false;
     }
 
     private void ReleaseSceneOutput()

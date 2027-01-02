@@ -35,6 +35,11 @@ public sealed partial class PresentationSmokeTests
             AreClose(0.6 * 255, Read(new(-0.8660254f, 0, 0.5f), true), "The light must not depend on the side.");
             AreClose(0.2 * 255, Read(-Vector3.UnitZ, true), "A prop with the sun behind it must keep only the ambient light.");
             AreClose(255, Read(-Vector3.UnitZ, false), "Without the option every side keeps the full light.");
+            // The prop is 5 m away. At a range of 5 m half of the light is left.
+            AreClose((0.2 + 0.8 * 0.995 * 0.4985) * 255, Draw(camera with
+            {
+                Sunlight = new(Vector3.UnitZ, new(0.8f), new(0.2f)) { EyeRangeMeters = 5 }, PropSunlight = true,
+            }), "A prop must get the light of a lamp at the eye.");
             Assert.AreEqual(255, Draw(camera with { PropSunlight = true }), "The option needs sunlight.");
             Assert.IsNull(gpu.CaptureDred());
 

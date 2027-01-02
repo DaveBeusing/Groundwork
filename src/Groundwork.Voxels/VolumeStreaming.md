@@ -72,15 +72,45 @@ cannot prove a stored depth and leaves the hills without haze. The result depend
 range. Reuse it for every generation with the same window, including edits.
 
 - **Source:** the uncarved landform of a V1, V2 or V3 field. Caves and edits outside the window are not shown.
-- **Range:** 128 to 1,024 cells, at most half of the planet radius. At the end of the range the ground stops.
+- **Range:** 128 to 1,024 cells, at most half of the planet radius. At the end of the range the ground stops, unless the sheet continues to the horizon.
 - **Spacing:** 4 cells near the window, then one sixteenth of the distance, at most 20 cells.
+- **Rough ground:** an overload takes the largest number of triangles. It halves cells in which the slope changes by more
+  than 0.5, those that look roughest from the window first, until the sheet has that many. Cells beside them meet the new
+  vertices, so no gap opens. Level ground, cells narrower than 6 cells and cells at the window stay as they are. The
+  limit never removes triangles of the plain sheet. Without it the sheet is the same to the last bit as before.
+- **To the horizon:** the overload with a `PlanetHorizon` continues the sheet with patches of 16 by 16 cells on the six sides of
+  a cube that is blown up to a sphere. A patch is halved while its error, seen from the window, is larger than one limit for
+  the whole view. The limit starts at 0.002 and grows until the patches fit `horizonTriangles`. The coarsest view needs 13,000
+  to 29,000 triangles on a planet with 8 km radius and sea and 43,000 to 64,000 with 65 km. A short sheet needs more, and so
+  does a field without a landscape recipe, because its highest and lowest ground are unknown: 47,000 to 56,000 on a planet with 4 km radius
+  around a sheet of 400 m. With fewer there is no ground beyond the sheet and `ReachesHorizon` is false. Patches below the curve of
+  the planet are left out, and with `hasSea` also those below the sea. The first cells lie below the edge of the sheet. Patches do not depend on the window. Keep one
+  `PlanetHorizon` for each field, and the next window reuses them. Without it nothing changes. The far plane has to reach
+  the farthest vertex. Depth is stored without a reversed range, so at 4 km with a near plane of 8 cm one step is about 12 m
+  ([#633](https://github.com/DaveBeusing/Groundwork/issues/633)).
+- **Smooth levels:** up to 1.5 times the limit a patch lies between its own shape and that of the wider patch it came from, and at
+  the limit it has that shape. Corners move straight to their places on the triangles of the wider patch, normals with them, and the
+  diagonals of its cells are kept. Materials do not blend. The share depends only on the field and the window. The step is that of
+  the window, so no shader takes part. On three walks of 24 windows, 32 cells apart, with 120,000 triangles, 0.15 % of the places
+  beyond the sheet moved by more than one pixel between two windows, 6.3 at most. Now it is one place in 27,000, by 1.01.
+  Normals turned by 12.5 degrees at p99.9 and now by 3.1. The mean error rises from 0.22 to 0.26 pixels, because patches in between are less exact.
+- **Exact edges:** patches that share a side differ by at most one level, and a wider one is divided if need be. Its parts then keep its
+  shape. Where patches meet, all take the largest share among them, and beside a wider patch the finer one has its shape and leaves out
+  every second vertex. So each edge has the same two vertices on both sides, to the last bit, also between two sides of the cube.
+  Strips that hang down from the edges are not needed. Their triangles go to the ground: with 120,000 triangles the mean error at eight
+  places falls from 0.187 to 0.174 pixels and at p95 from 0.69 to 0.62.
+  When a neighbour changes its level, the first row of cells is cut in another way at once. In a review with windows half a cell apart
+  that moved single places by up to 1.27 pixels.
 - **Join:** the sheet reaches a few metres under the edge of the window. Cells that touch the window lie one cell
   below the landform, so near terrain covers them and no gap opens.
+  Within two cells of the height of the sea or a lake they lie only half that height below it, and at least a tenth of a
+  cell. So a flat beach around the window stays dry.
 - **Credits:** the renderer adds the sheet only when the staged generation has enough native and packing credits
   left, with the same appearance as the near terrain. Otherwise it stages the near terrain alone. The host owns the
   managed memory of the sheet.
 - **Authority:** collision, publication, fine coverage and near-clearance proofs do not use the sheet. The optical
   admission includes its bounds. Fewer sky tiles can be certified when distant hills are high.
+- **One mesh:** ground to the horizon is part of the sheet. If the credits do not suffice for both, both are left out.
 - **Air and clouds:** the foreground composite treats drawn hills like near terrain. Haze, clouds, aurora and fog in
   front of them are shown, so the edge of the near window has no color step.
 
@@ -88,6 +118,27 @@ Measured in a Linux container on 16 places of four V1 planets with 4,096 m radiu
 14,800 triangles, 1.8 MB of native vertices with texture data, and 34 ms for one build (median). Between 120 and
 400 m, 99 of 100 sampled points are less than 0.17 degrees from the exact landform as seen by the viewer.
 These values are diagnostic and do not qualify a performance budget.
+
+The way to the horizon, measured in a container with four shared CPUs on a V5 planet with 8,192 m radius and massifs up to
+800 m, seeds 42, 7 and 3, sheet 1,024 m, `horizonTriangles` 120,000: the first window takes about half a second (seed 42: 0.45 and 0.53 s from
+2 and 300 m) and computes 1,000 to 1,400 patches. Later ones take about 30 ms more than the sheet alone, 105 to 138 against 82 to 129 ms, with 0 to 84 new patches after 64 m.
+The farthest vertices lie 4 to 8 km away, and the error limit ends near 0.008. Software images from 100 and 300 m above
+the ground have no hole.
+
+Measured in the same way on 12 mountain places of two V5 planets with 8,192 m radius, channels and ledges. The errors are
+means over the triangles, weighted by their size as seen from the window:
+
+| Range | Limit | Triangles, mean / most | Build, median | Allocated | Normals off | Height off |
+| --- | --- | --- | --- | --- | --- | --- |
+| 400 m | none, plain | 14,600 / 15,100 | 54 ms | 2.1 MB | 9.8 degrees | 0.89 m |
+| 400 m | 60,000 | 36,600 / 44,100 | 147 ms | 7.1 MB | 7.4 degrees | 0.54 m |
+| 1,024 m | none, plain | 42,100 / 42,600 | 137 ms | 5.8 MB | 10.5 degrees | 1.05 m |
+| 1,024 m | 60,000 | 59,900 / 60,000 | 217 ms | 13.8 MB | 9.0 degrees | 0.77 m |
+| 1,024 m | 80,000 | 78,000 / 80,000 | 298 ms | 15.6 MB | 8.1 degrees | 0.65 m |
+| 1,024 m | 1,000,000 | 95,300 / 115,600 | 356 ms | 18.7 MB | 7.7 degrees | 0.60 m |
+
+On plains a sheet of 1,024 m has 46,700 triangles on average with any of the two larger limits. Each triangle takes up to
+about 126 bytes of the native credits. If the near terrain leaves too few, the renderer draws no sheet at all, so choose the limit to fit.
 
 ## Accounting and evidence
 
