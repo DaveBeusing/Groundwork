@@ -18,11 +18,13 @@ public readonly record struct VolumeTriangle(VolumeVertex A, VolumeVertex B, Vol
 public sealed class PlanetVolumeMesh
 {
     private readonly VolumeTriangle[] _triangles;
+    private readonly uint[] _colors = [];
 
     internal PlanetVolumeMesh(PlanetDescriptor descriptor, LatticeCoordinate origin, ulong revision,
-        byte lodMask, string planIdentity, VolumeTriangle[] triangles)
+        byte lodMask, string planIdentity, VolumeTriangle[] triangles, uint[]? colors = null)
         : this(descriptor, origin, revision, lodMask, planIdentity, triangles, OuterRadius(origin, triangles))
     {
+        _colors = colors ?? [];
     }
 
     private PlanetVolumeMesh(PlanetDescriptor descriptor, LatticeCoordinate origin, ulong revision,
@@ -44,6 +46,9 @@ public sealed class PlanetVolumeMesh
     public byte LodMask { get; }
     public string PlanIdentity { get; }
     public ReadOnlySpan<VolumeTriangle> Triangles => _triangles;
+    /// <summary>Packed RGBA8 colors of the three vertices of each triangle, or none if the color policy of the renderer gives them.
+    /// Only distant ground with its own surface has them, see <see cref="PlanetDistantTerrain.WithSurface"/>.</summary>
+    public ReadOnlySpan<uint> Colors => _colors;
 
     /// <summary>Outward bound of every vertex distance from the planet centre, in cells; zero without triangles.</summary>
     /// <remarks>Computed once by the mesh worker. Not finite when a vertex is not finite.</remarks>
