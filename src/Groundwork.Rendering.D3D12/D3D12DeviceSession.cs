@@ -131,6 +131,13 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
         VolumeOptical,
         CloudNoise,
         UserInterface,
+        Water,
+        WaterOptical,
+        Rain,
+        Snow,
+        PropShadow,
+        PropShadowFade,
+        PropShadowMask,
         Count,
     }
 
@@ -271,11 +278,13 @@ public sealed unsafe class D3D12DeviceSession : IDisposable
                     AtlasPipelineSet.PrefilterGraphicsRoot or AtlasPipelineSet.DirectSunlit or
                     AtlasPipelineSet.TemporalForegroundClouds or AtlasPipelineSet.VolumeForeground or
                     AtlasPipelineSet.SceneColorSky or AtlasPipelineSet.SceneOutput or
-                    AtlasPipelineSet.VolumeOptical or AtlasPipelineSet.CloudNoise or AtlasPipelineSet.UserInterface => 1,
+                    AtlasPipelineSet.VolumeOptical or AtlasPipelineSet.CloudNoise or AtlasPipelineSet.UserInterface or
+                    AtlasPipelineSet.Water or AtlasPipelineSet.Rain or AtlasPipelineSet.PropShadow => 1,
                 AtlasPipelineSet.MeshCorrection or AtlasPipelineSet.FusedShadow or AtlasPipelineSet.FusedAppearance or
                     AtlasPipelineSet.FusedAppearanceShadow or AtlasPipelineSet.FusedPbr or AtlasPipelineSet.FusedPbrShadow or
                     AtlasPipelineSet.ParallelChart or AtlasPipelineSet.AirOnlyChart or AtlasPipelineSet.PrefilterGraphics or
-                    AtlasPipelineSet.SingleDrawRates => 0,
+                    AtlasPipelineSet.SingleDrawRates or AtlasPipelineSet.WaterOptical or AtlasPipelineSet.Snow or
+                    AtlasPipelineSet.PropShadowFade or AtlasPipelineSet.PropShadowMask => 0,
                 _ => 2,
             };
             for (var i = 0; i < objects.Length; i++)
