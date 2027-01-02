@@ -16,7 +16,7 @@ Material inputs, vertex colors, sunlight and fog are linear ([ADR-0009](../adr/A
 
 `GpuDevice.EncodeSceneColor` is the CPU reference for the curve.
 
-Optional [rain](rain.md) blends into the scene target directly before the `SceneOutput` pass, and before the rain [smoke](smoke.md) and then [lightning](lightning.md), and [particles](particles.md) before the rain, and [engine plumes](engine-plumes.md) before the rain. Optional [water](water.md) follows the opaque passes. Optional [ambient occlusion](ambient-occlusion.md) darkens them before the water, or [light between near surfaces](near-light.md) takes its place. The optional
+Optional [rain](rain.md) blends into the scene target directly before the `SceneOutput` pass, and before the rain [smoke](smoke.md) and then [lightning](lightning.md), and [particles](particles.md) before the rain, and [engine plumes](engine-plumes.md) before the rain. Optional [water](water.md) follows the opaque passes. Optional [ambient occlusion](ambient-occlusion.md) darkens them before the water, or [light between near surfaces](near-light.md) takes its place, and optional [haze](sky-haze.md) follows the water. The optional
 [user interface](user-interface.md) follows this pass at the size of the window.
 
 ## Scene extent

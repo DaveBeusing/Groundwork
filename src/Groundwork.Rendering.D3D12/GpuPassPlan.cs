@@ -16,7 +16,7 @@ internal readonly record struct GpuPassShape(
     bool Water = false, bool Underwater = false, bool CompositeOwnsOpaque = false,
     bool PropShadows = false, bool PropsReceiveShadows = false, bool TemporalAntialiasing = false,
     bool ImageExposure = false, bool ImageGlow = false, bool UserInterface = false,
-    bool PresentedScene = false, bool Lightning = false, bool Smoke = false, bool NearLight = false, bool Spray = false, bool Particles = false, bool Plumes = false, bool CompositeLightsGround = false, ShadowPassKind LampShadows = ShadowPassKind.Disabled);
+    bool PresentedScene = false, bool Lightning = false, bool Smoke = false, bool NearLight = false, bool Spray = false, bool Particles = false, bool Plumes = false, bool Haze = false, bool CompositeLightsGround = false, ShadowPassKind LampShadows = ShadowPassKind.Disabled);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -31,7 +31,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Copy = new(8);
     internal static readonly RenderPassId Present = new(9);
     internal static readonly RenderPassId Readback = new(10);
-    internal const int LastPassId = 39;
+    internal const int LastPassId = 40;
     internal static readonly RenderPassId TransparentProps = new(11);
     internal static readonly RenderPassId DepthClear = new(12);
     internal static readonly RenderPassId OpaqueWithSky = new(13);
@@ -61,6 +61,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Particles = new(36);
     internal static readonly RenderPassId Plumes = new(37);
     internal static readonly RenderPassId LampShadows = new(38);
+    internal static readonly RenderPassId SkyHaze = new(40);
     private static readonly RenderSubresourceRange Whole = new(0, 1);
     private static readonly RenderResourceId Color = new(1, 1);
     private static readonly RenderResourceId Depth = new(2, 1);
@@ -109,6 +110,7 @@ internal static class GpuPassPlan
             shape.NearLight && !shape.AmbientOcclusion || shape.Spray && !shape.Water ||
             shape.TemporalAntialiasing && shape.FollowOn ||
             (shape.ImageExposure || shape.ImageGlow) && !shape.SceneColor ||
+            shape.Haze && (!shape.SceneColor || !shape.Scene || !shape.Sky || shape.FollowOn) ||
             shape.UserInterface && shape.PreserveColor ||
             shape.PresentedScene && (!shape.SceneColor || shape.Scene || shape.Sky || shape.SkyInitializesColor) ||
             shape.VolumeOptical && (!shape.Optical || !shape.Scene) ||
@@ -185,7 +187,7 @@ internal static class GpuPassPlan
         if (!shape.PresentedScene || shape.Readback)
             resources.Add(Import(Depth, RenderResourceFormat.Depth32Float, extent,
                 RenderResourceUsage.DepthAttachment | (shape.Optical || shape.Water || shape.Underwater || shape.Lightning || shape.Smoke || shape.AmbientOcclusion ||
-                    shape.TemporalAntialiasing || shape.Particles || shape.Plumes ? RenderResourceUsage.ShaderRead : RenderResourceUsage.None) |
+                    shape.TemporalAntialiasing || shape.Particles || shape.Plumes || shape.Haze ? RenderResourceUsage.ShaderRead : RenderResourceUsage.None) |
                     (shape.Readback ? RenderResourceUsage.CopySource : RenderResourceUsage.None),
                 RenderResourceState.DepthWrite, initialized: shape.PresentedScene));
         if (shape.GeometryBytes > 0)
@@ -355,6 +357,10 @@ internal static class GpuPassPlan
                     if (!images.IsEmpty)
                         Add(LightningGround, [Input(Depth, RenderResourceState.ShaderRead)], images);
                 }
+                // The flash lights the surface, and the air in front of it dims both. The composite integrates the air in front of
+                // its own opaque color.
+                if (shape.Haze && !(shape.ForegroundReplay && shape.CompositeOwnsOpaque))
+                    AddHaze();
             }
         }
         // Opaque depth rejects hidden background fragments before atmosphere
@@ -459,6 +465,10 @@ internal static class GpuPassPlan
             passes.Add(new(id, previous == default ? [] : [previous], inputs, outputs));
             previous = id;
         }
+
+        // Every opaque surface is drawn and nothing in front of the air is.
+        void AddHaze() => Add(SkyHaze, [Input(Depth, RenderResourceState.ShaderRead)],
+            [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
 
         void AddLegacySky() => Add(ForegroundLegacySky, [Input(Depth, RenderResourceState.DepthRead)],
             [Output(worldColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
