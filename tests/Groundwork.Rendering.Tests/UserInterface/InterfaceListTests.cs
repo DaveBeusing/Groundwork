@@ -73,6 +73,53 @@ public sealed class InterfaceListTests
     }
 
     [TestMethod]
+    public void PackedQuadsKeepTheirPixelsAndColors()
+    {
+        var random = new Random(616);
+        var atlas = new InterfaceAtlas(64, 64, new byte[64 * 64 * 4], distanceRange: 2);
+        var (packed, left) = (0, 0);
+        for (var round = 0; round < 20_000; round++)
+        {
+            // Quarters put many edges exactly on pixels and on their centers.
+            var bounds = Rectangle(random);
+            InterfaceRectangle? clip = random.Next(2) == 0 ? Rectangle(random) : null;
+            Vector4? end = random.Next(2) == 0 ? Color(random) : null;
+            var color = Color(random);
+            var quad = (random.Next(2) == 0 ? InterfaceQuad.Rectangle(bounds, color) : InterfaceQuad.Glyph(bounds, new(3, 4, 20, 30), color))
+                with { Clip = clip, EndColor = end };
+            var valid = bounds.Width >= 0 && bounds.Height >= 0;
+            Assert.AreEqual(valid, InterfaceList.TryCreate([quad], atlas, out var list), quad.ToString());
+            if (!valid) continue;
+
+            int[] pixels = [Low(bounds.Left, clip?.Left), Low(bounds.Top, clip?.Top), High(bounds.Right, clip?.Right), High(bounds.Bottom, clip?.Bottom)];
+            var visible = pixels[0] < pixels[2] && pixels[1] < pixels[3] && bounds.Width > 0 && bounds.Height > 0;
+            Assert.AreEqual(visible ? 1 : 0, list!.Count, quad.ToString());
+            if (!visible) { left++; continue; }
+            packed++;
+            var instance = list.Instances[0];
+            CollectionAssert.AreEqual(pixels, new int[] { instance.Left, instance.Top, instance.Right, instance.Bottom }, quad.ToString());
+            Assert.AreEqual(Pack(color), instance.Color);
+            Assert.AreEqual(Pack(end ?? color), instance.EndColor);
+            Assert.AreEqual((uint)quad.Kind | (end.HasValue ? InterfaceInstance.Gradient : 0), instance.Flags);
+        }
+        Assert.IsGreaterThan(1_000, packed);
+        Assert.IsGreaterThan(1_000, left);
+
+        static InterfaceRectangle Rectangle(Random random)
+        {
+            var (x, y) = (Edge(random), Edge(random));
+            return new(x, y, x + random.Next(-8, 400) / 4f, y + random.Next(-8, 400) / 4f);
+        }
+        static float Edge(Random random) => random.Next(8) == 0 ? random.Next(16_300, 16_400) : random.Next(-200, 400) / 4f;
+        static Vector4 Color(Random random) => new(random.NextSingle(), random.Next(256) / 255f, random.Next(2), random.NextSingle());
+        static int Low(float edge, float? clip) => Window(Math.Max(MathF.Floor(edge), clip is { } inner ? MathF.Ceiling(inner - .5f) : float.MinValue));
+        static int High(float edge, float? clip) => Window(Math.Min(MathF.Ceiling(edge), clip is { } inner ? MathF.Ceiling(inner - .5f) : float.MaxValue));
+        static int Window(float value) => (int)Math.Clamp(value, 0, 16_384);
+        static uint Pack(Vector4 color) => Channel(color.X) | Channel(color.Y) << 8 | Channel(color.Z) << 16 | Channel(color.W) << 24;
+        static uint Channel(float value) => (uint)(value * 255 + .5f);
+    }
+
+    [TestMethod]
     public void EdgesBetweenPixelsCoverTheirExactShare()
     {
         var image = Draw(4, 3, Create(InterfaceQuad.Rectangle(new(.25f, 1, 2.5f, 2), White)));
