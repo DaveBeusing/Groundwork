@@ -14,8 +14,9 @@ internal readonly record struct GpuPassShape(
     bool VolumeOptical = false, bool ForegroundReplay = false, bool ForegroundWorld = false,
     bool SceneColor = false, bool AmbientOcclusion = false, int OutputWidth = 0, int OutputHeight = 0, bool Rain = false,
     bool Water = false, bool Underwater = false, bool CompositeOwnsOpaque = false,
-    bool PropShadows = false, bool PropsReceiveShadows = false, bool UserInterface = false,
-    bool PresentedScene = false, bool Lightning = false, bool Smoke = false, bool NearLight = false);
+    bool PropShadows = false, bool PropsReceiveShadows = false, bool TemporalAntialiasing = false,
+    bool ImageExposure = false, bool ImageGlow = false, bool UserInterface = false,
+    bool PresentedScene = false, bool Lightning = false, bool Smoke = false, bool NearLight = false, bool Particles = false);
 
 /// <summary>Portable declarations for the existing recorder. Native bindings stay with the queue owner.</summary>
 internal static class GpuPassPlan
@@ -30,7 +31,7 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId Copy = new(8);
     internal static readonly RenderPassId Present = new(9);
     internal static readonly RenderPassId Readback = new(10);
-    internal const int LastPassId = 31;
+    internal const int LastPassId = 36;
     internal static readonly RenderPassId TransparentProps = new(11);
     internal static readonly RenderPassId DepthClear = new(12);
     internal static readonly RenderPassId OpaqueWithSky = new(13);
@@ -52,6 +53,11 @@ internal static class GpuPassPlan
     internal static readonly RenderPassId AmbientOcclusion = new(27);
     internal static readonly RenderPassId AmbientOcclusionApply = new(28);
     internal static readonly RenderPassId ForegroundLegacyAmbientOcclusionApply = new(29);
+    internal static readonly RenderPassId TemporalResolve = new(32);
+    internal static readonly RenderPassId TemporalCopy = new(33);
+    internal static readonly RenderPassId ImageExposure = new(34);
+    internal static readonly RenderPassId ImageGlow = new(35);
+    internal static readonly RenderPassId Particles = new(36);
     private static readonly RenderSubresourceRange Whole = new(0, 1);
     private static readonly RenderResourceId Color = new(1, 1);
     private static readonly RenderResourceId Depth = new(2, 1);
@@ -68,6 +74,10 @@ internal static class GpuPassPlan
     private static readonly RenderResourceId VolumeLegacyColor = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 3, 1);
     private static readonly RenderResourceId SceneColor = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 4, 1);
     private static readonly RenderResourceId Occlusion = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 5, 1);
+    private static readonly RenderResourceId TemporalHistory = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 6, 1);
+    private static readonly RenderResourceId TemporalColor = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 7, 1);
+    private static readonly RenderResourceId AdaptedExposure = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 8, 1);
+    private static readonly RenderResourceId SpreadLight = new(FirstMaterialMap + GpuTerrainMaterialSet.Capacity + 9, 1);
 
     internal static bool TryCreate(in GpuPassShape shape, out ValidatedRenderPlan? plan)
     {
@@ -90,8 +100,10 @@ internal static class GpuPassPlan
             shape.PreserveColor && (!shape.Present || !shape.Scene || shape.FollowOn || shape.Props ||
                 shape.Sky && !shape.SkyReplacesColorClear) ||
             shape.SceneColor && (shape.Optical && !shape.VolumeOptical && !shape.ForegroundWorld || shape.PreserveColor || shape.SkyReplacesColorClear) ||
-            (shape.Rain || shape.Water || shape.Underwater || shape.Lightning || shape.Smoke || shape.AmbientOcclusion) && (!shape.SceneColor || !shape.Scene) || shape.Water && shape.Underwater ||
-            shape.NearLight && !shape.AmbientOcclusion || shape.UserInterface && shape.PreserveColor ||
+            (shape.Rain || shape.Water || shape.Underwater || shape.Lightning || shape.Smoke || shape.AmbientOcclusion || shape.TemporalAntialiasing || shape.Particles) && (!shape.SceneColor || !shape.Scene) || shape.Water && shape.Underwater ||
+            shape.NearLight && !shape.AmbientOcclusion || shape.TemporalAntialiasing && shape.FollowOn ||
+            (shape.ImageExposure || shape.ImageGlow) && !shape.SceneColor ||
+            shape.UserInterface && shape.PreserveColor ||
             shape.PresentedScene && (!shape.SceneColor || shape.Scene || shape.Sky || shape.SkyInitializesColor) ||
             shape.VolumeOptical && (!shape.Optical || !shape.Scene) ||
             shape.ForegroundWorld && (!shape.ForegroundReplay || shape.VolumeOptical) ||
@@ -136,17 +148,37 @@ internal static class GpuPassPlan
                 RenderResourceState.ShaderRead, initialized: false));
         if (shape.SceneColor)
             resources.Add(Import(SceneColor, RenderResourceFormat.Rgba16Float, extent,
-                RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead,
+                RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead |
+                    (shape.TemporalAntialiasing ? RenderResourceUsage.CopyDestination : RenderResourceUsage.None),
                 RenderResourceState.Common, initialized: shape.PresentedScene));
         if (shape.AmbientOcclusion)
             resources.Add(Import(Occlusion, shape.NearLight ? RenderResourceFormat.Rgba16Float : RenderResourceFormat.Rg16Float,
                 new(RenderExtentClass.FixedTexture, (shape.Width + 1) / 2, (shape.Height + 1) / 2),
                 RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead,
                 RenderResourceState.ShaderRead, initialized: false));
+        if (shape.TemporalAntialiasing)
+        {
+            // The shader does not read the last image in a frame without history.
+            resources.Add(Import(TemporalHistory, RenderResourceFormat.Rgba16Float, extent,
+                RenderResourceUsage.ShaderRead, RenderResourceState.ShaderRead, initialized: true));
+            resources.Add(Import(TemporalColor, RenderResourceFormat.Rgba16Float, extent,
+                RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead | RenderResourceUsage.CopySource,
+                RenderResourceState.ShaderRead, initialized: false));
+        }
+        // The exposure of the last frame is part of the input, so the buffer counts as written.
+        if (shape.ImageExposure)
+            resources.Add(Import(AdaptedExposure, RenderResourceFormat.Buffer, new(RenderExtentClass.Buffer, GpuDevice.ImageExposureBytes, 1),
+                RenderResourceUsage.UnorderedAccess | RenderResourceUsage.ShaderRead, RenderResourceState.Common, initialized: true));
+        var (glowWidth, glowHeight, glowLevels) = ImageEffects.GlowExtent(shape.Width, shape.Height);
+        if (shape.ImageGlow)
+            resources.Add(Import(SpreadLight, RenderResourceFormat.Rgba16Float, new(RenderExtentClass.FixedTexture, glowWidth, glowHeight),
+                RenderResourceUsage.ColorAttachment | RenderResourceUsage.ShaderRead, RenderResourceState.ShaderRead, initialized: shape.PresentedScene,
+                mipLevels: glowLevels));
         // The image of a presented scene needs no depth. A readback still copies it.
         if (!shape.PresentedScene || shape.Readback)
             resources.Add(Import(Depth, RenderResourceFormat.Depth32Float, extent,
-                RenderResourceUsage.DepthAttachment | (shape.Optical || shape.Water || shape.Underwater || shape.Lightning || shape.Smoke || shape.AmbientOcclusion ? RenderResourceUsage.ShaderRead : RenderResourceUsage.None) |
+                RenderResourceUsage.DepthAttachment | (shape.Optical || shape.Water || shape.Underwater || shape.Lightning || shape.Smoke || shape.AmbientOcclusion ||
+                    shape.TemporalAntialiasing || shape.Particles ? RenderResourceUsage.ShaderRead : RenderResourceUsage.None) |
                     (shape.Readback ? RenderResourceUsage.CopySource : RenderResourceUsage.None),
                 RenderResourceState.DepthWrite, initialized: shape.PresentedScene));
         if (shape.GeometryBytes > 0)
@@ -303,6 +335,14 @@ internal static class GpuPassPlan
         if (shape.Underwater)
             Add(Underwater, [Input(Depth, RenderResourceState.ShaderRead)],
                 [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
+        if (shape.TemporalAntialiasing)
+        {
+            Add(TemporalResolve, [Input(SceneColor, RenderResourceState.ShaderRead), Input(Depth, RenderResourceState.ShaderRead),
+                    Input(TemporalHistory, RenderResourceState.ShaderRead)],
+                [Output(TemporalColor, RenderResourceState.ColorAttachment, RenderLoadAction.Discard, RenderWriteCoverage.Complete)]);
+            Add(TemporalCopy, [Input(TemporalColor, RenderResourceState.CopySource)],
+                [Output(SceneColor, RenderResourceState.CopyDestination, RenderLoadAction.Discard, RenderWriteCoverage.Complete)]);
+        }
         // The march ends at the depth of the scene, and the sun reaches the smoke through the shadow maps.
         if (shape.Smoke)
         {
@@ -315,11 +355,31 @@ internal static class GpuPassPlan
         if (shape.Lightning)
             Add(Lightning, [Input(Depth, RenderResourceState.ShaderRead)],
                 [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
+        // Parts end at the depth of the scene, and they bounce off it.
+        if (shape.Particles)
+            Add(Particles, [Input(Depth, RenderResourceState.ShaderRead)],
+                [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
         if (shape.Rain)
             Add(Rain, [Input(Depth, RenderResourceState.DepthRead)],
                 [Output(SceneColor, RenderResourceState.ColorAttachment, RenderLoadAction.Load)]);
+        ImmutableArray<RenderPassInput> image = [Input(SceneColor, RenderResourceState.ShaderRead)];
+        if (shape.ImageExposure)
+        {
+            // A presented scene keeps its exposure and its glow. Only the output reads them again.
+            if (!shape.PresentedScene)
+                Add(ImageExposure, image, [Output(AdaptedExposure, RenderResourceState.UnorderedAccess, RenderLoadAction.Load)]);
+            image = image.Add(Input(AdaptedExposure, RenderResourceState.ShaderRead));
+        }
+        if (shape.ImageGlow)
+        {
+            var levels = new RenderSubresourceRange(0, glowLevels);
+            if (!shape.PresentedScene)
+                Add(ImageGlow, image, [new(SpreadLight, levels, RenderResourceState.ColorAttachment, RenderLoadAction.Discard,
+                    RenderStoreAction.Store, RenderWriteCoverage.Complete)]);
+            image = image.Add(new(SpreadLight, levels, RenderResourceState.ShaderRead));
+        }
         if (shape.SceneColor)
-            Add(SceneOutput, [Input(SceneColor, RenderResourceState.ShaderRead)],
+            Add(SceneOutput, image,
                 [Output(Color, RenderResourceState.ColorAttachment, RenderLoadAction.Discard, RenderWriteCoverage.Complete)]);
         // The finished image in the size of the window. Nothing of the scene follows.
         if (shape.UserInterface)
@@ -338,7 +398,8 @@ internal static class GpuPassPlan
             Add(Present, [Input(Color, RenderResourceState.Present)], []);
         if (shape.Readback)
             Add(Readback, [Input(PackedReadback, RenderResourceState.Readback)], []);
-        return RenderPlanValidator.TryValidate(new(resources.ToImmutable(), passes.ToImmutable()), out plan, out _);
+        return RenderPlanValidator.TryValidate(new(resources.ToImmutable(), passes.ToImmutable()),
+            shape.ImageExposure ? RenderPlanCapabilities.UnorderedAccess : RenderPlanCapabilities.None, out plan, out _);
 
         void Add(RenderPassId id, ImmutableArray<RenderPassInput> inputs, ImmutableArray<RenderPassOutput> outputs)
         {

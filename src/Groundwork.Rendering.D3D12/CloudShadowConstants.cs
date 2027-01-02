@@ -6,7 +6,8 @@ namespace Groundwork.Rendering.D3D12;
 
 /// <summary>Input of Shaders/CloudShadow.hlsli. Lengths are planet radii.</summary>
 [StructLayout(LayoutKind.Sequential)]
-internal readonly record struct CloudShadowConstants(Vector4 X, Vector4 Y, Vector4 Z, Vector4 Sun, CloudShadowChart Chart, Vector4 Light)
+internal readonly record struct CloudShadowConstants(Vector4 X, Vector4 Y, Vector4 Z, Vector4 Sun, CloudShadowChart Chart, Vector4 Light,
+    Vector4 Tops, Vector4 Thin)
 {
     /// <summary>The caller validates the sky, its layers and its light first.</summary>
     internal static CloudShadowConstants Create(in RenderScene scene, in RenderSky sky, in RenderCloudShadows shadows)
@@ -25,7 +26,11 @@ internal readonly record struct CloudShadowConstants(Vector4 X, Vector4 Y, Vecto
             new Vector4(planet.M13, planet.M23, planet.M33, planet.M43) / radius,
             new(sun, 1 + layers.BaseAltitudeMeters / radius),
             CloudShadowChart.Create(layers, radius, sky.EyeMeters, sun, sky.CloudLighting!.Value.LightDistanceMeters),
-            new(shadows.SunlightInColor, shadows.Strength));
+            new(shadows.SunlightInColor, shadows.Strength),
+            new(Top(layers.Low), Top(layers.Middle), Top(layers.High), 0), new(Thin(layers.Low), Thin(layers.Middle), Thin(layers.High), 0));
+
+        float Top(in CloudLayer layer) => 1 + (layer.BaseAltitudeMeters + layer.ThicknessMeters) / radius;
+        float Thin(in CloudLayer layer) => layer.IsPresent ? radius / layer.ThicknessMeters : 0;
     }
 }
 
@@ -33,8 +38,7 @@ internal readonly record struct CloudShadowConstants(Vector4 X, Vector4 Y, Vecto
 /// same buffer and has the same axes and lengths. A side is the inner normal of a plane through the eye.</summary>
 /// <param name="Eye">The camera, and how far outside of the image ground can still count: for the middle of spray.</param>
 /// <param name="Range">Radius of the lowest ground, highest top of the layers over the lowest base as a share of its radius,
-/// square of the radius below which the planet stops the light. Ground inside the layers reads the light from its place on the base,
-/// which passes the planet lower than its own.</param>
+/// square of the radius of the lowest ground, which stops the light.</param>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct CloudShadowView(Vector4 Eye, Vector4 Left, Vector4 Right, Vector4 Bottom, Vector4 Top, Vector4 Range)
 {
@@ -54,9 +58,8 @@ internal readonly record struct CloudShadowView(Vector4 Eye, Vector4 Left, Vecto
         var eye = sky.EyeMeters / radius;
         var lowest = MathF.Min(LowestGround, eye.Length() + LowestGround - 1);
         var thick = (layers.TopAltitudeMeters - layers.BaseAltitudeMeters) / (radius + layers.BaseAltitudeMeters);
-        var stop = lowest / (1 + thick);
         return new(new(eye, MarginMeters / radius), Side(right, wide), Side(-right, wide), Side(up, high), Side(-up, high),
-            new(lowest, thick, stop * stop, 0));
+            new(lowest, thick, lowest * lowest, 0));
 
         Vector4 Side(Vector3 aside, float tangent) => new(Vector3.Normalize(aside + forward * tangent), 0);
     }
@@ -66,14 +69,16 @@ internal readonly record struct CloudShadowView(Vector4 Eye, Vector4 Left, Vecto
     /// <param name="size">Side of the texel.</param>
     internal bool Sees(Vector3 position, Vector3 sun, float size)
     {
-        // The light goes on to the lowest ground or leaves the base again. Ground inside the layers lies above the texel, or
-        // above the other end when the sun stands below its horizon.
+        // The light comes from the highest top and goes on to the lowest ground, or leaves the layers again when the sun stands
+        // below the horizon. Light that never reaches the base reads the texel below its lowest place, so both ends count above too.
         var b = Vector3.Dot(position, sun);
         var passing = position.LengthSquared() - b * b;
-        var way = MathF.Max(0, passing < Range.Z ? b - MathF.Sqrt(Range.X * Range.X - passing) : 2 * b);
-        var near = position - new Vector3(Eye.X, Eye.Y, Eye.Z);
-        var (far, above) = (near - sun * way, near + position * Range.Y);
-        var beyond = far + (position - sun * way) * Range.Y;
+        var top = position.Length() * (1 + Range.Y);
+        var up = MathF.Max(0, MathF.Sqrt(MathF.Max(0, top * top - passing)) - b);
+        var way = MathF.Max(0, passing < Range.Z ? b - MathF.Sqrt(Range.Z - passing) : 2 * b + up);
+        var eye = new Vector3(Eye.X, Eye.Y, Eye.Z);
+        var (near, far) = (position - eye + sun * up, position - eye - sun * way);
+        var (above, beyond) = (near + position * Range.Y, far + position * Range.Y);
         var margin = -Eye.W - 3 * size;
         return Inside(Left) && Inside(Right) && Inside(Bottom) && Inside(Top);
 
@@ -90,7 +95,7 @@ internal readonly record struct CloudShadowView(Vector4 Eye, Vector4 Left, Vecto
 /// twice as large as the one inside it. All texels lie on a grid that is fixed to the planet: a moving camera adds new ones at
 /// the border and never changes one in use. The shade of resting clouds therefore rests too. The twin is CloudShadow.hlsli.</summary>
 /// <param name="Centre">Place on the chart, size of the finest texels (a power of two), share of the way to the next size.</param>
-/// <param name="Axis">Index of the planet axis in the middle of the chart, its sign, inverse of the height of all layers.</param>
+/// <param name="Axis">Index of the planet axis in the middle of the chart, its sign, share of the middle layer in the depth of the upper two.</param>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly record struct CloudShadowChart(Vector4 Centre, Vector4 Axis)
 {
@@ -117,7 +122,7 @@ internal readonly record struct CloudShadowChart(Vector4 Centre, Vector4 Axis)
 
         var size = Vector3.Abs(through);
         var axis = size.X >= size.Y && size.X >= size.Z ? 0 : size.Y >= size.Z ? 1 : 2;
-        var chart = new CloudShadowChart(default, new(axis, through[axis] < 0 ? -1 : 1, (float)(radius / (layers.TopAltitudeMeters - layers.BaseAltitudeMeters)), 0));
+        var chart = new CloudShadowChart(default, new(axis, through[axis] < 0 ? -1 : 1, MiddleShare(layers), 0));
         var centre = chart.Place(through);
 
         // The last visible ground and the way of its light through the clouds.
@@ -131,6 +136,14 @@ internal readonly record struct CloudShadowChart(Vector4 Centre, Vector4 Axis)
         var wanted = Math.Log2(Math.Max(smallestCell / (TexelsPerCell * radius), 2 * range / (Reach * (1 << (Levels - 1)))));
         var finest = Math.Floor(wanted);
         return chart with { Centre = new(centre, (float)Math.Pow(2, finest), (float)(wanted - finest)) };
+    }
+
+    private static float MiddleShare(in CloudLayers layers)
+    {
+        var (middle, high) = (Depth(layers.Middle), Depth(layers.High));
+        return middle > 0 ? middle / (middle + high) : 0;
+
+        static float Depth(in CloudLayer layer) => layer.IsPresent ? layer.Coverage * layer.OpticalDepth : 0;
     }
 
     /// <summary>Place of a direction from the planet centre on the stereographic chart.</summary>

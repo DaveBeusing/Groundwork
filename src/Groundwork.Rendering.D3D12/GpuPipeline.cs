@@ -153,7 +153,8 @@ internal sealed unsafe partial class GpuDevice
     }
 
     private ID3D12RootSignature* CreateFrameRoot(uint count, bool shadow = false, bool props = false,
-        bool texture = false, bool terrainAppearance = false, bool fusedSky = false, bool propMaterials = false, bool snowGround = false)
+        bool texture = false, bool terrainAppearance = false, bool fusedSky = false, bool propMaterials = false, bool snowGround = false,
+        bool propWind = false)
     {
         var rootParameter = new D3D12_ROOT_PARAMETER
         {
@@ -302,6 +303,8 @@ internal sealed unsafe partial class GpuDevice
                 DescriptorTable = new() { NumDescriptorRanges = 3, pDescriptorRanges = terrainRanges },
             };
         }
+        if (propWind)
+            parameters[parameterCount++] = PropWindParameter;
         if (snowGround)
         {
             var snowRange = new D3D12_DESCRIPTOR_RANGE
@@ -384,18 +387,19 @@ internal sealed unsafe partial class GpuDevice
         bool skyAtlasPrefilter = false, bool skyExteriorPrefilter = false, bool skyAdaptiveRate = false,
         bool skyFineTile = false, ID3D12Device2* meshDevice = null, bool skyAdaptiveSingleDraw = false,
         bool fusedSky = false, bool flatFusedSky = false, bool skySunlit = false, bool terrainSingleAxis = false,
-        bool propMaterials = false, bool opticalComposite = false, bool volumeOpticalComposite = false, bool volumeCloudOpticalComposite = false, bool volumeForegroundOpticalComposite = false, bool reducedClouds = false, bool layeredClouds = false, bool temporalClouds = false, bool propFade = false, bool propSurface = false, bool propLeaves = false)
+        bool propMaterials = false, bool opticalComposite = false, bool volumeOpticalComposite = false, bool volumeCloudOpticalComposite = false, bool volumeForegroundOpticalComposite = false, bool reducedClouds = false, bool layeredClouds = false, bool temporalClouds = false, bool propFade = false, bool propWind = false, bool propSurface = false, bool propLeaves = false)
     {
         var preview = TwilightPreviewEnabledForTests;
         var filteredTerrain = terrainAppearance && TerrainMipTailPreview;
         var vertexShader = meshDevice != null ? Array.Empty<byte>() : LoadShader(propMaterials || propSurface ? "PropsMaterial.vs.dxil" : flatFusedSky ? "Preview.TerrainFlatSky.vs.dxil" :
             fusedSky ? terrainAppearance ? "Preview.TerrainAtlasAppearanceSky.vs.dxil" : "Preview.TerrainAtlasSky.vs.dxil" :
-            terrainAppearance ? "TerrainAppearance.vs.dxil" : props ? "Props.vs.dxil" :
+            terrainAppearance ? "TerrainAppearance.vs.dxil" : propWind ? "PropsWind.vs.dxil" : props ? "Props.vs.dxil" :
             depthOnly ? "ShadowDepth.vs.dxil" : sky ? skyFineTile ? "Preview.SkyFineTile.vs.dxil" :
             skySolarTable ? "Preview.SkySolarTable.vs.dxil" :
             preview ? "Preview.Sky.vs.dxil" : "Sky.vs.dxil" :
             normals ? "TerrainNormals.vs.dxil" : "Cube.vs.dxil");
-        if (props || propMaterials) VerifyPropPositionProfile(vertexShader, propMaterials || propSurface);
+        // The reviewed profile covers the props that stand still. See docs/architecture/prop-wind.md.
+        if ((props || propMaterials) && !propWind) VerifyPropPositionProfile(vertexShader, propMaterials || propSurface);
         var pixelShaderName = props && !propMaterials ? shadow ? "PropsShadowed.ps.dxil" : "PropsColor.ps.dxil" : propMaterials ? (PropMipTailPreview ? "PropsMaterialMipTail.ps.dxil" : "PropsMaterial.ps.dxil") : sky ? skyLookup ? "SkyLookup.ps.dxil" :
             skyAdaptiveSingleDraw ? skyExteriorPrefilter ? "SkyExteriorSingleDraw.ps.dxil" : "SkyAtlasSingleDraw.ps.dxil" :
             skyAdaptiveRate ? skyExteriorPrefilter ? "SkyExteriorAdaptiveRate.ps.dxil" : "SkyAtlasAdaptiveRate.ps.dxil" :
@@ -438,7 +442,7 @@ internal sealed unsafe partial class GpuDevice
         var keepsAlpha = translucent || blendsMedia && UsesSceneColor;
         var pixelShader = depthOnly ? [] : LoadShader(pixelShaderName);
         fixed (byte* vs = vertexShader, ps = pixelShader, position = "POSITION\0"u8, color = "COLOR\0"u8,
-            normal = "NORMAL\0"u8, texcoord = "TEXCOORD\0"u8, tangent = "TANGENT\0"u8)
+            normal = "NORMAL\0"u8, texcoord = "TEXCOORD\0"u8, tangent = "TANGENT\0"u8, wind = "WIND\0"u8)
         {
             D3D12_INPUT_ELEMENT_DESC* elements = stackalloc D3D12_INPUT_ELEMENT_DESC[5]
             {
@@ -497,6 +501,8 @@ internal sealed unsafe partial class GpuDevice
                     InputSlot = 1, AlignedByteOffset = 20,
                 };
             }
+            if (propWind)
+                elements[2] = PropWindElement((sbyte*)wind);
             var description = new D3D12_GRAPHICS_PIPELINE_STATE_DESC
             {
                 pRootSignature = root,
@@ -505,7 +511,7 @@ internal sealed unsafe partial class GpuDevice
                 InputLayout = sky ? default : new D3D12_INPUT_LAYOUT_DESC
                 {
                     pInputElementDescs = elements,
-                    NumElements = terrainAppearance || propMaterials || propSurface ? 5u : depthOnly ? 1u : normals ? 3u : 2u,
+                    NumElements = terrainAppearance || propMaterials || propSurface ? 5u : depthOnly ? 1u : normals || propWind ? 3u : 2u,
                 },
                 SampleMask = uint.MaxValue,
                 RasterizerState = new D3D12_RASTERIZER_DESC
@@ -871,6 +877,7 @@ internal sealed unsafe partial class GpuDevice
                 // A separate local cache preserves original fog constants; no mapped CBV is overwritten.
                 var legacyPreparation = new FrameTerrainPreparation(null, primary: false, _groundLayers != null);
                 BindFrameTargets(commands, target, target.Rtv, dsv);
+                BindTemporalOffset(commands, target);
                 RecordTerrain(commands, target, frame.Scene!.Value, shadows.Constants, terrainPbr, terrainAppearance,
                     null, ref legacyPreparation);
                 if (PropStream is not null)
@@ -936,6 +943,8 @@ internal sealed unsafe partial class GpuDevice
                     BindFrameRaster(commands, target);
                 else if (_recordingOptical || TwilightPreviewEnabledForTests || !frame.Sky.HasValue)
                     BindFrameTargets(commands, target, rtv, dsv);
+                // Objects follow with the same viewport.
+                BindTemporalOffset(commands, target);
                 _terrainTiming?.BeginTerrain(commands, ref timingLayout);
                 if (terrainOverBackground is { } flatRegion)
                 {
@@ -991,6 +1000,7 @@ internal sealed unsafe partial class GpuDevice
                     readOnlyDsv.ptr += _device->GetDescriptorHandleIncrementSize(
                         D3D12_DESCRIPTOR_HEAP_TYPE.D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
                     BindFrameTargets(commands, target, rtv, readOnlyDsv);
+                    BindTemporalOffset(commands, target);
                 }
                 // This blend pipeline depth-tests through the same writable
                 // attachment with depth writes masked off in a fused output pass.
@@ -1000,8 +1010,18 @@ internal sealed unsafe partial class GpuDevice
             }
             else if (pass == GpuPassPlan.FollowOn)
                 Draw(commands, target, subsequent!.Value);
-            else if (pass == GpuPassPlan.SceneOutput)
-                DrawSceneOutput(commands, target, output);
+            else if (pass == GpuPassPlan.TemporalResolve)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.TemporalStart = shadowTiming.Stamp(commands, ref timingLayout);
+                DrawTemporalResolve(commands, target);
+            }
+            else if (pass == GpuPassPlan.TemporalCopy)
+            {
+                CopyTemporalImage(commands, target);
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.TemporalEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
             else if (pass == GpuPassPlan.AmbientOcclusion)
             {
                 // The application follows at once, so both share one pair of time stamps.
@@ -1029,6 +1049,21 @@ internal sealed unsafe partial class GpuDevice
                     var end = shadowTiming.Stamp(commands, ref timingLayout);
                     if (replay) timingLayout.OcclusionReplayEnd = end;
                     else timingLayout.OcclusionEnd = end;
+                }
+            }
+            else if (pass == GpuPassPlan.ImageExposure || pass == GpuPassPlan.ImageGlow || pass == GpuPassPlan.SceneOutput)
+            {
+                if (shadowTiming is { MeasuresSky: true } && timingLayout.ImageStart == 0)
+                    timingLayout.ImageStart = shadowTiming.Stamp(commands, ref timingLayout);
+                if (pass == GpuPassPlan.ImageExposure)
+                    RecordImageExposure(commands, target);
+                else if (pass == GpuPassPlan.ImageGlow)
+                    RecordImageGlow(commands, target);
+                else
+                {
+                    DrawSceneOutput(commands, target, output);
+                    if (shadowTiming is { MeasuresSky: true })
+                        timingLayout.ImageEnd = shadowTiming.Stamp(commands, ref timingLayout);
                 }
             }
             else if (pass == GpuPassPlan.Water || pass == GpuPassPlan.ForegroundLegacyWater)
@@ -1078,6 +1113,14 @@ internal sealed unsafe partial class GpuDevice
                 DrawSmoke(commands, target, frame.Scene!.Value, shadows.Constants);
                 if (shadowTiming is { MeasuresSky: true })
                     timingLayout.SmokeEnd = shadowTiming.Stamp(commands, ref timingLayout);
+            }
+            else if (pass == GpuPassPlan.Particles)
+            {
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.ParticlesStart = shadowTiming.Stamp(commands, ref timingLayout);
+                DrawParticles(commands, target, frame.Scene!.Value, shadows.Constants);
+                if (shadowTiming is { MeasuresSky: true })
+                    timingLayout.ParticlesEnd = shadowTiming.Stamp(commands, ref timingLayout);
             }
             else if (pass == GpuPassPlan.Rain)
             {

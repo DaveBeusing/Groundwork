@@ -82,6 +82,9 @@ public readonly record struct RenderScene(
     /// <summary>Optional flashes of a storm. Only the scene color output draws them.</summary>
     public RenderLightning? Lightning { get; init; }
 
+    /// <summary>Optional dust, sparks and chips. Only the scene color output draws them.</summary>
+    public RenderParticles? Particles { get; init; }
+
     /// <summary>Optional sea around the planet. Only the scene color output draws it.</summary>
     public RenderWater? Water { get; init; }
 
@@ -98,12 +101,15 @@ public readonly record struct RenderScene(
     /// <summary>Optional shade of the cloud layers of the sky on terrain and props.</summary>
     public RenderCloudShadows? CloudShadows { get; init; }
 
+    /// <summary>Optional wind in the props that have weights for it.</summary>
+    public RenderWind? PropWind { get; init; }
+
     internal PropPoint? PropOrigin { get; init; }
     internal PropPoint PropEye { get; init; }
 
     internal bool IsValid => (TerrainMaterial is null || World.IsIdentity) &&
         (ShadowOrigin is null || (ShadowOrigin.Value.IsValid && Sunlight.HasValue && World.IsIdentity &&
-        Sunlight.Value.EyeRangeMeters == 0 && VerticalFieldOfView is >= 0.01f and <= 3.13f)) && (World.IsIdentity || Sunlight is not { EyeRangeMeters: > 0 }) && (Sunlight is null || Sunlight.Value.IsValid) && (Fog is null || Fog.Value.IsValid) && (Rain is null || Rain.Value.IsValid) && (CloudShadows is null || CloudShadows.Value.IsValid) && (Water is null || Water.Value.IsValid) && (PropGroundReflectance is not { } reflectance || RenderFrame.IsColor(new(reflectance, 1))) && IsAffine(World) && IsRigid(View) && RenderFrame.IsColor(Tint) &&
+        Sunlight.Value.EyeRangeMeters == 0 && VerticalFieldOfView is >= 0.01f and <= 3.13f)) && (World.IsIdentity || Sunlight is not { EyeRangeMeters: > 0 }) && (Sunlight is null || Sunlight.Value.IsValid) && (Fog is null || Fog.Value.IsValid) && (Rain is null || Rain.Value.IsValid) && (CloudShadows is null || CloudShadows.Value.IsValid) && (Water is null || Water.Value.IsValid) && (PropGroundReflectance is not { } reflectance || RenderFrame.IsColor(new(reflectance, 1))) && (PropWind is null || PropWind.Value.IsValid) && IsAffine(World) && IsRigid(View) && RenderFrame.IsColor(Tint) &&
         VerticalFieldOfView > 0 && VerticalFieldOfView < MathF.PI &&
         NearPlane > 0 && FarPlane > NearPlane && float.IsFinite(FarPlane) && HasFiniteProjection() &&
         (AmbientOcclusion is null || AmbientOcclusion.Value.IsValid) && (NearLight is null || NearLight.Value.IsValid);
@@ -149,12 +155,15 @@ public readonly record struct RenderFrame(ulong Sequence, Vector4 ClearColor, Re
     /// <summary>Optional sky, including for frames that hold terrain publication.</summary>
     public RenderSky? Sky { get; init; }
 
+    /// <summary>Optional last steps before the display. Only the scene color output runs them.</summary>
+    public RenderImage? Image { get; init; }
+
     /// <summary>Optional 64-hex digest of the host capture sidecar. Diagnostic correlation only;
     /// this is not proof authority and does not change validation or rendering.</summary>
     public string? OrbitalCaptureBinding { get; init; }
 
     /// <summary>Checks frame values independently of admission and sequence history.</summary>
-    public bool IsValid => Sequence != 0 && IsColor(ClearColor) && (Sky is null || Sky.Value.IsValid) && (Scene is null || Scene.Value.IsValid);
+    public bool IsValid => Sequence != 0 && IsColor(ClearColor) && (Sky is null || Sky.Value.IsValid) && (Image is null || Image.Value.IsValid) && (Scene is null || Scene.Value.IsValid);
 
     internal static bool IsColor(Vector4 value) =>
         value.X is >= 0 and <= 1 && value.Y is >= 0 and <= 1 &&
