@@ -317,7 +317,7 @@ public sealed class PropCellOpticalAdmissionTests
     private static PropCellAdmission Create() => Classified([new(1, 1, 2, 40, 10, 15)], 1);
     private static PropCellAdmission Classified(PropModel[] models, ulong opaqueMask) =>
         (PropCellAdmission)Activator.CreateInstance(typeof(PropCellAdmission), Internal, null,
-            [new PropCellLimits(2, 2, 2, 2, 4), 42UL, 1U, models, opaqueMask], null)!;
+            [new PropCellLimits(2, 2, 2, 2, 4), 42UL, 1U, models, new PropModelSet(opaqueMask, 0)], null)!;
     private static ulong Version(PropCellAdmission owner) => (ulong)typeof(PropCellAdmission).GetProperty("OpticalVersion", Internal)!.GetValue(owner)!;
     private static bool Bounds(PropCellAdmission owner, PropPoint camera, out double radius, double clearance = 1)
     {

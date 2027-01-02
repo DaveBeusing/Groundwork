@@ -105,7 +105,7 @@ public sealed class VolumeOpticalReasonTests
         var world = Guid.NewGuid();
         var publication = new PropPublication(world, 1, 1, 1);
         var cell = new PropCellKey(0, 0, 0);
-        var owner = new PropCellAdmission(new(1, 1, 1, 1, 2), 42, 1, [new(17, 3, 2, 40, 10, 15)], 1);
+        var owner = new PropCellAdmission(new(1, 1, 1, 1, 2), 42, 1, [new(17, 3, 2, 40, 10, 15)], new(1, 0));
         owner.Publish(publication, [cell]);
         Assert.IsFalse(owner.TryGetPreciseOpticalOpaqueBoundsDiagnostic(default, 0, new(default),
             out _, out _, out var missing, out _, out var unavailable));

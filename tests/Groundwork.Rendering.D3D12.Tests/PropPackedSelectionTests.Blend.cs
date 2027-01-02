@@ -66,9 +66,9 @@ public sealed partial class PropPackedSelectionTests
             }
             wanted.Sort((x, y) => x.Prop.CompareTo(y.Prop));
 
-            var count = actual.Owner.SelectFramePacked(eye, planes, null, out _, mask);
+            var count = actual.Owner.SelectFramePacked(eye, planes, null, out _, new(mask, 0));
             Assert.AreEqual(wanted.Count, count, $"Step {step}.");
-            Assert.AreEqual(mask, actual.Owner.BlendedModels);
+            Assert.AreEqual(new PropModelSet(mask, 0), actual.Owner.BlendedModels);
             Assert.AreEqual(count, actual.Owner.SelectedGroupCounts.ToArray().Sum());
             var changed = actual.Owner.WriteFrameReferences(default, payloads, actual.Written, _written(step), actual.Mapped, ref actual.Stamp);
             if (changed == 0 && count != 0) unchanged++;
@@ -169,7 +169,7 @@ public sealed partial class PropPackedSelectionTests
             (int Count, ulong Blended, int Drawn) Step()
             {
                 owner.BeginFrame();
-                var count = owner.SelectFramePacked(default, Box, null, out _, ulong.MaxValue);
+                var count = owner.SelectFramePacked(default, Box, null, out _, new(ulong.MaxValue, ulong.MaxValue));
                 owner.WriteFrameReferences(default, payloads, written, 0, written, ref stamp);
                 var blended = owner.BlendedModels;
                 // Neighbours at the same distance share a run.
@@ -177,7 +177,8 @@ public sealed partial class PropPackedSelectionTests
                 var drawn = 0;
                 foreach (ref readonly var span in spans.AsSpan(0, runs)) drawn += span.Count;
                 owner.CommitFrame();
-                return (count, blended, drawn);
+                Assert.AreEqual(0ul, blended.High, "The stream has three models.");
+                return (count, blended.Low, drawn);
             }
         }
     }
@@ -188,8 +189,8 @@ public sealed partial class PropPackedSelectionTests
         var mesh = RenderMesh.Create([default, Vector3.UnitX, Vector3.UnitY], [0, 1, 2]);
         var asset = new D3D12PropAsset(new(1, 1, 2, 40, 10, 15), mesh, mesh) { BlendsMeshes = true };
         var fade = new D3D12PropFade(default, .1f);
-        Assert.AreEqual(1ul, new D3D12PropCells(new(1, 1, 1, 1, 2), 1, 42, 1, [asset], packedSelection: true, fade).MeshBlends);
-        Assert.AreEqual(0ul, new D3D12PropCells(new(1, 1, 1, 1, 2), 1, 42, 1, [asset], packedSelection: false, fade).MeshBlends);
+        Assert.AreEqual(PropModelSet.Of(0), new D3D12PropCells(new(1, 1, 1, 1, 2), 1, 42, 1, [asset], packedSelection: true, fade).MeshBlends);
+        Assert.AreEqual(default, new D3D12PropCells(new(1, 1, 1, 1, 2), 1, 42, 1, [asset], packedSelection: false, fade).MeshBlends);
         Assert.ThrowsExactly<ArgumentException>(() => new D3D12PropCells(new(1, 1, 1, 1, 2), 1, 42, 1, [asset]));
         Assert.ThrowsExactly<ArgumentException>(() => new D3D12PropCells(new(1, 1, 1, 1, 2), 1, 42, 1, [asset with { Transparent = true }], fade));
         Assert.ThrowsExactly<InvalidOperationException>(new PropCellAdmission(new(1, 1, 1, 1, 2), 1, 1, [asset.Model]).EnableMeshBlend);

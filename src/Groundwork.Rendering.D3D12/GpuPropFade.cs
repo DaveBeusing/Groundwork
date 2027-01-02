@@ -80,7 +80,7 @@ internal sealed unsafe partial class GpuDevice
         _propFadeStarts = new long[stream.Limits.Cells];
         _propFadeFrameStarts = new long[stream.Limits.Cells];
         _propFadeProgress = new float[stream.Limits.Cells];
-        _propFadeSpans = new PropFadeSpan[PropFadeSpanCapacity(stream.Limits, stream.MeshBlends != 0)];
+        _propFadeSpans = new PropFadeSpan[PropFadeSpanCapacity(stream.Limits, !stream.MeshBlends.IsEmpty)];
         // Published materials can prepare their ordinary pipeline before the first prop frame.
         if (_propMaterialPipeline != null) PreparePropMaterialFadePipeline();
     }
@@ -140,21 +140,19 @@ internal sealed unsafe partial class GpuDevice
         // A cut that needs more draws than the bound is shown without a fade. Its blended props still need their runs,
         // because both of their meshes are selected.
         if (spans < 0)
-            spans = stream.Admission.BlendedModels == 0 ? 0 :
+            spans = stream.Admission.BlendedModels.IsEmpty ? 0 :
                 stream.Admission.CollectFadeSpans(eye, 0, _propFadeProgress, _propFadeSpans, fade: false);
         _propFadeSpanCount = spans;
     }
 
     // Without the fade pipeline of its material a model changes its mesh at once.
-    private ulong FrameMeshBlends(D3D12PropCells stream)
+    private PropModelSet FrameMeshBlends(D3D12PropCells stream)
     {
-        if (_propFadePipeline == null) return 0;
+        if (_propFadePipeline == null) return default;
         var blends = stream.MeshBlends;
-        for (var rest = blends; rest != 0; rest &= rest - 1)
-        {
-            var asset = BitOperations.TrailingZeroCount(rest);
-            if (!FadesWhenDrawn(stream.Assets[asset])) blends &= ~(1UL << asset);
-        }
+        if (blends.IsEmpty) return blends;
+        for (var asset = 0; asset < stream.Assets.Length; asset++)
+            if (blends.Contains(asset) && !FadesWhenDrawn(stream.Assets[asset])) blends = blends.Without(asset);
         return blends;
     }
 

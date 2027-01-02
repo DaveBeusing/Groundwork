@@ -112,8 +112,8 @@ public sealed partial class PropCellAdmission
     internal double MaximumAcceptedScaledRadius { get; private set; }
     internal ulong ResidentColorRevision { get; private set; }
 
-    /// <summary>Most models of one stream. Opaque models, shadow casters and fading models are sets of 64 bits.</summary>
-    public const int MaximumModels = 64;
+    /// <summary>Most models of one stream. Opaque models, shadow casters and fading models are sets of this size.</summary>
+    public const int MaximumModels = PropModelSet.Capacity;
 
     public PropCellAdmission(PropCellLimits limits, ulong seed, uint recipe, ReadOnlySpan<PropModel> models)
     {
@@ -146,19 +146,18 @@ public sealed partial class PropCellAdmission
     // The native registry derives this mask from the same immutable copied assets and model
     // indices it draws. Public callers cannot classify their model descriptors as opaque.
     internal PropCellAdmission(PropCellLimits limits, ulong seed, uint recipe, PropModel[] models,
-        ulong opticalOpaqueModelMask) : this(limits, seed, recipe, models.AsSpan())
+        PropModelSet opticalOpaqueModels) : this(limits, seed, recipe, models.AsSpan())
     {
-        // A shift by 64 would change nothing, and all 64 bits are models then.
-        if (_models.Length < MaximumModels && (opticalOpaqueModelMask >> _models.Length) != 0)
-            throw new ArgumentOutOfRangeException(nameof(opticalOpaqueModelMask));
-        _opticalOpaqueModelMask = opticalOpaqueModelMask;
+        if (!opticalOpaqueModels.IsWithin(PropModelSet.First(_models.Length)))
+            throw new ArgumentOutOfRangeException(nameof(opticalOpaqueModels));
+        _opticalOpaqueModels = opticalOpaqueModels;
     }
 
     // Only the renderer registry supplies bounds derived from its actual immutable meshes.
     // Copy the bounded values; caller-owned temporary storage never becomes authority.
     internal PropCellAdmission(PropCellLimits limits, ulong seed, uint recipe, PropModel[] models,
-        ulong opticalOpaqueModelMask, ReadOnlySpan<PropOpticalModelBounds> opticalModelBounds)
-        : this(limits, seed, recipe, models, opticalOpaqueModelMask)
+        PropModelSet opticalOpaqueModels, ReadOnlySpan<PropOpticalModelBounds> opticalModelBounds)
+        : this(limits, seed, recipe, models, opticalOpaqueModels)
     {
         if (opticalModelBounds.Length != _models.Length)
             throw new ArgumentException("Geometry bounds must match the renderer model registry.", nameof(opticalModelBounds));

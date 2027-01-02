@@ -60,7 +60,7 @@ public sealed partial class PropCellAdmission
             var replacing = frame.Replacements[slot];
             var columns = (replacing ? cell.StagedPacked : cell.Packed)!;
             var offset = packed.WordOffsets[slot];
-            var blends = _blend is { Admitted: not 0 } blending &&
+            var blends = _blend is { Admitted.IsEmpty: false } blending &&
                 blending.Words.AsSpan(offset, columns.Near.Length).ContainsAnyExcept(0UL);
             var center = (replacing ? cell.StagedOrigin : cell.Origin).RelativeTo(eye);
             for (var index = 0; index < columns.Runs.Length; index++)

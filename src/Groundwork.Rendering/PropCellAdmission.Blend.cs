@@ -13,17 +13,17 @@ public sealed partial class PropCellAdmission
     private sealed class MeshBlend(PropCellLimits limits, int models)
     {
         internal readonly ulong[] Words = new ulong[limits.ResidentInstances / 64 + limits.Cells]; // Offsets as in PackedSelection.
-        internal ulong Admitted;
+        internal PropModelSet Admitted;
 
         internal long ArrayBytes => (long)Words.Length * sizeof(ulong);
-        internal void Begin(ulong requested) => Admitted = models == 64 ? requested : requested & ((1UL << models) - 1);
-        internal bool Includes(int model) => (Admitted >> model & 1) != 0;
+        internal void Begin(PropModelSet requested) => Admitted = requested & PropModelSet.First(models);
+        internal bool Includes(int model) => Admitted.Contains(model);
     }
 
     private MeshBlend? _blend;
 
     /// <summary>Models whose instances showed both meshes between their distances in the last selection.</summary>
-    internal ulong BlendedModels => _blend?.Admitted ?? 0;
+    internal PropModelSet BlendedModels => _blend?.Admitted ?? default;
 
     /// <summary>Allow packed selections to select both meshes. Call once, before the first request.</summary>
     internal void EnableMeshBlend()
@@ -73,7 +73,7 @@ public sealed partial class PropCellAdmission
                 if (both[model] > both[most]) most = model;
             total -= both[most];
             both[most] = 0;
-            blending.Admitted &= ~(1UL << most);
+            blending.Admitted = blending.Admitted.Without(most);
             ClearBlend(blending, packed, most);
         }
         for (var model = 0; model < both.Length; model++)

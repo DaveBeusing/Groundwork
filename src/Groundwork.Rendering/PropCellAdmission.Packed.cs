@@ -165,7 +165,7 @@ public sealed partial class PropCellAdmission
     /// <summary>Select the frame's visible instances and LODs without materializing records.</summary>
     /// <remarks>The result stays valid for WriteFrameReferences until the next selection or owner mutation.</remarks>
     internal int SelectFramePacked(PropPoint eye, ReadOnlySpan<PropFrustumPlane> frustum, PropCellKey? required,
-        out bool requiredIncluded, ulong blended = 0)
+        out bool requiredIncluded, in PropModelSet blended = default)
     {
         var packed = _packed ?? throw new InvalidOperationException("Packed prop selection is not enabled.");
         var frame = ActiveFrame();
@@ -237,7 +237,7 @@ public sealed partial class PropCellAdmission
             total += count;
             requiredIncluded |= count != 0 && cell.Key == required;
         }
-        if (blending is { Admitted: not 0 })
+        if (blending is { Admitted.IsEmpty: false })
             total += AdmitBlend(blending, packed, total);
         frame.Selected = true;
         frame.Packed = true;

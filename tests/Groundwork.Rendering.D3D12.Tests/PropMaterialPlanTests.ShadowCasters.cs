@@ -19,7 +19,7 @@ public sealed partial class PropMaterialPlanTests
         var model = new PropModel(1, 1, .5f, 40, 10, 20);
         var owner = new PropCellAdmission(new(1, 1, 1, 1, 2), 1, 1, [model]);
         owner.EnableFade();
-        if (table) owner.EnableShadowTable(1);
+        if (table) owner.EnableShadowTable(new(1, 0));
         owner.Publish(new(Guid.NewGuid(), 1, 1, 1), [default]);
         Assert.AreEqual(PropCellResult.Accepted, owner.TryRequest(default, 1, out var request));
         Assert.AreEqual(PropCellResult.Accepted, owner.TryStage(request, default, [new(0, 0, default, Quaternion.Identity, 1, 0)]));
@@ -29,7 +29,7 @@ public sealed partial class PropMaterialPlanTests
         foreach (var (distance, progress, near, far) in new (double, float, uint, uint)[] { (9.99, 1, 255, 0), (10, 1, 255, 0), (12, 1, 204, 51), (17.5, 1, 64, 191),
             (20, 1, 0, 255), (30, 1, 0, 255), (12, .5f, 102, 25), (15, 0, 0, 0) })
         {
-            owner.SelectShadowCasters(new(0, distance, 0), default, Column, 1, 1, [[7]], [progress], 0, selection, blended: 1);
+            owner.SelectShadowCasters(new(0, distance, 0), default, Column, new(1, 0), new(1, 0), [[7]], [progress], 0, selection, blended: new(1, 0));
             selection.Write(written);
             Assert.AreEqual((near != 0 ? 1 : 0, far != 0 ? 1 : 0), (selection.Counts[0], selection.Counts[1]), $"{distance} m");
             if (near != 0) Assert.AreEqual(7u | (255 - near) << 24, written[0].Payload);
@@ -78,7 +78,7 @@ public sealed partial class PropMaterialPlanTests
             owner.BeginFrame();
             owner.SelectFrame(eye, all, new VisibleProp[8192]);
             owner.CommitFrame();
-            owner.SelectShadowCasters(eye, new(5, 0, 0), Column with { CenterX = -5 }, 3, 0, [[100]], [], 0, selection);
+            owner.SelectShadowCasters(eye, new(5, 0, 0), Column with { CenterX = -5 }, new(3, 0), default, [[100]], [], 0, selection);
             var output = new PropFrameReference[1];
             selection.Write(output);
             Assert.AreEqual(1, selection.Counts[(int)expected]);
@@ -102,18 +102,18 @@ public sealed partial class PropMaterialPlanTests
         Assert.IsNull(Hidden(1, 28));
 
         // Only a running fade of a marked model inside the column asks for a new map.
-        Assert.IsTrue(owner.HasFadingShadowCaster(default, default, Column, 1, [.5f]));
-        Assert.IsFalse(owner.HasFadingShadowCaster(default, default, Column, 1, [1]));
-        Assert.IsFalse(owner.HasFadingShadowCaster(default, default, Column, 2, [.5f]));
-        Assert.IsFalse(owner.HasFadingShadowCaster(default, default, Column with { CenterX = 40 }, 1, [.5f]));
+        Assert.IsTrue(owner.HasFadingShadowCaster(default, default, Column, new(1, 0), [.5f]));
+        Assert.IsFalse(owner.HasFadingShadowCaster(default, default, Column, new(1, 0), [1]));
+        Assert.IsFalse(owner.HasFadingShadowCaster(default, default, Column, new(2, 0), [.5f]));
+        Assert.IsFalse(owner.HasFadingShadowCaster(default, default, Column with { CenterX = 40 }, new(1, 0), [.5f]));
         // A model that is drawn without its fade casts its whole shadow.
-        owner.SelectShadowCasters(default, default, Column, 1, 0, [[7]], [.5f], .5, selection);
+        owner.SelectShadowCasters(default, default, Column, new(1, 0), default, [[7]], [.5f], .5, selection);
         Assert.AreEqual(1, selection.Count);
         Assert.IsFalse(selection.Fading[0] || selection.Fading[1]);
 
         (uint Hidden, bool Fading)? Hidden(float progress, double eyeY)
         {
-            owner.SelectShadowCasters(new(0, eyeY, 0), default, Column, 1, 1, [[7]], [progress], .5, selection);
+            owner.SelectShadowCasters(new(0, eyeY, 0), default, Column, new(1, 0), new(1, 0), [[7]], [progress], .5, selection);
             if (selection.Count == 0) return null;
             var output = new PropFrameReference[1];
             selection.Write(output);
@@ -137,7 +137,7 @@ public sealed partial class PropMaterialPlanTests
         for (var round = 0; round < 3000; round++)
         {
             var eye = new PropPoint(0, 45 * random.NextDouble(), 0);
-            var slack = owner.ShadowEyeSlack(eye, default, Column, 3, 3, fraction, 0);
+            var slack = owner.ShadowEyeSlack(eye, default, Column, new(3, 0), new(3, 0), fraction, 0);
             var before = Select(eye);
             var move = (random.NextDouble() - .5) * 2;
             CollectionAssert.AreEqual(before, Select(eye with { Y = eye.Y + move * slack * .999 }), $"{eye} {slack} {move}");
@@ -147,12 +147,12 @@ public sealed partial class PropMaterialPlanTests
         }
         Assert.IsGreaterThan(1000, kept);
         Assert.IsGreaterThan(1000, changed);
-        Assert.AreEqual(double.MaxValue, owner.ShadowEyeSlack(default, default, Column with { CenterX = 60 }, 3, 3, fraction, 0));
-        Assert.AreEqual(double.MaxValue, owner.ShadowEyeSlack(default, default, Column, 0, 3, fraction, 0));
+        Assert.AreEqual(double.MaxValue, owner.ShadowEyeSlack(default, default, Column with { CenterX = 60 }, new(3, 0), new(3, 0), fraction, 0));
+        Assert.AreEqual(double.MaxValue, owner.ShadowEyeSlack(default, default, Column, default, new(3, 0), fraction, 0));
 
         uint[] Select(PropPoint eye)
         {
-            owner.SelectShadowCasters(eye, default, Column, 3, 3, [[.. Enumerable.Range(0, 12)]], [1], fraction, selection);
+            owner.SelectShadowCasters(eye, default, Column, new(3, 0), new(3, 0), [[.. Enumerable.Range(0, 12)]], [1], fraction, selection);
             var output = new PropFrameReference[selection.Count];
             selection.Write(output);
             return [.. output.Select(caster => caster.Payload).Order()];
@@ -232,7 +232,7 @@ public sealed partial class PropMaterialPlanTests
                 if (order == 2) random.Shuffle(cells);
                 if (order == 3) cells = [.. cells.OrderByDescending(cell => places[cell].Origin.LengthSquared)];
                 var owner = new PropCellAdmission(new(256, 256, 12800, 12800, 2), 42, 1, [Tree with { Range = 200 }]);
-                if (table) owner.EnableShadowTable(1);
+                if (table) owner.EnableShadowTable(new(1, 0));
                 var keys = Enumerable.Range(0, 256).Select(i => new PropCellKey(i, 0, 0)).ToArray();
                 owner.Publish(new(Guid.Parse("22222222-3333-5555-7777-999999999999"), 1, 1, 1), keys);
                 for (var slot = 0; slot < cells.Length; slot++)
@@ -243,7 +243,7 @@ public sealed partial class PropMaterialPlanTests
                 }
                 int[][] payloads = [.. cells.Select(cell => Enumerable.Range(cell * PerCell, PerCell).ToArray())];
                 var selection = new PropShadowSelection(1);
-                owner.SelectShadowCasters(default, default, Column with { Radius = 100 }, 1, 0, payloads, [], 0, selection);
+                owner.SelectShadowCasters(default, default, Column with { Radius = 100 }, new(1, 0), default, payloads, [], 0, selection);
                 var output = new PropFrameReference[selection.Count];
                 selection.Write(output);
                 CollectionAssert.AreEqual(inside, output.Select(reference => reference.Payload).Order().ToArray(), $"Table {table}, order {order}.");
@@ -271,7 +271,7 @@ public sealed partial class PropMaterialPlanTests
 
         void Run()
         {
-            owner.SelectShadowCasters(default, default, Column, 3, 0, payload, [], 0, selection);
+            owner.SelectShadowCasters(default, default, Column, new(3, 0), default, payload, [], 0, selection);
             selection.Write(output);
         }
     }
@@ -331,7 +331,7 @@ public sealed partial class PropMaterialPlanTests
                     string[] Cast(PropCellAdmission owner)
                     {
                         var selection = new PropShadowSelection(models.Length);
-                        owner.SelectShadowCasters(eye, origin, column, casters, fading, payloads, progress, fraction, selection, blended);
+                        owner.SelectShadowCasters(eye, origin, column, new(casters, 0), new(fading, 0), payloads, progress, fraction, selection, new(blended, 0));
                         var output = new PropFrameReference[selection.Count];
                         selection.Write(output);
                         dropped |= world == 5 && selection.Count is > 4000 and < PropShadowSelection.Capacity;
@@ -353,7 +353,7 @@ public sealed partial class PropMaterialPlanTests
                 var owner = new PropCellAdmission(new(keys.Length, keys.Length, 20000, 20000, 8), 42, 1, models);
                 owner.EnablePackedSelection();
                 owner.EnableFade();
-                if (table) owner.EnableShadowTable(stageMasks);
+                if (table) owner.EnableShadowTable(new(stageMasks, 0));
                 return owner;
             }
 
@@ -388,7 +388,7 @@ public sealed partial class PropMaterialPlanTests
         var table = Fill(true);
         var added = table.MeasureRetainedCpuUpperBoundBytes() - plain.MeasureRetainedCpuUpperBoundBytes();
         Assert.IsTrue(added > 0 && added <= PropCellAdmission.ShadowTableUpperBoundBytes(limits), $"{added} bytes");
-        Assert.ThrowsExactly<InvalidOperationException>(() => plain.EnableShadowTable(1));
+        Assert.ThrowsExactly<InvalidOperationException>(() => plain.EnableShadowTable(new(1, 0)));
 
         var selection = new PropShadowSelection(2);
         int[][] payloads = [.. keys.Select(_ => Enumerable.Range(0, 10).ToArray())];
@@ -401,14 +401,14 @@ public sealed partial class PropMaterialPlanTests
 
         void Run()
         {
-            table.SelectShadowCasters(default, default, Column, 3, 0, payloads, [], 0, selection);
+            table.SelectShadowCasters(default, default, Column, new(3, 0), default, payloads, [], 0, selection);
             selection.Write(output);
         }
 
         PropCellAdmission Fill(bool enable)
         {
             var owner = new PropCellAdmission(limits, 42, 1, [Tree, Rock]);
-            if (enable) owner.EnableShadowTable(3);
+            if (enable) owner.EnableShadowTable(new(3, 0));
             owner.Publish(new(Guid.Parse("22222222-3333-5555-7777-999999999999"), 1, 1, 1), keys);
             foreach (var key in keys)
             {
@@ -437,7 +437,7 @@ public sealed partial class PropMaterialPlanTests
     private static uint[] Payloads(PropCellAdmission owner, ulong casters, PropPoint eye = default, PropShadowColumn? column = null)
     {
         var selection = new PropShadowSelection(2);
-        owner.SelectShadowCasters(eye, default, column ?? Column, casters, 0, [[100, 101, 102, 103, 104]], [], 0, selection);
+        owner.SelectShadowCasters(eye, default, column ?? Column, new(casters, 0), default, [[100, 101, 102, 103, 104]], [], 0, selection);
         var output = new PropFrameReference[selection.Count];
         selection.Write(output);
         return [.. output.Select(reference => reference.Payload).Order()];

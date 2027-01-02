@@ -13,9 +13,8 @@ public sealed partial class PropCellAdmission
 {
     private ShadowTable? _shadowTable;
 
-    /// <summary>Keep the casters of every cell staged from now on in one block. Bit i of casters names model i.
-    /// Call once, before the first request.</summary>
-    internal void EnableShadowTable(ulong casters)
+    /// <summary>Keep the casters of every cell staged from now on in one block. Call once, before the first request.</summary>
+    internal void EnableShadowTable(PropModelSet casters)
     {
         if (_generation != 0)
             throw new InvalidOperationException("The shadow table must be enabled before cells are requested.");
@@ -33,7 +32,7 @@ public sealed partial class PropCellAdmission
     {
         internal int[] Values;
         internal int[]? Source;
-        internal ulong Models;
+        internal PropModelSet Models;
         internal int Count;
         internal bool NearChanged;
         internal bool AnyNear; // Current while NearChanged is false.
@@ -43,19 +42,19 @@ public sealed partial class PropCellAdmission
     }
 
     /// <summary>The casters of one cell, in columns that are padded to eight entries.</summary>
-    private sealed class ShadowColumns(int count, ulong models)
+    private sealed class ShadowColumns(int count, PropModelSet models)
     {
         internal const int Width = 8;
         internal const int X = 0, Y = 1, Z = 2, Reach = 3, Group = 4, Payload = 5, Instance = 6, All = 7;
         internal readonly int Count = count;
         internal readonly int Stride = (count + Width - 1) & ~(Width - 1);
-        internal readonly ulong Models = models;
+        internal readonly PropModelSet Models = models;
         internal readonly int[] Values = GC.AllocateUninitializedArray<int>(((count + Width - 1) & ~(Width - 1)) * All);
 
         internal long ArrayBytes => Values.Length * (long)sizeof(int);
     }
 
-    private sealed class ShadowTable(int cells, ulong casters)
+    private sealed class ShadowTable(int cells, PropModelSet casters)
     {
         private const int Lanes = 4;
         // The spheres of the cells. An empty slot has a negative radius that no column reaches.
@@ -78,12 +77,12 @@ public sealed partial class PropCellAdmission
 
         internal ShadowColumns? Pack(Instance[] instances, PropModel[] models)
         {
-            var (count, used) = (0, 0UL);
+            var (count, used) = (0, default(PropModelSet));
             foreach (ref readonly var instance in instances.AsSpan())
-                if ((casters >> instance.Model & 1) != 0)
+                if (casters.Contains(instance.Model))
                 {
                     count++;
-                    used |= 1UL << instance.Model;
+                    used = used.With(instance.Model);
                 }
             if (count == 0)
                 return null;
@@ -94,7 +93,7 @@ public sealed partial class PropCellAdmission
             for (var i = 0; i < instances.Length; i++)
             {
                 ref readonly var instance = ref instances[i];
-                if ((casters >> instance.Model & 1) == 0)
+                if (!casters.Contains(instance.Model))
                     continue;
                 var translation = instance.Data.Translation;
                 values[ShadowColumns.X * stride + position] = BitConverter.SingleToInt32Bits(translation.X);
@@ -182,14 +181,14 @@ public sealed partial class PropCellAdmission
         }
     }
 
-    private void SelectShadowCasters(ShadowTable table, PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column, ulong casters,
-        ulong fading, ReadOnlySpan<int[]?> payloadBySlot, ReadOnlySpan<float> progress, ReadOnlySpan<double> begin, ReadOnlySpan<double> end,
-        ulong blended, PropShadowSelection selection)
+    private void SelectShadowCasters(ShadowTable table, PropPoint eye, PropPoint renderOrigin, in PropShadowColumn column, in PropModelSet casters,
+        in PropModelSet fading, ReadOnlySpan<int[]?> payloadBySlot, ReadOnlySpan<float> progress, ReadOnlySpan<double> begin, ReadOnlySpan<double> end,
+        in PropModelSet blended, PropShadowSelection selection)
     {
         // Up to this distance every caster is in range and none fades by distance.
         var whole = double.MaxValue;
         for (var model = 0; model < _models.Length; model++)
-            if ((casters >> model & 1) != 0)
+            if (casters.Contains(model))
                 whole = Math.Min(whole, Math.Min(begin[model], _models[model].Range));
         foreach (var slot in table.Reach(renderOrigin, column))
         {
@@ -200,14 +199,14 @@ public sealed partial class PropCellAdmission
             var (allFar, outOfRange) = CellDistance(center, radius);
             if (outOfRange)
                 continue;
-            var time = fading != 0 ? progress[slot] : 1f;
+            var time = !fading.IsEmpty ? progress[slot] : 1f;
             ref readonly var block = ref table.Current(slot, payload, _cells);
             var local = origin.RelativeTo(renderOrigin);
             var place = new ShadowPlace(center, local, column, radius);
             selection.BeginCell(new((float)local.X, (float)local.Y, (float)local.Z));
             // The current distance decides the meshes of a blended model. Only far cells whose last meshes agree need no look at it.
-            var settled = (block.Models & blended) == 0 || allFar && !block.AnyNear;
-            if (settled && time >= 1 && (block.Models & ~casters) == 0 && IsCellWithin(center, radius, whole))
+            var settled = !block.Models.Intersects(blended) || allFar && !block.AnyNear;
+            if (settled && time >= 1 && block.Models.IsWithin(casters) && IsCellWithin(center, radius, whole))
                 AddShadowCasters(block, place, column, selection);
             else
                 AddShadowCasters(block, place, column, casters, fading, blended, time, begin, end, selection);
@@ -245,8 +244,8 @@ public sealed partial class PropCellAdmission
     }
 
     // Some casters of this cell are out of range, fading, changing their mesh or not admitted in this frame.
-    private void AddShadowCasters(in ShadowBlock cell, in ShadowPlace place, in PropShadowColumn column, ulong casters, ulong fading,
-        ulong blended, float time, ReadOnlySpan<double> begin, ReadOnlySpan<double> end, PropShadowSelection selection)
+    private void AddShadowCasters(in ShadowBlock cell, in ShadowPlace place, in PropShadowColumn column, in PropModelSet casters,
+        in PropModelSet fading, in PropModelSet blended, float time, ReadOnlySpan<double> begin, ReadOnlySpan<double> end, PropShadowSelection selection)
     {
         ref var values = ref MemoryMarshal.GetArrayDataReference(cell.Values);
         for (var i = 0; i < cell.Count; i += ShadowColumns.Width)
@@ -256,7 +255,7 @@ public sealed partial class PropCellAdmission
                 ref var x = ref Unsafe.Add(ref values, i + lane);
                 var group = Unsafe.Add(ref x, ShadowColumns.Group * cell.Stride);
                 var model = group >> 1;
-                if ((casters >> model & 1) == 0)
+                if (!casters.Contains(model))
                     continue;
                 var squared = new PropPoint(place.Center.X + BitConverter.Int32BitsToSingle(x),
                     place.Center.Y + BitConverter.Int32BitsToSingle(Unsafe.Add(ref x, ShadowColumns.Y * cell.Stride)),
@@ -264,11 +263,11 @@ public sealed partial class PropCellAdmission
                 if (squared > (double)_models[model].Range * _models[model].Range)
                     continue;
                 var distance = Math.Sqrt(squared);
-                var hidden = HiddenPart(distance, (fading >> model & 1) != 0 ? time : 1f, begin[model], end[model]);
+                var hidden = HiddenPart(distance, fading.Contains(model) ? time : 1f, begin[model], end[model]);
                 if (hidden >= 255)
                     continue;
                 var payload = (uint)Unsafe.Add(ref x, ShadowColumns.Payload * cell.Stride);
-                if ((blended >> model & 1) != 0)
+                if (blended.Contains(model))
                     AddBlendedCaster(model, distance, hidden, distances.GetElement(lane), payload, selection);
                 else
                     selection.AddToCell(distances.GetElement(lane), group, payload | hidden << PropShadowSelection.HiddenShift);
