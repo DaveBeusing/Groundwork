@@ -54,7 +54,7 @@ internal sealed unsafe partial class GpuDevice
             previous.Frame.Scene is not { ShadowOrigin: null } oldScene ||
             next.Frame.Scene is not { ShadowOrigin: null } newScene ||
             oldScene.SuppressOrbitalHorizon != newScene.SuppressOrbitalHorizon ||
-            oldScene.World != newScene.World || oldScene.View != newScene.View ||
+            oldScene.World != newScene.World || oldScene.View != newScene.View || oldScene.Lamps != newScene.Lamps ||
             oldScene.VerticalFieldOfView != newScene.VerticalFieldOfView || oldScene.NearPlane != newScene.NearPlane ||
             oldScene.FarPlane != newScene.FarPlane)
             return null;

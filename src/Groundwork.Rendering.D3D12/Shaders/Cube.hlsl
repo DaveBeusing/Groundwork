@@ -157,6 +157,10 @@ VertexOutput VSTerrainAppearance(float3 position : POSITION, float4 color : COLO
 #endif
 
 #include "CloudShadow.hlsli"
+#if defined(TERRAIN_PBR)
+#define LAMP_BRDF
+#endif
+#include "Lamps.hlsli"
 #if !defined(NO_GROUND_SNOW)
 #include "SnowGround.hlsli"
 #else
@@ -170,6 +174,15 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
 {
     float4 color = Tint * input.Color * albedo;
     color.rgb = SnowGroundColor(color.rgb, input.Local, input.Normal);
+    // Lamps see the surface before the sun has colored it.
+    float3 surfaceColor = color.rgb;
+    float magnitude = dot(input.Normal, input.Normal);
+    float3 lampNormal = input.Normal * rsqrt(max(magnitude, 1e-20));
+    // Meshes without normals take the one of the drawn triangle, on the side of the eye. Across times down points away from the eye.
+    float3 plane = cross(ddy(input.Local), ddx(input.Local));
+    float size = dot(plane, plane);
+    if (magnitude == 0)
+        lampNormal = plane * rsqrt(max(size, 1e-30));
     float sunlight = CloudSunlight(input.Local);
     visibility *= sunlight;
     // A color without separate sunlight holds it already.
@@ -192,13 +205,10 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             toLight *= rsqrt(max(squared, 0.000001));
             direct *= range * range / (range * range + squared);
         }
-        float magnitude = dot(input.Normal, input.Normal);
         [branch] if (route > 2)
         {
             // Only untextured props set this lane to three. Their meshes have no normals, so the drawn triangle gives one.
-            // Across times down points away from the eye, so this order always faces it. Thin leaves need both sides.
-            float3 plane = cross(ddy(input.Local), ddx(input.Local));
-            float size = dot(plane, plane);
+            // It always faces the eye, because thin leaves need both sides.
             float light = size > 0 ? saturate(dot(plane, toLight) * rsqrt(size)) : 0;
             color.rgb *= SunAmbient.rgb + direct * (light * sunlight);
         }
@@ -209,6 +219,8 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
             float3 normal = surface;
             // The opacity of the vertex color carries the strength. It must not reach the opaque scene.
             ApplyTerrainGrain(input.Local, float3(FogDepth.w, SunDirect.w, SunAmbient.w), input.Color.a, rock, color.rgb, normal);
+            surfaceColor = color.rgb;
+            lampNormal = normal;
             color.a = 1;
             // A tilted grain normal must not collect sunlight on a face that points away from the sun.
             float facing = saturate(8 * dot(surface, toLight));
@@ -219,6 +231,8 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
         else
             color.rgb *= SunAmbient.rgb;
     }
+    [branch] if (LampsShine())
+        color.rgb += surfaceColor * LampLight(input.Position.xy, input.ViewDepth, input.Local, lampNormal);
     if (FogColorOpacity.a > 0.0)
     {
         float amount = FogColorOpacity.a * saturate((input.ViewDepth * FogDepth.z - FogDepth.x) * FogDepth.y);
@@ -696,8 +710,9 @@ float4 ShadeTerrainPbr(VertexOutput input, float shadow)
     // Ambient/emissive/fog do not consume the direct BRDF or its material maps.
     float3 geometricNormal = UnitOrZero(input.Normal);
     bool evaluateDirect = shadow != 0 && any(SunDirect > 0);
+    bool lamps = LampsShine();
     float3 view = 0;
-    [branch] if (evaluateDirect)
+    [branch] if (evaluateDirect || lamps)
         view = UnitOrZero(PbrHalfEye - 0.5 * input.Local);
 
     float3 normal = UnitOrZero(input.Normal);
@@ -705,7 +720,7 @@ float4 ShadeTerrainPbr(VertexOutput input, float shadow)
     // A perturbed normal cannot expose a back-facing geometric
     // hemisphere to direct light. Check this before reading its maps.
     evaluateDirect = evaluateDirect && dot(normal, SunDirection) > 0 && dot(normal, view) > 0;
-    TerrainMaterialRow surface = ReadTerrainSurface(input, normal, evaluateDirect);
+    TerrainMaterialRow surface = ReadTerrainSurface(input, normal, evaluateDirect || lamps);
     surface.BaseColorMetallic.rgb = SnowGroundColor(surface.BaseColorMetallic.rgb, input.Local, geometricNormal);
     float3 color = surface.BaseColorMetallic.rgb * (1 - surface.BaseColorMetallic.a) *
         surface.EmissiveOcclusion.a * SunAmbient + surface.EmissiveOcclusion.rgb;
@@ -730,6 +745,16 @@ float4 ShadeTerrainPbr(VertexOutput input, float shadow)
             color += DirectBrdf(normal, view, normalLight, normalView, groundBaseColor) * SunDirect * (normalLight * shadow);
 #endif
         }
+    }
+    [branch] if (lamps)
+    {
+#if defined(TERRAIN_APPEARANCE)
+        color += LampLight(input.Position.xy, input.ViewDepth, input.Local, normal, geometricNormal, view,
+            surface.BaseColorMetallic.rgb, surface.BaseColorMetallic.a, surface.Roughness);
+#else
+        color += LampLight(input.Position.xy, input.ViewDepth, input.Local, normal, normal, view,
+            groundBaseColor, PbrMetallic, PbrRoughness);
+#endif
     }
     if (FogColorOpacity.a > 0)
     {
@@ -772,6 +797,16 @@ float4 ShadeTerrainPbr(VertexOutput input, float shadow)
     if (normalLight > 0 && normalView > 0)
         color += DirectBrdf(normal, view, normalLight, normalView, groundBaseColor) * SunDirect * (normalLight * shadow);
 #endif
+    [branch] if (LampsShine())
+    {
+#if defined(TERRAIN_APPEARANCE)
+        color += LampLight(input.Position.xy, input.ViewDepth, input.Local, normal, geometricNormal, view,
+            surface.BaseColorMetallic.rgb, surface.BaseColorMetallic.a, surface.Roughness);
+#else
+        color += LampLight(input.Position.xy, input.ViewDepth, input.Local, normal, normal, view,
+            groundBaseColor, PbrMetallic, PbrRoughness);
+#endif
+    }
     if (FogColorOpacity.a > 0)
     {
         float amount = FogColorOpacity.a * saturate((input.ViewDepth * FogDepth.z - FogDepth.x) * FogDepth.y);
