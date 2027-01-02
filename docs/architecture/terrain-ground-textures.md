@@ -66,10 +66,12 @@ frame, and a `D3D12DeviceSession` keeps them for its next renderers.
 Such a session shows one set for its life and refuses another one.
 
 **Cost.** A pixel samples one or two projections, and twice as many where two
-kinds meet or where a larger copy takes over. The GPU time on the
-reference machine is not measured yet, so the option stays a preview.
+kinds meet or where a larger copy takes over. On the reference laptop at
+1920x1080, near ground with two kinds for every vertex adds 0.14 ms to a terrain
+pass, and 0.27 ms with the rock structure. The limit without that structure is
+0.3 ms. `benchmarks/Measure-OpticalEffects.ps1` shows it as `terrainUs` of
+`ground-textures` minus `ground`. The foreground route draws the terrain twice,
+so a frame pays it twice. Steep ground with two projections and the change to the
+larger copy are not measured.
 Scattered kinds have the proposed limit of 0.15 ms more with ground over the whole screen.
-`benchmarks/Measure-OpticalEffects.ps1` shows it as `terrainUs` of
-`ground-textures` minus `ground`. `ground-textures-small` is the costly case, where a
-larger copy takes over in the middle of the image. The foreground route draws the terrain twice,
-so a frame pays it twice.
+`ground-textures-small` is the costly case, where a larger copy takes over in the middle of the image.
