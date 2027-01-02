@@ -95,6 +95,7 @@ range. Reuse it for every generation with the same window, including edits.
   the window, so no shader takes part. On three walks of 24 windows, 32 cells apart, with 120,000 triangles, 0.15 % of the places
   beyond the sheet moved by more than one pixel between two windows, 6.3 at most. Now it is one place in 27,000, by 1.01.
   Normals turned by 12.5 degrees at p99.9 and now by 3.1. The mean error rises from 0.22 to 0.26 pixels, because patches in between are less exact.
+  Neighbours of the same level can have different shares, so their edges no longer always match. The strips close these gaps too.
 - **Join:** the sheet reaches a few metres under the edge of the window. Cells that touch the window lie one cell
   below the landform, so near terrain covers them and no gap opens.
   Within two cells of the height of the sea or a lake they lie only half that height below it, and at least a tenth of a
