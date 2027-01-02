@@ -166,6 +166,31 @@ float3 SnowGroundColor(float3 color, float3 local, float3 normal) { return color
 #if !defined(TERRAIN_PBR)
 #include "TerrainGrain.hlsli"
 
+// Light of the sky above, of the ground below and through leaves. The class PropSkyLight is the CPU reference and explains
+// the steps and the packed constants.
+float2 SplitPropPair(float value)
+{
+    float high = floor(value / 4096);
+    return float2(high, value - high * 4096);
+}
+
+float3 PropSkyLight(float3 normal, float leaf, float3 toLight, float3 direct, bool lamp)
+{
+    float2 flat = (SplitPropPair(FogDepth.w) - 2047) / 2047;
+    float3 up = float3(flat, 1 - abs(flat.x) - abs(flat.y));
+    if (up.z < 0)
+        up.xy = (1 - abs(flat.yx)) * float2(flat.x < 0 ? -1 : 1, flat.y < 0 ? -1 : 1);
+    up = normalize(up);
+    float3 root = float3(SplitPropPair(SunDirect.w), SunAmbient.w) / 4095;
+    float3 ambient = lerp(8 * root * root, SunAmbient.rgb, 0.5 + 0.5 * dot(normal, up));
+    float facing = dot(normal, toLight);
+    float3 front = saturate(facing);
+    // A lamp at the eye lights only the seen side, so leaves share as much of it as that side takes.
+    float spread = 0.6 * (lamp ? saturate(facing) : saturate(dot(up, toLight)));
+    float3 through = spread + 0.4 * front + float3(0.48, 0.52, 0.20) * ((1 - spread) * saturate(-facing));
+    return ambient + direct * lerp(front, through, leaf);
+}
+
 float4 Shade(VertexOutput input, float visibility, float4 albedo)
 {
     float4 color = Tint * input.Color * albedo;
@@ -177,7 +202,7 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
         color.rgb *= 1 - CloudShadowLight.rgb * (1 - sunlight);
     else
     {
-        // The lane holds the route from one to three, plus 8 for rock, plus 16 for each metre of an eye light's range.
+        // The lane holds the route from one to seven, plus 8 for rock, plus 16 for each metre of an eye light's range.
         float range = floor(SunDirection.w / 16);
         float route = SunDirection.w - 16 * range;
         bool rock = route >= 8;
@@ -195,12 +220,21 @@ float4 Shade(VertexOutput input, float visibility, float4 albedo)
         float magnitude = dot(input.Normal, input.Normal);
         [branch] if (route > 2)
         {
-            // Only untextured props set this lane to three. Their meshes have no normals, so the drawn triangle gives one.
+            // Only untextured props set this lane to three or more. Their meshes have no normals, so the drawn triangle gives one.
             // Across times down points away from the eye, so this order always faces it. Thin leaves need both sides.
             float3 plane = cross(ddy(input.Local), ddx(input.Local));
             float size = dot(plane, plane);
-            float light = size > 0 ? saturate(dot(plane, toLight) * rsqrt(size)) : 0;
-            color.rgb *= SunAmbient.rgb + direct * (light * sunlight);
+            [branch] if (route > 4)
+            {
+                // Opaque props that take light from sky and ground set the lane to seven. Their opacity marks leaves.
+                color.rgb *= PropSkyLight(size > 0 ? plane * rsqrt(size) : 0, 1 - color.a, toLight, direct * visibility, range > 0);
+                color.a = 1;
+            }
+            else
+            {
+                float light = size > 0 ? saturate(dot(plane, toLight) * rsqrt(size)) : 0;
+                color.rgb *= SunAmbient.rgb + direct * (light * visibility);
+            }
         }
         // Only sunlit terrain frames that ask for grain set this lane to two. The lanes behind it hold the offset.
         else [branch] if (route > 1 && magnitude > 0)
