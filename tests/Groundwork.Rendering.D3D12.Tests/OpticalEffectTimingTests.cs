@@ -242,7 +242,8 @@ public sealed partial class PresentationSmokeTests
 
         static GroundTextureSet GroundOfStones(int size)
         {
-            GroundTexture stones = new(GroundStones(size, .5f), new(.6f), .5f, 0, 512, Larger: 16);
+            // In the small image of the check the larger copy would take over at the feet, where no depth is left.
+            GroundTexture stones = new(GroundStones(size, .5f), new(.6f), .5f, 0, 512, Larger: size > 32 ? 16 : 1);
             return new([stones, stones, stones, stones, stones, stones with { Structure = 1 }]);
         }
 
